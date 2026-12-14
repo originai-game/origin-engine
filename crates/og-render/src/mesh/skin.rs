@@ -540,9 +540,73 @@ impl Vec4Array {
     }
 }
 
+/// Position frames appended to the joint texture, shared by mesh and clip.
+#[derive(Default, PartialEq)]
+pub(crate) struct VertexBakes {
+    scene: u64,
+    offsets: std::collections::BTreeMap<(usize, u64, usize), usize>,
+    len: usize,
+}
+
+impl VertexBakes {
+    pub fn reserve(
+        &mut self,
+        scene: &crate::RenderScene,
+        mesh: usize,
+        clip: usize,
+        count: usize,
+    ) -> Option<usize> {
+        let key = (mesh, scene.mesh_revision(mesh), clip);
+        if let Some(&offset) = self.offsets.get(&key) {
+            return Some(offset);
+        }
+        // At most 16 MiB of optional RGBA32F texels beyond the joint data.
+        if count > MAX_JOINTS - self.len {
+            return None;
+        }
+        let offset = self.len;
+        self.offsets.insert(key, offset);
+        self.scene = scene.id();
+        self.len += count;
+        Some(offset)
+    }
+
+    pub fn positions(&self, scene: &crate::RenderScene) -> Vec<[f32; 4]> {
+        let mut data = vec![[0.0; 4]; self.len];
+        for (&(mesh, _, id), &offset) in &self.offsets {
+            let clip = &scene.objects.baked_clips[id];
+            let vertices = &scene.meshes()[mesh].vertices;
+            let skin = scene.skins()[mesh].as_ref().unwrap();
+            let frames = clip.frames.chunks_exact(clip.joints as usize);
+            for (palette, row) in frames.zip(data[offset..].chunks_exact_mut(vertices.len())) {
+                for (i, vertex) in vertices.iter().enumerate() {
+                    let p = Vec3::from(vertex.position);
+                    let weights = skin.weights[i];
+                    let total: f32 = weights.iter().sum();
+                    let mut posed = Vec3::ZERO;
+                    if total < 1e-6 {
+                        posed = p;
+                    } else {
+                        for (j, w) in skin.joints[i].into_iter().zip(weights) {
+                            if w != 0.0 {
+                                posed += palette[(j as usize).min(palette.len() - 1)]
+                                    .transform_point3(p)
+                                    * (w / total);
+                            }
+                        }
+                    }
+                    row[i] = posed.extend(1.0).to_array();
+                }
+            }
+        }
+        data
+    }
+}
+
 /// Active bakes and their stable offsets until the set or its contents change.
 #[derive(Default)]
 struct BakeCache {
+    vat: VertexBakes,
     clips: Vec<(u32, BakedClip)>,
     offsets: std::collections::BTreeMap<u32, usize>,
     hashes: std::collections::BTreeMap<u32, u64>,
@@ -554,8 +618,10 @@ impl BakeCache {
         &mut self,
         clips: &[BakedClip],
         used: &std::collections::BTreeSet<u32>,
+        vat: VertexBakes,
     ) -> Option<Vec<[[f32; 4]; 3]>> {
-        if self.clips.len() == used.len()
+        if self.vat == vat
+            && self.clips.len() == used.len()
             && self
                 .clips
                 .iter()
@@ -564,6 +630,7 @@ impl BakeCache {
         {
             return None;
         }
+        self.vat = vat;
         self.clips.clear();
         self.offsets.clear();
         self.hashes.clear();
@@ -633,15 +700,20 @@ impl GpuPalette {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        clips: &[BakedClip],
+        scene: &crate::RenderScene,
         used: &std::collections::BTreeSet<u32>,
+        vat: VertexBakes,
     ) {
-        if let Some(matrices) = self.bakes.update(clips, used) {
-            if self.baked.reserve(device, matrices.len() * 3) {
+        if let Some(matrices) = self.bakes.update(&scene.objects.baked_clips, used, vat) {
+            let positions = self.bakes.vat.positions(scene);
+            if self
+                .baked
+                .reserve(device, matrices.len() * 3 + positions.len())
+            {
                 self.bind_group = None;
             }
             self.baked
-                .upload(queue, bytemuck::cast_slice(&matrices), &[]);
+                .upload(queue, bytemuck::cast_slice(&matrices), &positions);
         }
         if self.baked.reserve(device, 0) {
             self.bind_group = None;

@@ -38,12 +38,21 @@ pub(crate) struct BakeGpu {
     pub view: [f32; 4],
 }
 
+/// Bake inputs only: outfits differing in colour or roughness still share.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PartKey {
+    pub mesh: (usize, u64),
+    pub map: Option<(usize, u64)>,
+    pub uv_and_cut: [u32; 7],
+}
+
 /// What an atlas shows: its parts' meshes (with their revisions) and
 /// colour maps, its clip and the clips' generation (skin.rs `BakeCache`),
 /// its views, frames, size, elevation (bits) and sphere (bits).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct AtlasKey {
-    pub parts: Vec<(usize, u64, Option<usize>)>,
+    pub scene: u64,
+    pub parts: Vec<PartKey>,
     pub clip: u32,
     pub generation: u64,
     pub tiles: [u32; 4],
@@ -72,6 +81,7 @@ pub(crate) struct CrowdImpostors {
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     slots: u64,
+    next_slot: u64,
     group: wgpu::BindGroup,
     pub atlases: HashMap<AtlasKey, Atlas>,
     frame: u64,
@@ -162,6 +172,7 @@ impl CrowdImpostors {
             pipeline,
             uniform,
             slots: 4,
+            next_slot: 0,
             group,
             atlases: HashMap::new(),
             frame: 0,
@@ -201,6 +212,7 @@ impl CrowdImpostors {
     /// Starts a frame: atlases not drawn for [`KEEP_FRAMES`] are dropped.
     pub fn begin_frame(&mut self) {
         self.frame += 1;
+        self.next_slot = 0;
         let frame = self.frame;
         self.atlases.retain(|_, a| frame - a.used < KEEP_FRAMES);
     }
@@ -306,8 +318,12 @@ impl CrowdImpostors {
                 ],
             ));
         }
-        if self.slots < parts.len() as u64 {
-            self.slots = (parts.len() as u64).next_power_of_two();
+        // Queue writes precede the entire submission. Two different
+        // atlases encoded together must not alias the same uniform slots.
+        let first = self.next_slot;
+        self.next_slot += parts.len() as u64;
+        if self.slots < self.next_slot {
+            self.slots = self.next_slot.next_power_of_two();
             (self.uniform, self.group) = Self::slots(device, &self.layout, self.slots);
         }
         for k in 0..parts.len() {
@@ -316,7 +332,7 @@ impl CrowdImpostors {
             crate::traffic::write_buffer(
                 queue,
                 &self.uniform,
-                k as u64 * SLOT,
+                (first + k as u64) * SLOT,
                 bytemuck::bytes_of(&b),
             );
         }
@@ -353,7 +369,7 @@ impl CrowdImpostors {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(2, palette, &[]);
             for (k, p) in parts.iter().enumerate() {
-                pass.set_bind_group(0, &self.group, &[(k as u64 * SLOT) as u32]);
+                pass.set_bind_group(0, &self.group, &[((first + k as u64) * SLOT) as u32]);
                 pass.set_bind_group(1, p.material, &[]);
                 pass.set_vertex_buffer(0, p.vertices);
                 pass.set_vertex_buffer(1, p.skin.slice(..));

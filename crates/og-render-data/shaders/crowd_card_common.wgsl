@@ -25,6 +25,10 @@ struct CardIn {
   @location(6) m2: vec3<f32>,
   @location(7) m3: vec3<f32>,
   @location(8) look: vec4<u32>,
+  @location(9) p0: vec3<f32>,
+  @location(10) p1: vec3<f32>,
+  @location(11) p2: vec3<f32>,
+  @location(12) p3: vec3<f32>,
 };
 
 fn card_views() -> u32 { return max(u32(scatter.fade.z), 1u); }
@@ -53,6 +57,7 @@ struct Card {
   // The sphere's radius in the world, and the card's facing there.
   extent: f32,
   toward: vec3<f32>,
+  depth_axis: vec3<f32>,
 };
 
 // The card's corner `vertex` (0..6) of a member at `model` facing `toward`
@@ -83,6 +88,7 @@ fn card_make(model: mat4x4<f32>, vertex: u32, toward: vec3<f32>, is_dir: bool, p
   let scale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
   o.extent = radius * scale;
   o.toward = normalize(m3 * b[2]);
+  o.depth_axis = b[2] * (o.extent / max(length(m3 * b[2]), 1e-8));
   return o;
 }
 

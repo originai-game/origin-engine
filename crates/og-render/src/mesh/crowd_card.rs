@@ -6,11 +6,11 @@ use glam::Vec3;
 
 /// A crowd card's record (crowd.rs `card_record`, `CardIn`): a skinned
 /// record's stride, its transform's columns, then (its place, flash, flash
-/// colour, tint).
+/// colour, tint), then the previous transform's columns.
 pub(crate) const CARD_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: crate::skin::SKINNED_INSTANCE_STRIDE,
     step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Uint32x4],
+    attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Uint32x4, 9 => Float32x3, 10 => Float32x3, 11 => Float32x3, 12 => Float32x3],
 };
 
 /// A crowd's impostor cards this frame (crowd.rs **Impostors**,

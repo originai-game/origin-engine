@@ -127,6 +127,7 @@ pub(super) fn encode_crowd_cull(
     cull_passes: &[cull_gpu::CullPass],
     (camera, cam): (&Camera, &frame::CameraFrame),
     crowd_previous: Option<u32>,
+    palette: &wgpu::TextureView,
 ) -> Option<std::ops::Range<u32>> {
     let q0 = encoder.used();
     let (half_tan, ortho_height) = match scene.frame.camera.projection {
@@ -151,6 +152,7 @@ pub(super) fn encode_crowd_cull(
             view_height: height as f32,
             view_proj: cam.jittered_view_proj,
             size: (width, height),
+            palette,
             pyramid: gc.pyramid(),
         },
         crowd_previous.map_or(0, |at| at + 1),

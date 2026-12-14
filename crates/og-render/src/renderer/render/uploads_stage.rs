@@ -49,7 +49,7 @@ impl Renderer {
             light_slots,
         }: UploadFrameInputs<'_>,
     ) {
-        if !skinned_data.is_empty() || crowd_gpu {
+        if !skinned_data.is_empty() || crowd_gpu || !crowd_frame.cards.is_empty() {
             let bytes: &[u8] = bytemuck::cast_slice(skinned_data);
             if !bytes.is_empty() {
                 if bytes.len() as u64 > self.instances.skinned_buffer.size() {

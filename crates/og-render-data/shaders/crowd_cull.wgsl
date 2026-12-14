@@ -62,6 +62,7 @@ struct CrowdGpu {
   sphere: vec4<f32>,
   // x: the scene's lod bias times its own, y: its mesh levels
   lod: vec4<f32>,
+  vertices: vec4<u32>,
 };
 
 struct ClipGpu {
@@ -69,6 +70,7 @@ struct ClipGpu {
   info: vec4<u32>,
   lo: vec4<f32>,
   hi: vec4<f32>,
+  vat: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -84,6 +86,7 @@ struct ClipGpu {
 @group(0) @binding(7) var<storage, read_write> scan: array<vec4<u32>>;
 // Row r's records from r * N (u32 words for FTZ-safe bitwise copy).
 @group(0) @binding(8) var<storage, read_write> records: array<u32>;
+@group(0) @binding(10) var palette: texture_2d<f32>;
 // Per (row, draw) five words of DrawIndexedIndirect, then the frame's
 // counts (`totals`).
 @group(0) @binding(9) var<storage, read_write> args: array<u32>;
@@ -312,19 +315,44 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
       let receive = (members[a + 16u] & (1u << 24u)) == 0u;
       records[o + 12u] = bitcast<u32>(select(-1.0 - row, row, receive));
       for (var j = 1u; j < 4u; j++) { records[o + 12u + j] = members[a + 16u + j]; }
-      for (var j = 16u; j < 28u; j++) { records[o + j] = 0u; }
+      // The unused tail fits the previous affine transform exactly. The
+      // shadow vertex ignores it; only the camera writes motion.
+      if (rows[r].info.x == MAIN && params.lod.w > 0.5) {
+        let first = (u32(params.lod.w) - 1u + k) * 4u;
+        let width = textureDimensions(palette, 0).x;
+        for (var j = 0u; j < 4u; j++) {
+          let at = first + j;
+          let col = textureLoad(palette, vec2<u32>(at % width, at / width), 0);
+          for (var h = 0u; h < 3u; h++) { records[o + 16u + j * 3u + h] = bitcast<u32>(col[h]); }
+        }
+      } else {
+        for (var j = 0u; j < 12u; j++) { records[o + 16u + j] = members[a + j]; }
+      }
     } else {
       let clip = clips[c.info.w + u32(member_f32(a + 12u))];
       let now = frame_slot(c, member_f32(a + 12u), member_f32(a + 13u));
       let then = frame_slot(c, member_f32(a + 14u), member_f32(a + 15u));
       records[o + 12u] = bitcast<u32>(now.x);
       records[o + 13u] = bitcast<u32>(f32(clip.info.y));
-      let source = frame_slot(c, member_f32(a + 20u), member_f32(a + 21u));
-      records[o + 14u] = bitcast<u32>(source.x);
       records[o + 15u] = bitcast<u32>(-1.0 - now.y);
-      records[o + 16u] = bitcast<u32>(source.y);
       records[o + 17u] = bitcast<u32>(-member_f32(a + 22u));
-      records[o + 18u] = 0u;
+      // With no outgoing pose, reuse its two words for the previous
+      // vertex frame and stride. Negative morph0.z names the current VAT.
+      let vat = clip.vat[l];
+      if (vat != 0u && members[a + 12u] == members[a + 14u] &&
+          member_f32(a + 22u) == 0.0 && member_f32(a + 23u) == 0.0) {
+        let stride = c.vertices[l];
+        let frames = (vec2<u32>(vec2<f32>(now.x, then.x)) - clip.info.x) / clip.info.y;
+        let offsets = vec2<f32>(vat + frames * stride);
+        records[o + 14u] = bitcast<u32>(offsets.y);
+        records[o + 16u] = bitcast<u32>(f32(stride));
+        records[o + 18u] = bitcast<u32>(-offsets.x);
+      } else {
+        let source = frame_slot(c, member_f32(a + 20u), member_f32(a + 21u));
+        records[o + 14u] = bitcast<u32>(source.x);
+        records[o + 16u] = bitcast<u32>(source.y);
+        records[o + 18u] = 0u;
+      }
       records[o + 19u] = 0u;
       var previous = 0.0;
       if (params.lod.w > 0.5) { previous = params.lod.w + f32(k); }

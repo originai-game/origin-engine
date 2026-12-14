@@ -134,6 +134,8 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
   var model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
   if (i.morph0.z > 0.5) {
     mv.position = preskinned_pos(u32(i.morph0.z) - 1u, vi);
+  } else if (i.morph0.z < 0.0) {
+    mv.position = vat_position(-i.morph0.z, i.morph0.x, vi, -1.0 - i.palette.w);
   } else {
     let m = morphed(v.position, v.normal, vi, i.palette, i.morph0.x, i.morph0.y);
     mv.position = m.position;

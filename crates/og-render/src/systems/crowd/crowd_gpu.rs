@@ -46,6 +46,7 @@ pub(crate) struct CrowdView<'a> {
     pub view_height: f32,
     pub view_proj: Mat4,
     pub size: (u32, u32),
+    pub palette: &'a wgpu::TextureView,
     pub pyramid: Option<(&'a wgpu::TextureView, u32)>,
 }
 
@@ -88,6 +89,7 @@ struct CrowdBindKey {
     draws: wgpu::Buffer,
     rows: wgpu::Buffer,
     pyramid: wgpu::TextureView,
+    palette: wgpu::TextureView,
     scan: wgpu::Buffer,
     records: wgpu::Buffer,
     args: wgpu::Buffer,
@@ -156,6 +158,7 @@ impl CrowdCulling {
                 storage(7, false),
                 storage(8, false),
                 storage(9, false),
+                crate::gpu::data_texture::data_entry(10, wgpu::ShaderStages::COMPUTE, false),
             ],
         });
         let subgroup = crate::cull_gpu::supports_subgroup_256(device);
@@ -388,6 +391,7 @@ impl CrowdCulling {
             draws: self.draws.clone(),
             rows: self.rows.clone(),
             pyramid: pyramid.clone(),
+            palette: view.palette.clone(),
             scan: self.scan.clone(),
             records: self.records.clone(),
             args: self.args.clone(),
@@ -446,6 +450,10 @@ impl CrowdCulling {
                     wgpu::BindGroupEntry {
                         binding: 9,
                         resource: args_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(view.palette),
                     },
                 ],
             })

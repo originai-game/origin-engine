@@ -69,6 +69,7 @@
 
 pub(crate) mod crowd_gpu;
 pub(crate) mod crowd_impostor;
+pub(crate) mod vat;
 
 use crate::scene::{Camera, MaterialHandle, MeshHandle};
 use crate::skin::{BakedClip, BakedPose, JointBox, SkinnedInstanceGpu};
@@ -358,6 +359,7 @@ pub(crate) struct CrowdGpu {
     pub sphere: [f32; 4],
     /// x: the scene's level of detail bias times its own, y: its mesh levels.
     pub lod: [f32; 4],
+    pub vertices: [u32; 4],
 }
 
 /// A baked clip as a crowd plays it (`crowd_cull.wgsl` `ClipGpu`): its
@@ -369,6 +371,7 @@ pub(crate) struct ClipGpu {
     pub info: [u32; 4],
     pub lo: [f32; 4],
     pub hi: [f32; 4],
+    pub vat: [u32; 4],
 }
 
 /// One indirect draw of a crowd: a part at a level.
@@ -573,6 +576,7 @@ pub(crate) fn build<'m>(
                         info: [0, k.joints, k.frame_count() as u32, 0],
                         lo: lo.extend(0.0).to_array(),
                         hi: hi.extend(0.0).to_array(),
+                        vat: [0; 4],
                     };
                 }
             }
@@ -620,11 +624,19 @@ pub(crate) fn build<'m>(
         for (slot, e) in errors.iter_mut().zip(c.level_errors()) {
             *slot = e;
         }
-        let hooked = c.parts.iter().any(|p| hooked(p.material.index()));
+        let hooked = f.draws[draw_base as usize..]
+            .iter()
+            .any(|d| hooked(d.material));
         // The card: its clip must be a whole one; its draw is numbered
         // once every crowd's mesh draws are known (below).
         let mut card = [0u32; 3];
         if let Some(i) = &c.impostor {
+            if let Some(p) = c.parts.iter().find(|p| p.material.index() >= materials) {
+                return Err(RenderError::InvalidHandle(format!(
+                    "crowd {ci}: impostor material {}",
+                    p.material.index()
+                )));
+            }
             let whole = clips.get(i.clip as usize).is_some_and(|k| {
                 k.joints > 0 && k.frames.len() % k.joints as usize == 0 && k.frame_count() >= 2
             });
@@ -661,6 +673,7 @@ pub(crate) fn build<'m>(
             errors,
             sphere: [c.center.x, c.center.y, c.center.z, c.radius.max(0.0)],
             lod: [lod_bias * c.lod_bias, mesh_levels as f32, 0.0, 0.0],
+            vertices: [0; 4],
         });
     }
     // Each card's draw after the mesh draws (`layers.y`: its draw plus one).
@@ -764,11 +777,13 @@ pub(crate) fn card_record(
     clips: &[ClipGpu],
     clip_base: u32,
     frames: u32,
+    previous: &Mat4,
 ) -> SkinnedInstanceGpu {
     let clip = &clips[(clip_base + m.pose[0] as u32) as usize];
     let row = card_row(m.pose[1], clip.info[2], frames);
     let receive = (m.look[0] & crate::instances::NO_RECEIVE_SHADOWS_BIT) == 0;
     let place = if receive { row } else { -1.0 - row };
+    let [a, b, c]: [[f32; 4]; 3] = bytemuck::cast(crate::instances::gpu_columns(previous));
     SkinnedInstanceGpu {
         transform: m.columns,
         palette: [
@@ -777,9 +792,9 @@ pub(crate) fn card_record(
             f32::from_bits(m.look[2]),
             f32::from_bits(m.look[3]),
         ],
-        morph0: [0.0; 4],
-        morph1: [0.0; 4],
-        look: [0; 4],
+        morph0: a,
+        morph1: b,
+        look: c.map(f32::to_bits),
     }
 }
 
@@ -874,7 +889,13 @@ pub(crate) fn cpu_records(
             let start = cards.len() as u32;
             for (k, m) in members.iter().enumerate() {
                 if level[k] == mesh_levels {
-                    cards.push(card_record(m, &frame.clips, clip_base, g.layers[3]));
+                    cards.push(card_record(
+                        m,
+                        &frame.clips,
+                        clip_base,
+                        g.layers[3],
+                        &c.members[k].pose.previous_transform,
+                    ));
                 }
             }
             let n = cards.len() as u32 - start;

@@ -6,13 +6,12 @@ use crate::instances::mirrors;
 impl Renderer {
     /// The skinned instances as (mesh, material) batches over the skinned
     /// instance buffer, their instance data, and the frame's joint matrices.
-    /// `crowd_clips`: per baked clip, whether a crowd member plays it
-    /// ([`crate::crowd::CrowdFrame::played`]), which the palette holds too.
+    /// Place the crowds' vertex bakes after the clips they play.
     #[allow(clippy::type_complexity)]
     pub(crate) fn build_skinned(
         &mut self,
         scene: &RenderScene,
-        crowd_clips: &[bool],
+        crowds: &mut crate::crowd::CrowdFrame,
     ) -> Result<SkinnedFrame, RenderError> {
         let mut offsets = std::mem::take(&mut self.instances.skinned_scratch.offsets);
         offsets.clear();
@@ -84,7 +83,7 @@ impl Renderer {
         // members were read once, by their tables.
         let mut marked = std::mem::take(&mut self.instances.skinned_scratch.marked);
         marked.clear();
-        marked.extend_from_slice(crowd_clips);
+        marked.extend_from_slice(&crowds.played);
         marked.resize(scene.objects.baked_clips.len(), false);
         let mark = |b: &skin::BakedPose| {
             for c in [b.clip, b.previous_clip] {
@@ -128,12 +127,17 @@ impl Renderer {
                 baked_joints + matrices.len()
             )));
         }
-        self.instances.palette.prepare_bakes(
-            &self.device,
-            &self.queue,
-            &scene.objects.baked_clips,
-            &used,
-        );
+        let vat = if self.world.crowd_indirect {
+            crate::crowd::vat::plan(scene, crowds, baked_joints * 3, |id| {
+                let m = &self.cache.materials[id];
+                m.shader.is_none() && !m.dissolve && !m.transparent && !m.transmissive
+            })
+        } else {
+            Default::default()
+        };
+        self.instances
+            .palette
+            .prepare_bakes(&self.device, &self.queue, scene, &used, vat);
         let mut order = std::mem::take(&mut self.instances.skinned_scratch.order);
         order.clear();
         order.extend(0..scene.objects.skinned_instances.len());
@@ -160,8 +164,7 @@ impl Renderer {
             self.instances.skinned_clip_boxes.clear();
         }
         let mut pre_skin: Vec<crate::mesh::pre_skin::PreSkinJob> = Vec::new();
-        let mut pre_skin_cache: std::collections::HashMap<(usize, u32, u32, [u32; 16]), usize> =
-            Default::default();
+        let mut pre_skin_cache = std::collections::HashMap::new();
         let mut pending_garments: Vec<(usize, u32, usize)> = Vec::new();
         let mut pending_pre_skin_refs: Vec<(usize, usize)> = Vec::new();
         let mut reserved_gpu_slots: usize = 0;
@@ -341,12 +344,10 @@ impl Renderer {
                 let n = scene.mesh(s.mesh).map_or(0, |m| m.vertices.len());
                 let slots_needed = n.div_ceil(2);
                 if n > 0 {
-                    let key = (
-                        mesh,
-                        s.palette,
-                        weights_at as u32,
-                        s.transform.to_cols_array().map(f32::to_bits),
-                    );
+                    // Current vertices are local; the previous joint palette
+                    // is already world-space. Only the jointless morph path
+                    // reads the transform, and has a unique weight slot.
+                    let key = (mesh, s.palette, weights_at as u32);
                     if let Some(&job_idx) = pre_skin_cache.get(&key) {
                         pending_pre_skin_refs.push((data.len(), job_idx));
                     } else if (matrices.len() + reserved_gpu_slots + slots_needed) * 2 <= MAX_JOINTS

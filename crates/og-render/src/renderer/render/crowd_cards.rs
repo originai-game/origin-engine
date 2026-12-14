@@ -2,7 +2,7 @@
 //! `crowd_impostor.rs`).
 
 use super::*;
-use crate::crowd_impostor::{AtlasKey, BakeGpu, BakePart, CrowdImpostors};
+use crate::crowd_impostor::{AtlasKey, BakeGpu, BakePart, CrowdImpostors, PartKey};
 
 impl Renderer {
     /// The frame's crowds' cards as the scatter renderer draws them: each
@@ -61,22 +61,34 @@ impl Renderer {
             let (views, frames, size, elevation) = card.impostor.resolved();
             let crowd = &scene.objects.crowds[card.crowd as usize];
             let clip_hash = self.instances.palette.baked_hash(card.impostor.clip);
-            let maps: Vec<Option<usize>> = crowd
-                .parts
-                .iter()
-                .map(|p| {
-                    scene
-                        .standard_material(p.material)
-                        .and_then(|m| m.textures()[0])
-                        .map(|h| h.index())
-                })
-                .collect();
             let key = AtlasKey {
+                scene: scene.id(),
                 parts: card
                     .parts
                     .iter()
-                    .zip(&maps)
-                    .map(|(&(mesh, _), &map)| (mesh, self.cache.meshes[mesh].revision, map))
+                    .zip(&crowd.parts)
+                    .map(|(&(mesh, _), p)| {
+                        let m = scene
+                            .standard_material(p.material)
+                            .expect("validated crowd part");
+                        let uv = m.uv_transforms()[0];
+                        let map =
+                            m.textures()[0].map(|h| (h.index(), scene.texture_revision(h.index())));
+                        PartKey {
+                            mesh: (mesh, self.cache.meshes[mesh].revision),
+                            map,
+                            uv_and_cut: [
+                                uv.offset.x,
+                                uv.offset.y,
+                                uv.scale.x,
+                                uv.scale.y,
+                                uv.rotation,
+                                m.opacity,
+                                m.alphaTest,
+                            ]
+                            .map(f32::to_bits),
+                        }
+                    })
                     .collect(),
                 clip: card.impostor.clip,
                 generation: clip_hash,

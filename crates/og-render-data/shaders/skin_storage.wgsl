@@ -43,6 +43,13 @@ fn palette_joint(palette: vec4<f32>, j: u32) -> mat4x4<f32> {
   return joint_matrix(base + k);
 }
 
+// One shared position per vertex and integral frame, after the joint data.
+fn vat_position(first: f32, stride: f32, vi: u32, t: f32) -> vec3<f32> {
+  let at = u32(first) + vi;
+  return mix(textureLoad(baked_palette, data_at(at), 0).xyz,
+             textureLoad(baked_palette, data_at(at + u32(stride)), 0).xyz, t);
+}
+
 // The weighted joint matrices of one vertex (identity without weights).
 fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>, palette: vec4<f32>) -> mat4x4<f32> {
   let total = weights.x + weights.y + weights.z + weights.w;

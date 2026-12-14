@@ -410,8 +410,13 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
       // A baked clip: its previous transform and frame in the current
       // section (morph1), so it needs no previous palette.
       if (i.morph1.x > 0.5) {
-        let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
-        prev = joint_matrix(u32(i.morph1.x) - 1u) * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
+        prev = joint_matrix(u32(i.morph1.x) - 1u);
+        if (i.morph0.z < 0.0) {
+          before = vat_position(i.palette.z, i.morph0.x, vi, i.morph1.z);
+        } else {
+          let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
+          prev = prev * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
+        }
       }
     } else if (section > 0.5) {
       if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {

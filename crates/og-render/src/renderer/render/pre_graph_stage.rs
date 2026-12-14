@@ -91,6 +91,7 @@ impl Renderer {
                 &vis.cull_passes,
                 (camera, cam),
                 crowd_previous,
+                self.instances.palette.view(),
             )
             .map(|q| ("cull: crowds".to_string(), q))
             .into_iter()

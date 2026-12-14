@@ -87,7 +87,7 @@ impl Renderer {
         let crowd_motion = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
         let mut crowd_frame = self.build_crowds(scene, crowd_motion)?;
         stages.end("crowd tables");
-        let mut skinned = self.build_skinned(scene, &crowd_frame.played)?;
+        let mut skinned = self.build_skinned(scene, &mut crowd_frame)?;
         let palette = &self.instances.palette;
         crowd_frame.place_clips(&|c| palette.baked_offset(c));
         stages.end("skinned");

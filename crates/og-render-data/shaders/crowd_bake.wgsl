@@ -69,10 +69,7 @@ fn vs_bake(@builtin(instance_index) tile: u32, v: BakeVertex, s: BakeSkin) -> Ba
   let at = f32(frame) / f32(frames) * f32(bake.clip.z - 1u);
   let k = min(u32(floor(at)), bake.clip.z - 2u);
   let palette = vec4<f32>(f32(bake.clip.x + k * bake.clip.y), f32(bake.clip.y), 0.0, -1.0 - clamp(at - f32(k), 0.0, 1.0));
-  var skin = mat4x4<f32>(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
-  for (var i = 0u; i < 4u; i++) {
-    skin += palette_joint(palette, s.joints[i]) * s.weights[i];
-  }
+  let skin = skin_matrix(s.joints, s.weights, palette);
   let p = (skin * vec4<f32>(v.position, 1.0)).xyz - bake.sphere.xyz;
   let n = normalize((skin * vec4<f32>(v.normal, 0.0)).xyz + vec3<f32>(0.0, 1e-9, 0.0));
   let b = bake_basis(view);
