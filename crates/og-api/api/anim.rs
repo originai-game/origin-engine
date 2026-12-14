@@ -195,6 +195,14 @@ pub struct CrowdAnimation {
     #[og::min(1)]
     #[og::max(120)]
     pub rate: f32,
+    /// Opt into animated distant impostors with a positive model-space radius enclosing the whole walk cycle. Zero keeps mesh LODs. Looping clips share a 16-view × 16-frame atlas per model and clip, drawn when one atlas texel projects below a pixel. Fades, non-looping clips, models over eight parts and transparent, transmissive, dissolving or custom-shaded surfaces keep meshes.
+    #[og::unit(m)]
+    #[og::min(0)]
+    pub impostorRadius: f32,
+    /// Centre of that sphere in model space, for example (0, 1, 0) for a two-metre walker rooted at the feet.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub impostorCenter: Vector3,
 }
 
 /// Plays one clip on a skeleton. Alone it poses the skeleton from its rest pose; with an og.AnimationGraph it plays over the graph's result with `weight`. Changing `clip` cross-fades from the previous one over `fade`; a clip change starts the new clip at 0 (or at `time` if the game wrote it in the same tick).

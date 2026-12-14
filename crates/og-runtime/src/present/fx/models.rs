@@ -448,6 +448,7 @@ pub(crate) struct CrowdPlay {
     pub speed: f32,
     pub looping: bool,
     pub rate: f32,
+    impostor: Option<(Vec3, f32)>,
     fade: f32,
     tick_start: f64,
 }
@@ -546,6 +547,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     let slot = |key| Slot::of(layout, key);
     let (skeleton, skin, clip) = (slot("skeleton"), slot("skin"), slot("clip"));
     let fade = slot("fade");
+    let (center, radius) = (slot("impostorCenter"), slot("impostorRadius"));
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
     let time = world.time();
@@ -554,6 +556,8 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
         .iter()
         .map(|(e, v)| {
             let num = |s: &Slot, d: f64| v.num(s).unwrap_or(d);
+            let radius = num(&radius, 0.0) as f32;
+            let looping = v.flag(&looping).unwrap_or(true);
             (
                 e,
                 CrowdPlay {
@@ -562,7 +566,9 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     clip: num(&clip, 0.0) as u64,
                     offset: num(&offset, 0.0) as f32,
                     speed: num(&speed, 1.0) as f32,
-                    looping: v.flag(&looping).unwrap_or(true),
+                    looping,
+                    impostor: (looping && radius > 0.0)
+                        .then(|| (col_vec3(&v, &center, Vec3::ZERO), radius)),
                     rate: num(&rate, 30.0) as f32,
                     fade: num(&fade, 0.0) as f32,
                     tick_start,
@@ -779,9 +785,20 @@ pub(crate) fn crowd_model(
         member.fx = look.fx;
         member.receive_shadows = look.receive;
         let mirrored = og_render::mirrors(&world_matrix);
+        let sphere = crowd.impostor.filter(|_| {
+            parts.len() <= og_render::MAX_SHADER_PARAMS
+                && parts.iter().all(|&(_, material, _)| {
+                    scene.material_shader(material).is_none()
+                        && scene.standard_material(material).is_some_and(|m| {
+                            m.transparent == 0 && m.transmission == 0.0 && m.dissolve == 0.0
+                        })
+                })
+        });
         let at = scene.objects.crowds.iter().position(|c| {
             c.cast_shadows == look.cast
                 && c.mirrored() == mirrored
+                && c.impostor.map(|i| (i.clip, c.center, c.radius))
+                    == sphere.map(|(center, radius)| (clip, center, radius))
                 && crowd_parts_match(&c.parts, parts, info, meshes, skin_levels, lods)
         });
         let row = match at {
@@ -824,11 +841,16 @@ pub(crate) fn crowd_model(
                     ),
                     _ => (vec![0.0], Vec3::ZERO, 0.0),
                 };
+                let (center, radius) = sphere.unwrap_or((center, radius));
                 scene.objects.crowds.push(og_render::Crowd {
                     parts: skinned,
                     errors,
                     center,
                     radius,
+                    impostor: sphere.map(|_| og_render::CrowdImpostor {
+                        clip,
+                        ..Default::default()
+                    }),
                     cast_shadows: look.cast,
                     ..Default::default()
                 });
@@ -873,6 +895,7 @@ mod tests {
             speed: 1.0,
             looping: true,
             rate: 30.0,
+            impostor: None,
             fade: 0.25,
             tick_start: 12.0,
         };
@@ -908,6 +931,7 @@ mod tests {
             speed: 1.0,
             looping: true,
             rate: 30.0,
+            impostor: None,
             fade: 0.0,
             tick_start: 3600.0,
         };
