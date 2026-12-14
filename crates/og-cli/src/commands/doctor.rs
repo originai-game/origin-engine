@@ -23,7 +23,6 @@ pub(crate) const OFFLINE_ART: &[(&str, &str)] = &[
         "og-rig2d",
         "Export layered parts as an explicit rig and atlas",
     ),
-    ("og-flipbook", "Bake smoke, fire or explosion frames"),
 ];
 pub(crate) const INSTALL_ART: &str = "Run `scripts/install-tools.sh --offline-art` in an engine checkout and add the install directory (default ~/.local/bin) to PATH.";
 

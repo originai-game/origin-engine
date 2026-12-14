@@ -16,13 +16,7 @@ fn offline_art_is_discoverable_but_not_required() {
     };
     let help = text(&og().arg("--help").output().unwrap());
     let missing = doctor();
-    let tools = [
-        "og-materials",
-        "og-projection",
-        "og-paint",
-        "og-rig2d",
-        "og-flipbook",
-    ];
+    let tools = ["og-materials", "og-projection", "og-paint", "og-rig2d"];
     for name in tools {
         assert!(help.contains(&format!("{name} --help")));
         let bin = dir.join(name);

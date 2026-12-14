@@ -40,13 +40,14 @@ macro_rules! words {
 pub mod terrain;
 pub use terrain::TerrainInput;
 
-/// Offline texture transport input; all appearance values are explicit.
+/// Noise frames or a baked texture. Keep the declaration with its matching bake.
 /// Atlas dimensions, total work and nonzero light direction are domain checks.
 #[derive(Clone, Debug, serde::Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, smoke flipbook, fire simulation, Worley texture, curl noise texture, EmberGen"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, baked flipbook, Worley texture, curl noise texture"))]
 #[serde(deny_unknown_fields)]
 pub struct EffectTextureInput {
-    /// Density/heat transport, or the shared noise/Worley/curl kernels; no preset.
+    /// Noise, Worley and curl use shared kernels. Smoke, fire and explosion
+    /// require `assets/effect-textures/<id>.ogfx`; cook does not simulate them.
     #[schemars(extend("enum" = ["smoke", "fire", "explosion", "noise", "worley", "curl"]))]
     pub mode: String,
     /// Square frame resolution, 8..1024. Sheet extents <=8192; <=16777216 frame pixels.

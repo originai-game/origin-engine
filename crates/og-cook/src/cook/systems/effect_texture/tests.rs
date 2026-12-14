@@ -1,4 +1,4 @@
-use super::{Config, Frames, bake, outputs, volume};
+use super::{Config, Frames, bake, outputs};
 
 const ID: &str = "base/textures/fire";
 
@@ -37,20 +37,19 @@ fn config() -> Config {
 }
 
 #[test]
-fn bake_supplies_both_atlases_and_layers_without_lazy_render() {
+fn bake_supplies_both_atlases_and_layers() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(bake::path(ID));
+    let pixels: Vec<_> = (0..192u8).flat_map(|i| [i, 1, 2, i, 3, 4, i, i]).collect();
     for mode in ["smoke", "fire", "explosion"] {
         let c = Config {
             mode: mode.into(),
             ..config()
         };
-        let pixels = volume::render(&c);
         let digest = bake::digest(&c, &pixels);
-        assert_eq!(
-            super::bake_flipbook(root.path(), ID, c.clone()).unwrap(),
-            path
-        );
+        let mut bytes = pixels.clone();
+        bytes.extend_from_slice(digest.as_bytes());
+        og_author::cache::atomic_write(&path, &bytes).unwrap();
         let frames = Frames::prepare(root.path(), ID, c).unwrap();
         assert_eq!(frames.baked, Some(digest));
         assert!(frames.data.get().is_some());
@@ -92,12 +91,12 @@ fn bake_supplies_both_atlases_and_layers_without_lazy_render() {
 }
 
 #[test]
-fn only_missing_bakes_fall_back_to_simulation() {
+fn missing_stale_and_damaged_bakes_are_rejected() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(bake::path(ID));
     let c = config();
-    let unbaked = Frames::prepare(root.path(), ID, c.clone()).unwrap();
-    assert!(unbaked.data.get().is_none());
+    let error = Frames::prepare(root.path(), ID, c.clone()).err().unwrap();
+    assert!(error.contains(&bake::path(ID)));
     let mut bytes = vec![0; 8 * 8 * 3 * 8];
     let digest = bake::digest(&c, &bytes);
     bytes.extend_from_slice(digest.as_bytes());

@@ -11,7 +11,7 @@
 # install test, then uploads, each object public-read:
 #
 #   <sha>/x86_64-unknown-linux-gnu.tar.gz             the engine archive
-#   <sha>/art-tools-x86_64-unknown-linux-gnu.tar.gz   og-paint, og-rig2d, og-flipbook, og-materials and
+#   <sha>/art-tools-x86_64-unknown-linux-gnu.tar.gz   og-paint, og-rig2d, og-materials and
 #                                                     og-projection at its root
 #                                                     (scripts/install-tools.sh --offline-art --from <dir>)
 #   <sha>/install.sh                                  this commit's launcher installer
@@ -33,7 +33,7 @@ cd "$OG_ROOT"
 BASE=https://origin-engine-builds.s3.bhs.io.cloud.ovh.net
 ENDPOINT=https://s3.bhs.io.cloud.ovh.net/origin-engine-builds
 TRIPLE=x86_64-unknown-linux-gnu
-ART_TOOLS=(og-paint og-rig2d og-flipbook og-materials og-projection)
+ART_TOOLS=(og-paint og-rig2d og-materials og-projection)
 : "${ENGINE_BUILDS_S3_ACCESS_KEY_ID:?publish-dev: set ENGINE_BUILDS_S3_ACCESS_KEY_ID (a workspace secret)}"
 : "${ENGINE_BUILDS_S3_SECRET_ACCESS_KEY:?publish-dev: set ENGINE_BUILDS_S3_SECRET_ACCESS_KEY (a workspace secret)}"
 

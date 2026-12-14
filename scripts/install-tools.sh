@@ -86,7 +86,7 @@ BIN="${OG_TOOLS_BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
 
 if [ "$PROFILE" = offline-art ]; then
-  tools=(og-projection og-materials og-paint og-rig2d og-flipbook)
+  tools=(og-projection og-materials og-paint og-rig2d)
   if [ -z "$art_dir" ]; then
     BIN="$(cd "$BIN" && pwd)"
     cd "$OG_ROOT"

@@ -1,5 +1,4 @@
-//! Shared by the offline producer and the cook. The checked file remains the
-//! only layout/appearance declaration. A bake stores the exact uncompressed
+//! The checked file declares the layout. A bake stores uncompressed
 //! frame-major scattering + emission RGBA8 pairs followed by a BLAKE3 digest
 //! binding the pixels to that declaration, before any platform encoding.
 pub use og_author::source_schemas::procedural::EffectTextureInput as Config;

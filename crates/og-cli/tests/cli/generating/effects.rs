@@ -1,7 +1,7 @@
 use super::*;
 
 /// Generated effects use the public cook/load contracts, including virtual
-/// array links; uncached deterministic volume data and cache hits agree.
+/// array links; uncached deterministic noise and cache hits agree.
 #[test]
 fn generated_effect_sources_cook_and_link() {
     let root = TempDir::new("og-generated-effects");
@@ -14,7 +14,7 @@ fn generated_effect_sources_cook_and_link() {
     std::fs::create_dir_all(root.join("content")).unwrap();
     let volume = r#"import {file} from '@origingame/engine/author';
 export default file['effect-texture']({
-    mode:'explosion', size:8, frames:3, columns:2, grid:8, steps:1,
+    mode:'noise', size:8, frames:3, columns:2, grid:8, steps:1,
     dt:0.04, pressure:4, seed:17, frequency:3, turbulence:0.03,
     source:[0.43,0.38,0.5], radius:0.3, inject:0, density:12, heat:1,
     buoyancy:0.1, expansion:0.4, decay:0.5, cooling:2, absorption:8,
@@ -95,6 +95,18 @@ export default file['effect-texture']({
             .unwrap()
             .ktx2,
         pixels
+    );
+    std::fs::write(
+        root.join("content/volume.ts"),
+        volume.replace("'noise'", "'explosion'"),
+    )
+    .unwrap();
+    let out = cook("off");
+    assert!(!out.status.success(), "unbaked explosion accepted");
+    assert!(
+        text(&out).contains("assets/effect-textures/base/volume.ogfx"),
+        "{}",
+        text(&out)
     );
     // Only the producer's real outputs may be referenced, not guessed suffixes.
     std::fs::write(

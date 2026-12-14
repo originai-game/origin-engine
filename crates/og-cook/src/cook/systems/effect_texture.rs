@@ -1,5 +1,4 @@
-//! Offline volume transport and Beer-Lambert flipbooks; provenance in
-//! third_party/stable-fluids. All appearance parameters belong to the file.
+//! Pack baked effect frames or procedural noise into sheets and array layers.
 use super::*;
 use og_core::noise::{Fbm, NoiseKind};
 use std::sync::{Arc, OnceLock};
@@ -7,21 +6,7 @@ use std::sync::{Arc, OnceLock};
 mod bake;
 #[cfg(test)]
 mod tests;
-mod volume;
 use bake::{Config, validate};
-
-pub fn bake_flipbook(root: &Path, id: &str, config: Config) -> Result<std::path::PathBuf, String> {
-    validate(&config)?;
-    if !matches!(config.mode.as_str(), "smoke" | "fire" | "explosion") {
-        return Err("only smoke, fire and explosion need volume bakes".into());
-    }
-    let path = source_path::editable(root, &bake::path(id)).map_err(|e| e.to_string())?;
-    let mut pixels = volume::render(&config);
-    let digest = bake::digest(&config, &pixels);
-    pixels.extend_from_slice(digest.as_bytes());
-    cache::atomic_write(&path, &pixels).map_err(|e| e.to_string())?;
-    Ok(path)
-}
 
 pub(crate) static TEXTURE: KindDef = KindDef {
     name: "effect-texture",
@@ -80,13 +65,14 @@ impl Frames {
         };
         if matches!(frames.config.mode.as_str(), "smoke" | "fire" | "explosion") {
             let file = bake::path(id);
-            let path = match source_path::checked(root, &file) {
-                Ok(path) => path,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(frames),
-                Err(e) => return Err(format!("{file}: {e}")),
-            };
+            let path = source_path::checked(root, &file).map_err(|e| {
+                format!(
+                    "{file}: {} requires a baked texture: {e}",
+                    frames.config.mode
+                )
+            })?;
             let (pixels, digest) = read_bake(&path, &frames.config)
-                .map_err(|e| format!("{file}: {e}; rebake {id} or remove the bake"))?;
+                .map_err(|e| format!("{file}: {e}; restore the bake matching {id}"))?;
             frames.data = OnceLock::from(pixels);
             frames.baked = Some(digest);
         }
@@ -102,7 +88,6 @@ impl Frames {
                 &[
                     &config,
                     include_bytes!("effect_texture.rs"),
-                    include_bytes!("effect_texture/volume.rs"),
                     include_bytes!("../../../../og-core/src/noise.rs"),
                 ],
             );
@@ -110,7 +95,7 @@ impl Frames {
             if let Some((data, _)) = store.as_ref().and_then(|s| s.action(&key)) {
                 return data;
             }
-            let data = volume::render(&self.config);
+            let data = noise_frames(&self.config);
             if let Some(store) = store {
                 let _ = store.put_action(&key, &data, &[]);
             }
@@ -152,8 +137,45 @@ impl Frames {
     }
 }
 
-/// Bound all reads by the checked declaration, not the supplied file. An
-/// invalid bake must never silently fall through to expensive simulation.
+fn noise_frames(c: &Config) -> Vec<u8> {
+    let noise = Fbm {
+        seed: c.seed,
+        frequency: c.frequency,
+        kind: NoiseKind::Simplex,
+        octaves: 3,
+        lacunarity: 2.0,
+        gain: 0.5,
+    };
+    let mut out = Vec::with_capacity((c.size * c.size * c.frames * 8) as usize);
+    for frame in 0..c.frames {
+        let t = (frame + 1) as f32 * c.steps as f32 * c.dt * c.turbulence;
+        for y in 0..c.size {
+            let py = 1.0 - y as f32 / (c.size - 1) as f32;
+            for x in 0..c.size {
+                let px = x as f32 / (c.size - 1) as f32;
+                let rgb = match c.mode.as_str() {
+                    "curl" => noise.curl3(px, py, t).map(|v| 0.5 + 0.5 * v / c.range),
+                    "worley" => {
+                        [og_core::noise::worley3(
+                            c.seed,
+                            px * c.frequency,
+                            py * c.frequency,
+                            t * c.frequency,
+                        )
+                        .f1 / c.range; 3]
+                    }
+                    "noise" => [0.5 + 0.5 * noise.at(px, py, t, false) / c.range; 3],
+                    _ => unreachable!("non-noise frames require a bake"),
+                };
+                let bytes = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                out.extend_from_slice(&[bytes[0], bytes[1], bytes[2], 255, 0, 0, 0, 255]);
+            }
+        }
+    }
+    out
+}
+
+/// Bound all reads by the checked declaration, not the supplied file.
 fn read_bake(path: &Path, c: &Config) -> Result<(Vec<u8>, blake3::Hash), String> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -217,7 +239,6 @@ fn plan<'a>(
                 include_bytes!("effect_texture.rs"),
                 include_bytes!("effect_texture/bake.rs"),
                 frames.baked.as_ref().map_or(&[], |h| h.as_bytes()),
-                include_bytes!("effect_texture/volume.rs"),
                 include_bytes!("../../../../og-core/src/noise.rs"),
             ],
         );

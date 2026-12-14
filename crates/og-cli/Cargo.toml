@@ -35,11 +35,6 @@ name = "og-rig2d"
 path = "src/bin/og-rig2d.rs"
 required-features = ["offline-art"]
 
-[[bin]]
-name = "og-flipbook"
-path = "src/bin/og-flipbook.rs"
-required-features = ["offline-art"]
-
 [dependencies]
 og-anim = { path = "../og-anim" }
 og-api = { path = "../og-api" }
