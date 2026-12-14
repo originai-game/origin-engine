@@ -272,7 +272,7 @@ test("live names are unique, release the old name and survive deferred renames a
   }
 });
 
-type Round = { host: string; save: string; hash: string; restored?: { ok: boolean; hash: string; tick: number } };
+type Round = { host: string; save: string; hash: string; next: string[]; restored?: { ok: boolean; hash: string; tick: number } };
 
 function round(host: string, ...args: string[]): Round {
   const r = Bun.spawnSync(["bun", "tests/support/save-round.ts", "--host", host, ...args], { cwd: pkg });
@@ -281,7 +281,7 @@ function round(host: string, ...args: string[]): Round {
   return JSON.parse(out.trim().split("\n").pop()!) as Round;
 }
 
-test.skipIf(STALE_WASM)("one world saves to the same text on both hosts, publish included, and each host's save restores on the other to the saved hash", () => {
+test.skipIf(STALE_WASM)("one world saves to the same text on both hosts, publish included, and continues identically after a cross-host restore", () => {
   const node = round("node");
   const web = round("web");
   expect(web.save).toBe(node.save);
@@ -297,7 +297,10 @@ test.skipIf(STALE_WASM)("one world saves to the same text on both hosts, publish
     expect(back.restored?.ok).toBeTrue();
     expect(back.restored?.tick).toBe(30);
     // The publish build has no world dump to hash.
-    if (to !== "publish") expect(back.restored?.hash).toBe(node.hash);
+    if (to !== "publish") {
+      expect(back.restored?.hash).toBe(from.hash);
+      expect(back.next).toEqual(from.next);
+    }
   }
 });
 

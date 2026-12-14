@@ -2,7 +2,8 @@
 // addon; web: the wasm module outside a browser; publish: the publish wasm).
 // Runs a small game 30 ticks and prints its save and hash; with --restore
 // <file>, first runs it 7 ticks the other way (another seed), then restores
-// the save in the file and prints the restored world's hash and tick.
+// the save in the file and prints the restored world's hash and tick. Both
+// paths also report the next 30 ticks' hashes (publish has no world hash).
 //
 //   bun tests/support/save-round.ts --host node|web|publish [--restore <file>]
 
@@ -51,14 +52,23 @@ const created = createEngine(
 if (!created.ok) throw new Error(created.reason);
 const engine = created.value;
 const hash = () => (host === "publish" ? "" : engine.hash());
+function continuation() {
+  if (host === "publish") return [];
+  return Array.from({ length: 30 }, () => {
+    const step = engine.advance(1);
+    if (!step.ok) throw new Error(step.reason);
+    return engine.hash();
+  });
+}
 
 if (restore) {
   engine.advance(7);
   const r = engine.world.restore(readFileSync(restore, "utf8"));
-  console.log(JSON.stringify({ host, save: "", hash: "", restored: { ok: r.ok, reason: r.ok ? "" : r.reason, hash: hash(), tick: engine.world.tick } }));
+  const restored = { ok: r.ok, reason: r.ok ? "" : r.reason, hash: hash(), tick: engine.world.tick };
+  console.log(JSON.stringify({ host, save: "", hash: "", restored, next: r.ok ? continuation() : [] }));
 } else {
   engine.advance(30);
   const s = engine.world.snapshot();
   if (!s.ok) throw new Error(s.reason);
-  console.log(JSON.stringify({ host, save: s.value, hash: hash() }));
+  console.log(JSON.stringify({ host, save: s.value, hash: hash(), next: continuation() }));
 }
