@@ -105,10 +105,10 @@ impl Renderer {
     /// Sets the CPU pass clock and whether to collect GPU pass timestamps.
     pub fn set_pass_clock(&mut self, clock: Option<fn() -> f64>, gpu: bool) {
         self.clock = clock;
-        if clock.is_none() {
-            self.pass_ms.clear();
-            self.stage_ms.clear();
-        }
+        // The host arms the clock before each attempt. A pending browser
+        // readback can skip the renderer altogether, leaving no new timings.
+        self.pass_ms.clear();
+        self.stage_ms.clear();
         if clock.is_none() || !gpu {
             self.gpu_timer = None;
         } else if self.gpu_timer.is_none() && self.info.caps.contains(Caps::TIMESTAMPS) {

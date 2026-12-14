@@ -581,6 +581,9 @@ impl RenderBackend for WindowBackend {
     fn pass_timings(&self) -> Vec<og_render::PassTiming> {
         self.renderer.pass_timings().to_vec()
     }
+    fn stage_timings(&self) -> &[og_render::PassTiming] {
+        self.renderer.stage_timings()
+    }
     fn gpu_timings(&mut self, wait: bool) -> Vec<og_render::GpuFrame> {
         self.renderer.gpu_timings(wait)
     }

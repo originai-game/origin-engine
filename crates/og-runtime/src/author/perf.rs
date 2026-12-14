@@ -294,7 +294,7 @@ pub(crate) fn after_tick(engine: u32, world: &World) {
 /// The frame's render stages (og-render's frame stages), into its row:
 /// the wait for the GPU, the sync, the encode and the submit by name; the
 /// rest is the build.
-pub(crate) fn stages(engine: u32, backend: &dyn crate::present::extract::RenderBackend) {
+pub(crate) fn stages(engine: u32, stages: &[og_render::PassTiming]) {
     if !on() {
         return;
     }
@@ -304,16 +304,16 @@ pub(crate) fn stages(engine: u32, backend: &dyn crate::present::extract::RenderB
             return;
         };
         let row = &mut pf.open;
-        backend.each_stage(&mut |name, ms| {
-            let line = match name {
+        for stage in stages {
+            let line = match stage.name.as_str() {
                 "wait for frame N-2" => WAIT,
                 "sync" => SYNC,
                 "graph encode" => ENCODE,
                 "submit" => SUBMIT,
                 _ => BUILD,
             };
-            row.cpu[line] += ms as f32;
-        });
+            row.cpu[line] += stage.ms as f32;
+        }
     });
 }
 

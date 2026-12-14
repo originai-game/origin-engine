@@ -38,6 +38,8 @@ const RENDER: u32 = 2;
 const LOAD: u32 = 3;
 const GPU: u32 = 5;
 const TEXTURES: u32 = 6;
+// The web host uses 7 for the engine Worker.
+const STAGES: u32 = 8;
 /// The first of the threads the GPU's passes in flight go on, as many as
 /// overlap at once (past the cook's threads, og-cli's `trace.rs`).
 const GPU_LANE: u32 = 96;
@@ -181,6 +183,31 @@ pub(crate) fn after_tick(engine: u32, world: &World) {
                     ENGINE,
                     start,
                     ms,
+                    json!({ "tick": tick }),
+                ));
+            }
+        }
+    });
+}
+
+/// CPU work around graph encoding, on a separate track from the passes
+/// so a submission wait is never attributed to the last encoded pass.
+pub(crate) fn stages(engine: u32, tick: u64, stages: &[og_render::PassTiming]) {
+    if stages.is_empty() || !on() {
+        return;
+    }
+    TRACES.with(|t| {
+        if let Some(tr) = t.borrow_mut().get_mut(&engine) {
+            if tr.named.insert(STAGES) {
+                tr.events.extend(thread_named(STAGES, "render stages"));
+            }
+            for s in stages {
+                tr.events.push(span(
+                    &s.name,
+                    "stage",
+                    STAGES,
+                    s.start,
+                    s.ms,
                     json!({ "tick": tick }),
                 ));
             }

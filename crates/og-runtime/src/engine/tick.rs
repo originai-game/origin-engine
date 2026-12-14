@@ -648,7 +648,9 @@ fn render(
             if !frame.compiling_ahead {
                 rs.scene.objects.prepare.clear();
             }
-            crate::author::perf::stages(eng.id, &**b);
+            let stages = b.stage_timings();
+            crate::author::perf::stages(eng.id, stages);
+            super::trace::stages(eng.id, tick, stages);
             // The fades held for pipelines this frame made ahead.
             rs.reveal.drawn(frame.compiling_ahead);
             crate::author::perf::held(eng.id, frame.compiling_ahead, rs.reveal.held());
