@@ -31,6 +31,9 @@ struct CanvasBackend {
     canvas: Option<web_sys::OffscreenCanvas>,
     /// Devices lost and the renderer made again on a new one.
     losses: u32,
+    /// An acquired WebGPU surface can appear on the page even if the
+    /// Worker refuses the frame. Warm the replacement offscreen first.
+    warming_surface: bool,
     /// Owned by this backend so a late result cannot reach another engine.
     recovering: Option<Recovery>,
     /// While the device is lost: when the loss was found and when the
@@ -103,6 +106,7 @@ impl CanvasBackend {
             // presentation. Keep the episode's deadline until it survives.
             self.lost_at = self.lost_at.map(|(since, _)| (since, now + RETRY_MS));
             self.losses += 1;
+            self.warming_surface = self.canvas.is_some() && self.readback.is_none();
             self.kept = None;
             if let Some(readback) = &mut self.readback {
                 readback.pending = None;
@@ -238,6 +242,10 @@ impl RenderBackend for CanvasBackend {
                     }
                 };
                 if let Some(image) = image {
+                    if !*complete && !readback.shown {
+                        readback.pending = None;
+                        return Ok(());
+                    }
                     let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
                         wasm_bindgen::Clamped(&image.pixels),
                         image.width,
@@ -259,7 +267,7 @@ impl RenderBackend for CanvasBackend {
                 return Ok(());
             }
         }
-        let target = if self.readback.is_some() || self.canvas.is_none() {
+        let target = if self.warming_surface || self.readback.is_some() || self.canvas.is_none() {
             RenderTarget::Offscreen
         } else {
             RenderTarget::Surface
@@ -276,6 +284,10 @@ impl RenderBackend for CanvasBackend {
         }
         // A pipeline or upload warmup did not produce an image to read back.
         if self.renderer.history().0 == previous {
+            return Ok(());
+        }
+        if self.warming_surface {
+            self.warming_surface = og_render::frame_skipped() != 0;
             return Ok(());
         }
         self.drawn += 1;
@@ -655,6 +667,7 @@ async fn attach(
             stats: Default::default(),
             canvas: canvas_kept,
             losses: 0,
+            warming_surface: false,
             recovering: None,
             lost_at: None,
         })),
