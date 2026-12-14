@@ -34,6 +34,8 @@ struct CanvasBackend {
     /// An acquired WebGPU surface can appear on the page even if the
     /// Worker refuses the frame. Warm the replacement offscreen first.
     warming_surface: bool,
+    /// The last visible cover went away before the world finished warming.
+    waiting_for_scene: bool,
     /// Owned by this backend so a late result cannot reach another engine.
     recovering: Option<Recovery>,
     /// While the device is lost: when the loss was found and when the
@@ -64,12 +66,33 @@ pub(super) fn present_pending() -> bool {
 
 struct ReadbackCanvas {
     context: web_sys::OffscreenCanvasRenderingContext2d,
+    // ImageData rejects views of the lanes build's shared Wasm memory.
+    #[cfg(target_feature = "atomics")]
+    pixels: js_sys::Uint8ClampedArray,
     pending: Option<(og_render::CaptureRequest, bool)>,
     failed: Option<String>,
     shown: bool,
 }
 
 impl CanvasBackend {
+    fn present_cover(&mut self, scene: &RenderScene) -> Result<bool, String> {
+        match self.renderer.render_cover(scene) {
+            Ok(None) => return Ok(false),
+            Ok(Some(stats)) => {
+                self.stats = stats;
+                if og_render::frame_skipped() == 0 {
+                    self.drawn += 1;
+                    PRESENT_PENDING.with(|p| p.set(false));
+                }
+            }
+            Err(
+                og_render::RenderError::DeviceLost(_) | og_render::RenderError::SurfaceOccluded,
+            ) => (),
+            Err(e) => return Err(e.to_string()),
+        }
+        Ok(true)
+    }
+
     /// Recovery from a lost device (iOS Safari after the page was in
     /// the background or under memory pressure, a GPU reset, the test
     /// hook): true while there is no device to draw on. The first frame
@@ -188,6 +211,10 @@ struct Pending {
 const MAX_CAPTURES: usize = 4;
 
 impl RenderBackend for CanvasBackend {
+    fn waiting_for_scene(&self) -> bool {
+        self.waiting_for_scene
+    }
+
     fn tier(&self) -> String {
         self.tier.clone()
     }
@@ -246,12 +273,26 @@ impl RenderBackend for CanvasBackend {
                         readback.pending = None;
                         return Ok(());
                     }
+                    #[cfg(target_feature = "atomics")]
+                    let data = {
+                        let len = image.pixels.len() as u32;
+                        if readback.pixels.length() != len {
+                            readback.pixels = js_sys::Uint8ClampedArray::new_with_length(len);
+                        }
+                        readback.pixels.copy_from(&image.pixels);
+                        web_sys::ImageData::new_with_js_u8_clamped_array_and_sh(
+                            &readback.pixels,
+                            image.width,
+                            image.height,
+                        )
+                    };
+                    #[cfg(not(target_feature = "atomics"))]
                     let data = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
                         wasm_bindgen::Clamped(&image.pixels),
                         image.width,
                         image.height,
-                    )
-                    .map_err(|e| format!("canvas image: {e:?}"))?;
+                    );
+                    let data = data.map_err(|e| format!("canvas image: {e:?}"))?;
                     readback
                         .context
                         .put_image_data(&data, 0.0, 0.0)
@@ -266,6 +307,14 @@ impl RenderBackend for CanvasBackend {
             if readback.pending.is_some() {
                 return Ok(());
             }
+        }
+        if self.drawn == 0
+            && self.canvas.is_some()
+            && self.readback.is_none()
+            && self.present_cover(scene)?
+        {
+            self.warming_surface = true;
+            return Ok(());
         }
         let target = if self.warming_surface || self.readback.is_some() || self.canvas.is_none() {
             RenderTarget::Offscreen
@@ -282,14 +331,19 @@ impl RenderBackend for CanvasBackend {
             | Err(og_render::RenderError::SurfaceOccluded) => return Ok(()),
             Err(e) => return Err(e.to_string()),
         }
+        if self.warming_surface {
+            self.warming_surface =
+                self.renderer.history().0 == previous || og_render::frame_skipped() != 0;
+            if self.drawn != 0 && self.losses == 0 {
+                self.waiting_for_scene = !self.present_cover(scene)?;
+            }
+            return Ok(());
+        }
         // A pipeline or upload warmup did not produce an image to read back.
         if self.renderer.history().0 == previous {
             return Ok(());
         }
-        if self.warming_surface {
-            self.warming_surface = og_render::frame_skipped() != 0;
-            return Ok(());
-        }
+        self.waiting_for_scene = false;
         self.drawn += 1;
         if let Some(readback) = &mut self.readback {
             // Bound incomplete warmup frames too: otherwise the software
@@ -625,6 +679,8 @@ async fn attach(
                 None,
                 Some(ReadbackCanvas {
                     context,
+                    #[cfg(target_feature = "atomics")]
+                    pixels: js_sys::Uint8ClampedArray::new_with_length(0),
                     pending: None,
                     failed: None,
                     shown: false,
@@ -668,6 +724,7 @@ async fn attach(
             canvas: canvas_kept,
             losses: 0,
             warming_surface: false,
+            waiting_for_scene: false,
             recovering: None,
             lost_at: None,
         })),

@@ -151,7 +151,7 @@ pub(crate) fn plan<'a>(
     views: impl IntoIterator<Item = (&'a [u32], bool)>,
     slot: impl Fn(usize) -> Option<(u32, u32)>,
     cone: impl Fn(&Batch) -> bool,
-    soft: impl Fn(&Batch) -> bool,
+    mut soft: impl FnMut(&Batch) -> bool,
 ) -> Plan {
     let mut rows = Vec::new();
     let mut draws = Vec::new();

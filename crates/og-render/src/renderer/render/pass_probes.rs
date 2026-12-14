@@ -287,7 +287,7 @@ impl Renderer {
                         cached.map_or(list, |_| &bg.moving),
                         &probe_skinned[k],
                         &frustum,
-                        Some(&scattered),
+                        Some((&scattered, scatter::ScatterView::Probe(d))),
                     );
                 } else if let Some(b) = cached {
                     if refresh {
@@ -450,7 +450,7 @@ impl Renderer {
                         |m| ctx.scatter_mesh(m),
                         scattered,
                         Some(fx_group),
-                        false,
+                        scatter::ScatterView::Probe(d),
                         false,
                         None,
                         crowd_card::CardSource::Cpu,

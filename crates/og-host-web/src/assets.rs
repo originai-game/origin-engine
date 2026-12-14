@@ -108,6 +108,8 @@ pub(crate) fn texture(
     }
     if let Some(mut t) = TEXTURES.with(|t| t.borrow().get(&key).cloned()) {
         if let og_render::TextureSource::Encoded(ref mut u) = t {
+            u.opaque =
+                texture.meta.kind == og_bundle::format::kind::COLOR && texture.meta.has_alpha == 0;
             u.mean_linear_rgb = Some([
                 texture.meta.mean_r,
                 texture.meta.mean_g,
@@ -402,6 +404,7 @@ pub fn og_web_put_texture_encoded(
                 && !format.two_channel(),
         },
         levels: split,
+        opaque: false,
         mean_linear_rgb: None,
     };
     if let Err(e) = upload.desc.validate(&upload.levels) {

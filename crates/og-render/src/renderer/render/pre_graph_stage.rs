@@ -13,6 +13,7 @@ pub(super) struct PreGraphInputs<'a> {
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
     pub view_frustum: &'a Frustum,
+    pub cascades: &'a [crate::Cascade],
     pub crowd_frame: &'a crate::crowd::CrowdFrame,
     pub crowd_previous: Option<u32>,
     pub vis: &'a FrameVisibility,
@@ -61,6 +62,7 @@ impl Renderer {
             camera,
             cam,
             view_frustum,
+            cascades,
             crowd_frame,
             crowd_previous,
             vis,
@@ -242,6 +244,7 @@ impl Renderer {
                         &scatter_cull::CullView {
                             view_proj: cam.jittered_view_proj,
                             planes: view_frustum.planes(),
+                            cascades,
                             camera: camera.position,
                             wind: (
                                 crate::foliage::foliage_winds(
@@ -249,8 +252,7 @@ impl Renderer {
                                     self.history.previous_wind,
                                     self.world.wind_field.grids(),
                                 )
-                                .1[0]
-                                    .field,
+                                .1,
                                 &self.world.wind_field.lean_view,
                             ),
                             trample: (self.world.trample.grid(), &self.world.trample.view),

@@ -96,7 +96,7 @@ pub(crate) struct Aerial {
     apply_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     module: Option<wgpu::ShaderModule>,
-    fill: Option<wgpu::ComputePipeline>,
+    fill: Option<crate::deferred::Deferred<wgpu::ComputePipeline>>,
     /// The apply pipeline (plain and reactive-attached twin) and the base sample
     /// count it is made for.
     apply: Option<(u32, wgpu::RenderPipeline, Option<wgpu::RenderPipeline>)>,
@@ -203,8 +203,39 @@ impl Aerial {
             .map_or(0, |v| crate::gpu::texture::view_bytes(&v.view))
     }
 
-    /// Makes the module, the pipelines (the apply's for `samples`, the main
-    /// pass's before its reactive part) and the volume of `quality`'s
+    pub(crate) fn fill_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+    ) -> &crate::deferred::Deferred<wgpu::ComputePipeline> {
+        let module = self.module.get_or_insert_with(|| {
+            crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("aerial volume"),
+                    source: wgpu::ShaderSource::Wgsl(source().into()),
+                },
+            )
+        });
+        self.fill.get_or_insert_with(|| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("aerial fill"),
+                bind_group_layouts: &[Some(&self.fill_frame_layout), Some(&self.fill_layout)],
+                immediate_size: 0,
+            });
+            crate::deferred::Deferred::from_compute_desc(
+                device,
+                crate::deferred::OwnedComputePipelineDesc {
+                    label: "aerial fill".into(),
+                    layout: Some(layout),
+                    module: module.clone(),
+                    entry_point: "fill".into(),
+                    overrides: Vec::new(),
+                },
+            )
+        })
+    }
+
+    /// Makes the apply pipelines for `samples` and the volume of `quality`'s
     /// slices, filled from the main camera's frame uniform `frame` under the
     /// clouds' shadow `cloud_shadow`.
     pub(crate) fn prepare(
@@ -215,33 +246,8 @@ impl Aerial {
         quality: &RenderQuality,
         samples: u32,
     ) {
-        let module = self.module.get_or_insert_with(|| {
-            crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("aerial volume"),
-                    source: wgpu::ShaderSource::Wgsl(source().into()),
-                },
-            )
-        });
-        if self.fill.is_none() {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("aerial fill"),
-                bind_group_layouts: &[Some(&self.fill_frame_layout), Some(&self.fill_layout)],
-                immediate_size: 0,
-            });
-            self.fill = Some(crate::traffic::create_compute_pipeline(
-                device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some("aerial fill"),
-                    layout: Some(&layout),
-                    module,
-                    entry_point: Some("fill"),
-                    compilation_options: Default::default(),
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            ));
-        }
+        crate::deferred::Start::start(self.fill_pipeline(device));
+        let module = self.module.as_ref().expect("made with fill");
         let want_marked = samples & crate::post::reactive::MARKED != 0;
         let base_samples = samples & !crate::post::reactive::MARKED;
         let need_rebuild = match &self.apply {
@@ -324,7 +330,7 @@ impl Aerial {
             label: Some("aerial fill"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(fill);
+        pass.set_pipeline(fill.wait());
         pass.set_bind_group(0, frame_group, &[]);
         pass.set_bind_group(1, &v.fill_group, &[]);
         pass.dispatch_workgroups(

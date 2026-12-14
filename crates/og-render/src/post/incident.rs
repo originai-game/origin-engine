@@ -37,7 +37,7 @@ pub(crate) fn weight(scene: &crate::RenderScene) -> f32 {
 /// renderer's frame layout).
 pub(crate) struct IncidentMeter {
     pub view: wgpu::TextureView,
-    pipelines: [OnceCell<wgpu::RenderPipeline>; 3],
+    pipelines: [OnceCell<crate::deferred::Deferred<wgpu::RenderPipeline>>; 3],
     surfaces: [wgpu::BindGroupLayout; 2],
     groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 3],
 }
@@ -78,6 +78,42 @@ impl IncidentMeter {
         }
     }
 
+    pub(crate) fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        frame_layout: &wgpu::BindGroupLayout,
+        hardware: bool,
+        msaa: bool,
+    ) -> &crate::deferred::Deferred<wgpu::RenderPipeline> {
+        let layout = &self.surfaces[usize::from(msaa)];
+        let kind = usize::from(hardware) + usize::from(msaa);
+        self.pipelines[kind].get_or_init(|| {
+            let module = crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("incident meter"),
+                    source: wgpu::ShaderSource::Wgsl(source(hardware, msaa).into()),
+                },
+            );
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("incident meter"),
+                bind_group_layouts: &[Some(frame_layout), Some(layout)],
+                immediate_size: 0,
+            });
+            let mut desc = super::fullscreen_pipeline_desc(
+                "incident meter",
+                &module,
+                "fs_incident",
+                &layout,
+                super::INCIDENT_FORMAT,
+                None,
+                &[],
+            );
+            desc.vertex_entry = "vs_incident".into();
+            crate::deferred::Deferred::from_render_desc(device, desc)
+        })
+    }
+
     /// Meters the prepass surfaces under the lit pass's lights and shadows.
     pub fn encode(
         &self,
@@ -91,44 +127,7 @@ impl IncidentMeter {
         let msaa = surfaces[0].texture().sample_count() > 1;
         let layout = &self.surfaces[usize::from(msaa)];
         let kind = usize::from(hardware) + usize::from(msaa);
-        let pipeline = self.pipelines[kind].get_or_init(|| {
-            let module = crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("incident meter"),
-                    source: wgpu::ShaderSource::Wgsl(source(hardware, msaa).into()),
-                },
-            );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("incident meter"),
-                bind_group_layouts: &[Some(frame_layout), Some(layout)],
-                immediate_size: 0,
-            });
-            crate::traffic::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("incident meter"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs_incident"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some("fs_incident"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(super::INCIDENT_FORMAT.into())],
-                    }),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
-        });
+        let pipeline = self.pipeline(device, frame_layout, hardware, msaa).wait();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("incident meter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

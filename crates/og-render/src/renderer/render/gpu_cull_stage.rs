@@ -7,6 +7,7 @@ use super::*;
 pub(super) struct GpuCullInputs<'a> {
     pub scene: &'a RenderScene,
     pub batches: &'a [Batch],
+    pub ahead: &'a [Batch],
     pub transforms: &'a [instances::GpuTransform],
     pub origins: &'a [u32],
     pub sorted: u32,
@@ -32,6 +33,7 @@ impl Renderer {
         GpuCullInputs {
             scene,
             batches,
+            ahead,
             transforms,
             origins,
             sorted,
@@ -189,13 +191,32 @@ impl Renderer {
                 // No visibility buffer in a lean frame (`Visibility::lean`).
                 |b| !lean && materials[b.material].occluder,
             ));
-            if !m.frame.is_empty() {
+            // A reveal can be the first cutout on an otherwise opaque mesh.
+            // Native compiles both ends in the background. Web shares the
+            // discard variant and gates presentation on pending requests.
+            let clustered: Vec<_> = if cfg!(target_arch = "wasm32") {
+                Vec::new()
+            } else {
+                ahead
+                    .iter()
+                    .filter(|b| {
+                        meshlet_gpu::takes(
+                            scene,
+                            b,
+                            m.clustered(b.mesh),
+                            self.lights.lightmaps.group(b.mesh).is_some(),
+                        ) && !materials[b.material].wire_only
+                    })
+                    .collect()
+            };
+            if !m.frame.is_empty() || !clustered.is_empty() {
                 m.ensure_pipelines(
                     &self.device,
                     [&self.frame_layout, &self.material_layout, &self.fx_layout],
                     planar_slot(self.info.planar_reflections),
                     self.info.without.features(),
                     batches,
+                    &clustered,
                     prepass,
                     self.samples,
                     self.frame_features,
@@ -204,6 +225,7 @@ impl Renderer {
                     &self.device,
                     (&self.shadow_bind_layout, &self.material_layout),
                     batches,
+                    &clustered,
                 );
             }
         }

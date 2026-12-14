@@ -188,6 +188,7 @@ mod tests {
                 normal_ra,
             },
             levels: vec![vec![0u8; bytes]],
+            opaque: false,
             mean_linear_rgb: None,
         })
     }

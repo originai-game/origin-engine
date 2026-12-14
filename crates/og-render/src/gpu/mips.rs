@@ -97,9 +97,11 @@ impl MipGenerator {
             sampler,
             pipelines: HashMap::new(),
         };
-        for format in UPLOAD_FORMATS {
-            mips.prepare(device, format);
-            crate::deferred::Start::start(&mips.pipelines[&format]);
+        if !cfg!(target_arch = "wasm32") {
+            for format in UPLOAD_FORMATS {
+                mips.prepare(device, format);
+                crate::deferred::Start::start(&mips.pipelines[&format]);
+            }
         }
         mips
     }

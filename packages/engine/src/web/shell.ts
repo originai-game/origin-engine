@@ -96,8 +96,8 @@ export interface ShellOptions {
   /** The first frame was rendered. */
   readonly onFirstFrame?: () => void;
   /**
-   * Streamed footage holds the clock (`true`: a playing video player with `wait` waits for its frame, so
-   * no tick runs and the sound stops with it) or lets it go (`false`). Show a loading sign after a moment.
+   * The clock pauses (`true`) while a video waits for its frame or a menu or timeline
+   * reveals a scene that is still loading. Hide any loading sign when play resumes (`false`).
    */
   readonly onBuffering?: (on: boolean) => void;
   /** Without autoplay, take one tick before the first frame (the first screen behind a play gate). */

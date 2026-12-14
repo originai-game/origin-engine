@@ -67,7 +67,7 @@ impl GrassRenderer {
         fx: Option<&wgpu::BindGroup>,
         reach: f32,
     ) -> u32 {
-        let Some(pipelines) = self.pipelines.as_ref().and_then(|p| p.get()) else {
+        let Some(pipeline) = self.pipelines.as_ref().and_then(|p| p[kind as usize].get()) else {
             return 0;
         };
         let mut draws = 0;
@@ -76,7 +76,7 @@ impl GrassRenderer {
                 continue;
             }
             let f = &self.fields[field.slot];
-            pass.set_pipeline(&pipelines[kind as usize]);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &f.draw_group, &[]);
             if kind != GrassPass::Shadow
                 && let Some(fx) = fx

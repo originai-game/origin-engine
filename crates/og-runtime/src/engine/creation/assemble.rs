@@ -613,6 +613,16 @@ pub(crate) fn assemble(
                 push_unique(&mut writes, name);
             }
         }
+        // A water query needs the same seabed as buoyancy, without adding
+        // Terrain to the game's entity query.
+        if reads
+            .iter()
+            .chain(&writes)
+            .any(|n| matches!(n.as_str(), "og.Sea" | "og.TerrainWater"))
+            && !writes.iter().any(|n| n == "og.Terrain")
+        {
+            push_unique(&mut reads, "og.Terrain");
+        }
         let desc = SystemDesc {
             name: s.name.clone(),
             reads: reads.clone(),

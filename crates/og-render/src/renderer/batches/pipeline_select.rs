@@ -109,7 +109,13 @@ impl Renderer {
     /// ([`RenderInfo::shadowed_lights`]), its local layers', since any light
     /// may start casting on a later frame (shadow_target.rs).
     pub(crate) fn ensure_pipelines(&mut self, batches: &[Batch], skinned: &[Batch], prepass: bool) {
-        self.ensure_pipelines_now(batches, skinned, prepass);
+        // Meshlet cameras often never use the ordinary lit and depth slots.
+        // On the web, let the actual pass request those via Variants::get:
+        // even an unused async request holds the first-frame gate open.
+        let eager = !cfg!(target_arch = "wasm32")
+            || self.visibility.meshlet.is_none()
+            || crate::deferred::waits();
+        self.ensure_pipelines_now(batches, skinned, prepass, eager);
     }
 
     /// Starts the pipelines of `ahead` (the batches of instances not drawn
@@ -120,7 +126,7 @@ impl Renderer {
     pub(crate) fn ensure_ahead(&mut self, ahead: &[Batch], prepass: bool) {
         self.instances.ahead = !ahead.is_empty();
         if !ahead.is_empty() {
-            self.ensure_pipelines_now(ahead, &[], prepass);
+            self.ensure_pipelines_now(ahead, &[], prepass, true);
         }
     }
 
@@ -205,7 +211,7 @@ impl Renderer {
                 (modes.iter()).any(|&m| !self.oit.pipelines.contains_key(&(source, m, samples)))
             });
             if lit {
-                self.ensure_pipelines_now(std::slice::from_ref(b), &[], true);
+                self.ensure_pipelines_now(std::slice::from_ref(b), &[], true, true);
             }
             if let Some(m) = blended {
                 self.ensure_oit_pipelines(m, std::slice::from_ref(b), &[], &[], &[], &[], &[]);
@@ -221,7 +227,7 @@ impl Renderer {
                     .pipeline_jobs(&[], std::slice::from_ref(b), true)
                     .is_empty()
                 {
-                    self.ensure_pipelines_now(&[], std::slice::from_ref(b), true);
+                    self.ensure_pipelines_now(&[], std::slice::from_ref(b), true, true);
                     made = true;
                     break;
                 }
@@ -231,13 +237,20 @@ impl Renderer {
         made
     }
 
-    fn ensure_pipelines_now(&mut self, batches: &[Batch], skinned: &[Batch], prepass: bool) {
+    fn ensure_pipelines_now(
+        &mut self,
+        batches: &[Batch],
+        skinned: &[Batch],
+        prepass: bool,
+        eager: bool,
+    ) {
         let (features, declared) = (self.frame_features, self.lit.pbr_shader.declared);
         for (slot, work) in self.pipeline_jobs(batches, skinned, prepass) {
             let job = match work {
                 Work::Once(job) => job,
                 Work::Variants(job) => {
-                    let v = variants(&self.device, declared, features, job);
+                    let start = eager || matches!(slot, Slot::Lean(_) | Slot::LeanPrepass(_));
+                    let v = variants(&self.device, declared, start.then_some(features), job);
                     match slot {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),
                         Slot::LeanPrepass(k) => self.prepass.lean_prepass_pipelines.insert(k, v),

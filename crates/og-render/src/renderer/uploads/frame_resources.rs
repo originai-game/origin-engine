@@ -283,7 +283,7 @@ impl Renderer {
         // The bake's pipelines may not be ready: the frame groups are made
         // over the cubes as they are, and a later frame bakes them
         // (gpu/deferred.rs).
-        let baking = dirty && self.lights.ibl.ready();
+        let baking = dirty && self.lights.ibl.ready(map.is_some());
         let view = |i: usize| {
             &self.cache.environment_maps[i]
                 .as_ref()

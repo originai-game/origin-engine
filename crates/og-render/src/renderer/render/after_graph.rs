@@ -9,6 +9,108 @@
 
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+impl Renderer {
+    /// Present an opaque UI on a composited surface without advancing any
+    /// world histories. None leaves presentation to the normal frame graph.
+    pub fn render_cover(&mut self, scene: &RenderScene) -> Result<Option<FrameStats>, RenderError> {
+        let size = (self.out_width, self.out_height);
+        if self.display.is_none()
+            || !scene.frame.display
+            || scene.frame.prepare_scripted
+            || self.keep_frame
+            || self.capturing
+            || scene.ui.overlay.is_some()
+            || scene.look.color_filter.is_some()
+            || COVERED.load(std::sync::atomic::Ordering::Relaxed)
+            || !ui::paint::PaintRenderer::covers_output(&scene.ui.paint, size, |t| {
+                scene.contains_texture(t)
+                    && !scene.texture_drawn_on_gpu(t)
+                    && scene.texture_upload(t).is_some_and(|u| u.opaque)
+            })
+        {
+            return Ok(None);
+        }
+        if let Some(stale) = scene.stale_handle() {
+            return Err(RenderError::InvalidHandle(stale));
+        }
+        let _policy = crate::deferred::FramePolicy::open(false);
+        self.paint.start_paint();
+        self.sync(scene)?;
+        self.upload_paint(scene, &RenderTarget::Surface);
+        let mut stats = FrameStats::default();
+        if !self.paint.drawn() {
+            return Ok(None);
+        }
+        for run in &self.paint.runs {
+            if let ui::paint::PaintBind::Texture(t) = run.bind {
+                if scene.texture_drawn_on_gpu(t) {
+                    return Ok(None);
+                }
+                if !self.texture_uploaded(scene, t) {
+                    crate::deferred::skip();
+                    return Ok(Some(stats));
+                }
+            }
+        }
+        let mut encoder = Encoder::untimed(self.device.create_command_encoder(&Default::default()));
+        let output = &self.persistent.offscreen_view;
+        crate::post::fullscreen_pass(
+            &mut encoder,
+            "cover",
+            output,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            None,
+            &self.sprite.white_sprite_group,
+        );
+        let _skip = crate::deferred::Skipping::open();
+        OverlayPass::draw(
+            self,
+            &OverlayPlan {
+                scene,
+                cam: &frame::camera_frame(
+                    &scene.frame.camera,
+                    size.0 as f32 / size.1 as f32,
+                    Vec2::ZERO,
+                ),
+                overlay_frame: None,
+                line_frame: &Default::default(),
+                color_filter: None,
+                to: FinishedFrame {
+                    routed: false,
+                    overlay_view: None,
+                    paint_view: None,
+                    output,
+                    output_texture: Some(&self.persistent.offscreen),
+                },
+            },
+            &mut encoder,
+            &mut stats,
+        );
+        // Chrome may display even an acquired but unsubmitted surface. Keep
+        // intermediate group work offscreen until every draw is available.
+        if crate::deferred::skipped_now() == 0 {
+            let (surface, destination, _) = self
+                .acquire_surface_frame(&RenderTarget::Surface, false)?
+                .unwrap();
+            self.display.as_ref().unwrap().encode(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                (&self.persistent.offscreen_view, &destination),
+                scene.look.range_limit,
+            );
+            stats.draw_calls += 1;
+            self.queue.submit([encoder.finish()]);
+            self.queue.present(surface);
+        } else {
+            self.queue.submit([encoder.finish()]);
+        }
+        self.track_submission();
+        Ok(Some(stats))
+    }
+}
+
 /// Where the frame's passes after the graph draw: the output, or a view of
 /// it in its other encoding, and whether the frame goes through the glass
 /// source on its way.
@@ -149,8 +251,17 @@ impl Pass for OverlayPass {
     /// and copies the source to the output at the end; otherwise the
     /// source is copied first and the overlay draws into the output.
     fn encode<'f>(_: &(), plan: &OverlayPlan<'f>, _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
-        let r = cx.ctx.r;
-        let (encoder, stats) = (&mut *cx.encoder, &mut *cx.stats);
+        Self::draw(cx.ctx.r, plan, cx.encoder, cx.stats);
+    }
+}
+
+impl OverlayPass {
+    pub(super) fn draw(
+        r: &Renderer,
+        plan: &OverlayPlan<'_>,
+        encoder: &mut Encoder,
+        stats: &mut FrameStats,
+    ) {
         let &OverlayPlan {
             scene,
             cam,

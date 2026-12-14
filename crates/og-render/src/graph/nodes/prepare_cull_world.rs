@@ -149,15 +149,23 @@ impl Renderer {
 
         let world_frame = self.prepare_world(PrepareWorldInputs {
             scene,
+            probes: &prep.probe_frame,
             camera: &prep.camera,
             cam: &prep.cam,
             view_frustum: &prep.view_frustum,
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
         })?;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(scatter) = self.world.scatter.get() {
-            scatter.start_passes(&world_frame.scatter_batches, fx.effects.prepass);
+        if (cfg!(not(target_arch = "wasm32")) || self.awaiting_display)
+            && let Some(scatter) = self.world.scatter.get()
+        {
+            scatter.start_passes(
+                &world_frame.scatter_batches,
+                fx.effects.prepass,
+                !prep.reflections.is_empty()
+                    || !prep.probe_frame.due.is_empty()
+                    || !prep.view_plans.is_empty(),
+            );
         }
         let light = &scene.lighting.light;
         let to_light = light.direction_to_light.normalize_or(Vec3::Y);

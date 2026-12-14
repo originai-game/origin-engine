@@ -645,6 +645,8 @@ pub struct Renderer {
     cache: SceneCache,
     /// Frames rendered so far.
     frame_index: u64,
+    /// The web presenter retries incomplete frames before revealing the scene.
+    awaiting_display: bool,
     /// The passes' parts whose draws repeat, each recorded once into a
     /// render bundle (`gpu/bundle.rs`).
     bundles: gpu::bundle::Bundles,

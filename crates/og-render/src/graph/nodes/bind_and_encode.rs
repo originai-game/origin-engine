@@ -30,6 +30,7 @@ impl Renderer {
             camera: &prep.camera,
             cam: &prep.cam,
             view_frustum: &prep.view_frustum,
+            cascades: &frames.cascade.cascades,
             crowd_frame: &prep.crowd_frame,
             crowd_previous: prep.crowd_previous,
             vis: &cw.frame_cull.vis,
@@ -444,7 +445,8 @@ impl Renderer {
         }
         stages.end("graph encode");
         encoder.expect(self.info.caps, self.info.caps);
-        let retry = scene.frame.prepare_scripted && crate::deferred::skipped_now() > 0;
+        let retry = (scene.frame.prepare_scripted || self.awaiting_display)
+            && crate::deferred::skipped_now() > 0;
         if retry {
             self.views.stale = true;
         }

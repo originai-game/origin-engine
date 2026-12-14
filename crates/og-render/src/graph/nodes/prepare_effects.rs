@@ -80,10 +80,81 @@ impl Renderer {
             objects_moved: prep.objects_moved,
         });
         plans.ssr = SsrPass::bind(self, &mut frames.ssr, effects.ssr);
+        let secondary = !prep.reflections.is_empty()
+            || !prep.view_plans.is_empty()
+            || !prep.probe_frame.due.is_empty();
+        // Secondary views draw physical materials with standard PBR. Plain
+        // materials with full vertices can use that same shader (pbr_lean.wgsl)
+        // instead of compiling another lit and depth pair. Only at 1x, where
+        // both materials share the discard state; compact layouts never match.
+        let mut standard = Vec::new();
+        if Batch::shared_discard(self.samples)
+            && !crate::deferred::waits()
+            && !scene.frame.prepare_scripted
+        {
+            let key = |b: &Batch| (b.faces, b.blend, false, b.lit_discard(self.samples));
+            if self.awaiting_display && secondary {
+                for b in &prep.batches {
+                    if b.physical
+                        && !b.blend
+                        && b.shader.is_none()
+                        && !b.array
+                        && self.lights.lightmaps.group(b.mesh).is_none()
+                        && !standard.contains(&key(b))
+                    {
+                        standard.push(key(b));
+                    }
+                }
+            }
+            // A probe need not be due again next frame. Keep using the
+            // requested slot then, rather than dropping draws for a new one.
+            for b in prep.batches.iter_mut().chain(&mut prep.ahead) {
+                if !b.lean
+                    || b.compact
+                    || self.lit.lean_pipelines.contains_key(&(
+                        b.faces,
+                        b.lit_discard(self.samples),
+                        b.compact,
+                    ))
+                {
+                    continue;
+                }
+                if standard.contains(&key(b))
+                    || self
+                        .lit
+                        .pbr_pipelines
+                        .get(&key(b))
+                        .is_some_and(|v| v.each().any(|p| p.asked()))
+                {
+                    b.lean = false;
+                }
+            }
+        }
+        let (face_fluid, face_depth, object_space) =
+            self.prepare_frame_pipelines(PrepareFramePipelinesInputs {
+                scene,
+                ao: effects.ao_target || effects.contact,
+                batches: &mut prep.batches,
+                ahead: &mut prep.ahead,
+                skinned_batches: &mut prep.skinned_batches,
+                skinned_visible: &mut prep.skinned_visible,
+                view_skinned: &mut prep.view_skinned,
+                probe_skinned: &mut prep.probe_skinned,
+                particle_frame: &particle_frame,
+                view_plans: &prep.view_plans,
+                probe_frame: &prep.probe_frame,
+                fluids_3d: effects.fluids_3d,
+                scene_water,
+                prepass: effects.prepass,
+            });
+        // With meshlets the ordinary slots are lazy. Start just the secondary
+        // cameras' PBR variants before terrain and post fill the web queue.
+        if self.awaiting_display && self.visibility.meshlet.is_some() {
+            for key in standard {
+                self.lit.pbr_pipelines[&key].start(self.frame_features);
+            }
+        }
         if let Some(t) = self.world.terrain.get_mut() {
-            let secondary = !prep.reflections.is_empty()
-                || !prep.view_plans.is_empty()
-                || !prep.probe_frame.due.is_empty();
             t.start_passes(&self.device, scene, effects.prepass, secondary);
         }
         {
@@ -121,23 +192,6 @@ impl Renderer {
         if let Some(w) = self.world.water.get_mut() {
             w.start(scene_water, self.frame_features);
         }
-        let (face_fluid, face_depth, object_space) =
-            self.prepare_frame_pipelines(PrepareFramePipelinesInputs {
-                scene,
-                ao: effects.ao_target || effects.contact,
-                batches: &mut prep.batches,
-                ahead: &mut prep.ahead,
-                skinned_batches: &mut prep.skinned_batches,
-                skinned_visible: &mut prep.skinned_visible,
-                view_skinned: &mut prep.view_skinned,
-                probe_skinned: &mut prep.probe_skinned,
-                particle_frame: &particle_frame,
-                view_plans: &prep.view_plans,
-                probe_frame: &prep.probe_frame,
-                fluids_3d: effects.fluids_3d,
-                scene_water,
-                prepass: effects.prepass,
-            });
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
         let plain = self.lit.plain_effects;

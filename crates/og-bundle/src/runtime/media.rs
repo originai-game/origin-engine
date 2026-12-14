@@ -353,6 +353,7 @@ impl CookedTexture {
     ) -> Result<TextureSource, LoadError> {
         let target = self.target_format(formats);
         let mean_linear_rgb = Some([self.meta.mean_r, self.meta.mean_g, self.meta.mean_b]);
+        let opaque = self.meta.kind == crate::format::kind::COLOR && self.meta.has_alpha == 0;
         let bad = |reason: String| LoadError::Invalid {
             path: self.id.clone(),
             reason,
@@ -396,6 +397,7 @@ impl CookedTexture {
                         normal_ra: false,
                     },
                     levels,
+                    opaque,
                     mean_linear_rgb,
                 };
                 upload.desc.validate(&upload.levels).map_err(bad)?;
@@ -422,6 +424,7 @@ impl CookedTexture {
                 normal_ra: self.normal_xyra() && !target.two_channel(),
             },
             levels,
+            opaque,
             mean_linear_rgb,
         };
         upload.desc.validate(&upload.levels).map_err(bad)?;

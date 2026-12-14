@@ -900,6 +900,7 @@ impl Renderer {
             glass_targets: None,
             cache: SceneCache::default(),
             frame_index: 0,
+            awaiting_display: cfg!(target_arch = "wasm32"),
             bundles: crate::gpu::bundle::Bundles::new(!webkit()),
             phase_base: 0,
             saves: Default::default(),

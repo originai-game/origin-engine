@@ -35,6 +35,7 @@ impl Renderer {
             scene,
             cam: &prep.cam,
             batches: &prep.batches,
+            ahead: &prep.ahead,
             transforms,
             spheres,
             submission,
@@ -406,7 +407,7 @@ impl Renderer {
         })
     }
 
-    fn acquire_surface_frame(
+    pub(in crate::renderer::render) fn acquire_surface_frame(
         &mut self,
         target: &RenderTarget<'_>,
         gpu_cull: bool,

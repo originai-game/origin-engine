@@ -38,6 +38,17 @@ pub(super) struct SubmitFrameInputs<'a> {
 }
 
 impl Renderer {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn track_submission(&mut self) {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = done.clone();
+        self.queue.on_submitted_work_done(move || {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        self.frames_in_flight();
+        self.submitted.push_back(done);
+    }
+
     /// Submits and presents the frame and advances the renderer's history.
     #[allow(clippy::too_many_lines)]
     pub(super) fn submit_frame(
@@ -112,13 +123,7 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (target, _submission);
-            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let flag = done.clone();
-            self.queue.on_submitted_work_done(move || {
-                flag.store(true, std::sync::atomic::Ordering::Relaxed);
-            });
-            self.frames_in_flight();
-            self.submitted.push_back(done);
+            self.track_submission();
         }
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(target, RenderTarget::Offscreen)

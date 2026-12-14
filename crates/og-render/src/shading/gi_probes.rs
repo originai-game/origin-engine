@@ -512,8 +512,8 @@ pub(crate) struct GiProbes {
     pub frame_layout: wgpu::BindGroupLayout,
     trace_layout: wgpu::BindGroupLayout,
     blend_layout: wgpu::BindGroupLayout,
-    trace: wgpu::ComputePipeline,
-    blend: wgpu::ComputePipeline,
+    trace: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    blend: crate::deferred::Deferred<wgpu::ComputePipeline>,
     params: wgpu::Buffer,
     bvh: Grown,
     rays: Grown,
@@ -691,10 +691,10 @@ impl GiProbes {
                 crate::field_moments::storage_layout_entry(5),
             ],
         });
-        let pipeline = |label: &str,
+        let pipeline = |label: &'static str,
                         layouts: &[Option<&wgpu::BindGroupLayout>],
                         source: String,
-                        entry: &str| {
+                        entry: &'static str| {
             let module = crate::gpu::shader_module(
                 device,
                 wgpu::ShaderModuleDescriptor {
@@ -707,17 +707,18 @@ impl GiProbes {
                 bind_group_layouts: layouts,
                 immediate_size: 0,
             });
-            crate::traffic::create_compute_pipeline(
+            let pipeline = crate::deferred::Deferred::from_compute_desc(
                 device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: crate::pipeline_cache::of(device).as_ref(),
+                crate::deferred::OwnedComputePipelineDesc {
+                    label: label.into(),
+                    layout: Some(layout),
+                    module,
+                    entry_point: entry.into(),
+                    overrides: Vec::new(),
                 },
-            )
+            );
+            crate::deferred::Start::start(&pipeline);
+            pipeline
         };
         let trace = pipeline(
             "gi probes trace",
@@ -938,6 +939,11 @@ impl GiProbes {
         self.pending_params.clear();
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.trace.ahead() & self.blend.ahead()
+    }
+
     /// Whether this frame traces.
     pub fn due(&self) -> bool {
         !self.slices.is_empty()
@@ -1058,13 +1064,13 @@ impl GiProbes {
             label: Some("gi probes"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.trace);
+        pass.set_pipeline(self.trace.wait());
         pass.set_bind_group(0, frame, &[]);
         for (k, s) in self.slices.iter().enumerate() {
             pass.set_bind_group(1, trace, &[(k as u64 * PARAMS_STRIDE) as u32]);
             pass.dispatch_workgroups(s.probes.div_ceil(64), rays, 1);
         }
-        pass.set_pipeline(&self.blend);
+        pass.set_pipeline(self.blend.wait());
         for (k, s) in self.slices.iter().enumerate() {
             pass.set_bind_group(0, blend, &[(k as u64 * PARAMS_STRIDE) as u32]);
             pass.dispatch_workgroups(s.probes, 1, 1);

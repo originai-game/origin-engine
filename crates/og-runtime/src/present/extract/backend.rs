@@ -11,6 +11,11 @@ pub trait RenderBackend {
     fn tier(&self) -> String;
     /// The render target in device pixels.
     fn size(&self) -> (u32, u32);
+    /// A previously visible UI uncovered a scene that cannot yet be shown.
+    /// Redraw it without running simulation ahead of the player.
+    fn waiting_for_scene(&self) -> bool {
+        false
+    }
     /// What `RenderOptions.antialias` resolved to: `off`, `msaa4`, `taa`
     /// or `fxaa` ([`antialias_name`]).
     fn antialias(&self) -> String {

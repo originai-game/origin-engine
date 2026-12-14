@@ -21,8 +21,9 @@ import { disposeInspector, pumpInspector } from "../ui/inspector-host.ts";
 
 // ── the dispatcher ────────────────────────────────────────────────────────
 
+/** A thrown value as text: an Error's `Name: message`, then its stack (V8's stack starts with that line; JavaScriptCore's, Safari's, is the frames alone). */
 export function message(e: unknown): string {
-  const text = e instanceof Error ? (e.stack ?? e.message) : String(e);
+  const text = e instanceof Error ? (e.stack?.startsWith(String(e)) ? e.stack : [String(e), e.stack].filter(Boolean).join("\n")) : String(e);
   if (text.length === 0) return "game code threw an empty error";
   return text;
 }
@@ -278,7 +279,7 @@ export interface FrameAnswer {
   rumble?: [number, number, number, number][];
   /** What changed in the UI's accessibility tree since the last frame, when the engine was created with `a11y` (web/a11y.ts mirrors it). */
   a11y?: A11yUpdate;
-  /** A playing video player with `wait` could not show its frame: no tick runs until it can (web/shell.ts onBuffering). Absent: false. */
+  /** The clock is paused until a video frame or newly revealed scene can be shown (web/shell.ts onBuffering). Absent: false. */
   buffering?: boolean;
   /** og.PointerLock.wanted: the game asks for the pointer lock (the web shell requests it on the next press on the canvas, and exits it when false). */
   pointerLock?: boolean;

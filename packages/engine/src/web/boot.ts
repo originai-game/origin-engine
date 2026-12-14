@@ -13,6 +13,7 @@ import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, lo
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";
 import { FALLBACK_URL, VideoStreams, chooseDecoder } from "./video.ts";
+import { currentDevice } from "./worker/device.ts";
 
 /** The trace's key for loads made before the engine exists (og-runtime's `BEFORE_ENGINE`). */
 export const TRACE_BEFORE_ENGINE = 0xffffffff;
@@ -42,10 +43,8 @@ export class Received {
 /**
  * The device the engine renders with, for field telemetry: its limits,
  * features and fallback flag from the wasm (`og_web_gpu`), and its adapter's
- * vendor and architecture from the device itself (the canvas's WebGPU
- * context's configured device, `GPUDevice.adapterInfo`), which wgpu does not
- * carry. Null without a renderer; vendor and architecture empty where the
- * browser has no `getConfiguration` or `adapterInfo`.
+ * vendor and architecture from the renderer's device. A fallback adapter
+ * presents through a 2D canvas, so it has no WebGPU canvas configuration.
  */
 export function deviceReport(glue: Pick<WebExtras, "og_web_gpu">, engine: number, canvas: OffscreenCanvas | undefined): Record<string, unknown> | null {
   let report: WebGpuReport | null = null;
@@ -56,10 +55,10 @@ export function deviceReport(glue: Pick<WebExtras, "og_web_gpu">, engine: number
     return null;
   }
   if (!report) return null;
-  let info: { vendor?: unknown; architecture?: unknown; isFallbackAdapter?: unknown } = {};
+  let info: { vendor?: unknown; architecture?: unknown; isFallbackAdapter?: unknown } = currentDevice()?.device.adapterInfo ?? {};
   try {
     const context = (canvas as unknown as { getContext(kind: string): { getConfiguration?(): { device?: { adapterInfo?: typeof info } } | null } | null } | undefined)?.getContext("webgpu");
-    info = context?.getConfiguration?.()?.device?.adapterInfo ?? {};
+    info = context?.getConfiguration?.()?.device?.adapterInfo ?? info;
   } catch {
     /* an older browser: limits and features only */
   }

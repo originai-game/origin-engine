@@ -20,6 +20,10 @@ impl Renderer {
         skinned_batches: &[Batch],
         prepass: bool,
     ) -> SkinnedPipelines<'a> {
+        // Selection happens before the passes open their skipping scopes.
+        // The first web display retries the whole frame, so let these jobs
+        // run asynchronously too rather than blocking the GPU process.
+        let _skipping = self.awaiting_display.then(crate::deferred::Skipping::open);
         // The main pass draws physical materials with their pipelines, the
         // planar reflection with the standard ones.
         let lit_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible

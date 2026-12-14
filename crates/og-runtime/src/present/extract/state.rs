@@ -326,6 +326,12 @@ pub(crate) struct RenderState {
 }
 
 impl RenderState {
+    pub(crate) fn buffering(&self) -> bool {
+        self.video_stalled
+            || (self.display.kind == crate::FrameKind::Display
+                && self.backend.as_ref().is_some_and(|b| b.waiting_for_scene()))
+    }
+
     pub fn new(options: Value) -> RenderState {
         RenderState {
             engine: 0,

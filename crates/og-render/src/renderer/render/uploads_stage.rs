@@ -132,6 +132,24 @@ impl Renderer {
                 bytemuck::cast_slice(&u),
             );
         }
+        self.upload_paint(scene, target);
+        // The sprite shaders' light map strips and ambient
+        // (`SpriteFxFrame::light`).
+        let ambient_2d = scene.sprite.lighting_2d.map_or(Vec3::ONE, |l| l.ambient);
+        crate::traffic::write_buffer(
+            &self.queue,
+            &self.sprite.sprite_fx_buffer,
+            16,
+            bytemuck::bytes_of(&[
+                light_slots.count() as f32,
+                ambient_2d.x,
+                ambient_2d.y,
+                ambient_2d.z,
+            ]),
+        );
+    }
+
+    pub(super) fn upload_paint(&mut self, scene: &RenderScene, target: &RenderTarget) {
         // The UI materials' pipelines, as the pack adds them.
         self.paint
             .warm_materials(&self.device, &scene.ui.ui_materials);
@@ -172,19 +190,5 @@ impl Renderer {
             let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
             self.paint.upload_glyphs(&self.device, &self.queue, &glyphs);
         }
-        // The sprite shaders' light map strips and ambient
-        // (`SpriteFxFrame::light`).
-        let ambient_2d = scene.sprite.lighting_2d.map_or(Vec3::ONE, |l| l.ambient);
-        crate::traffic::write_buffer(
-            &self.queue,
-            &self.sprite.sprite_fx_buffer,
-            16,
-            bytemuck::bytes_of(&[
-                light_slots.count() as f32,
-                ambient_2d.x,
-                ambient_2d.y,
-                ambient_2d.z,
-            ]),
-        );
     }
 }

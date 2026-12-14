@@ -56,6 +56,7 @@
 
 import type { GameToken } from "../runtime.ts";
 import { boundHost } from "../runtime.ts";
+import { message } from "../runtime/engine.ts";
 import { encodeWire } from "../runtime/wire.ts";
 import { WorkerAudio } from "./audio.ts";
 import { basisJob } from "./boot.ts";
@@ -97,7 +98,7 @@ export function startWorker(game: GameToken): void {
       consoleRef[level] = (...args: unknown[]) => {
         original?.(...args);
         try {
-          run.log(`${level === "log" || level === "info" ? "" : `${level}: `}${args.map((a) => (a instanceof Error ? (a.stack ?? a.message) : typeof a === "string" ? a : JSON.stringify(a))).join(" ")}`);
+          run.log(`${level === "log" || level === "info" ? "" : `${level}: `}${args.map((a) => (a instanceof Error ? message(a) : typeof a === "string" ? a : JSON.stringify(a))).join(" ")}`);
         } catch {
           /* an unserializable argument is not worth a crash */
         }

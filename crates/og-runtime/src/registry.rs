@@ -766,8 +766,10 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
 /// Lazy records a module's system declares beside its own, registered
 /// before its records enable it: og.flow's system writes its decks'
 /// og.VideoPlayer.
-pub(crate) const NEEDS: &[(&[&str], &[&str])] =
-    &[(&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER])];
+pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
+    (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
+    (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
+];
 
 /// Registers og.TimeGroup or og.TimeGroups (the resource at its default,
 /// every group at 1). The modules that scale an entity's dt read them as

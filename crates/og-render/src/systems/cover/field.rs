@@ -295,6 +295,15 @@ impl CoverField {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn start(&mut self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout) {
+        if self.size.levels > 0
+            && let Some(update) = &mut self.update
+        {
+            update.start(device, layout);
+        }
+    }
+
     /// The canopy each placing scatter of `scene` holds
     /// (`cover/canopy.rs`): what the covers placed after it and the
     /// terrain's blades grow under. Notes what the frame's bounds leave
@@ -338,6 +347,16 @@ impl CoverField {
             return frame;
         };
         if want.levels == 0 || draws.is_empty() {
+            view.info[0] = 0.0;
+            crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
+            return frame;
+        }
+        // Don't advance the clipmap windows until the update can actually
+        // run. Waiting at encode would replay an unfinished web ticket inline.
+        if ground.group_layout().is_none_or(|layout| {
+            let pipeline = update.start(device, layout);
+            cfg!(target_arch = "wasm32") && pipeline.ready().is_none()
+        }) {
             view.info[0] = 0.0;
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
             return frame;
@@ -444,18 +463,6 @@ impl CoverField {
         let inputs = hasher.finish();
         let full = inputs != self.inputs;
         self.inputs = inputs;
-        if update.pipeline.is_none() {
-            let Some(layout) = ground.group_layout() else {
-                crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
-                return frame;
-            };
-            update.pipeline = Some(Update::pipeline(
-                device,
-                &update.out_layout,
-                layout,
-                &update.job_layout,
-            ));
-        }
         let year = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
         let mut changes = std::collections::hash_map::DefaultHasher::new();
         bytemuck::bytes_of(&year).hash(&mut changes);
@@ -542,12 +549,12 @@ impl CoverField {
         draws: &[impl GroundDraw],
     ) {
         let Some(u) = &self.update else { return };
-        let Some(pipeline) = u.pipeline.as_ref().map(|p| p.wait()) else {
-            return;
-        };
         if frame.dispatches.is_empty() {
             return;
         }
+        let Some(pipeline) = u.pipeline.as_ref().map(|p| p.wait()) else {
+            return;
+        };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cover field"),
             timestamp_writes: None,
@@ -718,6 +725,16 @@ impl Update {
         self.slots = rows.next_power_of_two();
         self.uniforms = Self::uniforms(device, self.slots);
         self.out_group = Self::out_group_with(device, &self.out_layout, &self.uniforms, texels);
+    }
+
+    fn start(
+        &mut self,
+        device: &wgpu::Device,
+        terrain: &wgpu::BindGroupLayout,
+    ) -> &crate::deferred::Deferred<wgpu::ComputePipeline> {
+        self.pipeline.get_or_insert_with(|| {
+            Self::pipeline(device, &self.out_layout, terrain, &self.job_layout)
+        })
     }
 
     fn pipeline(

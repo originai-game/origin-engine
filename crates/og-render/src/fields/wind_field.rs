@@ -284,6 +284,16 @@ impl WindFieldSim {
         self.cap
     }
 
+    /// Start the solver without stepping it or advancing its tick history.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn start(&mut self, device: &wgpu::Device, scene: &crate::RenderScene) {
+        if scene.atmosphere.wind.is_some_and(|w| w.strength > 0.0)
+            || !scene.atmosphere.wind_motors.is_empty()
+        {
+            self.gpu(device, WARM_STEPS + 1);
+        }
+    }
+
     /// The pipelines and buffers, made on the first frame that runs the
     /// field, with `slots` uniform slots at least.
     fn gpu(&mut self, device: &wgpu::Device, slots: u64) -> Option<&Gpu> {

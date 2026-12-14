@@ -191,10 +191,10 @@ impl Renderer {
                     | FramePass::LocalFace(_)
                     | FramePass::Shelter
             );
-            // A scripted warm-up repeats the same tick. Its secondary cameras
-            // can request pipelines asynchronously too: bind_and_encode retries
-            // their targets instead of keeping incomplete images.
-            let preparing = ctx.scene.frame.prepare_scripted
+            // Both scripted warm-up and first presentation retry incomplete
+            // secondary cameras in bind_and_encode. Don't synchronously compile
+            // the entire scene on the GPU process just to fill a probe.
+            let preparing = (ctx.scene.frame.prepare_scripted || self.awaiting_display)
                 && matches!(pass, FramePass::Probes | FramePass::View(_));
             let _skipping =
                 (pass.redrawn() || shadow || preparing).then(crate::deferred::Skipping::open);

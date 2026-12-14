@@ -233,6 +233,9 @@ impl TextureDesc {
 pub struct TextureUpload {
     pub desc: TextureDesc,
     pub levels: Vec<Vec<u8>>,
+    /// The cooked colour image has full alpha everywhere. Unknown is false:
+    /// the block format alone doesn't establish opacity.
+    pub opaque: bool,
     /// Pre-baked linear mean RGB from cook metadata (used by real-time GI even
     /// after compressed textures omit CPU RGBA pixels).
     pub mean_linear_rgb: Option<[f32; 3]>,

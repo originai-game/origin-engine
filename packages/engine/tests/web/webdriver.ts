@@ -106,7 +106,7 @@ export class Safari {
       if (created!.value.sessionId) break;
       if (tries >= 2) {
         proc.kill();
-        throw new Error(`safaridriver did not create a session: ${created!.value.error}: ${created!.value.message} (once: sudo safaridriver --enable)`);
+        throw new Error(`safaridriver did not create a session: ${created!.value.error}: ${created!.value.message} (quit a Safari already open: one safaridriver did not launch rejects every session and the request times out; once: sudo safaridriver --enable)`);
       }
       await new Promise((r) => setTimeout(r, 3000));
     }

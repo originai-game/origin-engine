@@ -417,8 +417,8 @@ impl GrassRenderer {
     pub(super) fn make_pipelines(
         &self,
         device: &wgpu::Device,
-    ) -> crate::deferred::Deferred<[wgpu::RenderPipeline; 4]> {
-        let device = device.clone();
+    ) -> [crate::deferred::Deferred<wgpu::RenderPipeline>; 4] {
+        use crate::deferred::{Deferred, Start, module};
         let (off, samples, vertex_storage, pcss) =
             (self.off, self.samples, self.vertex_storage, self.pcss);
         let filter = self.filter.filter_constant();
@@ -427,33 +427,29 @@ impl GrassRenderer {
             self.prepass_layout.clone(),
             self.shadow_layout.clone(),
         );
-        let pipelines = crate::deferred::Deferred::anywhere(move || {
-            let device = &device;
-            let module = |label, src: String| {
-                crate::gpu::shader_module(
-                    device,
-                    wgpu::ShaderModuleDescriptor {
-                        label: Some(label),
-                        source: wgpu::ShaderSource::Wgsl(src.into()),
-                    },
-                )
-            };
-            let lit_module = module("grass", off.compose_lit(lit_source(vertex_storage), pcss));
-            let shadow_module = module("grass shadow", shadow_source(vertex_storage));
-            // `over`: over the depth the prepass laid for the blades
-            // (post::shares_prepass_depth), which the pass tests for
-            // equality and leaves as it is. With the write on, a stage
-            // that discards (a blade's cut) is depth tested after it has
-            // run, so every blade behind another is shaded first.
-            let lit_as = |label, over: bool| {
+        let lit_module = module(
+            device,
+            "grass",
+            off.compose_lit(lit_source(vertex_storage), pcss),
+        );
+        // `over`: over the depth the prepass laid for the blades
+        // (post::shares_prepass_depth), which the pass tests for
+        // equality and leaves as it is. With the write on, a stage
+        // that discards (a blade's cut) is depth tested after it has
+        // run, so every blade behind another is shaded first.
+        let lit_as = |label, over: bool| {
+            let device = device.clone();
+            let lit_layout = lit_layout.clone();
+            let lit_module = lit_module.clone();
+            Deferred::anywhere(move || {
                 crate::hdr_pipeline_with(
-                    device,
+                    &device,
                     &[filter],
                     crate::HdrPipeline {
                         alpha_to_coverage: samples > 1,
                         label,
                         layout: &lit_layout,
-                        module: &lit_module,
+                        module: lit_module.get(),
                         vs: "vs",
                         fs: if over { "fs_equal" } else { "fs" },
                         buffers: &[],
@@ -468,36 +464,42 @@ impl GrassRenderer {
                         samples,
                     },
                 )
-            };
-            let lit = lit_as("grass", false);
-            let lit_over = lit_as("grass over prepass", true);
-            let depth = Some(wgpu::DepthStencilState {
-                format: crate::DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            });
-            let target = |format| {
-                Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })
-            };
-            let raster = |label,
-                          layout,
-                          module,
-                          vs,
-                          fs: Option<&str>,
-                          depth_stencil: Option<wgpu::DepthStencilState>,
-                          unclipped_depth: bool,
-                          targets: &[Option<wgpu::ColorTargetState>]| {
+            })
+        };
+        let lit = lit_as("grass", false);
+        let lit_over = lit_as("grass over prepass", true);
+        let depth = Some(wgpu::DepthStencilState {
+            format: crate::DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        });
+        let target = |format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        };
+        let raster = |label,
+                      layout: wgpu::PipelineLayout,
+                      module: crate::deferred::Module,
+                      vs,
+                      fs: Option<&'static str>,
+                      depth_stencil: Option<wgpu::DepthStencilState>,
+                      unclipped_depth: bool,
+                      targets: &[Option<wgpu::ColorTargetState>]| {
+            let device = device.clone();
+            let targets = targets.to_vec();
+            Deferred::anywhere(move || {
+                let device = &device;
+                let module = module.get();
                 crate::traffic::create_render_pipeline(
                     device,
                     &wgpu::RenderPipelineDescriptor {
                         label: Some(label),
-                        layout: Some(layout),
+                        layout: Some(&layout),
                         vertex: wgpu::VertexState {
                             module,
                             entry_point: Some(vs),
@@ -508,51 +510,55 @@ impl GrassRenderer {
                             unclipped_depth,
                             ..Default::default()
                         },
-                        depth_stencil,
+                        depth_stencil: depth_stencil.clone(),
                         multisample: Default::default(),
                         fragment: fs.map(|fs| wgpu::FragmentState {
                             module,
                             entry_point: Some(fs),
                             compilation_options: Default::default(),
-                            targets,
+                            targets: &targets,
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(device).as_ref(),
                     },
                 )
-            };
-            let prepass = raster(
-                "grass prepass",
-                &prepass_layout,
-                &lit_module,
-                "vs_prepass",
-                Some("fs_prepass"),
-                depth,
-                false,
-                &[
-                    target(crate::post::GBUFFER_FORMAT),
-                    target(crate::post::LINDEPTH_FORMAT),
-                    target(crate::post::OUTLINE_FORMAT),
-                    target(crate::post::MOTION_DEPTH_FORMAT),
-                ],
-            );
-            let unclipped = device
-                .features()
-                .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
-            let shadow = raster(
-                "grass shadow",
-                &shadow_layout,
-                &shadow_module,
-                "vs_shadow",
-                Some("fs_shadow"),
-                Some(crate::caster_depth()),
-                unclipped,
-                &[],
-            );
-            [lit, prepass, shadow, lit_over]
-        });
-        crate::deferred::Start::start(&pipelines);
-        pipelines
+            })
+        };
+        let prepass = raster(
+            "grass prepass",
+            prepass_layout,
+            lit_module,
+            "vs_prepass",
+            Some("fs_prepass"),
+            depth,
+            false,
+            &[
+                target(crate::post::GBUFFER_FORMAT),
+                target(crate::post::LINDEPTH_FORMAT),
+                target(crate::post::OUTLINE_FORMAT),
+                target(crate::post::MOTION_DEPTH_FORMAT),
+            ],
+        );
+        let unclipped = device
+            .features()
+            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let shadow = raster(
+            "grass shadow",
+            shadow_layout,
+            module(device, "grass shadow", shadow_source(vertex_storage)),
+            "vs_shadow",
+            Some("fs_shadow"),
+            Some(crate::caster_depth()),
+            unclipped,
+            &[],
+        );
+        prepass.start();
+        shadow.start();
+        if cfg!(not(target_arch = "wasm32")) {
+            lit.start();
+            lit_over.start();
+        }
+        [lit, prepass, shadow, lit_over]
     }
 
     /// The fill pipelines (evaluate, scan, compact) over the terrain's

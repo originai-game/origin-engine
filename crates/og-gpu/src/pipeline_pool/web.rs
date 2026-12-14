@@ -194,18 +194,6 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         stat(|s| s.sync += 1);
         return PipelineTicket::ready(make());
     }
-    // A scripted draw cannot yield to a browser promise. Give it this turn
-    // to take the ticket synchronously before dispatching any remaining
-    // ahead work. Display frames still start compiling during preparation.
-    let started = if crate::deferred::in_waiting_frame() {
-        None
-    } else {
-        let (value, started) = record(&*make);
-        if started.length() == 0 {
-            return PipelineTicket::ready(value);
-        }
-        Some(started)
-    };
     stat(|s| {
         s.asks += 1;
         s.requested += 1;
@@ -224,9 +212,9 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
     let pending = std::sync::Arc::downgrade(&slot);
     let replayed = make.clone();
     wasm_bindgen_futures::spawn_local(async move {
-        let started = if let Some(started) = started {
-            started
-        } else {
+        // Even a display frame can wait in a non-skippable pass. Give it
+        // this turn to take the ticket before dispatching a second compile.
+        let started = {
             let Some(slot) = pending.upgrade() else {
                 finish(idx, "cancelled");
                 return;

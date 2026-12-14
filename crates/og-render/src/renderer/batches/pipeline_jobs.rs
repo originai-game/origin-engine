@@ -490,12 +490,11 @@ impl std::ops::Deref for Shader {
     }
 }
 
-/// A built-in lit or prepass pipeline in its variants (pipeline_features.rs):
-/// asked for `features` (pipeline_features.rs `Variants::start`).
+/// A built-in lit or prepass pipeline, optionally started ahead of its draw.
 pub(crate) fn variants(
     device: &wgpu::Device,
     declared: Features,
-    features: Features,
+    features: Option<Features>,
     job: VariantJob,
 ) -> Variants<Deferred<wgpu::RenderPipeline>> {
     let device = device.clone();
@@ -505,7 +504,9 @@ pub(crate) fn variants(
             Made::Desc(desc) => desc,
         })
     });
-    v.start(features);
+    if let Some(features) = features {
+        v.start(features);
+    }
     v
 }
 

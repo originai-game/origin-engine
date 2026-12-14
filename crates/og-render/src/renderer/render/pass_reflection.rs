@@ -156,7 +156,7 @@ impl Renderer {
                     |m| ctx.scatter_mesh(m),
                     |c, r| frustum.intersects_sphere(c, r),
                     Some(fx),
-                    false,
+                    scatter::ScatterView::Other,
                     false,
                     None,
                     crowd_card::CardSource::Cpu,

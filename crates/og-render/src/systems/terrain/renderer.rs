@@ -33,6 +33,25 @@ impl TerrainRenderer {
         }
     }
 
+    // On mixed web scenes share the hole-capable passes for each winding.
+    // terrain_hole_from also checks params.z, so a solid terrain never reads
+    // the mask. Solid-only views keep their discard-free specialization.
+    fn shared_holes(scene: &crate::RenderScene) -> [bool; 2] {
+        let mut holes = [false; 2];
+        if cfg!(target_arch = "wasm32")
+            && scene.world.terrains.len() > 1
+            && !crate::deferred::waits()
+            && !scene.frame.prepare_scripted
+        {
+            for t in &scene.world.terrains {
+                if t.visible && scene.terrain_layout(t.terrain).is_some_and(|l| l.holes) {
+                    holes[usize::from(crate::mirrors(&t.transform))] = true;
+                }
+            }
+        }
+        holes
+    }
+
     /// Start the frame's longest compiles before tile upload. The GPU cache
     /// still describes the previous frame; the scene already knows the holes.
     pub(crate) fn start_passes(
@@ -45,6 +64,7 @@ impl TerrainRenderer {
         use crate::deferred::Start;
         let features = self.features;
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        let holes = Self::shared_holes(scene);
         for (index, t) in scene.world.terrains.iter().enumerate() {
             if !t.visible {
                 continue;
@@ -52,12 +72,12 @@ impl TerrainRenderer {
             let Some(layout) = scene.terrain_layout(t.terrain) else {
                 continue;
             };
-            let passes = if layout.holes {
+            let m = usize::from(crate::mirrors(&t.transform));
+            let passes = if layout.holes || holes[m] {
                 self.holed_passes(device)
             } else {
                 &self.passes
             };
-            let m = usize::from(crate::mirrors(&t.transform));
             // Secondary cameras never reuse the main camera's prepass depth.
             if !shared || secondary {
                 passes.lit[m].start(features);
@@ -71,6 +91,11 @@ impl TerrainRenderer {
             passes.corners.start();
             if t.cast_shadows {
                 passes.shadow.start();
+            }
+            // A visible terrain need not have any stamps in the camera's
+            // frustum. On the web request them after culling in draw.rs.
+            if cfg!(target_arch = "wasm32") {
+                continue;
             }
             let mut stamps = [false; 2];
             let mut stamp_shadow = false;

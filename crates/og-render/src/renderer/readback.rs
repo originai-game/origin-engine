@@ -256,7 +256,7 @@ impl Renderer {
             let variants = batches::variants(
                 &self.device,
                 self.lit.pbr_shader.declared,
-                self.frame_features,
+                Some(self.frame_features),
                 self.standard_job(key),
             );
             self.lit.pbr_pipelines.insert(key, variants);

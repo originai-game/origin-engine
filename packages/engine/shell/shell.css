@@ -47,6 +47,23 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
   box-sizing: border-box;
 }
 .og-layer[hidden] { display: none; }
+#og-buffering {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  border-radius: 24px;
+  background: rgb(20 22 27 / 0.92);
+  color: var(--og-paper);
+  white-space: nowrap;
+}
+#og-buffering span { font-variant-numeric: tabular-nums; opacity: 0.75; }
 #og-boot { background: var(--og-ink); color: var(--og-paper); transition: opacity 240ms var(--ease-out); }
 #og-boot[data-done] { opacity: 0; pointer-events: none; }
 /* The cover's 32 px derivative, upscaled behind the boot splash (a top-level platform page). */

@@ -24,7 +24,7 @@ let onStall: ((message: string) => void) | null = null;
 const MAX_COMPILERS = 3;
 // Bound a stall, not the total cold compile time of a scene.
 export const GPU_STALL_MS = 60_000;
-type Device = { lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; destroy(): void };
+type Device = { adapterInfo?: Adapter["info"]; lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; destroy(): void };
 type Job = { make: () => Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void };
 
 class Compiler {

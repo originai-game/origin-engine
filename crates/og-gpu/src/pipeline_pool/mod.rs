@@ -63,7 +63,7 @@ pub fn take_waited_us() -> u64 {
 }
 
 /// Overrides the worker thread count used when the global pool starts
-/// (`0` = `min(available_parallelism - 1, 4).max(1)`).
+/// (`0` = `min(available_parallelism - 1, 6).max(1)`).
 pub fn set_compile_workers(workers: usize) {
     #[cfg(not(target_arch = "wasm32"))]
     CONFIGURED_WORKERS.store(workers, Ordering::Relaxed);
@@ -200,7 +200,7 @@ impl PipelinePool {
     fn new_inner(workers: usize, count_global: bool) -> (Self, ShutdownGuard) {
         let count = if workers == 0 {
             std::thread::available_parallelism()
-                .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 4))
+                .map_or(2, |n| n.get().saturating_sub(1).clamp(1, 6))
         } else {
             workers.max(1)
         };

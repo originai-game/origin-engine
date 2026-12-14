@@ -215,15 +215,24 @@ pub struct IblGenerator {
 }
 
 impl IblGenerator {
-    /// Whether every pipeline is ready (asked for when not yet): a bake
-    /// waits for them (gpu/deferred.rs). Every one is asked, so all
-    /// compile side by side.
-    pub(crate) fn ready(&self) -> bool {
-        self.pipelines
-            .iter()
-            .filter(|p| p.ready().is_none())
-            .count()
-            == 0
+    /// Ask for every stage of this bake together, without waiting for
+    /// unrelated jobs such as an equirectangular import.
+    fn stages_ready(&self, stages: &[usize]) -> bool {
+        stages.iter().fold(true, |ready, &i| {
+            self.pipelines[i].ready().is_some() & ready
+        })
+    }
+
+    pub(crate) fn ready(&self, map: bool) -> bool {
+        self.stages_ready(if map {
+            &[ENV_COPY, DOWN, OCT_ENV_COPY]
+        } else {
+            &[SKY, DOWN, SKY_SH, OCT_PREFILTER]
+        })
+    }
+
+    pub(crate) fn live_ready(&self) -> bool {
+        self.stages_ready(&[PROBE_COPY, DOWN, SKY_SH, OCT_PREFILTER])
     }
 
     /// Makes one pipeline not yet made; false when all are

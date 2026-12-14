@@ -55,6 +55,7 @@ impl MeshletGpu {
         planar: bool,
         off: Features,
         batches: &[Batch],
+        ahead: &[&Batch],
         prepass: bool,
         samples: u32,
         features: Features,
@@ -84,12 +85,12 @@ impl MeshletGpu {
                 .ensure_pipelines(device, layouts, module, soft, prepass, samples, features);
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
-        for i in 0..self.frame.len() {
-            let d = &self.frame[i];
-            if !d.lit {
-                continue;
-            }
-            let b = &batches[d.batch as usize];
+        for i in 0..self.frame.len() + ahead.len() {
+            let b = match self.frame.get(i) {
+                Some(d) if d.lit => &batches[d.batch as usize],
+                Some(_) => continue,
+                None => ahead[i - self.frame.len()],
+            };
             let lit_key = (b.faces, b.effects, b.lit_discard(samples));
             self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
             let prepass_key = (b.faces, b.lit_discard(1));
@@ -237,13 +238,16 @@ impl MeshletGpu {
         device: &wgpu::Device,
         (pass, material): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
         batches: &[Batch],
+        ahead: &[&Batch],
     ) {
-        let key = |d: &MeshletDraw| {
-            let b = &batches[d.batch as usize];
-            (b.faces, b.dissolve)
-        };
-        let shadows = || self.frame.iter().filter(|d| !d.lit);
-        if shadows().all(|d| self.shadow.contains_key(&key(d))) {
+        let keys = self
+            .frame
+            .iter()
+            .filter(|d| !d.lit)
+            .map(|d| &batches[d.batch as usize])
+            .chain(ahead.iter().copied().filter(|b| b.cast))
+            .map(|b| (b.faces, b.dissolve));
+        if keys.clone().all(|k| self.shadow.contains_key(&k)) {
             return;
         }
         let module = self
@@ -257,7 +261,6 @@ impl MeshletGpu {
             bind_group_layouts: &[Some(pass), Some(material), None, Some(&self.draw_layout)],
             immediate_size: 0,
         });
-        let keys: Vec<(Faces, bool)> = self.frame.iter().filter(|d| !d.lit).map(key).collect();
         for k in keys {
             self.shadow.entry(k).or_insert_with(|| {
                 let dev = device.clone();

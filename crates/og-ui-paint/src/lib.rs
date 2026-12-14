@@ -985,15 +985,11 @@ impl PaintRenderer {
                 "fs_paint",
             )
         });
-        og_gpu::deferred::Start::start(&pipelines[0]);
         let composite = (format != output_format).then(|| {
-            let (blended, behind) = (
+            (
                 pipeline(output_format, &pl, blend, "vs_layer", "fs_layer"),
                 pipeline(output_format, &over_pl, None, "vs_layer", "fs_layer_over"),
-            );
-            og_gpu::deferred::Start::start(&blended);
-            og_gpu::deferred::Start::start(&behind);
-            (blended, behind)
+            )
         });
         // A layer stores premultiplied values: what it draws over is
         // transparent, so blending as alpha leaves them so.
@@ -1140,6 +1136,16 @@ impl PaintRenderer {
         }
     }
 
+    /// Start the common paint pipeline before uploading assets can queue
+    /// unrelated work on the browser's compiler.
+    pub fn start_paint(&self) {
+        og_gpu::deferred::Start::start(&self.pipelines[0]);
+        if let Some((blended, behind)) = &self.composite {
+            og_gpu::deferred::Start::start(blended);
+            og_gpu::deferred::Start::start(behind);
+        }
+    }
+
     /// Asks for the pipelines of `materials` (the scene's UI materials) it
     /// has not made, in the background: a pack loads its materials before
     /// a page draws through them.
@@ -1264,6 +1270,10 @@ impl PaintRenderer {
         }
         self.quads_of = (paint.serial != 0).then(|| paint.same_quads_as.unwrap_or(paint.serial));
         self.resolve(paint, texture, scale);
+        // An empty UI needs no paint or output conversion pipelines.
+        if !paint.quads.is_empty() {
+            self.start_paint();
+        }
         for m in 1..4 {
             if self.used_blends[m] {
                 og_gpu::deferred::Start::start(&self.pipelines[m]);
@@ -2587,6 +2597,46 @@ impl PaintRenderer {
             .any(|s| matches!(s, Step::Backdrops(_) | Step::Blend(_)))
     }
 
+    /// Can paint replace the scene outright? Only a top-level first quad
+    /// can establish coverage without inspecting any intervening groups.
+    pub fn covers_output(
+        paint: &Paint,
+        size: (u32, u32),
+        opaque: impl Fn(TextureHandle) -> bool,
+    ) -> bool {
+        let Some(q) = paint.quads.first() else {
+            return false;
+        };
+        if paint.height <= 0.0
+            || Self::reads_target(paint)
+            || paint
+                .rounds
+                .iter()
+                .any(|r| r.invert == og_draw::paint::ROUND_DEPTH)
+        {
+            return false;
+        }
+        let area = [
+            0.0,
+            0.0,
+            size.0 as f32 / (size.1 as f32 / paint.height),
+            paint.height,
+        ];
+        if q.kind != PaintKind::Image as u32 {
+            return covers(paint, q, area);
+        }
+        let rect = og_draw::paint::PaintQuad {
+            kind: PaintKind::Solid as u32,
+            ..*q
+        };
+        q.b == og_draw::paint::IMAGE_FILL
+            && q.xf == 0
+            && q.p == [0.0; 4]
+            && q.radius == [0.0; 4]
+            && covers(paint, &rect, area)
+            && opaque(TextureHandle::from_bits(q.a))
+    }
+
     /// Whether the main draw ends its pass at a backdrop, programmable blend, or
     /// HDR emissive bloom: it is drawn by [`Self::record_main`], in passes of its own.
     pub fn splits(&self) -> bool {
@@ -2620,15 +2670,10 @@ impl PaintRenderer {
         pass: &mut wgpu::RenderPass<'p>,
         group1: impl Fn(PaintBind) -> &'p wgpu::BindGroup,
     ) -> u32 {
-        let (Some(group), Some(normal)) = (&self.group, self.pipelines[0].get()) else {
+        let (Some(group), Some(pipelines)) = (&self.group, self.blend_pipelines(&self.pipelines))
+        else {
             return 0;
         };
-        let pipelines = [
-            normal,
-            self.pipelines[1].get().unwrap_or(normal),
-            self.pipelines[2].get().unwrap_or(normal),
-            self.pipelines[3].get().unwrap_or(normal),
-        ];
         pass.set_bind_group(0, group, &[]);
         let fx = self.fx.borrow();
         let mut draws = 0;
@@ -2638,6 +2683,22 @@ impl PaintRenderer {
             }
         }
         draws
+    }
+
+    /// Match the upload's blend mask: even a nonblocking `get` starts
+    /// compilation and marks the frame incomplete on a miss.
+    fn blend_pipelines<'a>(
+        &self,
+        pipelines: &'a [og_gpu::deferred::Deferred<wgpu::RenderPipeline>; 4],
+    ) -> Option<[&'a wgpu::RenderPipeline; 4]> {
+        let normal = pipelines[0].get()?;
+        let mut selected = [normal; 4];
+        for m in 1..4 {
+            if self.used_blends[m] {
+                selected[m] = pipelines[m].get().unwrap_or(normal);
+            }
+        }
+        Some(selected)
     }
 
     /// Draws `runs` with group 0 bound, switching pipeline when a run's blend
@@ -2801,15 +2862,9 @@ impl PaintRenderer {
                 || self.targets.iter().flatten().any(|t| t.view == *v)
         });
         let mut draws = 0;
-        let Some(normal) = self.layer_pipelines[0].get() else {
+        let Some(pipelines) = self.blend_pipelines(&self.layer_pipelines) else {
             return 0;
         };
-        let pipelines = [
-            normal,
-            self.layer_pipelines[1].get().unwrap_or(normal),
-            self.layer_pipelines[2].get().unwrap_or(normal),
-            self.layer_pipelines[3].get().unwrap_or(normal),
-        ];
         for &k in &self.order {
             if fx.kept[k] {
                 continue;
@@ -2892,15 +2947,10 @@ impl PaintRenderer {
         load: wgpu::LoadOp<wgpu::Color>,
         under: Under<'_>,
     ) -> u32 {
-        let (Some(group), Some(normal)) = (&self.group, self.pipelines[0].get()) else {
+        let (Some(group), Some(pipelines)) = (&self.group, self.blend_pipelines(&self.pipelines))
+        else {
             return 0;
         };
-        let pipelines = [
-            normal,
-            self.pipelines[1].get().unwrap_or(normal),
-            self.pipelines[2].get().unwrap_or(normal),
-            self.pipelines[3].get().unwrap_or(normal),
-        ];
         let mut fx = self.fx.borrow_mut();
         let mut draws = self.record_list(
             &mut fx,
@@ -3788,6 +3838,32 @@ mod tests {
     use super::*;
     use og_draw::paint::{PaintGroup, PaintQuad};
     use og_draw::ui::UiBlend;
+
+    #[test]
+    fn cover_needs_every_output_pixel_and_known_alpha() {
+        use bytemuck::Zeroable;
+        let mut paint = Paint {
+            height: 100.0,
+            ..Default::default()
+        };
+        paint.quads.push(PaintQuad {
+            kind: PaintKind::Image as u32,
+            b: og_draw::paint::IMAGE_FILL,
+            rect: [0.0, 0.0, 200.0, 100.0],
+            clip: [0.0, 0.0, 200.0, 100.0],
+            color: [1.0; 4],
+            ..PaintQuad::zeroed()
+        });
+        let full = |paint: &Paint| PaintRenderer::covers_output(paint, (400, 200), |_| true);
+        assert!(full(&paint));
+        assert!(!PaintRenderer::covers_output(&paint, (401, 200), |_| true));
+        assert!(!PaintRenderer::covers_output(&paint, (400, 200), |_| false));
+        paint.alphas = vec![0.99];
+        assert!(!full(&paint));
+        paint.alphas[0] = 1.0;
+        paint.quads[0].clip[0] = 0.5;
+        assert!(!full(&paint));
+    }
 
     fn make_layer(quad_inst: u32, end_inst: u32) -> GroupLayer {
         GroupLayer {

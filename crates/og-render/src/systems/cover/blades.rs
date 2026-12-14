@@ -472,7 +472,7 @@ pub(crate) struct GrassRenderer {
     pcss: bool,
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
-    pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 4]>>,
+    pipelines: Option<[crate::deferred::Deferred<wgpu::RenderPipeline>; 4]>,
     /// The fill pipelines (evaluate, scan, compact) over the terrain
     /// layout, the shown blades' (mark, place, list) and the light
     /// grid's, asked for as the draw pipelines are.

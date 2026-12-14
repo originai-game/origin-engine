@@ -535,6 +535,37 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   };
   if (label) label.textContent = T.loading;
 
+  // During play the last frame stays on screen. Ignore brief stalls and
+  // show elapsed time, since the Worker doesn't know how much is left.
+  const waiting = document.createElement("div");
+  waiting.id = "og-buffering";
+  waiting.setAttribute("role", "status");
+  const elapsed = document.createElement("span");
+  elapsed.setAttribute("aria-hidden", "true");
+  waiting.append(T.loading, elapsed);
+  let delay: number | undefined;
+  let clock: number | undefined;
+  const onBuffering = (on: boolean) => {
+    if (!on) {
+      window.clearTimeout(delay);
+      window.clearInterval(clock);
+      delay = clock = undefined;
+      waiting.remove();
+      return;
+    }
+    if (phase !== "playing" || !firstFrameAt || delay !== undefined) return;
+    const began = performance.now();
+    const update = () => {
+      const seconds = Math.floor((performance.now() - began) / 1000);
+      elapsed.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    };
+    delay = window.setTimeout(() => {
+      update();
+      document.body.append(waiting);
+      clock = window.setInterval(update, 1000);
+    }, 350);
+  };
+
   // ── the error card (§6) ──────────────────────────────────────────────
   let shellRef: Shell | null = null;
   // og.loading.done (bootScreen "game": what the gate waits for after the game's loading screen).
@@ -547,6 +578,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const fail = async (title: string, message: string, after: boolean, retryable = true, cause?: HostError) => {
     if (phase === "failed") return;
     phase = "failed";
+    onBuffering(false);
     drawnOrFailed();
     emit("og:failed", { message });
     if (after) player.crash("EngineCrash", message, context ? crashFields(cause ?? { kind: "error", message, tick: null, lane: null, location: null }, context, lastMemory) : undefined);
@@ -802,6 +834,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
         if (text && !pageBoot && label && phase === "loading") label.textContent = `${text} ${Math.round(fraction * 100)}%`;
       },
       ...(pageBoot ? { cover: true } : {}),
+      onBuffering,
       onLog: (lines) => log.push(lines),
       onCrash: (message, error) => void fail(readied ? T.stopped : T.startFailed, message, readied, true, error),
       telemetry,
@@ -956,6 +989,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     if (document.visibilityState !== "visible") void playSample(SAMPLE_HIDDEN_MS);
   });
   addEventListener("pagehide", () => {
+    onBuffering(false);
     pauseFor(true);
     endSample();
     page?.end({ ready: firstFrameAt > 0, failed: phase === "failed" });

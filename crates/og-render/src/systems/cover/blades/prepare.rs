@@ -5,6 +5,16 @@ use super::cache::{Chunk, fill_key};
 use super::*;
 
 impl GrassRenderer {
+    pub(crate) fn start_fill(
+        &mut self,
+        device: &wgpu::Device,
+        terrain_layout: &wgpu::BindGroupLayout,
+    ) {
+        if self.fill.is_none() {
+            self.fill = Some(self.make_fill(device, terrain_layout));
+        }
+    }
+
     /// Plans this frame's fields over the drawn terrains: fills the chunks
     /// the view needs and has not, lists the draws, and writes their
     /// uniforms.
@@ -73,9 +83,7 @@ impl GrassRenderer {
             let Some(terrain_layout) = terrain.group_layout() else {
                 continue;
             };
-            if self.fill.is_none() {
-                self.fill = Some(self.make_fill(device, terrain_layout));
-            }
+            self.start_fill(device, terrain_layout);
             // Its draw pipelines are made the first frame it is in the
             // scene, as its fill pipelines are, not when its first blades
             // come in reach: a cold driver compiles them for over a second.

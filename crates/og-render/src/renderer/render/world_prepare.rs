@@ -8,6 +8,7 @@ use crate::ground::GroundGpu;
 
 pub(super) struct PrepareWorldInputs<'a> {
     pub scene: &'a RenderScene,
+    pub probes: &'a probes::ProbeFrame,
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
     pub view_frustum: &'a Frustum,
@@ -31,6 +32,7 @@ impl Renderer {
         &mut self,
         PrepareWorldInputs {
             scene,
+            probes,
             camera,
             cam,
             view_frustum,
@@ -86,19 +88,13 @@ impl Renderer {
                     &self.device,
                     &self.queue,
                     scene,
+                    probes,
                     camera.position,
                     (cam.view_proj, self.height, scene.objects.lod_bias),
                     prev_view_proj,
                     (self.world.wind_field.lean_cap(), self.world.trample.grid()),
                     |m| materials.get(m).map(|g| (g.side, g.occluder)),
-                    |m| {
-                        meshes.get(m).filter(|g| g.index_count > 0).map(|g| {
-                            let (r, top) = g
-                                .bounds
-                                .map_or((1.0, 1.0), |(c, e)| (c.length() + e.length(), c.y + e.y));
-                            (r, top, g.index_count)
-                        })
-                    },
+                    |m| meshes.get(m).filter(|g| g.index_count > 0),
                     |m| materials.get(m).and_then(|g| g.shader),
                     |sh| scene.shaders()[sh].hooks_wgsl(),
                     (&card_inputs, &cpu_cards.1),

@@ -37,17 +37,25 @@ impl ParticleRenderer {
         self.effect_meshes.set_shadow_filter(features);
     }
 
-    /// Asks for the compute pipelines a loaded emitter runs; whether they are
-    /// made (true with none loaded).
+    /// A loaded emitter need not have a running system. Waterfalls can
+    /// also supply spray systems during frame preparation.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn ahead(&self) -> bool {
-        if self.reachable.2.is_empty() {
+    pub(crate) fn ahead(&self, scene: &crate::RenderScene) -> bool {
+        if scene.effects.particles.is_empty()
+            && !scene.world.water.iter().any(|body| {
+                matches!(&body.form, crate::WaterForm::River(r) if !r.course.falls().is_empty())
+            })
+        {
             return true;
         }
         let made = [
             self.sim.ahead(),
             self.compact_pipeline.ahead(),
-            self.sprites_pipeline.ahead(),
+            !scene
+                .emitters()
+                .iter()
+                .any(|e| matches!(e.render, ParticleRender::Sprite { .. }))
+                || self.sprites_pipeline.ahead(),
         ];
         made.iter().all(|&m| m)
     }

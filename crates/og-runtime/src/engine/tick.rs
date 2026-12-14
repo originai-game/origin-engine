@@ -173,7 +173,7 @@ fn frame_here(
     // owed, so the world (and its sound, rendered up to its tick) waits for
     // the footage instead of running ahead of it.
     let held = eng.probe.borrow().paused();
-    let paused = held || eng.render.borrow().video_stalled;
+    let paused = held || eng.render.borrow().buffering();
     let (mut due, before, tick_ms) = {
         let mut st = eng.state.borrow_mut();
         let tick_ms = 1000.0 / f64::from(st.rate);
@@ -400,10 +400,10 @@ fn frame_here(
         ..Default::default()
     };
     // `buffering`: a playing video player with `wait` could not show its
-    // frame, or a scene a timeline cuts to is still being prepared, so the
+    // frame, or a scene a timeline or menu reveals is still being prepared, so the
     // clock holds (no tick runs) until it can: the web shell
     // tells its page (ShellOptions.onBuffering) to show it is loading.
-    if scene_waits || eng.render.try_borrow().is_ok_and(|rs| rs.video_stalled) {
+    if scene_waits || eng.render.try_borrow().is_ok_and(|rs| rs.buffering()) {
         answer.buffering = Some(true);
     }
     if let Some(image) = cursor_image {

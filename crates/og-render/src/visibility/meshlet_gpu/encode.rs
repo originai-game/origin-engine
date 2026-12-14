@@ -68,18 +68,24 @@ impl MeshletGpu {
         // hardware meshlet path.
         let soft_on = scene.objects.visibility_buffer
             && device.limits().max_storage_buffers_in_fragment_stage >= 10
-            && self.vis_buffer.usable()
             && matches!(
                 scene.frame.camera.projection,
                 crate::Projection::Perspective { .. }
                     | crate::Projection::PerspectiveShifted { .. }
             );
+        // Only the first eligible camera batch asks for the raster kernels.
+        let mut usable = None;
         let (rows, mut draws, items, workgroups, list) = plan(
             batches,
             views.iter().map(|v| (v.taken.as_slice(), v.lit)),
             |m| pools.slots.get(&m).copied(),
             |b| b.faces == Side::Front.into(),
-            |b| soft_on && occluder(b) && !b.faces.mirrored,
+            |b| {
+                soft_on
+                    && occluder(b)
+                    && !b.faces.mirrored
+                    && *usable.get_or_insert_with(|| self.vis_buffer.usable())
+            },
         );
         if rows.is_empty() || items as u64 * 8 > self.max_binding {
             return None;

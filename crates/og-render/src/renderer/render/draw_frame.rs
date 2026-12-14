@@ -50,6 +50,28 @@ impl Renderer {
         }
         .with_filter(self.shadow_filter(scene));
         self.sync_shadow_filter_variants(features);
+        self.sky
+            .sky_look_pipeline
+            .set_variant(usize::from(scene.atmosphere.clouds.is_some()));
+        // The live environment always captures single-sampled faces. Start
+        // its sky before the first upload, alongside the compute passes.
+        let capture_sky = self.sky.sky_capture.is_none()
+            && scene.lighting.environment_map.is_none()
+            && scene.lighting.background() == crate::Background::Procedural;
+        if capture_sky {
+            crate::deferred::Start::start(self.sky.sky_look_pipeline.single());
+        }
+        // Both constructors start their compute stages. Leave the wait to
+        // the culling plan, after uploads, instead of serialising them here.
+        if self.visibility.meshlet.is_none()
+            && self.meshlets(scene)
+            && scene.mesh_clusters_all().iter().any(Option::is_some)
+        {
+            self.visibility
+                .culling(&self.device, &self.queue, self.info.indirect_per_draw);
+            self.visibility
+                .clusters(&self.device, &self.world.wind_field.lean_view);
+        }
         self.frame_features = features;
         if let Some(t) = self.world.terrain.get_mut() {
             t.features = self.frame_features;
@@ -67,7 +89,16 @@ impl Renderer {
         // it counts as skipped, so the play gate (or the harness's prepare
         // frames) draws it again. A frame that waits still makes them at once.
         #[cfg(target_arch = "wasm32")]
-        if !crate::deferred::waits() && !self.pass_pipelines_ahead(scene) {
+        if !crate::deferred::waits()
+            && (!self.pass_pipelines_ahead(scene)
+                || (self.awaiting_display && self.frame_index > 0 && {
+                    // Autoplay can re-enter before the first frame's promises
+                    // resolve. Don't resubmit partial probe faces each tick.
+                    let stats = crate::pipeline_stats();
+                    stats.requested != stats.settled
+                })
+                || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()))
+        {
             if let Some(gc) = self.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -137,6 +168,9 @@ impl Renderer {
         // 5. Pre-graph compute, bindings, graph execution & frame submission.
         let stats =
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
+        if scene.frame.display && crate::deferred::skipped_now() == 0 {
+            self.awaiting_display = false;
+        }
         self.stage_ms = stages.done;
         Ok(stats)
     }
@@ -145,34 +179,72 @@ impl Renderer {
     /// (see `draw_frame`); whether all are made.
     #[cfg(target_arch = "wasm32")]
     fn pass_pipelines_ahead(&mut self, scene: &RenderScene) -> bool {
-        // The first culling plan can only ask for meshlet draw pipelines once
-        // both compute stages are ready. Start both alongside post processing
-        // rather than after the first round of draws has finished compiling.
-        if self.visibility.meshlet.is_none()
-            && self.meshlets(scene)
-            && scene.mesh_clusters_all().iter().any(Option::is_some)
-        {
-            self.visibility
-                .culling(&self.device, &self.queue, self.info.indirect_per_draw)
-                .ready();
-            self.visibility
-                .clusters(&self.device, &self.world.wind_field.lean_view)
-                .ready();
+        if self.awaiting_display && self.frame_index == 0 {
+            self.world.wind_field.start(&self.device, scene);
         }
+        // Don't advance the probe history while either stage is compiling.
+        let probes = self.frame_gi_probes(scene).is_none()
+            || self
+                .gi_probes
+                .get_or_insert_with(|| crate::gi_probes::GiProbes::new(&self.device))
+                .ahead();
+        // A perspective aerial volume requires a linear-depth prepass,
+        // so the incident meter will sample linear rather than hardware depth.
+        let air = crate::aerial::wanted(scene)
+            && self.runs(FramePass::Aerial)
+            && self.runs(FramePass::Prepass)
+            && !matches!(
+                scene.frame.camera.projection,
+                crate::Projection::Orthographic { .. }
+            )
+            && !self.has_opaque_plate_over(scene);
+        let auto = matches!(scene.frame.camera.exposure, Exposure::Auto { .. });
         let post = &scene.look.post;
         let quality = &scene.frame.quality;
         let depth_mips = (quality.ambient_occlusion && post.ao.is_some())
             || (quality.global_illumination && quality.ssgi && post.gi.is_some());
         let made = [
+            !air || !auto
+                || self
+                    .post
+                    .exposure
+                    .incident
+                    .pipeline(&self.device, &self.frame_layout, false, false)
+                    .ahead(),
+            !air || self.aerial.fill_pipeline(&self.device).ahead(),
             !quality.bloom || post.bloom.is_none() || self.post.bloom_spd.ahead(),
-            !matches!(scene.frame.camera.exposure, Exposure::Auto { .. })
-                || self.post.exposure_hist.ahead(),
+            !auto || self.post.exposure_hist.ahead(),
             !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),
             !depth_mips || self.post.depth_mips.ahead(),
             self.frame_ssr(scene).is_none() || self.ssr.ahead(),
-            self.particles.gpu.ahead(),
+            self.particles.gpu.ahead(scene),
         ];
-        made.iter().all(|&m| m)
+        // Ground kernels only need the terrain layout. Queue them behind
+        // the required passes, without waiting for the first resident tile.
+        if self.awaiting_display && self.frame_index == 0 && !scene.world.terrains.is_empty() {
+            use crate::ground::GroundGpu;
+            self.make_world(scene, false);
+            if let Some(layout) = self.world.terrain.get().and_then(GroundGpu::group_layout) {
+                self.world.cover_field.resize(&self.device, scene);
+                self.world.cover_field.start(&self.device, layout);
+                if let Some(scatter) = self.world.scatter.get_mut() {
+                    scatter.start_placement(&self.device, scene, layout);
+                }
+                if let Some(grass) = self.world.grass.get_mut()
+                    && scene.world.grass.iter().any(|g| {
+                        g.grass.usable()
+                            && scene
+                                .world
+                                .terrains
+                                .get(g.terrain)
+                                .is_some_and(|t| t.visible)
+                    })
+                {
+                    grass.start_fill(&self.device, layout);
+                }
+            }
+        }
+        probes && made.iter().all(|&m| m)
     }
 
     /// Updates shadow filter variant selectors on filter change without

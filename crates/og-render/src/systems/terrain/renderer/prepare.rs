@@ -100,17 +100,17 @@ impl TerrainRenderer {
             });
         }
         let mut draws = Vec::with_capacity(scene.world.terrains.len());
+        let holes = Self::shared_holes(scene);
         for (ti, t) in scene.world.terrains.iter().enumerate() {
             if !t.visible {
                 continue;
             }
             let di = t.terrain.index();
-            // A terrain with holes draws with the hole test's pipelines.
             let holed = self
                 .datas
                 .get(di)
                 .and_then(Option::as_ref)
-                .is_some_and(|d| d.layout.holes)
+                .is_some_and(|d| d.layout.holes || holes[usize::from(crate::mirrors(&t.transform))])
                 .then(|| self.holed_passes(device).clone());
             let Some(Some(data)) = self.datas.get(di) else {
                 return Err(crate::RenderError::InvalidHandle(format!("terrain {di}")));

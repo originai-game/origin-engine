@@ -11,6 +11,7 @@
 import { waitForFrames } from "../rpc-ring.ts";
 import { PENDING_LOG, PENDING_ROOM, PENDING_SHARED, pendingBits } from "../../runtime/frame-header.ts";
 import { isFrameHeaderActive } from "../../runtime/ui-sync.ts";
+import { message } from "../../runtime/engine.ts";
 import type { Gate } from "./gate.ts";
 import type { WorkerScope } from "./messages.ts";
 import { pumpRoom } from "./platform.ts";
@@ -83,7 +84,7 @@ export class FrameLoop {
       }
       if (!isFrameHeaderActive() || (pendingBits() & PENDING_LOG) !== 0) run.flushLog();
     } catch (e) {
-      run.crash(e instanceof Error ? (e.stack ?? e.message) : String(e));
+      run.crash(message(e));
       return;
     }
     // Alive: the shell's frame deadline hears from a playing Worker about once a second.

@@ -154,7 +154,6 @@ impl VisBuffer {
                 make("classify_emit"),
             ]
         });
-        compute.start();
         let f = wgpu::ShaderStages::FRAGMENT;
         let v = wgpu::ShaderStages::VERTEX;
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -240,6 +239,7 @@ impl VisBuffer {
     }
 
     pub fn usable(&mut self) -> bool {
+        self.compute.start();
         if self.refused.is_none() {
             let err = self
                 .refusal

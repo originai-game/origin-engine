@@ -553,7 +553,8 @@ async function connectAndroid(wanted: string | null, port: number, scheme: strin
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
 const IPHONE_FIX =
   "on the iPhone turn on Settings > Apps > Safari > Advanced > Web Inspector and Remote Automation; on the Mac turn on Safari > Develop > Allow Remote Automation, run `safaridriver --enable` once and pair the phone in Xcode (Window > Devices and Simulators)";
-const SAFARI_FIX = "run `sudo safaridriver --enable` once (or Safari > Develop > Allow Remote Automation), and close any other WebDriver session: Safari admits one at a time";
+const SAFARI_FIX =
+  "quit a Safari that is already open (one not launched by safaridriver rejects every session, and the request times out), run `sudo safaridriver --enable` once (or Safari > Develop > Allow Remote Automation), and close any other WebDriver session: Safari admits one at a time";
 
 /**
  * Safari over WebDriver (safaridriver): on an iPhone (`udid` names one), or
@@ -741,6 +742,7 @@ interface Measured {
   firstFrameMs: number;
   readyMs: number;
   startMs: number;
+  tapped: boolean;
   tier: string;
   /** The WebGPU adapter the times were measured on, as the engine's perf report names it (webgpu.ts adapterName). */
   adapter: string;
@@ -791,6 +793,7 @@ async function measure(d: Driver, url: string, seconds: number): Promise<Measure
     firstFrameMs,
     readyMs,
     startMs,
+    tapped: gated === "gate",
     tier: hello.tier ?? "unknown",
     adapter: t.json.adapter,
     seconds: Math.round(elapsed * 100) / 100,
@@ -856,7 +859,7 @@ function markdown(r: Report): string {
   const d = m.device;
   const L: string[] = [];
   L.push(`# og run --device: ${r.project}`, "");
-  L.push(`${r.date}, ${r.driver}, ${m.tier}. The publish build served at ${r.url}${r.lan.length ? ` (LAN ${r.lan.map((a) => `${r.scheme}://${a}:${r.port}/`).join(", ")})` : ""}, opened cold, the gate tapped, then ${m.seconds} s of play timed in the Worker.`, "");
+  L.push(`${r.date}, ${r.driver}, ${m.tier}. The publish build served at ${r.url}${r.lan.length ? ` (LAN ${r.lan.map((a) => `${r.scheme}://${a}:${r.port}/`).join(", ")})` : ""}, opened cold, ${m.tapped ? "the gate tapped" : "play started automatically"}, then ${m.seconds} s of play timed in the Worker.`, "");
   L.push("## Fixes", "");
   if (r.findings.length === 0) L.push("No finding crossed a threshold.", "");
   else {

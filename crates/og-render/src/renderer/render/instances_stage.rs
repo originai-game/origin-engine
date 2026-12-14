@@ -10,6 +10,7 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub scene: &'a RenderScene,
     pub cam: &'a frame::CameraFrame,
     pub batches: &'a [Batch],
+    pub ahead: &'a [Batch],
     pub transforms: Vec<instances::GpuTransform>,
     pub spheres: Vec<(Vec3, f32)>,
     pub submission: Vec<u32>,
@@ -49,6 +50,7 @@ impl Renderer {
             scene,
             cam,
             batches,
+            ahead,
             transforms,
             spheres,
             submission,
@@ -79,6 +81,7 @@ impl Renderer {
             let (commands, counts) = self.encode_gpu_cull(GpuCullInputs {
                 scene,
                 batches,
+                ahead,
                 transforms: &transforms,
                 origins,
                 sorted,

@@ -41,6 +41,15 @@ impl Renderer {
             prepass,
         }: PrepareFramePipelinesInputs<'_>,
     ) -> (bool, bool, bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if prepass && matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. }) {
+            crate::deferred::Start::start(self.post.exposure.incident.pipeline(
+                &self.device,
+                &self.frame_layout,
+                false,
+                false,
+            ));
+        }
         // Decals and screen-space AO (or GI) need the effect shader on every batch.
         // (No decal in a renderer made without them, RenderDesc::without.)
         let decals =

@@ -50,31 +50,32 @@ impl Renderer {
         }: SkyResourcesInputs<'_>,
     ) -> SkyResourcesOutputs {
         // At the far plane, after the opaque batches: only uncovered pixels pass.
-        let sky_state = |layout: &wgpu::PipelineLayout, vs: &'static str, fs: &'static str| {
-            deferred_hdr(
-                device,
-                layout,
-                sky_shader.clone(),
-                samples,
-                false,
-                move |layout, module| HdrPipeline {
-                    alpha_to_coverage: false,
-                    label: "sky",
-                    layout,
-                    module,
-                    vs,
-                    fs,
-                    buffers: &[],
-                    cull: None,
-                    depth_write: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    blend: None,
-                    samples,
-                },
-            )
+        let sky_state = |layout: &wgpu::PipelineLayout, entries: &'static [&'static str]| {
+            let layout = layout.clone();
+            let module = sky_shader.clone();
+            Sampled::from_render_desc(device, samples, entries.len(), move |samples, variant| {
+                hdr_pipeline_desc(
+                    &[],
+                    wgpu::FrontFace::Ccw,
+                    HdrPipeline {
+                        alpha_to_coverage: false,
+                        label: "sky",
+                        layout: &layout,
+                        module: module.get(),
+                        vs: "vs_sky",
+                        fs: entries[variant],
+                        buffers: &[],
+                        cull: None,
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: None,
+                        samples,
+                    },
+                )
+            })
         };
-        let sky_pipeline = sky_state(sky_pl, "vs_sky", "fs_sky");
-        let sky_look_pipeline = sky_state(sky_pl, "vs_sky", "fs_sky_look");
+        let sky_pipeline = sky_state(sky_pl, &["fs_sky"]);
+        let sky_look_pipeline = sky_state(sky_pl, &["fs_sky_clear", "fs_sky_look"]);
         // The main camera's clouds at half the frame's size: their march into the cloud target (group 2: the
         // history's step, with the frame's view depth in a frame with a prepass), the resolve that reprojects the
         // history around a march of one texel in four (group 2: the step, this frame's march, the history), and the
@@ -225,7 +226,7 @@ impl Renderer {
                 },
             );
             clouds::CloudsLow {
-                sky: sky_state(&sky_low_pl, "vs_sky", "fs_sky_look_low"),
+                sky: sky_state(&sky_low_pl, &["fs_sky_look_low"]),
                 sky_cache: Default::default(),
                 over_opaque,
                 over_opaque_layout,

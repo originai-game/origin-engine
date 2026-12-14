@@ -477,7 +477,7 @@ impl Renderer {
                 |m| ctx.scatter_mesh(m),
                 |c, r| view_frustum.intersects_sphere(c, r),
                 Some(fx_group),
-                true,
+                scatter::ScatterView::Camera,
                 shared_depth,
                 card_depth.as_ref(),
                 cards,

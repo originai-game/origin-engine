@@ -284,6 +284,12 @@ impl CoverPlace {
         self.frame_steps.clear();
     }
 
+    pub(crate) fn start(&mut self, device: &wgpu::Device, terrain_layout: &wgpu::BindGroupLayout) {
+        if self.pipelines.is_none() {
+            self.pipelines = Some(self.make(device, terrain_layout));
+        }
+    }
+
     /// Whether a chunk can be placed this frame: its pipelines, made over
     /// `terrain_layout` when first asked, are ready. A chunk placed once is
     /// kept, so one whose pipelines are not ready waits for a later frame
@@ -293,9 +299,7 @@ impl CoverPlace {
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
     ) -> bool {
-        if self.pipelines.is_none() {
-            self.pipelines = Some(self.make(device, terrain_layout));
-        }
+        self.start(device, terrain_layout);
         self.pipelines.as_ref().is_some_and(|p| p.ready().is_some())
     }
 

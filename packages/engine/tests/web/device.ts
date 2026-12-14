@@ -30,7 +30,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromePath } from "./cdp.ts";
-import { ogBin } from "../support/og-bin.ts";
+import { ogBin, readProject } from "../../src/node/project.ts";
 
 declare const Bun: {
   spawnSync(cmd: string[], o: { cwd: string; env: Record<string, string | undefined>; stdout: "pipe"; stderr: "pipe" }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -82,7 +82,9 @@ interface DeviceReport {
   fps: number;
   measured: {
     firstFrameMs: number;
+    readyMs: number;
     startMs: number;
+    tapped: boolean;
     tier: string;
     adapter: string;
     frames: number;
@@ -112,7 +114,10 @@ for (const [name, extra, tiers] of [
   const d = JSON.parse(readFileSync(json, "utf8")) as DeviceReport;
   const m = d.measured;
   results[name] = { tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, work: m.work, fps: d.fps, findings: d.findings.map((f) => f.measure) };
-  check(m.firstFrameMs > 0 && m.startMs >= m.firstFrameMs, `${name}: first frame after navigation, play after it`, { firstFrameMs: m.firstFrameMs, startMs: m.startMs });
+  const tap = readProject(project)?.publish.gate !== "none";
+  check(m.tapped === tap && m.firstFrameMs > 0 && m.readyMs > 0 && m.startMs >= (tap ? m.firstFrameMs : m.readyMs),
+    `${name}: play starts after ${tap ? "the first frame and tap" : "ready without a tap"}`,
+    { firstFrameMs: m.firstFrameMs, readyMs: m.readyMs, startMs: m.startMs, tapped: m.tapped });
   check((tiers as readonly string[]).includes(m.tier), `${name}: tier ${m.tier}`, tiers);
   // Headless Chrome on Linux runs WebGPU on SwiftShader (device.ts webGpuSwitches): its times must say so.
   check(/^[^/\s]+\/[^/\s]+( \(software\))?$/.test(m.adapter) && (!safari && process.platform === "linux" ? m.adapter.endsWith(" (software)") : true), `${name}: the times name their adapter (${m.adapter})`, m.adapter);
