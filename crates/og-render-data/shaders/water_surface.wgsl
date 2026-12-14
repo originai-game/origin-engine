@@ -168,7 +168,20 @@ fn stir_at(p: vec2<f32>) -> vec4<f32> {
   if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return vec4<f32>(0.0); }
   // Faded out towards the square's edge, so its waves never end in a line.
   let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  return textureSampleLevel(disturbance, water_clamp, uv, 0.0) * smoothstep(0.0, 0.1, edge) * water.body.foam_color.w;
+  // A quadratic B-spline across the half-metre cells. Split the centre
+  // weight between two linear samples per axis so the reflected image
+  // bends continuously as a crest passes a grid line.
+  let size = vec2<f32>(textureDimensions(disturbance));
+  let p0 = uv * size;
+  let centre = floor(p0) + 0.5;
+  let f = fract(p0);
+  let lo = (centre - (1.0 - f) * (1.0 - f)) / size;
+  let hi = (centre + f * f) / size;
+  let value = textureSampleLevel(disturbance, water_clamp, lo, 0.0)
+    + textureSampleLevel(disturbance, water_clamp, vec2<f32>(lo.x, hi.y), 0.0)
+    + textureSampleLevel(disturbance, water_clamp, vec2<f32>(hi.x, lo.y), 0.0)
+    + textureSampleLevel(disturbance, water_clamp, hi, 0.0);
+  return value * (0.25 * smoothstep(0.0, 0.1, edge) * water.body.foam_color.w);
 }
 
 // og.WaterSurface's height at the body's local point (x, z), bilinear; 0 without its heights or off them.
@@ -394,6 +407,9 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let pw = pixel_waves(in);
   let ws = pw.surface;
   let slope = pw.slope;
+  let planar = planar_uv(uv, slope, length(frame.view_pos.xyz - p));
+  let planar_dx = dpdxFine(planar);
+  let planar_dy = dpdyFine(planar);
   let cov = pw.cov;
   let stir = pw.stir;
   let flow = pw.flow;
@@ -452,7 +468,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let at_n = ShadeAt(p, n, up, v, px, false, true, false);
   var reflected: vec3<f32>;
   if (water.body.look.x > 0.5) {
-    reflected = water_planar(uv, slope, length(frame.view_pos.xyz - p));
+    reflected = water_planar(planar, planar_dx, planar_dy);
   } else {
     reflected = water_reflected(r, p, rough, sigma, deep, at_n, px);
   }

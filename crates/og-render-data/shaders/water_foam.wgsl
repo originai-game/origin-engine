@@ -162,8 +162,11 @@ fn foam_at(p: vec2<f32>, footprint: f32, src: FoamSources) -> FoamSample {
   let caps = foam_crest(src.jacobian, sigma, w * FOAM_NOW_SHARE);
   let now = max(max(src.white, src.stir) * FOAM_WHITE_COVER, max(src.surf, caps));
   let out = 1.0 - f.held;
-  var cover = f.v.r + out * now;
-  var lace = f.v.b + out * now;
+  // Several independent water bodies can be struck together. Keep each
+  // one's fresh foam even where the field advects another body's history.
+  let contact = src.stir * FOAM_WHITE_COVER;
+  var cover = max(f.v.r + out * now, contact);
+  var lace = max(f.v.b + out * now, contact);
   let aged = f.v.g + out * now * FOAM_NOW_AGE;
   if (water.foam.head.w < 0.5) {
     cover = max(cover, caps);

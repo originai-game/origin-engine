@@ -88,7 +88,7 @@ pub(crate) struct WaterRenderer {
     pub(super) falls: Falls,
     pub(super) falls_frame: FallsFrame,
     pub(super) disturbance: Disturbance,
-    pub(super) stir: Option<Stir>,
+    pub(super) stir: Vec<Stir>,
     /// The caustics' pass, made with the first frame with caustics (none in
     /// a renderer made without them: no lit module reads its grid).
     pub(super) caustics: Option<CausticsPass>,
@@ -135,7 +135,7 @@ impl WaterRenderer {
             falls: Falls::new(),
             falls_frame: FallsFrame::default(),
             disturbance: Disturbance::new(compute),
-            stir: None,
+            stir: Vec::new(),
             caustics: None,
             caustics_left_out: off.contains(Features::CAUSTICS),
             shores: Vec::new(),
@@ -316,11 +316,7 @@ impl WaterRenderer {
                 foam.gpu.for_body(sea == Some(i)),
                 frame.mesh_buffers,
             );
-            let stir_view = self
-                .stir
-                .as_ref()
-                .filter(|_| prepared.stirred)
-                .map(|s| &s.view);
+            let stir_view = prepared.stir.as_ref();
             let slot = &mut self.slots[i];
             crate::traffic::write_buffer(
                 queue,
@@ -417,7 +413,7 @@ impl WaterRenderer {
                 }
                 let (uniform, cache) = &mut pool.1[idx];
                 crate::traffic::write_buffer(queue, uniform, 0, bytemuck::bytes_of(&gpu));
-                let stir_view = self.stir.as_ref().filter(|_| p.stirred).map(|s| &s.view);
+                let stir_view = p.stir.as_ref();
                 let heights = self.slots[i].heights.as_ref().map(|h| &h.2);
                 let key: WaterBindKey = (
                     p.waves.clone(),

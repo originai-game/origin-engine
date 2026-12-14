@@ -38,7 +38,7 @@ pub(super) struct Prepared {
     pub shape: Option<Shape>,
     pub waves: wgpu::TextureView,
     pub form_map: Option<wgpu::TextureView>,
-    pub stirred: bool,
+    pub stir: Option<wgpu::TextureView>,
     pub clip_grid: Option<wgpu::TextureView>,
 }
 
@@ -63,11 +63,14 @@ impl WaterRenderer {
             &mut self.slots[i].heights,
             body.heights.as_ref(),
         );
-        let stirred = self.stir.as_ref().is_some_and(|s| s.body == i);
+        let stir = body
+            .wakes
+            .as_ref()
+            .and_then(|w| self.stir.iter().find(|s| s.epoch == w.epoch));
         let mut form = FormGpu {
             heights: heights.map_or([0.0; 4], |h| [h.size, h.resolution as f32, 1.0, 0.0]),
-            stir: match &self.stir {
-                Some(s) if stirred => [s.centre.x, s.centre.y, 1.0 / s.side.max(1e-3), 1.0],
+            stir: match stir {
+                Some(s) => [s.centre.x, s.centre.y, 1.0 / s.side.max(1e-3), 1.0],
                 _ => [0.0; 4],
             },
             map: [0.0, 0.0, 0.0, MAP_NONE],
@@ -122,7 +125,7 @@ impl WaterRenderer {
             shape,
             waves: waves.field,
             form_map,
-            stirred,
+            stir: stir.map(|s| s.view.clone()),
             clip_grid: waves.clip.map(|c| c.grid),
         }
     }

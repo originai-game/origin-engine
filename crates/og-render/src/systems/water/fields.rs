@@ -135,7 +135,9 @@ impl WaterRenderer {
                 sea,
                 meshes: &meshes,
                 impacts: &self.falls_frame.impacts,
-                disturbance: self.stir.as_ref().map(|s| (&s.view, s.centre, s.side)),
+                // Every surface reads its own contact foam. The shared
+                // history can advect one square of it at a time.
+                disturbance: self.stir.first().map(|s| (&s.view, s.centre, s.side)),
             },
         )
     }

@@ -7,10 +7,9 @@
 //! foam, whatever its form, an og.WaterSurface's included. Picture only:
 //! the tick floats the bodies on its own waves.
 //!
-//! One square, over the first body cut this frame whose `disturbance` is
-//! above 0 (or, with none cut, the one it ran over last frame while its
-//! waves fade): its waves are a picture near the camera, and two stirred
-//! bodies in one view are rare. Its side is `WaterQuality::disturbance`
+//! One square per active wake history, shared by a terrain's sub-bodies.
+//! The history's epoch follows the water across changes in draw order.
+//! Its side is `WaterQuality::disturbance`
 //! points of [`CELL`]; a body nothing cuts costs nothing, the square being
 //! made with the first cut and at rest once its waves are gone. It lies
 //! over the water the view looks at: centred where the view's middle meets
@@ -117,7 +116,7 @@ pub(crate) struct DisturbFrame<'a> {
 /// `disturbance`, which the surface applies), the square's centre (frame
 /// xz) and side (m).
 pub(crate) struct Stir {
-    pub body: usize,
+    pub epoch: u64,
     pub view: wgpu::TextureView,
     pub centre: Vec2,
     pub side: f32,
@@ -126,9 +125,8 @@ pub(crate) struct Stir {
 /// See the module documentation.
 pub(crate) struct Disturbance {
     compute: bool,
-    grid: Option<Grid>,
-    /// The body the square ran over last frame.
-    held: Option<usize>,
+    kernels: Option<Kernels>,
+    grids: std::collections::BTreeMap<u64, Grid>,
 }
 
 impl Disturbance {
@@ -136,62 +134,79 @@ impl Disturbance {
     pub fn new(compute: bool) -> Self {
         Disturbance {
             compute,
-            grid: None,
-            held: None,
+            kernels: None,
+            grids: Default::default(),
         }
     }
 
-    /// Plans the square's steps over [`stirred`]'s body to its tick, for
-    /// [`Disturbance::encode`], and gives what that body draws: none
-    /// without compute, with no square, without such a body, or once its
-    /// waves are gone.
+    /// Step each history once, even if several surfaces draw it. A hull
+    /// already afloat in one lake must not hide entries in another.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &DisturbFrame<'_>,
-    ) -> Option<Stir> {
-        let held = self.held.take();
-        if !self.compute || frame.side == 0 {
-            self.grid = None;
-            return None;
+    ) -> Vec<Stir> {
+        if !self.compute || frame.side == 0 || frame.bodies.is_empty() {
+            self.grids.clear();
+            return Vec::new();
         }
         let side = frame.side.clamp(64, 256).next_power_of_two();
-        if !frame.bodies.is_empty() && self.grid.as_ref().is_none_or(|g| g.side != side) {
-            self.grid = Some(Grid::new(device, side));
+        if self.kernels.as_ref().is_none_or(|k| k.side != side) {
+            self.grids.clear();
+            self.kernels = Some(Kernels::new(device, side));
         }
-        let (index, body, wakes) = stirred(frame.bodies, held)?;
-        let grid = self.grid.as_mut().expect("made above");
-        if held.is_some_and(|h| h != index) {
-            grid.rest();
-        }
+        let kernels = self.kernels.as_ref().expect("made above");
         let world = |v: Vec2| DVec2::new(f64::from(v.x), f64::from(v.y));
-        let at = body.transform.w_axis;
         let origin = world(frame.origin.xz());
-        let focus = focus(frame.camera, at.y, side as f32 * CELL);
-        let drawn = grid.update(
-            queue,
-            wakes,
-            world(focus) + origin,
-            Vec2::new(at.x, at.z),
-            origin,
-        );
-        drawn.then(|| {
-            self.held = Some(index);
-            Stir {
-                body: index,
+        let mut active = Vec::new();
+        for body in frame.bodies.iter().filter(|b| b.disturbance > 0.0) {
+            let Some(wakes) = body.wakes.as_deref() else {
+                continue;
+            };
+            let epoch = wakes.epoch;
+            if active.iter().any(|s: &Stir| s.epoch == epoch) {
+                continue;
+            }
+            let at = body.transform.w_axis;
+            let focus = focus(frame.camera, at.y, side as f32 * CELL);
+            let centre = Vec2::new(at.x, at.z);
+            // No GPU allocation for distant traffic outside this view's square.
+            let nearby = wakes.ticks.iter().rev().any(|(_, cuts)| {
+                cuts.iter().any(|c| {
+                    (centre + c.centre - focus).abs().max_element()
+                        < side as f32 * CELL * 0.5 + c.half.length()
+                })
+            });
+            if !nearby && !self.grids.contains_key(&epoch) {
+                continue;
+            }
+            let grid = self
+                .grids
+                .entry(epoch)
+                .or_insert_with(|| Grid::new(device, kernels));
+            if !grid.update(queue, wakes, world(focus) + origin, centre, origin) {
+                continue;
+            }
+            active.push(Stir {
+                epoch,
                 view: grid.view.clone(),
                 centre: grid.centre(origin),
                 side: side as f32 * CELL,
-            }
-        })
+            });
+        }
+        self.grids
+            .retain(|epoch, _| active.iter().any(|s| s.epoch == *epoch));
+        active
     }
 
     /// Records the steps [`Disturbance::prepare`] planned, before any pass
     /// that draws the water or steps the foam: nothing without them.
     pub fn encode(&mut self, encoder: &mut crate::Encoder) {
-        if let Some(g) = self.grid.as_mut() {
-            g.encode(encoder);
+        if let Some(kernels) = &self.kernels {
+            for grid in self.grids.values_mut() {
+                grid.encode(encoder, kernels);
+            }
         }
     }
 }
@@ -210,21 +225,6 @@ fn focus(camera: &Camera, level: f32, side: f32) -> Vec2 {
         forward.xz().normalize_or_zero() * reach
     };
     eye.xz() + ahead.clamp_length_max(reach)
-}
-
-/// The body the square runs over this frame: the first with something to
-/// draw (`disturbance` above 0) that a body cuts now; with none cut, the
-/// one that `held` it last frame, whose waves are still fading.
-fn stirred(bodies: &[WaterBody], held: Option<usize>) -> Option<(usize, &WaterBody, &WaterWakes)> {
-    let mut drawn = bodies.iter().enumerate().filter_map(|(i, b)| {
-        let wakes = b.wakes.as_deref()?;
-        (b.disturbance > 0.0).then_some((i, b, wakes))
-    });
-    let cut = |w: &WaterWakes| w.ticks.iter().any(|(_, cuts)| !cuts.is_empty());
-    drawn
-        .clone()
-        .find(|(_, _, w)| cut(w))
-        .or_else(|| drawn.find(|(i, ..)| Some(*i) == held))
 }
 
 /// What a frame steps: each new tick's cuts with the tick before's.
@@ -247,7 +247,12 @@ fn plan(at: Option<(u64, u64)>, wakes: &WaterWakes) -> Plan<'_> {
         wakes
             .ticks
             .windows(2)
-            .find(|pair| pair[0].1.is_empty() && !pair[1].1.is_empty())
+            .find(|pair| {
+                pair[1]
+                    .1
+                    .iter()
+                    .any(|c| !pair[0].1.iter().any(|p| p.entity == c.entity))
+            })
             .map(|pair| (wakes.epoch, pair[0].0))
     }) else {
         return calm;
@@ -327,11 +332,16 @@ struct Pending {
     steps: usize,
 }
 
-/// The square on the GPU: its pipelines, its two states and the spectrum
+struct Kernels {
+    side: u32,
+    layout: wgpu::BindGroupLayout,
+    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>,
+}
+
+/// The square on the GPU: its two states and the spectrum
 /// between its passes, what the surfaces read, and where it lies.
 struct Grid {
     side: u32,
-    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>,
     /// `groups[0]` reads state A and writes B, `groups[1]` the other way.
     groups: [wgpu::BindGroup; 2],
     view: wgpu::TextureView,
@@ -396,8 +406,8 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-impl Grid {
-    fn new(device: &wgpu::Device, side: u32) -> Grid {
+impl Kernels {
+    fn new(device: &wgpu::Device, side: u32) -> Self {
         let layout = layout(device);
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water disturbance"),
@@ -431,6 +441,17 @@ impl Grid {
             p.start_at(crate::deferred::Priority::Background);
             p
         };
+        Self {
+            side,
+            layout,
+            pipelines,
+        }
+    }
+}
+
+impl Grid {
+    fn new(device: &wgpu::Device, kernels: &Kernels) -> Grid {
+        let side = kernels.side;
         let texture = |format| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("water disturbance"),
@@ -482,7 +503,7 @@ impl Grid {
             let tex = wgpu::BindingResource::TextureView;
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water disturbance"),
-                layout: &layout,
+                layout: &kernels.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -517,7 +538,6 @@ impl Grid {
         };
         Grid {
             side,
-            pipelines,
             groups: [group(0), group(1)],
             view,
             uniform,
@@ -529,16 +549,6 @@ impl Grid {
             quiet: 0.0,
             pending: None,
         }
-    }
-
-    /// Calm water again, wherever the camera is next: for another body, or
-    /// one left alone for [`QUIET`].
-    fn rest(&mut self) {
-        self.at = None;
-        self.cell = None;
-        self.cleared = false;
-        self.quiet = 0.0;
-        self.pending = None;
     }
 
     /// The square's centre in the frame (xz) at the scene's `origin`
@@ -568,7 +578,6 @@ impl Grid {
         self.at = wakes.ticks.last().map(|(t, _)| (wakes.epoch, *t));
         self.quiet = unstirred(self.quiet, &ticks.steps, wakes.dt);
         if self.quiet > QUIET {
-            self.rest();
             return false;
         }
         let target = window::camera_cell(focus, f64::from(CELL));
@@ -640,7 +649,7 @@ impl Grid {
     }
 
     /// Records the steps [`Grid::update`] planned: nothing without them.
-    fn encode(&mut self, encoder: &mut crate::Encoder) {
+    fn encode(&mut self, encoder: &mut crate::Encoder, kernels: &Kernels) {
         let Some(planned) = self.pending.take() else {
             return;
         };
@@ -650,7 +659,7 @@ impl Grid {
             label: Some("water disturbance"),
             timestamp_writes: None,
         });
-        let [press, rows, columns, unrows, compose_p, calm] = self.pipelines.wait();
+        let [press, rows, columns, unrows, compose_p, calm] = kernels.pipelines.wait();
         if planned.calm {
             pass.set_pipeline(calm);
             for group in &self.groups {
@@ -705,4 +714,9 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
     assert!(plan(Some((1, 40)), &wakes).steps.is_empty());
     wakes.ticks.remove(0);
     assert!(plan(None, &wakes).steps.is_empty());
+    wakes.ticks[1].1.push(WaterCut { entity: 8, ..cut });
+    let steps = plan(None, &wakes).steps;
+    assert_eq!(steps.len(), 1);
+    let hits = cuts_gpu(steps[0].0, steps[0].1, Vec2::ZERO, wakes.dt);
+    assert_eq!([hits[0].extra[3], hits[1].extra[3]], [0.0, -6.0]);
 }
