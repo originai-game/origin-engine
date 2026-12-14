@@ -665,6 +665,11 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
         self.cell_at(samples, (samples > 1) as usize)
     }
 
+    /// Single-sampled target, independent of the main camera's MSAA.
+    pub fn single(&self) -> &Deferred<T> {
+        self.cell_at(1, 0)
+    }
+
     pub fn extra(&self) -> &Deferred<T> {
         self.cell_at(1 | EXTRA_TARGET, 2)
     }

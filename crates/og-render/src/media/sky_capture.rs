@@ -153,11 +153,9 @@ fn settled(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> AtmosphereGpu {
 
 /// The live sky's capture, filters and schedule.
 pub(crate) struct SkyCapture {
-    /// The faces' pipeline (`fs_sky_look`, the whole sky with its clouds'
-    /// march): compiling on a worker from the frame that makes the
-    /// capture, beside the frame's other work and compiles, until the
-    /// frame's live sky pass draws with it.
-    pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
+    /// One scratch attachment for all six faces. The shared sky pipeline
+    /// tests GreaterEqual at the far plane, so a clear admits every pixel.
+    depth: wgpu::TextureView,
     faces: [wgpu::TextureView; 6],
     /// The layer and harmonics the filter fills, copied into the atlas's
     /// environment layer and the environment's harmonics when complete.
@@ -189,53 +187,16 @@ impl SkyCapture {
         queue: &wgpu::Queue,
         ibl: &IblGenerator,
         atlas_size: u32,
-        layouts: [&wgpu::BindGroupLayout; 2],
-        off: crate::pipeline_features::Features,
     ) -> SkyCapture {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("live sky"),
-            bind_group_layouts: &[Some(layouts[0]), Some(layouts[1])],
-            immediate_size: 0,
-        });
-        let pipeline = {
-            let d = device.clone();
-            crate::deferred::Deferred::from_render_desc_lazy(device, move || {
-                use std::borrow::Cow;
-                crate::deferred::note(|| "live sky vs_sky/fs_sky_look".into());
-                let module = crate::gpu::shader_module(
-                    &d,
-                    wgpu::ShaderModuleDescriptor {
-                        label: Some("live sky"),
-                        source: wgpu::ShaderSource::Wgsl(
-                            off.leave_out(super::sky::sky_source()).into(),
-                        ),
-                    },
-                );
-                crate::deferred::OwnedRenderPipelineDesc {
-                    label: Cow::Borrowed("live sky"),
-                    layout: Some(layout),
-                    vertex_module: module.clone(),
-                    vertex_entry: Cow::Borrowed("vs_sky"),
-                    vertex_buffers: Vec::new(),
-                    vertex_overrides: Vec::new(),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(crate::deferred::OwnedFragmentState {
-                        module,
-                        entry_point: Cow::Borrowed("fs_sky_look"),
-                        overrides: vec![(Cow::Borrowed("LIVE_SKY_CAPTURE"), 1.0)],
-                        targets: vec![Some(wgpu::ColorTargetState {
-                            format: HDR_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                }
-            })
-        };
-        crate::deferred::Start::start(&pipeline);
+        let depth = crate::target_texture(
+            device,
+            "live sky depth",
+            CAPTURE_SIZE,
+            CAPTURE_SIZE,
+            crate::DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default());
         let capture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("live sky capture"),
             size: wgpu::Extent3d {
@@ -287,7 +248,7 @@ impl SkyCapture {
             },
         );
         SkyCapture {
-            pipeline,
+            depth,
             faces,
             layer,
             sh,
@@ -304,12 +265,12 @@ impl SkyCapture {
         }
     }
 
-    /// GPU bytes of its cubes and its layer.
+    /// GPU bytes of the capture, scratch depth and filtered light.
     pub(crate) fn bytes(&self) -> u64 {
         use crate::gpu::texture::texture_bytes;
         self._textures
             .iter()
-            .chain([&self.layer.texture, &self.sh.texture])
+            .chain([self.depth.texture(), &self.layer.texture, &self.sh.texture])
             .map(texture_bytes)
             .sum()
     }
@@ -325,12 +286,6 @@ impl SkyCapture {
 
     pub fn active(&self) -> bool {
         self.active.get()
-    }
-
-    /// Whether its pipeline and `ibl`'s filter's are ready: until they
-    /// are, the live sky records no step (gpu/deferred.rs).
-    pub fn ready(&self, ibl: &IblGenerator) -> bool {
-        self.pipeline.ready().is_some() & ibl.ready()
     }
 
     /// This frame's step.
@@ -420,6 +375,8 @@ impl SkyCapture {
         let size = std::mem::size_of::<FrameUniform>();
         for face in 0u32..6u32 {
             let mut u = crate::probes::face_uniform(base, &frames[face as usize], camera.position);
+            // Keep the cube-face flag, but light the ground from the clear sky.
+            u.drawn[1] = 2;
             // The source of sky_mean must be incident sky light. Applying
             // camera fog here would light the fog from its own previous
             // capture, then attenuate the result again on every refresh.
@@ -443,6 +400,7 @@ impl SkyCapture {
     pub fn record(
         &self,
         encoder: &mut Encoder,
+        pipeline: &wgpu::RenderPipeline,
         ibl: &IblGenerator,
         (atlas, probes): (&AtlasLayers, &wgpu::Buffer),
         frame: impl Fn(wgpu::BindingResource) -> wgpu::BindGroup,
@@ -470,12 +428,19 @@ impl SkyCapture {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(crate::frame::projection::DEPTH_CLEAR),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(self.pipeline.wait());
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.set_bind_group(1, sky_group, &[]);
             pass.draw(0..3, 0..1);

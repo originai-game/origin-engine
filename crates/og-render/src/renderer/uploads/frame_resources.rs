@@ -373,13 +373,12 @@ impl Renderer {
         );
         self.lights.environment = Some((key, group, sky_group, reflection_group));
         if live && self.sky.sky_capture.is_none() {
+            crate::deferred::Start::start(self.sky.sky_look_pipeline.single());
             self.sky.sky_capture = Some(crate::sky_capture::SkyCapture::new(
                 &self.device,
                 &self.queue,
                 &self.lights.ibl,
                 self.lights.reflections.layers.size,
-                [&self.frame_layout, &self.sky.sky_layout],
-                self.info.without.features(),
             ));
         }
     }

@@ -115,7 +115,7 @@ pub(crate) struct FrameUniform {
     /// u32, which counts on while the clock is paused), which a material's
     /// shader parameters compare their stamp with (frame.wgsl
     /// `params_moved`); y: 1 when a view tints clustered instances by level
-    /// (`View::lod_debug`); z: 1 in a cube face (probes.rs `face_uniform`),
+    /// (`View::lod_debug`), 2 for live sky capture; z: 1 in a cube face (probes.rs `face_uniform`),
     /// whose sky under the horizon is the ground's light round the point,
     /// not land far off (sky.wgsl `land_fog`); w: the frames drawn since
     /// the last capture, the dither's turn (common.wgsl `dither_cut`).
