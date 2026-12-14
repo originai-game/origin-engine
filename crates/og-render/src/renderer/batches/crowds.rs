@@ -206,7 +206,12 @@ impl Renderer {
                     .visibility
                     .gpu_cull
                     .get_or_insert_with(|| {
-                        cull_gpu::GpuCulling::new(&self.device, max, self.info.indirect_per_draw)
+                        cull_gpu::GpuCulling::new(
+                            &self.device,
+                            &self.queue,
+                            max,
+                            self.info.indirect_per_draw,
+                        )
                     })
                     .fits(
                         scene.objects.instances.len() as u32,

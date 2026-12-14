@@ -147,6 +147,7 @@ impl Renderer {
                 let gc = self.visibility.gpu_cull.get_or_insert_with(|| {
                     cull_gpu::GpuCulling::new(
                         &self.device,
+                        &self.queue,
                         limits
                             .max_storage_buffer_binding_size
                             .min(limits.max_buffer_size),

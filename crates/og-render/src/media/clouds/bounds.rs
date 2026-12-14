@@ -60,7 +60,7 @@ impl CloudBounds {
     }
 
     /// The full pyramid and what builds it.
-    pub(crate) fn new(device: &wgpu::Device) -> CloudBounds {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> CloudBounds {
         let texture = texture(device, SIDE, LEVELS);
         let scratch = [0, 1].map(|_| self::texture(device, FLOODED, 1));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -104,16 +104,11 @@ impl CloudBounds {
                 &wgpu::BufferDescriptor {
                     label: Some("cloud bounds"),
                     size: 16,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                    mapped_at_creation: true,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
                 },
             );
-            uniform
-                .slice(..)
-                .get_mapped_range_mut()
-                .expect("mapped at creation")
-                .copy_from_slice(bytemuck::cast_slice(&[jump, 0, 0, 0]));
-            uniform.unmap();
+            crate::traffic::write_buffer(queue, &uniform, 0, bytemuck::bytes_of(&jump));
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cloud bounds"),
                 layout: &layout,

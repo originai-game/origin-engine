@@ -244,7 +244,7 @@ impl CloudShadow {
         if self.pass.is_none() {
             self.view = texture(device, SIDE, SHADOWS, FORMAT);
             self.light = texture(device, SIDE, LIGHTS, LIGHT_FORMAT);
-            self.bounds = CloudBounds::new(device);
+            self.bounds = CloudBounds::new(device, queue);
             self.pass = Some(BakePass::new(device, frame));
         }
         let pass = self.pass.as_ref().expect("made above");

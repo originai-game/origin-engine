@@ -3,7 +3,12 @@
 use super::*;
 
 impl GpuCulling {
-    pub fn new(device: &wgpu::Device, max_binding: u64, per_draw: bool) -> GpuCulling {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        max_binding: u64,
+        per_draw: bool,
+    ) -> GpuCulling {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cull"),
             entries: &[
@@ -87,20 +92,13 @@ impl GpuCulling {
         });
         let hiz_counts = std::array::from_fn(|i| {
             let count = (i + 1) as u32;
-            let buf = crate::traffic::create_buffer(
+            let buf = buffer(
                 device,
-                &wgpu::BufferDescriptor {
-                    label: Some("depth pyramid count"),
-                    size: 16,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                    mapped_at_creation: true,
-                },
+                "depth pyramid count",
+                16,
+                wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             );
-            buf.slice(..)
-                .get_mapped_range_mut()
-                .expect("mapped at creation")
-                .copy_from_slice(bytemuck::cast_slice(&[count, 0u32, 0u32, 0u32]));
-            buf.unmap();
+            crate::traffic::write_buffer(queue, &buf, 0, bytemuck::bytes_of(&count));
             buf
         });
         // Every writable binding needs its own subresource even when the
