@@ -472,6 +472,12 @@ fn grown(r: vec4<f32>, by: f32) -> vec4<f32> {
   return select(vec4<f32>(0.0), max(r + vec4<f32>(by), vec4<f32>(0.0)), r > vec4<f32>(0.0));
 }
 
+fn linear_t(angle: f32, p: vec2<f32>, half: vec2<f32>) -> f32 {
+  let dir = vec2<f32>(sin(angle), -cos(angle));
+  let len = abs(2.0 * half.x * dir.x) + abs(2.0 * half.y * dir.y);
+  return dot(p, dir) / max(len, 1e-4) + 0.5;
+}
+
 // Gradient parameter `t` in 0..1 (with repeat wrapped) for gradient `gi`.
 fn gradient_t(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
   let g = gradients[5u * gi];
@@ -486,9 +492,7 @@ fn gradient_t(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
   } else if (kind > 0.5) {
     t = length((p - shape.xy) / max(shape.zw, vec2<f32>(1e-4)));
   } else {
-    let dir = vec2<f32>(sin(g.x), -cos(g.x));
-    let len = abs(2.0 * half.x * dir.x) + abs(2.0 * half.y * dir.y);
-    t = dot(p, dir) / max(len, 1e-4) + 0.5;
+    t = linear_t(g.x, p, half);
   }
   let first = g.y;
   let count = max(g.z, 1.0);
@@ -1065,9 +1069,19 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
     let half = 0.5 * q.rect.zw;
     switch q.k.x {
       case 1u: {
-        let g = gradient_at(q.k.y, in.local, half);
-        rgb = g.rgb;
-        a *= g.a;
+        // pack_fade stores encoded RGB, the middle offset (1 for two stops),
+        // and the angle and three alpha values in p.
+        if (q.k.z != 0u) {
+          let mid = bitcast<f32>(q.k.z);
+          let t = clamp(linear_t(q.p.x, in.local, half), 0.0, 1.0);
+          let alpha = select(mix(q.p.y, q.p.z, t / mid),
+            mix(q.p.z, q.p.w, (t - mid) / max(1.0 - mid, 1e-6)), t >= mid);
+          a *= select(0.0, alpha, alpha > 1e-6);
+        } else {
+          let g = gradient_at(q.k.y, in.local, half);
+          rgb = g.rgb;
+          a *= g.a;
+        }
         dither = true;
         encoded = true;
         let d = sd_shaped_box(in.local, half, q.r, corner_byte);

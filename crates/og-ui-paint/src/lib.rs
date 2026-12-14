@@ -794,6 +794,47 @@ fn filter_of(
     }
 }
 
+// Premultiplied interpolation preserves a single visible colour. Keep short
+// linear fades in the quad so full-screen scrims need no stop-buffer reads.
+fn pack_fade(g: &mut PaintGpu, paint: &Paint) {
+    g.k[2] = 0;
+    let Some(ramp) = paint.gradients.get(g.k[1] as usize) else {
+        return;
+    };
+    if ramp.shape != og_draw::paint::GRADIENT_LINEAR || !(2..=3).contains(&ramp.count) {
+        return;
+    }
+    let start = ramp.first as usize;
+    let Some(stops) = paint.stops.get(start..start + ramp.count as usize) else {
+        return;
+    };
+    let first = stops[0];
+    let mid = stops[1];
+    let last = stops[stops.len() - 1];
+    if first.offset != 0.0
+        || last.offset != 1.0
+        || !(1e-6..=1.0).contains(&mid.offset)
+        || (stops.len() == 3 && mid.offset > 1.0 - 1e-6)
+    {
+        return;
+    }
+    let Some(ink) = stops.iter().find(|s| s.color[3] != 0.0) else {
+        return;
+    };
+    let [red, green, blue, _] = ink.color;
+    let rgb = [red, green, blue];
+    if !rgb.iter().all(|c| (0.0..=1.0).contains(c))
+        || stops
+            .iter()
+            .any(|s| s.color[3] != 0.0 && s.color[..3] != rgb)
+    {
+        return;
+    }
+    g.color[..3].copy_from_slice(&rgb.map(og_core::color::linear_to_srgb));
+    g.k[2] = mid.offset.to_bits();
+    g.p = [ramp.angle, first.color[3], mid.color[3], last.color[3]];
+}
+
 /// Instance `g` of quad `q` at the opacity `fade` of its entry of
 /// [`Paint::alphas`]: its colour's alpha, and a border's side colour's.
 fn faded(g: &mut PaintGpu, q: &og_draw::paint::PaintQuad, fade: f32) {
@@ -2044,6 +2085,9 @@ impl PaintRenderer {
                 ],
             };
             faded(&mut g, q, fade);
+            if q.kind == PaintKind::Gradient as u32 {
+                pack_fade(&mut g, paint);
+            }
             if q.kind == PaintKind::Path as u32 {
                 g.p[0] += path_base;
                 g.p[1] += path_base;
