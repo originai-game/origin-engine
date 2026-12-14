@@ -28,7 +28,9 @@ test("a fall before the shrine stands the runner up at the start; after it, goin
       "1:teleport:hero:99.2,5.3",
       "1.4:expect:state:kindled==1",
       "1.4:screenshot:shrine.png",
-      "1.4:expect:entity:shrine:within:0,0,1280,720",
+      "1.4:expect:entity:shrine-altar:within:0,0,1280,720",
+      "1.4:expect:entity:shrine-crown:within:0,0,1280,720",
+      "1.4:expect:entity:shrine-heart:within:0,0,1280,720",
       "1.4:expect:entity:hero:within:0,0,1280,720",
       // Burnt in the lava, then out of the cavern: the world comes back to the shrine's moment, whole.
       "1.5:teleport:hero:91,3.4",

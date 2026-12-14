@@ -51,7 +51,8 @@ function backdrops(world: World): void {
   for (const [id, layer, top] of bands) {
     const map = must(og.load.tilemap(world, `base/backdrop/${id}`));
     const py = map.layers[0]?.parallax.y ?? 1;
-    const e = must(world.spawn({ name: `backdrop-${id}`, position: { x: 0, y: top - (1 - py) * low, z: 0 } }));
+    // Keep every painted band behind the shrine's solid carving.
+    const e = must(world.spawn({ name: `backdrop-${id}`, position: { x: 0, y: top - (1 - py) * low, z: -10 } }));
     must(world.insert(e, og.Tilemap, { map: map.map, layer, collision: false }));
   }
 }
