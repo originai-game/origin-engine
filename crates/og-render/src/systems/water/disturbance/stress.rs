@@ -52,7 +52,7 @@ pub(super) fn pack(
     });
     let mut motors = [[0.0; 4]; 3 * crate::wind_field::MAX_MOTORS];
     let count = nearby.len().min(crate::wind_field::MAX_MOTORS);
-    for (rows, m) in motors.chunks_exact_mut(3).zip(nearby) {
+    for (rows, m) in motors.as_chunks_mut::<3>().0.iter_mut().zip(nearby) {
         rows[0] = m.position.extend(m.kind as u8 as f32).to_array();
         rows[1] = m.direction.extend(m.radius).to_array();
         rows[2] = [m.strength, m.band_width, 0.0, 0.0];
