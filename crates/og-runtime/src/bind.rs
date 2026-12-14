@@ -95,9 +95,10 @@ pub mod exports {
         og_motion_set_backend, og_motion_status, og_motion_walk_to,
     };
     pub use super::nav::{
-        og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve, og_nav_cell_at,
-        og_nav_destroy, og_nav_find_path, og_nav_finish_link, og_nav_flow_at, og_nav_flow_field,
-        og_nav_grid, og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
+        og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve,
+        og_nav_carve_colliders, og_nav_cell_at, og_nav_destroy, og_nav_find_path,
+        og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
+        og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
         og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_rebuild_tile,
         og_nav_remove_tile, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
         og_nav_set_link, og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,

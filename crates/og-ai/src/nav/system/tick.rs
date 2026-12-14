@@ -71,26 +71,28 @@ fn crowd_velocity(
                 continue;
             }
             let r = other.agent.radius.max(0.0);
-            let reach = radius + r + c.horizon * (speed + other.agent.speed.max(0.0));
+            let ov = view.velocities[j];
+            let reach = radius + r + c.horizon * (speed + other.agent.speed.max(ov.length()));
             if n.distance > f64::from(reach) {
                 continue;
             }
             if neighbours.len() == k {
                 break;
             }
-            if wants_idle_yield
-                && other.agent.seeking
-                && matches!(other.agent.status, STATUS_MOVING | STATUS_PARTIAL)
-            {
+            if wants_idle_yield {
                 let to_me = p - view.positions[j];
                 let dist = to_me.length();
                 let yield_reach = (radius + r) * 2.5;
                 if dist > 1e-4 && dist < yield_reach {
-                    let ov = view.velocities[j];
                     let odir = if ov.length_squared() > 1e-2 {
                         ov.normalize()
-                    } else {
+                    } else if other.agent.drive
+                        && other.agent.seeking
+                        && matches!(other.agent.status, STATUS_MOVING | STATUS_PARTIAL)
+                    {
                         (plane.to_plane(other.agent.target) - view.positions[j]).normalize_or_zero()
+                    } else {
+                        Vec2::ZERO
                     };
                     if odir.length_squared() > 1e-4 && to_me.dot(odir) > 0.0 {
                         let perp = Vec2::new(-odir.y, odir.x);
@@ -103,8 +105,15 @@ fn crowd_velocity(
                     }
                 }
             }
+            // A game-controlled or immobile neighbour cannot reciprocate, even with Crowd.
             let share = match other.crowd {
-                Some(oc) => {
+                Some(oc)
+                    if other.agent.drive
+                        && other.agent.speed > 0.0
+                        && other.agent.acceleration > 0.0
+                        && oc.neighbours > 0
+                        && oc.horizon > 0.0 =>
+                {
                     let ws = c.weight.clamp(0.0, 1.0);
                     let wo = oc.weight.clamp(0.0, 1.0);
                     let mut s = if ws + wo > 1e-6 { ws / (ws + wo) } else { 0.5 };
@@ -118,11 +127,11 @@ fn crowd_velocity(
                     }
                     s
                 }
-                None => 1.0,
+                _ => 1.0,
             };
             neighbours.push(crate::steer::orca::Neighbour {
                 position: view.positions[j],
-                velocity: view.velocities[j],
+                velocity: ov,
                 radius: r,
                 share,
                 seed: other.e.to_bits(),
@@ -273,7 +282,24 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     let crowd = if rows.iter().any(|r| r.crowd.is_some()) {
         let velocities: Vec<Vec2> = rows
             .iter()
-            .map(|r| plane.to_plane(r.vel.map_or(r.agent.velocity, |v| v.linear)))
+            .map(|r| {
+                if let Some(v) = r.vel {
+                    return plane.to_plane(v.linear);
+                }
+                if r.agent.drive {
+                    return plane.to_plane(r.agent.velocity);
+                }
+                // Games can move a player by Transform alone. Sample before planning
+                // creates this tick's paths, so a new entity has no displacement.
+                let dt = ctx.group_dt(groups.as_ref(), r.e, scaled);
+                match paths.get(&r.e.to_bits()) {
+                    Some(ps) if dt > 0.0 && ps.stuck_ticks == 0 => {
+                        plane.to_plane(r.pos - ps.last_progress_pos) / dt
+                    }
+                    None => plane.to_plane(r.agent.velocity),
+                    _ => Vec2::ZERO,
+                }
+            })
             .collect();
         // Exclude agents currently mid-traversal on an off-mesh link so jumpers/climbers
         // do not ghost-block walking agents on the surface.
@@ -293,9 +319,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             .map(|(i, r)| (r.e.to_bits(), i))
             .collect();
         let (mut max_radius, mut max_speed) = (0.0f32, 0.0f32);
-        for r in &rows {
+        for (r, v) in rows.iter().zip(&velocities) {
             max_radius = max_radius.max(r.agent.radius.max(0.0));
-            max_speed = max_speed.max(r.agent.speed.max(0.0));
+            max_speed = max_speed.max(r.agent.speed.max(v.length()));
         }
         Some((
             velocities,
@@ -1009,6 +1035,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             }
         }
         if !agent.drive {
+            // No stuck detection while the game drives; remember every sample,
+            // including a stop, for the next crowd snapshot.
+            ps.stuck_ticks = 0;
+            ps.last_progress_pos = pos;
             agent.velocity = vel.map_or(Vec3::ZERO, |v| v.linear);
             agent.status = status;
             ctx.set(e, agent)?;

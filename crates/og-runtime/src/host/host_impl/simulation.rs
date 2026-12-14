@@ -725,6 +725,22 @@ macro_rules! __og_host_bindings_simulation {
                     shape.as_deref(),
                 ))
             }
+            fn og_nav_carve_colliders(
+                &self,
+                world: u32,
+                mesh: f64,
+                first_id: u32,
+                capacity: u32,
+                colliders: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_carve_colliders(
+                    world,
+                    mesh,
+                    first_id,
+                    capacity,
+                    colliders.as_deref(),
+                ))
+            }
             fn og_nav_set_area(
                 &self,
                 world: u32,

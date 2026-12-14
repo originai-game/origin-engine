@@ -203,6 +203,86 @@ fn flat_navmesh_with_doorway(door_half_width: f32, agent_radius: f32) -> og_ai::
 }
 
 #[test]
+fn orca_keeps_clear_of_nonreciprocal_neighbours() {
+    use og_ai::nav::system::{Transform, Velocity};
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    // A stationary agent and a player moving faster than its NavAgent speed,
+    // once via Velocity and once by changing Transform alone.
+    for (drive, body, distance, vx) in [
+        (true, false, 1.5, 0.0),
+        (false, true, 6.0, -6.0),
+        (false, false, 6.0, -6.0),
+    ] {
+        let mut w = world_with(Arc::new(Mutex::new(Navs::default())), Plane::Xz);
+        enable_crowds(&mut w).unwrap();
+        let other = w
+            .spawn((
+                Transform {
+                    position: Vec3::X * if body { distance } else { distance - vx / 60.0 },
+                    ..Default::default()
+                },
+                NavAgent {
+                    drive,
+                    speed: if drive { 0.0 } else { 1.0 },
+                    ..Default::default()
+                },
+                Crowd::default(),
+            ))
+            .unwrap();
+        w.step().unwrap();
+        let position = Vec3::X * distance;
+        w.insert(
+            other,
+            Transform {
+                position,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let velocity = Vec3::X * vx;
+        if body {
+            w.insert(
+                other,
+                Velocity {
+                    linear: velocity,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        // At 6 m the player lies outside even the broad phase's nominal
+        // 0.8 + (2 + 2) * 1 m radius. Neither neighbour can take half the turn.
+        let mover = w
+            .spawn((
+                Transform::default(),
+                NavAgent {
+                    seeking: true,
+                    target: Vec3::X * 10.0,
+                    velocity: Vec3::X * 2.0,
+                    speed: 2.0,
+                    acceleration: 120.0,
+                    ..Default::default()
+                },
+                Crowd {
+                    horizon: 1.0,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        w.step().unwrap();
+        assert_eq!(w.get::<Transform>(other).unwrap().position, position);
+        // Closest approach over the horizon at the newly chosen velocity.
+        let relative = w.get::<NavAgent>(mover).unwrap().velocity - velocity;
+        let t = (position.dot(relative) / relative.length_squared()).clamp(0.0, 1.0);
+        assert!(
+            (position - relative * t).length() >= 0.8,
+            "drive={drive}, body={body}, relative={relative:?}"
+        );
+    }
+}
+
+#[test]
 fn orca_narrow_doorway_and_head_on_corridor_avoid_deadlock() {
     use og_ai::nav::system::Transform;
     use og_ai::nav::{Crowd, NavSystem, enable_crowds};

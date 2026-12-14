@@ -688,6 +688,8 @@ pub struct NavMeshDesc {
     pub max: Vector3,
     /// Boxes standing on the floor (walls, crates).
     pub blocked: List<NavBox>,
+    /// Solid 3D og.Collider entities to sample once at build time. Each piece overlapping the agent's height blocks its own world bounds; high branches leave the floor open. In a system declare reads of og.Collider and og.Transform. For changing obstacles use og.nav.carveColliders instead.
+    pub colliders: List<Entity>,
     /// The voxel width.
     #[og::default(0.25)]
     #[og::min(0.02)]
@@ -1035,6 +1037,25 @@ pub fn carve(
     /// The shape; omitted removes the obstacle.
     #[og::optional]
     shape: NavShape,
+) -> Result<NavRebuild> {
+}
+
+/// Replace a reserved range of og.nav.carve obstacle ids in one edit per loaded profile. Each solid 3D collider piece (including instances) within horizontal reach of the mesh contributes its world axis-aligned box, in input order. Height is tested against each floor. Call again with the same firstId and capacity after moving colliders or updating instances; omit colliders to clear the range. Only changed boxes dirty tiles. The boxes are world state, not live bindings. In a system declare reads of og.Collider and og.Transform.
+#[og::returns(
+    "Refused for an unknown mesh, unreadable collider or an empty, overflowing or insufficient id range."
+)]
+pub fn carveColliders(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// First obstacle id reserved by the game for this batch.
+    firstId: u32,
+    /// Number of ids reserved, including unused slots. Do not overlap other obstacles.
+    capacity: u32,
+    /// Entities with og.Collider; omitted removes all obstacles in the range.
+    #[og::optional]
+    colliders: List<Entity>,
 ) -> Result<NavRebuild> {
 }
 

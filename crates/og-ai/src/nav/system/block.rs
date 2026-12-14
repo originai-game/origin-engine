@@ -520,9 +520,8 @@ impl StateBlock for NavBlock {
                 t.from = s.moved(t.from);
                 t.to = s.moved(t.to);
             }
-            if p.stuck_ticks > 0 || p.last_progress_pos != Vec3::ZERO {
-                p.last_progress_pos = s.moved(p.last_progress_pos);
-            }
+            // The origin is also a valid previous sample for a game-driven neighbour.
+            p.last_progress_pos = s.moved(p.last_progress_pos);
         }
         st.origin = s.moved(st.origin);
     }

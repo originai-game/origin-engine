@@ -182,6 +182,130 @@ pub fn og_nav_carve(
     })()
 }
 
+/// Grid footprint, including pieces just outside the grid whose agent-radius
+/// expansion reaches it. Polygon bounds can shrink after an earlier carve.
+fn footprint(origin: Vec3, width: u32, depth: u32, p: NavParams) -> (Vec3, Vec3) {
+    let size = Vec3::new(width as f32, 0.0, depth as f32) * p.cell_size;
+    let pad = Vec3::splat(p.agent_radius);
+    (origin - pad, origin + size + pad)
+}
+
+fn collider_boxes(
+    world: u32,
+    ids: &[u64],
+    (min, max): (Vec3, Vec3),
+) -> Result<Vec<(Vec3, Vec3)>, String> {
+    let mut boxes = Vec::new();
+    if ids.is_empty() {
+        return Ok(boxes);
+    }
+    let eng = engine(world)?;
+    let physics = eng
+        .state
+        .borrow()
+        .physics
+        .clone()
+        .ok_or("og.nav needs physics to sample colliders")?;
+    let mut sample = |c: og_physics::Collider, mat: og_core::glam::Mat4| -> Result<(), String> {
+        let (scale, quaternion, position) = mat.to_scale_rotation_translation();
+        let frame = og_physics::Transform {
+            position,
+            quaternion,
+            scale,
+        };
+        let pieces = physics
+            .collider_bounds(&c, frame)
+            .map_err(|e| e.to_string())?;
+        boxes.extend(
+            pieces
+                .into_iter()
+                .filter(|(lo, hi)| hi.x > min.x && lo.x < max.x && hi.z > min.z && lo.z < max.z),
+        );
+        Ok(())
+    };
+    if let Some(f) = crate::engine::running(world) {
+        // SAFETY: the frame is published during this call, with no game callbacks.
+        let ctx = unsafe { f.ctx() };
+        // matrix_world itself doesn't check the system's Transform read grant.
+        ctx.try_get::<og_physics::Transform>(Entity::from_bits(ids[0]))
+            .map_err(|e| e.to_string())?;
+        for &id in ids {
+            let e = Entity::from_bits(id);
+            sample(
+                ctx.get(e).map_err(|e| e.to_string())?,
+                ctx.matrix_world(e).map_err(|e| e.to_string())?,
+            )?;
+        }
+    } else {
+        let w = eng.world_ref()?;
+        for &id in ids {
+            let e = Entity::from_bits(id);
+            sample(
+                w.get(e).map_err(|e| e.to_string())?,
+                w.matrix_world(e).map_err(|e| e.to_string())?,
+            )?;
+        }
+    }
+    Ok(boxes)
+}
+
+pub fn og_nav_carve_colliders(
+    world: u32,
+    mesh: f64,
+    first_id: u32,
+    capacity: u32,
+    colliders: Option<&[u8]>,
+) -> Result<NavRebuild, String> {
+    let last = capacity
+        .checked_sub(1)
+        .and_then(|n| first_id.checked_add(n))
+        .ok_or("the obstacle id range is empty or overflows u32")?;
+    let ids: Vec<u64> = wire::decode(colliders, "colliders")?;
+    let primary = handle(mesh);
+    let siblings = sibling_handles(world, primary);
+    let navs = navs(world)?;
+    let bounds = {
+        let n = lock(&navs);
+        let extent = |h| match n.get(h) {
+            Some(Nav::Mesh(m)) => Some(footprint(
+                m.origin(),
+                m.meta.width,
+                m.meta.depth,
+                m.params(),
+            )),
+            _ => None,
+        };
+        let base = extent(primary).ok_or("expected a navmesh")?;
+        siblings
+            .iter()
+            .copied()
+            .filter_map(extent)
+            .fold(base, |(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+    };
+    let batch = collider_boxes(world, &ids, bounds)?;
+    if batch.len() > capacity as usize {
+        return Err(format!(
+            "{} collider pieces exceed capacity {capacity}",
+            batch.len()
+        ));
+    }
+    apply_edit_with_siblings(&mut lock(&navs), primary, &siblings, |m| {
+        let obstacles = m
+            .obstacles()
+            .filter(|(id, _)| !(first_id..=last).contains(id))
+            .map(|(id, s)| (id, s.clone()))
+            .chain(
+                batch
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(min, max))| (first_id + i as u32, Shape::Box { min, max })),
+            )
+            .collect();
+        let areas = m.areas().map(|(id, a)| (id, a.clone())).collect();
+        m.apply_edits(obstacles, areas)
+    })
+}
+
 pub fn og_nav_set_area(
     world: u32,
     mesh: f64,
@@ -1184,7 +1308,13 @@ pub fn og_nav_build(
         }
         let origin = Vec3::new(min.x, min.y, min.z);
         let r = params.agent_radius;
-        let boxes: Vec<(Vec3, Vec3)> = d.blocked.iter().map(|b| (b.min, b.max)).collect();
+        let mut boxes: Vec<(Vec3, Vec3)> = d.blocked.iter().map(|b| (b.min, b.max)).collect();
+        let pieces = collider_boxes(world, &d.colliders, footprint(origin, width, depth, params))?;
+        boxes.extend(
+            pieces
+                .into_iter()
+                .filter(|(lo, hi)| lo.y < min.y + params.agent_height && hi.y > min.y),
+        );
         let rc = params.radius_cells();
         let mesh = NavMesh::build_flat(params, origin, width, depth, |x, z| {
             // The floor's edge and every box, grown by the agent radius.
@@ -1414,6 +1544,109 @@ mod tests {
 
     fn wire_of(v: Value) -> Vec<u8> {
         wire::encode_value(&wire::WireValue::from(v))
+    }
+
+    #[test]
+    fn instanced_colliders_build_and_replace_a_range_in_one_mesh_edit() {
+        crate::set_hooks(std::rc::Rc::new(NoHooks));
+        crate::og_host_begin_bundle();
+        let game = crate::og_game_game(Some(&wire_of(json!({ "seed": 1 }))));
+        let world = crate::og_engine_create(game, &wire_of(json!({}))).unwrap();
+        let h = og_nav_build(world, Some(&wire_of(json!({})))).unwrap().mesh;
+        let mesh = h as f64;
+        // Quarter turn about +Y, scale (2, 1, 1). Two matching rows form a wall.
+        let row = |z: f32, kind: u16| {
+            let mut bytes = [0u8; 32];
+            bytes[0..4].copy_from_slice(&3f32.to_le_bytes());
+            bytes[8..12].copy_from_slice(&z.to_le_bytes());
+            bytes[14..16].copy_from_slice(&23170i16.to_le_bytes());
+            bytes[18..20].copy_from_slice(&23170i16.to_le_bytes());
+            for (i, scale) in [2.0, 1.0, 1.0].into_iter().enumerate() {
+                bytes[20 + i * 2..22 + i * 2]
+                    .copy_from_slice(&og_core::half::f32_to_f16(scale).to_le_bytes());
+            }
+            bytes[26..28].copy_from_slice(&kind.to_le_bytes());
+            bytes
+        };
+        // The other kind and the distant copy consume no local obstacle ids.
+        let rows = [row(6.0, 1), row(9.0, 0), row(14.0, 1), row(200.0, 1)].concat();
+        let set = crate::og_terrain_create_instances(world, &wire_of(json!(rows))).unwrap();
+        let trees = crate::og_world_spawn(
+            world,
+            Some(&wire_of(json!({
+                "position": {"x":1,"y":0,"z":0}
+            }))),
+        )
+        .unwrap();
+        crate::og_world_insert(
+            world,
+            trees as f64,
+            "og.Collider".into(),
+            Some(&wire_of(json!({
+                "instances":set, "instanceKind":1, "shape":"box",
+                "offset":{"x":1,"y":0,"z":0}, "size":{"x":4,"y":2,"z":1}
+            }))),
+        )
+        .unwrap();
+        let ids = wire_of(json!([trees]));
+        let sync = || og_nav_carve_colliders(world, mesh, 10, 2, Some(&ids));
+        let inspect = |h| {
+            let n = navs(world).unwrap();
+            let n = lock(&n);
+            let Some(Nav::Mesh(m)) = n.get(h) else {
+                panic!("expected mesh")
+            };
+            let path = m.find_path(
+                Vec3::new(2.0, 0.0, 4.0),
+                Vec3::new(12.0, 0.0, 4.0),
+                Vec3::ONE,
+            );
+            (
+                m.version(),
+                m.obstacles().map(|(id, _)| id).collect::<Vec<_>>(),
+                path.is_some_and(|p| p.complete),
+            )
+        };
+        let built = og_nav_build(world, Some(&wire_of(json!({"colliders":[trees]})))).unwrap();
+        assert!(!inspect(built.mesh).2);
+        let state = || inspect(h);
+        assert!(state().2);
+        og_nav_carve(
+            world,
+            mesh,
+            9,
+            Some(&wire_of(
+                json!({"kind":"cylinder","center":{"x":13,"y":0,"z":13},"radius":1,"height":2}),
+            )),
+        )
+        .unwrap();
+        let v = state().0;
+        assert_eq!(sync().unwrap().tiles, vec![0, 2]);
+        {
+            let n = navs(world).unwrap();
+            let n = lock(&n);
+            let Some(Nav::Mesh(m)) = n.get(h) else {
+                panic!("expected mesh")
+            };
+            let (_, wall) = m.obstacles().find(|(id, _)| *id == 10).unwrap();
+            let (low, high) = wall.bounds();
+            assert!(low.abs_diff_eq(Vec3::new(3.5, -1.0, 0.0), 1e-4));
+            assert!(high.abs_diff_eq(Vec3::new(4.5, 1.0, 8.0), 1e-4));
+        }
+        assert_eq!(state(), (v + 1, vec![9, 10, 11], false));
+        assert!(sync().unwrap().tiles.is_empty());
+        assert!(og_nav_carve_colliders(world, mesh, 10, 1, Some(&ids)).is_err());
+        assert!(og_nav_carve_colliders(world, mesh, u32::MAX, 2, None).is_err());
+        assert_eq!(state(), (v + 1, vec![9, 10, 11], false));
+        crate::og_terrain_update_instances(world, set, &wire_of(json!(row(6.0, 1)))).unwrap();
+        sync().unwrap();
+        assert_eq!(state(), (v + 2, vec![9, 10], true));
+        assert!(!inspect(built.mesh).2);
+        crate::og_world_despawn(world, trees as f64).unwrap();
+        crate::og_terrain_destroy_instances(world, set).unwrap();
+        assert!(sync().is_err());
+        og_nav_carve_colliders(world, mesh, 10, 2, None).unwrap();
+        assert_eq!(state(), (v + 3, vec![9], true));
     }
 
     #[test]
