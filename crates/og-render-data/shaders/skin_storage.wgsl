@@ -67,6 +67,12 @@ fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>, palette: vec4<f32>) -> mat
   return m;
 }
 
+// A cut can cross clip strides. A fade always has matching joint counts.
+fn previous_palette(palette: vec4<f32>, previous: vec4<f32>) -> vec4<f32> {
+  let joints = select(palette.y, -previous.w, previous.w < 0.0);
+  return vec4<f32>(previous.y, joints, palette.z, -1.0 - previous.z);
+}
+
 // A baked crowd can hold the last pose of its outgoing clip during a fade.
 fn pose_matrix(joints: vec4<u32>, weights: vec4<f32>, palette: vec4<f32>, fraction: f32, weight: f32) -> mat4x4<f32> {
   let pose = skin_matrix(joints, weights, palette);

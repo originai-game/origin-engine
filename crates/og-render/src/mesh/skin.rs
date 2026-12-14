@@ -50,7 +50,8 @@
 //! -0.5 marks it baked; no blendshapes then): the shader blends joint `j`
 //! of that frame with joint `j` of the next, `joints` slots on, at `t`.
 //! Under TAA it also has one slot of its own, its previous transform; `morph1` is (that slot plus one, the first slot of its previous frame,
-//! that frame's `t`, 0), read in the current section, so its motion
+//! that frame's `t`, previous fade weight or negative previous joint count
+//! when the clip stride changed), read in the current section, so its motion
 //! vectors need no previous baked palette. Only the transform slot is
 //! copied into the dynamic previous section, keeping it aligned.
 //!

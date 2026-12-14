@@ -33,7 +33,9 @@ pub(crate) fn plan(
             let stride = skin.weights.len();
             for (id, row) in frame.clips[base..base + n].iter_mut().enumerate() {
                 let frames = row.info[2] as usize;
-                if frames == 0 || stride == 0 {
+                // A clip used only as a previous or outgoing pose goes
+                // through joint skinning, never through the VAT fetch.
+                if row.info[3] == 0 || stride == 0 {
                     continue;
                 }
                 let Some(offset) = plan.reserve(scene, mesh, id, stride.saturating_mul(frames))
@@ -78,7 +80,11 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
             Mat4::from_translation(Vec3::Y * 8.),
         ],
     });
-    let crowd = Crowd {
+    scene.objects.baked_clips.push(BakedClip {
+        joints: 3,
+        frames: vec![Mat4::IDENTITY; 9],
+    });
+    let mut crowd = Crowd {
         parts: vec![CrowdPart {
             levels: vec![mesh],
             material,
@@ -87,6 +93,8 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
         members: vec![CrowdMember::new(Mat4::IDENTITY, 0, 0.25); 32],
         ..Default::default()
     };
+    crowd.members[0].pose.previous_clip = 1;
+    crowd.members[0].pose.previous_frame = 1.75;
     let mut frame = CrowdFrame::default();
     super::build(
         &mut frame,
@@ -105,10 +113,14 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
         1.,
     )
     .unwrap();
-    let data = plan(&scene, &mut frame, 12, |_| true).positions(&scene);
+    frame.place_clips(&|id| [0, 4][id as usize]);
+    let cut = super::record(&frame.members[0], &frame.clips, 0, 1);
+    assert_eq!(cut.morph1, [1., 7., 0.75, -3.]);
+    let data = plan(&scene, &mut frame, 39, |_| true).positions(&scene);
     assert_eq!(data.len(), 6);
-    assert_eq!(frame.clips[0].vat[0], 12);
-    assert_eq!(frame.clips[1].vat[0], 12);
+    assert_eq!(frame.clips[0].vat[0], 39);
+    assert_eq!(frame.clips[1].vat[0], 0);
+    assert_eq!(frame.clips[2].vat[0], 39);
     let at = |i: usize| Vec3::from_slice(&data[i]).lerp(Vec3::from_slice(&data[3 + i]), 0.25);
     assert_eq!(at(0), Vec3::new(1.25, 1.5, 0.));
     assert_eq!(at(1), Vec3::Y);

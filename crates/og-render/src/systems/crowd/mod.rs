@@ -363,7 +363,7 @@ pub(crate) struct CrowdGpu {
 }
 
 /// A baked clip as a crowd plays it (`crowd_cull.wgsl` `ClipGpu`): its
-/// first slot in the baked buffer, its joints and frames, and the crowd's
+/// first slot in the baked buffer, its joints, frames and current-use flag, and the crowd's
 /// box over it (min, max), per (crowd, clip).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -581,12 +581,23 @@ pub(crate) fn build<'m>(
                 }
             }
             last_clip = Some(b.clip);
+            boxed[b.clip as usize].info[3] = 1;
+            let mut fade = m.fade.map_or([b.clip as f32, b.frame, 0.0, 0.0], |s| {
+                [s.clip as f32, s.frame, s.weight, s.previous_weight.max(0.0)]
+            });
+            let joints = boxed[b.clip as usize].info[1];
+            let previous_joints = boxed[b.previous_clip as usize].info[1];
             if let Some(s) = m.fade
-                && boxed[s.clip as usize].info[1] != boxed[b.clip as usize].info[1]
+                && (boxed[s.clip as usize].info[1] != joints
+                    || (s.previous_weight > 0.0 && joints != previous_joints))
             {
                 return Err(RenderError::InvalidData(format!(
                     "crowd {ci} member {mi}: fade clips need matching joint counts"
                 )));
+            }
+            // Pack once for both CPU and GPU scatter (skin_storage.wgsl).
+            if joints != previous_joints {
+                fade[3] = -(previous_joints as f32);
             }
             let [fx_packed, flash_rgb, tint_rgb] = if m.fx == crate::InstanceFx::NONE {
                 no_look
@@ -595,9 +606,7 @@ pub(crate) fn build<'m>(
             };
             f.members.push(MemberGpu {
                 columns: crate::instances::gpu_columns(&m.transform),
-                fade: m.fade.map_or([b.clip as f32, b.frame, 0.0, 0.0], |s| {
-                    [s.clip as f32, s.frame, s.weight, s.previous_weight]
-                }),
+                fade,
                 pose: [
                     b.clip as f32,
                     b.frame,

@@ -190,7 +190,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
     var prev_pos = now_pos;
     if (i.palette.w < -0.5) {
       if (i.morph1.x > 0.5) {
-        let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
+        let then = previous_palette(i.palette, i.morph1);
         prev_model = joint_matrix(u32(i.morph1.x) - 1u) * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
       }
     } else if (section > 0.5) {

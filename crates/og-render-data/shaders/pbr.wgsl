@@ -414,7 +414,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
         if (i.morph0.z < 0.0) {
           before = vat_position(i.palette.z, i.morph0.x, vi, i.morph1.z);
         } else {
-          let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
+          let then = previous_palette(i.palette, i.morph1);
           prev = prev * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
         }
       }
