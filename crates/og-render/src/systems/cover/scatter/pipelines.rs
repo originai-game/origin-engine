@@ -372,6 +372,10 @@ fn lit_pipeline(
         ..Default::default()
     };
     let fs = format!("{}_prepass", d.fs);
+    let mut vertex_constants = constants.to_vec();
+    if d.fs == "fs" {
+        vertex_constants.push(("SCATTER_PREPASS", 1.0));
+    }
     crate::traffic::create_render_pipeline(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -380,7 +384,10 @@ fn lit_pipeline(
             vertex: wgpu::VertexState {
                 module: &d.module,
                 entry_point: Some(d.vs),
-                compilation_options: options(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &vertex_constants,
+                    ..Default::default()
+                },
                 buffers: d.buffers,
             },
             primitive: wgpu::PrimitiveState {

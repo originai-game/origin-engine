@@ -53,6 +53,9 @@ fn scatter_hook(in: ScatterOut, front: bool) -> Hook {
   return h;
 }
 
+// Only the prepass consumes velocity. The lit pass needs the crown instead.
+override SCATTER_PREPASS: bool = false;
+
 @vertex
 fn vs(v: ScatterVertex, i: ScatterInstance) -> ScatterOut {
   return scatter_vertex(v, scatter_placed(i), SCATTER_RIGID, false);
@@ -79,9 +82,6 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
   }
   let sway = scatter_offset(rest, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false);
-  var prev_model = model;
-  prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
-  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   let normal = sway.turn * v.normal;
   o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
@@ -89,6 +89,8 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   // the light its crown hides (meshlet.wgsl vs_meshlet).
   if (foliage) {
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
+  }
+  if (foliage && !SCATTER_PREPASS) {
     let axis = meshlet_crown_axis(normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
     let sun = meshlet_model_ray(model, frame.light_dir.xyz);
     let c = meshlet_crown(rest, axis, sun.xyz, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
@@ -111,8 +113,12 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   o.local = rest;
   o.uv = v.uv;
   o.color = vec4<f32>(v.color.rgb * scatter_copy_tint(i.m3), v.color.a);
+  if (!SCATTER_PREPASS) { return o; }
   // The camera and the wind move the copies on screen: where the vertex
   // was swayed to the previous frame.
+  var prev_model = model;
+  prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
+  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true);
   o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
   h.normal = normalize((prev_model * vec4f(prev_sway.turn * v.normal, 0.0)).xyz);
