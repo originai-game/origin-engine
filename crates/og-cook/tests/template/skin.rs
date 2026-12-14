@@ -84,6 +84,16 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
             .iter()
             .any(|w| w.contains("mesh 1 primitive 0") && w.contains("10.00%"))
     );
+    let stats =
+        og_cook::cook::stats::cook_report_json(&report, &root.join("cooked"), &Default::default());
+    assert!(
+        stats["assets"][0]["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["kind"] == "skinInfluences"
+                && w["message"].as_str().unwrap().contains("10.00%"))
+    );
 }
 
 /// A discontinuous weight at a seam stretches two coincident triangles;
@@ -199,12 +209,17 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     assert_eq!(first, second, "fresh parallel cook must be byte-identical");
     assert!(!again.warnings.iter().any(|w| w.contains("skin stretch")));
     let (cached, _, _) = cook("relaxSkin:true", 8);
+    let stats =
+        og_cook::cook::stats::cook_report_json(&cached, &root.join("cooked"), &Default::default());
     assert!(
-        cached
-            .assets
+        stats["assets"][0]["skinDiagnostics"]
+            .as_array()
+            .unwrap()
             .iter()
-            .flat_map(|a| &a.notes)
-            .any(|n| n.contains("6 of 9 vertices reweighted; 0 remaining"))
+            .any(|n| n
+                .as_str()
+                .unwrap()
+                .contains("6 of 9 vertices reweighted; 0 remaining"))
     );
     assert_eq!(std::fs::read(assets.join("mesh.bin")).unwrap(), bytes);
 
