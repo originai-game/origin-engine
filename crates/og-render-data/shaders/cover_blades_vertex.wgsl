@@ -177,18 +177,19 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let yaw = b.facing * 2.0 * PI;
   let face0 = vec2<f32>(sin(yaw), cos(yaw));
   var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
-  // Turn the ribbon about its stem, keeping the foot and both crossed
-  // planes together. Authored cards and the distant cutout stay planar.
-  if (!has_tex && !strip) {
-    let twist = (b.seed - 0.5) * t * (1.0 - t * 0.35);
-    face = normalize(face + vec2f(-face.y, face.x) * twist);
-  }
   let facing_eye = dot(face, to_eye);
   let edge_on = 1.0 - abs(facing_eye);
   // Turn only the ribbon edges toward the camera. The physical centreline
   // flutters about the original axis, shared by both crossed planes.
   let turn = smoothstep(-0.12, 0.12, facing_eye) * 2.0 - 1.0;
-  face = normalize(mix(face, to_eye * turn, edge_on * grass.limits.z));
+  face = mix(face, to_eye * turn, edge_on * grass.limits.z);
+  // Turn the whole ribbon before twisting. Otherwise neighbouring rows
+  // can turn in opposite directions as the viewer passes the blade edge.
+  if (!has_tex && !strip) {
+    let twist = (b.seed - 0.5) * t * (1.0 - t * 0.35);
+    face += vec2f(-face.y, face.x) * twist;
+  }
+  face = normalize(face);
   let across = vec3<f32>(face.y, 0.0, -face.x);
   let flutter_dir = vec3<f32>(face0.y, 0.0, -face0.x);
 
