@@ -45,7 +45,7 @@ export function startSea(world: World): void {
 /** Counts what splashes into the sea and reads how deep the explorer stands in it. */
 export const SeaWatch = defineSystem(
   "SeaWatch",
-  { reads: [og.Splash, og.Transform, og.Buoyancy, og.Water, og.Sea, og.TerrainWater, og.Wind], writes: [Tides] },
+  { reads: [og.Splash, og.Transform, og.Buoyancy, og.Water, og.Sea, og.TerrainWater, og.Wind, og.Weather], writes: [Tides] },
   (_q, _time, world) => {
     const tides = world.resource(Tides);
     if (!tides.ok) return;

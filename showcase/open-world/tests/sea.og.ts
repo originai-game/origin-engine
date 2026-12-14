@@ -8,6 +8,28 @@ interface GetDump<T> {
 }
 
 describe("the sea", () => {
+  test("landing and stepping in ankle-deep water sound once each and throw spray, not dust", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      invariants: ["state:stepsUnheard==0", "state:swimming==0"],
+      commands: [
+        "0.05:show:playing",
+        // The eastern inlet's shelf is at y=1.76 along x=108 from z=-4 to z=0.
+        "0.3:teleport:explorer:108,3,-2",
+        "1:expect:state:grounded==1",
+        "1:expect:state:stepSurface==water",
+        "1:expect:state:stepSprays==1",
+        "1.1:key_down:KeyW",
+        "1.65:key_up:KeyW",
+        "1.7:expect:state:stepSprays==2",
+        "1.7:expect:state:stepDust==0",
+        "1.8:quit",
+      ].join(";"),
+    });
+    expect(run.quit).toBe(true);
+    expect(run.hashes[0]).toBe(run.hashes[1]);
+  });
+
   test("the explorer falls into the sea, floats and swims, and the driftwood rides the waves", async () => {
     const run = await runPlaytest({
       runs: 2,

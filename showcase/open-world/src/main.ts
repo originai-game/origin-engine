@@ -1,7 +1,7 @@
 import { og, type HeightmapResult, type World } from "@origingame/engine";
 import { CameraDirector, Shots, cameraFacts, startCameras } from "./cameras.ts";
 import { ExplorerTraversal, explorerFacts, startExplorer } from "./explorer.ts";
-import { FootstepSounds, footstepFacts, startFootsteps } from "./footsteps.ts";
+import { FootstepFeedback, footstepFacts, startFootsteps } from "./footsteps.ts";
 import { Soundscape, soundscapeFacts, startSoundscape } from "./soundscape.ts";
 import { Chart, ChartToggle, chartFacts, startChart } from "./chart.ts";
 import { Grotto, GrottoWatch, grottoFacts, startGrotto } from "./grotto.ts";
@@ -64,7 +64,7 @@ export default og.game({
   systems: [
     screens.router,
     ExplorerTraversal,
-    FootstepSounds,
+    FootstepFeedback,
     ShrineWards,
     ShrineReadiness,
     ...og.systems.interact,

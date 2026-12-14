@@ -97,6 +97,8 @@ describe("crossing the island", () => {
         "1.7:stand:sand",
         "1.9:key_down:KeyW",
         "2.9:expect:state:stepSurface==sand",
+        "2.9:expect:state:stepDust>=1",
+        "2.9:expect:state:stepSprays==0",
         "2.9:key_up:KeyW",
         "3.0:stand:grass",
         "3.2:key_down:KeyW",
