@@ -56,6 +56,8 @@ export function callsOf(run: Run): Calls {
      * first call turns the keeping of frames on; ask again before the next frame.
      */
     renderFrame: (e) => {
+      const error = currentDevice()?.renderError;
+      if (error) throw error;
       const rgba = run.glue?.og_web_render_frame?.(e.id);
       return rgba && rgba.length > 0 ? rgba : null;
     },
@@ -80,6 +82,7 @@ export function callsOf(run: Run): Calls {
       const check = () => {
         if (run.crashed || run.engine !== e) throw new Error("the engine stopped before the scripted frame");
         if (currentDevice() !== device) throw new Error("WebGPU device lost or replaced during the scripted frame");
+        if (device?.renderError) throw device.renderError;
       };
       const wait = async (remaining: () => number, interval: number, work: string) => {
         let previous = Infinity;

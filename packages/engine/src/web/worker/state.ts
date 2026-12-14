@@ -235,7 +235,7 @@ export class ProbeRequests {
   readonly #run: ProbeRun;
   readonly #post: Post;
   /** Captures waiting for their readback without changing the requested tick. */
-  readonly #retries: Array<{ frame: string; started: number; viaRing: boolean; tick: number | null; timeout: number }> = [];
+  readonly #retries: Array<{ frame: string; started: number; viaRing: boolean; tick: number | null; timeout: number; device: ReturnType<typeof currentDevice> }> = [];
 
   constructor(run: ProbeRun, post: Post) {
     this.#run = run;
@@ -267,6 +267,12 @@ export class ProbeRequests {
   serve(frame: string, viaRing: boolean): void {
     const engine = this.#run.engine();
     if (!engine) return this.refuse(frame, "the engine has not started", viaRing);
+    const device = currentDevice();
+    if (device?.renderError) {
+      let method: string | undefined;
+      try { method = JSON.parse(frame)?.method; } catch { /* The RPC handler reports malformed requests. */ }
+      if (method === "capture" || method === "marks" || method === "sweep") return this.refuse(frame, device.renderError.message, viaRing);
+    }
     let out: string;
     try {
       // A probe call that renders (capture, sweep) waits for the pipelines it meets (og-render gpu/deferred.rs).
@@ -281,10 +287,10 @@ export class ProbeRequests {
       const method = (JSON.parse(frame) as { method: string }).method;
       // Synchronous pipeline creation returns before Dawn processes it. A
       // fence after the copy sees that work even when no async jobs remain.
-      const queue = currentDevice()?.device.queue;
+      const queue = device?.device.queue;
       const wait = waitOf(frame);
       const retry = {
-        frame, viaRing, tick: method === "sweep" ? null : engine.world.tick,
+        frame, viaRing, device, tick: method === "sweep" ? null : engine.world.tick,
         started: performance.now(), timeout: queue ? GPU_STALL_MS : wait,
       };
       // The mapping callback can arrive in a later task than the fence.
@@ -306,6 +312,11 @@ export class ProbeRequests {
     if (!engine) return;
     for (let i = this.#retries.length - 1; i >= 0; i--) {
       const r = this.#retries[i]!;
+      if (r.device !== currentDevice() || r.device?.renderError) {
+        this.#retries.splice(i, 1);
+        this.refuse(r.frame, r.device?.renderError?.message ?? "WebGPU device lost or replaced during capture", r.viaRing);
+        continue;
+      }
       if (r.tick !== null && engine.world.tick !== r.tick) {
         this.#retries.splice(i, 1);
         this.refuse(r.frame, `capture requested at tick ${r.tick}, but the world advanced to tick ${engine.world.tick} before its readback completed`, r.viaRing);

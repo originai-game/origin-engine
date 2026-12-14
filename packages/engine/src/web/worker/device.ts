@@ -35,6 +35,9 @@ class Compiler {
   #closed?: Error;
   warmsInFlight = 0;
   completed = 0;
+  // An uncaptured error can leave the previous frame on screen. A readback
+  // from this device is no longer reliable evidence of a successful render.
+  renderError?: Error;
 
   constructor(device: Device) {
     this.device = device;
@@ -183,7 +186,10 @@ export function onDeviceAdapter(heard: (adapter: Adapter) => void, stalled: (mes
       const compiler = watchDevice(device);
       let errors = 0;
       device.addEventListener("uncapturederror", (e) => {
-        if (current === compiler && errors++ < 20) console.error(`[og] WebGPU error: ${e.error?.message}`);
+        if (current !== compiler) return;
+        const message = `WebGPU error: ${e.error?.message ?? "unknown GPU failure"}`;
+        compiler.renderError ??= new Error(message);
+        if (errors++ < 20) console.error(`[og] ${message}`);
       });
       return device;
     };

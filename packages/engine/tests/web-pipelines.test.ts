@@ -166,6 +166,30 @@ test("only outstanding queue work extends a pending capture, bounded by the GPU 
   expect(probes.waiting).toBe(0);
 });
 
+test("a failed GPU cannot supply review frames or transfer pending captures to its replacement", () => {
+  const replies: unknown[] = [];
+  const call = jest.fn(() => '{"result":null}');
+  const probes = new ProbeRequests({
+    engine: () => ({ world: { tick: 7 } }) as unknown as Engine,
+    call, rendering: () => true, crash: () => {}, schedule: () => {},
+  }, (message) => replies.push(JSON.parse(String(message.frame))));
+  const { compiler } = device();
+  probes.serve('{"method":"capture","id":1}', false);
+  compiler.renderError = new Error("invalid pipeline");
+  probes.retry();
+  probes.serve('{"method":"marks","id":2}', false);
+  probes.serve('{"method":"hash","id":3}', false);
+  device();
+  probes.serve('{"method":"sweep","id":4}', false);
+  device();
+  probes.retry();
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(replies).toMatchObject([
+    { id: 1, error: { message: "invalid pipeline" } }, { id: 2, error: { message: "invalid pipeline" } },
+    { result: null }, { id: 4, error: { message: "WebGPU device lost or replaced during capture" } },
+  ]);
+});
+
 test("scripted waits reject stalled counters, device changes and teardown during frame pacing", async () => {
   jest.useFakeTimers();
   const run = new Run(() => {});
