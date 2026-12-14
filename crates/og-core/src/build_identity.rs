@@ -103,3 +103,88 @@ pub fn engine() -> &'static str {
 pub fn cook(index: usize) -> &'static str {
     identity().cook_areas[index]
 }
+
+/// A part of the cook, with its own source identity. Every cook stamp and cache
+/// key names the areas whose code wrote its output ([`identities`]), so a
+/// changed area cooks again only its own outputs: a font change leaves
+/// every texture as encoded. [`Area::Blob`], the container and writers
+/// every area shares, is in every stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    /// The blob container, the KTX2 and meshopt writers every area uses.
+    Blob,
+    /// Texture decode, conform and encode (Basis Universal, mips, cut-outs).
+    Texture,
+    /// Model meshes, LOD, meshlets, proxies and impostors.
+    Model,
+    /// Skeletal clips, skins, morphs, rigs (3D and 2D) and motion.
+    Anim,
+    /// Prefracture.
+    Fracture,
+    /// Sounds and synthesized effects.
+    Audio,
+    /// Fonts, font packs and icon fonts.
+    Font,
+    /// Video frames, streams, chunks and posters.
+    Video,
+    /// Scenes, prefabs and timelines.
+    Scene,
+    /// Text data: behaviours, dialogue, quests, tables, strings, tilesets
+    /// and tilemaps.
+    Data,
+    /// Navigation meshes.
+    Nav,
+    /// Looks, LUTs and palettes.
+    Look,
+    /// Shaders, post passes and UI materials.
+    Shader,
+    /// Style packs.
+    Ui,
+    /// Emitters, effects, VFX graphs and flipbooks.
+    Effect,
+    /// Environment maps, lightmaps and probes.
+    Lighting,
+    /// Terrains.
+    Terrain,
+    /// HLOD trees, proxies and pages.
+    Hlod,
+}
+
+impl Area {
+    pub const ALL: [Area; COOK_COUNT] = [
+        Area::Blob,
+        Area::Texture,
+        Area::Model,
+        Area::Anim,
+        Area::Fracture,
+        Area::Audio,
+        Area::Font,
+        Area::Video,
+        Area::Scene,
+        Area::Data,
+        Area::Nav,
+        Area::Look,
+        Area::Shader,
+        Area::Ui,
+        Area::Effect,
+        Area::Lighting,
+        Area::Terrain,
+        Area::Hlod,
+    ];
+
+    /// The content identity of the source that writes this area.
+    pub fn identity(self) -> &'static str {
+        cook(self as usize)
+    }
+}
+
+/// The identities of [`Area::Blob`] and of `areas`, hashed: what a cook
+/// stamp or a cache key of an output those areas write starts from.
+pub fn identities(areas: &[Area]) -> u64 {
+    let mut h = crate::hash::StableHasher::new();
+    h.write_str(Area::Blob.identity());
+    for &a in areas {
+        h.write_str(a.identity());
+    }
+    h.finish()
+}

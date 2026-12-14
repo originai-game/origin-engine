@@ -83,6 +83,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
     (
         "model",
         &[
+            "crates/og-physics-data",
             "crates/og-shape",
             "crates/og-cook/src/cook/conform_core",
             "crates/og-interop",

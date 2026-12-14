@@ -1,5 +1,6 @@
 //! A triangle mesh collider's shape and its bake.
 
+use og_core::build_identity::{Area, identities};
 use og_core::glam::Vec3;
 use og_core::{Error, ErrorKind, Result};
 use rapier3d::prelude as rp;
@@ -149,7 +150,8 @@ pub fn bake_compound_hulls(mesh: &crate::MeshDesc, hulls: &[Vec<[f32; 3]>]) -> R
 
 fn encode_baked(hash: u64, convex: bool, shape: &rp::SharedShape) -> Result<Vec<u8>> {
     let mut out = BAKED.to_vec();
-    og_core::bytes::ByteWriter::new(&mut out).build_identity();
+    // This shape lives in the cached model, not in a host snapshot.
+    og_core::bytes::ByteWriter::new(&mut out).u64(identities(&[Area::Model]));
     out.extend_from_slice(&hash.to_le_bytes());
     out.push(u8::from(convex));
     crate::encode(&mut out, shape)
@@ -166,8 +168,10 @@ pub fn unbake(bytes: &[u8]) -> Result<BakedCollider> {
         )
     })?;
     let mut header = og_core::bytes::ByteReader::new(body, "baked collider");
-    header.build_identity()?;
-    let body = &body[body.len() - header.remaining()..];
+    if header.u64()? != identities(&[Area::Model]) {
+        return Err(header.error("model cook identity changed; cook the model again"));
+    }
+    let body = &body[header.position()..];
     let (hash, body) = body
         .split_first_chunk::<8>()
         .ok_or_else(|| Error::new(ErrorKind::Invalid, "a baked triangle mesh is cut short"))?;

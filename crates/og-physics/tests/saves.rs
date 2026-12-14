@@ -31,6 +31,15 @@ fn cooked_colliders_keep_scale_and_refuse_stale_geometry() {
         let mesh = support::pile::octahedron(1.0);
         let baked = bake_collider(&mesh, kind).unwrap();
         p.set_mesh(42, mesh).unwrap();
+        let mut stale = baked.clone();
+        let stamp = og_physics_data::trimesh::BAKED.len();
+        let model = og_core::build_identity::Area::Model;
+        assert_eq!(
+            &baked[stamp..stamp + 8],
+            &og_core::build_identity::identities(&[model]).to_le_bytes()
+        );
+        stale[stamp] ^= 1;
+        assert!(p.set_baked_collider(42, &stale).is_err());
         p.set_baked_collider(42, &baked).unwrap();
         let mut tr = at(0.0, 0.0, 0.0);
         tr.scale = Vec3::new(-2.0, 3.0, 4.0);
