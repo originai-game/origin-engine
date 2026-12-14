@@ -226,6 +226,7 @@ export function startOutpost(world: World): void {
     ],
   }));
   const river = must(world.spawn({ name: "arctic-river" }));
+  must(world.insert(river, og.Water, {}));
   must(world.insert(river, og.River, { path: riverPath, width: 4.5, speed: 1.4, mist: 0.65 }));
 
   // A low mist lying on the river: the cameras stand clear of it and look over it.

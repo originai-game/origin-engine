@@ -64,6 +64,7 @@ describe("aegis outpost tactical 3D showcase", () => {
       expect(drawn.find((e) => e.id === "command-bunker")?.reason, "bunker drawn").toBe("drawn");
       expect(drawn.find((e) => e.id === "commando-0")?.reason, "commando 0 drawn").toBe("drawn");
       expect(drawn.find((e) => e.id === "optic-mirror")?.reason, "mirror drawn").toBe("drawn");
+      expect(drawn.find((e) => e.id === "arctic-river")?.reason, "river drawn").toBe("drawn");
     });
   });
 });
