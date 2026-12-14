@@ -88,14 +88,32 @@ fn sheet_frame(in: ParticleOut) -> vec4<f32> {
   return vec4<f32>(at, at + 1.0 / size);
 }
 
+// Mix covered radiance so disappearing silhouettes do not dim twice.
+fn covered_texel(c: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(c.rgb * c.a, c.a);
+}
+
 // The particle's texture where the fragment is: a blended sheet's frame
 // cross-faded into the next (sampled with the first's gradients, the same
 // on every frame of a sheet).
 fn particle_tex(in: ParticleOut) -> vec4<f32> {
   let a = textureSample(sprite_tex, sprite_sampler, in.uv);
-  if (emitter.sheet2.z < 0.5) { return a; }
+  if (emitter.sheet2.z < 0.5 && emitter.info.z <= 1u) { return a; }
   let dx = dpdx(in.uv);
   let dy = dpdy(in.uv);
+  if (emitter.info.z > 1u) {
+    let c = vec2<f32>(in.shape_uv.x - 0.5, 0.5 - in.shape_uv.y);
+    let uv = sheet_uv(in.fx_a.x + in.fx_a.z, c, emitter.sheet.x, emitter.sheet.y);
+    var first = covered_texel(a);
+    var second = covered_texel(textureSampleGrad(sprite_tex, sprite_sampler, uv, dx, dy));
+    if (in.uv_next.z > 0.0) {
+      let next = sheet_uv(in.fx_a.x + in.fx_a.w, c, emitter.sheet.x, emitter.sheet.y);
+      first = mix(first, covered_texel(textureSampleGrad(sprite_tex, sprite_sampler, in.uv_next.xy, dx, dy)), in.uv_next.z);
+      second = mix(second, covered_texel(textureSampleGrad(sprite_tex, sprite_sampler, next, dx, dy)), in.uv_next.z);
+    }
+    let result = mix(first, second, in.fx_a.y);
+    return vec4<f32>(result.rgb / max(result.a, 1e-8), result.a);
+  }
   if (in.uv_next.z <= 0.0) { return a; }
   let b = textureSampleGrad(sprite_tex, sprite_sampler, in.uv_next.xy, dx, dy);
   return mix(a, b, in.uv_next.z);

@@ -40,22 +40,34 @@ macro_rules! words {
 pub mod terrain;
 pub use terrain::TerrainInput;
 
-/// Noise frames or a baked texture. Keep the declaration with its matching bake.
+/// Noise, a fluid2d smoke and emission flipbook, or a baked texture.
+/// For fluid2d, set particle lifetime to frames / directions × steps × dt
+/// and sheet.mode to life with blend enabled. Keep external bakes with their declarations.
 /// Atlas dimensions, total work and nonzero light direction are domain checks.
 #[derive(Clone, Debug, serde::Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, baked flipbook, Worley texture, curl noise texture"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, baked flipbook, Worley texture, curl noise texture, fluid2d, fire, smoke, explosion, directional flipbook"))]
 #[serde(deny_unknown_fields)]
 pub struct EffectTextureInput {
     /// Noise, Worley and curl use shared kernels. Smoke, fire and explosion
     /// require `assets/effect-textures/<id>.ogfx`; cook does not simulate them.
-    #[schemars(extend("enum" = ["smoke", "fire", "explosion", "noise", "worley", "curl"]))]
+    /// fluid2d cooks a pressure-projected XY density and heat field. Set inject
+    /// to zero for an impulse (density and heat are amounts), positive for
+    /// continuous rates. Use the texture for medium and #emission for glow.
+    /// Fluid work: grid² × (frames / directions) × steps × pressure ≤ 268435456.
+    #[schemars(extend("enum" = ["smoke", "fire", "explosion", "noise", "worley", "curl", "fluid2d"]))]
     pub mode: String,
     /// Square frame resolution, 8..1024. Sheet extents <=8192; <=16777216 frame pixels.
     #[schemars(range(min = 8, max = 1024), extend("x-og-unit" = "px"))]
     pub size: u32,
-    /// 1..256 chronological frames, in row-major sheet order.
+    /// Total frames across all directions in row-major sheet order.
     #[schemars(range(min = 1, max = 256))]
     pub frames: u32,
+    /// fluid2d only: equal chronological runs around Y from +Z toward +X.
+    /// Match sheet.directions. Each view projects the same field intersected
+    /// with its perpendicular profile centred on source Z.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 256))]
+    pub directions: Option<u32>,
     /// Sheet columns. Domain validation also checks columns <= frames.
     #[schemars(range(min = 1, max = 256))]
     pub columns: u32,
@@ -1048,7 +1060,14 @@ input! {
         columns: u32,
         #[schemars(range(min = 1))]
         rows: u32,
+        /// Total cells used across all views (default columns × rows).
         frames: Option<u32>,
+        /// Billboard texture without trails or effect material: split frames into
+        /// equal chronological runs. Interpolate by camera azimuth around
+        /// emitter Y from local +Z toward +X, wrapping to the first view.
+        /// Example: 4 directions × 8 times = 32 frames, life cycles 1.
+        #[schemars(range(min = 1))]
+        directions: Option<u32>,
         mode: Option<SheetMode>,
         blend: Option<bool>,
     }

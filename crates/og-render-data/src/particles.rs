@@ -300,6 +300,8 @@ pub struct SpriteSheet {
     pub rows: u32,
     /// Frames used (0: columns × rows).
     pub frames: u32,
+    /// Equal runs of frames around local Y, from +Z towards +X.
+    pub directions: u32,
     pub mode: SheetMode,
     /// Cross-fade each frame into the next as it plays (`life` and `fps`):
     /// a smooth flipbook from few frames. Billboards only.
@@ -312,6 +314,7 @@ impl Default for SpriteSheet {
             columns: 1,
             rows: 1,
             frames: 0,
+            directions: 1,
             mode: SheetMode::Off,
             blend: false,
         }
@@ -935,6 +938,30 @@ impl ParticleEmitter {
                 return Err("a distortion look is drawn by billboards (render billboard)".into());
             }
             _ => {}
+        }
+        let views = self.sheet.directions;
+        if views != 1 {
+            let cells = self
+                .sheet
+                .columns
+                .checked_mul(self.sheet.rows)
+                .ok_or("sheet dimensions overflow")?;
+            let frames = if self.sheet.frames == 0 {
+                cells
+            } else {
+                self.sheet.frames
+            };
+            if views == 0 || frames == 0 || frames > cells || !frames.is_multiple_of(views) {
+                return Err("sheet directions must divide total frames within the atlas".into());
+            }
+            if self.render != ParticleRender::Billboard
+                || self.effect.is_some()
+                || self.trail.is_some()
+            {
+                return Err(
+                    "directional sheets need billboards without trails or effect materials".into(),
+                );
+            }
         }
         if self.sheet.blend {
             if !matches!(

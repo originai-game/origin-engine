@@ -318,6 +318,7 @@ fn prewarm_distance_emission_swirl_field_scale_and_trails_behave_deterministical
             columns: 4,
             rows: 1,
             frames: 4,
+            directions: 1,
             mode: SheetMode::OverLife { cycles: 1.0 },
             blend: false,
         },

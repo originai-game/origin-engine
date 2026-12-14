@@ -417,10 +417,14 @@ impl ParticlesInput {
             em.texture = (links.texture)(&v.id)?;
         }
         if let Some(v) = &self.sheet {
+            if v.directions.unwrap_or(1) > 1 && (self.texture.is_none() || self.effect.is_some()) {
+                return Err("directional sheets need a texture without an effect material".into());
+            }
             em.sheet = render::SpriteSheet {
                 columns: v.columns,
                 rows: v.rows,
                 frames: v.frames.unwrap_or(0),
+                directions: v.directions.unwrap_or(1),
                 mode: v.mode.as_ref().map(sheet_mode).unwrap_or_default(),
                 blend: v.blend.unwrap_or(false),
             };

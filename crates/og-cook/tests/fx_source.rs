@@ -238,6 +238,23 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
 }
 
 #[test]
+fn directional_runs_survive_cook_and_must_fit_the_sheet() {
+    let capture = |frames| {
+        let input = ParticlesInput::schema().decode(json!({
+            "texture":{"$ogRef":"base/plume"},
+            "sheet":{"columns":5,"rows":4,"frames":frames,"directions":3,"mode":{"kind":"life"},"blend":true}
+        })).unwrap();
+        Emitter::capture(|links| input.build(links, &|_, _, _| unreachable!()))
+    };
+    assert!(capture(20).is_err());
+    assert!(capture(21).is_err());
+    let bytes = capture(18).unwrap().to_bytes().unwrap();
+    let decoded = Emitter::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.data.sheet.directions, 3);
+    assert_eq!(decoded.data.sheet.frames, 18);
+}
+
+#[test]
 fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
     use og_bundle::vfx::{Vfx, VfxInstance, VfxKind};
     let input = VfxInput::schema().decode(json!({"duration":2.3,"params":[{"name":"other","default":0.7},{"name":"power","default":0.3}],

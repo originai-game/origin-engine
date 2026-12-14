@@ -513,6 +513,7 @@ fn add_sanctum_lighting_and_fx(scene: &mut RenderScene, torch_tips: [Vec2; 3]) {
             columns: 4,
             rows: 4,
             frames: 16,
+            directions: 1,
             mode: SheetMode::OverLife { cycles: 1.0 },
             blend: false,
         },

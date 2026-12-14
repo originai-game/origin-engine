@@ -19,7 +19,7 @@ pub fn digest(c: &Config, pixels: &[u8]) -> blake3::Hash {
 pub fn validate(c: &Config) -> Result<(), String> {
     if !matches!(
         c.mode.as_str(),
-        "smoke" | "fire" | "explosion" | "noise" | "worley" | "curl"
+        "smoke" | "fire" | "explosion" | "noise" | "worley" | "curl" | "fluid2d"
     ) || !(8..=1024).contains(&c.size)
         || !(1..=256).contains(&c.frames)
         || !(1..=c.frames).contains(&c.columns)
@@ -79,6 +79,17 @@ pub fn validate(c: &Config) -> Result<(), String> {
         || u64::from(c.size).pow(2) * u64::from(c.frames) > 16_777_216
     {
         return Err("effect-texture parameters outside documented ranges".into());
+    }
+    if let Some(views) = c.directions
+        && (c.mode != "fluid2d" || views == 0 || !c.frames.is_multiple_of(views))
+    {
+        return Err("directions requires fluid2d and must divide total frames".into());
+    }
+    if c.mode == "fluid2d" {
+        let steps = u64::from(c.frames / c.directions.unwrap_or(1) * c.steps);
+        if (c.grid as u64).pow(2) * steps * u64::from(c.pressure) > 268_435_456 {
+            return Err("fluid2d exceeds 268435456 pressure cell updates".into());
+        }
     }
     Ok(())
 }

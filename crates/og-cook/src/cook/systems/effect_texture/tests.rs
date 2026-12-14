@@ -7,6 +7,7 @@ fn config() -> Config {
         mode: "fire".into(),
         size: 8,
         frames: 3,
+        directions: None,
         columns: 2,
         grid: 8,
         steps: 2,
@@ -34,6 +35,37 @@ fn config() -> Config {
         ambient: 0.3,
         direct: 0.7,
     }
+}
+
+#[test]
+fn planar_impulse_has_synchronised_views_and_cools_independently() {
+    let mut c = Config {
+        mode: "fluid2d".into(),
+        frames: 6,
+        directions: Some(2),
+        source: [0.25, 0.5, 0.5],
+        inject: 0.,
+        heat: 0.8,
+        cooling: 12.,
+        detail: 0.,
+        turbulence: 0.,
+        buoyancy: 0.,
+        expansion: 0.,
+        decay: 0.,
+        ..config()
+    };
+    let root = tempfile::tempdir().unwrap();
+    let frames = Frames::prepare(root.path(), ID, c.clone()).unwrap();
+    let first = frames.image(Some(0), false);
+    let back = frames.image(Some(3), false);
+    let at = (3 * 8 + 1) * 4;
+    assert!(first.rgba[at + 3] > 0);
+    assert_eq!(back.rgba[at + 3], 0);
+    assert_eq!(back.rgba[(3 * 8 + 6) * 4 + 3], first.rgba[at + 3]);
+    assert_eq!(frames.image(Some(2), true).rgba[at + 3], first.rgba[at + 3]);
+    assert!(frames.image(Some(2), true).rgba[at] < frames.image(Some(0), true).rgba[at]);
+    c.directions = Some(4);
+    assert!(bake::validate(&c).is_err());
 }
 
 #[test]

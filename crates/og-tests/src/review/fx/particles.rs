@@ -84,6 +84,7 @@ pub(super) fn fx_particles(g: &mut GfxScene) -> Result<(), String> {
                     columns: 4,
                     rows: 4,
                     frames: 16,
+                    directions: 1,
                     mode: SheetMode::OverLife { cycles: 1.0 },
                     blend: true,
                 },

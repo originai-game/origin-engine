@@ -4,6 +4,7 @@ use og_core::noise::{Fbm, NoiseKind};
 use std::sync::{Arc, OnceLock};
 
 mod bake;
+mod flow;
 #[cfg(test)]
 mod tests;
 use bake::{Config, validate};
@@ -88,6 +89,7 @@ impl Frames {
                 &[
                     &config,
                     include_bytes!("effect_texture.rs"),
+                    include_bytes!("effect_texture/flow.rs"),
                     include_bytes!("../../../../og-core/src/noise.rs"),
                 ],
             );
@@ -95,7 +97,11 @@ impl Frames {
             if let Some((data, _)) = store.as_ref().and_then(|s| s.action(&key)) {
                 return data;
             }
-            let data = noise_frames(&self.config);
+            let data = if self.config.mode == "fluid2d" {
+                flow::frames(&self.config)
+            } else {
+                noise_frames(&self.config)
+            };
             if let Some(store) = store {
                 let _ = store.put_action(&key, &data, &[]);
             }
@@ -238,6 +244,7 @@ fn plan<'a>(
                 cx.tex_desc.as_bytes(),
                 include_bytes!("effect_texture.rs"),
                 include_bytes!("effect_texture/bake.rs"),
+                include_bytes!("effect_texture/flow.rs"),
                 frames.baked.as_ref().map_or(&[], |h| h.as_bytes()),
                 include_bytes!("../../../../og-core/src/noise.rs"),
             ],

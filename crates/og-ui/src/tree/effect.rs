@@ -200,7 +200,7 @@ impl EffectSource {
 
 /// Every feature of `e` the UI does not draw, in deterministic order.
 pub fn undrawn_emitter(e: &ParticleEmitter) -> Vec<&'static str> {
-    let checks: [(bool, &'static str); 13] = [
+    let checks = [
         (!matches!(e.render, ParticleRender::Billboard), "render"),
         (
             matches!(
@@ -221,6 +221,7 @@ pub fn undrawn_emitter(e: &ParticleEmitter) -> Vec<&'static str> {
         (e.effect.is_some(), "effect"),
         (e.array.is_some(), "array"),
         (e.sheet.blend, "sheet blend"),
+        (e.sheet.directions > 1, "sheet directions"),
         (e.look() == FxLook::Subtract, "look subtract"),
         (
             matches!(

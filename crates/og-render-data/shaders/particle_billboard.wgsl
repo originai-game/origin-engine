@@ -86,7 +86,8 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   // The sprite sheet frame.
   let columns = max(emitter.sheet.x, 1.0);
   let rows = max(emitter.sheet.y, 1.0);
-  let frames = max(emitter.sheet.z, 1.0);
+  let views = max(f32(emitter.info.z), 1.0);
+  let frames = max(emitter.sheet.z / views, 1.0);
   let mode = u32(emitter.sheet.w);
   // Where it is in the frames played so far (a blended sheet fades by
   // its fraction into the next; one playing once holds its last frame).
@@ -100,13 +101,25 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   if (mode == 2u) { played = age * max(emitter.sheet2.x, 0.0); }
   var f = floor(played) % frames;
   if (mode == 3u) { f = min(floor(p.misc.w * frames), frames - 1.0); }
-  o.uv = sheet_uv(f, c, columns, rows);
+  // Directions and time wrap independently. Directional sheets have no
+  // effect material, so their two view bases can use its flat varying.
+  var base = 0.0;
+  if (views > 1.0) {
+    let eye = toward_eye(center);
+    let local = vec2<f32>(dot(eye, normalize(emitter.transform[0].xyz)), dot(eye, normalize(emitter.transform[2].xyz)));
+    var angle = 0.0;
+    if (dot(local, local) > 1e-8) { angle = atan2(local.x, local.y); }
+    let index = fract(angle / 6.28318530718) * views;
+    base = (floor(index) % views) * frames;
+    o.fx_a = vec4<f32>(((floor(index) + 1.0) % views) * frames, fract(index), f, (f + 1.0) % frames);
+  }
+  o.uv = sheet_uv(base + f, c, columns, rows);
   var fade = 0.0;
   if (emitter.sheet2.z > 0.5 && (mode == 1u || mode == 2u)) {
     fade = fract(played);
     if (mode == 1u && played >= total - 1.0) { fade = 0.0; }
   }
-  o.uv_next = vec4<f32>(sheet_uv((f + 1.0) % frames, c, columns, rows), fade, select(-1.0, f, frames > 1.0));
+  o.uv_next = vec4<f32>(sheet_uv(base + (f + 1.0) % frames, c, columns, rows), fade, select(-1.0, base + f, frames > 1.0 || views > 1.0));
   // A streak drawn wider than it is keeps its own width's place across
   // it (its round fall-off across a pixel-wide quad left it dashed), and
   // along it: a drop crossing the exposure at its speed is as bright all
