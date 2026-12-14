@@ -502,19 +502,8 @@ impl Renderer {
         if !(self.meshlets(scene) && scene.mesh_clusters_all().iter().any(Option::is_some)) {
             return;
         }
-        let limits = self.device.limits();
-        let max = limits
-            .max_storage_buffer_binding_size
-            .min(limits.max_buffer_size);
         self.visibility
-            .meshlet
-            .get_or_insert_with(|| {
-                meshlet_gpu::MeshletGpu::new(
-                    &self.device,
-                    max,
-                    self.world.wind_field.lean_view.clone(),
-                )
-            })
+            .clusters(&self.device, &self.world.wind_field.lean_view)
             .sync(&self.device, &self.queue, scene, &mut self.cache.meshes);
     }
 }

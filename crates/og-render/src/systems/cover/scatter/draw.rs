@@ -1,7 +1,52 @@
 use super::*;
 use crate::gpu::bundle::Encode;
 
+impl ScatterBatch {
+    fn pipeline_key(&self, pass: ScatterPass) -> (Option<usize>, Side, u8) {
+        let mut kind = pass as u8;
+        if self.foliage {
+            kind += FOLIAGE_KIND;
+        }
+        if pass == ScatterPass::Shadow && self.opaque_shadow {
+            kind += OPAQUE_SHADOW_KIND;
+        }
+        (self.shader, self.side, kind)
+    }
+}
+
 impl ScatterRenderer {
+    /// Queue the camera's variants together before a waiting pass serialises
+    /// their compilation. Only the current batches, not the whole cache.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn start_passes(&self, all: &ScatterBatches, prepass: bool) {
+        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        let start = |(shader, side, kind): (Option<usize>, Side, u8)| {
+            if prepass
+                && let Some(p) =
+                    self.pipelines
+                        .get(&(shader, side, kind + ScatterPass::Prepass as u8))
+            {
+                p.start(self.features);
+            }
+            let lit = (shader, side, kind);
+            let over = (shader, side, kind + EQUAL_KIND);
+            let pipeline = if shared {
+                self.pipelines.get(&over)
+            } else {
+                None
+            };
+            if let Some(p) = pipeline.or_else(|| self.pipelines.get(&lit)) {
+                p.start(self.features);
+            }
+        };
+        if !all.impostors.is_empty() || all.scatters.iter().any(|b| b.impostor.is_some()) {
+            start((None, Side::Double, IMPOSTOR_KIND));
+        }
+        for batch in &all.scatters {
+            start(batch.pipeline_key(ScatterPass::Lit));
+        }
+    }
+
     /// Places the chunks this frame built on the GPU, then culls this
     /// frame's chunks for the main camera on the GPU (before every pass
     /// that draws them; nothing without compute). Answers the queries each
@@ -262,19 +307,8 @@ impl ScatterRenderer {
             if (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
                 continue;
             }
-            let shader = b.shader;
             let equal = kind == ScatterPass::Lit && camera && prepass_depth;
-            let lit = (
-                shader,
-                b.side,
-                kind as u8
-                    + if b.foliage { FOLIAGE_KIND } else { 0 }
-                    + if kind == ScatterPass::Shadow && b.opaque_shadow {
-                        OPAQUE_SHADOW_KIND
-                    } else {
-                        0
-                    },
-            );
+            let lit = b.pipeline_key(kind);
             let p = match equal {
                 true => pipeline(&(lit.0, lit.1, lit.2 + EQUAL_KIND)).or_else(|| pipeline(&lit)),
                 false => pipeline(&lit),

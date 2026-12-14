@@ -204,15 +204,7 @@ impl Renderer {
                 // passes): checked for every instance the frame may sort.
                 let culls = self
                     .visibility
-                    .gpu_cull
-                    .get_or_insert_with(|| {
-                        cull_gpu::GpuCulling::new(
-                            &self.device,
-                            &self.queue,
-                            max,
-                            self.info.indirect_per_draw,
-                        )
-                    })
+                    .culling(&self.device, &self.queue, self.info.indirect_per_draw)
                     .fits(
                         scene.objects.instances.len() as u32,
                         scene.objects.skinned_instances.len() as u32,

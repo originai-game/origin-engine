@@ -144,7 +144,21 @@ impl Renderer {
     /// Asks for the pipelines of the passes drawn outside a skipping pass
     /// (see `draw_frame`); whether all are made.
     #[cfg(target_arch = "wasm32")]
-    fn pass_pipelines_ahead(&self, scene: &RenderScene) -> bool {
+    fn pass_pipelines_ahead(&mut self, scene: &RenderScene) -> bool {
+        // The first culling plan can only ask for meshlet draw pipelines once
+        // both compute stages are ready. Start both alongside post processing
+        // rather than after the first round of draws has finished compiling.
+        if self.visibility.meshlet.is_none()
+            && self.meshlets(scene)
+            && scene.mesh_clusters_all().iter().any(Option::is_some)
+        {
+            self.visibility
+                .culling(&self.device, &self.queue, self.info.indirect_per_draw)
+                .ready();
+            self.visibility
+                .clusters(&self.device, &self.world.wind_field.lean_view)
+                .ready();
+        }
         let post = &scene.look.post;
         let quality = &scene.frame.quality;
         let depth_mips = (quality.ambient_occlusion && post.ao.is_some())

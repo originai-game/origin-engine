@@ -143,17 +143,7 @@ impl Renderer {
         let gpu_cull = self.gpu_culls()
             && (!batches.is_empty() || skinned_n > 0 || crowd_gpu)
             && {
-                let limits = self.device.limits();
-                let gc = self.visibility.gpu_cull.get_or_insert_with(|| {
-                    cull_gpu::GpuCulling::new(
-                        &self.device,
-                        &self.queue,
-                        limits
-                            .max_storage_buffer_binding_size
-                            .min(limits.max_buffer_size),
-                        self.info.indirect_per_draw,
-                    )
-                });
+                let gc = self.visibility.culling(&self.device, &self.queue, self.info.indirect_per_draw);
                 gc.fits(sorted, skinned_n, max_passes)
                     && gc.draws_fit(
                         (batches.len() + skinned_batches.len()) as u32,

@@ -444,3 +444,34 @@ pub(crate) struct Visibility {
     /// costs the frame's pixels whatever it draws).
     pub(crate) lean: bool,
 }
+
+impl Visibility {
+    pub(super) fn culling(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        per_draw: bool,
+    ) -> &mut cull_gpu::GpuCulling {
+        self.gpu_cull.get_or_insert_with(|| {
+            let limits = device.limits();
+            let max = limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size);
+            cull_gpu::GpuCulling::new(device, queue, max, per_draw)
+        })
+    }
+
+    pub(super) fn clusters(
+        &mut self,
+        device: &wgpu::Device,
+        wind: &wgpu::TextureView,
+    ) -> &mut meshlet_gpu::MeshletGpu {
+        self.meshlet.get_or_insert_with(|| {
+            let limits = device.limits();
+            let max = limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size);
+            meshlet_gpu::MeshletGpu::new(device, max, wind.clone())
+        })
+    }
+}
