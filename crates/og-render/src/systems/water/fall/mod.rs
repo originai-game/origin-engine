@@ -30,7 +30,6 @@ use super::body::{WaterBody, WaterForm};
 use super::foam::FoamImpact;
 use super::quality::WaterQuality;
 use crate::particles::InternalSystem;
-use glam::Vec3Swizzles;
 use jet::Jet;
 use og_env::river::River;
 use std::sync::Arc;
@@ -129,7 +128,7 @@ impl Course {
             .map(|j| {
                 let strike = j.impact();
                 FoamImpact {
-                    centre: j.fall.foot.xz(),
+                    centre: j.fall.foot,
                     radius: j.pool_radius(),
                     // A plunge entrains air from a metre a second
                     // (Ervine & Falvey 1987); it boils whitest once it

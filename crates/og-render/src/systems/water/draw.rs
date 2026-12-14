@@ -74,21 +74,26 @@ impl WaterRenderer {
     /// A face needs the whole ordered list unless every body misses it.
     /// Only rectangular lakes have this bound: clip_rest clamps the grid
     /// to the rotated rectangle, and field_displacement limits the length
-    /// of its only waves. Heights and disturbances can lift it further.
+    /// of its waves. A disturbance lifts the grid vertically; authored
+    /// heights still need the whole list.
     pub(crate) fn in_probe_face(&self, draws: &[WaterDraw], face: &crate::frame::Frustum) -> bool {
         draws.iter().any(|d| {
             let g = &self.prepared[d.body].gpu;
             if g.body.kind[0] != super::uniform::FORM_LAKE_CLIP
                 || g.form.heights[2] != 0.0
-                || g.form.stir[3] != 0.0
                 || d.waterline
             {
                 return true;
             }
             let [x, z, hx, hz] = g.waves.rect;
             let centre = glam::Vec3::new(x, g.body.model[3][1], z);
+            let lift = if g.form.stir[3] > 0.0 {
+                super::disturbance::MAX_LIFT * g.body.foam_color[3]
+            } else {
+                0.0
+            };
             // Round outwards for the shader's rotation and the plane test.
-            let radius = hx.hypot(hz) + og_env::ocean::DETAIL_HEIGHT;
+            let radius = hx.hypot(hz).hypot(lift) + og_env::ocean::DETAIL_HEIGHT;
             let pad = 32.0 * f32::EPSILON * (centre.abs().max_element() + radius + 1.0);
             face.intersects_sphere(centre, radius + pad)
         })
@@ -155,10 +160,12 @@ impl WaterRenderer {
     ) -> u32 {
         let mut calls = 0;
         use crate::post::reactive::pick;
-        if let (Some(curtain), Some(mist)) = (
-            pick(&self.pipelines.curtain, marked),
-            pick(&self.pipelines.mist, marked),
-        ) {
+        if !self.falls_frame.draws.is_empty()
+            && let (Some(curtain), Some(mist)) = (
+                pick(&self.pipelines.curtain, marked),
+                pick(&self.pipelines.mist, marked),
+            )
+        {
             for d in draws {
                 pass.set_bind_group(1, &d.group, &[]);
                 calls += self
@@ -166,7 +173,9 @@ impl WaterRenderer {
                     .draw(pass, &self.falls_frame, d.body, curtain, mist);
             }
         }
-        if let Some(waterline) = pick(&self.pipelines.waterline, marked) {
+        if draws.iter().any(|d| d.waterline)
+            && let Some(waterline) = pick(&self.pipelines.waterline, marked)
+        {
             for d in draws.iter().filter(|d| d.waterline) {
                 pass.set_pipeline(waterline);
                 pass.set_bind_group(1, &d.group, &[]);

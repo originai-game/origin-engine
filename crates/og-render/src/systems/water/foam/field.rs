@@ -32,6 +32,7 @@ pub(super) struct StepViews<'a> {
     pub waves: &'a wgpu::TextureView,
     pub seabed: &'a wgpu::TextureView,
     pub sources: &'a wgpu::TextureView,
+    pub heights: &'a wgpu::TextureView,
     pub stir: &'a wgpu::TextureView,
 }
 
@@ -45,6 +46,7 @@ struct Plan {
 
 type StepBindKey = (
     wgpu::Buffer,
+    wgpu::TextureView,
     wgpu::TextureView,
     wgpu::TextureView,
     wgpu::TextureView,
@@ -197,6 +199,7 @@ impl Field {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
                 entry(8, storage()),
+                entry(9, texture(false, D2)),
             ],
         });
         let mips_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -320,6 +323,7 @@ impl Field {
             views.waves.clone(),
             views.seabed.clone(),
             views.sources.clone(),
+            views.heights.clone(),
             views.stir.clone(),
         );
         let layout = &self.layout;
@@ -370,6 +374,10 @@ impl Field {
                     wgpu::BindGroupEntry {
                         binding: 8,
                         resource: view(&write.out),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: view(views.heights),
                     },
                 ],
             })

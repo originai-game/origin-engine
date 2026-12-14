@@ -35,7 +35,7 @@ struct FoamBlock {
   // xy: the clumps drawn out along the drift, their uv along and across it at the frame's origin; zw: the drift's
   // direction (unit, frame xz).
   streak: vec4<f32>,
-  // x: the clumps' tile (m), y: the web's tile (m), z: how many times longer than wide old foam is drawn out, w unused.
+  // x: clumps' tile (m), y: web's tile (m), z: old foam's stretch, w: gap between river end and sea (m, far if none).
   tiles: vec4<f32>,
 };
 
@@ -101,6 +101,9 @@ const FOAM_BOIL_HEIGHT: f32 = 0.18;
 const FOAM_BOIL_DRIFT: f32 = 0.3;
 const FOAM_BOIL_DRAWN: f32 = 0.35;
 
+// Allow a small grade at a join, well below a waterfall's minimum drop (m).
+const FOAM_JOIN: f32 = 0.1;
+
 // ---- The sources ----------------------------------------------------------------------------------------------------
 
 // Monahan and O'Muircheartaigh's (1980) whitecap cover at a wind of `u` m/s (a share of the surface).
@@ -145,7 +148,10 @@ fn foam_field(p: vec2<f32>, footprint: f32) -> FoamHeld {
     if (w > 0.0) {
       let lod = max(log2(footprint / win.z), 0.0);
       let uv = p * water.foam.place[l].z + water.foam.place[l].xy;
-      o.v += textureSampleLevel(water_foam, water_repeat, uv, l, lod) * w;
+      let history = textureSampleLevel(water_foam, water_repeat, uv, l, lod);
+      // Stacked surfaces cannot share history, even from a coarser level.
+      if (history.a < 0.0) { break; }
+      o.v += history * w;
       o.held += w;
     }
   }

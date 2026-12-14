@@ -19,8 +19,6 @@ struct FoamSlot {
 // b its whiteness, a its depth over its deepest; read with textureLoad.
 @group(0) @binding(1) var flow_map: texture_2d<f32>;
 
-const FOAM_GRAVITY: f32 = 9.81;
-
 // Frame point `xz` in the level's window, as clip space (the window's first row at the top).
 fn foam_window_clip(xz: vec2<f32>) -> vec4<f32> {
   let t = (xz - slot.window.xy) / slot.window.z;
@@ -30,12 +28,19 @@ fn foam_window_clip(xz: vec2<f32>) -> vec4<f32> {
 struct FoamBodyOut {
   @builtin(position) clip: vec4<f32>,
   @location(0) uv: vec2<f32>,
+  @location(1) height: f32,
 };
+
+// Max blending (y, -y) gives the highest and negated lowest source, in either draw order.
+@fragment
+fn fs_body_bounds(in: FoamBodyOut) -> @location(0) vec2<f32> {
+  return vec2<f32>(in.height, -in.height);
+}
 
 @vertex
 fn vs_body(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> FoamBodyOut {
   let world = slot.model * vec4<f32>(position, 1.0);
-  return FoamBodyOut(foam_window_clip(world.xz), uv);
+  return FoamBodyOut(foam_window_clip(world.xz), uv, world.y);
 }
 
 // The flow map bilinear at `uv`.
@@ -58,17 +63,15 @@ fn fs_body(in: FoamBodyOut) -> @location(0) vec4<f32> {
   if (slot.flow.z < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let r = foam_flow_at(in.uv);
   let v = r.xy * slot.flow.x;
-  let depth = max(r.w * slot.flow.y, 0.05);
-  let froude = length(v) / sqrt(FOAM_GRAVITY * depth);
-  return vec4<f32>(v, max(r.z, smoothstep(0.8, 1.4, froude)), 1.0);
+  return vec4<f32>(v, river_white(v, r.w * slot.flow.y, r.z), 1.0);
 }
 
 struct FoamImpactOut {
   @builtin(position) clip: vec4<f32>,
   // Where the pixel lies from the impact's centre (m).
   @location(0) offset: vec2<f32>,
-  // x: the impact's radius (m), y: its strength (0..1), z: its outflow's speed (m/s).
-  @location(1) shape: vec3<f32>,
+  // x: the impact's radius (m), y: its strength (0..1), z: its outflow's speed (m/s), w: the foot's height.
+  @location(1) shape: vec4<f32>,
 };
 
 // An impact (`a`: its centre in the frame's xz, its radius, its strength; `b.x`: its outflow's speed) as a square
@@ -77,7 +80,7 @@ struct FoamImpactOut {
 fn vs_impact(@builtin(vertex_index) i: u32, @location(0) a: vec4<f32>, @location(1) b: vec4<f32>) -> FoamImpactOut {
   let reach = 3.0 * a.z;
   let c = (quad_corner(i) * 2.0 - 1.0) * reach;
-  return FoamImpactOut(foam_window_clip(a.xy + c), c, vec3<f32>(a.z, a.w, b.x));
+  return FoamImpactOut(foam_window_clip(a.xy + c), c, vec4<f32>(a.zw, b.xy));
 }
 
 // The plunge's white water over the impact, and the pool's outflow: rising across the impact, then spreading thinner
@@ -89,4 +92,10 @@ fn fs_impact(in: FoamImpactOut) -> @location(0) vec4<f32> {
   let white = in.shape.y * (1.0 - smoothstep(0.5, 1.3, r));
   let speed = in.shape.z * smoothstep(0.0, 0.7, r) * min(1.0, 1.0 / max(r, 1e-3)) * (1.0 - smoothstep(2.2, 3.0, r));
   return vec4<f32>(in.offset / max(d, 1e-4) * speed, white, 0.0);
+}
+
+@fragment
+fn fs_impact_bounds(in: FoamImpactOut) -> @location(0) vec2<f32> {
+  if (length(in.offset) >= 3.0 * in.shape.x) { discard; }
+  return vec2<f32>(in.shape.w, -in.shape.w);
 }

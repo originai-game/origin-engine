@@ -327,9 +327,9 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   var r = vec4<f32>(0.0);
   if (water_is(FORM_RIVER)) {
     r = river_at(in.uv);
+    o.white = river_white(r.xy, r.w, r.z);
   }
   o.flow = r.xy;
-  o.white = r.z;
   let df = mat2x2<f32>(dpdxFine(r.xy), dpdyFine(r.xy));
   let amp = wave_amp(in.rest);
   o.surface = wave_surface(in.rest, gx, gy, r, df, amp);
@@ -507,7 +507,14 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let amount = water.body.absorption.w * smoothstep(0.0, 0.16, depth_under);
   foam_s.cover *= amount;
   foam_s.lace *= amount;
-  let f = foam_look(in.rest, flow, pw.footprint, foam_s);
+  var f = foam_look(in.rest, flow, pw.footprint, foam_s);
+  // The history crosses the mouth; match the sea's clump phase over the last two flow rows too.
+  let left = (1.0 - in.uv.y) * (water.form.map_size.y - 1.0);
+  if (water_is(FORM_RIVER) && water.foam.tiles.w <= FOAM_JOIN && left < 2.0) {
+    let sea = foam_look(in.rest, vec2<f32>(0.0), pw.footprint, foam_s);
+    let t = smoothstep(0.0, 2.0, left);
+    f = FoamLook(mix(sea.opacity, f.opacity, t), mix(sea.thickness, f.thickness, t), mix(sea.wet, f.wet, t), mix(sea.bump, f.bump, t));
+  }
   let foam_c = foam_light(f, n, l, sun_e, sky_e);
   // The light it passes falls as the layer thickens (1 - e^-4t, at least a film's), so thin foam shows the water.
   let a = f.opacity * (1.0 - exp(-4.0 * max(f.thickness, 0.08))) / (1.0 - exp(-4.0));

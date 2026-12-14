@@ -166,7 +166,9 @@ impl WaterRenderer {
             self.pipelines.curtain.start();
             self.pipelines.mist.start();
         }
-        if bodies.iter().any(|b| b.underwater) {
+        // The underwater option alone doesn't mean the waterline is in
+        // view. Let the web pass request it from the actual draw list.
+        if !cfg!(target_arch = "wasm32") && bodies.iter().any(|b| b.underwater) {
             self.pipelines.waterline.start();
         }
         self.pipelines.prepass.start();
@@ -309,6 +311,14 @@ impl WaterRenderer {
                 .then(|| surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin))
                 .flatten()
                 .unwrap_or(0.0);
+            let mut body_foam = foam.gpu.for_body(sea == Some(i));
+            if let WaterForm::River(r) = &body.form
+                && let Some(end) = r.course.points().last()
+                && let Some(y) = sea
+                    .and_then(|j| super::extent::rest_height(&bodies[j], Vec2::new(end.x, end.z)))
+            {
+                body_foam.tiles[3] = (end.y - y).abs();
+            }
             let prepared = self.prepare_body(
                 device,
                 queue,
@@ -317,7 +327,7 @@ impl WaterRenderer {
                 w,
                 &look,
                 (planar.is_some(), frame.traced, level),
-                foam.gpu.for_body(sea == Some(i)),
+                body_foam,
                 frame.mesh_buffers,
             );
             let stir_view = prepared.stir.as_ref();

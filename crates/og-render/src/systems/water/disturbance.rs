@@ -47,6 +47,9 @@ const DAMPING: f32 = 0.07;
 /// The deepest dent a hull presses (m), and the highest crest drawn.
 const MAX_DRAFT: f32 = 1.5;
 const CREST: f32 = 1.2;
+/// The FFT clamps height to [-2 * CREST, CREST] before compose fades it.
+/// Round outwards for the half-float texture sampled by stir_at.
+pub(super) const MAX_LIFT: f32 = (2.0 * CREST).ceil();
 /// How long its foam takes to thin to half (s): it is the foam field's
 /// source, which carries and ages what it lays (a device with the square
 /// has the field), so its own lasts only as the churn that lays it.

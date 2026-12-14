@@ -79,6 +79,8 @@ pub(crate) struct FoamFrame<'a> {
 pub(crate) struct FoamSea<'a> {
     pub waves: &'a wgpu::TextureView,
     pub gpu: WavesGpu,
+    pub level: f32,
+    pub stirred: bool,
     pub seabed: Option<&'a wgpu::TextureView>,
     pub seabed_at: [f32; 4],
     pub seabed_size: [u32; 2],
@@ -100,12 +102,12 @@ pub(crate) struct FoamMesh<'a> {
     pub deepest: f32,
 }
 
-/// Where a fall's water lands: its centre (frame xz), its radius (m), how
+/// Where a fall's water lands: its centre (frame xyz), its radius (m), how
 /// white its plunge is (0..1) and the speed of the outflow it drives
 /// across the pool (m/s).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FoamImpact {
-    pub centre: Vec2,
+    pub centre: glam::Vec3,
     pub radius: f32,
     pub strength: f32,
     pub outflow: f32,
@@ -251,7 +253,7 @@ impl FoamSystem {
             };
         }
         let sources = self.sources.as_mut().expect("made with compute");
-        let atlas = sources.atlas(device, levels, size).clone();
+        let (atlas, heights) = sources.atlas(device, levels, size);
         sources.prepare(device, queue, &at, frame.meshes, frame.impacts);
         let from = if restart {
             None
@@ -267,6 +269,7 @@ impl FoamSystem {
                 .and_then(|s| s.seabed)
                 .unwrap_or(&self.none),
             sources: &atlas,
+            heights: &heights,
             stir: frame.disturbance.map_or(&self.none, |(v, _, _)| v),
         };
         let field = self.field.as_mut().expect("made above");
@@ -404,6 +407,9 @@ fn step_uniforms(
                 field: weight,
                 wind: winds.wind,
                 sea: winds.sea,
+                sea_level: frame.sea.as_ref().map_or(0.0, |s| s.level),
+                sea_stirred: frame.sea.as_ref().is_some_and(|s| s.stirred),
+                river: frame.meshes.iter().any(|m| m.flow.is_some()),
                 inland: winds.inland,
                 rain: frame.rain,
                 sigma,

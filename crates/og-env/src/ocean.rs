@@ -181,7 +181,7 @@ impl Ocean {
     }
 
     /// The displacement at rest point `p` with the seabed's `shoal` there:
-    /// its shoaled waves, the shore trains and the swash's rise.
+    /// its shoaled waves and shore trains. Swash is sampled at the destination.
     fn displaced(&self, p: Vec2, phases: &[f32; OCEAN_WAVES], shoal: &Shoaling) -> Vec3 {
         let mut d = Vec3::ZERO;
         for ((w, &phase), &f) in self.waves.iter().zip(phases).zip(&shoal.open) {
@@ -197,7 +197,6 @@ impl Ocean {
             d.y += shoal.amplitude * s;
             d.z += shoal.inshore.y * sweep;
         }
-        d.y += shoal.swash;
         d
     }
 
@@ -334,11 +333,16 @@ impl Ocean {
             (Some(c), Some(f)) => self.shoaling(c.shore.sample(f + rest), &c.trains, trains_phase),
             _ => Shoaling::OPEN,
         };
-        // Three-step 2x2 Newton-Raphson inversion for rest + D(rest) = 0: converges
-        // quadratically without the Picard oscillation at high choppiness.
+        // Run-up is a level over the local beach, not part of the particles'
+        // orbit. A receding wave must not carry the dry beach's film offshore.
+        let local = shoal_at(Vec2::ZERO);
+        // Newton inversion for rest + D(rest) = 0. The Jacobian holds the
+        // bed fixed, so backtrack when a slope makes a coastal step worse.
         let mut rest = Vec2::ZERO;
-        for _ in 0..3 {
-            let sh = shoal_at(rest);
+        let mut best = Vec2::ZERO;
+        let mut error = f32::INFINITY;
+        for i in 0..if coast.is_some() { 8 } else { 3 } {
+            let sh = if i == 0 { local } else { shoal_at(rest) };
             let mut dx = 0.0f32;
             let mut dz = 0.0f32;
             let mut jxx = 1.0f32;
@@ -366,6 +370,18 @@ impl Ocean {
             }
             let fx = rest.x + dx;
             let fz = rest.y + dz;
+            if coast.is_some() {
+                let residual = fx * fx + fz * fz;
+                if residual >= error {
+                    rest = (rest + best) * 0.5;
+                    continue;
+                }
+                best = rest;
+                error = residual;
+                if error < 1e-8 {
+                    break;
+                }
+            }
             let det = jxx * jzz - jxz * jxz;
             // Non-folding spectra have a positive Jacobian. Guard only
             // its singular limit, not a second (Picard) solver path.
@@ -373,9 +389,12 @@ impl Ocean {
             rest.x -= (jzz * fx - jxz * fz) * inv;
             rest.y -= (-jxz * fx + jxx * fz) * inv;
         }
+        if coast.is_some() {
+            rest = best;
+        }
         let shoal = shoal_at(rest);
         let mut point = SurfacePoint {
-            height: self.displaced(rest, &phases, &shoal).y,
+            height: self.displaced(rest, &phases, &shoal).y + local.swash,
             ..SurfacePoint::default()
         };
         // The phase falls by ω a second: d/dt of (lean cos θ, A sin θ).
@@ -406,8 +425,8 @@ impl Ocean {
             point.acceleration -= skew * (s * shoal.omega * shoal.omega);
         }
         // The swash raises and lowers the level itself.
-        point.velocity.y += shoal.swash_rate;
-        point.acceleration.y += shoal.swash_accel;
+        point.velocity.y += local.swash_rate;
+        point.acceleration.y += local.swash_accel;
         point
     }
 
@@ -624,5 +643,32 @@ mod tests {
         let a = Ocean::of(&state).expect("a sea");
         assert_eq!(a, Ocean::of(&state).expect("a sea"));
         assert_eq!(digest(&a), 0xd12c_ffda_c684_6a9e);
+    }
+
+    #[test]
+    fn a_receding_train_leaves_run_up_on_the_beach() {
+        // A 1:2 beach with only the shore train. Follow a particle from
+        // the swash zone out past the run-up, then query over its new xz.
+        let depth: Vec<_> = (0..32 * 32).map(|i| (i % 32) as f32 * 0.5 - 7.75).collect();
+        let shore = Shore::new(Vec2::splat(-15.5), 1.0, 32, 32, &depth).unwrap();
+        let sea = Ocean {
+            waves: [OceanWave::default(); OCEAN_WAVES],
+        };
+        let trains = ShoreTrains::new(2.0, 1.0, 0.0);
+        let coast = Coast {
+            shore: &shore,
+            trains,
+            zero: DVec2::ZERO,
+        };
+        let time = 0.9;
+        let phase = Ocean::train_phase(&trains, time);
+        let rest = Vec2::X;
+        let wave = sea.shoaling(shore.sample(rest), &trains, phase);
+        let (s, c) = math::sin_cos(wave.phase);
+        let at = rest + wave.inshore * (wave.lean * c + wave.skew * s);
+        assert!(wave.swash > 1.0);
+        assert_eq!(sea.shoaling(shore.sample(at), &trains, phase).swash, 0.0);
+        let point = sea.surface_near(at.as_dvec2(), time, Some(&coast));
+        assert!((point.height - wave.amplitude * s).abs() < 0.002);
     }
 }

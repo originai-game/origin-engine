@@ -141,6 +141,23 @@ fn train_wander(at: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(0.7 * s1 + 0.5 * s2, 1.0 + 0.3 * s3);
 }
 
+// Hunt's run-up over the local beach, fading seaward over the inner surf zone.
+fn run_up(sp: ShoreSample, h0: f32) -> f32 {
+  if (h0 <= 0.0) { return 0.0; }
+  let slope = clamp(abs(sp.depth) / max(abs(sp.distance), 0.5), 0.01, 1.0);
+  let length0 = 2.0 * PI / max(water.waves.trains.x, 1e-6);
+  let xi = min(slope / sqrt(h0 / length0), 2.3);
+  return xi * h0 * (1.0 - smoothstep(0.0, h0, sp.depth));
+}
+
+fn swash_at(p: vec2<f32>, phase: f32) -> f32 {
+  let sp = shore_at(p);
+  if (!sp.on) { return 0.0; }
+  let wg = train_wander(p - water.waves.shore.xy);
+  let coherence = smoothstep(0.5, 0.9, length(sp.gradient));
+  return run_up(sp, 2.0 * water.waves.trains.z * wg.y * coherence * sp.inside) * swash_level(phase + wg.x);
+}
+
 fn shoaling(p: vec2<f32>) -> Shoal {
   let sp = shore_at(p);
   if (!sp.on) { return OPEN_SEA; }
@@ -190,15 +207,7 @@ fn shoaling(p: vec2<f32>) -> Shoal {
     o.inshore = select(vec2<f32>(0.0), -sp.gradient / glen, glen > 1e-6);
     o.breaking = smoothstep(0.9, 1.0, height / max(limit, 1e-6)) * o.inside;
   }
-  // The swash (ShoreTrains::run_up): Hunt's R = ξ H over the mean slope from the waterline, fading seaward over the
-  // inner surf zone.
-  let h0 = 2.0 * t.z * wg.y * coherence * o.inside;
-  if (h0 > 0.0) {
-    let slope = clamp(abs(sp.depth) / max(abs(sp.distance), 0.5), 0.01, 1.0);
-    let length0 = 2.0 * PI / max(t.x, 1e-6);
-    let xi = min(slope / sqrt(h0 / length0), 2.3);
-    o.run_up = xi * h0 * (1.0 - smoothstep(0.0, h0, sp.depth));
-  }
+  o.run_up = run_up(sp, 2.0 * t.z * wg.y * coherence * o.inside);
   return o;
 }
 
@@ -275,11 +284,12 @@ fn wave_vertex(rest: vec2<f32>, cell: f32) -> WaveVertex {
     d += vec3<f32>(sweep.x, sh.amp * sin(sh.phase), sweep.y) * keep;
     dp += vec3<f32>(sweep_p.x, sh.amp * sin(tp), sweep_p.y) * keep;
   }
-  if (sh.run_up > 0.0) {
-    d.y += sh.run_up * swash_level(t.w + sh.wander);
-    dp.y += sh.run_up * swash_level(t.w + sh.wander + t.y * dt);
-  }
   let f = field_displacement(rest, cell, sh);
+  // Run-up stays on the beach as particles recede (Ocean::surface_near).
+  if (t.z > 0.0) {
+    d.y += swash_at(rest + d.xz + f.xz, t.w);
+    dp.y += swash_at(rest + dp.xz + f.xz, t.w + t.y * dt);
+  }
   return WaveVertex(d + f, dp + f);
 }
 
@@ -380,7 +390,7 @@ fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> Wa
     let ka = k * sh.amp;
     o.cov += along(sh.inshore, ka * ka * 0.5 * (1.0 - keep * keep));
   }
-  o.h += sh.run_up * swash_level(water.waves.trains.w + sh.wander);
+  // A film lying on the beach is not a crest for transmission lighting.
   return o;
 }
 

@@ -122,7 +122,7 @@ pub(super) fn foam_block(at: &Placement, micro: u32, drift: Drift) -> FoamGpu {
         drift.along.x,
         drift.along.y,
     ];
-    g.tiles = [CLUMPS_TILE as f32, WEB_TILE as f32, STREAK, 0.0];
+    g.tiles = [CLUMPS_TILE as f32, WEB_TILE as f32, STREAK, f32::MAX];
     g
 }
 
@@ -177,6 +177,9 @@ pub(super) struct StepInput {
     pub field: f32,
     pub wind: Vec2,
     pub sea: Option<Vec2>,
+    pub sea_level: f32,
+    pub sea_stirred: bool,
+    pub river: bool,
     pub inland: Vec2,
     pub rain: f32,
     pub sigma: [f32; MAX_LEVELS],
@@ -251,10 +254,16 @@ pub(super) fn step_block(
         g.extent[0] = size[0] as f32;
         g.extent[1] = size[1] as f32;
     }
+    g.extent[3] = input.sea_level;
     if let Some((centre, side)) = input.stir {
         g.extent[2] = 1.0;
-        g.stir = [centre.x, centre.y, 1.0 / side.max(1e-3), 0.0];
+        g.stir = [
+            centre.x,
+            centre.y,
+            1.0 / side.max(1e-3),
+            f32::from(u8::from(input.sea_stirred)),
+        ];
     }
-    g.index = [input.index as u32, 0, 0, 0];
+    g.index = [input.index as u32, u32::from(input.river), 0, 0];
     g
 }

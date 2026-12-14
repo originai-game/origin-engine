@@ -44,11 +44,11 @@ struct FoamStep {
   decay: vec4<f32>,
   // The seabed: xy texel (0, 0)'s centre (frame xz), z its texel (m), w unused.
   seabed: vec4<f32>,
-  // xy: the seabed's texels along x and z, z: 1 with the disturbance, w unused.
+  // xy: the seabed's texels along x and z, z: 1 with the disturbance, w: sea level (frame y).
   extent: vec4<f32>,
-  // The disturbance's square: xy its centre (frame xz), z one over its side (1/m), w unused.
+  // The disturbance's square: xy its centre (frame xz), z one over its side (1/m), w 1 for the sea's.
   stir: vec4<f32>,
-  // x: the step's index (its low bits: the rain's draw), yzw unused.
+  // x: the step's index (its low bits: the rain's draw), y: 1 with rivers, zw unused.
   index: vec4<u32>,
 };
 
@@ -72,6 +72,7 @@ struct FoamStepUniform {
 @group(0) @binding(6) var foam_stir: texture_2d<f32>;
 @group(0) @binding(7) var foam_clamp: sampler;
 @group(0) @binding(8) var foam_out: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(9) var foam_bounds: texture_2d<f32>;
 
 // The share of the convergence speed the coarser cells draw with (the finer's is whole).
 const FOAM_CELL_COARSE: f32 = 0.6;
@@ -183,6 +184,30 @@ fn foam_coarse(g: vec2<i32>, delta: vec2<f32>, size: i32) -> vec4<f32> {
   return textureSampleLevel(water_foam, water_repeat, at / f32(size), 1u, 0.0);
 }
 
+// A sea texel would trace back with sea drift alone, stranding foam at a river's last row.
+// Carry only the outward part of the same-level current through the mouth, easing into the sea over a metre.
+fn outlet(at: vec2<i32>, local: vec2<i32>, size: i32, ts: f32) -> vec2<f32> {
+  let axes = array<vec2<i32>, 4>(vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1));
+  var current = vec2<f32>(0.0);
+  for (var i = 0; i < 4; i++) {
+    let axis = axes[i];
+    for (var k = 1; f32(k) * ts <= 1.0; k++) {
+      let offset = axis * k;
+      if (any(local - offset < vec2<i32>(0)) || any(local - offset >= vec2<i32>(size))) { break; }
+      let src = textureLoad(foam_sources, at - offset, 0);
+      if (src.a == 0.0) { continue; }
+      let bounds = textureLoad(foam_bounds, at - offset, 0).xy;
+      let gap = bounds - vec2<f32>(water.step.extent.w, -water.step.extent.w);
+      if (max(gap.x, gap.y) <= FOAM_JOIN) {
+        let dir = vec2<f32>(axis);
+        current += dir * max(dot(src.rg, dir), 0.0) * (1.0 - f32(k) * ts / (1.0 + ts));
+      }
+      break;
+    }
+  }
+  return current;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = i32(water.foam.head.z);
@@ -197,13 +222,41 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let dt = water.step.clock.x;
 
   // The sources' raster: a river's or a lake's (rg its current, m/s; b its white water; a 1 on it).
-  let src = textureLoad(foam_sources, vec2<i32>(local.x, local.y + i32(level) * size), 0);
+  let at = vec2<i32>(local.x, local.y + i32(level) * size);
+  let src = textureLoad(foam_sources, at, 0);
   let body = clamp(src.a, 0.0, 1.0);
   let open = 1.0 - body;
 
+  // Equal-level confluences share history. Include the sea only inside its wet footprint.
+  var bounds = textureLoad(foam_bounds, at, 0).xy;
+  var allow_stir = true;
+  var flow = src.rg * body;
+  let inland = bounds.x + bounds.y >= 0.0;
+  let mouth = !inland && water.step.index.y != 0u && level == 0u;
+  if ((inland || mouth) && water.step.wind.z > 0.5) {
+    let ax = water.waves.rect_axis.xy;
+    let q = p - water.waves.rect.xy;
+    let local_sea = vec2<f32>(dot(q, ax), dot(q, vec2<f32>(-ax.y, ax.x)));
+    let inside = water.waves.rect_axis.z < 0.5 || all(abs(local_sea) <= water.waves.rect.zw);
+    if (inside && mouth) { flow = outlet(at, local, size, ts); }
+    if (inside && (inland || any(flow != vec2<f32>(0.0))) && shore_at(p).depth > 0.0) {
+      bounds = max(bounds, vec2<f32>(water.step.extent.w, -water.step.extent.w));
+    } else {
+      // A sea's disturbance square extends beyond its shoreline into other bodies.
+      allow_stir = open > 0.0 || water.step.stir.w < 0.5;
+      if (mouth) { flow = vec2<f32>(0.0); }
+    }
+  }
+  // Beyond the vertical tolerance for a join, no source can safely use this 2D history.
+  // A negative windrow marks the texel for the surface's own instantaneous sources (foam_field).
+  if (bounds.x + bounds.y > FOAM_JOIN) {
+    textureStore(foam_out, id.xy, level, vec4<f32>(0.0, 0.0, 0.0, -1.0));
+    return;
+  }
+
   // The surface's velocity and the windrows' (a current carries its own foam: the rows fade on it).
-  let rows = foam_cells(level, local, ts) * (1.0 - smoothstep(0.2, 0.8, length(src.rg)));
-  let v = mix(water.step.drift.xy, water.step.drift.zw + src.rg, body) + rows.xy;
+  let rows = foam_cells(level, local, ts) * (1.0 - smoothstep(0.2, 0.8, length(flow)));
+  let v = mix(water.step.drift.xy, water.step.drift.zw, body) + flow + rows.xy;
   let delta = v * dt / ts;
   let plo = sn.zw - vec2<i32>(size / 2);
   let back = vec2<f32>(local + lo - plo) + 0.5 - delta;
@@ -230,7 +283,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
       inject = max(inject, caps * open * (1.0 - 0.75 * zone));
     }
   }
-  if (water.step.extent.z > 0.5) {
+  if (allow_stir && water.step.extent.z > 0.5) {
     let uv = (p - water.step.stir.xy) * water.step.stir.z + 0.5;
     if (all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) {
       let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));

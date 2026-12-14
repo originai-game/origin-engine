@@ -8,7 +8,7 @@ use super::block::{MAX_LEVELS, Placement, texel};
 use super::{FoamImpact, FoamMesh};
 use glam::{DVec2, Mat4};
 
-pub(super) const SOURCES_WGSL: &str = wgsl_library!("water_foam_sources.wgsl");
+pub(super) const SOURCES_WGSL: &str = wgsl_library!("water_white.wgsl", "water_foam_sources.wgsl");
 
 /// `FoamSlot` in water_foam_sources.wgsl.
 #[repr(C)]
@@ -48,10 +48,12 @@ pub(super) struct Sources {
     layout: wgpu::BindGroupLayout,
     body: wgpu::RenderPipeline,
     impact: wgpu::RenderPipeline,
+    body_bounds: wgpu::RenderPipeline,
+    impact_bounds: wgpu::RenderPipeline,
     /// The flow map of a body without one.
     none: wgpu::TextureView,
-    /// The atlas: its texture's view, levels and texels along a level's edge.
-    atlas: Option<(wgpu::TextureView, u32, u32)>,
+    /// Current and white water, height bounds, levels and texels along a level's edge.
+    atlas: Option<(wgpu::TextureView, wgpu::TextureView, u32, u32)>,
     uniform: Option<(wgpu::Buffer, usize)>,
     instances: Option<(wgpu::Buffer, usize)>,
     body_caches: Vec<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>>,
@@ -105,46 +107,73 @@ impl Sources {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
         };
-        let pipeline = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], blend| {
-            crate::traffic::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some(vs),
-                        compilation_options: Default::default(),
-                        buffers,
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(fs),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: super::FORMAT,
-                            blend,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
+        let maximum = wgpu::BlendComponent {
+            operation: wgpu::BlendOperation::Max,
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
         };
+        let pipeline =
+            |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], format, blend| {
+                crate::traffic::create_render_pipeline(
+                    device,
+                    &wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pl),
+                        vertex: wgpu::VertexState {
+                            module: &module,
+                            entry_point: Some(vs),
+                            compilation_options: Default::default(),
+                            buffers,
+                        },
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &module,
+                            entry_point: Some(fs),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format,
+                                blend,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: crate::pipeline_cache::of(device).as_ref(),
+                    },
+                )
+            };
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
+        let bounds = Some(wgpu::BlendState {
+            color: maximum,
+            alpha: maximum,
+        });
+        let body_bounds = pipeline(
+            "water foam body bounds",
+            "vs_body",
+            "fs_body_bounds",
+            &[Some(crate::POSITION_NORMAL_UV_LAYOUT)],
+            wgpu::TextureFormat::Rg16Float,
+            bounds,
+        );
+        let impact_bounds = pipeline(
+            "water foam impact bounds",
+            "vs_impact",
+            "fs_impact_bounds",
+            &[Some(impact_layout.clone())],
+            wgpu::TextureFormat::Rg16Float,
+            bounds,
+        );
         let body = pipeline(
             "water foam sources",
             "vs_body",
             "fs_body",
             &[Some(crate::POSITION_NORMAL_UV_LAYOUT)],
+            super::FORMAT,
             None,
         );
         let impact = pipeline(
@@ -152,6 +181,7 @@ impl Sources {
             "vs_impact",
             "fs_impact",
             &[Some(impact_layout)],
+            super::FORMAT,
             Some(wgpu::BlendState {
                 color: add,
                 alpha: add,
@@ -162,6 +192,8 @@ impl Sources {
             layout,
             body,
             impact,
+            body_bounds,
+            impact_bounds,
             none,
             atlas: None,
             uniform: None,
@@ -174,31 +206,46 @@ impl Sources {
 
     /// The atlas the steps read (`foam_sources`), made for the field's
     /// levels and texels.
-    pub fn atlas(&mut self, device: &wgpu::Device, levels: u32, size: u32) -> &wgpu::TextureView {
+    pub fn atlas(
+        &mut self,
+        device: &wgpu::Device,
+        levels: u32,
+        size: u32,
+    ) -> (wgpu::TextureView, wgpu::TextureView) {
         if self
             .atlas
             .as_ref()
-            .is_none_or(|(_, l, s)| (*l, *s) != (levels, size))
+            .is_none_or(|(_, _, l, s)| (*l, *s) != (levels, size))
         {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("water foam sources"),
-                size: wgpu::Extent3d {
-                    width: size,
-                    height: size * levels.max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: super::FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
-            });
-            self.atlas = Some((texture.create_view(&Default::default()), levels, size));
+            let make = |format| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("water foam sources"),
+                        size: wgpu::Extent3d {
+                            width: size,
+                            height: size * levels.max(1),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+                    })
+                    .create_view(&Default::default())
+            };
+            self.atlas = Some((
+                make(super::FORMAT),
+                make(wgpu::TextureFormat::Rg16Float),
+                levels,
+                size,
+            ));
         }
-        &self.atlas.as_ref().expect("made above").0
+        let (atlas, heights, _, _) = self.atlas.as_ref().expect("made above");
+        (atlas.clone(), heights.clone())
     }
 
     /// Plans the frame's raster of `meshes` and `impacts` into field `at`'s
@@ -287,11 +334,11 @@ impl Sources {
                 .map(|i| {
                     [
                         i.centre.x,
-                        i.centre.y,
+                        i.centre.z,
                         i.radius.max(0.05),
                         i.strength,
                         i.outflow,
-                        0.0,
+                        i.centre.y,
                         0.0,
                         0.0,
                     ]
@@ -363,46 +410,57 @@ impl Sources {
         let Some(plan) = self.plan.take() else {
             return;
         };
-        let Some((atlas, _, _)) = &self.atlas else {
+        let Some((atlas, heights, _, _)) = &self.atlas else {
             return;
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("water foam sources"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: atlas,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        let size = plan.size as f32;
-        for l in 0..plan.levels {
-            pass.set_viewport(0.0, l as f32 * size, size, size, 0.0, 1.0);
-            if !plan.bodies.is_empty() {
-                pass.set_pipeline(&self.body);
-                for b in &plan.bodies {
-                    let offset = (u64::from(b.slot + l) * STRIDE) as u32;
-                    pass.set_bind_group(0, &b.group, &[offset]);
-                    pass.set_vertex_buffer(0, b.vertices.slice(..));
-                    pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..b.count, b.base_vertex, 0..1);
+        // Compute does not imply independent blend on multiple render targets.
+        let empty = wgpu::Color {
+            r: -65504.0,
+            g: -65504.0,
+            ..wgpu::Color::TRANSPARENT
+        };
+        for (view, clear, body, impact) in [
+            (atlas, wgpu::Color::TRANSPARENT, &self.body, &self.impact),
+            (heights, empty, &self.body_bounds, &self.impact_bounds),
+        ] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("water foam sources"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let size = plan.size as f32;
+            for l in 0..plan.levels {
+                pass.set_viewport(0.0, l as f32 * size, size, size, 0.0, 1.0);
+                if !plan.bodies.is_empty() {
+                    pass.set_pipeline(body);
+                    for b in &plan.bodies {
+                        let offset = (u64::from(b.slot + l) * STRIDE) as u32;
+                        pass.set_bind_group(0, &b.group, &[offset]);
+                        pass.set_vertex_buffer(0, b.vertices.slice(..));
+                        pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..b.count, b.base_vertex, 0..1);
+                    }
                 }
-            }
-            if plan.impacts > 0
-                && let Some((instances, _)) = &self.instances
-            {
-                pass.set_pipeline(&self.impact);
-                let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
-                pass.set_bind_group(0, &plan.impact_group, &[offset]);
-                pass.set_vertex_buffer(0, instances.slice(..));
-                pass.draw(0..6, 0..plan.impacts);
+                if plan.impacts > 0
+                    && let Some((instances, _)) = &self.instances
+                {
+                    pass.set_pipeline(impact);
+                    let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
+                    pass.set_bind_group(0, &plan.impact_group, &[offset]);
+                    pass.set_vertex_buffer(0, instances.slice(..));
+                    pass.draw(0..6, 0..plan.impacts);
+                }
             }
         }
     }
