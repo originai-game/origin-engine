@@ -249,8 +249,9 @@ impl StateBlock for NavBlock {
                     w.u32(y);
                 }
             }
+            // Before the first plan there is no path to recover the edit count from.
             let planned = path_versions(st.paths.values());
-            let stale: Vec<(u64, u64)> = navs
+            let versions: Vec<(u64, u64)> = navs
                 .entries
                 .iter()
                 .filter_map(|(h, n)| {
@@ -259,11 +260,11 @@ impl StateBlock for NavBlock {
                         Nav::Mesh(m) => m.version(),
                         Nav::Flow { .. } => return None,
                     };
-                    planned.get(h).is_some_and(|&p| p != v).then_some((*h, v))
+                    (planned.get(h) != Some(&v)).then_some((*h, v))
                 })
                 .collect();
-            w.u32(stale.len() as u32);
-            for (h, v) in stale {
+            w.u32(versions.len() as u32);
+            for (h, v) in versions {
                 w.u64(h);
                 w.u64(v);
             }

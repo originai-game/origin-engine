@@ -203,6 +203,46 @@ fn flat_navmesh_with_doorway(door_half_width: f32, agent_radius: f32) -> og_ai::
 }
 
 #[test]
+fn restore_before_the_first_path_rewinds_navigation_edits() {
+    let mut mesh = flat_navmesh_with_doorway(1.5, 0.3);
+    mesh.set_obstacle(
+        1,
+        Some(og_ai::nav::Obstacle {
+            min: Vec3::new(-4.0, -1.0, -4.0),
+            max: Vec3::new(-3.0, 1.0, -3.0),
+        }),
+    );
+    let grid = Grid::new(4, 4, 1.0, Vec2::ZERO);
+    let expected = (mesh.version(), grid.version());
+    let mut navs = Navs::default();
+    let m = navs.insert(Nav::Mesh(Box::new(mesh)));
+    let g = navs.insert(Nav::Grid(grid));
+    let navs = Arc::new(Mutex::new(navs));
+    let mut world = world_with(navs.clone(), Plane::Xz);
+    let start = world.snapshot();
+    {
+        let mut registry = navs.lock().unwrap();
+        let Some(Nav::Mesh(mesh)) = registry.get_mut(m) else {
+            unreachable!()
+        };
+        mesh.set_obstacle(1, None);
+        let Some(Nav::Grid(grid)) = registry.get_mut(g) else {
+            unreachable!()
+        };
+        grid.set(1, 2, BLOCKED);
+    }
+    world.restore(&start).unwrap();
+    let registry = navs.lock().unwrap();
+    let Some(Nav::Mesh(mesh)) = registry.get(m) else {
+        unreachable!()
+    };
+    let Some(Nav::Grid(grid)) = registry.get(g) else {
+        unreachable!()
+    };
+    assert_eq!((mesh.version(), grid.version()), expected);
+}
+
+#[test]
 fn orca_keeps_clear_of_nonreciprocal_neighbours() {
     use og_ai::nav::system::{Transform, Velocity};
     use og_ai::nav::{Crowd, enable_crowds};
