@@ -89,6 +89,10 @@ pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
 
 /// Sum each part's defect counts. Parts that only touch are an assembly, not a
 /// non-manifold edge, so the joined `whole` is used only without parts.
+/// Open edges and floaters are the exception, counted on the `whole` when
+/// there is one: an importer splits one mesh into a part per material, so
+/// a part's rim along another material is no hole, and a part of rivets
+/// floats only if no other part holds it.
 pub fn totals(report: &Value) -> Value {
     let parts = report.get("parts").and_then(Value::as_array);
     if parts.is_none_or(|p| p.is_empty())
@@ -112,5 +116,44 @@ pub fn totals(report: &Value) -> Value {
             *e = json!(e.as_u64().unwrap_or(0) + n);
         }
     }
+    for key in ["boundary_edges", "floaters"] {
+        if let Some(n) = report["whole"][key].as_u64() {
+            out.insert(key.into(), json!(n));
+        }
+    }
     Value::Object(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mesh_split_by_material_reports_the_whole_models_holes_and_floaters() {
+        // Two material slices of one closed chest: each is open along the
+        // other and in several pieces, the whole is neither.
+        let slice = |open: u64, loose: u64, crossed: u64| json!({"measures": {"boundary_edges": open, "floaters": loose, "non_manifold_edges": crossed}});
+        let report = json!({
+            "parts": [slice(1040, 112, 2), slice(1044, 183, 1)],
+            "whole": {"boundary_edges": 0, "floaters": 0, "non_manifold_edges": 40},
+        });
+        let t = totals(&report);
+        assert_eq!(t["boundary_edges"], 0);
+        assert_eq!(t["floaters"], 0);
+        // Parts that touch are an assembly: still each part's own count.
+        assert_eq!(t["non_manifold_edges"], 3);
+        assert!(
+            issues(&t, None)
+                .iter()
+                .all(|i| i["issue"] == "nonManifoldEdges")
+        );
+
+        // A skinned file has no whole: each part speaks for itself.
+        let skinned = json!({"parts": [slice(6, 1, 0), slice(0, 2, 0)], "whole": null});
+        let t = totals(&skinned);
+        assert_eq!(
+            (t["boundary_edges"].as_u64(), t["floaters"].as_u64()),
+            (Some(6), Some(3))
+        );
+    }
 }

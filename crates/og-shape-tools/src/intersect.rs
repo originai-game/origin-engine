@@ -6,7 +6,7 @@
 //! operand check and self-union; the 2D test is `og_shape::scene::uv`'s:
 //! one implementation.
 
-pub use og_shape::boolean::selfcheck::degenerate;
+pub use og_shape::boolean::selfcheck::{box_pairs, degenerate, tris_meet};
 pub use og_shape::scene::uv::tris_overlap_2d;
 
 /// Pairs of triangles `(i, j)`, `i < j`, that share no vertex index and

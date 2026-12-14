@@ -21,7 +21,7 @@ pub(crate) use og_shape::scene::uv::{takes, uv_measures};
 
 use crate::export::{MAP_KINDS, Material};
 use crate::image::ImageInfo;
-use crate::intersect::{degenerate, self_intersections};
+use crate::intersect::{box_pairs, degenerate, self_intersections, tris_meet};
 use crate::json::Json;
 
 /// What to measure besides the geometry. The zero value measures the
@@ -48,6 +48,10 @@ pub struct Piece {
     pub triangles: usize,
     /// Its bounding box's diagonal, mm.
     pub diagonal: f64,
+    /// It floats: none of its triangles meets (crosses or touches) a
+    /// triangle of the assembly the largest piece belongs to. A rivet
+    /// sunk in its band does not float; debris beside the model does.
+    pub afloat: bool,
 }
 
 /// Texture memory.
@@ -108,8 +112,9 @@ pub struct MeshMeasures {
     pub degenerate_triangles: usize,
     /// Triangles that repeat another's corners.
     pub duplicate_triangles: usize,
-    /// Connected pieces, largest (by diagonal) first; all but the first
-    /// are floaters for the agent to judge.
+    /// Connected pieces, largest (by diagonal) first. Pieces that meet
+    /// are one assembly; those outside the largest piece's assembly are
+    /// the floaters ([`Piece::afloat`]), for the agent to judge.
     pub pieces: Vec<Piece>,
     /// Pairs of triangles sharing no vertex that meet, if asked.
     pub self_intersections: Option<usize>,
@@ -267,18 +272,43 @@ pub fn measure(s: &Solid, d: &Measure) -> MeshMeasures {
             e.1 = e.1.max(s.positions[v as usize]);
         }
     }
-    m.pieces = boxes
-        .values()
-        .map(|(lo, hi, n)| Piece {
-            triangles: *n,
-            diagonal: (*hi - *lo).length(),
+    // Assemblies: pieces whose triangles meet. Decided exactly, and only
+    // for pairs of pieces not yet known to be joined.
+    let mut assembly = parent.clone();
+    if boxes.len() > 1 {
+        for (i, j) in box_pairs(&s.positions, &s.triangles) {
+            let a = find(&mut assembly, tris[i as usize][0]);
+            let b = find(&mut assembly, tris[j as usize][0]);
+            let corners = |t: u32| s.triangles[t as usize].map(|v| s.positions[v as usize]);
+            if a != b && tris_meet(corners(i), corners(j)) {
+                assembly[a.max(b) as usize] = a.min(b);
+            }
+        }
+    }
+    let mut pieces: Vec<(u32, Piece)> = boxes
+        .iter()
+        .map(|(&root, (lo, hi, n))| {
+            let piece = Piece {
+                triangles: *n,
+                diagonal: (*hi - *lo).length(),
+                afloat: false,
+            };
+            (find(&mut assembly, root), piece)
         })
         .collect();
-    m.pieces.sort_by(|a, b| {
+    pieces.sort_by(|(_, a), (_, b)| {
         b.diagonal
             .total_cmp(&a.diagonal)
             .then(b.triangles.cmp(&a.triangles))
     });
+    let main = pieces.first().map(|&(a, _)| a);
+    m.pieces = pieces
+        .into_iter()
+        .map(|(a, piece)| Piece {
+            afloat: Some(a) != main,
+            ..piece
+        })
+        .collect();
     if d.intersections {
         m.self_intersections = Some(intersection_count(s));
     }
@@ -380,11 +410,13 @@ impl MeshMeasures {
                 Json::Obj(vec![
                     ("triangles", count(p.triangles)),
                     ("diagonal", num(p.diagonal)),
+                    ("afloat", Json::Bool(p.afloat)),
                 ])
             })
             .collect();
-        let floaters = self.pieces.len().saturating_sub(1);
-        let floater_triangles: usize = self.pieces.iter().skip(1).map(|p| p.triangles).sum();
+        let afloat = || self.pieces.iter().filter(|p| p.afloat);
+        let floaters = afloat().count();
+        let floater_triangles: usize = afloat().map(|p| p.triangles).sum();
         let uv = match &self.uv {
             None => Json::Null,
             Some(u) => Json::Obj(vec![
@@ -619,4 +651,37 @@ pub(crate) fn weld_exact(s: &Solid) -> (Vec<DVec3>, Vec<[u32; 3]>) {
         .map(|t| t.map(|v| to[v as usize]))
         .collect();
     (positions, triangles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_piece_floats_only_outside_the_largest_pieces_assembly() {
+        let mut s = Solid::default();
+        let mut piece = |corners: [[f64; 3]; 3]| {
+            let at = s.positions.len() as u32;
+            s.positions.extend(corners.map(DVec3::from));
+            s.push_triangle([at, at + 1, at + 2], 0, &[]);
+        };
+        // A plate; a rivet through it; a cap that meets the rivet above
+        // the plate and never the plate; a chip far from all three.
+        piece([[0., 0., 0.], [1000., 0., 0.], [0., 1000., 0.]]);
+        piece([[100., 100., -50.], [200., 100., 50.], [100., 200., 50.]]);
+        piece([[130., 130., 5.], [140., 140., 5.], [133., 133., 60.]]);
+        piece([
+            [5000., 5000., 5000.],
+            [5010., 5000., 5000.],
+            [5000., 5010., 5000.],
+        ]);
+        let m = measure(&s, &Measure::default());
+        let afloat: Vec<bool> = m.pieces.iter().map(|p| p.afloat).collect();
+        assert_eq!(afloat, [false, false, false, true]);
+        let json = m.to_json();
+        assert!(
+            json.contains(r#""pieces":4,"floaters":1,"floater_triangles":1"#),
+            "{json}"
+        );
+    }
 }
