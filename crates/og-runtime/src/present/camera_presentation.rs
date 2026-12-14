@@ -181,13 +181,8 @@ impl CameraPresentation {
         self.lens_status = crate::present::lens::status(cam, aspect);
 
         // Aspect-dependent FramingCamera eye pose (pure read-only from World).
-        let drawn = &scene.frame.camera;
-        let base = (
-            drawn.position,
-            og_core::facing::camera_look(drawn.position, drawn.target, drawn.up),
-        );
         if !cam.orthographic
-            && let Some((eye, rot)) = framing_view(world, cam, aspect, base)
+            && let Some((eye, rot)) = framing_view(world, cam, aspect)
         {
             scene.frame.camera.position = eye;
             scene.frame.camera.target = eye + og_core::facing::camera_forward(rot);
@@ -373,19 +368,9 @@ pub(crate) fn shot_blend(world: &World) -> (Option<record::CameraBrain>, f32) {
     (brain, weight)
 }
 
-/// The view the og.FramingCameras draw over `base` (the drawn og.Camera's
-/// eye and rotation), solved for `aspect` during extraction and never
-/// written to any og.Transform. The first, in query order, whose `vcam` is
-/// 0 draws whole. Otherwise one whose `vcam` og.CameraBrain blends from
-/// draws by the rest of the brain's eased blend, then one whose `vcam` is
-/// live by the eased blend. Any other draws nothing: og.Camera is drawn as
-/// it is.
-fn framing_view(
-    world: &World,
-    cam: &record::Camera,
-    aspect: f32,
-    base: (Vec3, Quat),
-) -> Option<(Vec3, Quat)> {
+/// Substitute aspect-dependent views at the endpoints, never over the
+/// already blended camera (which includes the unused framing rig's pose).
+fn framing_view(world: &World, cam: &record::Camera, aspect: f32) -> Option<(Vec3, Quat)> {
     let fid = world.id_by_name("og.FramingCamera").ok()?;
     let tid = world.id_by_name("og.Transform").ok()?;
     let fl = Layout::from_schema(world.schema(fid).ok()?, RecordKind::Component);
@@ -414,21 +399,34 @@ fn framing_view(
             }
             let Some(b) = &brain else { continue };
             if f.vcam == b.live && live.is_none() {
-                live = solved().map(|v| (v, weight));
+                live = solved();
             } else if b.from != 0 && f.vcam == b.from && from.is_none() {
-                from = solved().map(|v| (v, 1.0 - weight));
+                from = solved();
             }
         }
     }
     if from.is_none() && live.is_none() {
         return None;
     }
-    let mix = |(p, r): (Vec3, Quat), ((q, s), w): ((Vec3, Quat), f32)| {
-        let w = w.clamp(0.0, 1.0);
-        (p.lerp(q, w), og_core::math::quat_slerp(r, s, w).normalize())
+    let brain = brain?;
+    if brain.blend >= 1.0 {
+        return live;
+    }
+    let resolved = |bits| {
+        if bits == 0 {
+            return Some((brain.from_position, brain.from_quaternion));
+        }
+        let id = world.id_by_name("og.VirtualCamera").ok()?;
+        let layout = Layout::from_schema(world.schema(id).ok()?, RecordKind::Component);
+        let shot: record::VirtualCamera = layout
+            .read(&world.get_bytes(og_ecs::Entity::from_bits(bits), id).ok()?)
+            .ok()?;
+        Some((shot.resolved_position, shot.resolved_quaternion))
     };
-    let view = from.into_iter().chain(live).fold(base, mix);
-    Some(view)
+    let (p, r) = from.or_else(|| resolved(brain.from))?;
+    let (q, s) = live.or_else(|| resolved(brain.live))?;
+    let w = weight.clamp(0.0, 1.0);
+    Some((p.lerp(q, w), og_core::math::quat_slerp(r, s, w).normalize()))
 }
 
 /// One og.FramingCamera's eye and rotation for `aspect`, or `None` for one

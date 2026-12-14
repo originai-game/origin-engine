@@ -118,6 +118,14 @@ pub struct VirtualCamera {
     #[og::worldspace(world)]
     #[og::readonly]
     pub eased: Vector3,
+    /// Evaluated eye after collision, before viewport framing and blending.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub resolvedPosition: Vector3,
+    /// Evaluated orientation including roll, before viewport framing and blending.
+    #[og::readonly]
+    pub resolvedQuaternion: Quaternion,
     /// Controller state: how far collision has pulled it in towards the look point.
     #[og::unit(m)]
     #[og::readonly]

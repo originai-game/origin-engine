@@ -273,6 +273,8 @@ fn evaluate(
         let (s, c) = og_core::math::sin_cos(roll * (std::f32::consts::PI / 360.0));
         rotation = (rotation * Quat::from_xyzw(0.0, 0.0, s, c)).normalize();
     }
+    row_mut.set_vec3("resolvedPosition", position.to_array());
+    row_mut.set_quat("resolvedQuaternion", rotation.to_array());
     let focus = row.focus;
     let focus = (focus > 0.0).then(|| (focus, row.focus_range.max(0.0)));
     let mut camera: record::Camera = layout.read(bytes).map_err(invalid)?;

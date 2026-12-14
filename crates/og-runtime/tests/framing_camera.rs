@@ -143,5 +143,39 @@ fn a_framing_camera_whose_shot_is_not_live_leaves_og_camera_drawn_as_it_is() {
             camera_position(engine)
         );
     }
+    // Both drawn endpoints lie to the left of x=-39. The framing rig's
+    // unused Transform at x=30 must never pull the blend through the world.
+    let other = og_world_spawn(
+        engine,
+        Some(&wire(json!({"position":{"x":-42.0,"y":3.0,"z":5.0}}))),
+    )
+    .unwrap() as f64;
+    og_world_insert(
+        engine,
+        other,
+        "og.VirtualCamera".into(),
+        Some(&wire(json!({"blendTime":0.5}))),
+    )
+    .unwrap();
+    og_world_set(
+        engine,
+        shot,
+        "og.VirtualCamera".into(),
+        &wire(json!({"blendTime":0.5})),
+    )
+    .unwrap();
+    assert!(drawn(engine).x < -39.0);
+    for solo in [shot, 0.0] {
+        og_engine_write_resource(
+            engine,
+            "og.CameraBrain".into(),
+            &wire(json!({ "solo": solo })),
+        )
+        .unwrap();
+        for _ in 0..35 {
+            let eye = drawn(engine);
+            assert!(eye.x < -39.0, "framing blend visited the unused rig: {eye}");
+        }
+    }
     let _ = og_engine_destroy(engine);
 }

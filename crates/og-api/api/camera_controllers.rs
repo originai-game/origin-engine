@@ -439,7 +439,7 @@ pub struct FramingCamera {
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub centre: Vector3,
-    /// Up to 16 beats in rising time, six numbers each: time (on `time`'s clock), screen height (above 0), x and y (the centre's place, fractions of the frame from its top left), yaw (degrees about +Y from +Z towards +X, eased as written) and pitch (degrees above the horizon). Empty frames nothing.
+    /// Up to 16 beats in rising time, six numbers each: time (on `time`'s clock), screen height (above 0), x and y (the centre's place, fractions of the frame from its top left), yaw (degrees about +Y from +Z towards +X, eased as written) and pitch (degrees above the horizon; negative looks down from above, positive looks up and can put the eye underground). Empty frames nothing.
     pub beats: List<f32, 96>,
     /// A level rectangle framed whole instead of `height`: its width across the view and depth along the ground ahead, through `centre`. A beat's screen height is then the share of the frame its on-screen bounds fill in their tighter direction; x and y centre those bounds. Zero uses `height`.
     #[og::min(0)]
