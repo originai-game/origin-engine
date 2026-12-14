@@ -66,6 +66,7 @@ export interface DialogueBoxProps {
 export function DialogueBox(props: DialogueBoxProps): UiChild {
   const viewport = useViewport();
   const short = () => viewport().height < 550;
+  const narrow = () => viewport().width < 600;
   // Whole once the typewriter ends or a press cuts it short; a new line types again.
   const whole = createSignal(false);
   createEffect(() => {
@@ -99,13 +100,13 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
     </View>
   );
   // An auto margin on the start side, which follows the writing direction where `self-end` keeps to the right.
-  const replies = () => <View class={`ms-auto max-w-full flex-col ${short() ? "w-[52%] me-[2%] gap-y-1" : "w-[42%] min-w-96 me-[4%] gap-y-3"}`}>{props.children}</View>;
+  const replies = () => <View class={`ms-auto max-w-full flex-col ${narrow() ? "w-full px-4 gap-y-1" : short() ? "w-[52%] me-[2%] gap-y-1" : "w-[42%] min-w-96 me-[4%] gap-y-3"}`}>{props.children}</View>;
 
   if (props.form === "plate") {
     return (
       <View role="group" label={props.speaker} class={`absolute inset-x-0 bottom-0 flex-col pb-6 pointer-events-none ${props.class ?? ""}`}>
         {replies()}
-        <View class="relative self-center w-[76%] min-w-96 max-w-full mt-12 pointer-events-auto" onPress={press}>
+        <View class={`relative self-center max-w-full mt-12 pointer-events-auto ${narrow() ? "w-full" : "w-[76%] min-w-96"}`} onPress={press}>
           <View class="absolute inset-0 bg-shade/80 backdrop-blur-md border-t-2 border-accent-ink/80 mask-[linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]" />
           <View class="relative flex-row items-end gap-x-6 px-[12%] pt-7 pb-4 min-h-32">
             <Show when={props.portrait}>
@@ -134,13 +135,13 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
       {replies()}
       <View class={`self-center w-full max-w-4xl px-8 flex-col items-center pointer-events-auto ${short() ? "mt-3 gap-y-1" : "mt-10 gap-y-2"}`} onPress={press}>
         <Show when={props.speaker}>
-          <View class="flex-row items-center gap-x-4">
-            <View class="w-20 h-px bg-gradient-to-l from-accent-ink/80 to-transparent" />
+          <View class={`flex-row items-center max-w-full ${narrow() ? "gap-x-2" : "gap-x-4"}`}>
+            <View class={`${narrow() ? "w-8" : "w-20"} h-px bg-gradient-to-l from-accent-ink/80 to-transparent`} />
             <Show when={props.portrait}>
               <Image src={props.portrait ?? ""} class="size-10 flex-none rounded-full object-cover border border-accent-ink/70" />
             </Show>
             <Text class={props.speakerClass ?? "text-lg font-semibold tracking-wider text-accent-ink"}>{props.speaker}</Text>
-            <View class="w-20 h-px bg-gradient-to-r from-accent-ink/80 to-transparent" />
+            <View class={`${narrow() ? "w-8" : "w-20"} h-px bg-gradient-to-r from-accent-ink/80 to-transparent`} />
           </View>
         </Show>
         {line("text-center")}
