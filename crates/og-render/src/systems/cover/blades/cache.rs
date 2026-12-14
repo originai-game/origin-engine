@@ -388,9 +388,9 @@ impl GrassRenderer {
             ))
         };
         // Compact finishes reading scratch before mark/place/list. Reserve
-        // one index per possible survivor, then spend seven more words per
-        // cached pose. Even at the fill cap all pool indices fit.
-        let pose_capacity = ((slice_cap * SLICE * 4 - blades) / 7).min(blades);
+        // one index per possible survivor, then eight more words per cached
+        // pose and colour. Even at the fill cap all pool indices fit.
+        let pose_capacity = ((slice_cap * SLICE * 4 - blades) / 8).min(blades);
         let list = if self.vertex_storage {
             Pool::Buffer(scratch.clone())
         } else {

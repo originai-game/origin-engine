@@ -62,7 +62,9 @@ struct GrassPrepassIn {
 // darker per clump and a little per blade, in patches several metres
 // across; cured where the ground is dry (grass_dryness) and as the year
 // turns (foliage_season.wgsl season_grass), dormant brown in winter.
-fn grass_color(b: GrassBlade, t: f32, far: f32, resolved: f32, world: vec2<f32>) -> vec3<f32> {
+fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
+  let b = r.blade;
+  let world = b.root.xz + grass.wind[0].time.zw;
   let v = grass.variation.x;
   // Give the world-space patch more of the contrast than the Voronoi
   // cells. Return to the ground's patch tone as the strips give way to it.
@@ -70,17 +72,16 @@ fn grass_color(b: GrassBlade, t: f32, far: f32, resolved: f32, world: vec2<f32>)
   let shade = 1.0 + v * (clump + 0.15 * resolved * (b.seed - 0.5)) * (1.0 - far);
   let profile = mix(pow(t, 0.7), 0.6, 0.55 * max(1.0 - resolved, far));
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
-  if (v > 0.0) { c *= patch_tone(world, grass.variation.z, v * mix(1.4, 1.0, far)); }
+  c *= 1.0 + r.tones.x * mix(1.4, 1.0, far);
   // The year: the sward cures from the leaves' turn and lies dormant over
   // the winter, each clump on its own day, the meadow in patches.
   let year = season_grass(b.clump, foliage_tree(vec3<f32>(world.x, 0.0, world.y)), grass.canopy.w, LeafYear(frame.leaf_year[0], frame.leaf_year[1]));
   // Dry ground and dry tips.
   var cure = year.turn;
   if (grass.variation.y > 0.0) {
-    let dry_ground = grass_dryness(world, grass.variation.y, b.clump);
     let tip = 1.0 + 1.2 * resolved * (grass_random(b, 0x7d1u) - 0.5);
     let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * tip;
-    cure = max(cure, max(dry_ground, dry_tip));
+    cure = max(cure, max(r.tones.y, dry_tip));
   }
   let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, profile);
   c = mix(c, dry, clamp(cure, 0.0, 1.0));
@@ -105,7 +106,7 @@ fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
 
 fn grass_roughness(sheen: f32, resolved: f32) -> f32 {
   let base = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
-  return mix(0.82, base, sqrt(resolved));
+  return mix(0.82, base, resolved);
 }
 
 fn grass_eye(previous: bool) -> GrassEye {
@@ -141,11 +142,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // Far off, a blade eases towards the field's mean in its patch's tone:
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = grass_far(r.blade.root);
-  let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
   o.resolved = v.resolved;
-  let wind = grass.wind[0];
-  let gust = wind.dir.w * wind_gust_share(wind, world_xz);
-  o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * (1.0 + meadow_sheen(wind.dir.z, gust));
+  o.color = grass_color(r, v.t, o.far, v.resolved) * (1.0 + meadow_sheen(grass.wind[0].dir.z, r.tones.z));
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);

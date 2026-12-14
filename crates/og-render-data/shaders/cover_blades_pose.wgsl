@@ -26,10 +26,22 @@ fn grass_height(b: GrassBlade, d: f32, keep: f32) -> f32 {
     * (1.0 - 0.6 * clamp((d - edge) / max(grass.lod.w - edge, 1e-4), 0.0, 1.0));
 }
 
-// The first `capacity` survivors have seven additional f32 words each.
+// The first `capacity` survivors have seven pose words and a colour word.
 // Beyond that prefix only indices are stored, even if every blade survives.
 fn grass_list_offset(i: u32, capacity: u32) -> u32 {
-  return i + min(i, capacity) * 7u;
+  return i + min(i, capacity) * 8u;
+}
+
+// Sample the four noise fields once per root, not per row, side and shoot.
+// Signed patch contrast and gust have an exact zero, even in still air.
+fn grass_tones(b: GrassBlade) -> vec3f {
+  let wind = grass.wind[0];
+  let at = b.root.xz + wind.time.zw;
+  var tone = vec3f(0.0);
+  if (grass.variation.x > 0.0) { tone.x = patch_tone(at, grass.variation.z, grass.variation.x) - 1.0; }
+  if (grass.variation.y > 0.0) { tone.y = grass_dryness(at, grass.variation.y, b.clump); }
+  if (wind.dir.w > 0.0) { tone.z = wind.dir.w * wind_gust_share(wind, at); }
+  return tone;
 }
 
 fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {

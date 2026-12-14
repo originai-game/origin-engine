@@ -77,6 +77,7 @@ struct GrassRef {
   width: f32,   // its root's width (m)
   bend: vec2<f32>,
   previous_bend: vec2<f32>,
+  tones: vec3f,
 };
 
 fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
@@ -103,11 +104,16 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
     pose.height = bitcast<vec2f>(vec2u(grass_list[offset + 2u], grass_list[offset + 3u]));
     pose.bend = bitcast<vec2f>(vec2u(grass_list[offset + 4u], grass_list[offset + 5u]));
     pose.previous_bend = bitcast<vec2f>(vec2u(grass_list[offset + 6u], grass_list[offset + 7u]));
+    let bits = grass_list[offset + 8u];
+    let tone = vec3f(vec3u(bits & 2047u, (bits >> 11u) & 1023u, bits >> 21u));
+    r.tones = (tone - vec3f(1024.0, 0.0, 512.0)) / vec3f(1023.0, 1023.0, 511.0);
   } else {
     pose = grass_pose(b, r.lod);
+    r.tones = grass_tones(b);
   }
 //#else
   pose = grass_pose(b, r.lod);
+  r.tones = grass_tones(b);
 //#endif
   r.width = pose.width;
   r.bend = pose.bend;
@@ -216,7 +222,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let per_pixel = (eye.view_proj * vec4<f32>(b.root, 1.0)).w * eye.pixel;
   let widen = max(1.0, grass.limits.y * per_pixel / max(root_width, 1e-6));
   let taper = select(mix(1.0, grass.style.x, pow(t, 1.4)), 1.0, strip || has_tex);
-  let width = root_width * widen * taper * select(1.0, 0.72 * growth, shoot);
+  let leaf_scale = select(1.0, 0.72 * growth, shoot);
+  let width = root_width * widen * taper * leaf_scale;
   // Rounded normals: each edge's normal tilts out by about 30 degrees, so
   // the flat strip shades as a curved leaf (fading with taper at pointed tips).
   let normal = safe_normalize(cross(across, tangent), vec3f(face.x, 0.0, face.y));
@@ -231,8 +238,9 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // Width perpendicular to the projected stem, not the upright root.
   // A bent leaf can be grazing even when its root faces the eye.
   let lateral = safe_normalize(cross(tangent, view), vec3f(0.0));
-  let projected = blade_width * taper * abs(dot(across, lateral));
-  out.resolved = smoothstep(0.0, 2.0, projected / max(per_pixel, 1e-6));
+  // A moving highlight needs a centre sample between the two curved edges.
+  let projected = blade_width * taper * leaf_scale * abs(dot(across, lateral));
+  out.resolved = smoothstep(0.0, 3.0, projected / max(per_pixel, 1e-6));
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
   return out;
