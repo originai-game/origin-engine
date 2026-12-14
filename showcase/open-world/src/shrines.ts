@@ -120,7 +120,7 @@ export const ShrineKindling = defineSystem(
   "ShrineKindling",
   {
     reads: [og.Interacted, Satchel],
-    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal, og.WindMotor],
+    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal, og.WindMotor, og.Vfx],
     after: ["og.interact"],
   },
   (_q, _time, world) => {
@@ -141,6 +141,12 @@ export const ShrineKindling = defineSystem(
       if (!wave.ok) throw new Error(wave.reason);
       const fade = og.tween.fromTo(world, { entity: used.target, component: og.WindMotor, field: "strength", from: 22, to: 0, duration: 1.6, ease: "power2.in" });
       if (!fade.ok) throw new Error(fade.reason);
+      const seeds = og.load.vfx(world, "base/fx/kindling");
+      const foot = world.get(used.target, og.Transform);
+      if (!seeds.ok) throw new Error(seeds.reason);
+      if (!foot.ok) throw new Error(foot.reason);
+      const burst = og.vfx.spawn(world, { asset: seeds.value, source: used.target, position: foot.value.position });
+      if (!burst.ok) throw new Error(burst.reason);
       exp.value.kindledCount += 1;
       og.assert.always(exp.value.kindledCount <= exp.value.discoveredCount, "only a discovered wayshrine is kindled");
       world.emit(ShrineKindled, { shrine: used.target, index: shrine.value.index });

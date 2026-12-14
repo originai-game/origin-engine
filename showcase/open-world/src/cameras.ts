@@ -54,11 +54,11 @@ export const CameraDirector = defineSystem(
     for (const kindled of world.events(ShrineKindled)) {
       if (s.subject && s.subject !== kindled.shrine) world.remove(s.subject, og.FramingCamera);
       s.subject = kindled.shrine;
-      // Rise from the steps to the flame, swinging a quarter round the shrine.
+      // Hold the approach heading while the front crosses the meadow, then arc around the flame.
       world.insert(kindled.shrine, og.FramingCamera, {
         height: 4.2,
         centre: { x: 0, y: 2.2, z: 0 },
-        beats: [0, 0.55, 0.5, 0.6, 200, -6, KINDLE_SHOT, 0.45, 0.5, 0.45, 250, -22],
+        beats: [0, 0.45, 0.5, 0.45, 180, -19, 1.1, 0.42, 0.5, 0.44, 185, -24, KINDLE_SHOT, 0.51, 0.5, 0.5, 210, -11],
         vcam: s.shrine,
       });
       brain.value.solo = s.shrine;
