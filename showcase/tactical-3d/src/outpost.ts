@@ -138,6 +138,8 @@ export function startOutpost(world: World): void {
 
   // Procedural fortified command bunker with PersistentId + warm RectLight bay floodlight + IrradianceRegion.
   const bunkerModel = must(og.load.gltf(world, "base/models/bunker"));
+  const amberGlow = must(og.load.gltfInfo(world, bunkerModel)).materials[1]!;
+  must(og.render.setMaterialShader(world, amberGlow, must(og.load.shader(world, "base/shaders/watch-room"))));
   const bunker = must(world.instantiate(bunkerModel, { name: "command-bunker", position: { x: 0, y: 0, z: -8.5 } }));
   must(world.insert(bunker, og.PersistentId, { hi: 0xae91, lo: 1001 }));
   must(world.insert(bunker, og.Collider, { shape: "box", size: { x: 10.2, y: 3.6, z: 7.6 } }));
