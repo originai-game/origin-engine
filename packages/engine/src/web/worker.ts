@@ -128,6 +128,7 @@ export function startWorker(game: GameToken): void {
       return;
     }
     const glue = run.glue;
+    if (data.type === "bitmap-consumed" && run.bitmapPending) run.bitmapPending--;
     if (data.type === "input") engine.probe.input(run.stamped(data.event, performance.now()));
     if (data.type === "viewport" && glue) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
     if (data.type === "resize" && glue) {

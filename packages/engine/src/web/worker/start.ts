@@ -217,6 +217,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     let tier = "none";
     if (data.canvas || data.offscreen) {
       run.canvas = data.canvas;
+      run.bitmapPending = data.bitmapPresentation ? 0 : null;
       const ua = data.canvas ? navigator.userAgent : "";
       const cpuPassTimingOnly = /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
       const attaching = data.canvas

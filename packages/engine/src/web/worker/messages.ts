@@ -30,6 +30,7 @@ export interface Start {
    */
   capabilities?: CapabilitySpec;
   canvas?: OffscreenCanvas;
+  bitmapPresentation?: boolean;
   /** A headless WebGPU texture target instead of a transferred canvas. */
   offscreen?: { width: number; height: number };
   seed?: number;
@@ -129,6 +130,7 @@ export type Message =
   | { type: "refresh"; hz: number }
   /** The page's display frame a Worker without requestAnimationFrame asked for (its `vsync`): its time on the shared timeline (performance.timeOrigin + the frame's timestamp). */
   | { type: "vsync"; time: number }
+  | { type: "bitmap-consumed" }
   | { type: "mouse-report"; active: boolean; unsupported: boolean }
   | { type: "keyboard-layout"; labels: { code: string; label: string }[] }
   | AudioMessage
@@ -137,7 +139,7 @@ export type Message =
 export interface WorkerScope {
   onmessage: ((e: { data: Message }) => void) | null;
   addEventListener?(type: string, fn: (e: { message?: string; error?: unknown; reason?: unknown; preventDefault?(): void }) => void): void;
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   requestAnimationFrame?(fn: (t: number) => void): number;
   /** A page's Worker's script URL; absent in bun's Worker, which hosts this module in the tests. */
   readonly location?: { readonly href: string; readonly pathname: string };

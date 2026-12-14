@@ -138,6 +138,13 @@ export class Gate {
     if (!engine || run.crashed || run.playing || this.settling) return;
     const waiting = this.#waiting;
     try {
+      if (run.bitmapBusy()) {
+        if (!waiting.again) waiting.again = setTimeout(() => {
+          waiting.again = 0;
+          this.present();
+        }, 16);
+        return;
+      }
       const trace = run.trace.active;
       const start = trace?.now();
       const answered = run.driven ? run.withFrameKind("prepare", () => engine.frame(0)) : engine.frame(0);

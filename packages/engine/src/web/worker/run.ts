@@ -53,6 +53,8 @@ export class Run {
   /** The input ring, on a cross-origin isolated page. */
   ring: SharedArrayBuffer | undefined;
   canvas: OffscreenCanvas | undefined;
+  /** Unconsumed images, or null when the browser presents the canvas directly. */
+  bitmapPending: number | null = null;
   rendering = false;
   playing = false;
   /** A manual clock has taken over; the play gate no longer has idle time. */
@@ -146,13 +148,25 @@ export class Run {
     return (this.glue?.og_web_textures_deferred?.() ?? 0) > 0 || (this.glue?.og_web_fonts_pending?.() ?? 0) > 0;
   }
 
+  /** A page consuming a bitmap does not imply that the GPU has finished its work. Bound both queues. */
+  bitmapBusy(): boolean {
+    return this.bitmapPending !== null && (this.bitmapPending >= 2 || this.glue!.og_web_frames_in_flight(this.engine!.id) >= 2);
+  }
+
   /** Gate, play and scripted frames race to present the first complete scene. */
   relay(answered: ReturnType<Engine["frame"]>): void {
     this.trace.take(this.engine);
     this.page.relay(answered);
-    if (this.firstFrame || !this.rendering || !answered.ok || answered.rendered === false) return;
-    // Includes pending presentation on a readback canvas.
-    if (this.glue!.og_web_frame_skipped() !== 0 || this.assetsWaiting()) return;
+    if (!this.rendering || !answered.ok || answered.rendered === false) return;
+    if (this.firstFrame && this.bitmapPending === null) return;
+    // Includes pending presentation during device recovery and on a readback canvas.
+    if (this.glue!.og_web_frame_skipped() !== 0) return;
+    if (this.bitmapPending !== null) {
+      const image = this.canvas!.transferToImageBitmap();
+      self.postMessage({ type: "bitmap", image }, [image]);
+      this.bitmapPending++;
+    }
+    if (this.firstFrame || this.assetsWaiting()) return;
     this.firstFrame = true;
     this.boot.phase("present");
     post(this.boot.firstFrame(pipelineStats(this.glue)));

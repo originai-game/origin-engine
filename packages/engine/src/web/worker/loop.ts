@@ -56,6 +56,8 @@ export class FrameLoop {
       // time since the last drawn one, so the fixed tick runs on.
       if (run.playing && probes.waiting > 0) engine.presentResume();
       if (run.playing && probes.waiting === 0) {
+        // Keep servicing input and captures, but a full queue is not a frame or a heartbeat.
+        if (run.bitmapBusy()) return this.schedule();
         const trace = run.trace.active;
         const start = trace?.now();
         const answered = engine.present(now);

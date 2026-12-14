@@ -37,6 +37,8 @@ export { LANES_MAX_THREADS, laneChoice } from "./lanes.ts";
 export interface ShellOptions {
   /** The play surface. Its pixel size is set from its CSS size and the device pixel ratio. */
   readonly canvas: HTMLCanvasElement;
+  /** Experimental: present a detached Worker canvas through the page's bitmaprenderer. */
+  readonly bitmapPresentation?: boolean;
   /** The game's engine Worker (a module Worker whose entry calls startWorker). */
   readonly worker: Worker;
   /** URLs of the wasm-bindgen glue (origin-engine.js) and module (origin-engine_bg.wasm), as the Worker resolves them. */
@@ -162,6 +164,7 @@ export class Shell {
   #onBuffering: ShellOptions["onBuffering"];
   #ring: SharedArrayBuffer | undefined;
   #dprCap = 2;
+  #bitmap: ImageBitmapRenderingContext | undefined;
   #playing = false;
   /** The hidden textarea that takes the page's text for the UI's focused field (text-input.ts). */
   #text: TextEntry | undefined;
@@ -185,6 +188,21 @@ export class Shell {
     this.#platform = new PlatformBridge(post, () => this.#deadline.tick, (on) => this.play(on));
     worker.addEventListener("message", (e: MessageEvent) => {
       const m = e.data as { type: string; id?: number; value?: unknown; error?: string; frame?: string; lines?: string[]; message?: string };
+      if (m.type === "bitmap" && this.#bitmap) {
+        const image: ImageBitmap = e.data.image;
+        try {
+          if (image.width === canvas.width && image.height === canvas.height) this.#bitmap.transferFromImageBitmap(image);
+          else image.close();
+        } catch (cause) {
+          image.close();
+          worker.terminate();
+          const message = `bitmap presentation failed: ${String(cause)}`;
+          this.#crashed(message, { kind: "error", message, tick: this.#deadline.tick, lane: null, location: null });
+          return;
+        }
+        post({ type: "bitmap-consumed" });
+        return;
+      }
       if (m.type === "log" && m.lines) {
         this.#onLog?.(m.lines);
         return;
@@ -306,8 +324,14 @@ export class Shell {
   /** Start the engine in the Worker and wire the page's input to it. */
   static async start(options: ShellOptions): Promise<Shell> {
     const { canvas, worker } = options;
+    const bitmap = options.bitmapPresentation ? canvas.getContext("bitmaprenderer") : undefined;
+    if (bitmap === null) {
+      worker.terminate();
+      throw new Error("bitmap presentation requires a bitmaprenderer canvas");
+    }
     const { ready, platformCalls, ring, rpc, dpr, displayKey } = await bootWorker(options);
     const shell = new Shell(worker, ready, rpc, canvas, displayKey);
+    shell.#bitmap = bitmap;
     shell.#ring = ring;
     shell.#dprCap = options.dprCap ?? 2;
     shell.#onLog = options.onLog;
@@ -486,6 +510,11 @@ export class Shell {
   resize(cssWidth: number, cssHeight: number, safeArea?: Record<string, number>, covered?: Record<string, number>): { width: number; height: number; dpr: number } {
     this.#layout = { width: cssWidth, height: cssHeight, ...(safeArea ? { safeArea } : {}), ...(covered ? { covered } : {}) };
     const size = pixelSize(cssWidth, cssHeight, globalThis.devicePixelRatio || 1, this.#dprCap);
+    if (this.#bitmap) {
+      const { canvas } = this.#bitmap;
+      if (canvas.width !== size.width) canvas.width = size.width;
+      if (canvas.height !== size.height) canvas.height = size.height;
+    }
     const viewport = {
       width: cssWidth,
       height: cssHeight,

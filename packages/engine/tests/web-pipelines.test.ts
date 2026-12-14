@@ -5,6 +5,7 @@ import { callsOf } from "../src/web/worker/calls.ts";
 import { choose, currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
 import { Gate } from "../src/web/worker/gate.ts";
+import type { WorkerScope } from "../src/web/worker/messages.ts";
 import { ProbeRequests } from "../src/web/worker/state.ts";
 
 function pending<T>() {
@@ -273,6 +274,67 @@ test("a complete scripted draw reports the first frame once and retires the gate
   } finally {
     post.mockRestore();
   }
+});
+
+test("only rendered, unskipped frames transfer a bitmap, including frames after the first", () => {
+  const run = new Run(() => {});
+  run.rendering = true;
+  run.bitmapPending = 0;
+  let skipped = 1;
+  run.glue = { og_web_frame_skipped: () => skipped } as unknown as Glue;
+  const image = {} as ImageBitmap;
+  const transferToImageBitmap = jest.fn(() => image);
+  run.canvas = { transferToImageBitmap } as unknown as OffscreenCanvas;
+  const post = jest.spyOn(globalThis as unknown as WorkerScope, "postMessage").mockImplementation(() => {});
+  try {
+    const relay = (rendered: boolean) => run.relay({ ok: true, rendered } as ReturnType<Engine["frame"]>);
+    relay(true);
+    skipped = 0;
+    relay(false);
+    expect(transferToImageBitmap).not.toHaveBeenCalled();
+    expect(run.bitmapPending).toBe(0);
+    relay(true);
+    relay(true);
+    expect(transferToImageBitmap).toHaveBeenCalledTimes(2);
+    expect(run.bitmapPending).toBe(2);
+    expect(post.mock.calls.filter(([, transfer]) => transfer)).toEqual([
+      [{ type: "bitmap", image }, [image]],
+      [{ type: "bitmap", image }, [image]],
+    ]);
+    expect(post.mock.calls.filter(([m]) => (m as { first?: boolean }).first)).toHaveLength(1);
+  } finally {
+    post.mockRestore();
+  }
+});
+
+test("bitmap frames wait for both the page and GPU before drawing again", async () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  const draw = jest.fn(() => ({ ok: true, rendered: true }));
+  const engine = { frame: draw, takeRoom: () => [], takeShared: () => [] } as unknown as Engine;
+  run.engine = engine;
+  run.prepared = { engine, device: currentDevice() };
+  run.bitmapPending = 2;
+  let gpu = 0;
+  run.glue = {
+    og_web_frame_kind: () => encodeWire({ ok: true }),
+    og_web_frames_in_flight: () => gpu,
+  } as unknown as Glue;
+  run.relay = () => {};
+  const frame = callsOf(run)["frame"]!(engine, [17]);
+  await Promise.resolve();
+  jest.advanceTimersByTime(2);
+  expect(draw).not.toHaveBeenCalled();
+  run.bitmapPending = 1;
+  gpu = 2;
+  await Promise.resolve();
+  jest.advanceTimersByTime(2);
+  await Promise.resolve();
+  expect(draw).not.toHaveBeenCalled();
+  gpu = 1;
+  jest.advanceTimersByTime(2);
+  await frame;
+  expect(draw).toHaveBeenCalledTimes(1);
 });
 
 test("scripted waits reject stalled counters, device changes and teardown during frame pacing", async () => {

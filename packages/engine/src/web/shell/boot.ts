@@ -79,7 +79,7 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
     if (m.type === "load-failure") options.onLoadFailure?.(m as unknown as { file: string; reason: string });
   };
   worker.addEventListener("message", early);
-  const offscreen = canvas.transferControlToOffscreen();
+  const offscreen = options.bitmapPresentation ? new OffscreenCanvas(size.width, size.height) : canvas.transferControlToOffscreen();
   const ring = globalThis.crossOriginIsolated ? createRing() : undefined;
   const rpc = globalThis.crossOriginIsolated ? createRpcRings() : undefined;
   // The boot fails (and the Worker stops) when the Worker says so, when it
@@ -158,6 +158,7 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
       ...("threads" in choice ? { lanes: { ...options.lanes!, threads: choice.threads } } : { lanesWhy: choice.why }),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       canvas: offscreen,
+      ...(options.bitmapPresentation ? { bitmapPresentation: true } : {}),
       seed: options.seed,
       ring,
       rpc,
