@@ -96,6 +96,17 @@ fn typed_imports_capture_external_inputs_and_keep_canonical_identity() {
         }
         prior = Some(bytes);
     }
+    // Even a plain imported mesh can acquire og.Model.sway at runtime.
+    // Preview must preserve its clustered draw path and an explicit opt-out.
+    for clusters in [false, true] {
+        let mut options = CookOptions::default().with_fast(true);
+        options.mesh.clusters = clusters;
+        let report = cook_project(&root, &options).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let b = Bundle::open(&root.join("cooked")).unwrap();
+        let model = b.load_model("base/props/gate").unwrap();
+        assert_eq!(model.primitives[0].mesh_clusters().is_some(), clusters);
+    }
     write("lib/options.ts", "export const lods=[0.5,1];");
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(!report.ok(), "changed imported settings were not checked");

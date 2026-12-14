@@ -126,7 +126,7 @@ pub(super) fn cook(
             c["alphaMode"] = "MASK".into();
             c["alphaCutoff"] = 0.5.into();
             c["doubleSided"] = true.into();
-            c["extras"]["ogLeafAtlas"] = true.into();
+            c["extras"]["ogLeafAtlas"] = plant::ATLAS_TILES.into();
             let at = if copy.is_some() {
                 out.materials.push(c);
                 out.materials.len() - 1

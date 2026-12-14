@@ -1128,10 +1128,11 @@ pub(crate) fn contract(
         })
     {
         let mesh = &mut with_contract.mesh;
+        // Keep the project's cluster setting: og.Model.sway also needs
+        // meshlets on models that acquire their wind response at runtime.
         mesh.fast = true;
         mesh.lods = None;
         mesh.lod_levels = 1;
-        mesh.clusters = false;
         mesh.raycast = false;
         mesh.impostor = None;
         mesh.collider = false;

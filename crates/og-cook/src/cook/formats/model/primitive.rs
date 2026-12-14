@@ -286,14 +286,15 @@ fn thin_leaves(
     fractions: &[f32],
     copy: bool,
 ) -> Vec<(std::ops::Range<usize>, f32, f32)> {
-    // Each triangle's leaf: the anchor (and pivot) of its first corner.
-    let mut leaf_of: std::collections::HashMap<[u32; 8], usize> = Default::default();
+    // Pivot and anchor identify a leaf. Its wind weights can vary from root to tip.
+    let mut leaf_of: std::collections::HashMap<[u32; 6], usize> = Default::default();
     let triangles: Vec<([u32; 3], usize)> = indices[full]
         .as_chunks::<3>()
         .0
         .iter()
         .map(|&tri| {
-            let key = foliage[sources[tri[0] as usize] as usize].map(f32::to_bits);
+            let [x, y, z, _, ax, ay, az, _] = foliage[sources[tri[0] as usize] as usize];
+            let key = [x, y, z, ax, ay, az].map(f32::to_bits);
             let next = leaf_of.len();
             (tri, *leaf_of.entry(key).or_insert(next))
         })
@@ -1658,8 +1659,44 @@ pub(crate) fn cook_primitive(
 }
 
 #[cfg(test)]
-mod tangent_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn thinning_keeps_whole_cards_with_flexible_tips() {
+        let cards = 2 * THIN_LEAVES_MIN;
+        let mut verts = vec![FVertex::default(); cards * 4];
+        let mut sources: Vec<_> = (0..verts.len() as u32).collect();
+        let mut foliage = vec![[0.0; 8]; verts.len()];
+        let mut indices = Vec::new();
+        for (i, card) in foliage.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            for v in &mut *card {
+                v[4] = i as f32;
+            }
+            card[2][7] = 1.0;
+            card[3][7] = 1.0;
+            indices.extend([0, 1, 2, 2, 3, 0].map(|v| v + i as u32 * 4));
+        }
+        let full = 0..indices.len();
+        let expected: Vec<_> = indices
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .step_by(2)
+            .flatten()
+            .copied()
+            .collect();
+        let levels = thin_leaves(
+            &mut verts,
+            &mut indices,
+            &mut sources,
+            &foliage,
+            full,
+            &[1.0, 0.5],
+            false,
+        );
+        assert_eq!(indices[levels[0].0.clone()], expected);
+    }
 
     fn mk(p: [f32; 3], uv: [f32; 2]) -> FVertex {
         FVertex {

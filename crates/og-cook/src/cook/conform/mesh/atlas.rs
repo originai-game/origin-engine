@@ -2,7 +2,7 @@
 //! Charts are connected by UV edges, not positions: a geometric seam must not weld them.
 use super::{GltfSource, Image, scene_primitives, uv_set};
 use glam::Vec2;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod repack;
 pub(in crate::cook) use repack::repack;
@@ -63,6 +63,17 @@ impl Atlas {
     }
 
     fn charts(triangles: Vec<[Vec2; 3]>) -> Option<Self> {
+        // Thousands of leaves can sample the same atlas cell. Its UV footprint
+        // only needs rasterizing once, even for reversed or rotated indices.
+        let mut seen = BTreeSet::new();
+        let triangles: Vec<_> = triangles
+            .into_iter()
+            .filter(|t| {
+                let mut key = t.map(|v| v.to_array().map(f32::to_bits));
+                key.sort_unstable();
+                seen.insert(key)
+            })
+            .collect();
         let mut parent: Vec<_> = (0..triangles.len()).collect();
         fn root(parent: &mut [usize], mut i: usize) -> usize {
             while parent[i] != i {

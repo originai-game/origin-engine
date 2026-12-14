@@ -48,7 +48,7 @@ pub struct MeshOptions {
     /// atlases, `<id>#impostor` and `<id>#impostor-normal`, drawn as the
     /// model's last level far away. Off by default.
     pub impostor: Option<model::ImpostorBake>,
-    /// Dev fast-cook: force LOD0 only, no meshlet clusters, no raycast BVH,
+    /// Dev fast-cook: force LOD0 only, no raycast BVH,
     /// no collider bake, and no impostor bake even when a model's own options
     /// request them.
     pub fast: bool,
@@ -134,7 +134,6 @@ impl MeshOptions {
         if o.fast {
             o.lods = None;
             o.lod_levels = 1;
-            o.clusters = false;
             o.raycast = false;
             o.impostor = None;
             o.collider = false;

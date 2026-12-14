@@ -308,6 +308,7 @@ pub fn cook(
 
     let mut prims: Vec<PrimitiveRow> = Vec::new();
     let mut collider_meshes: Vec<Option<og_physics_data::MeshDesc>> = Vec::new();
+    let mut capsules = std::collections::BTreeMap::new();
     let mut mappings: Vec<VariantMappingRow> = Vec::new();
     let mut lods: Vec<LodRow> = Vec::new();
     let mut clusters: Vec<ClusterRow> = Vec::new();
@@ -566,6 +567,13 @@ pub fn cook(
                     hulls.extend((c.hull.len() as u32).to_le_bytes());
                     hulls.extend(c.hull.iter().flatten().flat_map(|x| x.to_le_bytes()));
                     let json_prim = &src.json["meshes"][mesh.index()]["primitives"][pi];
+                    if let Some(rows) = json_prim["extras"].get("ogCapsules") {
+                        let rows: Vec<[f32; 7]> = serde_json::from_value(rows.clone())
+                            .map_err(|e| CookError(format!("{what}: ogCapsules: {e}")))?;
+                        let bytes = og_physics_data::trimesh::bake_capsules(&rows)
+                            .map_err(|e| CookError(format!("{what}: {}", e.reason())))?;
+                        capsules.insert(prims.len(), bytes);
+                    }
                     for (material, variant) in super::ext::mappings(json_prim) {
                         mappings.push(VariantMappingRow {
                             primitive: prims.len() as u32,
@@ -960,10 +968,11 @@ pub fn cook(
         "raycast false: no BVH cooked; the first og.render.raycast that reaches it builds one"
             .into()
     });
-    let bytes = if opts.collider {
-        let (section, baked) = colliders_from_memory(&collider_meshes, opts.collider_kind)?;
+    let bytes = if opts.collider || !capsules.is_empty() {
+        let (section, baked) =
+            colliders_from_memory(&collider_meshes, opts.collider_kind, capsules)?;
         notes.push(format!(
-            "collider: {baked} triangle mesh(es) baked in memory (0 blob round-trips), {} bytes (`model {{ collider false }}` leaves them out)",
+            "collider: {baked} shapes baked in memory (0 blob round-trips), {} bytes",
             section.len()
         ));
         w.raw("colliders", section, 4);
@@ -989,9 +998,14 @@ pub fn cook(
 pub(crate) fn colliders_from_memory(
     meshes: &[Option<og_physics_data::MeshDesc>],
     kind: og_physics_data::trimesh::BakeKind,
+    mut capsules: std::collections::BTreeMap<usize, Vec<u8>>,
 ) -> Result<(Vec<u8>, usize), CookError> {
     let mut baked: Vec<Vec<u8>> = Vec::with_capacity(meshes.len());
     for (i, mesh_opt) in meshes.iter().enumerate() {
+        if let Some(bytes) = capsules.remove(&i) {
+            baked.push(bytes);
+            continue;
+        }
         match mesh_opt {
             Some(mesh) if !mesh.indices.is_empty() => {
                 let bytes = if kind == og_physics_data::trimesh::BakeKind::Coacd {
