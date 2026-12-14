@@ -64,11 +64,12 @@ pub fn og_render_shader_material(
         rs.scene.set_material_shader(handle, Some(s));
         rs.materials.push(handle);
         let handle = crate::host::api::material_handle(rs.materials.len() - 1);
+        let identity = crate::host::api::material_identity(&eng.assets.borrow(), given);
         eng.assets.borrow_mut().made(
             "Material",
             handle,
             "og.render.shaderMaterial",
-            &[&shader.to_le_bytes(), desc.unwrap_or_default()],
+            &[&shader.to_le_bytes(), &identity],
         );
         Ok(handle)
     })()

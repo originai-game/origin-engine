@@ -337,6 +337,28 @@ pub(crate) fn material_handle(index: usize) -> u64 {
     assets::handle(index)
 }
 
+// A recreated image has a new slot. Compare the material by what made
+// its maps, retaining the exact values of the other material parameters.
+pub(crate) fn material_identity(assets: &assets::Assets, mut desc: wire::WireValue) -> Vec<u8> {
+    use wire::WireValue;
+    if let WireValue::Object(fields) = &mut desc {
+        for (key, value) in fields {
+            let column = match key.as_str() {
+                "mapArray" | "normalMapArray" => "TextureArray",
+                k if k == "map" || k.ends_with("Map") => "Texture",
+                _ => continue,
+            };
+            if let WireValue::Number(h) = value
+                && let Some(names) = assets.made.get(&(*h as u64))
+                && let Some((_, name)) = names.iter().find(|(c, _)| *c == column)
+            {
+                *value = WireValue::String(name.clone());
+            }
+        }
+    }
+    wire::encode_value(&desc)
+}
+
 pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
@@ -355,11 +377,12 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u6
         let handle = rs.scene.add_standard_material(m);
         rs.materials.push(handle);
         let handle = material_handle(rs.materials.len() - 1);
+        let identity = material_identity(&eng.assets.borrow(), raw);
         eng.assets.borrow_mut().made(
             "Material",
             handle,
             "og.render.standardMaterial",
-            &[desc.unwrap_or_default()],
+            &[&identity],
         );
         Ok(handle)
     })()

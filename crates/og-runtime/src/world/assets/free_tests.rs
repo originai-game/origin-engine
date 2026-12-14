@@ -283,6 +283,28 @@ fn a_geometry_made_freed_and_made_again_holds_one() {
 }
 
 #[test]
+fn restart_compares_a_cloth_material_by_its_pixels_not_the_texture_slot() {
+    let e = make_engine();
+    let make = |red: u8, roughness: f64| {
+        let desc = WireValue::Object([("rgba".into(), WireValue::U8(vec![red, 0, 0, 255]))].into());
+        let image =
+            crate::og_load_image_pixels(e, "flag".into(), Some(&encode_value(&desc))).unwrap();
+        let paint = wire(json!({ "map": image.texture, "roughness": roughness }));
+        let m = crate::og_render_standard_material(e, Some(&paint)).unwrap();
+        let names = crate::world_handle_names(e, "og.Cloth", "material", m);
+        assert!(!names.is_empty());
+        (image.texture, names)
+    };
+    let (first, expected) = make(220, 0.75);
+    let (second, again) = make(220, 0.75);
+    assert_ne!(first, second);
+    assert_eq!(expected, again);
+    assert_ne!(expected, make(221, 0.75).1);
+    assert_ne!(expected, make(220, 0.5).1);
+    let _ = og_engine_destroy(e);
+}
+
+#[test]
 fn a_material_made_freed_and_made_again_holds_one() {
     let red = |e: u32| {
         crate::og_render_standard_material(
