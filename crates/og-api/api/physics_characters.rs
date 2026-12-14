@@ -142,6 +142,15 @@ pub struct CharacterController {
     #[og::unit(ratio)]
     #[og::tunable]
     pub waterSpeed: f32,
+    /// Metres along the ground per CHARACTER_FOOTSTEP. Zero disables it. Moving platforms and conveyors do not count.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub stepLength: f32,
+    /// Written: fraction of the step completed. Resets in the air or when disabled.
+    #[og::readonly]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub stepPhase: f32,
     /// Written: standing on walkable ground after the step.
     #[og::readonly]
     pub grounded: bool,
@@ -431,16 +440,19 @@ pub const CHARACTER_BUMPED: u32 = 6;
 /// `CharacterEvent.kind`: opposing solid surfaces crushed the character.
 pub const CHARACTER_CRUSHED: u32 = 7;
 
+/// `CharacterEvent.kind`: a grounded stride. Use the controller's groundPoint, groundNormal and groundBody for sound, ripples and dust. At most one per tick.
+pub const CHARACTER_FOOTSTEP: u32 = 8;
+
 /// Something a CharacterController or PlatformerController did this step: the hooks for dust, squash, sounds and camera kicks. Read the next tick: the controllers move in the physics step, after the game's systems, so a jump pressed in tick T moves the character in T and its CHARACTER_JUMPED is read in T + 1.
 #[og::event]
 pub struct CharacterEvent {
     /// The character.
     pub entity: Entity,
-    /// CHARACTER_JUMPED 1, LANDED 2, WALL_JUMPED 3, AIR_JUMPED 4, LEFT_GROUND 5, BUMPED 6, CRUSHED 7.
+    /// CHARACTER_JUMPED 1, LANDED 2, WALL_JUMPED 3, AIR_JUMPED 4, LEFT_GROUND 5, BUMPED 6, CRUSHED 7, FOOTSTEP 8.
     #[og::min(0)]
-    #[og::max(7)]
+    #[og::max(8)]
     pub kind: u32,
-    /// The vertical speed at the moment (a landing's impact speed is negative).
+    /// Support-relative speed for footsteps, otherwise vertical speed (negative on landing).
     #[og::unit(mps)]
     pub speed: f32,
 }

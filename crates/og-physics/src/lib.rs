@@ -368,7 +368,10 @@ impl PhysicsSystem {
     #[cfg(feature = "dim3")]
     pub fn set_baked_collider(&self, handle: u64, bytes: &[u8]) -> Result<()> {
         let shape = dim3::unbake(bytes)?;
-        lock(&self.shared).baked3.insert(handle, shape);
+        let mut shared = lock(&self.shared);
+        shared.baked3.insert(handle, shape);
+        shared.shapes3.retain(|k, _| k.mesh != handle);
+        shared.stale_meshes.insert(handle);
         Ok(())
     }
 

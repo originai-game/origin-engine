@@ -14,7 +14,7 @@ pub(crate) fn mesh(shared: &mut Shared, handle: u64) -> Option<Arc<crate::MeshDe
 
 /// The shape of a collider at a transform scale: primitives are built, mesh
 /// shapes come from the cache (or are built into it).
-pub(super) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::SharedShape> {
+pub(crate) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::SharedShape> {
     for (what, x) in [
         ("radius", c.radius),
         ("height", c.height),
@@ -37,6 +37,17 @@ pub(super) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
     }
     if c.instances != 0 {
         return instanced(c, scale, shared);
+    }
+    if c.shape == SHAPE_CAPSULES {
+        return baked(shared, c, scale).ok_or_else(|| {
+            Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "og.Collider.mesh {} needs a 3D cooked primitive with extras.ogCapsules",
+                    c.mesh
+                ),
+            )
+        });
     }
     let abs_s = scale.abs();
     if crate::is_stamps_shape(c.shape) {
@@ -151,6 +162,17 @@ fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::Share
             continue;
         }
         let part = shape(&one, scale * size, shared)?;
+        let at = pose(at * scale, turn) * local_pose(&one, scale * size);
+        if let Some(compound) = part.as_compound() {
+            // Rapier compounds cannot nest. Keep one spatial index for the entire stand.
+            parts.extend(
+                compound
+                    .shapes()
+                    .iter()
+                    .map(|(local, child)| (at * *local, child.clone())),
+            );
+            continue;
+        }
         if part.as_composite_shape().is_some() {
             return Err(Error::new(
                 ErrorKind::Invalid,
@@ -161,10 +183,7 @@ fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::Share
                 ),
             ));
         }
-        parts.push((
-            pose(at * scale, turn) * local_pose(&one, scale * size),
-            part,
-        ));
+        parts.push((at, part));
     }
     if parts.is_empty() {
         // None of its kind in the set (the last tree of a chunk felled): a
@@ -432,6 +451,10 @@ pub(super) fn collider_mass_props(
     }
 }
 
-pub(super) fn local_pose(c: &Collider, scale: Vec3) -> rp::Pose {
+pub(crate) fn local_pose(c: &Collider, scale: Vec3) -> rp::Pose {
+    // Each instance already applies the offset and rotation in its own frame.
+    if c.instances != 0 {
+        return rp::Pose::IDENTITY;
+    }
     pose(c.offset * scale, c.quaternion)
 }

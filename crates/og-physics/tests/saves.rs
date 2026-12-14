@@ -668,6 +668,69 @@ fn heightfield_with_cliff_stamps_steps_rigid_and_soft_bodies_and_roundtrips() {
 }
 
 #[test]
+fn cooked_capsules_follow_instance_turn_scale_and_restore() {
+    use og_core::math::quat_from_axis_angle;
+    use og_physics_data::trimesh::bake_capsules;
+    let (mut w, p) = world(Physics::default(), 9);
+    let bytes = bake_capsules(&[
+        [0., 0., 0., 0., 2., 0., 0.25],
+        [0., 2., 0., 2., 2., 0., 0.1],
+    ])
+    .unwrap();
+    p.set_baked_collider(901, &bytes).unwrap();
+    p.set_instances(
+        902,
+        vec![(
+            1,
+            Vec3::X * 3.,
+            quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2),
+            Vec3::splat(2.),
+        )],
+    )
+    .unwrap();
+    let c = Collider {
+        shape: SHAPE_CAPSULES,
+        mesh: 901,
+        instances: 902,
+        instance_kind: 1,
+        offset: Vec3::Y,
+        ..Default::default()
+    };
+    let frame = at(10., 0., 0.);
+    let bounds = p.collider_bounds(&c, frame).unwrap();
+    assert_eq!(bounds.len(), 2);
+    assert!(bounds[0].1.abs_diff_eq(Vec3::new(13.5, 6.5, 0.5), 1e-4));
+    spawn_static(&mut w, frame, c);
+    w.step().unwrap();
+    let top = |w: &World, x, z| {
+        p.query(w)
+            .unwrap()
+            .raycast(&RaycastDesc {
+                origin: Vec3::new(x, 10., z),
+                direction: -Vec3::Y,
+                max_distance: 20.,
+                ..Default::default()
+            })
+            .unwrap()
+            .map(|h| h.point.y)
+    };
+    assert!((top(&w, 13., 0.).unwrap() - 6.5).abs() < 1e-3);
+    assert_eq!(top(&w, 16., 0.), None);
+    let saved = w.snapshot();
+    w.restore(&saved).unwrap();
+    assert!((top(&w, 13., -3.).unwrap() - 6.2).abs() < 1e-3);
+    p.set_baked_collider(
+        901,
+        &bake_capsules(&[[0., 0., 0., 0., 1., 0., 0.25]]).unwrap(),
+    )
+    .unwrap();
+    w.step().unwrap();
+    assert_eq!(top(&w, 13., -3.), None);
+    assert!((top(&w, 13., 0.).unwrap() - 4.5).abs() < 1e-3);
+    assert!(bake_capsules(&[[0.; 7]]).is_err());
+}
+
+#[test]
 fn instanced_collider_rejects_composite_subshapes_without_panicking() {
     use og_core::glam::Quat;
     let (mut w, p) = world(Physics::default(), 9);

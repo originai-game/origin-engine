@@ -11,6 +11,35 @@ use std::collections::BTreeMap;
 
 pub(crate) const PROFILE_NAME: &str = "3D";
 
+impl crate::PhysicsSystem {
+    /// Bound the actual solid pieces separately, so a gap under a branch or
+    /// between two instances stays open when building a navigation floor.
+    pub fn collider_bounds(&self, c: &Collider, frame: Transform) -> Result<Vec<(Vec3, Vec3)>> {
+        if !c.enabled || c.sensor {
+            return Ok(Vec::new());
+        }
+        let shape = sim::shape(c, frame.scale, &mut crate::lock(&self.shared))?;
+        // An instance set with no remaining copies of this kind uses an empty polyline.
+        if c.instances != 0 && shape.as_compound().is_none() {
+            return Ok(Vec::new());
+        }
+        let at = pose(frame.position, frame.quaternion) * sim::local_pose(c, frame.scale);
+        let bounds = |s: &rp::SharedShape, p: rp::Pose| {
+            let aabb = s.compute_aabb(&p);
+            (unv(aabb.mins), unv(aabb.maxs))
+        };
+        Ok(if let Some(compound) = shape.as_compound() {
+            compound
+                .shapes()
+                .iter()
+                .map(|(p, s)| bounds(s, at * *p))
+                .collect()
+        } else {
+            vec![bounds(&shape, at)]
+        })
+    }
+}
+
 #[path = "water/geometry3.rs"]
 pub(crate) mod water_geometry;
 
@@ -101,12 +130,14 @@ pub(crate) fn primitive(c: &Collider, s: Vec3) -> Result<Option<rp::SharedShape>
                 )
             })?
         }
-        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE => return Ok(None),
+        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES => {
+            return Ok(None);
+        }
         other => {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!(
-                    "og.Collider.shape {other} is not a shape (0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex, 5 trimesh, 6 height field, 7 diamond, 8 hexagon, 9 cone, 10 polyline)"
+                    "og.Collider.shape {other} is not a shape (0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex, 5 trimesh, 6 height field, 7 diamond, 8 hexagon, 9 cone, 10 polyline, 11 capsules)"
                 ),
             ));
         }
@@ -441,6 +472,26 @@ pub(crate) use og_physics_data::trimesh::{trimesh, unbake};
 /// Reuse a cooked BVH when its asset hash matches, transforming its bounds
 /// and vertices without rerunning construction at a different scale.
 pub(crate) fn baked(shared: &Shared, c: &Collider, s: Vec3) -> Option<rp::SharedShape> {
+    if c.shape == SHAPE_CAPSULES {
+        let asset = shared.baked3.get(&c.mesh)?;
+        let chain = asset.capsules()?;
+        if s == Vec3::ONE {
+            return Some(asset.shape.clone());
+        }
+        let mut parts = Vec::with_capacity(chain.shapes().len());
+        for (_, part) in chain.shapes() {
+            let cap = part.as_capsule()?;
+            parts.push((
+                rp::Pose::IDENTITY,
+                rp::SharedShape::capsule(
+                    cap.segment.a * v(s),
+                    cap.segment.b * v(s),
+                    cap.radius * s.abs().max_element(),
+                ),
+            ));
+        }
+        return Some(rp::SharedShape::compound(parts));
+    }
     if ![SHAPE_TRIMESH, SHAPE_CONVEX].contains(&c.shape) || c.round_radius > 0.0 {
         return None;
     }

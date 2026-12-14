@@ -285,6 +285,21 @@ pub(crate) fn characters(
                 &mut out.controller_impulses,
             );
         }
+        if grounded && was_grounded && !c.sliding && c.step_length > 0.0 {
+            let relative = moved.translation - ride;
+            let distance = (relative - c.ground_normal * relative.dot(c.ground_normal)).length();
+            c.step_phase += distance / c.step_length;
+            if c.step_phase >= 1.0 {
+                c.step_phase = c.step_phase.fract();
+                out.events.push(CharacterEvent {
+                    entity: b.entity.to_bits(),
+                    kind: CHARACTER_FOOTSTEP,
+                    speed: distance / dt,
+                });
+            }
+        } else {
+            c.step_phase = 0.0;
+        }
         let transition = if jumped {
             Some(CHARACTER_JUMPED)
         } else if grounded && !was_grounded {

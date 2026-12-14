@@ -173,6 +173,8 @@ pub const SHAPE_HEXAGON: u32 = 8;
 pub const SHAPE_CONE: u32 = 9;
 /// `Collider.shape`: an open or multi-segment polyline from `mesh` (both profiles).
 pub const SHAPE_POLYLINE: u32 = 10;
+/// `Collider.shape`: authored capsule segments from a cooked primitive (3D).
+pub const SHAPE_CAPSULES: u32 = 11;
 
 /// `Collider.frictionCombine` / `restitutionCombine`: arithmetic mean of both colliders.
 pub const COMBINE_AVERAGE: u32 = 0;
@@ -220,7 +222,8 @@ pub struct Collider {
             "diamond",
             "hexagon",
             "cone",
-            "polyline"
+            "polyline",
+            "capsules"
         ],
         label = "Shape"
     )]

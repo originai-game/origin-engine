@@ -719,6 +719,52 @@ fn destruction_warm_starts_restore_and_foundations_cannot_pull() {
     assert_eq!(inst.impulses[0].2.lin, Vec3::ZERO);
 }
 
+#[test]
+fn footfalls_measure_progress_relative_to_the_conveyor() {
+    let (mut w, _) = world(Physics::default(), 31);
+    let belt = spawn_static(
+        &mut w,
+        at(0., -0.5, 0.),
+        Collider::cuboid(Vec3::new(40., 1., 10.)),
+    );
+    w.insert(
+        belt,
+        ContactHook {
+            surface_velocity: Vec3::X * 3.,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let actor = w
+        .spawn((
+            at(0., 1., 0.),
+            Collider::capsule(0.3, 0.8),
+            CharacterController {
+                step_length: 0.73,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    run(&mut w, 60);
+    assert!(transform(&w, actor).position.x > 1.);
+    let mut c = w.get::<CharacterController>(actor).unwrap();
+    assert!(c.step_phase < 1e-4);
+    c.movement = Vec3::X * 2.;
+    w.insert(actor, c).unwrap();
+    let mut steps = 0;
+    for _ in 0..60 {
+        w.step().unwrap();
+        for event in w.pending_events::<CharacterEvent>().unwrap() {
+            if event.kind == CHARACTER_FOOTSTEP {
+                assert!((event.speed - 2.).abs() < 1e-3);
+                steps += 1;
+            }
+        }
+    }
+    assert_eq!(steps, 2);
+    assert!((w.get::<CharacterController>(actor).unwrap().step_phase - 0.54 / 0.73).abs() < 1e-3);
+}
+
 /// One public controller path in both profiles: land, crouch under a roof,
 /// restore, stand, jump at large world coordinates, then push a body with
 /// finite mass. This also guards sequential controller/sensor publication.

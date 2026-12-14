@@ -148,6 +148,8 @@ pub enum ColliderShape {
     cone,
     /// An open or multi-segment polyline from `mesh` (both profiles).
     polyline,
+    /// A cooked glTF primitive's `extras.ogCapsules`: an array of [ax, ay, az, bx, by, bz, radius] in local metres. Set mesh to that primitive's geometry. Works with instances; the endpoints scale per axis and radius by the largest absolute scale (3D only).
+    capsules,
 }
 
 /// A ColliderShape field: the variant's index.
@@ -177,7 +179,7 @@ pub struct CombineRule;
 )]
 #[og::component]
 pub struct Collider {
-    /// What it is shaped as: box, sphere (a circle in 2D), capsule, cylinder (3D), convex (the hull of `mesh`; a polygon in 2D), trimesh (the triangles of `mesh`; its outline in 2D), heightfield (`mesh` is a height field), diamond, hexagon, cone (3D) or polyline.
+    /// What it is shaped as: box, sphere (a circle in 2D), capsule, cylinder (3D), convex (the hull of `mesh`; a polygon in 2D), trimesh (the triangles of `mesh`; its outline in 2D), heightfield (`mesh` is a height field), diamond, hexagon, cone (3D), polyline or capsules (a cooked chain of segments).
     #[og::label("Shape")]
     pub shape: ColliderShape,
     /// Full extents of a box, as three.js BoxGeometry(width, height, depth).

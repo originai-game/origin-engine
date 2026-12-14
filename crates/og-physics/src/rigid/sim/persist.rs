@@ -5,8 +5,9 @@ use super::*;
 fn from_asset(c: &Collider) -> bool {
     matches!(
         c.shape,
-        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE
-    ) && c.mesh & crate::GENERATED_MESH == 0
+        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
+    ) && c.instances == 0
+        && c.mesh & crate::GENERATED_MESH == 0
 }
 
 fn asset_key(c: &Collider, scale: Vec3) -> ShapeKey {

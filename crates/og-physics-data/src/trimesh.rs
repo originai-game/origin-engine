@@ -46,6 +46,41 @@ pub struct BakedCollider {
     pub shape: rp::SharedShape,
 }
 
+/// Authored local-space capsule chains, independent of the render mesh and its LODs.
+pub fn bake_capsules(rows: &[[f32; 7]]) -> Result<Vec<u8>> {
+    if rows.is_empty() {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            "ogCapsules needs at least one segment",
+        ));
+    }
+    let mut parts = Vec::with_capacity(rows.len());
+    for (i, &[x, y, z, u, v, w, radius]) in rows.iter().enumerate() {
+        let a = rp::Vector::new(x, y, z);
+        let b = rp::Vector::new(u, v, w);
+        if !a.is_finite() || !b.is_finite() || a == b || !radius.is_finite() || radius <= 0.0 {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "ogCapsules[{i}] needs distinct finite endpoints and a positive finite radius"
+                ),
+            ));
+        }
+        parts.push((rp::Pose::IDENTITY, rp::SharedShape::capsule(a, b, radius)));
+    }
+    encode_baked(0, false, &rp::SharedShape::compound(parts))
+}
+
+impl BakedCollider {
+    pub fn capsules(&self) -> Option<&rapier3d::parry::shape::Compound> {
+        // Hull decompositions are convex bakes; ordinary non-convex bakes are triangle meshes.
+        if self.convex {
+            return None;
+        }
+        self.shape.as_compound()
+    }
+}
+
 /// Build the collider between ticks, in the cook. A convex decomposition
 /// is serialized as its compound of real convex hulls, not voxel samples.
 pub fn bake_collider(mesh: &crate::MeshDesc, kind: BakeKind) -> Result<Vec<u8>> {

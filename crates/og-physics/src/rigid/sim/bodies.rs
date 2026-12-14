@@ -160,7 +160,7 @@ fn plan(
     let stale_mesh = |c: &Collider| {
         matches!(
             c.shape,
-            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE
+            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
         ) && stale.contains(&c.mesh)
             || c.instances != 0 && stale.contains(&c.instances)
     };
@@ -408,7 +408,7 @@ pub(super) fn sync<'s>(
     let stale_mesh = |c: &Collider| {
         matches!(
             c.shape,
-            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE
+            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
         ) && stale.contains(&c.mesh)
             || c.instances != 0 && stale.contains(&c.instances)
     };

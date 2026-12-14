@@ -150,6 +150,12 @@ pub struct CharacterController {
     /// beside it: wading and swimming slow it by how much of it is under.
     #[reflect(name = "waterSpeed", min = 0, max = 1, default = 0.5, tunable)]
     pub water_speed: f32,
+    /// Metres along the support per footfall, zero to disable.
+    #[reflect(name = "stepLength", min = 0, unit = "m")]
+    pub step_length: f32,
+    /// Fraction of the current step completed.
+    #[reflect(name = "stepPhase", min = 0, max = 1)]
+    pub step_phase: f32,
     /// Written: standing on walkable ground after the step.
     pub grounded: bool,
     /// Written: sliding down a slope steeper than maxSlope.
@@ -199,6 +205,8 @@ impl Default for CharacterController {
             push_bodies: true,
             push_strength: DEFAULT_PUSH_STRENGTH,
             water_speed: 0.5,
+            step_length: 0.0,
+            step_phase: 0.0,
             grounded: false,
             sliding: false,
             velocity: Vec3::ZERO,
@@ -497,6 +505,8 @@ pub const CHARACTER_LEFT_GROUND: u32 = 5;
 pub const CHARACTER_BUMPED: u32 = 6;
 /// `CharacterEvent.kind`: opposing solids crushed the character.
 pub const CHARACTER_CRUSHED: u32 = 7;
+/// `CharacterEvent.kind`: completed a step along the supporting surface.
+pub const CHARACTER_FOOTSTEP: u32 = 8;
 
 /// Something a CharacterController or PlatformerController did this step:
 /// the hooks for dust, squash, sounds and camera kicks. Read the next tick.
@@ -505,10 +515,10 @@ pub const CHARACTER_CRUSHED: u32 = 7;
 pub struct CharacterEvent {
     /// The character.
     pub entity: u64,
-    /// CHARACTER_JUMPED 1, LANDED 2, WALL_JUMPED 3, AIR_JUMPED 4, LEFT_GROUND 5, BUMPED 6, CRUSHED 7.
-    #[reflect(min = 1, max = 7)]
+    /// CHARACTER_JUMPED 1, LANDED 2, WALL_JUMPED 3, AIR_JUMPED 4, LEFT_GROUND 5, BUMPED 6, CRUSHED 7, FOOTSTEP 8.
+    #[reflect(min = 1, max = 8)]
     pub kind: u32,
-    /// The vertical speed at the moment (a landing's impact speed is negative).
+    /// Support-relative speed for footsteps, otherwise vertical speed (negative on landing).
     #[reflect(unit = "m/s")]
     pub speed: f32,
 }
