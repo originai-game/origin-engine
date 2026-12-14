@@ -19,6 +19,7 @@
 //! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // base or effect texture, constrained to the current sheet cell
 //! fn hook_frame_texel(uv: vec2<f32>) -> vec4<f32> // UV in the current cell
 //! fn hook_mask_texel(uv: vec2<f32>) -> vec4<f32> // also hook_noise_texel and hook_flow_texel
+//! fn hook_interior(h: Hook, uv: vec2<f32>, size: vec3<f32>) -> vec4<f32> // room UV, depth, metres to frame
 //! ```
 //!
 //! `Params` holds the declared parameters by name (`p.amount`), at most
@@ -300,6 +301,9 @@ pub fn hook_functions_from(
 ) -> String {
     let mut s = String::from("// Material shader hooks (hooks.rs).\n");
     s.push_str(HOOK_STRUCT);
+    if code.contains("hook_interior") && !defines(code, "hook_interior") {
+        s.push_str(include_str!("../shaders/interior.wgsl"));
+    }
     // Use the draw's existing texture and sampler. Emit only on demand:
     // array-map and full shader modules reuse the default hooks without
     // the standard texture_2d bindings.

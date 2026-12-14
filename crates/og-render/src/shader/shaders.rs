@@ -64,6 +64,13 @@ pub const UNBOUNDED_MODULES: &[&str] = &[
 pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     let mut add = |label: &str, wgsl: String| out.push(ShaderSource::plain(label, wgsl));
     let hooks = crate::hooks::default_hooks();
+    let interior = crate::hooks::hooks_section(
+        &[],
+        "fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> {
+            return vec4<f32>(hook_interior(h, h.uv, vec3<f32>(1.0)).xyz, c.a);
+        }",
+    );
+    add("pbr interior", crate::lit_source_with(&interior, false));
     // With two planar reflections (RenderDesc::planar_reflections) the lit
     // module reads the effect group's planar reflection.
     for (planars, planar) in planar_variants() {
