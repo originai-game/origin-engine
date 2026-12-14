@@ -652,6 +652,9 @@ struct ScatterKey {
     transform: [u32; 16],
     layers: Vec<u32>,
     mesh: usize,
+    // A card's mesh share is writable per draw, even when translated
+    // placements would otherwise share all of their source transforms.
+    writer: Option<usize>,
 }
 
 /// A [`ScatterKey`] its chunks' keys share, hashed once. A frame keeps the
@@ -713,6 +716,7 @@ struct Chunk {
     placed: Option<Placed>,
     center: Vec3,
     radius: f32,
+    root_radius: f32,
     used: u64,
     /// The level-0 tiles of its terrain under the ground it read, as the GPU
     /// held them when it was placed (none for an instance set's); `None`
@@ -776,7 +780,7 @@ pub(crate) struct ScatterBatch {
 /// The vertices of an impostor's card: four strips up its height, two
 /// triangles each (impostor_common.wgsl `IMP_ROWS`; cover_place.wgsl and
 /// scatter_cull.wgsl write the same count into their cards' draws).
-pub(crate) const IMPOSTOR_CARD_VERTICES: u32 = 6 * crate::impostor::CARD_ROWS as u32;
+pub(crate) const IMPOSTOR_CARD_VERTICES: u32 = 2 * (crate::impostor::CARD_ROWS as u32 + 1);
 
 /// A model batch shares its atlas, sway and top bits (0 and 0: still),
 /// foliage and shadow policy.

@@ -75,6 +75,13 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
     assert_eq!((drawn.copies, drawn.levels, drawn.cards), (2, [1, 0, 0], 1));
 
+    // Same source, different placement. Its short tree stays beyond the
+    // retreat band, even while the first tree holds its mesh at z=5.
+    let mut other = scene.world.scatters[0];
+    other.id = 2;
+    other.instances.as_mut().unwrap().transform = Mat4::from_translation(-2. * Vec3::Z);
+    scene.world.scatters.push(other);
+
     // The short tree is one metre off-axis. At z=5 (distance 5.10)
     // it holds whichever share it arrived with, even a partial fade.
     // The tall tree stays a mesh throughout.
@@ -92,12 +99,28 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
         let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
         renderer.finish_stats(&mut stats);
         let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+        let translated = renderer.scatter_counts().unwrap().scatters[1].1;
+        assert_eq!((translated.levels, translated.cards), ([1, 0, 0], 1));
         assert_eq!(
             (drawn.levels, drawn.cards),
             ([meshes, 0, 0], cards),
             "z={z}"
         );
     }
+
+    // One spatial cell, one more copy than a workgroup can compact.
+    scene.world.scatters.pop();
+    let short = scene.world.instance_sets[0].instances[0];
+    scene.world.instance_sets[0] = InstanceSet {
+        origin: [0.; 3],
+        instances: vec![short; 1025],
+    }
+    .into();
+    scene.frame.camera.position.z = 10.;
+    let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    renderer.finish_stats(&mut stats);
+    let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+    assert_eq!((drawn.copies, drawn.cards), (1025, 1025));
 }
 
 #[test]

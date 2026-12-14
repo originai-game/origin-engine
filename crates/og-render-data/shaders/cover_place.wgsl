@@ -111,7 +111,7 @@ fn cover_chunk(@builtin(local_invocation_index) lane: u32) {
     let total = bitcast<f32>(min(placed, COVER_MAX_COPIES));
     out[COVER_TAIL] = vec4<f32>(bitcast<f32>(chunk.counts.z), total, 0.0, 0.0);
     // The card's draw: its vertices (scatter.rs IMPOSTOR_CARD_VERTICES).
-    out[COVER_TAIL + 1u] = vec4<f32>(0.0, bitcast<f32>(24u), total, 0.0);
+    out[COVER_TAIL + 1u] = vec4<f32>(0.0, bitcast<f32>(10u), total, 0.0);
     out[COVER_TAIL + 2u] = vec4<f32>(0.0);
   }
 }

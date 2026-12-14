@@ -139,6 +139,11 @@ impl ScatterRenderer {
             fs,
             buffers,
             cull,
+            topology: if impostor {
+                wgpu::PrimitiveTopology::TriangleStrip
+            } else {
+                wgpu::PrimitiveTopology::TriangleList
+            },
         };
         // Over the prepass's own depth (single-sampled), the lit pass's
         // twin ([`EQUAL_KIND`]): a copy tests it for equality; a card, drawn
@@ -285,6 +290,11 @@ fn card_shadow(
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
+                topology: if entry == "impostor" {
+                    wgpu::PrimitiveTopology::TriangleStrip
+                } else {
+                    wgpu::PrimitiveTopology::TriangleList
+                },
                 unclipped_depth: device
                     .features()
                     .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
@@ -324,6 +334,7 @@ pub(super) struct LitDesc {
     pub fs: &'static str,
     pub buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
     pub cull: Option<wgpu::Face>,
+    pub topology: wgpu::PrimitiveTopology,
 }
 
 /// `d`'s `pass` pipeline with `constants` (the lit pass's into the HDR
@@ -339,9 +350,9 @@ fn lit_pipeline(
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
     if pass == ScatterPass::Lit {
-        return crate::hdr_pipeline_with(
-            device,
+        let mut desc = crate::hdr_pipeline_desc(
             constants,
+            wgpu::FrontFace::Ccw,
             crate::HdrPipeline {
                 // opaque copies write alpha 1 (every sample); alpha-to-coverage materials their coverage;
                 // over the prepass's depth, alpha 1 where the prepass kept the copy
@@ -359,6 +370,8 @@ fn lit_pipeline(
                 samples,
             },
         );
+        desc.primitive.topology = d.topology;
+        return desc.compile_sync(device);
     }
     let target = |format| {
         Some(wgpu::ColorTargetState {
@@ -391,6 +404,7 @@ fn lit_pipeline(
                 buffers: d.buffers,
             },
             primitive: wgpu::PrimitiveState {
+                topology: d.topology,
                 cull_mode: d.cull,
                 ..Default::default()
             },

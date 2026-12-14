@@ -378,7 +378,7 @@ impl ScatterRenderer {
                     continue;
                 };
                 let Some(buffer) = &c.buffer else { continue };
-                if !visible(c.center + b.at, c.radius) {
+                if !visible(c.center + b.at, c.radius + b.sway) {
                     continue;
                 }
                 let culled = culled_of(b, n);

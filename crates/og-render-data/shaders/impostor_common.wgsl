@@ -145,26 +145,26 @@ fn imp_inverse_transpose(m: mat3x3<f32>) -> mat3x3<f32> {
   return mat3x3<f32>(a, cross(m[2], m[0]), cross(m[0], m[1])) * (1.0 / dot(m[0], a));
 }
 
-// The card's strips up its height (scatter.rs IMPOSTOR_CARD_VERTICES: six
-// vertices each). The wind leans a model by its height squared
+// The card's triangle strip (scatter.rs IMPOSTOR_CARD_VERTICES: two
+// vertices per boundary). The wind leans a model by its height squared
 // (foliage_offset); one quad's two heights drew that as a straight line, so
 // a trunk's lower half stood twice and more too far downwind and its foot
 // slid with the gusts, a second image beside its mesh through the
 // crossfade. IMP_ROWS: og-render-data's CARD_ROWS (`march_wgsl`).
 
-// The card's corner `vertex` (0..6 × IMP_ROWS, two triangles a strip) of
+// The card's corner `vertex` (right then left, bottom to top) of
 // the copy `model` facing `toward` (a point, or a direction when `is_dir`).
 // The strips span the cook's outline of what the frames draw (impostor.rs
 // CardTrim), not the sphere's square: the rest only shaded to discard,
 // in every pass. Each strip boundary's width is shared by the strips
 // either side, so the outline has no cracks.
 fn imp_card(model: mat4x4<f32>, vertex: u32, toward: vec3<f32>, is_dir: bool) -> ImpCard {
-  let corner = quad_corner(vertex) * 2.0 - 1.0;
-  let strip = min(vertex / 6u, IMP_ROWS - 1u);
-  let row = strip + select(0u, 1u, corner.y > 0.0);
+  // Right first retains the bottom-left to top-right diagonal under sway.
+  let side = select(1.0, -1.0, (vertex & 1u) != 0u);
+  let row = vertex / 2u;
   let trim = scatter.impostor_trim;
   let width = select(trim[0][min(row, 3u)], trim[1].x, row == IMP_ROWS);
-  let q = vec2<f32>(corner.x * width, mix(trim[1].y, trim[1].z, f32(row) / f32(IMP_ROWS)));
+  let q = vec2<f32>(side * width, mix(trim[1].y, trim[1].z, f32(row) / f32(IMP_ROWS)));
   let m3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
   let c = scatter.impostor.xyz;
   let radius = scatter.impostor.w;

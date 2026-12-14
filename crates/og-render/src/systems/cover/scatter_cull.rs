@@ -72,12 +72,14 @@ const FIRST_PAGE_SLOTS: u64 = 16;
 pub(crate) struct Slot {
     pub page: u32,
     pub index: u32,
+    first: u16,
+    class: u8,
 }
 
 impl Slot {
     /// Its first byte in its page.
     pub fn offset(&self) -> u64 {
-        u64::from(self.index) * SLOT_BYTES
+        u64::from(self.index) * SLOT_BYTES + u64::from(self.first) * COPY_BYTES
     }
 }
 
@@ -87,6 +89,9 @@ impl Slot {
 /// it, with its free slots (the lowest taken first).
 pub(crate) struct ChunkPool {
     pages: Vec<(wgpu::Buffer, wgpu::BindGroup, Vec<u32>)>,
+    // CPU instance sets need no placement tail. Split a slot into equal
+    // power-of-two runs; reserve class zero for unsplit slots.
+    runs: [Vec<Slot>; MAX_CHUNK_COPIES.ilog2() as usize + 1],
 }
 
 impl ChunkPool {
@@ -180,6 +185,7 @@ pub(crate) struct ItemGpu {
     source: [u32; 4],
     offset: [f32; 4],
     root: [f32; 4],
+    sphere: [f32; 4],
 }
 
 /// One chunk to cull this frame, as the scatter renderer plans it.
@@ -207,6 +213,7 @@ pub(crate) struct CullItem {
     pub placed: bool,
     pub index_count: u32,
     pub radius: f32,
+    pub sphere: [f32; 4],
     pub moves: f32,
     pub distance: f32,
     /// Fade start, top, sway and trample recovery, as drawn.
@@ -401,8 +408,7 @@ pub(crate) struct ScatterCull {
     map_layout: wgpu::BindGroupLayout,
     /// The chunks' copies.
     pool: ChunkPool,
-    /// Which scatter last wrote each slot's mesh shares. Slots can be
-    /// shared by several translated placements; only one may write.
+    /// Which scatter last wrote each slot's mesh shares.
     history: HashMap<Slot, (u64, usize)>,
     view: wgpu::Buffer,
     /// The frame's chunks' rows, in the order of their dispatches.
@@ -483,7 +489,7 @@ impl ScatterCounts {
     /// the shader put in its pad).
     fn read(frame: u64, owners: &[(u64, bool)], words: &[u32]) -> ScatterCounts {
         let mut scatters: Vec<(u64, ScatterDrawn)> = Vec::new();
-        let card_triangles = crate::scatter::IMPOSTOR_CARD_VERTICES / 3;
+        let card_triangles = crate::scatter::IMPOSTOR_CARD_VERTICES - 2;
         for (k, &(id, first_part)) in owners.iter().enumerate() {
             let set = &words[k * DRAW_WORDS as usize..][..SET_WORDS as usize];
             let at = match scatters.iter().position(|(i, _)| *i == id) {
@@ -833,7 +839,10 @@ impl ScatterCull {
             shared_layout,
             chunk_layout,
             map_layout,
-            pool: ChunkPool { pages: Vec::new() },
+            pool: ChunkPool {
+                pages: Vec::new(),
+                runs: Default::default(),
+            },
             history: HashMap::new(),
             no_pyramid: texture_1x1(device, queue, wgpu::TextureFormat::R32Float, &[0; 4]),
             white: texture_1x1(device, queue, wgpu::TextureFormat::Rgba8Unorm, &[255; 4]),
@@ -892,6 +901,7 @@ impl ScatterCull {
             return Slot {
                 page: page as u32,
                 index,
+                ..Slot::default()
             };
         }
         let slots = ChunkPool::page_slots(pages.len(), &device.limits());
@@ -922,13 +932,38 @@ impl ScatterCull {
         Slot {
             page: pages.len() as u32 - 1,
             index: 0,
+            ..Slot::default()
         }
+    }
+
+    pub(crate) fn alloc_instances(&mut self, device: &wgpu::Device, count: u32) -> Slot {
+        let stride = count.next_power_of_two();
+        let class = (MAX_CHUNK_COPIES / stride).ilog2() as usize;
+        if class == 0 {
+            return self.alloc(device);
+        }
+        if let Some(slot) = self.pool.runs[class].pop() {
+            return slot;
+        }
+        let slot = Slot {
+            class: class as u8,
+            ..self.alloc(device)
+        };
+        self.pool.runs[class].extend((1..MAX_CHUNK_COPIES / stride).rev().map(|i| Slot {
+            first: (i * stride) as u16,
+            ..slot
+        }));
+        slot
     }
 
     /// Gives a chunk's slot back once nothing draws it.
     pub(crate) fn free(&mut self, slot: Slot) {
         self.history.remove(&slot);
-        self.pool.pages[slot.page as usize].2.push(slot.index);
+        if slot.class == 0 {
+            self.pool.pages[slot.page as usize].2.push(slot.index);
+        } else {
+            self.pool.runs[slot.class as usize].push(slot);
+        }
     }
 
     /// The page `slot` is in.
@@ -948,16 +983,9 @@ impl ScatterCull {
         self.frame.clear();
         self.dispatches.clear();
         self.owners = items.iter().map(|i| (i.id, i.first_part)).collect();
-        // Restart all parts together if one was just streamed in. A slot
-        // referenced more than once cannot be written from independent
-        // workgroups: use the ordinary distance fade for both placements.
-        let mut writers = HashMap::new();
-        let mut shared = HashSet::new();
+        // Restart all parts together if one was just streamed in.
         let mut reset = HashSet::new();
         for i in items.iter().filter(|i| i.card_from > 0.0) {
-            if let Some(other) = writers.insert(i.slot, i.cell) {
-                shared.extend([other, i.cell]);
-            }
             if self.history.get(&i.slot) != Some(&(i.id, i.cell.0)) {
                 reset.insert(i.cell);
             }
@@ -1026,8 +1054,9 @@ impl ScatterCull {
         let mut out = Vec::with_capacity(items.len());
         for (k, i) in items.iter().enumerate() {
             let (page, first) = placed[k];
-            let history = if i.card_from > 0.0 && !shared.contains(&i.cell) {
-                self.history.insert(i.slot, (i.id, i.cell.0));
+            let history = if i.card_from > 0.0 {
+                let old = self.history.insert(i.slot, (i.id, i.cell.0));
+                debug_assert!(old.is_none());
                 if reset.contains(&i.cell) { 1 } else { 2 }
             } else {
                 0
@@ -1068,6 +1097,7 @@ impl ScatterCull {
                 source: [(i.slot.offset() / 16) as u32, history, 0, 0],
                 offset: i.offset.extend(0.0).to_array(),
                 root: i.root,
+                sphere: i.sphere,
             };
             let at = row_of[k] as usize * ITEM_SLOT as usize;
             rows[at..at + std::mem::size_of::<ItemGpu>()].copy_from_slice(bytemuck::bytes_of(&gpu));

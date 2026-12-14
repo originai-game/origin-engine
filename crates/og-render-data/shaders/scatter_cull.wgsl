@@ -25,7 +25,7 @@
 //
 // One workgroup per chunk of at most 1024 copies (scatter.rs CHUNK_CELLS
 // squared), all of a frame's chunks whose copies share a page of the pool
-// in one dispatch: each lane takes four consecutive copies, a prefix sum
+// in one dispatch: each lane takes up to eight consecutive copies, a prefix sum
 // over the lanes gives each its place in each region, so the lists keep
 // the chunk's order on every run.
 
@@ -49,9 +49,10 @@ struct CullItem {
   extent: vec4<f32>,        // xy: the terrain's size (its space), zw: the second and third levels' errors (m, at a copy's scale of 1)
   bins: vec4<u32>,          // x: the places each region holds, y: the mesh's levels (1 to 3), z: 1 with a card region, w: the sets (1: the main camera's only)
   bands: vec4<u32>,         // x: the first level the main camera's set has a region for, y: how many it has (0: no copy draws its mesh), zw: the second set's
-  source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 shared, 1 initialise, 2 retain)
+  source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain)
   offset: vec4<f32>,        // xyz: where the copies, placed about the terrain, stand in the frame
   root: vec4f,              // fade start, top, sway, recovery
+  sphere: vec4f,            // baked model centre and radius (0 without an impostor)
 };
 
 // scatter_cull.rs ITEM_SLOT: a chunk's row, one per workgroup.
@@ -129,7 +130,6 @@ struct CullRegions {
 fn cull_near(k: u32, d: f32, far: f32) -> f32 {
   if (far <= 0.0) { return 1.0; }
   let approach = 1.0 - smoothstep(0.9 * far, far, d);
-  if (item.source.y == 0u) { return approach; }
   let index = item.source.x + k * 4u + 3u;
   let last = copies[index].z;
   var near = approach;
@@ -190,8 +190,22 @@ fn cull_regions(k: u32) -> CullRegions {
       }
     }
   }
-  let r = item.shape.x * scale + item.shape.y;
-  if (cull_outside(at, r) || cull_occluded(at, r)) { sets.x = 0u; }
+  // The cook encloses the entire tree, not just its trunk. Test this
+  // sphere about the crown rather than a tree-height ball at ground level.
+  var centre = at;
+  let axes = mat3x3f(v0.xyz, up, vec3f(v1.zw, v2.x));
+  // A rotated copy under nonuniform scale can shear. The largest absolute
+  // row sum of A^T A bounds its squared stretch, exact for orthogonal axes.
+  let gram = transpose(axes) * axes;
+  let sums = abs(gram[0]) + abs(gram[1]) + abs(gram[2]);
+  let stretch = sqrt(max(sums.x, max(sums.y, sums.z)));
+  var r = item.shape.x * stretch + item.shape.y;
+  if (item.sphere.w > 0.0) {
+    let shrink = max(size, 1e-4);
+    centre += axes * item.sphere.xyz * shrink;
+    r = item.sphere.w * stretch * shrink + item.shape.y;
+  }
+  if (cull_outside(centre, r) || cull_occluded(centre, r)) { sets.x = 0u; }
   var lean = vec2f(0.0);
   // Cards clamp their scale for invertibility. Leave that tiny tail to
   // the vertex path rather than changing the height tested for trample.
@@ -220,16 +234,15 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   var faded: array<vec2<f32>, CULL_PER_LANE>;
   var looks: array<vec4f, CULL_PER_LANE>;
   var mine: array<vec4<u32>, 2>;
-  for (var j = 0u; j < CULL_PER_LANE; j++) {
-    let k = lane * CULL_PER_LANE + j;
-    kept[j] = vec2<u32>(0u);
-    faded[j] = vec2<f32>(0.0);
-    if (k < n) {
-      let c = cull_regions(k);
-      kept[j] = c.sets;
-      faded[j] = c.fade;
-      looks[j] = vec4f(c.lean, 0.0, 1.0 + c.near);
-    }
+  // Spread sparse buckets across lanes without changing source order.
+  let stride = (n + CULL_LANES - 1u) / CULL_LANES;
+  let start = lane * stride;
+  let length_here = min(start + stride, n) - min(start, n);
+  for (var j = 0u; j < length_here; j++) {
+    let c = cull_regions(start + j);
+    kept[j] = c.sets;
+    faded[j] = c.fade;
+    looks[j] = vec4f(c.lean, 0.0, 1.0 + c.near);
     mine[0] += cull_count(kept[j].x);
     mine[1] += cull_count(kept[j].y);
   }
@@ -253,8 +266,8 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     let levels = item.bands[s * 2u + 1u];
     let regions = levels + item.bins.z;
     var at = lane_counts[lane][s] - mine[s];
-    for (var j = 0u; j < CULL_PER_LANE; j++) {
-      let k = lane * CULL_PER_LANE + j;
+    for (var j = 0u; j < length_here; j++) {
+      let k = start + j;
       let t = faded[j][s];
       // The finer of a crossfade's two levels: its lowest region.
       let finer = firstTrailingBit(kept[j][s]);
@@ -292,7 +305,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
         draws[row + l * 5u + 4u] = 0u;
       }
       // The card's vertices (scatter.rs IMPOSTOR_CARD_VERTICES).
-      draws[row + 15u] = 24u;
+      draws[row + 15u] = 10u;
       draws[row + 16u] = select(0u, total[count], item.bins.z == 1u && s < item.bins.w);
       draws[row + 17u] = 0u;
       draws[row + 18u] = 0u;

@@ -55,6 +55,7 @@ impl ScatterRenderer {
         inst: ScatterInstances,
         mut s: TerrainScatter,
         mesh: usize,
+        writer: Option<usize>,
         mesh_r: f32,
         camera: Vec3,
         reach: f32,
@@ -83,18 +84,26 @@ impl ScatterRenderer {
             transform: turned.to_cols_array().map(f32::to_bits),
             layers: Vec::new(),
             mesh,
+            writer,
         });
         let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
         let mut keys = Vec::new();
-        for (cell, members) in &buckets.chunks {
+        let runs = buckets.chunks.iter().flat_map(|(cell, members)| {
+            members
+                .chunks(crate::scatter_cull::MAX_CHUNK_COPIES as usize)
+                .map(move |run| (cell, run))
+        });
+        for (cell, members) in runs {
             let a = Vec2::new(cell.0 as f32, cell.1 as f32) * INSTANCE_CHUNK;
             let b = a + INSTANCE_CHUNK;
             if (eye.clamp(a, b) - eye).length() > reach {
                 continue;
             }
+            // One cell may contain more than one workgroup's worth of
+            // instances. Its first member uniquely names each immutable run.
             let key = ChunkKey {
                 scatter: shared.clone(),
-                chunk: (cell.0 as u32, cell.1 as u32),
+                chunk: (members[0], 0),
             };
             if let Some(c) = self.chunks.get_mut(&key) {
                 c.used = self.frame;
@@ -102,22 +111,19 @@ impl ScatterRenderer {
                 continue;
             }
             self.built += 1;
-            let placed: Vec<Mat4> = members
-                .iter()
-                .map(|&k| turned * set.instances[k as usize].transform())
-                .collect();
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            for m in &placed {
+            let mut transforms = Vec::with_capacity(members.len());
+            for &k in members {
+                let m = turned * set.instances[k as usize].transform();
                 let p = m.w_axis.truncate();
                 lo = lo.min(p);
                 hi = hi.max(p);
+                transforms.push(crate::instances::gpu_transform(&m));
             }
-            let transforms: Vec<crate::instances::GpuTransform> =
-                placed.iter().map(crate::instances::gpu_transform).collect();
             let contents: &[u8] = bytemuck::cast_slice(&transforms);
             let (buffer, slot) = match &mut self.cull {
                 Some(cull) => {
-                    let slot = cull.alloc(device);
+                    let slot = cull.alloc_instances(device, transforms.len() as u32);
                     let buffer = cull.chunks(slot).clone();
                     crate::traffic::write_buffer(queue, &buffer, slot.offset(), contents);
                     (Some(buffer), Some(slot))
@@ -141,6 +147,7 @@ impl ScatterRenderer {
                     placed: None,
                     center: (lo + hi) * 0.5,
                     radius: (hi - lo).length() * 0.5 + grow,
+                    root_radius: (hi.x - lo.x).hypot(hi.z - lo.z) * 0.5,
                     used: self.frame,
                     under: Some(Vec::new()),
                     reads: (Vec2::ZERO, Vec2::ZERO),

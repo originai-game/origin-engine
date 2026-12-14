@@ -346,6 +346,12 @@ impl ScatterRenderer {
             };
             let mesh_r = radii[slots[si]];
             let mesh_top = tops[slots[si]];
+            let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
+            let impostor = owner
+                .impostor
+                .or(d.impostor)
+                .filter(|i| lod_bias > 0.0 && i.error > 0.0);
+            let writer = impostor.map(|_| si);
             // How far its copies are drawn: where one shrinks to the
             // budget's least size on screen, under its most copies.
             let reach_m =
@@ -353,7 +359,7 @@ impl ScatterRenderer {
             // What places its copies: its chunks' keys, its rules, where
             // they are drawn about (`at`), the frame they are placed in and
             // that frame's extent (a density map's).
-            let (keys, s, at, frame, extent) = if let Some(inst) = d.instances {
+            let (mut keys, s, at, frame, extent) = if let Some(inst) = d.instances {
                 let Some(set) = scene.world.instance_sets.get(inst.set) else {
                     continue;
                 };
@@ -368,6 +374,7 @@ impl ScatterRenderer {
                     inst,
                     s,
                     d.mesh.index(),
+                    writer,
                     mesh_r,
                     camera,
                     reach_m,
@@ -459,6 +466,7 @@ impl ScatterRenderer {
                     transform,
                     layers,
                     mesh: d.mesh.index(),
+                    writer,
                 };
                 let kept = self.shared[si]
                     .as_ref()
@@ -649,6 +657,7 @@ impl ScatterRenderer {
                             }),
                             center,
                             radius,
+                            root_radius: radius,
                             used: self.frame,
                             under: Some(under),
                             reads,
@@ -724,14 +733,9 @@ impl ScatterRenderer {
             // Multi-part children (`d.with.is_some()`) inherit their first part's
             // impostor distance so distant canopies fade out and cull instead of
             // leaking LOD0 into shadow cascades and camera draws.
-            let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
             // Its own, or its first part's, by screen size: where a texel
             // of the card covers the budget's pixels at unit scale. The GPU
             // applies each copy's scale to the same switch in every pass.
-            let impostor = d
-                .impostor
-                .or(owner.impostor)
-                .filter(|i| lod_bias > 0.0 && i.error > 0.0);
             let card_from =
                 impostor.map_or(0.0, |i| i.error * focal * lod_bias / vegetation.lod_pixels);
             if let Some(i) = &impostor {
@@ -789,12 +793,17 @@ impl ScatterRenderer {
             // Its coarser levels, as far as they follow one another: each
             // one's mesh, index count and error.
             let mut lods = [None; crate::scatter_cull::SCATTER_LEVELS - 1];
+            let mut previous = 0.0;
             for (to, l) in lods.iter_mut().zip(d.lods) {
                 let Some((m, error)) = l else { break };
                 let Some((_, _, indices)) = mesh_bounds(m.index()) else {
                     break;
                 };
+                // A copy has one level cut. Finish the first fade before
+                // starting the next, even for nearly equal cooked errors.
+                let error = error.max(previous * (1.0 + crate::scatter_cull::LOD_FADE));
                 *to = Some((m.index(), indices, error));
+                previous = error;
             }
             // A scatter of several levels, of a card or thinned by a map
             // lists its copies for the passes off the camera too — only when
@@ -811,63 +820,73 @@ impl ScatterRenderer {
             let needs_off_camera = cast_shadows || has_other_views;
             let off_camera = needs_off_camera
                 && (lods[0].is_some() || impostor.is_some() || s.density_map.is_some());
-            let culled = keys
-                .iter()
-                .map(|k| {
-                    let c = self.chunks.get(k)?;
-                    let slot = c.slot?;
-                    // Its bounds are about the terrain, as its copies are.
-                    let center = c.center + at;
-                    let bound_r = c.radius + sway;
-                    let in_camera = view.intersects_sphere(center, bound_r);
-                    if !in_camera {
-                        if !off_camera {
-                            return None;
+            let mut culled = Vec::with_capacity(keys.len());
+            let to_terrain = frame.inverse();
+            keys.retain(|k| {
+                let c = &self.chunks[k];
+                let Some(slot) = c.slot else {
+                    culled.push(None);
+                    return true;
+                };
+                // Its bounds are about the terrain, as its copies are.
+                let center = c.center + at;
+                let bound_r = c.radius + sway;
+                let in_camera = view.intersects_sphere(center, bound_r);
+                if !in_camera {
+                    if !off_camera {
+                        // Only plain meshes can draw whole in secondary passes.
+                        if needs_off_camera {
+                            culled.push(None);
                         }
-                        if !has_other_views {
-                            let in_dir = dir_shadow_reach > 0.0
-                                && (center - camera).length()
-                                    <= dir_shadow_reach + bound_r * (1.0 + 2.0 * dir_shadow_throw);
-                            let in_local = local_shadow_lights.iter().any(|&(pos, range)| {
-                                (center - pos).length_squared() <= (range + bound_r).powi(2)
-                            });
-                            if !in_dir && !in_local {
-                                return None;
-                            }
+                        return needs_off_camera;
+                    }
+                    if !has_other_views {
+                        let in_dir = dir_shadow_reach > 0.0
+                            && (center - camera).length()
+                                <= dir_shadow_reach + bound_r * (1.0 + 2.0 * dir_shadow_throw);
+                        let in_local = local_shadow_lights.iter().any(|&(pos, range)| {
+                            (center - pos).length_squared() <= (range + bound_r).powi(2)
+                        });
+                        if !in_dir && !in_local {
+                            // Rejected by both views. Leaving this in the batch
+                            // as unlisted would draw the full LOD0 in shadow.
+                            return false;
                         }
                     }
-                    cull_items.push(crate::scatter_cull::CullItem {
-                        id: d.id,
-                        first_part: d.with.is_none(),
-                        cell: (slots[si], k.chunk),
-                        slot,
-                        to_terrain: frame.inverse(),
-                        offset: at,
-                        extent,
-                        copies: c.placed.as_ref().map_or(c.count, |p| {
-                            p.copies.load(std::sync::atomic::Ordering::Relaxed)
-                        }),
-                        placed: c.placed.is_some(),
-                        index_count,
-                        radius: mesh_r,
-                        moves: sway,
-                        distance: reach_m,
-                        root: [gpu.fade[0], mesh_top, wind_row[2], recovery],
-                        density_map: s.density_map,
-                        levels: lods.map(|l| l.map(|(_, indices, error)| (indices, error))),
-                        card_from,
-                        card: impostor.is_some() && d.with.is_none(),
-                        off_camera,
-                        reach: {
-                            let to = center - camera;
-                            let flat = to.x.hypot(to.z);
-                            (flat - c.radius, flat + c.radius)
-                        },
-                        scale,
-                    });
-                    Some(cull_items.len() - 1)
-                })
-                .collect::<Vec<_>>();
+                }
+                cull_items.push(crate::scatter_cull::CullItem {
+                    id: d.id,
+                    first_part: d.with.is_none(),
+                    cell: (slots[si], k.chunk),
+                    slot,
+                    to_terrain,
+                    offset: at,
+                    extent,
+                    copies: c.placed.as_ref().map_or(c.count, |p| {
+                        p.copies.load(std::sync::atomic::Ordering::Relaxed)
+                    }),
+                    placed: c.placed.is_some(),
+                    index_count,
+                    radius: mesh_r,
+                    sphere: impostor.map_or([0.; 4], |i| i.center.extend(i.radius).to_array()),
+                    moves: sway,
+                    distance: reach_m,
+                    root: [gpu.fade[0], mesh_top, wind_row[2], recovery],
+                    density_map: s.density_map,
+                    levels: lods.map(|l| l.map(|(_, indices, error)| (indices, error))),
+                    card_from,
+                    card: impostor.is_some() && d.with.is_none(),
+                    off_camera,
+                    reach: {
+                        let to = center - camera;
+                        let flat = to.x.hypot(to.z);
+                        (flat - c.root_radius, flat + c.root_radius)
+                    },
+                    scale,
+                });
+                culled.push(Some(cull_items.len() - 1));
+                true
+            });
             planned.push(culled);
             batches.push(ScatterBatch {
                 culled: Vec::new(),
@@ -879,7 +898,10 @@ impl ScatterRenderer {
                 cast_shadows,
                 // Even a windless tree changes silhouette with the camera,
                 // including parts whose card is drawn by the first part.
-                still_shadow: sway == 0.0 && shader.is_none() && impostor.is_none(),
+                still_shadow: sway == 0.0
+                    && shader.is_none()
+                    && impostor.is_none()
+                    && lods[0].is_none(),
                 cascades,
                 opaque_shadow,
                 side,
@@ -1013,6 +1035,7 @@ impl ScatterRenderer {
                     fs: "fs_crowd_card",
                     buffers: CARD_BUFFERS,
                     cull: None,
+                    topology: wgpu::PrimitiveTopology::TriangleList,
                 };
                 let p = self.lit_variants(device, d, pass, self.lit_fx_layout.clone(), None);
                 self.pipelines.insert((None, Side::Double, kind), p);
