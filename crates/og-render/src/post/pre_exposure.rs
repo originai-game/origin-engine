@@ -137,7 +137,13 @@ impl PreExposure {
     /// Writes the pass's uniform for a frame: `exposure` the camera's,
     /// `adapted` whether the frame before left its adapted exposure in the
     /// texture this frame reads.
-    pub fn write(&self, queue: &wgpu::Queue, exposure: crate::Exposure, adapted: bool) {
+    pub fn write(
+        &self,
+        queue: &wgpu::Queue,
+        exposure: crate::Exposure,
+        adapted: bool,
+        background_luma: f32,
+    ) {
         let u = match exposure {
             crate::Exposure::Manual { ev } => Uniform {
                 mode: [
@@ -157,7 +163,7 @@ impl PreExposure {
                 self.manual.set(None);
                 Uniform {
                     mode: [1.0, 0.0, adapted as u32 as f32, 0.0],
-                    meter: [compensation, min_ev, max_ev.max(min_ev), 0.0],
+                    meter: [compensation, min_ev, max_ev.max(min_ev), background_luma],
                 }
             }
         };

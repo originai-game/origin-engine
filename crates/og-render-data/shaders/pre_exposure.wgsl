@@ -16,7 +16,7 @@
 // at may be lit by more than reaches the eye (lamps in a dark hall).
 struct PreExposure {
   mode: vec4<f32>,   // x: 1 under auto exposure, y: the manual EV, z: 1 when `adapted` holds the frame before's, w: under a manual exposure the inverse of the frame before's scale (0: none)
-  meter: vec4<f32>,  // x: the meter's compensation, y: its least EV, z: its most
+  meter: vec4<f32>,  // x: compensation, yz: EV range, w: solid background luminance
 };
 // The frame before's exposures (exposure.wgsl): r adapted, a the inverse
 // of the scale that frame was stored with.
@@ -40,11 +40,19 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   var ev = pre.mode.y;
   var inverse_before = pre.mode.w;
   if (pre.mode.x > 0.5) {
-    let seen = metered_ev(incident_log(incident).x, pre.meter.x, pre.meter.y, pre.meter.z);
+    let samples = incident_log(incident);
+    let seen = metered_ev(samples.x, pre.meter.x, pre.meter.y, pre.meter.z);
     ev = seen - FIRST_ROOM;
+    // An unlit dome can still have a visible clear colour. Its known
+    // contribution bounds the initial gain, otherwise exposure-independent
+    // effects are divided by the gain of a pitch-black room.
+    let background = pre.meter.w * samples.z;
+    if (background > 0.0) {
+      ev = min(ev, metered_ev(log2(background), pre.meter.x, pre.meter.y, pre.meter.z));
+    }
     if (pre.mode.z > 0.5) {
       let before = textureLoad(adapted, vec2<i32>(0), 0);
-      ev = clamp(finite_or(before.r, ev), seen - FIRST_ROOM, seen + FLASH_ROOM);
+      ev = clamp(finite_or(before.r, ev), ev, seen + FLASH_ROOM);
       inverse_before = finite_or(before.a, 0.0);
     }
   }

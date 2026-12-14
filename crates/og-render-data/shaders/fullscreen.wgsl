@@ -105,8 +105,9 @@ fn metered_ev(avg: f32, compensation: f32, lo: f32, hi: f32) -> f32 {
 }
 
 // The parallel incident samples (exposure_incident.wgsl): an 18% card
-// over the surfaces alone and a white frame including its background.
-fn incident_log(grid: texture_2d<f32>) -> vec2<f32> {
+// over the surfaces alone, a white frame including its background, and
+// the fraction of rays that see the background.
+fn incident_log(grid: texture_2d<f32>) -> vec3<f32> {
   let size = vec2<i32>(textureDimensions(grid));
   var white = 0.0;
   var upper = 0.0;
@@ -127,7 +128,8 @@ fn incident_log(grid: texture_2d<f32>) -> vec2<f32> {
   }
   let dome = finite_or(-textureLoad(grid, vec2<i32>(0), 0).r, 1.0);
   let mean = select(dome, exp2(white / max(hits, 1.0)), hits > 0.0);
-  return log2(max(vec2<f32>(0.18 * mean, upper / max(valid, 1.0)), vec2<f32>(1e-12)));
+  let levels = log2(max(vec2<f32>(0.18 * mean, upper / max(valid, 1.0)), vec2<f32>(1e-12)));
+  return vec3<f32>(levels, (valid - hits) / max(valid, 1.0));
 }
 
 // The log2 of the luminance the eye is adapted to under the exposure

@@ -109,6 +109,10 @@ impl Renderer {
         self.post.advance_exposure(
             &self.queue,
             camera.exposure,
+            match scene.lighting.background() {
+                Background::Color(c) => c.dot(LUMA),
+                _ => 0.0,
+            },
             crate::post::incident::weight(scene),
             scene.frame.tick,
             scene.frame.tick_rate,

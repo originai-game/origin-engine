@@ -87,7 +87,7 @@ fn shown(ev: f32, avg: f32) -> f32 {
 fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   let stored = textureLoad(pre_exposure, vec2<i32>(0), 0);
   let pre = finite_or(stored.w, 0.0);
-  let seen = incident_log(incident);
+  let seen = incident_log(incident).xy;
   let own = finite_or(textureLoad(metered, vec2<i32>(0), 0).r - pre, seen.x);
   let avg = mix(own, seen.x, finite_or(incident_share(own, seen), 0.0));
   let goal = finite_or(metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z), pre);

@@ -26,6 +26,7 @@ impl PostPasses {
         &mut self,
         queue: &wgpu::Queue,
         exposure: Exposure,
+        background_luma: f32,
         incident: f32,
         tick: u64,
         tick_rate: f32,
@@ -37,7 +38,9 @@ impl PostPasses {
             .drawn
             .take()
             .is_some_and(|(written, both)| written != slot || both);
-        self.exposure.pre.write(queue, exposure, before);
+        self.exposure
+            .pre
+            .write(queue, exposure, before, background_luma);
         let Exposure::Auto {
             compensation,
             min_ev,
