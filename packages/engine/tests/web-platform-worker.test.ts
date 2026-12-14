@@ -7,7 +7,9 @@ import { PlatformCounter } from "../src/web/settle.ts";
 import { deferredPlatform } from "../shell/platform.ts";
 import { bootWorker } from "../src/web/shell/boot.ts";
 import type { Engine } from "../src/runtime.ts";
+import { rt } from "../src/runtime/state.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
+import { checkTrace } from "../src/trace.ts";
 import { callsOf } from "../src/web/worker/calls.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
 
@@ -43,6 +45,50 @@ test("a scripted frame starts its pipelines with a frame that does not tick, and
   run.engine = null;
   await expect(pending).rejects.toThrow("engine stopped");
   expect(events).toEqual([]);
+});
+
+test("a web trace separates preparation, scripted work and the two waits without adding a GPU fence", async () => {
+  const run = new Run(() => {});
+  const previous = rt.host;
+  let compiling = true;
+  let queued = 2;
+  run.glue = {
+    og_web_pipeline_stats: () => encodeWire({ requested: 3, settled: compiling ? 0 : 3 }),
+    og_web_frame_kind: () => encodeWire({ ok: true }),
+    og_web_frames_in_flight: () => queued--,
+    og_web_frame_skipped: () => 0,
+  } as unknown as Glue;
+  const engine = {
+    frame: (ms: number) => ({ ok: true, tick: ms ? 42 : 41, rendered: true }),
+    takeRoom: () => [], takeShared: () => [],
+  } as unknown as Engine;
+  run.engine = engine;
+  run.relay = () => {};
+  try {
+    rt.host = { abi: {
+      og_engine_trace() {},
+      og_engine_trace_take: () => encodeWire({ now: performance.now(), events: [] }),
+    } } as unknown as NonNullable<typeof rt.host>;
+    run.trace.turn(engine, true);
+    const first = callsOf(run)["frame"]!(engine, [17]);
+    compiling = false;
+    await first;
+    const doc = run.trace.document(engine, {})!;
+    expect(checkTrace(doc).errors).toEqual([]);
+    const events = doc.traceEvents.filter((e) => e.cat === "worker");
+    expect(events.map((e) => [e.ph, e.name])).toEqual([
+      ["b", "wait: pipeline compilation"], ["e", "wait: pipeline compilation"],
+      ["X", "prepare"], ["X", "scripted"],
+      ["b", "wait: frame submission"], ["e", "wait: frame submission"],
+    ]);
+    expect(events[3]!.args).toMatchObject({ tick: 42 });
+    expect(events[0]!.id).toBe(events[1]!.id);
+    expect(events[4]!.id).toBe(events[5]!.id);
+    expect(events[4]!.id).not.toBe(events[0]!.id);
+    expect(queued).toBe(0);
+  } finally {
+    rt.host = previous;
+  }
 });
 
 function frameBytes(payload: Uint8Array): Uint8Array {
