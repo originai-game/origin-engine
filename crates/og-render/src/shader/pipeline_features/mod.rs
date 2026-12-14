@@ -45,8 +45,12 @@
 //! ([`Renderer::warm`](crate::Renderer::warm)), as the variant a feature
 //! that turns on draws with meanwhile. Native scripted frames wait for the
 //! variant made for exactly their features, as they wait for every other
-//! pipeline they draw with. Diagnostic views wait for the full variant: a
-//! beauty-only variant must never silently replace the requested
+//! pipeline they draw with. Before any pass, a frame asks each pipeline
+//! drawn the frame before for its variant of the frame's features
+//! ([`Variants::start_drawn`]): a feature that turns on compiles every
+//! material's variant side by side on the compile workers, not one after
+//! another as each pass first waits for its own. Diagnostic views wait for
+//! the full variant: a beauty-only variant must never silently replace the requested
 //! diagnostic or omit its inputs. A capture (`Renderer::render_capture`)
 //! draws with the full variants, waiting for them: its bytes are a function
 //! of the world and the presentation state, never of

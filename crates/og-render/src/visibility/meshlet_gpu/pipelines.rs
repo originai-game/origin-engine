@@ -19,6 +19,13 @@ impl MeshletGpu {
         self.vis_buffer.settle();
     }
 
+    /// [`Variants::start_drawn`] for each lit pipeline.
+    pub(crate) fn start_drawn(&self, features: Features) {
+        for v in self.lit.values() {
+            v.start_drawn(features);
+        }
+    }
+
     pub(crate) fn compiling(&self, features: Features) -> bool {
         self.lit.values().any(|v| v.compiling(features))
             || self.vis_buffer.compiling(features)
@@ -77,64 +84,14 @@ impl MeshletGpu {
                 .ensure_pipelines(device, layouts, module, soft, prepass, samples, features);
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
-        let declared = module.declared & !Features::EFFECTS;
-        for d in self.frame.iter().filter(|d| d.lit) {
+        for i in 0..self.frame.len() {
+            let d = &self.frame[i];
+            if !d.lit {
+                continue;
+            }
             let b = &batches[d.batch as usize];
             let lit_key = (b.faces, b.effects, b.lit_discard(samples));
-            if !self.lit.contains_key(&lit_key) {
-                let pl = layout
-                    .get_or_insert_with(|| {
-                        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                            label: Some("pbr meshlet"),
-                            bind_group_layouts: &[
-                                Some(layouts[0]),
-                                Some(layouts[1]),
-                                Some(layouts[2]),
-                                Some(&self.draw_layout),
-                            ],
-                            immediate_size: 0,
-                        })
-                    })
-                    .clone();
-                let (faces, effects, dissolve) = lit_key;
-                let dev = device.clone();
-                let module = module.clone();
-                let v = Variants::new(declared, move |f: Features| {
-                    let dev = dev.clone();
-                    let pl = pl.clone();
-                    let module = module.clone();
-                    Deferred::anywhere(move || {
-                        let mut constants = f.constants(declared);
-                        constants.push(("EFFECTS", effects as u32 as f64));
-                        constants.push(("DISCARD", dissolve as u32 as f64));
-                        crate::hdr_pipeline_facing(
-                            &dev,
-                            &constants,
-                            faces.front(),
-                            crate::HdrPipeline {
-                                alpha_to_coverage: dissolve,
-                                label: if dissolve {
-                                    "pbr meshlet cutout"
-                                } else {
-                                    "pbr meshlet opaque"
-                                },
-                                layout: &pl,
-                                module: module.get(),
-                                vs: "vs_meshlet",
-                                fs: "fs",
-                                buffers: &[],
-                                cull: faces.cull(),
-                                depth_write: true,
-                                depth_compare: crate::LIT_DEPTH_COMPARE,
-                                blend: None,
-                                samples,
-                            },
-                        )
-                    })
-                });
-                v.start(features);
-                self.lit.insert(lit_key, v);
-            }
+            self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
             let prepass_key = (b.faces, b.lit_discard(1));
             if prepass && !self.prepass.contains_key(&prepass_key) {
                 let pl = layout
@@ -153,7 +110,7 @@ impl MeshletGpu {
                     .clone();
                 let (faces, dissolve) = prepass_key;
                 let dev = device.clone();
-                let module = module.clone();
+                let module = self.lit_module.as_ref().expect("made above").1.clone();
                 let p = Deferred::anywhere(move || {
                     crate::prepass_pipeline(
                         &dev,
@@ -170,6 +127,105 @@ impl MeshletGpu {
                 p.start();
                 self.prepass.insert((faces, dissolve), p);
             }
+        }
+    }
+
+    /// The lit pipeline of a clustered batch's `(faces, effects, discard)`,
+    /// made when none is, asked for at the frame's features.
+    fn ensure_lit(
+        &mut self,
+        device: &wgpu::Device,
+        layouts: [&wgpu::BindGroupLayout; 3],
+        layout: &mut Option<wgpu::PipelineLayout>,
+        lit_key: (Faces, bool, bool),
+        samples: u32,
+        features: Features,
+    ) {
+        if self.lit.contains_key(&lit_key) {
+            return;
+        }
+        let module = &self
+            .lit_module
+            .as_ref()
+            .expect("made with the frame's pipelines")
+            .1;
+        let declared = module.declared & !Features::EFFECTS;
+        let pl = layout
+            .get_or_insert_with(|| {
+                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("pbr meshlet"),
+                    bind_group_layouts: &[
+                        Some(layouts[0]),
+                        Some(layouts[1]),
+                        Some(layouts[2]),
+                        Some(&self.draw_layout),
+                    ],
+                    immediate_size: 0,
+                })
+            })
+            .clone();
+        let (faces, effects, dissolve) = lit_key;
+        let dev = device.clone();
+        let module = module.clone();
+        let v = Variants::new(declared, move |f: Features| {
+            let dev = dev.clone();
+            let pl = pl.clone();
+            let module = module.clone();
+            Deferred::anywhere(move || {
+                let mut constants = f.constants(declared);
+                constants.push(("EFFECTS", effects as u32 as f64));
+                constants.push(("DISCARD", dissolve as u32 as f64));
+                crate::hdr_pipeline_facing(
+                    &dev,
+                    &constants,
+                    faces.front(),
+                    crate::HdrPipeline {
+                        alpha_to_coverage: dissolve,
+                        label: if dissolve {
+                            "pbr meshlet cutout"
+                        } else {
+                            "pbr meshlet opaque"
+                        },
+                        layout: &pl,
+                        module: module.get(),
+                        vs: "vs_meshlet",
+                        fs: "fs",
+                        buffers: &[],
+                        cull: faces.cull(),
+                        depth_write: true,
+                        depth_compare: crate::LIT_DEPTH_COMPARE,
+                        blend: None,
+                        samples,
+                    },
+                )
+            })
+        });
+        v.start(features);
+        self.lit.insert(lit_key, v);
+    }
+
+    /// With the effect shader turned on for every batch (decals, screen
+    /// AO), the lit pipelines with it of the clustered batches drawn last
+    /// frame without it, asked for before a pass waits for one: made only
+    /// when the frame's clustered draws are planned (`encode_gpu_cull`),
+    /// they would compile after the other pipelines a frame waits for.
+    pub(crate) fn start_effects(
+        &mut self,
+        device: &wgpu::Device,
+        layouts: [&wgpu::BindGroupLayout; 3],
+        samples: u32,
+        features: Features,
+    ) {
+        if self.lit_module.is_none() {
+            return;
+        }
+        let drawn: Vec<_> = (self.lit.iter())
+            .filter(|((_, effects, _), v)| !effects && v.drawn())
+            .map(|(&(faces, _, discard), _)| (faces, true, discard))
+            .collect();
+        let mut layout = None;
+        for lit_key in drawn {
+            self.ensure_lit(device, layouts, &mut layout, lit_key, samples, features);
         }
     }
 

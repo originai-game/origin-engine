@@ -384,7 +384,9 @@ impl BindlessTable {
                 continue;
             }
             let key = (b.faces, b.effects);
-            if self.pipelines.contains_key(&key) {
+            if let Some(v) = self.pipelines.get(&key) {
+                // Its variant of this frame's features, before a pass waits for it.
+                v.start(features);
                 continue;
             }
             let (faces, effects) = key;

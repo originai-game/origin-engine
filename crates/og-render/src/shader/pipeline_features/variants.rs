@@ -276,12 +276,30 @@ impl<C: Cell> Variants<C> {
             self.full_for(wanted).start_at(Priority::Frame);
         } else if let Some(lean) = self.exact(wanted) {
             lean.cell.start_at(Priority::Frame);
-        } else if self.cover(wanted).is_some() {
+        } else if !crate::deferred::waits() && self.cover(wanted).is_some() {
             // Already covered by a ready variant (e.g. warmed full variant from
-            // `og.render.compile`); `get()` draws with it without hitching.
+            // `og.render.compile`); a display frame's `get()` draws with it
+            // without hitching. A frame that waits waits for its own.
         } else if self.insert_lean(wanted, Priority::Frame).is_none() {
             self.full_for(wanted).start_at(Priority::Frame);
         }
+    }
+
+    /// [`Variants::start`] for a pipeline a frame drew with last frame (a
+    /// lean variant of it was drawn), before a pass asks for it: when a
+    /// feature turns on, the variants of every pipeline drawn then compile
+    /// side by side on the compile workers, where the passes asking one at
+    /// a time made a frame that waits compile them one after another.
+    pub(crate) fn start_drawn(&self, features: Features) {
+        if self.drawn() {
+            self.start(features);
+        }
+    }
+
+    /// Whether a frame drew with a lean variant of it last frame or this one.
+    pub(crate) fn drawn(&self) -> bool {
+        let since = now().saturating_sub(1);
+        (self.buckets.iter().flat_map(FilterBucket::leans)).any(|l| l.used.get() >= since)
     }
 
     /// What a frame with `features` draws with (see the module's

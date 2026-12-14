@@ -63,6 +63,8 @@ impl Renderer {
             .chain(self.oit.pipelines.values_mut())
         {
             v.settle();
+            // Before a pass waits for one (variants.rs `start_drawn`).
+            v.start_drawn(self.frame_features);
         }
         if let Some(bt) = &mut self.lit.bindless {
             bt.settle();
@@ -70,6 +72,21 @@ impl Renderer {
         self.lights.lightmaps.settle();
         if let Some(m) = &mut self.visibility.meshlet {
             m.settle();
+            m.start_drawn(self.frame_features);
+            if self.lit.plain_effects {
+                m.start_effects(
+                    &self.device,
+                    [&self.frame_layout, &self.material_layout, &self.fx_layout],
+                    self.samples,
+                    self.frame_features,
+                );
+            }
+        }
+        // The decal atlas's copies, made on this thread with the first
+        // decal: here, while the compile workers make the pipelines asked
+        // for above, not after a pass has waited for them.
+        if decals && self.lights.decal_copies.is_none() {
+            self.lights.decal_copies = Some(crate::decal_atlas::DecalCopies::new(&self.device));
         }
         // The pipelines made at once when a frame first needs them (the
         // meshlet, bindless, lightmapped and transmission volume ones) take
