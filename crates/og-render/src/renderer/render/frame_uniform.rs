@@ -218,7 +218,7 @@ impl Renderer {
                 [0.0; 4]
             },
             shore_mask: water::shore_wet_mask(scene_water),
-            texture_lod: [1.0, 0.0, 0.0, 0.0],
+            texture_lod: [1.0, 0.0, self.samples as f32, 0.0],
             aerial: crate::aerial::frame_row(crate::aerial::wanted(scene), &scene.frame.quality),
             vol_light: match self.volumetric.light_reach() {
                 Some(reach) if volumetric_froxels => [
@@ -353,9 +353,11 @@ impl Renderer {
         // The main camera's own copy reads its material maps for the output
         // it resolves into; every other copy (the live sky's, the probe
         // faces', the planar reflections', the views') at its own size.
+        let mut lod = texture_lod((self.width, self.height), self.history_size(), taa);
+        lod[2] = self.samples as f32;
         let main = frame::FrameUniform {
             sightlines: scene.frame.sightlines,
-            texture_lod: texture_lod((self.width, self.height), self.history_size(), taa),
+            texture_lod: lod,
             aerial: [
                 if aerial_volume {
                     2.0

@@ -168,7 +168,6 @@ fn scatter_normal_map(n_geo: vec3<f32>, uv: vec2<f32>, dpx: vec3<f32>, dpy: vec3
 @fragment
 fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let h = scatter_hook(in, front);
-  let mode = u32(material.flags.w);
   let base = scatter_alpha(h, in.season, texture_lod_bias());
   let dpx = dpdxFine(in.world);
   let dpy = dpdyFine(in.world);
@@ -178,8 +177,8 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let duy = dpdyFine(in.uv);
   // Alpha to coverage (mode 16, an alpha-tested material, as pbr_fs.wgsl): alpha past the cut-off over one pixel's change
   // of it is the share of the MSAA samples covered (three.js' alphaToCoverage on grass and foliage cards).
-  let a2c = (mode & 16u) != 0u && material.emissive.w >= 0.0;
-  let coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
+  let a2c = uses_coverage(frame.texture_lod.z);
+  let coverage = cutout_coverage(base.a, fwidthFine(base.a), frame.texture_lod.z);
   // One discard for the cut-off and the fade (Metal ignored a second one).
   if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
@@ -254,6 +253,9 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   let weathered = weather_surface_at(decaled.s, decaled.n, n_geo, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
   s = weathered.s;
   n = weathered.n;
+  if (leaf_cutout()) {
+    s.roughness = specular_aa(s.roughness, dpdxFine(n_geo), dpdyFine(n_geo));
+  }
   let styled = (mode & 8u) == 0u;
   var made = StyledSurface(s, n, 0.0, vec3<f32>(1.0));
   if (styled) {
@@ -352,7 +354,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
     reflectivity = reflectivity_bits(roughness, g.s.metallic);
     o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
   }
-  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
+  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity), 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round
   // the copy, never between its leaves; an unstyled material's (mode bit
   // 8) keeps its width at any distance.

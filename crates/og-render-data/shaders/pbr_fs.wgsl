@@ -292,12 +292,12 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   if (DISCARD && EFFECTS) { dissolve = dissolve_at(uv, in.local_pos); }
   // Alpha to coverage (mode 16, an alpha-tested material): alpha past the cut-off over one pixel's change of it is the
   // share of samples covered (three.js's ALPHA_TO_COVERAGE alpha test); it is cut only where nothing is covered.
-  let a2c = DISCARD && (mode & 16u) != 0u && material.emissive.w >= 0.0;
+  let a2c = DISCARD && uses_coverage(frame.texture_lod.z);
   var coverage = 1.0;
   if (DISCARD) {
     if (!ANALYTIC) {
 //#if !BINDLESS
-      coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
+      coverage = cutout_coverage(base.a, fwidthFine(base.a), frame.texture_lod.z);
 //#else
 //#hook bindless_a2c_fallback
 //#endif

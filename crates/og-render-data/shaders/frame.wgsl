@@ -129,7 +129,7 @@ struct Frame {
   // wet height each reaches (0 inland of the sea-connected water).
   shore_mask: array<vec4<u32>, 128>,
   // The material maps' level of detail (texture_grad_scale below): x the scale on their sampling gradients, y its
-  // log2; 1 and 0 but in the main camera's own copy under a temporal upscale (frame_uniform.rs texture_lod).
+  // log2; 1 and 0 but in the main camera's own copy under a temporal upscale. z the colour sample count.
   texture_lod: vec4<f32>,
   // The physical sky's air between the eye and the scene (aerial.wgsl): x 0 none, 1 every surface takes it itself,
   // 2 the air's volume pass takes it for the opaque surfaces (aerial.rs); y the most samples a surface's own march takes;

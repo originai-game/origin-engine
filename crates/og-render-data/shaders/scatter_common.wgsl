@@ -85,7 +85,7 @@ const SCATTER_RIGID = ScatterFoliage(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(0.
 fn scatter_alpha(h: Hook, season: vec4f, bias: f32) -> vec4f {
   var texel = vec4f(1.0);
   if ((u32(material.flags.w) & 64u) != 0u) {
-    texel = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, h.uv), bias);
+    texel = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, h.uv), select(bias, 0.0, leaf_cutout()));
   }
   return surface_color(h, shader_params(), season_mix(material.base_color * h.color, season) * texel);
 }

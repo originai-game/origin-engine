@@ -201,7 +201,9 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   // linear AO for diffuse irradiance in surface_sum.
   let n_dot_v = clamp(dot(facet, at.v), 1e-4, 1.0);
   let spec_ao = specular_occlusion(n_dot_v, g.occlusion.ambient, s.roughness);
-  o.specular *= spec_ao / max(g.occlusion.ambient, 1e-4);
+  // A bent leaf normal crossing the eye horizon must fade the reflected
+  // sky just as it fades a direct highlight. Transmission stays intact.
+  o.specular *= foliage_highlight(s.translucency, n_dot_v) * spec_ao / max(g.occlusion.ambient, 1e-4);
   o.occlusion = g.occlusion;
   o.gi = g.gi;
   return o;

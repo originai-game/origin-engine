@@ -136,7 +136,7 @@ pub(crate) struct FrameUniform {
     pub shore_mask: [[u32; 4]; 128],
     /// The material maps' level of detail (frame.wgsl `texture_grad_scale`,
     /// `texture_lod_bias`): x the scale on their sampling gradients, y its
-    /// log2, the level bias of the samples that take none; zw unused. 1 and
+    /// log2, z the colour sample count, w unused. xy are 1 and
     /// 0 but in the main camera's own copy under a temporal upscale
     /// (frame_uniform.rs `texture_lod`).
     pub texture_lod: [f32; 4],

@@ -452,7 +452,8 @@ fn paint_detail(px: vec2<i32>) -> f32 {
   if (st.paint2.z < 0.5 || st.paint2.x <= 0.0) { return 0.0; }
   let size = vec2<i32>(textureDimensions(pre_depth));
   let g = textureLoad(pre_depth, prepass_px(px, size), 0).g;
-  let byte = u32(floor(g / 65536.0));
+  // Sign-extend a leaf's negative packed value before taking the byte.
+  let byte = bitcast<u32>(i32(floor(g / 65536.0)));
   let material = f32(byte & 127u) / 127.0;
   let character = select(0.0, st.paint2.y, (byte & 128u) != 0u);
   return clamp(max(material, character) * st.paint2.x, 0.0, 1.0);

@@ -215,7 +215,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     off = (s - (vec2<f32>(at) + 0.5 - jitter)) * out_size * inv_size;
   }
   let cur4 = textureLoad(current, at, 0);
-  let cur = cur4.rgb;
+  var cur = cur4.rgb;
   let center_depth = textureSampleLevel(depth, depth_sampler, (vec2<f32>(at) + 0.5) * inv_size, 0.0).r;
 
   // Single 3x3 sweep computes:
@@ -235,6 +235,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   var closest_depth = center_depth;
   var spatial = vec4<f32>(0.0);
   var spatial_w = 0.0;
+  var footprint = vec4f(0.0);
   var nearer = vec4f(0.0);
   let bh_center = s + jitter;
   for (var y = -1; y <= 1; y++) {
@@ -263,7 +264,9 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       if (!upscale && !smaa && d > center_depth && surface_w == 0.0) {
         nearer += vec4f(c, 1.0);
       }
-      let bw = blackman_harris(dot(delta, delta)) * select(surface_w, 1.0, x == 0 && y == 0);
+      let w = blackman_harris(dot(delta, delta));
+      footprint += vec4f(c, 1.0) * w;
+      let bw = w * select(surface_w, 1.0, x == 0 && y == 0);
       spatial += t * bw;
       spatial_w += bw;
     }
@@ -272,7 +275,18 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // resolution. Reconstruct the pixel from its own depth layer there too;
   // otherwise gaps between moving leaves flash their raw background.
   // SMAA's input already went through its spatial pass.
-  let fallback = select(cur4, spatial / max(spatial_w, 1e-5), !smaa && spatial_w > 0.0);
+  var fallback = select(cur4, spatial / max(spatial_w, 1e-5), !smaa && spatial_w > 0.0);
+
+  // A jitter sample sees either a needle or the sky through it. Where
+  // both share the footprint, reconstruct coverage across layers on a
+  // history miss. Retain half the raw sample for temporal supersampling
+  // when history survives. Never mix different tonemap layers or SMAA frames.
+  let leaf_edge = !smaa && taa.still.y > 0.5 && a_lo == a_hi && footprint.w > spatial_w &&
+    textureLoad(view_depth_tex, motion_at, 0).g < 0.0 && prepass_matches_hw(motion_at, closest_depth);
+  if (leaf_edge) {
+    fallback = vec4f(untonemap_ycocg(footprint.xyz / footprint.w), cur4.a);
+    cur = mix(cur, fallback.rgb, 0.5);
+  }
 
   // Motion: camera reprojection through depth, or prepass velocity where the
   // prepass surface matches the final hardware depth (rejecting the velocity
@@ -320,7 +334,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     // A straight edge can occupy at most half the neighbours. Beyond
     // that, ease into this frame's coverage estimate for a narrow gap.
     // Keep different tonemap layers separate and bound HDR outliers.
-    if (nearer.w > 4.0 && a_lo == a_hi) {
+    if (!leaf_edge && nearer.w > 4.0 && a_lo == a_hi) {
       let coverage = smoothstep(4.0, 7.0, nearer.w) * (nearer.w / 9.0);
       let mixed = mix(tonemap_ycocg(fallback.rgb), nearer.xyz / nearer.w, coverage);
       return vec4f(untonemap_ycocg(mixed), fallback.a);

@@ -50,6 +50,36 @@ fn material_face(front: f32) -> f32 {
   return select(front, 1.0, (u32(material.flags.w) & 32u) != 0u);
 }
 
+fn leaf_cutout() -> bool {
+  return material.coat.z > 0.0 && material.emissive.w >= 0.0 && (u32(material.flags.w) & 4u) == 0u;
+}
+
+// Imported masked leaves opt in only with real multisampling. At one
+// sample keep the prepass cutoff, including for equal-depth shading.
+fn uses_coverage(samples: f32) -> bool {
+  return material.emissive.w >= 0.0 && ((u32(material.flags.w) & 16u) != 0u || (samples > 1.0 && leaf_cutout()));
+}
+
+// The cook raises the last covered texel to eight alpha bytes over the
+// cutoff (texture.rs COVERAGE_MARGIN). Keep that texel fully covered:
+// a pixel-wide ramp here punched sky through overlapping needle cards
+// because hardware A2C selects the same samples on every layer.
+fn cutout_coverage(alpha: f32, slope: f32, samples: f32) -> f32 {
+  let cut = material.emissive.w;
+  var width = max(slope, 1e-4);
+  if (samples > 1.0 && leaf_cutout()) {
+    width = max(1e-4, 2.0 * min(8.0 / 255.0, min(cut, 1.0 - cut)));
+  }
+  return clamp((alpha - cut) / width + 0.5, 0.0, 1.0);
+}
+
+// A leaf can share a pixel with several other depth layers. Mark it for
+// TAA without spending another attachment: subtracting 2^24 preserves
+// all 24 integer bits (SSR reads modulo 65536, paint reads the next byte).
+fn prepass_material(packed: f32) -> f32 {
+  return select(packed, packed - 16777216.0, leaf_cutout());
+}
+
 // The texture slots' uv transforms (KHR_texture_transform, three.js
 // Texture.offset/repeat/rotation): StandardMaterial::uv_transforms' order.
 const UV_MAP: u32 = 0u;

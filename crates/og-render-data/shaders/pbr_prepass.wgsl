@@ -174,7 +174,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   // (stylise.wgsl paint_detail): the material's paintDetail in 7 bits, bit 7
   // a skinned instance (a character). At most 2^24, exact in an f32.
   let detail = u32(round(clamp(material.uv[3].z, 0.0, 1.0) * 127.0)) | (((in.object >> 8u) & 1u) << 7u);
-  o.depth = vec4<f32>(dot(in.world_pos - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity + 65536.0 * f32(detail), 0.0, 1.0);
+  o.depth = vec4<f32>(dot(in.world_pos - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity + 65536.0 * f32(detail)), 0.0, 1.0);
   // The material style's outline distance (style_line_width), never for
   // an unstyled material: mode bit 8.
   var width = material.outline.w;

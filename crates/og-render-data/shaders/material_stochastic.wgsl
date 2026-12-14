@@ -88,8 +88,10 @@ fn sample_normal_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> 
 //#endif
 
 fn base_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  let gx = dx * texture_grad_scale();
-  let gy = dy * texture_grad_scale();
+  // A cutout decides visibility at scene resolution, before TAAU.
+  let scale = select(texture_grad_scale(), 1.0, leaf_cutout());
+  let gx = dx * scale;
+  let gy = dy * scale;
   let ordinary = sample_base_grad(at, gx, gy);
   let amount = stochastic_amount(textureDimensions(base_color_tex), gx, gy);
   if (amount <= 0.0) { return ordinary; }
