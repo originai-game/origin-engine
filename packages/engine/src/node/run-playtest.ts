@@ -336,13 +336,15 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
       return refuse();
     }
     const relayPort = relay.value;
+    // Only isolate budget measurements. Functional rooms can overlap frames.
+    const roomEnv = desc.budget ? { ...env, OG_ROOM_GPU_LOCK: join(out, ".room-gpu.lock") } : env;
     playRoom = async (roomName, scripts, dirOf, at, what) => {
       const url = `ws://127.0.0.1:${relayPort}/${roomName}`;
       const results = await Promise.all(
         Array.from({ length: players }, async (_, i) => {
           const dir = dirOf(i);
           mkdirSync(dir, { recursive: true });
-          const p = Bun.spawn(command(scripts(i), dir, at, { url, ticks: room.ticks, place: i }), { env, stdout: "pipe", stderr: "pipe" });
+          const p = Bun.spawn(command(scripts(i), dir, at, { url, ticks: room.ticks, place: i }), { env: roomEnv, stdout: "pipe", stderr: "pipe" });
           const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
           return summarise(code, stdout, stderr, `${what} (peer ${i})`);
         }),

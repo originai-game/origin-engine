@@ -401,8 +401,12 @@ thread_local! {
 /// A Result of null; refused for an engine without og_node_attach_offscreen.
 #[napi(js_name = "og_node_wait_gpu")]
 pub fn og_node_wait_gpu(engine: u32) -> Buffer {
+    og_api::wire::encode_result(wait_gpu(engine)).into()
+}
+
+fn wait_gpu(engine: u32) -> Result<(), String> {
     let device = DEVICES.with(|d| d.borrow().get(&engine).cloned());
-    let answer = match device {
+    match device {
         None => Err(format!(
             "engine {engine} has no offscreen renderer; call og_node_attach_offscreen first"
         )),
@@ -410,8 +414,28 @@ pub fn og_node_wait_gpu(engine: u32) -> Buffer {
             .poll(og_render::wgpu::PollType::wait_indefinitely())
             .map(|_| ())
             .map_err(|e| e.to_string()),
-    };
-    og_api::wire::encode_result(answer).into()
+    }
+}
+
+/// Local room peers share an adapter. A timestamp pair includes time the driver
+/// gave another process, so take turns outside the frame's CPU clock and drain
+/// the submission before letting the next peer start. Closing releases the lock.
+#[napi(js_name = "og_node_room_frame")]
+pub fn og_node_room_frame<'a>(
+    engine: u32,
+    path: String,
+    frame: napi::bindgen_prelude::Function<'a, ()>,
+) -> napi::Result<napi::Unknown<'a>> {
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    file.lock()?;
+    let answer = frame.call(())?;
+    wait_gpu(engine).map_err(napi::Error::from_reason)?;
+    Ok(answer)
 }
 
 /// The kind of frame the host steps from now on (og-runtime's

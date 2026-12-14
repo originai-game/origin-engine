@@ -28,6 +28,8 @@ export interface NativeExtras {
   og_node_attach_offscreen(engine: number, width: number, height: number): Uint8Array;
   /** Waits for the offscreen renderer's GPU work (frame-time benches). */
   og_node_wait_gpu(engine: number): Uint8Array;
+  /** Runs a local room frame with exclusive use of the peers' GPU. */
+  og_node_room_frame<T>(engine: number, path: string, frame: () => T): T;
   /**
    * The kind of frame the host steps (og-runtime's FrameKind): "scripted" for `og run` without --realtime (drawn at the
    * configured quality, no sample of automatic quality, never waiting), "recorded" for `og render` (every frame is

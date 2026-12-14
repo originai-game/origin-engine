@@ -791,6 +791,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       // responding to this line must not lose its first change.
       if (listening !== undefined && !control.onRendered) process.stdout.write(`probe: ws://127.0.0.1:${listening}/probe\n`);
       if (control.onRendered && tier === "none") fail(adapterError ?? "preview requires a renderer");
+      const roomGpu = room && tier !== "none" ? hostProcess.env.OG_ROOM_GPU_LOCK : undefined;
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
       // Waits until `deadline` (performance.now() time) and lands on it without burning a full frame in a spin loop.
       // Sleeps while more than 1.5 ms remain (yielding to watchers and sockets) and caps the final alignment spin to <= 1.5 ms.
@@ -904,7 +905,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (room !== undefined) extras.og_node_room_pump(engine.id);
         // Without --shared the pump answers a join `unavailable`.
         extras.og_node_shared_pump(engine.id);
-        const answer = engine.frame(elapsed);
+        const answer = roomGpu ? extras.og_node_room_frame(engine.id, roomGpu, () => engine.frame(elapsed)) : engine.frame(elapsed);
         if (room !== undefined) extras.og_node_room_pump(engine.id);
         extras.og_node_shared_pump(engine.id);
         if (!answer.ok) {
@@ -1171,8 +1172,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       );
       if (expectations.results.length > 0)
         process.stdout.write(`expectations: ${expectations.passed} passed, ${expectations.failed} failed, ${expectations.unchecked} unchecked\n`);
-      for (const v of assertions.violations as Array<{ name: string; tick: number; entity?: string | null; value: unknown; message: string }>)
-        process.stdout.write(`assertion failed at tick ${v.tick}: ${v.name}${v.entity ? ` on ${v.entity}` : ""}: ${v.message} (${JSON.stringify(v.value)})\n`);
+      for (const v of assertions.violations as Array<{ name: string; tick: number; entity?: string | null; value: unknown; details: unknown; message: string }>)
+        process.stdout.write(`assertion failed at tick ${v.tick}: ${v.name}${v.entity ? ` on ${v.entity}` : ""}: ${v.message} (${JSON.stringify(v.value ?? v.details)})\n`);
       for (const u of assertions.uncovered as Array<{ kind: string; name: string; key?: string }>)
         process.stdout.write(`never fired: ${u.kind} ${u.name}${u.key !== undefined ? ` [${u.key}]` : ""}\n`);
     }
