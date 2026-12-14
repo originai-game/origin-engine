@@ -32,7 +32,7 @@ export interface PublishSettings {
    */
   readonly telemetry: "on" | "off";
   /**
-   * `auto` (default) selects `sync` on Apple GPUs and `async` elsewhere.
+   * `auto` (default) selects `async` on all GPUs.
    * `sync` creates pipelines on demand. `async` queues small batches paced by
    * the GPU queue, skipping pending draws until their pipelines are available.
    * `prewarm` batches only speculative work behind the play gate.

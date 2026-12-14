@@ -2,7 +2,7 @@ import { afterEach, expect, jest, test } from "bun:test";
 import type { Engine } from "../src/runtime.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
 import { callsOf } from "../src/web/worker/calls.ts";
-import { currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
+import { choose, currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
 import { Gate } from "../src/web/worker/gate.ts";
 import { ProbeRequests } from "../src/web/worker/state.ts";
@@ -28,6 +28,12 @@ function device() {
 afterEach(() => {
   stopDevice();
   jest.useRealTimers();
+});
+
+test("Apple GPUs use the bounded compiler by default and respect explicit pipeline modes", () => {
+  const apple = { vendor: "apple", architecture: "apple" };
+  expect(choose(undefined, apple).mode).toBe("async");
+  for (const mode of ["sync", "prewarm", "async"] as const) expect(choose(mode, apple).mode).toBe(mode);
 });
 
 test("three compiles at once; rejection and a synchronous throw each release one FIFO slot", async () => {

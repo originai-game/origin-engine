@@ -8,13 +8,13 @@
 // For the runner archetype's dev build (every member) and publish build (the
 // player members), each cross-origin isolated (the request ring) and not
 // (postMessage), and each built twice, with the frame pipelines' mode picked
-// at the adapter (`auto`, the default: sync on Apple GPUs, async otherwise) and with
+// at the adapter (`auto`, the default: async on every GPU) and with
 // `publish { pipelines async }`, and the publish build again with `publish { pipelines sync }` and
 // `publish { pipelines prewarm }`, it asserts: the unsolicited hello; hello, tick, state,
 // entities, entity, capture (full and fitted) and record answers in the
 // contract's shapes; the clock held behind the play gate and released by a
 // real tap; the render pipelines made the way the build asked, the mode and why
-// on the probe's boot (auto's pick the one the adapter's vendor calls for; none through
+// on the probe's boot (auto uses the bounded queue; none through
 // the deferred queue with sync, the frame's through it with async,
 // only the warm-up behind the gate's with prewarm);
 // real keyboard input reaching the engine; dev-only pause, advance,
@@ -177,10 +177,8 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
     // The counters distinguish deferred requests from immediate creation.
     const pl = await page.evalChild<{ async: number; sync: number; waited: number; asks: number; bypassed?: string; mode?: string; reason?: string } | null>("localhost", "__runtime_probe__.boot?.pipelines ?? null");
     check(!!pl, `${label}: the probe's boot counts the render pipelines`, pl);
-    // Auto (the default) keeps Apple GPUs synchronous and compiles asynchronously on every other GPU.
-    const vendor = await page.evalChild<string>("localhost", "navigator.gpu.requestAdapter().then((a) => a?.info?.vendor ?? '')");
-    const ran = pipelines === "auto" ? (vendor.toLowerCase() === "apple" ? "sync" : "async") : pipelines;
-    check(!!pl && pl.mode === ran && (pipelines === "auto" ? /^auto: /.test(pl.reason ?? "") : pl.reason === `publish { pipelines ${pipelines} }`), `${label}: the probe's boot says the pipelines run ${ran} and why`, { vendor, pl });
+    const ran = pipelines === "auto" ? "async" : pipelines;
+    check(!!pl && pl.mode === ran && (pipelines === "auto" ? /^auto: /.test(pl.reason ?? "") : pl.reason === `publish { pipelines ${pipelines} }`), `${label}: the probe's boot says the pipelines run ${ran} and why`, { pl });
     if (ran === "async") check(!!pl && pl.asks > 0 && pl.async > 0 && !pl.bypassed, `${label}: the frame pipelines use the deferred queue`, pl);
     else if (ran === "prewarm") {
       // The first frame made its pipelines at once; the warm-up behind the gate then asks for the rest

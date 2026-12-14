@@ -205,29 +205,15 @@ export interface PipelineChoice {
   reason: string;
 }
 
-/** The adapter's vendors whose GPUs are mobile ones (GPUAdapterInfo.vendor: PowerVR, Mali, Adreno). */
-const MOBILE_VENDORS = ["img-tec", "arm", "qualcomm"];
-/** The same GPUs named by GPUAdapterInfo.architecture, for a browser that reports it without the vendor. */
-const MOBILE_ARCHITECTURE = /powervr|rogue|mali|valhall|bifrost|adreno/;
-
 /**
- * The mode a page runs: `asked` (its build's `publish { pipelines }`, absent for auto) as is, or for
- * auto, async on every GPU but Apple's (named by the adapter's `info`).
- * First Light on a physical M4 Pro showed no consistent first-frame advantage for async;
- * Apple GPUs keep sync, with iOS still unmeasured.
+ * Cold synchronous compiles can starve the GPU process long enough for even a small
+ * buffer mapping to time out (Safari on M4 Pro). Keep deferred work on the bounded
+ * compiler unless the build explicitly asks otherwise.
  */
 export function choose(asked: PipelineMode | undefined, info: { vendor?: string; architecture?: string } | null | undefined): PipelineChoice {
   if (asked) return { mode: asked, reason: `publish { pipelines ${asked} }` };
-  const vendor = (info?.vendor ?? "").toLowerCase();
-  const architecture = (info?.architecture ?? "").toLowerCase();
-  const named = [vendor, architecture].filter(Boolean).join(" ");
-  if (MOBILE_VENDORS.includes(vendor) || MOBILE_ARCHITECTURE.test(architecture)) return { mode: "async", reason: `auto: a mobile GPU (${named})` };
-  if (vendor === "apple") return { mode: "sync", reason: `auto: an Apple GPU (${named}), no consistent async advantage on M4 Pro` };
-  // A desktop GPU with a cold driver cache compiles a large scene's pipelines for seconds each
-  // (NVIDIA L4/Vulkan: 3 to 4.8 s), and synchronous ones in one GPU-process task past Chrome's
-  // 15 s watchdog lose the device.
-  if (named) return { mode: "async", reason: `auto: not an Apple GPU (${named})` };
-  return { mode: "async", reason: "auto: no adapter info" };
+  const named = [info?.vendor, info?.architecture].filter(Boolean).join(" ");
+  return { mode: "async", reason: `auto: bounded compilation (${named || "no adapter info"})` };
 }
 
 let chosen: PipelineChoice | null = null;
