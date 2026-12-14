@@ -899,7 +899,7 @@ impl Renderer {
             glass_targets: None,
             cache: SceneCache::default(),
             frame_index: 0,
-            bundles: Default::default(),
+            bundles: crate::gpu::bundle::Bundles::new(!webkit()),
             phase_base: 0,
             saves: Default::default(),
             pipeline_disk,

@@ -319,8 +319,8 @@ pub(crate) type PartName = (&'static str, u32);
 
 /// Each pass part's last frame and bundle, a reusable scratch buffer, and the
 /// frame they were last pruned on.
-#[derive(Default)]
 pub(crate) struct Bundles {
+    supported: bool,
     parts: Mutex<(u64, Draws, HashMap<PartName, Part>)>,
 }
 
@@ -329,6 +329,13 @@ pub(crate) struct Bundles {
 const KEEP_FRAMES: u64 = 8;
 
 impl Bundles {
+    pub(crate) fn new(supported: bool) -> Self {
+        Self {
+            supported,
+            parts: Default::default(),
+        }
+    }
+
     /// Draws part `part` of `pass` (attachments `target`) by `draw` on
     /// frame `frame`. `draw` starts with nothing bound and leaves `pass`
     /// with nothing bound that the pass may count on: a bundle resets
@@ -360,6 +367,14 @@ impl Bundles {
             draws.clear();
             *scratch = draws;
             return (out, Played::Empty);
+        }
+        // WebKit 27.2 rejects depth-only bundles and silently drops
+        // vegetation in color bundles. Replay the same draws in the pass.
+        if !self.supported {
+            replay!(&draws, &mut *pass, true);
+            draws.clear();
+            *scratch = draws;
+            return (out, Played::Direct);
         }
         // Never record a RenderBundle when the part uses hardware
         // MultiDrawIndexedIndirect (`count > 1`): WebGPU RenderBundleEncoder
