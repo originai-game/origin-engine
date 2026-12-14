@@ -8,13 +8,12 @@ const SHADING: crate::Shading = crate::Shading::lit().weather().effects(2).decal
 
 const BLADE_BUF_DECL: &str = "@group(1) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
-const LIST_BUF_DECL: &str =
-    "@group(1) @binding(7) var<storage, read> grass_list: array<GrassPose>;";
+const LIST_BUF_DECL: &str = "@group(1) @binding(7) var<storage, read> grass_list: array<u32>;";
 
 const SHOW_BLADE_BUF_DECL: &str = "@group(0) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
 const SHOW_LIST_BUF_DECL: &str =
-    "@group(0) @binding(8) var<storage, read_write> grass_list: array<GrassPose>;";
+    "@group(0) @binding(8) var<storage, read_write> grass_list: array<u32>;";
 
 const FILL_BUF_DECL: &str = "@group(0) @binding(5) var<storage, read_write> pool: array<vec4<u32>>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { pool[i] = words; }";
 

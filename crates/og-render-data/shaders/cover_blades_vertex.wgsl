@@ -29,7 +29,7 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 //#hook grass_blades_read
 //#endif
 // Per drawn chunk: x its first blade in the pool, y and z its corner
-// (the terrain's space, f32 bits).
+// (the terrain's space, f32 bits), w the field's pose capacity.
 @group(1) @binding(2) var<uniform> grass_records: array<vec4<u32>, 2048>;
 // The simulated wind field's lean (wind_field.rs) and the trample map
 // (trample.rs).
@@ -39,9 +39,7 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 // and, in its alpha, their outline, `style.y` tiles side by side.
 @group(1) @binding(5) var grass_blade_tex: texture_2d<f32>;
 @group(1) @binding(6) var grass_blade_sampler: sampler;
-// The frame's list of shown blades (cover_blades_show.wgsl): each chunk's
-// from its first blade's place on, level by level, a blade's index in the
-// pool each. A data texture as the pool is.
+// The frame's compact list of shown blades (cover_blades_show.wgsl).
 //#if !VERTEX_STORAGE
 @group(1) @binding(7) var grass_list: texture_2d<u32>;
 fn grass_listed(i: u32) -> u32 { return textureLoad(grass_list, data_at(i), 0).x; }
@@ -89,17 +87,27 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   r.lod = min(level, 2u);
   r.local = vertex_index % GRASS_LOD_STRIDE;
   let corner = vec2<f32>(bitcast<f32>(record.y), bitcast<f32>(record.z));
-  let index = record.x + grass_starts[chunk][level] + instance_index;
+  let index = grass_starts[chunk][level] + instance_index;
 //#if !VERTEX_STORAGE
   let listed = grass_listed(index);
 //#else
-  let pose = grass_list[index];
-  let listed = pose.index;
+  let offset = grass_list_offset(index, record.w);
+  let listed = grass_list[offset];
 //#endif
   var b = grass_unpack(grass_blade_word(listed), corner, grass.heights.z, grass.heights.x, grass.heights.y);
   b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
-//#if !VERTEX_STORAGE
-  let pose = grass_pose(listed, b, r.lod);
+  var pose: GrassPose;
+//#if VERTEX_STORAGE
+  if (index < record.w) {
+    pose.width = bitcast<f32>(grass_list[offset + 1u]);
+    pose.height = bitcast<vec2f>(vec2u(grass_list[offset + 2u], grass_list[offset + 3u]));
+    pose.bend = bitcast<vec2f>(vec2u(grass_list[offset + 4u], grass_list[offset + 5u]));
+    pose.previous_bend = bitcast<vec2f>(vec2u(grass_list[offset + 6u], grass_list[offset + 7u]));
+  } else {
+    pose = grass_pose(b, r.lod);
+  }
+//#else
+  pose = grass_pose(b, r.lod);
 //#endif
   r.width = pose.width;
   r.bend = pose.bend;

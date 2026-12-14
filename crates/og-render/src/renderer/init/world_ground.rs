@@ -109,7 +109,7 @@ impl Renderer {
             && limits
                 .max_storage_buffer_binding_size
                 .min(limits.max_buffer_size)
-                >= u64::from(blades::POOL_BLADES) * blades::POSE_BYTES;
+                >= u64::from(blades::POOL_BLADES) * 16;
         let grass = {
             let fx_layout = fx_layout.clone();
             OnDemand::new(Box::new(move || {

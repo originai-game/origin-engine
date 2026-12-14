@@ -1,7 +1,6 @@
 // One frame's root response, shared by all rows, both planes, the camera
 // and the cascades. Keep both poses in f32 for the prepass velocity.
 struct GrassPose {
-  index: u32,
   width: f32,
   height: vec2f,
   bend: vec2f,
@@ -27,9 +26,14 @@ fn grass_height(b: GrassBlade, d: f32, keep: f32) -> f32 {
     * (1.0 - 0.6 * clamp((d - edge) / max(grass.lod.w - edge, 1e-4), 0.0, 1.0));
 }
 
-fn grass_pose(index: u32, b: GrassBlade, lod: u32) -> GrassPose {
+// The first `capacity` survivors have seven additional f32 words each.
+// Beyond that prefix only indices are stored, even if every blade survives.
+fn grass_list_offset(i: u32, capacity: u32) -> u32 {
+  return i + min(i, capacity) * 7u;
+}
+
+fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
   var r: GrassPose;
-  r.index = index;
   let kept = grass_kept(b);
   let strip = grass_stands_for(lod);
   let keep = kept.share / strip;

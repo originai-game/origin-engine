@@ -88,7 +88,7 @@ pub struct GpuMemory {
     /// The scene's textures (every level, as uploaded: RGBA8 with its
     /// generated chain, or the encoded levels), texture arrays,
     /// environment maps, palettes, colour LUTs, the image-based light and
-    /// the terrains' resident tiles (heights, normals, control maps).
+    /// the terrains' resident tiles, grass light grids and data textures.
     pub textures: u64,
     /// Vertex and index buffers of the scene's meshes (both encodings
     /// where a compact mesh keeps its f32 vertices too) and their skins.
@@ -99,7 +99,7 @@ pub struct GpuMemory {
     /// history, the shadow maps, the transmission copy, the UI's backdrop source,
     /// the reflection probes' faces and the volumetric fog's froxels.
     pub render_targets: u64,
-    /// The renderer's own buffers: instances, uniforms and light tables.
+    /// The renderer's own buffers: instances, uniforms, light tables and grass caches.
     pub buffers: u64,
 }
 
@@ -321,6 +321,12 @@ impl Renderer {
             + self.lights.field.bytes()
             + self.volumetric.bytes()
             + self.aerial.bytes();
+        let grass = self
+            .world
+            .grass
+            .get()
+            .map(|g| g.memory())
+            .unwrap_or_default();
         let buffers = [
             &self.lights.frame_buffer,
             &self.lights.ltc,
@@ -340,9 +346,11 @@ impl Renderer {
         .chain(&self.reflections.reflection_light_tables)
         .map(wgpu::Buffer::size)
         .sum::<u64>()
-            + self.oit.bytes();
+            + self.oit.bytes()
+            + grass.buffers;
         GpuMemory {
             textures: textures.iter().map(|t| t.bytes).sum::<u64>()
+                + grass.textures
                 + self.asset_bytes()
                 + self.lights.ibl.bytes()
                 + self.lights.reflections.bytes()

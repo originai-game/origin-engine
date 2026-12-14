@@ -41,6 +41,8 @@ impl Pool {
 
 /// A field's chunks and buffers.
 pub(super) struct FieldCache {
+    /// Includes the buffers held only by the fill and show bind groups.
+    buffer_bytes: u64,
     /// What its chunks were filled from ([`fill_key`]), and its terrain
     /// data's revision then.
     pub(super) key: u64,
@@ -69,8 +71,9 @@ pub(super) struct FieldCache {
     /// The draws' arguments: four a drawn chunk, one a level.
     pub(super) args: wgpu::Buffer,
     pub(super) pool: Pool,
-    /// The shown blades, a place per blade of the pool.
+    /// The shown blades, sharing the fill scratch on the storage path.
     pub(super) list: Pool,
+    pub(super) pose_capacity: u32,
     /// The light grid (cover_blades_light.wgsl), and its group by the
     /// irradiance field's buffer and moments it was made over.
     pub(super) light: wgpu::TextureView,
@@ -258,6 +261,26 @@ fn build_draw_group(
 }
 
 impl GrassRenderer {
+    /// Only resources owned here: the field's light grid, not its source
+    /// irradiance field, and no borrowed maps, blade textures or wind.
+    pub(crate) fn memory(&self) -> crate::GpuMemory {
+        let mut bytes = crate::GpuMemory {
+            buffers: self.tile.size() + self.indices.size(),
+            textures: crate::view_bytes(&self.white),
+            ..Default::default()
+        };
+        for field in &self.fields {
+            bytes.buffers += field.buffer_bytes;
+            bytes.textures += crate::view_bytes(&field.light);
+            for pool in [&field.pool, &field.list] {
+                if let Pool::Texture(t) = pool {
+                    bytes.textures += crate::texture_bytes(&t.texture);
+                }
+            }
+        }
+        bytes
+    }
+
     /// Field `slot`'s cache, made (again, empty) when it lacks one, its
     /// pool holds fewer than `pages` pages, its work fewer than `slices`
     /// slices or its job fewer than `job` bytes. Also keeps the draw bind
@@ -315,7 +338,10 @@ impl GrassRenderer {
         job_bytes: u64,
         blade_tex: &wgpu::TextureView,
     ) -> FieldCache {
-        let make = |label, size: u64, usage| {
+        // Count at creation, not per binding: scratch is also the list.
+        let mut buffer_bytes = 0;
+        let mut make = |label, size: u64, usage| {
+            buffer_bytes += size;
             crate::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
@@ -361,12 +387,12 @@ impl GrassRenderer {
                 wgpu::TextureUsages::STORAGE_BINDING,
             ))
         };
+        // Compact finishes reading scratch before mark/place/list. Reserve
+        // one index per possible survivor, then spend seven more words per
+        // cached pose. Even at the fill cap all pool indices fit.
+        let pose_capacity = ((slice_cap * SLICE * 4 - blades) / 7).min(blades);
         let list = if self.vertex_storage {
-            Pool::Buffer(make(
-                "grass list",
-                u64::from(blades) * super::POSE_BYTES,
-                wgpu::BufferUsages::STORAGE,
-            ))
+            Pool::Buffer(scratch.clone())
         } else {
             Pool::Texture(crate::gpu::data_texture::DataTexture::new(
                 device,
@@ -396,7 +422,7 @@ impl GrassRenderer {
             .create_view(&Default::default());
         let blocks = make(
             "grass blocks",
-            u64::from(blades / SHOW_BLOCK) * 4,
+            u64::from(1 + blades / SHOW_BLOCK) * 4,
             wgpu::BufferUsages::STORAGE,
         );
         let starts = make(
@@ -471,6 +497,7 @@ impl GrassRenderer {
             &light,
         );
         FieldCache {
+            buffer_bytes,
             key: 0,
             revision: 0,
             chunks: BTreeMap::new(),
@@ -489,6 +516,7 @@ impl GrassRenderer {
             args,
             pool,
             list,
+            pose_capacity,
             light,
             light_cache: Default::default(),
             blade_tex,

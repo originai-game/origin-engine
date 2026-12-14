@@ -428,7 +428,7 @@ impl GrassRenderer {
                     held.first_page * PAGE,
                     corner.x.to_bits(),
                     corner.y.to_bits(),
-                    0,
+                    cache.pose_capacity,
                 ]);
             }
             if records.is_empty() && jobs.is_empty() {
