@@ -149,6 +149,10 @@ pub(crate) struct Input {
 #[derive(Default)]
 pub(crate) struct Presenter {
     model: Model,
+    /// Owner of the upload, including while the native loader is running.
+    device: Option<wgpu::Device>,
+    /// Only portable state crosses a device loss, never GPU futures or buffers.
+    resume: Option<(Motion, Vec<(Batch, u64)>)>,
     agents: BTreeMap<u64, Shown>,
     /// The palette each agent is drawn with this frame, by entity bits
     /// (`fx::posed_model` takes it in place of og-anim's).
@@ -197,8 +201,18 @@ pub(crate) struct Presenter {
 }
 
 impl Presenter {
+    fn unload(&mut self) {
+        self.device = None;
+        self.model = Model::Unloaded;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.loading = None;
+        }
+    }
+
     /// The world was restored or reloaded: every agent starts again.
     pub(crate) fn forget(&mut self) {
+        self.resume = None;
         self.agents.clear();
         self.palettes.clear();
         self.nodes.clear();

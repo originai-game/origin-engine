@@ -516,10 +516,7 @@ impl RenderBackend for WindowBackend {
         Some(self.renderer.info().texture_formats.clone())
     }
     fn compute(&self) -> Option<(og_render::wgpu::Device, og_render::wgpu::Queue)> {
-        Some((
-            self.renderer.device().clone(),
-            self.renderer.queue().clone(),
-        ))
+        self.renderer.compute()
     }
     fn texture_uploaded(&self, scene: &RenderScene, texture: og_render::TextureHandle) -> bool {
         self.renderer.texture_uploaded(scene, texture)

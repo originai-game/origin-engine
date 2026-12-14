@@ -31,10 +31,41 @@ pub(crate) fn catch_up(eng: &Engine, wait: bool) -> bool {
     let Ok((tick, dt)) = eng.world_ref().map(|w| (w.time().tick, w.time().dt())) else {
         return true;
     };
-    if eng.render.borrow().backend.is_none() {
-        return true;
+    let mut waiting = false;
+    {
+        let mut rs = eng.render.borrow_mut();
+        let rs = &mut *rs;
+        let Some(backend) = rs.backend.as_deref() else {
+            return true;
+        };
+        let p = &mut rs.motion;
+        // A probe can step before render, and even re-enter a held tick. Check
+        // ownership before polling a flight or accepting a loader's answer.
+        if let Some(owner) = &p.device
+            && backend.compute().is_none_or(|(device, _)| device != *owner)
+        {
+            if let Model::Ready(r) = std::mem::take(&mut p.model) {
+                let queued = outstanding(&r);
+                p.resume = Some((r.motion, queued));
+            }
+            p.unload();
+        }
+        if let Some(saved) = p.resume.take() {
+            p.model = load(p, eng, Some(backend), wait);
+            match &mut p.model {
+                Model::Ready(r) => (r.motion, r.queued) = saved,
+                Model::Failed(_) => p.forget(),
+                _ => {
+                    p.resume = Some(saved);
+                    waiting = true;
+                }
+            }
+        }
     }
     take(eng, tick, dt);
+    if waiting {
+        return false;
+    }
     loop {
         let Some(input) = eng.render.borrow_mut().motion.behind.pop_front() else {
             return true;

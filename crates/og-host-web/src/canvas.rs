@@ -202,10 +202,7 @@ impl RenderBackend for CanvasBackend {
         Some(self.renderer.info().clone())
     }
     fn compute(&self) -> Option<(og_render::wgpu::Device, og_render::wgpu::Queue)> {
-        Some((
-            self.renderer.device().clone(),
-            self.renderer.queue().clone(),
-        ))
+        self.renderer.compute()
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
         PRESENT_PENDING.with(|p| p.set(true));

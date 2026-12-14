@@ -222,12 +222,21 @@ impl Renderer {
 
     /// A test hook for device loss: destroys the device, as a GPU reset or
     /// the browser losing it would, and (natively) polls it so the
-    /// device-lost callback has run when this returns. On the web the
-    /// browser reports the loss a moment later.
+    /// device-lost callback has run when this returns. Mark it immediately:
+    /// on the web the browser reports the loss a moment later.
     pub fn lose_device(&self) {
+        #[cfg(target_arch = "wasm32")]
+        self.lost.set("destroyed".into());
         self.device.destroy();
         #[cfg(not(target_arch = "wasm32"))]
         let _ = crate::traffic::poll(&self.device, wgpu::PollType::Poll);
+    }
+
+    /// Compute clients must stop submitting while the host replaces a lost device.
+    pub fn compute(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
+        self.lost()
+            .is_none()
+            .then(|| (self.device.clone(), self.queue.clone()))
     }
 
     /// What a renderer like this one on a new device is made from

@@ -47,7 +47,9 @@ fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
     g.scene
         .release_texture_source(texture, || unreachable!("reload already registered"));
 
+    let (owner, _) = renderer.compute().expect("compute before loss");
     renderer.lose_device();
+    assert!(renderer.compute().is_none());
     let why = renderer.lost().expect("the device-lost callback ran");
     assert!(why.starts_with("destroyed"), "{why}");
     match renderer.render(&g.scene, &RenderTarget::Offscreen) {
@@ -58,6 +60,7 @@ fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
     let mut again = renderer.recreate_blocking().expect("a new device");
     drop(renderer);
     assert!(again.lost().is_none());
+    assert_ne!(again.compute().expect("compute after recovery").0, owner);
     let after = draw(&mut again, &g.scene, g.frames);
     assert_eq!(recovered.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!((after.width, after.height), (before.width, before.height));

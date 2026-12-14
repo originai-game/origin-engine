@@ -100,10 +100,7 @@ impl RenderBackend for OffscreenBackend {
         Some(self.renderer.info().clone())
     }
     fn compute(&self) -> Option<(og_render::wgpu::Device, og_render::wgpu::Queue)> {
-        Some((
-            self.renderer.device().clone(),
-            self.renderer.queue().clone(),
-        ))
+        self.renderer.compute()
     }
     /// The loop's frame: at the size the window asked for since the last
     /// one (as the web host takes its canvas's), drawn offscreen, then

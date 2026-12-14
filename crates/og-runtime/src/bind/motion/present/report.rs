@@ -45,13 +45,8 @@ pub(crate) fn set_backend(eng: &Engine, gpu: bool) {
         return;
     }
     p.cpu = !gpu;
-    if matches!(p.model, Model::Ready(_) | Model::Failed(_)) {
-        p.model = Model::Unloaded;
-        p.agents.clear();
-        p.palettes.clear();
-        p.previous = None;
-        p.generated.clear();
-    }
+    p.unload();
+    p.forget();
 }
 
 /// og.motion.capabilities.

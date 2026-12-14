@@ -95,6 +95,7 @@ pub(crate) fn load(
                     .into(),
             );
         };
+        p.device = Some(compute.0.clone());
         Some(compute)
     } else {
         None
