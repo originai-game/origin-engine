@@ -241,7 +241,15 @@ fn plan(at: Option<(u64, u64)>, wakes: &WaterWakes) -> Plan<'_> {
         reset: true,
         steps: Vec::new(),
     };
-    let Some((epoch, last)) = at else {
+    // On first contact the grid has no clock yet. Replay from the first
+    // witnessed dry-to-wet transition, never from an already floating hull.
+    let Some((epoch, last)) = at.or_else(|| {
+        wakes
+            .ticks
+            .windows(2)
+            .find(|pair| pair[0].1.is_empty() && !pair[1].1.is_empty())
+            .map(|pair| (wakes.epoch, pair[0].0))
+    }) else {
         return calm;
     };
     let Some(&(newest, _)) = wakes.ticks.last() else {
@@ -292,9 +300,16 @@ fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) ->
     now.iter()
         .take(MAX_CUTS)
         .map(|c| {
-            let speed = before
-                .and_then(|b| b.iter().find(|p| p.entity == c.entity))
-                .map_or(0.0, |p| (c.centre - p.centre).length() / dt.max(1e-6));
+            // A negative speed marks the single entry impulse. Sub-cell
+            // objects displace only their share of the cell's water.
+            let speed = before.map_or(0.0, |b| {
+                if let Some(p) = b.iter().find(|p| p.entity == c.entity) {
+                    (c.centre - p.centre).length() / dt.max(1e-6)
+                } else {
+                    let coverage = (2.0 * c.half / CELL).min(Vec2::ONE);
+                    c.speed.clamp(-8.0, 0.0) * coverage.x * coverage.y
+                }
+            });
             let centre = at + c.centre;
             CutGpu {
                 frame: [centre.x, centre.y, c.axis.x, c.axis.y],
@@ -660,4 +675,34 @@ impl Grid {
         pass.set_pipeline(compose_p);
         pass.dispatch_workgroups(groups, groups, 1);
     }
+}
+
+#[test]
+fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
+    let cut = WaterCut {
+        entity: 7,
+        min: -Vec2::ONE,
+        max: Vec2::ONE,
+        centre: Vec2::ZERO,
+        half: Vec2::ONE,
+        axis: Vec2::X,
+        depth: 0.1,
+        speed: -6.0,
+    };
+    let mut wakes = WaterWakes {
+        epoch: 2,
+        dt: 1.0 / 60.0,
+        ticks: vec![(40, vec![]), (41, vec![cut]), (42, vec![cut])],
+        ..Default::default()
+    };
+    let speeds: Vec<_> = plan(None, &wakes)
+        .steps
+        .into_iter()
+        .map(|(prev, now)| cuts_gpu(prev, now, Vec2::ZERO, wakes.dt)[0].extra[3])
+        .collect();
+    assert_eq!(speeds, [-6.0, 0.0]);
+    assert!(plan(Some((2, 42)), &wakes).steps.is_empty());
+    assert!(plan(Some((1, 40)), &wakes).steps.is_empty());
+    wakes.ticks.remove(0);
+    assert!(plan(None, &wakes).steps.is_empty());
 }

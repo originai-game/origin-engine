@@ -89,7 +89,7 @@ fn tiles(count: u32, texels: u32, longest: f64) -> Vec<f64> {
 
 /// Deep water's angular frequency with surface tension, and its derivative
 /// in the wavenumber.
-fn dispersion(k: f64) -> (f64, f64) {
+pub(super) fn dispersion(k: f64) -> (f64, f64) {
     let omega = (GRAVITY * k + TENSION * k * k * k).sqrt();
     (omega, (GRAVITY + 3.0 * TENSION * k * k) / (2.0 * omega))
 }

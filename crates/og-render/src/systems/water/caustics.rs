@@ -7,7 +7,7 @@
 //! (`shaders/water_caustics.wgsl`: the Hessian of its drawn waves,
 //! `WaveSystem::field`, [`CausticsPass`]) where the quality has it.
 
-use super::body::WaterBody;
+use super::body::{WaterBody, WaterForm};
 use super::extent::surface;
 use super::waves::WavesGpu;
 use crate::fields::window;
@@ -99,7 +99,13 @@ pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool
     let within = |o: f32| (f64::from(o) * f64::from(RIPPLE_SCALE)).rem_euclid(RIPPLE_TILE) as f32;
     let (_, at, lo, hi) = surface(w);
     let fade = super::underwater::DIFFUSE_SHARE * w.optics.seen_extinction();
-    rows[0] = [at.y, w.caustics, RIPPLE_SCALE, fade];
+    // The procedural short waves must follow the same shelter as the
+    // lake's normals, or a mirror casts moving wavelets onto its bed.
+    let exposure = match &w.form {
+        WaterForm::Lake(lake) => lake.exposure.clamp(0.0, 1.0),
+        _ => 1.0,
+    };
+    rows[0] = [at.y, w.caustics * exposure, RIPPLE_SCALE, fade];
     rows[1] = [lo.x, lo.y, hi.x, hi.y];
     let place = [within(origin.x), within(origin.z), 0.0, 0.0];
     if grid {

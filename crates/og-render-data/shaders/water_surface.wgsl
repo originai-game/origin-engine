@@ -59,7 +59,7 @@ struct BodyBlock {
 struct FormBlock {
   // The form map (binding 6): x, y its texel (0, 0)'s centre in the frame's xz (a seabed), z its texel (m),
   // w what it holds: 0 nothing, 1 a seabed (depth, distance to the waterline, the distance's gradient xz),
-  // 2 a river's flow over its ribbon's uv (its velocity in the frame's xz over the river's fastest, as rg * 0.5 + 0.5,
+  // 2 a river's flow over its ribbon's uv (its signed velocity in the frame's xz over the river's fastest,
   // its whiteness, its depth over its deepest).
   map: vec4<f32>,
   // xy: its texels along x and y, zw unused.
@@ -158,7 +158,7 @@ fn river_at(uv: vec2<f32>) -> vec4<f32> {
   if (abs(water.form.map.w - 2.0) > 0.5) { return vec4<f32>(0.0); }
   let g = uv * (water.form.map_size.xy - 1.0);
   let s = form_map_at(g);
-  return vec4<f32>((s.xy * 2.0 - 1.0) * water.body.agitation.z, s.z, s.w * water.waves.clock.z);
+  return vec4<f32>(s.xy * water.body.agitation.z, s.z, s.w * water.waves.clock.z);
 }
 
 // The disturbance at frame point `p` (xz): (height, its slopes along x and z, foam); none off its square.
@@ -308,15 +308,15 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   var o: PixelWaves;
   o.footprint = max(length(gx), length(gy));
   o.area = abs(gx.x * gy.y - gx.y * gy.x);
-  o.flow = vec2<f32>(0.0);
-  o.white = 0.0;
+  var r = vec4<f32>(0.0);
   if (water_is(FORM_RIVER)) {
-    let r = river_at(in.uv);
-    o.flow = r.xy;
-    o.white = r.z;
+    r = river_at(in.uv);
   }
+  o.flow = r.xy;
+  o.white = r.z;
+  let df = mat2x2<f32>(dpdxFine(r.xy), dpdyFine(r.xy));
   let amp = wave_amp(in.rest);
-  o.surface = wave_surface(in.rest, gx, gy, o.flow, amp);
+  o.surface = wave_surface(in.rest, gx, gy, r, df, amp);
   o.facets = water.waves.tail.x * amp * amp;
   o.stir = stir_at(in.rest);
   var slope = o.surface.slope + o.stir.yz;

@@ -88,7 +88,7 @@ pub(super) fn body_block(
     let origin = DVec2::new(frame.origin.x, frame.origin.z);
     if let Some(f) = field {
         g.head[1] = f.cascades.len() as f32;
-        for (c, &(tile, middle, slopes)) in f.cascades.iter().enumerate() {
+        for (c, &(tile, middle, _)) in f.cascades.iter().enumerate() {
             let at = |o: f64| (o / tile).rem_euclid(1.0) as f32;
             g.cascades[c] = [
                 (1.0 / tile) as f32,
@@ -96,7 +96,7 @@ pub(super) fn body_block(
                 at(origin.y),
                 (tile / f64::from(f.texels)) as f32,
             ];
-            g.bands[c] = [middle as f32, slopes as f32, 0.0, 0.0];
+            g.bands[c][0] = middle as f32;
         }
     }
     let field_slopes = field.map_or(0.0, Field::slope_variance);
@@ -130,7 +130,19 @@ pub(super) fn body_block(
         WaterForm::River(r) => {
             let deepest = r.course.depths().iter().copied().fold(0.0f32, f32::max);
             g.clock[2] = deepest;
-            g.clock[3] = r.course.top_speed();
+            // River ripple phases at the frame origin. Deep water dispersion
+            // with surface tension, folded in double precision like the sea.
+            for (band, k) in g
+                .bands
+                .iter_mut()
+                .zip([DVec2::new(23.0, 14.0), DVec2::new(-32.0, 61.0)])
+            {
+                let (omega, _) = super::spectrum::dispersion(k.length());
+                band[1] = k.x as f32;
+                band[2] = k.y as f32;
+                band[3] = (origin.dot(k) - omega * frame.seconds).rem_euclid(std::f64::consts::TAU)
+                    as f32;
+            }
             let sea = field.map_or_else(
                 || SeaSpectrum::of(&FieldKey::inland(frame.wind).state()),
                 |f| f.sea,

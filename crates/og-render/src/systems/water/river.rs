@@ -15,7 +15,7 @@
 //!
 //! The flow map ([`FLOW_FORMAT`], [`ACROSS`] texels across and a row per
 //! point of the sampled course, read with textureLoad): rg the current in
-//! the frame's xz over the river's fastest (`* 0.5 + 0.5`), slowing to the
+//! the frame's xz over the river's fastest (signed, so zero is exact), slowing to the
 //! banks; b how white it breaks; a the depth over the river's deepest,
 //! shallowing to the banks as the current slows.
 
@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// The flow map's texels across the river.
 pub(crate) const ACROSS: u32 = 16;
 /// The flow map's format.
-pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The most rows the flow map has (one per point of the sampled course; a
 /// longer course is sampled more coarsely), and the course's sampling (m).
 const MAX_ROWS: usize = 4096;
@@ -184,7 +184,7 @@ fn trim(reach: &mut Vec<(Vec3, (usize, f32))>, run: f32) {
 /// The flow map of `course` on `river` (see the module documentation):
 /// rows of [`ACROSS`] texels from the course's first point, texel `k`'s
 /// centre at u `k / (ACROSS - 1)`.
-fn flow_map(river: &River, course: &Course) -> Vec<[u8; 4]> {
+fn flow_map(river: &River, course: &Course) -> Vec<[u16; 4]> {
     let n = course.points.len();
     let top = river.top_speed().max(1e-6);
     let deepest = deepest(river);
@@ -224,8 +224,7 @@ fn flow_map(river: &River, course: &Course) -> Vec<[u8; 4]> {
         let t = ((s - course.along[j - 1]) / span).clamp(0.0, 1.0) as f32;
         v[j - 1] + (v[j] - v[j - 1]) * t
     };
-    let unit = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let mut flow = vec![[128u8, 128, 0, 0]; ACROSS as usize * n];
+    let mut flow = vec![[0; 4]; ACROSS as usize * n];
     for (i, row) in flow
         .as_chunks_mut::<{ ACROSS as usize }>()
         .0
@@ -251,15 +250,25 @@ fn flow_map(river: &River, course: &Course) -> Vec<[u8; 4]> {
             // ragged line.
             let along = course.along[i];
             let s = along + f64::from(crest(across, along as f32 / width) * CREST * width);
-            *texel = [
-                unit(f.x * 0.5 + 0.5),
-                unit(f.y * 0.5 + 0.5),
-                unit(course_at(&rapids, s) * thread),
-                unit(depth * profile),
-            ];
+            *texel = [f.x, f.y, course_at(&rapids, s) * thread, depth * profile]
+                .map(og_core::half::f32_to_f16);
         }
     }
     flow
+}
+
+#[test]
+fn straight_channel_has_no_cross_current_or_bank_drift() {
+    let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
+    let map = flow_map(&river, &Course::of(&river));
+    for row in map.as_chunks::<{ ACROSS as usize }>().0 {
+        let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
+        assert_eq!(velocity(0)[0], 0.0);
+        assert_eq!(velocity(row.len() - 1)[0], 0.0);
+        let mid = velocity(row.len() / 2);
+        assert!(mid[0] < -0.99);
+        assert_eq!(mid[1], 0.0);
+    }
 }
 
 /// The river's deepest mid-stream depth (m), what the flow map's a is over.

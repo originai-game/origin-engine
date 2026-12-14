@@ -15,8 +15,8 @@ struct FoamSlot {
 };
 
 @group(0) @binding(0) var<uniform> slot: FoamSlot;
-// A river's flow over its ribbon's uv (water_surface.wgsl river_at): rg its velocity over its fastest as
-// rg * 0.5 + 0.5, b its whiteness, a its depth over its deepest; read with textureLoad.
+// A river's flow over its ribbon's uv (water_surface.wgsl river_at): rg its signed velocity over its fastest,
+// b its whiteness, a its depth over its deepest; read with textureLoad.
 @group(0) @binding(1) var flow_map: texture_2d<f32>;
 
 const FOAM_GRAVITY: f32 = 9.81;
@@ -57,7 +57,7 @@ fn foam_flow_at(uv: vec2<f32>) -> vec4<f32> {
 fn fs_body(in: FoamBodyOut) -> @location(0) vec4<f32> {
   if (slot.flow.z < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let r = foam_flow_at(in.uv);
-  let v = (r.xy * 2.0 - 1.0) * slot.flow.x;
+  let v = r.xy * slot.flow.x;
   let depth = max(r.w * slot.flow.y, 0.05);
   let froude = length(v) / sqrt(FOAM_GRAVITY * depth);
   return vec4<f32>(v, max(r.z, smoothstep(0.8, 1.4, froude)), 1.0);

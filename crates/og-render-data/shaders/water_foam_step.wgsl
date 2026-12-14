@@ -225,7 +225,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     if (water.step.wind.z > 0.5) {
       // The whitecaps, the seabed's surf zone left to the surf (the shoaled crests all bunch there).
-      let ws = wave_surface(p, vec2<f32>(ts, 0.0), vec2<f32>(0.0, ts), vec2<f32>(0.0), water.step.clock.y);
+      let ws = wave_surface(p, vec2<f32>(ts, 0.0), vec2<f32>(0.0, ts), vec4<f32>(0.0), mat2x2<f32>(), water.step.clock.y);
       let caps = foam_crest(ws.jacobian, water.step.base[level].w, foam_whitecaps(water.waves.stats.z) * FOAM_LAID_SHARE);
       inject = max(inject, caps * open * (1.0 - 0.75 * zone));
     }

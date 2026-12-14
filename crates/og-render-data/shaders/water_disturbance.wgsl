@@ -34,7 +34,7 @@ struct Params {
 };
 
 // A hull as it cut the water after the tick: its footprint's centre (frame xz) and own x axis (xz), then its half
-// extents along its axes, its draft (m) and its speed over the water (m/s).
+// extents along its axes, its draft (m) and its speed (m/s: negative on entry, horizontal thereafter).
 struct Cut {
   frame: vec4<f32>,
   extra: vec4<f32>,
@@ -106,17 +106,22 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   let cell = params.size.y;
   var dent = 0.0;
   var side_foam = 0.0;
+  var impact = 0.0;
   let first = u32(params.shift.z);
   for (var k = 0u; k < u32(params.shift.w); k++) {
     let c = cuts[first + k];
     let soft = max(1.5 * cell, 0.3 * min(c.extra.x, c.extra.y));
-    dent = max(dent, c.extra.z * hull_cover(p, c, 0.0, soft));
+    let cover = hull_cover(p, c, 0.0, soft);
+    dent = max(dent, c.extra.z * cover);
+    impact = min(impact, c.extra.w * cover);
     // Contact foam: a band some cell wide along the hull's sides, as it moves.
     let band = hull_cover(p, c, 1.5 * cell, cell) - hull_cover(p, c, 0.0, cell);
-    side_foam = max(side_foam, max(band, 0.0) * smoothstep(0.5, 3.0, c.extra.w));
+    side_foam = max(side_foam, max(band, 0.0) * smoothstep(0.5, 3.0, abs(c.extra.w)));
   }
   var s = load(i + vec2<i32>(params.shift.xy));
   if (params.centre.w > 0.5) { s = vec4<f32>(-dent, 0.0, s.zw); }
+  s.y += 0.25 * impact;
+  s.z += 0.6 * smoothstep(0.5, 6.0, -impact);
   textureStore(state_out, i, vec4<f32>(s.xy, min(s.z + side_foam * params.foam.z, 1.0), dent));
 }
 

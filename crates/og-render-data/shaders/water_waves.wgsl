@@ -32,8 +32,7 @@ struct WavesBlock {
   // x: the sea's Gerstner waves (0 or 48), y: the field's cascades, z: how many of them displace the vertices, w: how
   // far the field is raised under the vertices (a lake's exposure; 1 for a sea).
   head: vec4<f32>,
-  // x: the waves' clock (s, folded as the body's), y: the frame's step (s), z: a river's deepest (m), w: its fastest
-  // current (m/s).
+  // x: the waves' clock (s, folded as the body's), y: the frame's step (s), z: a river's deepest (m).
   clock: vec4<f32>,
   // x: the significant height of the body's waves (m), y: the standard deviation of the Jacobian of all its drawn
   // waves, z: the wind's speed (m/s), w: Cox and Munk's mean square slope at that wind.
@@ -58,7 +57,7 @@ struct WavesBlock {
   levels: array<vec4<f32>, 12>,
   // Per cascade: x one over its tile (1/m), yz the frame origin's uv in it, w its texel (m).
   cascades: array<vec4<f32>, 4>,
-  // Per cascade: x its band's middle wavenumber (rad/m), y the mean square slope it holds (both axes), zw unused.
+  // Per cascade: x its middle wavenumber (rad/m). First two rows' yzw: river ripple k and phase at the origin.
   bands: array<vec4<f32>, 4>,
   // The Gerstner waves, two rows each: (k x, k z, amplitude, phase at the frame's origin now), (lean x, lean z,
   // angular frequency, unused).
@@ -410,49 +409,63 @@ fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
 }
 
 // The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
-// the field moved downstream by the flow over its age and stretched along it by 1 + speed / 2, crossfaded so each
+// the field moved downstream by the flow over its age, crossfaded so each
 // resets at its weight's zero (Vlachos 2010); the slope variance the crossfade averages away is kept as roughness.
 // Then a rapid's own surface (a Froude number over 0.6): the standing waves a current holds in place, a crest every
 // 2π v² / g along it, and the boils that well up and drift with it.
-fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, flow: vec2<f32>, amp: f32) -> WaveSum {
+fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, df: mat2x2<f32>, amp: f32) -> WaveSum {
+  let flow = river.xy;
   let speed = length(flow);
   let u = flow / speed;
   let v = vec2<f32>(-u.y, u.x);
   let squeeze = 1.0 / (1.0 + 0.5 * speed);
-  // Into the stretched plane: along the flow by `squeeze`, across it as is (a symmetric map).
+  // Flatten slopes along the current locally. Rotating world positions by a varying
+  // basis instead makes even a gentle bend shear in proportion to distance from zero.
   let toq = mat2x2<f32>(u * squeeze, v) * transpose(mat2x2<f32>(u, v));
   let phase = fract(water.waves.clock.x / FLOW_PERIOD);
   let phases = vec2<f32>(phase, fract(phase + 0.5));
-  let weights = vec2<f32>(1.0 - abs(2.0 * phase - 1.0), abs(2.0 * phase - 1.0));
+  let blend = smoothstep(0.0, 1.0, abs(2.0 * phase - 1.0));
+  let weights = vec2<f32>(1.0 - blend, blend);
+  let rapid = smoothstep(0.6, 1.0, speed / sqrt(WAVE_G * max(river.w, 0.05)));
   var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+  var boil = vec2<f32>(0.0);
   for (var i = 0u; i < 2u; i++) {
-    let q = toq * (p - flow * (phases[i] * FLOW_PERIOD));
-    o = wave_add(o, field_surface(q, toq * gx, toq * gy, weights[i] * amp, OPEN_SEA));
+    let age = (phases[i] - 0.5) * FLOW_PERIOD;
+    let q = p - flow * age;
+    let qx = gx - df[0] * age;
+    let qy = gy - df[1] * age;
+    var a = field_surface(q, qx, qy, amp, OPEN_SEA);
+    // Short current ripples survive a wind lull. Two oblique bands (23 and
+    // 9 cm); as a pixel spans their crests transfer their power to LEAN.
+    let strength = smoothstep(0.0, 2.5, speed);
+    for (var j = 0u; j < 2u; j++) {
+      let k = water.waves.bands[j].yz;
+      let dir = normalize(k);
+      let steep = strength * select(0.036, 0.021, j == 1u);
+      let keep = pixel_keep(k, qx, qy);
+      a.s += dir * (steep * keep * cos(dot(k, q) + water.waves.bands[j].w));
+      a.cov += along(dir, 0.5 * steep * steep * (1.0 - keep * keep));
+    }
+    let w = weights[i];
+    // Mix second moments, not roughness: coincident phases lose no energy.
+    o = wave_add(o, WaveSum(a.s * w, (a.cov + along(a.s, 1.0)) * w, a.j * w, a.h * w));
+    if (rapid > 0.0) { boil += grad_noise2_deriv(q * 0.5, 23u).yz * w; }
   }
+  o.cov -= along(o.s, 1.0);
   // Back to the frame: the slopes and their covariance by the map's transpose (itself).
   o.s = toq * o.s;
   let cm = mat2x2<f32>(o.cov.x, o.cov.z, o.cov.z, o.cov.y);
   let cf = toq * cm * toq;
-  var lost = 0.0;
-  for (var c = 0u; c < u32(water.waves.head.y); c++) { lost += water.waves.bands[c].y; }
-  lost *= (1.0 - dot(weights, weights)) * amp * amp * 0.5;
-  o.cov = vec3<f32>(cf[0][0] + lost, cf[1][1] + lost, cf[0][1]);
-  let depth = water.waves.clock.z;
-  if (depth > 0.0 && speed > 0.05) {
-    // The local depth goes with the local current across the channel (og_env::river's bank profile shapes both).
-    let froude = sqrt(speed * max(water.waves.clock.w, speed) / (WAVE_G * depth));
-    let rapid = smoothstep(0.6, 1.0, froude);
-    if (rapid > 0.0) {
-      let ks = WAVE_G / (speed * speed);
-      let crest = 0.5 + 0.5 * grad_noise2(vec2<f32>(dot(p, u) * 0.05, dot(p, v) * 0.4), 17u);
-      let keep = pixel_keep(u * ks, gx, gy);
-      let steep = 0.12 * rapid * crest;
-      o.s += u * (steep * cos(ks * dot(p, u)) * keep);
-      o.cov += along(u, steep * steep * 0.5 * (1.0 - keep * keep));
-      let boil = grad_noise2_deriv((p - flow * water.waves.clock.x) * 0.5, 23u);
-      o.s += boil.yz * (0.5 * 0.15 * rapid);
-      o.cov += vec3<f32>(0.01, 0.01, 0.0) * rapid;
-    }
+  o.cov = vec3<f32>(max(cf[0][0], 0.0), max(cf[1][1], 0.0), cf[0][1]);
+  if (rapid > 0.0) {
+    let ks = WAVE_G / (speed * speed);
+    let crest = 0.5 + 0.5 * grad_noise2(p * 0.4, 17u);
+    let keep = pixel_keep(u * ks, gx, gy);
+    let steep = 0.12 * rapid * crest;
+    o.s += u * (steep * cos(ks * dot(p, u)) * keep);
+    o.cov += along(u, steep * steep * 0.5 * (1.0 - keep * keep));
+    o.s += boil * (0.5 * 0.15 * rapid);
+    o.cov += vec3<f32>(0.01, 0.01, 0.0) * rapid;
   }
   return o;
 }
@@ -461,11 +474,11 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, flow: vec2<f32>, am
 // the screen, `flow` a river's current (m/s, frame xz; 0 elsewhere), `amp` how far the inland field is raised there
 // (a sea's is 1). The slope is the displaced surface's (each axis's over its stretch: the inverse Jacobian), its
 // covariance what the pixel does not hold, with the Cox–Munk tail no wave draws, along the wind.
-fn wave_surface(rest: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, flow: vec2<f32>, amp: f32) -> WaveSurface {
+fn wave_surface(rest: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, df: mat2x2<f32>, amp: f32) -> WaveSurface {
   let sh = shoaling(rest);
   var w = gerstner_surface(rest, gx, gy, sh);
-  if (dot(flow, flow) > 1e-6) {
-    w = wave_add(w, river_surface(rest, gx, gy, flow, amp));
+  if (dot(river.xy, river.xy) > 1e-6) {
+    w = wave_add(w, river_surface(rest, gx, gy, river, df, amp));
   } else {
     w = wave_add(w, field_surface(rest, gx, gy, amp, sh));
   }
