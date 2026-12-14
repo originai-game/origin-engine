@@ -68,6 +68,10 @@ pub struct EffectTextureInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 256))]
     pub directions: Option<u32>,
+    /// Cook just the primary sheet, without #emission, arrays or individual
+    /// layers. For example, a lit dust billboard only samples this texture.
+    #[serde(rename = "sheetOnly", skip_serializing_if = "Option::is_none")]
+    pub sheet_only: Option<bool>,
     /// Sheet columns. Domain validation also checks columns <= frames.
     #[schemars(range(min = 1, max = 256))]
     pub columns: u32,

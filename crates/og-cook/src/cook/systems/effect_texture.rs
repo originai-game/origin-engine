@@ -21,7 +21,7 @@ pub(crate) static KINDS: &[&KindDef] = &[&TEXTURE];
 /// Actual outputs of this producer, shared by planning and the content graph.
 /// A reference never invents array/layer suffixes or their runtime kinds.
 fn outputs(c: &Config) -> impl Iterator<Item = (String, Option<u32>, bool, bool)> {
-    [false, true].into_iter().flat_map(move |emission| {
+    let all = [false, true].into_iter().flat_map(move |emission| {
         let suffix = if emission { "emission" } else { "" };
         let array = if emission { "emission#array" } else { "array" };
         std::iter::once((suffix.to_string(), None, false, emission))
@@ -34,7 +34,8 @@ fn outputs(c: &Config) -> impl Iterator<Item = (String, Option<u32>, bool, bool)
                     emission,
                 )
             }))
-    })
+    });
+    all.take_while(move |(suffix, ..)| suffix.is_empty() || c.sheet_only != Some(true))
 }
 
 pub(crate) fn derived(data: &generator::value::Data) -> Result<BTreeMap<String, String>, String> {
@@ -82,7 +83,7 @@ impl Frames {
 
     fn data(&self) -> &Vec<u8> {
         self.data.get_or_init(|| {
-            let config = serde_json::to_vec(&self.config).expect("finite configuration");
+            let config = bake::pixel_config(&self.config);
             let key = cache::key(
                 &[Area::Texture, Area::Effect],
                 "effect-texture-1",

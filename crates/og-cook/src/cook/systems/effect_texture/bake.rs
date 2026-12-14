@@ -7,9 +7,16 @@ pub fn path(id: &str) -> String {
     format!("assets/effect-textures/{id}.ogfx")
 }
 
+// Output selection changes neither the source bake nor the simulated pixels.
+pub(super) fn pixel_config(c: &Config) -> Vec<u8> {
+    let mut config = c.clone();
+    config.sheet_only = None;
+    serde_json::to_vec(&config).expect("finite configuration")
+}
+
 pub fn digest(c: &Config, pixels: &[u8]) -> blake3::Hash {
     let mut hash = blake3::Hasher::new();
-    hash.update(&serde_json::to_vec(c).expect("finite configuration"));
+    hash.update(&pixel_config(c));
     hash.update(pixels);
     hash.finalize()
 }

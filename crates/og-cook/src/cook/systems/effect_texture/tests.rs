@@ -8,6 +8,7 @@ fn config() -> Config {
         size: 8,
         frames: 3,
         directions: None,
+        sheet_only: None,
         columns: 2,
         grid: 8,
         steps: 2,
@@ -64,6 +65,11 @@ fn planar_impulse_has_synchronised_views_and_cools_independently() {
     assert_eq!(back.rgba[(3 * 8 + 6) * 4 + 3], first.rgba[at + 3]);
     assert_eq!(frames.image(Some(2), true).rgba[at + 3], first.rgba[at + 3]);
     assert!(frames.image(Some(2), true).rgba[at] < frames.image(Some(0), true).rgba[at]);
+    c.sheet_only = Some(true);
+    assert_eq!(
+        outputs(&c).collect::<Vec<_>>(),
+        [(String::new(), None, false, false)]
+    );
     c.directions = Some(4);
     assert!(bake::validate(&c).is_err());
 }
@@ -79,6 +85,16 @@ fn bake_supplies_both_atlases_and_layers() {
             ..config()
         };
         let digest = bake::digest(&c, &pixels);
+        assert_eq!(
+            digest,
+            bake::digest(
+                &Config {
+                    sheet_only: Some(true),
+                    ..c.clone()
+                },
+                &pixels
+            )
+        );
         let mut bytes = pixels.clone();
         bytes.extend_from_slice(digest.as_bytes());
         og_author::cache::atomic_write(&path, &bytes).unwrap();
