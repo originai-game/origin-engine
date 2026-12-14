@@ -13,7 +13,7 @@ const HOVER = 1.1;
 export const Meadow = defineResource("Meadow", { nav: Navigation(), polygons: u32(0), arrivals: u32(0) });
 
 /** The meadow's ground as triangles of the generated island, baked into a navmesh by og.nav.bakeTriangles, and wisps that drift over it. */
-export function startWisps(world: World, map: HeightmapResult): void {
+export function startMeadow(world: World, map: HeightmapResult): void {
   const n = MEADOW.size + 1;
   const half = (ISLAND_SAMPLES - 1) / 2;
   const positions = new Float32Array(n * n * 3);
@@ -39,11 +39,17 @@ export function startWisps(world: World, map: HeightmapResult): void {
   if (!baked.ok) throw new Error(baked.reason);
   const meadow = world.resource(Meadow);
   if (meadow.ok) Object.assign(meadow.value, { nav: baked.value.mesh, polygons: baked.value.polygons });
+}
 
+/** Sample only after the grove has carved its trunks and rocks out of the meadow. */
+export function startWisps(world: World): void {
+  const meadow = world.resource(Meadow);
+  if (!meadow.ok) throw new Error(meadow.reason);
+  const nav = meadow.value.nav;
   const orb = og.render.sphereGeometry(world, { radius: 0.18 });
   const glow = og.render.standardMaterial(world, { color: { r: 0.6, g: 1, b: 0.9 }, emissive: { r: 0.5, g: 1, b: 0.85 }, emissiveIntensity: 8, unlit: true });
   for (let i = 0; i < WISPS; i++) {
-    const at = og.nav.randomPoint(world, baked.value.mesh, 100 + i);
+    const at = og.nav.randomPoint(world, nav, 100 + i);
     if (at === null) continue;
     const wisp = world.spawn({ name: `wisp-${i}`, position: at });
     if (!wisp.ok) continue;
@@ -53,7 +59,7 @@ export function startWisps(world: World, map: HeightmapResult): void {
       world.insert(light.value, og.PointLight, { color: { r: 0.5, g: 1, b: 0.85 }, intensity: LAMP_INTENSITY * 0.15, distance: 6 });
       og.tween.to(world, { entity: light.value, field: "position.y", to: HOVER + 0.5, duration: 1.4 + i * 0.3, ease: "power1.inOut", repeat: -1, yoyo: true });
     }
-    world.insert(wisp.value, og.NavAgent, { nav: baked.value.mesh, speed: 2.4, acceleration: 8, radius: 0.4, stopDistance: 0.8, slowRadius: 2, faceMovement: true });
+    world.insert(wisp.value, og.NavAgent, { nav, speed: 2.4, acceleration: 8, radius: 0.4, stopDistance: 0.8, slowRadius: 2, faceMovement: true });
     world.insert(wisp.value, og.Steering, { seek: 1, wander: 0.6, wanderRadius: 1.5, wanderDistance: 3, flee: 2, fleeRadius: 5 });
   }
 }

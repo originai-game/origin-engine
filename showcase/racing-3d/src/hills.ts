@@ -39,6 +39,7 @@ export function startHills(world: World): void {
   // Alpine conifers framing the hills around the track, kept clear of the
   // starting corridor, the circuit loop, and the garage showroom corner.
   const pine = must(og.load.gltf(world, "base/models/alpine-pine"));
+  const wood = must(og.load.gltfInfo(world, pine)).parts[0]!.geometry;
   const grove: ReadonlyArray<readonly [number, number, number]> = [
     [-16, -42, 1.15], [-22, -26, 0.95], [-19, -8, 1.25], [16, -46, 1.1],
     [22, -30, 1.3], [19, -14, 0.9], [28, -4, 1.2], [14, 10, 1.15],
@@ -57,14 +58,17 @@ export function startHills(world: World): void {
   for (let i = 0; i < grove.length; i++) {
     const [x, z, s] = grove[i]!;
     const y = groundAt(world, x, z) - 0.15;
-    must(world.instantiate(pine, {
+    const tree = must(world.instantiate(pine, {
       name: `pine-${i}`,
       position: { x, y, z },
       quaternion: og.transform.fromHeading(i * 1.17),
       scale: { x: s, y: s, z: s },
     }));
+    must(world.set(tree, og.Model, { sway: 1 }));
+    must(world.insert(tree, og.Collider, { shape: "capsules", mesh: wood }));
   }
-  // The surrounding range is scenery only. Only the hills carry a collider.
+  must(world.resource(og.Wind)).speed = 4;
+  // The surrounding range is scenery only.
   const range = must(og.terrain.load(world, "base/terrain/range"));
   must(world.insert(must(world.spawn({ name: "range" })), og.Terrain, { data: range.data }));
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.45, y: -0.58, z: 0.68 }) }));

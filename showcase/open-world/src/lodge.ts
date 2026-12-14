@@ -219,6 +219,8 @@ export function startLodge(world: World, map: HeightmapResult): void {
   if (into === null) throw new Error("the lodge's navmesh has no floor in its hall");
   const warden = must(world.spawn({ name: "warden", position: study.behind }));
   world.insert(warden, og.NavAgent, { nav: nav.mesh, target: into, seeking: true, speed: 2.5, acceleration: 30, stopDistance: 0.3, faceMovement: true });
+  world.insert(warden, og.Crowd, { horizon: 1.2 });
+  world.insert(warden, og.CoverPusher, { radius: 0.55, height: 1.8, strength: 0.8 });
   const body = traveller(world, warden, "warden/body", 1.05);
 
   const yardStand = onGround(world, stand.x, stand.z, 0.1);

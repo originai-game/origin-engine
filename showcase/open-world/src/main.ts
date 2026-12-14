@@ -15,7 +15,7 @@ import { RelicLedger, Satchel, relicFacts, startGathering, startRelics } from ".
 import { Chest, ChestKeeping, chestCommands, chestFacts, startChest } from "./chest.ts";
 import { Expedition, ShrineKindling, ShrineReadiness, ShrineWards, shrineFacts, startShrines } from "./shrines.ts";
 import { mountUi, screens, startUi } from "./ui.tsx";
-import { Meadow, WispDrift, startWisps, wispFacts } from "./wisps.ts";
+import { Meadow, WispDrift, startMeadow, startWisps, wispFacts } from "./wisps.ts";
 import { Village, VillageStreaming, startVillage, villageFacts } from "./village.ts";
 import { BarrowDig, Earthworks, ShrineCourt, WetEarth, earthworksCommands, earthworksFacts, startEarthworks } from "./earthworks.ts";
 import { Lodge, LodgeWatch, lodgeFacts, startLodge } from "./lodge.ts";
@@ -33,12 +33,13 @@ const starts: ReadonlyArray<(world: World, map: HeightmapResult) => void> = [
   startGrotto,
   startVillage,
   startRoads,
-  startWisps,
+  startMeadow,
   startRelics,
   startChest,
   startShrines,
   // The grove keeps clear of the wayshrines and their caches: after the tables that place them are loaded.
   startScenery,
+  startWisps,
   startEarthworks,
   startExplorer,
   startFootsteps,

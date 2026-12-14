@@ -1,4 +1,4 @@
-import { defineComponent, defineSystem, Entity, f32, og, u32, type World } from "@origingame/engine";
+import { CHARACTER_FOOTSTEP, CHARACTER_LANDED, defineComponent, defineSystem, Entity, og, u32, type World } from "@origingame/engine";
 import { Explorer } from "./explorer.ts";
 import { Island, islandTerrain } from "./island.ts";
 import { Village } from "./village.ts";
@@ -7,13 +7,8 @@ import { Village } from "./village.ts";
 export const SURFACES = ["grass", "rock", "sand"] as const;
 const STEPS = [...SURFACES, "boards"] as const;
 
-/** Metres a stride covers at a horizontal speed: 2.8 steps a second at a walk, 3.6 at a sprint. */
-const strideAt = (speed: number) => 1.1 + 0.16 * speed;
-
-/** The explorer's stride: how far it has gone since its last step, and the og.AudioEvent of each surface. */
+/** The explorer's audible contacts and the og.AudioEvent of each surface. */
 export const Footsteps = defineComponent("Footsteps", {
-  travelled: f32(0),
-  airTicks: u32(0),
   steps: u32(0),
   surface: u32(0),
   grass: Entity(),
@@ -51,42 +46,30 @@ function onBoards(world: World, body: Entity): boolean {
 export const FootstepSounds = defineSystem(
   "FootstepSounds",
   {
-    queries: { walkers: { all: [Footsteps, Explorer, og.CharacterController], write: [Footsteps] } },
-    access: { read: [og.Terrain, og.Transform, og.Parent], write: [og.AudioEvent], resources: [Island, Village] },
+    reads: [og.CharacterEvent, Explorer, og.CharacterController, og.Terrain, og.Transform, og.Parent, Island, Village],
+    writes: [Footsteps, og.AudioEvent],
     state: "session",
     value: "playing",
   },
-  (q, time, world) => {
-    const island = islandTerrain(world);
-    const origin = island !== null ? world.get(island.entity, og.Transform) : null;
-    for (const arch of q.archetypes()) {
-      for (let i = 0; i < arch.count; i++) {
-        const entity = arch.entity(i);
-        const feet = world.get(entity, Footsteps);
-        const ex = world.get(entity, Explorer);
-        const cc = world.get(entity, og.CharacterController);
-        if (!feet.ok || !ex.ok || !cc.ok) continue;
-        const speed = Math.hypot(cc.value.velocity.x, cc.value.velocity.z);
-        // A foot comes down a stride on, and at once where a fall or a glide ends.
-        const landed = cc.value.grounded && feet.value.airTicks > 8;
-        const airTicks = cc.value.grounded || ex.value.swimming ? 0 : feet.value.airTicks + 1;
-        const walking = cc.value.grounded && !ex.value.swimming && speed > 0.5;
-        const travelled = walking ? feet.value.travelled + speed * time.scaledDt : 0;
-        if (!landed && travelled < strideAt(speed)) {
-          world.set(entity, Footsteps, { travelled, airTicks });
-          continue;
-        }
-        const { groundBody, groundPoint } = cc.value;
-        let surface = STEPS.indexOf("rock");
-        if (island !== null && groundBody === island.entity && origin?.ok) {
-          const under = og.terrain.sample(world, { data: island.data, origin: origin.value.position, x: groundPoint.x, z: groundPoint.z });
-          if (under.ok && under.value.layer < SURFACES.length) surface = under.value.layer;
-        } else if (onBoards(world, groundBody)) {
-          surface = STEPS.indexOf("boards");
-        }
-        world.set(feet.value[STEPS[surface]!], og.AudioEvent, { trigger: true });
-        world.set(entity, Footsteps, { travelled: 0, airTicks, steps: feet.value.steps + 1, surface });
+  (_q, _time, world) => {
+    for (const { entity, kind, speed } of world.events(og.CharacterEvent)) {
+      if (kind !== CHARACTER_FOOTSTEP && !(kind === CHARACTER_LANDED && speed < -1.4)) continue;
+      const feet = world.get(entity, Footsteps);
+      const ex = world.get(entity, Explorer);
+      const cc = world.get(entity, og.CharacterController);
+      if (!feet.ok || !ex.ok || ex.value.swimming || !cc.ok) continue;
+      const island = islandTerrain(world);
+      const origin = island !== null ? world.get(island.entity, og.Transform) : null;
+      const { groundBody, groundPoint } = cc.value;
+      let surface = STEPS.indexOf("rock");
+      if (island !== null && groundBody === island.entity && origin?.ok) {
+        const under = og.terrain.sample(world, { data: island.data, origin: origin.value.position, x: groundPoint.x, z: groundPoint.z });
+        if (under.ok && under.value.layer < SURFACES.length) surface = under.value.layer;
+      } else if (onBoards(world, groundBody)) {
+        surface = STEPS.indexOf("boards");
       }
+      world.set(feet.value[STEPS[surface]!], og.AudioEvent, { trigger: true });
+      world.set(entity, Footsteps, { steps: feet.value.steps + 1, surface });
     }
   },
 );

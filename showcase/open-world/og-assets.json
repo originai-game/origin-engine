@@ -55,6 +55,24 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/island-oak.glb",
+      "sha256": "6f75ee3b1ea785791ac3e128ffe5c391540c94009d2f6d80475177c532a59dc8",
+      "size": 46363820,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/island-pine-a.glb",
+      "sha256": "2670c3fb0e77f9fa977dc84669ebe5fcd235f132db24d089fb9001f23fe457f4",
+      "size": 30346044,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/island-pine-b.glb",
+      "sha256": "cdd06ae5d253567b72ccecffe9ba5136efa5a2dbd9e63ee6fb6c2731c729e94a",
+      "size": 30811924,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/lamp.glb",
       "sha256": "44e6492ef8db6ab4abdb2e4e1eda3f50bd91e60d2718c11d65d8d5c6a03e0865",
       "size": 42980,

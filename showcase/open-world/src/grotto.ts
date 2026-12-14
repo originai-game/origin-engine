@@ -81,6 +81,8 @@ export function startGrotto(world: World, map: HeightmapResult): void {
   if (!hermit.ok) return;
   // His behaviour walks him to his hearth and to the explorer when he sees it; the rock (layer 1) hides it from him.
   world.insert(hermit.value, og.NavAgent, { nav: nav.value.mesh, speed: 3, acceleration: 30, stopDistance: 0.5 });
+  world.insert(hermit.value, og.Crowd, { horizon: 1.2 });
+  world.insert(hermit.value, og.CoverPusher, { radius: 0.5, height: 1.6, strength: 0.7 });
   // The hermit watches the way in from the mouth.
   const inX = GROTTO_MOUTH.x - GROTTO_CHAMBER.x;
   const inZ = GROTTO_MOUTH.z - GROTTO_CHAMBER.z;

@@ -25,6 +25,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/arctic-pine.glb",
+      "sha256": "b9f3b5cf8b05d1638b7f14903a13cc23911632ddf8d4fb6485b40ee3a0ddb20a",
+      "size": 34073304,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/bunker.glb",
       "sha256": "02c4170e9abb87083d7212ab5288eb0247ac619d43f18a3f3731ea31062a628b",
       "size": 470300,

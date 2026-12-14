@@ -4,6 +4,7 @@ import { groundAt, Island, islandTerrain } from "./island.ts";
 import { SHRINES } from "./relics.ts";
 import { Wayshrine } from "./schema/shrines.ts";
 import { Shrine } from "./shrines.ts";
+import { Meadow } from "./wisps.ts";
 
 /** The kinds of the island's placed copies: the grove's trees are placed as pines, and each is then one of its trees. */
 const PINE = 1;
@@ -76,21 +77,36 @@ function plantGrove(world: World): void {
   const corner = -ISLAND_SIZE / 2;
   const grove = world.spawn({ name: "island/grove", position: { x: corner, y: 0, z: corner } });
   if (!grove.ok) return;
-  const trunk = { shape: "capsule", radius: 0.35, height: 3.2, offset: { x: 0, y: 2, z: 0 } } as const;
-  // The trees are grown by the engine's plant generator (content/models/island-*.ts): two pines and an oak.
+  // The three offline-grown models share the same instance set and wind field.
   const kinds = [
-    { kind: PINE, name: "pines", model: og.load.gltf(world, "base/models/island-pine-a"), sway: 1, collider: trunk },
-    { kind: PINE_TALL, name: "tall-pines", model: og.load.gltf(world, "base/models/island-pine-b"), sway: 1, collider: trunk },
-    { kind: OAK, name: "oaks", model: og.load.gltf(world, "base/models/island-oak"), sway: 1, collider: trunk },
-    { kind: BOULDER, name: "boulders", model: og.load.gltf(world, "base/models/boulder"), sway: 0, collider: { shape: "sphere", radius: 0.9, offset: { x: 0, y: 0.4, z: 0 } } },
+    { kind: PINE, name: "pines", model: og.load.gltf(world, "base/models/island-pine-a"), sway: 1 },
+    { kind: PINE_TALL, name: "tall-pines", model: og.load.gltf(world, "base/models/island-pine-b"), sway: 1 },
+    { kind: OAK, name: "oaks", model: og.load.gltf(world, "base/models/island-oak"), sway: 1 },
+    { kind: BOULDER, name: "boulders", model: og.load.gltf(world, "base/models/boulder"), sway: 0 },
   ] as const;
   for (const k of kinds) {
     const of = world.spawn({ name: `island/grove/${k.name}`, parent: grove.value });
     if (!of.ok || !k.model.ok) continue;
     world.insert(of.value, og.GroundCover, { instances: set.value, kind: k.kind, hueVariation: k.kind === BOULDER ? 0 : 0.18, seasonal: k.kind === OAK });
     world.insert(of.value, og.CoverModel, { model: k.model.value, sway: k.sway });
-    world.insert(of.value, og.Collider, { ...k.collider, instances: set.value, instanceKind: k.kind, layers: 1 });
+    const copies = { instances: set.value, instanceKind: k.kind, layers: 1 };
+    if (k.kind === BOULDER) {
+      world.insert(of.value, og.Collider, { ...copies, shape: "sphere", radius: 0.9, offset: { x: 0, y: 0.4, z: 0 } });
+    } else {
+      const info = og.load.gltfInfo(world, k.model.value);
+      if (!info.ok) throw new Error(info.reason);
+      world.insert(of.value, og.Collider, { ...copies, shape: "capsules", mesh: info.value.parts[0]!.geometry });
+    }
   }
+  carveGrove(world);
+}
+
+function carveGrove(world: World): void {
+  const meadow = world.resource(Meadow);
+  if (!meadow.ok || !meadow.value.nav) return;
+  const result = og.nav.carveColliders(world, meadow.value.nav, 0, 65536, groveHolders(world));
+  if (!result.ok) throw new Error(result.reason);
+  meadow.value.polygons = result.value.polygons;
 }
 
 /**
@@ -200,7 +216,7 @@ export const Grove = defineResource("Grove", { set: InstanceSet(), copies: u32(0
 /** A wayshrine kindled since the grove was placed opens a glade: the grove is placed again round it and its set updated. */
 export const GroveGlades = defineSystem(
   "GroveGlades",
-  { reads: [Shrine, Island, og.Terrain, og.Transform], writes: [Grove, og.GroundCover, og.Collider] },
+  { reads: [Shrine, Island, og.Terrain, og.Transform, og.Parent, og.Collider], writes: [Grove, Meadow, og.GroundCover, og.Collider] },
   (_q, _time, world) => {
     const grove = world.resource(Grove);
     if (!grove.ok || grove.value.set === 0) return;
@@ -209,6 +225,7 @@ export const GroveGlades = defineSystem(
     const placed = placeGrove(world);
     const updated = og.terrain.updateInstances(world, grove.value.set, placed);
     og.assert.always(updated.ok, "the grove's set takes the re-placed grove");
+    if (updated.ok) carveGrove(world);
     const felled = grove.value.copies - placed.byteLength / STRIDE;
     grove.value.glades = glades;
     grove.value.copies = placed.byteLength / STRIDE;
@@ -242,6 +259,7 @@ export function remakeGrove(world: World, made: InstanceSet): void {
     world.set(h, og.Collider, { instances: set.value });
   }
   Object.assign(grove.value, { set: set.value, glades: kindledShrines(world), copies: placed.byteLength / STRIDE });
+  carveGrove(world);
 }
 
 /** The grove's kinds: the children of island/grove that draw and collide its set. */

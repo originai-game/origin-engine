@@ -96,6 +96,7 @@ export function startExplorer(world: World): void {
   // The controller balances gravity at density × submerged = 1, near the waist.
   world.insert(explorer, og.Buoyancy, { waterDensity: 1.85, drag: 6 });
   world.insert(explorer, og.CoverPusher, { radius: 0.6, height: 1.7, strength: 0.8 });
+  world.insert(explorer, og.NavAgent, { drive: false, radius: 0.34, speed: EXPLORER_TUNING.sprintSpeed });
   // The island's folk see the explorer (og.Perception of another team).
   world.insert(explorer, og.Perceivable, { team: 1, eyeHeight: 1.4 });
   // It uses what it faces and sees: a thing behind a solid collider (layer 1) is never focused.
@@ -204,6 +205,7 @@ export const ExplorerTraversal = defineSystem(
         // The glider softens gravity and caps the fall.
         world.set(entity, og.CharacterController, {
           move: { x: wx * speed, y: ex.swimming && jumpHeld ? EXPLORER_TUNING.swimStroke : 0, z: wz * speed },
+          stepLength: ex.swimming || len <= 0.1 ? 0 : 1.1 + 0.16 * speed,
           jump: cc.grounded && jumpPressed,
           gravityScale: ex.gliding ? 0.18 : 1.0,
           ...(ex.gliding && cc.velocity.y < -2.2 ? { velocityOp: "setY" as const, velocityArg: { x: 0, y: -2.2, z: 0 } } : {}),

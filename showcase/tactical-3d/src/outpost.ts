@@ -188,6 +188,8 @@ export function startOutpost(world: World): void {
 
   // Snow-dusted Arctic conifers framing the tactical perimeter.
   const pine = must(og.load.gltf(world, "base/models/arctic-pine"));
+  const wood = must(og.load.gltfInfo(world, pine)).parts[0]!.geometry;
+  const trees: Entity[] = [];
   const pines: ReadonlyArray<readonly [number, number, number]> = [
     [-14, -12, 1.15],
     [-17, -4, 1.0],
@@ -202,8 +204,15 @@ export function startOutpost(world: World): void {
   ];
   for (let i = 0; i < pines.length; i++) {
     const [x, z, s] = pines[i]!;
-    must(world.instantiate(pine, { name: `pine-${i}`, position: { x, y: 0, z }, scale: { x: s, y: s, z: s } }));
+    const tree = must(world.instantiate(pine, {
+      name: `pine-${i}`, position: { x, y: 0, z }, scale: { x: s, y: s, z: s },
+      quaternion: og.transform.fromHeading(i * 2.4),
+    }));
+    must(world.set(tree, og.Model, { sway: 0.7 }));
+    must(world.insert(tree, og.Collider, { shape: "capsules", mesh: wood }));
+    trees.push(tree);
   }
+  must(world.resource(og.Wind)).speed = 6;
 
   // Winding arctic meltwater River along a spline path + volumetric FogVolume mist.
   const riverPath = must(og.path.create(world, {
@@ -293,6 +302,7 @@ export function startOutpost(world: World): void {
   const nav = must(og.nav.build(world, {
     min: { x: -20, y: 0.07, z: -20 },
     max: { x: 20, y: 6, z: 20 },
+    colliders: [bunker, ...trees],
     agentRadius: 0.45,
     agentHeight: 1.85,
   }));
@@ -316,6 +326,7 @@ export function startOutpost(world: World): void {
       quaternion: og.transform.fromHeading(0),
     }));
     must(world.insert(unit, og.PersistentId, { hi: 0xae91, lo: 2000 + i }));
+    must(world.insert(unit, og.CoverPusher, { radius: 0.5, height: 1.8, strength: 0.85 }));
     if (i >= CROWD_FROM) {
       // Drawn on the GPU as a crowd: og.CrowdAnimation poses a model that has no og.Skeleton.
       must(world.insert(unit, og.CrowdAnimation, {

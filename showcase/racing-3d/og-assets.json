@@ -25,6 +25,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/alpine-pine.glb",
+      "sha256": "e9172e1f8e8952743d0ecd5507a248c35e0bbf0a4545562a37eaf71c317d83bc",
+      "size": 44317388,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/coupe-car.glb",
       "sha256": "f2a03c8d715dc942892c2052a7d0c976dde1c9e7211f4f1213fac091ceda9916",
       "size": 2158272,
