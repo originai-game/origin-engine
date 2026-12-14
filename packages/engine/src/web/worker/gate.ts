@@ -6,7 +6,7 @@
 import { onBar } from "../boot.ts";
 import { WARM_COMPILING, compiling, pipelineStats, warmBusy, warmPaced } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
-import { post, type Run } from "./run.ts";
+import type { Run } from "./run.ts";
 
 declare const self: WorkerScope;
 
@@ -100,17 +100,6 @@ export class Gate {
     setTimeout(tick, 0);
   }
 
-  /** Textures still drawn from their stand-ins (s63), or font-pack faces the locale's chain still fetches. */
-  #texturesWaiting(): boolean {
-    const glue = this.#run.glue;
-    return (glue?.og_web_textures_deferred?.() ?? 0) > 0 || (glue?.og_web_fonts_pending?.() ?? 0) > 0;
-  }
-
-  /** A whole scene reached the canvas, including fallback readback presentation. */
-  frameReady(): boolean {
-    return (this.#run.glue?.og_web_frame_skipped() ?? 0) === 0 && !this.#texturesWaiting();
-  }
-
   // og.loading (fork s61): the game's stages reach the page as `og-stage`, and its done (stage
   // `done`) uncovers a canvas the page's loading screen covers (`cover`: project.ts `loading page`).
   // The worker globals ogBootStage(id, fraction) and ogBootIdle() are the same calls under their
@@ -139,7 +128,7 @@ export class Gate {
 
   /** og.loading.idle: no pipelines compiling and no textures or font faces waiting. */
   idle(): boolean {
-    return compiling(this.#run.glue) === 0 && !this.#texturesWaiting();
+    return compiling(this.#run.glue) === 0 && !this.#run.assetsWaiting();
   }
 
   /** One rendered frame without a tick: the first frame behind the play gate. */
@@ -154,12 +143,13 @@ export class Gate {
       const answered = run.driven ? run.withFrameKind("prepare", () => engine.frame(0)) : engine.frame(0);
       trace?.frame("gate", start!, answered);
       if (!answered.ok) return run.crash(answered.reason ?? "the engine refused a frame");
+      const awaitingFirst = !run.firstFrame;
       run.relay(answered);
-      if (!run.firstFrame && answered.rendered !== false) {
+      if (awaitingFirst && answered.rendered !== false) {
         // A frame that drew less than the scene is drawn again, each try its own task: once no
         // pipeline compiles (polled without drawing: a frame meanwhile only slows them), or at
         // once while textures wait to upload (s63). The first frame is the first one drawn whole.
-        if (!this.frameReady()) {
+        if (!run.firstFrame) {
           if (!waiting.since) waiting.since = performance.now();
           waiting.frames++;
           // The pipelines ready of those requested (each count only goes up; the page's bar never
@@ -172,7 +162,7 @@ export class Gate {
           bar();
           const poll = () => {
             waiting.again = 0;
-            if (run.crashed || run.engine !== engine) return;
+            if (run.firstFrame || run.crashed || run.engine !== engine) return;
             if (compiling(run.glue) > 0) {
               bar();
               waiting.again = setTimeout(poll, 50);
@@ -183,9 +173,6 @@ export class Gate {
           return;
         }
         if (waiting.since) console.info(`renderer: the first frame waited ${Math.round(performance.now() - waiting.since)} ms (${waiting.frames} frames behind the gate)`);
-        run.firstFrame = true;
-        run.boot.phase("present");
-        post(run.boot.firstFrame(pipelineStats(run.glue)));
         this.#warmBehindGate();
       }
       run.flushLog();

@@ -11,12 +11,11 @@
 import { waitForFrames } from "../rpc-ring.ts";
 import { PENDING_LOG, PENDING_ROOM, PENDING_SHARED, pendingBits } from "../../runtime/frame-header.ts";
 import { isFrameHeaderActive } from "../../runtime/ui-sync.ts";
-import { pipelineStats } from "./device.ts";
 import type { Gate } from "./gate.ts";
 import type { WorkerScope } from "./messages.ts";
 import { pumpRoom } from "./platform.ts";
 import { pumpShared } from "./shared.ts";
-import { post, type Run } from "./run.ts";
+import type { Run } from "./run.ts";
 
 declare const self: WorkerScope;
 
@@ -77,10 +76,6 @@ export class FrameLoop {
           if ((bits & PENDING_SHARED) !== 0) pumpShared(engine);
           if (typeof answered.tick === "number") run.lastTick = answered.tick;
           this.#gate.warmCovered();
-          if (!run.firstFrame && answered.rendered !== false && this.#gate.frameReady()) {
-            run.firstFrame = true;
-            post(run.boot.firstFrame(pipelineStats(run.glue)));
-          }
           run.audio?.pump();
         }
       }

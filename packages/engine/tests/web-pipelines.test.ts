@@ -217,6 +217,45 @@ test("filmstrips may step between readbacks; a camera series must stay on the sa
   expect(replies).toMatchObject([{ id: 2, error: { code: -32603 } }, { result: { tiles: [] } }]);
 });
 
+test("a complete scripted draw reports the first frame once and retires the gate retry", async () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  const draw = jest.fn(() => ({ ok: true, rendered: true }));
+  const engine = { frame: draw, takeRoom: () => [], takeShared: () => [] } as unknown as Engine;
+  run.engine = engine;
+  run.rendering = true;
+  run.flushLog = () => {};
+  let skipped = 1, textures = 1, fonts = 1;
+  run.glue = {
+    og_web_frame_kind: () => encodeWire({ ok: true }),
+    og_web_frame_skipped: () => skipped,
+    og_web_textures_deferred: () => textures,
+    og_web_fonts_pending: () => fonts,
+    og_web_frames_in_flight: () => 0,
+  } as unknown as Glue;
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  try {
+    new Gate(run).present();
+    const frame = () => callsOf(run)["frame"]!(engine, [17]);
+    skipped = 0;
+    await frame();
+    expect(run.firstFrame).toBe(false);
+    textures = 0;
+    await frame();
+    expect(run.firstFrame).toBe(false);
+    fonts = 0;
+    await frame();
+    expect(run.firstFrame).toBe(true);
+    await frame();
+    const draws = draw.mock.calls.length;
+    jest.advanceTimersByTime(50);
+    expect(draw).toHaveBeenCalledTimes(draws);
+    expect(post.mock.calls.filter(([message]) => message.first)).toHaveLength(1);
+  } finally {
+    post.mockRestore();
+  }
+});
+
 test("scripted waits reject stalled counters, device changes and teardown during frame pacing", async () => {
   jest.useFakeTimers();
   const run = new Run(() => {});

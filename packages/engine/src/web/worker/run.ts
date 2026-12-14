@@ -12,7 +12,7 @@ import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, takeRingSlots, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
 import type { HostError } from "../shell.ts";
-import { type currentDevice, stopDevice } from "./device.ts";
+import { type currentDevice, pipelineStats, stopDevice } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
 import { BootClock, EngineTrace, PageRelay, ProbeRequests } from "./state.ts";
 
@@ -141,10 +141,21 @@ export class Run {
     self.postMessage(this.ready ? { type: "crash", message: text, error } : { type: "error", message: text, error });
   }
 
-  /** A frame's answer: its trace taken, what changed told to the page. */
+  /** The scene still uses stand-in textures or awaits a locale's font faces. */
+  assetsWaiting(): boolean {
+    return (this.glue?.og_web_textures_deferred?.() ?? 0) > 0 || (this.glue?.og_web_fonts_pending?.() ?? 0) > 0;
+  }
+
+  /** Gate, play and scripted frames race to present the first complete scene. */
   relay(answered: ReturnType<Engine["frame"]>): void {
     this.trace.take(this.engine);
     this.page.relay(answered);
+    if (this.firstFrame || !this.rendering || !answered.ok || answered.rendered === false) return;
+    // Includes pending presentation on a readback canvas.
+    if (this.glue!.og_web_frame_skipped() !== 0 || this.assetsWaiting()) return;
+    this.firstFrame = true;
+    this.boot.phase("present");
+    post(this.boot.firstFrame(pipelineStats(this.glue)));
   }
 
   /**
