@@ -28,6 +28,11 @@ function adapterOf(run: Run): string {
 /** Display frames at most before an engine's first scripted frame, each after the pipelines the last one started. */
 const PREPARE_FRAMES = 8;
 
+function pipelineCompiles(run: Run): WebPipelineCompile[] {
+  const bytes = run.glue?.og_web_pipeline_compiles?.();
+  return bytes ? decodeWire<WebPipelineCompile[]>(bytes) : [];
+}
+
 /** The calls `run` answers. */
 export function callsOf(run: Run): Calls {
   return {
@@ -157,7 +162,8 @@ export function callsOf(run: Run): Calls {
         return run.trace.turn(run.engine, true);
       }
       if (a === "stop") return run.trace.turn(run.engine, false);
-      return run.trace.document(run.engine, { tier: run.lastTier, adapter: adapterOf(run), lanes: run.lanes });
+      if (!run.trace.active) return null;
+      return run.trace.document(run.engine, { tier: run.lastTier, adapter: adapterOf(run), lanes: run.lanes }, pipelineCompiles(run));
     },
     /**
      * The performance record (guide perf): `start` begins a fresh one, `stop` ends it, `report`
@@ -181,8 +187,7 @@ export function callsOf(run: Run): Calls {
       report.text = report.text.replace(/^og perf: .*$/m, (head) => `${head} on ${adapter}`);
       // The pipelines asked for asynchronously and when each was made (og_web_pipeline_compiles):
       // the UI's and the overlay's by name, so one still compiling at Play shows.
-      const compiled = run.glue?.og_web_pipeline_compiles?.();
-      const all = compiled ? decodeWire<WebPipelineCompile[]>(compiled) : [];
+      const all = pipelineCompiles(run);
       report.json["pipelines"] = all;
       const ui = all.filter((c) => /^(ui|overlay)\b/.test(c.label));
       if (ui.length) {

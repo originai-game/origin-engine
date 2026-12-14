@@ -6,6 +6,7 @@
 // itself: the engine, the clock and the frame loop.
 
 import { boundHost, type CursorImage, type Engine } from "../../runtime.ts";
+import type { WebPipelineCompile } from "../../../types/internal.d.ts";
 import { decodeWire } from "../../runtime/wire.ts";
 import { Trace, unixMs, type TraceDocument } from "../../trace.ts";
 import { currentDevice, GPU_STALL_MS, type PipelineChoice, type PipelineStats } from "./device.ts";
@@ -158,10 +159,13 @@ class WorkerTrace extends Trace {
   }
 
   frame(name: string, start: number, answer: ReturnType<Engine["frame"]>, scheduled?: number): void {
-    const { tick, stepMs, renderMs, rendered } = answer;
+    const { tick, ticks, rendered, serial } = answer;
+    // The engine retains the last sample across skipped ticks and renders.
+    const stepMs = ticks ? answer.stepMs : undefined;
+    const renderMs = rendered ? answer.renderMs : undefined;
     const delayMs = scheduled === undefined ? undefined : (this.origin - performance.timeOrigin) + start / 1000 - scheduled;
     this.events.push({ name, cat: "worker", ph: "X", pid: 1, tid: 7, ts: start, dur: this.now() - start,
-      args: { tick, stepMs, renderMs, rendered, delayMs } });
+      args: { tick, ticks, stepMs, renderMs, rendered, serial, delayMs } });
   }
 
   wait(work: string, pending: number): () => void {
@@ -199,10 +203,21 @@ export class EngineTrace {
   }
 
   /** The document so far with `extra` beside its events; null when none is recorded. */
-  document(engine: Engine | null, extra: Record<string, unknown>): TraceDocument | null {
+  document(engine: Engine | null, extra: Record<string, unknown>, compiles: WebPipelineCompile[]): TraceDocument | null {
     if (!this.#trace) return null;
     this.take(engine, true);
-    return this.#trace.document(extra);
+    const doc = this.#trace.document(extra);
+    // Pipeline tickets are cumulative and can still be open. Build their
+    // intervals on the snapshot only so a later take can close them once.
+    const origin = this.#trace.origin - performance.timeOrigin;
+    const traceEvents = doc.traceEvents.slice();
+    for (const [id, c] of compiles.entries()) {
+      if (c.made !== null && c.made < origin) continue;
+      const event = { name: c.label, cat: "pipeline", pid: 1, tid: 7, id };
+      traceEvents.push({ ...event, ph: "b", ts: Math.round(Math.max(0, c.asked - origin) * 1000), args: { queuedBeforeTrace: c.asked < origin } });
+      if (c.made !== null) traceEvents.push({ ...event, ph: "e", ts: Math.round((c.made - origin) * 1000), args: { how: c.how } });
+    }
+    return { ...doc, traceEvents };
   }
 }
 

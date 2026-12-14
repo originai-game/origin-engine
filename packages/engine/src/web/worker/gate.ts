@@ -149,7 +149,10 @@ export class Gate {
     if (!engine || run.crashed || run.playing || this.settling) return;
     const waiting = this.#waiting;
     try {
+      const trace = run.trace.active;
+      const start = trace?.now();
       const answered = run.driven ? run.withFrameKind("prepare", () => engine.frame(0)) : engine.frame(0);
+      trace?.frame("gate", start!, answered);
       if (!answered.ok) return run.crash(answered.reason ?? "the engine refused a frame");
       run.relay(answered);
       if (!run.firstFrame && answered.rendered !== false) {
