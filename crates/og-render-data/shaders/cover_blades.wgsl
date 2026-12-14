@@ -143,12 +143,15 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = grass_far(r.blade.root);
   o.resolved = v.resolved;
-  o.color = grass_color(r, v.t, o.far, v.resolved) * (1.0 + meadow_sheen(grass.wind[0].dir.z, r.tones.z));
+  // The stems visible through a subpixel tip contribute their mean
+  // height, weighted by the blade's 1 - t^1.4 taper, to colour and light.
+  let sample_t = mix(v.t, 0.35, v.uncovered);
+  o.color = grass_color(r, sample_t, o.far, v.resolved) * (1.0 + meadow_sheen(grass.wind[0].dir.z, r.tones.z));
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);
   let above = mix(top * 0.6, max(v.world.y - r.blade.root.y, 0.0), 0.4 + 0.6 * v.resolved);
-  o.optical_depth = grass.canopy.x * (top - above);
+  o.optical_depth = grass.canopy.x * (top - mix(above, top * 0.35, v.uncovered));
   o.shading = vec3<f32>(grass_occlusion(o.optical_depth), grass_sheen(v.t, v.resolved), v.t);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);

@@ -149,6 +149,7 @@ struct GrassVertex {
   // the field's texture (`grass_card`).
   uv: vec3<f32>,
   t: f32,   // 0 at the root, 1 at the tip
+  uncovered: f32, // share of the tip's pixel occupied by stems behind it
   resolved: f32,  // nominal blade width in pixels, saturated before LOD widening
 };
 
@@ -242,6 +243,13 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // A moving highlight needs a centre sample between the two curved edges.
   let projected = blade_width * taper * leaf_scale * abs(dot(across, lateral));
   out.resolved = smoothstep(0.0, 3.0, projected / max(per_pixel, 1e-6));
+  // Use raster width, including LOD widening. At a pointed endpoint the
+  // width is always zero; sample a third of a row back so interpolation
+  // doesn't dull the whole last triangle on a well-resolved blade.
+  let sample_t = min(t, 1.0 - 1.0 / (3.0 * f32(rows)));
+  let sample_width = root_width * widen * leaf_scale * mix(1.0, grass.style.x, pow(sample_t, 1.4));
+  let pixels = sample_width * abs(dot(across, lateral)) / max(per_pixel, 1e-6);
+  out.uncovered = select(smoothstep(0.5, 1.0, t) * max(1.0 - pixels, 0.0), 0.0, strip || has_tex);
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
   return out;
