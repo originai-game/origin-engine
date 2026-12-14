@@ -22,9 +22,16 @@ export function pilot(world: World, car: Entity, cruise: number): void {
 
 export const Pilots = defineSystem(
   "Pilots",
-  { queries: { pilots: { all: [Pilot, og.Vehicle, og.Transform] } }, access: { read: [Held, Pilot, og.Velocity], write: [og.Vehicle], resources: [Course] } },
+  { queries: { pilots: { all: [Pilot, og.Vehicle, og.Transform] } }, access: { read: [Held, Pilot, og.Transform, og.Velocity], write: [og.Vehicle], resources: [Course] } },
   (q, time, world) => {
     const length = must(world.resource(Course)).length;
+    const player = named(world, "car");
+    const rival = world.find("rival");
+    if (rival === null) return;
+    const here = must(world.get(player, og.Transform)).position;
+    const other = must(world.get(rival, og.Transform)).position;
+    const gap = math.sqrt((here.x - other.x) ** 2 + (here.z - other.z) ** 2);
+    const separation = Math.max(0, Math.min(1, (15 - gap) / 9));
     for (const a of q.archetypes()) {
       for (let i = 0; i < a.count; i++) {
         const car = a.entity(i);
@@ -32,14 +39,16 @@ export const Pilots = defineSystem(
         const t = must(world.get(car, og.Transform));
         const v = must(world.get(car, og.Vehicle));
         const at = must(og.path.nearest(world, p.line, t.position)).t;
-        const aim = must(og.path.sample(world, p.line, (at + p.lookahead / length) % 1)).position;
+        const aim = must(og.path.sample(world, p.line, (at + p.lookahead / length) % 1));
         const now = must(og.path.sample(world, p.line, at)).tangent;
         const later = must(og.path.sample(world, p.line, (at + 22 / length) % 1)).tangent;
         // How far the line turns over the next 22 m: 0 straight, 1 a right angle.
         const bend = Math.min(1, (1 - (now.x * later.x + now.z * later.z)) * 4);
         const target = p.cruise - (p.cruise - p.corner) * bend;
         const forward = og.transform.forward(t.quaternion);
-        const to = { x: aim.x - t.position.x, z: aim.z - t.position.z };
+        // Keep to the grid's side when close, returning to the line once clear.
+        const lane = (car === player ? 1.4 : -1.4) * separation;
+        const to = { x: aim.position.x + lane * aim.tangent.z - t.position.x, z: aim.position.z - lane * aim.tangent.x - t.position.z };
         // The angle from the car's heading to the aim, positive to its left (+x of a car facing +z).
         const angle = math.atan2(forward.z * to.x - forward.x * to.z, forward.x * to.x + forward.z * to.z);
         // Full lock only at walking pace: a fast car turns in no more than it can hold,

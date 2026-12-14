@@ -15,7 +15,8 @@ export function spawnRival(world: World, at: Vector3, quaternion: Quaternion): E
   pilot(world, rival, RIVAL_CRUISE);
   for (const side of [-1, 1]) {
     const light = must(world.spawn({ name: `rival/tail-${side < 0 ? "l" : "r"}`, parent: rival, position: { x: side * 0.7, y: 0.3, z: -2.0 } }));
-    must(world.insert(light, og.Trail, { lifetime: 0.35, widthStart: 0.18, color: { r: 2.5, g: 0.15, b: 0.1 }, colorEnd: { r: 0.6, g: 0.02, b: 0.02 } }));
+    // Keep each streak within a metre of the bumper at cruising speed.
+    must(world.insert(light, og.Trail, { lifetime: 1 / RIVAL_CRUISE, widthStart: 0.08, color: { r: 2.5, g: 0.15, b: 0.1 }, colorEnd: { r: 0.6, g: 0.02, b: 0.02 } }));
   }
   return rival;
 }

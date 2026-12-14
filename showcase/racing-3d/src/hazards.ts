@@ -89,15 +89,18 @@ export function layHazards(world: World, root: Entity, terrain: Entity): void {
     limits: true, min: -1.7, max: 1.7, motor: "position", motorTarget: 0, motorStiffness: 30, motorDamping: 8,
   }));
 
-  // The ford: the road dipped 0.9 m over a 7 m radius and filled to 0.5 m.
+  // Grade both banks over several wheelbases so the chassis clears the exit.
   const f = along(world, FORD_AT);
   const bed = groundAt(world, f.position.x, f.position.z);
-  must(og.terrain.edit(world, must(world.get(terrain, og.Terrain)).data, { mode: "lower", center: { x: f.position.x, y: bed, z: f.position.z }, radius: 7, strength: 0.9, falloff: 0.6 }));
-  const water = must(world.spawn({ name: "ford", parent: root, position: { x: f.position.x, y: bed - 0.4, z: f.position.z } }));
+  const data = must(world.get(terrain, og.Terrain)).data;
+  const center = { x: f.position.x, y: bed, z: f.position.z };
+  must(og.terrain.edit(world, data, { mode: "flatten", center, radius: 19, strength: 1, falloff: 0.5 }));
+  must(og.terrain.edit(world, data, { mode: "lower", center, radius: 11, strength: 1.05, falloff: 0.85 }));
+  const water = must(world.spawn({ name: "ford", parent: root, position: { ...center, y: bed - 0.32 } }));
   must(world.insert(water, og.Water, {}));
-  must(world.insert(water, og.Lake, { size: { x: 14, y: 14 } }));
+  must(world.insert(water, og.Lake, { size: { x: 18, y: 18 } }));
   must(world.insert(water, og.RigidBody, { kind: "fixed" }));
-  must(world.insert(water, og.Collider, { shape: "box", size: { x: 14, y: 2, z: 14 }, sensor: true }));
+  must(world.insert(water, og.Collider, { shape: "box", size: { x: 18, y: 2, z: 18 }, sensor: true }));
 }
 
 /** Give a racing car a hull the ford's water pushes and drags. */

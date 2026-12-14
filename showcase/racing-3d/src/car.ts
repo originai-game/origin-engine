@@ -27,16 +27,19 @@ export function spawnCar(world: World, name: string, id: string, at: Vector3, qu
   const t = tuning(world, id);
   const car = must(world.spawn({ name, position: at, quaternion }));
   must(world.insert(car, og.RigidBody, { kind: "dynamic", mass: t.mass, angularDamping: 0.4, ccd: true }));
-  must(world.insert(car, og.Collider, { shape: "box", size: { x: t.track, y: 0.25, z: t.wheelBase + 1.4 }, friction: 0.05 }));
+  // Include the body above the axles so a pitching nose cannot ride over
+  // the other car. Keep the underside clear of the ramp out of the ford.
+  must(world.insert(car, og.Collider, { shape: "box", size: { x: t.track + 0.2, y: 0.7, z: t.wheelBase + 1.6 }, offset: { x: 0, y: 0.27, z: 0 }, friction: 0.05 }));
   must(world.insert(car, og.Velocity, {}));
   must(world.insert(car, og.Vehicle, vehicleOf(world, id)));
   const model = must(og.load.gltf(world, carModelAsset(id)));
-  // The explicit-wheel chassis rides higher. Align the imported bottom
-  // pivot with its tyres, without moving the vehicle or wheel mounts.
-  const bodyY = ownWheels ? t.mountHeight - t.suspensionRest - t.wheelRadius : -0.34;
+  // Vehicle measures mountHeight down from the chassis; explicit wheel
+  // mounts and the imported bottom pivot use local +Y up.
+  const mountY = -t.mountHeight;
+  const bodyY = mountY - t.suspensionRest - t.wheelRadius;
   must(world.instantiate(model, { name: `${name}/body`, parent: car, position: { x: 0, y: bodyY, z: 0 } }));
   for (const [spot, side, end] of CORNERS) {
-    const mount = { x: (side * t.track) / 2, y: t.mountHeight, z: (end * t.wheelBase) / 2 };
+    const mount = { x: (side * t.track) / 2, y: mountY, z: (end * t.wheelBase) / 2 };
     const w = must(world.spawn({ name: `${name}/wheel-${spot}`, parent: car, position: mount, quaternion: ACROSS }));
     if (ownWheels) {
       must(world.insert(w, og.VehicleWheel, {

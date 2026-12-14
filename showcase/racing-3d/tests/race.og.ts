@@ -53,6 +53,13 @@ describe("a race", () => {
         "12.0:dump_drawn:racing.json",
         "12.0:screenshot:racing.png",
         "15.0:expect:state:gates>=2",
+        // Both hulls enter the water and drive out without stalling on the bank.
+        "18.0:expect:entity:rival:og.Buoyancy.submerged>0",
+        "18.6:expect:state:kmh>20",
+        "19.0:expect:entity:car:og.Buoyancy.submerged>0",
+        "20.0:expect:entity:rival:og.Buoyancy.submerged==0",
+        "20.0:expect:entity:car:og.Buoyancy.submerged==0",
+        "20.0:expect:state:kmh>20",
         // The line: slow motion under the finish shot, then the results on the rail.
         "26.0:expect:state:phase==4",
         "26.0:expect:state:timeScale>0.29",
