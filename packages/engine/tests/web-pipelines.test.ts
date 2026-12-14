@@ -140,6 +140,19 @@ test("a driven gate retry prepares the scripted variants and restores display mo
   expect(events).toEqual(["prepare", "draw", "display"]);
 });
 
+test("a trapped frame preserves its first error without re-entering the borrowed renderer", () => {
+  const run = new Run(() => {});
+  run.engine = { id: 1 } as Engine;
+  const events: string[] = [];
+  run.glue = { og_web_frame_kind(_: number, kind: string) {
+    events.push(kind);
+    if (kind === "display") throw new Error("already borrowed");
+    return encodeWire({ ok: true });
+  } } as unknown as Glue;
+  expect(() => run.probeCall(() => { throw new Error("GPU mapping failed"); })).toThrow("GPU mapping failed");
+  expect(events).toEqual(["scripted"]);
+});
+
 test("only outstanding queue work extends a pending capture, bounded by the GPU deadline", async () => {
   jest.useFakeTimers();
   const replies: unknown[] = [];

@@ -102,11 +102,11 @@ export class Run {
       if (!result.ok) throw new Error(result.reason);
     };
     set(kind);
-    try {
-      return call();
-    } finally {
-      set("display");
-    }
+    // A trap can leave the renderer borrowed. Re-entering wasm then
+    // replaces the original error with a second panic in set_frame_kind.
+    const result = call();
+    set("display");
+    return result;
   }
 
   /** A line of the console or the engine's log, to the shell (the crash card's last lines). */
