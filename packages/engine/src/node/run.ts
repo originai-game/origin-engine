@@ -123,6 +123,8 @@ export interface RunOutput {
 
 export interface RunControl {
   signal?: AbortSignal;
+  beforeFrame?: (engine: Engine, tick: number) => void;
+  ready?: (port: number, renderer: string) => void;
 }
 
 /** Runs sequentially in one host, destroying every run-owned resource on exit. */
@@ -787,7 +789,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       }
       // Announce readiness only after the watcher is installed: an editor
       // responding to this line must not lose its first change.
-      if (listening !== undefined) process.stdout.write(`probe: ws://127.0.0.1:${listening}/probe\n`);
+      if (listening !== undefined && !control.ready) process.stdout.write(`probe: ws://127.0.0.1:${listening}/probe\n`);
+      let announced = false;
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
       // Waits until `deadline` (performance.now() time) and lands on it without burning a full frame in a spin loop.
       // Sleeps while more than 1.5 ms remain (yielding to watchers and sockets) and caps the final alignment spin to <= 1.5 ms.
@@ -895,6 +898,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         const progress = room === undefined ? ticksRun : at.tick;
         const elapsed = ticks !== undefined && progress < ticks ? Math.min(wall, (ticks - progress) * tickMs - at.behind + 1e-6) : wall;
         cancelled();
+        control.beforeFrame?.(engine, at.tick);
         const started = performance.now();
         last = started;
         if (room !== undefined) extras.og_node_room_pump(engine.id);
@@ -906,6 +910,13 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (!answer.ok) {
           frameFailed = answer.reason ?? "the frame failed";
           break;
+        }
+        if (!announced && control.ready && listening !== undefined) {
+          if (tier === "none") fail(adapterError ?? "preview requires a renderer");
+          if (answer.rendered) {
+            control.ready(listening, tier);
+            announced = true;
+          }
         }
         if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, false);
         if (asJson && framesSeen > 5) {

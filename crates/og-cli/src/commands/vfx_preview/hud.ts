@@ -29,6 +29,7 @@ export default og.game({
     }), {}, { layer: "hud" });
   },
   commands: {
+    clear() { shown.set(null); },
     play(world, args) {
       const id = args.map(String).join(":");
       const variant = variants[id]!;

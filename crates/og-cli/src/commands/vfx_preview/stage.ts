@@ -194,6 +194,11 @@ export default og.game({
       lift = Number(args[0]);
     },
     play: (world, args) => play(world, args.map(String).join(":")),
+    variant: (world, args) => {
+      const id = String(args[0]);
+      VARIANTS[id] = JSON.parse(String(args[1]));
+      play(world, id);
+    },
     add: (world, args) => spawn(world, args.slice(2).map(String).join(":"), Number(args[0]), 0, Number(args[1])),
     clear: (world) => clear(world),
   },

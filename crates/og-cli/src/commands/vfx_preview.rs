@@ -1,5 +1,5 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
-//! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS]
+//! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS] [--live PORT]
 //! [--hud [--unit PX]] [--layers 0,2-4] [--ticks 1,8-14,30]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
@@ -106,6 +106,9 @@ use std::path::{Path, PathBuf};
 pub struct PreviewVfxReq {
     /// One or more VFX content IDs or `content/*.ts` file paths.
     pub effects: Vec<String>,
+    /// CLI only: loop one effect on a fixed stage, recook on save and serve `og probe capture --port PORT`. Reconnect after each ready event. --ticks writes individual PNGs per revision under --out. No sheet or timing passes.
+    #[serde(default)]
+    pub live: Option<u16>,
     /// Spawn-relative 60 Hz ticks in ascending order, e.g. 12 or 1,8-14,30. Up to 60 frames, row-major. Defaults to six frames, expanding for more distinct event ticks. Includes each reachable event's first occurrence.
     #[serde(default)]
     pub ticks: Option<String>,
@@ -183,7 +186,8 @@ impl Action for PreviewVfxAction {
 
     const NAME: &'static str = "preview.vfx";
     const CLI_PATH: &'static str = "preview vfx";
-    const SUMMARY: &'static str = "Render effects and report their measured extent and cost";
+    const SUMMARY: &'static str =
+        "Loop one effect on save (--live PORT) or render sheets, extent and cost";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "effects",
@@ -307,6 +311,17 @@ fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
 }
 
 fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
+    if let Some(port) = req.live {
+        if !ctx.stream_to_stdout || ctx.fields.is_some() {
+            return Err("--live requires a standalone CLI process without --fields".into());
+        }
+        if port == 0 || req.effects.len() != 1 || req.cost_only || req.together {
+            return Err(
+                "--live PORT requires one effect, port 1..65535 and no --cost-only or --together"
+                    .into(),
+            );
+        }
+    }
     let root = ctx
         .require_root()
         .map_err(|e| e.message)?
@@ -399,6 +414,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned());
     Ok(Args {
         effects: req.effects,
+        live: req.live,
         ticks,
         layers,
         hud_unit,
@@ -424,6 +440,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     })
 }
 
+mod live;
 mod measure;
 
 use measure::bounds;
@@ -479,6 +496,7 @@ const SPACING: f64 = 4.0;
 
 struct Args {
     effects: Vec<String>,
+    live: Option<u16>,
     ticks: Option<Vec<u32>>,
     layers: Option<Vec<u32>>,
     hud_unit: Option<f32>,
@@ -944,6 +962,28 @@ fn emitter_tail(bundle: &Bundle, id: &str, depth: u32) -> Result<f32, og_cook::r
 
 /// Read each timeline independently: no fixed observation window or scene events.
 fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value), (u8, String)> {
+    let (mut tm, variant) = read_timeline(bundle, effect, a)?;
+    if let Some(ticks) = &a.ticks {
+        let limit = (tm.show * TICK).ceil();
+        if f64::from(*ticks.last().unwrap()) > limit {
+            return Err((
+                2,
+                format!(
+                    "{}: --ticks exceeds the preview window of {limit:.0} ticks",
+                    effect.id
+                ),
+            ));
+        }
+        tm.ticks = Some(ticks.clone());
+    }
+    Ok((tm, variant))
+}
+
+fn read_timeline(
+    bundle: &Bundle,
+    effect: &Effect,
+    a: &Args,
+) -> Result<(Timing, Value), (u8, String)> {
     let id = &effect.id;
     if effect.factory == "vfx2d" {
         let sheet = bundle.load_flipbook(id).map_err(|e| (1, e.to_string()))?;
@@ -1799,7 +1839,12 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         roots.len()
     );
     let context_roots = roots[effects.len()..].to_vec();
-    let scratch = p.work_dir().join("vfx-preview");
+    let scratch = match a.live {
+        Some(port) => p
+            .work_dir()
+            .join(format!("vfx-live-{port}-{}", std::process::id())),
+        None => p.work_dir().join("vfx-preview"),
+    };
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
     // Runtime metadata is deliberately isolated from the project's boot
@@ -1851,25 +1896,17 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     } else {
         None
     };
-    let report = crate::cook::cook_roots(&p.root, roots, code).map_err(fail)?;
+    let watched = a
+        .live
+        .map(|_| live::sources(&p.root))
+        .transpose()
+        .map_err(fail)?;
+    let report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone()).map_err(fail)?;
     eprintln!("og preview vfx: {}", crate::cook::summary(&report));
     let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
     let mut timing = Vec::new();
     for e in &effects {
-        let (mut tm, variant) = timeline(&cooked, e, a)?;
-        if let Some(ticks) = &a.ticks {
-            if f64::from(*ticks.last().unwrap()) > (tm.show * TICK).ceil() {
-                return Err((
-                    2,
-                    format!(
-                        "{}: --ticks exceeds the preview window of {:.0} ticks",
-                        e.id,
-                        (tm.show * TICK).ceil()
-                    ),
-                ));
-            }
-            tm.ticks = Some(ticks.clone());
-        }
+        let (tm, variant) = timeline(&cooked, e, a)?;
         timing.push(tm);
         stage.variants.entry(e.id.clone()).or_insert(variant);
     }
@@ -1877,6 +1914,54 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         Some(bundle) => bundle,
         None => stage.bundle(dim, a.size, "tier").map_err(fail)?,
     };
+    if let (Some(port), Some(seen)) = (a.live, watched) {
+        let effect = &effects[0];
+        let plan =
+            |tm: &Timing, variant: &Value, cooked: &Bundle, report: &og_cook::cook::Report| {
+                let mut setup = vec![];
+                if a.hud_unit.is_none() && dim == "3d" {
+                    setup.push(
+                        view_command(None, 0.)
+                            .split(':')
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                let play = if a.hud_unit.is_some() {
+                    json!(["play", effect.id])
+                } else {
+                    json!(["variant", effect.id, variant.to_string()])
+                };
+                let duration = (tm.show * TICK).ceil() as u64;
+                // A partial cook retains unrelated outputs in the project manifest.
+                let selected: std::collections::BTreeSet<_> = report
+                    .assets
+                    .iter()
+                    .flat_map(|asset| asset.outputs.iter().map(|output| &output.id))
+                    .collect();
+                let hash = og_core::hash::hash_words(
+                    cooked
+                        .manifest()
+                        .outputs()
+                        .filter(|o| selected.contains(&o.id))
+                        .flat_map(|o| [og_core::hash::hash_bytes(o.id.as_bytes()), o.hash]),
+                );
+                json!({"setup":setup, "repeat":play, "clear":["clear"], "duration":duration,
+                "size":a.size, "ticks":a.ticks, "out":out, "contentHash":format!("{hash:016x}")})
+            };
+        let initial = plan(&timing[0], &stage.variants[&effect.id], &cooked, &report);
+        drop(cooked);
+        let result = live::run(&stage, &show, port, seen, initial, || {
+            let report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone())?;
+            let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| e.to_string())?;
+            let (tm, variant) = timeline(&cooked, effect, a).map_err(|(_, e)| e)?;
+            Ok(plan(&tm, &variant, &cooked, &report))
+        });
+        stage.done(&scratch);
+        return result
+            .map(|()| (vec![], "Live preview closed".into()))
+            .map_err(fail);
+    }
     if a.together {
         if dim == "2d" {
             return Err((
@@ -2148,6 +2233,28 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_loop_requires_standalone_cli_and_one_effect() {
+        let mut ctx = ProjectCtx::from_env(None, false, None, true).unwrap();
+        ctx.root = Some(ctx.caller_cwd.clone());
+        let request = || {
+            serde_json::from_value::<PreviewVfxReq>(json!({
+                "live":47881, "effects":["base/fx"], "ticks":"0,7-8"
+            }))
+            .unwrap()
+        };
+        assert!(args_from_req(&ctx, request()).is_err());
+        ctx.stream_to_stdout = true;
+        let args = args_from_req(&ctx, request()).unwrap();
+        assert_eq!(args.ticks, Some(vec![0, 7, 8]));
+        let mut multiple = request();
+        multiple.effects.push("base/other".into());
+        assert!(args_from_req(&ctx, multiple).is_err());
+        let mut cost = request();
+        cost.cost_only = true;
+        assert!(args_from_req(&ctx, cost).is_err());
+    }
 
     #[test]
     fn sweep_replay_keeps_the_layer_delay_and_socket_span() {

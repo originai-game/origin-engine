@@ -107,6 +107,10 @@ declare module "node:zlib" {
   export const constants: { BROTLI_PARAM_QUALITY: number; BROTLI_MAX_QUALITY: number; BROTLI_PARAM_SIZE_HINT: number };
 }
 
+declare module "node:readline" {
+  export function createInterface(options: { input: typeof process.stdin }): AsyncIterable<string>;
+}
+
 declare module "node:stream" {
   export class Writable {
     constructor(options: { write(chunk: Uint8Array, encoding: string, done: () => void): void });
@@ -160,6 +164,7 @@ declare const process: {
   chdir(path: string): void;
   on(event: "exit" | "SIGUSR2" | "SIGTERM" | "SIGINT", listener: () => void): unknown;
   off(event: "exit" | "SIGUSR2" | "SIGTERM" | "SIGINT", listener: () => void): unknown;
+  readonly stdin: AsyncIterable<Uint8Array>;
   readonly stdout: { write(text: string): boolean };
   readonly stderr: { write(text: string): boolean };
 };
