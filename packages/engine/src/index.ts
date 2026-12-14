@@ -17,6 +17,7 @@ import { consumables } from "./consumables.ts";
 import { cue, defineCues } from "./audio-cues.ts";
 import { spawnVfx } from "./vfx.ts";
 import { formationSlots } from "./formation.ts";
+import { gaitSpeed, turn } from "./locomotion.ts";
 import { gridFromBoxes, slideBox } from "./nav-boxes.ts";
 import { assertModule } from "./assert.ts";
 import { Path2, Shape } from "./geom.ts";
@@ -56,7 +57,7 @@ export const og: typeof Api.og = Object.freeze({
   saveRecords,
   Shape,
   Path2,
-  anim: Object.freeze({ ...calls.anim, graph: graph.create, destroyGraph: graph.destroy, clip }),
+  anim: Object.freeze({ ...calls.anim, graph: graph.create, destroyGraph: graph.destroy, clip, gaitSpeed, turn }),
   path: Object.freeze({ ...calls.path, ...runAsset(calls.path.create, calls.path.destroy) }),
   tilemap: Object.freeze({ ...calls.tilemap, ...runAsset(calls.tilemap.create, calls.tilemap.destroy) }),
   load: Object.freeze({ ...calls.load, environmentSunRotation }),

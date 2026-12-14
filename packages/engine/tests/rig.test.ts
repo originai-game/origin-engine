@@ -16,6 +16,20 @@ beforeAll(() => {
   loadNativeHost();
 });
 
+test("gait follows horizontal travel in rig units; facing takes the short arc across ±π", () => {
+  const v = { x: 3, y: -12, z: 4 };
+  expect(og.anim.gaitSpeed(0, v, 0.1, 10, 2)).toBe(0.5);
+  expect(og.anim.gaitSpeed(2, v, 0.1, 20, 2)).toBe(2.5);
+  expect(og.anim.gaitSpeed(4, v, 0.1, 20, 2)).toBe(3);
+  expect(og.anim.gaitSpeed(4, v, 0, 20, 2)).toBe(4);
+  const start = og.transform.fromHeading(Math.PI - 0.2);
+  const end = -Math.PI + 0.2;
+  const half = og.anim.turn(start, end, 0.1, 10 * Math.LN2);
+  expect(Math.abs(og.transform.heading(half))).toBeCloseTo(Math.PI, 5);
+  const split = og.anim.turn(half, end, 0.1, 10 * Math.LN2);
+  expect(og.transform.heading(split)).toBeCloseTo(og.transform.heading(og.anim.turn(start, end, 0.2, 10 * Math.LN2)), 5);
+});
+
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
   return r.value;

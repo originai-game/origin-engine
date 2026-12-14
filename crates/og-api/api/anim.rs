@@ -15,6 +15,8 @@
         FlipbookEvent,
         graph,
         setParams,
+        gaitSpeed,
+        turn,
         stateName,
         clip,
         libraryClip,
@@ -1017,6 +1019,37 @@ pub fn setParams(
     /// Parameter names mapped to a number, boolean or `"trigger"`.
     params: Map<OneOf<f32, OneOf<bool, String>>>,
 ) -> Result<Void> {
+}
+
+/// Advance a locomotion blend parameter toward actual XZ speed in unscaled rig metres per second. Feed the previous graph parameter (initially zero) back each tick. Use CharacterController.velocity or NavAgent.velocity, not requested input. Set thresholds to each clip's planted foot speed. Does not move the actor.
+#[og::aliases("locomotion, foot sliding, walk run blend")]
+#[og::host(false)]
+pub fn gaitSpeed(
+    /// Last blend speed.
+    previous: f32,
+    /// Resolved world velocity in m/s.
+    velocity: Vector3,
+    /// Scaled seconds this tick.
+    dt: f32,
+    /// Maximum blend speed change in world m/s².
+    acceleration: f32,
+    /// Positive uniform character scale, one for an unscaled actor.
+    scale: f32,
+) -> f32 {
+}
+
+/// Smoothly face a heading along the shortest arc. Independent of the locomotion direction so an actor can strafe or lock onto a target.
+#[og::host(false)]
+pub fn turn(
+    /// Current local rotation.
+    current: Quaternion,
+    /// Desired local heading in radians, zero along +Z.
+    heading: f32,
+    /// Scaled seconds this tick.
+    dt: f32,
+    /// Exponential response in inverse seconds, e.g. 16.
+    response: f32,
+) -> Quaternion {
 }
 
 /// The base layer's current state name for an entity's `og.AnimationGraph`, or null when the entity has no loaded graph or active state.
