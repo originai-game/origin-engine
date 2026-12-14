@@ -1045,14 +1045,16 @@ pub fn records_rs(ix: &Index<'_>) -> String {
     out.push_str("];\n");
 
     out.push_str(
-        "\n/// `(function_name, path_param_index)` for every `og.load.*` function; the index is `None` for one without a `path` parameter.\n\
-         pub const LOAD_FUNCTIONS: &[(&str, Option<usize>)] = &[\n",
+        "\n/// `(module, function, path_param_index)` for og.load and module-specific asset loaders.\n\
+         pub const LOAD_FUNCTIONS: &[(&str, &str, Option<usize>)] = &[\n",
     );
-    if let Some(load) = ix.api.modules.iter().find(|m| m.name == "load") {
-        for item in &load.items {
+    for module in &ix.api.modules {
+        for item in &module.items {
             let Item::Fn(f) = item else { continue };
             let pos = f.params.iter().position(|p| p.name == "path");
-            let _ = writeln!(out, "    ({:?}, {pos:?}),", f.name);
+            if module.name == "load" || (f.name == "load" && pos.is_some()) {
+                let _ = writeln!(out, "    ({:?}, {:?}, {pos:?}),", module.name, f.name);
+            }
         }
     }
     out.push_str("];\n");

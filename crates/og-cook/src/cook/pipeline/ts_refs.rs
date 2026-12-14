@@ -181,25 +181,31 @@ impl Visitor<'_> {
             })
     }
 
-    /// A call of a known og.load function: the index of its local asset
+    /// A call of a known loader: the index of its local asset
     /// path argument, or `None` for one that names no local asset
     /// (`progress`, `defaultBundle`, an external `bundle`).
     fn load_call(&self, expr: &Expression<'_>) -> Option<Option<usize>> {
         let method = expr.get_inner_expression().as_member_expression()?;
-        if !self.load_namespace(method.object()) {
+        let namespace = method
+            .object()
+            .get_inner_expression()
+            .as_member_expression()?;
+        if !self.engine(namespace.object()) {
             return None;
         }
+        let module = namespace.static_property_name()?;
+        let module = module.as_str()?;
         let Some(name) = method.static_property_name() else {
-            return Some(Some(1));
+            return (module == "load").then_some(Some(1));
         };
         let name = name.as_str()?;
         // bundle's path names an external cooked directory, not a local asset.
-        if name == "bundle" {
+        if module == "load" && name == "bundle" {
             return Some(None);
         }
         og_records::LOAD_FUNCTIONS
             .iter()
-            .find_map(|&(method, position)| (method == name).then_some(position))
+            .find_map(|&(m, method, position)| (m == module && method == name).then_some(position))
     }
 }
 

@@ -1,5 +1,30 @@
 use super::*;
 
+#[test]
+fn publish_keeps_computed_locale_family_without_retaining_other_tables() {
+    let root = crate::temp::TempDir::new("locale-prefix");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content/strings")).unwrap();
+    for (id, locale) in [("game.en", "en"), ("game.zh-CN", "zh-CN"), ("other", "fr")] {
+        std::fs::write(root.join(format!("content/strings/{id}.ts")), format!(
+            "import {{file}} from '@origingame/engine/author'; export default file.strings({{locale:'{locale}',entries:{{start:'Start'}}}});"
+        )).unwrap();
+    }
+    std::fs::write(root.join("src/main.ts"),
+        "import {og as engine} from '@origingame/engine'; export const start = (w, lang) => engine.i18n.load(w, `base/strings/game.${lang}`);").unwrap();
+    let mut options = CookOptions::default();
+    options.code.files.push(root.join("src/main.ts"));
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let index = og_cook::cook::assets::Index::read(&root).unwrap();
+    let plan = index.publish_plan(bundle.manifest());
+    let omitted = |id: &str| plan.omitted.iter().any(|row| row.id == id);
+    assert!(!omitted("base/strings/game.en"));
+    assert!(!omitted("base/strings/game.zh-CN"));
+    assert!(omitted("base/strings/other"));
+}
+
 /// Typed locale input reaches the native reader with ICU, metadata and ordered
 /// physical font IDs intact, including warm-helper invalidation and refusals.
 #[test]

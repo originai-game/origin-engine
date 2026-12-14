@@ -727,7 +727,7 @@ pub(crate) fn add_code(
                         source: source.clone(),
                         line: computed.line,
                         prefix,
-                        reason: "computed og.load path".into(),
+                        reason: "computed asset path".into(),
                     });
                 }
             }
