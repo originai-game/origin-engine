@@ -173,9 +173,14 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.normal = v.normal;
   o.shading = vec3f(grass_sheen(v.t, v.resolved), v.resolved, grass_far(r.blade.root));
   o.cur_clip = grass.view_proj * vec4<f32>(v.world, 1.0);
-  // Where the blade stood last frame: its last bend and flutter.
   o.strip = grass_strip_at(r, v.t);
   o.uv = v.uv;
+  if (r.height.y < 0.01) {
+    // Camera motion only. No saved depth can match a newly visible leaf.
+    o.prev_clip = grass.prev_view_proj * vec4f(v.world, 1.0);
+    o.prev_clip.z = -abs(o.prev_clip.w);
+    return o;
+  }
   let p = grass_vertex(r, grass_eye(true));
   o.prev_clip = grass.prev_view_proj * vec4<f32>(p.world, 1.0);
   return o;

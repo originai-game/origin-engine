@@ -56,7 +56,6 @@ fn meshlet_sway(p: vec3<f32>, header: vec4<f32>, f0: vec4<f32>, f1: vec4<f32>,
   if (sway <= 0.0) { return FOLIAGE_REST; }
   var w = wind;
   w.gust_top.y = header.w;
-  let lean4 = wind_lean(meshlet_wind_tex, wind.field, model[3].xz);
-  let lean = select(lean4.xy, lean4.zw, previous) * sway;
+  let lean = wind_lean(meshlet_wind_tex, wind.field, model[3].xz, previous, true) * sway;
   return foliage_offset(p, f0, f1, model, w, lean);
 }

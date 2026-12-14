@@ -151,7 +151,7 @@ fn mark(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
       if (i - record.x >= blades) { break; }
       var b = grass_unpack(grass_blade_word(i), corner, grass.heights.z, grass.heights.x, grass.heights.y);
       b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
-      let kept = grass_kept(b);
+      let kept = grass_kept(b, false);
       let keep = kept.share / grass_stands_for(kept.lod);
       // Trample can only shorten a blade. Below the vertex cutoff it
       // cannot contribute to either the camera or a shadow.
@@ -233,7 +233,7 @@ fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
           var b = grass_unpack(grass_blade_word(index), corner, grass.heights.z, grass.heights.x, grass.heights.y);
           b.root = (grass.model * vec4f(b.root, 1.0)).xyz;
           let pose = grass_pose(b, level);
-          grass_list[offset + 1u] = bitcast<u32>(pose.width);
+          grass_list[offset + 1u] = pose.coverage;
           grass_list[offset + 2u] = bitcast<u32>(pose.height.x);
           grass_list[offset + 3u] = bitcast<u32>(pose.height.y);
           grass_list[offset + 4u] = bitcast<u32>(pose.bend.x);

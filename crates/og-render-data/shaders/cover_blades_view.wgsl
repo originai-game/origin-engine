@@ -26,7 +26,7 @@ struct GrassUniform {
   limits: vec4<f32>,    // x: the widest a thinned blade widens, y: the narrowest a blade draws (px), z: how far an edge-on blade turns to the eye, w: the snow's weight on the blades (0..1)
   motion: vec4<f32>,    // x: sway, y: stiffness, z: the trample's recovery (s), w: lean
   trample: vec4<f32>,   // the trample map (trample.rs): its min corner (x, z from the frame's origin), cell (m), cells a side (0: none)
-  sun: vec4<f32>,       // xyz: towards the sun, w: 1 with one
+  history: vec4<f32>,   // x: previous frame's pool density
   shape: vec4<f32>,     // x: the tallest blade (m), y: its root width (m), z: curve (droop), w: flutter
   base_color: vec4<f32>,  // rgb: the roots' colour (linear), w: translucency
   tip_color: vec4<f32>,   // rgb: the tips', w: sheen
@@ -88,13 +88,13 @@ struct GrassKept {
   lod: u32,    // the level of detail that draws it
 };
 
-fn grass_kept(b: GrassBlade) -> GrassKept {
+fn grass_kept(b: GrassBlade, previous: bool) -> GrassKept {
   var k: GrassKept;
-  let ortho = grass.eye.w > 0.5;
+  let ortho = select(grass.eye.w > 0.5, grass.prev_eye.w < 0.0, previous);
   k.d = 0.0;
-  k.share = grass.heights.w;
+  k.share = select(grass.heights.w, grass.history.x, previous);
   if (!ortho) {
-    k.d = distance(b.root, grass.eye.xyz);
+    k.d = distance(b.root, select(grass.eye.xyz, grass.prev_eye.xyz, previous));
     k.share *= grass_falloff(k.d);
   }
   k.lod = 0u;

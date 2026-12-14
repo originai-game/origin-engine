@@ -29,7 +29,7 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
             (z / INSTANCE_CHUNK).floor() as i32,
         );
         chunks.entry(cell).or_default().push(k as u32);
-        let s = i.scale().max_element();
+        let s = i.scale().abs().max_element();
         scale = [scale[0].min(s), scale[1].max(s)];
     }
     if chunks.is_empty() {
@@ -84,7 +84,7 @@ impl ScatterRenderer {
             layers: Vec::new(),
             mesh,
         });
-        let grow = mesh_r * s.scale[1];
+        let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
         let mut keys = Vec::new();
         for (cell, members) in &buckets.chunks {
             let a = Vec2::new(cell.0 as f32, cell.1 as f32) * INSTANCE_CHUNK;

@@ -11,16 +11,15 @@
 // One bind group; both entry points are dispatched over (n / 8, n / 8).
 
 struct Trample {
-  // xy: the grid's min corner (absolute world x, z), z: its cell (m), w:
-  // cells a side.
-  corner: vec4<f32>,
+  // xy: stride for full drag (m), contact response; zw: cell (m), cells a side.
+  response: vec4<f32>,
   // xy: the cells the grid moved since the last step, z: 1 to start again
   // (nothing pressed), w: the step (s).
   shift: vec4<f32>,
   // x: pushers, y: frame origin's y, z: save pre-step history, w: repeat tick.
   count: vec4<f32>,
-  // Per pusher: (x, z absolute, radius, strength 0..1), (bottom y
-  // absolute, top y absolute, 0, 0).
+  // Per pusher: (end xz from grid corner, radius, strength 0..1),
+  // (end and start bottom y absolute, stride xz).
   pushers: array<vec4<f32>, 64>,
 };
 
@@ -34,7 +33,7 @@ const TRAMPLE_MAX_AGE: f32 = 600.0;
 // Above this a pusher is too high over the ground to touch it (m).
 const TRAMPLE_NONE: f32 = 1e6;
 
-fn trample_n() -> i32 { return i32(trample.corner.w); }
+fn trample_n() -> i32 { return i32(trample.response.w); }
 
 fn trample_inside(c: vec2<i32>) -> bool {
   let n = trample_n();
@@ -44,6 +43,13 @@ fn trample_inside(c: vec2<i32>) -> bool {
 fn present_trample(c: vec2i, s: vec4f) {
   let rel_y = select(s.z - trample.count.y, TRAMPLE_NONE, s.z >= TRAMPLE_NONE * 0.5);
   textureStore(trample_out, c, vec4f(s.xy, rel_y, s.w));
+}
+
+// Offset and bottom at the nearest point of the stride, not just its end.
+fn contact(at: vec2f, end: vec2f, b: vec4f) -> vec3f {
+  let d = at - end;
+  let back = clamp(-dot(d, b.zw) / max(dot(b.zw, b.zw), 1e-10), 0.0, 1.0);
+  return vec3f(d + back * b.zw, mix(b.x, b.y, back));
 }
 
 // Carries the state along the grid's scroll, ages it, and presses it under
@@ -64,7 +70,7 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   // after scrolling but before ageing or pressing any cells.
   if (trample.count.z > 0.5) { present_trample(c + vec2i(n, 0), s); }
   s.w = min(s.w + trample.shift.w, TRAMPLE_MAX_AGE);
-  let at = trample.corner.xy + (vec2<f32>(c) + 0.5) * trample.corner.z;
+  let at = (vec2<f32>(c) + 0.5) * trample.response.z;
   var lowest = TRAMPLE_NONE;
   let count = u32(trample.count.x);
   // First pass: find the lowest active pusher over this cell so flying pushers
@@ -72,28 +78,31 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var i = 0u; i < count; i++) {
     let a = trample.pushers[2u * i];
     let b = trample.pushers[2u * i + 1u];
-    if (b.y < b.x) { continue; }
-    let r = max(a.z, 1e-3);
-    if (length(at - a.xy) >= r) { continue; }
-    lowest = min(lowest, b.x);
+    let hit = contact(at, a.xy, b);
+    if (dot(hit.xy, hit.xy) >= a.z * a.z) { continue; }
+    lowest = min(lowest, hit.z);
   }
   var best = 0.0;
   var dir = vec2<f32>(1.0, 0.0);
   var bottom = TRAMPLE_NONE;
-  for (var i = 0u; i < count; i++) {
+  for (var i = 0u; i < count && lowest < TRAMPLE_NONE; i++) {
     let a = trample.pushers[2u * i];
     let b = trample.pushers[2u * i + 1u];
-    if (b.y < b.x || b.x > lowest + 2.0) { continue; }
-    let d = at - a.xy;
-    let dist = length(d);
-    let r = max(a.z, 1e-3);
+    let hit = contact(at, a.xy, b);
+    if (hit.z > lowest + 2.0) { continue; }
+    let dist = length(hit.xy);
+    let r = a.z;
     if (dist >= r) { continue; }
-    let crush = a.w * smoothstep(r, 0.35 * r, dist);
-    bottom = min(bottom, b.x);
+    let crush = a.w * (1.0 - smoothstep(0.35 * r, r, dist));
+    bottom = min(bottom, hit.z);
     if (crush > best) {
       best = crush;
-      // At the very centre a blade is pressed flat along a fixed way.
-      dir = select(vec2<f32>(1.0, 0.0), d / dist, dist > 1e-4);
+      // Part to the sides, but comb the centre along the stride. Cap the
+      // speed bias so fast movers never increase the authored strength.
+      let drag = b.zw / max(length(b.zw), trample.response.x);
+      let push = hit.xy / max(dist, 0.35 * r) + 0.5 * drag;
+      let size = length(push);
+      dir = select(vec2f(1.0, 0.0), push / max(size, 1e-4), size > 1e-4);
     }
   }
   if (best > 0.0) {
@@ -104,9 +113,16 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
     if (!has_old || bottom <= s.z + 2.0) {
       // Still under a ground-level pusher since the last step: keep the
       // strongest press until the pusher leaves, then age from there.
-      if (has_old && s.w < 0.5 && old > best && abs(bottom - s.z) <= 2.0) {
-        best = old;
-        dir = s.xy / old;
+      if (has_old && s.w <= trample.shift.w && abs(bottom - s.z) <= 2.0) {
+        // Follow a turning stride without flipping the trail as the
+        // trailing edge passes over an already flattened blade.
+        let turn = mix(s.xy / old, dir, trample.response.y);
+        if (best < old) {
+          dir = s.xy / old;
+        } else if (length(turn) > 1e-4) {
+          dir = normalize(turn);
+        }
+        best = min(1.0, max(best, old));
       }
       let next_bottom = select(bottom, min(bottom, s.z), has_old && abs(bottom - s.z) <= 2.0);
       s = vec4<f32>(dir * best, next_bottom, 0.0);

@@ -2,8 +2,8 @@
 // lit from behind lets through to the eye. A thin leaf transmits about as
 // much as it reflects (Baranoski and Rokne, "Light Interaction with
 // Plants", 2004: green leaves' transmittance near their reflectance), so
-// its transmittance is the diffuse albedo times `translucency` (0 opaque,
-// 1 as much as it reflects), what the surface's diffuse share `kd` lets
+// its transmittance is the thin pigment tint times `translucency` (0 opaque,
+// 1 full transmission tint), what the surface's diffuse share `kd` lets
 // past its specular layer, spread over the far hemisphere by a lobe that
 // integrates to 1 there: half Lambertian, half a normalised cosine power
 // about the straight-through direction (leaves scatter forward). Direct
@@ -40,6 +40,19 @@ fn foliage_lobe(v: vec3f, l: vec3f) -> f32 {
   return (1.0 - FOLIAGE_FORWARD) / PI + FOLIAGE_FORWARD * forward;
 }
 
+// ProcThreeTree's thin pigment approximation and highlight horizon
+// (SamG-Coder and contributors, MIT, third_party/vegetation/ProcThreeTree.LICENSE).
+// A reflected ray crosses the pigment twice, a transmitted one once.
+fn foliage_tint(albedo: vec3f) -> vec3f {
+  return mix(albedo, sqrt(max(albedo, vec3f(0.0))), 0.33);
+}
+
+// Blended leaf normals can point past the eye even after the face flip.
+// Suppress only the direct highlight, never light through the leaf.
+fn foliage_highlight(translucency: f32, n_dot_v: f32) -> f32 {
+  return select(1.0, smoothstep(0.0, 0.5, n_dot_v), translucency > 0.0);
+}
+
 // The light a leaf of `albedo` (diffuse), diffuse share `kd` and
 // `translucency` faced along `n` (towards the eye `v`) passes from a light
 // along `l` behind it, per unit of the light's irradiance: cosine-weighted
@@ -47,5 +60,5 @@ fn foliage_lobe(v: vec3f, l: vec3f) -> f32 {
 fn foliage_transmission(albedo: vec3f, kd: vec3f, translucency: f32, n: vec3f, v: vec3f, l: vec3f) -> vec3f {
   let back = max(-dot(n, l), 0.0);
   if (translucency <= 0.0 || back <= 0.0) { return vec3f(0.0); }
-  return kd * albedo * clamp(translucency, 0.0, 1.0) * foliage_lobe(v, l) * back;
+  return kd * foliage_tint(albedo) * clamp(translucency, 0.0, 1.0) * foliage_lobe(v, l) * back;
 }

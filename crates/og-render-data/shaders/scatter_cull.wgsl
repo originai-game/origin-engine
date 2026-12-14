@@ -35,7 +35,7 @@ struct CullView {
   planes: array<vec4<f32>, 6>,  // inside: dot(xyz, p) + w >= 0
   camera: vec4<f32>,            // xyz: the camera (frame coordinates)
   sizes: vec4<u32>,             // x, y: the pyramid's base (the frame's pixels), z: its levels (0: no occlusion)
-  lod: vec4<f32>,               // metres of distance per metre of a level's error past which it draws: x for the main camera, y for the second set
+  lod: vec4<f32>,               // metres per metre of error: x camera, y second set; z extra range for a receding mesh
   wind: WindField,
   trample: vec4f,
 };
@@ -49,7 +49,7 @@ struct CullItem {
   extent: vec4<f32>,        // xy: the terrain's size (its space), zw: the second and third levels' errors (m, at a copy's scale of 1)
   bins: vec4<u32>,          // x: the places each region holds, y: the mesh's levels (1 to 3), z: 1 with a card region, w: the sets (1: the main camera's only)
   bands: vec4<u32>,         // x: the first level the main camera's set has a region for, y: how many it has (0: no copy draws its mesh), zw: the second set's
-  source: vec4<u32>,        // x: the chunk's first vector in its page of the pool (`copies`)
+  source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 shared, 1 initialise, 2 retain)
   offset: vec4<f32>,        // xyz: where the copies, placed about the terrain, stand in the frame
   root: vec4f,              // fade start, top, sway, recovery
 };
@@ -74,7 +74,7 @@ struct CullRow {
 // A page of the pool the chunks' copies live in (scatter_cull.rs
 // ChunkPool): each chunk's copies (instances.rs GpuTransform, four vectors
 // each) from its `source`, a placed chunk's count after them.
-@group(1) @binding(0) var<storage, read> copies: array<vec4<f32>>;
+@group(1) @binding(0) var<storage, read_write> copies: array<vec4<f32>>;
 @group(2) @binding(0) var density_map: texture_2d<f32>;
 @group(2) @binding(1) var density_sampler: sampler;
 
@@ -118,16 +118,42 @@ struct CullRegions {
   sets: vec2<u32>,
   fade: vec2<f32>,
   lean: vec2f,
+  near: f32,
 };
+
+// Clamp the last mesh share between the original approach fade and a
+// delayed retreat fade. Reversing direction anywhere in the transition
+// holds coverage instead of jumping to the other curve. The source look
+// starts at zero on placement; store 1 + share in z, leaving w zero so
+// whole-chunk draws still recognise the unculled transform.
+fn cull_near(k: u32, d: f32, far: f32) -> f32 {
+  if (far <= 0.0) { return 1.0; }
+  let approach = 1.0 - smoothstep(0.9 * far, far, d);
+  if (item.source.y == 0u) { return approach; }
+  let index = item.source.x + k * 4u + 3u;
+  let last = copies[index].z;
+  var near = approach;
+  if (item.source.y == 2u && last > 0.0) {
+    let end = far * (1.0 + view.lod.z);
+    let retreat = 1.0 - smoothstep(0.9 * end, end, d);
+    near = clamp(last - 1.0, approach, retreat);
+  }
+  if (last != near + 1.0) { copies[index].z = near + 1.0; }
+  return near;
+}
 
 fn cull_regions(k: u32) -> CullRegions {
   var none: CullRegions;
   let v0 = cull_copy(k, 0u);
+  let v1 = cull_copy(k, 1u);
   let v2 = cull_copy(k, 2u);
   let at = v2.yzw + item.offset.xyz;
-  let scale = length(v0.xyz);
+  let up = vec3f(v0.w, v1.xy);
+  let scale = scatter_extent(v0.xyz, up, vec3f(v1.zw, v2.x));
   let flat = at.xz - view.camera.xz;
   let d2 = dot(flat, flat);
+  let d = sqrt(d2);
+  let near = cull_near(k, d, item.shape.w * scale);
   if (d2 > item.shape.z * item.shape.z) { return none; }
   if (item.item.w == 1u) {
     let local = (item.to_terrain * vec4<f32>(at, 1.0)).xyz;
@@ -136,13 +162,9 @@ fn cull_regions(k: u32) -> CullRegions {
     let own = hash_to_unit(hash_lowbias(bitcast<u32>(q.x) ^ hash_lowbias(bitcast<u32>(q.y) + 0x9e3779b9u)));
     if (own >= textureSampleLevel(density_map, density_sampler, uv, 0.0).r) { return none; }
   }
-  // Its mesh nearer than the impostor distance, its card from where the
-  // crossfade starts (scatter_common.wgsl scatter_near).
-  let d = sqrt(d2);
   let size = scatter_size(d, item.root.x, item.shape.z, at.xz - item.offset.xz);
   if (size <= 0.0) { return none; }
-  let far = item.shape.w;
-  let card = select(0u, 1u, item.bins.z == 1u && far > 0.0 && d > 0.9 * far);
+  let card = select(0u, 1u, item.bins.z == 1u && near < 1.0);
   var sets = vec2<u32>(0u);
   var fade = vec2<f32>(0.0);
   for (var s = 0u; s < item.bins.w; s++) {
@@ -151,7 +173,7 @@ fn cull_regions(k: u32) -> CullRegions {
     let first = item.bands[s * 2u];
     let count = item.bands[s * 2u + 1u];
     sets[s] = card << count;
-    if (count > 0u && (far <= 0.0 || d < far)) {
+    if (count > 0u && near > 0.0) {
       var level = 0u;
       var switch_at = 0.0;
       for (var l = 1u; l < item.bins.y; l++) {
@@ -174,10 +196,9 @@ fn cull_regions(k: u32) -> CullRegions {
   // Cards clamp their scale for invertibility. Leave that tiny tail to
   // the vertex path rather than changing the height tested for trample.
   if (any(sets != vec2u(0u)) && item.root.z > 0.0 && size >= 1e-4) {
-    let up = vec3f(v0.w, cull_copy(k, 1u).xy) * size;
-    lean = scatter_lean(at, item.root.y * length(up), item.root.z, item.root.w, view.wind, view.trample, false);
+    lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, view.wind, view.trample, false);
   }
-  return CullRegions(sets, fade, lean);
+  return CullRegions(sets, fade, lean, near);
 }
 
 // Per lane, the copies it lists in each region of the two sets.
@@ -197,7 +218,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   }
   var kept: array<vec2<u32>, CULL_PER_LANE>;
   var faded: array<vec2<f32>, CULL_PER_LANE>;
-  var leans: array<vec2f, CULL_PER_LANE>;
+  var looks: array<vec4f, CULL_PER_LANE>;
   var mine: array<vec4<u32>, 2>;
   for (var j = 0u; j < CULL_PER_LANE; j++) {
     let k = lane * CULL_PER_LANE + j;
@@ -207,7 +228,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
       let c = cull_regions(k);
       kept[j] = c.sets;
       faded[j] = c.fade;
-      leans[j] = c.lean;
+      looks[j] = vec4f(c.lean, 0.0, 1.0 + c.near);
     }
     mine[0] += cull_count(kept[j].x);
     mine[1] += cull_count(kept[j].y);
@@ -243,12 +264,11 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
         for (var c = 0u; c < 3u; c++) {
           list[to * 4u + c] = cull_copy(k, c);
         }
-        // Its look: the share of the dither its level keeps
-        // (scatter_common.wgsl scatter_cut); whole outside a crossfade
-        // and in the card's region.
-        var look = vec4f(leans[j], 0.0, 0.0);
+        // Signed level cut in z; the mesh share in w is identical in
+        // both sets and on the card (scatter_common.wgsl scatter_near).
+        var look = looks[j];
         if (t > 0.0 && r < levels) {
-          if (r == finer) { look.w = t; } else { look.z = 1.0 - t; }
+          look.z = select(1.0 - t, -t, r == finer);
         }
         list[to * 4u + 3u] = look;
         at[r] += 1u;

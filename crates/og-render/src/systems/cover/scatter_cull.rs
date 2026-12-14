@@ -30,6 +30,7 @@
 //! GPU with Hi-Z).
 
 use glam::{Mat4, Vec3, Vec4};
+use std::collections::{HashMap, HashSet};
 
 /// Copies a chunk holds at most (cover/place.rs `CHUNK_CELLS` squared):
 /// one workgroup's eight per lane (scatter_cull.wgsl and cover_place.wgsl).
@@ -47,6 +48,9 @@ pub const SCATTER_LEVELS: usize = 3;
 /// so a copy changes level without popping; the card's crossfade is the
 /// last tenth before its distance.
 pub const LOD_FADE: f32 = 0.15;
+/// A receding mesh can hold its crossfade this much farther than an
+/// approaching card. The CPU reserves both envelopes (`cull_near`).
+const CARD_HOLD: f32 = 0.15;
 /// How much coarser than the main camera's a level's error may be in the
 /// passes off it (shadow maps, probe faces, reflections), whose texels are
 /// coarser than the frame's pixels.
@@ -64,7 +68,7 @@ pub(crate) const SLOT_BYTES: u64 = crate::cover_place::CHUNK_BYTES.next_multiple
 const FIRST_PAGE_SLOTS: u64 = 16;
 
 /// A chunk's place in the pool ([`ChunkPool`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Slot {
     pub page: u32,
     pub index: u32,
@@ -186,6 +190,8 @@ pub(crate) struct CullItem {
     /// triangles alone.
     pub id: u64,
     pub first_part: bool,
+    /// Placement and cell shared by all parts of a tree.
+    pub cell: (usize, (u32, u32)),
     /// Where its copies are in the pool.
     pub slot: Slot,
     /// The terrain's space from the frame's, and its size there.
@@ -209,7 +215,7 @@ pub(crate) struct CullItem {
     /// The mesh's coarser levels, in order: each one's index count and
     /// its error in metres at a copy's scale of 1.
     pub levels: [Option<(u32, f32)>; SCATTER_LEVELS - 1],
-    /// The distance past which a copy draws as the card (0: never), and
+    /// The distance past which a unit-scale copy draws as the card (0: never), and
     /// whether this chunk draws that card (a model's first part does).
     pub card_from: f32,
     pub card: bool,
@@ -257,9 +263,11 @@ impl CullItem {
         if near > far {
             return Band::default();
         }
-        let card_from = self.card_from.max(0.0);
-        let card = self.card && card_from > 0.0 && far > 0.9 * card_from;
-        if card_from > 0.0 && near >= card_from {
+        // The smallest copy starts the card band; the largest ends the mesh band.
+        let (small, large) = self.scale;
+        let card = self.card && self.card_from > 0.0 && far > 0.9 * self.card_from * small;
+        let mesh_end = self.card_from * large * (1.0 + CARD_HOLD);
+        if mesh_end > 0.0 && near >= mesh_end {
             return Band {
                 card,
                 ..Band::default()
@@ -276,13 +284,13 @@ impl CullItem {
         };
         // A copy past a switch draws its finer level too through the
         // crossfade (LOD_FADE).
-        let first = level(near / (1.0 + LOD_FADE), self.scale.1.max(self.scale.0));
-        let mesh_far = if card_from > 0.0 {
-            far.min(card_from)
+        let first = level(near / (1.0 + LOD_FADE), large);
+        let mesh_far = if mesh_end > 0.0 {
+            far.min(mesh_end)
         } else {
             far
         };
-        let last = level(mesh_far, self.scale.0.min(self.scale.1)).max(first);
+        let last = level(mesh_far, small).max(first);
         Band {
             first,
             count: last - first + 1,
@@ -393,6 +401,9 @@ pub(crate) struct ScatterCull {
     map_layout: wgpu::BindGroupLayout,
     /// The chunks' copies.
     pool: ChunkPool,
+    /// Which scatter last wrote each slot's mesh shares. Slots can be
+    /// shared by several translated placements; only one may write.
+    history: HashMap<Slot, (u64, usize)>,
     view: wgpu::Buffer,
     /// The frame's chunks' rows, in the order of their dispatches.
     items: wgpu::Buffer,
@@ -743,10 +754,7 @@ impl ScatterCull {
         });
         let chunk_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scatter cull chunk"),
-            entries: &[entry(
-                0,
-                buffer(wgpu::BufferBindingType::Storage { read_only: true }, false),
-            )],
+            entries: &[entry(0, buffer(rw, false))],
         });
         let map_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scatter cull map"),
@@ -826,6 +834,7 @@ impl ScatterCull {
             chunk_layout,
             map_layout,
             pool: ChunkPool { pages: Vec::new() },
+            history: HashMap::new(),
             no_pyramid: texture_1x1(device, queue, wgpu::TextureFormat::R32Float, &[0; 4]),
             white: texture_1x1(device, queue, wgpu::TextureFormat::Rgba8Unorm, &[255; 4]),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -918,6 +927,7 @@ impl ScatterCull {
 
     /// Gives a chunk's slot back once nothing draws it.
     pub(crate) fn free(&mut self, slot: Slot) {
+        self.history.remove(&slot);
         self.pool.pages[slot.page as usize].2.push(slot.index);
     }
 
@@ -938,6 +948,21 @@ impl ScatterCull {
         self.frame.clear();
         self.dispatches.clear();
         self.owners = items.iter().map(|i| (i.id, i.first_part)).collect();
+        // Restart all parts together if one was just streamed in. A slot
+        // referenced more than once cannot be written from independent
+        // workgroups: use the ordinary distance fade for both placements.
+        let mut writers = HashMap::new();
+        let mut shared = HashSet::new();
+        let mut reset = HashSet::new();
+        for i in items.iter().filter(|i| i.card_from > 0.0) {
+            if let Some(other) = writers.insert(i.slot, i.cell) {
+                shared.extend([other, i.cell]);
+            }
+            if self.history.get(&i.slot) != Some(&(i.id, i.cell.0)) {
+                reset.insert(i.cell);
+            }
+        }
+        self.history.clear();
         let n = items.len() as u64;
         if n == 0 {
             return Vec::new();
@@ -1001,6 +1026,12 @@ impl ScatterCull {
         let mut out = Vec::with_capacity(items.len());
         for (k, i) in items.iter().enumerate() {
             let (page, first) = placed[k];
+            let history = if i.card_from > 0.0 && !shared.contains(&i.cell) {
+                self.history.insert(i.slot, (i.id, i.cell.0));
+                if reset.contains(&i.cell) { 1 } else { 2 }
+            } else {
+                0
+            };
             let gpu = ItemGpu {
                 to_terrain: i.to_terrain.to_cols_array_2d(),
                 item: [
@@ -1034,7 +1065,7 @@ impl ScatterCull {
                     bands[k][1].first,
                     bands[k][1].count,
                 ],
-                source: [(i.slot.offset() / 16) as u32, 0, 0, 0],
+                source: [(i.slot.offset() / 16) as u32, history, 0, 0],
                 offset: i.offset.extend(0.0).to_array(),
                 root: i.root,
             };
@@ -1085,7 +1116,7 @@ impl ScatterCull {
                 view.pyramid.map_or(0, |p| p.1),
                 0,
             ],
-            lod: [self.lod[0], self.lod[1], 0.0, 0.0],
+            lod: [self.lod[0], self.lod[1], CARD_HOLD, 0.0],
             wind: view.wind.0,
             trample: view.trample.0,
         };

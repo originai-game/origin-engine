@@ -112,13 +112,20 @@ fn scatter_leaf(f: ScatterFoliage, model: mat4x4<f32>) -> MeshletLeaf {
   return meshlet_leaf(scatter.foliage[1], f.leaf, model, scatter_origin(), scatter.leaf_year);
 }
 
-// How much of a copy standing at `at` draws as its mesh: 1 nearer than
-// the last tenth before the impostor distance, 0 past it (0 distance:
-// always 1). The impostor draws the rest (impostor.wgsl).
-fn scatter_near(at: vec3<f32>) -> f32 {
-  let far = scatter.impostor_grid.y;
+// Culled mesh and card carry exactly the same hysteretic share. A whole
+// chunk (w == 0) has no cull result: use the original approach curve.
+fn scatter_near(i: ScatterInstance) -> f32 {
+  if (i.look.w != 0u) { return bitcast<f32>(i.look.w) - 1.0; }
+  let far = scatter.impostor_grid.y * scatter_extent(i.m0, i.m1, i.m2);
   if (far <= 0.0) { return 1.0; }
-  return 1.0 - smoothstep(0.9 * far, far, length(at.xz - scatter.camera.xz));
+  return 1.0 - smoothstep(0.9 * far, far, length(i.m3.xz - scatter.camera.xz));
+}
+
+// Negative on the finer level, positive on the coarser. A whole chunk's
+// z is private cull history, not a level cut.
+fn scatter_keep(i: ScatterInstance) -> vec2f {
+  let cut = select(0.0, bitcast<f32>(i.look.z), i.look.w != 0u);
+  return max(vec2f(cut, -cut), vec2f(0.0));
 }
 
 // How much of a copy's mesh the dither cuts (common.wgsl dither_cut)
@@ -132,7 +139,7 @@ fn scatter_hidden(near: f32) -> f32 {
 // Whether the dither cuts a pixel of a copy's mesh: past its share
 // against the impostor (`near`, scatter_hidden), or outside the share its
 // level keeps while it crosses to the next coarser one (`keep`, written by
-// the cull into the copy's look: zw, the noise it cuts below and from
+// the cull into the copy's look: scatter_keep, the noise it cuts below and from
 // 1 - w up; zero for a copy drawn whole). The finer level keeps
 // [0, 1 - t) and the coarser [1 - t, 1), so each pixel is drawn once.
 fn scatter_cut(near: f32, keep: vec2<f32>, pixel: vec2<f32>, turn: u32) -> bool {

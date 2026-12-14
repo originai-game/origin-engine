@@ -13,7 +13,7 @@ impl Renderer {
         self.make_world(scene, false);
         self.world
             .wind_field
-            .prepare(&self.device, &self.queue, scene);
+            .prepare(&self.device, &self.queue, scene, self.history.previous_wind);
         self.world.trample.prepare(&self.device, &self.queue, scene);
         self.refresh_foliage_bounds(scene);
         let samples = self.samples;

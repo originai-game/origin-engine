@@ -1,7 +1,7 @@
 //! og.Wind's field: what every presentation-only wind (og.CoverBlades, the
 //! trees) reads to bend in the same gusts (shaders/wind_common.wgsl): its
 //! direction, strength and gust, its travelling wave's phases
-//! ([`wind_phases_at`]), how far the gust patches have scrolled
+//! ([`WindSample`]), how far the gust patches have scrolled
 //! downwind, and a clock, each at the tick drawn and the one before it
 //! (motion vectors), all reduced in f64 from the tick so frames reproduce
 //! and a long session moves as its first minute. Never read by the tick.
@@ -10,7 +10,7 @@
 //! Copyright (c) 2026 Gediminas Mikelenas: the full notice is in blades.rs
 //! and third_party/bevy-grass/LICENSE.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 
 /// wind_common.wgsl.
 pub(crate) const WIND_COMMON_WGSL: &str = wgsl!("wind_common.wgsl");
@@ -34,27 +34,60 @@ pub(crate) struct WindFieldGpu {
     pub(crate) grid_outer: [f32; 4],
 }
 
-/// og.Wind at time `t` seconds: its wave's phases, how far the gust patches
-/// have travelled (cells, within their period) and the clock (within its
-/// period), all reduced in f64 so a long session moves as its first minute.
-fn wind_at_time(w: &crate::Wind, t: f64) -> ([f32; 2], [f32; 2]) {
-    let dir = Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X);
-    let cell = f64::from(w.gust_size.max(1.0));
-    let travel = f64::from(w.speed) * t / cell;
-    let off = |d: f32| (f64::from(d) * travel).rem_euclid(GUST_PERIOD) as f32;
-    (wind_phases_at(w, t), [off(dir.x), off(dir.y)])
+/// Integrate the distance travelled, not today's velocity times the whole
+/// session. A turn changes the drift of the existing patches in place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WindSample {
+    pub(crate) wind: Wind,
+    time: f64,
+    drift: DVec2,
+}
+
+impl WindSample {
+    pub(crate) fn at(wind: Wind, time: f64, previous: Option<Self>) -> Self {
+        let (start, drift) = previous
+            .filter(|p| p.time <= time)
+            .map_or((0.0, DVec2::ZERO), |p| (p.time, p.drift));
+        let dir = Vec2::new(wind.direction.x, wind.direction.z).normalize_or(Vec2::X);
+        let distance = if wind.strength > 0.0 {
+            f64::from(wind.speed) * (time - start)
+        } else {
+            0.0
+        };
+        Self {
+            wind,
+            time,
+            drift: drift + dir.as_dvec2() * distance,
+        }
+    }
+
+    pub(crate) fn drawn(scene: &crate::RenderScene, previous: Option<Self>) -> Self {
+        let wind = scene.atmosphere.wind.unwrap_or(Wind {
+            strength: 0.0,
+            ..Wind::default()
+        });
+        Self::at(wind, scene.frame.render_time_s(), previous)
+    }
+
+    fn travel(self) -> [f32; 4] {
+        let cell = f64::from(self.wind.gust_size.max(1.0));
+        let wave =
+            |d: f64| (d / f64::from(WIND_WAVELENGTH)).rem_euclid(1.0) * std::f64::consts::TAU;
+        let off = |d: f64| (d / cell).rem_euclid(GUST_PERIOD);
+        let DVec2 { x, y } = self.drift;
+        [wave(x), wave(y), off(x), off(y)].map(|v| v as f32)
+    }
 }
 
 /// One state's analytic wind and the simulated field's matching grid.
 pub(crate) fn field_gpu_at(
-    wind: Option<crate::Wind>,
-    time_s: f64,
+    sample: WindSample,
     origin: Vec3,
     grid: crate::wind_field::WindGrid,
 ) -> WindFieldGpu {
     let mut gpu = WindFieldGpu {
         time: [
-            time_s.rem_euclid(TIME_PERIOD) as f32,
+            sample.time.rem_euclid(TIME_PERIOD) as f32,
             1.0,
             origin.x,
             origin.z,
@@ -63,11 +96,11 @@ pub(crate) fn field_gpu_at(
         grid_outer: grid[1],
         ..Default::default()
     };
-    if let Some(w) = wind.filter(|w| w.strength > 0.0) {
+    let w = sample.wind;
+    if w.strength > 0.0 {
         let dir = Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X);
-        let (p, o) = wind_at_time(&w, time_s);
         gpu.dir = [dir.x, dir.y, w.strength, w.gust.clamp(0.0, 1.0)];
-        gpu.travel = [p[0], p[1], o[0], o[1]];
+        gpu.travel = sample.travel();
         gpu.time[1] = w.gust_size.max(1.0);
     }
     gpu
@@ -130,18 +163,6 @@ impl Default for Wind {
 /// The length of the wind's gust wave (metres).
 pub const WIND_WAVELENGTH: f32 = 10.0;
 
-/// The wind's second octave: its wavenumber and time phase over the
-/// first's (wind_common.wgsl `wind_gust_share`).
-const WIND_OCTAVE: f64 = 2.3;
-
-/// The wind's two time phases at `time_s` seconds (radians, reduced in f64):
-/// the first octave's `k speed t` and the second's.
-pub fn wind_phases_at(wind: &Wind, time_s: f64) -> [f32; 2] {
-    let k = std::f64::consts::TAU / f64::from(WIND_WAVELENGTH);
-    let first = k * f64::from(wind.speed) * time_s;
-    [first, first * WIND_OCTAVE].map(|p| p.rem_euclid(std::f64::consts::TAU) as f32)
-}
-
 /// wind_common.wgsl `wind_noise` on the CPU: value noise in [0, 1],
 /// repeating every [`GUST_PERIOD`] cells.
 fn gust_noise(p: Vec2) -> f32 {
@@ -171,13 +192,49 @@ impl Wind {
             return (Vec2::ZERO, 0.0);
         }
         let dir = Vec2::new(self.direction.x, self.direction.z).normalize_or(Vec2::X);
-        let (phase, offset) = wind_at_time(self, tick as f64 / f64::from(tick_rate.max(1e-3)));
-        let x = std::f32::consts::TAU / WIND_WAVELENGTH * at.dot(dir);
-        let wave = ((x - phase[0]).sin() + 0.5 * (2.3 * x + 1.7 - phase[1]).sin()) / 1.5;
-        let p = at / self.gust_size.max(1.0) - Vec2::from(offset);
+        let time = tick as f64 / f64::from(tick_rate.max(1e-3));
+        let [x, z, u, v] = WindSample::at(*self, time, None).travel();
+        let k = std::f32::consts::TAU / WIND_WAVELENGTH;
+        let phase = k * at - Vec2::new(x, z);
+        let band = |a: f32| (a.sin() + 0.5 * (2.0 * a + 1.7).sin()) / 1.5;
+        let wave = (dir * dir).dot(Vec2::new(band(phase.x), band(phase.y)));
+        let p = at / self.gust_size.max(1.0) - Vec2::new(u, v);
         let patches = 0.65 * gust_noise(p) + 0.35 * gust_noise(p * 2.0 + Vec2::new(37.0, 11.0));
         let share = (0.5 * wave + 1.4 * (patches - 0.5)).clamp(-1.0, 1.0);
         let lean = dir * self.strength * (1.0 + self.gust.clamp(0.0, 1.0) * share);
-        (lean, x - phase[0])
+        let scroll = (f64::from(self.speed) * time / f64::from(WIND_WAVELENGTH)).rem_euclid(1.0);
+        (
+            lean,
+            k * at.dot(dir) - std::f32::consts::TAU * scroll as f32,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gusts_follow_the_air_through_turns_and_pauses() {
+        let east = Wind::blowing(Vec3::X, 4.0);
+        let south = Wind::blowing(Vec3::NEG_Z, 7.0);
+        let first = WindSample::at(east, 3601.0, None);
+        let turn = WindSample::at(south, 3601.0, Some(first));
+        assert_eq!(turn.travel(), first.travel());
+        let moved = WindSample::at(south, 3602.0, Some(turn));
+        let [x, z, u, v] = moved.travel();
+        assert_eq!(x, first.travel()[0]);
+        assert_eq!(u, first.travel()[2]);
+        assert!((z - 0.3 * std::f32::consts::TAU).abs() < 1e-5);
+        assert_eq!(v, 255.5);
+        let calm = WindSample::at(
+            Wind {
+                strength: 0.0,
+                ..east
+            },
+            3610.0,
+            Some(moved),
+        );
+        assert_eq!(calm.travel(), moved.travel());
     }
 }

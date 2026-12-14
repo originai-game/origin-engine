@@ -269,8 +269,9 @@ fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) 
   let full = brdf(opaque, n, v, l);
   let diff_one = k * max(c, 0.0) / PI;
   let spec = max(full - diff_one, vec3<f32>(0.0));
-  let reflected = mix(k * imp_facing(agree * c, w) / PI + spec, full, one);
-  let transmitted = mix(k * through * imp_facing(-agree * c, w), foliage_transmission(s.albedo, kd, s.translucency, n, v, l), one);
+  let reflected = mix(k * imp_facing(agree * c, w) / PI, full - spec, one)
+                + spec * foliage_highlight(s.translucency, dot(n, v));
+  let transmitted = kd * foliage_tint(s.albedo) * through * mix(imp_facing(-agree * c, w), max(-c, 0.0), one);
   return reflected + transmitted;
 }
 

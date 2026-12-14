@@ -65,7 +65,9 @@ fn sway_stem(lean: vec2f, seed: f32, stiffness: f32, time: f32) -> vec2f {
 fn sway_branch(strength: f32, stiffness: f32, phase: f32, time: f32) -> f32 {
   let k = clamp(stiffness, 0.0, 1.0);
   let natural = sin(time * wind_periodic(mix(1.8, 4.2, k)) + phase);
-  return atan(strength * (1.0 - k)) * (0.55 * natural + 0.45);
+  // The whole crown carries the load. A bough can yield a little more
+  // or less than its neighbours, never swing against them.
+  return atan(strength * (1.0 - k)) * (0.32 + 0.09 * natural);
 }
 
 // The leaf level: the angle a leaf of `flutter` (0 still, 1 free) turns
@@ -110,12 +112,12 @@ const SWAY_TRUNK_STIFFNESS: f32 = 0.5;
 // root (world x, z, its sway included): wind_lean.wgsl.
 fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> FoliagePose {
   let lean = length(lean_xz);
-  if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return FOLIAGE_REST; }
+  if (lean <= 1e-6 || wind.gust_top.y <= 0.0 || p.y <= 0.0) { return FOLIAGE_REST; }
   let time = wind.field.time.x;
   let seed = sway_seed(model[3].xyz + wind.origin.xyz);
   // A woody stem resists the load more than its twigs. Use the source
   // height so a distance fade shrinking the copy cannot change its pose.
-  let compliance = mix(1.0, 0.16, smoothstep(0.5, 5.0, wind.gust_top.y));
+  let compliance = mix(1.0, 0.24, smoothstep(0.5, 5.0, wind.gust_top.y));
   let tip = sway_stem(lean_xz * compliance, seed, SWAY_TRUNK_STIFFNESS, time);
   // Bring the wind into model space before bending: rotated and scaled
   // instances still lean with the world wind, not with their own +x.
@@ -139,17 +141,24 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   // Vertically stacked pivots share the passing gust, not their natural
   // oscillation. Turning the wind must not reset the branch or leaf phase.
   let branch_phase = 2.0 * PI * (seed + sway_seed(f0.xyz));
-  let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
+  // Leaves on one bough share a pulse, with a smaller local flutter.
+  let leaf_seed = sway_seed(f1.xyz);
+  let leaf_phase = 2.0 * PI * leaf_seed + branch_phase;
   let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
-  let leaf = foliage_turn(leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
+  let wave = 0.7 * sin(time * wind_periodic(4.6) + branch_phase)
+           + 0.3 * sin(time * wind_periodic(mix(6.0, 9.0, leaf_seed)) + leaf_phase);
+  let leaf = foliage_turn(leaf_axis, atan(0.18 * lean * f1.w) * wave);
   let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, time));
   var moved = f1.xyz + leaf * (p - f1.xyz);
   moved = f0.xyz + branch * (moved - f0.xyz);
   var turn = branch * leaf;
   if (bend > 1e-6) {
-    let height = clamp(moved.y / wind.gust_top.y, 0.0, 1.0);
+    // Bend the trunk along its height, but carry an entire bough with
+    // its joint. Using each moved vertex's height shears broad crowns.
+    let joint = select(p.y, f0.y, any(f0.xyz != vec3f(0.0)));
+    let height = clamp(joint / wind.gust_top.y, 0.0, 1.0);
     let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), normalize(tip_h));
-    let trunk = foliage_turn(trunk_axis, atan(bend * height * height));
+    let trunk = foliage_turn(trunk_axis, atan(bend * height));
     moved = trunk * moved;
     turn = trunk * turn;
   }

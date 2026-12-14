@@ -361,7 +361,8 @@ pub struct ScatterDraw {
     pub scatter: TerrainScatter,
     /// The mesh's impostor (`impostor.rs`): copies past where a texel of
     /// its card spans the budget's error on screen draw as it instead of
-    /// the mesh, dithered across the last tenth before it.
+    /// the mesh, dithered across the last tenth before it. A receding
+    /// mesh holds its share up to 15% farther (`scatter_cull.rs`).
     pub impostor: Option<crate::Impostor>,
     /// The scatter of the scene's list whose copies this one draws a
     /// further part of (a tree's leaves, its wood the first part): placed
@@ -744,6 +745,8 @@ pub(crate) struct ScatterBatch {
     /// pipelines run its hooks.
     pub shader: Option<usize>,
     pub cast_shadows: bool,
+    /// A caster whose shape cannot change with the camera or the wind.
+    still_shadow: bool,
     /// The sun's cascades it casts into, by its size
     /// ([`crate::VegetationBudget::small_cascades`] and `large_cascades`).
     pub cascades: u32,

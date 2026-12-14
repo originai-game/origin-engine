@@ -46,9 +46,8 @@ struct Sim {
 @group(0) @binding(5) var<storage, read_write> pressure: array<f32>;
 @group(0) @binding(6) var<storage, read_write> pressure_b: array<f32>;
 @group(0) @binding(7) var<storage, read_write> divergence: array<f32>;
-// What every tier reads (wind_common.wgsl wind_lean): n x 2n, the fine
-// level's rows then the coarse level's, each texel the lean now (xy) and
-// as last drawn (zw).
+// Fine, coarse, then the fine grid's slower crown response to the same
+// air. Each texel carries the lean now (xy) and as last drawn (zw).
 @group(0) @binding(8) var lean_out: texture_storage_2d<rgba16float, write>;
 
 // The time over which the velocity relaxes towards og.Wind's (s).
@@ -56,8 +55,6 @@ const WIND_RELAX: f32 = 0.6;
 // The lean's spring: its natural frequency (Hz) and damping ratio.
 const WIND_SPRING_HZ: f32 = 1.6;
 const WIND_SPRING_DAMPING: f32 = 0.45;
-// The most a cell leans.
-const WIND_MAX_LEAN: f32 = 1.5;
 
 fn n_side() -> i32 { return i32(sim.step.w); }
 
@@ -81,28 +78,30 @@ fn cell_world(c: vec2<f32>, level: i32) -> vec2<f32> {
   return k.xy + (c + 0.5) * k.z;
 }
 
-// og.Wind's velocity at world point `at`: downwind at the reference speed
-// times one plus its gust times the gusts' share.
-fn target_velocity(at: vec2<f32>) -> vec2<f32> {
-  let w = sim.wind;
-  if (w.dir.z <= 0.0) { return vec2<f32>(0.0); }
-  let g = wind_gust_share(w, at);
-  return w.dir.xy * sim.drive.x * (1.0 + w.dir.w * g);
+// Projection removes a longitudinal wave as divergence. Transport the
+// mean air here and apply the travelling load to the spring afterwards.
+fn target_velocity() -> vec2f {
+  return sim.wind.dir.xy * sim.drive.x;
 }
 
 // What a cell leans by in a velocity `u`.
-fn lean_of(u: vec2<f32>) -> vec2<f32> {
-  let l = u * sim.drive.y;
+fn lean_of(u: vec2f, c: vec2i, level: i32) -> vec2f {
+  var l = u * sim.drive.y;
+  // A coarse cell spans more than a wavelength. Resolve its load at the
+  // root instead (wind_lean.wgsl), or the band can travel backwards.
+  if (level == 0) {
+    l = wind_loaded(sim.wind, l, cell_world(vec2f(c), level));
+  }
   let m = length(l);
   return select(l, l * (WIND_MAX_LEAN / m), m > WIND_MAX_LEAN);
 }
 
 // The previous step's velocity of `level` at cell coordinates `q` (cell
 // units, the previous grid's), bilinear; the wind's target off the grid.
-fn sample_velocity(q: vec2<f32>, level: i32, at: vec2<f32>) -> vec2<f32> {
+fn sample_velocity(q: vec2<f32>, level: i32) -> vec2<f32> {
   let n = f32(n_side());
   if (q.x < -0.5 || q.y < -0.5 || q.x > n - 0.5 || q.y > n - 0.5) {
-    return target_velocity(at);
+    return target_velocity();
   }
   let c = clamp(q, vec2<f32>(0.0), vec2<f32>(n - 1.001));
   let i = vec2<i32>(floor(c));
@@ -172,22 +171,30 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
   let dt = sim.step.x;
   let cell = sim.corner[level].z;
   if (sh.z != 0 || !inside_grid(src)) {
-    let u = target_velocity(at);
-    let l = lean_of(u);
+    let u = target_velocity();
+    let l = lean_of(u, c, level);
     vel_b[i] = vec4<f32>(u, l);
     aux_b[i] = vec4<f32>(0.0);
+    if (level == 0) {
+      vel_b[cell_index(c, 2)] = vec4f(u, l);
+      aux_b[cell_index(c, 2)] = vec4f(0.0);
+    }
     pressure_b[i] = 0.0;
     return;
   }
   let j = cell_index(src, level);
   let here = vel_a[j];
   let back = vec2<f32>(src) - here.xy * dt / cell;
-  var u = sample_velocity(back, level, at - here.xy * dt);
-  let goal = target_velocity(at) + motor_velocity(at);
+  var u = sample_velocity(back, level);
+  let goal = target_velocity() + motor_velocity(at);
   u += (goal - u) * (1.0 - exp(-dt / WIND_RELAX));
   u += curl_noise(at) * sim.drive.z * sim.drive.x * dt / WIND_RELAX;
   vel_b[i] = vec4<f32>(u, here.zw);
   aux_b[i] = aux_a[j];
+  if (level == 0) {
+    vel_b[cell_index(c, 2)] = vel_a[cell_index(src, 2)];
+    aux_b[cell_index(c, 2)] = aux_a[cell_index(src, 2)];
+  }
   pressure_b[i] = pressure[j];
 }
 
@@ -266,16 +273,23 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
   let pt = pressure[cell_index(clamp_cell(c + vec2<i32>(0, 1)), level)];
   let v = vel_b[i];
   let u = v.xy - 0.5 * vec2<f32>(pr - pl, pt - pb);
-  var lean = v.zw;
-  let goal = lean_of(u);
-  let omega = 2.0 * PI * WIND_SPRING_HZ;
+  let goal = lean_of(u, c, level);
+  spring_step(i, u, goal, WIND_SPRING_HZ, WIND_SPRING_DAMPING);
+  // A heavy crown filters blade-scale ripples and keeps its momentum
+  // through a reversal. Only the fine grid resolves those ripples.
+  if (level == 0) { spring_step(cell_index(c, 2), u, goal, 0.62, 0.64); }
+}
+
+fn spring_step(i: i32, u: vec2f, goal: vec2f, hz: f32, damping: f32) {
+  var lean = vel_b[i].zw;
+  let omega = 2.0 * PI * hz;
   // Semi-implicit Euler in sub-steps of at most 1/60 s, stable for the
   // spring's frequency.
   let steps = max(ceil(sim.step.x * 60.0), 1.0);
   let h = sim.step.x / steps;
   var rate = aux_b[i].xy;
   for (var k = 0.0; k < steps; k += 1.0) {
-    rate += (omega * omega * (goal - lean) - 2.0 * WIND_SPRING_DAMPING * omega * rate) * h;
+    rate += (omega * omega * (goal - lean) - 2.0 * damping * omega * rate) * h;
     lean += rate * h;
   }
   let m = length(lean);
@@ -290,6 +304,11 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
 fn present(@builtin(global_invocation_id) id: vec3<u32>) {
   let c = vec2<i32>(id.xy);
   let level = i32(id.z);
+  show_lean(c, level);
+  if (level == 0) { show_lean(c, 2); }
+}
+
+fn show_lean(c: vec2i, level: i32) {
   let i = cell_index(c, level);
   let shown = mix(vel_b[i].zw, vel_a[i].zw, sim.step.x);
   let previous = select(shown, aux_a[i].zw, sim.step.y > 0.0);

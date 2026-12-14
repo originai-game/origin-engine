@@ -15,6 +15,7 @@ const WIND_GUST_PERIOD: i32 = 256;
 
 // og.Wind's travelling wave: its wavelength (scatter.rs WIND_WAVELENGTH).
 const WIND_WAVELENGTH: f32 = 10.0;
+const WIND_MAX_LEAN: f32 = 1.5;
 
 // One frame of og.Wind (wind.rs WindFieldGpu).
 struct WindField {
@@ -71,11 +72,19 @@ fn wind_gust(w: WindField, at: vec2<f32>) -> f32 {
 // scattered copies, cards, trees, swaying models) and what the simulated
 // field is forced towards (wind_field.wgsl).
 fn wind_gust_share(w: WindField, at: vec2<f32>) -> f32 {
-  let dir = w.dir.xy;
-  let phase = w.travel.xy;
-  let x = 2.0 * PI / WIND_WAVELENGTH * dot(at, dir);
-  let wave = (sin(x - phase.x) + 0.5 * sin(2.3 * x + 1.7 - phase.y)) / 1.5;
+  // Advect both axes. Rotating dot(at, dir) sweeps distant trees through
+  // many whole waves on a small turn. Integer harmonics wrap together.
+  let phase = (2.0 * PI / WIND_WAVELENGTH) * at - w.travel.xy;
+  let bands = (sin(phase) + 0.5 * sin(2.0 * phase + 1.7)) / 1.5;
+  let wave = dot(w.dir.xy * w.dir.xy, bands);
   return clamp(0.5 * wave + 1.4 * (wind_gust(w, at) - 0.5), -1.0, 1.0);
+}
+
+// Gusts load the downwind part of the flow, not a motor or crosswind.
+fn wind_loaded(w: WindField, flow: vec2f, at: vec2f) -> vec2f {
+  if (w.dir.w == 0.0) { return flow; }
+  let along = clamp(dot(flow, w.dir.xy), 0.0, w.dir.z);
+  return flow + w.dir.xy * (along * w.dir.w * wind_gust_share(w, at));
 }
 
 // og.Wind's lean at world point `at` without the simulated field: downwind

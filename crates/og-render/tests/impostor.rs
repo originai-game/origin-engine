@@ -6,6 +6,102 @@ use og_render::{
 
 #[test]
 #[ignore = "requires GPU"]
+fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
+    use og_render::{InstanceSet, ScatterDraw, ScatterInstances, VegetationBudget};
+    use og_render_data::instances::Instance;
+
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        antialias: Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut scene = RenderScene::new();
+    scene.flat();
+    scene.frame.camera.position = Vec3::new(2., 0., 10.);
+    scene.frame.camera.target = Vec3::X * 2.;
+    scene.frame.camera.projection = Projection::Perspective { fov_y_degrees: 90. };
+    let mesh = scene.add_mesh(shapes::cuboid(Vec3::ONE));
+    let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
+    scene.world.instance_sets.push(
+        InstanceSet {
+            origin: [0.; 3],
+            instances: [(1., 0.5), (3., 2.)]
+                .into_iter()
+                .map(|(x, height)| {
+                    Instance::new(
+                        Vec3::X * x,
+                        glam::Quat::IDENTITY,
+                        Vec3::new(0.5, height, 0.5),
+                        0,
+                        0,
+                    )
+                })
+                .collect(),
+        }
+        .into(),
+    );
+    // 64 px focal length: the two switches are at 5 and 20 m, both trees at ~10 m.
+    let pixels = VegetationBudget::of(scene.frame.quality.vegetation).lod_pixels;
+    scene.world.scatters.push(ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: Some(Impostor {
+            material,
+            grid: 4,
+            center: Vec3::ZERO,
+            radius: 1.,
+            material_atlas: false,
+            front_depth: false,
+            below: false,
+            trim: CardTrim::FULL,
+            error: 10. * pixels / 64.,
+        }),
+        with: None,
+        lods: [None; 2],
+        lod_materials: [None; 2],
+        instances: Some(ScatterInstances {
+            set: 0,
+            kind: 0,
+            transform: Mat4::IDENTITY,
+        }),
+    });
+    let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    renderer.finish_stats(&mut stats);
+    let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+    assert_eq!((drawn.copies, drawn.levels, drawn.cards), (2, [1, 0, 0], 1));
+
+    // The short tree is one metre off-axis. At z=5 (distance 5.10)
+    // it holds whichever share it arrived with, even a partial fade.
+    // The tall tree stays a mesh throughout.
+    for (z, meshes, cards) in [
+        (4., 2, 0),
+        (5., 2, 0),
+        (5.4, 2, 1),
+        (5., 2, 1),
+        (6., 1, 1),
+        (5., 1, 1),
+        (4.65, 2, 1),
+        (4., 2, 0),
+    ] {
+        scene.frame.camera.position.z = z;
+        let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        renderer.finish_stats(&mut stats);
+        let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+        assert_eq!(
+            (drawn.levels, drawn.cards),
+            ([meshes, 0, 0], cards),
+            "z={z}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires GPU"]
 fn parallel_rays_select_the_same_frame_but_depth_follows_the_copy_scale() {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 128,

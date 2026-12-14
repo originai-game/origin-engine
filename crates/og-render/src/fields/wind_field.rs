@@ -203,7 +203,7 @@ impl WindFieldSim {
             label: Some("wind field"),
             size: wgpu::Extent3d {
                 width: N,
-                height: 2 * N,
+                height: 3 * N,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -330,6 +330,8 @@ impl WindFieldSim {
         });
         crate::deferred::Start::start(&pipelines);
         let cells = 2 * u64::from(N) * u64::from(N);
+        // The fine level has a second spring for woody vegetation.
+        let spring_bytes = (cells + cells / 2) * 16;
         let buffer = |label, size| {
             crate::traffic::create_buffer(
                 device,
@@ -345,10 +347,10 @@ impl WindFieldSim {
             )
         };
         let buffers = [
-            buffer("wind velocity", cells * 16),
-            buffer("wind lean", cells * 16),
-            buffer("wind velocity step", cells * 16),
-            buffer("wind lean step", cells * 16),
+            buffer("wind velocity", spring_bytes),
+            buffer("wind lean", spring_bytes),
+            buffer("wind velocity step", spring_bytes),
+            buffer("wind lean step", spring_bytes),
             buffer("wind pressure", cells * 4),
             buffer("wind pressure step", cells * 4),
             buffer("wind divergence", cells * 4),
@@ -407,6 +409,7 @@ impl WindFieldSim {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
+        previous: Option<crate::wind::WindSample>,
     ) {
         self.steps = 0;
         let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
@@ -432,7 +435,7 @@ impl WindFieldSim {
         if !runs(driven, self.drive.map(|d| d.tick), scene.frame.tick) {
             return off(self);
         }
-        self.step(device, queue, scene, wind, motors_on);
+        self.step(device, queue, scene, wind, motors_on, previous);
     }
 
     /// [`WindFieldSim::prepare`]'s steps once the field runs: its pipelines
@@ -446,6 +449,7 @@ impl WindFieldSim {
         scene: &crate::RenderScene,
         wind: Option<crate::Wind>,
         motors_on: bool,
+        previous: Option<crate::wind::WindSample>,
     ) {
         let driven = wind.is_some() || motors_on;
         let sref = |w: crate::Wind| w.speed.max(1.0);
@@ -523,8 +527,11 @@ impl WindFieldSim {
                 corner: [corner(0, FINE_CELL), corner(1, COARSE_CELL)],
                 shift: [shift(0), shift(1)],
                 wind: crate::wind::field_gpu_at(
-                    wind,
-                    tick as f64 / f64::from(scene.frame.tick_rate.max(1e-3)),
+                    crate::wind::WindSample::at(
+                        w,
+                        tick as f64 / f64::from(scene.frame.tick_rate.max(1e-3)),
+                        previous,
+                    ),
                     Vec3::ZERO,
                     NO_GRID,
                 ),

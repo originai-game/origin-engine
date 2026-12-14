@@ -202,10 +202,6 @@ impl Renderer {
         self.gi_history = gi_copy.then_some(self.frame_index);
         self.history.prev_view_proj = Some(cam.view_proj);
         self.history.previous_time = Some(t[0]);
-        let wind = scene.atmosphere.wind.unwrap_or(Wind {
-            strength: 0.0,
-            ..Wind::default()
-        });
         // Every instance the one before's, whose sway this holds: kept
         // (a copy of every instance's a frame otherwise).
         let kept = still
@@ -218,7 +214,10 @@ impl Renderer {
                 .extend(scene.objects.instances.iter().map(|i| i.sway));
         }
         self.instances.sway_serial = Some(serial);
-        self.history.previous_wind = Some((wind, scene.frame.render_time_s()));
+        self.history.previous_wind = Some(crate::wind::WindSample::drawn(
+            scene,
+            self.history.previous_wind,
+        ));
         self.frame_index += 1;
         // The first frame made the scene's pipelines: keep them now, not
         // only when the renderer is dropped (a killed process never is).

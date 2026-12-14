@@ -74,7 +74,7 @@ pub(crate) struct FrameSave {
     gi_valid: bool,
     prev_view_proj: Option<Mat4>,
     previous_time: Option<f32>,
-    previous_wind: Option<(Wind, f64)>,
+    previous_wind: Option<crate::wind::WindSample>,
     previous_sway: Vec<f32>,
     drawn_origin: Vec3,
     stylise_chain: Option<u16>,
@@ -322,7 +322,7 @@ pub(crate) struct FrameHistory {
     /// The last drawn clock, including frames with no simulation tick.
     pub(crate) previous_time: Option<f32>,
     /// The last drawn wind, tick and tick rate, including paused frames.
-    pub(crate) previous_wind: Option<(Wind, f64)>,
+    pub(crate) previous_wind: Option<crate::wind::WindSample>,
     /// The previous frame's unjittered view-projection, when TAA history is valid.
     pub(crate) taa_history: Option<Mat4>,
     /// Frames TAA has accumulated into its history since it was last

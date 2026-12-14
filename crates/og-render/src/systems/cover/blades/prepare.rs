@@ -270,6 +270,7 @@ impl GrassRenderer {
                 }
                 cache.revision = revisions[di];
             }
+            let previous_density = cache.density;
             cache.density = density;
             cache.frame += 1;
             let now = cache.frame;
@@ -482,7 +483,7 @@ impl GrassRenderer {
                     g.lean,
                 ],
                 trample: view.trample,
-                sun: l.extend(f32::from(u8::from(sun_on))).to_array(),
+                history: [previous_density, 0., 0., 0.],
                 shape: [
                     g.tallest(),
                     g.widest(),

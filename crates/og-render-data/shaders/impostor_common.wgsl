@@ -414,7 +414,7 @@ fn imp_uvs(uv01: vec4<f32>, uv2: vec2<f32>, par01: vec4<f32>, par2: vec2<f32>, f
 // mesh (scatter_scale), never by dropping pixels.
 fn imp_hidden(i: ScatterInstance) -> f32 {
   if (scatter.impostor_grid.y <= 0.0) { return look_hidden(i.look); }
-  return scatter_near(i.m3);
+  return scatter_near(i);
 }
 
 fn imp_lean(i: ScatterInstance) -> vec2u {

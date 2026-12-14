@@ -7,7 +7,7 @@
 //! rotations rather than its translations. GPU Gems 3 chapter 16 and Pivot
 //! Painter are technique references only; no Epic/NVIDIA source is included.
 
-use crate::{WIND_WAVELENGTH, Wind};
+use crate::{WIND_WAVELENGTH, Wind, wind::WindSample};
 use glam::Vec3;
 pub use og_render_data::foliage::*;
 
@@ -29,25 +29,21 @@ pub const WIND_LEAN_WGSL: &str = wgsl!("wind_lean.wgsl");
 /// Both drawn states, shared by meshlets and conventional instancing.
 pub(crate) fn foliage_winds(
     scene: &crate::RenderScene,
-    previous: Option<(Wind, f64)>,
+    previous: Option<WindSample>,
     grids: [crate::wind_field::WindGrid; 2],
 ) -> ([Wind; 2], [FoliageWind; 2]) {
-    let current = scene.atmosphere.wind.unwrap_or(Wind {
-        strength: 0.0,
-        ..Wind::default()
-    });
-    let now_s = scene.frame.render_time_s();
-    let (old, prev_s) = previous.unwrap_or((current, now_s));
+    let current = WindSample::drawn(scene, previous);
+    let old = previous.unwrap_or(current);
     let old_grid = if previous.is_some() {
         grids[1]
     } else {
         grids[0]
     };
     (
-        [current, old],
+        [current.wind, old.wind],
         [
-            FoliageWind::at_time(current, now_s, 0.0, scene.frame.origin, grids[0]),
-            FoliageWind::at_time(old, prev_s, 0.0, scene.frame.origin, old_grid),
+            FoliageWind::sample(current, 0.0, scene.frame.origin, grids[0]),
+            FoliageWind::sample(old, 0.0, scene.frame.origin, old_grid),
         ],
     )
 }
@@ -78,15 +74,30 @@ impl FoliageWind {
         origin: Vec3,
         grid: crate::wind_field::WindGrid,
     ) -> Self {
-        let phase = crate::wind::wind_phases_at(&wind, time_s);
+        Self::sample(WindSample::at(wind, time_s, None), top, origin, grid)
+    }
+
+    fn sample(
+        sample: WindSample,
+        top: f32,
+        origin: Vec3,
+        grid: crate::wind_field::WindGrid,
+    ) -> Self {
+        let wind = sample.wind;
+        let field = crate::wind::field_gpu_at(sample, origin, grid);
         let direction = Vec3::new(wind.direction.x, 0.0, wind.direction.z).normalize_or(Vec3::X);
         Self {
             dir_strength: direction.extend(wind.strength.max(0.0)).to_array(),
-            gust_top: [wind.gust.clamp(0.0, 1.0), top, phase[0], phase[1]],
+            gust_top: [
+                wind.gust.clamp(0.0, 1.0),
+                top,
+                field.travel[0],
+                field.travel[1],
+            ],
             origin: origin
                 .extend(std::f32::consts::TAU / WIND_WAVELENGTH)
                 .to_array(),
-            field: crate::wind::field_gpu_at(Some(wind), time_s, origin, grid),
+            field,
         }
     }
 

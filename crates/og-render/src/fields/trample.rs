@@ -58,7 +58,7 @@ pub(crate) fn source() -> String {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct TrampleGpu {
-    corner: [f32; 4],
+    response: [f32; 4],
     shift: [f32; 4],
     count: [f32; 4],
     pushers: [[f32; 4]; 2 * MAX_PUSHERS],
@@ -388,7 +388,7 @@ impl Trample {
         // advancing recovery or moving the map under a new camera.
         if count == 0 {
             let mut present = <TrampleGpu as bytemuck::Zeroable>::zeroed();
-            present.corner[3] = N as f32;
+            present.response[3] = N as f32;
             present.count = [0.0, origin.y as f32, 0.0, 1.0];
             crate::traffic::write_buffer(queue, &uniform, 0, bytemuck::bytes_of(&present));
             self.steps = 1;
@@ -397,26 +397,15 @@ impl Trample {
         let previous = last.map_or(cell, |l| l.1);
         let pushers = nearest(scene, eye);
         let dt = 1.0 / scene.frame.tick_rate.max(1e-3);
-        // Where each stood at the last step, when it came here by a path:
-        // one new to the map, or gone further than anything runs, pressed
-        // nothing on the way.
-        let reach = FASTEST * f64::from(dt) * count as f64;
-        let from: Vec<DVec3> = pushers
-            .iter()
-            .map(|(p, at)| {
-                self.stood
-                    .iter()
-                    .find(|s| !restart && s.0 == p.entity)
-                    .map(|s| s.1)
-                    .filter(|was| was.distance(*at) <= reach)
-                    .unwrap_or(*at)
-            })
-            .collect();
+        let history = if restart { &[] } else { self.stood.as_slice() };
+        let motion = step_motion(&pushers, history, dt, count);
+        // Full drag at 10 m/s; turn towards the contact direction at 30/s.
+        let response = [10.0 * dt, 1.0 - (-30.0 * dt).exp(), CELL as f32, N as f32];
         let mut bytes = vec![0u8; (SLOT * count) as usize];
         for k in 0..count {
             let d = if k == 0 { cell - previous } else { IVec2::ZERO };
             let t = TrampleGpu {
-                corner: [corner.x as f32, corner.y as f32, CELL as f32, N as f32],
+                response,
                 shift: [
                     d.x as f32,
                     d.y as f32,
@@ -429,7 +418,7 @@ impl Trample {
                     f32::from(u8::from(k == 0 && !restart)),
                     0.0,
                 ],
-                pushers: rows(&pushers, &from, (k + 1) as f64 / count as f64),
+                pushers: rows(&pushers, &motion, count - k - 1, corner),
             };
             let at = (SLOT * k) as usize;
             bytes[at..at + std::mem::size_of::<TrampleGpu>()]
@@ -467,9 +456,29 @@ impl Trample {
     }
 }
 
-/// The fastest a pusher comes by a path (m/s): one further from where the
-/// last step left it than this was put there, and pressed nothing between.
-const FASTEST: f64 = 100.0;
+/// Per-tick displacements in absolute space. Reject the whole segment before
+/// subdividing: a skipped frame must not turn a warp into several footprints.
+/// Bound both speed (40 m/s) and the unobserved gap at low frame rates.
+fn step_motion(
+    pushers: &[(&GrassPusher, DVec3)],
+    history: &[(u64, DVec3)],
+    dt: f32,
+    count: u64,
+) -> Vec<DVec3> {
+    let reach = (40.0 * f64::from(dt) * count as f64).min(4.0);
+    pushers
+        .iter()
+        .map(|(p, at)| {
+            history
+                .iter()
+                .find(|s| s.0 == p.entity)
+                .map(|s| *at - s.1)
+                .filter(|delta| delta.length_squared() <= reach * reach)
+                .unwrap_or_default()
+                / count as f64
+        })
+        .collect()
+}
 
 /// The scene's pushers nearest the eye (world `eye`), at most
 /// [`MAX_PUSHERS`], each with where it stands (absolute).
@@ -490,25 +499,62 @@ fn nearest(scene: &crate::RenderScene, eye: DVec3) -> Vec<(&GrassPusher, DVec3)>
     near
 }
 
-/// `pushers` as trample.wgsl's rows, each `share` of the way from where
-/// the last step left it (`from`) to where it stands: a frame's steps
-/// press where the pushers stood at each tick, as frames drawn at every
-/// tick would have.
+/// One swept segment per tick. Subtract the map corner before narrowing to
+/// f32 so that a distant world's short strides still move across the grid.
 fn rows(
     pushers: &[(&GrassPusher, DVec3)],
-    from: &[DVec3],
-    share: f64,
+    motion: &[DVec3],
+    remaining: u64,
+    corner: DVec2,
 ) -> [[f32; 4]; 2 * MAX_PUSHERS] {
     let mut rows = [[0.0; 4]; 2 * MAX_PUSHERS];
-    for (i, ((p, to), from)) in pushers.iter().zip(from).enumerate() {
-        let at = from.lerp(*to, share);
+    for (i, ((p, to), step)) in pushers.iter().zip(motion).enumerate() {
+        let at = *to - *step * remaining as f64;
         rows[2 * i] = [
-            at.x as f32,
-            at.z as f32,
+            (at.x - corner.x) as f32,
+            (at.z - corner.y) as f32,
             p.radius,
             p.strength.clamp(0.0, 1.0),
         ];
-        rows[2 * i + 1] = [at.y as f32, at.y as f32 + p.height.max(0.0), 0.0, 0.0];
+        rows[2 * i + 1] = [
+            at.y as f32,
+            (at.y - step.y) as f32,
+            step.x as f32,
+            step.z as f32,
+        ];
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missed_ticks_sweep_adjacent_segments_in_grid_space() {
+        let p = GrassPusher::default();
+        let start = DVec3::new(1e8, 2.0, -1e8);
+        let end = start + DVec3::new(0.75, 0.375, -0.75);
+        let pushers = [(&p, end)];
+        let motion = step_motion(&pushers, &[(p.entity, start)], 1.0 / 60.0, 3);
+        for k in 1..=3 {
+            let r = rows(&pushers, &motion, 3 - k, DVec2::new(start.x, start.z));
+            let t = k as f32;
+            assert_eq!(&r[0][..2], &[0.25 * t, -0.25 * t]);
+            assert_eq!(r[1], [2.0 + 0.125 * t, 1.875 + 0.125 * t, 0.25, -0.25]);
+        }
+    }
+
+    #[test]
+    fn spawn_restart_and_teleport_only_press_the_destination() {
+        let p = GrassPusher::default();
+        let pushers = [(&p, DVec3::ZERO)];
+        let other = [(p.entity + 1, DVec3::X * 0.1)];
+        let fast = [(p.entity, DVec3::X)];
+        let gap = [(p.entity, DVec3::X * 5.0)];
+        for (history, ticks) in [(&[][..], 1), (&other[..], 1), (&fast[..], 1), (&gap[..], 8)] {
+            let motion = step_motion(&pushers, history, 1.0 / 60.0, ticks);
+            assert_eq!(motion, [DVec3::ZERO]);
+        }
+    }
 }

@@ -194,7 +194,7 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   // model, a scatter copy, a card, or a blade. Reuse the SH gather.
   if (s.translucency > 0.0) {
     let back = -at.n;
-    o.diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * s.albedo * s.translucency;
+    o.diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * foliage_tint(s.albedo) * s.translucency;
   }
   o.specular = g.prefiltered * k_spec;
   // Apply Lagarde specular occlusion from screen AO while preserving
@@ -272,7 +272,7 @@ fn crown_passed_sun(s: Surface, outside_shadow: f32, crown: f32, v: vec3<f32>, l
   let through = 1.0 - clamp(crown, 0.0, 0.99);
   let passed = max(crown_passed(crown, crown_forward(s)) - vec3<f32>(through), vec3<f32>(0.0));
   let lobe = mix(0.45, 1.35, foliage_lobe(v, l));
-  return frame.light_color.rgb * outside_shadow * passed * lobe * s.translucency * s.albedo * (1.0 - s.metallic) / PI;
+  return frame.light_color.rgb * outside_shadow * passed * lobe * s.translucency * foliage_tint(s.albedo) * (1.0 - s.metallic) / PI;
 }
 
 // A shaded surface's light in the parts the debug views show

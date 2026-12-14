@@ -141,7 +141,7 @@ fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec
   let a = s.roughness * s.roughness;
   let d = d_ggx(n_dot_h, a);
   let f = f_schlick(h_dot_v, s.f0);
-  let spec = d * v_ggx(n_dot_v, n_dot_ls, a) * f * ms * energy;
+  let spec = d * v_ggx(n_dot_v, n_dot_ls, a) * f * ms * energy * foliage_highlight(s.translucency, n_dot_v);
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
   let terminator = shadow_terminator(n, geo, l);
   // What a leaf lets through from behind (foliage_bsdf.wgsl).

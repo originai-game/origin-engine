@@ -47,7 +47,7 @@ pub(super) struct DrawGpu {
     pub(super) limits: [f32; 4],
     pub(super) motion: [f32; 4],
     pub(super) trample: [f32; 4],
-    pub(super) sun: [f32; 4],
+    pub(super) history: [f32; 4],
     pub(super) shape: [f32; 4],
     pub(super) base_color: [f32; 4],
     pub(super) tip_color: [f32; 4],

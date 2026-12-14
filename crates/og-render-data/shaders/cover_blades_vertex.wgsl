@@ -74,7 +74,7 @@ struct GrassRef {
   local: u32,   // the vertex within the level's strip
   shown: bool,  // drawn at this distance and this level
   height: vec2f,  // current and previous height (m)
-  width: f32,   // its root's width (m)
+  width: vec2f,   // current and previous root width (m)
   bend: vec2<f32>,
   previous_bend: vec2<f32>,
   tones: vec3f,
@@ -100,7 +100,7 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   var pose: GrassPose;
 //#if VERTEX_STORAGE
   if (index < record.w) {
-    pose.width = bitcast<f32>(grass_list[offset + 1u]);
+    pose.coverage = grass_list[offset + 1u];
     pose.height = bitcast<vec2f>(vec2u(grass_list[offset + 2u], grass_list[offset + 3u]));
     pose.bend = bitcast<vec2f>(vec2u(grass_list[offset + 4u], grass_list[offset + 5u]));
     pose.previous_bend = bitcast<vec2f>(vec2u(grass_list[offset + 6u], grass_list[offset + 7u]));
@@ -115,7 +115,7 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   pose = grass_pose(b, r.lod);
   r.tones = grass_tones(b);
 //#endif
-  r.width = pose.width;
+  r.width = unpack2x16unorm(pose.coverage) * (grass.limits.x * b.width * GRASS_WIDTH_RANGE * grass.shape.y * grass_stands_for(r.lod));
   r.bend = pose.bend;
   r.previous_bend = pose.previous_bend;
   r.height = pose.height;
@@ -157,7 +157,7 @@ struct GrassVertex {
 fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let b = r.blade;
   var height = select(r.height.x, r.height.y, eye.previous);
-  let root_width = r.width;
+  let root_width = select(r.width.x, r.width.y, eye.previous);
   let plane = r.local / GRASS_PLANE_STRIDE;
   let shoot = (r.local % GRASS_PLANE_STRIDE) >= 16u;
   let rows = select(grass.rows[r.lod], 2u, shoot);
@@ -213,10 +213,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
     bend = clamp(bend + flutter_dir.xz * select(-0.33, 0.33, b.seed > 0.5), vec2f(-1.0), vec2f(1.0));
   }
   let curve = grass_curve(height, bend, droop);
-  let wind = grass.wind[u32(eye.previous)];
-  let flutter = flutter_dir * (0.17 * height * sway_leaf(wind.dir.z * grass.motion.x, grass.shape.w, b.seed * 37.0, wind.time.x));
-  let point = grass_curve_point(curve, t) + t * t * flutter;
-  let tangent = grass_curve_tangent(curve, t) + 2.0 * t * flutter;
+  let point = grass_curve_point(curve, t);
+  let tangent = grass_curve_tangent(curve, t);
 
   // A blade narrower on screen than the narrowest width widens, keeping
   // its taper: thinner ones shimmer. Textured cards and untextured LOD 2

@@ -305,11 +305,13 @@ impl ScatterRenderer {
         // Each scatter's terrain draw and parameters: what places before it.
         // A model's further parts are placed by its first.
         let (placing, slots) = ScatterDraw::placing(&scene.world.scatters);
-        // The parts of one copy sway as one plant, by the tallest's top.
+        // The card stands for every part, including crowns wider than the trunk.
         let mut tops = vec![0.0f32; placing.len()];
+        let mut radii = vec![0.0f32; placing.len()];
         for (d, &slot) in scene.world.scatters.iter().zip(&slots) {
-            if let Some((_, top, _)) = mesh_bounds(d.mesh.index()) {
+            if let Some((radius, top, _)) = mesh_bounds(d.mesh.index()) {
                 tops[slot] = tops[slot].max(top);
+                radii[slot] = radii[slot].max(radius);
             }
         }
         let has_other_views = !scene.world.water.is_empty()
@@ -339,9 +341,10 @@ impl ScatterRenderer {
             let Some((side, occluder)) = side_of(d.material.index()) else {
                 continue;
             };
-            let Some((mesh_r, _, index_count)) = mesh_bounds(d.mesh.index()) else {
+            let Some((_, _, index_count)) = mesh_bounds(d.mesh.index()) else {
                 continue;
             };
+            let mesh_r = radii[slots[si]];
             let mesh_top = tops[slots[si]];
             // How far its copies are drawn: where one shrinks to the
             // budget's least size on screen, under its most copies.
@@ -655,6 +658,22 @@ impl ScatterRenderer {
                 }
                 (keys, s, at, t.transform, layout.size)
             };
+            let axes = Vec3::new(
+                frame.x_axis.length(),
+                frame.y_axis.length(),
+                frame.z_axis.length(),
+            );
+            let (lo, hi) = (s.scale[0].min(s.scale[1]), s.scale[0].max(s.scale[1]));
+            let scale = if d.instances.is_some() {
+                (lo * axes.min_element(), hi * axes.max_element())
+            } else {
+                // cover_shape shrinks edge plants and jitters each axis independently.
+                let jitter = s.jitter.clamp(0., 1.);
+                (
+                    lo * EDGE_SCALE * (1. - jitter) * axes.min_element(),
+                    hi * (1. + jitter) * axes.max_element(),
+                )
+            };
             // The wind: its lean on this scatter, and the furthest a copy
             // moves (the tip of the tallest at the top of a gust).
             // A trample map parts the copies by up to 1.2 of their height
@@ -662,7 +681,7 @@ impl ScatterRenderer {
             let parting = if trample[3] > 0.0 { 1.2 } else { 0.0 };
             let moves = lean_cap > 0.0 || parting > 0.0;
             let (wind_row, sway) = if s.sway > 0.0 && mesh_top > 0.0 && moves {
-                let tip = (lean_cap * s.sway + parting) * mesh_top * s.scale[1].max(s.scale[0]);
+                let tip = (lean_cap * s.sway + parting) * mesh_top * scale.1;
                 ([0.0, 0.0, s.sway, recovery], tip)
             } else {
                 ([0.0; 4], 0.0)
@@ -707,25 +726,16 @@ impl ScatterRenderer {
             // leaking LOD0 into shadow cascades and camera draws.
             let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
             // Its own, or its first part's, by screen size: where a texel
-            // of the card (its error) covers the budget's pixels on a copy
-            // of the greatest scale, as a model switches to its impostor.
-            let distance_of = |e: &ScatterDraw| match e.impostor {
-                Some(i) if lod_bias > 0.0 => {
-                    i.error * focal * lod_bias * e.scatter.scale[1].max(e.scatter.scale[0])
-                        / vegetation.lod_pixels
-                }
-                _ => 0.0,
-            };
-            let effective_impostor_distance = match distance_of(d) {
-                0.0 => distance_of(owner),
-                own => own,
-            };
+            // of the card covers the budget's pixels at unit scale. The GPU
+            // applies each copy's scale to the same switch in every pass.
             let impostor = d
                 .impostor
                 .or(owner.impostor)
-                .filter(|_| effective_impostor_distance > 0.0);
+                .filter(|i| lod_bias > 0.0 && i.error > 0.0);
+            let card_from =
+                impostor.map_or(0.0, |i| i.error * focal * lod_bias / vegetation.lod_pixels);
             if let Some(i) = &impostor {
-                gpu.impostor(i, effective_impostor_distance, light, self.samples > 1);
+                gpu.impostor(i, card_from, light, self.samples > 1);
                 if d.with.is_none() {
                     for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
                         self.pipeline(device, None, Side::Double, pass, true, false, false);
@@ -791,7 +801,7 @@ impl ScatterRenderer {
             // shadows, reflections, probes or secondary views can draw it.
             // The cascades it casts into, by its size: a small copy's
             // shadow is lost in the far cascades' texels.
-            let tall = mesh_top * s.scale[0].max(s.scale[1]);
+            let tall = mesh_top * scale.1;
             let cascades = if tall < crate::SMALL_COPY {
                 vegetation.small_cascades
             } else {
@@ -829,6 +839,7 @@ impl ScatterRenderer {
                     cull_items.push(crate::scatter_cull::CullItem {
                         id: d.id,
                         first_part: d.with.is_none(),
+                        cell: (slots[si], k.chunk),
                         slot,
                         to_terrain: frame.inverse(),
                         offset: at,
@@ -844,7 +855,7 @@ impl ScatterRenderer {
                         root: [gpu.fade[0], mesh_top, wind_row[2], recovery],
                         density_map: s.density_map,
                         levels: lods.map(|l| l.map(|(_, indices, error)| (indices, error))),
-                        card_from: impostor.map_or(0.0, |_| effective_impostor_distance),
+                        card_from,
                         card: impostor.is_some() && d.with.is_none(),
                         off_camera,
                         reach: {
@@ -852,7 +863,7 @@ impl ScatterRenderer {
                             let flat = to.x.hypot(to.z);
                             (flat - c.radius, flat + c.radius)
                         },
-                        scale: (s.scale[0], s.scale[1]),
+                        scale,
                     });
                     Some(cull_items.len() - 1)
                 })
@@ -866,6 +877,9 @@ impl ScatterRenderer {
                 material: d.material.index(),
                 shader,
                 cast_shadows,
+                // Even a windless tree changes silhouette with the camera,
+                // including parts whose card is drawn by the first part.
+                still_shadow: sway == 0.0 && shader.is_none() && impostor.is_none(),
                 cascades,
                 opaque_shadow,
                 side,

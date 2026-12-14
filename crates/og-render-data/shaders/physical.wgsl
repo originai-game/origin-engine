@@ -284,7 +284,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   }
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
   o.diffuse = kd * s.albedo / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
-  o.specular = spec * n_dot_ls * energy * terminator;
+  o.specular = spec * n_dot_ls * energy * terminator * foliage_highlight(s.translucency, dot(n, v));
   o.through = vec3<f32>(0.0);
   o.enters = k.thickness + subsurface_reach(k);
   if (k.subsurface > 0.0 && k.thickness > 0.0) { o.through = subsurface_transmitted(s, k, n, l); }
