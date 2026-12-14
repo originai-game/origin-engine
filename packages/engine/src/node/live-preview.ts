@@ -1,5 +1,5 @@
-// New cooked assets need a clean world. Parameter edits only respawn the
-// instance, keeping the camera, probe connection and compiled GPU pipelines.
+// New cooked assets need a clean world. Warm edits apply a stage command,
+// keeping the camera, probe connection and compiled GPU pipelines.
 import { createInterface } from "node:readline";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,7 +8,8 @@ import { run } from "./run.ts";
 
 type Command = [string, ...string[]];
 type Plan = {
-  size: [number, number]; setup: Command[]; repeat: Command; clear: Command; duration: number;
+  size: [number, number]; setup: Command[]; apply: Command; warm: boolean;
+  cycle?: { clear: Command; duration: number };
   out: string; ticks: number[] | null; contentHash: string; events: { name: string; tick: number }[];
 };
 let active: AbortController | undefined;
@@ -18,7 +19,7 @@ let current: Plan | undefined;
 native().og_node_resident(true);
 for await (const line of createInterface({ input: process.stdin })) {
   const next: Plan = JSON.parse(line);
-  const warm = next.repeat[0] === "variant" && current?.contentHash === next.contentHash;
+  const warm = next.warm && current?.contentHash === next.contentHash;
   current = next;
   if (warm) continue;
   active?.abort();
@@ -47,13 +48,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (!plan) return;
       const tick = worldTick - start;
-      const interval = plan.duration + 12;
+      const cycle = plan.cycle;
       function issue([action, ...args]: Command) {
         const result = engine.command(action, args);
         if (!result.ok) throw new Error(`${action}: ${result.reason}`);
       }
       if (worldTick === 0) plan.setup.forEach(issue);
-      if (tick % interval === 0) issue(plan.repeat);
+      if (tick === 0 || (cycle && tick % (cycle.duration + 12) === 0)) issue(plan.apply);
       if (plan.ticks?.includes(tick)) {
         const frame = engine.probe.capture(...plan.size) as { png: string; tick: number } | null;
         if (!frame?.png || frame.tick !== worldTick) throw new Error(`capture at ${worldTick} returned tick ${frame?.tick}`);
@@ -61,12 +62,12 @@ for await (const line of createInterface({ input: process.stdin })) {
         writeFileSync(png, Uint8Array.from(atob(frame.png), c => c.charCodeAt(0)));
         console.log(JSON.stringify({ event: "frame", revision, contentHash: plan.contentHash, tick, worldTick, png }));
       }
-      if (tick % interval === plan.duration) issue(plan.clear);
+      if (cycle && tick % (cycle.duration + 12) === cycle.duration) issue(cycle.clear);
     },
     onRendered(port, renderer) {
       if (ready || !plan) return;
       ready = true;
-      console.log(JSON.stringify({ event: "ready", revision, contentHash: plan.contentHash, port, renderer, interval: plan.duration + 12, startTick: start, events: plan.events }));
+      console.log(JSON.stringify({ event: "ready", revision, pid: process.pid, contentHash: plan.contentHash, port, renderer, interval: plan.cycle && plan.cycle.duration + 12, startTick: start, events: plan.events }));
     },
   }).then(code => { if (!signal.aborted) process.exit(code); }).catch(error => {
     console.error(error);

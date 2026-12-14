@@ -26,6 +26,7 @@ pub(super) mod frame;
 pub(super) mod game;
 pub(super) mod gen_preview;
 pub(super) mod i18n;
+pub(super) mod live_preview;
 pub(super) mod materials;
 pub(super) mod mcp;
 pub(super) mod model;

@@ -323,6 +323,8 @@ static INSPECT_SVG_ACTION: TypedAction<svg::InspectSvgAction> =
 static INSPECT_VIDEO_ACTION: TypedAction<video::InspectVideoAction> =
     TypedAction::new(video::InspectVideoAction);
 static PREVIEW_UI_ACTION: TypedAction<ui::PreviewUiAction> = TypedAction::new(ui::PreviewUiAction);
+static PREVIEW_LIVE_ACTION: TypedAction<live_preview::PreviewLiveAction> =
+    TypedAction::new(live_preview::PreviewLiveAction);
 static PREVIEW_VFX_ACTION: TypedAction<vfx_preview::PreviewVfxAction> =
     TypedAction::new(vfx_preview::PreviewVfxAction);
 static PREVIEW_TERRAIN_ACTION: TypedAction<gen_preview::PreviewTerrainAction> =
@@ -422,6 +424,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &INSPECT_SVG_ACTION,
         &INSPECT_VIDEO_ACTION,
         &PREVIEW_UI_ACTION,
+        &PREVIEW_LIVE_ACTION,
         &PREVIEW_VFX_ACTION,
         &PREVIEW_TERRAIN_ACTION,
         &PREVIEW_MODEL_ACTION,

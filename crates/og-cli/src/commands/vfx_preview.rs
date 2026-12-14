@@ -359,14 +359,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     {
         return Err("invalid preview vfx option combination".into());
     }
-    let size = match req.size.as_deref() {
-        Some(v) => v
-            .split_once('x')
-            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-            .filter(|&(w, h): &(u32, u32)| w >= 16 && h >= 16)
-            .ok_or_else(|| format!("--size {v}: <width>x<height>"))?,
-        None => (960, 540),
-    };
+    let size = live::size(req.size.as_deref())?;
     let ticks = req
         .ticks
         .as_deref()
@@ -447,7 +440,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     })
 }
 
-mod live;
+use super::live_preview::{self as live, indices};
 mod measure;
 
 use measure::bounds;
@@ -529,24 +522,6 @@ struct Args {
     scene: String,
     position: [f64; 3],
     camera: Option<[f64; 7]>,
-}
-
-fn indices(text: &str, flag: &str, limit: usize) -> Result<Vec<u32>, String> {
-    let invalid = || format!("{flag}: expected up to {limit} increasing indices, e.g. 1,3-5");
-    let mut result = Vec::new();
-    for part in text.split(',') {
-        let (a, b) = part.split_once('-').unwrap_or((part, part));
-        let start = a.parse::<u32>().map_err(|_| invalid())?;
-        let end = b.parse::<u32>().map_err(|_| invalid())?;
-        if start > end
-            || result.last().is_some_and(|&last| last >= start)
-            || (end - start) as usize >= limit - result.len()
-        {
-            return Err(invalid());
-        }
-        result.extend(start..=end);
-    }
-    Ok(result)
 }
 
 fn grid(n: usize) -> (u32, u32) {
@@ -1877,19 +1852,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             .join(format!("vfx-live-{port}-{}", std::process::id())),
         None => p.work_dir().join("vfx-preview"),
     };
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
-    // Runtime metadata is deliberately isolated from the project's boot
-    // scene, seed and look. Assets still come from the project's bundle.
-    std::fs::write(
-        scratch.join("og-project.json"),
-        json!({"engine": p.engine}).to_string(),
-    )
-    .map_err(|e| fail(e.to_string()))?;
-    std::fs::write(scratch.join("entry.ts"), "export {};\n").map_err(|e| fail(e.to_string()))?;
-    std::fs::write(scratch.join("project.ts"), format!(
-        "import {{ defineProject }} from '@origingame/engine/author';\nexport default defineProject({{name:'VFX preview',id:'vfx-preview',entry:'entry.ts',create:{{form:'{dim}'}}}});\n"
-    )).map_err(|e| fail(e.to_string()))?;
+    live::prepare(&p, &scratch, dim).map_err(fail)?;
     let mut context = if let Some(unit) = a.hud_unit {
         json!({"hud":true, "unit":unit, "size":a.size, "engine":p.engine})
     } else {
@@ -1930,7 +1893,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     };
     let watched = a
         .live
-        .map(|_| live::sources(&p.root, a.params_file.as_deref()))
+        .map(|_| live::sources(&p.root, a.params_file.as_deref(), &out))
         .transpose()
         .map_err(fail)?;
     let mut report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone()).map_err(fail)?;
@@ -1972,21 +1935,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 json!(["variant", effect.id, variant.to_string()])
             };
             let duration = (tm.show * TICK).ceil() as u64;
-            // A partial cook retains unrelated outputs in the project manifest.
-            let selected: std::collections::BTreeSet<_> = report
-                .assets
-                .iter()
-                .flat_map(|asset| asset.outputs.iter().map(|output| &output.id))
-                .collect();
-            let hash = og_core::hash::hash_words(
-                cooked
-                    .manifest()
-                    .outputs()
-                    .filter(|o| selected.contains(&o.id))
-                    .flat_map(|o| [og_core::hash::hash_bytes(o.id.as_bytes()), o.hash]),
-            );
-            json!({"setup":setup, "repeat":play, "clear":["clear"], "duration":duration,
-                "size":a.size, "ticks":a.ticks, "events":tm.event_ticks(), "out":out, "contentHash":format!("{hash:016x}")})
+            json!({"setup":setup, "apply":play, "warm":a.hud_unit.is_none(), "cycle":{"clear":["clear"], "duration":duration},
+                "size":a.size, "ticks":a.ticks, "events":tm.event_ticks(), "out":out, "contentHash":live::content_hash(cooked,report)})
         };
         let mut variant = stage.variants[&effect.id].clone();
         if a.hud_unit.is_some() {
@@ -1995,12 +1945,15 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         let initial = plan(&timing[0], &variant, &cooked, &report);
         let mut dirty = false;
         let result = live::run(
-            &stage,
+            live::Host {
+                root: &p.root,
+                package: &package,
+                scratch: &scratch,
+            },
             &show,
             port,
             seen,
             initial,
-            a.params_file.as_deref(),
             |recook| {
                 dirty |= recook;
                 if dirty {
