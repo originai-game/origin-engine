@@ -713,6 +713,17 @@ pub(crate) fn add_code(
             Ok(parsed) => {
                 for literal in parsed.literals {
                     refs.extend(resolve(&literal.value, "", &known));
+                    // libraryClip names a clip inside an animation blob, not
+                    // a separate cooked output. Preserve real sub-assets.
+                    let id = asset_id(&literal.value);
+                    if let Some((model, _)) = id.split_once('#')
+                        && !known.contains_key(id)
+                    {
+                        let animation = crate::runtime::anim_id(model);
+                        if known.contains_key(&animation) {
+                            refs.insert(animation);
+                        }
+                    }
                 }
                 for computed in parsed.computed {
                     let prefix = asset_id(&computed.prefix).to_string();

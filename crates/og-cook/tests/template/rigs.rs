@@ -124,7 +124,12 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         "content/unicode.ts",
         "import {file} from '@origingame/engine/author';export default file.rig({bones:{hips:'骨盤'}});",
     );
-    let options = CookOptions::default();
+    write(
+        "src/main.ts",
+        "import {og} from '@origingame/engine'; export const walk = (w, target) => og.anim.libraryClip(w, {id:'base/models/strider#walk', target});",
+    );
+    let mut options = CookOptions::default();
+    options.code.files.push(root.join("src/main.ts"));
     let mut previous = None;
     let mut original_clips = None;
     for _ in 0..2 {
@@ -140,6 +145,12 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         assert!(draft.contains(r#""leftToes":null"#));
         assert!(draft.contains(r#""footHeight":[0.0625,0.1875]"#));
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let index = og_cook::cook::assets::Index::read(&root).unwrap();
+        let plan = index.publish_plan(bundle.manifest());
+        for id in ["base/models/strider#anim", "cast/rigs/hero"] {
+            assert!(!plan.omitted.iter().any(|row| row.id == id), "pruned {id}");
+        }
+        assert!(plan.omitted.iter().any(|row| row.id == "base/auto"));
         let bytes = bundle.read("cast/rigs/hero").unwrap();
         let rig = bundle.rig("cast/rigs/hero", &bytes).unwrap();
         assert_eq!(rig.scheme.as_deref(), Some("mixamo"));

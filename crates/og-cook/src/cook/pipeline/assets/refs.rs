@@ -30,8 +30,7 @@ pub(super) fn retained(
     // do not read large media chunks or baked navigation geometry to index them.
     if matches!(
         output.ty.as_str(),
-        "og.Animation"
-            | "og.Behaviour"
+        "og.Behaviour"
             | "og.EnvironmentMap"
             | "og.Field"
             | "og.Font"
@@ -110,6 +109,13 @@ pub(super) fn retained(
     }
     let bytes = bundle.read(id)?;
     match output.ty.as_str() {
+        "og.Animation" => {
+            let blob = bundle.blob::<format::Animation>(id, &bytes)?;
+            let meta = crate::runtime::one::<format::AnimMeta>(&blob)?;
+            let rig = format::pool_str(blob.raw("strings")?, meta.rig_offset, meta.rig_len)
+                .ok_or_else(|| invalid(&blob, "animation rig out of range"))?;
+            out.insert(rig.to_owned());
+        }
         "og.Model" => out.extend(bundle.model(id, &bytes)?.textures.into_iter().map(|t| t.id)),
         "og.Scene" => {
             let scene = bundle.scene(id, &bytes)?;
