@@ -235,6 +235,8 @@ const HOOK_STRUCT: &str = "struct Hook {
 // The fragment's facing (+1 front, -1 back), set by the fragment entry points
 // that know it; 1 elsewhere (vertex stages, shadow passes).
 var<private> hook_front: f32 = 1.0;
+// Parallel views supply one ray for the whole draw. No view in shadow passes.
+var<private> hook_parallel_ray: vec3<f32>;
 // An effect material's inputs (effect.rs), set before its hook runs: the
 // surface's life (0 to 1) and random value (0 to 1), and its custom data.
 // 0 in a lit material and a sprite.

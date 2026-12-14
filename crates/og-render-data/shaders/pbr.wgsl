@@ -243,6 +243,7 @@ fn lit_place(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, uv: vec
   h.time = frame.time.x;
   h.origin = frame.origin.xyz;
   h.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   h.front = 1.0;
   h.wind = frame.foliage_wind[0][0];
   world = vec4<f32>(world.xyz + vertex_offset(h, shader_params()), world.w);
@@ -348,6 +349,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
     h.time = frame.time.w;
     h.origin = frame.origin.xyz;
     h.eye = frame.view_pos.xyz;
+    hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
     h.front = 1.0;
     // The previous drawn frame's wind, as its clock.
     h.wind = frame.foliage_wind[1][0];

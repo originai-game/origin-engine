@@ -417,6 +417,7 @@ fn fs_volume_exit(in: PhysicalOut) -> @location(0) vec4<u32> {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = -1.0;
   hook.wind = frame.foliage_wind[0][0];
   let at = material_uv(UV_MAP, uv);
@@ -670,6 +671,7 @@ fn physical_alpha_mark(in: PhysicalOut) -> f32 {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();
@@ -746,6 +748,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();

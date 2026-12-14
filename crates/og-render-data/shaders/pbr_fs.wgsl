@@ -221,6 +221,7 @@ fn lit_alpha_mark(in: VertexOut) -> f32 {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();
@@ -282,6 +283,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();

@@ -332,6 +332,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   h.color = c;
   h.time = time;
   h.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   h.front = f.front;
   h.origin = frame.origin.xyz;
   h.wind = frame.foliage_wind[0][0];

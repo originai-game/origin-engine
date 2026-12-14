@@ -34,6 +34,7 @@ fn sprite_hook(world: vec3<f32>, corner: vec2<f32>, uv: vec2<f32>, color: vec4<f
   h.color = color;
   h.time = frame.time.x;
   h.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   h.front = 1.0;
   h.origin = frame.origin.xyz;
   h.wind = frame.foliage_wind[0][0];

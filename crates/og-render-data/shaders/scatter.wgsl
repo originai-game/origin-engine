@@ -47,6 +47,7 @@ fn scatter_hook(in: ScatterOut, front: bool) -> Hook {
   h.time = frame.time.x;
   h.origin = frame.origin.xyz;
   h.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   h.front = select(-1.0, 1.0, front);
   h.wind = frame.foliage_wind[0][0];
   hook_front = h.front;
@@ -105,6 +106,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   h.time = frame.time.x;
   h.origin = frame.origin.xyz;
   h.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   h.front = 1.0;
   h.wind = frame.foliage_wind[0][0];
   world = vec4<f32>(world.xyz + vertex_offset(h, shader_params()), world.w);

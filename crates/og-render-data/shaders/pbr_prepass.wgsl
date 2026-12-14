@@ -38,6 +38,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   hook.time = frame.time.x;
   hook.origin = frame.origin.xyz;
   hook.eye = frame.view_pos.xyz;
+  hook_parallel_ray = frame.view_forward.xyz * frame.view_pos.w;
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();
