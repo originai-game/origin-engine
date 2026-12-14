@@ -11,11 +11,25 @@
 // it (the half-resolution pass, which has no depth attachment). A pass
 // without a depth prepass binds a 1x1 far plane: nothing fades.
 fn particle_soft(in: ParticleOut, depth_tested: bool) -> f32 {
-  let soft = in.depth.z;
-  if (soft <= 0.0 && depth_tested) { return 1.0; }
+  var soft = in.depth.z;
+  if (emitter.render.z == 0.0 && depth_tested) { return 1.0; }
   let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
   let scene = textureLoad(scene_depth, at, 0).r;
-  if (soft <= 0.0) { return select(0.0, 1.0, scene >= in.depth.x); }
+  // A grazing surface crosses many metres of view depth in a narrow
+  // strip of a puff. Measure the fade across the camera-facing plane too,
+  // so successive billboards don't print their intersections on the floor.
+  if (fx_kind(emitter.look) == FX_MEDIUM && particle_align() == 0u) {
+    let gradient = vec2<f32>(dpdxFine(scene), dpdyFine(scene));
+    // Facing is in diameters and constant on trails and meshes.
+    let pixel = length(dpdxFine(in.facing)) * (2.0 * in.depth.y);
+    // A depth discontinuity is not a slope. Never extend the fade
+    // beyond the puff's radius, or shorten a larger authored distance.
+    if (pixel > 0.0) {
+      let width = soft * length(vec3<f32>(gradient, pixel)) / pixel;
+      soft = max(soft, min(in.depth.y, width));
+    }
+  }
+  if (soft <= 0.0) { return select(0.0, 1.0, depth_tested || scene >= in.depth.x); }
   return clamp((scene - in.depth.x) / soft, 0.0, 1.0);
 }
 
