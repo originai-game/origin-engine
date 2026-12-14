@@ -31,10 +31,10 @@ fn fs_stress(in: StressPoint) -> @location(0) vec2f {
   var wet = 1.0;
   if (water_is(FORM_SEA) || water_is(FORM_LAKE_CLIP)) {
     let local = body_local(p.xz);
-    if (water.body.kind.y < 0.5 && any(abs(local) > water.body.kind.zw)) { discard; }
     p.y += surface_height(local);
     let shore = shore_at(p.xz);
     wet = smoothstep(0.0, 0.2, min(shore.depth, shore.distance));
+    if (water.body.kind.y < 0.5 && any(abs(local) > water.body.kind.zw)) { wet = 0.0; }
   } else if (water_is(FORM_RIVER)) {
     wet = smoothstep(0.0, 0.2, river_at(in.uv).w);
   }
