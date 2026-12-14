@@ -11,7 +11,6 @@ pub(super) struct PrepareWorldInputs<'a> {
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
     pub view_frustum: &'a Frustum,
-    pub prepass: bool,
     pub crowd_frame: &'a crate::crowd::CrowdFrame,
     pub cpu_cards: &'a (Vec<(u32, u32, u32)>, Vec<crate::skin::SkinnedInstanceGpu>),
 }
@@ -35,7 +34,6 @@ impl Renderer {
             camera,
             cam,
             view_frustum,
-            prepass,
             crowd_frame,
             cpu_cards,
         }: PrepareWorldInputs<'_>,
@@ -72,16 +70,6 @@ impl Renderer {
             _ => Vec::new(),
         };
         let terrain_casters = terrain_draws.iter().any(|d| d.cast_shadows);
-        // The variants the prepare made (holes), and stamps.
-        for d in &terrain_draws {
-            d.passes.start(
-                d.features,
-                d.mirrored,
-                prepass,
-                d.cast_shadows,
-                !d.stamps.is_empty(),
-            );
-        }
         // Scattered copies: the chunks this frame needs built, what to draw.
         let ground: &dyn GroundGpu = match self.world.terrain.get() {
             Some(t) => t,

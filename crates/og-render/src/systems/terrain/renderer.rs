@@ -33,31 +33,72 @@ impl TerrainRenderer {
         }
     }
 
-    /// Starts compiling the pipelines `scene`'s visible terrains draw with,
-    /// as far as they are known before [`TerrainRenderer::prepare`] (which
-    /// makes the hole test's; the frame starts those after it, from its
-    /// draws): the frame's longest compiles, on worker
-    /// threads while the rest of the frame is prepared (deferred.rs).
-    pub(crate) fn start_passes(&self, scene: &crate::RenderScene, prepass: bool) {
-        for t in scene.world.terrains.iter().filter(|t| t.visible) {
-            let holes = self
-                .datas
-                .get(t.terrain.index())
-                .and_then(Option::as_ref)
-                .is_some_and(|d| d.layout.holes);
-            let passes = if holes {
-                self.holed.as_ref()
-            } else {
-                Some(&self.passes)
+    /// Start the frame's longest compiles before tile upload. The GPU cache
+    /// still describes the previous frame; the scene already knows the holes.
+    pub(crate) fn start_passes(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &crate::RenderScene,
+        prepass: bool,
+        secondary: bool,
+    ) {
+        use crate::deferred::Start;
+        let features = self.features;
+        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
+        for (index, t) in scene.world.terrains.iter().enumerate() {
+            if !t.visible {
+                continue;
+            }
+            let Some(layout) = scene.terrain_layout(t.terrain) else {
+                continue;
             };
-            if let Some(passes) = passes {
-                passes.start(
-                    self.features,
-                    crate::mirrors(&t.transform),
-                    prepass,
-                    t.cast_shadows,
-                    !scene.world.terrain_stamps.is_empty(),
-                );
+            let passes = if layout.holes {
+                self.holed_passes(device)
+            } else {
+                &self.passes
+            };
+            let m = usize::from(crate::mirrors(&t.transform));
+            // Secondary cameras never reuse the main camera's prepass depth.
+            if !shared || secondary {
+                passes.lit[m].start(features);
+            }
+            if shared {
+                passes.lit_over[m].start(features);
+            }
+            if prepass {
+                passes.prepass[m].start(features);
+            }
+            passes.corners.start();
+            if t.cast_shadows {
+                passes.shadow.start();
+            }
+            let mut stamps = [false; 2];
+            let mut stamp_shadow = false;
+            for stamp in scene
+                .world
+                .terrain_stamps
+                .iter()
+                .filter(|s| s.terrain == index)
+            {
+                stamp_shadow |= stamp.cast_shadows;
+                stamps[usize::from(crate::mirrors(&stamp.transform))] = true;
+            }
+            if stamp_shadow && t.cast_shadows {
+                passes.stamp_shadow.start();
+            }
+            for (m, present) in stamps.into_iter().enumerate() {
+                if !present {
+                    continue;
+                }
+                if !shared || secondary {
+                    passes.stamp_lit[m].start(features);
+                }
+                if shared {
+                    passes.stamp_lit_over[m].start(features);
+                }
+                if prepass {
+                    passes.stamp_prepass[m].start(features);
+                }
             }
         }
     }

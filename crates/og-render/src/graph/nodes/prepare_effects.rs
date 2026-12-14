@@ -80,8 +80,11 @@ impl Renderer {
             objects_moved: prep.objects_moved,
         });
         plans.ssr = SsrPass::bind(self, &mut frames.ssr, effects.ssr);
-        if let Some(t) = self.world.terrain.get() {
-            t.start_passes(scene, effects.prepass);
+        if let Some(t) = self.world.terrain.get_mut() {
+            let secondary = !prep.reflections.is_empty()
+                || !prep.view_plans.is_empty()
+                || !prep.probe_frame.due.is_empty();
+            t.start_passes(&self.device, scene, effects.prepass, secondary);
         }
         {
             use crate::deferred::Start;

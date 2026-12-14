@@ -533,47 +533,6 @@ pub(crate) struct TerrainPasses {
     pub corners: Rc<Deferred<wgpu::ComputePipeline>>,
 }
 
-impl TerrainPasses {
-    /// Starts compiling what a frame draws a terrain with on worker
-    /// threads (deferred.rs): the corners' writer and the lit pass, the
-    /// prepass and the shadows when the frame draws them, and the same
-    /// for its stamps. `mirrored`: the terrain's transform mirrors it
-    /// (a mirrored stamp's pipelines are made when it is first drawn).
-    pub(crate) fn start(
-        &self,
-        features: Features,
-        mirrored: bool,
-        prepass: bool,
-        shadows: bool,
-        stamps: bool,
-    ) {
-        use crate::deferred::Start;
-        let m = usize::from(mirrored);
-        self.lit[m].start(features);
-        if prepass {
-            // A frame of one sample a pixel draws the lit pass over the
-            // prepass's depth; one of more draws `lit`, started above.
-            self.lit_over[m].start(features);
-            self.prepass[m].start(features);
-        }
-        if stamps {
-            self.stamp_lit[0].start(features);
-            if prepass {
-                self.stamp_lit_over[0].start(features);
-                self.stamp_prepass[0].start(features);
-            }
-        }
-        let mut items: Vec<&dyn Start> = vec![&*self.corners];
-        if shadows {
-            items.push(&*self.shadow);
-        }
-        if stamps && shadows {
-            items.push(&*self.stamp_shadow);
-        }
-        crate::deferred::start_all(&items);
-    }
-}
-
 /// Which pass [`draw_levels`] draws: each terrain sets its own pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainPass {

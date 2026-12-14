@@ -111,7 +111,7 @@ impl TerrainRenderer {
                 .get(di)
                 .and_then(Option::as_ref)
                 .is_some_and(|d| d.layout.holes)
-                .then(|| self.holed_passes(device));
+                .then(|| self.holed_passes(device).clone());
             let Some(Some(data)) = self.datas.get(di) else {
                 return Err(crate::RenderError::InvalidHandle(format!("terrain {di}")));
             };
@@ -467,7 +467,9 @@ impl TerrainRenderer {
             // albedo the frame fills first: while their pipelines are not
             // ready the terrain is left out, so no pass draws from an
             // unfilled cache (gpu/deferred.rs).
-            if passes.corners.ready().is_none() || !self.far.ready() {
+            let corners_ready = passes.corners.ready().is_some();
+            let far_ready = self.far.ready();
+            if !corners_ready || !far_ready {
                 slot.corners_key = None;
                 continue;
             }

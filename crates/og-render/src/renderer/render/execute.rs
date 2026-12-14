@@ -191,7 +191,13 @@ impl Renderer {
                     | FramePass::LocalFace(_)
                     | FramePass::Shelter
             );
-            let _skipping = (pass.redrawn() || shadow).then(crate::deferred::Skipping::open);
+            // A scripted warm-up repeats the same tick. Its secondary cameras
+            // can request pipelines asynchronously too: bind_and_encode retries
+            // their targets instead of keeping incomplete images.
+            let preparing = ctx.scene.frame.prepare_scripted
+                && matches!(pass, FramePass::Probes | FramePass::View(_));
+            let _skipping =
+                (pass.redrawn() || shadow || preparing).then(crate::deferred::Skipping::open);
             match pass {
                 _ if plans.encode(
                     pass,

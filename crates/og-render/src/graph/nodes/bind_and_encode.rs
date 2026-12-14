@@ -444,10 +444,14 @@ impl Renderer {
         }
         stages.end("graph encode");
         encoder.expect(self.info.caps, self.info.caps);
+        let retry = scene.frame.prepare_scripted && crate::deferred::skipped_now() > 0;
+        if retry {
+            self.views.stale = true;
+        }
         if self.runs(FramePass::Probes) {
             for &(slot_idx, _) in &prep.probe_frame.due {
                 self.probes.slots[slot_idx].captured =
-                    Some((scene.frame.tick, prep.probe_frame.sky_light));
+                    (!retry).then_some((scene.frame.tick, prep.probe_frame.sky_light));
             }
         }
         self.submit_frame(SubmitFrameInputs {

@@ -18,7 +18,7 @@ pub(super) fn heights_entry() -> wgpu::BindGroupLayoutEntry {
 impl TerrainRenderer {
     /// The passes with the hole test, made when a terrain with holes
     /// first needs them.
-    pub(super) fn holed_passes(&mut self, device: &wgpu::Device) -> TerrainPasses {
+    pub(super) fn holed_passes(&mut self, device: &wgpu::Device) -> &TerrainPasses {
         if self.holed.is_none() {
             let passes = terrain_passes(
                 device,
@@ -39,7 +39,7 @@ impl TerrainRenderer {
             );
             self.holed = Some(passes);
         }
-        self.holed.clone().expect("made above")
+        self.holed.as_ref().expect("made above")
     }
 
     // Made in the 3D world's engine module through its OnDemand closure

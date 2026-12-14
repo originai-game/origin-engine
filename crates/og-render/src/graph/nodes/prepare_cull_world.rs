@@ -151,7 +151,6 @@ impl Renderer {
             camera: &prep.camera,
             cam: &prep.cam,
             view_frustum: &prep.view_frustum,
-            prepass: fx.effects.prepass,
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
         })?;
