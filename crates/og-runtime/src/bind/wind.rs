@@ -24,12 +24,13 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct ModuleState(Arc<Mutex<Air>>);
 
 impl ModuleState {
-    /// Where the air moves at `p` this tick (m/s).
-    pub(crate) fn at(&self, p: Vec3) -> Vec3 {
+    /// Snapshot for particle systems sampling the air throughout this tick.
+    pub(crate) fn particle_air(&self) -> Arc<Air> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .at(p)
+            .clone()
+            .into()
     }
 }
 
@@ -148,6 +149,7 @@ pub(crate) fn sync_env(
         .typed_rows::<record::WindMotor>(motors.as_ref())
         .unwrap_or_default()
         .into_iter()
+        .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
         .filter_map(|(e, v)| {
             let (position, turn, _) = r.pose(og_ecs::Entity::from_bits(e))?;
             Some(motor(&v, position, og_core::facing::camera_forward(turn)))
@@ -184,6 +186,7 @@ pub(crate) fn frame_air(
         .typed_rows::<record::WindMotor>(motors)
         .unwrap_or_default()
         .into_iter()
+        .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
         .map(|(e, v)| {
             let m = h.world_of(e);
             motor(

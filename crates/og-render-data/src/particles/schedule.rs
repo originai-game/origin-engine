@@ -5,7 +5,7 @@ use super::*;
 // ---------------------------------------------------------------------------
 
 /// What one tick of a system does.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TickStep {
     pub tick: u64,
     /// Seconds since the system started, at the end of this tick.
@@ -29,8 +29,8 @@ pub struct TickStep {
     /// The emitter's velocity during this tick (its translation's move
     /// since the last tick/frame; 0 after a reset).
     pub velocity: Vec3,
-    /// Air velocity at the emitter during this tick (world, m/s).
-    pub air: Vec3,
+    /// The air during this tick, including local motors.
+    pub air: Arc<Air>,
     /// System-level emission share during this tick (0..1).
     pub emission: f32,
     /// A step rebuilding a past the game has already lived: a prewarm's,
@@ -236,7 +236,7 @@ fn tick_step_at(
         prev_transform: None,
         dt: (1.0 / tick_rate.max(1e-3)) * clock.scale,
         velocity: Vec3::ZERO,
-        air: sys.air,
+        air: sys.air.clone(),
         emission: sys.emission,
         replay: false,
     }
@@ -273,7 +273,7 @@ fn push_prewarm_steps(
     scale: f32,
     dt: f64,
     transform: Mat4,
-    air: Vec3,
+    air: &Arc<Air>,
     emission: f32,
     steps: &mut Vec<TickStep>,
 ) {
@@ -312,7 +312,7 @@ fn push_prewarm_steps(
             prev_transform: None,
             dt: (t_end - t_start) as f32,
             velocity: Vec3::ZERO,
-            air,
+            air: air.clone(),
             emission,
             replay: true,
         });
@@ -369,11 +369,10 @@ pub fn plan_ticks(
         .filter(|(_, prev)| prev.start_tick == sys.start_tick)
     {
         // The ticks from the start to the first record step as that record.
-        let front = h.ticks.front().copied();
+        let front = h.ticks.front();
         let first = front.map_or(sys.tick, |t| t.tick.min(sys.start_tick));
         let rec = |t: u64| {
             h.at(t)
-                .copied()
                 .or(front.filter(|f| t >= sys.start_tick && t < f.tick))
         };
         let (reset, from) = match last_tick {
@@ -396,8 +395,8 @@ pub fn plan_ticks(
         if (reset || just_started) && from == sys.start_tick {
             let (first_transform, first_air, first_emission) =
                 match rec(from).filter(|_| from < sys.tick) {
-                    Some(r) => (r.transform, r.air, r.emission),
-                    None => (sys.transform, sys.air, sys.emission),
+                    Some(r) => (r.transform, &r.air, r.emission),
+                    None => (sys.transform, &sys.air, sys.emission),
                 };
             push_prewarm_steps(
                 e,
@@ -425,7 +424,7 @@ pub fn plan_ticks(
                         start_tick: r.start_tick,
                         stop_tick: r.stop_tick,
                         time_scale: r.time_scale,
-                        air: r.air,
+                        air: r.air.clone(),
                         emission: r.emission,
                         tick: t,
                         ..*sys
@@ -482,7 +481,7 @@ pub fn plan_ticks(
             scale,
             dt,
             sys.transform,
-            sys.air,
+            &sys.air,
             sys.emission,
             steps,
         );
@@ -513,7 +512,10 @@ pub fn plan_ticks(
             _ => (None, sys.transform),
         };
         let d0 = clock.distance;
-        let step_sys = ParticleSystem { transform, ..*sys };
+        let step_sys = ParticleSystem {
+            transform,
+            ..sys.clone()
+        };
         *clock = advance_clock(e, *clock, &step_sys, t, dt, prev_m);
         let d1 = clock.distance;
         steps.push(TickStep {

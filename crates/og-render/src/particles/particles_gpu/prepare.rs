@@ -203,7 +203,10 @@ impl ParticleRenderer {
         self.pool.compact_tiles_cpu.clear();
         self.pool.indirect_init_cpu.clear();
 
-        let mut work = GpuWork::default();
+        let mut work = GpuWork {
+            fields: pack_fields(&scene.world.force_fields),
+            ..Default::default()
+        };
         // The host's simulations by system (`RenderScene::hosted_particles`).
         let hosted_by_id: og_core::IdMap<u64, &std::sync::Arc<CpuParticles>> = scene
             .effects
@@ -223,7 +226,7 @@ impl ParticleRenderer {
                 ))
             })?;
             runs.push(SystemRun {
-                sys: *sys,
+                sys: sys.clone(),
                 key: EmitterKey::Scene(sys.emitter.index()),
                 emitter,
                 layers: crate::views::layer_of(&scene.effects.particle_layers, i),
@@ -235,6 +238,7 @@ impl ParticleRenderer {
             .wind
             .filter(|w| w.strength > 0.0)
             .map_or(Vec3::ZERO, |w| w.direction * w.speed);
+        let mut internal_air = None;
         for s in internal {
             // No scene emitter: the run reads its emitter by its key.
             let mut sys = ParticleSystem::new(
@@ -244,7 +248,15 @@ impl ParticleRenderer {
                 s.seed,
                 scene.frame.tick,
             );
-            sys.air = air;
+            sys.air = internal_air
+                .get_or_insert_with(|| {
+                    std::sync::Arc::new(og_env::air::Air {
+                        wind: air,
+                        motors: scene.atmosphere.wind_motors.clone(),
+                        ..Default::default()
+                    })
+                })
+                .clone();
             runs.push(SystemRun {
                 sys,
                 key: EmitterKey::Internal(s.id),
@@ -803,25 +815,15 @@ impl ParticleRenderer {
 
         // Upload force fields and scene colliders for compute simulation.
         if !out.gpu_plan.waves.is_empty() {
-            if !scene.world.force_fields.is_empty() {
-                let words = pack_fields(&scene.world.force_fields);
-                let bytes: &[u8] = bytemuck::cast_slice(&words);
-                if bytes.len() as u64 > self.fields.size() {
-                    self.fields = collider_buffer(
-                        device,
-                        buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
-                    );
-                    self.fields_gen += 1;
-                }
-                crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
-            } else {
-                crate::traffic::write_buffer(
-                    queue,
-                    &self.fields,
-                    0,
-                    bytemuck::cast_slice(&[[0.0f32; 4]]),
+            let bytes: &[u8] = bytemuck::cast_slice(&work.fields);
+            if bytes.len() as u64 > self.fields.size() {
+                self.fields = collider_buffer(
+                    device,
+                    buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
                 );
+                self.fields_gen += 1;
             }
+            crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
             if !work.colliding.is_empty() {
                 let bounds: Vec<(Vec3, Vec3)> = work.colliding.iter().map(|(_, b)| *b).collect();
                 let (words, lists) = crate::scene_colliders::pack(&scene.world.colliders, &bounds);

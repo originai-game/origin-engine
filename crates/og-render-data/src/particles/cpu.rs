@@ -1339,26 +1339,66 @@ pub fn shape_points(shape: &EmitterShape, mesh: Option<&MeshData>) -> Vec<[f32; 
     }
 }
 
-/// What an emitter's drag closes on, in its simulation space: its `wind`
-/// share of the air where its system is (`air`, world), turned into the
-/// emitter's space for a local one (`local`: its transform this step).
-/// Nothing, as before, for an emitter that takes no wind or has no drag
-/// for the air to hold.
-pub fn carrying_air(e: &ParticleEmitter, air: Vec3, local: Option<Mat4>) -> Vec3 {
-    let share = e.wind.clamp(0.0, 1.0);
-    if share == 0.0 || e.drag <= 0.0 || air == Vec3::ZERO {
-        return Vec3::ZERO;
+impl ParticleEmitter {
+    /// The fraction of world air velocity this emitter's drag closes on.
+    pub fn wind_share(&self) -> f32 {
+        if self.drag > 0.0 {
+            self.wind.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     }
-    let air = air * share;
-    match local {
-        Some(m) if m.determinant() != 0.0 => m.inverse().transform_vector3(air),
-        _ => air,
+
+    /// A sprite's vortex turns in the XY plane even in a mixed scene.
+    pub fn wind_axis(&self, air: &Air) -> Vec3 {
+        match self.render {
+            ParticleRender::Sprite { .. } => Vec3::Z,
+            _ => air.axis,
+        }
+    }
+}
+
+/// Prepare the change of space once per step, not once per particle.
+struct Carry<'a> {
+    air: &'a Air,
+    axis: Vec3,
+    share: f32,
+    inverse: Option<Mat4>,
+}
+
+impl<'a> Carry<'a> {
+    fn new(e: &ParticleEmitter, air: &'a Air, local: Option<Mat4>) -> Self {
+        let share = e.wind_share();
+        let inverse = local
+            .filter(|m| share > 0.0 && !air.is_still() && m.determinant() != 0.0)
+            .map(|m| m.inverse());
+        Self {
+            air,
+            axis: e.wind_axis(air),
+            share,
+            inverse,
+        }
+    }
+
+    fn at(&self, pos: Vec3, local: Option<Mat4>) -> Vec3 {
+        if self.share == 0.0 || self.air.is_still() {
+            return Vec3::ZERO;
+        }
+        let mut velocity = self.air.wind;
+        if !self.air.motors.is_empty() {
+            let world = local.map_or(pos, |m| m.transform_point3(pos));
+            for motor in &self.air.motors {
+                velocity += motor.at(world, self.axis);
+            }
+        }
+        let target = velocity * self.share;
+        self.inverse.map_or(target, |m| m.transform_vector3(target))
     }
 }
 
 /// One fixed step of a live particle at `time` seconds; `origin`: the
 /// render origin its space's noise is sampled relative to; `air`: what its
-/// drag closes on ([`carrying_air`]); `local`: where a local-space
+/// drag closes on ([`Carry`]); `local`: where a local-space
 /// particle's space sits in the world this step (`None`: it lives in the
 /// world, where the force fields push it). It meets the colliders where
 /// it is drawn, in the world. Returns whether it had an impact exceeding
@@ -1374,7 +1414,7 @@ fn integrate(
     seed: u32,
     colliders: &[PreparedCollider<'_>],
     origin: Vec3,
-    air: Vec3,
+    air: &Carry<'_>,
     fields: &Forces,
     scale: f32,
     local: Option<Mat4>,
@@ -1400,6 +1440,7 @@ fn integrate(
     // Drag closes on the air's velocity: on rest in still air, bit for bit
     // as before.
     let keep = 1.0 / (1.0 + e.drag.max(0.0) * dt);
+    let air = air.at(pos, local);
     vel = if air == Vec3::ZERO {
         vel * keep
     } else {
@@ -1725,11 +1766,11 @@ impl CpuParticles {
             let step_emission = step.emission.clamp(0.0, 1.0) * quality_thinning;
             let spawn_step = TickStep {
                 emission: step_emission,
-                ..*step
+                ..step.clone()
             };
             let pulls = placed_attractors(e, step.transform);
             let axis = attractor_axis(e, step.transform);
-            let air = carrying_air(e, step.air, local.then_some(step.transform));
+            let air = Carry::new(e, &step.air, local.then_some(step.transform));
             let fscale = force_scale(e, step.transform);
             let pscale = transform_scale(step.transform);
             let placement = local.then_some(step.transform);
@@ -1786,7 +1827,7 @@ impl CpuParticles {
                             seed,
                             &prepared_colliders,
                             own_origin,
-                            air,
+                            &air,
                             fields,
                             fscale,
                             placement,
@@ -1831,7 +1872,7 @@ impl CpuParticles {
                 let c = &mut self.children[k];
                 let cmax = ce.max_particles.max(1) as u64;
                 let c_pulls = scaled_attractors(&ce.attractors, pscale);
-                let c_air = carrying_air(ce, step.air, None);
+                let c_air = Carry::new(ce, &step.air, None);
                 for q in c.slots.iter_mut().filter(|q| q.alive()) {
                     integrate(
                         ce,
@@ -1843,7 +1884,7 @@ impl CpuParticles {
                         cseed,
                         &prepared_colliders,
                         self.origin,
-                        c_air,
+                        &c_air,
                         fields,
                         pscale,
                         None,

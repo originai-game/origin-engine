@@ -20,6 +20,118 @@ fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> P
 }
 
 #[test]
+fn motors_sample_each_particle_in_world_space_and_turn_sprites_about_z() {
+    use og_env::air::{Air, Motor, MotorKind};
+    use og_render_data::ParticleRender;
+
+    let mut s = sys(0, 0, None, 1.0);
+    let centre = Vec3::X * 10.0;
+    s.transform = Mat4::from_translation(centre) * Mat4::from_scale(Vec3::splat(2.0));
+    s.air = Air {
+        wind: Vec3::X * 2.0,
+        motors: vec![Motor {
+            position: centre,
+            radius: 3.0,
+            band_width: 2.0,
+            strength: -8.0,
+            kind: MotorKind::Vortex,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .into();
+    for (render, tangent) in [
+        (ParticleRender::Sprite { layer: 0 }, -Vec3::Y),
+        (ParticleRender::Billboard, Vec3::Z),
+    ] {
+        for space in [SimulationSpace::World, SimulationSpace::Local] {
+            for wind in [0.0, 0.5, 1.0] {
+                let e = ParticleEmitter {
+                    render,
+                    space,
+                    wind,
+                    drag: 60.0,
+                    gravity: Vec3::ZERO,
+                    rate: 0.0,
+                    bursts: vec![Burst::once(0.0, 3)],
+                    speed: [0.0; 2],
+                    ..Default::default()
+                };
+                let mut cpu = CpuParticles::default();
+                let forces = Forces::default();
+                s.tick = 0;
+                cpu.advance(&e, &s, 60.0, &[], &[], &[], None, None, &forces);
+                let local = space == SimulationSpace::Local;
+                for (p, x) in cpu.slots.iter_mut().zip([-1.0, 1.0, 2.0]) {
+                    let pos = if local {
+                        Vec3::X * x
+                    } else {
+                        centre + Vec3::X * (2.0 * x)
+                    };
+                    p.pos_age = pos.extend(0.0).to_array();
+                }
+                s.tick = 1;
+                cpu.advance(&e, &s, 60.0, &[], &[], &[], None, None, &forces);
+                for (p, sign) in cpu.slots.iter().zip([-1.0, 1.0, 0.0]) {
+                    let expected = (s.air.wind + tangent * (8.0 * sign))
+                        * wind
+                        * if local { 0.25 } else { 0.5 };
+                    assert!((Vec3::from_slice(&p.vel_life[..3]) - expected).length() < 1e-5);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn replay_uses_the_recorded_motor_even_after_origin_shift() {
+    use og_env::air::{Air, Motor};
+    let e = ParticleEmitter {
+        shape: og_render_data::EmitterShape::Point,
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 1)],
+        speed: [0.0; 2],
+        wind: 1.0,
+        drag: 60.0,
+        gravity: Vec3::ZERO,
+        ..Default::default()
+    };
+    let mut h = ParticleHistory::default();
+    h.record(&e, &[], &sys(0, 0, None, 1.0), 60.0);
+    let mut gust = sys(1, 0, None, 1.0);
+    gust.air = Air {
+        motors: vec![Motor {
+            position: -Vec3::X,
+            radius: 2.0,
+            strength: 16.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .into();
+    h.record(&e, &[], &gust, 60.0);
+    let delta = Vec3::X * 100.0;
+    h.shift(delta);
+    let mut now = sys(2, 0, None, 1.0);
+    now.transform = Mat4::from_translation(delta);
+    let mut cpu = CpuParticles::default();
+    cpu.advance(
+        &e,
+        &now,
+        60.0,
+        &[],
+        &[],
+        &[],
+        None,
+        Some(&h),
+        &Forces::default(),
+    );
+    // Tick 1 closes halfway on 4 m/s, tick 2 halfway on rest.
+    assert!((cpu.slots[0].vel_life[0] - 1.0).abs() < 1e-5);
+    assert_eq!(gust.air.motors[0].position, -Vec3::X);
+}
+
+#[test]
 fn clock_handles_restart_delayed_start_stop_latch_and_hitstop() {
     let e = ParticleEmitter {
         max_particles: 64,

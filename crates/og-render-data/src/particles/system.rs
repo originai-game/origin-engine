@@ -2,7 +2,7 @@ use super::*;
 
 /// One running emitter this frame. The renderer keeps its particles by
 /// `id` between frames (a system absent from a frame is dropped).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ParticleSystem {
     /// Stable identity (the entity's id): state is kept per id.
     pub id: u64,
@@ -32,10 +32,8 @@ pub struct ParticleSystem {
     /// quarter speed, 0 frozen (og.TimeGroup's group scale). Spawning,
     /// ageing and motion all run on it; the tick still says how far to step.
     pub time_scale: f32,
-    /// Where the air moves at the system's place and how fast (world,
-    /// m/s): og.Wind and the og.WindMotors reaching it. An emitter with
-    /// `wind` above 0 is carried by it ([`ParticleEmitter::wind`]).
-    pub air: Vec3,
+    /// The tick's world-space wind and motors, sampled at each particle.
+    pub air: Arc<Air>,
     /// Multiplies its emitter's colour (linear): a composed effect
     /// instance's tint. 1 draws the emitter as it is.
     pub tint: Vec3,
@@ -65,7 +63,7 @@ impl ParticleSystem {
             stop_tick: None,
             tick,
             time_scale: 1.0,
-            air: Vec3::ZERO,
+            air: Arc::default(),
             tint: Vec3::ONE,
             emission: 1.0,
             hue: 0.0,
@@ -147,14 +145,14 @@ impl ParticleClock {
 
 /// One tick of a particle system as that tick left it: what its spawns and
 /// steps on that tick read ([`ParticleHistory`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ParticleTick {
     pub tick: u64,
     pub transform: Mat4,
     pub start_tick: u64,
     pub stop_tick: Option<u64>,
     pub time_scale: f32,
-    pub air: Vec3,
+    pub air: Arc<Air>,
     pub emission: f32,
     /// The system's clock as stepping one tick at a time leaves it.
     pub clock: ParticleClock,
@@ -194,7 +192,7 @@ impl ParticleHistory {
         while self.ticks.back().is_some_and(|t| t.tick >= sys.tick) {
             self.ticks.pop_back();
         }
-        let clock = match self.ticks.back().copied() {
+        let clock = match self.ticks.back() {
             Some(t) if t.tick + 1 == sys.tick && t.start_tick == sys.start_tick => {
                 advance_clock(e, t.clock, sys, sys.tick, dt, Some(t.transform))
             }
@@ -216,7 +214,7 @@ impl ParticleHistory {
             start_tick: sys.start_tick,
             stop_tick: sys.stop_tick,
             time_scale: scale,
-            air: sys.air,
+            air: sys.air.clone(),
             emission: sys.emission,
             clock,
         });
@@ -249,6 +247,16 @@ impl ParticleHistory {
             r.transform.w_axis.x += delta.x;
             r.transform.w_axis.y += delta.y;
             r.transform.w_axis.z += delta.z;
+            shift_particle_air(&mut r.air, delta);
+        }
+    }
+}
+
+/// Keep the sampled motor centres in the same render frame as the particles.
+pub fn shift_particle_air(air: &mut Arc<Air>, delta: Vec3) {
+    if !air.motors.is_empty() {
+        for motor in &mut Arc::make_mut(air).motors {
+            motor.position += delta;
         }
     }
 }

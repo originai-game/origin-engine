@@ -33,6 +33,7 @@ use pool::*;
 const COMMON_WGSL: &str = wgsl!("particle_common.wgsl");
 const DRAW_COMMON_WGSL: &str = wgsl!("particle_draw_common.wgsl");
 const SIM_WGSL: &str = wgsl!("particles_sim.wgsl");
+const MOTOR_WGSL: &str = wgsl!("wind_motor.wgsl");
 const COMPACT_WGSL: &str = wgsl!("particles_compact.wgsl");
 const COLLIDERS_WGSL: &str = wgsl!("scene_colliders.wgsl");
 const DRAW_WGSL: &str = wgsl!("particle_draw.wgsl");
@@ -714,7 +715,7 @@ pub(crate) fn sprites_source() -> String {
 /// The particle simulation's module (compute).
 pub(crate) fn sim_source() -> String {
     format!(
-        "{}{COMMON_WGSL}{COLLIDERS_WGSL}{SIM_WGSL}",
+        "{}{COMMON_WGSL}{COLLIDERS_WGSL}{MOTOR_WGSL}{SIM_WGSL}",
         crate::LIBRARY_WGSL
     )
 }
@@ -722,6 +723,21 @@ pub(crate) fn sim_source() -> String {
 /// The alive-particle compaction & indirect-args module (compute).
 pub(crate) fn compact_source() -> String {
     format!("{COMMON_WGSL}{COMPACT_WGSL}")
+}
+
+/// Opposing motors can cancel at the emitter while carrying particles apart.
+fn air_peak(e: &ParticleEmitter, air: &og_env::air::Air) -> f32 {
+    let share = e.wind_share();
+    if share == 0.0 {
+        return 0.0;
+    }
+    let peak = air
+        .motors
+        .iter()
+        .map(|m| m.strength.abs())
+        .filter(|s| s.is_finite())
+        .sum::<f32>();
+    (air.wind.length() + peak) * share
 }
 
 /// The strongest acceleration `forces` give anywhere (m/s²), for a bound.
@@ -896,7 +912,7 @@ pub(crate) fn swept_bound(
         0.0
     };
     let (lo, hi, speed) = reach(e, sys.transform, tick_rate, shape_radius, inherit_speed);
-    let air_speed = crate::particles::carrying_air(e, sys.air, None).length();
+    let air_speed = air_peak(e, &sys.air);
     let air = (air_speed * life as f32 + 0.5 * pull * (life * life) as f32).min(500.0);
     let (lo, hi) = (lo - Vec3::splat(air), hi + Vec3::splat(air));
     // The emitter's places over the family's lifetime: a world-space

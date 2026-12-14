@@ -156,6 +156,9 @@ impl CompactPlanner<'_> {
 /// Accumulated compute work across all GPU systems during `prepare`.
 #[derive(Default)]
 pub(super) struct GpuWork {
+    /// Force fields followed by the motor lists of distinct tick snapshots.
+    pub fields: Vec<[f32; 4]>,
+    pub motor_bases: HashMap<*const og_env::air::Air, u32>,
     pub shift_list: Vec<(u32, u32)>,
     pub clear_list: Vec<(u32, u32)>,
     pub wave_children: Vec<Vec<(u32, u32)>>,
@@ -167,6 +170,48 @@ pub(super) struct GpuWork {
     pub compact_particle_slots: u32,
     pub compact_trail_slots: u32,
     pub commits: Vec<GpuCommit>,
+}
+
+impl GpuWork {
+    fn set_air(
+        &mut self,
+        entry: &mut EmitterSimGpu,
+        e: &ParticleEmitter,
+        air: &std::sync::Arc<og_env::air::Air>,
+    ) {
+        use og_env::air::MotorKind;
+        let share = e.wind_share();
+        if share == 0.0 || air.is_still() {
+            return;
+        }
+        entry.air[..3].copy_from_slice(&air.wind.to_array());
+        entry.wind = e.wind_axis(air).extend(share).to_array();
+        if air.motors.is_empty() {
+            return;
+        }
+        // The scene's systems and histories own these snapshots through prepare.
+        entry.motor_base = *self
+            .motor_bases
+            .entry(std::sync::Arc::as_ptr(air))
+            .or_insert_with(|| {
+                let base = self.fields.len();
+                self.fields.push([0.0; 4]);
+                for m in air.motors.iter().filter(|m| m.strength.is_finite()) {
+                    let kind = match m.kind {
+                        MotorKind::Omni => 0.0,
+                        MotorKind::Directional => 1.0,
+                        MotorKind::Vortex => 2.0,
+                    };
+                    self.fields.extend([
+                        m.position.extend(kind).to_array(),
+                        m.direction.extend(m.radius).to_array(),
+                        [m.strength, m.band_width, 0.0, 0.0],
+                    ]);
+                }
+                self.fields[base][0] = ((self.fields.len() - base - 1) / 3) as f32;
+                base as u32
+            });
+    }
 }
 
 /// Per-system inputs needed to plan a GPU-simulated system for this frame.
@@ -365,7 +410,6 @@ pub(super) fn plan_gpu_system(
     }
 
     let n_points = (cx.shape_len / 2) as u32;
-    let local = e.space == SimulationSpace::Local;
     let clear_parent = reset || g.needs_clear;
     let mut had_waves = false;
 
@@ -461,8 +505,7 @@ pub(super) fn plan_gpu_system(
                     true,
                     pscale,
                 );
-                let c_air = crate::particles::carrying_air(ce, s.air, None);
-                cs.air = [c_air.x, c_air.y, c_air.z, ce.force_fields];
+                work.set_air(&mut cs, ce, &s.air);
                 let c_norig = {
                     let (whole, rest) =
                         crate::particles::noise_origin(cx.scene.frame.origin, ce.noise.frequency);
@@ -509,8 +552,7 @@ pub(super) fn plan_gpu_system(
             false,
             1.0,
         );
-        let air = crate::particles::carrying_air(e, s.air, local.then_some(s.transform));
-        step_gpu.air = [air.x, air.y, air.z, step_gpu.air[3]];
+        work.set_air(&mut step_gpu, e, &s.air);
         step_gpu.noise_origin = cx.noise_origin;
         step_gpu.field_origin = cx.field_origin;
         if let Some(iv) = cx.interval {
@@ -953,6 +995,51 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motor_snapshots_share_storage_but_not_their_emitters_axis_or_share() {
+        use og_env::air::{Air, Motor, MotorKind};
+        let mut work = GpuWork {
+            fields: pack_fields(&Default::default()),
+            ..Default::default()
+        };
+        let air = std::sync::Arc::new(Air {
+            wind: Vec3::X,
+            motors: vec![Motor {
+                kind: MotorKind::Vortex,
+                position: Vec3::X * 5.0,
+                radius: 3.0,
+                strength: -7.0,
+                band_width: 2.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut e = ParticleEmitter {
+            drag: 1.0,
+            ..Default::default()
+        };
+        let mut entry: EmitterSimGpu = bytemuck::Zeroable::zeroed();
+        work.set_air(&mut entry, &e, &air);
+        assert_eq!(entry.motor_base, 0);
+        assert_eq!(entry.air, [0.0; 4]);
+        assert_eq!(work.fields.len(), 1);
+
+        e.wind = 1.0;
+        work.set_air(&mut entry, &e, &air);
+        assert_eq!(entry.wind, [0.0, 1.0, 0.0, 1.0]);
+        assert_eq!(entry.motor_base, 1);
+        e.render = ParticleRender::Sprite { layer: 0 };
+        e.wind = 0.5;
+        work.set_air(&mut entry, &e, &air);
+        assert_eq!(entry.wind, [0.0, 0.0, 1.0, 0.5]);
+        assert_eq!(entry.motor_base, 1);
+        assert_eq!(work.fields.len(), 5);
+        assert_eq!(work.fields[1][0], 1.0);
+        assert_eq!(work.fields[2], [5.0, 0.0, 0.0, 2.0]);
+        assert_eq!(work.fields[3][3], 3.0);
+        assert_eq!(work.fields[4], [-7.0, 2.0, 0.0, 0.0]);
+    }
 
     #[test]
     fn paired_trails_reference_their_heads_scan_range() {

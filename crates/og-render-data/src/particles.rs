@@ -3,6 +3,8 @@ use glam::{Mat4, Vec3, Vec4};
 // The CPU path's transcendentals: bit-identical on every host, so a host's
 // tick can run it (ParticleEvent, sub-emitters).
 use og_core::math;
+use og_env::air::Air;
+use std::sync::Arc;
 
 mod cpu;
 mod noise;
@@ -573,7 +575,7 @@ pub struct ParticleEmitter {
     /// Linear drag per second (velocity scales by 1 / (1 + drag dt)).
     pub drag: f32,
     /// How much of the air's motion `drag` closes on, 0 to 1: at 0 a
-    /// particle slows to rest; at 1 to the air's velocity where its system
+    /// particle slows to rest; at 1 to the air's velocity where the particle
     /// is ([`ParticleSystem::air`] in og-render: og.Wind and the
     /// og.WindMotors), so smoke leans and leaves are carried.
     pub wind: f32,

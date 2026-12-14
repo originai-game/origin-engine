@@ -22,6 +22,7 @@ use og_render::{
     Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleSystem, RibbonUv,
     Trail, TrailStyle,
 };
+use std::sync::Arc;
 
 mod sweep;
 use sweep::Edge;
@@ -484,7 +485,7 @@ fn skipped(rs: &RenderState, id: u64, start_tick: u64, clock: u64) -> std::ops::
     let last = rs
         .particle_history
         .get(&id)
-        .and_then(|h| h.ticks().last().copied())
+        .and_then(|h| h.ticks().last())
         .filter(|t| t.start_tick == start_tick && t.tick >= start_tick && t.tick < clock);
     match last {
         Some(t) if clock - t.tick <= 1024 => t.tick + 1..clock,
@@ -517,7 +518,7 @@ pub(crate) fn extract_particles(
         return;
     }
     let kept = kept(&playing, &rs.scene.frame.quality, |_, _, _| {});
-    let mut air: Option<og_env::air::Air> = None;
+    let mut air = None;
     for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
         if !p.l.has_emitters {
             continue;
@@ -543,11 +544,11 @@ pub(crate) fn extract_particles(
                 ) {
                     continue;
                 }
-                let air = air.get_or_insert_with(|| rs.draw.atmo.air(world, h));
+                let air = air.get_or_insert_with(|| Arc::new(rs.draw.atmo.air(world, h)));
                 let sys = ParticleSystem {
                     stop_tick,
                     start_tick,
-                    air: air.at(transform.w_axis.truncate()),
+                    air: air.clone(),
                     tint: p.tint,
                     emission: (p.emission * amount * share).clamp(0.0, 1.0),
                     hue: p.hue,
@@ -555,7 +556,10 @@ pub(crate) fn extract_particles(
                     ..ParticleSystem::new(d.id, *handle, transform, seed, p.clock)
                 };
                 for t in skipped(rs, d.id, start_tick, p.clock) {
-                    out.push(ParticleSystem { tick: t, ..sys });
+                    out.push(ParticleSystem {
+                        tick: t,
+                        ..sys.clone()
+                    });
                 }
                 out.push(sys);
             }
@@ -614,7 +618,7 @@ pub(crate) fn extract(
         rs.vfx_dropped = playing.len() as u32 - rs.vfx_drawn;
         rs.vfx_thinned = kept.iter().filter(|k| **k > 0.0 && **k < 1.0).count() as u32;
     }
-    let mut air: Option<og_env::air::Air> = None;
+    let mut air = None;
     for (p, share) in playing.into_iter().zip(kept) {
         #[cfg(not(feature = "publish"))]
         let mut record = frame.then(|| Layers {
@@ -747,7 +751,7 @@ pub(crate) fn extract(
                         rs.scene.effects.particle_layers.push(layers);
                     }
                     // The frame's air, read once for the first emitter it carries.
-                    let air = air.get_or_insert_with(|| rs.draw.atmo.air(world, h));
+                    let air = air.get_or_insert_with(|| Arc::new(rs.draw.atmo.air(world, h)));
                     let at = rs.scene.effects.particles.len() as u32;
                     rs.ids.particles.push((at, entity));
                     rs.scene.effects.particles.push(ParticleSystem {
@@ -755,7 +759,7 @@ pub(crate) fn extract(
                         start_tick,
                         drawn: moved,
                         behind,
-                        air: air.at(transform.w_axis.truncate()),
+                        air: air.clone(),
                         tint,
                         emission: (emission * amount * share).clamp(0.0, 1.0),
                         hue,

@@ -217,8 +217,27 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
             for v in t.transform.to_cols_array() {
                 put(&v.to_bits().to_le_bytes());
             }
-            for v in t.air.to_array() {
+            for v in t
+                .air
+                .wind
+                .to_array()
+                .into_iter()
+                .chain(t.air.axis.to_array())
+            {
                 put(&v.to_bits().to_le_bytes());
+            }
+            put(&(t.air.motors.len() as u64).to_le_bytes());
+            for m in &t.air.motors {
+                put(&[m.kind as u8]);
+                for v in m
+                    .position
+                    .to_array()
+                    .into_iter()
+                    .chain(m.direction.to_array())
+                    .chain([m.radius, m.strength, m.band_width])
+                {
+                    put(&v.to_bits().to_le_bytes());
+                }
             }
             put(&t.emission.to_bits().to_le_bytes());
             put(&t.start_tick.to_le_bytes());

@@ -288,6 +288,7 @@ impl RenderScene {
         }
         for p in &mut self.effects.particles {
             moved(&mut p.transform, d);
+            crate::particles::shift_particle_air(&mut p.air, d);
         }
         for h in self.effects.particle_history.values_mut() {
             std::sync::Arc::make_mut(h).shift(d);

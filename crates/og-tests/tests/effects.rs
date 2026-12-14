@@ -224,7 +224,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
         });
         // Submit duplicate ParticleSystem.id in the same frame to verify dedupe safety.
         let sys = ParticleSystem::new(99, em, Mat4::IDENTITY, 7, 10);
-        scene.effects.particles.push(sys);
+        scene.effects.particles.push(sys.clone());
         scene.effects.particles.push(sys);
         let style = scene.add_trail_style(TrailStyle {
             effect: Some(mat),

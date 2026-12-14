@@ -532,7 +532,7 @@ pub(crate) fn extract_particles(
         return;
     }
     let groups = world.time_groups();
-    let mut air: Option<og_env::air::Air> = None;
+    let mut air = None;
     let visible_s = Slot::of(layout, "visible");
     let emitter_s = Slot::of(layout, "emitter");
     let seed_s = Slot::of(layout, "seed");
@@ -568,14 +568,14 @@ pub(crate) fn extract_particles(
         let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
         let hue = if hue.is_finite() { hue } else { 0.0 };
         let transform = h.tick_world_of(e);
-        let air = air.get_or_insert_with(|| draw.atmo.air(world, h));
+        let air = air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, h)));
         out.push(ParticleSystem {
             id: e,
             emitter,
             transform,
             drawn: Mat4::IDENTITY,
             behind: 0.0,
-            air: air.at(transform.w_axis.truncate()),
+            air: air.clone(),
             seed: u64::from(seed),
             start_tick: u64::from(start),
             stop_tick: (stop > 0).then_some(u64::from(stop)),
@@ -798,7 +798,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
         if !rows.is_empty() {
             let hosted = fx.host.as_ref().map(|h| crate::bind::particles::lock(h));
             let groups = world.time_groups();
-            let mut air: Option<og_env::air::Air> = None;
+            let mut air = None;
             let visible_s = Slot::of(layout, "visible");
             let emitter_s = Slot::of(layout, "emitter");
             let seed_s = Slot::of(layout, "seed");
@@ -862,7 +862,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 // its entity is drawn.
                 let transform = h.tick_world_of(e);
                 let (drawn, behind) = drawn_emitter(h, e, transform);
-                let air = air.get_or_insert_with(|| draw.atmo.air(world, h));
+                let air = air.get_or_insert_with(|| Arc::new(draw.atmo.air(world, h)));
                 ids.particles
                     .push((scene.effects.particles.len() as u32, e));
                 scene.effects.particles.push(ParticleSystem {
@@ -871,7 +871,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     transform,
                     drawn,
                     behind,
-                    air: air.at(transform.w_axis.truncate()),
+                    air: air.clone(),
                     seed: u64::from(seed),
                     start_tick: u64::from(start),
                     stop_tick: (stop > 0).then_some(u64::from(stop)),

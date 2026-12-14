@@ -177,9 +177,7 @@ pub(super) fn child_bound(
     );
     let life = ce.max_lifetime() + 2.0 / tick_rate.max(1e-3);
     let c_pull = ce.force_fields.abs() * force_fields_peak;
-    let air = (crate::particles::carrying_air(ce, sys.air, None).length() * life
-        + 0.5 * c_pull * life * life)
-        .min(500.0);
+    let air = (air_peak(ce, &sys.air) * life + 0.5 * c_pull * life * life).min(500.0);
     Some((plo + clo - Vec3::splat(air), phi + chi + Vec3::splat(air)))
 }
 

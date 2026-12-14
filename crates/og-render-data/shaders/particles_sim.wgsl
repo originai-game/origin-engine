@@ -4,7 +4,7 @@
 // system in the scene. Sub-emitters (`Birth`, `Death`, `Collision`, `Life`)
 // run a deterministic count -> scan -> emit sequence in `sub_counters` scratch
 // so slot placement and RNG match the CPU path regardless of GPU scheduling.
-// Prepended by noise.wgsl, particle_common.wgsl and scene_colliders.wgsl.
+// Prepended by noise.wgsl, particle_common.wgsl, scene_colliders.wgsl and wind_motor.wgsl.
 
 struct SimDispatch {
   tile_offset: u32,
@@ -34,14 +34,15 @@ struct EmitterSim {
   field: vec4<f32>,              // x: 0 none, 1 curl, 2 grid; y strength; z freq/size; w scroll/cells
   field_origin: array<vec4<f32>, 2>,
   motion: vec4<f32>,             // xyz: emitter velocity, w: inherit_velocity
-  air: vec4<f32>,                // xyz: carrying air, w: force_fields share
+  air: vec4<f32>,                // xyz: world wind, w: force_fields share
+  wind: vec4<f32>,               // xyz: vortex axis, w: wind share
   counts: vec4<f32>,             // x: speed keys, y: attractors, z: emission share, w: die on hit
   trail: vec4<f32>,              // x: lifetime, y: width share, z: interval, w: first sample index (-1 none)
   spawn: vec4<u32>,              // x: first (low 32), y: count, z: first % max, w: bursts
   distance_count: u32,
   distance_first: f32,
   distance_stride: f32,
-  pad_distance: u32,
+  motor_base: u32,               // list in force_fields, 0 for no motors
   info: vec4<u32>,               // x: max particles, y: seed, z: collider list, w: points_base (vec4 offset)
   pool: vec4<u32>,               // x: particle_base, y: trail_base, z: grid_base, w: trail sample count (or clear counter idx)
   sub_info: vec4<u32>,           // x: sub_base (in sim_tiles), y: sub_count, z: scratch_tile_base, w: scratch_slot_base
@@ -446,7 +447,28 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
     vel += n * ns.x * dt;
   }
   vel += forces(ei, pos) * dt;
-  let air = sim_entries[ei].air.xyz;
+  let local = sim_entries[ei].ranges2.z > 0.5;
+  let m = sim_entries[ei].transform;
+  let flat = local && determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0;
+  var air = sim_entries[ei].air.xyz;
+  let wind = sim_entries[ei].wind;
+  if (wind.w > 0.0) {
+    let base = sim_entries[ei].motor_base;
+    if (base != 0u) {
+      var world = pos;
+      if (local) { world = (m * vec4f(pos, 1.0)).xyz; }
+      let count = u32(force_fields[base].x);
+      for (var i = 0u; i < count; i++) {
+        let j = base + 1u + 3u * i;
+        let centre = force_fields[j];
+        let direction = force_fields[j + 1u];
+        let push_band = force_fields[j + 2u];
+        air += motor_push(world - centre.xyz, wind.xyz, direction.xyz, centre.w, direction.w, push_band.x, push_band.y);
+      }
+    }
+    air *= wind.w;
+    if (local && !flat) { air = (affine_inverse(m) * vec4f(air, 0.0)).xyz; }
+  }
   vel = air + (vel - air) * (1.0 / (1.0 + max(sim_entries[ei].forces.w, 0.0) * dt));
   let before = pos;
   var speed_scale = 1.0;
@@ -460,9 +482,6 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
   var b = Bounce(pos, vel, false, false);
   // A local-space particle meets what it is drawn among, in the world (a
   // space folded flat is drawn nowhere: nothing to meet).
-  let local = sim_entries[ei].ranges2.z > 0.5;
-  let m = sim_entries[ei].transform;
-  let flat = local && determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0;
   if ((col.w > 0.5 || col.x > 0.5) && !flat) {
     var w_before = before;
     var w_pos = pos;

@@ -553,6 +553,7 @@ fn system(
     let mut events = Vec::new();
     // The tick's force fields (`forces::before_tick`), read once.
     let mut forces = None;
+    let air = air.particle_air();
     let (sys_id, sys_l, sys_s) = &r.systems;
     for e in rows {
         let bytes = ctx.get_bytes(e, *sys_id)?;
@@ -595,8 +596,7 @@ fn system(
             tick,
             // The global scale times its group's: hit stop does not hold it.
             time_scale: ctx.time_scale().scale * ctx.group_dt(groups.as_ref(), e, 1.0),
-            // The tick's air where the system is (`wind::before_tick`).
-            air: air.at(transform.w_axis.truncate()),
+            air: air.clone(),
             tint,
             emission,
             hue,
