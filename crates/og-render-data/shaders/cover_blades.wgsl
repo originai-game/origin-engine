@@ -10,7 +10,7 @@
 // - translucency: a face turned from the sun is lit as its sunward side
 //   (the same shadow), its direct light tinted and dimmed by the blade
 //   it passed through (`translucency`), costing no second lookup;
-// - sheen: the upper blade is glossier, so gusts show as moving sheen;
+// - sheen: fibres follow the arch, independent of the ribbon's camera turn;
 // - the root's occlusion on the ambient light and the screen-space AO.
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/grass.wesl, look.wesl,
@@ -41,6 +41,7 @@ struct GrassOut {
   @location(8) strip: vec3<f32>,
   // A card's point (cover_blades_vertex.wgsl GrassVertex.uv).
   @location(9) uv: vec3<f32>,
+  @location(10) tangent: vec3f,
 };
 
 // What the prepass takes of a blade: its lit draw needs no motion, and
@@ -66,11 +67,12 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
   let b = r.blade;
   let world = b.root.xz + grass.wind[0].time.zw;
   let v = grass.variation.x;
-  // Give the world-space patch more of the contrast than the Voronoi
-  // cells. Return to the ground's patch tone as the strips give way to it.
-  let clump = 0.4 * (b.clump - 0.5) - 0.05;
-  let shade = 1.0 + v * (clump + 0.15 * resolved * (b.seed - 0.5)) * (1.0 - far);
-  let profile = mix(pow(t, 0.7), 0.6, 0.55 * max(1.0 - resolved, far));
+  // Recess the heart of each tussock. Fade its tint at the rim so
+  // neighbouring cells meet without outlining their Voronoi boundary.
+  let core = 1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away));
+  let clump = core * (0.85 * (b.clump - 0.5) - 0.32 * (1.0 - t));
+  let shade = 1.0 + v * (clump + 0.1 * resolved * (b.seed - 0.5)) * (1.0 - far);
+  let profile = mix(pow(t, 0.7), 0.6, mix(0.45 * (1.0 - resolved), 1.0, far));
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
   c *= 1.0 + r.tones.x * mix(1.4, 1.0, far);
   // The year: the sward cures from the leaves' turn and lies dormant over
@@ -90,7 +92,7 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
 
 // How much of the field's sheen shows at `t` along a blade.
 fn grass_sheen(t: f32, resolved: f32) -> f32 {
-  return grass.tip_color.w * smoothstep(0.4, 0.8, t) * (0.35 + 0.65 * resolved);
+  return grass.tip_color.w * smoothstep(0.18, 0.85, t) * mix(0.25, 1.0, resolved);
 }
 
 fn grass_far(root: vec3f) -> f32 {
@@ -100,12 +102,13 @@ fn grass_far(root: vec3f) -> f32 {
 // A subpixel tuft presents a distribution of leaf normals. Use its mean
 // for both the screen-space effects and the light, even on a long draw range.
 fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
-  let mean = max(0.65 * far, 0.78 * (1.0 - resolved));
-  return normalize(mix(normalize(normal) * select(-1.0, 1.0, front), vec3f(0.0, 1.0, 0.0), mean));
+  let mean = mix(0.9 * (1.0 - resolved), 1.0, far);
+  let up = vec3f(0.0, 1.0, 0.0);
+  return safe_normalize(mix(normalize(normal) * select(-1.0, 1.0, front), up, mean), up);
 }
 
 fn grass_roughness(sheen: f32, resolved: f32) -> f32 {
-  let base = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
+  let base = clamp(grass.dry_color.w * (1.0 - 0.2 * sheen), 0.32, 1.0);
   return mix(0.82, base, resolved);
 }
 
@@ -139,6 +142,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;
+  o.tangent = v.tangent;
   // Far off, a blade eases towards the field's mean in its patch's tone:
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = grass_far(r.blade.root);
@@ -146,12 +150,17 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // The stems visible through a subpixel tip contribute their mean
   // height, weighted by the blade's 1 - t^1.4 taper, to colour and light.
   let sample_t = mix(v.t, 0.35, v.uncovered);
-  o.color = grass_color(r, sample_t, o.far, v.resolved) * (1.0 + meadow_sheen(grass.wind[0].dir.z, r.tones.z));
+  // Sheltered troughs and exposed tips share the stem's simulated lay.
+  // At the handoff keep only the positive sheen the ground carries.
+  let band = clamp(r.tones.z * (0.8 + 1.6 * sample_t), -0.28, 0.48);
+  let lay = mix(band, meadow_sheen(1.0, r.tones.z), o.far);
+  o.color = grass_color(r, sample_t, o.far, v.resolved) * (1.0 + lay);
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);
-  let above = mix(top * 0.6, max(v.world.y - r.blade.root.y, 0.0), 0.4 + 0.6 * v.resolved);
-  o.optical_depth = grass.canopy.x * (top - mix(above, top * 0.35, v.uncovered));
+  let above = mix(max(v.world.y - r.blade.root.y, 0.0), top * 0.35, v.uncovered);
+  let depth = top - mix(top * 0.55, above, 0.28 + 0.72 * v.resolved);
+  o.optical_depth = grass.canopy.x * depth;
   o.shading = vec3<f32>(grass_occlusion(o.optical_depth), grass_sheen(v.t, v.resolved), v.t);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);
@@ -336,14 +345,33 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // the terrain's: the BRDF, or the toon bands, matte. A backlit blade
   // reflects none of it: it lets it through (the vegetation's thin-leaf
   // BSDF, foliage_bsdf.wgsl), tinted by its colour; toon keeps its band.
-  let sun = style_sun(s, n, v, l, shadow, style_edge(n_dot_l * shadow));
-  var own = sun;
-  if (backlit && !style_toon()) {
-    let kd = vec3<f32>(1.0) - s.f0;
-    own.direct = foliage_transmission(s.albedo, kd, grass.base_color.w, n0, v, l) * frame.light_color.rgb * shadow;
-  } else if (backlit) {
-    own.direct = sun.direct * grass.base_color.w;
+  var direct = vec3f(0.0);
+  if (!style_toon()) {
+    let kd = vec3f(1.0) - s.f0;
+    // The thicker lower stem transmits less than the thin, pale tip.
+    let thin = mix(1.0, 0.6 + 0.8 * in.shading.z, in.resolved);
+    let through = foliage_transmission(s.albedo, kd, grass.base_color.w * thin, -n, v, l);
+    if (backlit) {
+      direct = through;
+    } else {
+      // Kajiya-Kay: the half vector reflects on a cone around the fibre.
+      // Broaden the lobe as its width vanishes, never sharpen a far strip.
+      let h = safe_normalize(v + l, n);
+      let axis = safe_normalize(in.tangent, vec3f(0.0, 1.0, 0.0));
+      let along = dot(h, axis);
+      let power = 3.0 + 18.0 * in.resolved * (1.0 - s.roughness);
+      let fibre = pow(max(1.0 - along * along, 0.0), power);
+      let glint = s.f0 * fibre * smoothstep(0.0, 0.4, dot(n, v));
+      let ribbon = (kd * s.albedo / PI + glint) * n_dot_l;
+      direct = mix(brdf(s, n, v, l), ribbon, sheen * (1.0 - in.far));
+      // The mean normal faces up even when individual leaves face away.
+      // Retain their share of transmitted light under the same shadow.
+      let hidden = 0.32 * (1.0 - in.resolved) * (1.0 - in.far) * (1.0 - l.y);
+      direct = mix(direct, through, hidden);
+    }
   }
+  var own = style_sun_of(direct * shadow, s, n, l, shadow, style_edge(n_dot_l * shadow));
+  if (backlit && style_toon()) { own.direct *= grass.base_color.w; }
   own.direct += styled_wrap(StyledSurface(s, n, made.wrap, made.tint), l, shadow);
   // The caustics (through a backlit blade, dimmed by its translucency),
   // the local lights and the light around the blade, as every lit

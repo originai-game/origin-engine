@@ -240,7 +240,7 @@ fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
           grass_list[offset + 5u] = bitcast<u32>(pose.bend.y);
           grass_list[offset + 6u] = bitcast<u32>(pose.previous_bend.x);
           grass_list[offset + 7u] = bitcast<u32>(pose.previous_bend.y);
-          let tone = grass_tones(b);
+          let tone = pose.tones;
           let bits = vec3u(round(tone * vec3f(1023.0, 1023.0, 511.0) + vec3f(1024.0, 0.0, 512.0)));
           grass_list[offset + 8u] = bits.x | (bits.y << 11u) | (bits.z << 21u);
         }

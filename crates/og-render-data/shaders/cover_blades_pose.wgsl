@@ -5,6 +5,7 @@ struct GrassPose {
   height: vec2f,
   bend: vec2f,
   previous_bend: vec2f,
+  tones: vec3f,
 };
 
 fn grass_coverage(falloff: f32, widest: f32) -> f32 {
@@ -32,25 +33,24 @@ fn grass_list_offset(i: u32, capacity: u32) -> u32 {
   return i + min(i, capacity) * 8u;
 }
 
-// Sample the four noise fields once per root, not per row, side and shoot.
-// Signed patch contrast and gust have an exact zero, even in still air.
-fn grass_tones(b: GrassBlade) -> vec3f {
+// Use the same flow as the stem, before its individual flutter. In the
+// analytic field this excess lay is strength times the signed gust.
+fn grass_tones(b: GrassBlade, flow: vec2f) -> vec3f {
   let wind = grass.wind[0];
   let at = b.root.xz + wind.time.zw;
   var tone = vec3f(0.0);
   if (grass.variation.x > 0.0) { tone.x = patch_tone(at, grass.variation.z, grass.variation.x) - 1.0; }
   if (grass.variation.y > 0.0) { tone.y = grass_dryness(at, grass.variation.y, b.clump); }
-  if (wind.dir.w > 0.0) { tone.z = wind.dir.w * wind_gust_share(wind, at); }
+  tone.z = clamp(length(flow) - wind.dir.z, -1.0, 1.0);
   return tone;
 }
 
 // Cache the flutter with the stem so every pass sees the local gust,
 // including the spring settling after the global wind has stopped.
-fn grass_sway(b: GrassBlade, face: vec2f, previous: bool) -> vec2f {
-  let wind = grass.wind[u32(previous)];
-  let lean = wind_lean(grass_wind_tex, wind, b.root.xz, previous, false) * grass.motion.x;
-  let flutter = sway_leaf(length(lean), grass.shape.w, b.seed * 37.0, wind.time.x);
-  return sway_stem(lean, b.clump, grass.motion.y, wind.time.x) + vec2f(face.y, -face.x) * (0.17 * flutter);
+fn grass_sway(b: GrassBlade, face: vec2f, flow: vec2f, time: f32) -> vec2f {
+  let lean = flow * grass.motion.x;
+  let flutter = sway_leaf(length(lean), grass.shape.w, b.seed * 37.0, time);
+  return sway_stem(lean, b.clump, grass.motion.y, time) + vec2f(face.y, -face.x) * (0.17 * flutter);
 }
 
 fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
@@ -77,8 +77,11 @@ fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
   let prev = vegetation_trample(grass_trample_tex, grass.trample, b.root, old_tall, grass.motion.z, true);
   let crushed = clamp(vec2f(tr.z, prev.z), vec2f(0.0), vec2f(1.0));
   let free = 1.0 - crushed;
-  r.bend = clamp((rest + grass_sway(b, face, false)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + grass_sway(b, face, true)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  let flow = wind_lean(grass_wind_tex, grass.wind[0], b.root.xz, false, false);
+  let last_flow = wind_lean(grass_wind_tex, grass.wind[1], b.root.xz, true, false);
+  r.tones = grass_tones(b, flow);
+  r.bend = clamp((rest + grass_sway(b, face, flow, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.previous_bend = clamp((rest + grass_sway(b, face, last_flow, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
   r.height = vec2f(tall, old_tall) * (1.0 - 0.65 * crushed);
   return r;
 }

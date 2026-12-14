@@ -106,15 +106,14 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
     pose.previous_bend = bitcast<vec2f>(vec2u(grass_list[offset + 6u], grass_list[offset + 7u]));
     let bits = grass_list[offset + 8u];
     let tone = vec3f(vec3u(bits & 2047u, (bits >> 11u) & 1023u, bits >> 21u));
-    r.tones = (tone - vec3f(1024.0, 0.0, 512.0)) / vec3f(1023.0, 1023.0, 511.0);
+    pose.tones = (tone - vec3f(1024.0, 0.0, 512.0)) / vec3f(1023.0, 1023.0, 511.0);
   } else {
     pose = grass_pose(b, r.lod);
-    r.tones = grass_tones(b);
   }
 //#else
   pose = grass_pose(b, r.lod);
-  r.tones = grass_tones(b);
 //#endif
+  r.tones = pose.tones;
   r.width = unpack2x16unorm(pose.coverage) * (grass.limits.x * b.width * GRASS_WIDTH_RANGE * grass.shape.y * grass_stands_for(r.lod));
   r.bend = pose.bend;
   r.previous_bend = pose.previous_bend;
@@ -145,6 +144,7 @@ struct GrassEye {
 struct GrassVertex {
   world: vec3<f32>,
   normal: vec3<f32>,
+  tangent: vec3f,
   // A card's point: x across it, y down it from its tip, z its tile of
   // the field's texture (`grass_card`).
   uv: vec3<f32>,
@@ -221,7 +221,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // multi-blade strips keep full width so alpha silhouettes are not clipped.
   let per_pixel = (eye.view_proj * vec4<f32>(b.root, 1.0)).w * eye.pixel;
   let widen = max(1.0, grass.limits.y * per_pixel / max(root_width, 1e-6));
-  let taper = select(mix(1.0, grass.style.x, pow(t, 1.4)), 1.0, strip || has_tex);
+  let leaf_taper = select(mix(1.0, grass.style.x, pow(t, 1.4)), 1.0, has_tex);
+  let taper = select(leaf_taper, 1.0, strip);
   let leaf_scale = select(1.0, 0.72 * growth, shoot);
   let width = root_width * widen * taper * leaf_scale;
   // Rounded normals: each edge's normal tilts out by about 30 degrees, so
@@ -239,8 +240,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // A bent leaf can be grazing even when its root faces the eye.
   let lateral = safe_normalize(cross(tangent, view), vec3f(0.0));
   // A moving highlight needs a centre sample between the two curved edges.
-  let projected = blade_width * taper * leaf_scale * abs(dot(across, lateral));
-  out.resolved = smoothstep(0.0, 3.0, projected / max(per_pixel, 1e-6));
+  let projected = blade_width * leaf_taper * leaf_scale * abs(dot(across, lateral));
+  out.resolved = smoothstep(0.65, 4.0, projected / max(per_pixel, 1e-6));
   // Use raster width, including LOD widening. At a pointed endpoint the
   // width is always zero; sample a third of a row back so interpolation
   // doesn't dull the whole last triangle on a well-resolved blade.
@@ -249,6 +250,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let pixels = sample_width * abs(dot(across, lateral)) / max(per_pixel, 1e-6);
   out.uncovered = select(smoothstep(0.5, 1.0, t) * max(1.0 - pixels, 0.0), 0.0, strip || has_tex);
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
+  out.tangent = safe_normalize(tangent, vec3f(0.0, 1.0, 0.0));
   out.world = b.root + point + across * side * width;
   return out;
 }
