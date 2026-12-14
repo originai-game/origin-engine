@@ -495,7 +495,7 @@ pub fn render_ids_from(
     for (i, s) in scene.sprite.sprites.iter().enumerate() {
         let id = sources.sprites.get(i).copied().unwrap_or(0);
         let shown = crate::views::layer_of(&scene.sprite.sprite_layers, i) & camera.layers != 0;
-        if id == 0 || !shown || s.size.x == 0.0 || s.size.y == 0.0 {
+        if id == 0 || !shown || s.size.x == 0.0 || s.size.y == 0.0 || s.color[3] <= 0.0 {
             continue;
         }
         let (sin, cos) = s.rotation.sin_cos();
@@ -511,6 +511,25 @@ pub fn render_ids_from(
                 s.position + x * r.x + y * r.y
             }
         };
+        // A flipbook frame may be smaller than a texel of the whole sheet's
+        // compact alpha mask. Sample its actual region, including flipped UVs.
+        let ground = s.texture.and_then(|t| scene.texture(t)).map(|tex| {
+            tests.push(Box::new(move |uv: Vec2| {
+                let coord =
+                    |v: f32, n: u32| ((v * n as f32) as u32).min(n.saturating_sub(1)) as usize;
+                let x = coord(uv.x, tex.width);
+                let y = coord(uv.y, tex.height);
+                tex.rgba.get((y * tex.width as usize + x) * 4 + 3) == Some(&0)
+            }));
+            let [u0, v0, u1, v1] = s.uv_rect;
+            let uvs = vec![
+                Vec2::new(u0, v1),
+                Vec2::new(u1, v1),
+                Vec2::new(u1, v0),
+                Vec2::new(u0, v0),
+            ];
+            (tests.len() - 1, uvs)
+        });
         items.push(Item {
             id,
             order: (s.layer, i),
@@ -522,7 +541,7 @@ pub fn render_ids_from(
             ],
             indices: vec![0, 1, 2, 0, 2, 3],
             layer: RasterLayer::Overlay,
-            ground: None,
+            ground,
         });
     }
     append_sprite_meshes(scene, sources, &mut alpha, &mut tests, &mut items);
@@ -853,6 +872,47 @@ mod tests {
         // Right half hits front cutout (1); left half passes through transparent texels to back quad (2).
         assert!(frame.object(1).is_some_and(|o| o.visible > 0));
         assert!(frame.object(2).is_some_and(|o| o.visible > 0));
+    }
+
+    #[test]
+    fn transparent_sprite_frame_texels_leave_the_mesh_pickable() {
+        let mut scene = RenderScene::default();
+        scene.frame.camera.position = Vec3::Z * 4.0;
+        scene.frame.camera.target = Vec3::ZERO;
+        let mesh = scene.add_mesh(quad_mesh());
+        let mat = scene.add_material(Material::default());
+        scene.add_instance(mesh, mat, Mat4::IDENTITY);
+        // The second frame has a hole at its top right. Flip it horizontally.
+        let tex = scene.add_texture(TextureData {
+            width: 4,
+            height: 2,
+            rgba: [255, 255, 255, 0, 255, 255, 255, 255]
+                .into_iter()
+                .flat_map(|a| [255, 255, 255, a])
+                .collect(),
+            color_space: ColorSpace::Srgb,
+            mips: crate::Mips::None,
+        });
+        scene.sprite.sprites.push(crate::Sprite {
+            texture: Some(tex),
+            position: Vec3::Z,
+            size: Vec2::splat(2.0),
+            anchor: Vec2::splat(0.5),
+            rotation: 0.0,
+            color: [1.0; 4],
+            uv_rect: [1.0, 0.0, 0.5, 1.0],
+            layer: 0,
+            clip: None,
+        });
+        let sources = IdSources {
+            instances: vec![1],
+            sprites: vec![2],
+            ..Default::default()
+        };
+        let frame = render_ids(&scene, &sources, &|_, _, _| None, 32, 32);
+        assert_eq!(frame.id_at(14, 14), 1);
+        assert_eq!(frame.id_at(18, 14), 2);
+        assert_eq!(frame.id_at(14, 18), 2);
     }
 
     #[test]
