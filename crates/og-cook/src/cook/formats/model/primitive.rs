@@ -875,12 +875,31 @@ pub(crate) fn cook_primitive(
                 format!("MSFT_lod level {l}: index out of range")
             });
         }
-        let start = indices.len();
-        indices.extend(idx.iter().map(|&i| i + base));
-        given.push(start..indices.len());
         positions.extend_from_slice(&p);
         let mut level_keys = vertex_keys(src, level, count);
         let level_foliage = read_foliage(src, level, count)?;
+        if !first
+            && !leaves
+            && foliage.is_some()
+            && let Some(wind) = &level_foliage
+            && let Some(error) = stated[l].filter(|e| e.is_finite() && *e > 0.)
+            && level.material().double_sided()
+            && level.material().alpha_mode() == gltf::material::AlphaMode::Opaque
+            && tangents.is_none()
+            && level_keys.iter().all(|k| *k == [0; 2])
+            && let Some(n) = &mut normals
+        {
+            super::twigs::proxy(
+                &mut positions[base as usize..],
+                &mut n[base as usize..],
+                wind,
+                &mut idx,
+                error,
+            );
+        }
+        let start = indices.len();
+        indices.extend(idx.iter().map(|&i| i + base));
+        given.push(start..indices.len());
         if l == 0 {
             foliage = level_foliage.as_ref().map(|_| Vec::new());
         }
@@ -1101,8 +1120,7 @@ pub(crate) fn cook_primitive(
     let mut baked_levels = Vec::new();
     let mut texture_errors = std::collections::BTreeMap::new();
     if given.len() > 1 {
-        // MSFT_lod: the glTF's own levels, kept as they are (and leaf
-        // cards' thinned ones).
+        // MSFT_lod (including twig proxies) and thinned leaf cards.
         for r in &given[1..] {
             if r.len() >= 3 {
                 let mut indices = meshopt::optimize_vertex_cache(&welded[r.clone()], q.len());
