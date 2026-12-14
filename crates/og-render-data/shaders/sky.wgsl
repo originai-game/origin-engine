@@ -146,10 +146,9 @@ fn sky_ground_light(air: f32, d: vec3<f32>, t: f32) -> vec4<f32> {
   if (LIVE_SKY_CAPTURE) { sky = frame.clouds[CLOUD_CLEAR].rgb * air; }
   let land = sky_land(d, t);
   if (!clouds_on()) { return vec4<f32>(sky, 1.0) * land; }
-  let c = frame.clouds;
   var shade = 1.0;
-  if (c[CLOUD_SHADOW].z > 0.0) {
-    let strength = c[CLOUD_SHADOW].w;
+  if (frame.clouds[CLOUD_SHADOW].z > 0.0) {
+    let strength = frame.clouds[CLOUD_SHADOW].w;
     let mean = 1.0 - strength * (1.0 - cloud_under());
     let m = cloud_sphere_h(cloud_viewer(), d, -cloud_sea(), cloud_radius()).x;
     let p = vec3<f32>(frame.view_pos.x + d.x * m, -cloud_sea() - frame.origin.y, frame.view_pos.z + d.z * m);
@@ -157,7 +156,7 @@ fn sky_ground_light(air: f32, d: vec3<f32>, t: f32) -> vec4<f32> {
     let lit = 1.0 - strength * (1.0 - 1.0 / (1.0 + CLOUD_DIFFUSION * -log(max(beam, 1e-6))));
     shade = mix(lit, mean, smoothstep(30000.0, 90000.0, m));
   }
-  return vec4<f32>(sky, c[CLOUD_ON].z * shade / max(air, 1e-4)) * land;
+  return vec4<f32>(sky, frame.clouds[CLOUD_ON].z * shade / max(air, 1e-4)) * land;
 }
 // The light the sky's ground sends along unit `d` (under the horizon) to an eye `h0` km up, through the air between:
 // its albedo (sky_scatter row 4, `sky_land`'s patches) of the sun's and the moon's light through the air to it, the

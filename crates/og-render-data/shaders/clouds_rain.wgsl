@@ -42,14 +42,13 @@ const CLOUD_RAIN_EXTINCTION: f32 = 1.2e-3;
 // the rain under a deck stood along the horizon as a blue band, and of
 // one density in its shafts it drew no shaft.)
 fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
-  let c = frame.clouds;
   let layer = cloud_lowest();
   let l0 = cloud_row(layer, 0u);
   let rain = cloud_row(layer, 2u).w;
   let fall = cloud_row(layer, 3u).yz;
   let place = cloud_row(layer, 1u).xy;
   let radius = cloud_radius();
-  let n = c[CLOUD_MARCH].w;
+  let n = frame.clouds[CLOUD_MARCH].w;
   let dt = (end - start) / n;
   // Where it has evaporated: a light rain under the base's upper half.
   let floor_h = l0.z * clamp(0.85 - rain, 0.0, 1.0);
@@ -77,8 +76,8 @@ fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
     let sigma = CLOUD_RAIN_EXTINCTION * rain * falls * far * smoothstep(floor_h - 300.0, floor_h + 300.0, h) * mix(1.6, 0.15, streak);
     if (sigma <= 0.0) { continue; }
     var shade = 0.2;
-    if (c[CLOUD_MARCH].x > 0.5) { shade = cloud_through(layer, xz + c[CLOUD_SHADOW].xy * (l0.z - h)); }
-    let light = (0.5 * (base_light + lit.sky_low) + cloud_sun(p, h, lit.to_light, lit.light, lit.physical) * shade * phase) * c[CLOUD_LOOK].rgb;
+    if (frame.clouds[CLOUD_MARCH].x > 0.5) { shade = cloud_through(layer, xz + frame.clouds[CLOUD_SHADOW].xy * (l0.z - h)); }
+    let light = (0.5 * (base_light + lit.sky_low) + cloud_sun(p, h, lit.to_light, lit.light, lit.physical) * shade * phase) * frame.clouds[CLOUD_LOOK].rgb;
     let seg = exp(-sigma * dt);
     scattered += transmittance * light * (1.0 - seg);
     depth += t * transmittance * (1.0 - seg);

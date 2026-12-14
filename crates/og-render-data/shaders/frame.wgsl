@@ -75,6 +75,8 @@ struct Frame {
   sky_moon_look: vec4<f32>,   // rgb: the full moon disc's radiance, w: phase (0 new, 0.5 full)
   time: vec4<f32>,            // x: seconds, y: tick, z: ticks per second, w: previous drawn seconds
   sky_scatter: array<vec4<f32>, 38>,  // the physical sky (sky_scatter.wgsl; [0].w 0: the gradient)
+  // Index rows in place: a local copy of all 47 rows at each inlined call
+  // adds seconds to cold WebGPU pipeline compilation on NVIDIA.
   clouds: array<vec4<f32>, 47>,  // the clouds (clouds.rs Clouds::gpu; rows CLOUD_* below)
   aurora: array<vec4<f32>, 5>,  // the aurora (aurora.rs Aurora::gpu; [0].y 0: none)
   weather: vec4<f32>,         // weather_surface.wgsl: x wetness, y puddles, z snow cover, w rain ripples
@@ -467,17 +469,16 @@ fn cloud_through(layer: u32, at: vec2<f32>) -> f32 {
 // has dimmed it by what a closing deck hides. Past the cascades as within
 // them: a cloud's shadow reaches the horizon.
 fn cloud_shadow(p: vec3<f32>) -> f32 {
-  let c = frame.clouds;
-  let row = c[CLOUD_SHADOW];
+  let row = frame.clouds[CLOUD_SHADOW];
   if (row.z < 0.5) { return 1.0; }
   let y = p.y + frame.origin.y;
   let world = p.xz + frame.origin.xz;
   var through = 1.0;
   for (var l = 0u; l < 3u; l++) {
     if (!cloud_layer_on(l)) { continue; }
-    var base = c[CLOUD_HIGH].z;
+    var base = frame.clouds[CLOUD_HIGH].z;
     var top = base + 1.0;
-    var drift = c[CLOUD_HIGH + 1u].zw;
+    var drift = frame.clouds[CLOUD_HIGH + 1u].zw;
     if (l < 2u) {
       base = cloud_row(l, 0u).z;
       top = cloud_row(l, 3u).x;

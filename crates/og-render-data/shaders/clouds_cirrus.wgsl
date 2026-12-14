@@ -12,16 +12,15 @@
 // integer, as the detail's lattices), so the sheet repeats with the field.
 // `fine`: its finest fibres too (near, and at the quality that keeps them).
 fn cirrus_at(xz: vec2<f32>, fine: bool) -> f32 {
-  let c = frame.clouds;
-  let high = c[CLOUD_HIGH];
+  let high = frame.clouds[CLOUD_HIGH];
   if (high.x <= 0.0) { return 0.0; }
   let u = xz / cloud_period();
-  let turn = c[CLOUD_HIGH + 2u].xy;
+  let turn = frame.clouds[CLOUD_HIGH + 2u].xy;
   // Along the wind (x) and across it (y), some three turns to the period.
   let w = vec2<f32>(turn.x * u.x - turn.y * u.y, turn.y * u.x + turn.x * u.y);
   // Its kinds' patches read blurred, as its cover (below).
   let kinds = textureSampleLevel(cloud_map, cloud_sampler, u, 0, 5.0).b;
-  let k = mix(c[CLOUD_HIGH + 3u], c[CLOUD_HIGH + 4u], cloud_share(kinds, high.w));
+  let k = mix(frame.clouds[CLOUD_HIGH + 3u], frame.clouds[CLOUD_HIGH + 4u], cloud_share(kinds, high.w));
   // Where the sheet lies, its cover the share of the sky: broad patches
   // some ten kilometres round, read blurred. (The map's broad field read
   // sharp drew its curl's swirls in the sheet), spread back to an even

@@ -52,18 +52,17 @@ fn moon_at(d: vec3<f32>, up: f32, halo_on: f32) -> vec4<f32> {
 // their own capture they converged several times too dark): overhead, or blended from the horizontal samples
 // towards the sun's bearing, away from it and across it.
 fn clear_sky_light(n: vec3<f32>) -> vec3<f32> {
-  let c = frame.clouds;
   // A map's light is its rotated, blended harmonics (sky_sh.wgsl). Unlike
   // the live procedural capture it contains no clouds to feed back.
   // Undo the cover's dimming of ambient, just as the march undims the sun.
   if (frame.sky_sun_dir.w < 0.5) {
-    return sky_irradiance(n) * frame.params.x / max(c[CLOUD_ON].w, 1e-4);
+    return sky_irradiance(n) * frame.params.x / max(frame.clouds[CLOUD_ON].w, 1e-4);
   }
   let s = normalize(vec3<f32>(frame.sky_sun_dir.x, 0.0, frame.sky_sun_dir.z) + vec3<f32>(0.0, 0.0, 1e-5));
   let h = normalize(vec3<f32>(n.x, 0.0, n.z) + vec3<f32>(1e-5, 0.0, 0.0));
   let w = dot(h, s);
-  let side = mix(c[CLOUD_CLEAR + 3u].rgb, select(c[CLOUD_CLEAR + 2u].rgb, c[CLOUD_CLEAR + 1u].rgb, w > 0.0), abs(w));
-  return mix(side, c[CLOUD_CLEAR].rgb, clamp(n.y, 0.0, 1.0));
+  let side = mix(frame.clouds[CLOUD_CLEAR + 3u].rgb, select(frame.clouds[CLOUD_CLEAR + 2u].rgb, frame.clouds[CLOUD_CLEAR + 1u].rgb, w > 0.0), abs(w));
+  return mix(side, frame.clouds[CLOUD_CLEAR].rgb, clamp(n.y, 0.0, 1.0));
 }
 
 // The low sky's light towards unit horizontal `n`: the sky over the
@@ -79,9 +78,8 @@ fn clear_sky_light(n: vec3<f32>) -> vec3<f32> {
 // bases). The downward light: a map's from its cube, a procedural sky's
 // from the w of the three horizontal rows (atmosphere.rs).
 fn low_sky_light(n: vec3<f32>) -> vec3<f32> {
-  let c = frame.clouds;
   let side = clear_sky_light(n);
-  var under = vec3<f32>(c[CLOUD_CLEAR + 1u].w, c[CLOUD_CLEAR + 2u].w, c[CLOUD_CLEAR + 3u].w);
+  var under = vec3<f32>(frame.clouds[CLOUD_CLEAR + 1u].w, frame.clouds[CLOUD_CLEAR + 2u].w, frame.clouds[CLOUD_CLEAR + 3u].w);
   if (frame.sky_sun_dir.w < 0.5) { under = clear_sky_light(vec3<f32>(0.0, -1.0, 0.0)); }
   return max(2.0 * side - under, 0.25 * side);
 }
@@ -91,7 +89,6 @@ fn low_sky_light(n: vec3<f32>) -> vec3<f32> {
 // the deck closes (none under a broken sky), the weight the distant sky, what lies under the horizon and a mirror of
 // the sky take it by.
 fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
-  let c = frame.clouds;
   if (!cloud_layer_active()) { return vec4<f32>(0.0); }
   let low = cloud_row(cloud_lowest(), 0u);
   // The uniform far-base strip belongs below a deck and fades smoothly out as
@@ -99,7 +96,7 @@ fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   let below_w = 1.0 - cloud_above_factor();
   if (below_w <= 0.0) { return vec4<f32>(0.0); }
   var to_light = normalize(frame.light_dir.xyz);
-  var key_light = frame.light_color.rgb / max(c[CLOUD_ON].z, 9.1e-4);
+  var key_light = frame.light_color.rgb / max(frame.clouds[CLOUD_ON].z, 9.1e-4);
   if (frame.sky_sun_dir.w > 0.5) {
     let sun = normalize(frame.sky_sun_dir.xyz);
     let sun_above = frame.sky_scatter[3].w * frame.sky_sun.rgb * smoothstep(-0.04, 0.22, sun.y);
@@ -121,7 +118,7 @@ fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   }
   let sun_side = low_sky_light(normalize(vec3<f32>(to_light.x, 0.0, to_light.z) + vec3<f32>(0.0, 1e-3, 0.0)));
   let view_side = low_sky_light(normalize(vec3<f32>(d.x, 0.0, d.z) + vec3<f32>(0.0, 1e-3, 0.0)));
-  let lit = (mix(view_side, sun_side, 0.5) * 0.24 + key_light * 0.018) * c[CLOUD_LOOK].rgb * 2.0;
+  let lit = (mix(view_side, sun_side, 0.5) * 0.24 + key_light * 0.018) * frame.clouds[CLOUD_LOOK].rgb * 2.0;
   let grey = mix(lit, vec3<f32>(dot(lit, LUMA)), 0.35 * smoothstep(0.65, 1.0, low.x));
   return vec4<f32>(grey, smoothstep(0.6, 0.95, low.x) * below_w);
 }

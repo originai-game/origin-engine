@@ -403,7 +403,6 @@ fn cloud_field_at(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32) -> vec3<f32> 
 // by the sky and the ground through the cloud over and under it (the
 // baked sky), and by a lightning flash inside it.
 fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
-  let c = frame.clouds;
   let radius = cloud_radius();
   let d = ray.d;
   let o = ray.o;
@@ -411,15 +410,15 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   let base = l0.z;
   let top_h = cloud_row(layer, 3u).x;
   let active_thick = max(top_h - base, 1.0);
-  let steps = c[CLOUD_MARCH].y;
-  let detail = c[CLOUD_MARCH].z > 0.5;
+  let steps = frame.clouds[CLOUD_MARCH].y;
+  let detail = frame.clouds[CLOUD_MARCH].z > 0.5;
   let grow = 1.0 / steps;
   // Scale base step, coarse stride cap, and light-march step to the layer's
   // tallest clouds, so thin sheets are never stepped clean over at grazing
   // aerial angles.
   let least = active_thick / (0.6 * steps);
   let max_stride = max(active_thick * 0.45, least);
-  let mapped = c[CLOUD_MARCH].x > 0.5;
+  let mapped = frame.clouds[CLOUD_MARCH].x > 0.5;
   var last = end;
   var first = start;
   if (mapped) {
@@ -448,7 +447,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   let around = CLOUD_AROUND * frame.clouds[CLOUD_FIELD].x;
   var scattered = vec3<f32>(0.0);
   var depth = 0.0;
-  let flash = c[CLOUD_FLASH];
+  let flash = frame.clouds[CLOUD_FLASH];
   let flash_at = vec3<f32>(flash.x - frame.view_pos.x, radius + flash.y + frame.origin.y, flash.z - frame.view_pos.z);
   let span = max(end - start, 1.0);
   let exact_terminator = lit.physical && span > 40000.0 && lit.to_light.y < 0.15;
@@ -570,7 +569,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       let storm_grey = smoothstep(0.65, 1.0, l0.x) * smoothstep(0.3, 1.0, tau_up * 0.2) * 0.35;
       ambient = mix(ambient, vec3<f32>(luma(ambient)), storm_grey);
       ambient += (lit.aurora_top / (1.0 + CLOUD_DIFFUSION * tau_up) + lit.aurora_side * 0.6 * (1.0 - l0.x)) * open;
-      let s = (sun + ambient) * c[CLOUD_LOOK].rgb;
+      let s = (sun + ambient) * frame.clouds[CLOUD_LOOK].rgb;
       // Clip the final step cleanly at `end` (opaque terrain / mountain / aircraft surface).
       dt = min(min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125)), max(last - t, 0.0));
       let seg = exp(-sigma * dt);
@@ -601,24 +600,23 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
 // (through half its own depth towards it), by the sky over it and the
 // clouds and the ground under it.
 fn cloud_sheet(ray: CloudRay, t: f32, lit: CloudLit) -> CloudSpan {
-  let c = frame.clouds;
   let p = ray.o + ray.d * t;
-  let h = c[CLOUD_HIGH].z;
-  let xz = p.xz + ray.ortho + c[CLOUD_HIGH + 1u].xy;
-  let depth = cirrus_at(xz, c[CLOUD_MARCH].z > 0.5 && t < 40000.0);
+  let h = frame.clouds[CLOUD_HIGH].z;
+  let xz = p.xz + ray.ortho + frame.clouds[CLOUD_HIGH + 1u].xy;
+  let depth = cirrus_at(xz, frame.clouds[CLOUD_MARCH].z > 0.5 && t < 40000.0);
   if (depth <= 1e-4) { return CloudSpan(vec3<f32>(0.0), 1.0, t); }
   let up = normalize(p);
   let mu = max(abs(dot(ray.d, up)), 0.04);
   let alpha = 1.0 - exp(-depth / mu);
   let u = xz / cloud_period();
-  let turn = c[CLOUD_HIGH + 2u].xy;
+  let turn = frame.clouds[CLOUD_HIGH + 2u].xy;
   let kinds = textureSampleLevel(cloud_map, cloud_sampler, u, 0, 2.0).b;
-  let halo = mix(c[CLOUD_HIGH + 3u].w, c[CLOUD_HIGH + 4u].w, cloud_share(kinds, c[CLOUD_HIGH].w));
+  let halo = mix(frame.clouds[CLOUD_HIGH + 3u].w, frame.clouds[CLOUD_HIGH + 4u].w, cloud_share(kinds, frame.clouds[CLOUD_HIGH].w));
   let self_shade = exp(-0.5 * depth / max(dot(lit.to_light, up), 0.08));
   let sun = cloud_sun(p, h, lit.to_light, lit.light, lit.physical);
   let light = sun * (cirrus_phase(lit.cos_t, halo) * self_shade + 0.06 * (1.0 - exp(-depth)))
     + lit.sky_top * 0.85 + lit.sky_low * 0.25 * cloud_under() + lit.aurora_top * 0.8;
-  return CloudSpan(light * c[CLOUD_LOOK].rgb * alpha, 1.0 - alpha, t);
+  return CloudSpan(light * frame.clouds[CLOUD_LOOK].rgb * alpha, 1.0 - alpha, t);
 }
 
 // `span` drawn over `behind` (a layer), `start` where the span begins,
@@ -648,7 +646,6 @@ fn cloud_composite(behind: vec4<f32>, span: CloudSpan, start: f32, ray: CloudRay
 fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dither: bool, max_dist: f32, rain_only: bool) -> CloudMarch {
   let empty = CloudMarch(vec4<f32>(0.0, 0.0, 0.0, 1.0), 0.0, 1e9, vec4<f32>(0.0, 0.0, 0.0, 1.0));
   if (!clouds_on()) { return empty; }
-  let c = frame.clouds;
   let radius = cloud_radius();
   let viewer = cloud_viewer() + ortho.y;
   let o = vec3<f32>(0.0, radius + viewer, 0.0);
@@ -660,7 +657,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   if (viewer <= low_base && earth.x > 0.0) { return empty; }
   let physical = scatter_on();
   var to_light = media_light_dir();
-  var light = frame.light_color.rgb / max(c[CLOUD_ON].z, 9.1e-4);
+  var light = frame.light_color.rgb / max(frame.clouds[CLOUD_ON].z, 9.1e-4);
   if (physical) {
     let key = cloud_key();
     to_light = key.dir;
@@ -787,7 +784,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   // lowest layer the under-deck strip (`cloud_deck`); above it an analytical
   // sunlit cloud-top sea, so high-altitude views extend seamlessly to the
   // curved planetary limb with no bald ring past CLOUD_REACH.
-  if (c[CLOUD_LAYERS].w >= 0.0 && max_dist >= 1e8 && !rain_only) {
+  if (frame.clouds[CLOUD_LAYERS].w >= 0.0 && max_dist >= 1e8 && !rain_only) {
     let lowest = cloud_lowest();
     let shell = cloud_shell(lowest, viewer, d, radius);
     let reach = select(1.0 - smoothstep(CLOUD_REACH * 0.6, CLOUD_REACH, shell.x), 1.0, shell.y <= 0.0);
@@ -803,7 +800,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
         let sun_far = cloud_sun(p_far, top_h, to_light, light, physical);
         let top_sun = sun_far * cloud_sunlit(0.7, 0.25, 0.9, phase, 0.85, cos_t);
         let top_amb = cloud_skylit(sky_up * 0.85, sky_low * 0.85, 0.35, 1.8) + aurora_top * 0.8;
-        let top_rad = cloud_view_light((top_sun + top_amb) * c[CLOUD_LOOK].rgb, d, t_far);
+        let top_rad = cloud_view_light((top_sun + top_amb) * frame.clouds[CLOUD_LOOK].rgb, d, t_far);
         let cover = cloud_row(lowest, 0u).x;
         let sin_el = max(-d.y, 0.03);
         let top_cover = clamp(1.0 - exp(-cover * (1.4 + 0.22 / sin_el)), 0.0, 1.0) * smoothstep(0.02, 0.15, cover) * above_w;

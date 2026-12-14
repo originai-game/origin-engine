@@ -101,16 +101,15 @@ fn cloud_sunlit(od: f32, near: f32, deep: f32, phase: vec4<f32>, inner: f32, cos
 // tens of metres alone, the map drew a heap's dome as one smooth shade and
 // no billow shadowed the next.)
 fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>, fine: bool, samples: u32) -> vec3<f32> {
-  let c = frame.clouds;
   let radius = cloud_radius();
   let top_h = cloud_row(layer, 3u).x;
-  let light = c[CLOUD_LIGHT];
+  let light = frame.clouds[CLOUD_LIGHT];
   var od = 0.0;
   var near = 0.0;
   var deep = 0.0;
   var span = light.y;
   var along = 0.0;
-  let bounded = c[CLOUD_MARCH].x > 0.5;
+  let bounded = frame.clouds[CLOUD_MARCH].x > 0.5;
   for (var k = 0u; k < min(u32(light.x), samples); k++) {
     let delta = to_light * (along + span * (0.25 + 0.5 * ray.light_jitter));
     let q = p + delta;
@@ -127,14 +126,14 @@ fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: ve
     if (k == 1u) { near = od; }
   }
   if (min(light.x, f32(samples)) < 2.0) { near = od; }
-  if (c[CLOUD_MARCH].x > 0.5) {
+  if (bounded) {
     let base = cloud_row(layer, 0u).z;
     let delta = to_light * along;
     let q = p + delta;
     let q_h = cloud_height_offset(p, h, delta, q, radius);
     let hf = (q_h - base) / max(top_h - base, 1.0);
     if (hf < 1.0) {
-      let run = c[CLOUD_SHADOW].xy;
+      let run = frame.clouds[CLOUD_SHADOW].xy;
       // The ray's own length through a height over the baked ray's.
       let slant = min(1.0 / max(to_light.y, 0.05), 20.0) / sqrt(1.0 + dot(run, run));
       let far = cloud_beer_past(layer, cloud_field_at(layer, ray, q, q_h).xz - run * (q_h - base), max(hf, 0.0)) * slant;
