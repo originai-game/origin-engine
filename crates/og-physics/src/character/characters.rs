@@ -286,7 +286,7 @@ pub(crate) fn characters(
             );
         }
         if grounded && was_grounded && !c.sliding && c.step_length > 0.0 {
-            let relative = moved.translation - ride;
+            let relative = moved.translation - moved.carried;
             let distance = (relative - c.ground_normal * relative.dot(c.ground_normal)).length();
             c.step_phase += distance / c.step_length;
             if c.step_phase >= 1.0 {

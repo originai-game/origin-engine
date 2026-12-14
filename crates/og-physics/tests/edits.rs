@@ -763,6 +763,19 @@ fn footfalls_measure_progress_relative_to_the_conveyor() {
     }
     assert_eq!(steps, 2);
     assert!((w.get::<CharacterController>(actor).unwrap().step_phase - 0.54 / 0.73).abs() < 1e-3);
+
+    // Stop walking and let the moving belt pin the actor against a wall.
+    spawn_static(
+        &mut w,
+        at(9., 1., 0.),
+        Collider::cuboid(Vec3::new(1., 2., 10.)),
+    );
+    let mut c = w.get::<CharacterController>(actor).unwrap();
+    c.movement = Vec3::ZERO;
+    w.insert(actor, c).unwrap();
+    run(&mut w, 60);
+    assert!((8.1..8.21).contains(&transform(&w, actor).position.x));
+    assert!((w.get::<CharacterController>(actor).unwrap().step_phase - c.step_phase).abs() < 1e-3);
 }
 
 /// One public controller path in both profiles: land, crouch under a roof,
