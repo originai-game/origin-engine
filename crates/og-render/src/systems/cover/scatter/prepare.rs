@@ -300,6 +300,7 @@ impl ScatterRenderer {
         let (sources, revisions) = scene.terrain_sources();
         let focal = crate::scatter_cull::lod_distance(view_proj, height);
         let mut gpu_budget = GPU_CHUNKS_PER_FRAME;
+        let mut placements = HashMap::new();
         self.shared.resize(scene.world.scatters.len(), None);
         self.stood.resize(scene.world.scatters.len(), None);
         // Each scatter's terrain draw and parameters: what places before it.
@@ -568,19 +569,26 @@ impl ScatterRenderer {
                     if !place.ready(device, terrain_layout) {
                         continue;
                     }
-                    // Crop the water raster and pack the kernel's job only if
-                    // the tiles are resident and the chunk needs placement.
-                    let Some(plan) = crate::cover_place::plan(&crate::cover_place::PlaceInput {
-                        model: turned,
-                        size: layout.size,
-                        ground: &ground,
-                        rules: &rules,
-                        own,
-                        area,
-                        clear: &clear,
-                        index_count,
-                    }) else {
-                        continue;
+                    // Same terrain draw, placing scatter and chunk this frame:
+                    // the mesh changes reach and bounds, not the roots. Keep
+                    // budgeting, caching and drawing each part independently.
+                    let placement = match placements.entry((k, slots[si], cx, cz)) {
+                        std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                        std::collections::hash_map::Entry::Vacant(e) => {
+                            let input = crate::cover_place::PlaceInput {
+                                model: turned,
+                                size: layout.size,
+                                ground: &ground,
+                                rules: &rules,
+                                own,
+                                area,
+                                clear: &clear,
+                            };
+                            let Some(plan) = crate::cover_place::plan(&input) else {
+                                continue;
+                            };
+                            *e.insert(place.push(k, plan))
+                        }
                     };
                     gpu_budget = gpu_budget.saturating_sub(1);
                     self.built += 1;
@@ -595,7 +603,14 @@ impl ScatterRenderer {
                     let slot = cull.alloc(device);
                     let buffer = cull.chunks(slot).clone();
                     let reads = (lo - margin, hi + margin);
-                    place.push(device, queue, k, plan, &buffer, slot.offset());
+                    place.part(
+                        device,
+                        queue,
+                        placement,
+                        self.placed_chunks.len(),
+                        index_count,
+                        (&buffer, slot.offset()),
+                    );
                     // Only the bilinear samples beneath these roots can set their
                     // height. Using the whole island's relief makes a flat coastal
                     // patch intersect every shadow cascade and mesh LOD band.
