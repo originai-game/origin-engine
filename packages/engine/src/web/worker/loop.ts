@@ -57,7 +57,10 @@ export class FrameLoop {
       // time since the last drawn one, so the fixed tick runs on.
       if (run.playing && probes.waiting > 0) engine.presentResume();
       if (run.playing && probes.waiting === 0) {
+        const trace = run.trace.active;
+        const start = trace?.now();
         const answered = engine.present(now);
+        trace?.frame("present", start!, answered, now);
         if (!answered.ok) {
           // The tick a system threw in, which a catch-up frame reaches past the last frame's.
           if (typeof answered.tick === "number") run.lastTick = answered.tick;

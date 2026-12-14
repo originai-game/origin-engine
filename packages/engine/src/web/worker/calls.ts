@@ -88,15 +88,21 @@ export function callsOf(run: Run): Calls {
         let previous = Infinity;
         let completed = device?.completed;
         let since = performance.now();
-        for (;;) {
-          check();
-          const left = remaining();
-          if (left <= 0) return;
-          if (left < previous || completed !== device?.completed) since = performance.now();
-          if (performance.now() - since >= GPU_STALL_MS) throw new Error(`WebGPU ${work} stalled during the scripted frame`);
-          previous = left;
-          completed = device?.completed;
-          await new Promise((resolve) => setTimeout(resolve, interval));
+        let finish: (() => void) | undefined;
+        try {
+          for (;;) {
+            check();
+            const left = remaining();
+            if (left <= 0) return;
+            if (previous === Infinity) finish = run.trace.active?.wait(work, left);
+            if (left < previous || completed !== device?.completed) since = performance.now();
+            if (performance.now() - since >= GPU_STALL_MS) throw new Error(`WebGPU ${work} stalled during the scripted frame`);
+            previous = left;
+            completed = device?.completed;
+            await new Promise((resolve) => setTimeout(resolve, interval));
+          }
+        } finally {
+          finish?.();
         }
       };
       const settled = () => wait(() => compiling(run.glue), 16, "pipeline compilation");
@@ -104,7 +110,11 @@ export function callsOf(run: Run): Calls {
         for (let i = 0; i < PREPARE_FRAMES; i++) {
           await settled();
           check();
-          run.relay(run.withFrameKind("prepare", () => e.frame(0)));
+          const trace = run.trace.active;
+          const start = trace?.now();
+          const prepared = run.withFrameKind("prepare", () => e.frame(0));
+          trace?.frame("prepare", start!, prepared);
+          run.relay(prepared);
           if (run.glue!.og_web_frame_skipped() === 0 && compiling(run.glue) === 0) break;
         }
       }
@@ -114,7 +124,10 @@ export function callsOf(run: Run): Calls {
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).
+      const trace = run.trace.active;
+      const start = trace?.now();
       const answered = run.withFrameKind("scripted", () => e.frame(Number(ms)));
+      trace?.frame("scripted", start!, answered);
       run.relay(answered);
       pumpRoom(e);
       pumpShared(e);

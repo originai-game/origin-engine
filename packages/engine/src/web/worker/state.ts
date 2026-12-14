@@ -143,15 +143,47 @@ export class PageRelay {
   }
 }
 
+// The engine owns lanes 1–6 and 16 onward. A wait yields the Worker, so
+// record it as an async interval, never CPU work or GPU timestamp time.
+class WorkerTrace extends Trace {
+  #next = 0;
+
+  constructor() {
+    super({ producer: "og web trace", process: "og web" });
+    this.events.push({ name: "thread_name", ph: "M", pid: 1, tid: 7, args: { name: "web worker" } });
+  }
+
+  now(): number {
+    return Math.round((unixMs() - this.origin) * 1000);
+  }
+
+  frame(name: string, start: number, answer: ReturnType<Engine["frame"]>, scheduled?: number): void {
+    const { tick, stepMs, renderMs, rendered } = answer;
+    const delayMs = scheduled === undefined ? undefined : (this.origin - performance.timeOrigin) + start / 1000 - scheduled;
+    this.events.push({ name, cat: "worker", ph: "X", pid: 1, tid: 7, ts: start, dur: this.now() - start,
+      args: { tick, stepMs, renderMs, rendered, delayMs } });
+  }
+
+  wait(work: string, pending: number): () => void {
+    const event = { name: `wait: ${work}`, cat: "worker", pid: 1, tid: 7, id: ++this.#next };
+    this.events.push({ ...event, ph: "b", ts: this.now(), args: { pending } });
+    return () => this.events.push({ ...event, ph: "e", ts: this.now() });
+  }
+}
+
 /** The run's trace while one is recorded (src/trace.ts): taken after every frame, so the engine holds a frame's spans at most. */
 export class EngineTrace {
-  #trace: Trace | null = null;
+  #trace: WorkerTrace | null = null;
+
+  get active(): WorkerTrace | null {
+    return this.#trace;
+  }
 
   /** Starts a trace of `engine` (keeping one already recorded) or ends it; false when the module cannot trace. */
   turn(engine: Engine | null, on: boolean): boolean {
     const abi = boundHost()?.abi;
     if (!engine || !abi) return false;
-    if (on && !this.#trace) this.#trace = new Trace({ producer: "og web trace", process: "og web" });
+    if (on && !this.#trace) this.#trace = new WorkerTrace();
     if (!on) this.#trace = null;
     abi.og_engine_trace(engine.id, on);
     return true;
@@ -161,7 +193,9 @@ export class EngineTrace {
   take(engine: Engine | null, last = false): void {
     const abi = boundHost()?.abi;
     if (!this.#trace || !engine || !abi) return;
-    this.#trace.append(decodeWire(abi.og_engine_trace_take(engine.id, last)), unixMs());
+    const bytes = abi.og_engine_trace_take(engine.id, last);
+    const hostNow = unixMs();
+    this.#trace.append(decodeWire(bytes), hostNow);
   }
 
   /** The document so far with `extra` beside its events; null when none is recorded. */
