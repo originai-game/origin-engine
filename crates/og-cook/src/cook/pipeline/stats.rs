@@ -188,6 +188,30 @@ fn kind_name(k: u32) -> &'static str {
     }
 }
 
+/// Count distinct LOD 0 positions within each primitive. A shared point can
+/// have many texture coordinates without needing a hard shading edge.
+fn shading_stats(model: &crate::runtime::CookedModel) -> Value {
+    let (mut positions, mut uv_splits, mut normal_splits, mut both) = (0usize, 0, 0, 0);
+    for p in &model.primitives {
+        let mut points = std::collections::HashMap::new();
+        let lod = p.lods[0];
+        for &i in &p.indices[lod.first..lod.first + lod.count] {
+            let v = &p.vertices[i as usize];
+            let key = v.position.map(|x| (x + 0.0).to_bits());
+            let (first, uv, normal) = points.entry(key).or_insert((v, false, false));
+            *uv |= first.uv != v.uv;
+            *normal |= first.normal != v.normal;
+        }
+        positions += points.len();
+        for (_, uv, normal) in points.into_values() {
+            uv_splits += usize::from(uv);
+            normal_splits += usize::from(normal);
+            both += usize::from(uv && normal);
+        }
+    }
+    json!({"positions": positions, "uvSplits": uv_splits, "normalSplits": normal_splits, "normalSplitsAtUvSeams": both})
+}
+
 /// What one source asset's outputs hold, read from `cooked/`.
 fn asset_stats(bundle: &Bundle, outputs: &[(String, String, u64)]) -> Value {
     let mut model = Value::Null;
@@ -253,6 +277,7 @@ fn asset_stats(bundle: &Bundle, outputs: &[(String, String, u64)]) -> Value {
                     "vertices": m.primitives.iter().map(|p| p.vertices.len() as u64).sum::<u64>(),
                     "lods": per_lod,
                     "lodErrors": lod_errors,
+                    "lod0Shading": shading_stats(&m),
                     "meshes": m.meshes.len(),
                     "primitives": m.primitives.len(),
                     "materials": m.materials.len(),

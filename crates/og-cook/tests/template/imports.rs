@@ -1,6 +1,67 @@
 use super::*;
 
 #[test]
+fn smoothing_a_uv_seam_recooks_shading_without_welding_the_charts() {
+    let root = crate::temp::TempDir::new("smooth-seam");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // A fold at a UV cut, with twice the area facing +Y as +X.
+    let positions = [
+        [0f32, 0., 0.],
+        [0., 0., 1.],
+        [2., 0., 0.],
+        [0., 0., 0.],
+        [0., 1., 0.],
+        [0., 0., 1.],
+    ];
+    let uv = [
+        [0f32, 0.],
+        [0., 0.5],
+        [0.5, 0.],
+        [0.5, 0.5],
+        [0.5, 1.],
+        [1., 0.5],
+    ];
+    let mut bytes = bytemuck::cast_slice::<_, u8>(&positions).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&uv));
+    std::fs::write(root.join("assets/fold.bin"), bytes).unwrap();
+    std::fs::write(root.join("assets/fold.gltf"), serde_json::json!({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1}}]}],
+        "buffers":[{"uri":"fold.bin","byteLength":120}],
+        "bufferViews":[{"buffer":0,"byteLength":72},{"buffer":0,"byteOffset":72,"byteLength":48}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3","min":[0,0,0],"max":[2,1,1]},
+                     {"bufferView":1,"componentType":5126,"count":6,"type":"VEC2"}]
+    }).to_string()).unwrap();
+    for smooth in [false, true, false] {
+        std::fs::write(root.join("content/fold.ts"), format!("import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/fold.gltf',smoothNormals:{smooth},lods:[1]}});")).unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let cooked = root.join("cooked");
+        let stats = og_cook::cook::stats::cook_report_json(&report, &cooked, &Default::default());
+        let model = &stats["assets"][0]["model"];
+        assert_eq!(model["triangles"], 2);
+        assert_eq!(model["lod0Shading"]["uvSplits"], 2);
+        assert_eq!(
+            model["lod0Shading"]["normalSplitsAtUvSeams"],
+            if smooth { 0 } else { 2 }
+        );
+        if smooth {
+            let mesh = Bundle::open(&cooked)
+                .unwrap()
+                .load_model("base/fold")
+                .unwrap();
+            for v in &mesh.primitives[0].vertices {
+                if v.position == [0.; 3] {
+                    assert!((v.normal[1] - 2. / 5f32.sqrt()).abs() < 0.001);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn thin_faces_survive_position_quantization_and_welding() {
     let root = crate::temp::TempDir::new("thin-faces");
     crate::init_project(&root);

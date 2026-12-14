@@ -59,7 +59,7 @@
 //!    neighbouring faces grown into a facet while each is within the angle
 //!    of the facet's area-weighted normal, which every face of it takes,
 //!    as the bake gives every face of it the facet's mean colour), smooth (area-weighted over the
-//!    corners that share a position and a uv, so uv seams stay), or angle
+//!    corners that share position and deformation across UV seams), or angle
 //!    (over the faces at a position within `normalAngle`).
 //!
 //! With `ArtLine.width` the model blob gains an `outline` section, the
@@ -376,13 +376,18 @@ impl Conform {
             return atlas;
         }
         format!(
-            "conform-mesh faces {} {} silhouette {} shape-error flat {} shaded {} normals {:?} smooth-by-position facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
+            "conform-mesh faces {} {} silhouette {} shape-error flat {} shaded {} normals {:?} smooth-by-position{} facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
             self.prop_faces,
             self.character_faces,
             self.silhouette,
             geometry::SHAPE_ERROR,
             geometry::SHAPE_ERROR_SMOOTH,
             self.normals,
+            if self.normals == Normals::Smooth {
+                "-and-deformation"
+            } else {
+                ""
+            },
             self.facet_angle,
             self.bevel,
             self.voxel,

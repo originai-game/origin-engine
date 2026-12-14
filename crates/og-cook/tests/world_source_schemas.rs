@@ -12,7 +12,7 @@ fn import_author_contracts() {
             "mirrors":[{"clip":"walk","name":"left"}],"compress":true,"tolerance":0.001,
             "clips":[{"name":"blink","channels":[{"node":"lid","path":"visibility","interpolation":"step",
                 "keys":[{"time":0,"values":[1]},{"time":0.2,"values":[0]}]}]}]});
-    let model = json!({"kind":"model","source":"assets/person.glb","relaxSkin":true,
+    let model = json!({"kind":"model","source":"assets/person.glb","relaxSkin":true,"smoothNormals":true,
         "lods":[1,0.6,0.2],"lodError":0.04,"raycast":true,"collider":"vhacd",
         "impostor":true,"impostorGrid":8,"impostorSize":128,"impostorBelow":false,"streamTextures":true,
         "process":{"unwrap":{"resolution":512}},"front":"-z","up":"+y","conform":"character",
@@ -33,7 +33,9 @@ fn import_author_contracts() {
         panic!()
     };
     assert!(!defaults.options.relax_skin.unwrap_or(false));
+    assert!(!defaults.options.smooth_normals.unwrap_or(false));
     for (path, bad) in [
+        ("/smoothNormals", json!(1)),
         ("/relaxSkin", json!(1)),
         ("/lods", json!([1, 0])),
         ("/lods", json!([1, 1.01])),

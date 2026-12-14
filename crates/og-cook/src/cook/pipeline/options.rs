@@ -13,6 +13,8 @@ pub struct MeshOptions {
     pub overdraw_threshold: f32,
     /// Generate MikkTSpace tangents for normal-mapped primitives that lack them.
     pub tangents: bool,
+    /// Rebuild shading across UV seams before look conformance.
+    pub smooth_normals: bool,
     /// Each level's fraction of the full mesh's triangles, the first 1: a
     /// model's import settings (`model { lods 1 0.5 0.25 }`). `None`: the
     /// levels `lod_levels` and `lod_ratio` give (1, 0.5, 0.25 by default).
@@ -62,6 +64,7 @@ impl Default for MeshOptions {
             lod_max_error: 0.05,
             overdraw_threshold: 1.05,
             tangents: true,
+            smooth_normals: false,
             lods: None,
             raycast: true,
             clusters: true,
@@ -82,6 +85,7 @@ impl MeshOptions {
         use crate::cook::source_schemas::world::import::{Collider, ColliderMethod};
         let mut o = self.clone();
         let Some(d) = input else { return Ok(o) };
+        o.smooth_normals = d.smooth_normals.unwrap_or(o.smooth_normals);
         if let Some(lods) = &d.lods {
             if lods.first() != Some(&1.0)
                 || lods.len() > 8
@@ -170,6 +174,9 @@ impl MeshOptions {
         // kept every model as cooked, without one.
         if !self.raycast {
             d.push_str(" raycast off");
+        }
+        if self.smooth_normals {
+            d.push_str(" smooth normals across UV seams");
         }
         if let Some(lods) = &self.lods {
             d.push_str(&format!(" fractions {lods:?}"));

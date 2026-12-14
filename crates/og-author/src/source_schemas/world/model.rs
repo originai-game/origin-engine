@@ -63,6 +63,8 @@ input!(ModelOptions {
     impostor_below: Option<bool>,
     stream_textures: Option<bool>,
     animation: Option<super::import::animation::Animation>,
+    /// Rebuild area-weighted normals across UV seams within each primitive and LOD before applying the look. Use for faceted organic surfaces, not deliberate hard edges or maps baked to custom normals. Keeps UVs, skin weights and triangle counts.
+    smooth_normals: Option<bool>,
     /// Opt-in probe-region skin relaxation (12 passes); absent means off.
     relax_skin: Option<bool>,
 });

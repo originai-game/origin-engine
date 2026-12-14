@@ -658,39 +658,45 @@ fn drop_degenerate(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>,
     *idx = (0..v.len() as u32).collect();
 }
 
+/// UV charts may split a continuous surface, but coincident points that
+/// deform independently must not shade each other as they move apart.
+pub(in crate::cook) fn smooth_normals(v: &mut [FVertex], idx: &[u32]) {
+    let key = |x: &FVertex| (pkey(x.p), x.key);
+    let mut sum = BTreeMap::new();
+    for tri in idx.as_chunks::<3>().0 {
+        let area = cross(v, tri);
+        for &i in tri {
+            *sum.entry(key(&v[i as usize])).or_insert(Vec3::ZERO) += area;
+        }
+    }
+    for &i in idx {
+        let x = &mut v[i as usize];
+        x.n = sum[&key(x)].normalize_or(Vec3::Y).to_array();
+    }
+}
+
 /// Sets every corner's normal as the contract shades: corners unwelded
 /// (faces too thin to have a normal dropped), the cook welds what came out
 /// the same.
 fn shade(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>, normals: Normals) {
     unweld(v, idx, src);
     drop_degenerate(v, idx, src, normals == Normals::Flat);
-    let tris = v.len() / 3;
-    let face: Vec<Vec3> = (0..tris)
-        .map(|f| cross(v, &idx[f * 3..f * 3 + 3]))
-        .collect();
     let set = |v: &mut [FVertex], i: usize, n: Vec3| {
         v[i].n = n.normalize_or(Vec3::Y).to_array();
     };
     match normals {
         Normals::Any => {}
         Normals::Flat => {
-            for i in 0..v.len() {
-                set(v, i, face[i / 3]);
+            for tri in idx.as_chunks::<3>().0 {
+                let n = cross(v, tri);
+                for &i in tri {
+                    set(v, i as usize, n);
+                }
             }
         }
-        Normals::Smooth => {
-            // Smooth across UV chart seams by position so xatlas UV islands
-            // never introduce hard lighting creases across continuous curves.
-            let mut sum: BTreeMap<[u32; 3], Vec3> = BTreeMap::new();
-            for i in 0..v.len() {
-                *sum.entry(pkey(v[i].p)).or_insert(Vec3::ZERO) += face[i / 3];
-            }
-            for i in 0..v.len() {
-                let n = sum[&pkey(v[i].p)];
-                set(v, i, n);
-            }
-        }
+        Normals::Smooth => smooth_normals(v, idx),
         Normals::Angle(deg) => {
+            let face: Vec<_> = idx.as_chunks::<3>().0.iter().map(|t| cross(v, t)).collect();
             let cos = deg.to_radians().cos();
             let mut faces_at: BTreeMap<[u32; 3], Vec<usize>> = BTreeMap::new();
             for (i, x) in v.iter().enumerate() {
@@ -1365,6 +1371,11 @@ mod tests {
             n0.dot(n3) > 0.999,
             "smooth shading must cross UV seams: got {n0:?} vs {n3:?}"
         );
+        v[3].key = [1, 0];
+        smooth_normals(&mut v, &idx);
+        assert_eq!(v[0].n, Vec3::Y.to_array());
+        assert_eq!(v[3].n, Vec3::X.to_array());
+        assert_eq!(v[1].n, v[5].n);
     }
 
     #[test]
