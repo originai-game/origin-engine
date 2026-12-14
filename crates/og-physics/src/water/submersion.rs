@@ -73,10 +73,10 @@ pub(crate) fn step<'a>(
             };
             let below = f.centre.y < level;
             seen.insert(f.entity, below);
-            if was
+            let crossed = was
                 .and_then(|m| m.get(&f.entity))
-                .is_some_and(|b| *b != below)
-            {
+                .is_some_and(|b| *b != below);
+            if crossed {
                 wet.crossings.push((
                     w.entity,
                     Crossing {
@@ -86,13 +86,17 @@ pub(crate) fn step<'a>(
                     },
                 ));
             }
-            if !f.hull && f.min.y < level && f.max.y > level {
+            // A small, fast body can cross entirely between two samples.
+            // Its centre crossing still stirs the water, at half immersion,
+            // even though neither box (nor a buoyancy hull) straddles it.
+            let swept = crossed && below && f.max.y <= level && f.velocity.y < 0.0;
+            if swept || (!f.hull && f.min.y < level && f.max.y > level) {
                 let centre = Vec2::new(w.position.x, w.position.z);
                 cuts.push(WaterCut::boxed(
                     f.entity,
                     Vec2::new(f.min.x, f.min.z) - centre,
                     Vec2::new(f.max.x, f.max.z) - centre,
-                    level - f.min.y,
+                    if swept { f.centre.y } else { level } - f.min.y,
                     f.velocity.y,
                 ));
             }

@@ -113,6 +113,44 @@ fn swimmer(w: &mut World, x: f32, y: f32, b: Option<Buoyancy>) -> Entity {
 }
 
 #[test]
+fn a_fast_drop_crossing_between_ticks_leaves_one_splash_and_one_cut() {
+    let (mut w, p) = world(13);
+    p.set_waters(vec![lake()]);
+    let drop = w
+        .spawn((
+            at(0.0, 0.25, 0.0),
+            RigidBody::dynamic(),
+            Collider::sphere(0.04),
+            Velocity {
+                linear: Vec3::NEG_Y * 30.0,
+                angular: Vec3::ZERO,
+            },
+        ))
+        .unwrap();
+    let mut splashes = 0;
+    for _ in 0..6 {
+        run(&mut w, 1);
+        splashes += w
+            .pending_events::<Splash>()
+            .unwrap()
+            .iter()
+            .filter(|s| s.entity == drop.to_bits())
+            .count();
+    }
+    assert_eq!(splashes, 1);
+    let wakes = p.water_wakes(Entity::from_bits(lake().entity)).unwrap();
+    assert_eq!(
+        wakes
+            .ticks
+            .iter()
+            .flat_map(|(_, cuts)| cuts)
+            .filter(|c| c.entity == drop.to_bits())
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
     let build = || {
         let (mut w, p) = world(11);
@@ -295,21 +333,21 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
             Collider::sphere(0.3),
         ))
         .unwrap();
-    let mut splashed_lake = false;
-    let mut splashed_river = false;
+    let mut splashed_lake = 0;
+    let mut splashed_river = 0;
     for _ in 0..40 {
         run(&mut mw, 1);
         for s in mw.pending_events::<Splash>().unwrap() {
             if s.water == terrain_water_entity && s.entity == drop_lake.to_bits() {
-                splashed_lake = true;
+                splashed_lake += 1;
             }
             if s.water == terrain_water_entity && s.entity == drop_river.to_bits() {
-                splashed_river = true;
+                splashed_river += 1;
             }
         }
     }
-    assert!(splashed_lake, "lake sub-body lost its Splash event");
-    assert!(splashed_river, "river sub-body lost its Splash event");
+    assert_eq!(splashed_lake, 1);
+    assert_eq!(splashed_river, 1);
 
     // A seabed attached to a planar sea clamps dry land out of the volume and
     // honors deep seabed depths.
