@@ -42,9 +42,14 @@ struct Frame {
     dome: Option<DVec3>,
 }
 
-/// Every leaf and flower of `sk` at full detail into `out`; answers each
-/// leaf's and flower's span.
-pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> FoliageSpans {
+/// Both levels use the same turns, colours and wind attachments.
+pub(super) fn grow_leaves(
+    out: &mut PlantMesh,
+    p: &Plant,
+    sk: &Skeleton,
+    coarse: bool,
+) -> FoliageSpans {
+    let blade = if coarse { silhouette } else { blade };
     let rng = Rng::new(p.seed);
     let mut colour = rng.fork("plant colour");
     let mut rolling = rng.fork("plant leaf roll");
@@ -229,6 +234,50 @@ type Outline = ([(f64, f64, f32); 2], f64);
 const LEAF: Outline = ([(0.3, 0.92, 0.95), (0.68, 0.74, 1.05)], 1.0);
 /// A petal: widest near its end, which is blunt.
 const PETAL: Outline = ([(0.45, 0.62, 0.95), (0.84, 1.0, 1.03)], 1.0);
+
+/// Fit a kite to a pointed leaf and a fan to a blunt petal. Integrating
+/// the two linear edge segments gives the width for equal face-on area.
+fn silhouette(
+    out: &mut PlantMesh,
+    f: &Frame,
+    length: f64,
+    width: f64,
+    ([(a, x, _), (b, y, _)], tip): Outline,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let w = 0.5 * width * (x * b + y * (tip - a)) / tip;
+    let pointed = x > y;
+    let along = if pointed { (a + b) * 0.5 } else { tip };
+    let side = |s: f64| {
+        (
+            DVec3::new(s * w, along * length, 0.),
+            DVec3::Z,
+            [(0.5 + 0.5 * s) as f32, (1. - along) as f32],
+            1.,
+        )
+    };
+    let vertices = [
+        (DVec3::ZERO, DVec3::Z, [0.5, 1.], 0.7),
+        side(-1.),
+        side(1.),
+        (
+            DVec3::new(0., tip * length, -0.12 * width),
+            DVec3::Z,
+            [0.5, 0.],
+            1.12,
+        ),
+    ];
+    let indices = [0, 2, 1, 1, 2, 3];
+    piece(
+        out,
+        f,
+        &vertices[..if pointed { 4 } else { 3 }],
+        &indices[..if pointed { 6 } else { 3 }],
+        color,
+        wind,
+    );
+}
 
 /// A leaf or petal cupped along its midrib, darker at its stem: six
 /// vertices, four triangles.

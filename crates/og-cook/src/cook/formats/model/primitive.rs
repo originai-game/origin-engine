@@ -1159,8 +1159,44 @@ pub(crate) fn cook_primitive(
         } else {
             opts.fractions()
         };
-        for fraction in fractions.into_iter().skip(1) {
-            let target = ((lod0.len() as f64 * fraction as f64) as usize) / 3 * 3;
+        // A ratio alone leaves arbitrarily dense geometry at infinity. At
+        // the allowed error, one pixel spans `pitch` model units. A closed
+        // convex surface projects to a quarter of its area on average;
+        // folds only make this estimate more conservative. Keep authored
+        // targets, then offer a final level if it saves another octave.
+        // Selection still uses measured error, never the budget estimate.
+        let mut targets: Vec<_> = fractions
+            .iter()
+            .skip(1)
+            .map(|&f| (lod0.len() as f64 * f as f64) as usize / 3 * 3)
+            .collect();
+        let pitch = scale.max_element() * opts.lod_max_error / og_render_data::lod::LOD_PIXEL_ERROR;
+        if let Some(&last) = targets.last()
+            && targets.len() + 1 < og_render_data::lod::MAX_LOD_LEVELS
+            && pitch > 0.
+            && pitch.is_finite()
+            && foliage.is_none()
+            && opts.impostor.is_none()
+            && !coarsest
+            && prim.material().alpha_mode() == gltf::material::AlphaMode::Opaque
+            && q.iter().all(|v| v.key == [0; 2])
+        {
+            let area: f64 = lod0
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| {
+                    let [a, b, c] = t.map(|i| Vec3::from(pos[i as usize]).as_dvec3());
+                    (b - a).cross(c - a).length() / 8.
+                })
+                .sum();
+            let pixels = (area / f64::from(pitch).powi(2)).ceil() as usize;
+            if pixels > 0 && pixels <= last / 6 {
+                targets.push(pixels * 3);
+            }
+        }
+        for (k, target) in targets.into_iter().enumerate() {
+            let footprint = k + 1 == fractions.len();
             if target < 3 {
                 break;
             }
@@ -1244,8 +1280,33 @@ pub(crate) fn cook_primitive(
                     foliage_locked.as_deref().unwrap_or(&[]),
                     if flat { 0.0 } else { 0.5 },
                 );
-                if reduced.len() >= 3 && reduced.len() <= target {
+                // Scanned surfaces can have disconnected charts even after
+                // exact position welding. Cluster within the pixel grid and
+                // transfer the original surface, never the cluster UVs.
+                let reduced = if footprint && reduced.len() > target {
+                    let grid =
+                        meshopt::simplify_sloppy(&lod0, &adapter, target, opts.lod_max_error, None);
+                    if grid.len() < 3 {
+                        break;
+                    }
+                    meshopt::simplify(
+                        &grid,
+                        &adapter,
+                        target,
+                        opts.lod_max_error,
+                        meshopt::SimplifyOptions::Permissive,
+                        None,
+                    )
+                } else {
+                    reduced
+                };
+                if reduced.len() >= 3
+                    && (reduced.len() <= target || footprint && reduced.len() <= previous / 2)
+                {
                     let measured = level_error(&pos, &lod0, &reduced);
+                    if footprint && measured > scale.max_element() * opts.lod_max_error {
+                        break;
+                    }
                     let baked = super::lod_bake::bake(
                         src,
                         prim,

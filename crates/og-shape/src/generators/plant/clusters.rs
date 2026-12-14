@@ -148,15 +148,21 @@ pub(super) fn cards(
         }
         near_groups.extend(chunks.into_iter().zip(chunk_flowers));
     }
-    // Far: every leaf and flower of the limbs leaving one parent.
+    // Far: siblings on one swaying bough. A frond leaving the trunk
+    // has its own pivot and must not rotate with another frond.
+    let bough = |i: usize| {
+        sk.limbs[i]
+            .parent
+            .map_or(i, |(p, _)| if sk.limbs[p].level == 0 { i } else { p })
+    };
     let mut by_parent: std::collections::BTreeMap<usize, (Vec<usize>, Vec<usize>)> =
         Default::default();
     for (i, l) in sk.leaves.iter().enumerate() {
-        let parent = sk.limbs[l.limb].parent.map_or(l.limb, |(p, _)| p);
+        let parent = bough(l.limb);
         by_parent.entry(parent).or_default().0.push(i);
     }
     for (i, f) in sk.flowers.iter().enumerate() {
-        let parent = sk.limbs[f.limb].parent.map_or(f.limb, |(p, _)| p);
+        let parent = bough(f.limb);
         if let Some(entry) = by_parent.get_mut(&parent) {
             entry.1.push(i);
         }

@@ -132,7 +132,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     };
     let stride = (1.0 / detail).round().max(1.0) as usize;
     let mut grown = PlantMesh::default();
-    let spans = leaves::grow_leaves(&mut grown, p, &sk);
+    let spans = leaves::grow_leaves(&mut grown, p, &sk, false);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let mut full = match p.canopy {
         Canopy::Leaves => levels::wood_of(&sk, |_| true, stride, detail),
@@ -197,6 +197,27 @@ fn wind_of(sway: Sway, anchor: DVec3, flutter: f32) -> [f32; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_cover_keeps_its_blossoms_and_independent_wind_joints_at_distance() {
+        for kind in [Kind::Daisy, Kind::Tulip, Kind::Fern] {
+            let (p, _) = kind.plant();
+            let grown = plant(&p, 1.).unwrap();
+            let far = grown.levels.last().unwrap();
+            let full = &grown.full;
+            assert_eq!(far.flower_count, full.flower_count);
+            assert_eq!(far.leaf_count, full.leaf_count);
+            let joints = |m: &PlantMesh| {
+                m.leaf_wind
+                    .iter()
+                    .map(|w| [w[0], w[1], w[2], w[3]].map(f32::to_bits))
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(joints(far), joints(full));
+            assert!(far.leaves.triangle_count() < full.leaves.triangle_count());
+            assert!(far.wood.triangle_count() <= grown.levels[0].wood.triangle_count());
+        }
+    }
 
     #[test]
     fn slight_competition_preserves_seeded_branch_directions() {

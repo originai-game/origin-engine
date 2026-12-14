@@ -11,7 +11,7 @@
 
 use super::PlantMesh;
 use super::clusters::cards;
-use super::desc::{Canopy, Plant};
+use super::desc::{Canopy, LeafShape, Plant};
 use super::grow::Skeleton;
 use super::leaves::FoliageSpans;
 use super::masses::masses;
@@ -70,7 +70,9 @@ pub(super) fn chain(
                 let mut near = wood_of(sk, |l| l < twigs, 2, 0.5);
                 near.take_leaves(c.near);
                 near.error = (0.32 * leaf).clamp(0.022, 0.072);
-                let far_limbs = deepest.saturating_sub(1).max(1);
+                // Each terminal frond is already in the cards. Do not
+                // bring its entire woody skeleton back at the far level.
+                let far_limbs = deepest.saturating_sub(1);
                 let mut far = wood_of(sk, |l| l <= far_limbs, 4, 0.25);
                 far.take_leaves(c.far);
                 far.error = (0.75 * leaf).clamp(0.045, 0.13);
@@ -79,6 +81,19 @@ pub(super) fn chain(
                     rgba: c.atlas,
                     own: c.own,
                 });
+            } else if deepest == 0
+                && !spans.flowers.is_empty()
+                && p.flower_mesh.is_none()
+                && p.leaf_mesh.is_none()
+                && p.leaves.is_none_or(|l| l.shape == LeafShape::Blade)
+            {
+                let mut spray = wood_of(sk, |_| true, 4, 0.25);
+                super::leaves::grow_leaves(&mut spray, p, sk, true);
+                spray.error = p
+                    .leaves
+                    .map_or(0., |l| l.size * l.width)
+                    .max(p.flowers.map_or(0., |f| f.size * f.width));
+                levels.push(spray);
             } else {
                 let mut bare = wood_of(sk, |_| true, 2, 0.5);
                 bare.error = sk.limbs.iter().map(|l| l.base_radius).fold(0.0, f64::max) * 0.1;
