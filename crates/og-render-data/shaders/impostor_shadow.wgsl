@@ -34,10 +34,9 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   let local = shadow_pass.light.w > 0.0;
   let toward = select(scatter.impostor_light.xyz, shadow_pass.light.xyz, local);
   let card = imp_card(model, vertex, toward, !local);
-  let centre = mul_point(model, vec4<f32>(scatter.impostor.xyz, 1.0)).xyz;
   var o: ImpostorShadowOut;
   let fade = imp_hidden(i);
-  o.fade_extent = vec2<f32>(fade, card.extent);
+  o.fade_extent = vec2<f32>(fade, scatter.impostor.w);
   let world = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, foliage_wind_unpack(shadow_pass.foliage_wind), false, imp_lean(i)).offset, 0.0);
   o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, world), size > 0.0 && abs(fade) < 1.0);
   o.world = world.xyz;
@@ -48,15 +47,12 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   o.frames = card.frames;
   o.weights = card.weights;
   // The card's own view of the light (imp_view), in the world.
-  let m3 = mat3x3<f32>(normalize(model[0].xyz), normalize(model[1].xyz), normalize(model[2].xyz));
-  let to_light = normalize(select(toward, toward - centre, local) + vec3<f32>(0.0, 1e-9, 0.0));
-  let seen = transpose(m3) * to_light;
-  o.toward = to_light + m3 * (imp_view(seen) - seen);
+  o.toward = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz) * card.view;
   o.root_pos = i.m3.xyz;
   o.pd = card.pd;
   o.vd = card.vd;
-  o.local_pos = transpose(m3) * (card.world.xyz - centre);
-  o.local_toward = transpose(m3) * o.toward;
+  o.local_pos = card.local - scatter.impostor.xyz;
+  o.local_toward = card.view;
   return o;
 }
 

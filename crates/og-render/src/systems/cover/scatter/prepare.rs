@@ -80,12 +80,11 @@ impl ScatterRenderer {
             .light
             .direction_to_light
             .normalize_or(Vec3::Y);
-        for (k, ((imp, sway, top, foliage), members)) in groups.iter().enumerate() {
+        for (k, ((imp, sway, top, foliage, cast), members)) in groups.iter().enumerate() {
             let (sway, top) = (f32::from_bits(*sway), f32::from_bits(*top));
             let first = transforms.len() as u32;
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
             let mut grow = 0.0f32;
-            let mut cast = false;
             for &i in members {
                 let d = &scene.objects.impostors[i];
                 let c = d.transform.transform_point3(imp.center);
@@ -99,7 +98,6 @@ impl ScatterRenderer {
                 hi = hi.max(c);
                 // Its sphere, and how far the wind moves its top at most.
                 grow = grow.max((imp.radius + lean_cap * sway * top) * s);
-                cast |= d.cast_shadows;
                 // Its share drawn rides in its look's flash word, as an
                 // instance's (instance.wgsl `look_hidden`).
                 let fx = crate::InstanceFx {
@@ -132,7 +130,7 @@ impl ScatterRenderer {
             );
             out.push(ImpostorBatch {
                 material: imp.material.index(),
-                cast_shadows: cast,
+                cast_shadows: *cast,
                 offset: (slot as u64 * SLOT) as u32,
                 first,
                 count: members.len() as u32,
@@ -204,6 +202,7 @@ impl ScatterRenderer {
                 if swaying { d.sway.to_bits() } else { 0 },
                 if swaying { d.top.to_bits() } else { 0 },
                 d.foliage,
+                d.cast_shadows,
             );
             match groups.iter_mut().find(|g| g.0 == key) {
                 Some(g) => g.1.push(i),

@@ -769,13 +769,14 @@ pub(crate) struct ScatterBatch {
 /// scatter_cull.wgsl write the same count into their cards' draws).
 pub(crate) const IMPOSTOR_CARD_VERTICES: u32 = 6 * crate::impostor::CARD_ROWS as u32;
 
-/// What one batch of model impostors shares: the atlas, and the bits of
-/// their sway and top ([`crate::ImpostorDraw`]; 0 and 0: still).
+/// A model batch shares its atlas, sway and top bits (0 and 0: still),
+/// foliage and shadow policy.
 pub(crate) type ImpostorKey = (
     crate::Impostor,
     u32,
     u32,
     Option<(crate::MeshHandle, crate::MaterialHandle)>,
+    bool,
 );
 
 /// The model impostors of one atlas and sway drawn this frame

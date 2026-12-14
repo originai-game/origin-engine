@@ -77,6 +77,8 @@ fn imp_right(d: vec3<f32>) -> vec3<f32> {
 
 struct ImpCard {
   world: vec4<f32>,
+  normal_matrix: mat3x3<f32>,
+  view: vec3<f32>,
   // The card's vertex in the model's space (its sway's `local`).
   local: vec3<f32>,
   // Each frame's image of the card's vertex ([-1, 1]², y up): where the
@@ -137,6 +139,12 @@ fn imp_frame_par(v: vec3<f32>, f: u32) -> vec2<f32> {
   return imp_frame_uv(v, f) / max(dot(v, imp_frame_dir(f)), 0.2);
 }
 
+// Its transpose takes world rays and offsets back into the baked model.
+fn imp_inverse_transpose(m: mat3x3<f32>) -> mat3x3<f32> {
+  let a = cross(m[1], m[2]);
+  return mat3x3<f32>(a, cross(m[2], m[0]), cross(m[0], m[1])) * (1.0 / dot(m[0], a));
+}
+
 // The card's strips up its height (scatter.rs IMPOSTOR_CARD_VERTICES: six
 // vertices each). The wind leans a model by its height squared
 // (foliage_offset); one quad's two heights drew that as a straight line, so
@@ -162,12 +170,14 @@ fn imp_card(model: mat4x4<f32>, vertex: u32, toward: vec3<f32>, is_dir: bool) ->
   let radius = scatter.impostor.w;
   let centre = mul_point(model, vec4<f32>(c, 1.0)).xyz;
   let to_eye = select(toward - centre, toward, is_dir);
-  // The eye's direction in the model's space (its scale divides out).
-  let v = imp_view(normalize(transpose(m3) * to_eye));
+  let normals = imp_inverse_transpose(m3);
+  let v = imp_view(normalize(transpose(normals) * to_eye));
   let r = imp_right(v);
   let u = cross(v, r);
   let p = (r * q.x + u * q.y) * radius;
   var o: ImpCard;
+  o.normal_matrix = normals;
+  o.view = v;
   o.world = mul_point(model, vec4<f32>(c + p, 1.0));
   o.local = c + p;
   // The three frames around v (impostor.rs `blend_frames`).
@@ -203,7 +213,8 @@ fn imp_atlas_at(f: u32, uv: vec2<f32>, level: f32) -> vec2<f32> {
   // upper one's.
   let cells = vec2<f32>(f32(select(g, 2u * g, imp_below())), f32(g));
   let size = vec2<f32>(textureDimensions(base_color_tex, 0));
-  let half = min(0.5 * exp2(max(level, 0.0)) * cells / size, vec2<f32>(0.45));
+  // Trilinear filtering also reads the coarser of the two levels.
+  let half = min(0.5 * exp2(ceil(max(level, 0.0))) * cells / size, vec2<f32>(0.5));
   let inside = clamp(vec2<f32>(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5), half, vec2<f32>(1.0) - half);
   let k = f % (g * g);
   return (vec2<f32>(f32(k % g + (f / (g * g)) * g), f32(k / g)) + inside) / cells;

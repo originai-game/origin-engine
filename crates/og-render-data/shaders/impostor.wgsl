@@ -24,7 +24,7 @@ struct ImpostorOut {
   @location(5) @interpolate(flat, either) fade: f32,
   @location(6) cur_clip: vec4<f32>,
   @location(7) prev_clip: vec4<f32>,
-  // The model's turn (its columns, normalised).
+  // The model's inverse transpose, including scale.
   @location(8) @interpolate(flat, either) m0: vec3<f32>,
   @location(9) @interpolate(flat, either) m1: vec3<f32>,
   @location(10) @interpolate(flat, either) m2: vec3<f32>,
@@ -52,7 +52,8 @@ fn imp_vertex(vertex: u32, i: ScatterInstance) -> ImpostorOut {
   let size = imp_scale(i.m3);
   // Kept invertible when gone (the card is culled then).
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), max(size, 1e-4));
-  let card = imp_card(model, vertex, frame.view_pos.xyz, false);
+  let ortho = frame.view_pos.w > 0.5;
+  let card = imp_card(model, vertex, select(frame.view_pos.xyz, -frame.view_forward.xyz, ortho), ortho);
   let world = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, foliage_wind_unpack(frame.foliage_wind[0]), false, imp_lean(i)).offset, 0.0);
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
@@ -68,9 +69,9 @@ fn imp_vertex(vertex: u32, i: ScatterInstance) -> ImpostorOut {
   o.weights = card.weights;
   o.cur_clip = mul_point(scatter.view_proj, world);
   o.prev_clip = mul_point(scatter.prev_view_proj, previous);
-  o.m0 = normalize(i.m0);
-  o.m1 = normalize(i.m1);
-  o.m2 = normalize(i.m2);
+  o.m0 = card.normal_matrix[0];
+  o.m1 = card.normal_matrix[1];
+  o.m2 = card.normal_matrix[2];
   o.root_extent = vec4<f32>(model[3].xyz, card.extent);
   o.centre = mul_point(model, vec4<f32>(scatter.impostor.xyz, 1.0)).xyz;
   o.object = clump_id(i.m3);
@@ -99,8 +100,7 @@ fn imp_normal(f: u32, at: vec2<f32>) -> vec4<f32> {
 }
 
 fn imp_surface(in: ImpostorOut) -> ImpSurface {
-  // The card's point and the eye in the model's space (as imp_card has
-  // them; the turn's columns are normalised, so its transpose undoes it).
+  // The card's point and the eye in the baked model's space.
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   // The pixel's own eye ray, not the card centre's (the card's vertex
   // stage faces it to the centre): at a few metres they part by several
@@ -109,17 +109,22 @@ fn imp_surface(in: ImpostorOut) -> ImpSurface {
   // Turned as the card is (imp_view of its centre's view): not at all
   // where the atlases hold frames around the eye, else from the eye to
   // the horizon above it.
-  let eye = transpose(m3) * toward;
-  let centre_eye = normalize(transpose(m3) * select(frame.view_pos.xyz - in.centre, -frame.view_forward.xyz, frame.view_pos.w > 0.5));
+  let local_eye = transpose(m3) * toward;
+  let eye = normalize(local_eye);
+  let centre_eye = normalize(transpose(m3) * toward_eye(in.centre));
   let turn = imp_view(centre_eye) - centre_eye;
   var ray = eye;
-  if (any(turn != vec3<f32>(0.0))) { ray = normalize(eye + turn); }
-  let along = toward + m3 * (ray - eye);
-  let dd = imp_depths(transpose(m3) * (in.rest - in.centre) / in.root_extent.w, ray, in.frames);
+  // World displacement for one model unit along this particular ray.
+  var along = toward / length(local_eye);
+  if (any(turn != vec3<f32>(0.0))) {
+    ray = normalize(eye + turn);
+    along = imp_inverse_transpose(m3) * ray;
+  }
+  let dd = imp_depths(transpose(m3) * (in.rest - in.centre) / scatter.impostor.w, ray, in.frames);
   let par01 = vec4<f32>(imp_frame_par(ray, in.frames.x), imp_frame_par(ray, in.frames.y));
   let uvs = imp_uvs(in.uv01, in.uv2, par01, imp_frame_par(ray, in.frames.z), in.frames, dd, in.weights, centre_eye.y < 0.0);
   let c = imp_coverage(uvs.uv01, uvs.uv2, in.frames, uvs.weights);
-  return imp_surface_of(in, c, in.world + along * imp_blended_step(c, dd) * in.root_extent.w);
+  return imp_surface_of(in, c, in.world + along * imp_blended_step(c, dd) * scatter.impostor.w);
 }
 
 // The surface the frames blend where coverage `c` samples them, lit at
@@ -287,9 +292,9 @@ fn imp_facing(mu: f32, w: f32) -> f32 {
 fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
   if (scatter.card_crown[1].w <= 0.0) { return vec3<f32>(0.0); }
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
-  let unscale = scatter.impostor.w / max(in.root_extent.w, 1e-6);
-  let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre) * unscale;
-  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w);
+  let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre);
+  let local_n = normalize(transpose(imp_inverse_transpose(m3)) * n);
+  return meshlet_crown(p, local_n, normalize(transpose(m3) * l), scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w);
 }
 
 // How far from the model's centre (radii) a surface point the card stands
@@ -318,7 +323,7 @@ fn imp_owned(in: ImpostorOut, world: vec3<f32>, give: f32) -> ImpOwned {
   // In the model's space about its rest pose (the frames' depths are the
   // unswayed model's), in radii.
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
-  let x = transpose(m3) * (world - (in.world - in.rest) - in.centre) / in.root_extent.w;
+  let x = transpose(m3) * (world - (in.world - in.rest) - in.centre) / scatter.impostor.w;
   let uv01 = vec4<f32>(imp_frame_uv(x, in.frames.x), imp_frame_uv(x, in.frames.y));
   let c = imp_coverage(uv01, imp_frame_uv(x, in.frames.z), in.frames, in.weights);
   let total = max(c.wa.x + c.wa.y + c.wa.z, 1e-5);
@@ -422,7 +427,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   let leave = -b + sqrt(max(b * b - dot(rel, rel) + in.root_extent.w * in.root_extent.w, 0.0));
   // Past the sphere the cascades shadow it; inside it its own depth atlas.
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
-  let x = transpose(m3) * rel / in.root_extent.w;
+  let x = transpose(m3) * rel / scatter.impostor.w;
   let own = imp_self_shadow(x, normalize(transpose(m3) * l));
   var outside = 1.0;
   // The narrow lookup its mesh takes (scatter.wgsl): foliage is thinner
