@@ -3,18 +3,11 @@
 //
 // The clipmap's mesh (terrain.rs ring_indices): each level's (n + 1)²
 // grid corners, then one vertex at each of its n² cells' centres; each
-// cell is four triangles fanned around its centre, so the centre's
-// height chooses the cell's diagonal and can move between the two
-// diagonals smoothly. A corner keeps its place and moves only in height
-// (but for its relief, which moves it along the ground's normal):
-// near the level's outer edge (the morph) a corner goes from its own
-// height to the coarser level's surface under it (CDLOD's geomorph on the
-// coarse edge's midpoint, Strugar 2009; Losasso & Hoppe 2004: an odd
-// corner to the coarser edge or diagonal it lies on, an even one to the
-// coarser corner as that level reads it, which differs only displaced), and
-// a centre from its own diagonal to its coarser cell's. At the edge the
-// level's triangles are the coarser level's: no cracks and no pops, and no
-// diagonal flips mid-morph. Zero-area triangles along each morphing
+// cell is four triangles fanned around its centre. At native spacing the
+// centre lies on the field's diagonal. Coarser fans recover the height
+// between corners. Near the outer edge odd corners slide onto the parent
+// lattice in all three dimensions (CDLOD, Strugar 2009); the surviving
+// fan becomes the parent's fan. Zero-area triangles along each morphing
 // level's outer edge (its skirt) close the T-junctions where its odd
 // corners meet the coarser level's edges.
 //
@@ -51,29 +44,25 @@ fn corner_unpack(w: u32) -> vec2<f32> {
 // The cached corner at whole grid position `g` (0 to n) of the level whose
 // first corner is `first`: x its height's bits, y and z its relief's
 // slope and bare slope, w how far its relief moves it across x and z
-// (corner_pack).
+// (corner_pack). Without displacement, y stores the following cell's
+// measured centre height on levels that skip field samples.
 fn cached_corner(first: f32, g: vec2<f32>) -> vec4<u32> {
   let n = u32(level.grid.x) + 1u;
   let i = vec2<u32>(clamp(g + 0.5, vec2<f32>(0.0), vec2<f32>(f32(n) - 0.5)));
   return corner_load(u32(first) + i.y * n + i.x);
 }
 
-// This level's own height at its grid corner `g`.
-fn own_height(g: vec2<f32>) -> f32 {
-  return bitcast<f32>(cached_corner(level.corners.z, g).x);
+// A decimated fan can still draw a ridge between its sampled corners.
+// At native spacing keep the collision triangle; displaced layers need
+// both slope lanes and already draw a denser mesh.
+fn measured_centre(step: f32) -> bool {
+  let cell = terrain_cell();
+  return terrain.displace.x <= 0.0 && step * level.camera.z > min(cell.x, cell.y) * 1.0001;
 }
 
-// The coarser level's own height at grid units `p` (a multiple of twice
-// this level's quad: one of its corners).
-fn coarse_corner_height(p: vec2<f32>) -> f32 {
+fn coarse_corner(p: vec2<f32>) -> vec4<u32> {
   let g = (p - level.corners.xy) / (2.0 * level.center.z) + level.grid.x * 0.5;
-  return bitcast<f32>(cached_corner(level.corners.w, g).x);
-}
-
-// The coarser level's shift across x and z at its grid corner `p`.
-fn coarse_corner_shift(p: vec2<f32>) -> vec2<f32> {
-  let g = (p - level.corners.xy) / (2.0 * level.center.z) + level.grid.x * 0.5;
-  return corner_unpack(cached_corner(level.corners.w, g).w);
+  return cached_corner(level.corners.w, g);
 }
 
 // The level's grid units (its corners' positions are whole numbers of
@@ -282,7 +271,7 @@ fn zigzag(h00: f32, h10: f32, h01: f32, h11: f32) -> bool {
 
 // A coarser cell: its clamped corners and their heights.
 struct Coarse {
-  lo: vec2<f32>,
+  centre: f32,
   hi: vec2<f32>,
   h: vec4<f32>,  // (-x -z, +x -z, -x +z, +x +z)
 };
@@ -293,15 +282,12 @@ fn coarse_cell(c: vec2<f32>) -> Coarse {
   let s2 = 2.0 * level.center.z;
   let p = floor(c / s2) * s2;
   var o: Coarse;
-  o.lo = grid_clamp(p);
+  let first = coarse_corner(p);
+  o.centre = bitcast<f32>(first.y);
   o.hi = grid_clamp(p + s2);
   // Its corners as that level reads them (at their clamped places).
-  o.h = vec4<f32>(
-    coarse_corner_height(p),
-    coarse_corner_height(p + vec2<f32>(s2, 0.0)),
-    coarse_corner_height(p + vec2<f32>(0.0, s2)),
-    coarse_corner_height(p + s2),
-  );
+  o.h = bitcast<vec4f>(vec4u(first.x, coarse_corner(p + vec2f(s2, 0.0)).x,
+    coarse_corner(p + vec2f(0.0, s2)).x, coarse_corner(p + s2).x));
   return o;
 }
 
@@ -334,9 +320,9 @@ fn morphed_grid(c: vec2<f32>) -> vec2<f32> {
 // level's edge meets the coarser level's corners where they are drawn.
 fn morphed_shift(c: vec2<f32>, own: vec2<f32>) -> vec2<f32> {
   let a = morph_alpha(c);
-  if (a <= 0.0) { return own; }
+  if (a <= 0.0 || terrain.displace.x <= 0.0) { return own; }
   let s2 = 2.0 * level.center.z;
-  return mix(own, coarse_corner_shift(grid_clamp(floor(c / s2) * s2)), a);
+  return mix(own, corner_unpack(coarse_corner(floor(c / s2) * s2).w), a);
 }
 
 struct TerrainVertex {
@@ -362,14 +348,15 @@ fn terrain_grid_corner(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
   return TerrainVertex(vec3<f32>(xz.x, h, xz.y), relief);
 }
 
-// Cell `g`'s centre in the terrain's space: on its own diagonal's middle
-// (its corners as morphed), moving to its coarser cell's diagonal over
-// the morph. Reads each of its four corners once for both height and relief.
+// Only the odd-odd fan survives the collapse of four cells into one.
+// Its centre must reach the parent's measured height. The other three
+// collapse onto edges and must end on those edges, never at the peak.
 fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
   let s = level.center.z;
   let c00 = grid_corner(g);
   let cs = array<vec2<f32>, 4>(c00, c00 + vec2<f32>(s, 0.0), c00 + vec2<f32>(0.0, s), c00 + vec2<f32>(s, s));
   var own: vec4<f32>;
+  var centre = 0.0;
   var relief = vec4<f32>(0.0);
   var shift = vec2<f32>(0.0);
   var morphing = morph_alpha(c00 + 0.5 * s) > 0.0;
@@ -377,6 +364,7 @@ fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
   for (var i = 0u; i < 4u; i++) {
     let raw = cached_corner(level.corners.z, gs[i]);
     own[i] = bitcast<f32>(raw.x);
+    if (i == 0u) { centre = bitcast<f32>(raw.y); }
     shift += 0.25 * morphed_shift(cs[i], corner_unpack(raw.w));
     if (want_relief) {
       relief += 0.25 * vec4<f32>(corner_unpack(raw.y), corner_unpack(raw.z));
@@ -384,7 +372,9 @@ fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
     morphing = morphing || morph_alpha(cs[i]) > 0.0;
   }
   let flip = zigzag(own.x, own.y, own.z, own.w);
-  var h = select((own.x + own.w) * 0.5, (own.y + own.z) * 0.5, flip);
+  let measured = measured_centre(s);
+  let diagonal = select((own.x + own.w) * 0.5, (own.y + own.z) * 0.5, flip);
+  var h = select(diagonal, centre, measured);
   // In the morph band (the coarser cell read only there: displaced, its
   // corners are the costliest heights a vertex reads).
   if (morphing) {
@@ -395,8 +385,13 @@ fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
     }
     let main_mid = (mh.x + mh.w) * 0.5;
     let cross_mid = (mh.y + mh.z) * 0.5;
-    let mine = select(main_mid, cross_mid, flip);
-    let theirs = select(main_mid, cross_mid, zigzag(k.h.x, k.h.y, k.h.z, k.h.w));
+    // Carry only the residual over the moving corners. Blending absolute
+    // heights while the centre moves horizontally buckles even a plane.
+    let quarter = vec4f(0.25);
+    let mine = select(select(main_mid, cross_mid, flip), centre + dot(mh - own, quarter), measured);
+    let survives = all((vec2u(g) & vec2u(1u)) == vec2u(1u));
+    var theirs = select(main_mid, cross_mid, zigzag(k.h.x, k.h.y, k.h.z, k.h.w));
+    if (survives && measured_centre(2.0 * s)) { theirs = k.centre + dot(mh - k.h, quarter); }
     h = mix(mine, theirs, morph_alpha(c00 + 0.5 * s));
   }
   let m = 0.25 * (morphed_grid(cs[0]) + morphed_grid(cs[1]) + morphed_grid(cs[2]) + morphed_grid(cs[3]));

@@ -190,6 +190,7 @@ pub(crate) fn level_vertices(
     clipmap: &TerrainClipmap,
     level: &TerrainLevel,
     layout: TerrainLayout,
+    displaced: bool,
     height: &dyn Fn(Vec2) -> Option<f32>,
 ) -> Option<Vec<Vec3>> {
     let n = clipmap.ring;
@@ -228,23 +229,8 @@ pub(crate) fn level_vertices(
             ],
         ))
     };
-    let coarse_height = |(a, b, h): (Vec2, Vec2, [f32; 4]), m: Vec2| {
-        let span = b - a;
-        let f = Vec2::select(
-            span.cmpgt(Vec2::ZERO),
-            (m - a) / span.max(Vec2::splat(1e-6)),
-            Vec2::ZERO,
-        );
-        split_height(h, f)
-    };
+    let measured = |step: f32| !displaced && step * unit > cell.min_element() * 1.0001;
     let corner = |g: UVec2| center + (g.as_vec2() - n as f32 * 0.5) * s;
-    let morphed = |c: Vec2, m: Vec2, h: f32, k: Option<(Vec2, Vec2, [f32; 4])>| {
-        let a = alpha(c);
-        match k {
-            Some(k) if a > 0.0 => h + (coarse_height(k, m) - h) * a,
-            _ => h,
-        }
-    };
     let local = |m: Vec2, h: f32| {
         let xz = lo + m * unit;
         Vec3::new(xz.x, h, xz.y)
@@ -254,44 +240,80 @@ pub(crate) fn level_vertices(
         for gx in 0..=n {
             let g = UVec2::new(gx, gz);
             let c = corner(g);
-            let m = clamp(c);
-            let mut h = at(m)?;
-            if alpha(c) > 0.0 {
-                h = morphed(c, m, h, coarse_cell(c));
-            }
-            out.push(local(m, h));
+            let parent = (c / (2.0 * s)).floor() * (2.0 * s);
+            let a = alpha(c);
+            let h = at(clamp(c))?;
+            let target = if a > 0.0 { at(clamp(parent))? } else { h };
+            out.push(local(clamp(c.lerp(parent, a)), h * (1.0 - a) + target * a));
         }
     }
     for gz in 0..n {
         for gx in 0..n {
             let g = UVec2::new(gx, gz);
             let c00 = corner(g);
-            let k = coarse_cell(c00 + 0.5 * s)?;
             let gs = [g, g + UVec2::X, g + UVec2::Y, g + UVec2::ONE];
+            let corners = gs.map(|p| out[(p.y * (n + 1) + p.x) as usize]);
+            let m = corners.iter().sum::<Vec3>() * 0.25;
             let mut own = [0.0; 4];
-            let mut mh = [0.0; 4];
             for i in 0..4 {
-                let c = corner(gs[i]);
-                let m = clamp(c);
-                own[i] = at(m)?;
-                mh[i] = morphed(c, m, own[i], Some(k));
+                own[i] = at(clamp(corner(gs[i])))?;
             }
-            let main = (mh[0] + mh[3]) * 0.5;
-            let cross = (mh[1] + mh[2]) * 0.5;
-            let mine = if zigzag(own) { cross } else { main };
-            let theirs = if zigzag(k.2) { cross } else { main };
-            let h = mine + (theirs - mine) * alpha(c00 + 0.5 * s);
-            let m = (clamp(c00) + clamp(c00 + Vec2::splat(s))) * 0.5;
-            out.push(local(m, h));
+            let diagonal = |h| {
+                if zigzag(h) {
+                    (corners[1].y + corners[2].y) * 0.5
+                } else {
+                    (corners[0].y + corners[3].y) * 0.5
+                }
+            };
+            // As terrain_cell_centre: carry the measured residual with the
+            // moving corners. Only the odd-odd fan survives at the seam.
+            let mut h = if measured(s) {
+                at((clamp(c00) + clamp(c00 + s)) * 0.5)? + (m.y - own.iter().sum::<f32>() * 0.25)
+            } else {
+                diagonal(own)
+            };
+            let a = alpha(c00 + 0.5 * s);
+            if a > 0.0 {
+                let (low, high, parent) = coarse_cell(c00 + 0.5 * s)?;
+                let target = if gx % 2 == 1 && gz % 2 == 1 && measured(2.0 * s) {
+                    at((low + high) * 0.5)? + (m.y - parent.iter().sum::<f32>() * 0.25)
+                } else {
+                    diagonal(parent)
+                };
+                h = h * (1.0 - a) + target * a;
+            }
+            out.push(Vec3::new(m.x, h, m.z));
         }
     }
     Some(out)
 }
 
+#[test]
+fn a_peak_between_coarse_corners_survives_the_ring_handoff() {
+    let layout = TerrainLayout::new(Vec2::splat(32.0), 33, 33, 16, None).unwrap();
+    let clip = TerrainClipmap {
+        unit: 1.0,
+        camera: Vec2::splat(16.0),
+        ring: 16,
+        morph_width: 1.0,
+        levels: levels(Vec2::splat(16.0), layout.size, 16, 100.0),
+    };
+    let ridge = |p: Vec2| Some(if p == Vec2::new(23.0, 17.0) { 5.0 } else { 0.0 });
+    let mut fine = clip.levels[0].clone();
+    fine.morph_start = 5.0;
+    let draw = |l| level_vertices(&clip, l, layout, false, &ridge).unwrap();
+    let centre = |x: usize, z: usize| 17 * 17 + z * 16 + x;
+    let coarse = draw(&clip.levels[1]);
+    let collapsed = draw(&fine);
+    let peak = Vec3::new(7.0, 5.0, 1.0);
+    assert_eq!(coarse[centre(11, 8)], peak);
+    assert_eq!(collapsed[centre(15, 9)], peak);
+    assert_eq!(collapsed[centre(14, 9)], Vec3::new(6.0, 0.0, 1.0));
+}
+
 /// Each block of a clipmap level of `n` quads a side ([`ring_indices`]'s
 /// order): its box in the terrain's space, its xz the block's square on
-/// the terrain (the morph moves vertices only up and down), clamped to
-/// the terrain, its y the height range.
+/// the terrain (its edges are on the parent lattice), its y the height range.
 pub(crate) fn level_blocks(
     level: &TerrainLevel,
     n: u32,

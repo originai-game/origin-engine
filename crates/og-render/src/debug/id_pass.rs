@@ -682,7 +682,8 @@ fn terrain_mesh(
     let n = clipmap.ring;
     let (mut positions, mut locals, mut indices) = (Vec::new(), Vec::new(), Vec::new());
     for level in &clipmap.levels {
-        let corners = crate::ground::level_vertices(clipmap, level, layout, &height)?;
+        let corners =
+            crate::ground::level_vertices(clipmap, level, layout, t.displaces(), &height)?;
         let world: Vec<Vec3> = corners
             .iter()
             .map(|p| t.transform.transform_point3(*p) + Vec3::Y * lift)
