@@ -289,7 +289,11 @@ fn set_mask(bits: vec2u, s: u32) -> u32 {
 }
 
 fn cull_count(mask: u32) -> vec4<u32> {
-  return (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
+  var counts = (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
+  // Count a fading copy only once. At most 1024 copies contribute to
+  // either half of x, so the prefix scan cannot carry across halves.
+  counts.x |= select(0u, 65536u, mask != 0u);
+  return counts;
 }
 
 @compute @workgroup_size(CULL_LANES)
@@ -342,6 +346,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     let levels = item.bands[band * 2u + 1u];
     let regions = levels + select(0u, item.bins.z, s < 2u);
     var at = lane_counts[lane][s] - mine[s];
+    at.x &= 65535u;
     for (var j = 0u; j < length_here; j++) {
       let k = start + j;
       let t = faded[j][band];
@@ -383,7 +388,9 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   if (lane == CULL_LANES - 1u) {
     let counts = vec3<u32>(item.mesh.x, item.mesh.z, item.mesh.w);
     for (var s = 0u; s < sets; s++) {
-      let total = lane_counts[lane][s];
+      var total = lane_counts[lane][s];
+      let kept_count = total.x >> 16u;
+      total.x &= 65535u;
       let row = (item.item.z * CULL_SETS + s) * CULL_SET_WORDS;
       let band = min(s, 1u);
       let first = item.bands[band * 2u];
@@ -401,9 +408,8 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
       draws[row + 16u] = select(0u, total[count], item.bins.z == 1u && s < item.bins.w);
       draws[row + 17u] = 0u;
       draws[row + 18u] = 0u;
-      // The pad: the chunk's copies, before any was culled (scatter_cull.rs
-      // ScatterCounts reads them back; no draw reads it).
-      draws[row + 19u] = n;
+      // ScatterCounts reads the pad; no draw reads it.
+      draws[row + 19u] = n | (kept_count << 16u);
     }
   }
 }

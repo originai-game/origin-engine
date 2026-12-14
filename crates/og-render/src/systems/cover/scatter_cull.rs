@@ -463,7 +463,7 @@ pub(crate) struct ScatterCull {
     /// `None` elsewhere.
     per_draw: Option<crate::indirect_own::OwnArgs>,
     /// This frame's chunks' scatters ([`CullItem::id`], `first_part`), in order.
-    owners: Vec<(u64, bool)>,
+    owners: Vec<CountOwner>,
     /// The last frame whose chunks were culled ([`Self::finish`]).
     counted: Option<u64>,
     /// Cached density-map bind groups keyed by resolved TextureView.
@@ -481,22 +481,66 @@ pub(crate) struct ScatterCull {
     pub(crate) counts: CountReadbacks,
 }
 
-/// One scene scatter's copies as the main camera's pass drew them: what
-/// the GPU cull counted into its chunks' draws (`scatter_cull.wgsl`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+struct CountOwner {
+    id: u64,
+    first_part: bool,
+    sets: u32,
+}
+
+/// GPU lists before pass-specific chunk rejection. Split cascades list
+/// meshes only; cards and unsplit views use the shared off-camera list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ScatterDrawn {
+    #[serde(flatten)]
+    pub camera: ScatterList,
+    pub off_camera: Option<ScatterList>,
+    pub cascades: [Option<ScatterList>; crate::frame::CASCADES],
+}
+
+/// Placement counts follow the first part; geometry includes all parts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScatterList {
     /// Its chunks the cull took (in reach; for a scatter drawn only by the
     /// camera, also in its view).
     pub chunks: u32,
     /// The copies placed in them, on the CPU or the GPU.
     pub copies: u32,
+    /// Copies with at least one region, counting a crossfade once.
+    pub kept: u32,
     /// The copies drawn at each level of detail, finest first, and as the
     /// impostor's card; a copy in the crossfade before the card is in both.
     pub levels: [u32; SCATTER_LEVELS],
     pub cards: u32,
+    pub indices: [u64; SCATTER_LEVELS],
+    pub card_vertices: u64,
     /// Their triangles: each level's copies times its triangles, and two
     /// a strip of each card.
     pub triangles: u64,
+}
+
+impl ScatterList {
+    fn add(&mut self, set: &[u32], first_part: bool) {
+        for l in 0..SCATTER_LEVELS {
+            let copies = set[l * 5 + 1];
+            let indices = u64::from(set[l * 5]) * u64::from(copies);
+            self.indices[l] += indices;
+            self.triangles += indices / 3;
+            if first_part {
+                self.levels[l] += copies;
+            }
+        }
+        self.card_vertices += u64::from(set[15]) * u64::from(set[16]);
+        self.triangles += u64::from(set[15] - 2) * u64::from(set[16]);
+        if first_part {
+            self.chunks += 1;
+            self.copies += set[19] & 0xffff;
+            self.kept += set[19] >> 16;
+            self.cards += set[16];
+        }
+    }
 }
 
 /// The main camera's scattered copies in one frame, counted on the GPU
@@ -510,15 +554,11 @@ pub struct ScatterCounts {
 }
 
 impl ScatterCounts {
-    /// The counts in `words`, the draws of chunks owned by `owners`
-    /// ([`CullItem::id`], `first_part`): the main camera's set of each (its
-    /// three levels' indexed draws, the card's plain one, and the copies
-    /// the shader put in its pad).
-    fn read(frame: u64, owners: &[(u64, bool)], words: &[u32]) -> ScatterCounts {
+    fn read(frame: u64, owners: &[CountOwner], words: &[u32]) -> ScatterCounts {
         let mut scatters: Vec<(u64, ScatterDrawn)> = Vec::new();
-        let card_triangles = crate::scatter::IMPOSTOR_CARD_VERTICES - 2;
-        for (k, &(id, first_part)) in owners.iter().enumerate() {
-            let set = &words[k * DRAW_WORDS as usize..][..SET_WORDS as usize];
+        let (rows, _) = words.as_chunks::<{ DRAW_WORDS as usize }>();
+        for (owner, row) in owners.iter().zip(rows) {
+            let id = owner.id;
             let at = match scatters.iter().position(|(i, _)| *i == id) {
                 Some(at) => at,
                 None => {
@@ -527,18 +567,15 @@ impl ScatterCounts {
                 }
             };
             let s = &mut scatters[at].1;
-            for l in 0..SCATTER_LEVELS {
-                let (indices, copies) = (set[l * 5], set[l * 5 + 1]);
-                s.triangles += u64::from(indices / 3) * u64::from(copies);
-                if first_part {
-                    s.levels[l] += copies;
-                }
-            }
-            s.triangles += u64::from(set[16]) * u64::from(card_triangles);
-            if first_part {
-                s.chunks += 1;
-                s.copies += set[19];
-                s.cards += set[16];
+            // Unwritten slots may still contain counts from an older frame.
+            let (sets, _) = row.as_chunks::<{ SET_WORDS as usize }>();
+            for (i, set) in sets[..owner.sets as usize].iter().enumerate() {
+                let list = match i {
+                    0 => &mut s.camera,
+                    1 => s.off_camera.get_or_insert_default(),
+                    _ => s.cascades[i - 2].get_or_insert_default(),
+                };
+                list.add(set, owner.first_part);
             }
         }
         ScatterCounts { frame, scatters }
@@ -558,7 +595,7 @@ struct CountReadback {
     buffer: wgpu::Buffer,
     mapped: std::sync::Arc<std::sync::Mutex<Option<bool>>>,
     /// The frame copied into it and its chunks' scatters, until it is read.
-    copied: Option<(u64, Vec<(u64, bool)>)>,
+    copied: Option<(u64, Vec<CountOwner>)>,
     /// Copied into this frame, not yet mapped.
     unmapped: bool,
 }
@@ -632,7 +669,7 @@ impl CountReadbacks {
         encoder: &mut wgpu::CommandEncoder,
         draws: &wgpu::Buffer,
         frame: u64,
-        owners: &[(u64, bool)],
+        owners: &[CountOwner],
     ) {
         let bytes = owners.len() as u64 * DRAW_WORDS * 4;
         let free = self.slots.iter().position(|r| r.copied.is_none());
@@ -1010,7 +1047,7 @@ impl ScatterCull {
         self.frame.clear();
         self.dispatches.clear();
         let camera = &items[..items.partition_point(|i| i.probe.is_none())];
-        self.owners = camera.iter().map(|i| (i.id, i.first_part)).collect();
+        self.owners.clear();
         // Restart all parts together if one was just streamed in.
         let mut reset = HashSet::new();
         for i in camera.iter().filter(|i| i.card_from > 0.0) {
@@ -1166,6 +1203,13 @@ impl ScatterCull {
                 cascades: cascades(k),
             };
             out.push(culled);
+            if k < camera.len() {
+                self.owners.push(CountOwner {
+                    id: i.id,
+                    first_part: i.first_part,
+                    sets: culled.sets + culled.cascades,
+                });
+            }
             self.frame.push((i.density_map, culled));
         }
         self.items_held.write_all(queue, &self.items, &rows);

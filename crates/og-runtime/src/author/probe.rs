@@ -386,15 +386,10 @@ fn scatter_dump(
         rows.sort_by_key(|(id, _)| *id);
         rows.into_iter()
             .map(|(id, s)| {
-                json!({
-                    "entity": id,
-                    "name": world.name(Entity::from_bits(*id)),
-                    "chunks": s.chunks,
-                    "copies": s.copies,
-                    "levels": s.levels,
-                    "cards": s.cards,
-                    "triangles": s.triangles,
-                })
+                let mut row = json!(s);
+                row["entity"] = json!(id);
+                row["name"] = json!(world.name(Entity::from_bits(*id)));
+                row
             })
             .collect::<Vec<_>>()
     });
@@ -413,7 +408,11 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
         "dump_render",
         og_probe::CommandDesc {
             usage: "dump_render[:path]".into(),
-            doc: "the last frame drawn: its main-pass triangles (ProbeTimings.triangles), its draw calls (`draws`, every pass), blended instances and draws (`transparent`, `transparentDraws`), sprite draws, particle systems (`particles`: systems; capacity, their slots; cpu, the live particles of those simulated on the CPU; alive, every live particle, null while a compute system's count has not been read back, `aliveLag` frames old; spawned, what their schedules have spawned since each started before the quality's thinning, null where a host simulates one; in development builds `list`, each system's path gpu/cpu/host/off, capacity, spawned, alive, draws, halfRes, spilled to the CPU and thinning), the og.Vfx drawn and left out past RenderSettings.maxVfx or maxVfxParticles (`vfx`: drawn, dropped; in development builds `effects`, each playing og.Vfx's share kept and its layers: enabled by `when` and og.vfx.select, active in its time window, drawn, and an emitter's particle system as in `particles.list`) and trail strips and segments, render time, its order-independent transparency (`transparency`: whether the blended surfaces went through it, the nodes a pixel kept in the linked lists, 0 when weighted, and the pixels that fell back to weighted with how many frames old that count is, both null in the weighted mode or before the first count is read back), how many og.Model entities drew each level of detail, its og.GroundCover copies (`scatter`: the main pass's chunk draws and the chunks built for the frame; with the GPU cull, per scatter entity the chunks it took, the copies placed in them, the copies the main camera drew at each level of detail and as the impostor's card, and their triangles, counted on the GPU and read back when asked: natively the frame's own, on the web the frame after the call that first asked, `countsLag` frames earlier; scatters null without the GPU cull or before a read lands), its HLOD (`hlod`: the scenes' trees walked, the proxies drawn, those of them for cells not loaded, and the models they drew in place of), and the fraction between the last two ticks it was drawn at (interpolation, null at the tick), the antialiasing resolved, the frames drawn and the frames TAA's history holds (antialias, frameIndex, taaHistoryFrames), and the material shaders whose sprite pipelines the device refused (spriteShaderErrors: shader and message; their sprites draw plain)".into(),
+            doc: concat!(
+                "the last frame drawn: its main-pass triangles (ProbeTimings.triangles), its draw calls (`draws`, every pass), blended instances and draws (`transparent`, `transparentDraws`), sprite draws, particle systems (`particles`: systems; capacity, their slots; cpu, the live particles of those simulated on the CPU; alive, every live particle, null while a compute system's count has not been read back, `aliveLag` frames old; spawned, what their schedules have spawned since each started before the quality's thinning, null where a host simulates one; in development builds `list`, each system's path gpu/cpu/host/off, capacity, spawned, alive, draws, halfRes, spilled to the CPU and thinning), the og.Vfx drawn and left out past RenderSettings.maxVfx or maxVfxParticles (`vfx`: drawn, dropped; in development builds `effects`, each playing og.Vfx's share kept and its layers: enabled by `when` and og.vfx.select, active in its time window, drawn, and an emitter's particle system as in `particles.list`) and trail strips and segments, render time, its order-independent transparency (`transparency`: whether the blended surfaces went through it, the nodes a pixel kept in the linked lists, 0 when weighted, and the pixels that fell back to weighted with how many frames old that count is, both null in the weighted mode or before the first count is read back), how many og.Model entities drew each level of detail, ",
+                "its og.GroundCover copies (`scatter`: main-pass chunk draws and chunks built; `scatters` null without GPU culling or before readback, native current frame, web from the frame after first request, `countsLag` frames old. Each entity lists camera candidates shared by prepass and main, `offCamera` for shared secondary views and shadow cards, and `cascades` for dedicated shadow meshes, null where no list was generated. Before pass-specific chunk rejection: first-part chunks, copies placed, kept once per copy, levels and cards overlapping during fades; all-part indices by level, cardVertices and triangles. Indices are not shader invocations), ",
+                "its HLOD (`hlod`: the scenes' trees walked, the proxies drawn, those of them for cells not loaded, and the models they drew in place of), and the fraction between the last two ticks it was drawn at (interpolation, null at the tick), the antialiasing resolved, the frames drawn and the frames TAA's history holds (antialias, frameIndex, taaHistoryFrames), and the material shaders whose sprite pipelines the device refused (spriteShaderErrors: shader and message; their sprites draw plain)"
+            ).into(),
         },
         0,
         move |world, _args| {
