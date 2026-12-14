@@ -2,10 +2,30 @@ use super::*;
 use crate::particles::blend::{HALF_RES_BLEND, blend_state};
 
 impl FrameSystem {
+    fn visible(&self, mask: u32, distort: bool, view: Option<&crate::frame::Frustum>) -> bool {
+        self.layers & mask != 0
+            && self.kind != DrawKind::Sprite
+            && (distort || self.kind != DrawKind::Distort)
+            && view
+                .zip(self.bound)
+                .is_none_or(|(f, (lo, hi))| f.intersects_box(lo, hi))
+    }
+
     // For a fixed pass this also distinguishes reactive layouts and hooks.
     // A reactive pipeline is a temporary handle, not a stable address.
     fn pipeline_key(&self, samples: u32) -> (FxBlend, u32, DrawKind, Look) {
         (self.fx.blend(), samples, self.kind, self.look)
+    }
+}
+
+impl ParticleFrame {
+    /// Effect meshes can also fade against the face's linear depth.
+    pub(crate) fn probe_depth(&self, face: &crate::frame::Frustum) -> bool {
+        self.soft
+            && (!self.effect_meshes.batches.is_empty()
+                || self.systems.iter().any(|s| {
+                    s.slots.iter().any(|r| !r.is_empty()) && s.visible(u32::MAX, false, Some(face))
+                }))
     }
 }
 
@@ -937,15 +957,11 @@ impl ParticleRenderer {
         let mut last_texture: Option<Option<crate::TextureHandle>> = None;
         let mut last_draw_entry: Option<u32> = None;
         let mut last_effect: Option<Option<crate::EffectMaterialHandle>> = None;
-        for s in frame.systems.iter().filter(|s| {
-            s.layers & mask != 0
-                && s.kind != DrawKind::Sprite
-                && (distort || s.kind != DrawKind::Distort)
-                && part.draws(s)
-                && !view
-                    .zip(s.bound)
-                    .is_some_and(|(f, (lo, hi))| !f.intersects_box(lo, hi))
-        }) {
+        for s in frame
+            .systems
+            .iter()
+            .filter(|s| s.visible(mask, distort, view) && part.draws(s))
+        {
             let key = s.pipeline_key(samples);
             let reactive;
             let Some(pipeline) = (match part {

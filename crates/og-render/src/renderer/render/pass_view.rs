@@ -100,6 +100,7 @@ impl Renderer {
                 encoder,
                 "view depth",
                 pre,
+                false,
                 (&view_groups[i].0, &view_groups[i].1),
                 &view_lists[i],
                 &view_skinned[i],

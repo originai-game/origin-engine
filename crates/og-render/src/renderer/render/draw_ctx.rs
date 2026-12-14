@@ -429,6 +429,7 @@ impl<'f> DrawCtx<'f> {
         encoder: &mut crate::Encoder,
         label: &str,
         pre: &views::DepthPrepass,
+        keep_depth: bool,
         groups: (&wgpu::BindGroup, &wgpu::BindGroup),
         list: &DrawList,
         skinned: &[Batch],
@@ -472,7 +473,11 @@ impl<'f> DrawCtx<'f> {
                 view: &pre.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
-                    store: wgpu::StoreOp::Discard,
+                    store: if keep_depth {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 }),
                 stencil_ops: None,
             }),

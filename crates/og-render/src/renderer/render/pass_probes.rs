@@ -166,11 +166,14 @@ impl Renderer {
                 // Only the split pass and soft particles consume linear depth.
                 // Keep the planned mesh lists identical even on a face
                 // that needs neither.
-                if let Some(t) = targets.filter(|_| split || particle_frame.soft) {
+                let pre = targets.filter(|_| split || particle_frame.probe_depth(&frustum));
+                let shared = pre.filter(|_| post::shares_prepass_depth(true, self.samples));
+                if let Some(t) = pre {
                     stats.draw_calls += ctx.depth_prepass(
                         encoder,
                         "reflection probe face depth",
                         &t.prepass,
+                        shared.is_some(),
                         (&face_groups[k], fx_group),
                         &probe_lists[k],
                         &probe_skinned[k],
@@ -228,9 +231,9 @@ impl Renderer {
                             })],
                             depth_stencil_attachment: Some(
                                 wgpu::RenderPassDepthStencilAttachment {
-                                    view: &s.depth,
+                                    view: shared.map_or(&s.depth, |t| &t.prepass.depth),
                                     depth_ops: Some(wgpu::Operations {
-                                        load: if first {
+                                        load: if first && shared.is_none() {
                                             wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
                                         } else {
                                             wgpu::LoadOp::Load
@@ -388,7 +391,7 @@ impl Renderer {
                         group,
                         u32::MAX,
                         false,
-                        None,
+                        Some(&frustum),
                         particles_gpu::ParticlePart::All,
                         |_| None,
                         |t: Option<TextureHandle>| match t {
