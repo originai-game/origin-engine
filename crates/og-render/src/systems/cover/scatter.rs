@@ -584,7 +584,13 @@ impl ScatterGpu {
             i.grid as f32,
             distance,
             f32::from(u8::from(msaa)),
-            f32::from(u8::from(i.material_atlas)),
+            if !i.material_atlas {
+                0.0
+            } else if i.front_depth {
+                2.0
+            } else {
+                1.0
+            },
         ];
         self.impostor_light = light.extend(f32::from(u8::from(i.below))).to_array();
         self.impostor_trim = trim_gpu(i.trim);

@@ -1186,12 +1186,17 @@ fn plan_model<'a>(
             &[],
         )
     };
-    // The impostor's card outline is the blob's, from the bake's
-    // frames: a new outline rule cooks it again.
+    let card = mesh_for(s, options).ok().and_then(|m| m.impostor);
+    // Only the card's model blob and material atlas change with the
+    // front-depth encoding. Keep other models and colour/depth cached.
     let st = stamp(
         &[Area::Model],
         &[
-            b"lod-surface-etc1s-normal",
+            if card.is_some() {
+                b"lod-surface-etc1s-normal-front"
+            } else {
+                b"lod-surface-etc1s-normal"
+            },
             &st.to_le_bytes(),
             &impostor::trim_stamp(),
         ],
@@ -1291,11 +1296,7 @@ fn plan_model<'a>(
     }
     // The impostor's three atlases (`model { impostor true }`),
     // baked from the model's source.
-    if let Some(b) = mesh_for(s, options)
-        .ok()
-        .and_then(|m| m.impostor)
-        .map(|b| impostor::resolved(b, g))
-    {
+    if let Some(b) = card.map(|b| impostor::resolved(b, g)) {
         let size = [
             b.grid.to_le_bytes(),
             b.frame.to_le_bytes(),
@@ -1306,7 +1307,11 @@ fn plan_model<'a>(
             let st = with(
                 &[Area::Model, Area::Texture],
                 &[
-                    b"impostor",
+                    if kind == 2 {
+                        b"impostor-front"
+                    } else {
+                        b"impostor"
+                    },
                     &[kind as u8],
                     &size,
                     tex_desc.as_bytes(),
@@ -1548,6 +1553,11 @@ impl Job for ImpostorJob<'_> {
         let (img, k, what) = match kind {
             0 => (&baked.albedo, format::kind::COLOR, "albedo"),
             1 => (&baked.normal, format::kind::LINEAR, "normal and depth"),
+            _ if baked.front_depth => (
+                &baked.material,
+                format::kind::LINEAR,
+                "roughness, translucency and front depth",
+            ),
             _ => (
                 &baked.material,
                 format::kind::LINEAR,

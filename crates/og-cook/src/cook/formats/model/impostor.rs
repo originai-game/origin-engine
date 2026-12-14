@@ -51,8 +51,9 @@ pub fn diffuse_transmission(m: &gltf::Material) -> Option<f32> {
 pub struct Baked {
     pub albedo: Image,
     pub normal: Image,
-    /// Roughness, translucency and metallic (linear), coverage in alpha.
+    /// Roughness, translucency, metallic or front depth, and sun visibility.
     pub material: Image,
+    pub front_depth: bool,
     pub center: Vec3,
     pub radius: f32,
     /// The card's outline: where any view's frames can draw.
@@ -231,8 +232,13 @@ pub fn bake(
             }
         }
     }
-    let ([albedo, normal, material], trim) =
+    let ([albedo, normal, mut material], trim) =
         og_bake::impostor::bake(&tris, &images, center, radius, b);
+    let front_depth =
+        tris.iter().all(|t| t.metallic == 0.0) && tris.iter().any(|t| t.translucency > 0.0);
+    if front_depth {
+        bake_front(&albedo, &normal, &mut material, b);
+    }
     let image = |rgba| Image {
         width: b.columns() * b.frame,
         height: b.grid * b.frame,
@@ -242,8 +248,52 @@ pub fn bake(
         albedo: image(albedo),
         normal: image(normal),
         material: image(material),
+        front_depth,
         center,
         radius,
         trim,
     })
+}
+
+/// One front per sliding gather footprint, addressed by its top-left
+/// texel. Never include dilated depths or a neighbouring view's texels.
+fn bake_front(albedo: &[u8], normal: &[u8], material: &mut [u8], b: ImpostorBake) {
+    let frame = b.frame as usize;
+    let width = b.columns() as usize * frame;
+    for (i, m) in material.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let dx = usize::from(i % frame != frame - 1);
+        let dy = width * usize::from(i / width % frame != frame - 1);
+        m[2] = [i, i + dx, i + dy, i + dx + dy]
+            .into_iter()
+            .filter(|j| albedo[4 * j + 3] >= 128)
+            .map(|j| normal[4 * j + 3])
+            .max()
+            .unwrap_or(0);
+    }
+}
+
+#[test]
+fn front_depth_ignores_dilation_and_other_views() {
+    let b = ImpostorBake {
+        grid: 2,
+        frame: 2,
+        below: false,
+    };
+    let mut albedo = [0; 64];
+    let mut normal = [0; 64];
+    let mut material = [17; 64];
+    for (i, coverage, depth) in [
+        (0, 127, 255),
+        (1, 128, 50),
+        (4, 255, 90),
+        (2, 255, 200),
+        (8, 255, 220),
+    ] {
+        albedo[i * 4 + 3] = coverage;
+        normal[i * 4 + 3] = depth;
+    }
+    bake_front(&albedo, &normal, &mut material, b);
+    assert_eq!(&material[..8], &[17, 17, 90, 17, 17, 17, 50, 17]);
+    assert_eq!(material[4 * 4 + 2], 90);
+    assert_eq!(material[5 * 4 + 2], 0);
 }

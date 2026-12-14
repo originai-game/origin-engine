@@ -137,6 +137,7 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
                 center: i.center,
                 radius: i.radius,
                 material_atlas: atlas.is_some(),
+                front_depth: i.front_depth,
                 below: i.below,
                 trim: i.trim,
                 error: i.error,

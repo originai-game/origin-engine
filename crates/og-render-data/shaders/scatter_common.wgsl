@@ -13,7 +13,7 @@ struct ScatterUniform {
   wind: vec4<f32>,            // z: the scatter's sway (0: still), w: the trample's recovery (s)
   wind_shape: vec4<f32>,      // x: what a point of the frame is shifted by on y to the copies' own place (the frame's origin for a model impostor's, less the terrain's place for a scatter's), y: the mesh's top above its origin (m), zw: that shift on x and z (origin.rs)
   impostor: vec4<f32>,        // the impostor's sphere in the model's space (impostor.rs): xyz its centre, w its radius
-  impostor_grid: vec4<f32>,   // x: frames per side of its atlas, y: the distance past which copies draw as impostors (0: never), z: 1 with alpha to coverage, w: 1 when its material's roughness map is the material atlas (impostor.wgsl imp_material)
+  impostor_grid: vec4<f32>,   // x: frames per side, y: impostor distance (0: never), z: alpha to coverage, w: material atlas (0: none, 1: metallic in blue, 2: front depth in blue)
   impostor_light: vec4<f32>,  // xyz: towards the sun (the shadow cascades' cards face it), w: an impostor's 1 when its atlases hold the lower hemisphere's frames (impostor.rs Impostor::below; a crowd card's elevation)
   impostor_trim: array<vec4<f32>, 2>, // the impostor card's outline (impostor.rs CardTrim): its strips' boundary half-widths, bottom to top ([0].xyzw, [1].x), and its bottom and top ([1].yz)
   trample: vec4<f32>,         // the trample map (trample.rs): min corner (x, z from the frame's origin), cell, cells a side (0: none)

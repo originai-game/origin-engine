@@ -570,7 +570,9 @@ row!(
     /// `impostor_materials` table beside `impostors`; absent: none, the
     /// cards shaded by their material's factors): its `og.Texture` id (in
     /// `strings`), each frame's texel the model's roughness in red, its
-    /// translucency in green and its metallic in blue.
+    /// translucency in green and its metallic in blue. With the optional
+    /// `impostor_front` marker, metallic is zero and blue stores the
+    /// nearest covered depth in the 2×2 footprint starting at this texel.
     ImpostorMaterialRow, "og.ModelImpostorMaterial" {
         material_offset: u32,
         material_len: u32,

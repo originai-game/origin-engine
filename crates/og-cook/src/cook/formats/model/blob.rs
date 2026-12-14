@@ -775,6 +775,7 @@ pub fn cook(
     // bounds', as og-runtime's levels use), its error two atlas texels.
     let mut impostors = Vec::new();
     let mut impostor_materials = Vec::new();
+    let mut front_depth = false;
     if let Some(b) = opts
         .impostor
         .filter(|_| !proxy)
@@ -791,10 +792,11 @@ pub fn cook(
         let center = (lo + hi) * 0.5;
         let radius = ((hi - lo) * 0.5).length().max(1e-3);
         // The card's outline is the bake's: what its frames cover.
-        let trim = src
+        let baked = src
             .impostor(b)
-            .map_err(|e| CookError(format!("impostor: {e}")))?
-            .trim;
+            .map_err(|e| CookError(format!("impostor: {e}")))?;
+        let trim = baked.trim;
+        front_depth = baked.front_depth;
         impostors.push(ImpostorRow {
             albedo_offset,
             albedo_len,
@@ -886,6 +888,9 @@ pub fn cook(
             &impostor_materials,
             row_hash::<ImpostorMaterialRow>(),
         );
+    }
+    if front_depth {
+        w.raw("impostor_front", vec![1], 1);
     }
     if !skin_binds.is_empty() {
         w.table("skin_binds", &skin_binds, row_hash::<NodeBindRow>());

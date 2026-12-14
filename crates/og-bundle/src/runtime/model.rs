@@ -431,6 +431,8 @@ pub struct CookedImpostor {
     /// The material atlas's id (roughness, translucency, metallic), when
     /// the cook baked one (G5).
     pub material: Option<String>,
+    /// The material atlas stores front depth in place of zero metallic.
+    pub front_depth: bool,
     pub grid: u32,
     pub frame: u32,
     pub center: Vec3,
@@ -1098,6 +1100,7 @@ impl CookedModel {
             Some(i) => Some(CookedImpostor {
                 albedo: s(i.albedo_offset, i.albedo_len)?,
                 normal: s(i.normal_offset, i.normal_len)?,
+                front_depth: blob.raw("impostor_front").is_ok(),
                 material: match impostor_materials.first() {
                     Some(m) => Some(s(m.material_offset, m.material_len)?),
                     None => None,

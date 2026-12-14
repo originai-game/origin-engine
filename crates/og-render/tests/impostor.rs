@@ -52,6 +52,7 @@ fn parallel_rays_select_the_same_frame_but_depth_follows_the_copy_scale() {
                 center: Vec3::ZERO,
                 radius: 1.0,
                 material_atlas: false,
+                front_depth: false,
                 below: false,
                 trim: CardTrim::FULL,
                 error: 0.5,

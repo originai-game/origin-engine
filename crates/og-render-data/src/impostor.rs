@@ -81,6 +81,8 @@ pub struct Impostor {
     /// (`#impostor-material`: r roughness, g translucency, b metallic),
     /// which the cards are shaded by (G5); else its factors, opaque.
     pub material_atlas: bool,
+    /// Blue holds the nearest covered depth instead of zero metallic.
+    pub front_depth: bool,
     /// Whether the atlases hold the lower hemisphere's frames in their
     /// right half ([module docs](self), `impostorBelow`).
     pub below: bool,

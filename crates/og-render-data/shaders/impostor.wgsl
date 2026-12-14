@@ -190,7 +190,9 @@ fn imp_material(c: ImpCoverage) -> vec4<f32> {
   let m = textureSampleLevel(roughness_tex, material_sampler, c.a0, level) * c.wa.x
     + textureSampleLevel(roughness_tex, material_sampler, c.a1, level) * c.wa.y
     + textureSampleLevel(roughness_tex, material_sampler, c.a2, level) * c.wa.z;
-  return m / total;
+  var result = m / total;
+  if (scatter.impostor_grid.w > 1.5) { result.z = 0.0; }
+  return result;
 }
 
 // How much of the sun reaches the surface point `x` (about the centre, in
@@ -279,17 +281,27 @@ fn imp_facing(mu: f32, w: f32) -> f32 {
   return t * t / max(4.0 * w, 1e-5);
 }
 
-// How much of the light around the card's point `world` (normal `n`,
-// towards the sun `l`) its tree's own crown hides (foliage_canopy.wgsl
-// meshlet_crown: x sky, y sun, z exit path): the point and directions
-// taken into the model's space, where the crown (scatter.card_crown) is;
-// 0 without one.
-fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
-  if (scatter.card_crown[1].w <= 0.0) { return vec3<f32>(0.0); }
-  let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
-  let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre);
-  let local_n = normalize(transpose(imp_inverse_transpose(m3)) * n);
-  return meshlet_crown(p, local_n, normalize(transpose(m3) * l), scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w);
+// The mip's mean depth can lie behind the outer needles by several
+// extinction lengths. Recover the front of the covered footprint for
+// crown lighting only; keep the blended depth for occlusion and motion.
+fn imp_leaf_front(at: vec2<f32>) -> f32 {
+  if (scatter.impostor_grid.w > 1.5) {
+    let ij = vec2<i32>(floor(at * vec2<f32>(textureDimensions(roughness_tex, 0)) - 0.5));
+    return textureLoad(roughness_tex, ij, 0).b * 2.0 - 1.0;
+  }
+  let z = textureGather(3, normal_tex, material_sampler, at);
+  let a = textureGather(3, base_color_tex, material_sampler, at);
+  let front = select(vec4<f32>(0.0), z, a >= vec4<f32>(0.5));
+  return max(max(front.x, front.y), max(front.z, front.w)) * 2.0 - 1.0;
+}
+
+// Project each frame's front depth onto the eye ray in model radii.
+// A missing or deeper tap must never pull the point behind its surface.
+fn imp_leaf_point(x: vec3<f32>, ray: vec3<f32>, frames: vec3<u32>, c: ImpCoverage) -> vec3<f32> {
+  let dd = imp_depths(x, ray, frames);
+  let front = vec3<f32>(imp_leaf_front(c.a0), imp_leaf_front(c.a1), imp_leaf_front(c.a2));
+  let step = dot(max(front - dd.pd, vec3<f32>(0.0)) / dd.vd, c.wa) / max(c.wa.x + c.wa.y + c.wa.z, 1e-5);
+  return x + ray * step;
 }
 
 // How far from the model's centre (radii) a surface point the card stands
@@ -422,15 +434,26 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   let leave = -b + sqrt(max(b * b - dot(rel, rel) + in.root_extent.w * in.root_extent.w, 0.0));
   // Past the sphere the cascades shadow it; inside it its own depth atlas.
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
-  let x = transpose(m3) * rel / scatter.impostor.w;
-  let own = imp_self_shadow(x, normalize(transpose(m3) * l));
+  let sun_ray = normalize(transpose(m3) * l);
+  var x = transpose(m3) * (rel - (in.world - in.rest)) / scatter.impostor.w;
+  var crown = vec3<f32>(0.0);
+  if (scatter.card_crown[1].w > 0.0) {
+    let leaf = s.translucency > 0.0;
+    if (leaf) {
+      x = imp_leaf_point(x, normalize(transpose(m3) * v), in.frames, surface.coverage);
+    }
+    let p = scatter.impostor.xyz + x * scatter.impostor.w;
+    let local_n = normalize(transpose(imp_inverse_transpose(m3)) * n);
+    let axis = foliage_normal(local_n, p, scatter.card_crown[0].xyz, f32(leaf));
+    crown = meshlet_crown(p, axis, sun_ray, scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w);
+  }
+  let own = imp_self_shadow(x, sun_ray);
   var outside = 1.0;
   // The narrow lookup its mesh takes (scatter.wgsl): foliage is thinner
   // than a texel.
   if (frame.light_dir.w > 0.5) { outside = light_visibility(SUN_LIGHT, surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, OFF_SURFACE); }
   if (n_dot_l > 0.0 || surface.agree < 1.0 || s.translucency > 0.0) { shadow = outside * own * mat.w; }
   // The crown optical depth (x sky, y sun) matches the mesh it hands off from.
-  let crown = imp_crown(in, surface.world, n, l);
   shadow = crown_sun(shadow, crown.y);
   let sunlit = imp_direct(s, n, v, l, surface.agree) * shadow;
   // The sun under the frame's material style (lighting.wgsl style_sun_of), as
