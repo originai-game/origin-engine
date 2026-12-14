@@ -93,6 +93,100 @@ fn a_600_tick_cpu_particle_run_is_deterministic() {
     particles_are_deterministic(ParticleSimulation::Cpu);
 }
 
+#[test]
+#[ignore = "requires GPU"]
+fn a_particle_enters_a_vortex_then_coasts_when_it_stops() {
+    use glam::{Mat4, Vec3, Vec4};
+    use og_env::air::{Air, Motor, MotorKind};
+    use og_render::particles::ParticlePath;
+    use og_render::{
+        Burst, EmitterShape, ParticleEmitter, ParticleRender, ParticleSystem, SimulationSpace,
+    };
+
+    // Local +Y travels along world +X. The source stays outside the motor.
+    let transform = Mat4::from_cols(-Vec4::Y, Vec4::X, Vec4::Z, (-1.5 * Vec3::X).extend(1.0));
+    let mut scene = RenderScene::new();
+    let air = std::sync::Arc::new(Air {
+        motors: vec![Motor {
+            kind: MotorKind::Vortex,
+            radius: 1.0,
+            strength: -8.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let cases = [
+        (
+            ParticleRender::Sprite { layer: 0 },
+            SimulationSpace::Local,
+            0.5,
+            Vec3::Y,
+        ),
+        (
+            ParticleRender::Billboard,
+            SimulationSpace::World,
+            1.0,
+            -Vec3::Z,
+        ),
+        (
+            ParticleRender::Billboard,
+            SimulationSpace::Local,
+            0.0,
+            Vec3::ZERO,
+        ),
+    ];
+    for (i, (render, space, wind, _)) in cases.into_iter().enumerate() {
+        let emitter = scene.add_emitter(ParticleEmitter {
+            render,
+            space,
+            wind,
+            shape: EmitterShape::Point,
+            bursts: vec![Burst::once(0.0, 1)],
+            rate: 0.0,
+            speed: [120.0; 2],
+            gravity: Vec3::ZERO,
+            drag: 60.0,
+            ..Default::default()
+        });
+        let mut sys = ParticleSystem::new(i as u64 + 1, emitter, transform, 7, 0);
+        sys.air = air.clone();
+        scene.effects.particles.push(sys);
+    }
+    let mut renderer = Renderer::new_blocking(&small()).expect("renderer");
+    for tick in 0..=3 {
+        tick_all(&mut scene, tick);
+        if tick == 3 {
+            for sys in &mut scene.effects.particles {
+                sys.air = Default::default();
+            }
+        }
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+        let counts = renderer.particle_counts();
+        assert_eq!(counts.len(), cases.len());
+        for count in counts {
+            assert_eq!(count.path, ParticlePath::Gpu);
+            let (_, space, wind, tangent) = cases[count.id as usize - 1];
+            let p = renderer.read_particles(count.id).expect("slots")[0];
+            let mut velocity = Vec3::from_slice(&p.vel_life[..3]);
+            if space == SimulationSpace::Local {
+                velocity = transform.transform_vector3(velocity);
+            }
+            // Tick 1 ends at x = -0.5. At half radius the push is 2 m/s;
+            // drag takes half of it, then halves the velocity in still air.
+            let along = [120.0, 60.0, 30.0, 15.0][tick as usize];
+            let across = [0.0, 0.0, 1.0, 0.5][tick as usize];
+            let expected = Vec3::X * along + tangent * (wind * across);
+            assert!(
+                velocity.distance(expected) < 1e-4,
+                "tick {tick}, system {}: {velocity} vs {expected}",
+                count.id
+            );
+        }
+    }
+}
+
 /// The two simulation paths are one description (decision: the CPU path
 /// is the second implementation, for hosted systems and devices without
 /// compute): the same scene stepped 120 ticks on each leaves every system
