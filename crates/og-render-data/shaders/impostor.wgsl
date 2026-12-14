@@ -363,7 +363,7 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
   // pipeline then has none) the dither of imp_cut takes it of the pixels,
   // as the prepass does.
   let a2c = scatter.impostor_grid.z > 0.5;
-  let coverage = clamp((alpha - 0.4) / max(fwidthFine(alpha), 0.12) + 0.5, 0.0, 1.0);
+  let coverage = clamp(alpha, 0.0, 1.0);
   // Its leaves fallen this year are cut by the one dither (common.wgsl
   // dither_cut), as a fade is.
   let leaf = imp_leaf(in, surface);

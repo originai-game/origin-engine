@@ -1071,7 +1071,18 @@ fn plan_model<'a>(
     let mut ids = Vec::new();
     let grouped = group_of.contains_key(&s.rel);
     for (i, u) in g.textures.iter().enumerate() {
-        let image_hash = hash_bytes(&g.images[u.image]).to_le_bytes();
+        let leaf_atlas = u.cutout.is_some()
+            && g.doc.materials().enumerate().any(|(i, m)| {
+                g.json["materials"][i]["extras"]["ogLeafAtlas"] == true
+                    && m.pbr_metallic_roughness()
+                        .base_color_texture()
+                        .is_some_and(|t| t.texture().source().index() == u.image)
+            });
+        let mut image_hash = hash_bytes(&g.images[u.image]).to_le_bytes();
+        if leaf_atlas {
+            image_hash =
+                hash_bytes(&[b"leaf-atlas".as_slice(), &image_hash].concat()).to_le_bytes();
+        }
         // One cooked texture per image and use: its kind, and
         // whether it streams its levels (a model's
         // `stream_textures` splits it into a tail and a chain).
@@ -1118,7 +1129,7 @@ fn plan_model<'a>(
         };
         let not_split = (!options.texture.fast && stream_textures)
             .then(|| not_split(&g.images[u.image], u.kind, group_of.get(&s.rel)));
-        let gltf_texture = |split| Box::new(GltfTextureJob(s, u.clone(), split));
+        let gltf_texture = |split| Box::new(GltfTextureJob(s, u.clone(), split, leaf_atlas));
         match not_split {
             Some(None) => {
                 let mips = st(b"mips");
@@ -1582,7 +1593,7 @@ impl Job for AnimationJob<'_> {
 }
 
 /// One image a model embeds, cooked as a texture: its use.
-struct GltfTextureJob<'a>(&'a Source, TextureUse, Split);
+struct GltfTextureJob<'a>(&'a Source, TextureUse, Split, bool);
 
 /// Image `image` of model `s` as its texture of kind `k` cooks: decoded,
 /// held to the art contract (unless the model opts out) and, sampled across
@@ -1646,7 +1657,7 @@ fn gltf_image(
 
 impl Job for GltfTextureJob<'_> {
     fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let GltfTextureJob(s, u, split) = self;
+        let GltfTextureJob(s, u, split, leaf_atlas) = self;
         let Exec { options, .. } = ex;
         let id = p.id.strip_suffix("#mips").unwrap_or(&p.id);
         let cook = |stamp| {
@@ -1667,6 +1678,9 @@ impl Job for GltfTextureJob<'_> {
             );
             let mut t = options.texture.clone();
             t.cutout = u.cutout;
+            if *leaf_atlas {
+                t.cutout_tiles = og_shape::generators::plant::ATLAS_TILES;
+            }
             t.mipmaps = mips;
             if let Some(sp) = u.spread {
                 let (normal, ..) = gltf_image(s, options, id, sp.normal, kind::NORMAL)?;
@@ -1685,14 +1699,14 @@ impl Job for GltfTextureJob<'_> {
     }
 
     fn action(&self) -> ActionKey {
-        let GltfTextureJob(s, u, _) = self;
+        let GltfTextureJob(s, u, ..) = self;
         ActionKey::content(
             s.gltf.as_ref().expect("parsed model").images[u.image].as_slice(),
             true,
         )
     }
     fn cost(&self, options: &super::CookOptions) -> u64 {
-        let GltfTextureJob(s, u, _) = self;
+        let GltfTextureJob(s, u, ..) = self;
         let bytes = &s.gltf.as_ref().expect("parsed model").images[u.image];
         texture::encode_cost(bytes, u.kind, &options.texture)
     }

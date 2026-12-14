@@ -546,34 +546,43 @@ pub(super) fn mean_linear_rgb(rgba: &[u8], srgb: bool) -> [f32; 3] {
 /// keeps the share is left as it is: the bilinear chain alone is what WebGL draws, so a game tuned there keeps its
 /// look.
 #[cfg_attr(not(feature = "basis"), allow(dead_code))]
-fn keep_coverage(levels: &mut [Image], first: &Image, cut: u8) {
-    let kept = |img: &Image| {
-        img.rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|p| p[3] >= cut)
-            .count() as u64
-    };
-    let (k0, n0) = (
-        kept(first),
-        u64::from(first.width) * u64::from(first.height),
-    );
-    for l in levels {
-        let n = u64::from(l.width) * u64::from(l.height);
-        let need = (k0 * n).div_ceil(n0);
-        if kept(l) >= need {
+fn keep_coverage(levels: &mut [Image], first: &Image, cut: u8, tiles: u32) {
+    // A dense cluster must not pay for a disappearing needle tile. Once
+    // tiles share a texel only the atlas-wide coverage is meaningful.
+    let split = levels.partition_point(|l| l.width >= tiles && l.height >= tiles);
+    if split < levels.len() {
+        keep_coverage(&mut levels[split..], first, cut, 1);
+    }
+    for tile in 0..tiles * tiles {
+        let region = |img: &Image| {
+            let w = img.width as usize;
+            let range = |i, size| i * size / tiles..(i + 1) * size / tiles;
+            let x = range(tile % tiles, img.width);
+            range(tile / tiles, img.height).flat_map(move |y| {
+                x.clone()
+                    .map(move |x| 4 * (y as usize * w + x as usize) + 3)
+            })
+        };
+        let mut kept = 0u64;
+        let mut count = 0u64;
+        for i in region(first) {
+            count += 1;
+            kept += u64::from(first.rgba[i] >= cut);
+        }
+        if kept == 0 {
             continue;
         }
-        let mut alpha: Vec<u8> = l.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
-        alpha.sort_unstable_by(|a, b| b.cmp(a));
-        let at = alpha[need as usize - 1];
-        if at == 0 {
-            continue;
-        }
-        let scale = f32::from(cut.saturating_add(COVERAGE_MARGIN)) / f32::from(at);
-        for p in l.rgba.as_chunks_mut::<4>().0 {
-            p[3] = (f32::from(p[3]) * scale).round().min(255.0) as u8;
+        for l in &mut levels[..split] {
+            let mut alpha: Vec<_> = region(l).map(|i| l.rgba[i]).collect();
+            let need = (kept * alpha.len() as u64).div_ceil(count) as usize;
+            let at = *alpha.select_nth_unstable_by(need - 1, |a, b| b.cmp(a)).1;
+            if at == 0 || at >= cut {
+                continue;
+            }
+            let scale = f32::from(cut.saturating_add(COVERAGE_MARGIN)) / f32::from(at);
+            for i in region(l) {
+                l.rgba[i] = (f32::from(l.rgba[i]) * scale).round().min(255.0) as u8;
+            }
         }
     }
 }
@@ -660,7 +669,7 @@ fn encode_basisu(
         params.set_generate_mipmaps(false);
         let mut levels = cutout_mips(img, k == kind::COLOR);
         if let Some(cut) = opts.cutout {
-            keep_coverage(&mut levels, img, cut);
+            keep_coverage(&mut levels, img, cut, opts.cutout_tiles);
         }
         for (i, l) in levels.iter().enumerate() {
             params
@@ -837,7 +846,7 @@ fn cook_with(
             && let Some(cut) = opts.cutout
         {
             let mut mips = cutout_mips(img, srgb);
-            keep_coverage(&mut mips, img, cut);
+            keep_coverage(&mut mips, img, cut, opts.cutout_tiles);
             raw.extend(mips.into_iter().map(|m| m.rgba));
         }
         let levels = raw.len() as u32;
@@ -1281,6 +1290,24 @@ pub(crate) fn split_texture(
             Ok((tail, notes))
         }
     }
+}
+
+#[test]
+fn a_dense_cluster_cannot_hide_the_loss_of_a_sparse_leaf_tile() {
+    // Two opaque texels in one tile, one in the other. The whole image
+    // needs only one surviving texel at mip one, but each tile needs one.
+    let image = Image {
+        width: 4,
+        height: 4,
+        rgba: (0..16)
+            .flat_map(|i| [15, 75, 25, if i < 3 { 255 } else { 0 }])
+            .collect(),
+    };
+    let mut levels = cutout_mips(&image, true);
+    keep_coverage(&mut levels, &image, 128, 2);
+    let alpha: Vec<_> = levels[0].rgba.iter().skip(3).step_by(4).copied().collect();
+    assert_eq!(alpha, [128, 128 + COVERAGE_MARGIN, 0, 0]);
+    assert!(levels[1].rgba[3] >= 128);
 }
 
 #[test]

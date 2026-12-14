@@ -167,6 +167,13 @@ fn triangles(
                             color,
                             base,
                             texture,
+                            alpha_cutoff: match m.alpha_mode() {
+                                gltf::material::AlphaMode::Mask => {
+                                    Some(m.alpha_cutoff().unwrap_or(0.5))
+                                }
+                                gltf::material::AlphaMode::Opaque => Some(0.0),
+                                gltf::material::AlphaMode::Blend => None,
+                            },
                             roughness,
                             metallic,
                             mr_texture,

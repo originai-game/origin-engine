@@ -156,6 +156,8 @@ pub struct Tri {
     /// The material's base colour factor and its texture (an image index).
     pub base: Vec4,
     pub texture: Option<usize>,
+    /// MASK tests the filtered alpha before resolving the fine samples.
+    pub alpha_cutoff: Option<f32>,
     /// Its roughness and metallic factors and their texture (green and
     /// blue), and its translucency.
     pub roughness: f32,
@@ -258,7 +260,14 @@ pub fn bake(
                 index
                     .and_then(|i| images.get(&(i, srgb)))
                     .map_or(Vec4::ONE, |m| {
-                        m.sample(uv - uv.floor(), m.lod(uv_area, area))
+                        let uv = uv - uv.floor();
+                        // Resolve the mask over the fine samples. Box filtering
+                        // before the cutoff would erase subpixel needles.
+                        if srgb && t.alpha_cutoff.is_some_and(|cut| cut > 0.0) {
+                            m.bilinear(0, uv)
+                        } else {
+                            m.sample(uv, m.lod(uv_area, area))
+                        }
                     })
             };
             let lo = s[0].min(s[1]).min(s[2]);
@@ -285,13 +294,16 @@ pub fn bake(
                     let uv = t.uv[0] * w.x + t.uv[1] * w.y + t.uv[2] * w.z;
                     let vc = t.color[0] * w.x + t.color[1] * w.y + t.color[2] * w.z;
                     let c = t.base * sample(t.texture, true, uv) * vc;
-                    // A texel of a cut-out texture covers the fine pixel
-                    // as often as its alpha says (stochastic transparency,
-                    // Enderton et al. 2010): a needle texture's mips, under
-                    // half where its needles thin out, keep their share of
-                    // the frame's texels instead of losing it to a cut.
-                    let hash = og_core::hash::pcg(at as u32 ^ og_core::hash::pcg(ti as u32));
-                    if c.w <= (hash >> 8) as f32 / (1u32 << 24) as f32 {
+                    // A stack of masked leaves must not accumulate the
+                    // nearly transparent parts of each needle into a wall.
+                    // Only blended surfaces use stochastic transparency.
+                    let keep = if let Some(cut) = t.alpha_cutoff {
+                        c.w >= cut
+                    } else {
+                        let hash = og_core::hash::pcg(at as u32 ^ og_core::hash::pcg(ti as u32));
+                        c.w > (hash >> 8) as f32 / (1u32 << 24) as f32
+                    };
+                    if !keep {
                         continue;
                     }
                     depth[at] = z;
@@ -432,6 +444,40 @@ pub fn bake(
     }
     let trim = card_trim(&covers, b);
     ([albedo, normal, material], trim)
+}
+
+#[test]
+fn masked_layers_cannot_fill_a_hole_below_the_cutoff() {
+    let mut leaf = Tri {
+        p: [-Vec3::X, Vec3::X, Vec3::Y],
+        n: [Vec3::Z; 3],
+        uv: [Vec2::ZERO; 3],
+        color: [Vec4::ONE; 3],
+        base: Vec4::new(0.0, 1.0, 0.0, 0.49),
+        texture: None,
+        alpha_cutoff: Some(0.5),
+        roughness: 1.0,
+        metallic: 0.0,
+        mr_texture: None,
+        translucency: 0.5,
+    };
+    let visible = |leaf: &Tri| {
+        let ([color, ..], _) = bake(
+            std::slice::from_ref(leaf),
+            &Default::default(),
+            Vec3::ZERO,
+            1.0,
+            ImpostorBake {
+                grid: 2,
+                frame: 16,
+                below: false,
+            },
+        );
+        color.as_chunks::<4>().0.iter().any(|p| p[3] > 0)
+    };
+    assert!(!visible(&leaf));
+    leaf.base.w = 0.5;
+    assert!(visible(&leaf));
 }
 
 /// What a cooked outline depends on, in the model blob's stamp: the

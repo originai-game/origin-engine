@@ -442,13 +442,18 @@ fn imp_coverage(uv01: vec4<f32>, uv2: vec2<f32>, frames: vec3<u32>, weights: vec
   o.a0 = imp_atlas(frames.x, uv01.xy);
   o.a1 = imp_atlas(frames.y, uv01.zw);
   o.a2 = imp_atlas(frames.z, uv2);
+  // Resolve coverage over half a pixel's area per sample. The subsequent
+  // bilinear and view filters otherwise close gaps between nearby leaves.
+  let level = max(imp_level - 0.5, 0.0);
   let c = vec3<f32>(
-    textureSampleLevel(base_color_tex, material_sampler, o.a0, imp_level).a * imp_inside(uv01.xy),
-    textureSampleLevel(base_color_tex, material_sampler, o.a1, imp_level).a * imp_inside(uv01.zw),
-    textureSampleLevel(base_color_tex, material_sampler, o.a2, imp_level).a * imp_inside(uv2),
+    textureSampleLevel(base_color_tex, material_sampler, o.a0, level).a * imp_inside(uv01.xy),
+    textureSampleLevel(base_color_tex, material_sampler, o.a1, level).a * imp_inside(uv01.zw),
+    textureSampleLevel(base_color_tex, material_sampler, o.a2, level).a * imp_inside(uv2),
   );
   o.wa = weights * c;
-  o.alpha = (o.wa.x + o.wa.y + o.wa.z) * material.base_color.a;
+  // The mip filter and the three projections both spread a silhouette.
+  // Tighten both tails equally, leaving the half-covered contour in place.
+  o.alpha = smoothstep(0.0, 1.0, o.wa.x + o.wa.y + o.wa.z) * material.base_color.a;
   return o;
 }
 
@@ -482,13 +487,10 @@ fn imp_set_level(uv: vec2<f32>) {
   imp_level = clamp(log2(max(d, 1e-6)), 0.0, max_level);
 }
 
-// Whether the pixel at `pixel` leaves the card's blended coverage `alpha`
-// out. Solid canopy interior (`alpha >= 0.65`) stays completely opaque
-// without screen-door stipple; only the feathery rim (`0.15..0.65`) is
-// softly dithered so thin needles and silhouettes read cleanly.
+// Advance a fixed spatial pattern by a low-discrepancy step instead of
+// re-rolling the fringe every frame. 25/64 approximates the golden angle
+// and visits all 64 thresholds. Transpose to decorrelate from LOD fades.
 fn imp_cut(alpha: f32, pixel: vec2<f32>, turn: u32) -> bool {
-  if (alpha >= 0.65) { return false; }
-  if (alpha <= 0.15) { return true; }
-  let edge = smoothstep(0.15, 0.65, alpha);
-  return dither_cut(1.0 - edge, pixel, turn + 29u);
+  let phase = f32((turn * 25u) % 64u) / 64.0;
+  return fract(ign(floor(pixel.yx)) + phase) >= alpha;
 }

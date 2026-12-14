@@ -215,6 +215,8 @@ pub struct TextureOptions {
     /// until minified levels fall under the cut-off. Set per texture by the cook (execute.rs), not a project
     /// setting.
     pub cutout: Option<u8>,
+    /// Independent masks per axis in a generated leaf atlas.
+    pub cutout_tiles: u32,
 }
 
 impl Default for TextureOptions {
@@ -231,6 +233,7 @@ impl Default for TextureOptions {
             data_etc1s: false,
             fast: false,
             cutout: None,
+            cutout_tiles: 1,
         }
     }
 }
