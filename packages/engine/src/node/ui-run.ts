@@ -68,6 +68,8 @@ class UiExit extends Error {
 
 export interface UiRunControl extends RunControl {
   moduleLoaded?: () => void;
+  /** Keep the renderer between matrices and reject failed frames before publication. */
+  live?: boolean;
 }
 
 /** One matrix, with fresh cells and invocation-owned resources. Calls must be sequential. */
@@ -118,6 +120,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     process.stderr.write(`${command}: ${reason}\n`);
     throw new UiExit(2);
   }
+  function frameFailure(warnings: string[], reason = "the frame failed") {
+    if (control.live) fail(reason);
+    warnings.push(reason);
+  }
   const cancelled = () => { if (control.signal?.aborted) throw new UiExit(130); };
   cancelled();
   if (mode !== "check" && mode !== "preview") fail("usage: bun src/node/ui-run.ts check|preview --entry <bundle> --root <project> --out <dir> [...]");
@@ -155,7 +161,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   if (typeof extras.og_node_ui_frame !== "function") fail("this native addon has no og_node_ui_frame: rebuild it (packages/engine/scripts/build.sh)");
   if (typeof extras.og_node_resident === "function") {
     extras.og_node_resident(true);
-    cleanup.push(() => extras.og_node_resident?.(false));
+    if (!control.live) cleanup.push(() => extras.og_node_resident?.(false));
   }
   // Each cell runs a fresh copy of the bundle: bun keys file:// modules by path and ignores a query, so one import
   // shared by every cell carried the game's module state over (a kit's dialogue handle from the last cell's engine
@@ -246,7 +252,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         if (currentTick >= finalTick && (orderedSteps.length === 0 || currentTick > 0)) break;
         const a = engine.frame(1000 / engine.rate);
         if (!a.ok) {
-          baseWarnings.push(a.reason ?? "the frame failed");
+          frameFailure(baseWarnings, a.reason ?? undefined);
           break;
         }
         currentTick = a.tick ?? currentTick + 1;
@@ -258,7 +264,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         let image: Image | null = null;
         if (hasL1Capture) {
           const shot = captureRawFrame(engine!, extras, false);
-          if (!shot.ok) warnings.push(shot.reason);
+          if (!shot.ok) frameFailure(warnings, shot.reason);
           else image = shot.image;
         }
         const f = readNativeUiFrame(extras.og_node_ui_frame(engine!.id));
@@ -281,7 +287,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           for (let s = 0; s < 2; s++) {
             const a = engine.frame(1000 / engine.rate);
             if (!a.ok) {
-              warnings.push(a.reason ?? "the frame failed");
+              frameFailure(warnings, a.reason ?? undefined);
               break;
             }
           }
@@ -349,7 +355,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       if (hasL1Capture && nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0 && orderedSteps.length === 0) {
         const shot = captureRawFrame(engine, extras, false);
         if (!shot.ok) {
-          warnings.push(shot.reason);
+          frameFailure(warnings, shot.reason);
         } else {
           while (nextShot < scheduled.length && scheduled[nextShot]!.targetTick === 0) {
             images.set(scheduled[nextShot]!.name, shot.image);
@@ -367,7 +373,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           const stepTick = target > currentTick || (currentTick === 0 && orderedSteps.length > 0);
           const shot = captureRawFrame(engine, extras, stepTick);
           if (!shot.ok) {
-            warnings.push(shot.reason);
+            frameFailure(warnings, shot.reason);
             break;
           }
           if (stepTick) currentTick++;
@@ -381,7 +387,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         }
         const a = engine.frame(1000 / engine.rate);
         if (!a.ok) {
-          warnings.push(a.reason ?? "the frame failed");
+          frameFailure(warnings, a.reason ?? undefined);
           break;
         }
         currentTick = a.tick ?? currentTick + 1;
@@ -439,6 +445,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     screens.push(...found.screens);
     process.stderr.write(`${command}: ${screens.length} screen(s) from ${found.from}\n`);
   }
+  if (control.live && screens.some(({ name }) => /[/\\]/.test(name))) fail("screen names cannot contain path separators");
 
   // --film: one run, a frame at each time, as a strip.
   const film = opt("--film");

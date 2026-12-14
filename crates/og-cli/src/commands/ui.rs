@@ -30,6 +30,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 pub mod extensions;
+mod live;
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -113,6 +114,9 @@ impl Action for InspectUiAction {
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewUiReq {
+    /// Re-render on save (standalone CLI, no --fields). NDJSON ready/rejected events carry an increasing revision; live.json points at the last successful output.
+    #[serde(default)]
+    pub live: bool,
     /// Screens to preview (`<name>` or `<name>=<commands>`).
     #[serde(default)]
     pub screen: Vec<String>,
@@ -159,7 +163,8 @@ impl Action for PreviewUiAction {
 
     const NAME: &'static str = "preview.ui";
     const CLI_PATH: &'static str = "preview ui";
-    const SUMMARY: &'static str = "Render UI contact sheets or a timed filmstrip";
+    const SUMMARY: &'static str =
+        "Render UI contact sheets or a timed filmstrip, on save with --live";
     const SCOPE: Scope = Scope::Author;
 
     fn run(&self, ctx: &ProjectCtx, req: PreviewUiReq) -> Result<ActionOutput<Value>, OgCliError> {
@@ -196,6 +201,9 @@ impl Action for PreviewUiAction {
         }
         if req.require_checked {
             forward.push("--require-checked".to_owned());
+        }
+        if req.live {
+            return live::run(ctx, req.out.as_deref(), &forward);
         }
         run_ui_action(ctx, true, req.out.as_deref(), forward)
     }
@@ -254,13 +262,7 @@ fn run_ui_action(
     if let Some(n) = project::pin_notice(&p, &package) {
         eprintln!("UI: {n}");
     }
-    let bundle =
-        project::bundle_native(&p, &package).map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
-    if p.has_assets() {
-        og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, false, false, true, code))
-            .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
-    }
+    let bundle = prepare(&p, &package, &mut forward)?;
     let dir = if preview { "ui-preview" } else { "ui-check" };
     let out_dir = out.map_or_else(
         || p.root.join("og-out").join(dir),
@@ -270,16 +272,6 @@ fn run_ui_action(
         forward.push("--json".to_owned());
     }
     let mode = if preview { "preview" } else { "check" };
-    let given = forward.iter().any(|a| a == "--screen");
-    let declared = if given {
-        Vec::new()
-    } else {
-        declared_screens(&p.root).map_err(|e| OgCliError::new("CLI_UI_ERROR", e))?
-    };
-    let mut playtests = Vec::new();
-    if !given && declared.is_empty() {
-        crate::test::files(&p.root.join("tests"), ".og.ts", &mut playtests);
-    }
     let mut cmd: Command = project::bun(&package, "src/node/ui-run.ts");
     cmd.current_dir(&p.root)
         .arg(mode)
@@ -290,13 +282,35 @@ fn run_ui_action(
         .arg("--out")
         .arg(&out_dir)
         .args(&forward);
-    for (name, commands) in &declared {
-        cmd.arg("--screen").arg(format!("{name}={commands}"));
-    }
-    for t in &playtests {
-        cmd.arg("--playtest").arg(t);
-    }
     run_bun_action(&mut cmd, ctx, &["/frames", "/sheets", "/film"])
+}
+
+fn prepare(
+    p: &Project,
+    package: &Path,
+    forward: &mut Vec<String>,
+) -> Result<project::NativeBundle, OgCliError> {
+    let bundle =
+        project::bundle_native(p, package).map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+    if p.has_assets() {
+        og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, false, false, true, code))
+            .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+    }
+    if !forward.iter().any(|a| a == "--screen") {
+        let declared = declared_screens(&p.root).map_err(|e| OgCliError::new("CLI_UI_ERROR", e))?;
+        if declared.is_empty() {
+            let mut playtests = Vec::new();
+            crate::test::files(&p.root.join("tests"), ".og.ts", &mut playtests);
+            for t in playtests {
+                forward.extend(["--playtest".to_owned(), t.to_string_lossy().into_owned()]);
+            }
+        }
+        for (name, commands) in declared {
+            forward.extend(["--screen".to_owned(), format!("{name}={commands}")]);
+        }
+    }
+    Ok(bundle)
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]

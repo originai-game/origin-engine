@@ -113,6 +113,24 @@ async function exerciseMatrix(): Promise<void> {
     samples.length = 0;
     expect(await run("check", "bad", ["--breakpoints", "nonexistent"])).toBe(2);
     expect(stderr).toContain("--breakpoints: 'nonexistent'");
+    const { renderRevision } = await import("../src/node/ui-live.ts");
+    const render = (revision: number, ...extra: string[]) => renderRevision({
+      revision, entry, root: dir, out: join(dir, `live-${revision}`),
+      args: ["--screen", "menu=show:menu", "--breakpoints", "desktop,phonePortrait", "--locales", "game,pseudo", ...extra],
+    }, output.stderr);
+    const first = await render(1);
+    expect(first.revision).toBe(1);
+    expect(first.cells).toBe(4);
+    expect(first.uncheckedCount).toBe(4);
+    expect(residentOn).toBe(true);
+    writeFileSync(entry, 'throw new Error("bad edit");');
+    expect((await render(2)).error).toContain("bad edit");
+    writeFileSync(entry, "export default {};\n");
+    expect((await render(3, "--require-checked")).error).toContain("GPU captures unchecked");
+    const recovered = await render(4);
+    expect(recovered.index).toBe(join(dir, "live-4", "index.json"));
+    expect(read("live-4", "index.json").axes).toEqual({ screens: ["menu"], breakpoints: ["desktop", "phonePortrait"], locales: ["game", "pseudo"], scales: [100] });
+    expect(worlds.every(w => w.destroyed)).toBe(true);
     expect(readdirSync(dir).filter(f => f.includes(".cell-"))).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
