@@ -63,10 +63,7 @@ impl WaterRenderer {
             &mut self.slots[i].heights,
             body.heights.as_ref(),
         );
-        let stir = body
-            .wakes
-            .as_ref()
-            .and_then(|w| self.stir.iter().find(|s| s.epoch == w.epoch));
+        let stir = self.stir.iter().find(|s| s.covers(i, body));
         let mut form = FormGpu {
             heights: heights.map_or([0.0; 4], |h| [h.size, h.resolution as f32, 1.0, 0.0]),
             stir: match stir {

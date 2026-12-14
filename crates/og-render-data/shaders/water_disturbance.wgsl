@@ -21,7 +21,7 @@
 // Dendura).
 
 struct Params {
-  // x: the grid's side (points, N), y: its cell (m), z: the step's dt (s), w: the waves' damping (1/s)
+  // x: local wind impulse duration (s, first step only), y: cell (m), z: step dt (s), w: waves' damping (1/s)
   size: vec4<f32>,
   // xy: the cells the grid moved since the last step (`press` reads from i + shift), z: the tick's first cut, w: its cuts
   shift: vec4<f32>,
@@ -98,6 +98,15 @@ fn inside(i: vec2<i32>) -> f32 {
   return smoothstep(0.0, max(params.foam.y, 1e-3), d);
 }
 
+// Before the first FFT, spectrum holds the wet cells' local wind stress
+// (stress.rs). A pair per cell, zero outside the motors' rectangle.
+fn stress_at(i: vec2i, size: vec2i) -> vec2f {
+  if (any(i < vec2i(0)) || any(i >= size)) { return vec2f(0.0); }
+  let j = u32(i.y * size.x + i.x);
+  let pair = spectrum[1u + j / 2u];
+  return select(pair.xy, pair.zw, (j & 1u) != 0u);
+}
+
 @compute @workgroup_size(8, 8)
 fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   if (id.x >= N || id.y >= N) { return; }
@@ -122,6 +131,17 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   if (params.centre.w > 0.5) { s = vec4<f32>(-dent, 0.0, s.zw); }
   s.y += 0.25 * impact;
   s.z += 0.6 * smoothstep(0.5, 6.0, -impact);
+  if (params.size.x > 0.0) {
+    let j = i - vec2i(spectrum[0].xy);
+    let size = vec2i(spectrum[0].zw);
+    let wind = stress_at(j, size);
+    // Difference the pressure so sustained downwash never pumps the mean
+    // water level. Wind adds no hull dent: its crests stay visible.
+    let near = stress_at(j + vec2i(1, 0), size).x + stress_at(j - vec2i(1, 0), size).x
+             + stress_at(j + vec2i(0, 1), size).x + stress_at(j - vec2i(0, 1), size).x;
+    s.y += params.size.x * (wind.x - 0.25 * near);
+    s.z += params.size.x * 2.0 * smoothstep(3.0, 14.0, wind.y);
+  }
   textureStore(state_out, i, vec4<f32>(s.xy, min(s.z + side_foam * params.foam.z, 1.0), dent));
 }
 

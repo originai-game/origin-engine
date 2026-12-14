@@ -77,6 +77,25 @@ pub(crate) fn surface_height(
     seconds: f64,
     origin: Vec3,
 ) -> Option<f32> {
+    let level = rest_height(body, at)?;
+    let WaterForm::Sea(s) = &body.form else {
+        return Some(level);
+    };
+    let coast = s.shore.as_ref().map(|shore| og_env::ocean::Coast {
+        shore: &shore.field,
+        trains: shore.trains,
+        zero: DVec2::new(f64::from(origin.x), f64::from(origin.z))
+            + (shore.origin - shore.field.origin).as_dvec2(),
+    });
+    let waves = og_env::ocean::Ocean::of(&s.state).map_or(0.0, |sea| {
+        let a = DVec2::new(f64::from(at.x + origin.x), f64::from(at.y + origin.z));
+        sea.surface_near(a, seconds, coast.as_ref()).height
+    });
+    Some(level + waves)
+}
+
+/// Wet surface before the ocean spectrum, for local wind stress.
+pub(super) fn rest_height(body: &WaterBody, at: Vec2) -> Option<f32> {
     let (up, p0) = (
         body.transform
             .transform_vector3(Vec3::Y)
@@ -105,23 +124,13 @@ pub(crate) fn surface_height(
             if !s.endless && !inside(s.size) {
                 return None;
             }
-            let coast = s.shore.as_ref().map(|shore| og_env::ocean::Coast {
-                shore: &shore.field,
-                trains: shore.trains,
-                zero: DVec2::new(f64::from(origin.x), f64::from(origin.z))
-                    + (shore.origin - shore.field.origin).as_dvec2(),
-            });
             if let Some(shore) = &s.shore
                 && let Some(sp) = shore.field.sample(at - (shore.origin - shore.field.origin))
                 && sp.depth <= 0.0
             {
                 return None;
             }
-            let waves = og_env::ocean::Ocean::of(&s.state).map_or(0.0, |sea| {
-                let a = DVec2::new(f64::from(at.x + origin.x), f64::from(at.y + origin.z));
-                sea.surface_near(a, seconds, coast.as_ref()).height
-            });
-            Some(plane_y + waves)
+            Some(plane_y)
         }
     }
 }

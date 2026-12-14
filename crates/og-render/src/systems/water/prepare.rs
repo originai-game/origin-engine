@@ -264,6 +264,9 @@ impl WaterRenderer {
                 side: quality.disturbance,
                 camera,
                 origin,
+                motors: &scene.atmosphere.wind_motors,
+                tick: scene.frame.tick,
+                dt: 1.0 / scene.frame.tick_rate.max(1.0),
             },
         );
         let foam = self.prepare_foam(device, queue, bodies, frame, &quality);

@@ -1,8 +1,9 @@
 //! The disturbance (`shaders/water_disturbance.wgsl`): a view-following
 //! square of dynamic waves (eWave, linear deep water solved per Fourier
 //! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
-//! the bodies' footprints, drafts and motion) and drawn on top of the
-//! body's own waves with its foam ([`Stir`]): a clipmap's vertices are
+//! the bodies' footprints, drafts and motion) and by local wind motors,
+//! drawn on top of the body's own waves with its foam ([`Stir`]):
+//! a clipmap's vertices are
 //! displaced by it, every surface's normal and foam take its slopes and
 //! foam, whatever its form, an og.WaterSurface's included. Picture only:
 //! the tick floats the bodies on its own waves.
@@ -29,6 +30,8 @@ use super::body::{WaterBody, WaterCut, WaterWakes};
 use crate::Camera;
 use crate::fields::window;
 use glam::{DVec2, IVec2, Vec2, Vec3, Vec3Swizzles};
+
+mod stress;
 
 /// The square's cell (m): the Kelvin wake of a hull at 5 m/s (16 m waves)
 /// at 32 cells a wavelength.
@@ -109,6 +112,25 @@ pub(crate) struct DisturbFrame<'a> {
     pub camera: &'a Camera,
     /// Where the frame's origin lies in the absolute world.
     pub origin: Vec3,
+    pub motors: &'a [crate::WindMotor],
+    /// The tick clock for scenes without a physics wake history.
+    pub tick: u64,
+    pub dt: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum History {
+    Wakes(u64),
+    Slot(usize),
+}
+
+impl History {
+    fn of(i: usize, body: &WaterBody) -> Self {
+        match &body.wakes {
+            Some(w) if !w.ticks.is_empty() => Self::Wakes(w.epoch),
+            _ => Self::Slot(i),
+        }
+    }
 }
 
 /// The disturbance a frame's body draws: its texture (water binding 7:
@@ -116,17 +138,23 @@ pub(crate) struct DisturbFrame<'a> {
 /// `disturbance`, which the surface applies), the square's centre (frame
 /// xz) and side (m).
 pub(crate) struct Stir {
-    pub epoch: u64,
+    history: History,
     pub view: wgpu::TextureView,
     pub centre: Vec2,
     pub side: f32,
+}
+
+impl Stir {
+    pub(super) fn covers(&self, i: usize, body: &WaterBody) -> bool {
+        self.history == History::of(i, body)
+    }
 }
 
 /// See the module documentation.
 pub(crate) struct Disturbance {
     compute: bool,
     kernels: Option<Kernels>,
-    grids: std::collections::BTreeMap<u64, Grid>,
+    grids: std::collections::BTreeMap<History, Grid>,
 }
 
 impl Disturbance {
@@ -160,43 +188,71 @@ impl Disturbance {
         let world = |v: Vec2| DVec2::new(f64::from(v.x), f64::from(v.y));
         let origin = world(frame.origin.xz());
         let mut active = Vec::new();
-        for body in frame.bodies.iter().filter(|b| b.disturbance > 0.0) {
-            let Some(wakes) = body.wakes.as_deref() else {
-                continue;
-            };
-            let epoch = wakes.epoch;
-            if active.iter().any(|s: &Stir| s.epoch == epoch) {
+        let clock = std::cell::OnceCell::new();
+        for (i, body) in frame
+            .bodies
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.disturbance > 0.0)
+        {
+            let history = History::of(i, body);
+            if active.iter().any(|s: &Stir| s.history == history) {
                 continue;
             }
+            let previous = self.grids.get(&history).and_then(|grid| grid.at);
+            let wakes = if let Some(w) = body.wakes.as_deref().filter(|w| !w.ticks.is_empty()) {
+                w
+            } else if frame.motors.is_empty() && previous.is_none() {
+                continue;
+            } else {
+                clock.get_or_init(|| wind_clock(frame.tick, frame.dt))
+            };
             let at = body.transform.w_axis;
             let focus = focus(frame.camera, at.y, side as f32 * CELL);
             let centre = Vec2::new(at.x, at.z);
             // No GPU allocation for distant traffic outside this view's square.
-            let nearby = wakes.ticks.iter().rev().any(|(_, cuts)| {
-                cuts.iter().any(|c| {
-                    (centre + c.centre - focus).abs().max_element()
-                        < side as f32 * CELL * 0.5 + c.half.length()
-                })
-            });
-            if !nearby && !self.grids.contains_key(&epoch) {
+            let nearby = previous.is_some()
+                || wakes.ticks.iter().rev().any(|(_, cuts)| {
+                    cuts.iter().any(|c| {
+                        (centre + c.centre - focus).abs().max_element()
+                            < side as f32 * CELL * 0.5 + c.half.length()
+                    })
+                });
+            if !nearby && frame.motors.is_empty() {
+                continue;
+            }
+            let target = window::camera_cell(world(focus) + origin, f64::from(CELL));
+            let tick = wakes.ticks.last().expect("nonempty history").0;
+            let stress = if frame.motors.is_empty() || previous == Some((wakes.epoch, tick)) {
+                Vec::new()
+            } else {
+                stress::raster(
+                    frame,
+                    history,
+                    target,
+                    side,
+                    tick as f64 * f64::from(wakes.dt),
+                )
+            };
+            if !nearby && stress.is_empty() {
                 continue;
             }
             let grid = self
                 .grids
-                .entry(epoch)
+                .entry(history)
                 .or_insert_with(|| Grid::new(device, kernels));
-            if !grid.update(queue, wakes, world(focus) + origin, centre, origin) {
+            if !grid.update(queue, wakes, target, centre, origin, &stress) {
                 continue;
             }
             active.push(Stir {
-                epoch,
+                history,
                 view: grid.view.clone(),
                 centre: grid.centre(origin),
                 side: side as f32 * CELL,
             });
         }
         self.grids
-            .retain(|epoch, _| active.iter().any(|s| s.epoch == *epoch));
+            .retain(|history, _| active.iter().any(|s| s.history == *history));
         active
     }
 
@@ -225,6 +281,16 @@ fn focus(camera: &Camera, level: f32, side: f32) -> Vec2 {
         forward.xz().normalize_or_zero() * reach
     };
     eye.xz() + ahead.clamp_length_max(reach)
+}
+
+/// No physics: advance and let the waves die by the scene's ticks instead.
+fn wind_clock(tick: u64, dt: f32) -> WaterWakes {
+    let first = tick.saturating_sub(super::body::WAKE_TICKS as u64 - 1);
+    WaterWakes {
+        ticks: (first..=tick).map(|t| (t, Vec::new())).collect(),
+        dt,
+        ..Default::default()
+    }
 }
 
 /// What a frame steps: each new tick's cuts with the tick before's.
@@ -347,6 +413,7 @@ struct Grid {
     view: wgpu::TextureView,
     uniform: wgpu::Buffer,
     cuts: wgpu::Buffer,
+    spectrum: wgpu::Buffer,
     /// The wakes' epoch and the last tick stepped.
     at: Option<(u64, u64)>,
     /// The square's centre cell (absolute world cells: its centre is
@@ -477,7 +544,7 @@ impl Grid {
             &wgpu::BufferDescriptor {
                 label: Some("water disturbance spectrum"),
                 size: 16 * u64::from(side * side),
-                usage: wgpu::BufferUsages::STORAGE,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );
@@ -542,6 +609,7 @@ impl Grid {
             view,
             uniform,
             cuts,
+            spectrum,
             at: None,
             cell: None,
             cleared: false,
@@ -559,7 +627,7 @@ impl Grid {
 
     /// Plans the steps of the ticks of `wakes` since the last frame and
     /// writes their uniforms, for [`Grid::encode`] to record, the square
-    /// moved to `focus` (absolute world xz) at the first; `at` is the body's
+    /// moved to `target` (absolute cells) at the first; `at` is the body's
     /// centre (frame xz) and `origin` the frame's (absolute world xz).
     /// False, with nothing planned and the square at rest, once nothing has
     /// cut the water for [`QUIET`]: there is nothing left to draw.
@@ -567,20 +635,29 @@ impl Grid {
         &mut self,
         queue: &wgpu::Queue,
         wakes: &WaterWakes,
-        focus: DVec2,
+        target: IVec2,
         at: Vec2,
         origin: DVec2,
+        stress: &[[f32; 2]],
     ) -> bool {
-        let ticks = plan(self.at, wakes);
+        let mut ticks = plan(self.at, wakes);
         if ticks.reset {
             self.cleared = false;
+            if !stress.is_empty()
+                && let Some((_, cuts)) = wakes.ticks.last()
+            {
+                ticks.steps.push((None, cuts));
+            }
         }
         self.at = wakes.ticks.last().map(|(t, _)| (wakes.epoch, *t));
-        self.quiet = unstirred(self.quiet, &ticks.steps, wakes.dt);
+        self.quiet = if stress.is_empty() {
+            unstirred(self.quiet, &ticks.steps, wakes.dt)
+        } else {
+            0.0
+        };
         if self.quiet > QUIET {
             return false;
         }
-        let target = window::camera_cell(focus, f64::from(CELL));
         // The cells the square moves at the first step (none without one:
         // it stays where the state is until the next).
         let mut shift = match self.cell {
@@ -601,7 +678,7 @@ impl Grid {
         let dt = wakes.dt.max(1e-6);
         let centre = self.centre(origin);
         let base = Params {
-            size: [self.side as f32, CELL, dt, DAMPING],
+            size: [0.0, CELL, dt, DAMPING],
             shift: [0.0; 4],
             centre: [centre.x, centre.y, 0.5f32.powf(dt / FOAM_HALF_LIFE), 0.0],
             foam: [0.08, EDGE_FADE, 0.05, CREST],
@@ -617,7 +694,7 @@ impl Grid {
             cuts.extend(cuts_gpu(*before, now, at, dt));
             let moved = if k == 0 { shift } else { IVec2::ZERO };
             let settle = k == 0 && std::mem::take(&mut self.settle);
-            let p = Params {
+            let mut p = Params {
                 shift: [
                     moved.x as f32,
                     moved.y as f32,
@@ -632,6 +709,17 @@ impl Grid {
                 ],
                 ..base
             };
+            // Only the present motor positions are known. Apply their impulse
+            // once, before rows overwrites the spectrum with the first FFT.
+            if k == 0 && !stress.is_empty() {
+                p.size[0] = (dt * ticks.steps.len() as f32).min(0.1);
+                crate::traffic::write_buffer(
+                    queue,
+                    &self.spectrum,
+                    0,
+                    bytemuck::cast_slice(stress),
+                );
+            }
             params.extend_from_slice(bytemuck::bytes_of(&p));
             params.resize(params.len().next_multiple_of(SLOT as usize), 0);
         }
