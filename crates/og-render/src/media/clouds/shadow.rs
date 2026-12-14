@@ -32,6 +32,8 @@ use glam::{Vec2, Vec3};
 /// The maps' side in texels: a texel is half a texel of the noise at the
 /// shapes' own scale, and the fine erosion is below it.
 pub(crate) const SIDE: u32 = 512;
+// frame.wgsl's cloud_through wraps the four bilinear taps with a mask.
+const _: () = assert!(SIDE.is_power_of_two());
 /// A storage format a shader may read without a texture slot (frame.wgsl).
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// The Beer shadow map's: filtered by the sky's march.

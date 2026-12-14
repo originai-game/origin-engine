@@ -448,8 +448,11 @@ fn cloud_through(layer: u32, at: vec2<f32>) -> f32 {
   let texel = at / (4.0 * frame.clouds[CLOUD_FIELD].x) * f32(side) - 0.5;
   let cell = floor(texel);
   let f = texel - cell;
-  let a = ((vec2<i32>(cell) % side) + side) % side;
-  let b = (a + 1) % side;
+  // Both the placeholder and the baked map have power-of-two sides.
+  // Masking wraps negative field coordinates too, without signed divides.
+  let mask = vec2<i32>(side - 1);
+  let a = vec2<i32>(cell) & mask;
+  let b = (a + 1) & mask;
   return mix(
     mix(textureLoad(cloud_shadow_map, a, layer).r, textureLoad(cloud_shadow_map, vec2<i32>(b.x, a.y), layer).r, f.x),
     mix(textureLoad(cloud_shadow_map, vec2<i32>(a.x, b.y), layer).r, textureLoad(cloud_shadow_map, b, layer).r, f.x),
