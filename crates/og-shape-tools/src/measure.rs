@@ -280,8 +280,7 @@ pub fn measure(s: &Solid, d: &Measure) -> MeshMeasures {
             .then(b.triangles.cmp(&a.triangles))
     });
     if d.intersections {
-        let (positions, triangles) = weld_exact(s);
-        m.self_intersections = Some(self_intersections(&positions, &triangles).len());
+        m.self_intersections = Some(intersection_count(s));
     }
     if let Some(uv) = &s.uvs {
         m.uv = Some(uv_measures(
@@ -580,6 +579,12 @@ impl MeshMeasures {
         doc.write(&mut out);
         out
     }
+}
+
+/// Count touching triangle pairs after welding UV and normal seams.
+pub fn intersection_count(s: &Solid) -> usize {
+    let (positions, triangles) = weld_exact(s);
+    self_intersections(&positions, &triangles).len()
 }
 
 /// The solid's triangles over vertices welded where their positions are

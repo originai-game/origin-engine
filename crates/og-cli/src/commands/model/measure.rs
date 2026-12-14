@@ -324,6 +324,34 @@ pub(super) fn project_of(input: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Keep bind measurements separate: a clip can introduce contacts even on
+/// a closed mesh. Each part can have a different key schedule.
+fn clip_intersections(mesh: &Mesh, clip: &str) -> Result<Value, Failure> {
+    let mut times: Vec<_> = mesh
+        .imported
+        .parts
+        .iter()
+        .flat_map(|p| &p.clips)
+        .filter(|c| c.name == clip)
+        .flat_map(|c| c.times.iter().copied())
+        .collect();
+    if times.is_empty() {
+        return Err(Failure::Usage(format!("no keys for clip {clip:?}")));
+    }
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let mut frames = Vec::with_capacity(times.len());
+    for time in times {
+        let parts = super::preview::with_scene(mesh, Some((clip, time)), &[], |scene| {
+            Ok(scene.parts.iter().map(|p| json!({
+                "name": p.name, "self_intersections": og_shape_tools::measure::intersection_count(p.solid)
+            })).collect::<Vec<_>>())
+        })?;
+        frames.push(json!({"time":time,"parts":parts}));
+    }
+    Ok(json!({"clip":clip,"frames":frames}))
+}
+
 /// The command line.
 pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
     if req.view.is_some() {
@@ -372,6 +400,9 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         Ok(report)
     })?;
     let mut v: Value = serde_json::from_str(&report).map_err(failed)?;
+    if let Some(clip) = &req.clip {
+        v["clipIntersections"] = clip_intersections(&source, clip)?;
+    }
     if let (Value::Object(o), Value::Object(f)) = (&mut v, facts) {
         o.extend(f);
         if let Some(e) = look_error {

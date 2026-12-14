@@ -34,6 +34,9 @@ pub struct InspectModelReq {
     /// Check mesh self-intersections.
     #[serde(default)]
     pub intersections: bool,
+    /// With --intersections, also count contacts within each part at each imported animation sample (seconds from the first key, including interpolated poses).
+    #[serde(default)]
+    pub clip: Option<String>,
     /// OBJ unit scale in millimetres.
     #[serde(default)]
     pub unit_mm: Option<f64>,
@@ -70,6 +73,11 @@ impl Action for InspectModelAction {
         req: InspectModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
         super::execute(ctx, &["/views"], || {
+            if req.clip.is_some() && !req.intersections {
+                return Err(super::Failure::Usage(
+                    "--clip requires --intersections".into(),
+                ));
+            }
             if req.round_trip.is_some() && !req.compare.is_empty() {
                 return Err(super::Failure::Usage(
                     "use --round-trip and --compare separately".into(),

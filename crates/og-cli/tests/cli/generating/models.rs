@@ -1,6 +1,75 @@
 use super::*;
 
 #[test]
+fn inspect_model_counts_contacts_introduced_by_a_clip() {
+    use og_interop::gltf::write::glb;
+    use og_shape::math::DVec3;
+    use og_shape::mesh::{
+        SkinClip, Solid,
+        morph::{Morph, Morphs},
+    };
+    use og_shape_tools::{Part, Scene};
+
+    let root = TempDir::new("og-clip-contacts");
+    let mut mesh = Solid {
+        positions: vec![
+            DVec3::ZERO,
+            DVec3::X * 1000.,
+            DVec3::Y * 1000.,
+            DVec3::new(100., 100., 100.),
+            DVec3::new(300., 100., 100.),
+            DVec3::new(100., 300., 100.),
+        ],
+        ..Default::default()
+    };
+    mesh.push_triangle([0, 1, 2], 0, &[]);
+    mesh.push_triangle([3, 4, 5], 0, &[]);
+    let mut deltas = vec![DVec3::ZERO; 6];
+    deltas[3] = -DVec3::Z * 200.;
+    mesh.morphs = Some(Morphs {
+        targets: vec![Morph {
+            name: "fold".into(),
+            weight: 0.,
+            deltas,
+        }],
+    });
+    let clips = [SkinClip {
+        name: "Fold".into(),
+        times: vec![0., 0.75],
+        poses: vec![vec![]; 2],
+        morphs: vec![vec![0.], vec![1.]],
+    }];
+    let mut part = Part::new("cloth", &mesh);
+    part.clips = &clips;
+    let bytes = glb(&Scene {
+        name: "sample".into(),
+        parts: vec![part],
+    })
+    .unwrap();
+    std::fs::write(root.join("fold.glb"), bytes).unwrap();
+    let out = og()
+        .current_dir(&root)
+        .args([
+            "inspect",
+            "model",
+            "fold.glb",
+            "--intersections",
+            "--clip",
+            "Fold",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let report = terminal_json(&out);
+    let frames = report["clipIntersections"]["frames"].as_array().unwrap();
+    assert_eq!(frames[0]["parts"][0]["self_intersections"], 0);
+    let last = frames.last().unwrap();
+    assert_eq!(last["time"], 0.75);
+    assert_eq!(last["parts"][0]["self_intersections"], 1);
+}
+
+#[test]
 fn inspect_model_round_trip_measures_the_supplied_glb() {
     use og_interop::gltf::write::glb;
     use og_shape::math::{DVec2, DVec3};
