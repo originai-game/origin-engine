@@ -123,6 +123,14 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     };
     let clip = src.clips.iter().find(|c| c.name == "walk").unwrap().clip;
     assert_eq!(first, adapt(src.skeleton, clip, true).unwrap());
+    let implicit = og_anim_retarget(
+        engine,
+        Some(&encode(
+            json!({"source":src.skeleton,"clip":clip,"target":target}),
+        )),
+    )
+    .unwrap();
+    assert_eq!(first, implicit);
     assert_ne!(first.clip, adapt(src.skeleton, clip, false).unwrap().clip);
     let mirror = og_anim_mirror(
         engine,

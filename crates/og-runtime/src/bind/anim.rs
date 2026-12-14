@@ -819,7 +819,7 @@ pub fn og_load_rig(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| load_rig(&eng, &path))
 }
 
-/// The humanoid map of skeleton `h` by rig `rig` (0: detected).
+/// A caller's rig overrides the import declaration, then detection fills gaps.
 pub(crate) fn humanoid_of(
     eng: &Engine,
     sys: &AnimationSystem,
@@ -830,7 +830,7 @@ pub(crate) fn humanoid_of(
     let skeleton = sys
         .skeleton(h)
         .ok_or_else(|| format!("desc.{what} {h} is not a loaded skeleton (og.load.animation)"))?;
-    let map = match rig {
+    let map = match effective_rig(eng, h, rig)? {
         0 => RigAsset::default()
             .map(&skeleton)
             .map_err(|e| format!("the {what}: {}", e.reason()))?,
@@ -871,7 +871,10 @@ pub fn og_anim_humanoid(
     engine(world).and_then(|eng| humanoid(&eng, &wire::decode(desc, "desc")?))
 }
 
-fn imported_rig(eng: &Engine, skeleton: u64) -> Result<u64, String> {
+fn effective_rig(eng: &Engine, skeleton: u64, explicit: u64) -> Result<u64, String> {
+    if explicit != 0 {
+        return Ok(explicit);
+    }
     let id = eng
         .state
         .borrow()
@@ -901,9 +904,8 @@ fn library_clip(eng: &Engine, d: &wire::LibraryClipDesc) -> Result<ClipInfo, Str
             clip: clip.clip,
             source: source.skeleton,
             target: d.target,
-            source_rig: imported_rig(eng, source.skeleton)?,
-            target_rig: imported_rig(eng, d.target)?,
             foot_ik: d.foot_ik,
+            ..Default::default()
         },
     )
 }
@@ -918,7 +920,8 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let sys = system(eng)?;
     let clip_h = d.clip;
     let (source_h, target_h) = (d.source, d.target);
-    let (source_rig, target_rig) = (d.source_rig, d.target_rig);
+    let source_rig = effective_rig(eng, source_h, d.source_rig)?;
+    let target_rig = effective_rig(eng, target_h, d.target_rig)?;
     let foot_ik = d.foot_ik;
     let key = (clip_h, source_h, target_h, source_rig, target_rig, foot_ik);
     if let Some(v) = eng.state.borrow().anim_assets.retargeted.get(&key) {

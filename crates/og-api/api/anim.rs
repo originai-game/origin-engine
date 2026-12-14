@@ -1070,7 +1070,7 @@ pub struct Humanoid {
 pub struct HumanoidDesc {
     /// The skeleton (og.load.animation's `skeleton`).
     pub skeleton: SkeletonAsset,
-    /// A humanoid map from og.load.rig. Auto uses embedded humanoid roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
+    /// A humanoid map from og.load.rig. Defaults to the model's animation.rig, then automatic detection from embedded roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
     pub rig: Rig,
 }
 
@@ -1117,9 +1117,9 @@ pub struct RetargetDesc {
     pub source: SkeletonAsset,
     /// The skeleton that will play it.
     pub target: SkeletonAsset,
-    /// How the source's bones are named (og.load.rig); 0 detects them.
+    /// Source rig override (og.load.rig); 0 uses animation.rig or automatic detection.
     pub sourceRig: Rig,
-    /// How the target's bones are named; 0 detects them.
+    /// Target rig override (og.load.rig); 0 uses animation.rig or automatic detection.
     pub targetRig: Rig,
     /// Solve the legs so a planted foot stays planted on the target's ground (and the hips lower when a leg cannot reach).
     #[og::default(true)]
