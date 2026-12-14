@@ -37,8 +37,9 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
     let keep = Vec4::new(1., 1., (-c.decay * c.dt).exp(), (-c.cooling * c.dt).exp());
     let views = c.directions.unwrap_or(1);
     let count = c.frames / views;
-    let bytes = (c.size * c.size * 8) as usize;
-    let mut out = vec![0; c.frames as usize * bytes];
+    // Keep just density and heat (at most 256 × 98² pairs), so only one
+    // view's projection table needs to be resident, even for many views.
+    let mut fields = Vec::with_capacity(count as usize);
     for frame in 0..count {
         for step in 0..c.steps {
             let tick = frame * c.steps + step;
@@ -101,65 +102,137 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
                 field[i].y -= pressure[i + s] - pressure[i];
             }
         }
-        for view in 0..views {
-            let at = (view * count + frame) as usize * bytes;
-            project(
-                c,
-                &field,
-                view as f32 * std::f32::consts::TAU / views as f32,
-                &mut out[at..at + bytes],
-            );
+        fields.push(field.iter().map(|v| v.zw()).collect::<Vec<_>>());
+    }
+    let bytes = (c.size * c.size * 8) as usize;
+    let mut out = vec![0; c.frames as usize * bytes];
+    for (view, sheet) in out.chunks_exact_mut(count as usize * bytes).enumerate() {
+        let angle = view as f32 * std::f32::consts::TAU / views as f32;
+        let projection = Projection::new(c, angle);
+        for (field, frame) in fields.iter().zip(sheet.chunks_exact_mut(bytes)) {
+            project(c, field, &projection, frame);
         }
     }
     out
 }
 
-// Revolve the field by intersecting two orthogonal profiles through the
-// source. No box silhouette at grazing angles. Composite in linear
-// light, then store straight RGB with identical coverage for both passes.
-fn project(c: &Config, field: &[Vec4], angle: f32, out: &mut [u8]) {
-    let n = c.grid as f32;
-    let (sin, cos) = angle.sin_cos();
-    let light = Vec3::from(c.light).normalize();
-    let size = c.size as usize;
-    // Every horizontal ray shares the same Y interpolation.
-    let mut profile = vec![Vec2::ZERO; c.grid + 2];
-    for (row, line) in out.chunks_exact_mut(8 * size).enumerate() {
-        let y = 1.0 - (row as f32 + 0.5) / size as f32;
-        let fy = y * n + 0.5;
-        for (x, pair) in profile.iter_mut().enumerate() {
-            let at = fy as usize * (c.grid + 2) + x;
-            *pair = field[at].zw().lerp(field[at + c.grid + 2].zw(), fy.fract());
-        }
-        let lookup = |x: f32| {
+struct Tap {
+    front: usize,
+    side: usize,
+    light_x: f32,
+    light_z: f32,
+}
+
+struct Projection {
+    rays: Vec<Vec<Tap>>,
+    samples: Vec<(usize, f32)>,
+    light_y: f32,
+}
+
+impl Projection {
+    fn new(c: &Config, angle: f32) -> Self {
+        let n = c.grid as f32;
+        let (sin, cos) = angle.sin_cos();
+        let light = Vec3::from(c.light).normalize();
+        // Share identical interpolation sites across rays without snapping
+        // near-axis angles or changing the order of samples along a ray.
+        let mut indices = std::collections::HashMap::new();
+        let mut samples = Vec::new();
+        let mut index = |x: f32| {
             let fx = x * n + 0.5;
-            let i = fx as usize;
-            profile[i].lerp(profile[i + 1], fx.fract())
+            *indices.entry(fx.to_bits()).or_insert_with(|| {
+                samples.push((fx as usize, fx.fract()));
+                samples.len() - 1
+            })
         };
-        for (i, px) in line.as_chunks_mut::<8>().0.iter_mut().enumerate() {
-            let u = (i as f32 + 0.5) / size as f32 - 0.5;
-            let mut alpha = 0.;
-            let mut heat = 0.;
-            let mut scatter = 0.;
+        let mut rays = Vec::with_capacity(c.size as usize);
+        for i in 0..c.size {
+            let u = (i as f32 + 0.5) / c.size as f32 - 0.5;
+            let mut ray = Vec::with_capacity(c.grid);
             for j in 0..c.grid {
                 let depth = 0.5 - (j as f32 + 0.5) / n;
                 let x = 0.5 + u * cos + depth * sin;
                 let z = 0.5 - u * sin + depth * cos;
                 let side = c.source[0] + z - c.source[2];
-                if !(0.0..=1.0).contains(&side) || !(0.0..=1.0).contains(&x) {
+                if (0.0..=1.0).contains(&side) && (0.0..=1.0).contains(&x) {
+                    ray.push(Tap {
+                        front: index(x),
+                        side: index(side),
+                        light_x: (x - c.source[0]) * light.x,
+                        light_z: (z - c.source[2]) * light.z,
+                    });
+                }
+            }
+            rays.push(ray);
+        }
+        Self {
+            rays,
+            samples,
+            light_y: light.y,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Sample {
+    density: f32,
+    heat: f32,
+    opacity: f32,
+}
+
+// Revolve the field by intersecting two orthogonal profiles through the
+// source. No box silhouette at grazing angles. Composite in linear
+// light, then store straight RGB with identical coverage for both passes.
+fn project(c: &Config, field: &[Vec2], projection: &Projection, out: &mut [u8]) {
+    let n = c.grid as f32;
+    let size = c.size as usize;
+    // Every horizontal ray shares the same Y interpolation.
+    let mut profile = vec![Vec2::ZERO; c.grid + 2];
+    let mut samples = vec![Sample::default(); projection.samples.len()];
+    for (row, line) in out.chunks_exact_mut(8 * size).enumerate() {
+        let y = 1.0 - (row as f32 + 0.5) / size as f32;
+        let fy = y * n + 0.5;
+        for (x, pair) in profile.iter_mut().enumerate() {
+            let at = fy as usize * (c.grid + 2) + x;
+            *pair = field[at].lerp(field[at + c.grid + 2], fy.fract());
+        }
+        if profile.iter().all(|v| v.x == 0.) {
+            continue;
+        }
+        // Opacity is monotonic in density. The intersection's opacity is
+        // the smaller of the two, so exponentiate once per site, not per tap.
+        for (&(i, t), sample) in projection.samples.iter().zip(&mut samples) {
+            let gas = profile[i].lerp(profile[i + 1], t);
+            *sample = Sample {
+                density: gas.x,
+                heat: gas.y,
+                opacity: 1. - (-(gas.x * c.absorption) / n).exp(),
+            };
+        }
+        let samples = samples.as_slice();
+        let light_y = (y - c.source[1]) * projection.light_y;
+        for (i, px) in line.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let u = (i as f32 + 0.5) / size as f32 - 0.5;
+            let mut alpha = 0.;
+            let mut heat = 0.;
+            let mut scatter = 0.;
+            for tap in &projection.rays[i] {
+                let a = &samples[tap.front];
+                let b = &samples[tap.side];
+                let thinner = if a.density < b.density { a } else { b };
+                if thinner.density <= 0.0 {
                     continue;
                 }
-                let gas = lookup(x).min(lookup(side));
-                if gas.x <= 0.0 {
-                    continue;
-                }
-                let tau = gas.x * c.absorption;
-                let w = (1. - alpha) * (1. - (-tau / n).exp());
+                let w = (1. - alpha) * thinner.opacity;
                 alpha += w;
-                heat += w * gas.y;
-                let path =
-                    (c.radius - (Vec3::new(x, y, z) - Vec3::from(c.source)).dot(light)).max(0.);
-                scatter += w * (c.ambient + c.direct * (-tau * path).exp());
+                heat += w * if a.heat < b.heat { a.heat } else { b.heat };
+                let mut lighting = c.ambient;
+                if c.direct > 0.0 {
+                    // Preserve the dot product's (x + y) + z rounding.
+                    let path = (c.radius - (tap.light_x + light_y + tap.light_z)).max(0.);
+                    lighting += c.direct * (-(thinner.density * c.absorption) * path).exp();
+                }
+                scatter += w * lighting;
             }
             let edge = (0.5 - u.abs()).min(y.min(1. - y));
             let coverage = (255. * alpha * (edge * n * 0.5).min(1.)).round() as u8;
