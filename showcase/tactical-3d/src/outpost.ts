@@ -483,13 +483,16 @@ export const OutpostDirector = defineSystem(
       const start = perimeter(i, 0.72);
       moved += Math.hypot(at.x - start.x, at.z - start.z);
       const v = must(world.get(unit, og.NavAgent)).velocity;
-      const speed = Math.hypot(v.x, v.z);
       if (i < CROWD_FROM) {
+        const previous = must(world.get(unit, og.AnimationGraph)).params[0] ?? 0;
+        const speed = og.anim.gaitSpeed(previous, v, time.scaledDt, 36, 1);
         must(og.anim.setParams(world, unit, { speed }));
       } else {
         // Keep the same stride through braking
         // and use separate start/stop thresholds so residual drift cannot chatter.
         const play = must(world.get(unit, og.CrowdAnimation));
+        const previous = play.clip === st.runClip ? play.speed * RUN_STRIDE_SPEED : 0;
+        const speed = og.anim.gaitSpeed(previous, v, time.scaledDt, 36, 1);
         const running = speed > (play.clip === st.runClip ? 0.05 : 0.1);
         const clip = running ? st.runClip : st.stanceClip;
         const playback = running ? Math.fround(speed / RUN_STRIDE_SPEED) : 1;

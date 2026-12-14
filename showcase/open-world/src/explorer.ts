@@ -208,16 +208,17 @@ export const ExplorerTraversal = defineSystem(
           gravityScale: ex.gliding ? 0.18 : 1.0,
           ...(ex.gliding && cc.velocity.y < -2.2 ? { velocityOp: "setY" as const, velocityArg: { x: 0, y: -2.2, z: 0 } } : {}),
         });
-        world.set(entity, og.Transform, { quaternion: og.transform.fromHeading(ex.heading) });
+        const at = world.get(entity, og.Transform);
+        if (at.ok) world.set(entity, og.Transform, { quaternion: og.anim.turn(at.value.quaternion, ex.heading, dt, 18) });
         const weight = cc.grounded && !ex.swimming ? 1 : 0;
         world.set(ex.leftFoot, og.FootLock, { weight });
         world.set(ex.rightFoot, og.FootLock, { weight });
-        og.anim.setParams(world, ex.body, {
-          speed: Math.hypot(cc.velocity.x, cc.velocity.z),
+        const graph = world.get(ex.body, og.AnimationGraph);
+        if (graph.ok) og.anim.setParams(world, ex.body, {
+          speed: og.anim.gaitSpeed(graph.value.params[0] ?? 0, cc.velocity, dt, 70, 1),
           mode: ex.swimming ? 2 : ex.airTicks > 2 ? 1 : 0,
         });
         // How high the glider rides over the ground, by a ray cast straight down onto the island's solid layer.
-        const at = world.get(entity, og.Transform);
         const below = at.ok ? og.physics.castRay(world, { origin: at.value.position, direction: { x: 0, y: -1, z: 0 }, maxDistance: 200, filter: { mask: 1 } }) : null;
         ex.clearance = below?.ok && below.value ? below.value.distance : 0;
         if (ex.gliding) og.assert.sometimes(ex.clearance > 4, "the explorer glides high over the ground", { clearance: ex.clearance });

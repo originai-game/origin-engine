@@ -1,7 +1,7 @@
 import { file, ref } from "@origingame/engine/author";
 
 const source = ref("base/models/explorer");
-const clips = ["Idle", "Walk", "Run", "Lean_Forward_Sprint", "Jump_Run", "Swim_Idle", "Swim_Forward"];
+const clips = ["Idle", "Walk", "Run", "Jump_Run", "Swim_Idle", "Swim_Forward"];
 
 export default file.animgraph({
   bindings: clips.map((clip) => ({ name: clip, source, clip })),
@@ -11,7 +11,7 @@ export default file.animgraph({
     walk: { kind: "clip", clip: "Walk" },
     // Median planted-toe speeds on this rig, in metres per second.
     run: { kind: "clip", clip: "Run", speed: 5.5 / 4.91 },
-    sprint: { kind: "clip", clip: "Lean_Forward_Sprint", speed: 9.2 / 4.23 },
+    sprint: { kind: "clip", clip: "Run", speed: 9.2 / 4.91 },
     ground: { kind: "blend1d", param: "speed", children: [
       { motion: "idle", threshold: 0 }, { motion: "walk", threshold: 1.45 },
       { motion: "run", threshold: 5.5 }, { motion: "sprint", threshold: 9.2 },

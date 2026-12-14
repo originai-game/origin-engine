@@ -98,7 +98,7 @@ export function startGrotto(world: World, map: HeightmapResult): void {
 export const GrottoWatch = defineSystem(
   "GrottoWatch",
   { reads: [og.Velocity, og.NavAgent, og.AiAgent, og.Perception], writes: [Grotto, og.Transform, og.AnimationGraph] },
-  (_q, _time, world) => {
+  (_q, time, world) => {
     const grotto = world.resource(Grotto);
     if (!grotto.ok) return;
     const g = grotto.value;
@@ -113,10 +113,11 @@ export const GrottoWatch = defineSystem(
     const agent = hermit === null ? null : world.get(hermit, og.NavAgent);
     if (body !== null && agent?.ok) {
       const v = agent.value.velocity;
-      const speed = Math.hypot(v.x, v.z);
-      og.anim.setParams(world, body, { speed: speed / 0.9 });
+      const graph = world.get(body, og.AnimationGraph);
+      const pose = world.get(body, og.Transform);
+      if (graph.ok && pose.ok) og.anim.setParams(world, body, { speed: og.anim.gaitSpeed(graph.value.params[0] ?? 0, v, time.scaledDt, 30, pose.value.scale.x) });
       // Turn the mesh without turning the hermit's lookout away from the cave mouth.
-      if (speed > 0.05) world.set(body, og.Transform, { quaternion: og.transform.fromHeading(math.atan2(v.x, v.z)) });
+      if (pose.ok && Math.hypot(v.x, v.z) > 0.05) world.set(body, og.Transform, { quaternion: og.anim.turn(pose.value.quaternion, math.atan2(v.x, v.z), time.scaledDt, 16) });
     }
     const at = hermit === null ? null : world.get(hermit, og.Transform);
     if (at?.ok) {

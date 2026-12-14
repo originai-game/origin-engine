@@ -240,7 +240,7 @@ export function startLodge(world: World, map: HeightmapResult): void {
 export const LodgeWatch = defineSystem(
   "LodgeWatch",
   { reads: [Skies, og.Interacted, og.NavLinkReached, og.Toggle, og.Door], writes: [Lodge, og.PointLight, og.RectLight, og.Transform, og.NavAgent, og.Door, og.AnimationGraph], after: ["og.interact"] },
-  (_q, _time, world) => {
+  (_q, time, world) => {
     const lodge = world.resource(Lodge);
     if (!lodge.ok || lodge.value.door === 0) return;
     const l = lodge.value;
@@ -259,7 +259,9 @@ export const LodgeWatch = defineSystem(
     const agent = world.get(l.warden, og.NavAgent);
     if (agent.ok) {
       const v = agent.value.velocity;
-      must(og.anim.setParams(world, l.body, { speed: Math.hypot(v.x, v.z) / 1.05 }));
+      const previous = must(world.get(l.body, og.AnimationGraph)).params[0] ?? 0;
+      const scale = must(world.get(l.body, og.Transform)).scale.x;
+      must(og.anim.setParams(world, l.body, { speed: og.anim.gaitSpeed(previous, v, time.scaledDt, 30, scale) }));
     }
     if (!l.wardenSentOut && l.yardFound && l.linkReached > 0 && agent.ok && agent.value.status === NAV_ARRIVED) {
       // He opens the front door on his way: its navmesh link opens with it.

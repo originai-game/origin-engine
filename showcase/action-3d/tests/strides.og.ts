@@ -42,9 +42,21 @@ describe("stride markers", () => {
         "5.60:rattle",
         "6.50:key_up:KeyW",
         "6.60:expect:state:markers>10",
-        "6.65:quit",
+        // Keep pushing north even after the wall stops him.
+        "6.70:teleport:knight:5,0.02,-10",
+        "6.70:set:knight.og.OrbitCamera.azimuth=0",
+        "6.80:key_down:KeyW",
+        "7.00:dump_entity:knight:running.json",
+        "7.50:dump_entity:knight:blocked.json",
+        "7.55:quit",
       ]),
     });
+    type Knight = { components: { "og.AnimationGraph": { params: number[] }; "og.CharacterController": { move: number[] } } };
+    const running = run.json<Knight>("running.json").components;
+    const blocked = run.json<Knight>("blocked.json").components;
+    expect(running["og.AnimationGraph"].params[0]).toBeGreaterThan(0);
+    expect(blocked["og.CharacterController"].move[2]).toBeLessThan(0);
+    expect(blocked["og.AnimationGraph"].params[0]).toBe(0);
     expect(run.quit, "the script reached quit").toBe(true);
     expect(run.hashes[1], "two runs end on one hash").toBe(run.hashes[0]);
   });

@@ -189,7 +189,8 @@ export const RevenantBrain = defineSystem(
     must(world.set(e, og.NavAgent, { drive: !busy }));
     must(world.set(e, Revenant, r));
     const v = must(world.get(e, og.NavAgent)).velocity;
-    must(og.anim.setParams(world, e, { speed: busy ? 0 : math.sqrt(v.x * v.x + v.z * v.z), action: r.action }));
+    const previous = must(world.get(e, og.AnimationGraph)).params[0] ?? 0;
+    must(og.anim.setParams(world, e, { speed: busy ? 0 : og.anim.gaitSpeed(previous, v, time.scaledDt, 18, 1), action: r.action }));
   },
 );
 

@@ -4,7 +4,7 @@
 // instant parries (og.Guard), both spent from a stamina pool (og.Ability,
 // og.Stat) and refused while the knight is busy. A roll cuts a swing only in
 // its cancel window.
-import { bool, defineComponent, defineSystem, f32, math, og, quat, u32, type Ability, type Entity, type World } from "@origingame/engine";
+import { bool, defineComponent, defineSystem, f32, math, og, u32, type Ability, type Entity, type World } from "@origingame/engine";
 import { speed, VIGOUR } from "./afflictions.ts";
 import { sound } from "./audio.ts";
 import { spawnBody, wield } from "./bodies.ts";
@@ -259,11 +259,13 @@ export const Knight = defineSystem(
       hero.busy = busy;
     }
 
-    const turn = Math.min(1, (action === Act.Move ? 14 : 22) * dt);
-    must(world.set(k, og.Transform, { quaternion: quat.slerp(t.quaternion, og.transform.fromHeading(hero.facing), turn) }));
+    const rotation = og.anim.turn(t.quaternion, hero.facing, dt, action === Act.Move ? 16 : 27);
+    must(world.set(k, og.Transform, { quaternion: rotation }));
+    const velocity = must(world.get(k, og.CharacterController)).velocity;
     must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
-    // The legs keep the pace he is asked for, to a twentieth of a metre a second.
-    const pace = action === Act.Move ? Math.round(math.sqrt(vx * vx + vz * vz) * 20) / 20 : 0;
+    // Keep contact jitter below the graph's marker resolution.
+    const previous = must(world.get(k, og.AnimationGraph)).params[0] ?? 0;
+    const pace = action === Act.Move ? Math.round(og.anim.gaitSpeed(previous, velocity, dt, 60, 1) * 20) / 20 : 0;
     // Walking with his guard up is its own gait.
     must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action }));
 

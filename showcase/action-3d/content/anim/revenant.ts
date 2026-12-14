@@ -19,13 +19,13 @@ export default file.animgraph({
   params: ["speed", "action"],
   motions: {
     stance: { kind: "clip", clip: "stance" },
-    walk: { kind: "clip", clip: "walk", speed: 1.9 },
+    walk: { kind: "clip", clip: "walk", speed: 2.4 / 0.95 },
     move: {
       kind: "blend1d",
       param: "speed",
       children: [
         { motion: "stance", threshold: 0 },
-        { motion: "walk", threshold: 1.7 },
+        { motion: "walk", threshold: 2.4 },
       ],
     },
     cleave: { kind: "clip", clip: "cleave", looping: false, speed: 1.15 },

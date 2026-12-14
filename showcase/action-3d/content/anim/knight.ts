@@ -21,8 +21,10 @@ export default file.animgraph({
   params: ["speed", "action"],
   motions: {
     stance: { kind: "clip", clip: "stance" },
-    walk: { kind: "clip", clip: "walk", speed: 1.5 },
-    run: { kind: "clip", clip: "run", speed: 1.55 },
+    // Mean of the two planted toes' median backward speeds within 3 cm of contact.
+    walk: { kind: "clip", clip: "walk", speed: 1.25 / 0.94 },
+    run: { kind: "clip", clip: "run", speed: 3.75 / 4.81 },
+    fullRun: { kind: "clip", clip: "run", speed: 5 / 4.81 },
     move: {
       kind: "blend1d",
       param: "speed",
@@ -30,6 +32,7 @@ export default file.animgraph({
         { motion: "stance", threshold: 0 },
         { motion: "walk", threshold: 1.25 },
         { motion: "run", threshold: 3.75 },
+        { motion: "fullRun", threshold: 5 },
       ],
     },
     slash: { kind: "clip", clip: "slash", looping: false, speed: 1.3 },
@@ -37,20 +40,20 @@ export default file.animgraph({
     charged: { kind: "clip", clip: "charged", looping: false, speed: 1.5 },
     roll: { kind: "clip", clip: "roll", looping: false, speed: 1.7 },
     flinch: { kind: "clip", clip: "flinch", looping: false, speed: 1.4 },
-    guard: { kind: "clip", clip: "walk", speed: 1 },
+    guard: { kind: "clip", clip: "walk", speed: 1.8 / 0.94 },
   },
   layers: [
     {
       name: "body",
       entry: "move",
       states: [
-        { name: "move", motion: "move" },
+        { name: "move", motion: "move", sync: "stride" },
         { name: "slash", motion: "slash" },
         { name: "backslash", motion: "backslash" },
         { name: "charged", motion: "charged" },
         { name: "roll", motion: "roll" },
         { name: "flinch", motion: "flinch" },
-        { name: "guard", motion: "guard" },
+        { name: "guard", motion: "guard", sync: "stride" },
       ],
       transitions: [
         { from: "guard", to: "move", conditions: [{ param: "action", op: "eq", value: 0 }], fade: 0.6 },
