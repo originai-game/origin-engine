@@ -73,7 +73,8 @@ pub(crate) struct AnimAssets {
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, foot IK), so asking again answers the same clip.
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
-    solved: IdMap<u64, (u64, Arc<HumanoidMap>)>,
+    solved: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
+    foot_rigs: BTreeMap<(u64, u64), Arc<og_anim::FootRig>>,
     /// What og.anim.mirror answered per (clip, skeleton).
     mirrored: BTreeMap<(u64, u64), ClipInfo>,
     /// Source bundle index for cooked animation assets, graphs, and rigs.
@@ -163,6 +164,8 @@ impl AnimAssets {
             self.skeletons.remove(h);
             self.skeleton_rigs.remove(h);
         }
+        self.foot_rigs
+            .retain(|(s, r), _| !skeletons.contains(s) && !rigs.contains(r));
         for h in &clips {
             self.clips.remove(h);
             self.solved.remove(h);
@@ -916,6 +919,50 @@ pub fn og_anim_library_clip(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo,
     library_clip(&eng, &d).map_err(|e| format!("og.anim.libraryClip '{}': {e}", d.id))
 }
 
+// Read the same boot geometry as simulation mesh samples, never a rendered
+// LOD. Animation-only targets retain the skeleton's contact points.
+fn foot_rig(
+    eng: &Engine,
+    assets: &AnimAssets,
+    target: u64,
+    map: HumanoidMap,
+) -> Result<og_anim::FootRig, String> {
+    let mut rig = og_anim::FootRig::new(map);
+    let Some((id, _)) = assets.loaded.iter().find(|(_, a)| a.skeleton == target) else {
+        return Ok(rig);
+    };
+    let path = id.trim_end_matches("#anim");
+    let deformation = &assets.deformation[path];
+    if !deformation.streams.is_empty() {
+        let files = eng.assets.borrow();
+        let owner = assets.anim_bundles.get(id).copied();
+        let source = match files.group_from(path, owner) {
+            Some(_) => format!("{path}#proxy"),
+            None => path.to_owned(),
+        };
+        let (bytes, bundle) = files.blob_from(&source, owner)?;
+        let model = bundle
+            .model(&source, bytes.bytes())
+            .map_err(|e| e.to_string())?;
+        rig.bind_soles(
+            &assets.skeletons[&target],
+            &deformation.node_skins,
+            &deformation.streams,
+            |p| {
+                Some(
+                    model
+                        .primitives
+                        .get(p)?
+                        .vertices
+                        .iter()
+                        .map(|v| v.position.into()),
+                )
+            },
+        );
+    }
+    Ok(rig)
+}
+
 pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, String> {
     let sys = system(eng)?;
     let clip_h = d.clip;
@@ -943,8 +990,20 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
+    let solved = if out.legs > 0 {
+        let key = (target_h, target_rig);
+        let rig = if let Some(rig) = assets.foot_rigs.get(&key) {
+            rig.clone()
+        } else {
+            let rig = Arc::new(foot_rig(eng, assets, target_h, target_map)?);
+            assets.foot_rigs.insert(key, rig.clone());
+            rig
+        };
+        Some((target_h, rig))
+    } else {
+        None
+    };
     let h = assets.mint();
-    let solved = (out.legs > 0).then(|| (target_h, Arc::new(target_map)));
     sys.add_clip_with_rig(h, out.clip.clone(), solved.clone())
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
     if let Some(rig) = solved {
@@ -984,8 +1043,8 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<ClipInfo, String> {
         .get(&clip_h)
         .filter(|(target, _)| *target == skeleton_h)
         .cloned();
-    let out = if let Some((_, map)) = &rig {
-        og_anim::mirror_with_foot_ik(&skeleton, &clip, map)
+    let out = if let Some((_, solved)) = &rig {
+        og_anim::mirror_with_foot_ik(&skeleton, &clip, solved.map())
     } else {
         og_anim::mirror(&skeleton, &clip)
     }

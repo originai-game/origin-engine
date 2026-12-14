@@ -39,6 +39,7 @@ pub(super) fn prepare_foot_lock(
     };
     let (mut on, mut total) = ([0.0f32; 2], 0.0f32);
     let mut offsets = [Vec3::ZERO; 2];
+    let mut surface = None;
     for &(clip, t, weight) in &w.stance {
         if weight <= 0.0 {
             continue;
@@ -49,6 +50,12 @@ pub(super) fn prepare_foot_lock(
         let Some(c) = sh.clips.get(&clip.0) else {
             continue;
         };
+        if surface.is_none() && fl.ankle_height == 0. && fl.weight > 0. && fl.ground_reach > 0. {
+            surface = sh
+                .solved
+                .get(&(w.skeleton.asset, clip.0))
+                .and_then(|rig| rig.sole(foot));
+        }
         total += weight;
         for (i, low) in p.contacts_at(c, t).into_iter().enumerate() {
             if low {
@@ -59,7 +66,11 @@ pub(super) fn prepare_foot_lock(
     }
     let frame = w.world_matrix();
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
-    scratch.chain_model(&w.asset, &w.pose.nodes, &[foot]);
+    scratch.chain_model(
+        &w.asset,
+        &w.pose.nodes,
+        &[surface.map_or(foot, |s| s.toe), foot],
+    );
     let foot_model = scratch.model[foot as usize];
     let animated = frame.transform_point3(foot_model.translation);
     let mut sole = offsets.map(|v| {
@@ -160,12 +171,24 @@ pub(super) fn prepare_foot_lock(
     };
     if let Some(h) = ground {
         let mut goal = target.unwrap_or(animated);
-        let lift = soles
-            .into_iter()
-            .map(|s| (h.point - goal - s).dot(h.normal) / h.normal.y)
-            .fold(0f32, f32::max)
-            .min(fl.ground_reach);
-        goal.y += lift;
+        let depth = match surface {
+            Some(s) => s.depth(
+                &scratch.model,
+                frame.transpose().transform_vector3(h.normal),
+                tilt,
+            ),
+            None => soles
+                .into_iter()
+                .map(|s| -s.dot(h.normal))
+                .fold(f32::NEG_INFINITY, f32::max),
+        };
+        let penetration = depth + (h.point - goal).dot(h.normal);
+        if matches!(lock, Lock::Held(..)) {
+            // Preserve the anchor in the contact plane as the shoe rolls.
+            goal += h.normal * penetration.clamp(0., fl.ground_reach);
+        } else {
+            goal.y += (penetration / h.normal.y).clamp(0., fl.ground_reach);
+        }
         target = Some(goal);
     }
     let pelvis = w.asset.nodes[leg[0] as usize].parent;

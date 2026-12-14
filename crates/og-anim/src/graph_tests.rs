@@ -634,7 +634,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         rest: Trs::new(Vec3::from(t), Quat::IDENTITY, Vec3::ONE),
         mesh: NONE,
     };
-    let skel = SkeletonAsset {
+    let mut skel = SkeletonAsset {
         nodes: vec![
             n("root", NONE, [0.0, 0.0, 0.0]),
             n("hips", 0, [0.0, 1.0, 0.0]),
@@ -652,10 +652,36 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         }],
         ..Default::default()
     };
+    // The right shoe extends 3 cm below the rig's nominal sole. The left
+    // foot uses the explicit ankle height even with the same shoe.
+    skel.nodes[0].mesh = 0;
+    let mut rig = FootRig::new(HumanoidMap::detect(&skel));
+    let shoe = Vec3::new(0.03, -0.13, 0.18);
+    rig.bind_soles(
+        &skel,
+        &[0],
+        &[cooked::SkinStream {
+            primitive: 0,
+            mesh: 0,
+            joints: vec![[4, 0, 0, 0], [7, 0, 0, 0]],
+            weights: vec![[1., 0., 0., 0.]; 2],
+        }],
+        |_| Some([shoe, shoe].into_iter()),
+    );
     anim.add_skeleton(1, skel).unwrap();
+    anim.add_clip_with_rig(
+        2,
+        make_dummy_clip("stand"),
+        Some((1, std::sync::Arc::new(rig))),
+    )
+    .unwrap();
     let e = world
         .spawn((
             Transform::default(),
+            AnimationPlayer {
+                clip: 2,
+                ..Default::default()
+            },
             Skeleton {
                 asset: 1,
                 ..Skeleton::default()
@@ -679,7 +705,6 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
             foot: 7,
             pelvis_drop: 0.4,
             ground_reach: 1.0,
-            ankle_height: 0.08,
             always_ground: true,
             ..FootLock::default()
         },))
@@ -691,6 +716,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     let contact = Vec3::new(-0.2, -0.15, 0.);
     let ankle = contact + Vec3::new(0.25, 0.968_245_8, 0.) * 0.08;
     let hips_y = out.nodes[1].w_axis.y;
+    assert!(out.nodes[7].transform_point3(shoe).y.abs() < 0.001);
     assert!((hips_y - (0.9 + ankle.y)).abs() < 0.001);
     assert!(out.nodes[4].w_axis.truncate().distance(ankle) < 0.001);
     assert!(

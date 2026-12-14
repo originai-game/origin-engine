@@ -6,6 +6,7 @@
 mod constraints;
 mod playback;
 mod prefetch;
+mod sole;
 mod state;
 
 use constraints::{
@@ -14,6 +15,7 @@ use constraints::{
 };
 use playback::{eval_graph, eval_player};
 use prefetch::Prefetched;
+pub use sole::FootRig;
 use state::AnimState;
 
 use crate::asset::{ALL_MESHES, ClipAsset, NONE, SkeletonAsset, bind};
@@ -393,7 +395,7 @@ pub(crate) struct Shared {
     skeletons: IdMap<u64, Arc<SkeletonAsset>>,
     clips: IdMap<u64, Arc<ClipAsset>>,
     /// Foot-IK retargets use the same rig for graph mirrors and contacts.
-    solved: BTreeMap<(u64, u64), Arc<HumanoidMap>>,
+    solved: BTreeMap<(u64, u64), Arc<FootRig>>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
     /// Caches pre-resolved sequentially in `gather` (0 locks in `og_lanes`).
     bindings: RwLock<Bindings>,
@@ -474,7 +476,7 @@ impl Shared {
             self.clips.get(&clip)?.as_ref()
         };
         let p = Arc::new(match self.solved.get(&(skeleton, clip)) {
-            Some(map) => FootPlants::with_map(skel, motion, foot, map),
+            Some(rig) => FootPlants::with_map(skel, motion, foot, &rig.map),
             None => FootPlants::new(skel, motion, foot),
         });
         Some(write_cache(&self.plants).entry(key).or_insert(p).clone())
@@ -490,7 +492,7 @@ impl Shared {
             return Ok(None);
         };
         let m = match self.solved.get(&(skeleton, clip)) {
-            Some(map) => crate::retarget::mirror_with_foot_ik(skel, c, map)?,
+            Some(rig) => crate::retarget::mirror_with_foot_ik(skel, c, &rig.map)?,
             None => crate::retarget::mirror(skel, c)?,
         };
         let b = bind(skel, &m);
@@ -1050,19 +1052,20 @@ impl AnimationSystem {
         &self,
         handle: u64,
         asset: ClipAsset,
-        solved: Option<(u64, Arc<HumanoidMap>)>,
+        solved: Option<(u64, Arc<FootRig>)>,
     ) -> Result<()> {
         if handle == 0 {
             return Err(invalid("asset handle 0 means none".into()));
         }
         asset.validate()?;
         let mut sh = lock(&self.shared);
-        if let Some((s, map)) = &solved {
+        if let Some((s, rig)) = &solved {
             let skel = sh
                 .skeletons
                 .get(s)
                 .ok_or_else(|| invalid(format!("missing skeleton {s}")))?;
-            if map
+            if rig
+                .map
                 .nodes
                 .iter()
                 .any(|&n| n != NONE && n as usize >= skel.nodes.len())
