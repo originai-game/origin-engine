@@ -10,13 +10,19 @@
 struct CoverChunk {
   model: mat4x4<f32>,  // the terrain's space to the frame's, less its place
   origin: vec4<f32>,   // xz: the job's own.lo in the terrain's space (m)
-  counts: vec4<u32>,   // x: the chunk's rule in placement order, y: its cells, z: the mesh's index count
+  counts: vec4<u32>,   // rule in placement order, rule cells, mesh indices, all job cells
 };
 
 // The chunk's copies (instances.rs GpuTransform, four vectors each), then
 // at COVER_TAIL its draws: an indexed indirect draw and a plain one.
 @group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
 @group(2) @binding(1) var<uniform> chunk: CoverChunk;
+
+@compute @workgroup_size(64)
+fn cover_clear(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>) {
+  let slot = cover_slot(id, n);
+  if (slot < chunk.counts.w) { cover_cells[slot] = vec4<u32>(0u); }
+}
 
 // The placement reads no rasters of its own (a density map thins in the cull).
 fn cover_texel_extra(raster: u32, c: u32, r: u32) -> u32 {

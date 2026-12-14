@@ -92,7 +92,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     let chunk = ChunkGpu {
         model: input.model.to_cols_array_2d(),
         origin: [origin.x, 0.0, origin.y, 0.0],
-        counts: [k as u32, cells, 0, 0],
+        counts: [k as u32, cells, 0, job.cells as u32],
     };
     Some(Plan { job, chunk })
 }
@@ -160,7 +160,7 @@ pub(crate) struct CoverPlace {
     chunk_layout: wgpu::BindGroupLayout,
     /// The kernel's passes and the chunk's, over the terrain layout, asked
     /// for when a cover is in the scene (gpu/deferred.rs).
-    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 4]>>,
+    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 5]>>,
     jobs: wgpu::Buffer,
     job_cap: u64,
     /// The largest job this frame (its binding's size).
@@ -385,7 +385,7 @@ impl CoverPlace {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 4]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 5]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -405,7 +405,14 @@ impl CoverPlace {
         let device = device.clone();
         let pipelines = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
-            ["cover_darts", "cover_resolve", "cover_emit", "cover_chunk"].map(|entry| {
+            [
+                "cover_clear",
+                "cover_darts",
+                "cover_resolve",
+                "cover_emit",
+                "cover_chunk",
+            ]
+            .map(|entry| {
                 crate::traffic::create_compute_pipeline(
                     device,
                     &wgpu::ComputePipelineDescriptor {
@@ -475,7 +482,8 @@ impl CoverPlace {
         encoder: &mut crate::Encoder,
         terrain_draws: &[impl crate::ground::GroundDraw],
     ) {
-        let Some([darts, resolve, emit, chunk]) = self.pipelines.as_ref().and_then(|p| p.ready())
+        let Some([clear, darts, resolve, emit, chunk]) =
+            self.pipelines.as_ref().and_then(|p| p.ready())
         else {
             return;
         };
@@ -529,18 +537,25 @@ impl CoverPlace {
                 })
             })
             .clone();
-        for p in std::mem::take(&mut self.pending) {
+        // A separate blit and compute pass per chunk can exhaust Metal's
+        // command buffers before submission. Clear shared cells in dispatch order.
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cover place"),
+            timestamp_writes: None,
+        });
+        for p in self.pending.drain(..) {
             let Some(td) = terrain_draws.get(p.terrain_draw) else {
                 continue;
             };
-            encoder.clear_buffer(&self.scratch[0], 0, Some(p.cells * 16));
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("cover place"),
-                timestamp_writes: None,
-            });
             let job = p.job;
             pass.set_bind_group(1, td.group(), &[0]);
             pass.set_bind_group(2, &p.parts[0], &[]);
+            let first = (u64::from(p.first_step) * STEP_SLOT) as u32;
+            pass.set_bind_group(0, &kernel, &[job, first]);
+            pass.set_pipeline(clear);
+            let groups = (p.cells as u32).div_ceil(WORKGROUP).max(1);
+            let x = groups.min(65_535);
+            pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
             for (i, s) in p.steps.iter().enumerate() {
                 let step = ((u64::from(p.first_step) + i as u64) * STEP_SLOT) as u32;
                 pass.set_bind_group(0, &kernel, &[job, step]);
