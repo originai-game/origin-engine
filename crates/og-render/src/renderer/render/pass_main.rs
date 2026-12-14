@@ -387,7 +387,7 @@ impl Renderer {
                 out
             }};
         }
-        bundled!("main: instances", |d| ctx.draw_list(
+        let submissions = bundled!("main: instances", |d| ctx.draw_list(
             d,
             main_list,
             true,
@@ -395,7 +395,7 @@ impl Renderer {
             physical_fx,
             Some(fx_group),
         ));
-        stats.draw_calls += main_list.ranges.len() as u32;
+        stats.draw_calls += submissions;
         // The clustered batches (meshlet_gpu.rs), each one draw of its
         // visible clusters.
         if let Some(m) = self

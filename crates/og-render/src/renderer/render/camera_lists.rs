@@ -170,10 +170,27 @@ impl Renderer {
                 && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
                 && self.cache.materials[batch.material].bindless_ok
                 && bt
-                    .pipeline(batch.faces, batch.effects, self.frame_features)
+                    .pipeline(batch.faces, batch.effects, false, self.frame_features)
                     .is_some()
         };
         sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless);
+        if let (Some(bt), Some(pool)) = (bindless, &self.cache.scene_pool) {
+            for &(id, _, _) in &main_list.ranges {
+                let b = &batches[id as usize];
+                if !can_bindless(b) {
+                    break;
+                }
+                if !b.foliage
+                    && !b.simulated
+                    && let Some(first) = pool.first_index(b.mesh, &self.cache.meshes[b.mesh])
+                    && bt
+                        .pipeline(b.faces, b.effects, true, self.frame_features)
+                        .is_some()
+                {
+                    vis.scene_draws.push((id, first));
+                }
+            }
+        }
         for b in batches
             .iter()
             .filter(|b| b.transparent && b.layers & mask == 0)

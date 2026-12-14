@@ -85,13 +85,8 @@ fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
   }
   r.ok = true;
   let index = meshlet_indices[c.x + vi];
-  let a = meshlet_vertices[index * 4u];
-  let b = meshlet_vertices[index * 4u + 1u];
-  r.v.position = a.xyz;
-  r.v.normal = vec3<f32>(a.w, b.xy);
-  r.v.uv = b.zw;
-  r.v.color = meshlet_vertices[index * 4u + 2u];
-  r.v.tangent = meshlet_vertices[index * 4u + 3u];
+  let at = index * 4u;
+  r.v = unpack_vertex(meshlet_vertices[at], meshlet_vertices[at + 1u], meshlet_vertices[at + 2u], meshlet_vertices[at + 3u]);
   let t0 = meshlet_instances[item.x * 4u];
   let t1 = meshlet_instances[item.x * 4u + 1u];
   let t2 = meshlet_instances[item.x * 4u + 2u];

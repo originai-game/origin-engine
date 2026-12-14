@@ -217,6 +217,7 @@ impl GpuCulling {
             batches: buffer(device, "cull batches", 0, Self::storage_usage()),
             scan: buffer(device, "cull scan", 0, Self::storage_usage()),
             args: buffer(device, "cull draws", 0, Self::args_usage()),
+            scene_args: Vec::new(),
             layout,
             groups: None,
             pyramid: None,

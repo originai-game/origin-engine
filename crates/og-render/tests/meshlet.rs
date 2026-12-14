@@ -1,11 +1,69 @@
-//! Equal-depth software triangles choose a stable cluster, not whichever
-//! culling invocation happened to append last.
+//! Clustered and static geometry pools.
 use glam::{Mat4, Vec3};
 use og_render::meshlet::{Cluster, ClusterLevel, MeshClusters};
 use og_render::{
     Camera, Exposure, InstanceFx, Material, MeshData, RenderDesc, RenderScene, RenderTarget,
     Renderer, Vertex,
 };
+
+#[test]
+#[ignore = "requires GPU"]
+fn replacing_a_static_mesh_splits_the_indirect_run() {
+    use og_render::Caps;
+    for indirect_per_draw in [false, true] {
+        let mut r = Renderer::new_blocking(&RenderDesc {
+            width: 128,
+            height: 128,
+            indirect_per_draw,
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut scene = RenderScene::new();
+        scene.lighting.light.cast_shadows = false;
+        scene.frame.camera.position = Vec3::Z * 3.0;
+        scene.frame.camera.target = Vec3::ZERO;
+        let mut triangle = MeshData::default();
+        for position in [[-0.1, -0.1, 0.0], [0.1, -0.1, 0.0], [0.0, 0.1, 0.0]] {
+            triangle.vertices.push(Vertex {
+                position,
+                normal: [0.0, 0.0, 1.0],
+                ..Default::default()
+            });
+        }
+        triangle.indices = vec![0, 1, 2];
+        let mut meshes = Vec::new();
+        for i in 0..10 {
+            let mesh = scene.add_mesh(triangle.clone());
+            let material = scene.add_material(Material::default());
+            scene.add_instance(
+                mesh,
+                material,
+                Mat4::from_translation(Vec3::X * (i as f32 - 4.5) * 0.2),
+            );
+            meshes.push(mesh);
+        }
+        let draw = |r: &mut Renderer, s: &RenderScene| {
+            r.render(s, &RenderTarget::Offscreen).unwrap().draw_calls
+        };
+        draw(&mut r, &scene);
+        let before = draw(&mut r, &scene);
+        triangle.indices.reverse();
+        assert!(scene.set_mesh(meshes[4], triangle));
+        let after = draw(&mut r, &scene);
+        let pooled = !indirect_per_draw
+            && r.info().caps.contains(
+                Caps::COMPUTE
+                    | Caps::INDIRECT
+                    | Caps::VERTEX_STORAGE
+                    | Caps::BINDLESS_TEXTURES
+                    | Caps::MULTI_DRAW_INDIRECT_COUNT
+                    | Caps::INDIRECT_FIRST_INSTANCE,
+            );
+        // One pooled draw becomes a prefix, the replacement and a suffix.
+        assert_eq!(after, before + if pooled { 2 } else { 0 });
+    }
+}
 
 #[test]
 #[ignore = "requires GPU"]

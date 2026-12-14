@@ -66,6 +66,24 @@ impl Renderer {
             // Before a pass waits for one (variants.rs `start_drawn`).
             v.start_drawn(self.frame_features);
         }
+        if self.gpu_culls()
+            && self.lit.bindless.is_some()
+            && !self.info.indirect_per_draw
+            && self
+                .info
+                .caps
+                .contains(Caps::MULTI_DRAW_INDIRECT_COUNT | Caps::INDIRECT_FIRST_INSTANCE)
+        {
+            meshlet_gpu::ScenePool::sync(
+                &mut self.cache.scene_pool,
+                &self.device,
+                &self.queue,
+                scene,
+                &mut self.cache.meshes,
+                batches,
+                &self.cache.materials,
+            );
+        }
         if let Some(bt) = &mut self.lit.bindless {
             bt.settle();
         }
@@ -159,6 +177,7 @@ impl Renderer {
                 &self.default_normal,
                 &self.cache.textures,
                 &self.material_sampler,
+                self.cache.scene_pool.as_ref().map(|p| &p.vertices),
             );
             bt.ensure_pipelines(
                 &self.device,

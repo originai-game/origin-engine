@@ -122,6 +122,7 @@ impl Renderer {
             &self.cache.meshes,
             &self.cache.materials,
             &vis.cull_passes,
+            &vis.scene_draws,
             cam.jittered_view_proj,
             (self.width, self.height),
             self.frame_index,

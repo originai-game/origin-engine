@@ -111,9 +111,8 @@ pub(crate) struct GpuMesh {
     /// and occluder depth passes; 16-byte placeholder when compact or simulated.
     pub(crate) positions: wgpu::Buffer,
     /// Where in `vertices` the mesh is, (byte offset, bytes), when
-    /// `vertices` is the meshlet path's vertex pool (meshlet_gpu setup.rs):
-    /// a clustered mesh's one copy of its f32 vertices, which its draws
-    /// and the meshlet passes both read. None: `vertices` is its own.
+    /// `vertices` is a shared pool (clustered or static geometry).
+    /// None: `vertices` is its own.
     pub(crate) pooled: Option<(u64, u64)>,
     /// Whether `vertices` holds the mesh: false for a compact mesh no
     /// pipeline that reads [`Vertex`] has drawn yet ([`Renderer::ensure_full`]).
@@ -296,6 +295,7 @@ pub(crate) struct SceneCache {
     pub(crate) material_features: crate::pipeline_features::Features,
     pub(crate) scene_id: u64,
     pub(crate) meshes: Vec<GpuMesh>,
+    pub(crate) scene_pool: Option<meshlet_gpu::ScenePool>,
     /// The lit shader with each of the scene's material shaders.
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
     /// The shadow shader with each of them.

@@ -246,7 +246,7 @@ impl<'f> DrawCtx<'f> {
         current: &mut Option<LitDrawKey>,
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
         fx: Option<&wgpu::BindGroup>,
-    ) {
+    ) -> u32 {
         let &DrawCtx {
             r,
             batches,

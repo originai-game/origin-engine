@@ -121,7 +121,8 @@ pub(crate) struct BindlessTable {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     module: crate::deferred::Module,
-    pipelines: HashMap<(Faces, bool), Variants<Deferred<wgpu::RenderPipeline>>>,
+    pipelines: HashMap<(Faces, bool, bool), Variants<Deferred<wgpu::RenderPipeline>>>,
+    vertices: Option<wgpu::Buffer>,
     materials_buf: wgpu::Buffer,
     instance_mats_buf: wgpu::Buffer,
     instance_mats_scratch: Vec<u32>,
@@ -169,6 +170,7 @@ impl BindlessTable {
                     count: None,
                 },
                 storage_ro(3, wgpu::ShaderStages::VERTEX),
+                storage_ro(4, wgpu::ShaderStages::VERTEX),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -193,6 +195,7 @@ impl BindlessTable {
             pipeline_layout,
             module,
             pipelines: HashMap::new(),
+            vertices: None,
             materials_buf: make_buf(
                 "bindless materials",
                 std::mem::size_of::<BindlessMaterialGpu>() as u64,
@@ -236,10 +239,11 @@ impl BindlessTable {
         &self,
         faces: Faces,
         effects: bool,
+        pull: bool,
         features: Features,
     ) -> Option<&wgpu::RenderPipeline> {
         self.pipelines
-            .get(&(faces, effects))
+            .get(&(faces, effects, pull))
             .and_then(|v| v.get(features))
     }
 
@@ -321,7 +325,12 @@ impl BindlessTable {
         default_normal: &wgpu::TextureView,
         textures: &[GpuTexture],
         sampler: &wgpu::Sampler,
+        vertices: Option<&wgpu::Buffer>,
     ) {
+        if self.vertices.as_ref() != vertices {
+            self.vertices = vertices.cloned();
+            self.dirty_group = true;
+        }
         if !self.dirty_group && self.bind_group.is_some() {
             return;
         }
@@ -333,28 +342,36 @@ impl BindlessTable {
             views.push(&t.view);
         }
         views.resize(cap, default_white);
-        self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("pbr bindless"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.materials_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureViewArray(&views),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.instance_mats_buf.as_entire_binding(),
-                },
-            ],
-        }));
+        self.bind_group = Some(
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("pbr bindless"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.materials_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureViewArray(&views),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: self.instance_mats_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: vertices
+                            .unwrap_or(&self.instance_mats_buf)
+                            .as_entire_binding(),
+                    },
+                ],
+            }),
+        );
         self.dirty_group = false;
     }
 
@@ -383,49 +400,56 @@ impl BindlessTable {
             {
                 continue;
             }
-            let key = (b.faces, b.effects);
-            if let Some(v) = self.pipelines.get(&key) {
-                // Its variant of this frame's features, before a pass waits for it.
-                v.start(features);
-                continue;
-            }
-            let (faces, effects) = key;
-            let device = device.clone();
-            let layout = self.pipeline_layout.clone();
-            let module = self.module.clone();
-            let v = Variants::new(declared, move |f: Features| {
+            for pull in [false, true] {
+                if pull && self.vertices.is_none() {
+                    continue;
+                }
+                let key = (b.faces, b.effects, pull);
+                if let Some(v) = self.pipelines.get(&key) {
+                    v.start(features);
+                    continue;
+                }
+                let (faces, effects, pull) = key;
                 let device = device.clone();
-                let layout = layout.clone();
-                let module = module.clone();
-                Deferred::anywhere(move || {
-                    let mut constants = f.constants(declared);
-                    constants.push(("EFFECTS", effects as u32 as f64));
-                    constants.push(("ANALYTIC", 1.0));
-                    constants.push(("DISCARD", 0.0));
-                    let buffers = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
-                    crate::hdr_pipeline_facing(
-                        &device,
-                        &constants,
-                        faces.front(),
-                        crate::HdrPipeline {
-                            alpha_to_coverage: false,
-                            label: "pbr bindless",
-                            layout: &layout,
-                            module: module.get(),
-                            vs: "vs_bindless",
-                            fs: "fs_bindless",
-                            buffers: &buffers,
-                            cull: faces.cull(),
-                            depth_write: true,
-                            depth_compare: crate::LIT_DEPTH_COMPARE,
-                            blend: None,
-                            samples,
-                        },
-                    )
-                })
-            });
-            v.start(features);
-            self.pipelines.insert(key, v);
+                let layout = self.pipeline_layout.clone();
+                let module = self.module.clone();
+                let v = Variants::new(declared, move |f: Features| {
+                    let device = device.clone();
+                    let layout = layout.clone();
+                    let module = module.clone();
+                    Deferred::anywhere(move || {
+                        let mut constants = f.constants(declared);
+                        constants.push(("EFFECTS", effects as u32 as f64));
+                        constants.push(("ANALYTIC", 1.0));
+                        constants.push(("DISCARD", 0.0));
+                        let buffers = [
+                            (!pull).then_some(crate::VERTEX_LAYOUT),
+                            Some(crate::INSTANCE_LAYOUT),
+                        ];
+                        crate::hdr_pipeline_facing(
+                            &device,
+                            &constants,
+                            faces.front(),
+                            crate::HdrPipeline {
+                                alpha_to_coverage: false,
+                                label: "pbr bindless",
+                                layout: &layout,
+                                module: module.get(),
+                                vs: if pull { "vs_scene" } else { "vs_bindless" },
+                                fs: "fs_bindless",
+                                buffers: &buffers,
+                                cull: faces.cull(),
+                                depth_write: true,
+                                depth_compare: crate::LIT_DEPTH_COMPARE,
+                                blend: None,
+                                samples,
+                            },
+                        )
+                    })
+                });
+                v.start(features);
+                self.pipelines.insert(key, v);
+            }
         }
     }
 }

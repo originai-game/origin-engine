@@ -52,7 +52,7 @@ struct PassGpu {
 };
 
 struct Params {
-  // x: instances (N), y: batches, z: passes of this stage, w: passes in all
+  // x: instances (N), y: batches, z: scene draw lookup word (0: none), w: passes in all
   counts: vec4<u32>,
   // x: workgroups per pass (blocks), y: pyramid levels, zw: screen size
   sizes: vec4<u32>,
@@ -307,7 +307,12 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
     let draw = (g * params.counts.y + bi) * 5u;
     let first_inst = select(0u, b.first, (params.motion.x & 2u) != 0u && (b.flags & SKINNED) == 0u);
     atomicStore(&args[draw], b.index_count);
-    atomicStore(&args[draw + 1u], scan[at + b.first + b.count] - start);
+    let kept = scan[at + b.first + b.count] - start;
+    atomicStore(&args[draw + 1u], kept);
+    if (params.counts.z != 0u && passes[pass_at(wid.y)].info.x == MAIN) {
+      let word = atomicLoad(&args[params.counts.z + bi]);
+      if (word != 0u) { atomicStore(&args[word], kept); }
+    }
     atomicStore(&args[draw + 2u], 0u);
     atomicStore(&args[draw + 3u], 0u);
     atomicStore(&args[draw + 4u], first_inst);

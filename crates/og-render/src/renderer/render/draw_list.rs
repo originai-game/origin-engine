@@ -59,7 +59,8 @@ impl Renderer {
             impl Encode,
             impl Fn(&wgpu::BindGroup) -> Option<&'r wgpu::BindGroup>,
         >,
-    ) {
+    ) -> u32 {
+        let mut submissions = 0;
         let mut shadow_key: Option<(ShadowKey, Option<usize>, bool, bool)> = None;
         let mut physical_bound = false;
         // The pass's effect group without the planar reflection, bound
@@ -71,7 +72,7 @@ impl Renderer {
         let mut pages_bound: Option<usize> = None;
         // Deduplicate redundant per-batch state binds across sorted batches.
         let mut lightmap_pipe_ptr: Option<*const wgpu::RenderPipeline> = None;
-        let mut bindless_pipe_key: Option<(Faces, bool)> = None;
+        let mut bindless_pipe_key = None;
         let mut bound = Bound::default();
         let mut vb2_bound: Option<usize> = None;
         #[cfg(not(feature = "publish"))]
@@ -88,6 +89,10 @@ impl Renderer {
         };
         let mdi = pass_wide && self.info.caps.contains(Caps::MULTI_DRAW_INDIRECT_COUNT);
         let bindless = self.lit.bindless.as_ref().filter(|_| lit && pass_wide);
+        let scene_offset = |id| match (list.indirect, culled_gpu) {
+            (Some(g), Some(gc)) if mdi && lit => gc.scene_offset(g, id),
+            _ => None,
+        };
         let can_bindless = |batch: &Batch, physical: bool, lightmapped: bool| -> bool {
             let Some(bt) = bindless else {
                 return false;
@@ -105,7 +110,7 @@ impl Renderer {
                 && self.cache.materials[batch.material].bindless_ok
                 && bt.bind_group().is_some()
                 && bt
-                    .pipeline(batch.faces, batch.effects, self.frame_features)
+                    .pipeline(batch.faces, batch.effects, false, self.frame_features)
                     .is_some()
         };
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
@@ -127,6 +132,7 @@ impl Renderer {
         while idx < list.ranges.len() {
             let (b, first, count) = list.ranges[idx];
             let batch = &batches[b as usize];
+            let pooled = scene_offset(b);
             // Drawn with its lightmap's pipeline (lit passes only).
             let mut lightmapped = false;
             let mut pos_only = false;
@@ -166,11 +172,16 @@ impl Renderer {
                     bindless_pipe_key = None;
                 } else if can_bindless(batch, physical, lightmapped) {
                     let bt = bindless.expect("checked by can_bindless");
-                    let bkey = (batch.faces, batch.effects);
+                    let bkey = (batch.faces, batch.effects, pooled.is_some());
                     if bindless_pipe_key != Some(bkey) {
                         pass.set_pipeline(
-                            bt.pipeline(batch.faces, batch.effects, self.frame_features)
-                                .expect("checked"),
+                            bt.pipeline(
+                                batch.faces,
+                                batch.effects,
+                                pooled.is_some(),
+                                self.frame_features,
+                            )
+                            .expect("checked"),
                         );
                         bindless_pipe_key = Some(bkey);
                     }
@@ -278,6 +289,30 @@ impl Renderer {
                     pass.set_bind_group(1, bg, &[]);
                 }
             }
+            submissions += 1;
+            if let Some(at) = pooled {
+                let pool = self.cache.scene_pool.as_ref().expect("planned scene draw");
+                if Bound::set(&mut bound.indices, usize::MAX) {
+                    pass.set_index_buffer(pool.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                let mut run = 1;
+                for &(id, _, _) in &list.ranges[idx + 1..] {
+                    let next = &batches[id as usize];
+                    if (next.faces, next.effects) != (batch.faces, batch.effects)
+                        || scene_offset(id) != Some(at + u64::from(run) * 20)
+                    {
+                        break;
+                    }
+                    run += 1;
+                }
+                pass.multi_draw_indexed_indirect(
+                    &culled_gpu.expect("planned scene draw").args,
+                    at,
+                    run,
+                );
+                idx += run as usize;
+                continue;
+            }
             let mesh = &self.cache.meshes[batch.mesh];
             if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, pos_only)) {
                 pass.set_vertex_buffer(
@@ -325,7 +360,7 @@ impl Renderer {
                 let mut prev_b = b;
                 while idx + (run_len as usize) < list.ranges.len() {
                     let (nb, _, _) = list.ranges[idx + run_len as usize];
-                    if nb != prev_b + 1 {
+                    if nb != prev_b + 1 || scene_offset(nb).is_some() {
                         break;
                     }
                     let next = &batches[nb as usize];
@@ -410,5 +445,6 @@ impl Renderer {
         if let (true, Some(f)) = (lean_bound, fx) {
             pass.set_bind_group(2, f, &[]);
         }
+        submissions
     }
 }

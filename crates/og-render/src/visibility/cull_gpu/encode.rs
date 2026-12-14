@@ -105,6 +105,7 @@ impl GpuCulling {
         meshes: &[GpuMesh],
         materials: &[GpuMaterial],
         passes: &[CullPass],
+        scene_draws: &[(u32, u32)],
         view_proj: Mat4,
         (width, height): (u32, u32),
         frame: u64,
@@ -184,6 +185,25 @@ impl GpuCulling {
         // visible last frame).
         let blocks = n.div_ceil(self.workgroup);
         let args_words = CountLayout::words(p, b);
+        // Leave the original rows untouched for depth, shadows, meshlet
+        // culling and readback. Scatter fills both counts from the same scan.
+        self.scene_args.clear();
+        let tail = u64::from(b) + 5 * scene_draws.len() as u64;
+        if scene_draws.len() > 1 && (args_words + tail) * 4 <= self.max_binding {
+            self.scene_args.resize(b as usize, 0);
+            for &(id, first_index) in scene_draws {
+                let batch = &batches[id as usize];
+                let count_word = args_words as u32 + self.scene_args.len() as u32 + 1;
+                self.scene_args[id as usize] = count_word;
+                self.scene_args.extend([
+                    meshes[batch.mesh].index_count,
+                    0,
+                    first_index,
+                    0,
+                    batch.first,
+                ]);
+            }
+        }
         let instances_replaced = Self::grow(
             device,
             &mut self.instances,
@@ -260,10 +280,18 @@ impl GpuCulling {
             &mut self.args,
             &mut self.groups,
             "cull draws",
-            args_words * 4,
+            (args_words + self.scene_args.len() as u64) * 4,
             self.max_binding,
             Self::args_usage(),
         );
+        if !self.scene_args.is_empty() {
+            crate::traffic::write_buffer(
+                queue,
+                &self.args,
+                args_words * 4,
+                bytemuck::cast_slice(&self.scene_args),
+            );
+        }
         // The camera pass's words follow the counts: the cull record's
         // (cull_record.rs), which a publish build does not keep.
         let seen = if cfg!(feature = "publish") { 0 } else { n };
@@ -414,7 +442,16 @@ impl GpuCulling {
         {
             if !which.is_empty() {
                 let params = Params {
-                    counts: [n, b, which.len() as u32, p as u32],
+                    counts: [
+                        n,
+                        b,
+                        if self.scene_args.is_empty() {
+                            0
+                        } else {
+                            args_words as u32
+                        },
+                        p as u32,
+                    ],
                     sizes: [blocks, levels, width, height],
                     motion: [
                         (previous.is_some() as u32) | ((self.first_instance as u32) << 1),

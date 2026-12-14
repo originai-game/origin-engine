@@ -270,6 +270,11 @@ impl Renderer {
         let meshes = self.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
             + self
                 .cache
+                .scene_pool
+                .as_ref()
+                .map_or(0, |p| p.vertices.size() + p.indices.size())
+            + self
+                .cache
                 .garments
                 .values()
                 .map(crate::garment_gpu::Mesh::bytes)

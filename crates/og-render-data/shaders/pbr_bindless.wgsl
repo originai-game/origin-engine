@@ -19,17 +19,25 @@ fn bindless_sample(tex_idx: u32, slot: u32, uv: vec2<f32>) -> vec4<f32> {
   return textureSampleGrad(bindless_textures[tex_idx], material_sampler, at, gx, gy);
 }
 
-@vertex
-fn vs_bindless(
-  v: VertexIn,
-  i: InstanceIn,
-  k: InstanceFxIn,
-  @builtin(instance_index) inst: u32,
-) -> VertexOut {
+fn bindless_vertex(v: VertexIn, i: InstanceIn, k: InstanceFxIn, inst: u32) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.look = k.look;
   o.mat_id = bindless_instance_materials[inst];
   return o;
+}
+
+@vertex
+fn vs_bindless(v: VertexIn, i: InstanceIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> VertexOut {
+  return bindless_vertex(v, i, k, inst);
+}
+
+@group(1) @binding(4) var<storage, read> scene_vertices: array<vec4f>;
+
+@vertex
+fn vs_scene(@builtin(vertex_index) index: u32, i: InstanceIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> VertexOut {
+  let at = index * 4u;
+  let v = unpack_vertex(scene_vertices[at], scene_vertices[at + 1u], scene_vertices[at + 2u], scene_vertices[at + 3u]);
+  return bindless_vertex(v, i, k, inst);
 }
 
 @fragment

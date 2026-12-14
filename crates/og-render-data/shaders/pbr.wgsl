@@ -27,6 +27,11 @@ struct VertexIn {
   @location(15) tangent: vec4<f32>,
 };
 
+// The four rows of a packed 64-byte Vertex in either geometry pool.
+fn unpack_vertex(a: vec4f, b: vec4f, color: vec4f, tangent: vec4f) -> VertexIn {
+  return VertexIn(a.xyz, vec3f(a.w, b.xy), b.zw, color, tangent);
+}
+
 // The instance's transform: its columns' xyz (instance.wgsl).
 struct InstanceIn {
   @location(4) m0: vec3<f32>,
