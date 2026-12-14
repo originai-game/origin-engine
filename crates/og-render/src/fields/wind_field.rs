@@ -203,7 +203,7 @@ impl WindFieldSim {
             label: Some("wind field"),
             size: wgpu::Extent3d {
                 width: N,
-                height: 3 * N,
+                height: 4 * N,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -330,8 +330,8 @@ impl WindFieldSim {
         });
         crate::deferred::Start::start(&pipelines);
         let cells = 2 * u64::from(N) * u64::from(N);
-        // The fine level has a second spring for woody vegetation.
-        let spring_bytes = (cells + cells / 2) * 16;
+        // Both levels share air pressure but keep separate blade and crown springs.
+        let spring_bytes = cells * 2 * 16;
         let buffer = |label, size| {
             crate::traffic::create_buffer(
                 device,

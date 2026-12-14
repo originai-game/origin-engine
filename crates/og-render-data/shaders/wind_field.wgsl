@@ -46,8 +46,8 @@ struct Sim {
 @group(0) @binding(5) var<storage, read_write> pressure: array<f32>;
 @group(0) @binding(6) var<storage, read_write> pressure_b: array<f32>;
 @group(0) @binding(7) var<storage, read_write> divergence: array<f32>;
-// Fine, coarse, then the fine grid's slower crown response to the same
-// air. Each texel carries the lean now (xy) and as last drawn (zw).
+// Fine and coarse blade responses, then the same levels for crowns.
+// Each texel carries the lean now (xy) and as last drawn (zw).
 @group(0) @binding(8) var lean_out: texture_storage_2d<rgba16float, write>;
 
 // The time over which the velocity relaxes towards og.Wind's (s).
@@ -175,10 +175,8 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
     let l = lean_of(u, c, level);
     vel_b[i] = vec4<f32>(u, l);
     aux_b[i] = vec4<f32>(0.0);
-    if (level == 0) {
-      vel_b[cell_index(c, 2)] = vec4f(u, l);
-      aux_b[cell_index(c, 2)] = vec4f(0.0);
-    }
+    vel_b[cell_index(c, level + 2)] = vec4f(u, l);
+    aux_b[cell_index(c, level + 2)] = vec4f(0.0);
     pressure_b[i] = 0.0;
     return;
   }
@@ -191,10 +189,8 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
   u += curl_noise(at) * sim.drive.z * sim.drive.x * dt / WIND_RELAX;
   vel_b[i] = vec4<f32>(u, here.zw);
   aux_b[i] = aux_a[j];
-  if (level == 0) {
-    vel_b[cell_index(c, 2)] = vel_a[cell_index(src, 2)];
-    aux_b[cell_index(c, 2)] = aux_a[cell_index(src, 2)];
-  }
+  vel_b[cell_index(c, level + 2)] = vel_a[cell_index(src, level + 2)];
+  aux_b[cell_index(c, level + 2)] = aux_a[cell_index(src, level + 2)];
   pressure_b[i] = pressure[j];
 }
 
@@ -277,7 +273,7 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
   spring_step(i, u, goal, WIND_SPRING_HZ, WIND_SPRING_DAMPING);
   // A heavy crown filters blade-scale ripples and keeps its momentum
   // through a reversal. Only the fine grid resolves those ripples.
-  if (level == 0) { spring_step(cell_index(c, 2), u, goal, 0.62, 0.64); }
+  spring_step(cell_index(c, level + 2), u, goal, 0.62, 0.64);
 }
 
 fn spring_step(i: i32, u: vec2f, goal: vec2f, hz: f32, damping: f32) {
@@ -305,7 +301,7 @@ fn present(@builtin(global_invocation_id) id: vec3<u32>) {
   let c = vec2<i32>(id.xy);
   let level = i32(id.z);
   show_lean(c, level);
-  if (level == 0) { show_lean(c, 2); }
+  show_lean(c, level + 2);
 }
 
 fn show_lean(c: vec2i, level: i32) {

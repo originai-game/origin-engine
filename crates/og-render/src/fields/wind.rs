@@ -41,14 +41,21 @@ pub(crate) struct WindSample {
     pub(crate) wind: Wind,
     time: f64,
     drift: DVec2,
+    air: Vec2,
 }
 
 impl WindSample {
     pub(crate) fn at(wind: Wind, time: f64, previous: Option<Self>) -> Self {
-        let (start, drift) = previous
-            .filter(|p| p.time <= time)
-            .map_or((0.0, DVec2::ZERO), |p| (p.time, p.drift));
+        let previous = previous.filter(|p| p.time <= time);
+        let (start, drift) = previous.map_or((0.0, DVec2::ZERO), |p| (p.time, p.drift));
         let dir = Vec2::new(wind.direction.x, wind.direction.z).normalize_or(Vec2::X);
+        // The coarse grid resolves gusts at the root, after the spring.
+        // Project them along the relaxing air (wind_field.wgsl WIND_RELAX),
+        // or reversing the target drops the entire old gust in one frame.
+        let target = dir * wind.strength;
+        let air = previous.map_or(target, |p| {
+            target.lerp(p.air, ((start - time) / 0.6).exp() as f32)
+        });
         let distance = if wind.strength > 0.0 {
             f64::from(wind.speed) * (time - start)
         } else {
@@ -58,13 +65,15 @@ impl WindSample {
             wind,
             time,
             drift: drift + dir.as_dvec2() * distance,
+            air,
         }
     }
 
     pub(crate) fn drawn(scene: &crate::RenderScene, previous: Option<Self>) -> Self {
-        let wind = scene.atmosphere.wind.unwrap_or(Wind {
+        // Hold the last patch size and amplitude while the air settles.
+        let wind = scene.atmosphere.wind.unwrap_or_else(|| Wind {
             strength: 0.0,
-            ..Wind::default()
+            ..previous.map_or_else(Wind::default, |p| p.wind)
         });
         Self::at(wind, scene.frame.render_time_s(), previous)
     }
@@ -97,9 +106,17 @@ pub(crate) fn field_gpu_at(
         ..Default::default()
     };
     let w = sample.wind;
-    if w.strength > 0.0 {
-        let dir = Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X);
-        gpu.dir = [dir.x, dir.y, w.strength, w.gust.clamp(0.0, 1.0)];
+    // The solver itself (NO_GRID) still needs the instantaneous target.
+    let (dir, strength) = if grid[0][3] > 0.0 {
+        (sample.air.normalize_or_zero(), sample.air.length())
+    } else {
+        (
+            Vec2::new(w.direction.x, w.direction.z).normalize_or(Vec2::X),
+            w.strength,
+        )
+    };
+    if strength > 0.0 {
+        gpu.dir = [dir.x, dir.y, strength, w.gust.clamp(0.0, 1.0)];
         gpu.travel = sample.travel();
         gpu.time[1] = w.gust_size.max(1.0);
     }
@@ -213,6 +230,22 @@ impl Wind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coarse_gust_keeps_its_load_when_the_target_reverses() {
+        let first = WindSample::at(Wind::blowing(Vec3::X, 8.0), 1.0, None);
+        let west = Wind::blowing(Vec3::NEG_X, 8.0);
+        let turn = WindSample::at(west, 1.0, Some(first));
+        let mut grid = crate::wind_field::NO_GRID;
+        let solver = field_gpu_at(turn, Vec3::ZERO, grid);
+        assert_eq!(solver.dir[0], -1.0);
+        grid[0][3] = 1.0;
+        let drawn = |s| field_gpu_at(s, Vec3::ZERO, grid).dir;
+        assert_eq!(drawn(turn), drawn(first));
+        let [x, _, strength, _] = drawn(WindSample::at(west, 1.6, Some(turn)));
+        // After one relaxation time, 1/e of the original difference remains.
+        assert!((x * strength - (0.8 / std::f32::consts::E - 0.4)).abs() < 1e-6);
+    }
 
     #[test]
     fn gusts_follow_the_air_through_turns_and_pauses() {

@@ -27,15 +27,16 @@ fn wind_lean(tex: texture_2d<f32>, w: WindField, rel: vec2<f32>, previous: bool,
   let at = rel + w.time.zw;
   if (w.grid.w < 0.5) { return wind_lean_analytic(w, at); }
   let n = w.grid_outer.w;
+  let rows = select(0.0, 2.0 * n, woody);
   let wf = clamp(wind_field_weight(w.grid.xy, w.grid.z, n, rel), 0.0, 1.0);
   var fine = vec2f(0.0);
   if (wf > 0.0) {
-    fine = wind_field_level(tex, w.grid.xy, w.grid.z, n, select(0.0, 2.0 * n, woody), rel, previous);
+    fine = wind_field_level(tex, w.grid.xy, w.grid.z, n, rows, rel, previous);
     if (wf >= 1.0) { return fine; }
   }
   let wc = clamp(wind_field_weight(w.grid_outer.xy, w.grid_outer.z, n, rel), 0.0, 1.0);
   if (wc <= 0.0) { return wind_lean_analytic(w, at); }
-  let flow = wind_field_level(tex, w.grid_outer.xy, w.grid_outer.z, n, n, rel, previous);
+  let flow = wind_field_level(tex, w.grid_outer.xy, w.grid_outer.z, n, rows + n, rel, previous);
   let loaded = wind_loaded(w, flow, at);
   var coarse = loaded * (WIND_MAX_LEAN / max(WIND_MAX_LEAN, length(loaded)));
   if (wc < 1.0) { coarse = mix(wind_lean_analytic(w, at), coarse, wc); }
