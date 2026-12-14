@@ -48,6 +48,10 @@ struct CloudTemporalKey {
     /// Each layer's (low, middle, high) cover, density, base, thickness.
     layers: [[f32; 4]; 3],
     mixes: [f32; 3],
+    winds: [glam::Vec2; 3],
+    weather: [f32; 4],
+    color: Vec3,
+    lifetime: f32,
     scale: f32,
     sun_dir: Vec3,
 }
@@ -66,12 +70,16 @@ impl CloudTemporalKey {
                 [c.high.coverage, c.high.opacity, c.high.altitude, 0.0],
             ],
             mixes: [c.low.mix, c.middle.mix, c.high.mix],
+            winds: c.winds(),
+            weather: [c.low.rain, c.middle.rain, c.low.shear, c.middle.shear],
+            color: c.color,
+            lifetime: c.lifetime,
             scale: c.scale,
             sun_dir: sun_dir.normalize_or(Vec3::Y),
         }
     }
 
-    fn continuous(&self, prev: &Self) -> bool {
+    fn continuous(&self, prev: &Self, previous_seconds: f64) -> bool {
         let near = |a: &[f32; 4], b: &[f32; 4]| {
             (a[0] - b[0]).abs() <= 0.06
                 && (a[1] - b[1]).abs() <= 0.02
@@ -82,6 +90,18 @@ impl CloudTemporalKey {
             && self.high == prev.high
             && self.seed == prev.seed
             && self.flash_on == prev.flash_on
+            && self.lifetime == prev.lifetime
+            && (self.color - prev.color).abs().max_element() <= 0.06
+            && self
+                .weather
+                .iter()
+                .zip(prev.weather)
+                .all(|(a, b)| (a - b).abs() <= 0.06)
+            // The field uses wind * absolute time. Even a small change in
+            // speed can move the field kilometres late in a game.
+            && self.winds.iter().zip(prev.winds).all(|(a, b)| {
+                f64::from((*a - b).length()) * previous_seconds.abs() <= 100.0
+            })
             && self
                 .layers
                 .iter()
@@ -110,7 +130,7 @@ struct DrawnTemporal {
 }
 
 /// The cloud target's history (Schneider 2015, the temporal upsampling of the Horizon Zero Dawn clouds): the last
-/// frame's resolved clouds and depths, the unjittered view-projection and world state that frame marched with, and
+/// frame's resolved clouds and depths, the raster view-projection and world state that frame marched with, and
 /// the uniform that tells this frame's march and resolve which texel of each two by two it marches.
 pub(crate) struct CloudsTemporal {
     /// Group 2 of the march with a prepass (its view depth at 1) and of the resolve.
@@ -194,8 +214,8 @@ impl CloudsTemporal {
     }
 
     /// Writes the step of the frame of `phase` at `frame_size` (its cloud
-    /// texel `texel` pixels each way), using the
-    /// unjittered `view_proj` so TAA jitter never swims into cloud history,
+    /// texel `texel` pixels each way), using the same jittered `view_proj`
+    /// that generated the rays through the stored texels,
     /// plus `origin`, `seconds`, `clouds`, and `sun_dir` to account for camera
     /// translation, world-origin shifts, wind drift, and discontinuous jumps.
     /// Does not commit `drawn` until [`CloudsTemporal::commit`] is called after
@@ -249,17 +269,21 @@ impl CloudsTemporal {
             self.pending.set(None);
         }
         let key = CloudTemporalKey::of(clouds, sun_dir);
-        let previous = self
-            .drawn
-            .get()
-            .filter(|prev| prev.phase + 1 == phase && !cut && key.continuous(&prev.key));
+        let previous = self.drawn.get().filter(|prev| {
+            prev.phase + 1 == phase
+                && !cut
+                && (seconds - prev.seconds).abs() <= 1.0
+                && key.continuous(&prev.key, prev.seconds)
+        });
         self.reproject = previous.is_some();
         let reprojected = previous.map_or(0, |prev| prev.reprojected.saturating_add(1));
         let [x, y] = block_offset(phase);
-        let shift = clouds.winds().map(|wind| match previous {
+        let shift = std::array::from_fn(|i| match previous {
             Some(prev) => {
-                let dt = (seconds - prev.seconds).clamp(-1.0, 1.0) as f32;
-                let wind_delta = Vec3::new(wind.x * dt, 0.0, wind.y * dt);
+                let drift = (key.winds[i].as_dvec2() * seconds
+                    - prev.key.winds[i].as_dvec2() * prev.seconds)
+                    .as_vec2();
+                let wind_delta = Vec3::new(drift.x, 0.0, drift.y);
                 let delta = (origin - prev.origin) - wind_delta;
                 [delta.x, delta.y, delta.z, 1.0]
             }

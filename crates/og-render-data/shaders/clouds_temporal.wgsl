@@ -52,14 +52,14 @@ fn clouds_scene_depth(pos: vec2<f32>, texel: vec2<f32>) -> f32 {
 }
 
 // Whether a ray along unit `d` meets the ground from under the cloud base: it sees no clouds (clouds_march).
-fn cloud_grounded(d: vec3<f32>) -> bool {
-  let viewer = cloud_viewer();
+fn cloud_grounded(d: vec3<f32>, ndc: vec2<f32>) -> bool {
+  let viewer = cloud_viewer() + cloud_ortho_offset(ndc).y;
   return viewer <= cloud_low_base() && cloud_sphere_h(viewer, d, -cloud_sea(), cloud_radius()).x > 0.0;
 }
 
 // The cloud history's step (clouds.rs `CloudsTemporal::prepare`): the march and the resolve of a frame that reprojects.
 struct CloudsTemporal {
-  // The unjittered view-projection of the previous frame.
+  // The previous march's view-projection, including its raster jitter.
   prev_view_proj: mat4x4<f32>,
   // xy: the cloud target's size, zw: which texel of each two by two the march takes this frame.
   size: vec4<f32>,
@@ -97,7 +97,7 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
   // The horizon is an edge in the clouds (a ray that meets the ground sees none, one just over it the farthest)
   // and the sky's draw reads this target between its texels: a texel under the horizon beside one over it marches
   // that one's ray, so a pixel over the horizon reads only clouds over it.
-  if (cloud_grounded(d)) {
+  if (cloud_grounded(d, ndc)) {
     for (var k = 0u; k < 9u; k++) {
       let near = pixel_ray(ndc + (vec2<f32>(f32(k % 3u), f32(k / 3u)) - 1.0) * texel);
       if (near.y > d.y) { d = near; }
@@ -253,7 +253,8 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
   // mid-altitude sphere only on clear pixels with no nearby cloud depth).
   let dir = pixel_ray(in.ndc);
   var cloud_dist = select(near_cloud_d, fresh_d.x, fresh_d.x > 0.0);
-  let viewer = cloud_viewer();
+  let ortho = cloud_ortho_offset(in.ndc);
+  let viewer = cloud_viewer() + ortho.y;
   if (cloud_dist <= 0.0 && cloud_layer_active()) {
     let base = cloud_low_base();
     let mid_h = base + 0.35 * (cloud_active_top() - base);
@@ -262,8 +263,8 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
   }
   var prev = clouds_temporal.prev_view_proj * vec4<f32>(dir, 0.0);
   let shift = clouds_temporal.shift[cloud_layer_of(viewer, dir, cloud_dist)];
-  if (shift.w > 0.5 && cloud_dist > 0.0 && cloud_dist < 320000.0) {
-    let p_prev = frame.view_pos.xyz + dir * cloud_dist + shift.xyz;
+  if (shift.w > 0.5 && cloud_dist > 0.0 && cloud_dist < 1e8) {
+    let p_prev = frame.view_pos.xyz + ortho + dir * cloud_dist + shift.xyz;
     prev = clouds_temporal.prev_view_proj * vec4<f32>(p_prev, 1.0);
   }
   let uv = vec2<f32>(0.5, -0.5) * prev.xy / max(prev.w, 1e-6) + 0.5;
@@ -398,7 +399,7 @@ fn clouds_history_tent(uv: vec2<f32>) -> vec4<f32> {
 // through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but an
 // overcast's strip (clouds_over), which has no edge there.
 fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
-  if (cloud_grounded(dir) && cloud_deck(dir).a <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  if (cloud_grounded(dir, ndc) && cloud_deck(dir).a <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let uv = vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
   let c = textureSampleLevel(clouds_low, ibl_sampler, uv, 0.0);
   return vec4<f32>(unexposed(c.rgb), c.a);

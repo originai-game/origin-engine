@@ -4,8 +4,8 @@
 // front hides the rest, then drawn back to front through the air
 // (`clouds_march`); a layer's march (`cloud_layer_march`: strides through
 // clear air, fine steps in a cloud, every sample lit by clouds_light.wgsl);
-// the sheet's span (`cloud_sheet`); the deck far off and the cloud sea from
-// above past the march's reach. In the sky's module.
+// the sheet's span (`cloud_sheet`); each shell's low frequencies beyond
+// the detailed march (`cloud_distant`). In the sky's module.
 
 // The clouds' life phase the sky draws them at (clouds_shape.wgsl).
 fn cloud_clock() -> f32 {
@@ -146,14 +146,9 @@ fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
   for (var l = 0u; l < 2u; l++) {
     if (!cloud_layer_on(l)) { continue; }
     let span = cloud_shell(l, viewer, d, radius);
-    if (span.y <= 0.0) { continue; }
+    if (span.y <= 0.0 || (earth.x > 0.0 && span.x >= earth.x)) { continue; }
     entry = min(entry, span.x);
-    exit_d = max(exit_d, min(span.y, CLOUD_REACH));
-    let top_h = cloud_row(l, 3u).x;
-    let outer = cloud_sphere_h(viewer, d, top_h, radius);
-    if (viewer > cloud_row(l, 0u).z && outer.x > 0.0) {
-      exit_d = max(exit_d, min(outer.x, 320000.0));
-    }
+    exit_d = max(exit_d, select(span.y, min(span.y, earth.x), earth.x > 0.0));
   }
   let rain = cloud_rain_span(viewer, d, radius);
   if (rain.y > 0.0) {
@@ -339,7 +334,7 @@ const CLOUD_STEP_TAU: f32 = 0.35;
 // add a fiftieth of the pixel at most.
 const CLOUD_OPAQUE: f32 = 0.02;
 
-// How far the march reaches: past it the air has taken the clouds.
+// Beyond this distance only the low frequencies of the field are resolved.
 const CLOUD_REACH: f32 = 160000.0;
 
 // The distance a cloud fades into a sky that has no air to integrate over
@@ -367,7 +362,7 @@ struct CloudLit {
 // A ray through the clouds: from `o` (planet-centred, the eye over the
 // origin's xz) along `d`, the eye `viewer` metres up, `ortho` the view's
 // own place (orthographic), the dither of its first step and of its
-// light's samples, and a pixel's spread per metre along it.
+// light's samples, and a pixel's spread (per metre, constant).
 struct CloudRay {
   d: vec3<f32>,
   o: vec3<f32>,
@@ -375,7 +370,7 @@ struct CloudRay {
   ortho: vec2<f32>,
   jitter: f32,
   light_jitter: f32,
-  spread: f32,
+  spread: vec2<f32>,
 };
 
 // What a span of the ray adds (`scattered`), lets through (`through`) and
@@ -417,7 +412,9 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   // tallest clouds, so thin sheets are never stepped clean over at grazing
   // aerial angles.
   let least = active_thick / (0.6 * steps);
-  let max_stride = max(active_thick * 0.45, least);
+  // Parallel rays never widen with distance. Keep enough samples across
+  // a thin layer even when the orthographic eye is far above it.
+  let max_stride = max(active_thick * select(0.45, 0.08, ray.spread.y > 0.0), least);
   let mapped = frame.clouds[CLOUD_MARCH].x > 0.5;
   var last = end;
   var first = start;
@@ -500,11 +497,12 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     let near_w = smoothstep(0.25, 0.70, transmittance);
     // The map between its texels by a cubic while a texel of it spans four
     // of the march's (beyond, its bilinear kinks are under a texel).
-    let col = cloud_column(layer, at, detail && near_w > 0.25 && 4.0 * t * ray.spread < cloud_period() / f32(textureDimensions(cloud_map).x));
+    let footprint = t * ray.spread.x + ray.spread.y;
+    let col = cloud_column(layer, at, detail && near_w > 0.25 && 4.0 * footprint < cloud_period() / f32(textureDimensions(cloud_map).x));
     let y = h - col.low;
     let profile = cloud_profile(col, y);
     var cloud = vec3<f32>(0.0);
-    if (profile > 0.0) { cloud = cloud_density_from(layer, at, col, y, profile, t * ray.spread, true); }
+    if (profile > 0.0) { cloud = cloud_density_from(layer, at, col, y, profile, footprint, true); }
     let sigma = cloud.x;
     if (sigma > 0.0 && lengthened) {
       recross = t;
@@ -593,6 +591,35 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   var at = start;
   if (transmittance < 0.999) { at = depth / (1.0 - transmittance); }
   return CloudSpan(scattered, transmittance, at);
+}
+
+// Integrate the distant part of each shell through the same moving volume.
+// The footprint filters the billows; light the resulting column once at
+// its optical centre rather than lighting a solid cap across clear gaps.
+fn cloud_distant(layer: u32, ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
+  let radius = cloud_radius();
+  let stride = (end - start) / 12.0;
+  var through = 1.0;
+  var depth = 0.0;
+  for (var i = 0u; i < 12u; i++) {
+    let t = start + (f32(i) + 0.5) * stride;
+    let p = ray.o + ray.d * t;
+    let h = cloud_height_at(ray.viewer, ray.d, t, p, radius);
+    let at = cloud_field_at(layer, ray, p, h);
+    let sigma = cloud_density_in(layer, at, max(t * ray.spread.x + ray.spread.y, stride), false).x;
+    let absorbed = through * (1.0 - exp(-sigma * stride));
+    depth += absorbed * t;
+    through -= absorbed;
+    if (through < CLOUD_OPAQUE) { break; }
+  }
+  if (through >= 0.9999) { return CloudSpan(vec3<f32>(0.0), 1.0, start); }
+  let t = depth / (1.0 - through);
+  let p = ray.o + ray.d * t;
+  let h = cloud_height_at(ray.viewer, ray.d, t, p, radius);
+  let sun = cloud_sun(p, h, lit.to_light, lit.light, lit.physical);
+  let direct = sun * cloud_sunlit(0.7, 0.25, 0.9, lit.phase, 0.85, lit.cos_t);
+  let ambient = cloud_skylit(lit.sky_up * 0.85, lit.sky_low * 0.85, 0.35, 1.8) + lit.aurora_top * 0.8;
+  return CloudSpan((direct + ambient) * frame.clouds[CLOUD_LOOK].rgb * (1.0 - through), through, t);
 }
 
 // The high sheet where `ray` meets it, `t` metres along: its light and how
@@ -687,7 +714,10 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   let deck_cover = dk.a;
   let deck = cloud_view_light(dk.rgb, d, 60000.0);
 
-  let spread = select(length(frame.view_rays[1].xyz) / 270.0, 0.5 / max(abs(frame.view_proj[1][1]) * 270.0, 1e-4), frame.view_pos.w > 0.5);
+  var spread = vec2<f32>(length(frame.view_rays[1].xyz) / 270.0, 0.0);
+  if (frame.view_pos.w > 0.5) {
+    spread = vec2<f32>(0.0, length(frame.inv_view_proj[1].xyz) / 270.0);
+  }
   let taa_dither = select(max(frame.shadow.w - 1.0, 0.0) * 5.588238, 0.0, temporal_dither);
   var jitter = ign(pixel + taa_dither);
   var light_jitter = ign(pixel.yx + 31.7 + taa_dither);
@@ -699,21 +729,27 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
 
   // The spans: (start, end, what: 0 and 1 the volumetric layers, 2 the high
   // sheet, 3 the rain), in the order the ray meets them.
-  var spans: array<vec4<f32>, 4>;
+  var spans: array<vec4<f32>, 6>;
   var n = 0u;
   var truncated = false;
   for (var l = 0u; l < 2u; l++) {
     if (!cloud_layer_on(l) || rain_only) { continue; }
     let s = cloud_shell(l, viewer, d, radius);
-    if (s.y <= 0.0 || s.x >= CLOUD_REACH) { continue; }
+    if (s.y <= 0.0 || (earth.x > 0.0 && s.x >= earth.x)) { continue; }
     if (s.x >= max_dist) {
       truncated = true;
       continue;
     }
-    let e = min(min(s.y, CLOUD_REACH), max_dist);
-    truncated = truncated || max_dist < min(s.y, CLOUD_REACH);
+    let exit = select(s.y, min(s.y, earth.x), earth.x > 0.0);
+    let e = min(exit, max_dist);
+    truncated = truncated || max_dist < exit;
     if (e > s.x) {
-      spans[n] = vec4<f32>(s.x, e, f32(l), 0.0);
+      if (s.x < CLOUD_REACH) {
+        spans[n] = vec4<f32>(s.x, min(e, CLOUD_REACH), f32(l), 0.0);
+        n++;
+      }
+      if (e <= CLOUD_REACH) { continue; }
+      spans[n] = vec4<f32>(max(s.x, CLOUD_REACH), e, f32(l), 0.0);
       n++;
     }
   }
@@ -744,7 +780,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   }
 
   // Front to back.
-  var marched: array<CloudSpan, 4>;
+  var marched: array<CloudSpan, 6>;
   var through = 1.0;
   var depth = 0.0;
   var drawn = 0u;
@@ -755,7 +791,11 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
     let what = u32(s.z);
     var span: CloudSpan;
     if (what < 2u) {
-      span = cloud_layer_march(what, ray, s.x, s.y, lit);
+      if (s.x >= CLOUD_REACH) {
+        span = cloud_distant(what, ray, s.x, s.y, lit);
+      } else {
+        span = cloud_layer_march(what, ray, s.x, s.y, lit);
+      }
       span.through = max(span.through - CLOUD_OPAQUE, 0.0) / (1.0 - CLOUD_OPAQUE);
     } else if (what == 2u) {
       span = cloud_sheet(ray, s.x, lit);
@@ -780,42 +820,5 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   var at = 0.0;
   if (through < 0.999) { at = depth / (1.0 - through); }
 
-  // Past the march's reach the far fallback takes its place: below the
-  // lowest layer the under-deck strip (`cloud_deck`); above it an analytical
-  // sunlit cloud-top sea, so high-altitude views extend seamlessly to the
-  // curved planetary limb with no bald ring past CLOUD_REACH.
-  if (frame.clouds[CLOUD_LAYERS].w >= 0.0 && max_dist >= 1e8 && !rain_only) {
-    let lowest = cloud_lowest();
-    let shell = cloud_shell(lowest, viewer, d, radius);
-    let reach = select(1.0 - smoothstep(CLOUD_REACH * 0.6, CLOUD_REACH, shell.x), 1.0, shell.y <= 0.0);
-    if (reach < 1.0) {
-      var fallback = cloud_layer_mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), deck, deck_cover);
-      var far_depth = select(0.0, 60000.0, deck_cover > 0.01);
-      let above_w = cloud_above_factor();
-      let top_h = cloud_row(lowest, 3u).x;
-      let outer = cloud_sphere_h(viewer, d, top_h, radius);
-      if (above_w > 0.0 && outer.x > 0.0) {
-        let t_far = min(outer.x, 320000.0);
-        let p_far = o + d * t_far;
-        let sun_far = cloud_sun(p_far, top_h, to_light, light, physical);
-        let top_sun = sun_far * cloud_sunlit(0.7, 0.25, 0.9, phase, 0.85, cos_t);
-        let top_amb = cloud_skylit(sky_up * 0.85, sky_low * 0.85, 0.35, 1.8) + aurora_top * 0.8;
-        let top_rad = cloud_view_light((top_sun + top_amb) * frame.clouds[CLOUD_LOOK].rgb, d, t_far);
-        let cover = cloud_row(lowest, 0u).x;
-        let sin_el = max(-d.y, 0.03);
-        let top_cover = clamp(1.0 - exp(-cover * (1.4 + 0.22 / sin_el)), 0.0, 1.0) * smoothstep(0.02, 0.15, cover) * above_w;
-        if (top_cover > 1e-4) {
-          if (physical) {
-            fallback = cloud_layer_mix(fallback, top_rad, top_cover);
-          } else {
-            fallback = cloud_layer_mix(fallback, top_rad, top_cover * exp(-t_far / (CLOUD_HAZE * 2.5)));
-          }
-          far_depth = t_far;
-        }
-      }
-      layer = mix(fallback, layer, reach);
-      if (far_depth > 0.0) { at = mix(far_depth, at, reach); }
-    }
-  }
   return CloudMarch(layer, at, select(1e9, max_dist, truncated), own);
 }

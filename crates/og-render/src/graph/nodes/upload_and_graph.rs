@@ -218,7 +218,7 @@ impl Renderer {
                 (self.width, self.height),
                 crate::clouds::texel_of(&scene.frame.quality),
                 phase,
-                prep.cam.view_proj,
+                prep.cam.jittered_view_proj,
                 scene.frame.origin,
                 seconds,
                 clouds,
