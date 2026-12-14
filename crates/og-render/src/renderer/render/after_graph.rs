@@ -29,7 +29,8 @@ pub(super) struct FinishedFrame<'f> {
 
 /// A frame's viewport views (split-screen, views.rs).
 pub(super) struct ViewportViewsPlan<'f> {
-    pub scene: &'f RenderScene,
+    pub tonemap: crate::Tonemap,
+    pub hdr_curve: [f32; 4],
     pub view_plans: &'f [views::ViewPlan],
     pub viewport_format: wgpu::TextureFormat,
     pub to: FinishedFrame<'f>,
@@ -98,10 +99,8 @@ impl Pass for ViewportViewsPass {
                 &r.queue,
                 cx.encoder,
                 p,
-                plan.scene.look.post.tonemap,
-                r.display
-                    .as_ref()
-                    .map_or([0.0; 4], |d| d.curve(plan.scene.look.range_limit)),
+                plan.tonemap,
+                plan.hdr_curve,
                 dest,
                 plan.viewport_format,
                 false,

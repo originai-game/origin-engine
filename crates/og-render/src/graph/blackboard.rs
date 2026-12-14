@@ -101,6 +101,7 @@ pub(super) struct UploadGraphBoard {
     pub instance_uploads: instances_stage::UploadInstancesOutputs,
     pub frame_uniforms: frame_uniform::WriteFrameUniformsOutputs,
     pub fx_frame: fx_uniform::WriteFxUniformsOutputs,
+    pub hdr_curve: [f32; 4],
     pub viewport_format: wgpu::TextureFormat,
     pub gi_copy: bool,
     pub taa_blend: bool,

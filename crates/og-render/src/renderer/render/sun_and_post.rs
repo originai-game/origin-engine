@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) struct WriteSunAndPostInputs<'a> {
+    pub hdr_curve: [f32; 4],
     pub scene: &'a RenderScene,
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
@@ -24,6 +25,7 @@ impl Renderer {
     pub(super) fn write_sun_and_post(
         &mut self,
         WriteSunAndPostInputs {
+            hdr_curve,
             scene,
             camera,
             cam,
@@ -102,9 +104,7 @@ impl Renderer {
             scene.frame.tick,
             self.history_size(),
             lens_flare.as_ref().map(|f| (f, flare_turn)),
-            self.display
-                .as_ref()
-                .map_or([0.0; 4], |d| d.curve(scene.look.range_limit)),
+            hdr_curve,
         );
         self.post.advance_exposure(
             &self.queue,

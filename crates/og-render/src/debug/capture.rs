@@ -16,8 +16,8 @@
 //! started after it reads the frame the loop drew (`og render`'s
 //! every-frame capture on the web, through the probe's `Capture::frame`).
 //! HDR instead composes into the float offscreen target before transferring
-//! to the surface. Keeping uses that retained frame; readback produces an
-//! SDR preview with highlights clipped at paper white.
+//! to the surface. Reading that retained frame clips highlights at paper
+//! white. A fresh offscreen capture instead tone maps for SDR before grading.
 //!
 //! A request whose frame was read hands its buffer back to the renderer,
 //! and the next capture of the same size copies into it instead of

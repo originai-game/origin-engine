@@ -130,7 +130,16 @@ impl Renderer {
             volumetric_froxels: plans.volumetric.is_some(),
             aerial_volume: plans.aerial.is_some(),
         });
+        // An offscreen draw goes to SDR readback even when the display
+        // composes in float. Roll highlights off before grading, not by
+        // clipping the display's extended range in the 8-bit capture.
+        let hdr_curve = self
+            .display
+            .as_ref()
+            .filter(|_| !matches!(target, RenderTarget::Offscreen))
+            .map_or([0.0; 4], |d| d.curve(scene.look.range_limit));
         self.write_sun_and_post(WriteSunAndPostInputs {
+            hdr_curve,
             scene,
             camera: &prep.camera,
             cam: &prep.cam,
@@ -383,6 +392,7 @@ impl Renderer {
             instance_uploads,
             frame_uniforms,
             fx_frame,
+            hdr_curve,
             viewport_format,
             gi_copy,
             taa_blend,
