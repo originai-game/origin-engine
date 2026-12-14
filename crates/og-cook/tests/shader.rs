@@ -51,7 +51,8 @@ export default file.shader({
     nodes:[
       {kind:'polar',name:'ring',uv:'uv'},
       {kind:'transform',name:'tiles',uv:'ring',scale:[26,4],offset:[0,0]},
-      {kind:'scroll',name:'flow',uv:'tiles',speed:[1,-2],time:'time'},
+      {kind:'interior',name:'room',uv:'tiles',size:[5,3,4]},
+      {kind:'scroll',name:'flow',uv:'room.xy',speed:[1,-2],time:'time'},
       {kind:'noise',name:'grain',uv:'flow'},
       {kind:'noise3',name:'volume',position:'world',scale:3},
       {kind:'worley',name:'cells',position:'local',scale:5},
@@ -256,6 +257,10 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
         (
             "code:{nodes:[{kind:'noise',name:'n',uv:'later'},{kind:'polar',name:'later',uv:'uv'}],color:[1,1,1],alpha:'n'}",
             "forward shader graph reference 'later'",
+        ),
+        (
+            "code:{nodes:[{kind:'interior',name:'room',uv:'uv',size:[4,0,3]}],color:'room',alpha:1}",
+            "interior size requires positive width, height and depth",
         ),
         (
             "code:{nodes:[{kind:'noise',name:'n',uv:'uv'}],color:'n',alpha:1}",

@@ -90,6 +90,17 @@ pub enum Node {
         name: String,
         uv: Uv,
     },
+    /// Interior mapping for a vertical facade. Each UV tile is a room, U right
+    /// as seen from outside, V down. Size is [width, height, depth] in metres.
+    /// Sample a straight-on room image at .xy (back wall in the middle half
+    /// of each axis); .z is depth from the window (0) to the back wall (1).
+    /// .w measures metres to the nearest window edge on the facade, for a
+    /// stationary frame mask. Keep the proxy opaque.
+    Interior {
+        name: String,
+        uv: Uv,
+        size: Value<[f32; 3]>,
+    },
     /// UV + speed × time. Use life instead of time for a lifetime-relative sweep.
     Scroll {
         name: String,
