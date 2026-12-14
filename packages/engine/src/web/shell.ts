@@ -306,7 +306,7 @@ export class Shell {
   /** Start the engine in the Worker and wire the page's input to it. */
   static async start(options: ShellOptions): Promise<Shell> {
     const { canvas, worker } = options;
-    const { ready, ring, rpc, dpr, displayKey } = await bootWorker(options);
+    const { ready, platformCalls, ring, rpc, dpr, displayKey } = await bootWorker(options);
     const shell = new Shell(worker, ready, rpc, canvas, displayKey);
     shell.#ring = ring;
     shell.#dprCap = options.dprCap ?? 2;
@@ -329,6 +329,7 @@ export class Shell {
       },
     });
     shell.setPlatform(options.platform ?? shell.#platform.platform);
+    for (const calls of platformCalls) shell.#platform.calls(calls);
     const wired = wireInput(canvas, {
       send: (e) => shell.#send(ring, e),
       post: (message) => shell.worker.postMessage(message),

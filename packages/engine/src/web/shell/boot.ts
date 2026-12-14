@@ -7,6 +7,7 @@ import { laneChoice } from "../lanes.ts";
 import { fetchState } from "../fetch.js";
 import { createRpcRings, type RpcRings } from "../rpc-ring.ts";
 import type { ShellOptions } from "../shell.ts";
+import type { PlatformCall } from "../../platform-local.ts";
 import { pagePreferences, pixelSize, storedLowPower } from "./viewport.ts";
 
 /**
@@ -54,6 +55,7 @@ export const BOOT_DEADLINE_MS = 120_000;
 /** What the boot left the shell: the Worker's ready, the rings when the page is cross-origin isolated, the canvas's DPR and where the power preference is kept. */
 export interface Booted {
   readonly ready: Ready;
+  readonly platformCalls: PlatformCall[][];
   readonly ring: SharedArrayBuffer | undefined;
   readonly rpc: RpcRings | undefined;
   readonly dpr: number;
@@ -67,9 +69,12 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   const dpr = size.dpr;
   canvas.width = size.width;
   canvas.height = size.height;
+  // GameDesc.start can ask for settings and saves before the shell installs its bridge.
+  const platformCalls: PlatformCall[][] = [];
   // Logs and a crash during the boot reach the page as well as after it.
   const early = (e: MessageEvent) => {
-    const m = e.data as { type: string; lines?: string[] };
+    const m = e.data as { type: string; lines?: string[]; calls?: PlatformCall[] };
+    if (m.type === "platform" && m.calls) platformCalls.push(m.calls);
     if (m.type === "log" && m.lines) options.onLog?.(m.lines);
     if (m.type === "load-failure") options.onLoadFailure?.(m as unknown as { file: string; reason: string });
   };
@@ -182,5 +187,5 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   } finally {
     worker.removeEventListener("message", early);
   }
-  return { ready: answered, ring, rpc, dpr, displayKey };
+  return { ready: answered, platformCalls, ring, rpc, dpr, displayKey };
 }

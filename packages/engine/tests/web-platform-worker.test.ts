@@ -325,7 +325,11 @@ test("deferredPlatform forwards both link and poll before and after ready resolv
 
 // ── 5.4 bootWorker reads ready.rate ──────────────────────────────────────
 
-test("bootWorker propagates ready.rate and rejects when rate is missing", async () => {
+test("bootWorker keeps startup platform calls in order and requires ready.rate", async () => {
+  const batches = [
+    [{ request: 1, method: "store.get", args: { key: "settings" }, tick: 0 }],
+    [{ request: 2, method: "store.get", args: { key: "save" }, tick: 0 }],
+  ];
   function runBoot(readyMsg: Record<string, unknown>) {
     const listeners = new Set<(e: MessageEvent) => void>();
     const worker = {
@@ -337,6 +341,9 @@ test("bootWorker propagates ready.rate and rejects when rate is missing", async 
       },
       postMessage() {
         queueMicrotask(() => {
+          for (const calls of batches) {
+            for (const fn of [...listeners]) fn({ data: { type: "platform", calls } } as MessageEvent);
+          }
           for (const fn of [...listeners]) fn({ data: readyMsg } as MessageEvent);
         });
       },
@@ -354,6 +361,7 @@ test("bootWorker propagates ready.rate and rejects when rate is missing", async 
 
   const booted = await runBoot({ type: "ready", rate: 120, tier: "standard", transport: "message", rpc: "message" });
   expect(booted.ready.rate).toBe(120);
+  expect(booted.platformCalls).toEqual(batches);
 
   await expect(runBoot({ type: "ready", tier: "standard" })).rejects.toThrow(/tick rate/);
 });
