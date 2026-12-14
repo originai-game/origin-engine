@@ -34,8 +34,8 @@ fn vs_vote(@builtin(vertex_index) i: u32) -> Vote {
   return f32(w);
 }
 
+fn meter_bin(i: u32) -> f32 { return textureLoad(source, vec2<u32>(i, 0), 0).r; }
+
 @fragment fn fs_meter_window() -> @location(0) vec4<f32> {
-  var bins: array<f32, 256>;
-  for (var b = 0u; b < 256u; b++) { bins[b] = textureLoad(source, vec2<u32>(b, 0), 0).r; }
-  return meter_reduce(&bins, meter.window.xy);
+  return meter_reduce(meter.window.xy);
 }

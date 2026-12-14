@@ -67,6 +67,8 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
 // Empty the global bins in parallel. A percentile window then needs
 // the counts in luminance order, the same reduction as the raster path.
 var<workgroup> window_bins: array<f32, 256>;
+fn meter_bin(i: u32) -> f32 { return window_bins[i]; }
+
 fn average_window(li: u32) {
   if (li < TELEM_OFFSET) { atomicStore(&histogram[li], 0u); }
   for (var i = li; i < 256u; i += 16u * TILE_Y) {
@@ -74,8 +76,7 @@ fn average_window(li: u32) {
   }
   workgroupBarrier();
   if (li != 0u) { return; }
-  var bins = window_bins;
-  textureStore(metered_out, vec2<i32>(0), meter_reduce(&bins, params.window.xy));
+  textureStore(metered_out, vec2<i32>(0), meter_reduce(params.window.xy));
 }
 
 @compute @workgroup_size(16 * TILE_Y)

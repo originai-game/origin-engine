@@ -49,13 +49,15 @@ fn meter_result(sum: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(avg, 1.0, 0.0, 1.0);
 }
 
-fn meter_reduce(bins: ptr<function, array<f32, 256>>, window: vec2<f32>) -> vec4<f32> {
+// Each pass reads its bins in place. Copying 256 shared values into a
+// function array made the cold NVIDIA compiler spend seconds on this loop.
+fn meter_reduce(window: vec2<f32>) -> vec4<f32> {
   var total = 0.0;
-  for (var i = 0u; i < 256u; i++) { total += (*bins)[i]; }
+  for (var i = 0u; i < 256u; i++) { total += meter_bin(i); }
   var below = 0.0;
   var sum = vec2<f32>(0.0);
   for (var i = 0u; i < 256u; i++) {
-    let w = (*bins)[i];
+    let w = meter_bin(i);
     let share = select(meter_window_share(below, w, total, window), w, meter_window_whole(window));
     sum += share * vec2<f32>(meter_light(i), 1.0);
     below += w;
