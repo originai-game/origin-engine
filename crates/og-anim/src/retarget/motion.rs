@@ -51,11 +51,14 @@ pub fn mirror_name(name: &str) -> Option<String> {
     None
 }
 
-/// Each node's counterpart on the other side ([`mirror_name`]): itself for
-/// a node without a side, [`NONE`] for a sided node whose counterpart the
-/// skeleton lacks (or whose counterpart does not name it back).
+/// Pair resolved humanoid roles first. Other nodes use [`mirror_name`]:
+/// themselves for unsided names, [`NONE`] for unmatched sided names.
 pub fn mirror_pairs(skeleton: &SkeletonAsset) -> Vec<u32> {
-    (0..skeleton.nodes.len())
+    pairs_for_rig(skeleton, &HumanoidMap::detect(skeleton))
+}
+
+fn pairs_for_rig(skeleton: &SkeletonAsset, map: &HumanoidMap) -> Vec<u32> {
+    let mut pairs: Vec<u32> = (0..skeleton.nodes.len())
         .map(|i| match mirror_name(&skeleton.nodes[i].name) {
             None => i as u32,
             Some(other) => skeleton
@@ -66,7 +69,23 @@ pub fn mirror_pairs(skeleton: &SkeletonAsset) -> Vec<u32> {
                 })
                 .unwrap_or(NONE),
         })
-        .collect()
+        .collect();
+    for [left, right] in [ARM, LEG, FINGERS] {
+        for offset in 0..right - left {
+            let (a, b) = (map.nodes[left + offset], map.nodes[right + offset]);
+            if a != NONE && b != NONE {
+                pairs[a as usize] = b;
+                pairs[b as usize] = a;
+            }
+        }
+    }
+    // A semantic pair can displace an unrelated name match.
+    for i in 0..pairs.len() {
+        if pairs[i] != NONE && pairs[pairs[i] as usize] != i as u32 {
+            pairs[i] = NONE;
+        }
+    }
+    pairs
 }
 
 /// `v` reflected in the model's x = 0 plane.
@@ -118,7 +137,10 @@ fn mirror_clip(
     ik: Option<&HumanoidMap>,
 ) -> Result<ClipAsset> {
     clip.validate()?;
-    let pairs = mirror_pairs(skeleton);
+    let pairs = ik.map_or_else(
+        || mirror_pairs(skeleton),
+        |map| pairs_for_rig(skeleton, map),
+    );
     let binding = bind(skeleton, clip);
     let n = skeleton.nodes.len();
     let animated = |node: u32, path: ChannelPath| {

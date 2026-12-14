@@ -59,6 +59,30 @@ fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
 }
 
 #[test]
+fn mirrored_stride_swaps_anonymous_shins() {
+    let mut s = crate::support::tall();
+    for (i, node) in s.nodes.iter_mut().enumerate() {
+        node.name = format!("joint{i}");
+    }
+    let stride = clip(
+        "stride",
+        1.,
+        &[],
+        vec![(
+            11,
+            "joint11",
+            ChannelPath::Rotation,
+            4,
+            Box::new(|t| quat_from_axis_angle(Vec3::X, t).to_array().to_vec()),
+        )],
+    );
+    let rest = s.model_space(&s.rest_pose());
+    let pose = at(&s, &mirror(&s, &stride).unwrap(), 0.5);
+    assert!(pose[16].translation.distance(rest[16].translation) > 0.1);
+    assert!(pose[12].translation.distance(rest[12].translation) < 1e-5);
+}
+
+#[test]
 fn mirror_preserves_an_asymmetric_bind_and_reflects_the_swing() {
     let mut s = skeleton();
     s.nodes[9].rest.translation = Vec3::new(0., -0.38, -0.27);
