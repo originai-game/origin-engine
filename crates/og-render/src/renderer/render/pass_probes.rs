@@ -339,6 +339,16 @@ impl Renderer {
                     list = &bg.moving;
                     color_loaded = true;
                 }
+                let load_depth = shared.is_some()
+                    || ctx.terrain_depth(
+                        encoder,
+                        &s.depth,
+                        &face_groups[k],
+                        &frustum,
+                        color_loaded,
+                        &mut stats.draw_calls,
+                    )
+                    || color_loaded;
                 // Its 3D fluids' depth, thickness and smoothing.
                 if let (Some(f), Some(t), Some(fluid3d)) =
                     (fluid, targets, self.world.fluid3d.get())
@@ -391,7 +401,7 @@ impl Renderer {
                                 wgpu::RenderPassDepthStencilAttachment {
                                     view: shared.map_or(&s.depth, |t| &t.prepass.depth),
                                     depth_ops: Some(wgpu::Operations {
-                                        load: if first && shared.is_none() && !color_loaded {
+                                        load: if first && !load_depth {
                                             wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
                                         } else {
                                             wgpu::LoadOp::Load

@@ -73,6 +73,16 @@ impl Renderer {
         } else {
             (target, None)
         };
+        let depth = self.graph.view(GraphTarget::ReflectionDepth(k as u8));
+        let frustum = Frustum::from_view_proj(reflections[k].3);
+        let load_depth = ctx.terrain_depth(
+            encoder,
+            depth,
+            &reflection_frame_group[k],
+            &frustum,
+            false,
+            &mut stats.draw_calls,
+        );
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("planar reflection"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -89,9 +99,13 @@ impl Renderer {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: self.graph.view(GraphTarget::ReflectionDepth(k as u8)),
+                view: depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
+                    load: if load_depth {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
+                    },
                     store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,
@@ -128,8 +142,7 @@ impl Renderer {
         );
         stats.draw_calls += n;
         stats.reflection_draws += n;
-        if let (Some(indices), Some(r)) = (terrain_indices, reflections.get(k)) {
-            let frustum = Frustum::from_view_proj(r.3);
+        if let Some(indices) = terrain_indices {
             pass.set_bind_group(3, self.world.terrain_fx.group(false), &[]);
             let (n, _) = terrain::draw_levels(
                 &mut pass,
@@ -440,6 +453,10 @@ impl Pass for ReflectionPass {
             grass_frame,
             reflection_blended: &frame.blended,
         })
+    }
+
+    fn needs(plan: &ReflectionPlan<'_>) -> Caps {
+        terrain::depth_needs(plan.terrain_draws)
     }
 
     fn encode<'f>(

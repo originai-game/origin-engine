@@ -48,6 +48,71 @@ pub(super) struct DrawCtx<'f> {
 }
 
 impl<'f> DrawCtx<'f> {
+    /// Lay down the same clipped ground depth as the main prepass when a
+    /// camera has none. Return whether the lit pass must load that depth.
+    pub(super) fn terrain_depth(
+        &self,
+        encoder: &mut crate::Encoder,
+        depth: &wgpu::TextureView,
+        frame: &wgpu::BindGroup,
+        frustum: &Frustum,
+        load: bool,
+        calls: &mut u32,
+    ) -> bool {
+        let r = self.r;
+        let Some(indices) = self.terrain_indices else {
+            return false;
+        };
+        if terrain::depth_needs(self.terrain_draws) == Caps::NONE {
+            return false;
+        }
+        let colors = r
+            .world
+            .terrain
+            .get()
+            .unwrap()
+            .depth_colors(&r.device, depth.texture().size());
+        let attachments = colors.each_ref().map(|view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("terrain depth"),
+            color_attachments: &attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                stencil_ops: None,
+                depth_ops: Some(wgpu::Operations {
+                    load: if load {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
+                    },
+                    store: wgpu::StoreOp::Store,
+                }),
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, frame, &[]);
+        pass.set_bind_group(3, r.world.terrain_fx.group(false), &[]);
+        *calls += terrain::draw_levels(
+            &mut pass,
+            self.terrain_draws,
+            indices,
+            terrain::TerrainPass::Prepass,
+            frustum,
+        )
+        .0;
+        true
+    }
+
     /// A scattered copy's material group, by material index.
     pub(super) fn scatter_material(&self, m: usize) -> Option<&'f wgpu::BindGroup> {
         let &DrawCtx { r, .. } = self;

@@ -1,10 +1,18 @@
 use super::*;
 
+pub(super) const DEPTH_FORMATS: [wgpu::TextureFormat; 4] = [
+    crate::post::GBUFFER_FORMAT,
+    crate::post::LINDEPTH_FORMAT,
+    crate::post::OUTLINE_FORMAT,
+    crate::post::MOTION_DEPTH_FORMAT,
+];
+
 /// The pipelines in [`TerrainPasses`] over `layouts`, from these modules.
 pub(super) fn terrain_passes(
     device: &wgpu::Device,
     layouts: TerrainPassLayouts,
     samples: u32,
+    mrt: bool,
     lit_source: String,
     shadow_source: String,
     corners_source: String,
@@ -63,15 +71,15 @@ pub(super) fn terrain_passes(
     let lit = |label: &'static str,
                layout: &wgpu::PipelineLayout,
                vs: &'static str,
-               fs: &'static str,
+               fs: [&'static str; 2],
                buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
-               mirrored: bool,
-               over: bool| {
+               mirrored: bool| {
         let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
             let constants = features.constants(declared);
             crate::deferred::Sampled::anywhere(samples, move |samples| {
+                let over = crate::post::shares_prepass_depth(mrt, samples);
                 crate::hdr_pipeline_facing(
                     &device,
                     &constants,
@@ -82,7 +90,7 @@ pub(super) fn terrain_passes(
                         layout: &layout,
                         module: module.module(),
                         vs,
-                        fs,
+                        fs: fs[usize::from(over)],
                         buffers,
                         cull: Some(wgpu::Face::Back),
                         depth_write: !over,
@@ -152,12 +160,7 @@ pub(super) fn terrain_passes(
                             module,
                             entry_point: Some(fs),
                             compilation_options: options(),
-                            targets: &[
-                                target(crate::post::GBUFFER_FORMAT),
-                                target(crate::post::LINDEPTH_FORMAT),
-                                target(crate::post::OUTLINE_FORMAT),
-                                target(crate::post::MOTION_DEPTH_FORMAT),
-                            ],
+                            targets: &DEPTH_FORMATS.map(target),
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -209,18 +212,9 @@ pub(super) fn terrain_passes(
         })
     };
     TerrainPasses {
-        lit: [false, true].map(|m| Rc::new(lit("terrain", &lit_layout, "vs", "fs", &[], m, false))),
-        lit_over: [false, true].map(|m| {
-            Rc::new(lit(
-                "terrain over prepass",
-                &lit_layout,
-                "vs",
-                "fs_over",
-                &[],
-                m,
-                true,
-            ))
-        }),
+        mrt,
+        lit: [false, true]
+            .map(|m| Rc::new(lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m))),
         prepass: [false, true].map(|m| {
             Rc::new(prepass(
                 "terrain prepass",
@@ -243,21 +237,9 @@ pub(super) fn terrain_passes(
                 "terrain stamp",
                 &stamp_lit_layout,
                 "vs_stamp",
-                "fs_stamp",
+                ["fs_stamp"; 2],
                 STAMP_BUFFERS,
                 m,
-                false,
-            ))
-        }),
-        stamp_lit_over: [false, true].map(|m| {
-            Rc::new(lit(
-                "terrain stamp over prepass",
-                &stamp_lit_layout,
-                "vs_stamp",
-                "fs_stamp",
-                STAMP_BUFFERS,
-                m,
-                true,
             ))
         }),
         stamp_prepass: [false, true].map(|m| {

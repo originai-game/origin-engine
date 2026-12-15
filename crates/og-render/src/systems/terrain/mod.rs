@@ -424,6 +424,8 @@ pub(crate) struct TerrainRenderer {
     /// Bakes the drawn terrains' far albedo (`renderer/far.rs`).
     far: FarBaker,
     passes: TerrainPasses,
+    /// Discarded prepass colours for cameras needing only terrain depth.
+    depth_targets: std::cell::RefCell<Option<[wgpu::TextureView; 4]>>,
     /// Draw every resident streamed tile faded in, without stepping the
     /// fades (a capture, `Renderer::render_capture`: tiles arrive by wall
     /// time, so a capture draws them settled).
@@ -436,7 +438,6 @@ pub(crate) struct TerrainRenderer {
     off: crate::pipeline_features::Features,
     /// Packs the terrains' layer maps into their arrays.
     packer: LayerPacker,
-    samples: u32,
     vertex_storage: bool,
     layer_sampler: wgpu::Sampler,
     map_sampler: wgpu::Sampler,
@@ -494,6 +495,7 @@ pub(crate) struct TerrainPipelines<'a> {
     /// out of the lit source.
     pub off: crate::pipeline_features::Features,
     pub samples: u32,
+    pub mrt: bool,
     /// Use a linear storage buffer for `terrain_corners` (`Caps::VERTEX_STORAGE`).
     pub vertex_storage: bool,
     /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
@@ -505,18 +507,16 @@ pub(crate) struct TerrainPipelines<'a> {
 /// draw a mesh with the terrain's group and their own (group 2).
 #[derive(Clone)]
 pub(crate) struct TerrainPasses {
+    pub mrt: bool,
     /// The lit and prepass pipelines for the frame's features
     /// (pipeline_features.rs), each twice: `[0]` for a terrain (or stamp)
     /// as it is made, `[1]` for one its transform mirrors (a negative
     /// determinant, [`crate::mirrors`]), which take clockwise as the
     /// front. The shadows draw both faces and need no second.
     pub lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
-    /// `lit` over the depth the prepass laid (`post::shares_prepass_depth`).
-    pub lit_over: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
     pub prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
     pub shadow: Rc<Deferred<wgpu::RenderPipeline>>,
     pub stamp_lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
-    pub stamp_lit_over: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
     pub stamp_prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
     pub stamp_shadow: Rc<Deferred<wgpu::RenderPipeline>>,
     /// The corner cache's writer (`terrain_corners.wgsl`).
@@ -527,8 +527,6 @@ pub(crate) struct TerrainPasses {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainPass {
     Lit,
-    /// The lit pass over the depth the prepass laid.
-    LitOver,
     Prepass,
     Shadow,
 }
@@ -555,10 +553,6 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add(
         "terrain corners",
         crate::terrain::terrain_corners_source(false),
-    );
-    add(
-        "terrain pack",
-        crate::terrain::TERRAIN_PACK_WGSL.to_string(),
     );
     add(
         "terrain far bake",

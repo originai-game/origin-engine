@@ -92,15 +92,16 @@ impl Renderer {
         // resolve normalises it) and for its soft particles:
         // the view's opaque meshes through the prepass
         // pipelines (views.rs), before its pass reads it.
-        if let Some(pre) = self.views.slots[p.index]
+        let slot = self.views.slots[p.index]
             .as_ref()
-            .and_then(|s| s.prepass.as_ref())
-        {
+            .expect("made for the plan");
+        let load_depth = if let Some(pre) = &slot.prepass {
+            let share = post::shares_prepass_depth(!terrain_draws.is_empty(), self.samples);
             stats.draw_calls += ctx.depth_prepass(
                 encoder,
                 "view depth",
                 pre,
-                false,
+                share,
                 super::draw_ctx::DepthLayer::Full,
                 (&view_groups[i].0, &view_groups[i].1),
                 &view_lists[i],
@@ -108,9 +109,20 @@ impl Renderer {
                 &frustum,
                 None,
             );
-        }
+            share.then_some(&pre.depth)
+        } else {
+            ctx.terrain_depth(
+                encoder,
+                &slot.depth,
+                &view_groups[i].0,
+                &frustum,
+                false,
+                &mut stats.draw_calls,
+            )
+            .then_some(&slot.depth)
+        };
         {
-            let mut pass = self.views.begin(encoder, p, clear);
+            let mut pass = self.views.begin(encoder, p, clear, load_depth);
             pass.set_bind_group(0, &view_groups[i].0, &[]);
             pass.set_bind_group(2, &view_groups[i].1, &[]);
             ctx.draw_list(

@@ -155,22 +155,7 @@ impl MipGenerator {
         let groups = levels
             .iter()
             .take(levels.len().saturating_sub(1))
-            .map(|source| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("mipmap"),
-                    layout: &self.layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(source),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                    ],
-                })
-            })
+            .map(|source| self.group(device, source, &self.sampler))
             .collect();
         MipChain {
             format: texture.format(),
@@ -179,32 +164,83 @@ impl MipGenerator {
         }
     }
 
+    fn group(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mipmap"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(source),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    }
+
     /// Records passes filling levels 1.. of `chain`'s texture from level 0.
     pub(crate) fn record_chain(&self, encoder: &mut crate::Encoder, chain: &MipChain) {
         let pipeline = self.pipelines[&chain.format].wait();
         for (target, bind_group) in chain.levels.iter().skip(1).zip(&chain.groups) {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("mipmap"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        // SAFETY: Fullscreen triangle overwrites every pixel of this mip level.
-                        load: wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, bind_group, &[]);
-            pass.draw(0..3, 0..1);
+            draw_level(encoder, pipeline, target, bind_group, 0..3);
         }
     }
+
+    /// Resample a data map into the first level and box-filter the rest.
+    /// Alpha is data too (height or cell id), never a weight for RGB.
+    pub(crate) fn record_data(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        source: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        levels: &[wgpu::TextureView],
+    ) {
+        let format = levels[0].texture().format();
+        self.prepare(device, format);
+        let pipeline = self.pipelines[&format].wait();
+        for (input, target) in std::iter::once(source).chain(levels).zip(levels) {
+            let group = self.group(device, input, sampler);
+            draw_level(encoder, pipeline, target, &group, 3..6);
+        }
+    }
+}
+
+fn draw_level(
+    encoder: &mut crate::Encoder,
+    pipeline: &wgpu::RenderPipeline,
+    target: &wgpu::TextureView,
+    bind_group: &wgpu::BindGroup,
+    vertices: std::ops::Range<u32>,
+) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("mipmap"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                // SAFETY: Fullscreen triangle overwrites every pixel of this mip level.
+                load: wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, bind_group, &[]);
+    pass.draw(vertices, 0..1);
 }
 
 /// A texture's levels as views, and the bind group that reads each level
@@ -253,4 +289,4 @@ fn pipeline(
 }
 
 /// The mip generator's module (`crate::shaders` validates it).
-pub(crate) const MIPMAP_WGSL: &str = wgsl_library!("fullscreen.wgsl", "mipmap.wgsl");
+pub(crate) const MIPMAP_WGSL: &str = wgsl_library!("mipmap.wgsl");

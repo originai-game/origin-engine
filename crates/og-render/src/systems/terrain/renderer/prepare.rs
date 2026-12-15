@@ -13,6 +13,7 @@ impl TerrainRenderer {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        mips: &mut crate::mips::MipGenerator,
         scene: &crate::RenderScene,
         camera: Vec3,
         far: f32,
@@ -143,7 +144,7 @@ impl TerrainRenderer {
             }
             let slot = &mut self.slots[ti];
             if slot.maps.as_ref().is_none_or(|m| m.key != maps) {
-                slot.maps = Some(self.packer.pack(device, queue, maps, |h| {
+                slot.maps = Some(self.packer.pack(device, queue, mips, maps, |h| {
                     textures(h).map(|(v, _, ra)| (v, ra))
                 }));
             }

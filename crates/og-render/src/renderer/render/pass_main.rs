@@ -115,6 +115,15 @@ impl Renderer {
             self.graph.order().contains(&FramePass::Prepass),
             self.samples,
         );
+        let load_depth = shared_depth
+            || ctx.terrain_depth(
+                encoder,
+                self.graph.view(GraphTarget::Depth),
+                frame_bind_group,
+                view_frustum,
+                false,
+                &mut stats.draw_calls,
+            );
         // With water, a 3D fluid or transmissive materials, the pass splits
         // after the sky so they can refract the opaque scene; distortion
         // particles split after transparents so heat haze refracts water,
@@ -206,7 +215,7 @@ impl Renderer {
                         depth_ops: Some(wgpu::Operations {
                             // The prepass's depth, when it is this pass's
                             // (post::shares_prepass_depth).
-                            load: if first && !shared_depth {
+                            load: if first && !load_depth {
                                 wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
                             } else {
                                 wgpu::LoadOp::Load
@@ -468,11 +477,7 @@ impl Renderer {
                     d,
                     terrain_draws,
                     indices,
-                    if shared_depth {
-                        terrain::TerrainPass::LitOver
-                    } else {
-                        terrain::TerrainPass::Lit
-                    },
+                    terrain::TerrainPass::Lit,
                     view_frustum,
                 )
             });
@@ -1213,7 +1218,7 @@ impl Pass for MainPass {
         if plan.oit.is_some() || plan.reactive.attached() {
             Caps::MRT | Caps::INDEPENDENT_BLEND
         } else {
-            Caps::NONE
+            terrain::depth_needs(plan.terrain_draws)
         }
     }
 

@@ -3,6 +3,52 @@
 use super::*;
 use crate::gpu::bundle::Encode;
 
+/// The prepass attachments a camera drawing these terrains needs.
+pub(crate) fn depth_needs(draws: &[TerrainDraw]) -> crate::Caps {
+    if draws.first().is_some_and(|d| {
+        crate::post::shares_prepass_depth(d.passes.mrt, d.passes.lit[0].full().samples())
+    }) {
+        crate::Caps::MRT
+    } else {
+        crate::Caps::NONE
+    }
+}
+
+impl TerrainRenderer {
+    /// A camera without a full prepass borrows the same colour attachments
+    /// for each face. Only the camera's own depth survives the pass.
+    pub(crate) fn depth_colors(
+        &self,
+        device: &wgpu::Device,
+        size: wgpu::Extent3d,
+    ) -> [wgpu::TextureView; 4] {
+        let mut cache = self.depth_targets.borrow_mut();
+        if let Some(views) = cache.as_ref()
+            && views[0].texture().size() == size
+        {
+            return views.clone();
+        }
+        cache
+            .insert(DEPTH_FORMATS.map(|format| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("terrain depth scratch"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TRANSIENT_ATTACHMENT,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                    .create_view(&Default::default())
+            }))
+            .clone()
+    }
+}
+
 /// Bakes the far albedo of the tiles that need it ([`encode_far`]) and
 /// fills each terrain's corner cache for this frame (`terrain_corners.wgsl`):
 /// every level's corners, before any pass draws them. Terrains whose inputs
@@ -49,14 +95,8 @@ pub(crate) fn draw_levels(
             continue;
         }
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-        let which = if which == TerrainPass::LitOver && !d.passes.over(usize::from(d.mirrored)) {
-            TerrainPass::Lit
-        } else {
-            which
-        };
         let Some(pipeline) = (match which {
             TerrainPass::Lit => d.passes.lit[usize::from(d.mirrored)].get(d.features),
-            TerrainPass::LitOver => d.passes.lit_over[usize::from(d.mirrored)].get(d.features),
             TerrainPass::Prepass => d.passes.prepass[usize::from(d.mirrored)].get(d.features),
             TerrainPass::Shadow => d.passes.shadow.get(),
         }) else {
@@ -95,7 +135,6 @@ pub(crate) fn draw_levels(
                 let m = usize::from(st.mirrored);
                 let Some(pipeline) = (match which {
                     TerrainPass::Lit => d.passes.stamp_lit[m].get(d.features),
-                    TerrainPass::LitOver => d.passes.stamp_lit_over[m].get(d.features),
                     TerrainPass::Prepass => d.passes.stamp_prepass[m].get(d.features),
                     TerrainPass::Shadow => d.passes.stamp_shadow.get(),
                 }) else {

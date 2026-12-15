@@ -12,33 +12,16 @@ mod stamps;
 
 pub(crate) use draw::*;
 pub(crate) use far::{FarAlbedo, FarBake, FarBaker, encode_far};
-pub(crate) use pack::TERRAIN_PACK_WGSL;
 pub(super) use pack::{LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
-
-impl TerrainPasses {
-    // A single-sampled prepass writes the same invariant positions as the
-    // lit pass. GreaterEqual with depth writes therefore also works over it.
-    // On WebGPU reuse that pass when a second camera already needs it,
-    // keeping the early-depth specialization for main-only scenes.
-    pub(super) fn over(&self, m: usize) -> bool {
-        !cfg!(target_arch = "wasm32")
-            || crate::deferred::waits()
-            || self.lit_over[m].each().any(|v| v.cell().asked())
-            || !self.lit[m].each().any(|v| v.cell().asked())
-    }
-}
 
 impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&mut self, samples: u32) {
-        self.samples = samples;
         let passes = &self.passes;
-        let lit = passes.lit.iter().chain(&passes.stamp_lit);
-        let over = passes.lit_over.iter().chain(&passes.stamp_lit_over);
-        for lit in lit.chain(over) {
-            for lit in lit.each() {
-                lit.set_samples(samples);
+        for lit in passes.lit.iter().chain(&passes.stamp_lit) {
+            for variant in lit.each() {
+                variant.set_samples(samples);
             }
         }
     }
@@ -48,28 +31,18 @@ impl TerrainRenderer {
         &self,
         scene: &crate::RenderScene,
         prepass: bool,
-        secondary: bool,
         stamp_views: &[crate::frame::Frustum],
     ) {
         use crate::deferred::Start;
-        let features = self.features;
-        let shared = crate::post::shares_prepass_depth(prepass, self.samples);
         let passes = &self.passes;
         for (index, t) in scene.world.terrains.iter().enumerate() {
             if !t.visible || scene.terrain_layout(t.terrain).is_none() {
                 continue;
             }
             let m = usize::from(crate::mirrors(&t.transform));
-            // Secondary cameras never reuse the main camera's prepass depth.
-            if !shared || secondary || !passes.over(m) {
-                passes.lit[m].start(features);
-            }
-            let over = shared && passes.over(m);
-            if over {
-                passes.lit_over[m].start(features);
-            }
+            passes.lit[m].start(self.features);
             if prepass {
-                passes.prepass[m].start(features);
+                passes.prepass[m].start(self.features);
             }
             passes.corners.start();
             if t.cast_shadows {
@@ -112,14 +85,9 @@ impl TerrainRenderer {
                 if !present {
                     continue;
                 }
-                if !over || secondary {
-                    passes.stamp_lit[m].start(features);
-                }
-                if over {
-                    passes.stamp_lit_over[m].start(features);
-                }
+                passes.stamp_lit[m].start(self.features);
                 if prepass {
-                    passes.stamp_prepass[m].start(features);
+                    passes.stamp_prepass[m].start(self.features);
                 }
             }
         }

@@ -146,6 +146,7 @@ impl Views {
         encoder: &'e mut wgpu::CommandEncoder,
         plan: &ViewPlan,
         clear: wgpu::Color,
+        load_depth: Option<&wgpu::TextureView>,
     ) -> wgpu::RenderPass<'e> {
         let slot = self.slots[plan.index].as_ref().expect("made for the plan");
         let (view, resolve_target) = match &slot.msaa {
@@ -177,9 +178,13 @@ impl Views {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &slot.depth,
+                view: load_depth.unwrap_or(&slot.depth),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(crate::frame::projection::DEPTH_CLEAR),
+                    load: if load_depth.is_some() {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(crate::frame::projection::DEPTH_CLEAR)
+                    },
                     store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,

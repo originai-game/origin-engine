@@ -48,6 +48,7 @@ impl Renderer {
         }: WorldGroundInputs<'_>,
     ) -> WorldGroundOutputs {
         let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
+        let mrt = info.caps.contains(Caps::MRT);
         let pcss = info.tier == Tier::Full;
         let terrain_fx = terrain::fx::TerrainFx::new(device, terrain_vertex_storage);
         let growth = crate::systems::cover::growth::Growth::default();
@@ -72,6 +73,7 @@ impl Renderer {
                         fx_layout: &fx_layout,
                         off,
                         samples,
+                        mrt,
                         vertex_storage: terrain_vertex_storage,
                         pcss,
                     },

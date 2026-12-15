@@ -62,6 +62,7 @@ impl Renderer {
             Some(terrain) => terrain.prepare(
                 &self.device,
                 &self.queue,
+                &mut self.mips,
                 scene,
                 camera.position,
                 camera.far,
