@@ -47,8 +47,9 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":0}]}]},
                   {"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":3,"WEIGHTS_0":4,"JOINTS_1":5,"WEIGHTS_1":6},"targets":[{"POSITION":7}]}]}],
         "nodes":[{"children":[1,2,3,4,5]},{},{},{},{},{},
-                 {"mesh":0,"skin":0,"extensions":{"MSFT_lod":{"ids":[7]}}},{"mesh":1,"skin":0}],
-        "skins":[{"joints":[0,1,2,3,4,5]}],"scenes":[{"nodes":[0,6]}],"scene":0
+                 {"mesh":0,"skin":0,"extensions":{"MSFT_lod":{"ids":[7]}}},{"mesh":1,"skin":0},
+                 {"name":"unused"},{"name":"rig-root","children":[0]}],
+        "skins":[{"joints":[0,1,2,3,4,5]}],"scenes":[{"nodes":[6]}],"scene":0
     });
     std::fs::write(root.join("assets/mesh.bin"), bytes).unwrap();
     std::fs::write(root.join("assets/mesh.gltf"), source.to_string()).unwrap();
@@ -94,6 +95,24 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
             .any(|w| w["kind"] == "skinInfluences"
                 && w["message"].as_str().unwrap().contains("10.00%"))
     );
+
+    // The coarse skin stream belongs to the full mesh, not another pose node.
+    let mut full = source;
+    full["nodes"].as_array_mut().unwrap().drain(7..9);
+    full["nodes"][6]
+        .as_object_mut()
+        .unwrap()
+        .remove("extensions");
+    full["meshes"].as_array_mut().unwrap().pop();
+    std::fs::write(root.join("assets/mesh.gltf"), full.to_string()).unwrap();
+    let plain = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(plain.ok(), "{:?}", plain.errors());
+    let bytes = std::fs::read(root.join("cooked").join(&output.file)).unwrap();
+    let plain = og_anim::cooked::CookedAnimation::from_bytes("base/mesh#anim", &bytes).unwrap();
+    assert_eq!(plain.skeleton.nodes.len(), 8);
+    assert_eq!(plain.skeleton.nodes[1].name, "rig-root");
+    assert_eq!(animation.skeleton, plain.skeleton);
+    assert_eq!(animation.node_skins, plain.node_skins);
 }
 
 /// A discontinuous weight at a seam stretches two coincident triangles;

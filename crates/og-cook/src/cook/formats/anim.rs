@@ -401,6 +401,42 @@ pub(crate) fn human_bones(
     Ok(rows)
 }
 
+/// Animation references can point outside the scenes, including at helpers
+/// which are not skin joints themselves.
+pub(super) fn mark_pose_nodes(doc: &gltf::Document, keep: &mut [bool]) -> Result<(), CookError> {
+    for skin in doc.skins() {
+        for n in skin.joints().chain(skin.skeleton()) {
+            keep[n.index()] = true;
+        }
+    }
+    for animation in doc.animations() {
+        for ch in animation.channels() {
+            keep[ch.target().node().index()] = true;
+        }
+        if let Some(ext) = animation.extension_value(VISIBILITY_EXTENSION) {
+            for ch in ext["channels"].as_array().into_iter().flatten() {
+                if let Some(i) = ch["node"].as_u64().and_then(|i| keep.get_mut(i as usize)) {
+                    *i = true;
+                }
+            }
+        }
+    }
+    let identity: Vec<_> = (0..keep.len() as u32).collect();
+    for bone in human_bones(doc, &identity).map_err(CookError)? {
+        keep[bone.node as usize] = true;
+    }
+    for node in doc.nodes() {
+        if let Some(ext) = node.extension_value(constraints::EXTENSION) {
+            let i = node.index();
+            let driver = constraints::parse(ext, i as u32, &identity)
+                .map_err(|why| CookError(format!("{} node {i}: {why}", constraints::EXTENSION)))?;
+            keep[i] = true;
+            keep[driver.source as usize] = true;
+        }
+    }
+    Ok(())
+}
+
 /// Whether a glTF has anything for an animation blob.
 pub fn wanted(src: &GltfSource) -> bool {
     src.doc.skins().next().is_some()
@@ -608,6 +644,7 @@ fn hidden_at_rest(json: Option<&serde_json::Value>, new_index: &[u32]) -> Vec<u3
                         == Some(false)
                 })
                 .filter_map(|(i, _)| new_index.get(i).copied())
+                .filter(|&i| i != NONE)
                 .collect()
         })
         .unwrap_or_default();

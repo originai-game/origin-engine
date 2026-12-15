@@ -912,10 +912,23 @@ pub(crate) fn msft_lod(
     out
 }
 
+fn lod_nodes(doc: &gltf::Document) -> std::collections::BTreeSet<usize> {
+    doc.nodes()
+        .filter_map(|n| {
+            n.extension_value("MSFT_lod")?
+                .get("ids")?
+                .as_array()
+                .cloned()
+        })
+        .flatten()
+        .filter_map(|id| id.as_u64().map(|i| i as usize))
+        .collect()
+}
+
 /// The glTF's nodes in topological order (roots by index, then depth
 /// first): the order both the model and the animation blob use.
 pub(crate) struct NodeOrder {
-    /// The cooked index of every glTF node.
+    /// The cooked index of every glTF node, or NONE for unused nodes.
     pub new_index: Vec<u32>,
     /// In cooked order; names through the caller's string pool.
     pub rows: Vec<NodeRow>,
@@ -946,7 +959,36 @@ pub(crate) fn node_order(
     if order.len() != node_count {
         return Err(CookError("glTF: the node hierarchy has a cycle".into()));
     }
-    let mut new_index = vec![0u32; node_count];
+    // A skeleton stores one simulated pose per node. A detached LOD mesh
+    // contributes vertices, not a pose. Keep every scene, plus off-scene
+    // animation dependencies and the ancestors that place them.
+    if doc.skins().next().is_some() {
+        let mut keep = vec![false; node_count];
+        if doc.scenes().next().is_none() {
+            // Without scenes the model draws all roots except LODs.
+            let levels = lod_nodes(doc);
+            for &i in &order {
+                keep[i] = parent[i] == NONE && !levels.contains(&i);
+            }
+        } else {
+            for n in doc.scenes().flat_map(|s| s.nodes()) {
+                keep[n.index()] = true;
+            }
+        }
+        for &i in &order {
+            if parent[i] != NONE && keep[parent[i] as usize] {
+                keep[i] = true;
+            }
+        }
+        anim::mark_pose_nodes(doc, &mut keep)?;
+        for &i in order.iter().rev() {
+            if keep[i] && parent[i] != NONE {
+                keep[parent[i] as usize] = true;
+            }
+        }
+        order.retain(|&i| keep[i]);
+    }
+    let mut new_index = vec![NONE; node_count];
     for (new, &old) in order.iter().enumerate() {
         new_index[old] = new as u32;
     }

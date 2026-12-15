@@ -322,18 +322,7 @@ pub fn cook(
     let mut bvh_tris: Vec<u32> = Vec::new();
     let lod_meshes = msft_lod(doc, &mut notes);
     // The nodes MSFT_lod names are levels, not nodes of the model.
-    let level_nodes: std::collections::BTreeSet<usize> = doc
-        .nodes()
-        .filter_map(|n| {
-            n.extension_value("MSFT_lod")?
-                .get("ids")?
-                .as_array()
-                .cloned()
-        })
-        .flatten()
-        .filter_map(|i| i.as_u64())
-        .map(|i| i as usize)
-        .collect();
+    let level_nodes = lod_nodes(doc);
     // The meshes only MSFT_lod names: cooked as their full mesh's levels,
     // so none of them a mesh of its own as well (no node draws one).
     let level_only: std::collections::BTreeSet<usize> = {
@@ -575,13 +564,11 @@ pub fn cook(
     // A level's node draws nothing of its own; the others' meshes by
     // their cooked index.
     let mut nodes = rows;
-    for (row, old) in nodes.iter_mut().zip(new_index.iter().enumerate().fold(
-        vec![0usize; new_index.len()],
-        |mut by_new, (old, &new)| {
-            by_new[new as usize] = old;
-            by_new
-        },
-    )) {
+    for (old, &new) in new_index.iter().enumerate() {
+        if new == NONE {
+            continue;
+        }
+        let row = &mut nodes[new as usize];
         if level_nodes.contains(&old) || row.mesh == NONE {
             row.mesh = NONE;
         } else {
@@ -591,6 +578,7 @@ pub fn cook(
     // Skinned mesh nodes' bind poses, by cooked node (format's NodeBindRow).
     let skin_binds: Vec<NodeBindRow> = super::skin_binds(src)
         .into_iter()
+        .filter(|&(n, _)| new_index[n] != NONE)
         .map(|(n, m)| {
             let (s, r, t) = m.to_scale_rotation_translation();
             NodeBindRow {
@@ -611,8 +599,11 @@ pub fn cook(
     // EXT_mesh_gpu_instancing: each instanced node's instances, in cooked node order.
     let instanced = super::ext::instances(src).map_err(CookError)?;
     let mut instances: Vec<InstanceRow> = Vec::new();
-    let mut by_new: Vec<(u32, &Vec<Mat4>)> =
-        instanced.iter().map(|(&n, m)| (new_index[n], m)).collect();
+    let mut by_new: Vec<(u32, &Vec<Mat4>)> = instanced
+        .iter()
+        .map(|(&n, m)| (new_index[n], m))
+        .filter(|&(n, _)| n != NONE)
+        .collect();
     by_new.sort_by_key(|(n, _)| *n);
     for (node, mats) in by_new {
         for m in mats {
@@ -642,6 +633,7 @@ pub fn cook(
     // KHR_lights_punctual.
     let lights: Vec<LightRow> = super::ext::lights(&src.json, &mut notes)
         .into_iter()
+        .filter(|l| new_index[l.node] != NONE)
         .map(|l| {
             let (name_offset, name_len) = strings.add(&l.name);
             LightRow {

@@ -103,7 +103,11 @@ impl AuthoredClip {
         self.channels
             .iter()
             .map(|(name, source)| {
-                let nodes: Vec<_> = src.doc.nodes().filter(|n| n.name() == Some(name)).collect();
+                let nodes: Vec<_> = src
+                    .doc
+                    .nodes()
+                    .filter(|n| indices[n.index()] != NONE && n.name() == Some(name))
+                    .collect();
                 if nodes.len() != 1 {
                     return Err(format!(
                         "clip '{}': node '{name}' must resolve uniquely ({} matches)",

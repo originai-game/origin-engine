@@ -5,7 +5,11 @@ use serde_json::Value;
 
 pub(super) const EXTENSION: &str = "VRMC_node_constraint";
 
-fn parse(ext: &Value, node: u32, indices: &[u32]) -> Result<NodeConstraintRow, &'static str> {
+pub(super) fn parse(
+    ext: &Value,
+    node: u32,
+    indices: &[u32],
+) -> Result<NodeConstraintRow, &'static str> {
     if ext["specVersion"] != "1.0" {
         return Err("expected specVersion 1.0");
     }
