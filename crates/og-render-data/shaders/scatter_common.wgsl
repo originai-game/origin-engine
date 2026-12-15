@@ -127,11 +127,15 @@ fn scatter_origin() -> vec3<f32> {
   return vec3<f32>(scatter.wind_shape.z, scatter.wind_shape.x, scatter.wind_shape.w);
 }
 
+fn scatter_year() -> LeafYear {
+  return LeafYear(scatter.leaf_year.year, scatter.leaf_year.fall);
+}
+
 // A foliage vertex of the copy `model` in its year (foliage_season.wgsl
 // `meshlet_leaf`): how much of its leaf is there, how far it turned, and
 // its colour lot. Whole without the year or a seasonal species.
 fn scatter_leaf(f: ScatterFoliage, model: mat4x4<f32>) -> MeshletLeaf {
-  return meshlet_leaf(scatter.foliage[1], f.leaf, model, scatter_origin(), scatter.leaf_year);
+  return meshlet_leaf(scatter.foliage[1], f.leaf, model, scatter_origin(), scatter_year());
 }
 
 // Culled mesh and card carry exactly the same hysteretic share. A whole

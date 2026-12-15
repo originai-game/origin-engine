@@ -1,6 +1,6 @@
 // The meshlet path's foliage sway (meshlet.rs `MeshFoliage`), after
 // foliage_sway.wgsl, foliage_season.wgsl and foliage_canopy.wgsl (the vegetation's
-// deformation). No bindings: each pull (meshlet.wgsl, meshlet_depth.wgsl,
+// deformation). Each pull (meshlet.wgsl, meshlet_depth.wgsl,
 // meshlet_shadow.wgsl, meshlet_raster.wgsl) reads the vertex pool's
 // foliage region itself and passes the rows here, so every pass moves a
 // vertex by the same numbers.
@@ -22,6 +22,18 @@ struct MeshletDraw {
   wind: array<FoliageWind, 2>,
   leaf_year: LeafYear,
 };
+
+// The raster pass's RasterParams shares these fields with MeshletDraw.
+fn meshlet_wind(slot: u32) -> FoliageWind {
+  let w = &meshlet_draw.wind[slot];
+  let f = &(*w).field;
+  return FoliageWind((*w).dir_strength, (*w).gust_top, (*w).origin,
+    WindField((*f).dir, (*f).travel, (*f).time, (*f).grid, (*f).grid_outer));
+}
+
+fn meshlet_year() -> LeafYear {
+  return LeafYear(meshlet_draw.leaf_year.year, meshlet_draw.leaf_year.fall);
+}
 
 // meshlet.rs FOLIAGE_HEADER_ROWS.
 const SWAY_HEADER_ROWS: u32 = 7u;

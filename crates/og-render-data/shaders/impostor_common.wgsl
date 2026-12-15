@@ -162,9 +162,9 @@ fn imp_card(model: mat4x4<f32>, vertex: u32, toward: vec3<f32>, is_dir: bool) ->
   // Right first retains the bottom-left to top-right diagonal under sway.
   let side = select(1.0, -1.0, (vertex & 1u) != 0u);
   let row = vertex / 2u;
-  let trim = scatter.impostor_trim;
-  let width = select(trim[0][min(row, 3u)], trim[1].x, row == IMP_ROWS);
-  let q = vec2<f32>(side * width, mix(trim[1].y, trim[1].z, f32(row) / f32(IMP_ROWS)));
+  let top = scatter.impostor_trim[1];
+  let width = select(scatter.impostor_trim[0][min(row, 3u)], top.x, row == IMP_ROWS);
+  let q = vec2<f32>(side * width, mix(top.y, top.z, f32(row) / f32(IMP_ROWS)));
   let m3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
   let c = scatter.impostor.xyz;
   let radius = scatter.impostor.w;

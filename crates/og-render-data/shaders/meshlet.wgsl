@@ -100,10 +100,10 @@ fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
   r.leaf = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
   if (c.w != 0u) {
     let f = meshlet_rows(c.w, index);
-    r.leaf = meshlet_leaf(meshlet_foliage[c.w], f[2], r.model, meshlet_draw.wind[0].origin.xyz, meshlet_draw.leaf_year);
+    r.leaf = meshlet_leaf(meshlet_foliage[c.w], f[2], r.model, meshlet_draw.wind[0].origin.xyz, meshlet_year());
     let scale = meshlet_level_scale(meshlet_foliage[meshlet_scale_row(c.w, c.z)], c.z);
     r.rest = meshlet_grown(r.rest, f[2], r.leaf.leaf.kept * scale);
-    let pose = meshlet_sway(r.rest, f[0], f[1], f[2], r.model, meshlet_draw.wind[0], foliage_sway(r.look.x), false);
+    let pose = meshlet_sway(r.rest, f[0], f[1], f[2], r.model, meshlet_wind(0u), foliage_sway(r.look.x), false);
     r.v.position = r.rest + pose.offset;
     r.v.normal = pose.turn * r.v.normal;
     r.v.tangent = vec4f(pose.turn * r.v.tangent.xyz, r.v.tangent.w);
@@ -149,7 +149,7 @@ fn vs_prepass_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) i
   var previous = FOLIAGE_REST;
   if (p.region != 0u) {
     let f = meshlet_rows(p.region, p.index);
-    previous = meshlet_sway(p.rest, f[0], f[1], f[2], prev, meshlet_draw.wind[1], foliage_sway(meshlet_previous[q + 3u].x), true);
+    previous = meshlet_sway(p.rest, f[0], f[1], f[2], prev, meshlet_wind(1u), foliage_sway(meshlet_previous[q + 3u].x), true);
   }
   var o = prepass_vertex_from(p.model, prev, p.v, p.rest + previous.offset, previous.turn * p.rest_normal);
   // Its outline group and how much of it a fade hides, as every prepass
@@ -213,7 +213,7 @@ fn vis_bary(clip: array<vec4<f32>, 3>, l: vec3<f32>) -> vec3<f32> {
 
 fn vis_leaf(local: u32, region: u32, now: mat4x4<f32>) -> MeshletLeaf {
   let at = meshlet_sway_row(region, local);
-  return meshlet_leaf(meshlet_foliage[region], meshlet_foliage[at + 1u], now, meshlet_draw.wind[0].origin.xyz, meshlet_draw.leaf_year);
+  return meshlet_leaf(meshlet_foliage[region], meshlet_foliage[at + 1u], now, meshlet_draw.wind[0].origin.xyz, meshlet_year());
 }
 
 fn vis_rest_position(base: u32, local: u32, region: u32, level: u32, now: mat4x4<f32>) -> vec3<f32> {
@@ -284,7 +284,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     var sp = rp;
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, local);
-      let pose = meshlet_sway(rp, fr[0], fr[1], fr[2], model, meshlet_draw.wind[0], sway_val, false);
+      let pose = meshlet_sway(rp, fr[0], fr[1], fr[2], model, meshlet_wind(0u), sway_val, false);
       sp += pose.offset;
       turns[j] = pose.turn;
     }
@@ -443,7 +443,7 @@ fn fs_prepass_meshlet_resolve(in: MeshletResolveOut) -> MeshletResolvePrepass {
     var wp = r.rest[j];
     if (r.region != 0u) {
       let fr = meshlet_rows(r.region, r.locals[j]);
-      wp += meshlet_sway(wp, fr[0], fr[1], fr[2], prev, meshlet_draw.wind[1], prev_sway, true).offset;
+      wp += meshlet_sway(wp, fr[0], fr[1], fr[2], prev, meshlet_wind(1u), prev_sway, true).offset;
     }
     before += wp * r.bary[j];
   }

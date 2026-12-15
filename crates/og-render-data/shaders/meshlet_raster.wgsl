@@ -26,7 +26,7 @@ struct RasterParams {
   leaf_year: LeafYear,
 };
 
-@group(0) @binding(0) var<uniform> raster: RasterParams;
+@group(0) @binding(0) var<uniform> meshlet_draw: RasterParams;
 // The sorted instances (instances.rs `GpuTransform`, 4 x vec4<u32>).
 @group(0) @binding(1) var<storage, read> instances: array<vec4<u32>>;
 // The soft list: per cluster (instance, cluster), (row | side << 28,
@@ -56,13 +56,13 @@ var<workgroup> wg_tile_rows: array<u32, 64>;
 fn raster_retro(clip: vec4<f32>) -> vec4<f32> {
   var c = clip;
   if (c.w <= 0.0) { return c; }
-  if (raster.stylise.x > 0.0) {
-    let half = raster.stylise.xy * 0.5;
+  if (meshlet_draw.stylise.x > 0.0) {
+    let half = meshlet_draw.stylise.xy * 0.5;
     let ndc = c.xy / c.w;
     c = vec4<f32>(round(ndc * half) / half * c.w, c.zw);
   }
-  if (raster.stylise.w > 0.0) {
-    let steps = exp2(raster.stylise.w);
+  if (meshlet_draw.stylise.w > 0.0) {
+    let steps = exp2(meshlet_draw.stylise.w);
     c.z = floor(c.z / c.w * steps) / steps * c.w;
   }
   return c;
@@ -70,7 +70,7 @@ fn raster_retro(clip: vec4<f32>) -> vec4<f32> {
 
 fn raster_leaf(local: u32, region: u32, now: mat4x4<f32>) -> MeshletLeaf {
   let at = meshlet_sway_row(region, local);
-  return meshlet_leaf(vertices[region], vertices[at + 1u], now, raster.wind[0].origin.xyz, raster.leaf_year);
+  return meshlet_leaf(vertices[region], vertices[at + 1u], now, meshlet_draw.wind[0].origin.xyz, meshlet_year());
 }
 
 fn raster_position(base: u32, local: u32, region: u32, level: u32, inst: u32, model: mat4x4<f32>) -> vec3<f32> {
@@ -80,7 +80,7 @@ fn raster_position(base: u32, local: u32, region: u32, level: u32, inst: u32, mo
   let scale = meshlet_level_scale(vertices[meshlet_scale_row(region, level)], level);
   p = meshlet_grown(p, vertices[at + 1u], raster_leaf(local, region, model).leaf.kept * scale);
   let layer = instances[inst * 4u + 3u].x;
-  return p + meshlet_sway(p, vertices[region - 1u], vertices[at], vertices[at + 1u], model, raster.wind[0], foliage_sway(layer), false).offset;
+  return p + meshlet_sway(p, vertices[region - 1u], vertices[at], vertices[at + 1u], model, meshlet_wind(0u), foliage_sway(layer), false).offset;
 }
 
 fn transform_at(buf_index: u32) -> mat4x4<f32> {
@@ -109,17 +109,17 @@ fn soft_cluster(wg: vec3<u32>) -> u32 {
 fn triangle(k: u32, tri: u32) -> Tri {
   var t: Tri;
   t.ok = false;
-  let e = items[raster.soft.x + k * 2u];
-  let f = items[raster.soft.x + k * 2u + 1u];
+  let e = items[meshlet_draw.soft.x + k * 2u];
+  let f = items[meshlet_draw.soft.x + k * 2u + 1u];
   let c = clusters[e.y * 3u];
   if (tri >= c.y) { return t; }
   let model = transform_at(e.x);
   t.hidden = look_hidden(instances[e.x * 4u + 3u]);
-  let size = vec2<f32>(raster.size.xy);
+  let size = vec2<f32>(meshlet_draw.size.xy);
   for (var j = 0u; j < 3u; j++) {
     let local = indices[c.x + tri * 3u + j];
     let world = model * vec4<f32>(raster_position(f.y, local, c.w, c.z, e.x, model), 1.0);
-    let clip = raster_retro(mul_point(raster.view_proj, world));
+    let clip = raster_retro(mul_point(meshlet_draw.view_proj, world));
     if (clip.w <= 1e-6 || clip.z > clip.w) { return t; }
     let ndc = clip.xyz / clip.w;
     t.p[j] = vec3<f32>((ndc.x * 0.5 + 0.5) * size.x, (0.5 - ndc.y * 0.5) * size.y, ndc.z);
@@ -136,7 +136,7 @@ fn triangle(k: u32, tri: u32) -> Tri {
   if (hi.z < 0.0 || hi.x < 0.0 || hi.y < 0.0 || lo.x > size.x || lo.y > size.y) { return t; }
   if (hi.x - lo.x > RASTER_MAX || hi.y - lo.y > RASTER_MAX) { return t; }
   t.lo = max(vec2<i32>(ceil(lo.xy - 0.5)), vec2<i32>(0));
-  t.hi = min(vec2<i32>(floor(hi.xy - 0.5)), vec2<i32>(raster.size.xy) - 1);
+  t.hi = min(vec2<i32>(floor(hi.xy - 0.5)), vec2<i32>(meshlet_draw.size.xy) - 1);
   t.ok = all(t.lo <= t.hi);
   return t;
 }
@@ -170,8 +170,8 @@ fn cover(t: Tri, id: u32) {
     area = -area;
   }
   let inv_area = 1.0 / f32(area);
-  let w = raster.size.x;
-  let wh = raster.size.x * raster.size.y;
+  let w = meshlet_draw.size.x;
+  let wh = meshlet_draw.size.x * meshlet_draw.size.y;
   let oi = vec2<i32>(o);
   let half = SUBPIXEL / 2;
   let c0 = (t.lo - oi) * SUBPIXEL + vec2<i32>(half);
@@ -192,7 +192,7 @@ fn cover(t: Tri, id: u32) {
     let row_px = u32(y) * w;
     for (var x = t.lo.x; x <= t.hi.x; x++) {
       let eb = e + bias;
-      if ((eb.x | eb.y | eb.z) >= 0 && !dither_cut(t.hidden, vec2<f32>(f32(x), f32(y)), raster.soft.w)) {
+      if ((eb.x | eb.y | eb.z) >= 0 && !dither_cut(t.hidden, vec2<f32>(f32(x), f32(y)), meshlet_draw.soft.w)) {
         let depth = (f32(e.x) * z.x + f32(e.y) * z.y + f32(e.z) * z.z) * inv_area;
         if (depth >= 0.0 && depth <= 1.0) {
           let word = bitcast<u32>(max(depth, 0.0));
@@ -215,7 +215,7 @@ fn cover(t: Tri, id: u32) {
 @compute @workgroup_size(64)
 fn raster_depth(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
   let k = soft_cluster(wg);
-  if (k >= min(raster.soft.z, raster.soft.y)) { return; }
+  if (k >= min(meshlet_draw.soft.z, meshlet_draw.soft.y)) { return; }
   let t = triangle(k, li);
   if (t.ok) { cover(t, 0u); }
 }
@@ -223,19 +223,19 @@ fn raster_depth(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_
 @compute @workgroup_size(64)
 fn raster_id(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
   let k = soft_cluster(wg);
-  if (k >= min(raster.soft.z, raster.soft.y)) { return; }
+  if (k >= min(meshlet_draw.soft.z, meshlet_draw.soft.y)) { return; }
   let t = triangle(k, li);
   if (t.ok) { cover(t, ((k << 6u) | li) + 1u); }
 }
 
 fn pixel_batch_row(gid: vec2<u32>) -> u32 {
-  if (gid.x >= raster.size.x || gid.y >= raster.size.y) { return INVALID_ROW; }
-  let wh = raster.size.x * raster.size.y;
-  let id = atomicLoad(&vbuf[wh + gid.y * raster.size.x + gid.x]);
+  if (gid.x >= meshlet_draw.size.x || gid.y >= meshlet_draw.size.y) { return INVALID_ROW; }
+  let wh = meshlet_draw.size.x * meshlet_draw.size.y;
+  let id = atomicLoad(&vbuf[wh + gid.y * meshlet_draw.size.x + gid.x]);
   if (id == 0u) { return INVALID_ROW; }
   let k = (id - 1u) >> 6u;
-  let row = items[raster.soft.x + k * 2u + 1u].x & 0x0fffffffu;
-  if (row >= raster.size.z) { return INVALID_ROW; }
+  let row = items[meshlet_draw.soft.x + k * 2u + 1u].x & 0x0fffffffu;
+  if (row >= meshlet_draw.size.z) { return INVALID_ROW; }
   return row;
 }
 
@@ -262,8 +262,8 @@ fn classify_count(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_
 // Pass 2: exclusive prefix sum over soft batch tile counts and initialize DrawIndirect args.
 @compute @workgroup_size(1)
 fn classify_prefix() {
-  let soft_rows = raster.size.z;
-  let max_tiles = raster.size.w;
+  let soft_rows = meshlet_draw.size.z;
+  let max_tiles = meshlet_draw.size.w;
   var cursor = soft_rows * 2u;
   for (var r = 0u; r < soft_rows; r++) {
     let raw = atomicLoad(&tile_draws[r * 4u + 1u]);

@@ -90,7 +90,8 @@ fn lean_of(u: vec2f, c: vec2i, level: i32) -> vec2f {
   // A coarse cell spans more than a wavelength. Resolve its load at the
   // root instead (wind_lean.wgsl), or the band can travel backwards.
   if (level == 0) {
-    l = wind_loaded(sim.wind, l, cell_world(vec2f(c), level));
+    let wind = WindField(sim.wind.dir, sim.wind.travel, sim.wind.time, sim.wind.grid, sim.wind.grid_outer);
+    l = wind_loaded(wind, l, cell_world(vec2f(c), level));
   }
   let m = length(l);
   return select(l, l * (WIND_MAX_LEAN / m), m > WIND_MAX_LEAN);
@@ -117,12 +118,11 @@ fn sample_velocity(q: vec2<f32>, level: i32) -> vec2<f32> {
 // divergence (Bridson, Hourihan, Nordenstam, *Curl-noise for procedural
 // fluid flow*, SIGGRAPH 2007), in m/s at the reference speed.
 fn curl_noise(at: vec2<f32>) -> vec2<f32> {
-  let w = sim.wind;
   let gust_cell = max(sim.drive.w, 1.0);
   let size = gust_cell * 0.5;
-  // w.travel.zw advances in units of `gust_cell`, so * 2.0 advances at
+  // travel.zw advances in units of `gust_cell`, so * 2.0 advances at
   // exact wind.speed regardless of gust_size.
-  let p = at / size - w.travel.zw * 2.0 + vec2<f32>(91.0, 17.0);
+  let p = at / size - sim.wind.travel.zw * 2.0 + vec2<f32>(91.0, 17.0);
   let e = 0.25;
   let nx = wind_noise(p + vec2<f32>(e, 0.0)) - wind_noise(p - vec2<f32>(e, 0.0));
   let ny = wind_noise(p + vec2<f32>(0.0, e)) - wind_noise(p - vec2<f32>(0.0, e));

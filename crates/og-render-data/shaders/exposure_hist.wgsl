@@ -48,7 +48,7 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
           if (max(tm.r, max(tm.g, tm.b)) >= 0.995) { atomicAdd(&local_hdr[3], 1u); }
           if (dot(tm, LUMA) <= 0.002) { atomicAdd(&local_hdr[4], 1u); }
         }
-        let vote = meter_vote(c, px, size, params);
+        let vote = meter_vote(c, px, size, HistParams(params.flags, params.window));
         if (vote.y != 0u) { atomicAdd(&local_hist[vote.x], vote.y); }
       }
     }

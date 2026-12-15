@@ -36,12 +36,11 @@ fn grass_list_offset(i: u32, capacity: u32) -> u32 {
 // Use the same flow as the stem, before its individual flutter. In the
 // analytic field this excess lay is strength times the signed gust.
 fn grass_tones(b: GrassBlade, flow: vec2f) -> vec3f {
-  let wind = grass.wind[0];
-  let at = b.root.xz + wind.time.zw;
+  let at = b.root.xz + grass.wind[0].time.zw;
   var tone = vec3f(0.0);
   if (grass.variation.x > 0.0) { tone.x = patch_tone(at, grass.variation.z, grass.variation.x) - 1.0; }
   if (grass.variation.y > 0.0) { tone.y = grass_dryness(at, grass.variation.y, b.clump); }
-  tone.z = clamp(length(flow) - wind.dir.z, -1.0, 1.0);
+  tone.z = clamp(length(flow) - grass.wind[0].dir.z, -1.0, 1.0);
   return tone;
 }
 
@@ -51,6 +50,11 @@ fn grass_sway(b: GrassBlade, face: vec2f, flow: vec2f, time: f32) -> vec2f {
   let lean = flow * grass.motion.x;
   let flutter = sway_leaf(length(lean), grass.shape.w, b.seed * 37.0, time);
   return sway_stem(lean, b.clump, grass.motion.y, time) + vec2f(face.y, -face.x) * (0.17 * flutter);
+}
+
+fn grass_wind(slot: u32) -> WindField {
+  let f = &grass.wind[slot];
+  return WindField((*f).dir, (*f).travel, (*f).time, (*f).grid, (*f).grid_outer);
 }
 
 fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
@@ -77,8 +81,8 @@ fn grass_pose(b: GrassBlade, lod: u32) -> GrassPose {
   let prev = vegetation_trample(grass_trample_tex, grass.trample, b.root, old_tall, grass.motion.z, true);
   let crushed = clamp(vec2f(tr.z, prev.z), vec2f(0.0), vec2f(1.0));
   let free = 1.0 - crushed;
-  let flow = wind_lean(grass_wind_tex, grass.wind[0], b.root.xz, false, false);
-  let last_flow = wind_lean(grass_wind_tex, grass.wind[1], b.root.xz, true, false);
+  let flow = wind_lean(grass_wind_tex, grass_wind(0u), b.root.xz, false, false);
+  let last_flow = wind_lean(grass_wind_tex, grass_wind(1u), b.root.xz, true, false);
   r.tones = grass_tones(b, flow);
   r.bend = clamp((rest + grass_sway(b, face, flow, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
   r.previous_bend = clamp((rest + grass_sway(b, face, last_flow, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));

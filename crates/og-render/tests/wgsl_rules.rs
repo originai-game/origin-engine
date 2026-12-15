@@ -1051,6 +1051,55 @@ fn every_module_keeps_the_compatibility_rules() {
     );
 }
 
+/// Tint lowers aggregate uniform loads to helpers whose order varies across
+/// processes. Different SPIR-V for identical WGSL misses the driver's cache.
+/// Check the load itself, whether bound to a name or passed to a function.
+#[test]
+fn uniforms_load_fields_instead_of_whole_arrays_or_structs() {
+    use naga::{AddressSpace, Expression, TypeInner};
+    let mut failures = std::collections::BTreeSet::new();
+    for s in og_render::shader_sources() {
+        let (module, info) = crate::shaders::checked(
+            &s.label,
+            &s.wgsl,
+            &s.constants,
+            crate::shaders::capabilities_for(s.needs),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
+        let entries = module
+            .entry_points
+            .iter()
+            .enumerate()
+            .map(|(i, ep)| (&ep.function, info.get_entry_point(i)));
+        for (f, types) in functions.chain(entries) {
+            for (h, expr) in f.expressions.iter() {
+                if let Expression::Load { pointer } = *expr
+                    && let TypeInner::Pointer {
+                        space: AddressSpace::Uniform,
+                        base,
+                    } = *types[pointer].ty.inner_with(&module.types)
+                    && matches!(
+                        module.types[base].inner,
+                        TypeInner::Array { .. } | TypeInner::Struct { .. }
+                    )
+                {
+                    let line = f.expressions.get_span(h).location(&s.wgsl).line_number;
+                    failures.insert(format!(
+                        "{}:{line}: {}",
+                        s.label,
+                        f.name.as_deref().unwrap_or("?")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "aggregate uniform loads: {failures:#?}"
+    );
+}
+
 /// Returns `true` when `expr` is statically guaranteed to be `false` after
 /// pipeline-override constant resolution (e.g., `DISCARD && ...` when
 /// `DISCARD = false`).

@@ -89,7 +89,10 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
       // Beyond the ribbons, tuft relief is fixed in world space. Only
       // the lay and the exposed pale tips travel with the same gusts as
       // the blades. Filter the short wave before a pixel spans it.
-      let wind = foliage_wind_unpack(frame.foliage_wind[0]).field;
+      // Read just the field. Loading the whole uniform array makes Tint emit
+      // extra helpers in varying order, giving identical draws different SPIR-V.
+      let wind = WindField(frame.foliage_wind[0][3], frame.foliage_wind[0][4],
+                           frame.foliage_wind[0][5], frame.foliage_wind[0][6], frame.foliage_wind[0][7]);
       let wave = 1.0 - smoothstep(0.12, 0.4, footprint / WIND_WAVELENGTH);
       let gust = wind.dir.w * wind_gust_share(wind, at) * wave;
       let lay = wind.dir.xy * wind.dir.z * (1.0 + gust);

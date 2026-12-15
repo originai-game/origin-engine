@@ -82,7 +82,8 @@ fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>) -> MediumAt {
   var m = MediumAt(frame.fog_color.rgb * sigma, sigma);
   let count = min(vol.local.x, FOG_VOLUMES);
   for (var i = 0u; i < count; i++) {
-    let v = vol.volumes[i];
+    let row = &vol.volumes[i];
+    let v = FogVolume((*row).at, (*row).turn, (*row).half, (*row).scatter);
     let reach = v.scatter.w * fog_volume_weight(v, p);
     m.sigma += reach;
     m.scatter += v.scatter.rgb * reach;

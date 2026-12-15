@@ -59,15 +59,17 @@ fn aurora_path(ray: AuroraRay, rho: f32) -> f32 {
 // The deposition table's (prompt nitrogen, green, red) at height `h` (km) in row `row` (0..7, by the energy), zero
 // outside the shell; and its sums up the column from the shell's bottom.
 fn aurora_table(h: f32, row: f32) -> vec3<f32> {
-  let a = frame.aurora;
-  let x = (h - a[1].x) / (a[1].y - a[1].x);
+  // Index the uniform in place throughout: copying the array introduces a
+  // second, nondeterministically ordered SPIR-V load helper in Tint.
+  let shell = frame.aurora[1];
+  let x = (h - shell.x) / (shell.y - shell.x);
   if (x < 0.0 || x > 1.0) { return vec3<f32>(0.0); }
   let uv = vec2<f32>((x * (AURORA_W - 1.0) + 0.5) / AURORA_W, (AURORA_TABLE_ROW + row + 0.5) / AURORA_H);
   return textureSampleLevel(aurora_map, ibl_sampler, uv, 0.0).rgb;
 }
 fn aurora_cumulative(h: f32, row: f32) -> vec3<f32> {
-  let a = frame.aurora;
-  let x = clamp((h - a[1].x) / (a[1].y - a[1].x), 0.0, 1.0);
+  let shell = frame.aurora[1];
+  let x = clamp((h - shell.x) / (shell.y - shell.x), 0.0, 1.0);
   let uv = vec2<f32>((x * (AURORA_W - 1.0) + 0.5) / AURORA_W, (AURORA_CUMULATIVE_ROW + row + 0.5) / AURORA_H);
   return textureSampleLevel(aurora_map, ibl_sampler, uv, 0.0).rgb;
 }
@@ -156,10 +158,10 @@ fn aurora_rays(a: f32, blur: f32, seed: u32) -> vec2<f32> {
 // over it times the lines summed over it; and the red line's
 // diffuse spread about it, summed in closed form.
 fn aurora_band(hit: AuroraHit, ray: AuroraRay, samples: i32, pixel_angle: f32, seed: u32) -> vec3<f32> {
-  let a = frame.aurora;
-  let hw = a[1].z;
-  let period = a[1].w;
-  let sigma = a[2].w;
+  let shell = frame.aurora[1];
+  let hw = shell.z;
+  let period = shell.w;
+  let sigma = frame.aurora[2].w;
   let kappa = max(hit.kappa, 1e-5);
   let cos_a = abs(hit.dv);
   let reach = aurora_reach(ray);
@@ -172,7 +174,7 @@ fn aurora_band(hit: AuroraHit, ray: AuroraRay, samples: i32, pixel_angle: f32, s
   var red = min(sigma * 2.5066 / max(cos_a, 1e-4), sqrt(2.0 * sigma / kappa));
   if (hit.tip) { red = exp(-0.5 * hit.v0 * hit.v0 / (sigma * sigma)) * 2.0 * sqrt(2.0 * sigma / kappa); }
   // Out of reach, or above the shell all the way across (the ray rises along its track).
-  if (hit.rho >= reach || aurora_height(ray, clamp(hit.rho - max(half, 0.5 * red), 0.0, reach)) > a[1].y) {
+  if (hit.rho >= reach || aurora_height(ray, clamp(hit.rho - max(half, 0.5 * red), 0.0, reach)) > shell.y) {
     return vec3<f32>(0.0);
   }
   var out = vec3<f32>(0.0);
@@ -204,7 +206,7 @@ fn aurora_band(hit: AuroraHit, ray: AuroraRay, samples: i32, pixel_angle: f32, s
   let rb = clamp(hit.rho + 0.5 * red, 0.0, reach);
   if (rb > ra) {
     let red_row = clamp(log2(max(hit.e, 0.01) / 0.5) / 0.67, 0.0, 7.0);
-    out.z = a[3].w * aurora_lines(ray, ra, rb, red_row).z * red / (rb - ra);
+    out.z = frame.aurora[3].w * aurora_lines(ray, ra, rb, red_row).z * red / (rb - ra);
   }
   return out * hit.w;
 }
@@ -251,9 +253,8 @@ fn aurora_hit_at(c: i32, s: i32, p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, t:
 // it), so its samples take no per-pixel offset: the same light every frame.
 override OG_AURORA: bool = true;
 fn aurora_over(background: vec3<f32>, d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
-  let a = frame.aurora;
-  if (!OG_AURORA || a[0].y < 0.5 || textureDimensions(aurora_map).y < u32(AURORA_H)) { return background; }
-  let radius = a[0].z;
+  if (!OG_AURORA || frame.aurora[0].y < 0.5 || textureDimensions(aurora_map).y < u32(AURORA_H)) { return background; }
+  let radius = frame.aurora[0].z;
   let viewer = max(cloud_viewer(), 0.0) * 0.001;
   // The ground hides it (the eye is always under the shell here).
   if (cloud_sphere_h(viewer, d, 0.0, radius).x > 0.0) { return background; }
@@ -315,23 +316,22 @@ fn aurora_over(background: vec3<f32>, d: vec3<f32>, pixel_angle: f32) -> vec3<f3
       let t = (c1 - c0) / turn;
       if (t >= 0.0 && t < 1.0) {
         let hit = aurora_hit_at(c, s, p0, p1, p2, t, out, true);
-        if (hit.rho > 0.0 && hit.w > 0.0 && abs(hit.v0) < max(a[1].z, 3.0 * a[2].w)) {
+        if (hit.rho > 0.0 && hit.w > 0.0 && abs(hit.v0) < max(frame.aurora[1].z, 3.0 * frame.aurora[2].w)) {
           lines += aurora_band(hit, ray, samples, pixel_angle, seed ^ (u32(c) * 0x9e3779b9u));
         }
       }
     }
   }
-  let light = lines.x * a[2].rgb + lines.y * a[3].rgb + lines.z * a[4].rgb;
+  let light = lines.x * frame.aurora[2].rgb + lines.y * frame.aurora[3].rgb + lines.z * frame.aurora[4].rgb;
   if (max(max(light.r, light.g), light.b) <= 0.0) { return background; }
   return background + light * aurora_air(d, viewer);
 }
 // The aurora's light on the clouds, as clear_sky_light holds the sky's: k 0 on a surface facing up, 1 on one facing
 // the horizon (the mean round it), per line in the map's first texels (aurora/light.rs).
 fn aurora_cloud_light(k: i32) -> vec3<f32> {
-  let a = frame.aurora;
-  if (!OG_AURORA || a[0].y < 0.5 || textureDimensions(aurora_map).x < 2u) { return vec3<f32>(0.0); }
+  if (!OG_AURORA || frame.aurora[0].y < 0.5 || textureDimensions(aurora_map).x < 2u) { return vec3<f32>(0.0); }
   let l = textureLoad(aurora_map, vec2<i32>(k, 0), 0).xyz;
-  return max(l.x * a[2].rgb + l.y * a[3].rgb + l.z * a[4].rgb, vec3<f32>(0.0));
+  return max(l.x * frame.aurora[2].rgb + l.y * frame.aurora[3].rgb + l.z * frame.aurora[4].rgb, vec3<f32>(0.0));
 }
 // How much of the aurora's light the lower air lets through along `d`
 // from a viewer `viewer` km up: under the physical sky its transmittance

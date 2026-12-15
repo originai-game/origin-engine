@@ -10,7 +10,7 @@ struct Vote { @builtin(position) pos: vec4<f32>, @location(0) weight: vec4<f32> 
 fn vs_vote(@builtin(vertex_index) i: u32) -> Vote {
   let size = textureDimensions(source);
   let p = vec2<u32>(i % size.x, i / size.x);
-  let vote = meter_vote(textureLoad(source, p, 0), p, size, meter);
+  let vote = meter_vote(textureLoad(source, p, 0), p, size, HistParams(meter.flags, meter.window));
   let tile = p / vec2<u32>(32, 16);
   let dims = ((size + vec2<u32>(31, 15)) / vec2<u32>(32, 16)) * vec2<u32>(32, 8);
   let bin = tile * vec2<u32>(32, 8) + vec2<u32>(vote.x % 32u, vote.x / 32u);

@@ -157,6 +157,11 @@ fn cull_band(s: u32) -> vec3u {
   return vec3u(item.bands[s * 2u], item.bands[s * 2u + 1u], item.bins.z & 1u);
 }
 
+fn cull_wind_field(slot: u32) -> WindField {
+  let f = &view.wind[slot].field;
+  return WindField((*f).dir, (*f).travel, (*f).time, (*f).grid, (*f).grid_outer);
+}
+
 fn cull_regions(k: u32) -> CullRegions {
   var none: CullRegions;
   let v0 = cull_copy(k, 0u);
@@ -247,7 +252,7 @@ fn cull_regions(k: u32) -> CullRegions {
   // Cards clamp their scale for invertibility. Leave that tiny tail to
   // the vertex path rather than changing the height tested for trample.
   if (any(sets != vec2u(0u)) && item.root.z > 0.0 && size >= 1e-4) {
-    lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, view.wind[0].field, view.trample, false);
+    lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, cull_wind_field(0u), view.trample, false);
     if (card == 0u && item.rest[0].w < 0.0) {
       margin = min(margin, 1.11 * length(item.sphere.xyz) * length(lean) * stretch * size);
     }
@@ -301,7 +306,8 @@ fn cull_regions(k: u32) -> CullRegions {
     let tall = item.root.y * length(up * size);
     for (var frame = 0u; frame < 2u; frame++) {
       let base = select(at, at - moved, frame == 1u);
-      var wind = view.wind[frame];
+      let w = &view.wind[frame];
+      var wind = FoliageWind((*w).dir_strength, (*w).gust_top, (*w).origin, cull_wind_field(frame));
       wind.gust_top.y = item.root.y;
       var tilt = lean;
       if (frame == 1u || size < 1e-4) {

@@ -43,7 +43,9 @@ fn bake_far(@builtin(global_invocation_id) id: vec3<u32>) {
   let m = tile_maps(lvl, r, u, g, g.yx);
   let local = vec3<f32>(s * terrain_cell() + terrain_min(), slot_height(r, u));
   let p = terrain_world(local);
-  let n = normalize(terrain.normal * m.normal);
+  // Keep only the mat4 load helper from terrain_world. Tint can emit a
+  // second helper for mat3 in either order, invalidating the driver cache.
+  let n = normalize(mat3x3f(terrain.normal[0], terrain.normal[1], terrain.normal[2]) * m.normal);
   let footprint = span * step * terrain_cell().x * terrain.far.y;
   // The texel's footprint along the ground, for the layers' reads.
   let up = max(n.y, 0.2);

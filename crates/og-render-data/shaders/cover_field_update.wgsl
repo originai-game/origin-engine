@@ -139,7 +139,8 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   var over_all = 0u;
   for (var i = 0u; i <= update.rows.w; i++) {
     let last = i == update.rows.w;
-    let c = field_covers.covers[min(i, 7u)];
+    let row = &field_covers.covers[min(i, 7u)];
+    let c = CoverFieldCover((*row).color, (*row).dry, (*row).shape, (*row).far, (*row).look);
     let rule = select(u32(c.shape.w), cover_job.counts.x, last);
     let r = cover_rule(rule, units.x, units.y, last);
     if (last) {

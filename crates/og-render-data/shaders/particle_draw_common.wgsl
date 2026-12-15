@@ -50,7 +50,7 @@ fn drawn_particle(pos_age: vec4<f32>, vel_life: vec4<f32>) -> Drawn {
 
 fn size_curve(t: f32) -> f32 {
   let n = u32(emitter.counts.x);
-  return curve_at(emitter.size_t, emitter.size_v, n, t);
+  return curve_at(array(emitter.size_t[0], emitter.size_t[1]), array(emitter.size_v[0], emitter.size_v[1]), n, t);
 }
 
 // A particle's width and height at life `t` from its start size `s`
@@ -60,16 +60,24 @@ fn particle_size(s: f32, t: f32) -> vec2<f32> {
   let w = k * size_curve(t);
   let n = u32(emitter.counts.z);
   if (n == 0u) { return vec2<f32>(w, w); }
-  return vec2<f32>(w, k * curve_at(emitter.height_t, emitter.height_v, n, t));
+  let ts = array(emitter.height_t[0], emitter.height_t[1]);
+  let vs = array(emitter.height_v[0], emitter.height_v[1]);
+  return vec2<f32>(w, k * curve_at(ts, vs, n, t));
 }
 
 // A particle's colour at life `t` with random value `r`: the colour curve,
 // or a share of the way to the second one.
 fn color_curve(t: f32, r: f32) -> vec4<f32> {
-  let v = color_at(emitter.color_t, emitter.color_v, u32(emitter.counts.y), t);
+  let first = &emitter.color_v;
+  let v = color_at(array(emitter.color_t[0], emitter.color_t[1]),
+    array((*first)[0], (*first)[1], (*first)[2], (*first)[3], (*first)[4], (*first)[5], (*first)[6], (*first)[7]),
+    u32(emitter.counts.y), t);
   let n2 = u32(emitter.counts.w);
   if (n2 == 0u) { return v; }
-  return mix(v, color_at(emitter.color2_t, emitter.color2_v, n2, t), color_share(r));
+  let second = &emitter.color2_v;
+  let other = color_at(array(emitter.color2_t[0], emitter.color2_t[1]),
+    array((*second)[0], (*second)[1], (*second)[2], (*second)[3], (*second)[4], (*second)[5], (*second)[6], (*second)[7]), n2, t);
+  return mix(v, other, color_share(r));
 }
 
 // A particle's rotation at age `age` of `life` (t = age / life):
@@ -77,5 +85,7 @@ fn color_curve(t: f32, r: f32) -> vec4<f32> {
 fn particle_rotation(misc: vec4<f32>, age: f32, life: f32, t: f32) -> f32 {
   let n = u32(emitter.counts2.x);
   if (n == 0u) { return misc.y + misc.z * age; }
-  return misc.y + misc.z * life * curve_integral(emitter.spin_t, emitter.spin_v, n, t);
+  let ts = array(emitter.spin_t[0], emitter.spin_t[1]);
+  let vs = array(emitter.spin_v[0], emitter.spin_v[1]);
+  return misc.y + misc.z * life * curve_integral(ts, vs, n, t);
 }

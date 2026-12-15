@@ -39,10 +39,10 @@ fn terrain_debug(clip: vec2<f32>, world: vec3<f32>, local: vec3<f32>, point: Ter
   let edge = abs(fract(cell - 0.5) - 0.5) / max(fwidthFine(cell), vec2<f32>(1e-5));
   let pick = pick_layers(world, ground_rule(point.normal, point.control), 0.0);
   if (frame.light_color.w > 9.5) {
-    let layer = terrain.layers[pick.ids.x];
     if (frame.light_color.w > 10.5) {
-      if ((u32(layer.mapping.w) & 1u) == 0u) { return debug_unsupported(clip).rgb; }
-      let dy = vertical * layer.mapping.x;
+      let mapping = terrain.layers[pick.ids.x].mapping;
+      if ((u32(mapping.w) & 1u) == 0u) { return debug_unsupported(clip).rgb; }
+      let dy = vertical * mapping.x;
       let size = vec2<f32>(textureDimensions(albedo_array));
       let density = vec3<f32>(length(dy.zy * size), length(dy.xz * size), length(dy.xy * size));
       // Linear RGB = d/(1+d): black 0, half intensity 1 texel per

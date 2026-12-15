@@ -66,19 +66,21 @@ fn fx_key(a: array<vec4<f32>, 2>, i: u32) -> f32 {
 
 // Driver `k` at life `t`; a random driver draws its own value from `seed`.
 fn effect_drive(k: u32, t: f32, seed: u32) -> f32 {
-  let d = effect.drivers[k];
-  let kind = u32(d.head.x);
-  if (kind == 0u) { return d.head.y; }
-  if (kind == 1u) { return mix(d.head.y, d.head.z, hash_unit(seed ^ (k * 2654435769u))); }
-  let n = u32(d.head.w);
-  var v = fx_key(d.v, 0u);
+  let head = effect.drivers[k].head;
+  let kind = u32(head.x);
+  if (kind == 0u) { return head.y; }
+  if (kind == 1u) { return mix(head.y, head.z, hash_unit(seed ^ (k * 2654435769u))); }
+  let n = u32(head.w);
+  let ts = array(effect.drivers[k].t[0], effect.drivers[k].t[1]);
+  let vs = array(effect.drivers[k].v[0], effect.drivers[k].v[1]);
+  var v = fx_key(vs, 0u);
   for (var i = 1u; i < n; i++) {
-    let t0 = fx_key(d.t, i - 1u);
-    let t1 = fx_key(d.t, i);
+    let t0 = fx_key(ts, i - 1u);
+    let t1 = fx_key(ts, i);
     if (t >= t1) {
-      v = fx_key(d.v, i);
+      v = fx_key(vs, i);
     } else if (t > t0) {
-      v = mix(fx_key(d.v, i - 1u), fx_key(d.v, i), (t - t0) / max(t1 - t0, 1e-6));
+      v = mix(fx_key(vs, i - 1u), fx_key(vs, i), (t - t0) / max(t1 - t0, 1e-6));
       break;
     } else {
       break;
@@ -157,9 +159,10 @@ fn effect_scalar(c: vec4<f32>, ch: u32) -> f32 {
 fn effect_ramp(x: f32) -> vec4<f32> {
   let n = u32(effect.counts.x);
   var v = effect.ramp_v[0];
+  let ts = array(effect.ramp_t[0], effect.ramp_t[1]);
   for (var i = 1u; i < n; i++) {
-    let t0 = fx_key(effect.ramp_t, i - 1u);
-    let t1 = fx_key(effect.ramp_t, i);
+    let t0 = fx_key(ts, i - 1u);
+    let t1 = fx_key(ts, i);
     if (x >= t1) {
       v = effect.ramp_v[i];
     } else if (x > t0) {

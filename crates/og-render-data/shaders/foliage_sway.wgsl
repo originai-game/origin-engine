@@ -21,12 +21,6 @@ struct FoliageWind {
   field: WindField,   // this drawn state's shared gust field (its clock: field.time.x)
 };
 
-// Frame and ShadowPass keep this as vec4s so non-foliage shaders need no
-// wind includes. The layout is checked against FoliageWind on the CPU.
-fn foliage_wind_unpack(v: array<vec4f, 8>) -> FoliageWind {
-  return FoliageWind(v[0], v[1], v[2], WindField(v[3], v[4], v[5], v[6], v[7]));
-}
-
 // How far a stem of `stiffness` (0 soft, 1 rigid) bends per unit of lean.
 fn sway_flex(stiffness: f32) -> f32 {
   return mix(1.6, 0.4, clamp(stiffness, 0.0, 1.0));

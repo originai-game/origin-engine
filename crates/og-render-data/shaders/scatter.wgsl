@@ -15,6 +15,11 @@
 // vertex_offset in the vertex stage, surface_color (before the cut-off),
 // surface_normal and surface_emissive in the fragment stages.
 
+fn scatter_wind(slot: u32) -> FoliageWind {
+  let v = &frame.foliage_wind[slot];
+  return FoliageWind((*v)[0], (*v)[1], (*v)[2], WindField((*v)[3], (*v)[4], (*v)[5], (*v)[6], (*v)[7]));
+}
+
 struct ScatterOut {
   @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
@@ -89,7 +94,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
   }
   // Both drawn states use the same attachment, even on moving terrain.
-  let sway = scatter_bend(rest, v.normal, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false, i.look.xy, rooted, FoliageRoot(roots.branch, roots.trunk), seeds);
+  let sway = scatter_bend(rest, v.normal, f, model, scatter_wind(0u), false, i.look.xy, rooted, FoliageRoot(roots.branch, roots.trunk), seeds);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   let normal = sway.normal;
   o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
@@ -127,7 +132,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   // was swayed to the previous frame.
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
-  let prev_sway = scatter_bend(rest, v.normal, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true, vec2u(0u), rooted, FoliageRoot(roots.prev_branch, roots.prev_trunk), seeds);
+  let prev_sway = scatter_bend(rest, v.normal, f, prev_model, scatter_wind(1u), true, vec2u(0u), rooted, FoliageRoot(roots.prev_branch, roots.prev_trunk), seeds);
   o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
   h.normal = normalize((prev_model * vec4f(prev_sway.normal, 0.0)).xyz);
