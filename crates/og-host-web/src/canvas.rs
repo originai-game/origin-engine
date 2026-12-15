@@ -342,10 +342,13 @@ impl RenderBackend for CanvasBackend {
             Err(e) => return Err(e.to_string()),
         }
         if self.warming_surface {
+            let pending = self.stats.placement_pending;
             self.warming_surface =
-                self.renderer.history().0 == previous || og_render::frame_skipped() != 0;
+                self.renderer.history().0 == previous || og_render::frame_skipped() != 0 || pending;
             if self.drawn != 0 && self.losses == 0 {
                 self.waiting_for_scene = !self.present_cover(scene)?;
+                // The overlay has its own stats, but idle tracks the world underneath.
+                self.stats.placement_pending = pending;
             }
             return Ok(());
         }

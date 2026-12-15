@@ -75,11 +75,13 @@ thread_local! {
     /// ([`begin_frame`]): what a variant's last use and a mask's run are
     /// counted in.
     static CLOCK: Shared<u64> = const { Shared::new(0) };
+    static IDLE: Shared<bool> = const { Shared::new(false) };
 }
 
 /// Counts a frame begun (`Renderer::render`).
-pub(crate) fn begin_frame() {
+pub(crate) fn begin_frame(idle: bool) {
     CLOCK.with(|c| c.set(c.get() + 1));
+    IDLE.set(idle);
 }
 
 fn now() -> u64 {
@@ -320,6 +322,16 @@ impl<C: Cell> Variants<C> {
         if let Some(lean) = exact {
             lean.used.set(now);
             if let Some(v) = lean.cell.poll() {
+                // Warm at most one fallback per idle display frame, only for
+                // pipelines actually drawn with the deposit-free variant.
+                if !wanted.contains(Features::DEPOSITS)
+                    && IDLE.get()
+                    && !full.asked()
+                    && crate::deferred::compiler_idle()
+                {
+                    IDLE.set(false);
+                    full.start_at(Priority::Background);
+                }
                 return Some(v);
             }
         }

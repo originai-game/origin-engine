@@ -24,6 +24,8 @@
 // from the map level each pixel's footprint picks, steps where that level
 // changes, which read as a crease and left dry pin-points in the water).
 const WEATHER_RUNS_OFF: f32 = 0.0;
+// A dry sky can still have a wet shore. Only the solid deposits disappear.
+override OG_DEPOSITS: bool = true;
 const WEATHER_STANDS: f32 = 1.0;
 const WEATHER_GROUND: f32 = 2.0;
 // Or the surface moves (a skinned mesh, a garment: a walking figure, a
@@ -165,6 +167,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (!OG_WEATHER) { return o; }
   var w = frame.weather * amount;
   var dust = frame.weather_dust.w * amount;
+  if (!OG_DEPOSITS) { w.z = 0.0; dust = 0.0; }
   let surf = frame.shores[0].w > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
   var beach = vec2<f32>(0.0);

@@ -60,6 +60,10 @@ pub(crate) fn busy(eng: &Engine) -> bool {
     let drawing = {
         let rs = eng.render.borrow();
         rs.decoded.preparing()
+            || rs
+                .backend
+                .as_ref()
+                .is_some_and(|b| b.frame_stats().placement_pending)
             || rs.reveal.active(now)
             || rs.compile
             || crate::present::loading::compiling(&rs)

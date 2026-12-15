@@ -14,7 +14,13 @@ impl ScatterBatch {
 impl ScatterRenderer {
     /// Queue the camera's variants together before a waiting pass serialises
     /// their compilation. Only the current batches, not the whole cache.
-    pub(crate) fn start_passes(&self, all: &ScatterBatches, prepass: bool, secondary: bool) {
+    pub(super) fn start_passes(
+        &self,
+        batches: &[ScatterBatch],
+        impostors: bool,
+        prepass: bool,
+        secondary: bool,
+    ) {
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
         let start = |(shader, side, kind): (Option<usize>, Side, u8)| {
             if prepass
@@ -36,15 +42,22 @@ impl ScatterRenderer {
                 p.start(self.features);
             }
         };
-        // The first web cull can clear the batches while the GPU places
-        // the roots. Its card passes are already known at that point.
-        if cfg!(target_arch = "wasm32")
-            || !all.impostors.is_empty()
-            || all.scatters.iter().any(|b| b.impostor.is_some())
-        {
+        if impostors || batches.iter().any(|b| b.impostor.is_some()) {
             start((None, Side::Double, IMPOSTOR_KIND));
+            // A split cull draws the back cards over the front depth. Its
+            // count arrives only after the first chunks have been placed.
+            if shared
+                && batches.iter().any(|b| b.impostor.is_some())
+                && let Some(p) = self.pipelines.get(&(
+                    None,
+                    Side::Double,
+                    IMPOSTOR_KIND + ScatterPass::Prepass as u8 + EQUAL_KIND,
+                ))
+            {
+                p.start(self.features);
+            }
         }
-        for batch in &all.scatters {
+        for batch in batches {
             start(batch.pipeline_key(ScatterPass::Lit));
         }
     }

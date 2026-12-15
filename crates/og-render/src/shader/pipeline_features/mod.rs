@@ -80,8 +80,9 @@ pub(crate) use variants::{Variants, begin_frame};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 14] = [
+const NAMES: [(Features, &str); 15] = [
     (Features::WEATHER, "OG_WEATHER"),
+    (Features::DEPOSITS, "OG_DEPOSITS"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
     (Features::GI, "OG_GI"),
@@ -139,8 +140,9 @@ impl Features {
     pub(crate) const TOON: Features = Features(8192);
     /// A material's dissolve (`StandardMaterial::dissolve`).
     pub(crate) const DISSOLVE: Features = Features(16384);
+    const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features(32767 | 65536 | 131072 | 262144);
+    pub(crate) const ALL: Features = Features((1 << 19) - 1);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
     /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
@@ -166,7 +168,7 @@ impl Features {
             return Features::NONE;
         }
         let filter_on = og_gpu::shader_composer::has_override(source, "OG_SHADOW_FILTER");
-        let name_list: [&str; 14] = NAMES.map(|(_, name)| name);
+        let name_list = NAMES.map(|(_, name)| name);
         let mask = og_gpu::shader_composer::scan_bool_overrides(source, &name_list);
         let mut features = Features::NONE.with(Self::FILTERS, filter_on);
         for (idx, &(bit, _)) in NAMES.iter().enumerate() {
@@ -303,6 +305,13 @@ impl Features {
             .with(
                 Features::WEATHER,
                 scene.atmosphere.surface_weather.is_some(),
+            )
+            .with(
+                Features::DEPOSITS,
+                scene
+                    .atmosphere
+                    .surface_weather
+                    .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0),
             )
             .with(Features::LOCAL_LIGHTS, !scene.lighting.lights.is_empty())
             .with(Features::DECALS, !scene.effects.decals.is_empty())

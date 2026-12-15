@@ -236,9 +236,11 @@ impl ScatterRenderer {
         (card_inputs, cpu_cards): (&[CardInput], &[crate::skin::SkinnedInstanceGpu]),
         (terrain, terrain_draws): (&dyn GroundGpu, &[impl GroundDraw]),
         canopies: &[u32],
+        start_passes: Option<(bool, bool)>,
     ) -> ScatterBatches {
         self.frame += 1;
         self.built = 0;
+        self.placement_pending = false;
         // A frame that recorded jobs and failed before encoding them: their
         // chunks are placed again.
         if self.place.as_ref().is_some_and(|p| p.pending()) {
@@ -648,6 +650,7 @@ impl ScatterRenderer {
                         continue;
                     }
                     if streamed && !settle && admitted.len() >= gpu_budget {
+                        self.placement_pending = true;
                         continue;
                     }
                     let place = self.place.as_mut().expect("planned with it");
@@ -1071,6 +1074,10 @@ impl ScatterRenderer {
         }
         if let Some(place) = &mut self.place {
             place.upload(device, queue);
+        }
+        // Cull readiness gates draws, not the descriptors those draws need.
+        if let Some((prepass, secondary)) = start_passes {
+            self.start_passes(&batches, !impostors.is_empty(), prepass, secondary);
         }
         // The copies the GPU culls draw from what it culled into: while the
         // cull's pipeline is not ready they are left out, so no pass draws

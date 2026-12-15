@@ -249,9 +249,10 @@ fn aurora_hit_at(c: i32, s: i32, p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, t:
 // The aurora's light along `d` over `background`, dimmed by the air below it. `pixel_angle`: the pixel's width
 // (radians), which the rays are filtered over. Each stretch of a sheet is summed exactly (its dye and the lines over
 // it), so its samples take no per-pixel offset: the same light every frame.
+override OG_AURORA: bool = true;
 fn aurora_over(background: vec3<f32>, d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
   let a = frame.aurora;
-  if (a[0].y < 0.5 || textureDimensions(aurora_map).y < u32(AURORA_H)) { return background; }
+  if (!OG_AURORA || a[0].y < 0.5 || textureDimensions(aurora_map).y < u32(AURORA_H)) { return background; }
   let radius = a[0].z;
   let viewer = max(cloud_viewer(), 0.0) * 0.001;
   // The ground hides it (the eye is always under the shell here).
@@ -328,7 +329,7 @@ fn aurora_over(background: vec3<f32>, d: vec3<f32>, pixel_angle: f32) -> vec3<f3
 // the horizon (the mean round it), per line in the map's first texels (aurora/light.rs).
 fn aurora_cloud_light(k: i32) -> vec3<f32> {
   let a = frame.aurora;
-  if (a[0].y < 0.5 || textureDimensions(aurora_map).x < 2u) { return vec3<f32>(0.0); }
+  if (!OG_AURORA || a[0].y < 0.5 || textureDimensions(aurora_map).x < 2u) { return vec3<f32>(0.0); }
   let l = textureLoad(aurora_map, vec2<i32>(k, 0), 0).xyz;
   return max(l.x * a[2].rgb + l.y * a[3].rgb + l.z * a[4].rgb, vec3<f32>(0.0));
 }

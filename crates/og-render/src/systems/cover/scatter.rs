@@ -931,6 +931,8 @@ pub(crate) struct ScatterRenderer {
     frame: u64,
     /// Chunks built for the last frame.
     pub built: u32,
+    /// An in-reach, resident chunk had to wait for the next placement budget.
+    pub placement_pending: bool,
     /// The wind field's lean (`wind_field.rs`) and the trample map.
     wind_field: wgpu::TextureView,
     trample: wgpu::TextureView,

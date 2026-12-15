@@ -5,6 +5,23 @@ use super::cache::{Chunk, fill_key};
 use super::*;
 
 impl GrassRenderer {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn start_draw(&mut self, device: &wgpu::Device, prepass: bool) {
+        use crate::deferred::Start;
+        if self.fill.is_none() {
+            return;
+        }
+        if self.pipelines.is_none() {
+            self.pipelines = Some(self.make_pipelines(device));
+        }
+        let pass = if crate::post::shares_prepass_depth(prepass, self.samples) {
+            GrassPass::LitOver
+        } else {
+            GrassPass::Lit
+        };
+        self.pipelines.as_ref().unwrap()[pass as usize].start();
+    }
+
     pub(crate) fn start_fill(
         &mut self,
         device: &wgpu::Device,

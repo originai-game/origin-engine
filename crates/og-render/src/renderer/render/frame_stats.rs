@@ -70,6 +70,11 @@ impl Renderer {
             terrain_tiles: self.world.terrain.get().map_or(0, |t| t.resident),
             terrain_uploads: self.world.terrain.get().map_or(0, |t| t.uploads),
             scatter_built: self.world.scatter.get().map_or(0, |s| s.built),
+            placement_pending: self
+                .world
+                .scatter
+                .get()
+                .is_some_and(|s| s.placement_pending),
             batches: batches.len() as u32,
             instances: scene.objects.instances.len() as u32,
             culled,

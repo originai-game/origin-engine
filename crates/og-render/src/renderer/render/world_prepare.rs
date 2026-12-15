@@ -8,6 +8,8 @@ use crate::ground::GroundGpu;
 
 pub(super) struct PrepareWorldInputs<'a> {
     pub scene: &'a RenderScene,
+    pub prepass: bool,
+    pub secondary: bool,
     pub probes: &'a probes::ProbeFrame,
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
@@ -32,6 +34,8 @@ impl Renderer {
         &mut self,
         PrepareWorldInputs {
             scene,
+            prepass,
+            secondary,
             probes,
             camera,
             cam,
@@ -100,6 +104,8 @@ impl Renderer {
                     (&card_inputs, &cpu_cards.1),
                     (ground, &terrain_draws),
                     &canopies,
+                    (cfg!(not(target_arch = "wasm32")) || self.awaiting_display)
+                        .then_some((prepass, secondary)),
                 )
             }
             _ => scatter::ScatterBatches::default(),

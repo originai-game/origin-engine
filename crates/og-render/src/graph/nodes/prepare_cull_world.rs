@@ -150,6 +150,10 @@ impl Renderer {
 
         let world_frame = self.prepare_world(PrepareWorldInputs {
             scene,
+            prepass: fx.effects.prepass,
+            secondary: !prep.reflections.is_empty()
+                || !prep.probe_frame.due.is_empty()
+                || !prep.view_plans.is_empty(),
             probes: &prep.probe_frame,
             camera: &prep.camera,
             cam: &prep.cam,
@@ -157,17 +161,6 @@ impl Renderer {
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
         })?;
-        if (cfg!(not(target_arch = "wasm32")) || self.awaiting_display)
-            && let Some(scatter) = self.world.scatter.get()
-        {
-            scatter.start_passes(
-                &world_frame.scatter_batches,
-                fx.effects.prepass,
-                !prep.reflections.is_empty()
-                    || !prep.probe_frame.due.is_empty()
-                    || !prep.view_plans.is_empty(),
-            );
-        }
         let light = &scene.lighting.light;
         let to_light = light.direction_to_light.normalize_or(Vec3::Y);
         let shadow_size = self.info.shadow_map_size;

@@ -6,6 +6,8 @@ pub use og_gpu::deferred::*;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod reachable;
+
 /// A shader module parsed when the first pipeline that uses it is made,
 /// on whichever thread that is ([`Deferred::anywhere`]).
 pub(crate) struct ModuleCell {
@@ -67,7 +69,9 @@ fn module_with(
     Arc::new(ModuleCell {
         declared: crate::pipeline_features::Features::declared(&source),
         value: OnceLock::new(),
-        make: Mutex::new(Some(Box::new(move || make(&device, label, source)))),
+        make: Mutex::new(Some(Box::new(move || {
+            make(&device, label, reachable::helpers(source))
+        }))),
     })
 }
 

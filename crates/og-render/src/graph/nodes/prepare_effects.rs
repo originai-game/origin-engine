@@ -83,6 +83,12 @@ impl Renderer {
         let secondary = !prep.reflections.is_empty()
             || !prep.view_plans.is_empty()
             || !prep.probe_frame.due.is_empty();
+        #[cfg(target_arch = "wasm32")]
+        if self.awaiting_display
+            && let Some(grass) = self.world.grass.get_mut()
+        {
+            grass.start_draw(&self.device, effects.prepass);
+        }
         // Secondary views draw physical materials with standard PBR. Plain
         // materials with full vertices can use that same shader (pbr_lean.wgsl)
         // instead of compiling another lit and depth pair. Only at 1x, where
@@ -206,6 +212,10 @@ impl Renderer {
             }
         }
         self.post.start(self.history.taa_history.is_some());
+        // The offscreen warm-up seeds history before the first surface draw.
+        if self.awaiting_display && prep.temporal && self.history.taa_history.is_none() {
+            self.post.start(true);
+        }
         if let Some(w) = self.world.water.get_mut() {
             w.start(scene_water, self.frame_features);
         }

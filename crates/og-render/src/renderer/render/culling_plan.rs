@@ -186,6 +186,12 @@ impl Renderer {
                     self.samples,
                     self.frame_features,
                 );
+                m.ensure_shadow_pipelines(
+                    &self.device,
+                    (&self.shadow_bind_layout, &self.material_layout),
+                    batches,
+                    &ahead,
+                );
             }
             meshlet_taken.clear();
         }

@@ -33,7 +33,8 @@ impl Renderer {
         let _policy = crate::deferred::FramePolicy::open(
             !scene.frame.display || self.capturing || self.uploads_whole || first,
         );
-        crate::pipeline_features::begin_frame();
+        let visible = matches!(target, RenderTarget::Surface) && !self.awaiting_display;
+        crate::pipeline_features::begin_frame(visible && crate::deferred::compiler_idle());
         let mut stages = Stages::start(self.clock);
         crate::deferred::take_waited_us();
         self.surface_wait_ms.set(0.0);
@@ -50,9 +51,11 @@ impl Renderer {
         }
         .with_filter(self.shadow_filter(scene));
         self.sync_shadow_filter_variants(features);
+        let aurora = usize::from(scene.atmosphere.aurora.is_some());
+        self.sky.clouds_low.sky.set_variant(aurora);
         self.sky
             .sky_look_pipeline
-            .set_variant(usize::from(scene.atmosphere.clouds.is_some()));
+            .set_variant(usize::from(scene.atmosphere.clouds.is_some()) + 2 * aurora);
         // The live environment always captures single-sampled faces. Start
         // its sky before the first upload, alongside the compute passes.
         let capture_sky = self.sky.sky_capture.is_none()
@@ -89,7 +92,7 @@ impl Renderer {
         // it counts as skipped, so the play gate (or the harness's prepare
         // frames) draws it again. A frame that waits still makes them at once.
         #[cfg(target_arch = "wasm32")]
-        if !crate::deferred::waits()
+        let blocked = !crate::deferred::waits()
             && (!self.pass_pipelines_ahead(scene)
                 || (self.awaiting_display && self.frame_index > 0 && {
                     // Autoplay can re-enter before the first frame's promises
@@ -97,8 +100,9 @@ impl Renderer {
                     let stats = crate::pipeline_stats();
                     stats.requested != stats.settled
                 })
-                || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()))
-        {
+                || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
+        #[cfg(target_arch = "wasm32")]
+        if blocked && (!self.awaiting_display || self.planned_display || !self.reach.world) {
             if let Some(gc) = self.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -154,6 +158,21 @@ impl Renderer {
             &mut plans,
             &mut stages,
         )?;
+        // The draw keys depend on actual batches, not on completed compute
+        // pipelines. Plan once while those compile, without encoding a pass.
+        #[cfg(target_arch = "wasm32")]
+        if blocked {
+            self.planned_display = true;
+            // Normally upload_instances returns these to the sort cache.
+            self.instances
+                .sorted
+                .restore(cw.frame_cull.transforms, prep.spheres, prep.submission);
+            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+                gc.dropped();
+            }
+            crate::deferred::skip();
+            return Ok(FrameStats::default());
+        }
         // 4. Uploads, uniforms, data-driven pass list, RenderGraph v2 & surface acquire.
         let ug = self.node_upload_and_graph(
             scene,
@@ -170,6 +189,18 @@ impl Renderer {
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
         if scene.frame.display && crate::deferred::skipped_now() == 0 {
             self.awaiting_display = false;
+            if visible && aurora == 0 && crate::deferred::compiler_idle() {
+                let sky = &self.sky.sky_look_pipeline;
+                let clouds = &self.sky.clouds_low.sky;
+                let full = sky.variant_cell(2 + usize::from(scene.atmosphere.clouds.is_some()));
+                if sky.cell().asked() && !full.asked() {
+                    full.start_at(crate::deferred::Priority::Background);
+                } else if clouds.cell().asked() && !clouds.variant_cell(1).asked() {
+                    clouds
+                        .variant_cell(1)
+                        .start_at(crate::deferred::Priority::Background);
+                }
+            }
         }
         self.stage_ms = stages.done;
         Ok(stats)

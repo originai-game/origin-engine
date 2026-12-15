@@ -191,6 +191,16 @@ pub fn pipeline_counts() -> (u32, u32) {
     (here + asked, here + made)
 }
 
+/// Background work must never turn into a synchronous browser constructor.
+pub fn compiler_idle() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    if !crate::pipeline_pool::web::asks_async() {
+        return false;
+    }
+    let (asked, made) = pipeline_counts();
+    asked == made && !waits()
+}
+
 fn timed<T>(make: impl FnOnce() -> T) -> T {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -656,21 +666,25 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     }
 
     pub fn cell(&self) -> &Deferred<T> {
+        self.variant_cell(self.variant.get())
+    }
+
+    /// At the current sample count, without changing the draw selection.
+    pub fn variant_cell(&self, variant: usize) -> &Deferred<T> {
         let samples = self.samples.get();
-        self.cell_at(samples, (samples > 1) as usize)
+        self.cell_at(samples, (samples > 1) as usize, variant)
     }
 
     /// Single-sampled target, independent of the main camera's MSAA.
     pub fn single(&self) -> &Deferred<T> {
-        self.cell_at(1, 0)
+        self.cell_at(1, 0, self.variant.get())
     }
 
     pub fn extra(&self) -> &Deferred<T> {
-        self.cell_at(1 | EXTRA_TARGET, 2)
+        self.cell_at(1 | EXTRA_TARGET, 2, self.variant.get())
     }
 
-    fn cell_at(&self, samples: u32, slot: usize) -> &Deferred<T> {
-        let variant = self.variant.get();
+    fn cell_at(&self, samples: u32, slot: usize, variant: usize) -> &Deferred<T> {
         self.cells[variant][slot].get_or_init(|| match &self.make {
             SampledMake::Here(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);

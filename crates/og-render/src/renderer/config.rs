@@ -838,6 +838,8 @@ pub struct FrameStats {
     pub scatter_draws: u32,
     pub scatter_copies: u32,
     pub scatter_built: u32,
+    /// The placement budget left resident cover for a later frame.
+    pub placement_pending: bool,
     /// Bytes of instance transforms (and, with object motion, their previous
     /// transforms) written to the GPU this frame: only the 4 KiB blocks a
     /// draw reads that changed since the last frame (0 for a scene that

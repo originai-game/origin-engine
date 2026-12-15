@@ -156,6 +156,7 @@ impl ScatterRenderer {
             stood: Vec::new(),
             frame: 0,
             built: 0,
+            placement_pending: false,
             wind_field: p.wind_field,
             trample: p.trample,
             impostor_instances: None,
