@@ -36,6 +36,9 @@ export function engineTsconfig(path: string): string {
     if (!file || key.endsWith(".json")) continue;
     paths[`@origingame/engine${key.slice(1)}`] = [join(ENGINE_ROOT, file)];
   }
+  // The test runs outside the game's process. Only tests importing a source
+  // generator need a local host to run its pure mechanisms.
+  paths["@origingame/engine/generate"] = [join(here, "playtest-generate.ts")];
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({ compilerOptions: { paths } }));
   return path;
