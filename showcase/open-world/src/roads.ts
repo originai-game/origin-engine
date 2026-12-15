@@ -1,4 +1,5 @@
-import { defineResource, defineSystem, f32, og, u32, type HeightmapResult, type World } from "@origingame/engine";
+import { defineResource, defineSystem, f32, og, u32, type World } from "@origingame/engine";
+import type { Settlement } from "./island.ts";
 import { traveller } from "./traveller.ts";
 import { LAMP_INTENSITY } from "../lib/lamp.ts";
 
@@ -6,13 +7,12 @@ import { LAMP_INTENSITY } from "../lib/lamp.ts";
 export const Roads = defineResource("Roads", { roads: u32(0), length: f32(0), pilgrimLaps: u32(0), explorerOffRoad: f32(0) });
 
 /** A pilgrim walking the first road on an og.PathFollower. */
-export function startRoads(world: World, map: HeightmapResult): void {
-  const roads = map.settlement.roads;
+export function startRoads(world: World, { roads }: Settlement): void {
   const state = world.resource(Roads);
   if (state.ok) state.value.roads = roads.length;
   const first = roads[0];
   if (first === undefined) return;
-  const path = og.path.create(world, { points: first.stations, kind: "catmullRom" });
+  const path = og.path.create(world, { points: first.stations.map((s) => s.position), kind: "catmullRom" });
   if (!path.ok) throw new Error(path.reason);
   const length = og.path.length(world, path.value);
   if (state.ok && length.ok) state.value.length = length.value;

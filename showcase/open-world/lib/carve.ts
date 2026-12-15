@@ -1,22 +1,25 @@
-// The grotto as the cook carves it: the island's heights from its real elevation and its description,
-// then the same carving the game runs at start (og.procgen is the same pure
-// function in the cook and on every host).
+// Offline construction from the island's elevation and stages.
 import type { TerrainVolumeResult } from "@origingame/engine";
 import { procgen } from "@origingame/engine/generate";
-import { ISLAND_DESC, ISLAND_SAMPLES, ISLAND_SIZE, grottoCarving, islandHeights } from "./grotto.ts";
+import { ISLAND_DESC, grottoCarving, islandHeights } from "./grotto.ts";
+import { ISLAND_SAMPLES, ISLAND_SIZE } from "./landmarks.ts";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
   return r.value;
 }
 
+export function generateIsland() {
+  return must(procgen.heightmap(ISLAND_DESC, islandHeights()));
+}
+
 export function carveGrotto(): TerrainVolumeResult {
-  return must(procgen.terrainVolume(grottoCarving(must(procgen.heightmap(ISLAND_DESC, islandHeights())).heights)));
+  return must(procgen.terrainVolume(grottoCarving(generateIsland().heights)));
 }
 
 /** The box the village stands in, wherever the island's stages lay its plots: their footprints with `margin` about them, from under their lowest ground to over their roofs. */
 export function villageBounds(margin = 8): { min: [number, number, number]; max: [number, number, number] } {
-  const map = must(procgen.heightmap(ISLAND_DESC, islandHeights()));
+  const map = generateIsland();
   const corners = map.settlement.plots.flatMap((plot) => plot.footprint);
   if (corners.length === 0) throw new Error("the island's stages laid no plot: there is no village to bound");
   const xs = corners.map((p) => p.x);

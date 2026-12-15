@@ -1,5 +1,5 @@
-import { defineResource, defineSystem, Entity, og, u32, type HeightmapResult, type World } from "@origingame/engine";
-import { groundAt } from "./island.ts";
+import { defineResource, defineSystem, Entity, og, u32, type World } from "@origingame/engine";
+import { groundAt, type Settlement } from "./island.ts";
 import { Satchel, relicRow } from "./relics.ts";
 import { cottagePlot } from "./scenery.ts";
 import { Relic } from "./schema/relics.ts";
@@ -30,8 +30,8 @@ export const Chest = defineResource("Chest", {
 });
 
 /** The keeper's chest stands before the cottage's door holding the keeper's charm and a few shards; using it stashes shards. */
-export function startChest(world: World, map: HeightmapResult): void {
-  const plot = cottagePlot(world, map);
+export function startChest(world: World, settlement: Settlement): void {
+  const plot = cottagePlot(settlement);
   const chest = world.resource(Chest);
   if (plot === null || !chest.ok) return;
   // Two metres out from the plot's front edge, toward the road.

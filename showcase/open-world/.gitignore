@@ -5,6 +5,7 @@ og-out/
 node_modules/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/anim/quaternius-ual/UAL1_Standard.glb
 /assets/fonts/latin/NotoSans-Latin.ttf
 /assets/fonts/latin/en.hyph
 /assets/models/bed.glb
@@ -14,6 +15,7 @@ node_modules/
 /assets/models/cupboard.glb
 /assets/models/explorer.glb
 /assets/models/glider.glb
+/assets/models/guide.glb
 /assets/models/island-oak.glb
 /assets/models/island-pine-a.glb
 /assets/models/island-pine-b.glb

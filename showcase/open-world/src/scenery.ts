@@ -1,6 +1,6 @@
-import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type HeightmapResult, type PlaceExclusion, type TerrainData, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_BLOWHOLE, GROTTO_MOUTH, ISLAND_SIZE } from "../lib/grotto.ts";
-import { groundAt, Island, islandTerrain } from "./island.ts";
+import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type PlaceExclusion, type TerrainData, type Vector3, type World } from "@origingame/engine";
+import { GROTTO_BLOWHOLE, GROTTO_MOUTH, ISLAND_SIZE } from "../lib/landmarks.ts";
+import { groundAt, Island, islandTerrain, type Settlement } from "./island.ts";
 import { SHRINES } from "./relics.ts";
 import { Wayshrine } from "./schema/shrines.ts";
 import { Shrine } from "./shrines.ts";
@@ -23,7 +23,7 @@ const ROAD_LAYER = 2;
 const GLADE = 12;
 
 /** The island's grass and flowers, its grove of pines and boulders in one instance set, and its landmarks. */
-export function startScenery(world: World, map: HeightmapResult): void {
+export function startScenery(world: World): void {
   const island = islandTerrain(world);
   if (island === null) return;
   const grass = world.spawn({ name: "island/grass" });
@@ -62,10 +62,10 @@ export function startScenery(world: World, map: HeightmapResult): void {
 }
 
 /** The keeper's plot, the settlement's last (the village stands a house on each): its middle at its height and the middle of its front edge, on the road. */
-export function cottagePlot(_world: World, map: HeightmapResult): { middle: Vector3; front: Vector3 } | null {
-  const plot = map.settlement.plots[map.settlement.plots.length - 1];
+export function cottagePlot({ plots }: Settlement): { middle: Vector3; front: Vector3 } | null {
+  const plot = plots[plots.length - 1];
   if (plot === undefined) return null;
-  const [a, b, c, d] = plot.footprint;
+  const [a, b, c, d] = plot.corners;
   const middle = { x: (a!.x + b!.x + c!.x + d!.x) / 4, y: plot.height, z: (a!.y + b!.y + c!.y + d!.y) / 4 };
   return { middle, front: { x: (a!.x + b!.x) / 2, y: plot.height, z: (a!.y + b!.y) / 2 } };
 }
@@ -121,18 +121,18 @@ function placeGrove(world: World): Uint8Array {
   const samples = ISLAND_SIZE / GROVE_SPACING + 1;
   const half = (samples - 1) / 2;
   const island = islandTerrain(world);
-  const heights = new Float32Array(samples * samples);
+  if (!island) throw new Error("The grove needs the island terrain");
+  const grid = og.terrain.sampleGrid(world, {
+    first: { data: island.data, x: -ISLAND_SIZE / 2, z: -ISLAND_SIZE / 2 },
+    columns: samples, rows: samples, spacing: { x: GROVE_SPACING, y: GROVE_SPACING },
+  });
+  if (!grid.ok) throw new Error(grid.reason);
+  const { heights, slopes, layers, solid } = grid.value;
   // One field: 1 where the ground is wild (its grass or rock layer), 0 on the roads' and plots' paving.
   const wild = new Float32Array(samples * samples);
-  for (let r = 0; r < samples; r++) {
-    for (let c = 0; c < samples; c++) {
-      const x = (c - half) * GROVE_SPACING;
-      const z = (r - half) * GROVE_SPACING;
-      const at = island === null ? null : og.terrain.sample(world, { data: island.data, origin: { x: 0, y: 0, z: 0 }, x, z });
-      heights[r * samples + c] = at?.ok ? at.value.height : 0;
-      // Above the bench, flat samples can be the narrow lips of bare scarps.
-      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 26 && (at.value.height < 23 || at.value.layer === 0) ? 1 : 0;
-    }
+  for (let i = 0; i < heights.length; i++) {
+    // Above the bench, flat samples can be the narrow lips of bare scarps.
+    wild[i] = solid[i] && layers[i]! < ROAD_LAYER && slopes[i]! < 26 && (heights[i]! < 23 || layers[i] === 0) ? 1 : 0;
   }
   const clear: PlaceExclusion[] = [
     { kind: "polygon", points: [{ x: -8, y: -60 }, { x: 8, y: -60 }, { x: 8, y: -20 }, { x: -8, y: -20 }] },
@@ -142,8 +142,8 @@ function placeGrove(world: World): Uint8Array {
   ];
   // The grove's four-metre lattice misses narrow verges. Reserve the actual
   // swept road plus three metres on either side for overhanging branches.
-  const roads = island && og.terrain.roads(world, island.data);
-  if (roads?.ok) {
+  const roads = og.terrain.roads(world, island.data);
+  if (roads.ok) {
     for (const road of roads.value) {
       clear.push({ kind: "path", size: road.width + 6, points: road.stations.map(({ position }) => ({ x: position.x, y: position.z })) });
     }

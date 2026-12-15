@@ -1,11 +1,11 @@
-import { og, type HeightmapResult, type World } from "@origingame/engine";
+import { og, type World } from "@origingame/engine";
 import { CameraDirector, Shots, cameraFacts, startCameras } from "./cameras.ts";
 import { ExplorerTraversal, explorerFacts, startExplorer } from "./explorer.ts";
 import { FootstepFeedback, footstepFacts, startFootsteps } from "./footsteps.ts";
 import { Soundscape, soundscapeFacts, startSoundscape } from "./soundscape.ts";
 import { Chart, ChartToggle, chartFacts, startChart } from "./chart.ts";
 import { Grotto, GrottoWatch, grottoFacts, startGrotto } from "./grotto.ts";
-import { Island, generateIsland, islandFacts, startIsland } from "./island.ts";
+import { Island, islandFacts, startIsland, type Settlement } from "./island.ts";
 import { Grove, GroveGlades, sceneryFacts, startScenery } from "./scenery.ts";
 import { SeaWatch, Tides, seaFacts, startSea } from "./sea.ts";
 import { Journal, JournalKeeper, Keeping, journalFacts, startJournal } from "./journal.ts";
@@ -25,10 +25,7 @@ import { VistaCamera, Vistas, startVistas, vistaFacts } from "./vistas.ts";
 import { Skies, WeatherControl, startWeather, weatherCommands, weatherFacts } from "./weather.ts";
 
 // Each feature's start, in the order the island is built: what a later one stands on comes first.
-// Each is handed the island as og.procgen generates it.
-const starts: ReadonlyArray<(world: World, map: HeightmapResult) => void> = [
-  startLoading,
-  startIsland,
+const starts: ReadonlyArray<(world: World, settlement: Settlement) => void> = [
   startSea,
   startGrotto,
   startVillage,
@@ -94,8 +91,9 @@ export default og.game({
   commands: { ...screens.commands, ...weatherCommands, ...chestCommands, ...earthworksCommands, ...standCommands },
   commandHelp: standHelp,
   start(world) {
-    const map = generateIsland();
-    for (const start of starts) start(world, map);
+    startLoading(world);
+    const settlement = startIsland(world);
+    for (const start of starts) start(world, settlement);
   },
   ui: mountUi,
   facts: (world) => Object.assign({ tick: world.tick }, ...facts.map((f) => f(world))),

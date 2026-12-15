@@ -1,9 +1,7 @@
 import { file } from "@origingame/engine/author";
 import { carveGrotto } from "../../lib/carve.ts";
 
-// The grotto's rock as a model, for the navmesh to walk beside the island's
-// terrain. The game carves the same mesh at start to draw it as an
-// og.TerrainStamp and collide with it.
+// One island-space mesh for the navmesh, TerrainStamp and collider.
 const grotto = carveGrotto();
 
 export default file.model({ kind: "geometry", desc: { items: [

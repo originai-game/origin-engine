@@ -1,6 +1,14 @@
 {
   "files": [
     {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
       "path": "assets/fonts/latin/NotoSans-Latin.ttf",
       "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
       "size": 125928,
@@ -53,6 +61,13 @@
       "sha256": "2cf06c68f7c0a11ae104fd014de6675eaa8ed18273f5e6fde631e0aad6730c35",
       "size": 14060292,
       "visibility": "public"
+    },
+    {
+      "path": "assets/models/guide.glb",
+      "sha256": "3f36c7ffaa0663e4e9a6c234ac26c8cd32632a60097a78c2939b379319792ddd",
+      "size": 35411592,
+      "visibility": "public",
+      "source": "Origin MCP Meshy rig task_M4Dql9mKeAhmRiKAjuVw2nZhvqZj9ev9"
     },
     {
       "path": "assets/models/island-oak.glb",

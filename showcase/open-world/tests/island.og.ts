@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
+import { generateIsland } from "../lib/carve.ts";
 import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface GetDump<T> {
@@ -7,9 +8,6 @@ interface GetDump<T> {
 }
 
 interface IslandDump {
-  generatedSites: number;
-  generatedRoads: number;
-  generatedPlots: number;
   semanticSites: number;
   semanticRoads: number;
   semanticPlots: number;
@@ -56,16 +54,17 @@ describe("the island's settlement", () => {
     const village = run.json<GetDump<VillageDump>>("village.json").value;
     expect(run.quit).toBe(true);
     expect(run.hashes[0], "the island's settlement replays to the same world").toBe(run.hashes[1]);
-    expect(island.generatedSites, "the roads stage chose its three sites").toBe(3);
-    expect(roads.roads, "a road was laid for every generated road").toBe(island.generatedRoads);
+    const { sites, roads: generatedRoads, plots } = generateIsland().settlement;
+    expect(sites.length, "the roads stage chose its three sites").toBe(3);
+    expect(roads.roads, "a road was laid for every generated road").toBe(generatedRoads.length);
     expect(village.lamps, "the roads' scatter lines them with lit lamps").toBeGreaterThan(10);
     expect(village.houses, "the village builds on the settlement's plots").toBeGreaterThan(0);
-    expect(village.houses, "a house to a plot at most").toBeLessThanOrEqual(island.generatedPlots);
+    expect(village.houses, "a house to a plot at most").toBeLessThanOrEqual(plots.length);
     expect(roads.length, "the pilgrim's road is long").toBeGreaterThan(50);
     // The cooked terrain persists the same settlement for og.terrain's world queries.
-    expect(island.semanticSites, "og.terrain.sites lists the generated sites").toBe(island.generatedSites);
-    expect(island.semanticRoads, "og.terrain.roads lists the generated roads").toBe(island.generatedRoads);
-    expect(island.semanticPlots, "og.terrain.plots lists the generated plots").toBe(island.generatedPlots);
+    expect(island.semanticSites, "og.terrain.sites lists the generated sites").toBe(sites.length);
+    expect(island.semanticRoads, "og.terrain.roads lists the generated roads").toBe(generatedRoads.length);
+    expect(island.semanticPlots, "og.terrain.plots lists the generated plots").toBe(plots.length);
     run.frame("chart.png", () => {
       // The chart is open over the frame (its island image is the chart camera's target; no colour is counted).
       expect(run.png("chart.png").width, "the chart's frame is drawn").toBe(1280);

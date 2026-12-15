@@ -1,7 +1,7 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
 import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, TouchButton, TouchLayout, TouchPause, type MapMarker } from "@origingame/engine/ui/controls";
-import { ISLAND_SIZE } from "../lib/grotto.ts";
+import { ISLAND_SIZE } from "../lib/landmarks.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
 import { Grotto } from "./grotto.ts";

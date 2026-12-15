@@ -1,5 +1,5 @@
 import { math, og, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_CHAMBER, GROTTO_MOUTH, ISLAND_SIZE, SEA_LEVEL } from "../lib/grotto.ts";
+import { GROTTO_CHAMBER, GROTTO_MOUTH, ISLAND_SIZE, SEA_LEVEL } from "../lib/landmarks.ts";
 import { barrowAt } from "./earthworks.ts";
 import { Explorer, explorerStart } from "./explorer.ts";
 import { SURFACES } from "./footsteps.ts";

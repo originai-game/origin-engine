@@ -1,10 +1,6 @@
 import type { TerrainDesc, TerrainEditOp, TerrainVolume, TerrainVolumeDesc } from "@origingame/engine";
+import { GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH, ISLAND_SAMPLES, ISLAND_SIZE, SEA_LEVEL } from "./landmarks.ts";
 import * as ustica from "./ustica.ts";
-
-export const ISLAND_SIZE = 320;
-// One metre per sample resolves the filter's smallest 5 m branches.
-export const ISLAND_SAMPLES = (ustica.columns - 1) * 2 + 1;
-export const SEA_LEVEL = 2;
 
 /** The deepest the seabed lies under the sea, and how fast it falls away from the shore (metres a sample). */
 const SEABED_DEPTH = 14;
@@ -17,6 +13,7 @@ const SEABED_FALL = 1.4;
  */
 export function islandHeights(): Float32Array {
   const n = ustica.columns;
+  if ((n - 1) * 2 + 1 !== ISLAND_SAMPLES) throw new Error("Expected a two-metre elevation grid");
   const out = new Float32Array(n * n);
   // Samples from the nearest land, breadth first from every shore at once.
   const far = new Int32Array(n * n).fill(-1);
@@ -56,7 +53,7 @@ export function islandHeights(): Float32Array {
   return fine;
 }
 
-/** The stages laid over islandHeights(): the cook and the game run the same description (og.procgen.heightmap with those heights). */
+/** The stages the cook lays over islandHeights(). */
 export const ISLAND_DESC: TerrainDesc = {
   size: { x: ISLAND_SIZE, y: ISLAND_SIZE },
   columns: ISLAND_SAMPLES,
@@ -119,11 +116,6 @@ export const ISLAND_DESC: TerrainDesc = {
 };
 
 /** The sea-grotto: a tunnel from the southern headland's shore into a chamber under the downs, a blowhole down into it and a sea arch in the surf west of it. */
-export const GROTTO_MOUTH = { x: -32, z: 128 };
-/** The chamber, at its floor. */
-export const GROTTO_CHAMBER = { x: -36, y: 2, z: 104 };
-export const GROTTO_BLOWHOLE = { x: -38, z: 106 };
-
 export const GROTTO_VOLUMES: TerrainVolume[] = [
   {
     kind: "tunnel",
@@ -175,10 +167,7 @@ export const GROTTO_NAV_BOUNDS = {
   max: [Math.max(GROTTO_MOUTH.x, GROTTO_CHAMBER.x) + 14, 30, GROTTO_MOUTH.z + 16] as [number, number, number],
 };
 
-/** The arch's middle, for the views. */
-export const GROTTO_ARCH = { x: -50, z: 126 };
-
-/** What og.procgen.terrainVolume carves into the island's heights: the cook and the game carve the same. */
+/** The rock model and island hole mask use the same carving. */
 export function grottoCarving(heights: Float32Array): TerrainVolumeDesc {
   return { size: { x: ISLAND_SIZE, y: ISLAND_SIZE }, columns: ISLAND_SAMPLES, rows: ISLAND_SAMPLES, heights, volumes: GROTTO_VOLUMES, subdivide: 2, step: 0.75 };
 }

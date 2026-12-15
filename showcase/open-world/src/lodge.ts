@@ -1,5 +1,5 @@
-import { bool, defineResource, f32, defineSystem, Entity, math, NAV_ARRIVED, Navigation, og, u32, type HeightmapResult, type Vector3, type World } from "@origingame/engine";
-import { groundAt } from "./island.ts";
+import { bool, defineResource, f32, defineSystem, Entity, math, NAV_ARRIVED, Navigation, og, u32, type Vector3, type World } from "@origingame/engine";
+import { groundAt, type Settlement } from "./island.ts";
 import { traveller } from "./traveller.ts";
 import { Skies } from "./weather.ts";
 import { LAMP_INTENSITY } from "../lib/lamp.ts";
@@ -63,14 +63,14 @@ export const Lodge = defineResource("Lodge", {
 });
 
 /** The lodge's front door: of each house's door nearest the middle of its plot's front edge, the one standing lowest over the ground before it. */
-function frontDoor(world: World, map: HeightmapResult): { door: Entity; at: Vector3; out: Vector3 } | null {
+function frontDoor(world: World, { plots }: Settlement): { door: Entity; at: Vector3; out: Vector3 } | null {
   const doors = og.play.entitiesWith(world, "og.Door");
   let lodge: { door: Entity; at: Vector3; out: Vector3; drop: number } | null = null;
-  for (const [n, plot] of map.settlement.plots.entries()) {
+  for (const [n, plot] of plots.entries()) {
     const house = world.find(`plot-${n}`);
     const middle = house === null ? null : world.get(house, og.Transform);
     if (house === null || !middle?.ok) continue;
-    const [a, b, c, d] = plot.footprint;
+    const [a, b, c, d] = plot.corners;
     const front = { x: (a!.x + b!.x) / 2, z: (a!.y + b!.y) / 2 };
     // Out of the house: from the plot's middle to its front edge, the road's side.
     const mx = (a!.x + b!.x + c!.x + d!.x) / 4;
@@ -133,9 +133,9 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 
-export function startLodge(world: World, map: HeightmapResult): void {
+export function startLodge(world: World, settlement: Settlement): void {
   const lodge = world.resource(Lodge);
-  const front = frontDoor(world, map);
+  const front = frontDoor(world, settlement);
   if (!lodge.ok || front === null) return;
   const l = lodge.value;
   // The village's doors link the lodge's navmesh: each og.Door's link is on it.

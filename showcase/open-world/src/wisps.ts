@@ -1,14 +1,6 @@
-import { defineResource, defineSystem, math, NAV_ARRIVED, Navigation, og, u32, type HeightmapResult, type World } from "@origingame/engine";
-import { ISLAND_SAMPLES } from "../lib/grotto.ts";
+import { defineResource, defineSystem, math, NAV_ARRIVED, Navigation, og, u32, type World } from "@origingame/engine";
 import { LAMP_INTENSITY } from "../lib/lamp.ts";
-import { ISLAND_SPACING } from "./island.ts";
 
-/** The meadow the wisps roam: a square of the island's samples about the hearth shrine, in sample columns and rows. */
-const MEADOW = {
-  column: (ISLAND_SAMPLES - 1) / 2 - 36 / ISLAND_SPACING,
-  row: (ISLAND_SAMPLES - 1) / 2 - 40 / ISLAND_SPACING,
-  size: 72 / ISLAND_SPACING,
-} as const;
 const WISPS = 3;
 /** Metres a wisp hovers over the ground it walks. */
 const HOVER = 1.1;
@@ -16,30 +8,8 @@ const HOVER = 1.1;
 /** The meadow's navmesh, and how often the wisps have reached where they drifted to. */
 export const Meadow = defineResource("Meadow", { nav: Navigation(), polygons: u32(0), arrivals: u32(0) });
 
-/** The meadow's ground as triangles of the generated island, baked into a navmesh by og.nav.bakeTriangles, and wisps that drift over it. */
-export function startMeadow(world: World, map: HeightmapResult): void {
-  const n = MEADOW.size + 1;
-  const half = (ISLAND_SAMPLES - 1) / 2;
-  const positions = new Float32Array(n * n * 3);
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      const col = MEADOW.column + c;
-      const row = MEADOW.row + r;
-      const i = (r * n + c) * 3;
-      positions[i] = (col - half) * ISLAND_SPACING;
-      positions[i + 1] = map.heights[row * ISLAND_SAMPLES + col]!;
-      positions[i + 2] = (row - half) * ISLAND_SPACING;
-    }
-  }
-  const indices = new Uint32Array(MEADOW.size * MEADOW.size * 6);
-  for (let r = 0, k = 0; r < MEADOW.size; r++) {
-    for (let c = 0; c < MEADOW.size; c++) {
-      const a = r * n + c;
-      indices.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], k);
-      k += 6;
-    }
-  }
-  const baked = og.nav.bakeTriangles(world, { positions, indices, cellSize: 0.5, cellHeight: 0.2, agentRadius: 0.4, agentHeight: 1.2, maxSlope: 35, tileSize: 32 });
+export function startMeadow(world: World): void {
+  const baked = og.nav.load(world, "base/nav/meadow");
   if (!baked.ok) throw new Error(baked.reason);
   const meadow = world.resource(Meadow);
   if (meadow.ok) Object.assign(meadow.value, { nav: baked.value.mesh, polygons: baked.value.polygons });

@@ -1,5 +1,5 @@
 import { bool, defineResource, defineSystem, Entity, og, Texture, u32, type World } from "@origingame/engine";
-import { ISLAND_SIZE } from "../lib/grotto.ts";
+import { ISLAND_SIZE } from "../lib/landmarks.ts";
 
 /** Ticks between two redraws of the chart while it is open, and while only the minimap shows it. */
 const CHART_EVERY = 20;

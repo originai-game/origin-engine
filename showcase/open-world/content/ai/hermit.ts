@@ -1,5 +1,5 @@
 import { file } from "@origingame/engine/author";
-import { GROTTO_CHAMBER } from "../../lib/grotto.ts";
+import { GROTTO_CHAMBER } from "../../lib/landmarks.ts";
 
 // The grotto's hermit: he walks to his hearth in the chamber; seeing the
 // explorer, he comes to greet it and stays by it while he sees it; losing

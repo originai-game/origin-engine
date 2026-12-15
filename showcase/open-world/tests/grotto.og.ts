@@ -25,7 +25,7 @@ test("the grotto is cut, the stone lands on its floor and the hermit walks the c
     budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
-      "0.2:expect:state:grottoCut>0",
+      "0.2:expect:state:blowholeOpen==1",
       "0.2:expect:state:pathComplete==1",
       "0.2:expect:state:pathBelow>0",
       // The chamber's floor is at 2 m: the stone rests within a metre of it.

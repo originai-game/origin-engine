@@ -1,5 +1,5 @@
 import { defineResource, defineSystem, f32, og, u32, type World } from "@origingame/engine";
-import { ISLAND_SIZE, SEA_LEVEL } from "../lib/grotto.ts";
+import { ISLAND_SIZE, SEA_LEVEL } from "../lib/landmarks.ts";
 import { groundAt, Island } from "./island.ts";
 
 /** Driftwood floating off the beaches. */
@@ -47,13 +47,22 @@ export function startSea(world: World): void {
 /** Counts what splashes into the sea and reads how deep the explorer stands in it. */
 export const SeaWatch = defineSystem(
   "SeaWatch",
-  { reads: [og.Splash, og.Transform, og.Buoyancy, og.Water, og.Sea, og.TerrainWater, og.Wind, og.Weather], writes: [Tides] },
+  { reads: [og.Splash, og.Buoyancy, og.Water, og.Sea, og.TerrainWater, og.Wind, og.Weather], writes: [Tides, og.Transform, og.Vfx] },
   (_q, _time, world) => {
     const tides = world.resource(Tides);
     if (!tides.ok) return;
+    const explorer = world.find("explorer");
     for (const splash of world.events(og.Splash)) {
       tides.value.splashes += 1;
       og.assert.reachable("something splashes into the sea", { speed: splash.speed });
+      if (splash.entity !== explorer || splash.speed > -2) continue;
+      const spray = og.load.vfx(world, "base/fx/plunge");
+      if (!spray.ok) throw new Error(spray.reason);
+      const burst = og.vfx.spawn(world, {
+        asset: spray.value, source: explorer, position: splash.point, scale: Math.min(1.4, -splash.speed / 8),
+      });
+      if (!burst.ok) throw new Error(burst.reason);
+      og.assert.reachable("the explorer throws spray on entry", { speed: splash.speed });
     }
     const sea = world.find("sea");
     for (let i = 0; sea !== null && i < tides.value.driftwood; i++) {
@@ -63,7 +72,6 @@ export const SeaWatch = defineSystem(
       // Driftwood floats: the waves may cast it up the beach, but it never sinks under the surface over it.
       if (at?.ok && surface?.ok) og.assert.always(at.value.position.y > surface.value - 1, "driftwood stays afloat", { y: at.value.position.y, surface: surface.value });
     }
-    const explorer = world.find("explorer");
     const at = explorer === null ? null : world.get(explorer, og.Transform);
     const water = at?.ok ? og.physics.water(world, { x: at.value.position.x, y: at.value.position.y + 0.9, z: at.value.position.z }) : null;
     tides.value.explorerDepth = water?.ok && water.value ? water.value.depth : 0;

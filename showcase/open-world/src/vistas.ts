@@ -1,7 +1,7 @@
-import { defineResource, defineSystem, Entity, f32, i32, og, type HeightmapResult, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_ARCH, GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/grotto.ts";
+import { defineResource, defineSystem, Entity, f32, i32, og, type Vector3, type World } from "@origingame/engine";
+import { GROTTO_ARCH, GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/landmarks.ts";
 import { barrowAt, Earthworks } from "./earthworks.ts";
-import { groundAt, Island } from "./island.ts";
+import { groundAt, Island, type Settlement } from "./island.ts";
 import { Lodge } from "./lodge.ts";
 
 /** A named viewpoint: its eye and what it looks at; with `ground`, each y is metres above the ground there. */
@@ -59,7 +59,7 @@ function defineVistaInputs(world: World): void {
   og.input.defineAction(world, { name: "vista", label: "Vista", actionMap: "gameplay", bindings: [{ control: "KeyV" }] });
 }
 
-export function startVistas(world: World, map: HeightmapResult): void {
+export function startVistas(world: World, { roads }: Settlement): void {
   defineVistaInputs(world);
   const cam = world.spawn({ name: "cam/vista" });
   if (!cam.ok) return;
@@ -67,10 +67,10 @@ export function startVistas(world: World, map: HeightmapResult): void {
   const vistas = world.resource(Vistas);
   if (!vistas.ok) return;
   vistas.value.vcam = cam.value;
-  const stations = map.settlement.roads[0]?.stations ?? [];
+  const stations = roads[0]?.stations ?? [];
   const i = Math.floor(stations.length / 3);
-  const a = stations[i];
-  const b = stations[Math.min(stations.length - 1, i + 4)];
+  const a = stations[i]?.position;
+  const b = stations[Math.min(stations.length - 1, i + 4)]?.position;
   if (a === undefined || b === undefined) return;
   const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   Object.assign(vistas.value, { roadX: a.x, roadZ: a.z, alongX: (b.x - a.x) / len, alongZ: (b.z - a.z) / len });

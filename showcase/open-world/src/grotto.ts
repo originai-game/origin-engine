@@ -1,5 +1,5 @@
-import { bool, defineResource, defineSystem, f32, math, og, u32, type HeightmapResult, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH, grottoCarving } from "../lib/grotto.ts";
+import { bool, defineResource, defineSystem, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
+import { GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/landmarks.ts";
 import { groundAt, islandTerrain } from "./island.ts";
 import { LAMP_INTENSITY } from "../lib/lamp.ts";
 import { traveller } from "./traveller.ts";
@@ -13,12 +13,12 @@ const HOME = 1;
 const SHORE = { x: GROTTO_MOUTH.x, z: GROTTO_MOUTH.z + 5 };
 
 /**
- * The sea-grotto: the cells it cut, whether the explorer has stood in its chamber, the stone fallen down its blowhole,
+ * The sea-grotto: whether the explorer has stood in its chamber, the stone fallen down its blowhole,
  * and the hermit walking in from the shore on the cooked navmesh (its path, how much of it runs under the rock).
  */
 export const Grotto = defineResource("Grotto", {
   discovered: bool(false),
-  cut: u32(0),
+  blowholeOpen: bool(false),
   pathComplete: bool(false),
   pathBelow: u32(0),
   stoneY: f32(99),
@@ -30,21 +30,23 @@ export const Grotto = defineResource("Grotto", {
   greetings: u32(0),
 });
 
-/** The grotto, blowhole and arch carved by og.procgen.terrainVolume (the cooked island has their cells cut out) and drawn with the terrain. */
-export function startGrotto(world: World, map: HeightmapResult): void {
+/** Draw and collide with the same rock the navmesh was baked against. */
+export function startGrotto(world: World): void {
   const island = islandTerrain(world);
   const state = world.resource(Grotto);
   if (island === null || !state.ok) return;
-  const carved = og.procgen.terrainVolume(grottoCarving(map.heights));
-  if (!carved.ok) throw new Error(carved.reason);
-  const grotto = carved.value;
-  state.value.cut = grotto.cut;
-  const mesh = og.render.bufferGeometry(world, { positions: grotto.positions, normals: grotto.normals, indices: grotto.indices, physics: true });
-  if (!mesh.ok) throw new Error(mesh.reason);
+  const model = og.load.gltf(world, "base/models/grotto");
+  if (!model.ok) throw new Error(model.reason);
+  const info = og.load.gltfInfo(world, model.value);
+  if (!info.ok) throw new Error(info.reason);
+  const geometry = info.value.parts[0]!.geometry;
+  const shaft = og.terrain.sample(world, { data: island.data, origin: { x: 0, y: 0, z: 0 }, ...GROTTO_BLOWHOLE });
+  if (!shaft.ok) throw new Error(shaft.reason);
+  state.value.blowholeOpen = shaft.value.hole;
   const cave = world.spawn({ name: "coastal-grotto" });
   if (!cave.ok) return;
-  world.insert(cave.value, og.TerrainStamp, { data: island.data, geometry: mesh.value, blend: 1.5 });
-  world.insert(cave.value, og.Collider, { shape: "trimesh", mesh: mesh.value, layers: 1 });
+  world.insert(cave.value, og.TerrainStamp, { data: island.data, geometry, blend: 1.5 });
+  world.insert(cave.value, og.Collider, { shape: "trimesh", mesh: geometry, layers: 1 });
   const lamp = world.spawn({ name: "grotto-lamp", position: { x: GROTTO_CHAMBER.x, y: GROTTO_CHAMBER.y + 1.8, z: GROTTO_CHAMBER.z } });
   if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 0.35, g: 0.85, b: 0.95 }, intensity: LAMP_INTENSITY * 6, distance: 18 });
 
@@ -157,7 +159,7 @@ export function grottoFacts(world: World) {
   const g = grotto.ok ? grotto.value : null;
   return {
     grottoDiscovered: g?.discovered ? 1 : 0,
-    grottoCut: g?.cut ?? 0,
+    blowholeOpen: g?.blowholeOpen ? 1 : 0,
     pathComplete: g?.pathComplete ? 1 : 0,
     pathBelow: g?.pathBelow ?? 0,
     stoneY: g === null ? 99 : Math.round(g.stoneY * 100) / 100,

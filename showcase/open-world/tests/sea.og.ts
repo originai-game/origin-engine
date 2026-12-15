@@ -34,7 +34,7 @@ describe("the sea", () => {
     const run = await runPlaytest({
       runs: 2,
       invariants: ["entity:explorer:og.Transform.position.y>-6", "state:driftwood>=1"],
-      require: ["something splashes into the sea", "the explorer swims"],
+      require: ["the explorer throws spray on entry", "the explorer swims"],
       budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
@@ -42,13 +42,19 @@ describe("the sea", () => {
         "0.3:teleport:explorer:0,6,150",
         "1.6:expect:state:swimming==1",
         "1.6:get:explorer.og.Transform.position:floating.json",
+        "1.6:expect:entity:explorer/body:og.Transform.position.y>0.5",
+        "1.6:expect:entity:explorer/LeftFoot:og.FootLock.weight==0",
         "1.7:key_down:KeyW",
         "2.5:expect:state:swimming==1",
+        "2.5:expect:entity:explorer/body:og.Transform.position.y>0.5",
         "2.7:key_up:KeyW",
         "2.8:get:explorer.og.Transform.position:swum.json",
         "2.8:screenshot:swim.png",
         "2.8:dump_drawn:swim-drawn.json",
-        "2.9:quit",
+        "2.9:teleport:explorer:108,3,-2",
+        "3.6:expect:state:swimming==0",
+        "3.6:expect:entity:explorer/body:og.Transform.position.y==0",
+        "3.7:quit",
       ].join(";"),
     });
 
@@ -59,8 +65,9 @@ describe("the sea", () => {
     expect(Math.abs(floating[1] - 2), "the explorer floats near the surface (y 2)").toBeLessThan(2.5);
     expect(Math.hypot(swum[0] - floating[0], swum[2] - floating[2]), "a second of W swims somewhere").toBeGreaterThan(1);
     run.frame("swim.png", () => {
-      // Out at sea: the sea is drawn in the swimmer's frame.
-      expect(reasonOf(run.json<DrawnDump>("swim-drawn.json"), "sea"), "the sea is drawn round the swimmer").toBe("drawn");
+      const frame = run.json<DrawnDump>("swim-drawn.json");
+      expect(reasonOf(frame, "sea"), "the sea is drawn round the swimmer").toBe("drawn");
+      expect(reasonOf(frame, "explorer/body"), "the swimmer is drawn").toBe("drawn");
     });
   });
 });

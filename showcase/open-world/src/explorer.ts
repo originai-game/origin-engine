@@ -1,5 +1,5 @@
 import { bool, defineComponent, defineSystem, Entity, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
-import { SEA_LEVEL } from "../lib/grotto.ts";
+import { SEA_LEVEL } from "../lib/landmarks.ts";
 import { groundAt } from "./island.ts";
 import { traveller } from "./traveller.ts";
 
@@ -27,6 +27,8 @@ export const Explorer = defineComponent("Explorer", {
   sprinting: bool(false),
   gliding: bool(false),
   swimming: bool(false),
+  swimBlend: f32(0),
+  dryTargetY: f32(0),
   heading: f32(0),
   airTicks: u32(0),
   body: Entity(),
@@ -66,12 +68,12 @@ export function startExplorer(world: World): void {
   if (!spawned.ok) throw new Error(spawned.reason);
   const explorer = spawned.value;
 
-  const body = traveller(world, explorer, "explorer/body");
+  const body = traveller(world, explorer, "explorer/body", 1, "guide");
   function lockFoot(bone: string): Entity {
     const foot = world.spawn({ name: `explorer/${bone}`, parent: body });
     if (!foot.ok) throw new Error(foot.reason);
     const lock = world.insert(foot.value, og.FootLock, {
-      skeleton: body, bone, groundReach: 0.3, ankleHeight: 0.09, pelvisDrop: 0.1, release: 0.06, maxDistance: 0.28,
+      skeleton: body, bone, groundReach: 0.3, pelvisDrop: 0.1, release: 0.06, maxDistance: 0.28,
     });
     if (!lock.ok) throw new Error(lock.reason);
     return foot.value;
@@ -134,9 +136,10 @@ export const ExplorerTraversal = defineSystem(
     queries: {
       explorers: {
         all: [Explorer, og.Transform, og.CharacterController, og.OrbitCamera, og.Buoyancy],
-        write: [Explorer, og.Transform, og.CharacterController],
+        write: [Explorer, og.Transform, og.CharacterController, og.OrbitCamera],
       },
     },
+    reads: [og.Water, og.Sea, og.TerrainWater, og.Wind, og.Weather],
     access: { write: [og.Transform, og.AnimationGraph, og.FootLock], resourcesWrite: [og.PointerLock] },
     state: "session",
     value: "playing",
@@ -212,13 +215,29 @@ export const ExplorerTraversal = defineSystem(
         });
         const at = world.get(entity, og.Transform);
         if (at.ok) world.set(entity, og.Transform, { quaternion: og.anim.turn(at.value.quaternion, ex.heading, dt, 18) });
-        const weight = cc.grounded && !ex.swimming ? 1 : 0;
+        // UAL swim poses use the waterline as their origin; the controller
+        // stays at the capsule base. Frame the swimmer, not the sinking capsule.
+        if (at.ok && (ex.swimming || ex.swimBlend > 0)) {
+          const target = orbitRes.value.target;
+          if (ex.swimBlend === 0) ex.dryTargetY = target.y;
+          ex.swimBlend = ex.swimming ? Math.min(1, ex.swimBlend + dt / 0.24) : Math.max(0, ex.swimBlend - dt / 0.16);
+          const water = og.physics.water(world, at.value.position);
+          if (!water.ok) throw new Error(water.reason);
+          const height = water.value?.depth ?? 0;
+          world.set(ex.body, og.Transform, { position: { x: 0, y: height * ex.swimBlend, z: 0 } });
+          const y = ex.dryTargetY * (1 - ex.swimBlend) + height * ex.swimBlend;
+          world.set(entity, og.OrbitCamera, { target: { ...target, y } });
+        }
+        const launching = cc.grounded && jumpPressed;
+        const airborne = launching || ex.airTicks > 2 || (!cc.grounded && cc.velocity.y > 0);
+        const weight = cc.grounded && !launching && !ex.swimming ? 1 : 0;
         world.set(ex.leftFoot, og.FootLock, { weight });
         world.set(ex.rightFoot, og.FootLock, { weight });
         const graph = world.get(ex.body, og.AnimationGraph);
         if (graph.ok) og.anim.setParams(world, ex.body, {
-          speed: og.anim.gaitSpeed(graph.value.params[0] ?? 0, cc.velocity, dt, 70, 1),
-          mode: ex.swimming ? 2 : ex.airTicks > 2 ? 1 : 0,
+          speed: og.anim.gaitSpeed(graph.value.params[0] ?? 0, cc.velocity, dt, ex.swimming ? 12 : 140, 1),
+          mode: ex.swimming ? 2 : airborne ? 1 : 0,
+          vertical: launching ? cc.jumpSpeed : cc.velocity.y,
         });
         // How high the glider rides over the ground, by a ray cast straight down onto the island's solid layer.
         const below = at.ok ? og.physics.castRay(world, { origin: at.value.position, direction: { x: 0, y: -1, z: 0 }, maxDistance: 200, filter: { mask: 1 } }) : null;

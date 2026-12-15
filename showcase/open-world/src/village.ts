@@ -56,7 +56,7 @@ export function startVillage(world: World): void {
   village.value.houses = houses.length;
   // Every plot the settlement laid stands a house (the cook warns, naming it, of one that cannot), each with a door.
   const isle = world.resource(Island);
-  village.value.barePlots = isle.ok ? Math.max(0, isle.value.generatedPlots - houses.length) : 0;
+  village.value.barePlots = isle.ok ? Math.max(0, isle.value.semanticPlots - houses.length) : 0;
   village.value.doorless = houses.filter((h) => !world.children(h).some((c) => world.get(c, og.Door).ok)).length;
   const doors = og.play.entitiesWith(world, "og.Door");
   village.value.doors = doors.ok ? doors.value.length : 0;

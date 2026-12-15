@@ -1,15 +1,12 @@
-import { defineResource, Entity, og, str, u32, type HeightmapResult, type TerrainData, type World } from "@origingame/engine";
-import { ISLAND_DESC, ISLAND_SAMPLES, ISLAND_SIZE, SEA_LEVEL, islandHeights } from "../lib/grotto.ts";
+import { defineResource, Entity, og, str, u32, type TerrainData, type World, type WorldRoadInfo, type WorldPlotInfo } from "@origingame/engine";
+import { ISLAND_SAMPLES, ISLAND_SIZE, SEA_LEVEL } from "../lib/landmarks.ts";
 
 /** Metres between two of the island's height samples. */
 export const ISLAND_SPACING = ISLAND_SIZE / (ISLAND_SAMPLES - 1);
 
-/** The island's terrain entity, what its generator laid and what its persisted world semantics name. */
+/** The terrain entity and its cooked settlement. */
 export const Island = defineResource("Island", {
   terrain: Entity(),
-  generatedSites: u32(0),
-  generatedRoads: u32(0),
-  generatedPlots: u32(0),
   semanticSites: u32(0),
   semanticRoads: u32(0),
   semanticPlots: u32(0),
@@ -17,12 +14,7 @@ export const Island = defineResource("Island", {
   biome: str(32, ""),
 });
 
-/** The island as og.procgen.heightmap lays its stages over its real elevation, as its terrain is cooked: heights and settlement. Every feature's start is handed it. */
-export function generateIsland(): HeightmapResult {
-  const map = og.procgen.heightmap(ISLAND_DESC, islandHeights());
-  if (!map.ok) throw new Error(map.reason);
-  return map.value;
-}
+export type Settlement = { roads: readonly WorldRoadInfo[]; plots: readonly WorldPlotInfo[] };
 
 /** The terrain the island stands on, read from its entity so a restore brings it back. */
 export function islandTerrain(world: World): { entity: Entity; data: TerrainData } | null {
@@ -42,7 +34,7 @@ export function groundAt(world: World, x: number, z: number): number {
   return hit.ok ? hit.value.height : SEA_LEVEL;
 }
 
-export function startIsland(world: World, map: HeightmapResult): void {
+export function startIsland(world: World): Settlement {
   const info = og.terrain.load(world, "base/terrain/island");
   if (!info.ok) throw new Error(info.reason);
   const data = info.value.data;
@@ -60,32 +52,28 @@ export function startIsland(world: World, map: HeightmapResult): void {
   if (neighbour.ok) world.insert(neighbour.value, og.Terrain, { data: volcano.value.data });
 
   const island = world.resource(Island);
-  if (!island.ok) return;
-  const settlement = map.settlement;
+  if (!island.ok) throw new Error(island.reason);
   island.value.terrain = entity.value;
-  island.value.generatedSites = settlement.sites.length;
-  island.value.generatedRoads = settlement.roads.length;
-  island.value.generatedPlots = settlement.plots.length;
-  // What the cooked terrain persisted of the same settlement, for og.terrain's world queries.
   const sites = og.terrain.sites(world, data);
   const roads = og.terrain.roads(world, data);
   const plots = og.terrain.plots(world, data);
+  if (!sites.ok) throw new Error(sites.reason);
+  if (!roads.ok) throw new Error(roads.reason);
+  if (!plots.ok) throw new Error(plots.reason);
   const nearest = og.terrain.nearestSite(world, data, 0, 0);
   const biome = og.terrain.biomeAt(world, data, 0, 0);
-  island.value.semanticSites = sites.ok ? sites.value.length : 0;
-  island.value.semanticRoads = roads.ok ? roads.value.length : 0;
-  island.value.semanticPlots = plots.ok ? plots.value.length : 0;
+  island.value.semanticSites = sites.value.length;
+  island.value.semanticRoads = roads.value.length;
+  island.value.semanticPlots = plots.value.length;
   island.value.nearestSite = nearest.ok && nearest.value ? nearest.value.name : "";
   island.value.biome = biome.ok && biome.value ? biome.value.name : "";
+  return { roads: roads.value, plots: plots.value };
 }
 
 export function islandFacts(world: World) {
   const island = world.resource(Island);
   const v = island.ok ? island.value : null;
   return {
-    generatedSites: v?.generatedSites ?? 0,
-    generatedRoads: v?.generatedRoads ?? 0,
-    generatedPlots: v?.generatedPlots ?? 0,
     semanticSites: v?.semanticSites ?? 0,
     semanticRoads: v?.semanticRoads ?? 0,
     semanticPlots: v?.semanticPlots ?? 0,
