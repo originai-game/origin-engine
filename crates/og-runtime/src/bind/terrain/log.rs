@@ -298,81 +298,88 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
 
 /// After a restore: every terrain back as cooked, then the restored edits.
 pub(crate) fn replay_if_restored(eng: &Engine) -> Result<(), String> {
-    let edits = {
+    {
         let shared = log_of(eng);
         let mut log = shared.lock().expect("the edit log");
         if !log.replay {
             return Ok(());
         }
         log.replay = false;
-        log.edits.clone()
-    };
-    let count = eng.render.borrow().terrain.loaded.len();
-    let mut replayed = std::collections::BTreeMap::new();
-    for i in 0..count {
-        let (render, cooked_reset, collision, field) = {
-            let mut rs = eng.render.borrow_mut();
-            let Some(t) = rs.terrain.loaded.get_mut(i) else {
-                continue;
-            };
-            if !t.edited {
-                continue;
+    }
+    replay(eng, None, None)
+}
+
+/// Removing a stamp only invalidates its own terrain. On restore, include
+/// terrains whose edits disappeared from the log. Publish no intermediate
+/// fields: sharing their arrays would force a copy on every following brush.
+pub(super) fn replay(
+    eng: &Engine,
+    only: Option<usize>,
+    region: Option<(Vec2, Vec2)>,
+) -> Result<(), String> {
+    let mut fields = Vec::new();
+    {
+        let shared = log_of(eng);
+        let log = shared.lock().expect("the edit log");
+        let mut rs = eng.render.borrow_mut();
+        let mut work = BTreeMap::<usize, Vec<&TerrainEditOp>>::new();
+        for (i, t) in rs.terrain.loaded.iter() {
+            if t.edited && only.is_none_or(|k| k == i) {
+                work.entry(i).or_default();
             }
-            t.edited = false;
-            t.generation = next_generation();
-            t.tiles.borrow_mut().clear();
-            t.dirty_tiles.clear();
-            let cooked_reset = if let Some(cooked) = &t.cooked {
-                t.field = if t.collision {
-                    Some(cooked.field().map_err(|e| e.to_string())?)
-                } else {
-                    None
-                };
-                Some((cooked.layout, cooked.range))
-            } else {
-                t.field = t.initial.clone();
-                None
+        }
+        for (id, op) in &log.edits {
+            let Some(&i) = rs.terrain.by_id.get(id) else {
+                continue;
             };
-            (t.render, cooked_reset, t.collision, t.field.clone())
-        };
-        {
-            let mut rs = eng.render.borrow_mut();
-            match cooked_reset {
-                Some((layout, range)) => {
-                    rs.scene.set_terrain_stream(render, layout, range);
-                    rs.terrain.streamer.forget(i);
-                }
-                None => {
-                    if let Some(ref f) = field {
-                        rs.scene.set_terrain(render, f.clone());
+            if only.is_none_or(|k| k == i)
+                && !matches!(op, TerrainEditOp::Stamp { patch: None, .. })
+            {
+                work.entry(i).or_default().push(op);
+            }
+        }
+        for (i, ops) in work {
+            let t = &mut rs.terrain.loaded[i];
+            if t.edited {
+                t.field = match &t.cooked {
+                    Some(cooked) if t.collision => {
+                        Some(cooked.height_field().map_err(|e| e.to_string())?)
                     }
+                    Some(_) => None,
+                    None => t.initial.clone(),
+                };
+                t.edited = false;
+                t.dirty_tiles.clear();
+            }
+            for op in ops {
+                apply_op(t, op)?;
+            }
+            t.generation = next_generation();
+            let render = t.render;
+            if t.collision {
+                fields.push((i, t.field.clone().expect("collision field")));
+            }
+            if !t.edited
+                && let Some(cooked) = &t.cooked
+            {
+                let (layout, range) = (cooked.layout, cooked.range);
+                rs.scene.set_terrain_stream(render, layout, range);
+            } else {
+                let field = t.field.clone().expect("resident field");
+                if let Some((lo, hi)) = region {
+                    rs.scene.edit_terrain(render, field, lo, hi);
+                } else {
+                    rs.scene.set_terrain(render, field);
                 }
             }
-        }
-        if collision {
-            replayed.insert(i, field);
+            rs.terrain.streamer.forget(i);
         }
     }
-    for (id, op) in edits {
-        let Some(&i) = eng.render.borrow().terrain.by_id.get(&id) else {
-            continue;
-        };
-        // A stamp taken back changes nothing.
-        if matches!(op, TerrainEditOp::Stamp { patch: None, .. }) {
-            continue;
-        }
-        edit_loaded(eng, i, &op, false)?;
-        if eng.render.borrow().terrain.loaded[i].collision {
-            replayed.insert(i, eng.render.borrow().terrain.loaded[i].field.clone());
-        }
-    }
-    // Physics gets each field's heights once, as the edits left them: the
-    // snapshot's heights (a restore within the run that edited them) change
-    // nothing, so the restored colliders keep their contacts and handles
-    // and the world goes on as the uninterrupted run does.
-    for (i, field) in replayed {
-        if let Some(f) = field {
-            set_heightfield(eng, GEOMETRY_BASE + i as u64, &f)?;
+    for (i, field) in fields {
+        if let Some((lo, hi)) = region {
+            edit_heightfield(eng, GEOMETRY_BASE + i as u64, &field, lo, hi)?;
+        } else {
+            set_heightfield(eng, GEOMETRY_BASE + i as u64, &field)?;
         }
     }
     Ok(())

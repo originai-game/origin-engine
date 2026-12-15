@@ -42,6 +42,12 @@ type Key = (usize, [u32; 16]);
 #[derive(Default)]
 pub(crate) struct Placed(RefCell<Vec<(Key, Arc<TerrainWaters>)>>);
 
+impl Placed {
+    pub(super) fn remove(&mut self, index: usize) {
+        self.0.get_mut().retain(|((i, _), _)| *i != index);
+    }
+}
+
 /// How many placements are kept (a world rarely draws more than a few
 /// terrains' water).
 const KEEP: usize = 8;
@@ -152,41 +158,38 @@ pub(crate) fn waters_of(
     Some(made)
 }
 
-/// The frame's mesh of each of a terrain's lakes, in the terrain's frame
-/// (`TerrainState::lake_meshes`), added to the scene once per terrain.
-pub(crate) fn lake_meshes(
-    terrains: &mut TerrainState,
+/// Lake meshes in terrain space, added to the scene once per terrain.
+pub(crate) fn lake_meshes<'a>(
+    terrains: &'a TerrainState,
     scene: &mut og_render::RenderScene,
     index: usize,
-) -> Vec<og_render::MeshHandle> {
-    if let Some((_, m)) = terrains.lake_meshes.iter().find(|(i, _)| *i == index) {
-        return m.clone();
-    }
-    let Some(cooked) = terrains.loaded.get(index).and_then(|t| t.cooked.as_ref()) else {
-        return Vec::new();
+) -> &'a [og_render::MeshHandle] {
+    let terrain = &terrains.loaded[index];
+    let Some(cooked) = &terrain.cooked else {
+        return &[];
     };
-    let meshes: Vec<_> = cooked
-        .water
-        .lakes
-        .iter()
-        .map(|l| {
-            scene.add_mesh(og_render::MeshData {
-                vertices: l
-                    .positions
-                    .iter()
-                    .map(|p| og_render::Vertex {
-                        position: *p,
-                        normal: [0.0, 1.0, 0.0],
-                        // Metres over the ground, as a grid's uv.
-                        uv: [p[0], p[2]],
-                        color: [1.0; 4],
-                        tangent: [1.0, 0.0, 0.0, 1.0],
-                    })
-                    .collect(),
-                indices: l.indices.clone(),
+    terrain.lake_meshes.get_or_init(|| {
+        cooked
+            .water
+            .lakes
+            .iter()
+            .map(|l| {
+                scene.add_mesh(og_render::MeshData {
+                    vertices: l
+                        .positions
+                        .iter()
+                        .map(|p| og_render::Vertex {
+                            position: *p,
+                            normal: [0.0, 1.0, 0.0],
+                            // Metres over the ground, as a grid's uv.
+                            uv: [p[0], p[2]],
+                            color: [1.0; 4],
+                            tangent: [1.0, 0.0, 0.0, 1.0],
+                        })
+                        .collect(),
+                    indices: l.indices.clone(),
+                })
             })
-        })
-        .collect();
-    terrains.lake_meshes.push((index, meshes.clone()));
-    meshes
+            .collect()
+    })
 }

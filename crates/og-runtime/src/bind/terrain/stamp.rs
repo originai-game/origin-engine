@@ -170,30 +170,39 @@ pub(crate) fn stamp(
         id: next,
         patch: Some(patch),
     };
-    edit_loaded(eng, i, &op, true)
+    edit_loaded(eng, i, op)
 }
 
 pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<TerrainEdit, String> {
     replay_if_restored(eng)?;
     let i = index_of(eng, data)?;
     let id = terrain_id(&eng.render.borrow().terrain, i);
-    let samples = {
+    let (patch, latest) = {
         let shared = log_of(eng);
         let mut log = shared.lock().expect("the edit log");
-        let held = log.edits.iter_mut().find_map(|(t, e)| match e {
-            TerrainEditOp::Stamp { id: s, patch } if *t == id && *s == stamp => patch.take(),
-            _ => None,
-        });
-        let samples = held
+        let active =
+            log.edits.iter_mut().rev().filter(|(t, op)| {
+                *t == id && !matches!(op, TerrainEditOp::Stamp { patch: None, .. })
+            });
+        active
+            .enumerate()
+            .find_map(|(offset, (_, op))| match op {
+                TerrainEditOp::Stamp { id: s, patch } if *s == stamp => {
+                    patch.take().map(|p| (p, offset == 0))
+                }
+                _ => None,
+            })
             .ok_or_else(|| format!("the terrain holds no stamp {stamp}"))?
-            .covered();
-        log.replay = true;
-        samples
     };
-    replay_if_restored(eng)?;
+    // A later smoothing brush can propagate changes outside the stamp.
+    let region = latest.then(|| {
+        let rs = eng.render.borrow();
+        patch.region(rs.terrain.loaded[i].field.as_ref().expect("stamped"))
+    });
+    super::replay(eng, Some(i), region)?;
     let (lo, hi) = eng.render.borrow().terrain.loaded[i].range();
     Ok(TerrainEdit {
-        samples,
+        samples: patch.covered(),
         min_height: lo,
         max_height: hi,
         stamp,

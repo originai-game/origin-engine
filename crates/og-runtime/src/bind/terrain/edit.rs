@@ -87,13 +87,11 @@ fn whole_field(t: &mut LoadedTerrain) -> Result<&mut TerrainData, String> {
             .cooked
             .as_ref()
             .ok_or("runtime terrain is missing its heightfield")?;
-        t.field = Some(cooked.field().map_err(|e| e.to_string())?);
+        t.field = Some(cooked.height_field().map_err(|e| e.to_string())?);
     }
-    if let (Some(field), Some(cooked)) = (t.field.as_mut(), t.cooked.as_ref())
-        && field.control.is_none()
-        && cooked.layout.control > 0
-    {
-        field.control = cooked.splat_control().map_err(|e| e.to_string())?;
+    if t.field.as_ref().is_some_and(|d| d.control.is_none()) && t.layout.control > 0 {
+        let control = t.control()?.cloned();
+        t.field.as_mut().expect("decoded above").control = control;
     }
     Ok(t.field.as_mut().expect("decoded above"))
 }
@@ -122,46 +120,55 @@ fn set_holes(d: &mut TerrainData, holes: &Arc<[u8]>) -> Result<u32, String> {
     Ok(changed as u32)
 }
 
-/// Applies a logged edit to loaded terrain `i` (and logs it and hands its
-/// heights to physics, unless replaying).
+type Region = Option<(Vec2, Vec2)>;
+
+/// Replay can apply several operations before publishing the final field.
+pub(super) fn apply_op(t: &mut LoadedTerrain, op: &TerrainEditOp) -> Result<(u32, Region), String> {
+    // The points it changed and the rectangle of the terrain's space
+    // they are in (`None`: anywhere in it).
+    let (n, region) = match op {
+        TerrainEditOp::Brush(brush) => {
+            let (n, lo, hi) = apply(t, brush)?;
+            (n, Some((lo, hi)))
+        }
+        TerrainEditOp::Stamp { patch, .. } => {
+            let patch = patch.as_ref().ok_or("a stamp taken back is not applied")?;
+            let d = whole_field(t)?;
+            (patch.apply(d)?, Some(patch.region(d)))
+        }
+        TerrainEditOp::SetHoles(holes) => (set_holes(whole_field(t)?, holes)?, None),
+    };
+    t.edited = true;
+    t.mark_dirty(region);
+    Ok((n, region))
+}
+
 pub(super) fn edit_loaded(
     eng: &Engine,
     i: usize,
-    op: &TerrainEditOp,
-    log: bool,
+    op: TerrainEditOp,
 ) -> Result<TerrainEdit, String> {
-    let (touched, snapshot, collision) = {
+    let (touched, region, render, data, collision) = {
         let mut rs = eng.render.borrow_mut();
         let t = &mut rs.terrain.loaded[i];
-        // The points it changed and the rectangle of the terrain's space
-        // they are in (`None`: anywhere in it).
-        let (n, region) = match op {
-            TerrainEditOp::Brush(brush) => {
-                let (n, lo, hi) = apply(t, brush)?;
-                (n, Some((lo, hi)))
-            }
-            TerrainEditOp::Stamp { patch, .. } => {
-                let patch = patch.as_ref().ok_or("a stamp taken back is not applied")?;
-                let d = whole_field(t)?;
-                (patch.apply(d)?, Some(patch.region(d)))
-            }
-            TerrainEditOp::SetHoles(holes) => (set_holes(whole_field(t)?, holes)?, None),
-        };
-        t.edited = true;
+        let (n, region) = apply_op(t, &op)?;
         t.generation = next_generation();
-        t.mark_dirty(region);
-        let snapshot = (t.render, t.field.clone().expect("edited"), region);
-        (n, snapshot, t.collision)
+        (
+            n,
+            region,
+            t.render,
+            t.field.clone().expect("edited"),
+            t.collision,
+        )
     };
-    if log {
-        let id = terrain_id(&eng.render.borrow().terrain, i);
-        log_of(eng)
-            .lock()
-            .expect("the edit log")
-            .edits
-            .push((id, op.clone()));
-    }
-    let (render, data, region) = snapshot;
+    let id = terrain_id(&eng.render.borrow().terrain, i);
+    let stamp = op.stamp_id().unwrap_or(0);
+    let paint = matches!(&op, TerrainEditOp::Brush(brush) if brush.mode as usize == 4);
+    log_of(eng)
+        .lock()
+        .expect("the edit log")
+        .edits
+        .push((id, op));
     {
         let mut rs = eng.render.borrow_mut();
         // In place: the renderer builds again only the tiles the edit
@@ -172,9 +179,7 @@ pub(super) fn edit_loaded(
         };
         rs.terrain.streamer.forget(i);
     }
-    // A replay registers the final heights once (`replay_if_restored`).
-    let paint = matches!(op, TerrainEditOp::Brush(brush) if brush.mode as usize == 4);
-    if collision && log && !paint {
+    if collision && !paint {
         match region {
             // Physics rebuilds only the chunks of its colliders under it.
             Some((lo, hi)) => edit_heightfield(eng, GEOMETRY_BASE + i as u64, &data, lo, hi)?,
@@ -186,7 +191,7 @@ pub(super) fn edit_loaded(
         samples: touched,
         min_height: lo,
         max_height: hi,
-        stamp: op.stamp_id().unwrap_or(0),
+        stamp,
     })
 }
 
@@ -200,7 +205,7 @@ pub fn og_terrain_edit(
         replay_if_restored(&eng)?;
         let i = index_of(&eng, data)?;
         let b = wire::decode(brush, "brush")?;
-        edit_loaded(&eng, i, &TerrainEditOp::Brush(b), true)
+        edit_loaded(&eng, i, TerrainEditOp::Brush(b))
     })()
 }
 
@@ -209,7 +214,7 @@ pub fn og_terrain_set_holes(world: u32, data: f64, holes: &[u8]) -> Result<Terra
     replay_if_restored(&eng)?;
     let i = index_of(&eng, data)?;
     let holes: Vec<u8> = wire::decode(Some(holes), "holes")?;
-    edit_loaded(&eng, i, &TerrainEditOp::SetHoles(Arc::from(holes)), true)
+    edit_loaded(&eng, i, TerrainEditOp::SetHoles(Arc::from(holes)))
 }
 
 pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<TerrainEdit, String> {

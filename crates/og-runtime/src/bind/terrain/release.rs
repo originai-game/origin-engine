@@ -142,7 +142,18 @@ fn free(eng: &Engine, i: usize) {
     rs.terrain.by_id.retain(|_, &mut v| v != i);
     rs.terrain.drawn.remove(&i);
     rs.terrain.streamer.remove(i);
+    rs.terrain.waters.remove(i);
     rs.scene.remove_terrain(t.render);
+    if let Some(meshes) = t.cliff_meshes.into_inner() {
+        for (mesh, _, _) in meshes {
+            rs.scene.remove_mesh(mesh);
+        }
+    }
+    if let Some(meshes) = t.lake_meshes.into_inner() {
+        for mesh in meshes {
+            rs.scene.remove_mesh(mesh);
+        }
+    }
     // Its layer assets from a released bundle, unless another terrain
     // uses them: a bundle still open (a shared material pack, the boot
     // bundle) keeps its own.

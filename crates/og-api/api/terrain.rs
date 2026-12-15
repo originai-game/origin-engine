@@ -235,6 +235,31 @@ pub struct TerrainSample {
     pub layer: u32,
 }
 
+/// A regular grid of world points starting at `first`, advancing along x then z.
+#[og::desc]
+pub struct TerrainGridDesc {
+    /// The terrain, its placement and the first world point.
+    pub first: TerrainSampleDesc,
+    /// Samples along x.
+    pub columns: u32,
+    /// Samples along z.
+    pub rows: u32,
+    /// Positive world spacing in metres along x and z respectively.
+    pub spacing: Vector2,
+}
+
+/// Parallel arrays in row-major order; each index corresponds to one og.terrain.sample.
+pub struct TerrainGrid {
+    /// Surface heights in metres, including the underlying surface at holes.
+    pub heights: Float32Array,
+    /// Slopes in degrees.
+    pub slopes: Float32Array,
+    /// Dominant layer indices.
+    pub layers: Uint8Array,
+    /// 1 on solid ground, 0 outside the terrain or over a hole.
+    pub solid: Uint8Array,
+}
+
 /// A terrain's box in world space.
 pub struct TerrainBounds {
     /// The lowest corner.
@@ -518,6 +543,16 @@ pub fn sample(
     /// The terrain, where it stands and the point.
     desc: TerrainSampleDesc,
 ) -> Result<TerrainSample> {
+}
+
+/// Sample a grid for placement or navigation in one call, including edits and restores. Pass its heights to og.procgen.place.
+#[og::returns("Refused for an unknown terrain, invalid spacing or a grid outside 1 to 1048576 points.")]
+pub fn sampleGrid(
+    /// The world.
+    world: World,
+    /// Where to sample.
+    desc: TerrainGridDesc,
+) -> Result<TerrainGrid> {
 }
 
 /// A terrain's box in world space when it stands at `origin`, turned by `quaternion` and scaled by `scale` (its entity's world transform): the box around its turned corners.

@@ -357,13 +357,10 @@ fn bodies(
             // the terrain as its seabed, each of its own medium.
             let lake_optics = optics(w, medium(tw.lake_medium, WaterMedium::Lake));
             let meshes = crate::bind::terrain_water::lake_meshes(terrains, scene, placed.index);
-            for (k, mesh) in meshes.into_iter().enumerate() {
-                let Some((_, field, deepest)) = placed.lakes.iter().find(|(i, ..)| *i == k) else {
-                    continue;
-                };
+            for (k, field, deepest) in &placed.lakes {
                 let form = WaterForm::Lake(LakeForm {
                     outline: LakeOutline::Mesh {
-                        mesh,
+                        mesh: meshes[*k],
                         field: field.clone(),
                     },
                     exposure: lake.exposure.clamp(0.0, 1.0),

@@ -339,10 +339,16 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     }
     // A generated terrain's cliffs: its own stamps, drawn with it.
     for (i, k, e) in cliffed {
-        let meshes = cliff_meshes(&mut rs.terrain, &mut rs.scene, i);
+        let terrain = &rs.terrain.loaded[i];
+        let meshes = terrain.cliff_meshes.get_or_init(|| {
+            cliff_meshes(
+                &mut rs.scene,
+                terrain.cooked.as_ref().expect("cooked cliffs"),
+            )
+        });
         let drawn = &rs.scene.world.terrains[k];
         let (transform, cast_shadows) = (drawn.transform, drawn.cast_shadows);
-        for (mesh, layer, strata) in meshes {
+        for &(mesh, layer, strata) in meshes {
             rs.scene
                 .world
                 .terrain_stamps
@@ -699,20 +705,11 @@ pub(crate) struct SeabedGrid {
 /// look: its foot and lip meet the ground without a seam, its face is rock.
 const CLIFF_BLEND: f32 = 0.6;
 
-/// The cooked cliffs of the terrain loaded at `index` as meshes of the
-/// scene, added once (`TerrainState::cliff_meshes`).
 fn cliff_meshes(
-    terrains: &mut crate::bind::terrain::TerrainState,
     scene: &mut og_render::RenderScene,
-    index: usize,
+    cooked: &og_bundle::runtime::CookedTerrain,
 ) -> Vec<crate::bind::terrain::CliffMesh> {
-    if let Some((_, m)) = terrains.cliff_meshes.iter().find(|(i, _)| *i == index) {
-        return m.clone();
-    }
-    let Some(cooked) = terrains.loaded.get(index).and_then(|t| t.cooked.as_ref()) else {
-        return Vec::new();
-    };
-    let meshes: Vec<_> = cooked
+    cooked
         .cliffs
         .iter()
         .map(|c| {
@@ -731,7 +728,5 @@ fn cliff_meshes(
             });
             (mesh, c.layer, c.bed)
         })
-        .collect();
-    terrains.cliff_meshes.push((index, meshes.clone()));
-    meshes
+        .collect()
 }

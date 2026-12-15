@@ -23,8 +23,9 @@
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::{
-    self, Color, TerrainBounds, TerrainBrush, TerrainCreateDesc, TerrainEdit, TerrainInfo,
-    TerrainLayerDesc, TerrainSample, TerrainSampleDesc, TerrainStampDesc, ToJson, record,
+    self, Color, TerrainBounds, TerrainBrush, TerrainCreateDesc, TerrainEdit, TerrainGrid,
+    TerrainGridDesc, TerrainInfo, TerrainLayerDesc, TerrainSample, TerrainSampleDesc,
+    TerrainStampDesc, ToJson, record,
 };
 use crate::present::extract::{Hierarchy, RenderState};
 use crate::present::fx::{f, kept_rows};
@@ -66,6 +67,9 @@ pub(crate) struct LoadedTerrain {
     pub render: og_render::TerrainHandle,
     /// The cooked tiles, still compressed (`None` for runtime-created terrains).
     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
+    /// Scene meshes created on the terrain's first draw, released with it.
+    cliff_meshes: std::cell::OnceCell<Vec<CliffMesh>>,
+    pub(super) lake_meshes: std::cell::OnceCell<Vec<og_render::MeshHandle>>,
     /// Initial heightfield for runtime-created terrains (restored on replay/unstamp).
     pub initial: Option<TerrainData>,
     /// Layout metadata (always populated for both cooked and runtime terrains).
@@ -201,10 +205,6 @@ pub(crate) struct TerrainState {
     /// Generated terrains' rivers and lakes placed in the world
     /// (og.TerrainWater), for the tick and the frame.
     pub waters: crate::bind::terrain_water::Placed,
-    /// Each terrain's lakes' meshes in the scene, by load index.
-    pub lake_meshes: Vec<(usize, Vec<og_render::MeshHandle>)>,
-    /// Each terrain's cliff faces' meshes in the scene, by load index.
-    pub cliff_meshes: Vec<(usize, Vec<CliffMesh>)>,
 }
 
 /// A cliff face's mesh in the scene and the terrain layer it is drawn with.
@@ -650,6 +650,8 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     let t = LoadedTerrain {
         render,
         cooked: Some(cooked.clone()),
+        cliff_meshes: Default::default(),
+        lake_meshes: Default::default(),
         initial: None,
         layout,
         initial_range,
@@ -857,6 +859,8 @@ pub fn og_terrain_create(
     let t = LoadedTerrain {
         render,
         cooked: None,
+        cliff_meshes: Default::default(),
+        lake_meshes: Default::default(),
         initial: Some(data.clone()),
         layout,
         initial_range,
@@ -969,34 +973,72 @@ pub(crate) fn ground_drop_shadows(rs: &mut RenderState) {
     }
 }
 
-pub fn og_terrain_sample(world: u32, desc: Option<&[u8]>) -> Result<TerrainSample, String> {
-    (|| {
-        let eng = engine(world)?;
-        replay_if_restored(&eng)?;
-        let d: TerrainSampleDesc = wire::decode(desc, "desc")?;
-        let i = index_of(&eng, d.data as f64)?;
-        let rs = eng.render.borrow();
-        let t = &rs.terrain.loaded[i];
-        let m = placed(d.origin, d.quaternion, d.scale);
-        let (p, inside) = local(t.size(), m, d.x, d.z);
-        let (h, n) = t.with_sampler(|s| s(p));
-        let n = (Mat3::from_mat4(m).inverse().transpose() * n).normalize_or(Vec3::Y);
-        let surface = m.transform_point3(Vec3::new(p.x, h, p.y));
-        let slope = og_core::math::acos(n.y.clamp(-1.0, 1.0)).to_degrees();
-        let layer = if inside {
-            t.dominant_layer(p, h, slope)?
-        } else {
-            0
-        };
-        Ok(TerrainSample {
-            height: surface.y,
-            normal: n,
-            slope,
-            inside,
-            hole: inside && t.hole(p),
-            layer,
+fn sample_surface<R>(
+    world: u32,
+    d: &TerrainSampleDesc,
+    read: impl FnOnce(&dyn Fn(f32, f32) -> Result<TerrainSample, String>) -> Result<R, String>,
+) -> Result<R, String> {
+    let eng = engine(world)?;
+    replay_if_restored(&eng)?;
+    let i = index_of(&eng, d.data as f64)?;
+    let rs = eng.render.borrow();
+    let t = &rs.terrain.loaded[i];
+    let m = placed(d.origin, d.quaternion, d.scale);
+    let normal = Mat3::from_mat4(m).inverse().transpose();
+    t.with_sampler(|s| {
+        read(&|x, z| {
+            let (p, inside) = local(t.size(), m, x, z);
+            let (h, n) = s(p);
+            let n = (normal * n).normalize_or(Vec3::Y);
+            let surface = m.transform_point3(Vec3::new(p.x, h, p.y));
+            let slope = og_core::math::acos(n.y.clamp(-1.0, 1.0)).to_degrees();
+            let layer = if inside {
+                t.dominant_layer(p, h, slope)?
+            } else {
+                0
+            };
+            Ok(TerrainSample {
+                height: surface.y,
+                normal: n,
+                slope,
+                inside,
+                hole: inside && t.hole(p),
+                layer,
+            })
         })
-    })()
+    })
+}
+
+pub fn og_terrain_sample(world: u32, desc: Option<&[u8]>) -> Result<TerrainSample, String> {
+    let d: TerrainSampleDesc = wire::decode(desc, "desc")?;
+    sample_surface(world, &d, |sample| sample(d.x, d.z))
+}
+
+pub fn og_terrain_sample_grid(world: u32, desc: Option<&[u8]>) -> Result<TerrainGrid, String> {
+    let d: TerrainGridDesc = wire::decode(desc, "desc")?;
+    let count = u64::from(d.columns) * u64::from(d.rows);
+    if !(1..=1 << 20).contains(&count) || !d.spacing.is_finite() || d.spacing.min_element() <= 0.0 {
+        return Err("sampleGrid needs 1 to 1048576 points and positive finite spacing".into());
+    }
+    sample_surface(world, &d.first, |sample| {
+        let mut grid = TerrainGrid {
+            heights: Vec::with_capacity(count as usize),
+            slopes: Vec::with_capacity(count as usize),
+            layers: Vec::with_capacity(count as usize),
+            solid: Vec::with_capacity(count as usize),
+        };
+        for r in 0..d.rows {
+            let z = d.first.z + r as f32 * d.spacing.y;
+            for c in 0..d.columns {
+                let hit = sample(d.first.x + c as f32 * d.spacing.x, z)?;
+                grid.heights.push(hit.height);
+                grid.slopes.push(hit.slope);
+                grid.layers.push(hit.layer as u8);
+                grid.solid.push(u8::from(hit.inside && !hit.hole));
+            }
+        }
+        Ok(grid)
+    })
 }
 
 pub fn og_terrain_bounds(

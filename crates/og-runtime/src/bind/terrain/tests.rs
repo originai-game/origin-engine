@@ -89,6 +89,17 @@ fn a_hole_map_is_world_state_a_restore_replays() {
     assert!(hole(world, t.data, 3.0, 3.0));
 
     og_world_restore(world, save, None).unwrap();
+    // The batch query itself must replay the save before the next tick.
+    let grid = og_terrain_sample_grid(
+        world,
+        Some(&wire(json!({
+            "first": { "data": t.data, "x": 7, "z": -3, "origin": { "x": 10, "y": 2, "z": 0 } },
+            "columns": 3, "rows": 2, "spacing": { "x": 4, "y": 6 }
+        }))),
+    )
+    .unwrap();
+    assert_eq!(grid.solid, [0, 1, 0, 1, 1, 0]);
+    assert_eq!(grid.heights, [2.0; 6]);
     tick(world);
     assert!(hole(world, t.data, -3.0, -3.0));
     assert!(!hole(world, t.data, 3.0, 3.0));
@@ -111,6 +122,52 @@ fn a_hole_map_is_world_state_a_restore_replays() {
     });
     og_terrain_edit(world, t.data as f64, Some(&wire(brush))).unwrap();
     assert!(hole(world, t.data, -3.0, -3.0));
+}
+
+#[test]
+fn removing_overlapping_stamps_keeps_later_edits_and_other_terrains() {
+    let world = make_engine();
+    let a = flat(world).data;
+    let b = flat(world).data;
+    let geometry = crate::og_render_box_geometry(
+        world,
+        Some(&wire(json!({
+            "width": 5, "height": 2, "depth": 5
+        }))),
+    )
+    .unwrap();
+    let carve = |data: u64, y: i32| {
+        og_terrain_stamp(
+            world,
+            Some(&wire(json!({
+                "data": data, "geometry": geometry, "mode": "carve", "depth": 0,
+                "meshPosition": { "x": 0, "y": y, "z": 0 }
+            }))),
+        )
+        .unwrap()
+        .stamp
+    };
+    let height = |data: u64| {
+        og_terrain_sample(
+            world,
+            Some(&wire(json!({
+                "data": data, "x": 0, "z": 0
+            }))),
+        )
+        .unwrap()
+        .height
+    };
+    let deep = carve(a, -2);
+    let shallow = carve(a, -1);
+    let other = carve(b, 0);
+    assert_eq!(height(a), -3.0);
+    assert!(og_terrain_unstamp(world, a as f64, other).is_err());
+    og_terrain_unstamp(world, a as f64, deep).unwrap();
+    assert_eq!(height(a), -2.0);
+    og_terrain_unstamp(world, a as f64, shallow).unwrap();
+    assert_eq!(height(a), 0.0);
+    assert_eq!(height(b), -1.0);
+    assert!(og_terrain_unstamp(world, a as f64, shallow).is_err());
 }
 
 #[test]
