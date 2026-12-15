@@ -150,17 +150,18 @@ fn grass_unpack(words: vec4<u32>, corner: vec2<f32>, side: f32, low: f32, range:
 // scaled so its length stays the blade's (Gravesen's length estimate for
 // a cubic, the mean of its chord and its control polygon).
 fn grass_curve(height: f32, offset: vec2<f32>, droop_wanted: f32) -> array<vec3<f32>, 4> {
-  // When wind cancels the resting lean the stem passes through upright.
-  // A full droop along a vanishing offset flips the tip across the root.
+  // Treat lean as a slope. Adding droop to the length of a normalised
+  // offset whips the tip round when gust and rest nearly cancel, then
+  // pins it once reach saturates. Bend continuously through upright and
+  // put the extra curl in the last tangent instead.
   let lean = length(offset);
-  let droop = droop_wanted * smoothstep(0.0, 0.2, lean);
-  let reach = min(lean + droop * 0.7, 0.95);
   let dir = offset / max(lean, 1e-6);
-  // Work in the bend plane at unit height. Both length estimates scale
-  // linearly, so one scale gives the requested length for every control.
-  let stem = vec2f(reach * 0.05, 0.33);
-  let arch = vec2f(reach * 0.6, mix(0.72 * (1.0 - 0.5 * reach), 0.95, min(droop * 2.0, 1.0)));
-  let tip = vec2f(reach, sqrt(1.0 - reach * reach) * (1.0 - 0.7 * droop));
+  let slope = lean * (1.0 + 0.55 * droop_wanted);
+  let chord = vec2f(slope, 1.0) * inverseSqrt(1.0 + slope * slope);
+  let curl = droop_wanted * chord.x;
+  let stem = vec2f(0.04 * chord.x, 0.34);
+  let arch = vec2f(0.43 * chord.x, 0.68 + 0.25 * curl);
+  let tip = vec2f(chord.x, max(chord.y - 0.62 * curl, 0.0));
   let polygon = length(stem) + distance(arch, stem) + distance(tip, arch);
   let scale = 2.0 * height / (length(tip) + polygon);
   let axis = vec3f(dir.x, 1.0, dir.y) * scale;

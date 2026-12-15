@@ -59,7 +59,8 @@ impl GrassRenderer {
         let reach = Vec3::new(-l.x, -l.y, -l.z) / l.y.max(0.2);
         let (sources, revisions) = scene.terrain_sources();
         let budget = crate::VegetationBudget::of(scene.frame.quality.vegetation);
-        let distance = budget.blade_reach;
+        let focal = crate::scatter_cull::lod_distance(view.frame.view_proj, view.height);
+        let distance = budget.meadow_reach(scene, focal);
         // Inverse clip Z is the perspective eye in homogeneous coordinates,
         // or the direction towards an orthographic eye (reverse Z). Use the
         // motion matrix so cuts, origin shifts and explicit motion agree.
@@ -134,8 +135,7 @@ impl GrassRenderer {
             );
             let along = horizontal_scale(t.transform);
             let layout = FieldLayout::new(blades, along);
-            let mut lod = DistanceLod::for_radius(distance);
-            lod.lod_start[1] = budget.strip_start.min(distance);
+            let lod = DistanceLod::for_radius(distance);
             let cells = layout.tiles_per_side * layout.tiles_per_side;
             // The share of the tile's points the densest spot keeps.
             let keep = (layout.density / layout.candidates).clamp(0.0, 1.0);

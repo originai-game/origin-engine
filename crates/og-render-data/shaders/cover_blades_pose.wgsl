@@ -20,11 +20,10 @@ fn grass_emerge(rank: f32, keep: f32) -> f32 {
 }
 
 fn grass_height(b: GrassBlade, d: f32, keep: f32) -> f32 {
-  // Over the last fade the survivors also shorten, so the field's edge
-  // sinks into the ground's colour rather than ending on a line.
-  let edge = grass.lod.w * grass.lod_density.w;
-  return b.height * grass.shape.x * grass_emerge(b.rank, keep)
-    * (1.0 - 0.6 * clamp((d - edge) / max(grass.lod.w - edge, 1e-4), 0.0, 1.0));
+  // Keep the full forked silhouette even above the field. Sink only the
+  // sparse end of the strip band, together with its cast shadows.
+  let fade = smoothstep(grass.lod.y, grass.lod.w, d);
+  return b.height * grass.shape.x * grass_emerge(b.rank, keep) * (1.0 - fade);
 }
 
 // The first `capacity` survivors have seven pose words and a colour word.
@@ -47,9 +46,11 @@ fn grass_tones(b: GrassBlade, flow: vec2f) -> vec3f {
 // Cache the flutter with the stem so every pass sees the local gust,
 // including the spring settling after the global wind has stopped.
 fn grass_sway(b: GrassBlade, face: vec2f, flow: vec2f, time: f32) -> vec2f {
-  let lean = flow * grass.motion.x;
-  let flutter = sway_leaf(length(lean), grass.shape.w, b.seed * 37.0, time);
-  return sway_stem(lean, b.clump, grass.motion.y, time) + vec2f(face.y, -face.x) * (0.17 * flutter);
+  // Longer stems catch more of the passing front above the sheltered
+  // roots. Use the stand height, not the distance or trample fade.
+  let lean = flow * grass.motion.x * (0.85 + 0.85 * b.canopy);
+  let flutter = sway_leaf(length(lean), grass.shape.w, 2.0 * PI * b.clump + b.seed * 2.0, time);
+  return sway_stem(lean, b.clump, grass.motion.y, time) + vec2f(face.y, -face.x) * (0.12 * flutter);
 }
 
 fn grass_wind(slot: u32) -> WindField {

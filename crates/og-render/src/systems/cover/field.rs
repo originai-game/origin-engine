@@ -340,7 +340,8 @@ impl CoverField {
         let mut view = ViewGpu::default();
         let mut frame = CoverFieldFrame::default();
         let origin = scene.frame.origin;
-        let reach = super::budget::VegetationBudget::of(scene.frame.quality.vegetation).blade_reach;
+        let reach = super::budget::VegetationBudget::of(scene.frame.quality.vegetation)
+            .meadow_reach(scene, focal);
         view.info = [want.levels as f32, want.side as f32, reach, NEVER];
         let Some(update) = &mut self.update else {
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));

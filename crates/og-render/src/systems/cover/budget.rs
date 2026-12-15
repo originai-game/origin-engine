@@ -16,11 +16,8 @@ use crate::QualityPreset;
 pub struct VegetationBudget {
     /// Blades drawn one by one, times the field's density.
     pub blade_density: f32,
-    /// How far blades are drawn one by one (metres); strips carry the
-    /// field from [`Self::strip_start`] to here, the cover field past it.
+    /// Maximum extent of geometric grass (metres).
     pub blade_reach: f32,
-    /// Where strips of blades take over from single blades (metres).
-    pub strip_start: f32,
     /// Segments along a near blade.
     pub blade_segments: u32,
     /// The shadow cascades blades cast into (0: none, the field's own
@@ -66,7 +63,6 @@ impl VegetationBudget {
             QualityPreset::Low => VegetationBudget {
                 blade_density: 0.25,
                 blade_reach: 40.0,
-                strip_start: 20.0,
                 blade_segments: 3,
                 blade_cascades: 0,
                 small_cascades: 0,
@@ -83,7 +79,6 @@ impl VegetationBudget {
             QualityPreset::Medium => VegetationBudget {
                 blade_density: 0.5,
                 blade_reach: 64.0,
-                strip_start: 32.0,
                 blade_segments: 5,
                 blade_cascades: 1,
                 small_cascades: 1,
@@ -100,7 +95,6 @@ impl VegetationBudget {
             QualityPreset::High => VegetationBudget {
                 blade_density: 1.0,
                 blade_reach: 160.0,
-                strip_start: 80.0,
                 blade_segments: 7,
                 blade_cascades: 2,
                 small_cascades: 1,
@@ -115,6 +109,20 @@ impl VegetationBudget {
                 reflected: true,
             },
         }
+    }
+
+    /// A single handoff for the terrain's composite meadow. Keep geometry
+    /// until even its tallest stand averages under four pixels high and
+    /// its broadest blades are below a quarter pixel wide. Orthographic
+    /// views have effectively infinite focal length.
+    pub(crate) fn meadow_reach(&self, scene: &crate::RenderScene, focal: f32) -> f32 {
+        let mut reach = 40.0_f32;
+        for field in &scene.world.grass {
+            let g = &field.grass;
+            let mean = g.tallest() * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0));
+            reach = reach.max(focal * (0.25 * mean).max(4.0 * g.widest()));
+        }
+        reach.min(self.blade_reach)
     }
 
     /// How far a copy of bounding radius `radius` (metres) stands before

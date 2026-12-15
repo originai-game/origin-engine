@@ -78,6 +78,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let blades = c.ground.a * (1.0 - c.copies);
   let copies = max(low - blades, 0.0);
   o.light = vec2f(1.0 - 0.15 * copies, (1.0 - 0.2 * copies) * open_sky);
+  o.through = foliage_transmission(c.ground.rgb, vec3<f32>(1.0), 0.5, n, v, l) * low * 0.5;
   if (blades > 0.0) {
     // Recover k * height from the field's premultiplied root visibility
     // (field_inputs.rs). Gaps between bent stems see the same light as
@@ -94,16 +95,34 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
       let wind = WindField(frame.foliage_wind[0][3], frame.foliage_wind[0][4],
                            frame.foliage_wind[0][5], frame.foliage_wind[0][6], frame.foliage_wind[0][7]);
       let wave = 1.0 - smoothstep(0.12, 0.4, footprint / WIND_WAVELENGTH);
-      let gust = wind.dir.w * wind_gust_share(wind, at) * wave;
-      let lay = wind.dir.xy * wind.dir.z * (1.0 + gust);
-      let weight = blades * handoff;
-      o.slope = weight * (0.075 * grain.yz + 0.32 * lay);
-      o.albedo += c.ground.rgb * (weight * meadow_sheen(wind.dir.z, gust));
+      let steady = wind.dir.xy * wind.dir.z;
+      let lay = mix(steady, wind_lean_analytic(wind, at), wave);
+      // Integrate along the local lay instead of rotating the whole
+      // texture when the wind turns. The two scales represent a tuft and
+      // its individual leaves. Their phase stays attached to the roots.
+      let weight = blades * smoothstep(0.0, 0.55, handoff);
+      let axis = safe_normalize(vec3f(lay + 0.13 * grain.yz, 0.0), vec3f(0.8, -0.6, 0.0)).xy;
+      let tuft = grad_noise2_deriv(at * 5.0 + 0.55 * grain.yz, 0x7d3u);
+      let fine = 1.0 - smoothstep(0.045, 0.13, footprint);
+      var fibres = 0.0;
+      if (fine > 0.0) {
+        let q = at * 18.0 + 0.4 * tuft.yz;
+        fibres = (grad_noise2(q - axis, 0x172u) + 1.5 * grad_noise2(q, 0x172u)
+          + grad_noise2(q + axis, 0x172u)) * (0.52 * fine);
+      }
+      let relief = tuft.yz - axis * dot(tuft.yz, axis);
+      let visible = 1.0 - smoothstep(0.12, 0.42, footprint);
+      o.slope = weight * (0.12 * visible * relief + 0.32 * lay) * max(n.y, 0.0);
+      let exposed = meadow_sheen(length(lay) - wind.dir.z);
+      let marks = 0.55 * fibres + 0.32 * visible * tuft.x - 0.16 * grain.x;
+      o.albedo += c.ground.rgb * (weight * (marks + exposed));
+      // The unresolved tips still transmit low sunlight on a level slope.
+      o.through += foliage_tint(c.ground.rgb) * (0.06 * weight * meadow_rim(v, l) * foliage_lobe(v, l));
     }
-    o.light.x -= blades * (1.0 - meadow_sun(depth, l.y, handoff));
-    o.blades = vec2f(blades, blades * mix(sky, 0.8, handoff));
+    let visible_depth = meadow_depth(depth, depth, handoff);
+    o.light.x -= blades * (1.0 - meadow_sun(visible_depth, l.y, handoff));
+    o.blades = vec2f(blades, blades * meadow_sky(visible_depth, handoff));
   }
-  o.through = foliage_transmission(c.ground.rgb, vec3<f32>(1.0), 0.5, n, v, l) * low * 0.5;
   // The far canopy: past the trees' copies the ground's surface is their
   // crowns', as much of it as they hide from this eye (more aslant), lit
   // through and shading itself (sun on its lee faces, the sky inside it);

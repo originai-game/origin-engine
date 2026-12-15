@@ -197,7 +197,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // Tall blades droop the most, each its own amount. Lying snow bows
   // them further, each its own way, tall and short alike (blades.rs
   // snow_weight).
-  let own_droop = grass.shape.z * grass_random(b, 0x7c2u) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
+  let own_droop = grass.shape.z * (0.6 * b.clump + 0.4 * grass_random(b, 0x7c2u)) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
   let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);
   var bend = select(r.bend, r.previous_bend, eye.previous);
   var growth = 1.0;
@@ -209,8 +209,8 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
     let end = grass.lod.y - grass.lod.z * 0.5;
     let d = length(view);
     growth = smoothstep(start, start + grass.lod.z, d) * (1.0 - smoothstep(end - grass.lod.z, end, d));
-    height *= growth * (0.62 + 0.28 * b.clump);
-    bend = clamp(bend + flutter_dir.xz * select(-0.33, 0.33, b.seed > 0.5), vec2f(-1.0), vec2f(1.0));
+    height *= growth * (0.72 + 0.2 * b.clump);
+    bend += flutter_dir.xz * select(-0.42, 0.42, b.seed > 0.5);
   }
   let curve = grass_curve(height, bend, droop);
   let point = grass_curve_point(curve, t);
@@ -247,7 +247,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let span = abs(dot(across, lateral)) * inverseSqrt(max(0.16, dot(lateral, lateral)));
   // A moving highlight needs a centre sample between the two curved edges.
   let projected = blade_width * leaf_taper * leaf_scale * span;
-  out.resolved = smoothstep(0.65, 4.0, projected / max(per_pixel, 1e-6));
+  out.resolved = smoothstep(0.85, 5.5, projected / max(per_pixel, 1e-6));
   // Use raster width, including LOD widening. At a pointed endpoint the
   // width is always zero; sample a third of a row back so interpolation
   // doesn't dull the whole last triangle on a well-resolved blade.
@@ -259,19 +259,6 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   out.tangent = axis;
   out.world = b.root + point + across * side * width;
   return out;
-}
-
-// The share of the sky a point sees through its local canopy at signed
-// optical depth k·deep: the neighbours' shade, darkest at the root. Blades stand
-// upright, so a ray at θ from the zenith crosses k·deep·tan θ of them;
-// over a uniform sky that is 2∫exp(-k·deep·tan θ) cos θ sin θ dθ, which
-// we approximate as 1 / (1 + 0.75 k·deep)² (Monsi and Saeki's canopy, lit
-// by diffuse light: Campbell and Norman, *An Introduction to
-// Environmental Biophysics*, 1998, §15.4). A sparse field barely shades
-// its roots; a dense one darkens towards them.
-fn grass_occlusion(optical_depth: f32) -> f32 {
-  let d = 1.0 + 0.75 * max(optical_depth, 0.0);
-  return 1.0 / (d * d);
 }
 
 // Strip coordinates shared by the colour, prepass and caster. Nearer

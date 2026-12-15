@@ -25,7 +25,8 @@ pub fn blue_noise_tile() -> &'static [Vec2] {
 }
 
 /// How density and detail fall off with distance, for a field reaching
-/// `radius` metres (bevy_grass's High tier, its shares of the radius).
+/// `radius` metres. Full ribbons give way to forked tufts and finally
+/// strips as the projected area of a blade falls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DistanceLod {
     pub radius: f32,
@@ -47,10 +48,10 @@ impl DistanceLod {
     pub fn for_radius(radius: f32) -> DistanceLod {
         DistanceLod {
             radius,
-            lod_start: [0.2 * radius, 0.5 * radius],
+            lod_start: [0.14 * radius, 0.54 * radius],
             fade_start: 0.8,
-            band: 4.0,
-            density_at: [0.5, 0.15],
+            band: 0.08 * radius,
+            density_at: [0.44, 0.09],
             mid_range: 0.5,
             widest: 2.5,
         }

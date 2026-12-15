@@ -32,7 +32,7 @@
 // Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
-const GRASS_SLICE: u32 = 512u;
+const GRASS_SLICE: u32 = 64u;
 const GRASS_TILE_POINTS: u32 = 1024u;
 const GRASS_BUCKET: u32 = 16u;
 const GRASS_BUCKETS: u32 = 64u;
@@ -184,18 +184,14 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
 
 var<workgroup> slice_count: atomic<u32>;
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(GRASS_SLICE)
 fn evaluate(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
   let w = group.x;
   let s = work[fill.counts.y + w];
-  if (lane == 0u) { atomicStore(&slice_count, 0u); }
-  workgroupBarrier();
-  for (var k = lane; k < GRASS_SLICE; k += 64u) {
-    var words = vec4<u32>(0u);
-    if (k < s.z) { words = grass_evaluate(s.x, s.y + k); }
-    scratch[w * GRASS_SLICE + k] = words;
-    if (words.w != 0u) { atomicAdd(&slice_count, 1u); }
-  }
+  var words = vec4<u32>(0u);
+  if (lane < s.z) { words = grass_evaluate(s.x, s.y + lane); }
+  scratch[w * GRASS_SLICE + lane] = words;
+  if (words.w != 0u) { atomicAdd(&slice_count, 1u); }
   workgroupBarrier();
   if (lane == 0u) { atomicStore(&tally[fill.counts.w + w], atomicLoad(&slice_count)); }
 }
@@ -231,40 +227,32 @@ fn scan(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
   }
 }
 
-var<workgroup> compact_scan: array<u32, 64>;
-var<workgroup> placed: u32;
+var<workgroup> compact_scan: array<u32, GRASS_SLICE>;
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(GRASS_SLICE)
 fn compact(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
   let w = group.x;
   let s = work[fill.counts.y + w];
   let job = work[s.x * 2u];
   let table = work[s.x * 2u + 1u].x * GRASS_BUCKETS;
   let cells = u32(fill.field.w) * u32(fill.field.w);
-  if (lane == 0u) { placed = atomicLoad(&tally[fill.counts.w + w]); }
-  for (var round = 0u; round < GRASS_SLICE / 64u; round++) {
-    let k = round * 64u + lane;
-    let words = scratch[w * GRASS_SLICE + k];
-    let stored = words.w != 0u;
-    compact_scan[lane] = u32(stored);
+  let words = scratch[w * GRASS_SLICE + lane];
+  let stored = words.w != 0u;
+  compact_scan[lane] = u32(stored);
+  workgroupBarrier();
+  for (var step = 1u; step < GRASS_SLICE; step <<= 1u) {
+    var v = compact_scan[lane];
+    if (lane >= step) { v += compact_scan[lane - step]; }
     workgroupBarrier();
-    for (var step = 1u; step < 64u; step <<= 1u) {
-      var v = compact_scan[lane];
-      if (lane >= step) { v += compact_scan[lane - step]; }
-      workgroupBarrier();
-      compact_scan[lane] = v;
-      workgroupBarrier();
+    compact_scan[lane] = v;
+    workgroupBarrier();
+  }
+  if (stored) {
+    let at = atomicLoad(&tally[fill.counts.w + w]) + compact_scan[lane] - 1u;
+    if (at < job.w) {
+      grass_store_blade(job.z + at, vec4<u32>(words.xyz, words.w & ~GRASS_STORED));
+      atomicAdd(&tally[table + (s.y + lane) / cells / GRASS_BUCKET], 1u);
     }
-    if (stored) {
-      let at = placed + compact_scan[lane] - 1u;
-      if (at < job.w) {
-        grass_store_blade(job.z + at, vec4<u32>(words.xyz, words.w & ~GRASS_STORED));
-        atomicAdd(&tally[table + (s.y + k) / cells / GRASS_BUCKET], 1u);
-      }
-    }
-    workgroupBarrier();
-    if (lane == 0u) { placed += compact_scan[63u]; }
-    workgroupBarrier();
   }
 }
 

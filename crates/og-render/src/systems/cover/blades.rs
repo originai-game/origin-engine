@@ -287,8 +287,8 @@ impl Grass {
 pub const CHUNK: f32 = 16.0;
 /// Points in the blue-noise tile.
 pub const TILE_POINTS: u32 = 1024;
-/// Candidates per slice: one fill workgroup's share of a chunk.
-pub const SLICE: u32 = 512;
+/// One candidate per lane so even a single chunk upgrade runs in parallel.
+pub const SLICE: u32 = 64;
 /// Points of the tile a rank table's bucket counts (cover_blades_fill.wgsl GRASS_BUCKET).
 pub const BUCKET: u32 = 16;
 /// A chunk's rank table: buckets of [`BUCKET`] points.
@@ -310,7 +310,7 @@ pub const MAX_CHUNKS: u32 = 2048;
 pub const SHOW_SLICE: u32 = 1024;
 pub const SHOW_BLOCK: u32 = 16;
 /// The most slices a field fills in a frame; the rest wait for the next.
-pub const FILL_SLICES: u32 = 4096;
+pub const FILL_SLICES: u32 = POOL_BLADES / 2 / SLICE;
 /// Rows of each level of detail's strip (15 and 7 vertices; the farthest
 /// level a quad of 4 standing for several blades, cover_blades_vertex.wgsl
 /// `grass_strip_cut`).

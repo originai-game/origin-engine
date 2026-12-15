@@ -16,20 +16,40 @@
 const FOLIAGE_FORWARD: f32 = 0.5;
 const FOLIAGE_FORWARD_POWER: f32 = 4.0;
 
-// Over the same band the ground stops shading as the floor below the
-// blades and both surfaces take the light of the unresolved meadow.
+// Gaps open as soon as tufts replace leaves. Start bringing the floor
+// up to canopy light then, before the first sparse strips stand out as
+// bright flecks. Both surfaces reach the same mean before the last fade.
 fn meadow_far(distance_m: f32, reach: f32) -> f32 {
-  return smoothstep(0.45, 0.92, distance_m / max(reach, 1e-3));
+  return smoothstep(0.24, 0.82, distance_m / max(reach, 1e-3));
 }
 
 // The same passing gust exposes pale undersides on the ribbons and
 // on the unresolved meadow. Steady wind changes only the lay.
-fn meadow_sheen(strength: f32, gust: f32) -> f32 {
-  return 1.5 * strength * max(gust, 0.0);
+fn meadow_sheen(excess: f32) -> f32 {
+  return clamp(2.8 * excess, -0.14, 0.38);
 }
 
-fn meadow_sun(optical_depth: f32, elevation: f32, far: f32) -> f32 {
-  return mix(exp(-optical_depth / max(elevation, 0.08)), 0.85, far);
+fn meadow_rim(v: vec3f, l: vec3f) -> f32 {
+  return smoothstep(0.42, 0.94, dot(-v, l)) * (1.0 - smoothstep(0.2, 0.6, l.y));
+}
+
+// Unresolved leaves still shadow one another. Use the upper canopy's
+// optical depth, capped because in dense stands only the tips show.
+fn meadow_depth(depth: f32, column: f32, far: f32) -> f32 {
+  return mix(max(depth, 0.0), min(0.5 * column, 0.46), far);
+}
+
+// Once the tips fill the pixel we see the sunlit top of the canopy,
+// not a stem beneath it. Delay that lift until the strips thin out.
+fn meadow_sun(depth: f32, elevation: f32, far: f32) -> f32 {
+  return mix(exp(-depth / max(elevation, 0.08)), 0.85, far * far);
+}
+
+// Uniform skylight through upright blades: approximate the integral of
+// exp(-depth * tan θ) over the hemisphere (Campbell & Norman, 1998, §15.4).
+fn meadow_sky(depth: f32, far: f32) -> f32 {
+  let d = 1.0 + 0.75 * depth;
+  return mix(1.0 / (d * d), 0.8, far * far);
 }
 
 // The transmission lobe, per steradian: to the eye along `v` of light
