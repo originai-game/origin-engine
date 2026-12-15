@@ -177,25 +177,12 @@ impl Ocean {
     /// The surface's displacement (x, height, z) at rest point `p`, relative
     /// to the point `phases` were taken at ([`Ocean::phases`]).
     pub fn displacement(&self, p: Vec2, phases: &[f32; OCEAN_WAVES]) -> Vec3 {
-        self.displaced(p, phases, &Shoaling::OPEN)
-    }
-
-    /// The displacement at rest point `p` with the seabed's `shoal` there:
-    /// its shoaled waves and shore trains. Swash is sampled at the destination.
-    fn displaced(&self, p: Vec2, phases: &[f32; OCEAN_WAVES], shoal: &Shoaling) -> Vec3 {
         let mut d = Vec3::ZERO;
-        for ((w, &phase), &f) in self.waves.iter().zip(phases).zip(&shoal.open) {
+        for (w, &phase) in self.waves.iter().zip(phases) {
             let (s, c) = math::sin_cos(w.k * w.direction.dot(p) + phase);
-            d.x += w.direction.x * w.lean * c * f;
-            d.y += w.amplitude * s * f;
-            d.z += w.direction.y * w.lean * c * f;
-        }
-        if shoal.amplitude > 0.0 {
-            let (s, c) = math::sin_cos(shoal.phase);
-            let sweep = shoal.lean * c + shoal.skew * s;
-            d.x += shoal.inshore.x * sweep;
-            d.y += shoal.amplitude * s;
-            d.z += shoal.inshore.y * sweep;
+            d.x += w.direction.x * w.lean * c;
+            d.y += w.amplitude * s;
+            d.z += w.direction.y * w.lean * c;
         }
         d
     }
@@ -340,6 +327,7 @@ impl Ocean {
         // bed fixed, so backtrack when a slope makes a coastal step worse.
         let mut rest = Vec2::ZERO;
         let mut best = Vec2::ZERO;
+        let mut shoal = local;
         let mut error = f32::INFINITY;
         for i in 0..if coast.is_some() { 8 } else { 3 } {
             let sh = if i == 0 { local } else { shoal_at(rest) };
@@ -377,6 +365,7 @@ impl Ocean {
                     continue;
                 }
                 best = rest;
+                shoal = sh;
                 error = residual;
                 if error < 1e-8 {
                     break;
@@ -392,39 +381,45 @@ impl Ocean {
         if coast.is_some() {
             rest = best;
         }
-        let shoal = shoal_at(rest);
-        let mut point = SurfacePoint {
-            height: self.displaced(rest, &phases, &shoal).y + local.swash,
-            ..SurfacePoint::default()
-        };
+        // Height and both derivatives share the phase at the accepted rest point.
+        let mut point = SurfacePoint::default();
         // The phase falls by ω a second: d/dt of (lean cos θ, A sin θ).
-        let mut orbit = |dir: Vec2, omega: f32, amplitude: f32, lean: f32, theta: f32, f: f32| {
-            let (s, c) = math::sin_cos(theta);
-            let (wv, wa) = (f * omega, f * omega * omega);
-            let lean = Vec3::new(dir.x * lean, 0.0, dir.y * lean);
-            point.velocity += lean * (s * wv) - Vec3::Y * (amplitude * c * wv);
-            point.acceleration += -lean * (c * wa) - Vec3::Y * (amplitude * s * wa);
-        };
+        let mut orbit =
+            |dir: Vec2, omega: f32, amplitude: f32, lean: f32, (s, c): (f32, f32), f: f32| {
+                point.height += amplitude * s * f;
+                let (wv, wa) = (f * omega, f * omega * omega);
+                let lean = Vec3::new(dir.x * lean, 0.0, dir.y * lean);
+                point.velocity += lean * (s * wv) - Vec3::Y * (amplitude * c * wv);
+                point.acceleration += -lean * (c * wa) - Vec3::Y * (amplitude * s * wa);
+            };
         for ((w, &phase), &f) in self.waves.iter().zip(&phases).zip(&shoal.open) {
             let theta = w.k * w.direction.dot(rest) + phase;
-            orbit(w.direction, w.omega, w.amplitude, w.lean, theta, f);
+            orbit(
+                w.direction,
+                w.omega,
+                w.amplitude,
+                w.lean,
+                math::sin_cos(theta),
+                f,
+            );
         }
         if shoal.amplitude > 0.0 {
+            let (s, c) = math::sin_cos(shoal.phase);
             orbit(
                 shoal.inshore,
                 shoal.omega,
                 shoal.amplitude,
                 shoal.lean,
-                shoal.phase,
+                (s, c),
                 1.0,
             );
             // The forward pitch, skew · sin θ along the travel.
-            let (s, c) = math::sin_cos(shoal.phase);
             let skew = Vec3::new(shoal.inshore.x, 0.0, shoal.inshore.y) * shoal.skew;
             point.velocity -= skew * (c * shoal.omega);
             point.acceleration -= skew * (s * shoal.omega * shoal.omega);
         }
         // The swash raises and lowers the level itself.
+        point.height += local.swash;
         point.velocity.y += local.swash_rate;
         point.acceleration.y += local.swash_accel;
         point
