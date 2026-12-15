@@ -512,7 +512,8 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
             }
             #[cfg(feature = "publish")]
             let _ = count;
-            Ok(json!({
+            #[cfg_attr(feature = "publish", allow(unused_mut))]
+            let mut dump = json!({
                 "kind": "render",
                 "triangles": st.frame.triangles,
                 // What the frame cost to submit: draw calls across every
@@ -570,8 +571,6 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 "antialias": rs.backend.as_ref().map(|b| b.antialias()),
                 "frameIndex": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.0),
                 "loadingDone": loading.done,
-                "loadingDoneFrame": rs.probe_bakes.at_done.map(|v| v.0),
-                "roomCapturesAtDone": rs.probe_bakes.at_done.map(|v| v.1),
                 "roomCaptures": rs.backend.as_ref().and_then(|b| b.room_renderer()).map(|r| r.room_captures()),
                 "probesPending": rs.probe_bakes.pending,
                 "taaHistoryFrames": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.1),
@@ -590,7 +589,15 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                     "bakedFromCache": p.baked.is_some(),
                     "roomReady": p.baked.is_some() || rs.backend.as_ref().and_then(|b| b.room_renderer()).is_some_and(|r| r.room_ready(p, &rs.scene)),
                 })).collect::<Vec<_>>(),
-            }))
+            });
+            // What og.loading.done saw (present/loading.rs): the frame it
+            // was called at and the room captures made by then.
+            #[cfg(not(feature = "publish"))]
+            {
+                dump["loadingDoneFrame"] = json!(rs.probe_bakes.at_done.map(|v| v.0));
+                dump["roomCapturesAtDone"] = json!(rs.probe_bakes.at_done.map(|v| v.1));
+            }
+            Ok(dump)
         },
     );
 }
