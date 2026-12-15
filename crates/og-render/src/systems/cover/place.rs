@@ -2,7 +2,7 @@
 //! once per chunk as it comes into reach, into the chunk's slot of the
 //! cull's pool (`scatter_cull::ChunkPool`), nothing read back. A chunk's
 //! job holds every rule of its footprint chain (the covers placed before
-//! it on the same terrain, then its own) over the chunk grown by their
+//! it on the same terrain, then its own) over adjacent chunks grown by their
 //! reach ([`og_cover::grid::reach`]), so it decides its copies exactly as
 //! its neighbours and the CPU's [`og_cover::grid::place`] do: the same
 //! copies on every device, whatever the camera did before. The kernel's
@@ -40,7 +40,7 @@ struct ChunkGpu {
     counts: [u32; 4],
 }
 
-/// One chunk to place over a terrain.
+/// The inputs common to one scatter's new chunks.
 pub(crate) struct PlaceInput<'a> {
     /// The terrain's space to the frame's, less its place, and its ground
     /// as the kernel reads it (`cover/ground.rs`).
@@ -50,17 +50,13 @@ pub(crate) struct PlaceInput<'a> {
     /// The rules of the covers placed before it, first placed first, then
     /// its own (`ScatterContext::rules`).
     pub rules: &'a [og_cover::rules::Rule],
-    /// The chunk and the area its rules read, in kernel units.
-    pub own: Area,
-    pub area: Area,
     /// The terrain's water and clearings (`cover/clear.rs`).
     pub clear: &'a super::clear::Clear,
 }
 
-/// A chunk's job, ready to record.
-pub(crate) struct Plan {
-    pub(crate) job: Job,
-    chunk: ChunkGpu,
+struct Plan {
+    job: Job,
+    target: usize,
 }
 
 /// A cover coordinate back in the terrain's space, in metres.
@@ -72,12 +68,12 @@ pub(super) fn metres(u: [i32; 2], size: Vec2) -> Vec2 {
 /// `cover/limits.rs` names). Its
 /// ground holds only the clearings and the water's texels its area
 /// reaches, which decide it as the whole terrain's do.
-pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
+fn plan(input: &PlaceInput, own: Area) -> Option<Plan> {
     let rules = input.rules;
     if rules.is_empty() || rules.len() > MAX_RULES {
         return None;
     }
-    let (own, area) = (input.own, input.area);
+    let area = own.grown(og_cover::grid::reach(rules) as i32 + 1);
     let ground = og_cover::rules::Ground {
         clearings: input.clear.clearings.clone(),
         water: input.clear.water.clone(),
@@ -87,14 +83,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     let mut job = og_cover::gpu::job(&ground, rules, &input.ground.rasters, area, own).ok()?;
     let k = job.order.iter().position(|&i| i == rules.len() - 1)?;
     chunk_grids(&mut job, rules, own, k);
-    let cells = job.grids[k].cells() as u32;
-    let origin = metres(own.lo, input.size);
-    let chunk = ChunkGpu {
-        model: input.model.to_cols_array_2d(),
-        origin: [origin.x, 0.0, origin.y, 0.0],
-        counts: [k as u32, cells, 0, job.cells as u32],
-    };
-    Some(Plan { job, chunk })
+    Some(Plan { job, target: k })
 }
 
 /// Work backwards from the roots the chunk emits. A round reads competing
@@ -137,8 +126,23 @@ fn chunk_grids(job: &mut Job, rules: &[og_cover::rules::Rule], own: Area, target
 impl Plan {
     fn steps(&self) -> Vec<og_cover::gpu::Step> {
         let mut steps = self.job.steps();
-        steps.retain(|s| s.cells != 0 && (s.pass != PASS_EMIT || s.rule == self.chunk.counts[0]));
+        steps.retain(|s| s.cells != 0 && (s.pass != PASS_EMIT || s.rule as usize == self.target));
         steps
+    }
+
+    /// Emit only the rows crossed by this chunk. Keep the shared stride and
+    /// absolute cell indices for hashing. `own` clips the columns and restores
+    /// the original origin for cover_shape's conversion to floating point.
+    fn emission(&self, rule: &og_cover::rules::Rule, own: Area) -> (og_cover::gpu::JobGpu, u32) {
+        let grid = self.job.grids[self.target];
+        let rows = Grid::of(rule, own);
+        let mut gpu = self.job.gpu;
+        gpu.own = [own.lo[0], own.lo[1], own.hi[0], own.hi[1]];
+        let target = &mut gpu.rules[self.target];
+        target.grid[1] = rows.first[1];
+        target.grid[3] = rows.size[1] as i32;
+        target.place[0] += (rows.first[1] - grid.first[1]) as u32 * grid.size[0];
+        (gpu, rows.size[1] * grid.size[0])
     }
 }
 
@@ -147,6 +151,7 @@ struct Pending {
     terrain_draw: usize,
     /// Its job's offset in the job buffer.
     job: u32,
+    emit_job: u32,
     first_step: u32,
     steps: Vec<og_cover::gpu::Step>,
     cells: u64,
@@ -303,33 +308,90 @@ impl CoverPlace {
         self.pipelines.as_ref().is_some_and(|p| p.ready().is_some())
     }
 
-    /// Records the placement shared by this chunk's parts, once [`Self::ready`].
-    pub(crate) fn push(&mut self, terrain_draw: usize, plan: Plan) -> usize {
+    /// Only emit chunks already admitted this frame. Their original halos
+    /// are inside the shared job, so ground outside them cannot affect them.
+    pub(crate) fn batch(
+        &mut self,
+        terrain_draw: usize,
+        input: &PlaceInput,
+        chunks: &mut [([u32; 2], Area)],
+        record: &mut impl FnMut(u32, u32, usize),
+    ) {
+        let (mut lo, mut area) = chunks[0];
+        let mut hi = lo;
+        for &(at, rect) in &chunks[1..] {
+            for i in 0..2 {
+                lo[i] = lo[i].min(at[i]);
+                hi[i] = hi[i].max(at[i]);
+                area.lo[i] = area.lo[i].min(rect.lo[i]);
+                area.hi[i] = area.hi[i].max(rect.hi[i]);
+            }
+        }
+        // Bound the emit stride and avoid evaluating large empty gaps in
+        // a camera's advancing rim. Cap shared scratch at 16 MiB per buffer.
+        let [w, h] = [0, 1].map(|i| hi[i] - lo[i] + 1);
+        if w <= 8 && h <= 8 && w * h <= 2 * chunks.len() as u32 {
+            let Some(p) = plan(input, area) else { return };
+            if chunks.len() == 1 || p.job.cells <= 1 << 20 {
+                let job = self.write_job(&p.job.bytes());
+                let mut steps = p.steps();
+                let mut emit = steps.pop().expect("target emits");
+                for &([x, z], own) in chunks.iter() {
+                    let (gpu, cells) = p.emission(input.rules.last().unwrap(), own);
+                    let origin = metres(own.lo, input.size);
+                    let chunk = ChunkGpu {
+                        model: input.model.to_cols_array_2d(),
+                        origin: [origin.x, 0., origin.y, 0.],
+                        counts: [p.target as u32, cells, 0, p.job.cells as u32],
+                    };
+                    // Only the first chunk clears and resolves the shared grid.
+                    // Emit and shape read just the header, not water or clearings.
+                    let emit_job = self.write_job(bytemuck::bytes_of(&gpu));
+                    emit.cells = cells;
+                    steps.push(emit);
+                    record(x, z, self.pending.len());
+                    self.push(Pending {
+                        terrain_draw,
+                        job,
+                        emit_job,
+                        first_step: 0,
+                        steps: std::mem::take(&mut steps),
+                        cells: p.job.cells as u64,
+                        chunk,
+                        parts: Vec::new(),
+                    });
+                }
+                return;
+            }
+        }
+        let axis = usize::from(h > w);
+        let mid = lo[axis].midpoint(hi[axis]);
+        chunks.sort_unstable_by_key(|(at, _)| at[axis]);
+        let n = chunks.partition_point(|(at, _)| at[axis] <= mid);
+        let (a, b) = chunks.split_at_mut(n);
+        self.batch(terrain_draw, input, a, record);
+        self.batch(terrain_draw, input, b, record);
+    }
+
+    fn write_job(&mut self, bytes: &[u8]) -> u32 {
         let job = self.frame_jobs.len() as u32;
-        let bytes = plan.job.bytes();
         self.job_size = self.job_size.max(bytes.len() as u64);
-        self.frame_jobs.extend_from_slice(&bytes);
+        self.frame_jobs.extend_from_slice(bytes);
         // The next job's offset aligned for storage's dynamic offsets.
         let next = self.frame_jobs.len().next_multiple_of(256);
         self.frame_jobs.resize(next, 0);
-        let steps = plan.steps();
-        let first_step = (self.frame_steps.len() as u64 / STEP_SLOT) as u32;
-        for s in &steps {
+        job
+    }
+
+    fn push(&mut self, mut pending: Pending) {
+        pending.first_step = (self.frame_steps.len() as u64 / STEP_SLOT) as u32;
+        for s in &pending.steps {
             let at = self.frame_steps.len();
             self.frame_steps.resize(at + STEP_SLOT as usize, 0);
             let row = [s.rule, s.round, s.pass, s.cells];
             self.frame_steps[at..at + 16].copy_from_slice(bytemuck::bytes_of(&row));
         }
-        self.pending.push(Pending {
-            terrain_draw,
-            job,
-            first_step,
-            steps,
-            cells: plan.job.cells as u64,
-            chunk: plan.chunk,
-            parts: Vec::new(),
-        });
-        self.pending.len() - 1
+        self.pending.push(pending);
     }
 
     /// Each output still has its own pool slot, draw count and uniform.
@@ -443,7 +505,7 @@ impl CoverPlace {
         let bytes = (self.frame_jobs.len() as u64).max(
             self.pending
                 .iter()
-                .map(|p| u64::from(p.job))
+                .map(|p| u64::from(p.emit_job))
                 .max()
                 .unwrap_or(0)
                 + self.job_size,
@@ -554,14 +616,17 @@ impl CoverPlace {
             let job = p.job;
             pass.set_bind_group(1, td.group(), &[0]);
             pass.set_bind_group(2, &p.parts[0], &[]);
-            let first = (u64::from(p.first_step) * STEP_SLOT) as u32;
-            pass.set_bind_group(0, &kernel, &[job, first]);
-            pass.set_pipeline(clear);
-            let groups = (p.cells as u32).div_ceil(WORKGROUP).max(1);
-            let x = groups.min(65_535);
-            pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
+            if p.steps[0].pass != PASS_EMIT {
+                let first = (u64::from(p.first_step) * STEP_SLOT) as u32;
+                pass.set_bind_group(0, &kernel, &[job, first]);
+                pass.set_pipeline(clear);
+                let groups = (p.cells as u32).div_ceil(WORKGROUP).max(1);
+                let x = groups.min(65_535);
+                pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
+            }
             for (i, s) in p.steps.iter().enumerate() {
                 let step = ((u64::from(p.first_step) + i as u64) * STEP_SLOT) as u32;
+                let job = if s.pass == PASS_EMIT { p.emit_job } else { job };
                 pass.set_bind_group(0, &kernel, &[job, step]);
                 pass.set_pipeline(match s.pass {
                     PASS_DARTS => darts,
@@ -651,9 +716,47 @@ mod tests {
         let mut job = og_cover::gpu::job(&Default::default(), rules, &[], area, OWN).unwrap();
         let target = rules.len() - 1;
         chunk_grids(&mut job, rules, OWN, target);
-        let mut chunk = <ChunkGpu as bytemuck::Zeroable>::zeroed();
-        chunk.counts[0] = target as u32;
-        Plan { job, chunk }
+        Plan { job, target }
+    }
+
+    #[test]
+    fn interior_chunk_emits_the_same_absolute_cells_in_row_order() {
+        let rule = Rule {
+            radius: [20; 2],
+            ..Rule::default()
+        };
+        let p = placement(std::slice::from_ref(&rule));
+        let own = Area {
+            lo: [-159, 95],
+            hi: [17, 201],
+        };
+        let (gpu, count) = p.emission(&rule, own);
+        let shared = p.job.gpu.rules[0];
+        let out = gpu.rules[0];
+        assert_eq!(gpu.own, [-159, 95, 17, 201]);
+        let at = |r: &og_cover::gpu::RuleGpu, i: u32| {
+            let w = r.grid[2];
+            (r.grid[0] + i as i32 % w, r.grid[1] + i as i32 / w)
+        };
+        let grid = Grid::of(&rule, own);
+        let mut cells = Vec::new();
+        for i in 0..count {
+            let (x, z) = at(&out, i);
+            assert_eq!((x, z), at(&shared, out.place[0] + i - shared.place[0]));
+            if (grid.first[0]..grid.first[0] + grid.size[0] as i32).contains(&x) {
+                cells.push((x, z));
+            }
+        }
+        assert_eq!(cells.len(), grid.cells());
+        for (i, cell) in cells.into_iter().enumerate() {
+            assert_eq!(
+                cell,
+                (
+                    grid.first[0] + i as i32 % grid.size[0] as i32,
+                    grid.first[1] + i as i32 / grid.size[0] as i32
+                )
+            );
+        }
     }
 
     #[test]

@@ -595,6 +595,8 @@ impl ScatterRenderer {
                 og_core::sort::sort_by(&mut order, |a, b| {
                     centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
                 });
+                let mut fresh = Vec::new();
+                let mut admitted = Vec::new();
                 for (cx, cz) in order {
                     // The chunk's rectangle in the terrain's space: past the reach, nothing.
                     let a = Vec2::new(cx as f32, cz as f32) * span - half;
@@ -645,7 +647,7 @@ impl ScatterRenderer {
                         keys.push(key);
                         continue;
                     }
-                    if streamed && !settle && gpu_budget == 0 {
+                    if streamed && !settle && admitted.len() >= gpu_budget {
                         continue;
                     }
                     let place = self.place.as_mut().expect("planned with it");
@@ -655,24 +657,36 @@ impl ScatterRenderer {
                     // Same terrain draw, placing scatter and chunk this frame:
                     // the mesh changes reach and bounds, not the roots. Keep
                     // budgeting, caching and drawing each part independently.
-                    let placement = match placements.entry((k, slots[si], cx, cz)) {
-                        std::collections::hash_map::Entry::Occupied(e) => *e.get(),
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            let input = crate::cover_place::PlaceInput {
-                                model: turned,
-                                size: layout.size,
-                                ground: &ground,
-                                rules: &rules,
-                                own,
-                                area,
-                                clear: &clear,
-                            };
-                            let Some(plan) = crate::cover_place::plan(&input) else {
-                                continue;
-                            };
-                            *e.insert(place.push(k, plan))
-                        }
+                    if !placements.contains_key(&(k, slots[si], cx, cz)) {
+                        fresh.push(([cx, cz], own));
+                    }
+                    admitted.push((k, key.clone(), own, under, lo, hi));
+                    keys.push(key);
+                }
+                if let Some((k, _)) = gpu
+                    && !fresh.is_empty()
+                {
+                    let input = crate::cover_place::PlaceInput {
+                        model: turned,
+                        size: layout.size,
+                        ground: &ground,
+                        rules: &rules,
+                        clear: &clear,
                     };
+                    self.place
+                        .as_mut()
+                        .unwrap()
+                        .batch(k, &input, &mut fresh, &mut |cx, cz, id| {
+                            placements.insert((k, slots[si], cx, cz), id);
+                        });
+                }
+                for (k, key, own, under, lo, hi) in admitted {
+                    let (cx, cz) = key.chunk;
+                    let Some(&placement) = placements.get(&(k, slots[si], cx, cz)) else {
+                        keys.retain(|v| v != &key);
+                        continue;
+                    };
+                    let place = self.place.as_mut().unwrap();
                     gpu_budget = gpu_budget.saturating_sub(1);
                     self.built += 1;
                     // Placement runs with compute, as the cull does.
@@ -736,7 +750,6 @@ impl ScatterRenderer {
                             reads,
                         },
                     );
-                    keys.push(key);
                 }
                 (keys, s, at, t.transform, layout.size)
             };
