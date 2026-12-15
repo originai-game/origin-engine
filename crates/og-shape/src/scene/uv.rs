@@ -1,6 +1,8 @@
 //! Exact 2D UV triangle overlap and coverage measures.
 
 use core::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use crate::math::DVec2;
 use crate::math::predicates::orient2d;
@@ -57,12 +59,19 @@ pub fn takes(a: DVec2, b: DVec2) -> bool {
 
 /// Measure UV coverage, overlap, exact overlapping pairs, flips and bounds
 /// at `res × res` texel centres.
+///
+/// Triangles with the same three UV corners (every copy of a leaf card)
+/// are rasterised and paired once and counted by how many there are, so a
+/// canopy of one card costs a card and not its square.
 pub fn uv_measures(uv: &[[DVec2; 3]], res: u32) -> UvMeasures {
     let mut m = UvMeasures::default();
     let r = res as usize;
     let mut hits = vec![0u8; r * r];
-    let mut live: Vec<u32> = Vec::new();
-    for (i, t) in uv.iter().enumerate() {
+    // Distinct counter-clockwise triangles in first-seen order, with how
+    // many input triangles each stands for.
+    let mut classes: Vec<([DVec2; 3], u64)> = Vec::new();
+    let mut class_of: BTreeMap<[u64; 6], usize> = BTreeMap::new();
+    for t in uv {
         if t.iter()
             .any(|q| q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0)
         {
@@ -79,8 +88,18 @@ pub fn uv_measures(uv: &[[DVec2; 3]], res: u32) -> UvMeasures {
                 continue;
             }
         };
-        live.push(i as u32);
         m.area += (t[1] - t[0]).perp_dot(t[2] - t[0]) / 2.0;
+        let key = [t[0].x, t[0].y, t[1].x, t[1].y, t[2].x, t[2].y].map(f64::to_bits);
+        match class_of.entry(key) {
+            Entry::Occupied(e) => classes[*e.get()].1 += 1,
+            Entry::Vacant(e) => {
+                e.insert(classes.len());
+                classes.push((t, 1));
+            }
+        }
+    }
+    for &(t, copies) in &classes {
+        let copies = copies.min(u8::MAX as u64) as u8;
         let lo = t[0].min(t[1]).min(t[2]);
         let hi = t[0].max(t[1]).max(t[2]);
         let span = |a: f64, b: f64| {
@@ -104,7 +123,7 @@ pub fn uv_measures(uv: &[[DVec2; 3]], res: u32) -> UvMeasures {
                 });
                 if inside {
                     let h = &mut hits[y * r + x];
-                    *h = h.saturating_add(1);
+                    *h = h.saturating_add(copies);
                 }
             }
         }
@@ -112,7 +131,14 @@ pub fn uv_measures(uv: &[[DVec2; 3]], res: u32) -> UvMeasures {
     let total = (r * r) as f64;
     m.coverage = hits.iter().filter(|&&h| h > 0).count() as f64 / total;
     m.overlap = hits.iter().filter(|&&h| h > 1).count() as f64 / total;
-    m.overlapping_pairs = overlapping_pairs(uv, live).count();
+    // Copies of one triangle overlap each other; two classes that overlap
+    // do so once for every pairing of their copies.
+    let distinct: Vec<[DVec2; 3]> = classes.iter().map(|&(t, _)| t).collect();
+    let within: u64 = classes.iter().map(|&(_, n)| n * (n - 1) / 2).sum();
+    let across: u64 = overlapping_pairs(&distinct, (0..distinct.len() as u32).collect())
+        .map(|(i, j)| classes[i as usize].1 * classes[j as usize].1)
+        .sum();
+    m.overlapping_pairs = (within + across) as usize;
     m
 }
 
@@ -147,4 +173,28 @@ pub fn overlapping_pairs(
             next = 0;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_of_a_uv_triangle_count_as_many_triangles() {
+        let v = DVec2::new;
+        // Three copies of a half square (one wound clockwise), two of a
+        // triangle inside it, and one triangle clear of both.
+        let half = [v(0., 0.), v(1., 0.), v(0., 1.)];
+        let inner = [v(0.25, 0.25), v(0.75, 0.25), v(0.25, 0.75)];
+        let clear = [v(0.7, 0.8), v(1., 0.8), v(1., 1.)];
+        let uv = [half, inner, [half[0], half[2], half[1]], clear, inner, half];
+        let m = uv_measures(&uv, 4);
+        // 3 pairs among the halves, 1 among the inners, 3 × 2 between them.
+        assert_eq!(m.overlapping_pairs, 10);
+        assert_eq!(m.flipped, 1);
+        // The half square takes 10 of 16 texel centres, the clear one 1.
+        assert_eq!(m.coverage, 11.0 / 16.0);
+        assert_eq!(m.overlap, 10.0 / 16.0);
+        assert_eq!(m.area, 3.0 * 0.5 + 2.0 * 0.125 + 0.03);
+    }
 }
