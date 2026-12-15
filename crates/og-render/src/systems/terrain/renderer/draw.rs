@@ -50,6 +50,11 @@ pub(crate) fn draw_levels(
         }
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         // Each terrain's own pipeline: with the hole test or without.
+        let which = if which == TerrainPass::LitOver && !d.passes.over(usize::from(d.mirrored)) {
+            TerrainPass::Lit
+        } else {
+            which
+        };
         let Some(pipeline) = (match which {
             TerrainPass::Lit => d.passes.lit[usize::from(d.mirrored)].get(d.features),
             TerrainPass::LitOver => d.passes.lit_over[usize::from(d.mirrored)].get(d.features),

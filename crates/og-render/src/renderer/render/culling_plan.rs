@@ -17,6 +17,7 @@ pub(super) struct PlanCullingInputs<'a> {
     pub skinned_n: u32,
     pub crowd_gpu: bool,
     pub object_space: bool,
+    pub prepass: bool,
     pub skinned_batches: &'a [Batch],
     pub skinned_visible: &'a mut Vec<Batch>,
     pub skinned_culled: &'a mut u32,
@@ -56,6 +57,7 @@ impl Renderer {
             skinned_n,
             crowd_gpu,
             object_space,
+            prepass,
             skinned_batches,
             skinned_visible,
             skinned_culled,
@@ -140,16 +142,14 @@ impl Renderer {
             meshlet_items = 0;
         }
         self.visibility.lean = !crowd_gpu && sorted + skinned_n < OCCLUSION_MIN_INSTANCES;
-        let gpu_cull = self.gpu_culls()
-            && (!batches.is_empty() || skinned_n > 0 || crowd_gpu)
-            && {
-                let gc = self.visibility.culling(&self.device, &self.queue, self.info.indirect_per_draw);
-                gc.fits(sorted, skinned_n, max_passes)
-                    && gc.draws_fit(
-                        (batches.len() + skinned_batches.len()) as u32,
-                        max_passes,
-                    )
-            }
+        let fits = self.gpu_culls() && (!batches.is_empty() || skinned_n > 0 || crowd_gpu) && {
+            let gc =
+                self.visibility
+                    .culling(&self.device, &self.queue, self.info.indirect_per_draw);
+            gc.fits(sorted, skinned_n, max_passes)
+                && gc.draws_fit((batches.len() + skinned_batches.len()) as u32, max_passes)
+        };
+        let gpu_cull = fits
             // Culled on the CPU while the cull's pipelines (or the meshlet
             // path's, which follows it) are not ready, and the host draws
             // the frame again (gpu/deferred.rs): the GPU path's frame (the
@@ -160,6 +160,33 @@ impl Renderer {
                     && (meshlet_taken.is_empty()
                         || self.visibility.meshlet.as_ref().is_none_or(|m| m.ready()))));
         if !gpu_cull {
+            // The dispatch needs the cull kernels; the render descriptors
+            // only need the batches that fit. Start them on the first web
+            // attempt, before the retry waits for the entire compile queue.
+            if self.awaiting_display
+                && fits
+                && !meshlet_taken.is_empty()
+                && let Some(m) = self.visibility.meshlet.as_mut()
+                && m.frame.is_empty()
+            {
+                let ahead: Vec<_> = meshlet_taken
+                    .iter()
+                    .map(|&i| &batches[i as usize])
+                    .filter(|b| b.count != 0)
+                    .collect();
+                m.ensure_pipelines(
+                    &self.device,
+                    [&self.frame_layout, &self.material_layout, &self.fx_layout],
+                    planar_slot(self.info.planar_reflections),
+                    &self.info,
+                    &self.lit.pbr_shader,
+                    batches,
+                    &ahead,
+                    prepass,
+                    self.samples,
+                    self.frame_features,
+                );
+            }
             meshlet_taken.clear();
         }
         // Under GPU culling every skinned batch is the camera's list, each

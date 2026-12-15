@@ -50,6 +50,7 @@ impl Renderer {
             skinned_n,
             crowd_gpu: prep.crowd_gpu,
             object_space: fx.object_space,
+            prepass: fx.effects.prepass,
             skinned_batches: &prep.skinned_batches,
             skinned_visible: &mut prep.skinned_visible,
             skinned_culled: &mut prep.skinned_culled,

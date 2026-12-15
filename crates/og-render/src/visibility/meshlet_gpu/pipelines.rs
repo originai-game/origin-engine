@@ -44,16 +44,15 @@ impl MeshletGpu {
     }
 
     /// Schedules the lit and prepass pipelines for the frame's clustered
-    /// batches asynchronously through [`Variants`] / [`Deferred`]; `off`: the
-    /// lit features the renderer is made without (pipeline_features.rs), out
-    /// of the lit module.
+    /// batches asynchronously through [`Variants`] / [`Deferred`].
     #[allow(clippy::too_many_arguments)]
     pub fn ensure_pipelines(
         &mut self,
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 3],
         planar: bool,
-        off: Features,
+        info: &crate::RenderInfo,
+        pbr: &crate::deferred::Module,
         batches: &[Batch],
         ahead: &[&Batch],
         prepass: bool,
@@ -64,14 +63,18 @@ impl MeshletGpu {
             self.lit.clear();
             self.prepass.clear();
             self.vis_buffer.clear_pipelines();
-            self.lit_module = Some((
-                planar,
+            let module = if shares_pbr(info) {
+                pbr.clone()
+            } else {
                 crate::deferred::module(
                     device,
                     "pbr meshlet",
-                    off.compose_lit(lit_source(planar), true),
-                ),
-            ));
+                    info.without
+                        .features()
+                        .compose_lit(lit_source(planar), true),
+                )
+            };
+            self.lit_module = Some((planar, module));
         }
         let module = &self.lit_module.as_ref().expect("made above").1;
         let soft: Vec<bool> = self
@@ -174,8 +177,13 @@ impl MeshletGpu {
             let module = module.clone();
             Deferred::anywhere(move || {
                 let mut constants = f.constants(declared);
-                constants.push(("EFFECTS", effects as u32 as f64));
-                constants.push(("DISCARD", dissolve as u32 as f64));
+                // Match the standard lit pipeline's overrides: both default on.
+                if !effects {
+                    constants.push(("EFFECTS", 0.0));
+                }
+                if !dissolve {
+                    constants.push(("DISCARD", 0.0));
+                }
                 crate::hdr_pipeline_facing(
                     &dev,
                     &constants,

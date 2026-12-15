@@ -75,11 +75,16 @@ pub(crate) fn raster_source() -> String {
     )
 }
 
-/// The lit and prepass module of the meshlet path: the standard lit module
-/// (the built-in hooks; with `planar` its planar reflection slot) and the
-/// pulling entry points. Its own module, never the standard one: a material
-/// shader is checked against that one (og-cook `validate_shader`), and the
-/// pulling entry points read `instance_index`.
+/// The full WebGPU tier composes both paths with PCSS. Share the built-in
+/// module so the browser sees one copy of the PBR fragment entry points.
+/// Authored hooks still use the ordinary source without vertex pulling.
+pub(crate) fn shares_pbr(info: &crate::RenderInfo) -> bool {
+    cfg!(target_arch = "wasm32")
+        && info.tier == crate::Tier::Full
+        && info.caps.contains(crate::Caps::VERTEX_STORAGE)
+}
+
+/// Standard built-in PBR with additional vertex pulling and resolve entries.
 pub(crate) fn lit_source(planar: bool) -> String {
     format!(
         "{}{}{MESHLET_WGSL}",

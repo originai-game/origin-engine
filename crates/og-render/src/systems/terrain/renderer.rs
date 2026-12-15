@@ -16,6 +16,19 @@ pub(crate) use pack::TERRAIN_PACK_WGSL;
 pub(super) use pack::{LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
 
+impl TerrainPasses {
+    // A single-sampled prepass writes the same invariant positions as the
+    // lit pass. GreaterEqual with depth writes therefore also works over it.
+    // On WebGPU reuse that pass when a second camera already needs it,
+    // keeping the early-depth specialization for main-only scenes.
+    pub(super) fn over(&self, m: usize) -> bool {
+        !cfg!(target_arch = "wasm32")
+            || crate::deferred::waits()
+            || self.lit_over[m].each().any(|v| v.cell().asked())
+            || !self.lit[m].each().any(|v| v.cell().asked())
+    }
+}
+
 impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on
     /// (the hole test's passes, made later, too).
@@ -60,6 +73,7 @@ impl TerrainRenderer {
         scene: &crate::RenderScene,
         prepass: bool,
         secondary: bool,
+        stamp_views: &[crate::frame::Frustum],
     ) {
         use crate::deferred::Start;
         let features = self.features;
@@ -79,10 +93,11 @@ impl TerrainRenderer {
                 &self.passes
             };
             // Secondary cameras never reuse the main camera's prepass depth.
-            if !shared || secondary {
+            if !shared || secondary || !passes.over(m) {
                 passes.lit[m].start(features);
             }
-            if shared {
+            let over = shared && passes.over(m);
+            if over {
                 passes.lit_over[m].start(features);
             }
             if prepass {
@@ -92,9 +107,9 @@ impl TerrainRenderer {
             if t.cast_shadows {
                 passes.shadow.start();
             }
-            // A visible terrain need not have any stamps in the camera's
-            // frustum. On the web request them after culling in draw.rs.
-            if cfg!(target_arch = "wasm32") {
+            // TerrainDraw waits on the corner and far-bake kernels. The
+            // first display can cull stamps from their CPU bounds already.
+            if cfg!(target_arch = "wasm32") && stamp_views.is_empty() {
                 continue;
             }
             let mut stamps = [false; 2];
@@ -105,7 +120,21 @@ impl TerrainRenderer {
                 .iter()
                 .filter(|s| s.terrain == index)
             {
-                stamp_shadow |= stamp.cast_shadows;
+                if cfg!(target_arch = "wasm32") {
+                    let Some((lo, hi)) = scene.mesh(stamp.mesh).and_then(|mesh| mesh.bounds())
+                    else {
+                        continue;
+                    };
+                    let (center, radius) = world_sphere(stamp.transform, lo, hi);
+                    if !stamp_views
+                        .iter()
+                        .any(|view| view.intersects_sphere(center, radius))
+                    {
+                        continue;
+                    }
+                } else {
+                    stamp_shadow |= stamp.cast_shadows;
+                }
                 stamps[usize::from(crate::mirrors(&stamp.transform))] = true;
             }
             if stamp_shadow && t.cast_shadows {
@@ -115,10 +144,10 @@ impl TerrainRenderer {
                 if !present {
                     continue;
                 }
-                if !shared || secondary {
+                if !over || secondary {
                     passes.stamp_lit[m].start(features);
                 }
-                if shared {
+                if over {
                     passes.stamp_lit_over[m].start(features);
                 }
                 if prepass {

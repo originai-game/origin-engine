@@ -63,11 +63,12 @@ impl Renderer {
         // modules that carry their code (pipeline_features.rs).
         let off = info.without.features();
         let pcss = info.tier == Tier::Full;
-        let pbr_shader = deferred::module(
-            device,
-            "pbr",
-            off.compose_lit(lit_source_with(&hooks::default_hooks(), planar), pcss),
-        );
+        let pbr = if meshlet_gpu::shares_pbr(info) {
+            meshlet_gpu::lit_source(planar)
+        } else {
+            lit_source_with(&hooks::default_hooks(), planar)
+        };
+        let pbr_shader = deferred::module(device, "pbr", off.compose_lit(pbr, pcss));
         let sky_shader = deferred::module(device, "sky", off.leave_out(sky_source()));
         let sprite_shader =
             deferred::module(device, "sprite", off.compose_lit(sprite_source(), pcss));
