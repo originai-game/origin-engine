@@ -955,7 +955,10 @@ impl ScatterRenderer {
                 let bound_r = c.radius + sway;
                 let in_camera = view.intersects_sphere(center, bound_r);
                 if !in_camera {
-                    if !off_camera {
+                    // A probe has its own per-copy list. Without a row here a
+                    // single-level tree behind the camera draws its entire
+                    // chunk in every intersecting face as the camera turns.
+                    if !off_camera && probes.due.is_empty() {
                         // Only plain meshes can draw whole in secondary passes.
                         if needs_off_camera {
                             culled.push(None);
@@ -1101,12 +1104,13 @@ impl ScatterRenderer {
                 // All six 90-degree faces share one projection scale. Keep
                 // camera reach and density, but evaluate the same pixel error
                 // at the probe, independently of the driver's distance.
-                for &(_, i) in &probes.due {
+                for (&(_, i), faces) in probes.due.iter().zip(&probes.faces) {
                     let p = probes.active[i].0;
                     let ratio = 0.5 * p.face_size() as f32 / focal;
+                    let face = (faces.len() == 1).then_some(faces.start);
                     for j in 0..count {
                         let mut item = cull_items[j];
-                        item.probe = Some(p.position.extend(ratio));
+                        item.probe = Some((p.position.extend(ratio), face));
                         item.off_camera = false;
                         item.cascades = 0;
                         item.card_from *= ratio;

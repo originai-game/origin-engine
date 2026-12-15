@@ -451,12 +451,21 @@ impl Renderer {
             self.views.stale = true;
         }
         if self.runs(FramePass::Probes) {
-            for &(slot_idx, i) in &prep.probe_frame.due {
+            for (&(slot_idx, i), faces) in prep.probe_frame.due.iter().zip(&prep.probe_frame.faces)
+            {
                 let probe = prep.probe_frame.active[i].0;
+                let slot = &mut self.probes.slots[slot_idx];
+                if faces.end < 6 {
+                    if !retry {
+                        slot.refresh.drawn = faces.end;
+                    }
+                    continue;
+                }
                 if probe.mode == crate::ProbeMode::Baked {
                     self.probes.captures += 1;
                 }
-                self.probes.slots[slot_idx].captured = (!retry).then_some((
+                slot.refresh.finish(&probe, scene);
+                slot.captured = (!retry).then_some((
                     scene.frame.tick,
                     prep.probe_frame.sky_light,
                     probe.capture_view(scene),

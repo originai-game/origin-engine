@@ -95,10 +95,12 @@ impl Renderer {
         };
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
             let s = &self.probes.slots[slot];
+            let faces = probe_frame.faces[d].clone();
             let tiles = self
                 .probes
                 .sky_tiles
                 .as_ref()
+                .filter(|_| faces.len() == 6)
                 .zip(sky)
                 .filter(|(t, _)| s.size * 3 <= t[0].texture().width());
             if let Some(([color, depth], pipeline)) = tiles {
@@ -166,7 +168,8 @@ impl Renderer {
             // and the water drawn through them.
             let targets = face_depth.then(|| self.probes.targets_of(slot));
             let mut saved = s.backgrounds.lock().unwrap();
-            for (face, cam) in probe_faces[d].iter().enumerate() {
+            for face in faces.clone() {
+                let cam = &probe_faces[d][face];
                 let k = 6 * d + face;
                 let frustum = Frustum::from_view_proj(cam.view_proj);
                 let water = face_water.get(d).filter(|w| {
@@ -583,6 +586,9 @@ impl Renderer {
                     false,
                 );
             }
+            if faces.end < 6 {
+                continue;
+            }
             // Its capture filtered into its layer of the reflection atlas.
             self.lights.ibl.record_probe_filter(
                 encoder,
@@ -694,6 +700,13 @@ impl Pass for ProbesPass {
             let probe = &active_probes[probe_frame.due[d].1];
             let eye = probe.position;
             for (face, f) in cams.iter().enumerate() {
+                if !probe_frame.faces[d].contains(&face) {
+                    views.push(0);
+                    lists.push(DrawList::default());
+                    backgrounds.push(StaticDraws::default());
+                    blended.push(DrawList::default());
+                    continue;
+                }
                 let frustum = Frustum::from_view_proj(f.view_proj);
                 // A face with a depth prepass keeps its list (the prepass
                 // draws it).

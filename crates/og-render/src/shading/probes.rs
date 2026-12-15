@@ -26,7 +26,9 @@
 //!
 //! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
 //! capture of the settled room until the live sky changes by two stops. A realtime probe
-//! draws it again every [`ReflectionProbe::interval`] ticks. A probe keeps
+//! publishes a complete cube every [`ReflectionProbe::interval`] ticks.
+//! A stationary probe can draw the faces over the last six ticks while
+//! materials keep sampling the previous filtered layer. A probe keeps
 //! its layer while it stays among the frame's probes. A displaced baked
 //! room can return from its filtered layer without redrawing six faces.
 //!
@@ -207,6 +209,8 @@ pub(crate) struct ProbeSlot {
     samples: u32,
     /// Tick, incident sky luminance and view when the faces were drawn.
     pub captured: Option<(u64, Option<f32>, CaptureView)>,
+    /// The view when the last cube finished and its next cube's progress.
+    pub refresh: Refresh,
     /// The atlas layer its last capture was filtered into.
     pub layer: Option<u32>,
     /// The six faces as drawn (one level): each one's view, the MSAA
@@ -220,6 +224,52 @@ pub(crate) struct ProbeSlot {
     /// Its radiance cube and its filtering into its atlas layer.
     pub filter: (wgpu::Texture, crate::ibl::ProbeFilter),
     _textures: Vec<wgpu::Texture>,
+}
+
+#[derive(Default)]
+pub(crate) struct Refresh {
+    view: Option<(Vec3, Vec3, f32, u32)>,
+    pub drawn: usize,
+}
+
+impl Refresh {
+    fn view(p: &ReflectionProbe, scene: &crate::RenderScene) -> (Vec3, Vec3, f32, u32) {
+        (
+            p.position + scene.frame.origin,
+            p.size,
+            scene.frame.camera.far,
+            p.interval,
+        )
+    }
+
+    // Work backwards from the authored deadline. Catch up on skipped ticks;
+    // never mix faces captured from different positions or projections.
+    fn faces(
+        &mut self,
+        p: &ReflectionProbe,
+        scene: &crate::RenderScene,
+        at: u64,
+    ) -> std::ops::Range<usize> {
+        let tick = scene.frame.tick;
+        let left = u64::from(p.interval).saturating_sub(tick.saturating_sub(at));
+        let end = 6usize.saturating_sub(left as usize);
+        if self.view != Some(Self::view(p, scene)) || tick < at || end < self.drawn {
+            self.drawn = 0;
+            self.view = None;
+        }
+        if left == 0 || tick < at {
+            self.drawn..6
+        } else if self.view.is_some() && p.interval >= 6 {
+            self.drawn..end
+        } else {
+            0..0
+        }
+    }
+
+    pub fn finish(&mut self, p: &ReflectionProbe, scene: &crate::RenderScene) {
+        self.drawn = 0;
+        self.view = Some(Self::view(p, scene));
+    }
 }
 
 /// The rigid draws alone. Never draw a moving object into either attachment:
@@ -382,6 +432,7 @@ impl ProbeSlot {
             size,
             samples,
             captured: None,
+            refresh: Refresh::default(),
             layer: None,
             faces,
             capture,
@@ -418,6 +469,8 @@ pub(crate) struct ProbeFrame {
     pub layers: Vec<u32>,
     /// Slots whose capture is drawn this frame, with their active index.
     pub due: Vec<(usize, usize)>,
+    /// Faces to draw for each entry in `due`, in cube order.
+    pub faces: Vec<std::ops::Range<usize>>,
 }
 
 impl ProbeFrame {
@@ -559,7 +612,6 @@ impl Probes {
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
-        let tick = scene.frame.tick;
         let probes = &scene.lighting.reflection_probes;
         if !probes.is_empty() {
             frame.sky_light = crate::sky_clear::live_light(scene);
@@ -721,18 +773,18 @@ impl Probes {
             if !stale && s.captured.is_some() && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
-            let due = s.layer != Some(layer)
-                || match (p.mode, s.captured) {
-                    (_, None) => true,
-                    (ProbeMode::Baked, Some(_)) => stale && !refreshing,
-                    (ProbeMode::Realtime, Some((at, ..))) => {
-                        tick.saturating_sub(at) >= p.interval as u64 || tick < at
-                    }
-                };
-            if due && !(p.mode == ProbeMode::Baked && p.defer_capture) {
+            let faces = match (p.mode, s.captured) {
+                _ if s.layer != Some(layer) => 0..6,
+                (_, None) => 0..6,
+                (ProbeMode::Baked, Some(_)) if stale && !refreshing => 0..6,
+                (ProbeMode::Baked, Some(_)) => 0..0,
+                (ProbeMode::Realtime, Some((at, ..))) => s.refresh.faces(p, scene, at),
+            };
+            if !faces.is_empty() && !(p.mode == ProbeMode::Baked && p.defer_capture) {
                 refreshing |= stale;
                 s.layer = Some(layer);
                 frame.due.push((slot, i));
+                frame.faces.push(faces);
             }
             frame.active.push((*p, Some(slot)));
         }
@@ -1130,6 +1182,25 @@ pub(crate) fn read_back(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stationary_cube_catches_up_but_never_mixes_different_views() {
+        let mut p = ReflectionProbe::new(1, Vec3::ZERO, Vec3::ONE);
+        p.mode = ProbeMode::Realtime;
+        let mut scene = crate::RenderScene::default();
+        let mut refresh = Refresh::default();
+        refresh.finish(&p, &scene);
+        scene.frame.tick = 25;
+        assert!(refresh.faces(&p, &scene, 1).is_empty());
+        scene.frame.tick = 26;
+        assert_eq!(refresh.faces(&p, &scene, 1), 0..1);
+        refresh.drawn = 1;
+        assert!(refresh.faces(&p, &scene, 1).is_empty());
+        scene.frame.tick = 31;
+        assert_eq!(refresh.faces(&p, &scene, 1), 1..6);
+        p.position.x += 1.;
+        assert_eq!(refresh.faces(&p, &scene, 1), 0..6);
+    }
 
     #[test]
     fn cached_rooms_follow_two_stops_of_sky_change_in_either_direction() {

@@ -174,8 +174,9 @@ fn cull_regions(k: u32) -> CullRegions {
   let d2 = dot(flat, flat);
   let d = sqrt(d2);
   let cube = item.offset.w > 0.0;
-  // Cube rows carry the probe eye in place of the camera's part box.
-  let delta = abs(at - item.rest[0].xyz);
+  // Density uses only xz, leaving the y row for the eye and face.
+  let eye = transpose(item.to_terrain)[1];
+  let delta = abs(at - eye.xyz);
   let depth = select(d, max(delta.x, max(delta.y, delta.z)), cube);
   let near = cull_near(k, depth, item.shape.w * scale);
   if (d2 > item.shape.z * item.shape.z) { return none; }
@@ -253,11 +254,23 @@ fn cull_regions(k: u32) -> CullRegions {
   // the vertex path rather than changing the height tested for trample.
   if (any(sets != vec2u(0u)) && item.root.z > 0.0 && size >= 1e-4) {
     lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, cull_wind_field(0u), view.trample, false);
-    if (card == 0u && item.rest[0].w < 0.0) {
+    if (!cube && card == 0u && item.rest[0].w < 0.0) {
       margin = min(margin, 1.11 * length(item.sphere.xyz) * length(lean) * stretch * size);
     }
   }
   r += margin;
+  // A single 90-degree face has four diagonal side planes. Keep spheres
+  // straddling an edge on both faces. Zero shares the list across faces.
+  let single = cube && eye.w > 0.0;
+  var forward = vec3f(0.0);
+  if (single) {
+    let face = u32(eye.w) - 1u;
+    forward[face / 2u] = select(1.0, -1.0, (face & 1u) != 0u);
+    let v = centre - eye.xyz;
+    let z = dot(v, forward);
+    let side = abs(v - z * forward);
+    if (max(side.x, max(side.y, side.z)) > z + 1.414214 * r) { return none; }
+  }
   if (!cube && (cull_outside(centre, r) || cull_occluded(centre, r))) { sets.x = 0u; }
   // The owner may be just the trunk. Only the whole model's swept
   // sphere can reject its card, never the part box below.
@@ -274,7 +287,7 @@ fn cull_regions(k: u32) -> CullRegions {
   // carry the off-camera mesh levels for each cascade independently.
   let meshes = (1u << item.bands.y) - 1u;
   let casters = (1u << item.bins.y) - 1u;
-  if (!cube && item.rest[0].w > 0.0) {
+  if ((!cube || single) && item.rest[0].w > 0.0) {
     let c = at + axes * item.rest[0].xyz * size;
     let margin = item.rest[1].w * length(lean);
     for (var v = 0u; v <= item.source.z; v++) {
@@ -282,9 +295,13 @@ fn cull_regions(k: u32) -> CullRegions {
       if (select(sets.y & bits, sets.x & meshes, v == 0u) == 0u) { continue; }
       var keep = true;
       if (size >= 1e-4) {
-        for (var p = 0u; p < select(12u, 6u, v == 0u); p++) {
+        for (var p = 0u; p < select(select(12u, 6u, v == 0u), 4u, single); p++) {
           var plane: vec4f;
-          if (v == 0u) { plane = view.planes[p]; }
+          if (single) {
+            let a = select(forward.yzx, forward.zxy, p > 1u);
+            let normal = forward + select(a, -a, (p & 1u) != 0u);
+            plane = vec4f(normal, -dot(normal, eye.xyz));
+          } else if (v == 0u) { plane = view.planes[p]; }
           else { plane = view.cascades[v - 1u][p]; }
           let n = transpose(axes) * plane.xyz;
           let reach = size * (dot(abs(n), item.rest[1].xyz) + length(n) * margin);

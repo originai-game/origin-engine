@@ -200,7 +200,8 @@ const _: () = assert!(std::mem::size_of::<ItemGpu>() as u64 == ITEM_SLOT);
 /// One chunk to cull this frame, as the scatter renderer plans it.
 #[derive(Clone, Copy)]
 pub(crate) struct CullItem {
-    pub probe: Option<Vec4>,
+    /// Eye, relative focal length and (when drawing just one) cube face.
+    pub probe: Option<(Vec4, Option<usize>)>,
     pub bounds: Vec4,
     /// Its scatter's id ([`crate::ScatterDraw::id`]), which its counts are
     /// added to ([`ScatterCounts`]), and whether its copies are counted
@@ -281,7 +282,7 @@ impl CullItem {
     /// its farthest may draw (the shader holds a copy to them), a card
     /// when one may stand in its crossfade or past it.
     fn band(&self, lod: f32) -> Band {
-        let (near, far) = if let Some(probe) = self.probe {
+        let (near, far) = if let Some((probe, _)) = self.probe {
             let depth = (self.bounds.truncate() - probe.truncate())
                 .abs()
                 .max_element();
@@ -328,7 +329,7 @@ impl CullItem {
     }
     /// Its two sets' regions; the second's are empty when it lists none.
     fn bands(&self, lod: [f32; 2]) -> [Band; 2] {
-        if let Some(probe) = self.probe {
+        if let Some((probe, _)) = self.probe {
             return [self.band(lod[0] * probe.w), Band::default()];
         }
         match self.off_camera {
@@ -1191,9 +1192,15 @@ impl ScatterCull {
             } else {
                 0
             };
-            // Density reads only xyz of the affine transform. Its unused
-            // last row carries the terrain delta without growing ITEM_SLOT.
+            // Density reads only xz. Use the y row for the probe eye and
+            // one-based face (zero for a shared list), w for terrain motion.
             let mut to_terrain = i.to_terrain.to_cols_array_2d();
+            if let Some((probe, face)) = i.probe {
+                let eye = probe.truncate().extend(face.map_or(0., |f| (f + 1) as f32));
+                for (column, value) in to_terrain.iter_mut().zip(eye.to_array()) {
+                    column[1] = value;
+                }
+            }
             if let Some(moved) = i.root_motion {
                 for (column, delta) in to_terrain.iter_mut().zip(moved) {
                     column[3] = delta;
@@ -1238,11 +1245,10 @@ impl ScatterCull {
                     cascades(k),
                     stride(k),
                 ],
-                offset: i.offset.extend(i.probe.map_or(0., |p| p.w)).to_array(),
+                offset: i.offset.extend(i.probe.map_or(0., |(p, _)| p.w)).to_array(),
                 root: i.root,
                 sphere: i.sphere,
-                // A cube has no camera planes. Reuse the part box for its eye.
-                rest: i.probe.map_or(i.rest, |p| [p.to_array(), [0.; 4]]),
+                rest: i.rest,
             };
             let at = row_of[k] as usize * ITEM_SLOT as usize;
             rows[at..at + std::mem::size_of::<ItemGpu>()].copy_from_slice(bytemuck::bytes_of(&gpu));
