@@ -14,8 +14,8 @@
 //! reaches.
 //!
 //! **Where the heightfield stays.** A lattice cell is *cut* when a volume
-//! changed a voxel near its ground, within two layers of the cell's lowest
-//! and highest heights. There the mesh replaces the heightfield, and
+//! changed a corner of a voxel crossed by the original ground.
+//! There the mesh replaces the heightfield, and
 //! [`Surface::holes`] names the cell for the terrain's hole mask. In other
 //! cells the mesh keeps only the surfaces a volume made, such as a cave
 //! under intact ground or an arch's span, and drops the ground, which the
@@ -71,8 +71,6 @@ pub struct Density {
     /// `(floor + k) · step` metres.
     pub floor: i64,
     pub layers: u32,
-    /// The ground height under each column, row-major.
-    ground: Vec<f32>,
     /// The ground's own signed distance at each voxel.
     terrain: Vec<f32>,
     /// The signed distance with the volumes, at each voxel: index
@@ -407,7 +405,6 @@ impl Density {
             step,
             floor,
             layers,
-            ground,
             value: terrain.clone(),
             terrain,
         })
@@ -554,7 +551,13 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
     let cells = [d.region.size[0] - 1, d.region.size[1] - 1];
     let modified = |at: usize| d.value[at] != d.terrain[at];
 
-    // A cell is cut when a voxel within two layers of its ground changed.
+    // The original column is monotone, with zero counted as air as below.
+    // Only voxels spanning both signs can replace the original surface.
+    let first_air: Vec<_> = d
+        .terrain
+        .chunks_exact(ny)
+        .map(|column| column.partition_point(|&v| v < 0.0))
+        .collect();
     let holes = Field::from_fn(
         Region {
             start: d.region.start,
@@ -562,21 +565,22 @@ pub fn extract(d: &Density, emit: Region) -> Surface {
             halo: 0,
         },
         |c, r| {
-            let (is, js) = (c * s..=(c + 1) * s, r * s..=(r + 1) * s);
-            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-            for j in js.clone() {
-                for i in is.clone() {
-                    let g = f64::from(d.ground[j * nx + i]);
-                    lo = lo.min(g);
-                    hi = hi.max(g);
+            for j in r * s..(r + 1) * s {
+                for i in c * s..(c + 1) * s {
+                    let a = j * nx + i;
+                    let columns = [a, a + 1, a + nx, a + nx + 1];
+                    let air = columns.map(|p| first_air[p]);
+                    let lo = air.into_iter().min().unwrap() - 1;
+                    let hi = air.into_iter().max().unwrap();
+                    if columns
+                        .into_iter()
+                        .any(|p| (lo..=hi).any(|k| modified(p * ny + k)))
+                    {
+                        return 1;
+                    }
                 }
             }
-            let k0 = (((lo / d.step).floor() as i64 - 2 - d.floor).max(0) as usize).min(ny - 1);
-            let k1 = (((hi / d.step).ceil() as i64 + 2 - d.floor).max(0) as usize).min(ny - 1);
-            let cut = js
-                .flat_map(|j| is.clone().map(move |i| (i, j)))
-                .any(|(i, j)| (k0..=k1).any(|k| modified(d.index(i, j, k))));
-            u8::from(cut)
+            0
         },
     );
 

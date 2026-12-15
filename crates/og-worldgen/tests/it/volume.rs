@@ -33,6 +33,42 @@ impl Stage for Source {
 }
 
 #[test]
+fn a_shallow_tunnel_keeps_the_intact_ground_above_its_roof() {
+    use og_worldgen::volume::{Density, extract, tunnel};
+    let region = Region {
+        start: [0, 0],
+        size: [9, 9],
+        halo: 0,
+    };
+    let heights = Field::from_fn(region, |_, _| 0.0);
+    let mut density = Density::new(
+        Lattice { spacing: [1.0; 2] },
+        &heights,
+        region,
+        2,
+        0.5,
+        [-4.0, 1.0],
+    )
+    .unwrap();
+    let mut bore = Tunnel {
+        points: vec![[2.0, -2.0, 4.0], [6.0, -2.0, 4.0]],
+        radius: vec![1.0; 2],
+        spline: false,
+        blend: 0.0,
+    };
+    tunnel(&mut density, &bore);
+    let covered = extract(&density, region);
+    assert!(!covered.indices.is_empty());
+    assert!(covered.positions.iter().all(|p| p[1] < -0.9));
+    assert!(covered.holes.data.iter().all(|&h| h == 0));
+    bore.points[1][1] = 0.5;
+    tunnel(&mut density, &bore);
+    let open = extract(&density, region);
+    assert_eq!(open.holes.at(6, 4), 1);
+    assert_eq!(open.holes.at(0, 0), 0);
+}
+
+#[test]
 fn a_tunnel_across_a_tile_edge_meets_on_the_edge() {
     let lattice = Lattice {
         spacing: [1.5, 1.25],
