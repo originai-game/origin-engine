@@ -140,6 +140,8 @@ pub(crate) struct GpuMesh {
 /// Attachment bounds cached by the scene's immutable foliage allocation.
 pub(crate) struct FoliageMesh {
     pub(crate) source: std::sync::Arc<crate::meshlet::MeshFoliage>,
+    /// Only seasonal impostor cards need the original mesh's mean colour.
+    pub(crate) card_mean: std::sync::OnceLock<Vec3>,
     pub(crate) rest: Option<(Vec3, Vec3)>,
     pub(crate) deformation: crate::foliage::FoliageBounds,
     /// Its vertices' branch pivots and leaf anchors as a vertex stream

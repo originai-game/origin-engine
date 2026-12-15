@@ -244,6 +244,7 @@ impl Renderer {
                 mesh.foliage = Some(FoliageMesh {
                     vertices,
                     source: source.clone(),
+                    card_mean: Default::default(),
                     // As its levels draw it: a thinned one's leaves larger.
                     rest: source
                         .rest_box(data.vertices.iter().map(|v| Vec3::from_array(v.position)))

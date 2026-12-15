@@ -525,8 +525,9 @@ struct ScatterGpu {
 /// material's colour times its mesh's mean vertex colour, which the card
 /// divides out of its baked albedo to put the autumn colour in at the
 /// point the mesh does (impostor.wgsl imp_leaf_surface).
-fn card_leaves_gpu(
+fn card_leaves_gpu<'a>(
     scene: &crate::RenderScene,
+    gpu_mesh: &impl Fn(usize) -> Option<&'a crate::renderer::GpuMesh>,
     parts: impl IntoIterator<Item = (crate::MeshHandle, crate::MaterialHandle)>,
 ) -> [[f32; 4]; 4] {
     for (mesh, material) in parts {
@@ -534,12 +535,19 @@ fn card_leaves_gpu(
             continue;
         };
         let rows = f.crown_rows();
-        let vertices = scene.mesh(mesh).map_or(&[][..], |m| &m.vertices[..]);
-        let mean = vertices
-            .iter()
-            .fold(Vec3::ZERO, |a, v| a + Vec3::from_slice(&v.color[..3]))
-            / vertices.len().max(1) as f32;
-        let mean = if vertices.is_empty() { Vec3::ONE } else { mean };
+        let mean = || {
+            let vertices = scene.mesh(mesh).map_or(&[][..], |m| &m.vertices[..]);
+            if vertices.is_empty() {
+                return Vec3::ONE;
+            }
+            vertices
+                .iter()
+                .fold(Vec3::ZERO, |a, v| a + Vec3::from_slice(&v.color[..3]))
+                / vertices.len() as f32
+        };
+        let mean = gpu_mesh(mesh.index())
+            .and_then(|m| m.foliage.as_ref())
+            .map_or_else(mean, |g| *g.card_mean.get_or_init(mean));
         let own = scene
             .standard_material(material)
             .map_or(Vec3::ONE, |m| m.color)

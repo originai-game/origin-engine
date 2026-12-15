@@ -105,11 +105,12 @@ impl ScatterRenderer {
     /// transforms and writes each group's uniform at the slots after the
     /// scatters'.
     #[allow(clippy::too_many_arguments)]
-    fn prepare_impostors(
+    fn prepare_impostors<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
+        mesh: &impl Fn(usize) -> Option<&'a GpuMesh>,
         (base, lean_cap): (ScatterGpu, f32),
         groups: &[(ImpostorKey, Vec<usize>)],
         first_slot: usize,
@@ -175,7 +176,7 @@ impl ScatterRenderer {
             let slot = first_slot + k;
             let mut gpu = base;
             gpu.impostor(imp, 0.0, light, self.samples > 1);
-            gpu.card_leaves = super::card_leaves_gpu(scene, *foliage);
+            gpu.card_leaves = super::card_leaves_gpu(scene, mesh, *foliage);
             gpu.card_crown = super::card_crown_gpu(scene, *foliage);
             if sway > 0.0 && lean_cap > 0.0 {
                 gpu.wind = [0.0, 0.0, sway, 0.0];
@@ -321,6 +322,7 @@ impl ScatterRenderer {
             device,
             queue,
             scene,
+            &mesh,
             (base, lean_cap),
             &groups,
             scene.world.scatters.len(),
@@ -815,7 +817,7 @@ impl ScatterRenderer {
                 foliage: super::foliage_gpu(scene.mesh_foliage(d.mesh)),
                 leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
                 // Its card's leaves: of it and the further parts drawn with it.
-                card_leaves: super::card_leaves_gpu(scene, parts()),
+                card_leaves: super::card_leaves_gpu(scene, &mesh, parts()),
                 card_crown: super::card_crown_gpu(scene, parts()),
                 tint: [s.tint[0], s.tint[1], 0.0, 0.0],
             };
