@@ -77,6 +77,15 @@ impl DirtyUpload {
         )
     }
 
+    /// Marks every block at or after `byte_offset` unknown so subsequent
+    /// static writes cannot skip bytes overwritten by a separate upload.
+    pub(crate) fn invalidate_from(&mut self, byte_offset: usize) {
+        let first = byte_offset / BLOCK;
+        if first < self.known.len() {
+            self.known[first..].fill(false);
+        }
+    }
+
     /// The block runs [`DirtyUpload::write`] writes, taken as written:
     /// `held` and `known` describe the buffer after them.
     fn runs(&mut self, bytes: &[u8], drawn: &[Range<usize>]) -> Vec<(usize, usize)> {

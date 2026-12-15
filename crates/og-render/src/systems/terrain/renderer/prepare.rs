@@ -519,9 +519,19 @@ impl TerrainRenderer {
                 bytemuck::bytes_of(&gpu.water).hash(&mut h);
                 h.finish()
             };
+            // Without surface displacement (`displace[0] <= 0`), terrain_corners
+            // never reads continuous camera coordinates (`camera[0, 1, 3]`), so
+            // hash the snapped level layouts instead of raw `level_bytes`.
+            // With displacement active, keep full `level_bytes` because relief
+            // fade depends on continuous camera position and height.
+            let corner_levels: &[u8] = if gpu.displace[0] <= 0.0 {
+                bytemuck::cast_slice(&layouts)
+            } else {
+                &level_bytes
+            };
             let corners_fp = hash_bytes(&[
                 bytemuck::bytes_of(&content),
-                &level_bytes,
+                corner_levels,
                 bytemuck::bytes_of(&[corner_count, needed]),
             ]);
             let corners_dirty =

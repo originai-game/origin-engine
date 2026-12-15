@@ -155,9 +155,11 @@ impl MeshletGpu {
             .max()
             .unwrap_or(0);
         let half = u64::from(camera_slots).max(1);
-        if half != self.vis_half || half * 8 > self.vis.size() {
-            if half * 8 > self.vis.size() {
-                self.vis = buffer(device, "meshlet visibility", half * 8, storage_usage());
+        let vis_needed = half * 8;
+        if half != self.vis_half || vis_needed > self.vis.size() {
+            if vis_needed > self.vis.size() {
+                let cap = vis_needed.next_power_of_two().max(vis_needed);
+                self.vis = buffer(device, "meshlet visibility", cap, storage_usage());
             }
             self.vis_half = half;
             self.vis_clear = true;
@@ -166,13 +168,10 @@ impl MeshletGpu {
         // their count changes (the slots then name other instances).
         let levels_cleared = gc.n != self.levels_n;
         if levels_cleared {
-            if u64::from(gc.n) * 4 > self.levels.size() {
-                self.levels = buffer(
-                    device,
-                    "meshlet drawn levels",
-                    u64::from(gc.n) * 4,
-                    storage_usage(),
-                );
+            let levels_needed = u64::from(gc.n) * 4;
+            if levels_needed > self.levels.size() {
+                let cap = levels_needed.next_power_of_two().max(levels_needed);
+                self.levels = buffer(device, "meshlet drawn levels", cap, storage_usage());
             }
             self.levels_n = gc.n;
         }

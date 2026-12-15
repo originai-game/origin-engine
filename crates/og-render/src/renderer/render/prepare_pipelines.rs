@@ -176,7 +176,7 @@ impl Renderer {
             bt.sync_instances(
                 &self.device,
                 &self.queue,
-                self.instances.sorted.serial(),
+                self.instances.sorted.runs_serial(),
                 instance_count,
                 batches,
             );

@@ -832,6 +832,10 @@ fn texture_1x1(
 struct Front {
     snapshot: wgpu::TextureView,
     reduce: wgpu::ComputePipeline,
+    reduce_layout: wgpu::BindGroupLayout,
+    group_cache: std::cell::RefCell<
+        crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
+    >,
     compact: wgpu::ComputePipeline,
     groups: Vec<wgpu::BindGroup>,
 }
@@ -1308,20 +1312,26 @@ impl ScatterCull {
         depth: &wgpu::TextureView,
     ) -> &wgpu::TextureView {
         let front = self.front.as_ref().unwrap();
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scatter foreground"),
-            layout: &front.reduce.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&front.snapshot),
-                },
-            ],
-        });
+        let bg = front
+            .group_cache
+            .borrow_mut()
+            .get_or_insert_with((depth.clone(), front.snapshot.clone()), || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("scatter foreground"),
+                    layout: &front.reduce_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(depth),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&front.snapshot),
+                        },
+                    ],
+                })
+            })
+            .clone();
         let size = front.snapshot.texture().size();
         let mut p = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("scatter foreground"),
@@ -1449,15 +1459,20 @@ impl ScatterCull {
                     bind_group_layouts: &[Some(&self.shared_layout)],
                     immediate_size: 0,
                 });
+                let reduce = make("snapshot_front", wgsl!("scatter_front.wgsl").into(), None);
+                let reduce_layout = reduce.get_bind_group_layout(0);
                 Front {
                     snapshot: snapshot(),
-                    reduce: make("snapshot_front", wgsl!("scatter_front.wgsl").into(), None),
+                    reduce,
+                    reduce_layout,
+                    group_cache: Default::default(),
                     compact: make("behind", source(), Some(&layout)),
                     groups: Vec::new(),
                 }
             });
             if front.snapshot.texture().size() != size {
                 front.snapshot = snapshot();
+                front.group_cache.get_mut().clear();
             }
             front.groups.clear();
         }

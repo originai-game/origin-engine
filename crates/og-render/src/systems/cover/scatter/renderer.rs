@@ -135,6 +135,7 @@ impl ScatterRenderer {
         ScatterRenderer {
             lit_fx_layout,
             card_depth,
+            card_depth_cache: std::cell::RefCell::new(crate::gpu::bind_cache::BindCache::new(16)),
             shadow_layout,
             lit_module,
             declared,

@@ -246,14 +246,12 @@ fn hex_pow7(w: vec3<f32>) -> vec3<f32> {
 // Read both maps while one tap's coordinates and gradients are live. The
 // normal uses the same brightness bias as the colour, except on a wall
 // whose colour comes entirely from the unfolded projection.
-fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, color: bool, normal: bool) -> PlaneSample {
+fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, color: bool, normal: bool, tilt: vec2<f32>) -> PlaneSample {
   let k = terrain.layers[li].mapping.x;
   let u = plane_of(p, plane) * k;
   let gx = plane_of(dpx, plane) * k;
   let gy = plane_of(dpy, plane) * k;
   var t: PlaneSample;
-  var tilt = vec2<f32>(0.0);
-  if (normal) { tilt = layer_normal_tilt(li); }
   let variation = clamp(terrain.layers[li].shape.y, 0.0, 1.0);
   // Plain where the layer or RenderQuality.terrain asks for no hex-tiling.
   if (terrain.layers[li].look.x <= 0.0 || terrain.quality.x < 0.5) {
@@ -324,7 +322,7 @@ fn layer_height(i: u32, p: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f3
   let proj = layer_projection(i, ground_lay(n));
   var a = 0.0;
   for (var k = 0u; k < proj.count; k++) {
-    a += plane_taps(i, proj.planes[k], p, dpx, dpy, true, false).albedo.a * proj.w[k];
+    a += plane_taps(i, proj.planes[k], p, dpx, dpy, true, false, vec2<f32>(0.0)).albedo.a * proj.w[k];
   }
   return a;
 }

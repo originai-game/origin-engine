@@ -137,6 +137,7 @@ mod native {
 
     impl LockFileGuard {
         fn try_acquire(cache_path: &Path) -> Option<Self> {
+            const STALE_LOCK_AGE: std::time::Duration = std::time::Duration::from_secs(30);
             let lock_path = cache_path.with_extension("lock");
             if let Some(parent) = lock_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -147,6 +148,23 @@ mod native {
                 .open(&lock_path)
             {
                 Ok(_) => Some(Self(lock_path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(&lock_path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|mtime| mtime.elapsed().ok())
+                        .is_some_and(|age| age > STALE_LOCK_AGE);
+                    if !stale {
+                        return None;
+                    }
+                    let _ = std::fs::remove_file(&lock_path);
+                    OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&lock_path)
+                        .ok()
+                        .map(|_| Self(lock_path))
+                }
                 Err(_) => None,
             }
         }

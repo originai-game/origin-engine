@@ -49,32 +49,41 @@ impl ScatterRenderer {
         view: &wgpu::TextureView,
     ) -> Option<wgpu::BindGroup> {
         let (layout, _) = self.card_depth.as_ref()?;
-        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scatter (prepass depth)"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.uniform,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<ScatterGpu>() as u64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.wind_field),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&self.trample),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-            ],
-        }))
+        let mut cache = self.card_depth_cache.borrow_mut();
+        Some(
+            cache
+                .get_or_insert_with((self.uniform.clone(), view.clone()), || {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("scatter (prepass depth)"),
+                        layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.uniform,
+                                    offset: 0,
+                                    size: wgpu::BufferSize::new(
+                                        std::mem::size_of::<ScatterGpu>() as u64
+                                    ),
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: wgpu::BindingResource::TextureView(&self.wind_field),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: wgpu::BindingResource::TextureView(&self.trample),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 5,
+                                resource: wgpu::BindingResource::TextureView(view),
+                            },
+                        ],
+                    })
+                })
+                .clone(),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

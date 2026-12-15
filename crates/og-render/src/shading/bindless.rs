@@ -241,6 +241,12 @@ impl BindlessTable {
         self.dirty_group = true;
     }
 
+    pub fn reset_scene(&mut self) {
+        self.bind_group = None;
+        self.dirty_group = true;
+        self.instance_mats_key = None;
+    }
+
     pub fn bind_group(&self) -> Option<&wgpu::BindGroup> {
         self.bind_group.as_ref()
     }

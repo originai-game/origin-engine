@@ -261,18 +261,23 @@ fn logged<T>(asker: &'static str, make: impl FnOnce() -> T) -> T {
         return make();
     }
     NOTE.with(|n| n.borrow_mut().take());
+    #[cfg(not(target_arch = "wasm32"))]
     let t0 = std::time::Instant::now();
     let v = make();
+    #[cfg(not(target_arch = "wasm32"))]
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    #[cfg(target_arch = "wasm32")]
+    let ms = 0.0;
     let name = NOTE
         .with(|n| n.borrow_mut().take())
         .unwrap_or_else(|| asker.to_string());
     let worker = std::thread::current()
         .name()
         .is_some_and(|n| n.starts_with("og-render compile"));
-    LOG.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(CompileTime { name, ms, worker });
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if log.len() < 4096 {
+        log.push(CompileTime { name, ms, worker });
+    }
     v
 }
 

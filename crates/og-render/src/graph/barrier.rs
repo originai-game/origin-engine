@@ -117,30 +117,40 @@ pub(crate) fn synthesize(
 /// inside a raster pass was declared in the `RenderGraph` and had its
 /// `transition_resources` barrier emitted before opening the pass.
 #[derive(Clone, Debug, Default)]
-#[cfg_attr(
-    not(any(debug_assertions, feature = "graph-validate")),
-    allow(dead_code)
-)]
 pub struct BarrierGuard {
+    #[cfg(any(debug_assertions, feature = "graph-validate"))]
     pass_label: &'static str,
+    #[cfg(any(debug_assertions, feature = "graph-validate"))]
     declared: HashSet<GraphBuffer>,
+    #[cfg(any(debug_assertions, feature = "graph-validate"))]
     emitted: HashSet<GraphBuffer>,
 }
 
 impl BarrierGuard {
     pub fn new(pass_label: &'static str, barriers: &PassBarriers) -> Self {
-        let declared = barriers.raster_storage_buffers().map(|(b, _)| b).collect();
-        Self {
-            pass_label,
-            declared,
-            emitted: HashSet::new(),
+        #[cfg(any(debug_assertions, feature = "graph-validate"))]
+        {
+            let declared = barriers.raster_storage_buffers().map(|(b, _)| b).collect();
+            Self {
+                pass_label,
+                declared,
+                emitted: HashSet::new(),
+            }
+        }
+        #[cfg(not(any(debug_assertions, feature = "graph-validate")))]
+        {
+            let _ = (pass_label, barriers);
+            Self {}
         }
     }
 
     /// Marks `buffer` as transitioned via `encoder.transition_resources`.
     #[inline]
     pub fn mark_emitted(&mut self, buffer: GraphBuffer) {
+        #[cfg(any(debug_assertions, feature = "graph-validate"))]
         self.emitted.insert(buffer);
+        #[cfg(not(any(debug_assertions, feature = "graph-validate")))]
+        let _ = buffer;
     }
 
     /// Clears the per-render-pass emitted set before opening another render
@@ -148,6 +158,7 @@ impl BarrierGuard {
     /// storage buffers to their home state at the end of every render pass).
     #[inline]
     pub fn reset_emitted(&mut self) {
+        #[cfg(any(debug_assertions, feature = "graph-validate"))]
         self.emitted.clear();
     }
 
@@ -168,7 +179,7 @@ impl BarrierGuard {
                     buffer: gpu_buf,
                     state,
                 });
-                self.emitted.insert(buf);
+                self.mark_emitted(buf);
             }
         }
         let count = transitions.len();

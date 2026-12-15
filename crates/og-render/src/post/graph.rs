@@ -382,14 +382,8 @@ impl FrameGraph {
             slot_views.push(self.pool[index].2.clone());
         }
         let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
-        let sizes: Vec<(u32, u32)> = plan
-            .physical()
-            .iter()
-            .map(|d| (d.width, d.height))
-            .collect();
-        self.pool.retain(|(d, last, _)| {
-            *last == epoch || (*last >= cutoff && sizes.contains(&(d.width, d.height)))
-        });
+        self.pool
+            .retain(|(_, last, _)| *last == epoch || *last >= cutoff);
         let mut realized: Vec<(GraphTarget, wgpu::TextureView)> = plan
             .transients()
             .map(|(target, slot)| (target, slot_views[slot].clone()))

@@ -189,13 +189,21 @@ impl Renderer {
     /// A shared mesh takes the largest current/previous sway of its instances;
     /// this avoids adding a per-instance cull stream just for the margin.
     pub(crate) fn refresh_foliage_bounds(&mut self, scene: &RenderScene) {
+        let scene_has_foliage = scene.mesh_foliage_all().iter().any(Option::is_some);
+        if !scene_has_foliage && self.cache.meshes.iter().all(|m| m.foliage.is_none()) {
+            return;
+        }
         let winds = crate::foliage::foliage_winds(
             scene,
             self.history.previous_wind,
             [crate::wind_field::NO_GRID; 2],
         )
         .0;
-        let mut sway = vec![0.0f32; self.cache.meshes.len()];
+        let mut sway = if scene_has_foliage {
+            vec![0.0f32; self.cache.meshes.len()]
+        } else {
+            Vec::new()
+        };
         let previous = if self.instances.previous_sway.len() == scene.objects.instances.len() {
             self.instances.previous_sway.as_slice()
         } else {
@@ -203,7 +211,7 @@ impl Renderer {
         };
         // Only a scene with a foliage mesh walks its instances (a town of
         // 94,784 buildings and no foliage walked them every frame).
-        if scene.mesh_foliage_all().iter().any(Option::is_some) {
+        if scene_has_foliage {
             for (i, inst) in scene.objects.instances.iter().enumerate() {
                 if scene.mesh_foliage(inst.mesh).is_some() {
                     sway[inst.mesh.index()] = sway[inst.mesh.index()]

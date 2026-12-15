@@ -240,6 +240,8 @@ pub(crate) struct SortedInstances {
     list: u64,
     /// Counts the updates ([`Sorted::serial`]).
     serial: u64,
+    /// Monotonic serial incremented only when the sorted runs / instance slots rebuild.
+    runs_serial: u64,
     /// The materials whose shader parameters moved this frame, ascending
     /// ([`SortedInstances::set_params_moved`]).
     params_moved: Vec<u32>,
@@ -609,6 +611,7 @@ impl SortedInstances {
                 .is_none();
         if rebuilt {
             self.rebuild(scene, &mesh, &dequant, &array);
+            self.runs_serial = self.runs_serial.wrapping_add(1);
         }
         if rebuilt || !self.changed.is_empty() {
             self.content = self.content.wrapping_add(1);
@@ -630,8 +633,8 @@ impl SortedInstances {
     }
 
     /// Monotonic serial incremented whenever the sorted runs / instance slots rebuild.
-    pub fn serial(&self) -> u64 {
-        self.serial
+    pub fn runs_serial(&self) -> u64 {
+        self.runs_serial
     }
 
     /// Gives back what [`SortedInstances::update`] lent: `transforms` cut to

@@ -243,6 +243,7 @@ impl ScatterRenderer {
         start_passes: Option<(bool, bool)>,
     ) -> ScatterBatches {
         self.frame += 1;
+        self.card_depth_cache.get_mut().begin_frame();
         self.built = 0;
         self.placement_pending = false;
         // A frame that recorded jobs and failed before encoding them: their
@@ -294,6 +295,7 @@ impl ScatterRenderer {
             );
             self.uniform = u;
             self.group = g;
+            self.card_depth_cache.get_mut().clear();
         }
         // A model impostor is drawn at any distance (the level pick
         // decides), never faded; a swaying model's takes the wind below.

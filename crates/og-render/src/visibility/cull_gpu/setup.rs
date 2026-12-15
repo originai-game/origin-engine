@@ -203,6 +203,7 @@ impl GpuCulling {
             skinned_base: 0,
             upload: Default::default(),
             uploaded_content: None,
+            skinned_boxes: Vec::new(),
             previous: buffer(
                 device,
                 "culled previous instances",

@@ -170,17 +170,23 @@ pub(crate) fn submit_compute(
     submit(label, Rc::new(move || desc.compile_sync(&device)))
 }
 
-fn finish(idx: usize, how: &'static str) {
-    COMPILES.with(|c| {
-        let mut c = c.borrow_mut();
-        // A frame may have taken the value before its promises settled.
-        if c[idx].how.is_some() {
-            return;
-        }
-        stat(|s| s.settled += 1);
-        c[idx].made = Some(now());
-        c[idx].how = Some(how);
-    });
+const MAX_COMPILES_LOG: usize = 4096;
+
+fn finish(settled: &Cell<bool>, idx: Option<usize>, how: &'static str) {
+    // A frame may have taken the value before its promises settled.
+    if settled.replace(true) {
+        return;
+    }
+    stat(|s| s.settled += 1);
+    if let Some(idx) = idx {
+        COMPILES.with(|c| {
+            let mut c = c.borrow_mut();
+            if let Some(entry) = c.get_mut(idx) {
+                entry.made = Some(now());
+                entry.how = Some(how);
+            }
+        });
+    }
 }
 
 /// Makes `make`'s value, its pipelines compiled by the browser's
@@ -200,14 +206,19 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
     });
     let idx = COMPILES.with(|c| {
         let mut v = c.borrow_mut();
+        if v.len() >= MAX_COMPILES_LOG {
+            return None;
+        }
         v.push(PipelineCompile {
             label,
             asked: now(),
             made: None,
             how: None,
         });
-        v.len() - 1
+        Some(v.len() - 1)
     });
+    let settled = Rc::new(Cell::new(false));
+    let settled_async = settled.clone();
     let slot = TicketSlot::new(CompileState::Compiling);
     let pending = std::sync::Arc::downgrade(&slot);
     let replayed = make.clone();
@@ -216,7 +227,7 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         // this turn to take the ticket before dispatching a second compile.
         let started = {
             let Some(slot) = pending.upgrade() else {
-                finish(idx, "cancelled");
+                finish(&settled_async, idx, "cancelled");
                 return;
             };
             if slot.try_get().is_some() {
@@ -225,7 +236,7 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
             let (value, started) = record(&*replayed);
             if started.length() == 0 {
                 slot.resolve(Ok(value));
-                finish(idx, "async");
+                finish(&settled_async, idx, "async");
                 return;
             }
             started
@@ -233,7 +244,7 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         let compiled = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::all(&started)).await;
         let Some(slot) = pending.upgrade() else {
             // The renderer dropped it (destroyed, or made again after a lost device).
-            finish(idx, "refused");
+            finish(&settled_async, idx, "refused");
             return;
         };
         if slot.try_get().is_some() {
@@ -242,7 +253,7 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         match compiled {
             Ok(pipelines) => {
                 slot.resolve(Ok(replay(&pipelines, &*replayed)));
-                finish(idx, "async");
+                finish(&settled_async, idx, "async");
             }
             // The worker retired this device. Its renderer and tickets are
             // discarded on recovery; never replay the backlog on a lost GPU.
@@ -251,12 +262,12 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
                     .dyn_ref::<js_sys::Error>()
                     .is_some_and(|e| e.name() == "OgPipelineCancelled") =>
             {
-                finish(idx, "cancelled");
+                finish(&settled_async, idx, "cancelled");
             }
             // A refused pipeline is made synchronously, so wgpu reports its error as it would.
             Err(_) => {
                 slot.resolve(Ok(replayed()));
-                finish(idx, "refused");
+                finish(&settled_async, idx, "refused");
             }
         }
     });
@@ -264,7 +275,7 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         slot,
         web_fallback: Some(Rc::new(move || {
             stat(|s| s.waited += 1);
-            finish(idx, "waited");
+            finish(&settled, idx, "waited");
             make()
         })),
     }

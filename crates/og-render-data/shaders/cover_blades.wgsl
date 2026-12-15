@@ -236,6 +236,7 @@ fn grass_light(p: vec3<f32>) -> GiSample {
   for (var i = 0u; i < 4u; i++) {
     let c = vec2<u32>(i & 1u, i >> 1u);
     let share = mix(1.0 - f.x, f.x, f32(c.x)) * mix(1.0 - f.y, f.y, f32(c.y));
+    if (share <= 0.0) { continue; }
     let at = vec2<i32>(vec2<u32>((base.x + c.x) * 4u, base.y + c.y));
     o.r += textureLoad(grass_light_tex, at, 0) * share;
     o.g += textureLoad(grass_light_tex, at + vec2<i32>(1, 0), 0) * share;

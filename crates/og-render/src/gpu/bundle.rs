@@ -336,6 +336,15 @@ impl Bundles {
         }
     }
 
+    pub(crate) fn supported(&self) -> bool {
+        self.supported
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut guard = self.parts.lock().expect("bundles");
+        guard.2.clear();
+    }
+
     /// Draws part `part` of `pass` (attachments `target`) by `draw` on
     /// frame `frame`. `draw` starts with nothing bound and leaves `pass`
     /// with nothing bound that the pass may count on: a bundle resets
@@ -406,6 +415,12 @@ impl Bundles {
             return (out, played);
         }
         replay!(&draws, &mut *pass, true);
+        if has_mdi {
+            parts.remove(&part);
+            draws.clear();
+            *scratch = draws;
+            return (out, Played::Direct);
+        }
         if let Some(prev) = parts.insert(
             part,
             Part {

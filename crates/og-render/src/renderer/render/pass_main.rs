@@ -407,20 +407,29 @@ impl Renderer {
         );
         macro_rules! bundled {
             ($part:literal, |$d:ident| $draw:expr) => {{
-                let (out, played) = self.bundles.play(
-                    &self.device,
-                    &mut pass,
-                    ($part, 0),
-                    &target,
-                    self.frame_index,
-                    |$d| {
-                        $d.set_bind_group(0, frame_bind_group, &[]);
-                        $d.set_bind_group(2, fx_group, &[]);
-                        $draw
-                    },
-                );
-                played.count(stats);
-                out
+                if !self.bundles.supported() {
+                    let $d = &mut pass;
+                    $d.set_bind_group(0, frame_bind_group, &[]);
+                    $d.set_bind_group(2, fx_group, &[]);
+                    let out = $draw;
+                    crate::gpu::bundle::Played::Direct.count(stats);
+                    out
+                } else {
+                    let (out, played) = self.bundles.play(
+                        &self.device,
+                        &mut pass,
+                        ($part, 0),
+                        &target,
+                        self.frame_index,
+                        |$d| {
+                            $d.set_bind_group(0, frame_bind_group, &[]);
+                            $d.set_bind_group(2, fx_group, &[]);
+                            $draw
+                        },
+                    );
+                    played.count(stats);
+                    out
+                }
             }};
         }
         let submissions = bundled!("main: instances", |d| ctx.draw_list(

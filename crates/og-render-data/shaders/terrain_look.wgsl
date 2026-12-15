@@ -115,12 +115,11 @@ fn detail_near(i: u32, p: vec3<f32>) -> f32 {
 
 // The tangent-space normal `m` of plane `plane` with layer `i`'s detail
 // read's slopes added, `near` of them (detail_near).
-fn detail_normal(i: u32, plane: u32, m: vec3<f32>, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, near: f32) -> vec3<f32> {
+fn detail_normal(i: u32, plane: u32, m: vec3<f32>, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, near: f32, tilt: vec2<f32>) -> vec3<f32> {
   if (near <= 0.0) { return m; }
   let k = terrain.layers[i].mapping.x * terrain.layers[i].shape.x;
   let uv = plane_of(p, plane) * k + plane_of(terrain.layers[i].detail.xyz, plane);
   let d = layer_normal_map(i, uv, plane_of(dpx, plane) * k, plane_of(dpy, plane) * k);
-  let tilt = layer_normal_tilt(i);
   let slope = m.xy / max(m.z, 0.05) + (d.xy / max(d.z, 0.05) - tilt) * near;
   return normalize(vec3<f32>(slope, 1.0));
 }
@@ -151,6 +150,8 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   let proj = layer_projection(i, lay);
   let at = unfolded_at(i, p, n, face, lift, dpx, dpy);
   let near = detail_near(i, p);
+  var tilt = vec2<f32>(0.0);
+  if (has_normal) { tilt = layer_normal_tilt(i); }
   var albedo = vec4<f32>(0.0);
   var normal = vec3<f32>(0.0);
   var tone = vec3<f32>(0.0);
@@ -170,13 +171,13 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
       let here = j == 0u;
       let color = has_albedo && share > 0.0;
       if (!color && !(here && has_normal)) { continue; }
-      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here), color, here && has_normal);
+      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here), color, here && has_normal, tilt);
       if (here) { m = taps; }
       if (color) { a += taps.albedo * share; }
     }
     if (has_albedo) { albedo += a * proj.w[k]; }
     if (has_normal) {
-      let tangent = detail_normal(i, plane, m.normal, p, dpx, dpy, near);
+      let tangent = detail_normal(i, plane, m.normal, p, dpx, dpy, near, tilt);
       normal += plane_normal(plane, tangent, n, terrain.layers[i].mapping.z) * proj.w[k];
       if (plane == 0u) {
         tone += m.tone * proj.w[k];

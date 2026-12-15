@@ -118,19 +118,15 @@ impl GpuCulling {
         // batches after the instances' (each `first` moved past them).
         let base = transforms.len() as u32;
         let ns = skinned.map_or(0, |s| s.len());
-        let combined: Vec<crate::instances::GpuTransform>;
+        self.skinned_boxes.clear();
         let all_batches: Vec<Batch>;
-        let (transforms, batches) = match skinned.filter(|_| ns > 0) {
+        let batches = match skinned.filter(|_| ns > 0) {
             Some(s) => {
-                combined = transforms
-                    .iter()
-                    .copied()
-                    .chain(
-                        s.boxes[..ns as usize]
-                            .iter()
-                            .map(|&(lo, hi)| box_transform(lo, hi)),
-                    )
-                    .collect();
+                self.skinned_boxes.extend(
+                    s.boxes[..ns as usize]
+                        .iter()
+                        .map(|&(lo, hi)| box_transform(lo, hi)),
+                );
                 all_batches = batches
                     .iter()
                     .map(|x| Batch { ..*x })
@@ -139,13 +135,13 @@ impl GpuCulling {
                         ..*x
                     }))
                     .collect();
-                (&combined[..], &all_batches[..])
+                &all_batches[..]
             }
-            None => (transforms, batches),
+            None => batches,
         };
         let skinned_from = base as usize;
         let skinned_batch = |i: usize| ns > 0 && batches[i].first >= base;
-        let n = transforms.len() as u32;
+        let n = base + ns;
         let b = batches.len() as u32;
         let p = passes.len();
         self.n = n;
@@ -324,24 +320,30 @@ impl GpuCulling {
             self.upload.invalidate();
             self.uploaded_content = None;
         }
-        // The compute reads every one. Sorted transforms the region already
-        // holds, bit for bit (the same content, no skinned boxes after
-        // them), write nothing: comparing their blocks was a still town's
-        // largest upload cost.
-        let held = ns == 0 && self.uploaded_content == Some(content);
-        let bytes: &[u8] = bytemuck::cast_slice(transforms);
-        self.uploaded = previous_uploaded
+        // The static prefix is tracked independently from the skinned tail so
+        // dynamic skinned characters never invalidate or copy static instances.
+        let held = self.uploaded_content == Some(content);
+        let static_bytes: &[u8] = bytemuck::cast_slice(transforms);
+        let mut uploaded = previous_uploaded
             + if held {
                 0
             } else {
                 self.upload.write(
                     queue,
                     &self.instances,
-                    bytes,
-                    std::slice::from_ref(&(0..bytes.len())),
+                    static_bytes,
+                    std::slice::from_ref(&(0..static_bytes.len())),
                 )
             };
-        self.uploaded_content = (ns == 0).then_some(content);
+        self.uploaded_content = Some(content);
+        if ns > 0 {
+            let base_bytes = u64::from(base) * INSTANCE_STRIDE;
+            let skinned_bytes: &[u8] = bytemuck::cast_slice(&self.skinned_boxes);
+            crate::traffic::write_buffer(queue, &self.instances, base_bytes, skinned_bytes);
+            self.upload.invalidate_from(base_bytes as usize);
+            uploaded += skinned_bytes.len() as u64;
+        }
+        self.uploaded = uploaded;
         let table: Vec<BatchGpu> = batches
             .iter()
             .enumerate()

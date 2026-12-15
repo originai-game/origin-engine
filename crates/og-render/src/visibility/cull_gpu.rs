@@ -516,11 +516,12 @@ pub(crate) struct GpuCulling {
     /// among the instances (after the sorted ones).
     pub skinned_n: u32,
     pub skinned_base: u32,
-    /// What the input region of `instances` holds, written by changes only.
+    /// What the static prefix of `instances` holds, written by changes only.
     upload: crate::upload::DirtyUpload,
-    /// The [`crate::instances::Sorted::content`] the input region holds,
-    /// when it holds the sorted transforms alone (no skinned boxes).
+    /// The [`crate::instances::Sorted::content`] the static prefix of `instances` holds.
     uploaded_content: Option<u64>,
+    /// Reusable scratch buffer for skinned bounding-box transforms uploaded after static instances.
+    skinned_boxes: Vec<crate::instances::GpuTransform>,
     /// The previous transforms, laid out as `instances` (region 0 at the
     /// sorted slots, the camera pass's visible ones in its region): TAA's
     /// object motion for GPU-culled batches (the prepass and the meshlet

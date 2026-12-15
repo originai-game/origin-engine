@@ -181,20 +181,29 @@ impl Renderer {
         );
         macro_rules! bundled {
             ($part:literal, |$d:ident| $draw:expr) => {{
-                let (out, played) = self.bundles.play(
-                    &self.device,
-                    &mut p,
-                    ($part, 0),
-                    &target,
-                    self.frame_index,
-                    |$d| {
-                        $d.set_bind_group(0, frame_bind_group, &[]);
-                        $d.set_bind_group(2, fx_group, &[]);
-                        $draw
-                    },
-                );
-                played.count(stats);
-                out
+                if !self.bundles.supported() {
+                    let $d = &mut p;
+                    $d.set_bind_group(0, frame_bind_group, &[]);
+                    $d.set_bind_group(2, fx_group, &[]);
+                    let out = $draw;
+                    crate::gpu::bundle::Played::Direct.count(stats);
+                    out
+                } else {
+                    let (out, played) = self.bundles.play(
+                        &self.device,
+                        &mut p,
+                        ($part, 0),
+                        &target,
+                        self.frame_index,
+                        |$d| {
+                            $d.set_bind_group(0, frame_bind_group, &[]);
+                            $d.set_bind_group(2, fx_group, &[]);
+                            $draw
+                        },
+                    );
+                    played.count(stats);
+                    out
+                }
             }};
         }
         stats.prepass_draws += bundled!("prepass: instances", |p| {

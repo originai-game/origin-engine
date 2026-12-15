@@ -894,6 +894,8 @@ pub(crate) struct ScatterRenderer {
     /// depth, and the cards' lit layout over it (renderer.rs); none under
     /// MSAA or without compute.
     card_depth: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    card_depth_cache:
+        std::cell::RefCell<crate::gpu::bind_cache::BindCache<(wgpu::Buffer, wgpu::TextureView)>>,
     shadow_layout: wgpu::PipelineLayout,
     lit_module: wgpu::ShaderModule,
     /// The features the lit module declares (pipeline_features.rs).
