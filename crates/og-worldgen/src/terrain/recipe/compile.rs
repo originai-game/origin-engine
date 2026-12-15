@@ -89,6 +89,7 @@ impl Recipe {
         let mut laid: Option<[Port; 3]> = None;
         // The latest thermal step's scree.
         let mut scree: Option<Port> = None;
+        let mut ridges = None;
         // Every cliffs step's aprons.
         let mut aprons: Vec<Port> = Vec::new();
         let sea = self.sea;
@@ -101,6 +102,11 @@ impl Recipe {
         for step in &self.steps {
             let node = match step {
                 Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
+                Step::Gullies(filter) => {
+                    let at = g.add(*filter, &[heights])?;
+                    ridges = Some(g.port(at, "ridges")?);
+                    at
+                }
                 Step::Thermal(t) => {
                     let at = g.add(ThermalStage(*t), &[heights])?;
                     scree = Some(g.port(at, "scree")?);
@@ -289,6 +295,7 @@ impl Recipe {
                         flow: m.reads_flow(),
                         water: m.reads(Input::Water),
                         talus: m.reads(Input::Talus),
+                        ridges: m.reads_gullies(),
                         longer: size[0].max(size[1]),
                         reach: {
                             let l = self.lattice();
@@ -318,6 +325,12 @@ impl Recipe {
                     }
                     if stage.talus {
                         inputs.push(scree.ok_or("materials: talus reads a thermal step's scree")?);
+                    }
+                    if stage.ridges {
+                        inputs.push(
+                            ridges
+                                .ok_or("materials: ridge and drainage require a gullies stage")?,
+                        );
                     }
                     let at = g.add(stage, &inputs)?;
                     for port in &PAGES[..pages] {

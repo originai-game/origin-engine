@@ -63,6 +63,7 @@ pub struct DetailNoise {
 pub enum DetailStep {
     /// Fluvial erosion on the lattice's blocks (its `sea` is the world's).
     Erosion(Fluvial),
+    Gullies(super::Gullies),
     Thermal(Thermal),
     Terraces {
         base: f32,
@@ -290,6 +291,7 @@ impl Tiled {
         }
         steps.extend(d.steps.iter().map(|s| match s {
             DetailStep::Erosion(e) => Step::Erosion(*e),
+            DetailStep::Gullies(t) => Step::Gullies(*t),
             DetailStep::Thermal(t) => Step::Thermal(*t),
             &DetailStep::Terraces {
                 base,
@@ -551,6 +553,7 @@ impl Tiled {
             (l.spacing[0] * l.spacing[1]) as f32
         };
         let mut control = Vec::new();
+        let mut ridges = None;
         // Macro scree baseline, accumulated with any detail thermal steps.
         let mut scree = m
             .scree
@@ -584,6 +587,11 @@ impl Tiled {
                     };
                     let n = g.add(stage, &[h, gathered])?;
                     g.port(n, "height")?
+                }
+                DetailStep::Gullies(filter) => {
+                    let n = g.add(*filter, &[h])?;
+                    ridges = Some(g.port(n, "ridges")?);
+                    g.port(n, "heights")?
                 }
                 DetailStep::Thermal(t) => {
                     let n = g.add(*t, &[h])?;
@@ -640,6 +648,7 @@ impl Tiled {
                         flow: m.reads_flow(),
                         water: m.reads(Input::Water),
                         talus: m.reads(Input::Talus),
+                        ridges: m.reads_gullies(),
                         longer: sx.max(sz),
                         reach: if m.reads(Input::Convexity) {
                             half(l.spacing[0]).max(half(l.spacing[1]))
@@ -662,6 +671,11 @@ impl Tiled {
                     }
                     if stage.talus {
                         inputs.push(scree.ok_or("detail materials: talus reads a thermal step's scree; list one before them")?);
+                    }
+                    if stage.ridges {
+                        inputs.push(ridges.ok_or(
+                            "detail materials: ridge and drainage require a gullies stage",
+                        )?);
                     }
                     let n = g.add(stage, &inputs)?;
                     control = PAGES[..pages]
@@ -1318,6 +1332,27 @@ mod tests {
                 steps: detail_steps,
                 breakup: None,
             },
+        }
+    }
+
+    #[test]
+    fn gullies_follow_the_same_gradient_across_a_tile_edge() {
+        let filter = super::super::Gullies {
+            wavelength: 24.0,
+            strength: 0.1,
+            octaves: 2,
+            fade: [0.0; 2],
+        };
+        let tiled = base_tiled(Vec::new(), vec![DetailStep::Gullies(filter)], None);
+        let m = tiled.run_macro(&mut NoStore).unwrap();
+        let west = tiled.tile(&m, [0, 0], &mut NoStore).unwrap();
+        let east = tiled.tile(&m, [1, 0], &mut NoStore).unwrap();
+        let side = tiled.detail.samples as usize;
+        for r in 0..side {
+            assert_eq!(
+                west.heights[r * side + side - 1].to_bits(),
+                east.heights[r * side].to_bits()
+            );
         }
     }
 

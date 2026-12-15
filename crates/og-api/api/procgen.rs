@@ -995,6 +995,33 @@ pub struct StrataDesc {
     pub cliff: f32,
 }
 
+/// Rune Skovbo Johansen's slope-aligned erosion filter. Adds branching gullies to the current heights before water and grading, without simulating runoff. Material bands can read `ridge` and `drainage` from the latest gullies stage at this level.
+#[og::desc]
+pub struct GulliesDesc {
+    /// Spacing of the largest gullies. Each octave halves it; allow at least four samples across the smallest wavelength.
+    #[og::default(32)]
+    #[og::min(0.001)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// First octave's amplitude as a fraction of wavelength. Zero leaves heights unchanged.
+    #[og::default(0.08)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub strength: f32,
+    /// Number of branching scales.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
+    /// Protect ground up to this height, fading in to fadeTop. Equal endpoints apply the filter everywhere.
+    #[og::unit(m)]
+    pub fadeBottom: f32,
+    /// Height at which the full filter and its material masks take effect.
+    #[og::unit(m)]
+    pub fadeTop: f32,
+}
+
 /// CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 #[og::desc]
 pub struct ThermalErosionDesc {
@@ -1146,6 +1173,10 @@ pub enum MaterialInput {
     water,
     /// Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before.
     talus,
+    /// Crest weight (0 to 1) from the preceding gullies filter at this level.
+    ridge,
+    /// Gully floor weight (0 to 1) from that filter, a visual drainage line, not upstream area (`flow`).
+    drainage,
 }
 
 /// One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.
@@ -1793,6 +1824,8 @@ pub struct TerrainEditDesc {
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
 #[og::union(tag = "kind")]
 pub enum TerrainStage {
+    /// Branching ridges and gullies aligned to the current slope.
+    gullies(GulliesDesc),
     /// Fluvial erosion by stream power over the whole terrain.
     erosion(FluvialErosionDesc),
     /// Thermal erosion down the talus slope.
@@ -1936,6 +1969,8 @@ pub struct TerrainDetailNoiseDesc {
 /// One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.
 #[og::union(tag = "kind")]
 pub enum TerrainDetailStage {
+    /// Branching ridges and gullies aligned to the current tile's slope.
+    gullies(GulliesDesc),
     /// Fluvial erosion over the macro drainage: each fine sample's drainage area is the macro flow's under it (the macro level lists a flow step), its fall routed on blocks of the lattice, so channels deepen where the macro rivers run and no block edge gathers water.
     erosion(FluvialErosionDesc),
     /// Thermal erosion down the talus slope.
@@ -2059,7 +2094,7 @@ pub struct TerrainDesc {
     pub sea: Option<f32>,
     /// The noise source; absent, the heights given beside the desc are the source.
     pub noise: Option<TerrainNoiseDesc>,
-    /// The steps, in order, in phases: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
+    /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
     pub detail: Option<TerrainDetailDesc>,

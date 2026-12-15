@@ -574,6 +574,80 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
     }
 }
 
+#[test]
+fn gullies_leave_low_ground_alone_and_paint_opposite_sides_of_the_ridge_map() {
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::terrain::{
+        Band, Breakup, Gullies, Input, MaterialRule, Materials, Moisture, Recipe, Source, Step,
+    };
+    let heights: Vec<_> = (0..65 * 49)
+        .map(|i| (i % 65) as f32 * 0.5 + (i / 65) as f32 * 0.125)
+        .collect();
+    let mut recipe = Recipe {
+        columns: 65,
+        rows: 49,
+        size: [64.0, 72.0],
+        seed: 17,
+        sea: None,
+        control: None,
+        holes: None,
+        source: Source::Heights(heights.clone().into()),
+        steps: vec![Step::Materials(Materials {
+            moisture: Moisture::default(),
+            convexity: 16.0,
+            exposure: [0.0, 1.0, 0.0],
+            breakup: Breakup {
+                wavelength: 24.0,
+                octaves: 3,
+            },
+            rules: [Input::Ridge, Input::Drainage]
+                .into_iter()
+                .enumerate()
+                .map(|(i, input)| MaterialRule {
+                    layer: i as u32 + 1,
+                    weight: 1.0,
+                    bands: vec![Band {
+                        input,
+                        range: [0.5, 1.0],
+                        fade: 0.0,
+                        breakup: 0.0,
+                    }],
+                })
+                .collect(),
+        })],
+    };
+    assert!(recipe.check().unwrap_err().contains("gullies"));
+    recipe.steps.insert(
+        0,
+        Step::Gullies(Gullies {
+            wavelength: 20.0,
+            strength: 0.1,
+            octaves: 3,
+            fade: [8.0, 12.0],
+        }),
+    );
+    let map = recipe
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    let control = map.control.unwrap();
+    let mut painted = [false; 2];
+    for ((&before, &after), pixel) in heights
+        .iter()
+        .zip(&map.heights)
+        .zip(control.as_chunks::<4>().0)
+    {
+        if before <= 8.0 {
+            assert_eq!(before, after);
+            assert_eq!(&pixel[1..3], &[0, 0]);
+        }
+        assert!(after.is_finite());
+        assert!(pixel[1] == 0 || pixel[2] == 0);
+        painted[0] |= pixel[1] > 0 && after > before;
+        painted[1] |= pixel[2] > 0 && after < before;
+    }
+    assert_eq!(painted, [true, true]);
+}
+
 /// The terrain generator's recipe as a graph: editing the materials'
 /// rules re-runs only the control map's nodes, and gives what a run
 /// from nothing gives.

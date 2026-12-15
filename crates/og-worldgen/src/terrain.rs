@@ -20,7 +20,7 @@ mod water;
 pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
-pub use recipe::{Outputs, Recipe, Source, Step};
+pub use recipe::{Gullies, Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
 pub use water::{Lake, Reach, RiverPoint, Water, Waters, is_fall};
 
@@ -122,11 +122,13 @@ pub enum Input {
     /// Metres of scree the latest thermal step laid on the sample
     /// ([`crate::simulate::scree`]): the talus aprons under cliffs.
     Talus,
+    Ridge,
+    Drainage,
 }
 
 impl Input {
     /// Every input, in the order their breakup noises are seeded.
-    pub const ALL: [Input; 10] = [
+    pub const ALL: [Input; 12] = [
         Input::Height,
         Input::Slope,
         Input::Convexity,
@@ -137,6 +139,8 @@ impl Input {
         Input::Noise,
         Input::Water,
         Input::Talus,
+        Input::Ridge,
+        Input::Drainage,
     ];
 
     fn index(self) -> usize {
@@ -206,6 +210,10 @@ impl Materials {
     /// Whether any band reads the latest flow.
     pub fn reads_flow(&self) -> bool {
         Input::ALL.iter().any(|&i| i.reads_flow() && self.reads(i))
+    }
+
+    fn reads_gullies(&self) -> bool {
+        self.reads(Input::Ridge) || self.reads(Input::Drainage)
     }
 }
 
@@ -655,25 +663,25 @@ fn moisture(
 /// The inputs of a materials step over the final heights: each one a band
 /// reads, as a field (None for the rest). `given` holds, when a band reads
 /// them, the latest flow's samples gathered through each sample, the
-/// distance to water and the latest thermal step's scree; `longer` the
+/// distance to water, scree and signed ridge map; `longer` the
 /// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    given: [Option<&Field<f32>>; 3],
+    given: [Option<&Field<f32>>; 4],
     longer: f32,
     seed: u32,
-) -> Result<[Option<Field<f32>>; 10], String> {
+) -> Result<[Option<Field<f32>>; Input::ALL.len()], String> {
     use crate::analyse;
-    let [gathered, water, talus] = given;
+    let [gathered, water, talus, ridges] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
         gathered.ok_or_else(|| format!("{what} reads flow; list a flow step before the materials"))
     };
-    let mut out: [Option<Field<f32>>; 10] = Default::default();
+    let mut out: [Option<Field<f32>>; Input::ALL.len()] = Default::default();
     for input in Input::ALL {
         if !m.reads(input) {
             continue;
@@ -696,6 +704,11 @@ pub(crate) fn material_inputs(
             Input::Talus => talus
                 .ok_or("talus reads the scree of a thermal step; list one before the materials")?
                 .clone(),
+            Input::Ridge | Input::Drainage => {
+                let map = ridges.ok_or("ridge and drainage require a gullies stage")?;
+                let sign = if input == Input::Ridge { 1.0 } else { -1.0 };
+                Field::from_fn(region, |c, r| (map.at(c, r) * sign).clamp(0.0, 1.0))
+            }
         };
         out[input.index()] = Some(f);
     }
@@ -781,7 +794,7 @@ pub fn convexity(height: &Field<f32>, cell: [f32; 2], width: f32) -> Field<f32> 
 pub(crate) fn material_page(
     m: &Materials,
     page: usize,
-    inputs: &[Option<Field<f32>>; 10],
+    inputs: &[Option<Field<f32>>; Input::ALL.len()],
     lattice: &Lattice,
     seed: u32,
 ) -> Result<Vec<[u8; 4]>, String> {
@@ -796,7 +809,7 @@ pub(crate) fn material_page(
     // its noise times the breakup added.
     let mut keys: Vec<(Input, u32)> = Vec::new();
     let mut fields: Vec<Field<f32>> = Vec::new();
-    let mut noises: [Option<Field<f32>>; 10] = Default::default();
+    let mut noises: [Option<Field<f32>>; Input::ALL.len()] = Default::default();
     let mut table = Vec::with_capacity(m.rules.len());
     for rule in &m.rules {
         let mut bands = Vec::with_capacity(rule.bands.len());

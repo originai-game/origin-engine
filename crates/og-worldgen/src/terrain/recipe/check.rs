@@ -80,6 +80,7 @@ impl Recipe {
         let mut watered = false;
         let mut reached = 0usize;
         let mut slumped = false;
+        let mut gullies = false;
         // The latest materials step: it reads the final ground, so no
         // later step may move it.
         let mut laid: Option<usize> = None;
@@ -175,6 +176,13 @@ impl Recipe {
                     }
                 }
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
+                Step::Gullies(g) => {
+                    number(&at("wavelength"), g.wavelength, 0.001, 1e6)?;
+                    number(&at("strength"), g.strength, 0.0, 1.0)?;
+                    whole(&at("octaves"), g.octaves, 1, 12)?;
+                    range(&at("fadeBottom..fadeTop"), g.fade)?;
+                    gullies = true;
+                }
                 Step::Thermal(t) => {
                     t.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     slumped = true;
@@ -248,6 +256,11 @@ impl Recipe {
                     if self.control.is_some() {
                         return Err(format!(
                             "stages[{i}]: materials make the control map the recipe is given; give one or the other"
+                        ));
+                    }
+                    if m.reads_gullies() && !gullies {
+                        return Err(format!(
+                            "stages[{i}]: ridge and drainage require a gullies stage before materials"
                         ));
                     }
                     if m.reads(Input::Talus) && !slumped {

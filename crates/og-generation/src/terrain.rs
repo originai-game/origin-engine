@@ -49,6 +49,7 @@ pub fn terrain_recipe(
         .iter()
         .map(|s| match s {
             wire::TerrainStage::Erosion(e) => Step::Erosion(fluvial(e)),
+            wire::TerrainStage::Gullies(t) => Step::Gullies(gullies(t)),
             wire::TerrainStage::Thermal(t) => Step::Thermal(thermal(t)),
             wire::TerrainStage::Terraces(t) => Step::Terraces {
                 base: t.base,
@@ -196,6 +197,15 @@ fn fluvial(e: &wire::FluvialErosionDesc) -> og_worldgen::simulate::Fluvial {
     }
 }
 
+fn gullies(t: &wire::GulliesDesc) -> og_worldgen::terrain::Gullies {
+    og_worldgen::terrain::Gullies {
+        wavelength: t.wavelength,
+        strength: t.strength,
+        octaves: t.octaves,
+        fade: [t.fade_bottom, t.fade_top],
+    }
+}
+
 fn thermal(t: &wire::ThermalErosionDesc) -> og_worldgen::simulate::Thermal {
     og_worldgen::simulate::Thermal {
         talus: t.talus,
@@ -249,6 +259,8 @@ fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
                             wire::MaterialInput::Noise => Input::Noise,
                             wire::MaterialInput::Water => Input::Water,
                             wire::MaterialInput::Talus => Input::Talus,
+                            wire::MaterialInput::Ridge => Input::Ridge,
+                            wire::MaterialInput::Drainage => Input::Drainage,
                         },
                         range: [b.min, b.max],
                         fade: b.fade,
@@ -290,6 +302,7 @@ pub fn terrain_tiled(
         .iter()
         .map(|s| match s {
             wire::TerrainDetailStage::Erosion(e) => DetailStep::Erosion(fluvial(e)),
+            wire::TerrainDetailStage::Gullies(t) => DetailStep::Gullies(gullies(t)),
             wire::TerrainDetailStage::Thermal(t) => DetailStep::Thermal(thermal(t)),
             wire::TerrainDetailStage::Terraces(t) => DetailStep::Terraces {
                 base: t.base,

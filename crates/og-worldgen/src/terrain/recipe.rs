@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 mod check;
 mod compile;
+mod erosion_filter;
 mod evaluate;
 
 /// A terrain: `columns` × `rows` samples over `size` metres, made by its
@@ -61,6 +62,7 @@ pub enum Step {
     /// Fluvial erosion over the whole terrain (its edge and the sea are
     /// the outlets; the recipe's sea level is its `sea`).
     Erosion(Fluvial),
+    Gullies(Gullies),
     Thermal(Thermal),
     /// Steps `step` metres tall counted from `base`, each rising over the
     /// last `blend` of its step.
@@ -133,6 +135,7 @@ impl Step {
     pub fn kind(&self) -> &'static str {
         match self {
             Step::Erosion(_) => "erosion",
+            Step::Gullies(_) => "gullies",
             Step::Thermal(_) => "thermal",
             Step::Terraces { .. } => "terraces",
             Step::Shore { .. } => "shore",
@@ -398,6 +401,60 @@ impl Stage for ErosionStage {
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let e = simulate::fluvial(i[0].f32()?, cx.lattice, &self.0).0;
         Ok(vec![heights(cx, e.height.data)])
+    }
+}
+
+/// The filter reads one extra sample for the gradient, never a neighbouring output.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gullies {
+    pub wavelength: f32,
+    pub strength: f32,
+    pub octaves: u32,
+    pub fade: [f32; 2],
+}
+
+impl Stage for Gullies {
+    slots!(
+        "gullies",
+        ["heights"],
+        ["heights", "ridges"],
+        Reach::Local(1)
+    );
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &[self.wavelength, self.strength]);
+        float(h, &self.fade);
+        h.write_u32(self.octaves);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        use og_core::glam::Vec2;
+        let input = i[0].f32()?;
+        let [low, high] = self.fade;
+        let mut ridges = Vec::with_capacity(cx.region.len());
+        let ground = Field::from_fn(cx.region, |c, r| {
+            let h = input.at(c + 1, r + 1);
+            let weight = if high > low {
+                og_core::math::smoothstep01((h - low) / (high - low))
+            } else {
+                1.0
+            };
+            if weight == 0.0 {
+                ridges.push(0.0);
+                return h;
+            }
+            let p = cx.lattice.position(cx.region.index(c, r));
+            let slope = crate::analyse::gradient(cell(cx), input, c + 1, r + 1);
+            let (delta, ridge) = erosion_filter::sample(
+                Vec2::new(p[0] as f32, p[1] as f32),
+                Vec2::from_array(slope),
+                cx.seed,
+                self.wavelength,
+                self.strength,
+                self.octaves,
+            );
+            ridges.push(weight * ridge);
+            h + weight * delta
+        });
+        Ok(vec![Layer::F32(ground), heights(cx, ridges)])
     }
 }
 
@@ -1075,6 +1132,7 @@ pub(super) struct MaterialsStage {
     pub(super) water: bool,
     /// Whether a band reads the latest thermal step's scree.
     pub(super) talus: bool,
+    pub(super) ridges: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
     pub(super) longer: f32,
     /// Samples the local inputs read around each one: the gradients' 1,
@@ -1088,8 +1146,8 @@ impl Stage for MaterialsStage {
         "materials"
     }
     fn reads(&self) -> &'static [&'static str] {
-        // heights, then gathered, shore and scree when read, in that order.
-        const READS: [&[&str]; 8] = [
+        // heights, then gathered, shore, scree and ridges when read, in that order.
+        const READS: [&[&str]; 16] = [
             &["heights"],
             &["heights", "gathered"],
             &["heights", "shore"],
@@ -1098,8 +1156,19 @@ impl Stage for MaterialsStage {
             &["heights", "gathered", "scree"],
             &["heights", "shore", "scree"],
             &["heights", "gathered", "shore", "scree"],
+            &["heights", "ridges"],
+            &["heights", "gathered", "ridges"],
+            &["heights", "shore", "ridges"],
+            &["heights", "gathered", "shore", "ridges"],
+            &["heights", "scree", "ridges"],
+            &["heights", "gathered", "scree", "ridges"],
+            &["heights", "shore", "scree", "ridges"],
+            &["heights", "gathered", "shore", "scree", "ridges"],
         ];
-        READS[usize::from(self.flow) | usize::from(self.water) << 1 | usize::from(self.talus) << 2]
+        READS[usize::from(self.flow)
+            | usize::from(self.water) << 1
+            | usize::from(self.talus) << 2
+            | usize::from(self.ridges) << 3]
     }
     fn writes(&self) -> &'static [&'static str] {
         &PAGES[..self.pages]
@@ -1159,7 +1228,7 @@ impl Stage for MaterialsStage {
             &self.materials,
             cx.lattice,
             i[0].f32()?,
-            [gathered, water, talus],
+            [gathered, water, talus, read(self.ridges)?],
             self.longer,
             cx.seed,
         )?;
