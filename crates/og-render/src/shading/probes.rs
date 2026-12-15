@@ -27,8 +27,8 @@
 //! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
 //! capture of the settled room until the live sky changes by two stops. A realtime probe
 //! draws it again every [`ReflectionProbe::interval`] ticks. A probe keeps
-//! its layer while it stays among the frame's probes, and draws its
-//! capture again when it takes another.
+//! its layer while it stays among the frame's probes. A displaced baked
+//! room can return from its filtered layer without redrawing six faces.
 //!
 //! The frame's probes are the scene's first
 //! [`crate::RenderQuality::reflection_layers`] (within the tier's); each
@@ -94,7 +94,12 @@ pub struct ReflectionProbe {
 }
 
 impl ReflectionProbe {
-    fn stale(&self, old: Option<f32>, now: Option<f32>) -> bool {
+    /// Incident sky light saved with a room capture, before camera exposure.
+    pub fn sky_light(scene: &crate::RenderScene) -> Option<f32> {
+        crate::sky_clear::live_light(scene)
+    }
+
+    pub fn stale(&self, old: Option<f32>, now: Option<f32>) -> bool {
         self.mode == ProbeMode::Baked && crate::sky_clear::light_changed(old, now)
     }
 
@@ -172,7 +177,7 @@ pub(crate) fn face_camera(base: &Camera, at: Vec3, face: u32, far: f32) -> Camer
 /// Realtime probes follow their authored interval. A cached room instead
 /// depends on its face cameras and the box that culls scattered copies.
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum CaptureView {
+pub enum CaptureView {
     Realtime,
     Room {
         position: Vec3,
@@ -182,7 +187,7 @@ pub(crate) enum CaptureView {
 }
 
 impl ReflectionProbe {
-    pub(crate) fn capture_view(&self, scene: &crate::RenderScene) -> CaptureView {
+    pub fn capture_view(&self, scene: &crate::RenderScene) -> CaptureView {
         match self.mode {
             ProbeMode::Realtime => CaptureView::Realtime,
             ProbeMode::Baked => CaptureView::Room {
@@ -431,10 +436,20 @@ pub(crate) struct FaceCameraCache {
     pub particle_group: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
+struct SavedRoom {
+    id: u64,
+    size: u32,
+    view: CaptureView,
+    sky: Option<f32>,
+    image: crate::reflection_atlas::AtlasLayers,
+}
+
 /// The renderer's probes: a slot per probe that draws its own capture.
 #[derive(Default)]
 pub(crate) struct Probes {
     pub slots: Vec<ProbeSlot>,
+    pub captures: u64,
+    saved: Vec<SavedRoom>,
     /// Frame uniforms: six per due capture.
     pub uniforms: Option<(wgpu::Buffer, u64)>,
     /// The due faces' depth and copy, by face size (`face_target_sizes`).
@@ -459,6 +474,19 @@ pub(crate) struct Probes {
 }
 
 impl Probes {
+    pub fn ready(&self, p: &ReflectionProbe, scene: &crate::RenderScene) -> bool {
+        let view = p.capture_view(scene);
+        let sky = ReflectionProbe::sky_light(scene);
+        self.saved.iter().any(|s| {
+            s.id == p.id && s.size == p.face_size() && s.view == view && !p.stale(s.sky, sky)
+        }) || self.slots.iter().any(|s| {
+            s.id == p.id
+                && s.size == p.face_size()
+                && s.captured
+                    .is_some_and(|(_, old, v)| v == view && !p.stale(old, sky))
+        })
+    }
+
     /// GPU bytes of the probes' faces and their capture targets.
     pub(crate) fn bytes(&self) -> u64 {
         use crate::gpu::texture::{texture_bytes, view_bytes};
@@ -491,13 +519,21 @@ impl Probes {
                     + t.copy.as_ref().map_or(0, view_bytes)
             })
             .sum();
-        slots + targets + self.sky_tiles.iter().flatten().map(view_bytes).sum::<u64>()
+        slots
+            + targets
+            + self.sky_tiles.iter().flatten().map(view_bytes).sum::<u64>()
+            + self
+                .saved
+                .iter()
+                .map(|s| texture_bytes(&s.image.texture))
+                .sum::<u64>()
     }
 
     /// Lets every slot and layer go: the atlas was made again, and each
     /// probe draws its capture again into it.
     pub fn forget_layers(&mut self) {
         self.slots.clear();
+        self.saved.clear();
         self.owners.clear();
         self.maps.clear();
     }
@@ -538,9 +574,56 @@ impl Probes {
         // holds.
         self.owners.resize(atlas.probes as usize, None);
         self.maps.resize(atlas.probes as usize, None);
-        for o in &mut self.owners {
-            if o.is_some_and(|id| !active.iter().any(|p| p.id == id)) {
-                *o = None;
+        // Only keep displaced rooms still in the extracted set. The copies
+        // precede any map upload into a reassigned layer, even on WebGPU.
+        self.saved.retain(|s| {
+            probes.iter().any(|p| {
+                p.id == s.id
+                    && p.mode == ProbeMode::Baked
+                    && p.baked.is_none()
+                    && p.face_size() == s.size
+                    && p.capture_view(scene) == s.view
+                    && !p.stale(s.sky, frame.sky_light)
+            })
+        });
+        let mut copies = None;
+        let encoder =
+            || crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
+        for (index, owner) in self.owners.iter_mut().enumerate() {
+            let Some(id) = *owner else { continue };
+            if active.iter().any(|p| p.id == id) {
+                continue;
+            }
+            *owner = None;
+            if let Some(slot) = self.slots.iter().find(|s| s.id == id)
+                && let Some((_, sky, view @ CaptureView::Room { .. })) = slot.captured
+                && probes.iter().any(|p| {
+                    p.id == id
+                        && p.baked.is_none()
+                        && p.capture_view(scene) == view
+                        && p.face_size() == slot.size
+                        && !p.stale(sky, frame.sky_light)
+                })
+            {
+                let image = crate::reflection_atlas::AtlasLayers::new(
+                    device,
+                    "displaced room",
+                    1,
+                    atlas.layers.size,
+                );
+                atlas.layers.copy_layer(
+                    copies.get_or_insert_with(encoder),
+                    index as u32 + 1,
+                    &image,
+                    0,
+                );
+                self.saved.push(SavedRoom {
+                    id,
+                    size: slot.size,
+                    view,
+                    sky,
+                    image,
+                });
             }
         }
         frame.layers = active
@@ -555,12 +638,23 @@ impl Probes {
                             .position(Option::is_none)
                             .expect("a layer for each sampled probe");
                         self.owners[i] = Some(p.id);
+                        if let Some(s) = self.saved.iter().find(|s| s.id == p.id) {
+                            s.image.copy_layer(
+                                copies.get_or_insert_with(encoder),
+                                0,
+                                &atlas.layers,
+                                i as u32 + 1,
+                            );
+                        }
                         i
                     }
                 };
                 i as u32 + 1
             })
             .collect();
+        if let Some(copies) = copies {
+            queue.submit(Some(copies.finish()));
+        }
         let map = |p: &ReflectionProbe| {
             p.baked
                 .filter(|_| p.mode == ProbeMode::Baked)
@@ -590,6 +684,11 @@ impl Probes {
                 continue;
             }
             self.maps[layer as usize - 1] = None;
+            if self.saved.iter().any(|s| s.id == p.id) {
+                frame.active.push((*p, None));
+                table.push((*p, layer));
+                continue;
+            }
             let slot = match self.slots.iter().position(|s| s.id == p.id) {
                 Some(s) => s,
                 None if p.mode == ProbeMode::Baked && p.defer_capture => {

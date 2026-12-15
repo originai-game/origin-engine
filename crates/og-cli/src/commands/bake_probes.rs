@@ -102,6 +102,7 @@ fn bake(project: &Path, commands: &str, at: f64, size: &str) -> Result<(usize, S
     let status = std::process::Command::new(exe)
         .arg("run")
         .arg(&p.root)
+        .env("OG_BAKE_PROBES", "1")
         .args(["--headless", "--size", size, "--out"])
         .arg(&out)
         .args(["--commands", &script])

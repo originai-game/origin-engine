@@ -453,6 +453,9 @@ impl Renderer {
         if self.runs(FramePass::Probes) {
             for &(slot_idx, i) in &prep.probe_frame.due {
                 let probe = prep.probe_frame.active[i].0;
+                if probe.mode == crate::ProbeMode::Baked {
+                    self.probes.captures += 1;
+                }
                 self.probes.slots[slot_idx].captured = (!retry).then_some((
                     scene.frame.tick,
                     prep.probe_frame.sky_light,

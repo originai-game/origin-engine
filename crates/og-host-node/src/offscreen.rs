@@ -198,6 +198,12 @@ impl RenderBackend for OffscreenBackend {
     fn read_reflection_probe(&self, id: u64) -> Option<Result<og_render::ProbeCapture, String>> {
         self.renderer.read_reflection_probe(id)
     }
+    fn room_renderer(&self) -> Option<&og_render::Renderer> {
+        Some(&self.renderer)
+    }
+    fn probe_cache_dir(&self) -> Option<std::path::PathBuf> {
+        og_runtime::probe_cache_dir()
+    }
     fn post_errors(&self, scene: &og_render::RenderScene) -> Vec<(u32, String)> {
         self.renderer
             .post_errors(scene)

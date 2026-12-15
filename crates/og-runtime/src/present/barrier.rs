@@ -63,6 +63,7 @@ pub(crate) fn busy(eng: &Engine) -> bool {
             || rs.reveal.active(now)
             || rs.compile
             || crate::present::loading::compiling(&rs)
+            || rs.probe_bakes.pending
     };
     let streaming = {
         let a = eng.assets.borrow();

@@ -139,6 +139,14 @@ pub trait RenderBackend {
     fn read_reflection_probe(&self, _id: u64) -> Option<Result<og_render::ProbeCapture, String>> {
         None
     }
+    /// The renderer owns the readiness of its rooms, including GPU-only images.
+    fn room_renderer(&self) -> Option<&og_render::Renderer> {
+        None
+    }
+    /// A native host with probe readback can keep loading-screen captures.
+    fn probe_cache_dir(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// The custom post passes of `scene` the device failed to compile, by
     /// post index, with its message (og-render's `Renderer::post_errors`).
     fn post_errors(&self, _scene: &RenderScene) -> Vec<(u32, String)> {

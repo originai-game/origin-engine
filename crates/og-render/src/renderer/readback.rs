@@ -352,6 +352,15 @@ impl Renderer {
         ui::paint::encoded_format(self.output_format) != self.output_format && !plain
     }
 
+    /// Completed GPU room images need no pixel readback to open the play gate.
+    pub fn room_ready(&self, p: &crate::ReflectionProbe, scene: &RenderScene) -> bool {
+        self.probes.ready(p, scene)
+    }
+
+    pub fn room_captures(&self) -> u64 {
+        self.probes.captures
+    }
+
     /// Reads back the capture of reflection probe `id` (blocking): `None`
     /// before its first capture (or for a probe sampling a baked map),
     /// else its capture prefiltered as a cooked map: its face size and

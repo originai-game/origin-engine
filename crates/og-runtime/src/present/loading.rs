@@ -132,6 +132,16 @@ pub fn og_loading_stage(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let eng = engine(world)?;
     {
         let mut r = eng.modules.loading.0.borrow_mut();
+        if r.stage.is_empty() && !r.done {
+            let mut rs = eng.render.borrow_mut();
+            if !rs.display.capture_only
+                && let Some(b) = rs.backend.as_ref()
+                && b.room_renderer().is_some()
+            {
+                let directory = b.probe_cache_dir();
+                rs.probe_bakes.begin(directory);
+            }
+        }
         r.stage.clone_from(&d.id);
         r.fraction = d.fraction;
         r.label.clone_from(&d.label);
@@ -151,6 +161,13 @@ pub fn og_loading_done(world: u32) -> Result<(), String> {
             return Ok(());
         }
         r.done = true;
+        #[cfg(not(feature = "publish"))]
+        {
+            let mut rs = eng.render.borrow_mut();
+            if let Some(renderer) = rs.backend.as_ref().and_then(|b| b.room_renderer()) {
+                rs.probe_bakes.at_done = Some((renderer.history().0, renderer.room_captures()));
+            }
+        }
         r.fraction = 1.0;
     }
     if let Some(h) = hooks() {

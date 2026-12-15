@@ -230,6 +230,9 @@ impl RenderBackend for CanvasBackend {
     fn history(&self) -> Option<(u64, u64)> {
         Some(self.renderer.history())
     }
+    fn room_renderer(&self) -> Option<&og_render::Renderer> {
+        Some(&self.renderer)
+    }
     fn info(&self) -> Option<og_render::RenderInfo> {
         Some(self.renderer.info().clone())
     }

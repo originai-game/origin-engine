@@ -37,6 +37,9 @@ type MeshEntry = (u64, Option<(Vec3, Vec3)>);
 /// local bounds, kept across frames.
 #[derive(Default)]
 pub struct ProbeContent {
+    /// Loading-screen captures under a day clock test incident light at
+    /// sampling time instead of keying on a single instant of the clock.
+    pub live_daylight: bool,
     meshes: HashMap<(usize, u64), MeshEntry>,
     textures: HashMap<(usize, u64), u64>,
     /// Materials hashed during one [`ProbeContent::room`].
@@ -299,10 +302,14 @@ impl ProbeContent {
         }
         // The sun only when it shines (a closed room's sun is off, whatever
         // way it points).
-        if scene.lighting.light.intensity > 0.0 {
+        let mut environment = scene.lighting.environment;
+        if self.live_daylight {
+            environment.sky.sun_direction = Vec3::ZERO;
+            h.write_str("live daylight");
+        } else if scene.lighting.light.intensity > 0.0 {
             h.write_str(&format!("{:?}", scene.lighting.light));
         }
-        h.write_str(&format!("{:?}", scene.lighting.environment));
+        h.write_str(&format!("{environment:?}"));
         room.hash = h.finish();
         room
     }

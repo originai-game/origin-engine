@@ -27,6 +27,21 @@ use og_ecs::World;
 use og_render::{MAX_REFLECTION_PROBES, ProbeMode, ReflectionProbe};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Native cache convention shared with the window's pipeline cache.
+pub fn probe_cache_dir() -> Option<PathBuf> {
+    match std::env::var("OG_PROBE_CACHE") {
+        Ok(v) if v == "off" => None,
+        Ok(v) if !v.is_empty() => Some(v.into()),
+        _ => std::env::var_os(if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else {
+            "HOME"
+        })
+        .map(|h| PathBuf::from(h).join(".cache/origin-engine/probes")),
+    }
+}
 
 /// The box of a probe without an og.Volume (m a side): everywhere a game
 /// draws, its reflections as good as at infinity.
@@ -54,6 +69,14 @@ fn region(
 /// the bundle, or not loadable).
 #[derive(Default)]
 pub(crate) struct ProbeBakes {
+    pub pending: bool,
+    directory: Option<PathBuf>,
+    previous: IdMap<u64, og_render::CaptureView>,
+    views: IdMap<u64, (og_render::CaptureView, u32, String)>,
+    #[cfg(not(feature = "publish"))]
+    pub at_done: Option<(u64, u64)>,
+    incident: BTreeMap<String, Option<f32>>,
+    batch: Vec<(u64, String)>,
     pub tried: BTreeMap<String, Option<og_render::EnvironmentMapHandle>>,
     /// The rooms' content hashes, kept across frames.
     pub content: og_render::ProbeContent,
@@ -113,6 +136,13 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             .then(a.id.cmp(&b.id))
     });
     probes.truncate(MAX_REFLECTION_PROBES);
+    rs.probe_bakes.content.live_daylight = rs.probe_bakes.directory.is_some()
+        && rs.scene.sky_captured()
+        && crate::present::extract::read_resource::<record::DayNight>(
+            world,
+            rs.draw.atmo.day_night(),
+        )
+        .is_some_and(|d| d.enabled && d.speed != 0.0);
     rs.scene.lighting.reflection_probes = probes;
 }
 
@@ -168,6 +198,33 @@ pub(crate) fn extract_irradiance_regions(world: &World, rs: &mut RenderState, h:
 pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
     let wanted = apply_bakes(rs);
     load(eng, rs, wanted);
+    let state = &mut rs.probe_bakes;
+    if !state.pending || !rs.interp.display {
+        return;
+    }
+    let Some(renderer) = rs.backend.as_ref().and_then(|b| b.room_renderer()) else {
+        return;
+    };
+    let layers = rs.backend.as_ref().and_then(|b| b.info()).map_or(0, |i| {
+        i.reflection_probes
+            .min(rs.scene.frame.quality.reflection_layers)
+    }) as usize;
+    let due = state.loading_rooms(&rs.scene, layers, |p| renderer.room_ready(p, &rs.scene));
+    if due.is_empty() {
+        return;
+    }
+    // The atlas can hold fewer rooms than extraction sees. Fill it with
+    // the remaining misses while covered, then restore camera order.
+    rs.scene
+        .lighting
+        .reflection_probes
+        .sort_by_key(|p| !due.contains(&p.id));
+    if state.directory.is_some() {
+        state.batch = due
+            .into_iter()
+            .map(|id| (id, state.views[&id].2.clone()))
+            .collect();
+    }
 }
 
 /// Each baked probe's key and the bake already tried under it (a capture
@@ -185,18 +242,46 @@ pub(crate) fn apply_bakes(rs: &mut RenderState) -> Vec<(usize, String)> {
             continue;
         }
         rs.scene.lighting.reflection_probes[i].defer_capture = revealing;
-        let room = rs.probe_bakes.content.room(&rs.scene, &p);
-        // Keyed by its place in the world, wherever the frame is drawn from.
-        let mut at = p;
-        if rs.scene.frame.origin != glam::Vec3::ZERO {
-            at.position += rs.scene.frame.origin;
+        // Like an atlas slot, a loading-screen capture belongs to its view.
+        // Hash the settled room once per view, not every tick of the clock.
+        let view = p.capture_view(&rs.scene);
+        if revealing && rs.probe_bakes.pending {
+            continue;
         }
-        let k = key(&at, room.hash);
+        let k = if let Some((old, size, k)) = rs.probe_bakes.views.get(&p.id)
+            && *old == view
+            && *size == p.face_size()
+        {
+            k.clone()
+        } else {
+            let room = rs.probe_bakes.content.room(&rs.scene, &p);
+            // Keyed by its place in the world, wherever the frame is drawn from.
+            let mut at = p;
+            if rs.scene.frame.origin != glam::Vec3::ZERO {
+                at.position += rs.scene.frame.origin;
+            }
+            let k = key(&at, room.hash);
+            if rs.probe_bakes.pending && rs.interp.display {
+                rs.probe_bakes
+                    .views
+                    .insert(p.id, (view, p.face_size(), k.clone()));
+            }
+            rs.probe_bakes.rooms.insert(p.id, (k.clone(), room));
+            k
+        };
         match rs.probe_bakes.tried.get(&k) {
-            Some(&h) => rs.scene.lighting.reflection_probes[i].baked = h,
-            None => wanted.push((i, k.clone())),
+            Some(&h) => {
+                if !rs
+                    .probe_bakes
+                    .incident
+                    .get(&k)
+                    .is_some_and(|&old| p.stale(old, ReflectionProbe::sky_light(&rs.scene)))
+                {
+                    rs.scene.lighting.reflection_probes[i].baked = h;
+                }
+            }
+            None => wanted.push((i, k)),
         }
-        rs.probe_bakes.rooms.insert(p.id, (k, room));
     }
     wanted
 }
@@ -211,12 +296,250 @@ fn load(eng: &Engine, rs: &mut RenderState, wanted: Vec<(usize, String)>) {
                 .ok()
                 .and_then(|(bytes, bundle)| bundle.environment(&k, bytes.bytes()).ok())
         };
+        let map = map.or_else(|| {
+            if !rs.probe_bakes.pending {
+                return None;
+            }
+            let dir = rs.probe_bakes.directory.as_ref()?;
+            let (old, map) = read_map(&dir.join(&k), size)?;
+            if rs.scene.lighting.reflection_probes[i]
+                .stale(old, ReflectionProbe::sky_light(&rs.scene))
+            {
+                return None;
+            }
+            rs.probe_bakes.incident.insert(k.clone(), old);
+            Some(map)
+        });
         let handle = map
             .filter(|m| m.size == size)
             .map(|m| rs.scene.add_environment_map(m));
         rs.probe_bakes.tried.insert(k, handle);
         rs.scene.lighting.reflection_probes[i].baked = handle;
     }
+}
+
+impl ProbeBakes {
+    fn loading_rooms(
+        &mut self,
+        scene: &og_render::RenderScene,
+        layers: usize,
+        ready: impl Fn(&ReflectionProbe) -> bool,
+    ) -> Vec<u64> {
+        let probes = &scene.lighting.reflection_probes;
+        // Track every displayed view, even rooms beyond this frame's atlas budget.
+        // A moving room can never reuse the last frame's capture. A new room
+        // still owes its first capture until we actually observe movement.
+        let previous = std::mem::take(&mut self.previous);
+        let mut due = Vec::new();
+        self.pending = false;
+        for p in probes {
+            if p.mode != ProbeMode::Baked || p.size.min_element() <= 0.0 {
+                continue;
+            }
+            let view = p.capture_view(scene);
+            self.previous.insert(p.id, view);
+            if previous.get(&p.id).is_some_and(|old| *old != view) || p.baked.is_some() {
+                continue;
+            }
+            if p.defer_capture {
+                self.pending = true;
+            } else if due.len() < layers && !ready(p) {
+                due.push(p.id);
+                self.pending = true;
+            }
+        }
+        due
+    }
+
+    pub(crate) fn begin(&mut self, directory: Option<PathBuf>) {
+        // The authoring command needs the live slots and room hashes at its chosen tick.
+        if std::env::var_os("OG_BAKE_PROBES").is_some() {
+            return;
+        }
+        if let Some(dir) = &directory {
+            trim_cache(dir);
+        }
+        self.pending = true;
+        self.directory = directory;
+    }
+
+    pub(crate) fn captured(
+        &mut self,
+        backend: &dyn crate::RenderBackend,
+        scene: &og_render::RenderScene,
+        notes: &mut Vec<String>,
+    ) {
+        if self.batch.is_empty() {
+            return;
+        }
+        let old = ReflectionProbe::sky_light(scene);
+        let dir = self.directory.as_ref().expect("native batch");
+        for (id, key) in self.batch.drain(..) {
+            if !backend.room_renderer().is_some_and(|r| {
+                scene
+                    .lighting
+                    .reflection_probes
+                    .iter()
+                    .any(|p| p.id == id && r.room_ready(p, scene))
+            }) {
+                continue;
+            }
+            let (_, levels) = match backend.read_reflection_probe(id) {
+                Some(Ok(data)) => data,
+                Some(Err(error)) => {
+                    notes.push(error);
+                    continue;
+                }
+                None => continue,
+            };
+            let texels = levels
+                .iter()
+                .flat_map(|level| level.as_chunks::<3>().0)
+                .map(|&p| og_render::rgb9e5(p))
+                .collect::<Vec<_>>();
+            if let Err(error) = write_map(&dir.join(&key), old, &texels) {
+                notes.push(format!("reflection probe cache: {error}"));
+            }
+        }
+        trim_cache(dir);
+    }
+}
+
+const CACHE_BYTES: u64 = 256 * 1024 * 1024;
+
+fn trim_cache(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir.join("probes")) else {
+        return;
+    };
+    let mut files = Vec::new();
+    let mut bytes = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.len() != 16 || !name.as_encoded_bytes().iter().all(u8::is_ascii_hexdigit) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+            && let Ok(time) = meta.modified()
+        {
+            bytes += meta.len();
+            files.push((time, entry.path(), meta.len()));
+        }
+    }
+    if bytes <= CACHE_BYTES {
+        return;
+    }
+    files.sort_unstable();
+    for (_, path, len) in files {
+        if std::fs::remove_file(path).is_ok() {
+            bytes -= len;
+            if bytes <= CACHE_BYTES {
+                break;
+            }
+        }
+    }
+}
+
+// A reflection layer samples the filtered RGB9E5 cube only, never its SH
+// or a background. These maps are private to the reflection atlas.
+fn reflection_map(size: u32, texels: Vec<u32>) -> og_render::EnvironmentMapData {
+    og_render::EnvironmentMapData {
+        size,
+        texels,
+        irradiance: Default::default(),
+        sun: Default::default(),
+        background_size: 0,
+        background: Vec::new(),
+    }
+}
+
+fn write_map(path: &Path, light: Option<f32>, texels: &[u32]) -> std::io::Result<()> {
+    std::fs::create_dir_all(path.parent().expect("probe directory"))?;
+    let mut bytes = Vec::with_capacity(12 + 4 * texels.len());
+    bytes.extend(light.unwrap_or_default().to_le_bytes());
+    for texel in texels {
+        bytes.extend(texel.to_le_bytes());
+    }
+    bytes.extend(og_core::hash::hash_bytes(&bytes).to_le_bytes());
+    let temp = path.with_extension(std::process::id().to_string());
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(temp, path)
+}
+
+fn read_map(path: &Path, size: u32) -> Option<(Option<f32>, og_render::EnvironmentMapData)> {
+    let bytes = std::fs::read(path).ok()?;
+    let n = og_render::EnvironmentMapData::texel_count(size);
+    if bytes.len() != 12 + n * 4 {
+        return None;
+    }
+    let (data, check) = bytes.split_at(4 + n * 4);
+    if og_core::hash::hash_bytes(data).to_le_bytes() != check {
+        return None;
+    }
+    let light = f32::from_le_bytes(data[..4].try_into().ok()?);
+    let texels = data[4..]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&b| u32::from_le_bytes(b))
+        .collect();
+    Some(((light > 0.0).then_some(light), reflection_map(size, texels)))
+}
+
+#[test]
+fn moving_rooms_do_not_hold_the_loading_screen() {
+    use glam::Vec3;
+    let mut scene = og_render::RenderScene::new();
+    let mut state = ProbeBakes::default();
+    let room = |id| ReflectionProbe::new(id, Vec3::ZERO, Vec3::ONE);
+    scene.lighting.reflection_probes = vec![room(1), room(2)];
+    assert_eq!(state.loading_rooms(&scene, 1, |_| false), [1]);
+    assert!(state.pending);
+    scene.lighting.reflection_probes[0].position.x += 1.0;
+    assert_eq!(state.loading_rooms(&scene, 1, |_| false), [2]);
+    scene.frame.camera.far += 1.0;
+    assert!(state.loading_rooms(&scene, 1, |_| false).is_empty());
+    assert!(!state.pending);
+}
+
+#[test]
+fn room_cache_evicts_oldest_only_over_budget() {
+    use std::fs::File;
+    use std::time::SystemTime;
+    let dir = std::env::temp_dir().join(format!("og-rooms-{}", std::process::id()));
+    let probes = dir.join("probes");
+    std::fs::create_dir_all(&probes).unwrap();
+    let old = probes.join("ffffffffffffffff");
+    let new = probes.join("0000000000000000");
+    let other = probes.join("keep");
+    File::create(&other).unwrap().set_len(1).unwrap();
+    let file = File::create(&old).unwrap();
+    file.set_len(1).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    let latest = File::create(&new).unwrap();
+    latest.set_len(CACHE_BYTES - 1).unwrap();
+    trim_cache(&dir);
+    assert!(old.exists());
+    latest.set_len(CACHE_BYTES).unwrap();
+    trim_cache(&dir);
+    assert!(!old.exists() && new.exists() && other.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cached_room_preserves_light_and_rejects_bad_faces() {
+    let path = std::env::temp_dir().join(format!("og-room-{}", std::process::id()));
+    let pixels: Vec<_> = (0..og_render::EnvironmentMapData::texel_count(4) as u32).collect();
+    write_map(&path, Some(0.125), &pixels).unwrap();
+    let (light, map) = read_map(&path, 4).unwrap();
+    assert_eq!(light, Some(0.125));
+    assert_eq!(map.texels, pixels);
+    assert!(read_map(&path, 8).is_none());
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[12] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(read_map(&path, 4).is_none());
+    std::fs::remove_file(path).unwrap();
 }
 
 /// The model assets whose meshes or materials a room draws (sorted), and

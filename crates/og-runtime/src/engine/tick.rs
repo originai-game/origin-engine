@@ -571,8 +571,8 @@ pub(crate) fn extract_frame(
         super::stream::mips::frame(eng, &mut rs);
     }
     rs.interp.alpha = None;
-    rs.interp.display = false;
     super::probes::load_bakes(eng, &mut rs);
+    rs.interp.display = false;
     crate::present::display::before_render(&mut rs);
     Ok(())
 }
@@ -621,6 +621,7 @@ fn render(
         if let Some(b) = rs.backend.as_mut() {
             b.set_clock(Some(rprobe::now_ms));
             b.render(&rs.scene)?;
+            rs.probe_bakes.captured(&**b, &rs.scene, &mut rs.notes);
             #[cfg(not(feature = "publish"))]
             {
                 cull_asked = b.cull_asked();

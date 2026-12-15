@@ -149,6 +149,7 @@ pub use present::loading::{
     og_loading_done, og_loading_idle, og_loading_stage, og_loading_status, og_render_compile,
     warm_tick,
 };
+pub use present::probes::probe_cache_dir;
 pub use present::ui::og_engine_ui_patch;
 pub use present::ui_draw::og_load_ui_material;
 pub use present::views::{

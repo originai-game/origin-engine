@@ -437,6 +437,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
         move |world, _args| {
             let eng = crate::engine::engine(engine)?;
             read_counts(&eng);
+            let loading = crate::og_loading_status(engine);
             let st = eng.state.borrow();
             let rs = eng.render.borrow();
             let transparency = st.frame.transparency();
@@ -568,6 +569,11 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 // accumulated since its last reset (0 without TAA).
                 "antialias": rs.backend.as_ref().map(|b| b.antialias()),
                 "frameIndex": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.0),
+                "loadingDone": loading.done,
+                "loadingDoneFrame": rs.probe_bakes.at_done.map(|v| v.0),
+                "roomCapturesAtDone": rs.probe_bakes.at_done.map(|v| v.1),
+                "roomCaptures": rs.backend.as_ref().and_then(|b| b.room_renderer()).map(|r| r.room_captures()),
+                "probesPending": rs.probe_bakes.pending,
                 "taaHistoryFrames": rs.backend.as_ref().and_then(|b| b.history()).map(|h| h.1),
                 // The frame's reflection probes: baked ones sampling a capture
                 // `og bake probes` wrote (`bakedFromCache`) or drawing their own.
@@ -582,6 +588,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                     "entity": p.id,
                     "mode": if p.mode == og_render::ProbeMode::Realtime { "realtime" } else { "baked" },
                     "bakedFromCache": p.baked.is_some(),
+                    "roomReady": p.baked.is_some() || rs.backend.as_ref().and_then(|b| b.room_renderer()).is_some_and(|r| r.room_ready(p, &rs.scene)),
                 })).collect::<Vec<_>>(),
             }))
         },

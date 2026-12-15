@@ -509,6 +509,15 @@ impl RenderBackend for WindowBackend {
     fn history(&self) -> Option<(u64, u64)> {
         Some(self.renderer.history())
     }
+    fn room_renderer(&self) -> Option<&og_render::Renderer> {
+        Some(&self.renderer)
+    }
+    fn read_reflection_probe(&self, id: u64) -> Option<Result<og_render::ProbeCapture, String>> {
+        self.renderer.read_reflection_probe(id)
+    }
+    fn probe_cache_dir(&self) -> Option<std::path::PathBuf> {
+        og_runtime::probe_cache_dir()
+    }
     fn info(&self) -> Option<og_render::RenderInfo> {
         Some(self.renderer.info().clone())
     }
