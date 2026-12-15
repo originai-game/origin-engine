@@ -492,9 +492,7 @@ fn blend_weights(pick: LayerPick, heights_of: vec4<f32>) -> vec4<f32> {
   return w / sum;
 }
 
-// The picked layers' roughness under weights `w` (the lit pass, the
-// prepass and the far bake: their roughness is one function of the same
-// weights).
+// The picked layers' roughness under the calling pass's weights.
 fn blended_roughness(pick: LayerPick, w: vec4<f32>) -> f32 {
   var roughness = 0.0;
   for (var k = 0u; k < 4u; k++) {

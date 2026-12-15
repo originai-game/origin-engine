@@ -238,15 +238,25 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
     emissive_in *= textureSampleBias(emissive_tex, material_sampler, material_uv(UV_EMISSIVE, in.uv), texture_lod_bias()).rgb;
   }
   let emissive = surface_emissive(h, params, emissive_in);
+  var color: vec3<f32>;
   if ((mode & 2u) != 0u) {
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, out_a); }
-    return vec4<f32>(apply_fog(base.rgb + emissive, in.world), out_a);
+    color = base.rgb + emissive;
+  } else {
+    color = scatter_shaded(in, h, params, base.rgb, emissive, dpx, dpy, dlx, dly, dux, duy);
+    if (frame.light_color.w > 2.5) { return vec4<f32>(color, out_a); }
   }
+  return vec4<f32>(apply_fog(color, in.world), out_a);
+}
+
+fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive: vec3f,
+    dpx: vec3f, dpy: vec3f, dlx: vec3f, dly: vec3f, dux: vec2f, duy: vec2f) -> vec3f {
+  let mode = u32(material.flags.w);
   let mr = scatter_mr(h, params);
   var s: Surface;
   s.metallic = mr.x;
   s.roughness = mr.y;
-  s.albedo = base.rgb;
+  s.albedo = base;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   // A leaf lets the sun through (brdf's foliage_transmission), as pbr_fs.wgsl.
   s.translucency = material.coat.z;
@@ -275,7 +285,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
     s = made.s;
     n = made.n;
   }
-  if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(s.albedo, out_a); }
+  if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return s.albedo; }
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
@@ -322,9 +332,9 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, keep * sun.keep);
   if (frame.light_color.w > 2.5) {
-    return vec4<f32>(shaded_debug(lit, s.albedo, u32(frame.light_color.w + 0.5)), out_a);
+    return shaded_debug(lit, s.albedo, u32(frame.light_color.w + 0.5));
   }
-  return vec4<f32>(apply_fog(shaded_color(lit), in.world), out_a);
+  return shaded_color(lit);
 }
 
 struct ScatterPrepass {

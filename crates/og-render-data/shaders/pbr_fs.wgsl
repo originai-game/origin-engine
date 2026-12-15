@@ -256,6 +256,13 @@ fn fs_oit_mark(in: VertexOut, @builtin(front_facing) front_facing: bool) {
 
 // The lit shading of a fragment (`fs`, and `fs_lean`).
 fn lit_fragment(in: VertexOut) -> vec4<f32> {
+  // One copy of the air and its probe gather for both lit and unlit materials.
+  let c = lit_before_fog(in);
+  if (frame.light_color.w > 0.5) { return c; }
+  return vec4f(apply_fog_as(c.rgb, in.world_pos, (u32(material.flags.w) & 4u) != 0u), c.a);
+}
+
+fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let mode = u32(material.flags.w);
   let uv = stylised_uv(in.uv, in.affine);
   let base_uv = material_uv(UV_MAP, uv);
@@ -331,7 +338,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     }
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, alpha); }
     if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
-    return vec4<f32>(apply_fog_as(unlit, in.world_pos, (mode & 4u) != 0u), alpha);
+    return vec4<f32>(unlit, alpha);
   }
   var metalness_factor = material.mr.x;
   var roughness_factor = material.mr.y;
@@ -708,5 +715,5 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // Debug: the cascade covering this pixel.
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
-  return vec4<f32>(apply_fog_as(color, in.world_pos, (mode & 4u) != 0u), alpha);
+  return vec4<f32>(color, alpha);
 }

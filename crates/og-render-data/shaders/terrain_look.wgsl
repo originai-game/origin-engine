@@ -1,8 +1,8 @@
 // The terrain's layers at a fragment (after terrain_layers.wgsl and
 // terrain_macro.wgsl): the maps of the field at a point, each picked
 // layer's albedo, height and detailed normal, and their blend into the
-// albedo, shading normal and roughness the lit pass and the prepass shade
-// (terrain_lit.wgsl) and the stamps take (terrain_stamp.wgsl).
+// lit surface and the prepass's estimate of its roughness, for both
+// ground (terrain_lit.wgsl) and stamps (terrain_stamp.wgsl).
 
 // The terrain's maps at a point of its space: its world normal and the
 // control map's channels, from the finest resident tile.
@@ -42,18 +42,6 @@ fn terrain_point_from(first: Resident, s: vec2<f32>, with_height: bool) -> Terra
 }
 
 // ── A layer at a point ──────────────────────────────────────────────────
-
-// Its albedo and height alone (the prepass: no normal map is needed for
-// height-blending and cavity).
-fn sample_layer_albedo(i: u32, p: vec3<f32>, lay: Lay, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
-  if ((u32(terrain.layers[i].mapping.w) & 1u) == 0u) { return vec4<f32>(1.0); }
-  let proj = layer_projection(i, lay);
-  var a = vec4<f32>(0.0);
-  for (var k = 0u; k < proj.count; k++) {
-    a += plane_taps(i, proj.planes[k], p, dpx, dpy, true, false).albedo * proj.w[k];
-  }
-  return a;
-}
 
 // Where a layer's albedo is read for a fragment `lift` metres above the
 // field (the drawn displacement) on a face whose drawn normal is `face`
@@ -216,8 +204,7 @@ struct TerrainLook {
 // How high a fragment lies in its picked layers' relief under weights
 // `w`, 0 (a hollow) to 1 (a crest): their height maps' heights blended,
 // 0.5 (none known) for a layer without one. The weather fills the
-// hollows first (weather_surface.wgsl `cavity`); the lit pass and the
-// prepass both, so puddles and the reflections' gloss agree.
+// hollows first in the lit pass (weather_surface.wgsl `cavity`).
 fn layers_height(pick: LayerPick, w: vec4<f32>, heights_of: vec4<f32>) -> f32 {
   var h = 0.0;
   var total = 0.0;
@@ -231,6 +218,25 @@ fn layers_height(pick: LayerPick, w: vec4<f32>, heights_of: vec4<f32>) -> f32 {
   return select(0.5, h / total, total > 0.0);
 }
 
+// The picks are strongest first. Even a full-height runner-up cannot
+// reach the widest blend window across this gap. Otherwise prune only
+// small relative weights and leave normalisation to blend_weights:
+// scaling the raw scores first would change the height contrast.
+fn shading_pick(p: vec3<f32>, rule: Rule, under: f32) -> LayerPick {
+  var pick = pick_layers(p, rule, under);
+  let hb = terrain.params.x;
+  if (hb > 0.0 && pick.w.x - pick.w.y > hb + 0.15) {
+    pick.n = 1u;
+    pick.w = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    pick.fallback = true;
+  } else {
+    let cut = select(select(0.04, 0.015, terrain.quality.x > 0.5), 0.002, terrain.quality.x > 1.5);
+    let keep = pick.w.yzw > vec3<f32>(max(cut * pick.w.x, select(0.0, 0.001, hb > 0.0)));
+    pick.w = vec4<f32>(pick.w.x, select(vec3<f32>(0.0), pick.w.yzw, keep));
+    pick.n = min(pick.n, 1u + dot(vec3<u32>(keep), vec3<u32>(1u)));
+  }
+  return pick;
+}
 
 // The layers at world point `p` whose geometric normal is `n_geo` (the
 // terrain's, or a stamp's) under the layer rule `rule`, their maps laid
@@ -243,16 +249,14 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, rule: Rule, lay: Lay, face: vec3
   let dpy = dy * texture_grad_scale();
   let footprint = max(length(dx), length(dy));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
-  let pick = pick_layers(p, rule, lay.under);
-  // The picked layers' colours and normals (a layer of weight 0 skips its maps).
+  let pick = shading_pick(p, rule, lay.under);
+  // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
   var heights_of = vec4<f32>(1.0);
   // To the picked count, not to a constant 4 (as `sample_layer`'s reads).
   for (var k = 0u; k < pick.n; k++) {
-    if (pick.w[k] > 0.0 || k == 0u) {
-      samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, mat, footprint);
-      heights_of[k] = samples[k].albedo.a;
-    }
+    samples[k] = sample_layer(pick.ids[k], p, n_geo, lay, face, lift, dpx, dpy, mat, footprint);
+    heights_of[k] = samples[k].albedo.a;
   }
   let w = blend_weights(pick, heights_of);
   var albedo = vec3<f32>(0.0);
@@ -275,22 +279,10 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, rule: Rule, lay: Lay, face: vec3
   );
 }
 
-// The roughness `terrain_look` gives a fragment (x) and its height in
-// the layers' relief (y), with the lit pass's weights: the layers' heights
-// are sampled only where height blending or weather reads them (`dx`,
-// `dy` scaled as terrain_look's).
-fn terrain_roughness(p: vec3<f32>, rule: Rule, lay: Lay, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
-  let dpx = dx * texture_grad_scale();
-  let dpy = dy * texture_grad_scale();
-  let pick = pick_layers(p, rule, lay.under);
-  var heights_of = vec4<f32>(1.0);
-  if ((terrain.params.x > 0.0 && !pick.fallback) || weather_active()) {
-    for (var k = 0u; k < 4u; k++) {
-      if (k < pick.n && (pick.w[k] > 0.0 || k == 0u)) {
-        heights_of[k] = sample_layer_albedo(pick.ids[k], p, lay, dpx, dpy).a;
-      }
-    }
-  }
-  let w = blend_weights(pick, heights_of);
-  return vec2<f32>(blended_roughness(pick, w), layers_height(pick, w, heights_of));
+// Estimate the reflection mask from layer constants at neutral relief.
+// Only the lit pass reads the full colour and height maps.
+fn terrain_roughness(p: vec3<f32>, rule: Rule, under: f32) -> vec2<f32> {
+  let pick = shading_pick(p, rule, under);
+  let w = blend_weights(pick, vec4<f32>(0.5));
+  return vec2<f32>(blended_roughness(pick, w), 0.5);
 }

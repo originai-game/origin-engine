@@ -398,8 +398,8 @@ pub(super) fn models(
             continue;
         }
         let has_lod = model_lods.contains_key(&asset);
-        let (level, settled) = if r.crowd {
-            (0, true)
+        let (level, settled, jump) = if r.crowd {
+            (0, true, false)
         } else {
             match model_lods.get(&asset) {
                 Some(l) => {
@@ -417,15 +417,27 @@ pub(super) fn models(
                         view_height,
                     );
                     let previous = last_drawn.get(&e).map(|&x| x as usize);
+                    let errors = l.errors();
                     let level = og_render::lod::select(
-                        &l.errors(),
+                        &errors,
                         per_unit * scale,
                         bias * settings_bias,
                         previous,
                     );
-                    (level, previous == Some(level))
+                    // A jump into a close-up can put the outgoing mesh a whole
+                    // pixel beyond the LOD budget in one frame. Start the new
+                    // view at its own detail instead of drawing both meshes
+                    // and dithering the coarse silhouette across the close-up.
+                    let jump = previous.is_some_and(|old| {
+                        old > level
+                            && errors.get(old).is_none_or(|error| {
+                                error * per_unit * scale * bias * settings_bias
+                                    > 2.0 * og_render::lod::LOD_PIXEL_ERROR
+                            })
+                    });
+                    (level, previous == Some(level), jump)
                 }
-                None => (0, true),
+                None => (0, true, false),
             }
         };
         // Where its level turns, the level it leaves and the one it takes
@@ -436,6 +448,7 @@ pub(super) fn models(
         // where it is. A model fading in, cross-fading with a proxy,
         // posed or in a crowd switches at once.
         let fading = (look.fx.reveal >= 1.0
+            && !jump
             && crossed.is_none()
             && !posed.contains(&e)
             && !r.crowd

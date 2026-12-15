@@ -257,9 +257,8 @@ struct TerrainPrepass {
 
 // The prepass's targets for a fragment of the ground or a stamp: `n` its
 // drawn normal, `n_geo` the field's (or the stamp's) the weather lies by,
-// `layers` its roughness and height (terrain_roughness). Wet ground,
-// puddles and their ripples as the lit pass shades them
-// (weather_surface.wgsl weather_gloss), so reflections see them.
+// `layers` its estimated roughness and neutral height. Reflections
+// include the weather's gloss but not individual texture hollows.
 fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>, cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> TerrainPrepass {
   let cur = cur_clip.xy / cur_clip.w;
   let prev = prev_clip.xy / max(prev_clip.w, 1e-6);
@@ -284,9 +283,8 @@ fn fs_prepass(in: TerrainOut) -> TerrainPrepass {
   let first = resident_from(0u, s);
   if (terrain_hole_from(first)) { discard; }
   let point = terrain_point_from(first, s, false);
-  // The layers' roughness as the lit pass shades it, for screen-space
-  // reflections (a terrain is never metal): their weights alone, or the
-  // far bake's where the lit pass reads it.
+  // Estimate near roughness from the layers, blending to the far
+  // bake at the same distance as the lit pass.
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
@@ -294,7 +292,7 @@ fn fs_prepass(in: TerrainOut) -> TerrainPrepass {
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), max(length(dpx), length(dpy)));
   var layers = vec2<f32>(far.roughness, 0.5);
   if (far.share < 1.0) {
-    layers = mix(terrain_roughness(p, ground_rule(point.normal, point.control), ground_lay(point.normal), dpx, dpy), layers, far.share);
+    layers = mix(terrain_roughness(p, ground_rule(point.normal, point.control), 0.0), layers, far.share);
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
   let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);

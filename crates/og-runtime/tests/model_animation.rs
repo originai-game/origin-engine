@@ -391,6 +391,67 @@ impl RenderBackend for Counter {
     }
 }
 
+#[test]
+fn a_close_up_skips_the_coarse_mesh_but_a_normal_lod_change_still_fades() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("lod-close-up-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let bytes: Vec<_> = [-0.5f32, -0.5, 0., 0.5, -0.5, 0., 0., 0.5, 0.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    let source = json!({
+        "asset":{"version":"2.0"}, "extensionsUsed":["MSFT_lod"],
+        "buffers":[{"uri":"panel.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteLength":bytes.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-0.5,-0.5,0],"max":[0.5,0.5,0]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},
+                  {"primitives":[{"attributes":{"POSITION":0},"extras":{"ogLevelError":0.1}}]}],
+        "nodes":[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[1]}}},{"mesh":1}],
+        "scenes":[{"nodes":[0]}], "scene":0
+    });
+    std::fs::write(root.join("assets/panel.bin"), bytes).unwrap();
+    std::fs::write(root.join("assets/panel.gltf"), source.to_string()).unwrap();
+    std::fs::write(root.join("content/panel.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/panel.gltf'});").unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+    let drawn = Rc::new(std::cell::Cell::new(0));
+    set_render_backend(engine, Some(Box::new(Counter(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/panel".into(), None).unwrap();
+    let entity = og_world_spawn(engine, None).unwrap() as f64;
+    og_world_insert(
+        engine,
+        entity,
+        "og.Model".into(),
+        Some(&encode(json!({"asset":model}))),
+    )
+    .unwrap();
+    let frame = |z: f32, ticks| {
+        let camera = encode(json!({"position":{"x":0,"y":0,"z":z},"fov":90}));
+        og_engine_write_resource(engine, "og.Camera".into(), &camera).unwrap();
+        assert!(og_engine_advance(engine, ticks).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+        drawn.get()
+    };
+    // At 180 pixels high and 90 degrees the old level's error projects
+    // to 9 / (z - sqrt(0.5)) pixels at the near side of the panel.
+    assert_eq!(frame(20., 1), 1);
+    assert_eq!(frame(4., 1), 1, "the close-up still draws both levels");
+    assert_eq!(frame(20., 1), 2, "the close-up did not promote the mesh");
+    assert_eq!(frame(20., 30), 1);
+    assert_eq!(frame(7., 1), 2, "a normal promotion lost its fade");
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// An XY triangle on one joint that turns 90 degrees about Y in one second.
 fn turning_triangle(root: &std::path::Path) {
     crate::init_project(root);
