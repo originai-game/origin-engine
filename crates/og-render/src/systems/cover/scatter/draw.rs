@@ -12,6 +12,12 @@ impl ScatterBatch {
 }
 
 impl ScatterRenderer {
+    fn share_mesh_lit(&self) -> bool {
+        cfg!(target_arch = "wasm32")
+            && !crate::deferred::waits()
+            && !self.features.contains(Features::DEBUG)
+    }
+
     /// Queue the camera's variants together before a waiting pass serialises
     /// their compilation. Only the current batches, not the whole cache.
     pub(super) fn start_passes(
@@ -33,7 +39,11 @@ impl ScatterRenderer {
             let lit = (shader, side, kind);
             let over = (shader, side, kind + EQUAL_KIND);
             let twin = self.pipelines.get(&over).filter(|_| shared);
-            if let Some(p) = twin {
+            // The secondary mesh shader repeats the prepass cuts and can
+            // draw over its depth. Cards need the kept surface instead.
+            if let Some(p) = twin
+                && (!secondary || kind == IMPOSTOR_KIND || !self.share_mesh_lit())
+            {
                 p.start(self.features);
             }
             if (twin.is_none() || secondary)
@@ -341,9 +351,16 @@ impl ScatterRenderer {
             }
             let equal = kind == ScatterPass::Lit && camera && prepass_depth;
             let lit = b.pipeline_key(kind);
-            let p = match equal {
-                true => pipeline(&(lit.0, lit.1, lit.2 + EQUAL_KIND)).or_else(|| pipeline(&lit)),
-                false => pipeline(&lit),
+            let p = if equal
+                && self.share_mesh_lit()
+                && let Some(twin) = self.pipelines.get(&(lit.0, lit.1, lit.2 + EQUAL_KIND))
+            {
+                twin.or_shared(self.features, &self.pipelines[&lit])
+                    .get(self.features)
+            } else if equal {
+                pipeline(&(lit.0, lit.1, lit.2 + EQUAL_KIND)).or_else(|| pipeline(&lit))
+            } else {
+                pipeline(&lit)
             };
             let (Some(group), Some(p)) = (material_group(b.material), p) else {
                 continue;

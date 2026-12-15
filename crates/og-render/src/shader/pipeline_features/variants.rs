@@ -304,6 +304,27 @@ impl<C: Cell> Variants<C> {
         (self.buckets.iter().flat_map(FilterBucket::leans)).any(|l| l.used.get() >= since)
     }
 
+    /// Share another pass's equivalent pipeline until an idle display frame
+    /// can compile this faster one. Calling `get` on a pending optimisation
+    /// would count a skipped draw even when the shared one can draw it.
+    pub(crate) fn or_shared<'a>(&'a self, features: Features, shared: &'a Self) -> &'a Self {
+        let wanted = self.wanted(features & Features::ALL);
+        if self.cover(wanted).is_some() {
+            return self;
+        }
+        if shared.cover(wanted).is_some() {
+            if IDLE.get() && crate::deferred::compiler_idle() {
+                self.start(features);
+            }
+            return shared;
+        }
+        if shared.compiling(features) {
+            shared
+        } else {
+            self
+        }
+    }
+
     /// What a frame with `features` draws with (see the module's
     /// documentation): the lean variant for exactly them once it is ready;
     /// meanwhile, in a display frame, the narrowest ready variant covering
@@ -477,6 +498,33 @@ mod tests {
         fn asked(&self) -> bool {
             self.asked.get()
         }
+    }
+
+    #[test]
+    fn sharing_waits_for_the_requested_pass_then_switches_only_when_ready() {
+        let _display = crate::deferred::FramePolicy::open(false);
+        begin_frame(false);
+        let make = || {
+            Variants::new(Features::ALL, |id| StubCell {
+                id,
+                ready: Shared::new(false),
+                asked: Shared::new(false),
+            })
+        };
+        let shared = make();
+        let fast = make();
+        let features = Features::WEATHER.with_filter(crate::ShadowFilter::Hard);
+        let choose = || fast.or_shared(features, &shared);
+        assert!(std::ptr::eq(choose(), &fast));
+        shared.start(features);
+        assert!(std::ptr::eq(choose(), &shared));
+        shared.exact(features).unwrap().cell.ready.set(true);
+        assert_eq!(choose().get(features), Some(&features));
+        assert!(!fast.compiling(features));
+        fast.start(features);
+        assert!(std::ptr::eq(choose(), &shared));
+        fast.exact(features).unwrap().cell.ready.set(true);
+        assert!(std::ptr::eq(choose(), &fast));
     }
 
     #[test]
