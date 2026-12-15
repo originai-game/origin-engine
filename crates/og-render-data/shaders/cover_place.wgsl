@@ -29,6 +29,22 @@ fn cover_texel_extra(raster: u32, c: u32, r: u32) -> u32 {
   return 0u;
 }
 
+@compute @workgroup_size(64)
+fn cover_dart_sites(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>) {
+  let slot = cover_slot(id, n);
+  if (slot >= arrayLength(&cover_dart_buf)) { return; }
+  let k = cover_step.x;
+  var request = vec4<u32>(COVER_NONE);
+  if (slot < cover_step.w && cover_cells[cover_job.rules[k].place.x + slot].w == 0u) {
+    request = vec4<u32>(cover_dart_site(k, slot).xy, k, 0u);
+  }
+  cover_dart_buf[slot] = request;
+}
+
+fn cover_dart_chance(slot: u32, k: u32, x: i32, z: i32) -> vec2<u32> {
+  return cover_dart_buf[slot].zw;
+}
+
 // 128 lanes (compatibility mode's most invocations a workgroup) of eight
 // cells a round: scatter_cull.rs MAX_CHUNK_COPIES copies at most.
 const COVER_LANES: u32 = 128u;

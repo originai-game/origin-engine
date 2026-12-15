@@ -417,17 +417,18 @@ pub mod wgsl {
         format!("@group({group}) @binding({binding}) var<storage, read> cover_job: CoverJob;\n")
     }
 
-    /// The modules a reader of chances needs (a blade field, the cover
-    /// field), with the job at `group`/`binding` and the host's
-    /// `cover_texel` in `host`.
+    /// The growth kernel, with the job at `group`/`binding`.
     pub fn rules_source(group: u32, binding: u32, host: &str) -> String {
+        [copy_source(group, binding, host).as_str(), NOISE, RULES].concat()
+    }
+
+    /// Consumers of precomputed chances need the shape but not the rules.
+    pub fn copy_source(group: u32, binding: u32, host: &str) -> String {
         [
             FIXED,
             STRUCTS,
             &job_binding(group, binding),
             RASTER,
-            NOISE,
-            RULES,
             COPY,
             host,
         ]
@@ -439,12 +440,18 @@ pub mod wgsl {
     /// read-write storage and the step (4) a uniform; the host's
     /// `cover_texel` in `host` (its own bindings in another group).
     pub fn placement_source(group: u32, host: &str) -> String {
+        let direct = "fn cover_dart_chance(slot: u32, k: u32, x: i32, z: i32) -> vec2<u32> { return cover_chance(k, x, z); }\n";
+        [grid_source(group, host).as_str(), NOISE, RULES, direct].concat()
+    }
+
+    /// The grid with a host-supplied `cover_dart_chance(slot, k, x, z)`.
+    pub fn grid_source(group: u32, host: &str) -> String {
         let bindings = format!(
             "@group({group}) @binding(1) var<storage, read_write> cover_cells: array<vec4<u32>>;\n\
              @group({group}) @binding(2) var<storage, read_write> cover_dart_buf: array<vec4<u32>>;\n\
              @group({group}) @binding(3) var<storage, read_write> cover_copies: array<vec4<u32>>;\n\
              @group({group}) @binding(4) var<uniform> cover_step: vec4<u32>;\n"
         );
-        [rules_source(group, 0, host), bindings, GRID.to_string()].concat()
+        [copy_source(group, 0, host), bindings, GRID.to_string()].concat()
     }
 }

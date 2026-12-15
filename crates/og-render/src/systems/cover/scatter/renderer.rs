@@ -175,7 +175,7 @@ impl ScatterRenderer {
                 .then(|| crate::scatter_cull::ScatterCull::new(device, queue, p.indirect_per_draw)),
             place: p
                 .compute
-                .then(|| crate::cover_place::CoverPlace::new(device)),
+                .then(|| crate::cover_place::CoverPlace::new(device, p.growth)),
             placed_chunks: Vec::new(),
         }
     }

@@ -1,12 +1,12 @@
-// The cover field's update (cover/field.rs): one dispatch per level and
-// terrain over the level's texels, each writing the texels that came into
+// The cover field's update (cover/field.rs): sites, growth and colour per
+// level and terrain, each visiting the texels that came into
 // its window since the last frame, the rows of this frame's refresh band,
 // or every one (a full update). Needs terrain.wgsl's group (1), the
 // kernel's rules (the job at group 2 binding 0, cover_ground.wgsl's host)
 // and foliage_season.wgsl's year.
 //
 // Per texel: what grows there by the same rules as the copies and blades
-// (`cover_chance`), thinned by each cover's density map, each cover's
+// (`cover_growth`), thinned by each cover's density map, each cover's
 // share (its chance times how much of the ground or the sky its growth
 // hides), and from them the mean colour of the ground's cover, of the
 // canopy over it, the canopy's height and its crowns' shape, how damp
@@ -38,6 +38,7 @@ struct CoverFieldCovers {
 
 @group(0) @binding(0) var<uniform> update: CoverFieldUpdate;
 @group(0) @binding(1) var field_out: texture_storage_2d_array<rgba32uint, write>;
+@group(0) @binding(2) var<storage, read_write> field_sites: array<vec4<u32>>;
 @group(2) @binding(1) var<uniform> field_covers: CoverFieldCovers;
 // The covers' density maps (field_inputs.rs MAX_DENSITY_MAPS), read over
 // the terrain's extent as its control map.
@@ -87,17 +88,41 @@ fn field_write(slot: vec2<u32>, level: i32, ground: vec4<f32>, canopy: vec4<f32>
   textureStore(field_out, slot, level, vec4<u32>(pack4x8unorm(g), pack4x8unorm(c), pack4x8unorm(x), pack4x8unorm(far)));
 }
 
-@compute @workgroup_size(8, 8)
-fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
+@compute @workgroup_size(64)
+fn cover_field_sites(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+  field_texel(id, groups.y, true);
+}
+
+@compute @workgroup_size(64)
+fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+  field_texel(id, groups.y, false);
+}
+
+fn field_texel(id: vec3<u32>, lines: u32, locate: bool) {
   let n = i32(update.shape.y);
-  if (any(id.xy >= vec2<u32>(u32(n)))) { return; }
-  // The world texel this slot of the torus holds now, and its row in the window.
+  let slot = id.y * u32(n) + id.x;
+  if (locate) { field_sites[slot] = vec4<u32>(COVER_NONE); }
   let lo = update.window.xy;
-  let w = lo + (((vec2<i32>(id.xy) - lo) % n) + n) % n;
-  let rel = w - lo;
   let old = update.window.zw;
+  var dst = id.xy;
+  let refresh = id.y < update.rows.y;
+  var column = false;
+  if (lines < u32(n)) {
+    // The slots that leave one edge enter the opposite edge. Visit
+    // refresh rows first, then new rows, then columns, skipping overlaps.
+    let first = vec2<u32>(min(lo, old));
+    let line = id.y - update.rows.y;
+    let rows = u32(abs(lo.y - old.y));
+    column = !refresh && line >= rows;
+    dst.y = select(first.y + line, update.rows.x + id.y, refresh);
+    if (column) { dst = vec2<u32>(first.x + line - rows, id.x); }
+    dst %= vec2<u32>(u32(n));
+  }
+  let w = lo + (((vec2<i32>(dst) - lo) % n) + n) % n;
+  let rel = w - lo;
   let fresh = update.shape.w > 0.5 || any(w < old) || any(w >= old + n);
-  let band = (id.y + u32(n) - update.rows.x) % u32(n) < update.rows.y;
+  let band = (dst.y + u32(n) - update.rows.x) % u32(n) < update.rows.y;
+  if (lines < u32(n) && ((!refresh && band) || (column && (w.y < old.y || w.y >= old.y + n)))) { return; }
   if (!fresh && !band) { return; }
   let level = i32(update.shape.z);
   let texel = update.shape.x;
@@ -105,16 +130,19 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let local = (update.to_terrain * vec4<f32>(p.x, 0.0, p.y, 1.0)).xz;
   let size = update.corner.zw;
   if (any(abs(local) > size * 0.5)) {
-    if (update.rows.z == 1u) { field_write(id.xy, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
+    if (!locate && update.rows.z == 1u) { field_write(dst, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
     return;
   }
-  cover_lod = u32(update.ground.x);
+  if (locate) {
+    let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
+    field_sites[slot] = vec4<u32>(vec2<u32>(units), COVER_NONE, u32(update.ground.x));
+    return;
+  }
   let s = (local + size * 0.5) / update.ground.zw;
   // Copies can only be placed on resident level-zero terrain. Where it
   // is absent the field is the canopy already, even within the nominal
   // draw radius. Keep the coarser terrain's growth rules and colours.
   let fine = tile_ref(0u, s).fade;
-  let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
   let year = LeafYear(update.year[0], update.year[1]);
   // Damp and dry: the ground's moisture as the rules read it (og-cover
   // rules.wgsl `cover_moisture`, under the canopy of every cover), and the
@@ -134,20 +162,12 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   var dry_sum = 0.0;
   var root_sky = 0.0;
   var dry_weight = 0.0;
-  // One step past the covers reads the canopy of the job's every rule for
-  // the moisture: one call site of the rules (a driver inlines each one).
-  var over_all = 0u;
-  for (var i = 0u; i <= update.rows.w; i++) {
-    let last = i == update.rows.w;
+  for (var i = 0u; i < update.rows.w; i++) {
     let row = &field_covers.covers[min(i, 7u)];
     let c = CoverFieldCover((*row).color, (*row).dry, (*row).shape, (*row).far, (*row).look);
-    let rule = select(u32(c.shape.w), cover_job.counts.x, last);
-    let r = cover_rule(rule, units.x, units.y, last);
-    if (last) {
-      over_all = r.z;
-      break;
-    }
-    let habitat = r.xy;
+    let rule = u32(c.shape.w);
+    let pair = field_sites[slot + (1u + rule / 2u) * u32(n) * lines];
+    let habitat = select(pair.xy, pair.zw, (rule & 1u) != 0u);
     var chance = f32(habitat.x) / 65536.0;
     if (c.far.z >= 0.0) { chance *= field_density(i32(c.far.z), uv, texel, size); }
     if (chance <= 0.0) { continue; }
@@ -206,7 +226,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       copies_reach += c.far.x * open;
     }
   }
-  let moisture = f32(cover_moisture(units.x, units.y, over_all)) / 65536.0;
+  let moisture = f32(field_sites[slot].x) / 65536.0;
   let base_dry = select(0.0, dry_sum / dry_weight, dry_weight > 0.0);
   // The cover's dryness: its own, grown where the ground is dry and
   // patchy, none where it is damp.
@@ -217,5 +237,5 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let per_canopy = 1.0 / max(canopy.a, 1e-6);
   let far = vec4<f32>(canopy_reach * per_canopy, aspect * per_canopy,
     copies / max(ground.a, 1e-6), copies_reach / max(copies, 1e-6));
-  field_write(id.xy, level, ground, canopy, vec4<f32>(tall, moisture, dryness, root_sky), far);
+  field_write(dst, level, ground, canopy, vec4<f32>(tall, moisture, dryness, root_sky), far);
 }

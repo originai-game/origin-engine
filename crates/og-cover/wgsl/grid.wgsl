@@ -45,8 +45,7 @@ fn cover_near(e: u32, x: i32, z: i32, reach: u32, gap: u32, radius: u32) -> bool
   return false;
 }
 
-fn cover_make_dart(k: u32, slot: u32) -> vec4<u32> {
-  let none = vec4<u32>(0u);
+fn cover_dart_site(k: u32, slot: u32) -> vec4<u32> {
   let rule = cover_job.rules[k];
   let cell = cover_cell_of(rule, slot);
   let size = rule.radius.w;
@@ -54,9 +53,20 @@ fn cover_make_dart(k: u32, slot: u32) -> vec4<u32> {
   let h = cover_mix(seed, cover_step.y);
   let x = cell.x * i32(size) + i32(cover_mul_shr(cover_draw16(h, 1u), size, 16u));
   let z = cell.y * i32(size) + i32(cover_mul_shr(cover_draw16(h, 2u), size, 16u));
+  return vec4<u32>(u32(x), u32(z), seed, h);
+}
+
+fn cover_make_dart(k: u32, slot: u32) -> vec4<u32> {
+  let none = vec4<u32>(0u);
+  let rule = cover_job.rules[k];
+  let site = cover_dart_site(k, slot);
+  let x = i32(site.x);
+  let z = i32(site.y);
+  let seed = site.z;
+  let h = site.w;
   let area = cover_job.area;
   if (x < area.x || z < area.y || x >= area.z || z >= area.w) { return none; }
-  let ch = cover_chance(k, x, z);
+  let ch = cover_dart_chance(slot, k, x, z);
   if (cover_draw16(seed, 3u) >= ch.x) { return none; }
   for (var e = 0u; e < k; e++) {
     let d = max(rule.rules.x, cover_job.rules[e].rules.x);

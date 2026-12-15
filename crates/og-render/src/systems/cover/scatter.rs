@@ -860,6 +860,7 @@ pub(crate) enum ScatterPass {
 
 /// What [`ScatterRenderer::new`] builds its pipelines from.
 pub(crate) struct ScatterPipelines<'a> {
+    pub growth: super::growth::Growth,
     pub frame_layout: &'a wgpu::BindGroupLayout,
     pub material_layout: &'a wgpu::BindGroupLayout,
     pub shadow_layout: &'a wgpu::BindGroupLayout,

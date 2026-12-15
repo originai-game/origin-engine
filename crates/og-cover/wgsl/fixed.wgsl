@@ -56,18 +56,11 @@ fn cover_mul_shr(a: u32, b: u32, s: u32) -> u32 {
 
 // floor(a · b / 2^s).
 fn cover_smul_shr(a: i32, b: i32, s: u32) -> i32 {
-  let m = cover_mul_wide(cover_uabs(a), cover_uabs(b));
-  if ((a < 0) == (b < 0) || (m.x == 0u && m.y == 0u)) { return i32(cover_shr64(m, s)); }
-  // −ceil(m / 2^s) = −((m + 2^s − 1) >> s).
-  var add = vec2<u32>(0u, 0u);
-  if (s > 0u && s < 32u) {
-    add = vec2<u32>((1u << s) - 1u, 0u);
-  } else if (s >= 32u) {
-    add = vec2<u32>(0xffffffffu, (1u << (s - 32u)) - 1u);
-  }
-  let lo = m.x + add.x;
-  let carry = select(0u, 1u, lo < m.x);
-  return -i32(cover_shr64(vec2<u32>(lo, m.y + add.y + carry), s));
+  // Sign extension changes only the high word of the product.
+  let m = cover_mul_wide(u32(a), u32(b));
+  let hi = i32(m.y) - select(0, b, a < 0) - select(0, a, b < 0);
+  let lo = (m.x >> s) | select(u32(hi) << ((32u - s) & 31u), 0u, s == 0u);
+  return select(i32(lo), hi >> (s & 31u), s >= 32u);
 }
 
 fn cover_qmul(a: u32, b: u32) -> u32 {

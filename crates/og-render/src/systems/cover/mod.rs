@@ -24,6 +24,7 @@ pub(crate) mod field;
 pub(crate) mod field_inputs;
 pub(crate) mod field_mesh;
 pub(crate) use crate::fields::cover_ground as ground;
+pub(crate) mod growth;
 pub(crate) mod limits;
 pub(crate) mod place;
 pub(crate) mod scatter;
@@ -41,6 +42,7 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
 
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
+    add("cover growth", growth::source());
     add("cover field", field::update_source());
     add("cover place", place::source());
     add("scatter cull", crate::scatter_cull::source());

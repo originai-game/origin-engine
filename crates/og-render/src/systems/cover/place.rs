@@ -165,7 +165,9 @@ pub(crate) struct CoverPlace {
     chunk_layout: wgpu::BindGroupLayout,
     /// The kernel's passes and the chunk's, over the terrain layout, asked
     /// for when a cover is in the scene (gpu/deferred.rs).
-    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 5]>>,
+    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 7]>>,
+    growth: super::growth::Growth,
+    growth_cache: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, u64, wgpu::Buffer)>,
     jobs: wgpu::Buffer,
     job_cap: u64,
     /// The largest job this frame (its binding's size).
@@ -202,7 +204,7 @@ pub(crate) fn source() -> String {
         crate::foliage::WGSL,
         crate::ground::GRASS_COMMON_WGSL,
         crate::ground::TERRAIN_WGSL,
-        &og_cover::gpu::wgsl::placement_source(0, super::ground::WGSL),
+        &og_cover::gpu::wgsl::grid_source(0, super::ground::WGSL),
         wgsl!("cover_place.wgsl"),
     ]
     .concat()
@@ -217,7 +219,7 @@ fn storage(read_only: bool, dynamic: bool) -> wgpu::BindingType {
 }
 
 impl CoverPlace {
-    pub(crate) fn new(device: &wgpu::Device) -> CoverPlace {
+    pub(crate) fn new(device: &wgpu::Device, growth: super::growth::Growth) -> CoverPlace {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -278,6 +280,8 @@ impl CoverPlace {
             frame_steps: Vec::new(),
             chunk_slots: Vec::new(),
             kernel_cache: Default::default(),
+            growth,
+            growth_cache: Default::default(),
         }
     }
 
@@ -451,7 +455,7 @@ impl CoverPlace {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 5]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 7]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -469,16 +473,11 @@ impl CoverPlace {
             immediate_size: 0,
         });
         let device = device.clone();
+        let growth = self.growth.clone();
+        let terrain = terrain_layout.clone();
         let pipelines = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
-            [
-                "cover_clear",
-                "cover_darts",
-                "cover_resolve",
-                "cover_emit",
-                "cover_chunk",
-            ]
-            .map(|entry| {
+            let make = |entry| {
                 crate::traffic::create_compute_pipeline(
                     device,
                     &wgpu::ComputePipelineDescriptor {
@@ -490,7 +489,16 @@ impl CoverPlace {
                         cache: crate::pipeline_cache::of(device).as_ref(),
                     },
                 )
-            })
+            };
+            [
+                make("cover_clear"),
+                make("cover_dart_sites"),
+                growth.pipeline(device, &terrain),
+                make("cover_darts"),
+                make("cover_resolve"),
+                make("cover_emit"),
+                make("cover_chunk"),
+            ]
         });
         crate::deferred::Start::start(&pipelines);
         pipelines
@@ -548,7 +556,7 @@ impl CoverPlace {
         encoder: &mut crate::Encoder,
         terrain_draws: &[impl crate::ground::GroundDraw],
     ) {
-        let Some([clear, darts, resolve, emit, chunk]) =
+        let Some([clear, sites, growth, darts, resolve, emit, chunk]) =
             self.pipelines.as_ref().and_then(|p| p.ready())
         else {
             return;
@@ -564,6 +572,11 @@ impl CoverPlace {
         let job_size = self.job_size;
         let scratch = &self.scratch;
         let steps = &self.steps;
+        let growth_group = self
+            .growth_cache
+            .get_or_insert_with((jobs.clone(), job_size, scratch[1].clone()), || {
+                self.growth.group(device, jobs, job_size, &scratch[1])
+            });
         let kernel = self
             .kernel_cache
             .get_or_insert_with(kernel_key, || {
@@ -628,14 +641,22 @@ impl CoverPlace {
                 let step = ((u64::from(p.first_step) + i as u64) * STEP_SLOT) as u32;
                 let job = if s.pass == PASS_EMIT { p.emit_job } else { job };
                 pass.set_bind_group(0, &kernel, &[job, step]);
+                let groups = s.cells.div_ceil(WORKGROUP).max(1);
+                let x = groups.min(65_535);
+                if s.pass == PASS_DARTS {
+                    pass.set_pipeline(sites);
+                    pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
+                    pass.set_bind_group(0, growth_group, &[job]);
+                    pass.set_pipeline(growth);
+                    pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
+                    pass.set_bind_group(0, &kernel, &[job, step]);
+                }
                 pass.set_pipeline(match s.pass {
                     PASS_DARTS => darts,
                     PASS_RESOLVE => resolve,
                     PASS_EMIT => emit,
                     _ => continue,
                 });
-                let groups = s.cells.div_ceil(WORKGROUP).max(1);
-                let x = groups.min(65_535);
                 pass.dispatch_workgroups(x, groups.div_ceil(x), 1);
             }
             pass.set_pipeline(chunk);

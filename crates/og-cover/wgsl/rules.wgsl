@@ -1,11 +1,10 @@
 // og-cover rules.rs: a terrain layer's presence and a rule's chance.
 
 // The layers of the mask `layers`' lead (rules.rs `presence`).
-fn cover_presence(layers: u32, x: i32, z: i32) -> u32 {
+fn cover_presence(layers: u32, x: i32, z: i32, height: u32) -> u32 {
   let count = cover_job.counts.y;
   var steep = 0;
   var altitude = 0;
-  let height = cover_job.ground.x;
   if (height != COVER_NONE) {
     steep = cover_steepness(cover_gradient(height, x, z));
     altitude = cover_sample(height, x, z);
@@ -81,7 +80,7 @@ fn cover_water_level(x: i32, z: i32) -> i32 {
 
 // Where rule `k` (its place in the job) grows whatever its site: its
 // chance and edge at (x, z), Q16 both (rules.rs `grows`).
-fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
+fn cover_grows(k: u32, x: i32, z: i32, height: u32) -> vec2<u32> {
   let rule = cover_job.rules[k];
   let hole = cover_job.ground.y;
   if (hole != COVER_NONE && cover_nearest(hole, x, z) != 0u) { return vec2<u32>(0u); }
@@ -90,7 +89,7 @@ fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
     if (mask.x != COVER_NONE && cover_share(mask.x, x, z, 0u) >= mask.y) { return vec2<u32>(0u); }
   }
   var y = 0;
-  if (cover_job.ground.x != COVER_NONE) { y = cover_sample(cover_job.ground.x, x, z); }
+  if (height != COVER_NONE) { y = cover_sample(height, x, z); }
   if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
   if ((rule.rules.w & 2u) != 0u) {
     let level = cover_water_level(x, z);
@@ -115,7 +114,7 @@ fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
     let samples = array<vec2<i32>, 4>(vec2<i32>(x, z), base, mid, base + vec2<i32>(w));
     var p = array<i32, 4>(0, 0, 0, 0);
     for (var i = 0u; i < 4u; i++) {
-      p[i] = i32(cover_presence(layers, samples[i].x, samples[i].y));
+      p[i] = i32(cover_presence(layers, samples[i].x, samples[i].y, height));
       if (i == 0u && p[0] == 0) { return vec2<u32>(0u); }
     }
     let a = p[1];
@@ -138,10 +137,9 @@ const COVER_DAMP_SEED: u32 = 0x6d2b79f5u;
 
 // How damp the ground at (x, z) is under a canopy of share `canopy`, Q16
 // (rules.rs `moisture`).
-fn cover_moisture(x: i32, z: i32, canopy: u32) -> u32 {
+fn cover_moisture(x: i32, z: i32, canopy: u32, height: u32) -> u32 {
   var steep = 0;
   var y = 0;
-  let height = cover_job.ground.x;
   if (height != COVER_NONE) {
     steep = cover_steepness(cover_gradient(height, x, z));
     y = cover_sample(height, x, z);
@@ -165,7 +163,7 @@ fn cover_suits(k: u32, x: i32, z: i32, canopy: u32) -> u32 {
   var s = COVER_ONE;
   if ((flags & 4u) != 0u) { s = cover_band(i32(canopy), cover_job.rules[k].shade); }
   if ((flags & 8u) != 0u) {
-    s = cover_qmul(s, cover_band(i32(cover_moisture(x, z, canopy)), cover_job.rules[k].moisture));
+    s = cover_qmul(s, cover_band(i32(cover_moisture(x, z, canopy, cover_job.ground.x)), cover_job.rules[k].moisture));
   }
   return s;
 }
@@ -191,7 +189,7 @@ fn cover_rule(k: u32, x: i32, z: i32, canopy_only: bool) -> vec3<u32> {
     let flags = cover_job.rules[j].rules.w & 12u;
     var c = 0u;
     if (!last) {
-      let g = cover_grows(j, x, z);
+      let g = cover_grows(j, x, z, cover_job.ground.x);
       if (t == 0u) {
         base = g;
         if (base.x == 0u || flags == 0u) { return vec3<u32>(base, 0u); }

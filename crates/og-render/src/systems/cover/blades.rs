@@ -408,6 +408,7 @@ pub(crate) enum GrassPass {
 
 /// What [`GrassRenderer::new`] builds its pipelines from.
 pub(crate) struct GrassPipelines<'a> {
+    pub growth: super::growth::Growth,
     pub frame_layout: &'a wgpu::BindGroupLayout,
     pub shadow_layout: &'a wgpu::BindGroupLayout,
     pub fx_layout: &'a wgpu::BindGroupLayout,
@@ -445,6 +446,7 @@ pub(crate) struct GrassView<'a> {
 
 /// Fills and draws [`GrassDraw`]s.
 pub(crate) struct GrassRenderer {
+    growth: super::growth::Growth,
     fill_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,
     light_layout: wgpu::BindGroupLayout,
@@ -473,10 +475,10 @@ pub(crate) struct GrassRenderer {
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<[crate::deferred::Deferred<wgpu::RenderPipeline>; 4]>,
-    /// The fill pipelines (evaluate, scan, compact) over the terrain
+    /// The fill pipelines (sites, growth, evaluate, scan, compact) over the terrain
     /// layout, the shown blades' (mark, place, list) and the light
     /// grid's, asked for as the draw pipelines are.
-    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 7]>>,
+    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 9]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,

@@ -81,6 +81,7 @@ pub(super) struct FieldCache {
         crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>,
     pub(super) blade_tex: wgpu::TextureView,
     pub(super) fill_group: wgpu::BindGroup,
+    pub(super) growth_group: wgpu::BindGroup,
     pub(super) show_group: wgpu::BindGroup,
     pub(super) draw_group: wgpu::BindGroup,
     pub(super) maps_cache:
@@ -506,6 +507,7 @@ impl GrassRenderer {
             density: 1.0,
             frame: 0,
             fill_uniform,
+            growth_group: self.growth.group(device, &job, job_bytes, &scratch),
             job,
             draw_uniform,
             show_uniform,

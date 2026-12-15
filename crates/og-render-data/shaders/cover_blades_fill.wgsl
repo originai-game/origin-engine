@@ -15,8 +15,9 @@
 // chance there and the density map); the draws keep a
 // prefix of those by distance (cover_blades_vertex.wgsl). For each fill:
 //
-// 1. `evaluate`: one workgroup per slice: each candidate placed and
-//    packed at its own slot, the slice's blades counted.
+// 1. `grass_sites` writes the roots into scratch, `cover_growth` fills
+//    in their chances and `evaluate` packs the survivors in the same
+//    slots, counting the slice's blades. One workgroup per slice.
 // 2. `scan`: one workgroup per job: an exclusive prefix sum of its
 //    slices' counts, and its rank table cleared.
 // 3. `compact`: one workgroup per slice: each blade to its job's first
@@ -77,8 +78,8 @@ fn grass_store_blade(i: u32, words: vec4<u32>) { textureStore(pool, data_at(i), 
 @group(2) @binding(2) var grass_map_sampler: sampler;
 
 // Candidate `index` of job `j`'s chunk, packed (0: no blade there).
-fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
-  let none = vec4<u32>(0u);
+fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
+  let none = vec4<u32>(0u, 0u, 0u, select(0u, COVER_NONE, locate));
   let job = work[j * 2u];
   let tiles = u32(fill.field.w);
   let cells = tiles * tiles;
@@ -117,7 +118,8 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let rule = cover_job.counts.x - 1u;
   let clump_hash = pcg(bitcast<u32>(clump.x) ^ (bitcast<u32>(clump.y) * 0x9e3779b9u) ^ seed_bits);
   let at = vec2<i32>(floor(rel * 256.0));
-  let chance = cover_chance(rule, at.x, at.y);
+  if (locate) { return vec4<u32>(vec2<u32>(at), rule, 0u); }
+  let chance = scratch[slot].zw;
   if (chance.x == 0u) { return none; }
   // Across the edge the field thins by clumps, not blades: a clump grows
   // where its own draw is under the edge there, with all its blades, so
@@ -185,11 +187,20 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
 var<workgroup> slice_count: atomic<u32>;
 
 @compute @workgroup_size(GRASS_SLICE)
+fn grass_sites(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+  let slot = group.x * GRASS_SLICE + lane;
+  let s = work[fill.counts.y + group.x];
+  var site = vec4<u32>(COVER_NONE);
+  if (lane < s.z) { site = grass_evaluate(s.x, s.y + lane, slot, true); }
+  scratch[slot] = site;
+}
+
+@compute @workgroup_size(GRASS_SLICE)
 fn evaluate(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
   let w = group.x;
   let s = work[fill.counts.y + w];
   var words = vec4<u32>(0u);
-  if (lane < s.z) { words = grass_evaluate(s.x, s.y + lane); }
+  if (lane < s.z) { words = grass_evaluate(s.x, s.y + lane, w * GRASS_SLICE + lane, false); }
   scratch[w * GRASS_SLICE + lane] = words;
   if (words.w != 0u) { atomicAdd(&slice_count, 1u); }
   workgroupBarrier();

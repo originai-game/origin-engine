@@ -104,7 +104,7 @@ pub(crate) fn fill_source(vertex_storage: bool) -> String {
         crate::wind::WIND_COMMON_WGSL,
         crate::ground::GRASS_COMMON_WGSL,
         crate::ground::TERRAIN_WGSL,
-        &og_cover::gpu::wgsl::rules_source(0, 6, crate::systems::cover::ground::WGSL),
+        &og_cover::gpu::wgsl::copy_source(0, 6, crate::systems::cover::ground::WGSL),
         &fill,
     ]
     .concat()
@@ -352,6 +352,7 @@ impl GrassRenderer {
         };
         let tile: Vec<[f32; 2]> = blue_noise_tile().iter().map(|p| p.to_array()).collect();
         GrassRenderer {
+            growth: p.growth,
             lit_layout: pl("grass lit", &[p.frame_layout, &draw_layout, p.fx_layout]),
             prepass_layout: pl(
                 "grass prepass",
@@ -561,13 +562,13 @@ impl GrassRenderer {
         [lit, prepass, shadow, lit_over]
     }
 
-    /// The fill pipelines (evaluate, scan, compact) over the terrain's
+    /// The fill pipelines (sites, growth, evaluate, scan, compact) over the terrain's
     /// layout, the shown blades' (mark, place, list) and the light grid's.
     pub(super) fn make_fill(
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 7]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 9]> {
         let module = |label, src: String| {
             crate::gpu::shader_module(
                 device,
@@ -595,6 +596,8 @@ impl GrassRenderer {
         let show_layout = layout("grass show", &[&self.show_layout]);
         let light_layout = layout("grass light", &[&self.light_layout, terrain_layout]);
         let device = device.clone();
+        let growth = self.growth.clone();
+        let terrain = terrain_layout.clone();
         let fill = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
             let pipeline = |layout, module, entry| {
@@ -611,6 +614,8 @@ impl GrassRenderer {
                 )
             };
             [
+                pipeline(&fill_layout, &fill_module, "grass_sites"),
+                growth.pipeline(device, &terrain),
                 pipeline(&fill_layout, &fill_module, "evaluate"),
                 pipeline(&fill_layout, &fill_module, "scan"),
                 pipeline(&fill_layout, &fill_module, "compact"),

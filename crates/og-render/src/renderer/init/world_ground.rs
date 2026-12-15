@@ -50,7 +50,12 @@ impl Renderer {
         let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
         let pcss = info.tier == Tier::Full;
         let terrain_fx = terrain::fx::TerrainFx::new(device, terrain_vertex_storage);
-        let cover_field = crate::systems::cover::field::CoverField::new(device, vegetation_compute);
+        let growth = crate::systems::cover::growth::Growth::default();
+        let cover_field = crate::systems::cover::field::CoverField::new(
+            device,
+            vegetation_compute,
+            growth.clone(),
+        );
         let (device, queue) = (device.clone(), queue.clone());
         let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_bind_layout.clone());
         let terrain = {
@@ -75,6 +80,7 @@ impl Renderer {
         };
         let (wind, trample) = (wind_field.lean_view.clone(), trample.view.clone());
         let scatter = {
+            let growth = growth.clone();
             let (device, queue) = (device.clone(), queue.clone());
             let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_layout.clone());
             let (material_layout, fx_layout) = (material_layout.clone(), fx_layout.clone());
@@ -86,6 +92,7 @@ impl Renderer {
                     &device,
                     &queue,
                     scatter::ScatterPipelines {
+                        growth,
                         frame_layout: &frame_layout,
                         material_layout: &material_layout,
                         shadow_layout: &shadow_layout,
@@ -117,6 +124,7 @@ impl Renderer {
                     &device,
                     &queue,
                     blades::GrassPipelines {
+                        growth,
                         frame_layout: &frame_layout,
                         shadow_layout: &shadow_layout,
                         fx_layout: &fx_layout,

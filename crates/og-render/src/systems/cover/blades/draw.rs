@@ -13,8 +13,19 @@ impl GrassRenderer {
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
-        let Some([evaluate, scan, compact, mark, place, list, light]) =
-            self.fill.as_ref().and_then(|f| f.ready())
+        let Some(
+            [
+                sites,
+                growth,
+                evaluate,
+                scan,
+                compact,
+                mark,
+                place,
+                list,
+                light,
+            ],
+        ) = self.fill.as_ref().and_then(|f| f.ready())
         else {
             return;
         };
@@ -31,6 +42,12 @@ impl GrassRenderer {
                 pass.set_bind_group(0, &f.fill_group, &[]);
                 pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
                 pass.set_bind_group(2, &field.maps, &[]);
+                pass.set_pipeline(sites);
+                pass.dispatch_workgroups(field.slices, 1, 1);
+                pass.set_bind_group(0, &f.growth_group, &[0]);
+                pass.set_pipeline(growth);
+                pass.dispatch_workgroups(field.slices, 1, 1);
+                pass.set_bind_group(0, &f.fill_group, &[]);
                 pass.set_pipeline(evaluate);
                 pass.dispatch_workgroups(field.slices, 1, 1);
                 pass.set_pipeline(scan);

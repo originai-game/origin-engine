@@ -13,7 +13,7 @@
 //! changes to the covers refresh it all at once.
 //!
 //! **Texels** (cover_field_update.wgsl): each cover's chance there by the
-//! kernel's rules (the same `cover_chance` the copies and blades grow by,
+//! kernel's rules (the same `cover_growth` the copies and blades grow by,
 //! read from the terrain's tiles at the pyramid level matching the
 //! texel, its clearings and waters), thinned by its density map, times
 //! how much of the ground or the sky its growth hides
@@ -128,7 +128,9 @@ struct Update {
     out_layout: wgpu::BindGroupLayout,
     out_group: wgpu::BindGroup,
     job_layout: wgpu::BindGroupLayout,
-    pipeline: Option<crate::deferred::Deferred<wgpu::ComputePipeline>>,
+    pipeline: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>>,
+    growth: super::growth::Growth,
+    sites: wgpu::Buffer,
     uniforms: wgpu::Buffer,
     slots: u64,
     /// What a job binds in place of a density map it does not read, and
@@ -152,17 +154,17 @@ struct Job {
     covers: wgpu::Buffer,
     uploaded: Option<u64>,
     /// Its group and the density maps it binds.
-    group: Option<(Maps, wgpu::BindGroup)>,
+    group: Option<(Maps, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
 /// A job's density maps, a texture and its revision each.
 type Maps = [Option<(crate::TextureHandle, u64)>; MAX_DENSITY_MAPS];
 
-/// A frame's update: per dispatch, the terrain draw it reads, its job and
-/// its uniform's offset.
+/// A frame's update: the terrain draw and job index, line count and
+/// uniform offset per dispatch.
 #[derive(Default)]
 pub(crate) struct CoverFieldFrame {
-    dispatches: Vec<(usize, usize, u32)>,
+    dispatches: Vec<(usize, u32, u32)>,
     groups: u32,
 }
 
@@ -220,7 +222,7 @@ pub(crate) fn update_source() -> String {
         crate::foliage::WIND_LEAN_WGSL,
         crate::foliage::WGSL,
         crate::ground::TERRAIN_WGSL,
-        &og_cover::gpu::wgsl::rules_source(2, 0, super::ground::WGSL),
+        &og_cover::gpu::wgsl::copy_source(2, 0, super::ground::WGSL),
         wgsl!("cover_field_update.wgsl"),
     ]
     .concat()
@@ -228,7 +230,11 @@ pub(crate) fn update_source() -> String {
 
 impl CoverField {
     /// An empty field; with `compute` its update can run.
-    pub(crate) fn new(device: &wgpu::Device, compute: bool) -> CoverField {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        compute: bool,
+        growth: super::growth::Growth,
+    ) -> CoverField {
         let size = FieldSize::NONE;
         let texels = self::texture(device, size);
         let view = crate::traffic::create_buffer(
@@ -255,7 +261,7 @@ impl CoverField {
             limits: Vec::new(),
         };
         if compute {
-            field.update = Some(Update::new(device, &field));
+            field.update = Some(Update::new(device, &field, growth));
         }
         field
     }
@@ -291,7 +297,12 @@ impl CoverField {
         self.revision += 1;
         self.windows = [None; MAX_LEVELS];
         if let Some(u) = &mut self.update {
-            u.out_group = Update::out_group_with(device, &u.out_layout, &u.uniforms, &self.texels);
+            u.sites = Update::sites(device, want.side);
+            for j in &mut u.jobs {
+                j.group = None;
+            }
+            u.out_group =
+                Update::out_group_with(device, &u.out_layout, &u.uniforms, &self.texels, &u.sites);
         }
     }
 
@@ -441,7 +452,7 @@ impl CoverField {
                 j.job = Job::job_buffer(device, (job.byte_len() as u64).next_power_of_two());
                 j.group = None;
             }
-            if j.group.as_ref().is_none_or(|(m, _)| *m != maps) {
+            if j.group.as_ref().is_none_or(|(m, ..)| *m != maps) {
                 let group = j.group_with(
                     device,
                     &update.job_layout,
@@ -449,7 +460,10 @@ impl CoverField {
                     &update.blank,
                     &update.sampler,
                 );
-                j.group = Some((maps, group));
+                let sites = update
+                    .growth
+                    .group(device, &j.job, j.job.size(), &update.sites);
+                j.group = Some((maps, group, sites));
             }
             if j.uploaded != Some(fingerprint) {
                 crate::traffic::write_buffer(queue, &j.job, 0, &job.bytes());
@@ -509,6 +523,12 @@ impl CoverField {
             if old == lo && band_rows == 0 {
                 continue;
             }
+            // One line per entering row, column or refresh row. When they
+            // would cost a full level, visit the torus in storage order.
+            let lines = (band_rows
+                + lo[0].abs_diff(old[0]).min(want.side)
+                + lo[1].abs_diff(old[1]).min(want.side))
+            .min(want.side);
             let mut first = true;
             for (k, j) in jobs.iter().enumerate() {
                 let Some(p) = j else { continue };
@@ -525,7 +545,7 @@ impl CoverField {
                     year,
                 });
                 first = false;
-                frame.dispatches.push((k, k, 0));
+                frame.dispatches.push((k, lines, 0));
             }
         }
         self.remaining -= band_rows;
@@ -541,7 +561,7 @@ impl CoverField {
             );
             frame.dispatches[n].2 = (n as u64 * SLOT) as u32;
         }
-        frame.groups = want.side.div_ceil(8);
+        frame.groups = want.side / 64;
         frame
     }
 
@@ -556,28 +576,46 @@ impl CoverField {
         if frame.dispatches.is_empty() {
             return;
         }
-        let Some(pipeline) = u.pipeline.as_ref().map(|p| p.wait()) else {
+        let Some([sites, growth, pipeline]) = u.pipeline.as_ref().map(|p| p.wait()) else {
             return;
         };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cover field"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(pipeline);
-        for &(draw, job, offset) in &frame.dispatches {
-            let Some((_, group)) = &u.jobs[job].group else {
+        for &(draw, lines, offset) in &frame.dispatches {
+            let Some((_, group, growth_group)) = &u.jobs[draw].group else {
                 continue;
             };
             pass.set_bind_group(0, &u.out_group, &[offset]);
             pass.set_bind_group(1, draws[draw].group(), &[0]);
             pass.set_bind_group(2, group, &[]);
-            pass.dispatch_workgroups(frame.groups, frame.groups, 1);
+            pass.set_pipeline(sites);
+            pass.dispatch_workgroups(frame.groups, lines, 1);
+            pass.set_bind_group(0, growth_group, &[0]);
+            pass.set_pipeline(growth);
+            pass.dispatch_workgroups(frame.groups, lines, 1);
+            pass.set_bind_group(0, &u.out_group, &[offset]);
+            pass.set_pipeline(pipeline);
+            pass.dispatch_workgroups(frame.groups, lines, 1);
         }
     }
 }
 
 impl Update {
-    fn new(device: &wgpu::Device, field: &CoverField) -> Update {
+    fn sites(device: &wgpu::Device, side: u32) -> wgpu::Buffer {
+        crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("cover field sites"),
+                size: u64::from(side * side) * 5 * 16,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            },
+        )
+    }
+
+    fn new(device: &wgpu::Device, field: &CoverField, growth: super::growth::Growth) -> Update {
         let cs = wgpu::ShaderStages::COMPUTE;
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -604,6 +642,14 @@ impl Update {
                     },
                 ),
                 entry(1, store(FORMAT)),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
             ],
         });
         let job_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -668,8 +714,11 @@ impl Update {
             ..Default::default()
         });
         let uniforms = Self::uniforms(device, 16);
-        let out_group = Self::out_group_with(device, &out_layout, &uniforms, &field.texels);
+        let sites = Self::sites(device, field.size.side);
+        let out_group = Self::out_group_with(device, &out_layout, &uniforms, &field.texels, &sites);
         Update {
+            growth,
+            sites,
             out_layout,
             out_group,
             job_layout,
@@ -699,6 +748,7 @@ impl Update {
         layout: &wgpu::BindGroupLayout,
         uniforms: &wgpu::Buffer,
         texels: &wgpu::TextureView,
+        sites: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cover field"),
@@ -716,6 +766,10 @@ impl Update {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(texels),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: sites.as_entire_binding(),
+                },
             ],
         })
     }
@@ -728,16 +782,28 @@ impl Update {
         }
         self.slots = rows.next_power_of_two();
         self.uniforms = Self::uniforms(device, self.slots);
-        self.out_group = Self::out_group_with(device, &self.out_layout, &self.uniforms, texels);
+        self.out_group = Self::out_group_with(
+            device,
+            &self.out_layout,
+            &self.uniforms,
+            texels,
+            &self.sites,
+        );
     }
 
     fn start(
         &mut self,
         device: &wgpu::Device,
         terrain: &wgpu::BindGroupLayout,
-    ) -> &crate::deferred::Deferred<wgpu::ComputePipeline> {
+    ) -> &crate::deferred::Deferred<[wgpu::ComputePipeline; 3]> {
         self.pipeline.get_or_insert_with(|| {
-            Self::pipeline(device, &self.out_layout, terrain, &self.job_layout)
+            Self::pipeline(
+                device,
+                &self.out_layout,
+                terrain,
+                &self.job_layout,
+                self.growth.clone(),
+            )
         })
     }
 
@@ -746,7 +812,8 @@ impl Update {
         out: &wgpu::BindGroupLayout,
         terrain: &wgpu::BindGroupLayout,
         job: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<wgpu::ComputePipeline> {
+        growth: super::growth::Growth,
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 3]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -760,18 +827,26 @@ impl Update {
             immediate_size: 0,
         });
         let device = device.clone();
+        let terrain = terrain.clone();
         let pipeline = crate::deferred::Deferred::anywhere(move || {
-            crate::traffic::create_compute_pipeline(
-                &device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some("cover field"),
-                    layout: Some(&layout),
-                    module: &module,
-                    entry_point: Some("cover_field_update"),
-                    compilation_options: Default::default(),
-                    cache: crate::pipeline_cache::of(&device).as_ref(),
-                },
-            )
+            let make = |entry| {
+                crate::traffic::create_compute_pipeline(
+                    &device,
+                    &wgpu::ComputePipelineDescriptor {
+                        label: Some("cover field"),
+                        layout: Some(&layout),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        cache: crate::pipeline_cache::of(&device).as_ref(),
+                    },
+                )
+            };
+            [
+                make("cover_field_sites"),
+                growth.pipeline(&device, &terrain),
+                make("cover_field_update"),
+            ]
         });
         crate::deferred::Start::start(&pipeline);
         pipeline
