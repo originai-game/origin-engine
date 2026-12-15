@@ -160,8 +160,9 @@ fn relief_plane(at: vec2<f32>, footprint: f32, parallax: vec2<f32>) -> vec3<f32>
       let v = octave_noise(at + height * parallax, period, j, vec2<f32>(f32(j) * 17.13, f32(j) * 5.71));
       // Ridged: spurs where the noise is at its middle, gullies at its
       // ends. A height of a tenth of the period, so every octave adds as
-      // much slope.
-      let side = select(-1.0, 1.0, v.x >= 0.5);
+      // much slope. Ease the normal through the crest: a sign flip
+      // draws a hard lighting seam across otherwise smooth ground.
+      let side = clamp((v.x - 0.5) * 8.0, -1.0, 1.0);
       slope += seen * 0.2 * -side * v.yz;
       let crest = 1.0 - abs(2.0 * v.x - 1.0);
       ridge += seen * crest;
