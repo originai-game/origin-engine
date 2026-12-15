@@ -10,6 +10,27 @@
 use og_render::{RenderError, RenderScene, RenderTarget, Renderer, RgbaImage};
 use og_tests::registry;
 
+#[test]
+fn a_texture_replacement_needs_its_own_recovery_source() {
+    let mut scene = RenderScene::new();
+    let data = |value| og_render::TextureData {
+        width: 1,
+        height: 1,
+        rgba: vec![value; 4],
+        ..Default::default()
+    };
+    let h = scene.add_texture(data(1));
+    scene.release_texture_source(h, move || Ok(og_render::TextureSource::Rgba(data(1))));
+    assert_eq!(scene.texture(h).unwrap().rgba, [1; 4]);
+    assert!(scene.release_if_recoverable(h));
+    assert!(scene.cached_texture_source(h).is_some());
+    assert!(scene.release_if_recoverable(h));
+    assert!(scene.cached_texture_source(h).is_none());
+    assert!(scene.set_texture(h, data(2)));
+    assert!(!scene.release_if_recoverable(h));
+    assert_eq!(scene.texture(h).unwrap().rgba, [2; 4]);
+}
+
 /// `frames` frames of `scene` (TAA's history, as the reference harness
 /// draws), the last read back.
 fn draw(renderer: &mut Renderer, scene: &RenderScene, frames: u32) -> RgbaImage {

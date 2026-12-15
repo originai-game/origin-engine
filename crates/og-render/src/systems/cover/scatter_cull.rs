@@ -364,6 +364,7 @@ impl CullSet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Culled {
     pub item: u32,
+    camera_items: u32,
     /// The page of the list it is in ([`ScatterCull::list`]) and its first
     /// place there.
     pub page: u32,
@@ -377,6 +378,17 @@ pub(crate) struct Culled {
     shadow: Band,
     sets: u32,
     cascades: u32,
+}
+
+// The readback prefix is level-major so adjacent chunks share one indirect
+// call. Probe-only chunks follow it, each with a private set of arguments.
+fn draw_word(item: u32, camera_items: u32, set: u32, level: u32) -> u64 {
+    let word = u64::from(set) * SET_WORDS + u64::from(level) * 5;
+    if item < camera_items {
+        word * u64::from(camera_items) + u64::from(item) * 5
+    } else {
+        u64::from(item) * DRAW_WORDS + word
+    }
 }
 
 impl Culled {
@@ -422,13 +434,10 @@ impl Culled {
     /// The byte offsets in the draws buffer of `set`'s indexed draw of
     /// `level` and of its plain (card) draw.
     fn level_draw(&self, set: CullSet, level: u32) -> u64 {
-        (u64::from(self.item) * DRAW_WORDS
-            + u64::from(set.index()) * SET_WORDS
-            + u64::from(level) * 5)
-            * 4
+        draw_word(self.item, self.camera_items, set.index(), level) * 4
     }
     fn card_draw(&self, set: CullSet) -> u64 {
-        self.level_draw(set, 0) + 60
+        self.level_draw(set, 3)
     }
     /// Its draw's slot among the per-draw args (`per_draw`): four a set.
     fn slot(&self, set: CullSet, draw: u32) -> usize {
@@ -458,6 +467,7 @@ pub(crate) struct CullView<'a> {
 
 pub(crate) struct ScatterCull {
     pub split_depth: bool,
+    pub multi_draw: bool,
     front: Option<Front>,
     /// Compiled on the compile workers (deferred.rs) from its creation.
     pipeline: crate::deferred::Deferred<wgpu::ComputePipeline>,
@@ -551,23 +561,25 @@ pub struct ScatterList {
 }
 
 impl ScatterList {
-    fn add(&mut self, set: &[u32], first_part: bool) {
+    fn add<'a>(&mut self, draw: impl Fn(usize) -> &'a [u32], first_part: bool) {
         for l in 0..SCATTER_LEVELS {
-            let copies = set[l * 5 + 1];
-            let indices = u64::from(set[l * 5]) * u64::from(copies);
+            let args = draw(l);
+            let copies = args[1];
+            let indices = u64::from(args[0]) * u64::from(copies);
             self.indices[l] += indices;
             self.triangles += indices / 3;
             if first_part {
                 self.levels[l] += copies;
             }
         }
-        self.card_vertices += u64::from(set[15]) * u64::from(set[16]);
-        self.triangles += u64::from(set[15] - 2) * u64::from(set[16]);
+        let card = draw(SCATTER_LEVELS);
+        self.card_vertices += u64::from(card[0]) * u64::from(card[1]);
+        self.triangles += u64::from(card[0] - 2) * u64::from(card[1]);
         if first_part {
             self.chunks += 1;
-            self.copies += set[19] & 0xffff;
-            self.kept += set[19] >> 16;
-            self.cards += set[16];
+            self.copies += card[4] & 0xffff;
+            self.kept += card[4] >> 16;
+            self.cards += card[1];
         }
     }
 }
@@ -585,8 +597,7 @@ pub struct ScatterCounts {
 impl ScatterCounts {
     fn read(frame: u64, owners: &[CountOwner], words: &[u32]) -> ScatterCounts {
         let mut scatters: Vec<(u64, ScatterDrawn)> = Vec::new();
-        let (rows, _) = words.as_chunks::<{ DRAW_WORDS as usize }>();
-        for (owner, row) in owners.iter().zip(rows) {
+        for (item, owner) in owners.iter().enumerate() {
             let id = owner.id;
             let at = match scatters.iter().position(|(i, _)| *i == id) {
                 Some(at) => at,
@@ -597,14 +608,20 @@ impl ScatterCounts {
             };
             let s = &mut scatters[at].1;
             // Unwritten slots may still contain counts from an older frame.
-            let (sets, _) = row.as_chunks::<{ SET_WORDS as usize }>();
-            for (i, set) in sets[..owner.sets as usize].iter().enumerate() {
+            for i in 0..owner.sets as usize {
                 let list = match i {
                     0 => &mut s.camera,
                     1 => s.off_camera.get_or_insert_default(),
                     _ => s.cascades[i - 2].get_or_insert_default(),
                 };
-                list.add(set, owner.first_part);
+                list.add(
+                    |level| {
+                        let at = draw_word(item as u32, owners.len() as u32, i as u32, level as u32)
+                            as usize;
+                        &words[at..at + 5]
+                    },
+                    owner.first_part,
+                );
             }
         }
         ScatterCounts { frame, scatters }
@@ -921,6 +938,11 @@ impl ScatterCull {
         let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         ScatterCull {
             pipeline,
+            multi_draw: !per_draw
+                && device.features().contains(
+                    wgpu::Features::INDIRECT_FIRST_INSTANCE
+                        | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT,
+                ),
             split_depth: false,
             front: None,
             view: make(
@@ -1254,6 +1276,7 @@ impl ScatterCull {
             rows[at..at + std::mem::size_of::<ItemGpu>()].copy_from_slice(bytemuck::bytes_of(&gpu));
             let culled = Culled {
                 item: k as u32,
+                camera_items: camera.len() as u32,
                 page,
                 first,
                 places: i.places(),
@@ -1350,12 +1373,12 @@ impl ScatterCull {
             planes: std::array::from_fn(|i| {
                 view.planes.get(i).copied().unwrap_or(Vec4::ZERO).to_array()
             }),
-            camera: view.camera.extend(0.0).to_array(),
+            camera: view.camera.extend(f32::from(self.multi_draw)).to_array(),
             sizes: [
                 view.size.0.max(1),
                 view.size.1.max(1),
                 view.pyramid.map_or(0, |p| p.1),
-                0,
+                self.owners.len() as u32,
             ],
             lod: [self.lod[0], self.lod[1], CARD_HOLD, OFF_CAMERA_COARSER],
             wind: view.wind.0,
@@ -1619,7 +1642,12 @@ impl ScatterCull {
 
     /// Instance offset, indirect buffer and argument offset.
     pub fn level_args(&self, at: &Culled, set: CullSet, level: u32) -> (u64, &wgpu::Buffer, u64) {
-        let from = at.level_offset(set, level);
+        let mut from = at.level_offset(set, level);
+        if self.multi_draw {
+            // A rooted instance spans two transforms. The shader writes the
+            // whole strides to first_instance; bind only the remainder.
+            from %= u64::from(at.stride) * COPY_BYTES;
+        }
         let args = at.level_draw(set, level);
         match &self.per_draw {
             Some(own) => (from, own.get(at.slot(set, level)), 0),

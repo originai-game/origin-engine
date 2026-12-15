@@ -915,6 +915,7 @@ pub(crate) struct ScatterRenderer {
     shadow_pipelines: HashMap<(Option<usize>, Side, u8), wgpu::RenderPipeline>,
     uniform_layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
+    uniform_bytes: Vec<u8>,
     slots: u64,
     group: wgpu::BindGroup,
     chunks: HashMap<ChunkKey, Chunk>,

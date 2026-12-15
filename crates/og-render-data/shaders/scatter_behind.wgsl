@@ -50,11 +50,11 @@ var<workgroup> survivors: array<u32, CULL_LANES>;
 @compute @workgroup_size(CULL_LANES)
 fn behind(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk: vec3u) {
   item = items[chunk.x].item;
-  let row = item.item.z * CULL_SETS * CULL_SET_WORDS;
+  let card_row = draw_word(0u, 3u);
   let tree = item.offset.w == 0.0 && item.sphere.w > 0.0 && item.rest[0].w > 0.0;
   for (var i = 0u; i < 2u; i++) {
     let card = i == 1u;
-    let count_at = row + select(11u, 16u, card);
+    let count_at = select(draw_word(0u, 2u), card_row, card) + 1u;
     let n = draws[count_at];
     let active_list = tree && select(item.bands.x == 2u && item.bands.y == 1u, item.bins.z != 0u, card) && n <= CULL_LANES;
     let stride = select(item.source.w, 1u, card) * 4u;
@@ -77,7 +77,7 @@ fn behind(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chu
         total += add;
       }
       draws[count_at] = total;
-      draws[row+19u] -= (n-total) << 16u;
+      draws[card_row + 4u] -= (n-total) << 16u;
     }
     workgroupBarrier();
     if (keep && survivors[lane] != lane) {

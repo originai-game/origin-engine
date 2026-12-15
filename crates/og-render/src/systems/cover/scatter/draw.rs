@@ -1,6 +1,20 @@
 use super::*;
 use crate::gpu::bundle::Encode;
 
+struct ChunkRun<'a> {
+    page: u32,
+    base: u64,
+    args: &'a wgpu::Buffer,
+    offset: u64,
+    count: u32,
+}
+
+impl ChunkRun<'_> {
+    fn draw(self, pass: &mut impl Encode) {
+        pass.multi_draw_indexed_indirect(self.args, self.offset, self.count);
+    }
+}
+
 impl ScatterBatch {
     fn pipeline_key(&self, pass: ScatterPass) -> (Option<usize>, Side, u8) {
         let mut kind = pass as u8 + self.stream as u8;
@@ -397,7 +411,9 @@ impl ScatterRenderer {
                 if b.stream != MeshStream::Plain && foliage.is_none() {
                     continue;
                 }
-                let mut mesh_bound = false;
+                // Coalesce only contiguous arguments with the same instance
+                // binding. A culled chunk may leave a hole in the run.
+                let mut run: Option<ChunkRun> = None;
                 for (n, k) in b.chunks.iter().enumerate() {
                     let Some(c) = self.chunks.get(k) else {
                         continue;
@@ -423,8 +439,6 @@ impl ScatterRenderer {
                         pass.set_pipeline(p);
                         bind_rest(pass, group, b.offset);
                         bound = true;
-                    }
-                    if !mesh_bound {
                         pass.set_vertex_buffer(0, vertices);
                         if let Some((f, seeds)) = foliage {
                             pass.set_vertex_buffer(2, f);
@@ -433,15 +447,38 @@ impl ScatterRenderer {
                             }
                         }
                         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                        mesh_bound = true;
                     }
                     match culled {
                         Some((cull, at, set)) => {
                             let (from, args, offset) = cull.level_args(&at, set, l as u32);
-                            pass.set_vertex_buffer(1, cull.list(&at).slice(from..));
-                            pass.draw_indexed_indirect(args, offset);
+                            if let Some(r) = &mut run
+                                && r.page == at.page
+                                && r.base == from
+                                && r.offset + u64::from(r.count) * 20 == offset
+                            {
+                                r.count += 1;
+                            } else {
+                                if let Some(prev) = run.take() {
+                                    prev.draw(pass);
+                                }
+                                pass.set_vertex_buffer(1, cull.list(&at).slice(from..));
+                                if cull.multi_draw {
+                                    run = Some(ChunkRun {
+                                        page: at.page,
+                                        base: from,
+                                        args,
+                                        offset,
+                                        count: 1,
+                                    });
+                                } else {
+                                    pass.draw_indexed_indirect(args, offset);
+                                }
+                            }
                         }
                         None => {
+                            if let Some(prev) = run.take() {
+                                prev.draw(pass);
+                            }
                             pass.set_vertex_buffer(1, buffer.slice(c.offset..));
                             match c.placed {
                                 // Its job wrote its count into its draw.
@@ -457,6 +494,9 @@ impl ScatterRenderer {
                     if l == 0 {
                         copies += c.count;
                     }
+                }
+                if let Some(last) = run {
+                    last.draw(pass);
                 }
             }
             // The same chunks' far copies as the impostor: the cull lists

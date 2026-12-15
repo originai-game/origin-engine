@@ -147,6 +147,7 @@ impl ScatterRenderer {
             shadow_pipelines: HashMap::new(),
             uniform_layout,
             uniform,
+            uniform_bytes: Vec::new(),
             slots: 4,
             group,
             chunks: HashMap::new(),

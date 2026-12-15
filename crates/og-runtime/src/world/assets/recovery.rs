@@ -12,6 +12,7 @@ pub(crate) fn release_uploaded_textures(
     for (&texture, id) in &rs.decoded.ids {
         if rs.decoded.pending.iter().any(|(h, _)| *h == texture)
             || !backend.texture_uploaded(&rs.scene, texture)
+            || rs.scene.release_if_recoverable(texture)
         {
             continue;
         }

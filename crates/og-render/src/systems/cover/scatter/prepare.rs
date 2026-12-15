@@ -38,6 +38,14 @@ fn rest_bounds<'a>(
 }
 
 impl ScatterRenderer {
+    // The slots share one GPU buffer and change with the view. Stage them
+    // together instead of allocating a queue transfer for each batch.
+    fn stage_uniform(&mut self, slot: usize, gpu: &ScatterGpu) {
+        let at = slot * SLOT as usize;
+        let bytes = bytemuck::bytes_of(gpu);
+        self.uniform_bytes[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn start_placement(
         &mut self,
@@ -182,12 +190,7 @@ impl ScatterRenderer {
                 gpu.wind = [0.0, 0.0, sway, 0.0];
                 gpu.wind_shape[1] = top;
             }
-            crate::traffic::write_buffer(
-                queue,
-                &self.uniform,
-                slot as u64 * SLOT,
-                bytemuck::bytes_of(&gpu),
-            );
+            self.stage_uniform(slot, &gpu);
             out.push(ImpostorBatch {
                 material: imp.material.index(),
                 cast_shadows: *cast,
@@ -280,6 +283,7 @@ impl ScatterRenderer {
             }
         }
         let slots = (scene.world.scatters.len() + groups.len() + card_inputs.len()) as u64;
+        self.uniform_bytes.resize((SLOT * slots) as usize, 0);
         if self.slots < slots {
             self.slots = slots.next_power_of_two();
             let (u, g) = Self::slots(
@@ -348,6 +352,9 @@ impl ScatterRenderer {
         let vegetation = crate::VegetationBudget::of(scene.frame.quality.vegetation);
         let lod = (view_proj, height, lod_bias, vegetation.lod_pixels);
         if scene.world.scatters.is_empty() {
+            if slots > 0 {
+                crate::traffic::write_buffer(queue, &self.uniform, 0, &self.uniform_bytes);
+            }
             if let Some(cull) = &mut self.cull {
                 cull.prepare(device, queue, &[], lod);
             }
@@ -845,12 +852,7 @@ impl ScatterRenderer {
                     }
                 }
             }
-            crate::traffic::write_buffer(
-                queue,
-                &self.uniform,
-                si as u64 * SLOT,
-                bytemuck::bytes_of(&gpu),
-            );
+            self.stage_uniform(si, &gpu);
             // Its levels bend as it does when each has its foliage stream
             // (the cook keeps the anchors through every level).
             let foliage = scene.mesh_foliage(d.mesh).is_some()
@@ -1057,6 +1059,7 @@ impl ScatterRenderer {
                 stream,
             });
         }
+        crate::traffic::write_buffer(queue, &self.uniform, 0, &self.uniform_bytes);
         let frame = self.frame;
         self.retain_chunks(|_, c| frame - c.used < KEEP_FRAMES);
         let sets = &scene.world.instance_sets;
@@ -1182,12 +1185,7 @@ impl ScatterRenderer {
                 gpu.fade[2] = c.views as f32;
                 gpu.fade[3] = c.frames as f32;
                 gpu.impostor_light = light.extend(c.elevation).to_array();
-                crate::traffic::write_buffer(
-                    queue,
-                    &self.uniform,
-                    slot as u64 * SLOT,
-                    bytemuck::bytes_of(&gpu),
-                );
+                self.stage_uniform(slot, &gpu);
                 CardBatch {
                     input: *c,
                     offset: (slot as u64 * SLOT) as u32,

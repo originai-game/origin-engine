@@ -33,8 +33,8 @@
 struct CullView {
   view_proj: mat4x4<f32>,       // the jittered view the pyramid was drawn with
   planes: array<vec4<f32>, 6>,  // inside: dot(xyz, p) + w >= 0
-  camera: vec4<f32>,            // xyz: the camera (frame coordinates)
-  sizes: vec4<u32>,             // x, y: the pyramid's base (the frame's pixels), z: its levels (0: no occlusion)
+  camera: vec4<f32>,            // xyz: the camera (frame coordinates), w: use indirect first instance
+  sizes: vec4<u32>,             // xy: pyramid size, z: levels (0: no occlusion), w: non-probe chunks
   lod: vec4<f32>,               // metres per metre of error: x camera, y second set; z retreat range, w off-camera mesh tolerance
   wind: array<FoliageWind, 2>,
   trample: vec4f,
@@ -149,6 +149,14 @@ fn cull_near(k: u32, d: f32, far: f32) -> f32 {
   }
   if (last != near + 1.0) { copies[index].z = near + 1.0; }
   return near;
+}
+
+// Adjacent chunks of a mesh level form one multi-draw. Probes follow
+// the readback prefix with their own per-chunk arguments (draw_word in Rust).
+fn draw_word(s: u32, level: u32) -> u32 {
+  let i = item.item.z;
+  if (i < view.sizes.w) { return (s * CULL_SET_WORDS + level * 5u) * view.sizes.w + i * 5u; }
+  return (i * CULL_SETS + s) * CULL_SET_WORDS + level * 5u;
 }
 
 // First level, mesh regions, card regions. Match Culled::band.
@@ -448,29 +456,33 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   }
   if (lane == CULL_LANES - 1u) {
     let counts = vec3<u32>(item.mesh.x, item.mesh.z, item.mesh.w);
+    var first_copy = item.item.x;
     for (var s = 0u; s < sets; s++) {
       var total = lane_counts[lane][s];
       let kept_count = total.x >> 16u;
       total.x &= 65535u;
-      let row = (item.item.z * CULL_SETS + s) * CULL_SET_WORDS;
       let band = cull_band(s);
       let first = band.x;
       let count = band.y;
       for (var l = 0u; l < 3u; l++) {
         let listed = l >= first && l < first + count;
-        draws[row + l * 5u] = counts[l];
-        draws[row + l * 5u + 1u] = select(0u, total[min(max(l, first) - first, 3u)], listed);
-        draws[row + l * 5u + 2u] = 0u;
-        draws[row + l * 5u + 3u] = 0u;
-        draws[row + l * 5u + 4u] = 0u;
+        let row = draw_word(s, l);
+        draws[row] = counts[l];
+        draws[row + 1u] = select(0u, total[min(max(l, first) - first, 3u)], listed);
+        draws[row + 2u] = 0u;
+        draws[row + 3u] = 0u;
+        draws[row + 4u] = select(0u, first_copy / item.source.w, view.camera.w != 0.0 && listed);
+        if (listed) { first_copy += item.source.w * item.bins.x; }
       }
       // The card's vertices (scatter.rs IMPOSTOR_CARD_VERTICES).
-      draws[row + 15u] = 10u;
-      draws[row + 16u] = select(0u, total[count], band.z != 0u);
-      draws[row + 17u] = 0u;
-      draws[row + 18u] = 0u;
+      let card = draw_word(s, 3u);
+      draws[card] = 10u;
+      draws[card + 1u] = select(0u, total[count], band.z != 0u);
+      draws[card + 2u] = 0u;
+      draws[card + 3u] = 0u;
+      first_copy += band.z * item.bins.x;
       // ScatterCounts reads the pad; no draw reads it.
-      draws[row + 19u] = n | (kept_count << 16u);
+      draws[card + 4u] = n | (kept_count << 16u);
     }
   }
 }

@@ -153,16 +153,10 @@ impl Texture {
         self.source().ok()
     }
 
-    pub fn release(
-        &mut self,
-        reload: impl Fn() -> Result<TextureSource, String> + Send + Sync + 'static,
-    ) {
-        if self.reload.is_none() {
-            self.reload = Some(Box::new(reload));
-        }
+    fn release(&mut self) {
         // CPU consumers (palette conversion, lighting, paint, etc.) keep
         // what they actually read this frame. Uploads alone do not pin it.
-        if !self.cpu_read.swap(false, Ordering::Relaxed) {
+        if !std::mem::take(self.cpu_read.get_mut()) {
             self.source.take();
         }
     }
@@ -206,8 +200,24 @@ impl RenderScene {
         reload: impl Fn() -> Result<TextureSource, String> + Send + Sync + 'static,
     ) {
         if self.contains_texture(handle) {
-            self.textures[handle.index()].release(reload);
+            let texture = &mut self.textures[handle.index()];
+            texture.reload.get_or_insert_with(|| Box::new(reload));
+            texture.release();
         }
+    }
+
+    /// Drop an unused CPU copy if this texture already has a recovery
+    /// source. A replacement needs its own source and returns false.
+    pub fn release_if_recoverable(&mut self, handle: TextureHandle) -> bool {
+        if !self.contains_texture(handle) {
+            return false;
+        }
+        let texture = &mut self.textures[handle.index()];
+        if texture.reload.is_none() {
+            return false;
+        }
+        texture.release();
+        true
     }
 
     /// Clones a texture's cached CPU upload source without pinning it against
