@@ -1,5 +1,6 @@
 //! One growth pipeline per renderer. Each producer lends it its own scratch
 //! between placing sites and consuming their chances, within a compute pass.
+use og_gpu::pipeline_pool::{OwnedComputePipelineDesc, PipelineTicket, Priority, global_pool};
 use std::sync::{Arc, OnceLock};
 
 pub(super) fn source() -> String {
@@ -18,7 +19,7 @@ pub(crate) struct Growth(Arc<Kernel>);
 #[derive(Default)]
 struct Kernel {
     layout: OnceLock<wgpu::BindGroupLayout>,
-    pipeline: OnceLock<wgpu::ComputePipeline>,
+    pipeline: OnceLock<PipelineTicket<wgpu::ComputePipeline>>,
 }
 
 impl Growth {
@@ -41,39 +42,50 @@ impl Growth {
         })
     }
 
-    pub(super) fn pipeline(
-        &self,
-        device: &wgpu::Device,
-        terrain: &wgpu::BindGroupLayout,
-    ) -> wgpu::ComputePipeline {
-        self.0
-            .pipeline
-            .get_or_init(|| {
-                let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    // Keep a separate ticket: caching a pipeline inside either producer's
+    // replayable constructor would retain the browser's first-pass Promise.
+    pub(super) fn start(&self, device: &wgpu::Device, terrain: &wgpu::BindGroupLayout) {
+        self.0.pipeline.get_or_init(|| {
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("cover growth"),
+                bind_group_layouts: &[Some(self.layout(device)), Some(terrain)],
+                immediate_size: 0,
+            });
+            let module = crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
                     label: Some("cover growth"),
-                    bind_group_layouts: &[Some(self.layout(device)), Some(terrain)],
-                    immediate_size: 0,
-                });
-                let module = crate::gpu::shader_module(
-                    device,
-                    wgpu::ShaderModuleDescriptor {
-                        label: Some("cover growth"),
-                        source: wgpu::ShaderSource::Wgsl(source().into()),
-                    },
-                );
-                crate::traffic::create_compute_pipeline(
-                    device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("cover growth"),
-                        layout: Some(&pl),
-                        module: &module,
-                        entry_point: Some("cover_growth"),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(device).as_ref(),
-                    },
-                )
-            })
-            .clone()
+                    source: wgpu::ShaderSource::Wgsl(source().into()),
+                },
+            );
+            global_pool().submit_compute(
+                device,
+                OwnedComputePipelineDesc {
+                    label: "cover growth".into(),
+                    layout: Some(pl),
+                    module,
+                    entry_point: "cover_growth".into(),
+                    overrides: Vec::new(),
+                },
+                Priority::Frame,
+            )
+        });
+    }
+
+    pub(super) fn pipeline(&self) -> &PipelineTicket<wgpu::ComputePipeline> {
+        self.0.pipeline.get().expect("cover producer started")
+    }
+
+    pub(super) fn ready(&self) -> Option<&wgpu::ComputePipeline> {
+        let ticket = self.pipeline();
+        if crate::deferred::waits() {
+            return Some(ticket.wait());
+        }
+        let value = ticket.try_get();
+        if value.is_none() {
+            crate::deferred::skip();
+        }
+        value
     }
 
     pub(super) fn group(

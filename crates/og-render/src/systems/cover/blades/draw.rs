@@ -13,25 +13,17 @@ impl GrassRenderer {
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
-        let Some(
-            [
-                sites,
-                growth,
-                evaluate,
-                scan,
-                compact,
-                mark,
-                place,
-                list,
-                light,
-            ],
-        ) = self.fill.as_ref().and_then(|f| f.ready())
+        let Some([sites, evaluate, scan, compact, mark, place, list, light]) =
+            self.fill.as_ref().and_then(|f| f.ready())
         else {
             return;
         };
         if frame.fields.is_empty() {
             return;
         }
+        let Some(growth) = self.growth.ready() else {
+            return;
+        };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("grass"),
             timestamp_writes: None,

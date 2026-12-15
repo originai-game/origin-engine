@@ -110,7 +110,9 @@ impl GrassRenderer {
             }
             // While the fill pipelines are not ready the field is left out,
             // so no pass draws chunks nothing filled (gpu/deferred.rs).
-            if self.fill.as_ref().is_some_and(|f| f.ready().is_none()) {
+            if self.fill.as_ref().is_some_and(|f| f.ready().is_none())
+                || self.growth.ready().is_none()
+            {
                 continue;
             }
             let cast = budget.blade_cascades > 0 && scene.lighting.light.cast_shadows && sun_on;

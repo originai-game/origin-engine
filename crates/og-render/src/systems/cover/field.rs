@@ -128,7 +128,7 @@ struct Update {
     out_layout: wgpu::BindGroupLayout,
     out_group: wgpu::BindGroup,
     job_layout: wgpu::BindGroupLayout,
-    pipeline: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>>,
+    pipeline: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>>,
     growth: super::growth::Growth,
     sites: wgpu::Buffer,
     uniforms: wgpu::Buffer,
@@ -367,7 +367,8 @@ impl CoverField {
         // run. Waiting at encode would replay an unfinished web ticket inline.
         if ground.group_layout().is_none_or(|layout| {
             let pipeline = update.start(device, layout);
-            cfg!(target_arch = "wasm32") && pipeline.ready().is_none()
+            cfg!(target_arch = "wasm32")
+                && (pipeline.ready().is_none() || update.growth.ready().is_none())
         }) {
             view.info[0] = 0.0;
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
@@ -576,9 +577,10 @@ impl CoverField {
         if frame.dispatches.is_empty() {
             return;
         }
-        let Some([sites, growth, pipeline]) = u.pipeline.as_ref().map(|p| p.wait()) else {
+        let Some([sites, pipeline]) = u.pipeline.as_ref().map(|p| p.wait()) else {
             return;
         };
+        let growth = u.growth.pipeline().wait();
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cover field"),
             timestamp_writes: None,
@@ -795,15 +797,10 @@ impl Update {
         &mut self,
         device: &wgpu::Device,
         terrain: &wgpu::BindGroupLayout,
-    ) -> &crate::deferred::Deferred<[wgpu::ComputePipeline; 3]> {
+    ) -> &crate::deferred::Deferred<[wgpu::ComputePipeline; 2]> {
         self.pipeline.get_or_insert_with(|| {
-            Self::pipeline(
-                device,
-                &self.out_layout,
-                terrain,
-                &self.job_layout,
-                self.growth.clone(),
-            )
+            self.growth.start(device, terrain);
+            Self::pipeline(device, &self.out_layout, terrain, &self.job_layout)
         })
     }
 
@@ -812,8 +809,7 @@ impl Update {
         out: &wgpu::BindGroupLayout,
         terrain: &wgpu::BindGroupLayout,
         job: &wgpu::BindGroupLayout,
-        growth: super::growth::Growth,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 3]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 2]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -827,7 +823,6 @@ impl Update {
             immediate_size: 0,
         });
         let device = device.clone();
-        let terrain = terrain.clone();
         let pipeline = crate::deferred::Deferred::anywhere(move || {
             let make = |entry| {
                 crate::traffic::create_compute_pipeline(
@@ -842,11 +837,7 @@ impl Update {
                     },
                 )
             };
-            [
-                make("cover_field_sites"),
-                growth.pipeline(&device, &terrain),
-                make("cover_field_update"),
-            ]
+            [make("cover_field_sites"), make("cover_field_update")]
         });
         crate::deferred::Start::start(&pipeline);
         pipeline

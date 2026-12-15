@@ -478,7 +478,7 @@ pub(crate) struct GrassRenderer {
     /// The fill pipelines (sites, growth, evaluate, scan, compact) over the terrain
     /// layout, the shown blades' (mark, place, list) and the light
     /// grid's, asked for as the draw pipelines are.
-    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 9]>>,
+    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 8]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,

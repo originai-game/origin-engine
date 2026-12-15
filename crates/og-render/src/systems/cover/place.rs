@@ -165,7 +165,7 @@ pub(crate) struct CoverPlace {
     chunk_layout: wgpu::BindGroupLayout,
     /// The kernel's passes and the chunk's, over the terrain layout, asked
     /// for when a cover is in the scene (gpu/deferred.rs).
-    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 7]>>,
+    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>>,
     growth: super::growth::Growth,
     growth_cache: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, u64, wgpu::Buffer)>,
     jobs: wgpu::Buffer,
@@ -295,6 +295,7 @@ impl CoverPlace {
 
     pub(crate) fn start(&mut self, device: &wgpu::Device, terrain_layout: &wgpu::BindGroupLayout) {
         if self.pipelines.is_none() {
+            self.growth.start(device, terrain_layout);
             self.pipelines = Some(self.make(device, terrain_layout));
         }
     }
@@ -310,6 +311,7 @@ impl CoverPlace {
     ) -> bool {
         self.start(device, terrain_layout);
         self.pipelines.as_ref().is_some_and(|p| p.ready().is_some())
+            && self.growth.ready().is_some()
     }
 
     /// Only emit chunks already admitted this frame. Their original halos
@@ -455,7 +457,7 @@ impl CoverPlace {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 7]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 6]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
@@ -473,8 +475,6 @@ impl CoverPlace {
             immediate_size: 0,
         });
         let device = device.clone();
-        let growth = self.growth.clone();
-        let terrain = terrain_layout.clone();
         let pipelines = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
             let make = |entry| {
@@ -493,7 +493,6 @@ impl CoverPlace {
             [
                 make("cover_clear"),
                 make("cover_dart_sites"),
-                growth.pipeline(device, &terrain),
                 make("cover_darts"),
                 make("cover_resolve"),
                 make("cover_emit"),
@@ -556,9 +555,12 @@ impl CoverPlace {
         encoder: &mut crate::Encoder,
         terrain_draws: &[impl crate::ground::GroundDraw],
     ) {
-        let Some([clear, sites, growth, darts, resolve, emit, chunk]) =
+        let Some([clear, sites, darts, resolve, emit, chunk]) =
             self.pipelines.as_ref().and_then(|p| p.ready())
         else {
+            return;
+        };
+        let Some(growth) = self.growth.ready() else {
             return;
         };
         let kernel_key = (

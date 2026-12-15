@@ -568,7 +568,7 @@ impl GrassRenderer {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 9]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 8]> {
         let module = |label, src: String| {
             crate::gpu::shader_module(
                 device,
@@ -595,9 +595,8 @@ impl GrassRenderer {
         );
         let show_layout = layout("grass show", &[&self.show_layout]);
         let light_layout = layout("grass light", &[&self.light_layout, terrain_layout]);
+        self.growth.start(device, terrain_layout);
         let device = device.clone();
-        let growth = self.growth.clone();
-        let terrain = terrain_layout.clone();
         let fill = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
             let pipeline = |layout, module, entry| {
@@ -615,7 +614,6 @@ impl GrassRenderer {
             };
             [
                 pipeline(&fill_layout, &fill_module, "grass_sites"),
-                growth.pipeline(device, &terrain),
                 pipeline(&fill_layout, &fill_module, "evaluate"),
                 pipeline(&fill_layout, &fill_module, "scan"),
                 pipeline(&fill_layout, &fill_module, "compact"),
