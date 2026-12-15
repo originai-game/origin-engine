@@ -182,9 +182,9 @@ impl RenderScene {
     /// `lo`..`hi` (the terrain's space, metres from its centre): the
     /// renderer builds again only the tiles that reach into it, where
     /// [`RenderScene::set_terrain`] builds every one. Data of another
-    /// shape (size, samples, holes or none, control map size or pages) and
-    /// a terrain streamed until now are replaced whole. `false` for a
-    /// handle of another scene.
+    /// shape (size, samples, holes or none, control map size or pages) is
+    /// replaced whole. A decoded stream keeps its cooked tile grid when
+    /// the field matches. `false` for a handle of another scene.
     pub fn edit_terrain(
         &mut self,
         handle: TerrainHandle,
@@ -204,8 +204,16 @@ impl RenderScene {
         };
         let in_place = match self.terrain_data.get_mut(i) {
             Some(s) => {
-                // A field streamed until now, or of another shape, is new.
-                let same = matches!(&*s, crate::ground::TerrainSource::Data(d, ..) if shape(d) == shape(&data));
+                let same = match &*s {
+                    crate::ground::TerrainSource::Data(d, ..) => shape(d) == shape(&data),
+                    crate::ground::TerrainSource::Stream { layout, .. } => {
+                        let (x, z) = layout.tiles(0);
+                        data.layout(layout.tile).as_ref() == Ok(layout)
+                            && data.control.as_ref().is_none_or(|c| {
+                                (c.width, c.height) == (x * layout.control, z * layout.control)
+                            })
+                    }
+                };
                 *s = if same {
                     s.edited(data, lo, hi)
                 } else {
@@ -300,4 +308,23 @@ impl RenderScene {
             })
             .fold(0.0, f32::max)
     }
+}
+
+#[test]
+fn first_and_subsequent_edits_keep_the_stream_grid() {
+    use glam::Vec2;
+    let mut scene = RenderScene::new();
+    let field = crate::TerrainData::flat(Vec2::new(80., 40.), 81, 41);
+    let grid = field.layout(40).unwrap();
+    let h = scene.add_terrain_stream(grid, (0., 0.));
+    let rect = (Vec2::ZERO, Vec2::ONE);
+    for _ in 0..2 {
+        assert!(scene.edit_terrain(h, field.clone(), rect.0, rect.1));
+        assert_eq!(scene.terrain_layout(h), Some(grid));
+    }
+    assert_eq!(scene.terrain_edits_since(h.index(), 0), Some(vec![rect; 2]));
+    let other = scene.add_terrain_stream(grid, (0., 0.));
+    let resized = crate::TerrainData::flat(field.size, 81, 42);
+    assert!(scene.edit_terrain(other, resized, rect.0, rect.1));
+    assert!(scene.terrain_edits_since(other.index(), 0).is_none());
 }

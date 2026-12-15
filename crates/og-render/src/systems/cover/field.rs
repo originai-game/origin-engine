@@ -422,6 +422,9 @@ impl CoverField {
             bytemuck::cast_slice::<_, u8>(&table).hash(&mut data);
             let fingerprint = data.finish();
             fingerprint.hash(&mut hasher);
+            // Brush strokes must change the ground tint with the blades.
+            // The rolling refresh for arriving tiles can lag by a full sweep.
+            scene.terrain_revision(t.terrain.index()).hash(&mut hasher);
             t.transform
                 .to_cols_array()
                 .map(f32::to_bits)

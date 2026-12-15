@@ -27,14 +27,9 @@ pub(crate) type FieldErrors = Arc<std::sync::OnceLock<Arc<crate::terrain_error::
 impl TerrainSource {
     /// A field in memory, its range measured.
     pub(crate) fn data(d: TerrainData) -> TerrainSource {
-        Self::checked(d, FieldErrors::default())
-    }
-
-    /// `d` with `errors`, its range measured and its layout checked.
-    fn checked(d: TerrainData, errors: FieldErrors) -> TerrainSource {
         let range = d.range();
         let layout = field_layout(&d);
-        TerrainSource::Data(d, range, errors, layout)
+        TerrainSource::Data(d, range, FieldErrors::default(), layout)
     }
 
     /// `d`, a field of the same shape as this one's edited inside `lo`..`hi`
@@ -54,7 +49,14 @@ impl TerrainSource {
             e.update(&|x, z| d.heights[(z * d.columns + x) as usize], lo, hi);
             let _ = errors.set(Arc::new(e));
         }
-        Self::checked(d, errors)
+        // A decoded stream may use a different grid from the default field.
+        // Changing it invalidates every resident tile and its cover on a brush stroke.
+        let layout = match self.layout() {
+            Ok(layout) => d.check().map(|_| layout),
+            Err(_) => field_layout(&d),
+        };
+        let range = d.range();
+        TerrainSource::Data(d, range, errors, layout)
     }
 
     /// Its height errors' blocks for `layout` (`terrain_error.rs`): a
