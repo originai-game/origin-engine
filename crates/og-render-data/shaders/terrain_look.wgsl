@@ -50,8 +50,7 @@ fn sample_layer_albedo(i: u32, p: vec3<f32>, lay: Lay, dpx: vec3<f32>, dpy: vec3
   let proj = layer_projection(i, lay);
   var a = vec4<f32>(0.0);
   for (var k = 0u; k < proj.count; k++) {
-    let t = plane_taps(i, proj.planes[k], p, dpx, dpy);
-    a += taps_albedo(i, t).albedo * proj.w[k];
+    a += plane_taps(i, proj.planes[k], p, dpx, dpy, true, false).albedo * proj.w[k];
   }
   return a;
 }
@@ -173,8 +172,7 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
     // The taps here (the normal's too), then, for the albedo, on the
     // unfolded wall, in one loop (one copy of the taps' code: DXC inlines
     // every call).
-    var t: PlaneTaps;
-    var w = vec3<f32>(0.0);
+    var m: PlaneSample;
     var a = vec4<f32>(0.0);
     // (Its bound read, not a constant: NVIDIA's compiler unrolls a
     // constant one, and copies of the taps' code cost it compile time.)
@@ -182,19 +180,14 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
     for (var j = 0u; j < reads; j++) {
       let share = select(at.wall, 1.0 - at.wall, j == 0u);
       let here = j == 0u;
-      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here));
-      if (here) {
-        t = taps;
-        w = t.w;
-      }
-      if (!has_albedo || share <= 0.0) { continue; }
-      let r = taps_albedo(i, taps);
-      a += r.albedo * share;
-      if (here) { w = r.w; }
+      let color = has_albedo && share > 0.0;
+      if (!color && !(here && has_normal)) { continue; }
+      let taps = plane_taps(i, plane, select(at.p, p, here), select(at.dpx, dpx, here), select(at.dpy, dpy, here), color, here && has_normal);
+      if (here) { m = taps; }
+      if (color) { a += taps.albedo * share; }
     }
     if (has_albedo) { albedo += a * proj.w[k]; }
     if (has_normal) {
-      let m = taps_normal(i, t, w);
       let tangent = detail_normal(i, plane, m.normal, p, dpx, dpy, near);
       normal += plane_normal(plane, tangent, n, terrain.layers[i].mapping.z) * proj.w[k];
       if (plane == 0u) {

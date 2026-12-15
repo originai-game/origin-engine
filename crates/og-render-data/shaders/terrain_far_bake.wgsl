@@ -63,7 +63,7 @@ fn bake_far(@builtin(global_invocation_id) id: vec3<u32>) {
         let proj = layer_projection(i, ground_lay(n));
         a = vec4<f32>(0.0);
         for (var j = 0u; j < proj.count; j++) {
-          a += taps_albedo(i, plane_taps(i, proj.planes[j], p, dpx, dpy)).albedo * proj.w[j];
+          a += plane_taps(i, proj.planes[j], p, dpx, dpy, true, false).albedo * proj.w[j];
         }
       }
       albedos[k] = a.rgb * terrain.layers[i].color.rgb * macro_tint(i, mat, footprint);

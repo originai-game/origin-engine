@@ -22,7 +22,7 @@ fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4
 // has them; the 4 in mapping.w) reads its blue as 0, so its z is rebuilt
 // from them, as pbr_fs.wgsl rebuilds a material's: read as stored it was
 // -1, a normal into the ground (no sunlight on a layer read from above)
-// and, hex-tiled, a slope twenty times too steep (taps_normal divides by
+// and, hex-tiled, a slope twenty times too steep (plane_taps divides by
 // z, held at 0.05).
 fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
   let bits = u32(terrain.layers[i].mapping.w);
@@ -43,7 +43,7 @@ fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
 // filter's average of the whole map, as a slope (xy over z). A surface that
 // repeats has none (its height comes back to where it started, so its
 // slopes sum to nothing), so a map that has one carries a tilt its scan
-// left in it (Poly Haven's snow_02: 13 degrees), and `taps_normal` takes it
+// left in it (Poly Haven's snow_02: 13 degrees), and `plane_taps` takes it
 // out: left in, every repeat leans the ground one way under the light, and
 // each hexagon of the anti-tiling, turning its copy, leans its own way: a
 // honeycomb of lighter and darker cells, plainest from afar, where the
@@ -188,16 +188,10 @@ fn turn2(v: vec2<f32>, c: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(c.x * v.x - c.y * v.y, c.y * v.x + c.x * v.y);
 }
 
-// The taps one plane takes of a layer's maps: one (plain) or three
-// (hex-tiling).
-struct PlaneTaps {
-  uv: array<vec2<f32>, 3>,
-  dx: array<vec2<f32>, 3>,
-  dy: array<vec2<f32>, 3>,
-  turn: array<vec2<f32>, 3>,  // each tap's turn: cos, sin
-  seed: vec3<f32>,            // each tap's own number in [0, 1) (0 without hex-tiling)
-  w: vec3<f32>,               // the barycentric weights (hex), or (1, 0, 0)
-  n: u32,
+struct PlaneSample {
+  albedo: vec4<f32>,
+  normal: vec3<f32>,  // tangent space
+  tone: vec3<f32>,
 };
 
 struct HexTap {
@@ -249,21 +243,27 @@ fn hex_pow7(w: vec3<f32>) -> vec3<f32> {
   return w2 * w2 * w2 * w;
 }
 
-fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> PlaneTaps {
+// Read both maps while one tap's coordinates and gradients are live. The
+// normal uses the same brightness bias as the colour, except on a wall
+// whose colour comes entirely from the unfolded projection.
+fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, color: bool, normal: bool) -> PlaneSample {
   let k = terrain.layers[li].mapping.x;
   let u = plane_of(p, plane) * k;
   let gx = plane_of(dpx, plane) * k;
   let gy = plane_of(dpy, plane) * k;
-  var t: PlaneTaps;
+  var t: PlaneSample;
+  var tilt = vec2<f32>(0.0);
+  if (normal) { tilt = layer_normal_tilt(li); }
+  let variation = clamp(terrain.layers[li].shape.y, 0.0, 1.0);
   // Plain where the layer or RenderQuality.terrain asks for no hex-tiling.
   if (terrain.layers[li].look.x <= 0.0 || terrain.quality.x < 0.5) {
-    t.n = 1u;
-    t.uv[0] = u + plane_of(terrain.layers[li].offset.xyz, plane);
-    t.dx[0] = gx;
-    t.dy[0] = gy;
-    t.turn[0] = vec2<f32>(1.0, 0.0);
-    t.seed = vec3<f32>(0.0);
-    t.w = vec3<f32>(1.0, 0.0, 0.0);
+    let uv = u + plane_of(terrain.layers[li].offset.xyz, plane);
+    if (color) { t.albedo = layer_albedo(li, uv, gx, gy); }
+    if (normal) {
+      let m = layer_normal_map(li, uv, gx, gy);
+      t.normal = vec3<f32>(m.xy - tilt * m.z, m.z);
+      t.tone = cell_tone(m.w, select(variation, 0.0, m.w == 1.0));
+    }
     return t;
   }
   let hf = terrain.layers[li].hex[plane];
@@ -280,8 +280,7 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   let s2 = 2.0 * s - 1.0;
   let bary = max(vec3<f32>(-z * s2, s - f.y * s2, s - f.x * s2), vec3<f32>(0.0));
   let w7 = hex_pow7(bary);
-  var w = w7 / max(w7.x + w7.y + w7.z, 1e-12);
-  t.n = 3u;
+  let w = w7 / max(w7.x + w7.y + w7.z, 1e-12);
   let mf = hex_centre(hf.xy);
   let strength = clamp(terrain.layers[li].look.x, 0.0, 1.0);
   // The three hexagons in one loop: one copy of the tap's code (DXC
@@ -289,59 +288,32 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   // `hex_prune` skip the hex ALU and texture fetches altogether.
   let prune = hex_prune();
   let cells = array<vec2<f32>, 3>(vec2<f32>(s, s), vec2<f32>(s, 1.0 - s), vec2<f32>(1.0 - s, s));
+  var total = 0.0;
+  var slope = vec2<f32>(0.0);
   for (var j = 0u; j < 3u; j++) {
-    if (w[j] < prune) {
-      w[j] = 0.0;
-      t.uv[j] = vec2<f32>(0.0);
-      t.dx[j] = vec2<f32>(0.0);
-      t.dy[j] = vec2<f32>(0.0);
-      t.turn[j] = vec2<f32>(1.0, 0.0);
-      t.seed[j] = 0.0;
-      continue;
-    }
+    if (w[j] < prune) { continue; }
     let h = hex_tap(id + cells[j], base, u, mf, hf.zw, strength, gx, gy, plane != 0u);
-    t.uv[j] = h.uv;
-    t.dx[j] = h.dx;
-    t.dy[j] = h.dy;
-    t.turn[j] = h.turn;
-    t.seed[j] = h.seed;
-  }
-  t.w = w / max(w.x + w.y + w.z, 1e-12);
-  return t;
-}
-
-struct TapsAlbedo {
-  albedo: vec4<f32>,
-  w: vec3<f32>,  // the hexagons' final weights, which the normal taps reuse
-};
-
-// A plane's albedo (and height in alpha): its taps blended, each
-// hexagon's weight leaning to the brighter tap (`plane_taps`' w are the
-// barycentric weights, already sharpened to w^7 and pruned).
-fn taps_albedo(i: u32, t: PlaneTaps) -> TapsAlbedo {
-  // The taps' reads (up to 3, skipping pruned weights) in one loop (one
-  // copy of the read: DXC inlines every call).
-  var c: array<vec4<f32>, 3>;
-  let taps = select(3u, 1u, t.n == 1u);
-  for (var j = 0u; j < taps; j++) {
-    if (t.w[j] <= 0.0) {
-      c[j] = vec4<f32>(0.0);
-      continue;
+    var weight = w[j];
+    if (color) {
+      let c = layer_albedo(li, h.uv, h.dx, h.dy);
+      weight *= mix(1.0, luma(c.rgb), 0.6);
+      t.albedo += weight * c;
     }
-    c[j] = layer_albedo(i, t.uv[j], t.dx[j], t.dy[j]);
+    if (normal) {
+      let m = layer_normal_map(li, h.uv, h.dx, h.dy);
+      slope += weight * turn2(m.xy / max(m.z, 0.05) - tilt, h.turn);
+      t.tone += weight * cell_tone(m.w + h.seed, select(variation, 0.0, m.w == 1.0));
+    }
+    total += weight;
   }
-  var o: TapsAlbedo;
-  if (t.n == 1u) {
-    o.albedo = c[0];
-    o.w = vec3<f32>(1.0, 0.0, 0.0);
-    return o;
+  // The largest barycentric weight always survives pruning. Normalize
+  // once after both pruning and luminance weighting.
+  t.albedo /= total;
+  if (normal) {
+    t.normal = normalize(vec3<f32>(slope, total));
+    t.tone /= total;
   }
-  let lum = vec3<f32>(luma(c[0].rgb), luma(c[1].rgb), luma(c[2].rgb));
-  var w = mix(vec3<f32>(1.0), lum, 0.6) * t.w;
-  w = w / max(w.x + w.y + w.z, 1e-12);
-  o.albedo = c[0] * w.x + c[1] * w.y + c[2] * w.z;
-  o.w = w;
-  return o;
+  return t;
 }
 
 // Layer `i`'s height (its albedo's alpha) at world point `p` of normal
@@ -352,8 +324,7 @@ fn layer_height(i: u32, p: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f3
   let proj = layer_projection(i, ground_lay(n));
   var a = 0.0;
   for (var k = 0u; k < proj.count; k++) {
-    let t = plane_taps(i, proj.planes[k], p, dpx, dpy);
-    a += taps_albedo(i, t).albedo.a * proj.w[k];
+    a += plane_taps(i, proj.planes[k], p, dpx, dpy, true, false).albedo.a * proj.w[k];
   }
   return a;
 }
@@ -373,49 +344,6 @@ fn cell_tone(c: f32, s: f32) -> vec3<f32> {
   let bright = 1.0 + s * 0.25 * sin(3.0 * a);
   let warm = s * 0.2 * sin(5.0 * a);
   return bright * vec3<f32>(1.0 + warm, 1.0 + 0.3 * warm, 1.0 - warm);
-}
-
-struct TapsNormal {
-  normal: vec3<f32>,  // tangent space
-  tone: vec3<f32>,    // the taps' cells' tones (`cell_tone`), blended
-};
-
-// A plane's tangent-space normal: its taps' slopes turned back with their
-// hexagons and blended by `w`, and its cells' tones, each hexagon's id
-// moved by its own number (so the copies of one cell differ).
-fn taps_normal(i: u32, t: PlaneTaps, w: vec3<f32>) -> TapsNormal {
-  let s = clamp(terrain.layers[i].shape.y, 0.0, 1.0);
-  // The taps' reads (up to 3, skipping pruned weights) in one loop.
-  var m: array<vec4<f32>, 3>;
-  let taps = select(3u, 1u, t.n == 1u);
-  for (var j = 0u; j < taps; j++) {
-    if (j < 3u && w[j] <= 0.0) {
-      m[j] = vec4<f32>(0.0, 0.0, 1.0, 1.0);
-      continue;
-    }
-    m[j] = layer_normal_map(i, t.uv[j], t.dx[j], t.dy[j]);
-  }
-  // The map's own tilt (layer_normal_tilt), taken out of every tap's slope
-  // in the map's frame, before its hexagon turns it.
-  let tilt = layer_normal_tilt(i);
-  var o: TapsNormal;
-  if (t.n == 1u) {
-    o.normal = vec3<f32>(m[0].xy - tilt * m[0].z, m[0].z);
-    o.tone = cell_tone(m[0].w, select(s, 0.0, m[0].w == 1.0));
-    return o;
-  }
-  var d = vec2<f32>(0.0);
-  var tone = vec3<f32>(0.0);
-  for (var j = 0u; j < 3u; j++) {
-    let wj = w[j];
-    if (wj <= 0.0) { continue; }
-    let mj = m[j];
-    d += turn2(mj.xy / max(mj.z, 0.05) - tilt, t.turn[j]) * wj;
-    tone += cell_tone(mj.w + t.seed[j], select(s, 0.0, mj.w == 1.0)) * wj;
-  }
-  o.normal = normalize(vec3<f32>(d, 1.0));
-  o.tone = tone;
-  return o;
 }
 
 // A plane's tangent-space normal `m` as a world normal about `n`:
