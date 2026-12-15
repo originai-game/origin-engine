@@ -1,5 +1,5 @@
 use super::*;
-use crate::renderer::GpuMesh;
+use crate::GpuMesh;
 
 // All levels of this part use one box, including both sides of a fade.
 // Each rotation's chord is bounded by radius × angle; outer rotations

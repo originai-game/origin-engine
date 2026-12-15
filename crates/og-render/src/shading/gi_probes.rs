@@ -509,7 +509,7 @@ pub(crate) fn blend_source() -> String {
 /// actual light records, not just their count, and exclude TAA and clocks.
 #[derive(Clone, PartialEq)]
 struct Illumination {
-    environment: Option<crate::renderer::EnvironmentKey>,
+    environment: Option<super::environment::EnvironmentKey>,
     scale: f32,
     sun: [f32; 4],
     color: [f32; 4],
@@ -947,7 +947,7 @@ impl GiProbes {
         queue: &wgpu::Queue,
         frame: &crate::frame::FrameUniform,
         lights: &[crate::frame::LightGpu],
-        environment: Option<crate::renderer::EnvironmentKey>,
+        environment: Option<super::environment::EnvironmentKey>,
         changing: bool,
     ) {
         let Some(trace) = self.trace_desc else { return };

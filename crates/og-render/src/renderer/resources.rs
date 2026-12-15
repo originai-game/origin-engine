@@ -397,29 +397,7 @@ pub(crate) struct GpuEnvironmentMap {
 pub(crate) const PALETTE_BYTES: u64 =
     (crate::stylise::PALETTE_LUT_WIDTH * crate::stylise::PALETTE_LUT_HEIGHT * 4) as u64;
 
-/// What the image-based light was last generated from: the sky, or an
-/// environment map of a scene (its id and index), turned and with its
-/// background scaled (as bits, so a key compares exactly).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum EnvironmentKey {
-    Sky(crate::ProceduralSky),
-    /// The per-pixel sky's (`Background::Procedural`): made once, then
-    /// kept up to date by the live sky's capture (`sky_capture.rs`), not
-    /// remade when the sky changes.
-    Live,
-    Map {
-        scene: u64,
-        map: usize,
-        /// The scene's revision of the map's slot (a slot refilled after a
-        /// removal is another map).
-        revision: u64,
-        rotation: u32,
-        background: u32,
-        /// The map blended towards (its index and revision) and the drawn
-        /// weight's bits.
-        blend: Option<(usize, u64, u32)>,
-    },
-}
+pub(crate) use crate::environment::EnvironmentKey;
 
 /// One (mesh, material) run of the sorted instances.
 pub(crate) struct Batch {

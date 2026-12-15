@@ -527,7 +527,7 @@ struct ScatterGpu {
 /// point the mesh does (impostor.wgsl imp_leaf_surface).
 fn card_leaves_gpu<'a>(
     scene: &crate::RenderScene,
-    gpu_mesh: &impl Fn(usize) -> Option<&'a crate::renderer::GpuMesh>,
+    gpu_mesh: &impl Fn(usize) -> Option<&'a crate::GpuMesh>,
     parts: impl IntoIterator<Item = (crate::MeshHandle, crate::MaterialHandle)>,
 ) -> [[f32; 4]; 4] {
     for (mesh, material) in parts {
