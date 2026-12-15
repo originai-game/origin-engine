@@ -2,7 +2,7 @@ import { file, ref } from "@origingame/engine/author";
 import { circuit } from "../../lib/circuit.ts";
 
 // Leave room beyond the chords for the spline's bends, gates and replay rail.
-// The garage and practice grading happen after the trees have been projected.
+// The same trees stand outside the graded areas on both heightfields.
 const exclude = [
   { kind: "path", points: [...circuit, circuit[0]].map(([x, , z]) => ({ x, y: z })), size: 34 },
   { kind: "path", points: [{ x: 0, y: -46 }, { x: 0, y: 10 }], size: 30 },

@@ -10,7 +10,7 @@ import { ShotDirector, Shots, cameraFacts, startCamera } from "./camera.ts";
 import { Drive, Driver, Ground, Speedo, WheelPoses, carFacts, startCar } from "./car.ts";
 import { ControlKeeper, Controls, controlsFacts, startControls } from "./controls.ts";
 import { Course, DebugLine, courseCommands, courseFacts } from "./course.ts";
-import { Hills, startHills } from "./hills.ts";
+import { startHills } from "./hills.ts";
 import { Garage, GarageKeeper, garageCommands, garageFacts } from "./garage.ts";
 import { Hazard, Hazards, hazardFacts } from "./hazards.ts";
 import { Headlights, lightsFacts, startLights } from "./lights.ts";
@@ -33,7 +33,7 @@ export default og.game({
   tick: 60,
   seed: 1,
   states: screens.states,
-  resources: [Hills, Drive, Tyres, Course, Race, Records, Checkpoint, Shots, Hazards, Garage, Controls],
+  resources: [Drive, Tyres, Course, Race, Records, Checkpoint, Shots, Hazards, Garage, Controls],
   systems: [screens.router, MenuActions, ControlKeeper, GarageKeeper, RaceDirector, Laps, Checkpoints, RecordKeeper, ShotDirector, Hazard, RaceSound, Pilots, Driver, Speedo, Ground, WheelPoses, Smoke, SkidMarks, EngineNote, Headlights, DebugLine, HudFeed, ...og.systems.cameras],
   commands: { ...gameCommands, ...raceCommands, ...pilotCommands, ...sessionCommands, ...courseCommands, ...garageCommands },
   start(world) {

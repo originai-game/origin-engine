@@ -106,8 +106,7 @@ export const RaceDirector = defineSystem(
     reads: [RaceRequest, og.TimelineMarker],
     writes: [Race, RaceStaged, RaceGo],
     access: {
-      read: [og.Terrain],
-      write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.VehicleWheel, og.RigidBody, og.Collider, og.Mesh, og.Trail, og.Timeline, og.Destructible, og.Model, og.Joint, og.ReflectionProbe, og.Water, og.Lake, og.Buoyancy, og.AudioSource, Gate, Racer, Held, Pilot, Cone],
+      write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.VehicleWheel, og.RigidBody, og.Terrain, og.Collider, og.Mesh, og.Trail, og.Timeline, og.Destructible, og.Model, og.Joint, og.ReflectionProbe, og.Water, og.Lake, og.Buoyancy, og.AudioSource, Gate, Racer, Held, Pilot, Cone],
       resourcesWrite: [Course],
     },
   },
@@ -122,7 +121,7 @@ export const RaceDirector = defineSystem(
         // The barrier's model is in the group: the hazards are laid once it is resident, never hidden.
         if (world.find("barrier") === null) {
           const course = named(world, "course");
-          layHazards(world, course, named(world, "hills"));
+          layHazards(world, course);
           dressRoad(world, course);
         }
         stage(world, race);

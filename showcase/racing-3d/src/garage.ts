@@ -6,14 +6,13 @@
 // (og.scene.release).
 import { defineEvent, defineResource, defineSystem, og, str, u32, type Entity, type World } from "@origingame/engine";
 import { Held } from "./car.ts";
-import { START, groundAt } from "./hills.ts";
+import { START, TURNTABLE } from "../lib/circuit.ts";
+import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 import { tune } from "./tuning.ts";
 
 const GARAGE = "garage";
 const CIRCUIT = "circuit";
-/** The turntable, on the hills' far corner. */
-const TURNTABLE = { x: 50, z: 52 };
 
 /** Where the garage is: 0 away, 1 loading, 2 asked to be put in place, 3 in place, 4 on the way back; the car picked. */
 export const Garage = defineResource("Garage", { phase: u32(), car: str(16, "roadster"), visits: u32() });

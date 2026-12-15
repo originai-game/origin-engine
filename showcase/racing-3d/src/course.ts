@@ -1,17 +1,16 @@
 // The circuit laid over the hills when a race starts: the circuit scene's
 // racing line (a plan over the ground) smoothed and painted into the terrain
-// as a gravel road, raised onto the ground as the line the pilots, the rail
+// as asphalt, raised onto the ground as the line the pilots, the rail
 // camera and the debug view follow (og.path), the four gates (sensors) that
 // time a lap (the start and finish, then three checkpoints), a tunnel round
 // the scene's echo and a reflection probe at the start.
 import { Path, defineComponent, defineResource, defineSystem, f32, og, u32, vec3, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
+import { ASPHALT, circuit } from "../lib/circuit.ts";
 import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 
 /** The gates round a lap, the start and finish first. */
 export const GATES = 4;
-/** The terrain layer the road is painted with (content/terrain/hills.ts). */
-const GRAVEL = 2;
 
 /** The circuit once laid: its raised line and that line's length; `drawn` while the debug view draws the line. */
 export const Course = defineResource("Course", { line: Path(), length: f32(), laid: u32(), drawn: u32() });
@@ -39,18 +38,16 @@ export function layCourse(world: World): Entity {
   const root = must(world.spawn({ name: "course" }));
   const course = must(world.resource(Course));
   const plan = must(og.path.find(world, "racing-line"));
-  const data = must(world.get(named(world, "hills"), og.Terrain)).data;
-  const span = must(og.path.length(world, plan));
-  // The road: each stretch eased towards the ground it crosses, then gravelled.
-  const steps = Math.round(span / 3);
-  for (let i = 0; i < steps; i++) {
-    const p = must(og.path.sample(world, plan, i / steps)).position;
-    must(og.terrain.edit(world, data, { mode: "flatten", center: { x: p.x, y: groundAt(world, p.x, p.z), z: p.z }, radius: 6, strength: 0.6, falloff: 0.5 }));
-  }
-  for (let i = 0; i < steps; i++) {
-    const p = must(og.path.sample(world, plan, i / steps)).position;
-    must(og.terrain.edit(world, data, { mode: "paint", layer: GRAVEL, center: p, radius: 4, strength: 1, falloff: 0.35 }));
-  }
+  // Keep the same body for wheel contacts and surface rays. Sample the new
+  // heightfield for the racing line and gates, including the ford.
+  const hills = named(world, "hills");
+  const [x, , z] = circuit[3];
+  const practice = must(world.get(hills, og.Terrain)).data;
+  og.assert.always(must(og.terrain.sample(world, { data: practice, x, z })).layer !== ASPHALT, "free drive leaves the far bend unpaved");
+  const { data, geometry } = must(og.terrain.load(world, "base/terrain/race"));
+  must(world.set(hills, og.Terrain, { data }));
+  must(world.set(hills, og.Collider, { mesh: geometry }));
+  og.assert.always(must(og.terrain.sample(world, { data, x, z })).layer === ASPHALT, "the race paves the far bend");
   // The line on the ground, half a metre up.
   const points: Vector3[] = [];
   for (let i = 0; i < 64; i++) {
@@ -60,7 +57,7 @@ export function layCourse(world: World): Entity {
   course.line = must(og.path.create(world, { points, closed: true }));
   course.length = must(og.path.length(world, course.line));
   course.laid = 1;
-  og.assert.always(must(og.terrain.sample(world, { data, x: points[0]!.x, z: points[0]!.z })).layer === GRAVEL, "the start of the road is gravel");
+  og.assert.always(must(og.terrain.sample(world, { data, x: points[0]!.x, z: points[0]!.z })).layer === ASPHALT, "the start of the road is paved");
 
   const box = must(og.render.boxGeometry(world, {}));
   const post = must(og.render.standardMaterial(world, { color: { r: 0.85, g: 0.85, b: 0.82 }, roughness: 0.6 }));

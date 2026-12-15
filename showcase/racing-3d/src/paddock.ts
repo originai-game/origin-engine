@@ -2,7 +2,8 @@
 // corner over the finished terrain, including the dip through the ford.
 import { og, type Entity, type World } from "@origingame/engine";
 import { Course, along } from "./course.ts";
-import { ROAD, START, groundAt } from "./hills.ts";
+import { ROAD, START } from "../lib/circuit.ts";
+import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 
 export function dressRoad(world: World, circuit?: Entity): void {

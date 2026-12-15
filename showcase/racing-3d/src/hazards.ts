@@ -3,21 +3,19 @@
 // when a car leaves the road into it, and the hit plays in slow motion. A row
 // of cones (light dynamic bodies) marks the hairpin. A farm gate on a hinge
 // (og.Joint, revolute, its motor easing it shut) swings when a car runs wide. A ford
-// is cut into the road (og.terrain.edit), filled (og.Water, og.Lake) and
+// is cut into the cooked road, filled (og.Water, og.Lake) and
 // felt by the cars' hulls (og.Buoyancy); a sensor over it says who is in the
 // water. A ray under the player's car (og.physics.castRay) reads the ground
-// it is on: the gravel road or the grass beside it.
+// it is on: the asphalt or the grass beside it.
 import { MATERIAL_WOOD, bool, defineComponent, defineResource, defineSystem, f64, og, u32, type Entity, type World } from "@origingame/engine";
+import { ASPHALT, FORD } from "../lib/circuit.ts";
 import { Course, along } from "./course.ts";
 import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 
 /** Where along the line (metres) the hazards are. */
 const CONES_AT = 118;
-const FORD_AT = 176;
 const GATE_AT = 150;
-/** The terrain layer of the road (content/terrain/hills.ts). */
-const GRAVEL = 2;
 /** Duration of the crash shot in unscaled seconds. */
 const CRASH_SECONDS = 0.8;
 
@@ -40,7 +38,7 @@ export const Cone = defineComponent("Cone", { hit: bool(false) });
  * Lay the hazards under `root` (the course), once. The loose bodies (the cones,
  * the gate's post and panel) stand at the top level, as the cars do: they roam free.
  */
-export function layHazards(world: World, root: Entity, terrain: Entity): void {
+export function layHazards(world: World, root: Entity): void {
   const box = must(og.render.boxGeometry(world, {}));
 
   // The barrier: across the run-off 55 m straight on from the grid, where a car that misses the first bend goes.
@@ -89,14 +87,11 @@ export function layHazards(world: World, root: Entity, terrain: Entity): void {
     limits: true, min: -1.7, max: 1.7, motor: "position", motorTarget: 0, motorStiffness: 30, motorDamping: 8,
   }));
 
-  // Grade both banks over several wheelbases so the chassis clears the exit.
-  const f = along(world, FORD_AT);
-  const bed = groundAt(world, f.position.x, f.position.z);
-  const data = must(world.get(terrain, og.Terrain)).data;
-  const center = { x: f.position.x, y: bed, z: f.position.z };
-  must(og.terrain.edit(world, data, { mode: "flatten", center, radius: 19, strength: 1, falloff: 0.5 }));
-  must(og.terrain.edit(world, data, { mode: "lower", center, radius: 11, strength: 1.05, falloff: 0.85 }));
-  const water = must(world.spawn({ name: "ford", parent: root, position: { ...center, y: bed - 0.32 } }));
+  // The bed was cut along the flat plan, before the line acquired elevation.
+  const plan = must(og.path.find(world, "racing-line"));
+  const { x, z } = must(og.path.sample(world, plan, FORD.metres / must(og.path.length(world, plan)))).position;
+  const y = groundAt(world, x, z) + FORD.depth - FORD.freeboard;
+  const water = must(world.spawn({ name: "ford", parent: root, position: { x, y, z } }));
   must(world.insert(water, og.Water, {}));
   must(world.insert(water, og.Lake, { size: { x: 18, y: 18 } }));
   must(world.insert(water, og.RigidBody, { kind: "fixed" }));
@@ -149,14 +144,14 @@ export const Hazard = defineSystem(
     }
     h.gateAngle = must(world.get(named(world, "gate/hinge"), og.Joint)).value;
     if (Math.abs(h.gateAngle) > 0.3) og.assert.reachable("a car swings the gate open");
-    // The ground under the player's car: the road is gravel.
+    // The ground under the player's car.
     const car = named(world, "car");
     const at = must(world.get(car, og.Transform)).position;
     const hit = must(og.physics.castRay(world, { origin: at, direction: { x: 0, y: -1, z: 0 }, maxDistance: 3, filter: { exclude: car } }));
     if (hit !== null && hit.body === named(world, "hills")) {
       const layer = must(og.terrain.sample(world, { data: must(world.get(hit.body, og.Terrain)).data, x: hit.point.x, z: hit.point.z })).layer;
-      h.onRoad = layer === GRAVEL ? 1 : 0;
-      if (layer !== GRAVEL) h.offRoad += 1;
+      h.onRoad = layer === ASPHALT ? 1 : 0;
+      if (layer !== ASPHALT) h.offRoad += 1;
     }
   },
 );

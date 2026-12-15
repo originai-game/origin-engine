@@ -5,7 +5,8 @@
 // through the vehicle actions; its speed and slip are read back for the HUD,
 // the tyres and the sound.
 import { defineComponent, defineResource, defineSystem, f32, og, quat, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
-import { Hills, START } from "./hills.ts";
+import { START } from "../lib/circuit.ts";
+import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 import { carModelAsset, tuning, vehicleOf } from "./tuning.ts";
 
@@ -52,8 +53,8 @@ export function spawnCar(world: World, name: string, id: string, at: Vector3, qu
 }
 
 export function startCar(world: World): void {
-  const ground = must(world.resource(Hills)).startGround;
-  const car = spawnCar(world, "car", "roadster", { x: START.x, y: ground + 1, z: START.z }, { x: 0, y: 0, z: 0, w: 1 });
+  const ground = groundAt(world, START.x, START.z);
+  const car = spawnCar(world, "car", "roadster", { x: START.x, y: ground + 0.9, z: START.z }, { x: 0, y: 0, z: 0, w: 1 });
   must(world.insert(car, PlayerControls, {}));
 }
 
