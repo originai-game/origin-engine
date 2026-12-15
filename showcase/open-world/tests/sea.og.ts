@@ -14,8 +14,8 @@ describe("the sea", () => {
       invariants: ["state:stepsUnheard==0", "state:swimming==0"],
       commands: [
         "0.05:show:playing",
-        // The eastern inlet's shelf is at y=1.76 along x=108 from z=-4 to z=0.
-        "0.3:teleport:explorer:108,3,-2",
+        // The eastern shelf lies about 0.26 m below sea level at x=108, z=21..26.
+        "0.3:teleport:explorer:108,3,24",
         "1:expect:state:grounded==1",
         "1:expect:state:stepSurface==water",
         "1:expect:state:stepSprays==1",

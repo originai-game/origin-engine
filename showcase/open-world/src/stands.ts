@@ -3,7 +3,7 @@ import { GROTTO_CHAMBER, GROTTO_MOUTH, ISLAND_SIZE, SEA_LEVEL } from "../lib/gro
 import { barrowAt } from "./earthworks.ts";
 import { Explorer, explorerStart } from "./explorer.ts";
 import { SURFACES } from "./footsteps.ts";
-import { groundAt, islandTerrain } from "./island.ts";
+import { groundAt, ISLAND_SPACING, islandTerrain } from "./island.ts";
 import { Lodge } from "./lodge.ts";
 
 /** Metres from the barrow's middle the explorer stands to dig it, on its +z side. */
@@ -24,14 +24,17 @@ const SURFACE_PATCH = 3;
 /** The steepest ground a surface stand is on: the island's rock is its slopes over 32 degrees, and the explorer climbs 50. */
 const SURFACE_SLOPE = 46;
 
-/** The dry, walkable ground nearest the explorer's start that is one terrain layer for SURFACE_PATCH metres every way. */
+/** The nearest dry, walkable strip long enough for several strides on one layer. */
 function surfaceStand(world: World, layer: number): Vector3 | null {
   const island = islandTerrain(world);
   const origin = island === null ? null : world.get(island.entity, og.Transform);
   if (island === null || !origin?.ok) return null;
   const sample = (x: number, z: number) => og.terrain.sample(world, { data: island.data, origin: origin.value.position, x, z });
+  const beach = SURFACES[layer] === "sand";
   const is = (x: number, z: number) => {
     const at = sample(x, z);
+    // Roads and house pads share the sand layer. Seek the beach below them.
+    if (beach && at.ok && at.value.height > SEA_LEVEL + 3) return false;
     return at.ok && at.value.inside && !at.value.hole && at.value.layer === layer && at.value.slope < SURFACE_SLOPE && at.value.height > SEA_LEVEL + 0.5;
   };
   const start = explorerStart(world).position;
@@ -42,7 +45,15 @@ function surfaceStand(world: World, layer: number): Vector3 | null {
     for (let x = -half; x <= half; x += SURFACE_GRID) {
       const d = (x - start.x) ** 2 + (z - start.z) ** 2;
       if (d >= bestD || !is(x, z)) continue;
-      if (![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => is(x + i! * SURFACE_PATCH, z + j! * SURFACE_PATCH))) continue;
+      // Check the whole walk ahead, not just the patch's edge: a narrow
+      // strip of another material can cross between the end points.
+      const width = beach ? ISLAND_SPACING : SURFACE_PATCH;
+      if (!is(x - width, z) || !is(x + width, z)) continue;
+      let clear = true;
+      for (let step = ISLAND_SPACING; step <= 2 * SURFACE_PATCH; step += ISLAND_SPACING) {
+        if (!is(x, z - step)) clear = false;
+      }
+      if (!clear) continue;
       // Face across the slope. Running straight down a rock face can put the
       // walker in free fall before its first step, even on a climbable slope.
       const height = groundAt(world, x, z);

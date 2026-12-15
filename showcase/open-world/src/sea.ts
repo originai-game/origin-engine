@@ -30,6 +30,8 @@ export function startSea(world: World): void {
     const z = p.y - ISLAND_SIZE / 2;
     const ground = groundAt(world, x, z);
     if (ground > SEA_LEVEL - 1.2 || ground < SEA_LEVEL - 4) continue;
+    // Leave room for both ends to ride the troughs off steep banks.
+    if (Math.max(groundAt(world, x - 1.3, z), groundAt(world, x + 1.3, z)) > SEA_LEVEL - 1.2) continue;
     const wood = world.spawn({ name: `driftwood-${placed}`, position: { x, y: SEA_LEVEL + 0.4, z }, quaternion: og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, Math.PI / 2) });
     if (!wood.ok) continue;
     if (log.ok && bark.ok) world.insert(wood.value, og.Mesh, { geometry: log.value, material: bark.value });

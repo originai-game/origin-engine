@@ -12,7 +12,7 @@ const holes = carveGrotto().holes;
 export default file.terrain({
   source: { kind: "heightfield", field: { columns: ISLAND_SAMPLES, rows: ISLAND_SAMPLES, heights: islandHeights() } },
   generate: { ...ISLAND_DESC, stages: [...(ISLAND_DESC.stages ?? []), { kind: "edit", edits: holes ? holeEdits(holes) : [] }] },
-  // Render tiles of 40 quads (80 m): a pyramid of three levels whose finer tiles stream in as a view nears the ground.
+  // Render tiles of 40 quads (40 m), streaming finer tiles near the ground.
   tile: 40,
   layers: [
     {
@@ -29,9 +29,9 @@ export default file.terrain({
     {
       albedo: tex("rock_face_03_grey_1k"),
       normal: tex("rock_face_03_nor_gl_1k"),
-      color: [0.76, 0.75, 0.73],
+      color: [0.63, 0.58, 0.51],
       roughness: 0.9,
-      tile: 12,
+      tile: 8,
       triplanar: true,
       antiTiling: 0.5,
       normalStrength: 1.5,

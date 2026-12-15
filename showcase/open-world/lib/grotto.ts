@@ -2,7 +2,8 @@ import type { TerrainDesc, TerrainEditOp, TerrainVolume, TerrainVolumeDesc } fro
 import * as ustica from "./ustica.ts";
 
 export const ISLAND_SIZE = 320;
-export const ISLAND_SAMPLES = 161;
+// One metre per sample resolves the filter's smallest 5 m branches.
+export const ISLAND_SAMPLES = (ustica.columns - 1) * 2 + 1;
 export const SEA_LEVEL = 2;
 
 /** The deepest the seabed lies under the sea, and how fast it falls away from the shore (metres a sample). */
@@ -15,8 +16,7 @@ const SEABED_FALL = 1.4;
  * so the seabed here is made: it falls away from the nearest shore to SEABED_DEPTH.
  */
 export function islandHeights(): Float32Array {
-  const n = ISLAND_SAMPLES;
-  if (ustica.columns !== n || ustica.rows !== n) throw new Error(`lib/ustica.ts is ${ustica.columns} × ${ustica.rows} samples, not ${n} × ${n}`);
+  const n = ustica.columns;
   const out = new Float32Array(n * n);
   // Samples from the nearest land, breadth first from every shore at once.
   const far = new Int32Array(n * n).fill(-1);
@@ -39,7 +39,21 @@ export function islandHeights(): Float32Array {
       queue[tail++] = z * n + x;
     }
   }
-  return out;
+  // Subdivide the DEM with a quadratic B-spline so the slope driving the
+  // filter turns continuously. Lift only the spine above the settled bench.
+  const fine = new Float32Array(ISLAND_SAMPLES * ISLAND_SAMPLES);
+  const subdivide = (i: number, at: (j: number) => number) => {
+    const j = i >> 1;
+    return i % 2 ? (at(j) + at(j + 1)) / 2 : (at(Math.max(0, j - 1)) + 6 * at(j) + at(Math.min(n - 1, j + 1))) / 8;
+  };
+  for (let r = 0; r < ISLAND_SAMPLES; r++) {
+    for (let c = 0; c < ISLAND_SAMPLES; c++) {
+      const h = subdivide(r, (z) => subdivide(c, (x) => out[z * n + x]!));
+      const lift = Math.max(0, h - 23);
+      fine[r * ISLAND_SAMPLES + c] = h + lift * lift * 0.05;
+    }
+  }
+  return fine;
 }
 
 /** The stages laid over islandHeights(): the cook and the game run the same description (og.procgen.heightmap with those heights). */
@@ -50,6 +64,7 @@ export const ISLAND_DESC: TerrainDesc = {
   seed: 42,
   sea: SEA_LEVEL,
   stages: [
+    { kind: "gullies", wavelength: 20, strength: 0.13, octaves: 3, fadeBottom: 20, fadeTop: 33 },
     { kind: "shore", width: 4 },
     { kind: "water", source: 12000, width: 2.5, maxWidth: 10, depth: 0.5, maxDepth: 2, bank: 3 },
     {
@@ -67,7 +82,7 @@ export const ISLAND_DESC: TerrainDesc = {
         spacing: 55,
         least: 0.08,
         slope: { min: 0, max: 18, fade: 8 },
-        height: { min: 4, max: 38, fade: 6 },
+        height: { min: 7, max: 21, fade: 2 },
         water: { min: 0, max: 300, fade: 120 },
       },
       // A crowned carriageway, gravel verges falling to the ground the section grades under it, then a shoulder of that ground.
@@ -91,6 +106,9 @@ export const ISLAND_DESC: TerrainDesc = {
       rules: [
         { layer: 0, bands: [{ input: "height", min: 3.5, max: 120, fade: 2 }, { input: "slope", max: 32, fade: 6, breakup: 4 }] },
         { layer: 1, bands: [{ input: "slope", min: 32, max: 90, fade: 6, breakup: 4 }] },
+        { layer: 1, weight: 3, bands: [{ input: "ridge", min: 0.42, fade: 0.36 }] },
+        { layer: 1, bands: [{ input: "height", min: 46, fade: 15, breakup: 5 }] },
+        { layer: 2, weight: 1.6, bands: [{ input: "drainage", min: 0.65, fade: 0.43 }, { input: "slope", max: 45, fade: 19 }] },
         { layer: 2, bands: [{ input: "height", min: -40, max: 4.2, fade: 1.5, breakup: 1 }] },
       ],
     },

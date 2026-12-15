@@ -4,7 +4,11 @@ import { LAMP_INTENSITY } from "../lib/lamp.ts";
 import { ISLAND_SPACING } from "./island.ts";
 
 /** The meadow the wisps roam: a square of the island's samples about the hearth shrine, in sample columns and rows. */
-const MEADOW = { column: 62, row: 60, size: 36 } as const;
+const MEADOW = {
+  column: (ISLAND_SAMPLES - 1) / 2 - 36 / ISLAND_SPACING,
+  row: (ISLAND_SAMPLES - 1) / 2 - 40 / ISLAND_SPACING,
+  size: 72 / ISLAND_SPACING,
+} as const;
 const WISPS = 3;
 /** Metres a wisp hovers over the ground it walks. */
 const HOVER = 1.1;

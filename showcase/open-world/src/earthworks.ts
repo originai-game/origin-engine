@@ -1,5 +1,5 @@
 import { bool, defineResource, defineSystem, Entity, f32, Geometry, InstanceSet, Material, math, og, u32, type TerrainSample, type World } from "@origingame/engine";
-import { Island, islandTerrain } from "./island.ts";
+import { Island, ISLAND_SPACING, islandTerrain } from "./island.ts";
 import { relicRow } from "./relics.ts";
 import { Expedition, Shrine } from "./shrines.ts";
 import { Skies } from "./weather.ts";
@@ -111,9 +111,9 @@ function siteBarrow(world: World): { x: number; z: number } {
     const around = ring === 0 ? 1 : 8 * ring;
     for (let k = 0; k < around; k++) {
       const a = (k / around) * Math.PI * 2;
-      // On the island's samples (every 2 m), so the pit's middle is the edit's deepest.
-      const x = Math.round((BARROW_NEAR.x + math.cos(a) * r) / 2) * 2;
-      const z = Math.round((BARROW_NEAR.z + math.sin(a) * r) / 2) * 2;
+      // Snap to a sample so the pit's middle is the edit's deepest.
+      const x = Math.round((BARROW_NEAR.x + math.cos(a) * r) / ISLAND_SPACING) * ISLAND_SPACING;
+      const z = Math.round((BARROW_NEAR.z + math.sin(a) * r) / ISLAND_SPACING) * ISLAND_SPACING;
       if (clear(x, z)) return { x, z };
     }
   }
