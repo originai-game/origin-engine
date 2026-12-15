@@ -218,6 +218,13 @@ impl RenderBackend for CanvasBackend {
     fn tier(&self) -> String {
         self.tier.clone()
     }
+    fn texture_uploaded(
+        &self,
+        scene: &og_render::RenderScene,
+        texture: og_render::TextureHandle,
+    ) -> bool {
+        self.renderer.texture_uploaded(scene, texture)
+    }
     fn texture_formats(&self) -> Option<og_render::TextureFormats> {
         Some(self.renderer.info().texture_formats.clone())
     }
