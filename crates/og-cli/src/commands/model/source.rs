@@ -187,6 +187,40 @@ pub(super) fn read_mesh(files: &dyn Files, input: &Path) -> Result<Vec<u8>, Fail
     files.read(input)
 }
 
+/// Both importers resolve resources under the same model directory.
+pub(super) fn resolver<'a>(
+    files: &'a dyn Files,
+    path: &Path,
+) -> impl Fn(&str) -> Result<Vec<u8>, String> + use<'a> {
+    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    move |uri: &str| {
+        if !is_confined_relative_uri(uri) {
+            return Err(format!("{uri}: external URI escapes model directory"));
+        }
+        files.read(&dir.join(uri)).map_err(|e| e.to_string())
+    }
+}
+
+pub(super) fn edit(
+    files: &dyn Files,
+    input: &Path,
+    out: &Path,
+    edit: og_cook::cook::asset::Edit,
+) -> Result<String, Failure> {
+    use og_cook::cook::asset;
+    if extension(out) != "glb" {
+        return Err(Failure::Usage("--out must be a GLB".into()));
+    }
+    let (bytes, notes) =
+        asset::process(&read_mesh(files, input)?, &resolver(files, input), edit).map_err(failed)?;
+    let mut report = asset::inspect(&bytes, &resolver(files, out)).map_err(failed)?;
+    files.write(out, &bytes)?;
+    report["output"] = serde_json::json!(out);
+    report["bytes"] = serde_json::json!(bytes.len());
+    report["notes"] = serde_json::json!(notes);
+    Ok(report.to_string())
+}
+
 /// [`load_mesh`] with its bytes read, also used for cooked model exports.
 pub(crate) fn mesh_bytes(
     files: &dyn Files,
@@ -194,14 +228,7 @@ pub(crate) fn mesh_bytes(
     bytes: Vec<u8>,
     d: &Import,
 ) -> Result<Mesh, Failure> {
-    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let resolve = |uri: &str| -> Result<Vec<u8>, String> {
-        if !is_confined_relative_uri(uri) {
-            return Err(format!("{uri}: external URI escapes model directory"));
-        }
-        files.read(&dir.join(uri)).map_err(|e| e.to_string())
-    };
-    let imported = import(&bytes, d, &resolve)
+    let imported = import(&bytes, d, &resolver(files, path))
         .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
     let name = path
         .file_stem()

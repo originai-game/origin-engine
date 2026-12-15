@@ -215,6 +215,18 @@ Select HudCounter in the workbench and press the button to increment the count. 
 To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, () => HudCounter({{ initial: 0 }})),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
         ),
     ));
+    out.push(entry("commands", "model-processing", r#"Prepare a GLB before import. Skip weight relaxation for rigid meshes and smoothing for intentional hard edges or custom normals.
+
+```sh
+og process relax-skin source.glb --out relaxed.glb
+og process smooth-normals relaxed.glb --out smooth.glb
+og process decimate smooth.glb --lod-ratios 0.5,0.2 --out model.glb
+og inspect model model.glb
+```
+
+Relaxation uses the detected rig. Smoothing crosses UV seams within each primitive. Decimate from a source without MSFT_lod. GLB output keeps LOD0, skins, clips and materials. Use up to seven decreasing fractions of LOD0 (optional leading 1), or `--ratio 0.5 --lods 2` for half and quarter. Targets may stall under `--max-error` (fraction of mesh extent, default 0.05); dense opaque meshes can gain a final distance level. Import the GLB without lods, smoothNormals or relaxSkin.
+
+`lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses, not animation samples. If a reduced level stretches, run `og process relax-skin model.glb --out fixed.glb` on the entire chain and inspect again."#));
     out.push(data_entry("commands", "commands", "Built-in --commands actions. Times are seconds; separate steps with semicolons. Game-registered actions are listed by the running game's help action.", &commands())?);
     out.push(data_entry(
         "creation",

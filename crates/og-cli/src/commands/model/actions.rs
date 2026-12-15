@@ -59,7 +59,7 @@ impl Action for InspectModelAction {
 
     const NAME: &'static str = "inspect.model";
     const CLI_PATH: &'static str = "inspect model";
-    const SUMMARY: &'static str = "Measure a model and compare views or an exported GLB";
+    const SUMMARY: &'static str = "Measure a model, including MSFT_lod triangles, bidirectional corner-to-surface error against LOD0 in mesh units, and skin probes. Compare views or an exported GLB";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -377,6 +377,7 @@ impl Action for ProcessRepairAction {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProcessDecimateReq {
     pub input: String,
+    /// With LODs, write one scene-preserving MSFT_lod GLB or separate OBJ files.
     #[serde(default)]
     pub out: Option<String>,
     #[serde(default)]
@@ -391,8 +392,10 @@ pub struct ProcessDecimateReq {
     pub merge_charts: Option<f64>,
     #[serde(default)]
     pub cross_color_borders: bool,
+    /// Reduced levels after the full mesh. Use --ratio 0.5 --lods 2 or --target N --lods 2.
     #[serde(default)]
     pub lods: Option<u32>,
+    /// Falling fractions of LOD0, e.g. 0.5,0.2. A GLB includes LOD0 automatically (optional leading 1).
     #[serde(default)]
     pub lod_ratios: Option<String>,
     #[serde(default)]
@@ -415,7 +418,7 @@ impl Action for ProcessDecimateAction {
 
     const NAME: &'static str = "process.decimate";
     const CLI_PATH: &'static str = "process decimate";
-    const SUMMARY: &'static str = "Decimate model geometry and generate LODs";
+    const SUMMARY: &'static str = "Decimate geometry. For one MSFT_lod GLB: og process decimate source.glb --lod-ratios 0.5,0.2 --out model.glb. Import without lods";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -429,6 +432,57 @@ impl Action for ProcessDecimateAction {
         req: ProcessDecimateReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
         super::execute(ctx, &[], || super::decimate::run(ctx, &req))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditModelReq {
+    /// Source GLB or glTF.
+    pub input: String,
+    /// Destination GLB. Applies the edit to every level.
+    pub out: String,
+}
+
+pub struct SmoothNormalsAction;
+impl Action for SmoothNormalsAction {
+    type Req = EditModelReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.smooth-normals";
+    const CLI_PATH: &'static str = "process smooth-normals";
+    const SUMMARY: &'static str = "Rebuild area-weighted normals across UV seams and regenerate tangent frames. Example: og process smooth-normals source.glb --out smooth.glb";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: EditModelReq) -> Result<ActionOutput<Value>, OgCliError> {
+        super::execute(ctx, &[], || {
+            super::source::edit(
+                &super::source::Local,
+                &ctx.resolve_caller_path(&req.input),
+                &ctx.resolve_caller_path(&req.out),
+                og_cook::cook::asset::Edit::SmoothNormals,
+            )
+        })
+    }
+}
+
+pub struct RelaxSkinAction;
+impl Action for RelaxSkinAction {
+    type Req = EditModelReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.relax-skin";
+    const CLI_PATH: &'static str = "process relax-skin";
+    const SUMMARY: &'static str = "Relax skin weights using detected joint regions and report stress poses. Example: og process relax-skin source.glb --out relaxed.glb";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: EditModelReq) -> Result<ActionOutput<Value>, OgCliError> {
+        super::execute(ctx, &[], || {
+            super::source::edit(
+                &super::source::Local,
+                &ctx.resolve_caller_path(&req.input),
+                &ctx.resolve_caller_path(&req.out),
+                og_cook::cook::asset::Edit::RelaxSkin,
+            )
+        })
     }
 }
 

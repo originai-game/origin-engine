@@ -6,6 +6,49 @@ use crate::cook::texture::{self, Image};
 use glam::{Mat3, Vec2, Vec3, Vec4};
 use og_bake::transfer::{Mips, Pages, Source, Surface, Target, TransferSettings};
 
+pub(super) fn emission(pages: &Pages) -> f32 {
+    pages
+        .emissive
+        .iter()
+        .flat_map(|p| p[..3].iter())
+        .copied()
+        .fold(0.0, f32::max)
+}
+
+/// glTF texture channels, shared by authored GLBs and derived textures.
+pub(super) fn rgba(pages: &Pages, slot: usize, emission: f32) -> Vec<u8> {
+    use og_core::color::linear_to_srgb8 as srgb;
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    (0..pages.base.len())
+        .flat_map(|i| match slot {
+            0 => [
+                srgb(pages.base[i][0]),
+                srgb(pages.base[i][1]),
+                srgb(pages.base[i][2]),
+                byte(pages.opacity[i][0]),
+            ],
+            1 => [
+                byte(pages.normal[i][0]),
+                byte(pages.normal[i][1]),
+                byte(pages.normal[i][2]),
+                255,
+            ],
+            2 => [
+                byte(pages.surface[i][2]),
+                byte(pages.surface[i][0]),
+                byte(pages.surface[i][1]),
+                255,
+            ],
+            _ => [
+                srgb(pages.emissive[i][0] / emission),
+                srgb(pages.emissive[i][1] / emission),
+                srgb(pages.emissive[i][2] / emission),
+                255,
+            ],
+        })
+        .collect()
+}
+
 pub(super) struct BakedLevel {
     pub vertices: Vec<FVertex>,
     /// Vertex indices in the input stream, not charted vertex indices.

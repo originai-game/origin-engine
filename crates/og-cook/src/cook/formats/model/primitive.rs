@@ -243,7 +243,7 @@ pub(in crate::cook) fn leaf_cards(prim: &gltf::Primitive) -> bool {
 /// metres): a grown plant's levels say how far their drawing differs
 /// from the full one (a twig's width, a leaf's), where measuring their
 /// geometry would take a dropped twig's length.
-fn stated_error(prim: &gltf::Primitive) -> Option<f32> {
+pub(super) fn stated_error(prim: &gltf::Primitive) -> Option<f32> {
     prim.extras()
         .as_ref()
         .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
@@ -776,6 +776,31 @@ pub(crate) fn cook_primitive(
     coarsest: bool,
     uv: Option<og_render_data::UvTransform>,
 ) -> Result<Option<CookedPrimitive>, String> {
+    prepare(
+        src,
+        levels,
+        material,
+        normal_mapped,
+        opts,
+        coarsest,
+        uv,
+        None,
+    )
+}
+
+/// Asset authoring stops before blob encoding. Both paths use the same weld,
+/// tangent seams, simplification decisions and deformation source indices.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare(
+    src: &GltfSource,
+    levels: &[gltf::Primitive],
+    material: u32,
+    normal_mapped: bool,
+    opts: &MeshOptions,
+    coarsest: bool,
+    uv: Option<og_render_data::UvTransform>,
+    asset: Option<&mut Vec<asset::Level>>,
+) -> Result<Option<CookedPrimitive>, String> {
     // The primitive's levels of detail as the glTF gives them (MSFT_lod: the
     // first is the full mesh), read one after the other into one vertex
     // list; `given` holds each level's range of `indices`.
@@ -1002,7 +1027,7 @@ pub(crate) fn cook_primitive(
             f,
             base,
             &opts.fractions(),
-            coarsest,
+            coarsest || asset.is_some(),
         ) {
             given.push(range);
             thinned.push(Some((error, scale)));
@@ -1038,6 +1063,18 @@ pub(crate) fn cook_primitive(
         (verts, indices) = weld(&verts, &indices, &mut sources);
     }
     if indices.is_empty() {
+        return Ok(None);
+    }
+    if opts.smooth_normals
+        && let Some(out) = asset
+    {
+        out.push(asset::Level {
+            indices,
+            sources,
+            vertices: verts,
+            tangents: want_tangents,
+            ..Default::default()
+        });
         return Ok(None);
     }
     // Quantise.
@@ -1118,6 +1155,7 @@ pub(crate) fn cook_primitive(
     meshopt::optimize_overdraw_in_place(&mut lod0, &adapter, opts.overdraw_threshold);
     let mut levels: Vec<(Vec<u32>, f32)> = vec![(lod0.clone(), 0.0)];
     let mut baked_levels = Vec::new();
+    let mut authored = std::collections::BTreeMap::new();
     let mut texture_errors = std::collections::BTreeMap::new();
     if given.len() > 1 {
         // MSFT_lod (including twig proxies) and thinned leaf cards.
@@ -1357,6 +1395,22 @@ pub(crate) fn cook_primitive(
                         sources.push(sources[source as usize]);
                     }
                     simplified = baked.indices.iter().map(|&i| first + i).collect();
+                    if asset.is_some() {
+                        authored.insert(
+                            levels.len(),
+                            asset::Level {
+                                sources: baked
+                                    .sources
+                                    .iter()
+                                    .map(|&i| sources[i as usize])
+                                    .collect(),
+                                indices: baked.indices,
+                                vertices: baked.vertices,
+                                tangents: true,
+                                ..Default::default()
+                            },
+                        );
+                    }
                     texture_errors.insert(levels.len(), baked.texel);
                     baked_levels.push((levels.len(), baked.pages));
                     attributes |= attr::UV | attr::TANGENT;
@@ -1389,7 +1443,7 @@ pub(crate) fn cook_primitive(
             refaceted.push(refacet);
         }
         // Flat levels keep their own corners with each new face's normal.
-        for (l, r) in levels.iter_mut().zip(&refaceted) {
+        for (k, (l, r)) in levels.iter_mut().zip(&refaceted).enumerate() {
             if !*r {
                 continue;
             }
@@ -1407,6 +1461,24 @@ pub(crate) fn cook_primitive(
                 }
             }
             l.0 = out;
+            if asset.is_some() && !flat_source {
+                let vertices =
+                    l.0.iter()
+                        .map(|&i| FVertex {
+                            n: format::oct_decode(q[i as usize].n).to_array(),
+                            ..Default::default()
+                        })
+                        .collect();
+                authored.insert(
+                    k,
+                    asset::Level {
+                        indices: (0..l.0.len() as u32).collect(),
+                        vertices,
+                        sources: l.0.iter().map(|&i| sources[i as usize]).collect(),
+                        ..Default::default()
+                    },
+                );
+            }
         }
         for l in levels.iter_mut().skip(1) {
             l.0 = meshopt::optimize_vertex_cache(&l.0, q.len());
@@ -1434,6 +1506,30 @@ pub(crate) fn cook_primitive(
             (None, None) => level_error(&pos_all, &lod0, &l.0),
         }
         .max(texture_errors.get(&k).copied().unwrap_or(0.0));
+    }
+    if let Some(out) = asset {
+        for (k, pages) in baked_levels {
+            authored.get_mut(&k).unwrap().pages = Some(pages);
+        }
+        for (k, (indices, error)) in levels.into_iter().enumerate().skip(1) {
+            let mut level = authored.remove(&k).unwrap_or_else(|| asset::Level {
+                indices: indices.iter().map(|&i| sources[i as usize]).collect(),
+                ..Default::default()
+            });
+            if thinned.get(k - 1).is_some_and(Option::is_some) {
+                level.positions = Some(
+                    indices
+                        .iter()
+                        .map(|&i| verts[quantized_sources[i as usize] as usize].p)
+                        .collect(),
+                );
+                level.sources = level.indices;
+                level.indices = (0..indices.len() as u32).collect();
+            }
+            level.error = error;
+            out.push(level);
+        }
+        return Ok(None);
     }
     // Each level's leaf scale (a thinned one's, `thin_leaves`) and where
     // it draws the vertices: the cluster bounds and the selection sphere

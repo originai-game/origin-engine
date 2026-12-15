@@ -370,15 +370,15 @@ fn bounds(values: &[f32], n: usize) -> (Vec<f32>, Vec<f32>) {
     }
 }
 
-struct Out<'a> {
-    json: &'a mut Value,
-    buffers: &'a mut Vec<Vec<u8>>,
+pub(super) struct Out<'a> {
+    pub(super) json: &'a mut Value,
+    pub(super) buffers: &'a mut Vec<Vec<u8>>,
     /// The bytes of the buffer appended for decoded accessors.
-    extra: Vec<u8>,
+    pub(super) extra: Vec<u8>,
 }
 
 impl Out<'_> {
-    fn list(&mut self, key: &str) -> &mut Vec<Value> {
+    pub(super) fn list(&mut self, key: &str) -> &mut Vec<Value> {
         let o = self
             .json
             .as_object_mut()
@@ -390,7 +390,7 @@ impl Out<'_> {
     }
 
     /// A new buffer view over `bytes`, in the appended buffer.
-    fn view(&mut self, bytes: &[u8]) -> usize {
+    pub(super) fn view(&mut self, bytes: &[u8]) -> usize {
         while !self.extra.len().is_multiple_of(4) {
             self.extra.push(0);
         }
@@ -407,7 +407,7 @@ impl Out<'_> {
     /// `values` as `component`, with bounds when it is a position: `into`
     /// (a Draco primitive's data-less accessor, filled in its place, so no
     /// accessor is left without data) or a new one.
-    fn accessor(
+    pub(super) fn accessor(
         &mut self,
         like: &Value,
         values: &[f32],
@@ -449,7 +449,7 @@ impl Out<'_> {
     }
 
     /// The appended buffer, when anything was decoded into it.
-    fn extra_buffer(&mut self) {
+    pub(super) fn extra_buffer(&mut self) {
         if self.extra.is_empty() {
             return;
         }

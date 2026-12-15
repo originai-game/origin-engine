@@ -4,8 +4,8 @@
 //! `--lods N`, N levels, each decimated from the one before
 //! (`og_shape_tools::lods`): level k keeps `ratio`^k of the triangles, or,
 //! with a target, level 1 keeps `target` and each next level half the
-//! one before. They are written as `<out stem>.lod1.<ext>` … With `-o`,
-//! writes each level (GLB or OBJ).
+//! one before. GLB chains preserve the source scene and add MSFT_lod;
+//! OBJ levels are separate files.
 
 use std::path::{Path, PathBuf};
 
@@ -72,6 +72,45 @@ fn lod_levels(d: &Decimate, n: u32) -> Vec<Decimate> {
 /// The decimation report: `triangles_in` and `levels`, each with
 /// `decimate`, `measures` and `output`.
 pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> {
+    if (d.lods > 0 || !d.lod_ratios.is_empty())
+        && let Some(out) = &d.out
+        && extension(out) == "glb"
+    {
+        let dec = &d.decimate;
+        if d.import != Import::default()
+            || dec.lock_border
+            || dec.merge_charts != 0.0
+            || dec.cross_color_borders
+            || d.backend == Some(DecimateBackend::Qem)
+        {
+            return Err(Failure::Usage("GLB chains use the source axes and meshopt with material and deformation seams; omit axis and QEM options".into()));
+        }
+        if d.lods > 7
+            || (d.lods > 0 && (!d.lod_ratios.is_empty() || (dec.target == 0) == (dec.ratio == 0.0)))
+            || (d.lods == 0 && (dec.target != 0 || dec.ratio != 0.0))
+        {
+            return Err(Failure::Usage(
+                "use --lod-ratios alone or --lods 1..7 with either --ratio or --target".into(),
+            ));
+        }
+        let levels = lod_levels(dec, d.lods);
+        return super::source::edit(
+            files,
+            &d.input,
+            out,
+            og_cook::cook::asset::Edit::Lods {
+                ratios: d
+                    .lod_ratios
+                    .iter()
+                    .copied()
+                    .chain(levels.iter().filter(|l| l.target == 0).map(|l| l.ratio))
+                    .map(|r| r as f32)
+                    .collect(),
+                targets: levels.iter().map(|l| l.target).filter(|&t| t > 0).collect(),
+                max_error: (dec.max_error != 0.0).then_some(dec.max_error as f32),
+            },
+        );
+    }
     let mut mesh = load_mesh(files, &d.input, &d.import)?;
     let clips = mesh.clips()?;
     let joined = mesh.take_joined()?;

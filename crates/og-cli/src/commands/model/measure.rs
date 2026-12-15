@@ -359,6 +359,8 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
     }
     let input = ctx.resolve_caller_path(&req.input);
     let bytes = read_mesh(&Local, &input)?;
+    let asset = og_cook::cook::asset::inspect(&bytes, &super::source::resolver(&Local, &input))
+        .map_err(failed)?;
     let comparison = req.round_trip.as_ref().map(|output| {
         (
             super::round_trip::digest(&bytes),
@@ -400,6 +402,9 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         Ok(report)
     })?;
     let mut v: Value = serde_json::from_str(&report).map_err(failed)?;
+    if let (Value::Object(o), Value::Object(fields)) = (&mut v, asset) {
+        o.extend(fields);
+    }
     if let Some(clip) = &req.clip {
         v["clipIntersections"] = clip_intersections(&source, clip)?;
     }

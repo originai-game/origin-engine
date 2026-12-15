@@ -355,6 +355,10 @@ static PROCESS_REPAIR_ACTION: TypedAction<model::actions::ProcessRepairAction> =
     TypedAction::new(model::actions::ProcessRepairAction);
 static PROCESS_DECIMATE_ACTION: TypedAction<model::actions::ProcessDecimateAction> =
     TypedAction::new(model::actions::ProcessDecimateAction);
+static SMOOTH_NORMALS_ACTION: TypedAction<model::actions::SmoothNormalsAction> =
+    TypedAction::new(model::actions::SmoothNormalsAction);
+static RELAX_SKIN_ACTION: TypedAction<model::actions::RelaxSkinAction> =
+    TypedAction::new(model::actions::RelaxSkinAction);
 static PROCESS_UNWRAP_ACTION: TypedAction<model::actions::ProcessUnwrapAction> =
     TypedAction::new(model::actions::ProcessUnwrapAction);
 static PROCESS_PLACE_ACTION: TypedAction<model::actions::ProcessPlaceAction> =
@@ -446,6 +450,8 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &PROCESS_MESH_ACTION,
         &PROCESS_REPAIR_ACTION,
         &PROCESS_DECIMATE_ACTION,
+        &SMOOTH_NORMALS_ACTION,
+        &RELAX_SKIN_ACTION,
         &PROCESS_UNWRAP_ACTION,
         &PROCESS_PLACE_ACTION,
         &PROCESS_COLLIDE_ACTION,

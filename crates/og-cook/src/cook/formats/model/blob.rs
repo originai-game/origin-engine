@@ -437,12 +437,7 @@ pub fn cook(
                         row.normal_texture = first_texture + 1;
                         row.metallic_roughness_texture = first_texture + 2;
                         row.occlusion_texture = first_texture + 2;
-                        let emission = pages
-                            .emissive
-                            .iter()
-                            .flat_map(|p| p[..3].iter())
-                            .copied()
-                            .fold(0.0f32, f32::max);
+                        let emission = lod_bake::emission(&pages);
                         row.emissive_r = emission;
                         row.emissive_g = emission;
                         row.emissive_b = emission;
@@ -460,40 +455,7 @@ pub fn cook(
                             .enumerate()
                             .take(if emission > 0.0 { 4 } else { 3 })
                         {
-                            let rgba = (0..pages.base.len())
-                                .flat_map(|i| match slot {
-                                    0 => [
-                                        og_core::color::linear_to_srgb8(pages.base[i][0]),
-                                        og_core::color::linear_to_srgb8(pages.base[i][1]),
-                                        og_core::color::linear_to_srgb8(pages.base[i][2]),
-                                        byte(pages.opacity[i][0]),
-                                    ],
-                                    1 => [
-                                        byte(pages.normal[i][0]),
-                                        byte(pages.normal[i][1]),
-                                        byte(pages.normal[i][2]),
-                                        255,
-                                    ],
-                                    2 => [
-                                        byte(pages.surface[i][2]),
-                                        byte(pages.surface[i][0]),
-                                        byte(pages.surface[i][1]),
-                                        255,
-                                    ],
-                                    _ => [
-                                        og_core::color::linear_to_srgb8(
-                                            pages.emissive[i][0] / emission,
-                                        ),
-                                        og_core::color::linear_to_srgb8(
-                                            pages.emissive[i][1] / emission,
-                                        ),
-                                        og_core::color::linear_to_srgb8(
-                                            pages.emissive[i][2] / emission,
-                                        ),
-                                        255,
-                                    ],
-                                })
-                                .collect();
+                            let rgba = lod_bake::rgba(&pages, slot, emission);
                             derived.push(LodTexture {
                                 id: format!("{id}#lod{}-{pi}-{level}-{slot}", mesh.index()),
                                 kind,

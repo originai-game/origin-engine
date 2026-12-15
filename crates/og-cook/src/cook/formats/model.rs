@@ -12,6 +12,7 @@ use glam::{Mat4, Quat, Vec3};
 use og_blob::BlobWriter;
 use std::path::Path;
 
+pub mod asset;
 mod blob;
 pub(crate) mod ext;
 mod impostor;
