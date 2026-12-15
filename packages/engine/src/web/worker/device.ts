@@ -19,9 +19,6 @@ type Adapter = { info?: { vendor?: string; architecture?: string } };
 let onAdapter: ((adapter: Adapter) => void) | null = null;
 let onStall: ((message: string) => void) | null = null;
 
-// Even asynchronous constructors contend with synchronous draws for the driver.
-// Keep a cold scene from sending a hundred compiles into the GPU process at once.
-const MAX_COMPILERS = 3;
 // Bound a stall, not the total cold compile time of a scene.
 export const GPU_STALL_MS = 60_000;
 type Device = { adapterInfo?: Adapter["info"]; lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; destroy(): void };
@@ -29,6 +26,7 @@ type Job = { make: () => Promise<unknown>; resolve(value: unknown): void; reject
 
 class Compiler {
   readonly device: Device;
+  readonly #limit: number;
   readonly #waiting: Job[] = [];
   readonly #running = new Set<Job>();
   #timer?: ReturnType<typeof setTimeout>;
@@ -41,13 +39,16 @@ class Compiler {
 
   constructor(device: Device) {
     this.device = device;
+    // NVIDIA can overlap costly fragment compiles. Keep the smaller queue on
+    // other drivers where async constructors can still block synchronous draws.
+    this.#limit = device.adapterInfo?.vendor === "nvidia" ? 16 : 3;
   }
 
   compile(make: Job["make"]): Promise<unknown> {
     if (this.#closed) return Promise.reject(this.#closed);
     return new Promise((resolve, reject) => {
       this.#waiting.push({ make, resolve, reject });
-      if (this.#running.size < MAX_COMPILERS) this.#start();
+      if (this.#running.size < this.#limit) this.#start();
     });
   }
 
