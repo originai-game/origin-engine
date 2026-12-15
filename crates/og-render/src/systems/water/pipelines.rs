@@ -89,7 +89,7 @@ pub(crate) struct WaterPipelines {
     pub mesh: Lit,
     /// The prepass's (clip, mesh): one sample, the prepass's four targets,
     /// tested against its depth and writing none.
-    pub prepass: Deferred<[wgpu::RenderPipeline; 2]>,
+    pub prepass: [Deferred<wgpu::RenderPipeline>; 2],
     pub stress: Deferred<wgpu::RenderPipeline>,
     pub stress_layout: wgpu::BindGroupLayout,
     /// The falls' curtains (culled back faces) and mist (instanced), and
@@ -150,13 +150,10 @@ impl WaterPipelines {
                 })
             })
         };
-        let prepass = {
+        let prepass = [Geometry::Clip, Geometry::Mesh].map(|g| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            Deferred::anywhere(move || {
-                [Geometry::Clip, Geometry::Mesh]
-                    .map(|g| prepass_pipeline(&device, &pl, module.module(), g))
-            })
-        };
+            Deferred::anywhere(move || prepass_pipeline(&device, &pl, module.module(), g))
+        });
         let stress_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water wind"),
             entries: &[wgpu::BindGroupLayoutEntry {

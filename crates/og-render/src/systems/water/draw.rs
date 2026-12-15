@@ -102,12 +102,12 @@ impl WaterRenderer {
     /// Draws `draws` into the depth prepass's targets (group 0: the
     /// frame's). Returns the draw calls.
     pub(crate) fn draw_prepass(&self, pass: &mut wgpu::RenderPass, draws: &[WaterDraw]) -> u32 {
-        let Some(pipelines) = self.pipelines.prepass.get() else {
-            return 0;
-        };
         let mut calls = 0;
         for d in draws {
-            pass.set_pipeline(&pipelines[d.shape.geometry() as usize]);
+            let Some(pipeline) = self.pipelines.prepass[d.shape.geometry() as usize].get() else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(1, &d.group, &[]);
             calls += d.shape.draw(pass);
         }

@@ -153,9 +153,21 @@ impl Renderer {
                 scene_water,
                 prepass: effects.prepass,
             });
-        // With meshlets the ordinary slots are lazy. Start just the secondary
-        // cameras' PBR variants before terrain and post fill the web queue.
+        // Meshlets leave ordinary slots lazy, but the visible skinned meshes
+        // still draw with them. Queue those alongside the secondary cameras'
+        // PBR variants before terrain and post fill the web queue.
         if self.awaiting_display && self.visibility.meshlet.is_some() {
+            for b in &prep.skinned_visible {
+                if b.shader.is_some() || b.array {
+                    continue;
+                }
+                let key = (b.faces, b.blend, true, b.lit_discard(self.samples));
+                self.lit.pbr_pipelines[&key].start(self.frame_features);
+                if effects.prepass && !b.transparent {
+                    self.prepass.prepass_pipelines[&(b.faces, true, b.lit_discard(1))]
+                        .start(self.frame_features);
+                }
+            }
             for key in standard {
                 self.lit.pbr_pipelines[&key].start(self.frame_features);
             }
@@ -185,7 +197,14 @@ impl Renderer {
             if CloudsPass::runs(scene) {
                 if effects.prepass {
                     self.sky.clouds_low.march_depth.start();
-                    self.sky.clouds_low.over_opaque.start();
+                    // Water composites clouds after the refraction copy, in
+                    // the pass carrying the reactive target (pass_main.rs).
+                    let over = &self.sky.clouds_low.over_opaque;
+                    if self.marking.attached() && !scene_water.is_empty() {
+                        over.extra().start();
+                    } else {
+                        over.start();
+                    }
                 } else {
                     self.sky.clouds_low.march.start();
                 }
@@ -217,7 +236,7 @@ impl Renderer {
             self.post.start(true);
         }
         if let Some(w) = self.world.water.get_mut() {
-            w.start(scene_water, self.frame_features);
+            w.start(scene_water, self.frame_features, effects.prepass);
         }
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);

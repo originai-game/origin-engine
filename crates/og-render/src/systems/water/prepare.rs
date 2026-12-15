@@ -25,7 +25,7 @@ use super::draw::WaterDraw;
 use super::extent::surface_height;
 use super::fall::{Falls, FallsFrame};
 use super::foam::FoamSystem;
-use super::pipelines::WaterPipelines;
+use super::pipelines::{Geometry, WaterPipelines};
 use super::quality::WaterQuality;
 use super::river::RiverMesh;
 use super::uniform::{BodyLook, WaterGpu};
@@ -151,13 +151,19 @@ impl WaterRenderer {
 
     /// Starts compiling the pipelines `bodies` draw with on worker threads
     /// (deferred.rs). `features`: the frame's (pipeline_features.rs).
-    pub(crate) fn start(&self, bodies: &[WaterBody], features: Features) {
+    pub(crate) fn start(&self, bodies: &[WaterBody], features: Features, prepass: bool) {
         use crate::deferred::Start;
+        let start = |geometry| {
+            self.pipelines.lit(geometry).start(features);
+            if prepass {
+                self.pipelines.prepass[geometry as usize].start();
+            }
+        };
         if bodies.iter().any(clip_drawn) {
-            self.pipelines.clip.start(features);
+            start(Geometry::Clip);
         }
         if bodies.iter().any(|b| !clip_drawn(b)) {
-            self.pipelines.mesh.start(features);
+            start(Geometry::Mesh);
         }
         if bodies
             .iter()
@@ -171,7 +177,6 @@ impl WaterRenderer {
         if !cfg!(target_arch = "wasm32") && bodies.iter().any(|b| b.underwater) {
             self.pipelines.waterline.start();
         }
-        self.pipelines.prepass.start();
     }
 
     /// Makes a pipeline no frame used yet (Renderer::warm).
@@ -180,7 +185,8 @@ impl WaterRenderer {
         crate::deferred::warm_one(&[
             p.clip.full(),
             p.mesh.full(),
-            &p.prepass,
+            &p.prepass[Geometry::Clip as usize],
+            &p.prepass[Geometry::Mesh as usize],
             &p.curtain,
             &p.mist,
             &p.waterline,
