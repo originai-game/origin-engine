@@ -186,8 +186,12 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
 
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
+  let wrap_lit = made.wrap > 0.0 && dot(made.n, l) + made.wrap > 0.0;
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = light_visibility(SUN_LIGHT, p, n_shadow, ShadowReceiver(true, clip)); }
+  if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || wrap_lit)) {
+    let sh_n = select(n_shadow, l, n_dot_l <= 0.0 && dot(n_shadow, l) <= 0.0);
+    shadow = light_visibility(SUN_LIGHT, p, sh_n, ShadowReceiver(true, select(vec2f(-1.0), clip, n_dot_l > 0.0)));
+  }
   // Past the cascades (and with none) the horizon map shades the ground:
   // the sun behind a ridge, soft over 1.5° (the sun's disc and the bake's
   // reads) widened to half the spread of the four texels the point lies
@@ -260,13 +264,15 @@ struct TerrainPrepass {
 // `layers` its estimated roughness and neutral height. Reflections
 // include the weather's gloss but not individual texture hollows.
 fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>, cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> TerrainPrepass {
-  let cur = cur_clip.xy / cur_clip.w;
-  let prev = prev_clip.xy / max(prev_clip.w, 1e-6);
+  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
+  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
+  let valid_vel = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
+  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
   let wet = wet_decal_gloss(frag, p, n, n_geo, clamp(layers.x, 0.04, 1.0));
   let g = weather_gloss(wet.w, 0.0, wet.xyz, n_geo, p, terrain_cavity(layers.y), 1.0, WEATHER_GROUND);
   var o: TerrainPrepass;
-  o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
-  o.motion_depth = prev_clip.z / max(prev_clip.w, 1e-6);
+  o.gbuffer = vec4<f32>(oct_encode(g.n), velocity);
+  o.motion_depth = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid_vel);
   let reflectivity = reflectivity_bits(g.s.roughness, g.s.metallic);
   o.depth = vec4<f32>(dot(p - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
   // The style's outline round the ground as one clump (id 0, the grass's):

@@ -499,7 +499,7 @@ fn toon_ramp(x: f32) -> f32 {
 fn toon_light(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32) -> vec3<f32> {
   let n_dot_l = max(dot(n, l), 0.0);
   let band = toon_ramp(n_dot_l * shadow);
-  let h = normalize(v + l);
+  let h = safe_normalize(v + l, n);
   let shine = exp2(10.0 * (1.0 - s.roughness) + 1.0);
   let lobe = pow(max(dot(n, h), 0.0), shine) * shadow * select(0.0, 1.0, n_dot_l > 0.0);
   let spec = toon_step(lobe, 0.5);

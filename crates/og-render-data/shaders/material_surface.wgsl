@@ -106,5 +106,5 @@ fn styled_wrap(made: StyledSurface, l: vec3<f32>, shadow: f32) -> vec3<f32> {
   let wrapped = max(raw + made.wrap, 0.0) / ((1.0 + made.wrap) * (1.0 + made.wrap));
   let extra = wrapped - max(raw, 0.0);
   let gain = max(extra, 0.0) * made.tint + vec3<f32>(min(extra, 0.0));
-  return made.s.albedo / PI * (1.0 - made.s.metallic) * gain * frame.light_color.rgb * select(1.0, shadow, raw > 0.0);
+  return made.s.albedo / PI * (1.0 - made.s.metallic) * gain * frame.light_color.rgb * shadow;
 }

@@ -66,11 +66,11 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   }
 //#endif
   let face = material_face(hook_front);
-  let n_vertex = normalize(in.normal);
-  let geo_n = normalize(n_vertex * face);
+  let n_vertex = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
+  let geo_n = safe_normalize(n_vertex * face, vec3<f32>(0.0, 1.0, 0.0));
   var n = geo_n;
   if ((mode & 1u) != 0u) {
-    n = -normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos))) * hook_front * face;
+    n = -safe_normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos)), -n_vertex * hook_front) * hook_front * face;
   } else if (material.flags.x > 0.5) {
     let normal_uv = material_uv(UV_NORMAL, uv);
     var normal_sample: vec4<f32>;
@@ -95,7 +95,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     if (dot(t, t) > 1e-12) {
       t = normalize(t);
       let b = cross(n_vertex, t) * select(1.0, -1.0, in.tangent.w < 0.0);
-      n = normalize(mat3x3<f32>(t, b, n_vertex) * map) * face;
+      n = safe_normalize(mat3x3<f32>(t, b, n_vertex) * map, n_vertex) * face;
     }
   }
   n = surface_normal(hook, params, n);

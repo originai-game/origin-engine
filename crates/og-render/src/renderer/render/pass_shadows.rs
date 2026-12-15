@@ -557,10 +557,9 @@ impl Pass for CascadePass {
             .map(|(c, plan)| {
                 // A layer drawn to be kept holds everything in its box; a
                 // frame's own casters are culled to what the camera sees.
-                let kept = plan.draw_static && !plan.single() && casters.shadow_split.any_static;
+                let kept = plan.draw_static && !plan.single();
                 let f = if kept { &c.frustum } else { &c.seen };
-                let (lists, view) =
-                    casters.layer_lists(r, cull, f, c.view_proj, r.info.shadow_map_size, plan);
+                let (lists, view) = casters.layer_lists(r, cull, f, c.view_proj, shadow_size, plan);
                 views.push(view);
                 lists
             })

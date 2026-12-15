@@ -34,9 +34,11 @@ fn camera_motion(q: vec2<i32>) -> vec2<f32> {
   let uv = (vec2<f32>(q) + 0.5) / vec2<f32>(render_size());
   let d = textureLoad(depth_tex, q, 0).r;
   let w = fsr.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+  if (abs(w.w) <= 1e-6) { return vec2<f32>(0.0); }
   let world = w.xyz / w.w;
   let cur_clip = fsr.cur_view_proj * vec4<f32>(world, 1.0);
   let prev_clip = fsr.prev_view_proj * vec4<f32>(world, 1.0);
+  if (cur_clip.w <= 1e-4 || prev_clip.w <= 1e-4) { return vec2<f32>(0.0); }
   return (cur_clip.xy / cur_clip.w - prev_clip.xy / prev_clip.w) * vec2<f32>(0.5, -0.5);
 }
 

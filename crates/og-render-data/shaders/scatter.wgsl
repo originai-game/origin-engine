@@ -21,7 +21,7 @@ fn scatter_wind(slot: u32) -> FoliageWind {
 }
 
 struct ScatterOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,
@@ -97,7 +97,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   let sway = scatter_bend(rest, v.normal, f, model, scatter_wind(0u), false, i.look.xy, rooted, FoliageRoot(roots.branch, roots.trunk), seeds);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   let normal = sway.normal;
-  o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
+  o.normal = world_normal(model, normal);
   // Its autumn colour, which the fragment puts in place of its own, and
   // the light its crown hides (meshlet.wgsl vs_meshlet).
   if (foliage) {
@@ -135,7 +135,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   let prev_sway = scatter_bend(rest, v.normal, f, prev_model, scatter_wind(1u), true, vec2u(0u), rooted, FoliageRoot(roots.prev_branch, roots.prev_trunk), seeds);
   o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
-  h.normal = normalize((prev_model * vec4f(prev_sway.normal, 0.0)).xyz);
+  h.normal = world_normal(prev_model, prev_sway.normal);
   h.time = frame.time.w;
   h.wind = frame.foliage_wind[1][0];
   let previous = h.world + vertex_offset(h, previous_shader_params());
@@ -288,13 +288,15 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return s.albedo; }
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
+  let wrap_lit = styled && made.wrap > 0.0 && dot(made.n, l) + made.wrap > 0.0;
   var shadow = 1.0;
   // The 2x2 PCF, as main drew every scattered copy: copies are mostly
   // blades and cards, thinner than a texel, and neither closed (they would
   // stop shadowing themselves) nor smooth enough for the tent, which
   // averaged their own shadows away (probe-outdoor's meadow went flat).
-  if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0)) {
-    shadow = light_visibility(SUN_LIGHT, in.world, leaf_shadow_normal(s, n_geo, l), ShadowReceiver(true, in.clip.xy));
+  if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0 || wrap_lit)) {
+    let sh_n = select(leaf_shadow_normal(s, n_geo, l), l, n_dot_l <= 0.0 && s.translucency <= 0.0 && dot(n_geo, l) <= 0.0);
+    shadow = light_visibility(SUN_LIGHT, in.world, sh_n, ShadowReceiver(true, select(vec2f(-1.0), in.clip.xy, n_dot_l > 0.0)));
   }
   // Inside its crown, what the crown's leaves let through (crown_sun).
   let map_shadow = shadow;
@@ -348,20 +350,22 @@ struct ScatterPrepass {
 fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrepass {
   let h = scatter_hook(in, front);
   let params = shader_params();
-  let flat_n = normalize(cross(dpdxFine(in.world), dpdyFine(in.world)));
+  let flat_n = safe_normalize(cross(dpdxFine(in.world), dpdyFine(in.world)), vec3<f32>(0.0, 1.0, 0.0));
   if ((material.emissive.w >= 0.0 && scatter_alpha(h, in.season, texture_lod_bias()).a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
-  var n = normalize(in.normal);
+  var n = safe_normalize(in.normal, flat_n);
   let face = select(-1.0, 1.0, front);
   if ((u32(material.flags.w) & 1u) != 0u) { n = -flat_n * face; }
   let geo_n = n * material_face(face);
   n = surface_normal(h, params, geo_n);
-  let cur = in.cur_clip.xy / in.cur_clip.w;
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);
+  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
+  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
+  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
+  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
   var o: ScatterPrepass;
-  o.gbuffer = vec4<f32>(oct_encode(n), (cur - prev) * vec2<f32>(0.5, -0.5));
-  o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
+  o.gbuffer = vec4<f32>(oct_encode(n), velocity);
+  o.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
   // The reflectivity screen-space reflections read, as the lit pass shades
   // the copy (none unlit).
   var reflectivity = 0.0;
@@ -374,7 +378,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
     let g = weather_gloss(wet.w, mr.x, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
     let roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
     reflectivity = reflectivity_bits(roughness, g.s.metallic);
-    o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
+    o.gbuffer = vec4<f32>(oct_encode(g.n), velocity);
   }
   o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity), 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round

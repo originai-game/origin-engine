@@ -320,14 +320,14 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let n_dot_v = saturate(dot(n, v));
   let fresnel = clamp((0.02 + 0.98 * pow(1.0 - n_dot_v, 5.0)) * fluid.up.w, 0.0, 1.0) * coverage;
   out = out * (1.0 - fresnel) + lit.specular * fluid.up.w * coverage;
-  let h = normalize(l + v);
+  let h = safe_normalize(l + v, n);
   out += frame.light_color.rgb * pow(max(dot(n, h), 0.0), 200.0) * 2.0 * fresnel * fluid.up.w * shadow;
 
   let c = frame.view_proj * vec4<f32>(p, 1.0);
   var o: CompositeOut;
   let behind_here = textureSampleLevel(scene_color, fluid_sampler, in.pos.xy * fluid.screen.zw, 0.0).rgb;
   o.color = vec4<f32>(mix(behind_here, apply_fog(out, p), edge), 1.0);
-  o.depth = clamp(c.z / c.w, 0.0, 1.0);
+  o.depth = clamp(c.z / max(abs(c.w), 1e-6), 0.0, 1.0);
   if (frame.light_color.w > 0.5) { o.color = debug_unsupported(in.pos.xy); }
   return o;
 }

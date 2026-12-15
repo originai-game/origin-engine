@@ -132,7 +132,7 @@ fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec
     ls = sphere_direction(to_light, n, v, radius);
     energy = sphere_energy(s.roughness, radius, length(to_light));
   }
-  let h = normalize(v + ls);
+  let h = safe_normalize(v + ls, n);
   let n_dot_l = max(dot(n, l), 0.0);
   let n_dot_ls = max(dot(n, ls), 0.0);
   let n_dot_v = max(dot(n, v), 1e-4);
@@ -161,7 +161,7 @@ fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec
     lc = sphere_direction(to_light, nc, v, radius);
     coat_energy = sphere_energy(s.coat_roughness, radius, length(to_light));
   }
-  let hc = normalize(v + lc);
+  let hc = safe_normalize(v + lc, nc);
   let hc_dot_v = max(dot(hc, v), 0.0);
   let c_dot_v = max(dot(nc, v), 1e-4);
   let c_dot_l = max(dot(nc, lc), 0.0);

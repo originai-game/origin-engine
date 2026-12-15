@@ -612,12 +612,12 @@ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
       let rel_d = exp2(min(abs(g.z - d_log), 12.0)) - 1.0;
       bilateral = exp(16.0 * log(facing) - rel_d * 32.0);
     }
-    let l = normalize(hit.xyz - p);
+    let l = safe_normalize(hit.xyz - p, vec3<f32>(0.0));
     let n_dot_l = dot(n, l);
     if (n_dot_l <= 0.0) { continue; }
-    let h = normalize(v + l);
+    let h = safe_normalize(v + l, n);
     let brdf = ssr_d(max(dot(n, h), 0.0), a2) * v_ggx(n_dot_v, n_dot_l, alpha) * n_dot_l;
-    let w = brdf / hit.w * bilateral;
+    let w = brdf / max(hit.w, 1e-6) * bilateral;
     let r = textureLoad(ray_radiance, rt, 0);
     // Gentle high-tail luma weighting suppresses extreme fireflies without
     // systematically darkening normal HDR specular reflections.
@@ -634,7 +634,7 @@ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
   // Fade to the probes as the surface nears the roughest traced.
   out *= 1.0 - smoothstep(ssr.trace.w * 0.75, ssr.trace.w, roughness);
-  textureStore(resolved_out, px, out);
+  textureStore(resolved_out, px, finite_half(max(out, vec4<f32>(0.0))));
 }
 
 // ---- 4. The spatial prefilter.
@@ -804,15 +804,17 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var history_uv = surface_uv;
     let hit = textureLoad(ray_hit, px, 0);
     if (roughness < 0.25 && hit.w > 0.0) {
-      let through = p + normalize(p) * length(hit.xyz - p);
+      let through = p + safe_normalize(p, vec3<f32>(0.0, 0.0, -1.0)) * length(hit.xyz - p);
       let c = ssr.prev_view_proj * (ssr.inv_view * vec4<f32>(through, 1.0));
-      let hit_uv = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5) + uv_c - uv;
-      let hit_meta = ssr_meta(hit_uv);
-      let surface_meta = ssr_meta(surface_uv);
-      let hit_similar = dot(oct_decode(hit_meta.zw), world_n);
-      if (ssr_on_screen(hit_uv) && hit_similar > 0.999
-          && hit_similar + 1e-3 > dot(oct_decode(surface_meta.zw), world_n)) {
-        history_uv = hit_uv;
+      if (c.w > 1e-4) {
+        let hit_uv = vec2<f32>(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5) + uv_c - uv;
+        let hit_meta = ssr_meta(hit_uv);
+        let surface_meta = ssr_meta(surface_uv);
+        let hit_similar = dot(oct_decode(hit_meta.zw), world_n);
+        if (ssr_on_screen(hit_uv) && hit_similar > 0.999
+            && hit_similar + 1e-3 > dot(oct_decode(surface_meta.zw), world_n)) {
+          history_uv = hit_uv;
+        }
       }
     }
     if (ssr_on_screen(history_uv)) {
@@ -839,7 +841,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // tail does not collapse it.
         // (A variance: by the square of what its light is scaled by.)
         let old_spread = ssr_exposed_now(ssr_exposed_now(textureLoad(history_spread, history_px, 0)));
-        spread = mix(old_spread, variance, 1.0 / min(samples, 4.0));
+        spread = max(mix(old_spread, variance, 1.0 / min(samples, 4.0)), vec4<f32>(0.0));
         let sigma = sqrt(spread);
         // Clip the history to the neighbourhood: FidelityFX's 1.4
         // deviations, wider for rough surfaces whose single frame is
@@ -872,11 +874,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     }
   }
-  out = max(out, vec4<f32>(0.0));
+  out = finite_half(max(out, vec4<f32>(0.0)));
   textureStore(history_out, px, out);
   textureStore(meta_out, px, vec4<f32>(samples, d, gb.xy));
-  textureStore(fast_out, px, fast);
-  textureStore(spread_out, px, spread);
+  textureStore(fast_out, px, finite_half(max(fast, vec4<f32>(0.0))));
+  textureStore(spread_out, px, finite_half(max(spread, vec4<f32>(0.0))));
 }
 
 // ---- 6. The upsample (half resolution).

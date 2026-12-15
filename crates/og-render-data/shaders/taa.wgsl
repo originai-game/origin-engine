@@ -471,9 +471,11 @@ fn camera_reprojection(q: vec2<i32>, size: vec2<i32>, d: f32) -> vec3<f32> {
   if (taa.still.x > 0.5) { return vec3<f32>(0.0, 0.0, d); }
   let uv = (vec2<f32>(q) + 0.5) / vec2<f32>(size);
   let w = taa.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+  if (abs(w.w) <= 1e-6) { return vec3<f32>(0.0, 0.0, d); }
   let world = w.xyz / w.w;
   let cur_clip = taa.cur_view_proj * vec4<f32>(world, 1.0);
   let prev_clip = taa.prev_view_proj * vec4<f32>(world, 1.0);
+  if (cur_clip.w <= 1e-4 || prev_clip.w <= 1e-4) { return vec3<f32>(0.0, 0.0, d); }
   let motion = (cur_clip.xy / cur_clip.w - prev_clip.xy / prev_clip.w) * vec2<f32>(0.5, -0.5);
   return vec3<f32>(motion, prev_clip.z / prev_clip.w);
 }

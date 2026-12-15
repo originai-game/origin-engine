@@ -146,13 +146,33 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
   // The pixel's distance from the eye along its view ray.
   let p_len = length(p);
   let probes = probe_data.v[GI_HEADER_AT].x > 0.5;
-  // With the probes, the gather reaches one spacing of their first entry
-  // (a region, or the finest cascade): the near field, which the probes
-  // cannot resolve. Farther,
-  // the probes see what the screen would, and L1 harmonics are too smooth
-  // to say how much of their light came from the directions a far surface
-  // fills, so the two would count it twice.
-  let reach = select(fxp.gi0.x, min(fxp.gi0.x, probe_data.v[GI_HEADER_AT + 2u].w), probes);
+  let to_world = transpose(mat3x3<f32>(fxp.view[0].xyz, fxp.view[1].xyz, fxp.view[2].xyz));
+  let wn = to_world * n;
+  let wp = to_world * (p - fxp.view[3].xyz);
+  // Towards the eye, or under an orthographic camera its axis (as the
+  // lit pass's gi_sample_at).
+  let eye = -(to_world * fxp.view[3].xyz);
+  let towards_eye = select(
+    safe_normalize(eye - wp, to_world * vec3<f32>(0.0, 0.0, 1.0)),
+    to_world * vec3<f32>(0.0, 0.0, 1.0),
+    ortho_cam,
+  );
+  // With the probes, clamp gather reach to the spacing of the first entry
+  // containing this pixel (a region, or the finest cascade covering it): the
+  // near field, which the probes cannot resolve. Outside all entries, keep
+  // fxp.gi0.x so one small region cannot collapse reach globally.
+  var reach = fxp.gi0.x;
+  if (probes) {
+    let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+    let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
+    for (var c = 0u; c < entries; c++) {
+      let e = gi_entry(c, c < regions, wp, wn, towards_eye);
+      if (e.edge > 0.0) {
+        reach = min(fxp.gi0.x, e.r0.w);
+        break;
+      }
+    }
+  }
   let thickness = fxp.gi0.y;
   let steps = max(u32(fxp.gi0.w), 1u);
   let taps = steps + 1u;
@@ -385,22 +405,15 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
     // carries the difference: exact for L1 light, where an even share
     // (`ao` alone) takes too little from a bright wall beside a dark sky
     // and counts its light twice.
-    let to_world = transpose(mat3x3<f32>(fxp.view[0].xyz, fxp.view[1].xyz, fxp.view[2].xyz));
-    let wn = to_world * n;
-    let wp = to_world * (p - fxp.view[3].xyz);
-    // Towards the eye, or under an orthographic camera its axis (as the
-    // lit pass's gi_sample_at).
-    let eye = -(to_world * fxp.view[3].xyz);
-    let towards_eye = select(normalize(eye - wp), to_world * vec3<f32>(0.0, 0.0, 1.0), ortho_cam);
     let g = gi_gather(wp, wn, towards_eye, true, -1.0);
     if (g.w > 0.0) {
       let s = to_world * towards;
       let all = gi_eval(g, wn);
       let hit = vec3<f32>(g.r.w, g.g.w, g.b.w) * hits + 1.5 * vec3<f32>(dot(g.r.xyz, s), dot(g.g.xyz, s), dot(g.b.xyz, s));
-      light += g.w * (max(all - hit, vec3<f32>(0.0)) - ao * all);
+      light += g.w * (max(all - hit, vec3<f32>(0.0)) - ao * all) * fxp.exposure.x;
     }
   }
-  return vec4<f32>(ao, max(light, vec3<f32>(0.0)));
+  return vec4<f32>(ao, finite_half(vec4<f32>(max(light, vec3<f32>(0.0)), 0.0)).rgb);
 }
 
 // GTAO with its bent normals (fs_gtao_bent): a symmetric 3x3 bilateral

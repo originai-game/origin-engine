@@ -61,7 +61,7 @@ pub(crate) struct VisBuffer {
     screen: wgpu::Buffer,
     pub(crate) resolve_layout: wgpu::BindGroupLayout,
     raster_cache: Option<(Vec<wgpu::Buffer>, u64, u64, wgpu::BindGroup)>,
-    resolve_cache: Option<(Vec<wgpu::Buffer>, wgpu::BindGroup)>,
+    resolve_cache: Option<(Vec<wgpu::Buffer>, u64, u64, wgpu::BindGroup)>,
     /// The resolve's lit pipelines by `effects`, and its prepass one.
     pub(crate) lit: HashMap<bool, Variants<Deferred<wgpu::RenderPipeline>>>,
     pub(crate) prepass: Option<Deferred<wgpu::RenderPipeline>>,
@@ -235,7 +235,7 @@ impl VisBuffer {
     }
 
     pub fn resolve_group(&self) -> Option<&wgpu::BindGroup> {
-        self.resolve_cache.as_ref().map(|(_, g)| g)
+        self.resolve_cache.as_ref().map(|(_, _, _, g)| g)
     }
 
     pub fn usable(&mut self) -> bool {
@@ -476,7 +476,11 @@ impl VisBuffer {
             self.tile_list.clone(),
             self.row_indices.clone(),
         ];
-        if self.resolve_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+        if self
+            .resolve_cache
+            .as_ref()
+            .is_none_or(|(k, w, tl, _)| *k != key || *w != words || *tl != tile_list_bytes)
+        {
             let resolve = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("meshlet resolve"),
                 layout: &self.resolve_layout,
@@ -519,7 +523,7 @@ impl VisBuffer {
                     },
                 ],
             });
-            self.resolve_cache = Some((key, resolve));
+            self.resolve_cache = Some((key, words, tile_list_bytes, resolve));
         }
     }
 

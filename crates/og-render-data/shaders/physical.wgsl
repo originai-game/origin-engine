@@ -162,7 +162,7 @@ fn sheen_scale(k: Lobes, n_dot_l: f32) -> f32 {
 fn d_ggx_aniso(alpha_t: f32, alpha_b: f32, n_dot_h: f32, t_dot_h: f32, b_dot_h: f32) -> f32 {
   let a2 = alpha_t * alpha_b;
   let w = vec3<f32>(alpha_b * t_dot_h, alpha_t * b_dot_h, a2 * n_dot_h);
-  let w2 = a2 / dot(w, w);
+  let w2 = a2 / max(dot(w, w), 1e-8);
   return a2 * w2 * w2 / PI;
 }
 
@@ -181,7 +181,7 @@ fn v_ggx_aniso(alpha_t: f32, alpha_b: f32, tv: f32, bv: f32, tl: f32, bl: f32, n
 // Fresnel of a film of index `film_ior` and `thickness` nm under medium `outside_ior`
 // over a base of reflectance `base_f0`, seen at `cos1`.
 fn ior_to_f0(t: f32, i: f32) -> f32 {
-  let r = (t - i) / (t + i);
+  let r = (t - i) / max(t + i, 1e-6);
   return r * r;
 }
 
@@ -209,7 +209,9 @@ fn eval_iridescence(outside_ior: f32, film_ior_in: f32, cos1: f32, thickness: f3
   if (cos2_sq < 0.0) { return vec3<f32>(1.0); }
   let cos2 = sqrt(cos2_sq);
   let r0 = ior_to_f0(film_ior, outside_ior);
-  let r12 = r0 + (1.0 - r0) * pow(1.0 - cos1, 5.0);
+  let u1 = clamp(1.0 - cos1, 0.0, 1.0);
+  let u1_2 = u1 * u1;
+  let r12 = r0 + (1.0 - r0) * (u1_2 * u1_2 * u1);
   let t121 = 1.0 - r12;
   let phi12 = select(0.0, PI, film_ior < outside_ior);
   let phi21 = PI - phi12;
@@ -217,7 +219,9 @@ fn eval_iridescence(outside_ior: f32, film_ior_in: f32, cos1: f32, thickness: f3
   let base_ior = (vec3<f32>(1.0) + sqrt_f0) / (vec3<f32>(1.0) - sqrt_f0);
   let r1 = (base_ior - film_ior) / (base_ior + film_ior);
   let r1_sq = r1 * r1;
-  let r23 = r1_sq + (vec3<f32>(1.0) - r1_sq) * pow(1.0 - cos2, 5.0);
+  let u2 = clamp(1.0 - cos2, 0.0, 1.0);
+  let u2_2 = u2 * u2;
+  let r23 = r1_sq + (vec3<f32>(1.0) - r1_sq) * (u2_2 * u2_2 * u2);
   let phi23 = select(vec3<f32>(0.0), vec3<f32>(PI), base_ior < vec3<f32>(film_ior));
   let opd = 2.0 * film_ior * thickness * cos2;
   let phi = vec3<f32>(phi21) + phi23;
@@ -250,7 +254,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     ls = sphere_direction(to_light, n, v, radius);
     energy = sphere_energy(s.roughness, radius, length(to_light));
   }
-  let h = normalize(v + ls);
+  let h = safe_normalize(v + ls, n);
   let n_dot_l = max(dot(n, l), 0.0);
   let n_dot_ls = max(dot(n, ls), 0.0);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
@@ -317,7 +321,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
       lc = sphere_direction(to_light, nc, v, radius);
       coat_energy = sphere_energy(s.coat_roughness, radius, length(to_light));
     }
-    let hc = normalize(v + lc);
+    let hc = safe_normalize(v + lc, nc);
     let hc_dot_v = max(dot(hc, v), 0.0);
     let c_dot_v = max(dot(nc, v), 1e-4);
     let c_dot_l = max(dot(nc, lc), 0.0);
@@ -423,17 +427,17 @@ fn fs_volume_exit(in: PhysicalOut) -> @location(0) vec4<u32> {
   let at = material_uv(UV_MAP, uv);
   let base = surface_color(hook, shader_params(), look_tint(material.base_color * base_texel(at, dpdxFine(at), dpdyFine(at)) * in.color, in.look));
   if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || (EFFECTS && dissolve_at(uv, in.local_pos).w > 0.5) || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w)) { discard; }
-  var n = normalize(in.normal);
+  var n = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
   // Backface pass (`front = -1.0`): cross(dx, dy) points inward for back faces,
   // so negate with `hook.front` (leaving +cross(dx, dy) pointing outward).
-  if ((u32(material.flags.w) & 1u) != 0u) { n = normalize(cross(dpdxFine(in.world_pos), dpdyFine(in.world_pos))); }
+  if ((u32(material.flags.w) & 1u) != 0u) { n = safe_normalize(cross(dpdxFine(in.world_pos), dpdyFine(in.world_pos)), n); }
   let depth = dot(in.world_pos - frame.view_pos.xyz, frame.view_forward.xyz);
   return vec4<u32>(pack2x16snorm(oct_encode(n)), bitcast<u32>(depth), in.volume_id, 0u);
 }
 
 fn transmission_uv(p: vec3<f32>) -> vec3<f32> {
   let c = frame.view_proj * vec4<f32>(p, 1.0);
-  return vec3<f32>(c.xy / c.w * vec2<f32>(0.5, -0.5) + 0.5, c.w);
+  return vec3<f32>(c.xy / max(abs(c.w), 1e-6) * vec2<f32>(0.5, -0.5) + 0.5, c.w);
 }
 
 fn transmission_on_screen(p: vec3<f32>) -> bool {
@@ -705,24 +709,29 @@ override DISCARD: bool = true;
 fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // The surface's curvature (1 / m): how fast its normal turns across it
   // (Penner and Borshukov's), from the vertex normal, which no map bends.
-  let curvature = length(fwidth(normalize(in.normal))) / max(length(fwidth(in.world_pos)), 1e-6);
+  let safe_in_n = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
+  let curvature = length(fwidth(safe_in_n)) / max(length(fwidth(in.world_pos)), 1e-6);
   let uv = stylised_uv(in.uv, in.affine);
   let mode = u32(material.flags.w);
   let dpx = dpdxFine(in.world_pos);
   let dpy = dpdyFine(in.world_pos);
-  var n = normalize(in.normal);
+  var n = safe_in_n;
   if ((mode & 1u) != 0u) {
-    n = -normalize(cross(dpx, dpy)) * hook_front;
+    n = -safe_normalize(cross(dpx, dpy), -safe_in_n * hook_front) * hook_front;
   }
   let v = toward_eye(in.world_pos);
   let n_vertex = n;
   let face = material_face(hook_front);
-  let geo_n = normalize(n_vertex * face);
+  let geo_n = safe_normalize(n_vertex * face, vec3<f32>(0.0, 1.0, 0.0));
   n = n * face;
   // The vertex tangent frame (pbr_fs.wgsl's), for the normal maps, the stretch and the iris.
   var t = in.tangent.xyz - n_vertex * dot(n_vertex, in.tangent.xyz);
   let framed = dot(t, t) > 1e-12;
-  t = select(normalize(cross(select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n_vertex.y) > 0.9), n_vertex)), normalize(t), framed);
+  if (framed) {
+    t = normalize(t);
+  } else {
+    t = safe_normalize(cross(select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n_vertex.y) > 0.9), n_vertex), vec3<f32>(1.0, 0.0, 0.0));
+  }
   let bt = cross(n_vertex, t) * select(1.0, -1.0, in.tangent.w < 0.0);
   let tbn = mat3x3<f32>(t, bt, n_vertex);
   // An eye: the base colour inside the iris lies under the cornea (eye.wgsl).
@@ -867,19 +876,20 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       // The map's direction in the tangent frame, turned by the rotation.
       let m = aniso_maps.rgb;
       let d = m.rg * 2.0 - 1.0;
-      let dn = select(vec2<f32>(1.0, 0.0), normalize(d), dot(d, d) > 1e-8);
+      let d2 = dot(d, d);
+      let dn = select(vec2<f32>(1.0, 0.0), d * inverseSqrt(max(d2, 1e-8)), d2 > 1e-8);
       dir = vec2<f32>(dir.x * dn.x - dir.y * dn.y, dir.y * dn.x + dir.x * dn.y);
       strength *= m.b;
     }
     k.anisotropy = clamp(strength, 0.0, 1.0);
-    let ta = normalize(t * dir.x + bt * dir.y);
-    k.aniso_t = normalize(ta - n * dot(n, ta));
-    k.aniso_b = cross(n, k.aniso_t);
+    let ta = safe_normalize(t * dir.x + bt * dir.y, t);
+    k.aniso_t = safe_normalize(ta - n * dot(n, ta), t);
+    k.aniso_b = safe_normalize(cross(n, k.aniso_t), bt);
     k.alpha_t = mix(s.roughness * s.roughness, 1.0, k.anisotropy * k.anisotropy);
     // The strands run across the stretch, from root to tip the way v
     // does: their roots up the image, where the bitangent points.
     let root = bt * dir.x - t * dir.y;
-    k.strand = normalize(root - n * dot(n, root));
+    k.strand = safe_normalize(root - n * dot(n, root), k.aniso_b);
   }
 
   // Light that spreads under the surface (subsurface.wgsl).
@@ -938,9 +948,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // reflects along its bent normal (as three.js).
   var bent = n;
   if (physical.anisotropy.x > 0.0) {
-    let across = normalize(cross(cross(k.aniso_b, v), k.aniso_b));
+    let across = safe_normalize(cross(cross(k.aniso_b, v), k.aniso_b), n);
     let w = 1.0 - k.anisotropy * (1.0 - s.roughness);
-    bent = normalize(mix(across, n, w * w * w * w));
+    bent = safe_normalize(mix(across, n, w * w * w * w), n);
   }
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
   let around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));

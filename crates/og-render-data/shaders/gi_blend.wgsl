@@ -217,11 +217,13 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       let dir = gi_ray_dir(base + t, rays, gp.rotation);
       cache[t] = loaded;
       cache_dir[t] = dir;
-      if (loaded.w < 0.0) {
-        local_backs += 1u;
-        if (-loaded.w < local_nearest.w) { local_nearest = vec4<f32>(dir, -loaded.w); }
-      } else if (loaded.w < keep) {
-        local_push -= dir * (keep - loaded.w);
+      if (base + t < GI_FIXED_RAYS) {
+        if (loaded.w < 0.0) {
+          local_backs += 1u;
+          if (-loaded.w < local_nearest.w) { local_nearest = vec4<f32>(dir, -loaded.w); }
+        } else if (loaded.w < keep) {
+          local_push -= dir * (keep - loaded.w);
+        }
       }
     }
     workgroupBarrier();
@@ -343,7 +345,8 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       let nb = reloc_nearest[i];
       if (nb.w < nearest_back.w) { nearest_back = nb; }
     }
-    let inside = f32(backs) > INSIDE * f32(rays);
+    let reloc_rays = min(rays, GI_FIXED_RAYS);
+    let inside = f32(backs) > INSIDE * f32(reloc_rays);
     var offset = select(state.xyz * spacing, vec3<f32>(0.0), fresh);
     // Out of a surface's way it drifts back to its rest (the push is the
     // offset its rays ask for from where it is, so it settles where they

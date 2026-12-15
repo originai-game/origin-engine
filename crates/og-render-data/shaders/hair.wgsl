@@ -36,7 +36,8 @@ struct Hair {
 };
 
 fn hair_gauss(width: f32, x: f32) -> f32 {
-  return exp(-0.5 * x * x / (width * width)) / (2.5066283 * width);
+  let w = max(width, 1e-4);
+  return exp(-0.5 * x * x / (w * w)) / (2.5066283 * w);
 }
 
 // Keratin's Fresnel (index 1.55).
@@ -55,7 +56,7 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
   let sin_v = clamp(dot(root, v), -1.0, 1.0);
   // Half the angle between the two along the strand, and the angle
   // between them around it.
-  let cos_d = cos(0.5 * abs(asin(sin_v) - asin(sin_l)));
+  let cos_d = max(cos(0.5 * abs(asin(sin_v) - asin(sin_l))), 1e-4);
   let lp = l - sin_l * root;
   let vp = v - sin_v * root;
   let cos_phi = dot(lp, vp) * inverseSqrt(dot(lp, lp) * dot(vp, vp) + 1e-4);
@@ -73,27 +74,28 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
 
   // TT: through the strand, forwards, tinted by the way through it: once
   // for every strand on the light's path.
+  let safe_color = max(color, vec3<f32>(1e-5));
   let inner = 1.0 / (1.19 / cos_d + 0.36 * cos_d);
   let h = cos_half_phi * (1.0 + inner * (0.6 - 0.8 * cos_phi));
   let f_tt = hair_fresnel(cos_d * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
-  let tint_tt = pow(color, vec3<f32>(0.5 * sqrt(max(1.0 - h * h * inner * inner, 0.0)) / cos_d));
+  let tint_tt = pow(safe_color, vec3<f32>(0.5 * sqrt(max(1.0 - h * h * inner * inner, 0.0)) / cos_d));
   o.through = hair_gauss(width * 0.5, along - HAIR_TILT)
     * exp(-3.65 * cos_phi - 3.98)
-    * pow((1.0 - f_tt) * (1.0 - f_tt) * tint_tt, vec3<f32>(max(path * HAIR_PER_METRE, 1.0)));
+    * pow(max((1.0 - f_tt) * (1.0 - f_tt) * tint_tt, vec3<f32>(1e-5)), vec3<f32>(max(path * HAIR_PER_METRE, 1.0)));
 
   // TRT: in, off the far wall and out, leaning towards the tip.
   let f_trt = hair_fresnel(cos_d * 0.5);
   let trt = hair_gauss(width * 2.0, along - 4.0 * HAIR_TILT)
     * exp(17.0 * cos_phi - 16.78)
     * (1.0 - f_trt) * (1.0 - f_trt) * f_trt
-    * pow(color, vec3<f32>(0.8 / cos_d));
+    * pow(safe_color, vec3<f32>(0.8 / cos_d));
   o.front = vec3<f32>(r) + trt;
 
   // The light the strands pass between them: a diffuse light wrapped
   // round the strand as the eye sees it, a third of it Kajiya and Kay's
   // (1989), scaled so a strand gives back what a matte surface of its
   // colour would under an even light.
-  let facing = normalize(vp + root * 1e-4);
+  let facing = safe_normalize(vp + root * 1e-4, root);
   let wrapped = clamp((dot(facing, l) + 1.0) * 0.25, 0.0, 1.0);
   o.scatter = color / PI * 0.752 * mix(wrapped, 1.0 - abs(sin_l), 0.33);
   return o;

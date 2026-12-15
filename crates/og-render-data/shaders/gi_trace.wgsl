@@ -117,13 +117,17 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
       let hit_l = tl <= best.t;
       let hit_r = tr <= best.t;
       if (hit_l && hit_r) {
+        let l_near = tl <= tr;
         if (sp + 2u <= GI_STACK) {
-          let l_near = tl <= tr;
           stack[sp] = select(link, link + 2u, l_near);
           stack_t[sp] = select(tl, tr, l_near);
           stack[sp + 1u] = select(link + 2u, link, l_near);
           stack_t[sp + 1u] = select(tr, tl, l_near);
           sp += 2u;
+        } else if (sp < GI_STACK) {
+          stack[sp] = select(link + 2u, link, l_near);
+          stack_t[sp] = select(tr, tl, l_near);
+          sp += 1u;
         }
       } else if (hit_l) {
         if (sp < GI_STACK) {
@@ -171,13 +175,17 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
           let hit_l = tl <= best.t;
           let hit_r = tr <= best.t;
           if (hit_l && hit_r) {
+            let l_near = tl <= tr;
             if (ip + 2u <= GI_STACK) {
-              let l_near = tl <= tr;
               stack[ip] = select(l2, l2 + 2u, l_near);
               stack_t[ip] = select(tl, tr, l_near);
               stack[ip + 1u] = select(l2 + 2u, l2, l_near);
               stack_t[ip + 1u] = select(tr, tl, l_near);
               ip += 2u;
+            } else if (ip < GI_STACK) {
+              stack[ip] = select(l2 + 2u, l2, l_near);
+              stack_t[ip] = select(tr, tl, l_near);
+              ip += 1u;
             }
           } else if (hit_l) {
             if (ip < GI_STACK) {

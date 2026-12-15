@@ -335,7 +335,8 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // The sun reaching the blade, the clouds' shadow always in it.
   var shadow = 1.0;
   var transmitted = 0.0;
-  if (n_dot_l > 0.0 || rim > 0.0) {
+  let wrap_lit = made.wrap > 0.0 && dot(n, l) + made.wrap > 0.0;
+  if (n_dot_l > 0.0 || rim > 0.0 || wrap_lit) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on.
     let canopy = meadow_sun(in.optical_depth, l.y, in.far);
@@ -426,13 +427,15 @@ fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPr
   if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
   if (cut) { discard; }
   let n = grass_normal(in.normal, front, in.shading.y, in.shading.z);
-  let cur = in.cur_clip.xy / in.cur_clip.w;
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);
+  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
+  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
+  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
+  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
   var o: GrassPrepass;
   let roughness = grass_roughness(in.shading.x, in.shading.y);
   let wet = wet_decal_gloss(in.clip.xy, in.world, n, vec3<f32>(0.0, 1.0, 0.0), roughness);
-  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), (cur - prev) * vec2<f32>(0.5, -0.5));
-  o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
+  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), velocity);
+  o.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
   // Like material.wgsl's prepass_material, mark foliage without changing
   // the low 24 bits. TAA reconstructs coverage across depth layers when
   // a jitter sample alternates between a moving blade and the ground.

@@ -362,11 +362,11 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   s.roughness = clamp(surface_roughness(hook, params, roughness_factor), 0.04, 1.0);
   s.albedo = base.rgb;
 
-  var n = normalize(in.normal);
+  var n = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
   if ((mode & 1u) != 0u) {
     // Framebuffer y runs down: undo its winding, then recover the mesh's
     // oriented normal before applying the material's side below.
-    n = -normalize(cross(dpx, dpy)) * hook_front;
+    n = -safe_normalize(cross(dpx, dpy), -n * hook_front) * hook_front;
   }
   // Perspective: towards the eye; orthographic: against the view direction.
   let v = toward_eye(in.world_pos);
@@ -551,11 +551,14 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   // The directional light; its shadow, as every light's, looked up along
   // the geometric normal.
   let l = normalize(frame.light_dir.xyz);
-  let n_dot_l = max(dot(n, l), 0.0);
+  let raw_ndl = dot(n, l);
+  let n_dot_l = max(raw_ndl, 0.0);
+  let wrap_lit = wrap > 0.0 && raw_ndl + wrap > 0.0;
   let receives = look_receives(in.look);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0) && receives) {
-    shadow = light_visibility(SUN_LIGHT, in.world_pos, leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
+  if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0 || wrap_lit) && receives) {
+    let sh_n = select(leaf_shadow_normal(s, geo_n, l), l, n_dot_l <= 0.0 && s.translucency <= 0.0 && dot(geo_n, l) <= 0.0);
+    shadow = light_visibility(SUN_LIGHT, in.world_pos, sh_n, ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
   }
   // Inside a tree's crown, what its leaves let through (crown_sun).
   let map_shadow = shadow;
@@ -577,12 +580,12 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     // Light wrapped past the terminator, as through a soft body or a
     // sheet (the surface's): energy-conserving wrap, (n.l + w) / (1 + w)²,
     // so the lit side gives up what the terminator gains; what is gained
-    // is tinted as it passes. Shadowed where the face is lit.
-    let raw = dot(n, l);
+    // is tinted as it passes, and respects cast shadows.
+    let raw = raw_ndl;
     let wrapped = max(raw + wrap, 0.0) / ((1.0 + wrap) * (1.0 + wrap));
     let extra = wrapped - max(raw, 0.0);
     let gain = max(extra, 0.0) * wrap_tint + vec3<f32>(min(extra, 0.0));
-    color += s.albedo / PI * (1.0 - s.metallic) * gain * sun_color * select(1.0, shadow, raw > 0.0);
+    color += s.albedo / PI * (1.0 - s.metallic) * gain * sun_color * shadow;
   }
   // Caustics where the surface lies under the frame's water (0 without).
   color += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos);

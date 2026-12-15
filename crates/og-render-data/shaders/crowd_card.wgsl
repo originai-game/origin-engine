@@ -39,9 +39,14 @@ fn vs_crowd_card(@builtin(vertex_index) vertex: u32, i: CardIn) -> CardOut {
   o.rows = card.rows;
   o.blend = vec3<f32>(card.col_w, card.row_w, card.extent);
   o.toward = card.toward;
-  o.m0 = normalize(i.m0);
-  o.m1 = normalize(i.m1);
-  o.m2 = normalize(i.m2);
+  let c0 = cross(i.m1, i.m2);
+  let c1 = cross(i.m2, i.m0);
+  let c2 = cross(i.m0, i.m1);
+  let det = dot(i.m0, c0);
+  let sign_det = select(1.0, -1.0, det < 0.0);
+  o.m0 = c0 * sign_det;
+  o.m1 = c1 * sign_det;
+  o.m2 = c2 * sign_det;
   o.centre = mul_point(model, vec4<f32>(scatter.impostor.xyz, 1.0)).xyz;
   o.look = i.look;
   let prev = instance_matrix(i.p0, i.p1, i.p2, i.p3);
@@ -92,8 +97,8 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   surface.albedo = albedo;
   surface.f0 = vec3<f32>(0.04);
   let v = toward_eye(world);
-  var n = normalize(m3 * s.normal);
-  if (dot(n, v) < 0.0) { n = normalize(n - v * dot(n, v) * 1.01); }
+  var n = safe_normalize(m3 * s.normal, vec3<f32>(0.0, 1.0, 0.0));
+  if (dot(n, v) < 0.0) { n = safe_normalize(n - v * dot(n, v) * 1.01, v); }
   // The decals over the card, then the rain, snow and dust on it, as on
   // the members drawn as meshes (decals.wgsl, weather_surface.wgsl); no
   // water stands on a card.
@@ -144,19 +149,21 @@ fn fs_crowd_card_prepass(in: CardOut) -> CardPrepass {
   let world = card_surface(in, s);
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let v = toward_eye(world);
-  var n = normalize(m3 * s.normal);
-  if (dot(n, v) < 0.0) { n = normalize(n - v * dot(n, v) * 1.01); }
+  var n = safe_normalize(m3 * s.normal, vec3<f32>(0.0, 1.0, 0.0));
+  if (dot(n, v) < 0.0) { n = safe_normalize(n - v * dot(n, v) * 1.01, v); }
   // Reproject the same atlas surface point through the previous member
   // transform. This follows root movement and turns, not limb deformation.
   let cur_clip = mul_point(scatter.view_proj, vec4<f32>(world, 1.0));
   let prev_clip = mul_point(scatter.prev_view_proj, vec4<f32>(in.previous + in.previous_axis * s.depth, 1.0));
-  let cur = cur_clip.xy / cur_clip.w;
-  let prev = prev_clip.xy / max(prev_clip.w, 1e-6);
+  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
+  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
+  let valid_vel = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
+  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
   var o: CardPrepass;
   let part = card_part(s.part);
   let wet = wet_decal_gloss(in.clip.xy, world, n, n, clamp(part.a, 0.04, 1.0));
-  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), (cur - prev) * vec2<f32>(0.5, -0.5));
-  o.motion_depth = prev_clip.z / max(prev_clip.w, 1e-6);
+  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), velocity);
+  o.motion_depth = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid_vel);
   o.depth = vec4<f32>(dot(world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity_bits(wet.w, 0.0), 0.0, 1.0);
   o.outline = vec4<f32>(0.0);
   o.frag_depth = card_depth(world);
