@@ -386,7 +386,26 @@ fn scatter_dump(
         rows.sort_by_key(|(id, _)| *id);
         rows.into_iter()
             .map(|(id, s)| {
-                let mut row = json!(s);
+                // Written here: the renderer carries no serializer on the web.
+                let list = |l: &og_render::ScatterList| {
+                    json!({
+                        "chunks": l.chunks,
+                        "copies": l.copies,
+                        "kept": l.kept,
+                        "levels": l.levels,
+                        "cards": l.cards,
+                        "indices": l.indices,
+                        "cardVertices": l.card_vertices,
+                        "triangles": l.triangles,
+                    })
+                };
+                let mut row = list(&s.camera);
+                row["offCamera"] = json!(s.off_camera.as_ref().map(list));
+                row["cascades"] = s
+                    .cascades
+                    .iter()
+                    .map(|c| json!(c.as_ref().map(list)))
+                    .collect();
                 row["entity"] = json!(id);
                 row["name"] = json!(world.name(Entity::from_bits(*id)));
                 row

@@ -521,18 +521,15 @@ struct CountOwner {
 
 /// GPU lists before pass-specific chunk rejection. Split cascades list
 /// their own meshes and cards; unsplit views use the off-camera list.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScatterDrawn {
-    #[serde(flatten)]
     pub camera: ScatterList,
     pub off_camera: Option<ScatterList>,
     pub cascades: [Option<ScatterList>; crate::frame::CASCADES],
 }
 
 /// Placement counts follow the first part; geometry includes all parts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScatterList {
     /// Its chunks the cull took (in reach; for a scatter drawn only by the
     /// camera, also in its view).
