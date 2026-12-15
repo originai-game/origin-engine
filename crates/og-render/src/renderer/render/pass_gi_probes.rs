@@ -147,12 +147,15 @@ impl Renderer {
                 g.restart();
             }
         }
-        self.lights.field.write_baked(&self.queue);
+        let baked_changed = self.lights.field.write_baked(&self.queue);
         match trace {
             Some((trace, regions)) => {
                 let g = self
                     .gi_probes
                     .get_or_insert_with(|| crate::gi_probes::GiProbes::new(&self.device));
+                if baked_changed {
+                    g.wake();
+                }
                 g.prepare(&self.device, &self.queue, scene, trace, regions, live_at);
             }
             None => {

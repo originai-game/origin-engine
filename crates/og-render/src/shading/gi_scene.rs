@@ -430,7 +430,7 @@ pub(crate) struct GiScene {
     pub root: usize,
     pub instances: usize,
     /// Last frame's placed instances, so static scenes skip CPU SAH TLAS rebuild and GPU upload.
-    last_placed: Vec<Placed>,
+    pub last_placed: Vec<Placed>,
     /// The mean base colour of each texture (by index and revision).
     texture_means: HashMap<(usize, u64), Vec3>,
 }

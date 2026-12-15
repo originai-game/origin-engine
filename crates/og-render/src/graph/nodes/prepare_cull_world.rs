@@ -183,9 +183,6 @@ impl Renderer {
             sun_contact,
             reflections: &prep.reflections,
         });
-        if let Some(g) = &mut self.gi_probes {
-            g.write_params(&self.queue, self.lights.clusters.kept.len());
-        }
         let perspective = !matches!(prep.camera.projection, Projection::Orthographic { .. });
         frames.volumetric = VolumetricPass::plan(
             self,

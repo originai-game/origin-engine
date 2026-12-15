@@ -225,7 +225,8 @@ fn resample(v: &ProbeVolume, grid: &Grid) -> Vec<[f32; 4]> {
     out
 }
 
-struct BakedRegion {
+#[derive(Clone)]
+pub(crate) struct BakedRegion {
     entry: Entry,
     volume: ProbeVolume,
     dirty: bool,
@@ -251,7 +252,7 @@ pub(crate) struct Field {
     /// Frame binding 4.
     pub moments: MomentAtlas,
     /// The baked regions this frame draws, each with its volume.
-    baked: Vec<BakedRegion>,
+    pub baked: Vec<BakedRegion>,
     written: Vec<[f32; 4]>,
 }
 
@@ -371,8 +372,10 @@ impl Field {
 
     /// Writes the baked regions' probes planned by [`Field::plan_baked`]
     /// when they changed or the buffer was made again.
-    pub fn write_baked(&mut self, queue: &wgpu::Queue) {
+    pub fn write_baked(&mut self, queue: &wgpu::Queue) -> bool {
+        let mut changed = false;
         for region in self.baked.iter_mut().filter(|r| r.dirty) {
+            changed = true;
             let e = region.entry;
             let probes = resample(&region.volume, &e.grid);
             region.dirty = false;
@@ -383,6 +386,13 @@ impl Field {
                 bytemuck::cast_slice(&probes),
             );
         }
+        changed
+    }
+
+    /// Match the CPU cache to the field buffer restored with the live probes.
+    pub fn restore(&mut self, baked: &[BakedRegion]) {
+        self.baked = baked.to_vec();
+        self.written.clear();
     }
 
     /// Writes the field's header for the baked regions and `live` (the

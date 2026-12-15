@@ -152,3 +152,42 @@ fn gi_reference_captures_are_pure_and_preserve_display_history() {
         "capture changed the next display frame"
     );
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {
+    let mut scene = og_tests::contract::room::gi_scene();
+    og_tests::contract::room::room_probes(&mut scene);
+    scene.lighting.lights.push(og_render::LightDesc {
+        position: glam::Vec3::Y,
+        range: 6.0,
+        intensity: 10.0,
+        ..Default::default()
+    });
+    let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+        width: 320,
+        height: 180,
+        ..registry::default_desc()
+    })
+    .unwrap();
+    // Only the scheduled pass names matter, not timings or timestamp support.
+    renderer.set_pass_clock(Some(|| 0.0), false);
+    let traced = |r: &mut Renderer, scene: &RenderScene| {
+        r.render(scene, &RenderTarget::Offscreen).unwrap();
+        r.pass_timings().iter().any(|p| p.name == "gi-probes")
+    };
+    assert!(traced(&mut renderer, &scene));
+    for tick in 1..=256 {
+        scene.frame.tick = tick;
+        traced(&mut renderer, &scene);
+    }
+    assert!(!traced(&mut renderer, &scene));
+    let saved = renderer.save_state();
+    scene.lighting.lights[0].intensity *= 2.0;
+    assert!(traced(&mut renderer, &scene));
+    scene.lighting.lights[0].intensity *= 0.5;
+    assert_eq!(renderer.restore_state(saved), og_render::Restored::Whole);
+    assert!(!traced(&mut renderer, &scene));
+    scene.frame.camera.position.x += 2.0;
+    assert!(traced(&mut renderer, &scene));
+}

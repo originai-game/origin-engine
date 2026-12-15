@@ -9,7 +9,7 @@
 //! `third_party/wicked-ddgi`); NVIDIA's RTXGI is under the NVIDIA RTX SDK
 //! licence, not ported.
 //!
-//! Each frame, before the lit passes ([`crate::post`]'s `gi-probes`):
+//! Until the field settles, before the lit passes ([`crate::post`]'s `gi-probes`):
 //!
 //! 1. **Trace** (`gi_trace.wgsl`): each probe of this frame's slice casts
 //!    [`Trace::rays`] rays (a spherical Fibonacci set turned at random
@@ -505,6 +505,27 @@ pub(crate) fn blend_source() -> String {
     wgsl_library!("gi_common.wgsl", "gi_blend.wgsl").to_string()
 }
 
+/// Inputs to gi_trace beyond the grids, BVH and baked field. Compare the
+/// actual light records, not just their count, and exclude TAA and clocks.
+#[derive(Clone, PartialEq)]
+struct Illumination {
+    environment: Option<crate::renderer::EnvironmentKey>,
+    scale: f32,
+    sun: [f32; 4],
+    color: [f32; 4],
+    anchor: [f32; 4],
+    bias: [[f32; 4]; crate::frame::CASCADES],
+    origin: [f32; 4],
+    clouds: [[f32; 4]; crate::clouds::CLOUD_VEC4S],
+}
+
+#[derive(Clone, Default)]
+struct Convergence {
+    stable: u64,
+    light: Option<Illumination>,
+    locals: Vec<u8>,
+}
+
 /// The probe GI's GPU side.
 pub(crate) struct GiProbes {
     /// The frame group's bindings the trace reads (0 to 4, 6, 7, 8, 12),
@@ -533,8 +554,11 @@ pub(crate) struct GiProbes {
     /// This frame's live entries and slices.
     entries: Vec<Entry>,
     slices: Vec<Slice>,
-    /// Staged per-slice GiParams bytes awaiting the frame's kept light count.
-    pending_params: Vec<u8>,
+    convergence: Convergence,
+    /// The checkpoint restores irradiance, not the scratch BVH. Compare
+    /// the first frame after restore to the saved scene, not the scratch.
+    restored: Option<Vec<Placed>>,
+    params_bytes: Vec<u8>,
     trace_bind:
         std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer)>>,
     blend_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiBlendBindKey>>,
@@ -566,6 +590,11 @@ type GiBlendBindKey = (
 pub(crate) struct GiSave {
     trace: Trace,
     regions: Vec<IrradianceRegion>,
+    sky_light: Option<f32>,
+    convergence: Convergence,
+    placed: Vec<Placed>,
+    entries: Vec<Entry>,
+    baked: Vec<crate::field::BakedRegion>,
     live_at: usize,
     frame: u64,
     gpu: GpuCopy,
@@ -587,6 +616,15 @@ impl GiProbes {
         Some(GiSave {
             trace: self.trace_desc?,
             regions: self.regions.clone(),
+            sky_light: self.sky_light,
+            convergence: self.convergence.clone(),
+            placed: self
+                .restored
+                .as_ref()
+                .unwrap_or(&self.scene.last_placed)
+                .clone(),
+            entries: self.entries.clone(),
+            baked: field.baked.clone(),
             live_at: self.live_at,
             frame: self.frame,
             gpu: GpuCopy::of(
@@ -601,7 +639,7 @@ impl GiProbes {
     pub(crate) fn restore(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        field: &crate::field::Field,
+        field: &mut crate::field::Field,
         saved: Option<&GiSave>,
     ) -> bool {
         self.restart();
@@ -618,6 +656,11 @@ impl GiProbes {
             return false;
         }
         self.trace_desc = Some(s.trace);
+        self.sky_light = s.sky_light;
+        self.convergence.clone_from(&s.convergence);
+        self.restored = Some(s.placed.clone());
+        self.entries.clone_from(&s.entries);
+        field.restore(&s.baked);
         self.regions = s.regions.clone();
         self.live_at = s.live_at;
         self.frame = s.frame;
@@ -760,7 +803,9 @@ impl GiProbes {
             frame: 0,
             entries: Vec::new(),
             slices: Vec::new(),
-            pending_params: Vec::new(),
+            convergence: Convergence::default(),
+            restored: None,
+            params_bytes: Vec::new(),
             trace_bind: Default::default(),
             blend_bind: Default::default(),
             frame_bind: Default::default(),
@@ -771,6 +816,12 @@ impl GiProbes {
     /// holding them was made again).
     pub fn restart(&mut self) {
         self.trace_desc = None;
+        self.restored = None;
+    }
+
+    /// Keep the estimator, visibility and rotation phase on ordinary edits.
+    pub fn wake(&mut self) {
+        self.convergence.stable = 0;
     }
 
     /// Mesh, terrain and texture revisions are local to one scene.
@@ -781,10 +832,9 @@ impl GiProbes {
 
     /// Turns the probes off: the lit passes stop reading them.
     pub fn disable(&mut self) {
-        self.trace_desc = None;
+        self.restart();
         self.entries.clear();
         self.slices.clear();
-        self.pending_params.clear();
     }
 
     /// This frame's live entries, for the field's header.
@@ -792,9 +842,8 @@ impl GiProbes {
         &self.entries
     }
 
-    /// Plans this frame: the traced scene built and written, the live
-    /// entries (their probes from vec4 `live_at`), the slices and their
-    /// parameters.
+    /// Plan the field before the frame bindings are made. Only commit the
+    /// slices once the light and shadow plans are known (`relight`).
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[inline(never)]
     pub fn prepare(
@@ -864,8 +913,15 @@ impl GiProbes {
         }
         self.scene.dirty_ranges.clear();
         self.scene.static_dirty = false;
-        self.scene.tlas_dirty = false;
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
+        let moved = self
+            .restored
+            .take()
+            .map_or(self.scene.tlas_dirty, |saved| saved != placed);
+        self.scene.tlas_dirty = false;
+        if !kept || moved || self.entries != entries {
+            self.wake();
+        }
         let rays = rays(&trace);
         let probes: usize = entries.iter().map(|e| e.grid.probes()).sum();
         // A frame's most rays: every entry's largest slice, its first.
@@ -879,12 +935,63 @@ impl GiProbes {
         );
         self.history
             .fit(device, (probes * MOMENT_TEXELS * 8) as u64);
+        self.entries = entries;
+        self.slices = slices;
+    }
+
+    /// All entries feed one another through gi_gather. Wait for the slowest
+    /// slice to receive the same history as a reference capture, then leave
+    /// the field bound and omit both dispatches until an input changes.
+    pub fn relight(
+        &mut self,
+        queue: &wgpu::Queue,
+        frame: &crate::frame::FrameUniform,
+        lights: &[crate::frame::LightGpu],
+        environment: Option<crate::renderer::EnvironmentKey>,
+        changing: bool,
+    ) {
+        let Some(trace) = self.trace_desc else { return };
+        let c = &mut self.convergence;
+        if changing {
+            c.stable = 0;
+        } else {
+            let light = Illumination {
+                environment,
+                scale: frame.params[0],
+                sun: frame.light_dir,
+                color: frame.light_color,
+                anchor: frame.cascade_anchor,
+                bias: frame.cascade_bias,
+                origin: frame.origin,
+                clouds: frame.atmosphere.clouds,
+            };
+            let locals = bytemuck::cast_slice(lights);
+            if c.light.as_ref() != Some(&light) || c.locals != locals {
+                c.stable = 0;
+                c.light = Some(light);
+                c.locals.clear();
+                c.locals.extend_from_slice(locals);
+            }
+            if c.stable >= capture_frames(&trace, &self.regions) {
+                self.slices.clear();
+                return;
+            }
+            c.stable += 1;
+        }
+        self.write_params(queue, lights.len());
+    }
+
+    pub fn write_params(&mut self, queue: &wgpu::Queue, kept_lights: usize) {
+        let rays = rays(&self.trace_desc.expect("a traced frame"));
+        let entries = &self.entries;
+        let slices = &self.slices;
         let r = rotation(self.frame);
         let reach = entries
             .iter()
             .map(|e| e.grid.spacing * e.grid.counts.max_element() as f32)
             .fold(0.0, f32::max);
-        let mut bytes = vec![0u8; PARAMS_STRIDE as usize * slices.len()];
+        let bytes = &mut self.params_bytes;
+        bytes.resize(PARAMS_STRIDE as usize * slices.len(), 0);
         for (k, s) in slices.iter().enumerate() {
             let e = &entries[s.entry];
             let tile = e.tile.expect("a live entry has tiles");
@@ -909,34 +1016,15 @@ impl GiProbes {
                     (self.frame % (1 << 24)) as u32,
                     s.first_ray,
                     (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
-                    0,
+                    kept_lights.min(crate::MAX_LIGHTS) as u32,
                 ],
                 tiles: [tile as u32, 0, 0, 0],
             };
             let o = k * PARAMS_STRIDE as usize;
             bytes[o..o + std::mem::size_of::<GiParams>()].copy_from_slice(bytemuck::bytes_of(&p));
         }
-        self.pending_params = bytes;
-        self.entries = entries;
-        self.slices = slices;
+        crate::traffic::write_buffer(queue, &self.params, 0, bytes);
         self.frame += 1;
-    }
-
-    /// Patches the frame's actual kept light count (written into
-    /// `light_tables` by `prepare_lights`) into each slice's `GiParams.misc[3]`
-    /// and uploads the params buffer once.
-    pub fn write_params(&mut self, queue: &wgpu::Queue, kept_lights: usize) {
-        if self.pending_params.is_empty() {
-            return;
-        }
-        let count = (kept_lights.min(crate::MAX_LIGHTS) as u32).to_le_bytes();
-        let misc3_offset = std::mem::offset_of!(GiParams, misc) + 12;
-        for k in 0..self.slices.len() {
-            let at = k * PARAMS_STRIDE as usize + misc3_offset;
-            self.pending_params[at..at + 4].copy_from_slice(&count);
-        }
-        crate::traffic::write_buffer(queue, &self.params, 0, &self.pending_params);
-        self.pending_params.clear();
     }
 
     #[cfg(target_arch = "wasm32")]

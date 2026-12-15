@@ -300,7 +300,7 @@ impl Renderer {
                 .gi_denoise
                 .restore(e, g.gi_denoise.as_ref(), self.frame_index);
             whole &= match &mut self.gi_probes {
-                Some(probes) => probes.restore(e, &self.lights.field, g.gi_probes.as_ref()),
+                Some(probes) => probes.restore(e, &mut self.lights.field, g.gi_probes.as_ref()),
                 None => g.gi_probes.is_none(),
             };
             whole &= self.ssr.restore(e, g.ssr.as_ref());
