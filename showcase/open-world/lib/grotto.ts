@@ -64,6 +64,8 @@ export const ISLAND_DESC: TerrainDesc = {
   seed: 42,
   sea: SEA_LEVEL,
   stages: [
+    // Broad ravines turn the gradient before the finer tributaries follow it.
+    { kind: "gullies", wavelength: 32, strength: 0.09, octaves: 2, fadeBottom: 25, fadeTop: 41 },
     { kind: "gullies", wavelength: 20, strength: 0.13, octaves: 3, fadeBottom: 20, fadeTop: 33 },
     { kind: "shore", width: 4 },
     { kind: "water", source: 12000, width: 2.5, maxWidth: 10, depth: 0.5, maxDepth: 2, bank: 3 },
@@ -100,6 +102,7 @@ export const ISLAND_DESC: TerrainDesc = {
     // The plots keep their slope: the ground above each one's mean is cut down to it, and a house stands on a stone plinth over its cut.
     // Leave room for the 4.5 m road half-section and the 6 m bank blending the pad back into the hillside.
     { kind: "plots", seed: 7, radius: 36, minWidth: 11, maxWidth: 16, minDepth: 15, maxDepth: 22, setback: 12, gap: 3, slope: 12, level: false, layer: 2, foundation: 1 },
+    { kind: "cliffs", slope: 70, height: 16, step: 0.85, relief: 0.86, bed: 2.3, hard: 0.55, joint: 4, batter: 6, talus: 0.28, layer: 1, apron: 1 },
     {
       kind: "materials",
       breakup: { wavelength: 24 },

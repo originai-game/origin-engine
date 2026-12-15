@@ -2,7 +2,7 @@ import { file, ref } from "@origingame/engine/author";
 
 const tex = (name: string) => ref(`base/terrain/textures/${name}`);
 
-// Stromboli north of the playable island. Keep the coast at 1:16 and double
+// Stromboli north of the playable island. Keep the coast at 1:16 and scale up
 // the relief of the measured cone to carry its silhouette across the strait.
 //
 //   bun scripts/terrain-dem.ts fetch --bbox 15.17,38.765,15.26,38.825 --samples 257 --zoom 13 \
@@ -13,7 +13,7 @@ const tex = (name: string) => ref(`base/terrain/textures/${name}`);
 // 0 m to the box's edges, so the game stands the terrain a few metres under
 // its own sea.
 export default file.terrain({
-  source: { kind: "image", source: "assets/terrain/stromboli.png", height: [-0.54, 111.75] },
+  source: { kind: "image", source: "assets/terrain/stromboli.png", height: [-0.45, 93.125] },
   generate: {
     size: { x: 488.676, y: 416.293 },
     columns: 257,
@@ -23,7 +23,7 @@ export default file.terrain({
     stages: [
       { kind: "gullies", wavelength: 44, strength: 0.09, octaves: 3, fadeBottom: 2, fadeTop: 22 },
       { kind: "materials", breakup: { wavelength: 32 }, rules: [
-        { layer: 0, bands: [{ input: "height", max: 39, fade: 26, breakup: 13 }, { input: "slope", max: 31, fade: 14 }] },
+        { layer: 0, weight: 3, bands: [{ input: "height", max: 40, fade: 13, breakup: 17 }, { input: "slope", max: 37, fade: 9 }, { input: "drainage", max: 0.18, fade: 0.4 }] },
         { layer: 1, bands: [{ input: "slope", min: 35, fade: 14 }] },
         { layer: 1, weight: 2, bands: [{ input: "ridge", min: 0.45, fade: 0.4 }] },
         { layer: 2, bands: [{ input: "height", min: 60, fade: 25, breakup: 10 }] },
@@ -38,7 +38,7 @@ export default file.terrain({
     {
       albedo: tex("aerial_grass_rock_diff_1k"),
       normal: tex("aerial_grass_rock_nor_gl_1k"),
-      color: [0.46, 0.6, 0.36],
+      color: [0.34, 0.68, 0.24],
       roughness: 0.94,
       tile: 9,
       antiTiling: 0.7,

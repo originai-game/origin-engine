@@ -49,6 +49,10 @@ export function startScenery(world: World, map: HeightmapResult): void {
   plantGrove(world);
   growUnderstory(world, island.data);
 
+  const scree = og.load.scene(world, "base/scatter/scree");
+  if (!scree.ok) throw new Error(scree.reason);
+  world.instantiate(scree.value, { name: "island/scree" });
+
   const ruin = og.load.gltf(world, "base/models/ruin");
   if (ruin.ok) {
     const x = GROTTO_MOUTH.x + 6;
@@ -126,7 +130,8 @@ function placeGrove(world: World): Uint8Array {
       const z = (r - half) * GROVE_SPACING;
       const at = island === null ? null : og.terrain.sample(world, { data: island.data, origin: { x: 0, y: 0, z: 0 }, x, z });
       heights[r * samples + c] = at?.ok ? at.value.height : 0;
-      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 26 ? 1 : 0;
+      // Above the bench, flat samples can be the narrow lips of bare scarps.
+      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 26 && (at.value.height < 23 || at.value.layer === 0) ? 1 : 0;
     }
   }
   const clear: PlaceExclusion[] = [
