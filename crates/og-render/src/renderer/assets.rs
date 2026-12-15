@@ -208,6 +208,8 @@ impl Renderer {
             self.history.previous_time = None;
             self.history.previous_wind = None;
             self.instances.previous_sway.clear();
+            self.instances.sway_serial = None;
+            self.instances.sway_rev = None;
             self.shadows.shadow_cache = Default::default();
             self.shadows.shadow_hashes = Default::default();
             self.probes.forget_layers();
@@ -533,6 +535,7 @@ impl Renderer {
         // this frame): the frame draws each with its own uniform, apart from
         // its aliases (SortedInstances::set_params_moved).
         let mut params_moved = Vec::new();
+        let mut bindless_dirty = false;
         for (i, (material, revision)) in scene.materials().enumerate() {
             if unchanged {
                 break;
@@ -709,8 +712,14 @@ impl Renderer {
                 ..gpu
             };
             if i < self.cache.materials.len() {
+                if bytemuck::bytes_of(&self.cache.materials[i].bindless_record)
+                    != bytemuck::bytes_of(&gpu.bindless_record)
+                {
+                    bindless_dirty = true;
+                }
                 self.cache.materials[i] = gpu;
             } else {
+                bindless_dirty = true;
                 self.cache.materials.push(gpu);
             }
         }
@@ -729,6 +738,7 @@ impl Renderer {
                 .contains(Caps::BINDLESS_TEXTURES | Caps::VERTEX_STORAGE)
                 && !self.cache.materials.is_empty()
             {
+                let created = self.lit.bindless.is_none();
                 let planar = self.planar_slot();
                 let bt = self.lit.bindless.get_or_insert_with(|| {
                     crate::bindless::BindlessTable::new(
@@ -743,13 +753,9 @@ impl Renderer {
                         ),
                     )
                 });
-                let records: Vec<crate::bindless::BindlessMaterialGpu> = self
-                    .cache
-                    .materials
-                    .iter()
-                    .map(|m| m.bindless_record)
-                    .collect();
-                bt.sync_materials(&self.device, &self.queue, &records);
+                if created || bindless_dirty {
+                    bt.sync_materials_from(&self.device, &self.queue, &self.cache.materials);
+                }
             }
         }
         // Also when the pass was skipped: nothing is stamped in that frame.

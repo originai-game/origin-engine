@@ -225,6 +225,7 @@ impl TerrainRenderer {
             indices: None,
             scene: 0,
             datas: Vec::new(),
+            table_scratch: Vec::new(),
             fade_tick: None,
             restored: None,
             slots: Vec::new(),

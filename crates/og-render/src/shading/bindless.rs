@@ -134,6 +134,8 @@ pub(crate) struct BindlessTable {
     pipelines: HashMap<(Faces, Pass), Variants<Deferred<wgpu::RenderPipeline>>>,
     vertices: Option<wgpu::Buffer>,
     materials_buf: wgpu::Buffer,
+    materials_upload: crate::gpu::buffers::RetainedUpload,
+    materials_scratch: Vec<BindlessMaterialGpu>,
     instance_mats_buf: wgpu::Buffer,
     instance_mats_scratch: Vec<u32>,
     instance_mats_key: Option<(u64, usize)>,
@@ -210,6 +212,8 @@ impl BindlessTable {
                 "bindless materials",
                 std::mem::size_of::<BindlessMaterialGpu>() as u64,
             ),
+            materials_upload: Default::default(),
+            materials_scratch: Vec::new(),
             instance_mats_buf: make_buf("bindless instance materials", 64),
             instance_mats_scratch: Vec::new(),
             instance_mats_key: None,
@@ -269,30 +273,30 @@ impl BindlessTable {
             .and_then(|v| v.get(features))
     }
 
-    /// Uploads the flat `BindlessMaterialGpu` table when materials changed.
-    pub fn sync_materials(
+    /// Uploads changed records of the flat `BindlessMaterialGpu` table, reusing
+    /// internal scratch storage.
+    pub fn sync_materials_from(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        records: &[BindlessMaterialGpu],
+        materials: &[crate::GpuMaterial],
     ) {
-        if records.is_empty() {
+        if materials.is_empty() {
             return;
         }
-        let bytes = std::mem::size_of_val(records) as u64;
-        if bytes > self.materials_buf.size() {
-            self.materials_buf = crate::traffic::create_buffer(
-                device,
-                &wgpu::BufferDescriptor {
-                    label: Some("bindless materials"),
-                    size: bytes.next_power_of_two().max(bytes),
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                },
-            );
+        self.materials_scratch.clear();
+        self.materials_scratch
+            .extend(materials.iter().map(|m| m.bindless_record));
+        let replaced = self.materials_upload.write(
+            device,
+            queue,
+            &mut self.materials_buf,
+            "bindless materials",
+            &self.materials_scratch,
+        );
+        if replaced {
             self.dirty_group = true;
         }
-        crate::traffic::write_buffer(queue, &self.materials_buf, 0, bytemuck::cast_slice(records));
     }
 
     /// Updates the per-sorted-instance material ID table (`bindless_instance_materials`).

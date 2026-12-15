@@ -77,6 +77,7 @@ pub(super) struct FieldCache {
     /// The light grid (cover_blades_light.wgsl), and its group by the
     /// irradiance field's buffer and moments it was made over.
     pub(super) light: wgpu::TextureView,
+    pub(super) light_key: Option<u64>,
     pub(super) light_cache:
         crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>,
     pub(super) blade_tex: wgpu::TextureView,
@@ -520,6 +521,7 @@ impl GrassRenderer {
             list,
             pose_capacity,
             light,
+            light_key: None,
             light_cache: Default::default(),
             blade_tex,
             fill_group,

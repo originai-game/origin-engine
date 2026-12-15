@@ -223,7 +223,7 @@ impl Renderer {
             }
             // The grass's blades, generated before every pass that draws them.
             FramePass::Grass => {
-                if let Some(g) = self.world.grass.get() {
+                if let Some(g) = self.world.grass.get_mut() {
                     g.encode(encoder, grass_frame, terrain_draws);
                 }
                 Vec::new()

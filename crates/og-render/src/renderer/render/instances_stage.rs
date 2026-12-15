@@ -16,6 +16,7 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub submission: Vec<u32>,
     pub origins: &'a [u32],
     pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
+    pub debris_saved_spheres: &'a [(u32, (Vec3, f32))],
     pub sorted: u32,
     pub vis: &'a FrameVisibility,
     pub gpu_cull: bool,
@@ -23,6 +24,9 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub auxiliary_instances: bool,
     pub previous_valid: bool,
     pub object_motion: bool,
+    pub objects_moved: bool,
+    pub sorted_still: bool,
+    pub sorted_revisions: instances::InstanceRevisions,
     pub prepass: bool,
     pub skinned_gpu: bool,
     pub skinned_batches: &'a [Batch],
@@ -52,10 +56,11 @@ impl Renderer {
             batches,
             ahead,
             transforms,
-            spheres,
+            mut spheres,
             submission,
             origins,
             debris_instances,
+            debris_saved_spheres,
             sorted,
             vis,
             gpu_cull,
@@ -63,6 +68,9 @@ impl Renderer {
             auxiliary_instances,
             previous_valid,
             object_motion,
+            objects_moved,
+            sorted_still,
+            sorted_revisions,
             prepass,
             skinned_gpu,
             skinned_batches,
@@ -90,6 +98,9 @@ impl Renderer {
                 auxiliary_instances,
                 previous_valid,
                 object_motion,
+                objects_moved,
+                sorted_still,
+                sorted_revisions,
                 prepass,
                 skinned: skinned_gpu.then_some(cull_gpu::SkinnedCull {
                     batches: &skinned_batches[..skinned_plain],
@@ -145,6 +156,9 @@ impl Renderer {
                 auxiliary_instances,
                 previous_valid,
             });
+        for &(s, old) in debris_saved_spheres {
+            spheres[s as usize] = old;
+        }
         self.instances
             .sorted
             .restore(transforms, spheres, submission);

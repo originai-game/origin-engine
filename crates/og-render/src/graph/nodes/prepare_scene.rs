@@ -22,7 +22,13 @@ impl Renderer {
             .then(|| crate::deferred::FramePolicy::open(true));
         let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
         let (mut batches, sorted_instances) = self.build_batches(scene)?;
-        let mut ahead = self.ahead_batches(scene, &batches, &sorted_instances.ahead);
+        let mut ahead = Self::ahead_batches(
+            &self.cache.meshes,
+            &self.cache.materials,
+            scene,
+            &batches,
+            self.instances.sorted.ahead(),
+        );
         if !scene.objects.prepare.is_empty() {
             let pairs: Vec<instances::Ahead> = scene
                 .objects
@@ -39,24 +45,31 @@ impl Renderer {
                     mirrored: false,
                 })
                 .collect();
-            ahead.extend(self.ahead_batches(scene, &[], &pairs));
+            ahead.extend(Self::ahead_batches(
+                &self.cache.meshes,
+                &self.cache.materials,
+                scene,
+                &[],
+                &pairs,
+            ));
         }
         let instances::Sorted {
             transforms,
             mut spheres,
             submission,
             mut sphere_box,
-            serial: sorted_serial,
+            revisions: sorted_revisions,
             changed: sorted_changed,
             still: sorted_still,
             objects_moved,
             content: sorted_content,
-            ..
         } = sorted_instances;
         let debris_instances = crate::debris::instances(scene);
+        let mut debris_saved_spheres = Vec::new();
         if !debris_instances.is_empty() {
             for (s, &i) in submission.iter().enumerate().take(spheres.len()) {
                 if let Some(&(p, _)) = debris_instances.get(&i) {
+                    debris_saved_spheres.push((s as u32, spheres[s]));
                     spheres[s] = scene.objects.debris[p].sphere();
                 }
             }
@@ -172,6 +185,60 @@ impl Renderer {
             skinned.total_slots
         };
         debug_assert!(crowd_previous.is_none_or(|at| at as usize == palette_slots));
+        let has_dynamic_pose = !scene.objects.crowds.is_empty()
+            || scene
+                .objects
+                .deformed_vertices
+                .iter()
+                .any(|d| d.garment.is_some());
+        let pose_key = if has_dynamic_pose {
+            None
+        } else {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::hash::DefaultHasher::new();
+            skinned_data.len().hash(&mut h);
+            joint_matrices.len().hash(&mut h);
+            scene.objects.deformed_vertices.len().hash(&mut h);
+            if !skinned_data.is_empty() {
+                h.write(bytemuck::cast_slice(&skinned_data));
+            }
+            if !joint_matrices.is_empty() {
+                h.write(bytemuck::cast_slice(&joint_matrices));
+            }
+            for d in &scene.objects.deformed_vertices {
+                d.positions.len().hash(&mut h);
+                d.normals.len().hash(&mut h);
+                h.write(bytemuck::cast_slice(&d.positions));
+                h.write(bytemuck::cast_slice(&d.normals));
+            }
+            Some(h.finish())
+        };
+        let view_key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::hash::DefaultHasher::new();
+            h.write(bytemuck::bytes_of(&cam.view));
+            h.write(bytemuck::bytes_of(&cam.proj));
+            (self.width, self.height).hash(&mut h);
+            h.finish()
+        };
+        self.history.revisions.instances = sorted_revisions;
+        self.history.revisions.resource = (
+            scene.material_serial(),
+            scene.meshlet_serial(),
+            scene.stream_serial,
+        );
+        match pose_key {
+            Some(key) if self.history.last_pose_key == Some(key) => {}
+            other => {
+                self.history.last_pose_key = other;
+                self.history.revisions.pose = self.history.revisions.pose.wrapping_add(1);
+            }
+        }
+        if self.history.last_view_key != Some(view_key) {
+            self.history.last_view_key = Some(view_key);
+            self.history.revisions.view = self.history.revisions.view.wrapping_add(1);
+        }
+        let revisions = self.history.revisions;
         stages.end("camera, crowd plan, skinned culling");
 
         Ok((
@@ -186,12 +253,13 @@ impl Renderer {
                 submission,
                 origins,
                 sphere_box,
-                sorted_serial,
+                revisions,
                 sorted_changed,
                 sorted_still,
                 objects_moved,
                 sorted_content,
                 debris_instances,
+                debris_saved_spheres,
                 crowd_frame,
                 crowd_previous,
                 crowd_gpu,

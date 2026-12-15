@@ -8,7 +8,7 @@ impl GrassRenderer {
     /// writes the draws' arguments and gathers the light grids (before
     /// every pass that draws them).
     pub(crate) fn encode(
-        &self,
+        &mut self,
         encoder: &mut crate::Encoder,
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
@@ -24,41 +24,52 @@ impl GrassRenderer {
         let Some(growth) = self.growth.ready() else {
             return;
         };
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("grass"),
-            timestamp_writes: None,
-        });
-        for field in &frame.fields {
-            let f = &self.fields[field.slot];
-            if field.jobs > 0 {
-                pass.set_bind_group(0, &f.fill_group, &[]);
-                pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
-                pass.set_bind_group(2, &field.maps, &[]);
-                pass.set_pipeline(sites);
-                pass.dispatch_workgroups(field.slices, 1, 1);
-                pass.set_bind_group(0, &f.growth_group, &[0]);
-                pass.set_pipeline(growth);
-                pass.dispatch_workgroups(field.slices, 1, 1);
-                pass.set_bind_group(0, &f.fill_group, &[]);
-                pass.set_pipeline(evaluate);
-                pass.dispatch_workgroups(field.slices, 1, 1);
-                pass.set_pipeline(scan);
-                pass.dispatch_workgroups(field.jobs, 1, 1);
-                pass.set_pipeline(compact);
-                pass.dispatch_workgroups(field.slices, 1, 1);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("grass"),
+                timestamp_writes: None,
+            });
+            for field in &frame.fields {
+                let f = &self.fields[field.slot];
+                if field.jobs > 0 {
+                    pass.set_bind_group(0, &f.fill_group, &[]);
+                    pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
+                    pass.set_bind_group(2, &field.maps, &[]);
+                    pass.set_pipeline(sites);
+                    pass.dispatch_workgroups(field.slices, 1, 1);
+                    pass.set_bind_group(0, &f.growth_group, &[0]);
+                    pass.set_pipeline(growth);
+                    pass.dispatch_workgroups(field.slices, 1, 1);
+                    pass.set_bind_group(0, &f.fill_group, &[]);
+                    pass.set_pipeline(evaluate);
+                    pass.dispatch_workgroups(field.slices, 1, 1);
+                    pass.set_pipeline(scan);
+                    pass.dispatch_workgroups(field.jobs, 1, 1);
+                    pass.set_pipeline(compact);
+                    pass.dispatch_workgroups(field.slices, 1, 1);
+                }
+                if !field.draws.is_empty() {
+                    pass.set_bind_group(0, &f.show_group, &[]);
+                    pass.set_pipeline(mark);
+                    pass.dispatch_workgroups(field.show_slices, 1, 1);
+                    pass.set_pipeline(place);
+                    pass.dispatch_workgroups(field.shown_chunks.div_ceil(64), 1, 1);
+                    pass.set_pipeline(list);
+                    pass.dispatch_workgroups(field.show_slices, 1, 1);
+                    if field.light_dirty {
+                        pass.set_bind_group(0, &field.light, &[]);
+                        pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
+                        pass.set_pipeline(light);
+                        pass.dispatch_workgroups(LIGHT_CELLS / 8, LIGHT_CELLS / 8, 1);
+                    }
+                }
             }
-            if !field.draws.is_empty() {
-                pass.set_bind_group(0, &f.show_group, &[]);
-                pass.set_pipeline(mark);
-                pass.dispatch_workgroups(field.show_slices, 1, 1);
-                pass.set_pipeline(place);
-                pass.dispatch_workgroups(field.shown_chunks.div_ceil(64), 1, 1);
-                pass.set_pipeline(list);
-                pass.dispatch_workgroups(field.show_slices, 1, 1);
-                pass.set_bind_group(0, &field.light, &[]);
-                pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
-                pass.set_pipeline(light);
-                pass.dispatch_workgroups(LIGHT_CELLS / 8, LIGHT_CELLS / 8, 1);
+        }
+        // Commit `light_key` only after `light` actually dispatched so skipped
+        // or empty-draw frames never mark stale light textures clean.
+        for field in &frame.fields {
+            if !field.draws.is_empty() && field.light_dirty {
+                self.fields[field.slot].light_key = Some(field.light_key);
             }
         }
     }

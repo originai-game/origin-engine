@@ -26,6 +26,7 @@ impl Renderer {
                 g.shift(d);
             }
             self.history.drawn_origin = scene.frame.origin;
+            self.history.revisions.origin = self.history.revisions.origin.wrapping_add(1);
         }
         // A look that switches the stylisation on or off (passes added or
         // removed, the pixel grid, the material style) is a cut: no ghost of

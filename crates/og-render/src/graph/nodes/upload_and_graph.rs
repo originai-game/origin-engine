@@ -41,6 +41,7 @@ impl Renderer {
             submission,
             origins: &cw.frame_cull.origins,
             debris_instances: &prep.debris_instances,
+            debris_saved_spheres: &prep.debris_saved_spheres,
             sorted: cw.sorted,
             vis: &cw.frame_cull.vis,
             gpu_cull: cw.cull.gpu_cull,
@@ -48,6 +49,9 @@ impl Renderer {
             auxiliary_instances: cw.cull.auxiliary_instances,
             previous_valid: cw.previous_valid,
             object_motion: cw.cull.object_motion,
+            objects_moved: prep.objects_moved,
+            sorted_still: prep.sorted_still,
+            sorted_revisions: prep.revisions.instances,
             prepass: fx.effects.prepass,
             skinned_gpu: cw.cull.skinned_gpu,
             skinned_batches: &prep.skinned_batches,
@@ -256,6 +260,11 @@ impl Renderer {
             );
         }
         plans.gi_probes = GiProbesPass::bind(self, &mut frames.gi_probes, ());
+        if plans.gi_probes.is_some() {
+            // Stage 5 runs Grass before GiProbes; bumping here ensures frame N+1's
+            // grass.prepare sees the updated probe irradiance without touching frame N.
+            self.lights.field.bump();
+        }
         plans.light_2d = Light2dPass::bind(self, &mut frames.light_2d, scene);
         let Light2dFrame {
             size: lightmap_size,

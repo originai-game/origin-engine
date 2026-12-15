@@ -92,6 +92,8 @@ impl TerrainRenderer {
             control,
             table,
             table_cpu: vec![-1.0; MAX_TERRAIN_TILES as usize],
+            table_rev: 0,
+            last_settled: None,
             slots: (0..capacity).map(|_| None).collect(),
             by_tile: Default::default(),
             pyramid: None,
@@ -467,6 +469,7 @@ impl TerrainRenderer {
                 chosen.insert(tile);
                 target.push((tile, data));
             }
+            let mut table_dirty = !gpu.drawn || gpu.last_settled != Some(self.settled);
             // Evict what is not held this frame, or was replaced.
             for s in 0..gpu.slots.len() {
                 let stale = match &gpu.slots[s] {
@@ -478,6 +481,7 @@ impl TerrainRenderer {
                 if stale {
                     let st = gpu.slots[s].take().expect("held");
                     gpu.by_tile.remove(&st.tile);
+                    table_dirty = true;
                 }
             }
             let fade_in = scene
@@ -493,7 +497,10 @@ impl TerrainRenderer {
             };
             if !fade_in {
                 for st in gpu.slots.iter_mut().flatten() {
-                    st.fade = 1.0;
+                    if st.fade != 1.0 {
+                        st.fade = 1.0;
+                        table_dirty = true;
+                    }
                 }
             }
             // The resident tiles' fades step once a tick since the last
@@ -527,12 +534,16 @@ impl TerrainRenderer {
                             if st.fade >= 1.0 - 1e-4 {
                                 st.fade = 1.0;
                             }
+                            table_dirty = true;
                         }
                     }
                 }
                 if settle_all {
                     for st in gpu.slots.iter_mut().flatten() {
-                        st.fade = 1.0;
+                        if st.fade != 1.0 {
+                            st.fade = 1.0;
+                            table_dirty = true;
+                        }
                     }
                 }
             }
@@ -561,18 +572,30 @@ impl TerrainRenderer {
                 });
                 gpu.by_tile.insert(*tile, slot);
                 self.uploads += 1;
+                table_dirty = true;
             }
-            let mut table = vec![0.0f32; MAX_TERRAIN_TILES as usize];
-            for (s, st) in gpu.slots.iter().enumerate() {
-                if let Some(st) = st {
-                    let fade = if self.settled { 1.0 } else { st.fade };
-                    table[st.tile as usize] = (s as f32 + 1.0) * 256.0 + (fade * 255.0).round();
+            if table_dirty {
+                self.table_scratch.resize(MAX_TERRAIN_TILES as usize, 0.0);
+                self.table_scratch.fill(0.0);
+                for (s, st) in gpu.slots.iter().enumerate() {
+                    if let Some(st) = st {
+                        let fade = if self.settled { 1.0 } else { st.fade };
+                        self.table_scratch[st.tile as usize] =
+                            (s as f32 + 1.0) * 256.0 + (fade * 255.0).round();
+                    }
+                }
+                if self.table_scratch != gpu.table_cpu {
+                    crate::traffic::write_buffer(
+                        queue,
+                        &gpu.table,
+                        0,
+                        bytemuck::cast_slice(&self.table_scratch),
+                    );
+                    gpu.table_cpu.copy_from_slice(&self.table_scratch);
+                    gpu.table_rev = gpu.table_rev.wrapping_add(1);
                 }
             }
-            if table != gpu.table_cpu {
-                crate::traffic::write_buffer(queue, &gpu.table, 0, bytemuck::cast_slice(&table));
-                gpu.table_cpu = table;
-            }
+            gpu.last_settled = Some(self.settled);
             gpu.drawn = true;
             self.resident += gpu.by_tile.len() as u32;
             self.datas[i] = Some(gpu);

@@ -56,6 +56,7 @@ impl MeshletGpu {
         (width, height): (u32, u32),
         previous: &wgpu::Buffer,
         levels: &[u8],
+        structure_rev: u64,
         winds: ([crate::Wind; 2], [crate::foliage::FoliageWind; 2], f32),
         dither: u32,
         vertices: impl Fn(usize) -> wgpu::BufferBinding<'a>,
@@ -164,9 +165,14 @@ impl MeshletGpu {
             self.vis_half = half;
             self.vis_clear = true;
         }
-        // The camera's levels last frame, at the sorted slots: cleared when
-        // their count changes (the slots then name other instances).
-        let levels_cleared = gc.n != self.levels_n;
+        // The camera's levels and 2-phase cluster visibility history, at the
+        // sorted slots: cleared when their count or sorted structure changes
+        // (same-count swaps/reorders rebind slots to other instances).
+        let serial_changed = self.levels_serial != Some(structure_rev);
+        if serial_changed {
+            self.vis_clear = true;
+        }
+        let levels_cleared = gc.n != self.levels_n || serial_changed;
         if levels_cleared {
             let levels_needed = u64::from(gc.n) * 4;
             if levels_needed > self.levels.size() {
@@ -174,6 +180,7 @@ impl MeshletGpu {
                 self.levels = buffer(device, "meshlet drawn levels", cap, storage_usage());
             }
             self.levels_n = gc.n;
+            self.levels_serial = Some(structure_rev);
         }
         self.vis_parity = !self.vis_parity;
         let (read, write) = if self.vis_parity {

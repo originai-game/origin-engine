@@ -104,6 +104,7 @@ impl InstanceRecords {
             palette: skin::GpuPalette::new(),
             previous_sway: Vec::new(),
             sway_serial: None,
+            sway_rev: None,
             ahead: false,
             debris: Default::default(),
         }
@@ -513,6 +514,9 @@ impl history::FrameHistory {
             taa_history: None,
             taa_history_frames: 0,
             drawn_origin: Vec3::ZERO,
+            revisions: history::FrameRevisions::default(),
+            last_pose_key: None,
+            last_view_key: None,
         }
     }
 }

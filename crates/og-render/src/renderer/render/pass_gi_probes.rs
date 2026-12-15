@@ -77,6 +77,7 @@ impl Renderer {
         ));
         if let Some(g) = &self.gi_probes {
             self.record_gi_probes(g, &mut encoder);
+            self.lights.field.bump();
         }
         self.queue.submit(Some(encoder.finish()));
     }

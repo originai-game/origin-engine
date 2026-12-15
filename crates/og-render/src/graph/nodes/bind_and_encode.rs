@@ -488,7 +488,7 @@ impl Renderer {
             gi_copy: ug.gi_copy,
             t: ug.frame_uniforms.time,
             stats: &mut stats,
-            sorted: (prep.sorted_serial, prep.sorted_still),
+            sorted: (prep.revisions.instances, prep.sorted_still),
             shelter: cw.shadow_inputs.shelter.as_ref().map(|s| (s.2, s.3)),
             ground: cw.shadow_inputs.ground.as_ref().map(|s| (s.2, s.3)),
         });

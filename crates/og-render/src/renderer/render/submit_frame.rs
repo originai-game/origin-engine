@@ -27,9 +27,9 @@ pub(super) struct SubmitFrameInputs<'a> {
     pub gi_copy: bool,
     pub t: [f32; 4],
     pub stats: &'a mut FrameStats,
-    /// The sorted instances' update ([`instances::Sorted::serial`]) and
-    /// whether every instance was the one before's ([`instances::Sorted::still`]).
-    pub sorted: (u64, bool),
+    /// The sorted instances' revisions and whether every instance was the one
+    /// before's ([`instances::Sorted::still`]).
+    pub sorted: (instances::InstanceRevisions, bool),
     /// The shelter map's and the ground height map's keys this frame
     /// (`shadow_inputs.rs`), each with
     /// whether the frame draws it again.
@@ -69,7 +69,7 @@ impl Renderer {
             gi_copy,
             t,
             stats,
-            sorted: (serial, still),
+            sorted: (revisions, still),
             shelter,
             ground,
         }: SubmitFrameInputs<'_>,
@@ -207,10 +207,10 @@ impl Renderer {
         self.gi_history = gi_copy.then_some(self.frame_index);
         self.history.prev_view_proj = Some(cam.view_proj);
         self.history.previous_time = Some(t[0]);
-        // Every instance the one before's, whose sway this holds: kept
-        // (a copy of every instance's a frame otherwise).
-        let kept = still
-            && self.instances.sway_serial == Some(serial.wrapping_sub(1))
+        // Every instance's sway matches what `previous_sway` already holds:
+        // kept even when transforms moved without changing sway.
+        let kept = self.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
+            && (still || self.instances.sway_rev == Some(revisions.sway))
             && self.instances.previous_sway.len() == scene.objects.instances.len();
         if !kept {
             self.instances.previous_sway.clear();
@@ -218,7 +218,8 @@ impl Renderer {
                 .previous_sway
                 .extend(scene.objects.instances.iter().map(|i| i.sway));
         }
-        self.instances.sway_serial = Some(serial);
+        self.instances.sway_serial = Some(revisions.update);
+        self.instances.sway_rev = Some(revisions.sway);
         self.history.previous_wind = Some(crate::wind::WindSample::drawn(
             scene,
             self.history.previous_wind,

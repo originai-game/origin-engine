@@ -49,6 +49,8 @@ pub(crate) struct RetainedUpload {
 }
 
 impl RetainedUpload {
+    /// Writes changed elements of `values` to `buffer`, growing it if needed.
+    /// Returns `true` when `buffer` was reallocated.
     #[track_caller]
     pub(crate) fn write<T: bytemuck::Pod>(
         &mut self,
@@ -57,18 +59,30 @@ impl RetainedUpload {
         buffer: &mut wgpu::Buffer,
         label: &str,
         values: &[T],
-    ) {
+    ) -> bool {
         let bytes = bytemuck::cast_slice(values);
-        grow(device, buffer, label, bytes.len() as u64);
-        let previous = (self.buffer.as_ref() == Some(buffer)).then_some(self.bytes.as_slice());
+        let replaced = grow(device, buffer, label, bytes.len() as u64);
+        let same_buffer = !replaced && self.buffer.as_ref() == Some(buffer);
+        if same_buffer && self.bytes.as_slice() == bytes {
+            return false;
+        }
+        let previous = same_buffer.then_some(self.bytes.as_slice());
+        let mut any_changed = false;
         changed_ranges(previous, values, |range| {
+            any_changed = true;
             crate::traffic::write_buffer(queue, buffer, range.start as u64, &bytes[range]);
         });
-        if self.buffer.as_ref() != Some(buffer) {
+        if !same_buffer {
             self.buffer = Some(buffer.clone());
         }
-        self.bytes.resize(bytes.len(), 0);
-        self.bytes.copy_from_slice(bytes);
+        if any_changed || !same_buffer {
+            self.bytes.resize(bytes.len(), 0);
+            self.bytes.copy_from_slice(bytes);
+        } else if bytes.len() < self.bytes.len() {
+            // Shrink snapshot so regrown tails are treated as new bytes.
+            self.bytes.truncate(bytes.len());
+        }
+        replaced
     }
 }
 
@@ -104,5 +118,39 @@ pub(crate) fn changed_ranges<T: bytemuck::Pod>(
     }
     if let Some(begin) = start {
         write(begin..bytes.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_ranges_skips_identical_and_detects_edits_and_regrowth() {
+        let initial = [1u32, 2, 3, 4];
+        let mut ranges = Vec::new();
+        changed_ranges(None, &initial, |r| ranges.push(r));
+        assert_eq!(ranges, vec![0..16]);
+
+        let snapshot: Vec<u8> = bytemuck::cast_slice(&initial).to_vec();
+        ranges.clear();
+        changed_ranges(Some(&snapshot), &initial, |r| ranges.push(r));
+        assert!(ranges.is_empty());
+
+        let edited = [1u32, 99, 3, 42];
+        ranges.clear();
+        changed_ranges(Some(&snapshot), &edited, |r| ranges.push(r));
+        assert_eq!(ranges, vec![4..8, 12..16]);
+
+        // Shrinking to an identical prefix emits no write; regrowing after
+        // truncating the snapshot uploads the regrown tail.
+        ranges.clear();
+        changed_ranges(Some(&snapshot), &initial[..2], |r| ranges.push(r));
+        assert!(ranges.is_empty());
+
+        let truncated = &snapshot[..8];
+        ranges.clear();
+        changed_ranges(Some(truncated), &initial, |r| ranges.push(r));
+        assert_eq!(ranges, vec![8..16]);
     }
 }

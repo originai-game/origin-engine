@@ -16,6 +16,9 @@ pub(super) struct GpuCullInputs<'a> {
     pub auxiliary_instances: bool,
     pub previous_valid: bool,
     pub object_motion: bool,
+    pub objects_moved: bool,
+    pub sorted_still: bool,
+    pub sorted_revisions: instances::InstanceRevisions,
     pub prepass: bool,
     pub skinned: Option<cull_gpu::SkinnedCull<'a>>,
     pub cam: &'a frame::CameraFrame,
@@ -42,6 +45,9 @@ impl Renderer {
             auxiliary_instances,
             previous_valid,
             object_motion,
+            objects_moved,
+            sorted_still,
+            sorted_revisions,
             prepass,
             skinned,
             cam,
@@ -49,6 +55,11 @@ impl Renderer {
             content,
         }: GpuCullInputs<'_>,
     ) -> (Vec<wgpu::CommandBuffer>, (Option<cull_gpu::GpuCounts>, u32)) {
+        let sway_matches = self.instances.sway_serial
+            == Some(sorted_revisions.update.wrapping_sub(1))
+            && self.instances.sway_rev == Some(sorted_revisions.sway)
+            && self.instances.previous_sway.len() == scene.objects.instances.len();
+        let steady = !objects_moved && sorted_still && sway_matches;
         let previous_sway = if self.instances.previous_sway.len() == scene.objects.instances.len() {
             self.instances.previous_sway.as_slice()
         } else {
@@ -73,9 +84,17 @@ impl Renderer {
         // The sorted instances' previous transforms (as the CPU path's
         // below), compacted with the camera pass's and, for foliage,
         // every pass that reads its current sway.
-        let previous_sorted: Option<Vec<instances::GpuTransform>> =
-            auxiliary_instances.then(|| {
-                let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+        let total_instances = sorted as usize + skinned.as_ref().map_or(0, |s| s.len() as usize);
+        let prev_scratch = &mut self.instances.prev_scratch;
+        let previous_sorted = if !auxiliary_instances {
+            cull_gpu::Previous::Absent
+        } else if steady && gc.previous_still_valid(content, vis.cull_passes.len(), total_instances)
+        {
+            cull_gpu::Previous::Same
+        } else {
+            let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+            prev_scratch.clear();
+            prev_scratch.extend(
                 origins[..sorted as usize]
                     .iter()
                     .zip(&transforms[..sorted as usize])
@@ -111,14 +130,18 @@ impl Renderer {
                         let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
                         t.meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
                         t
-                    })
-                    .collect()
-            });
+                    }),
+            );
+            cull_gpu::Previous::Data {
+                transforms: prev_scratch.as_slice(),
+                steady,
+            }
+        };
         let (commands, occluder_draws) = gc.encode(
             &self.device,
             &self.queue,
             &transforms[..sorted as usize],
-            previous_sorted.as_deref(),
+            previous_sorted,
             batches,
             skinned.as_ref(),
             &self.cache.meshes,
@@ -178,6 +201,7 @@ impl Renderer {
                 (self.width, self.height),
                 previous,
                 &levels,
+                self.instances.sorted.revisions().structure,
                 {
                     let (w, f) = crate::foliage::foliage_winds(
                         scene,

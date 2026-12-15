@@ -203,6 +203,7 @@ impl MeshletGpu {
             vis_clear: true,
             levels: buffer(device, "meshlet drawn levels", 0, storage_usage()),
             levels_n: 0,
+            levels_serial: None,
             depth_module,
             depth_pipeline_layout,
             depth_group,

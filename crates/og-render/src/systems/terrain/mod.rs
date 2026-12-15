@@ -361,6 +361,8 @@ struct GpuData {
     control: Option<(wgpu::Texture, wgpu::TextureView)>,
     table: wgpu::Buffer,
     table_cpu: Vec<f32>,
+    table_rev: u64,
+    last_settled: Option<bool>,
     slots: Vec<Option<SlotTile>>,
     by_tile: std::collections::HashMap<u32, usize>,
     /// A field in memory's control map resampled for its tiles.
@@ -448,6 +450,8 @@ pub(crate) struct TerrainRenderer {
     indices: Option<(wgpu::Buffer, Vec<(u32, RingRanges)>)>,
     scene: u64,
     datas: Vec<Option<GpuData>>,
+    /// Reusable scratch buffer for rebuilding `GpuData::table_cpu`.
+    table_scratch: Vec<f32>,
     /// The tick the streamed tiles' fades last stepped at.
     fade_tick: Option<u64>,
     /// The fades a restore brought back, for tiles uploaded at the next sync.

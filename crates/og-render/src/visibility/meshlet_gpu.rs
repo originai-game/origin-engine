@@ -364,6 +364,7 @@ pub(crate) struct MeshletGpu {
     /// `drawn_levels`), for `levels_n` slots: cleared when that changes.
     levels: wgpu::Buffer,
     levels_n: u32,
+    levels_serial: Option<u64>,
     depth_module: wgpu::ShaderModule,
     depth_pipeline_layout: wgpu::PipelineLayout,
     depth_group: wgpu::BindGroup,

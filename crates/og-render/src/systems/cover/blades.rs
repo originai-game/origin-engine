@@ -360,6 +360,9 @@ pub(crate) struct GrassField {
     draws: Vec<u32>,
     /// Its light grid's group (cover_blades_light.wgsl).
     light: wgpu::BindGroup,
+    /// Fingerprint of inputs to `cover_blades_light.wgsl` and whether it needs dispatch.
+    light_key: u64,
+    light_dirty: bool,
     /// The chunks it draws, and the slices of the pool their blades reach
     /// (cover_blades_show.wgsl).
     shown_chunks: u32,
@@ -442,6 +445,8 @@ pub(crate) struct GrassView<'a> {
     /// the fields' light grids are gathered from.
     pub probes: &'a wgpu::Buffer,
     pub moments: &'a wgpu::TextureView,
+    pub field_revision: u64,
+    pub has_probes: bool,
 }
 
 /// Fills and draws [`GrassDraw`]s.

@@ -35,17 +35,19 @@ impl Renderer {
             |material| materials[material].array.is_some(),
             |material| materials[material].wire_only,
         )?;
-        let batches = sorted
-            .runs
+        let batches = self
+            .instances
+            .sorted
+            .runs()
             .iter()
-            .map(|r| self.batch_of(scene, r))
+            .map(|r| Self::batch_of(&self.cache.materials, scene, r))
             .collect();
         Ok((batches, sorted))
     }
 
     /// The batch of one run of the sorted instances.
-    fn batch_of(&self, scene: &RenderScene, r: &instances::Run) -> Batch {
-        let m = &self.cache.materials[r.material];
+    fn batch_of(materials: &[GpuMaterial], scene: &RenderScene, r: &instances::Run) -> Batch {
+        let m = &materials[r.material];
         Batch {
             mesh: r.mesh,
             material: r.material,
@@ -86,12 +88,12 @@ impl Renderer {
     /// in nor the one that ends its fade waits for a compile
     /// ([`Renderer::ensure_ahead`]).
     pub(crate) fn ahead_batches(
-        &self,
+        meshes: &[GpuMesh],
+        materials: &[GpuMaterial],
         scene: &RenderScene,
         batches: &[Batch],
         ahead: &[instances::Ahead],
     ) -> Vec<Batch> {
-        let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
         let run = |a: instances::Ahead, reveal: bool| instances::Run {
             mesh: a.mesh,
             material: a.material,
@@ -119,7 +121,9 @@ impl Renderer {
             run(a, false)
         });
         let runs: Vec<instances::Run> = hidden.chain(fading).collect();
-        runs.iter().map(|r| self.batch_of(scene, r)).collect()
+        runs.iter()
+            .map(|r| Self::batch_of(materials, scene, r))
+            .collect()
     }
 
     /// A batch for every loaded material on each kind of mesh it can
@@ -163,7 +167,7 @@ impl Renderer {
                     mirrored: false,
                     reach: None,
                 };
-                self.batch_of(scene, &run)
+                Self::batch_of(materials, scene, &run)
             })
             .collect();
         let skinned = (self.cache.skins.iter())
@@ -411,8 +415,11 @@ pub(crate) struct InstanceRecords {
     /// ([`Instance::sway`]): a swaying vertex's motion vector starts there.
     pub(crate) previous_sway: Vec<f32>,
     /// The sorted instances' update `previous_sway` was written at
-    /// ([`instances::Sorted::serial`]); `None` after a restore.
+    /// ([`instances::InstanceRevisions::update`]); `None` after a restore.
     pub(crate) sway_serial: Option<u64>,
+    /// The sway revision `previous_sway` was written at
+    /// ([`instances::InstanceRevisions::sway`]); `None` after a restore/reset.
+    pub(crate) sway_rev: Option<u64>,
     /// The frame made pipelines ahead of instances still hidden
     /// ([`Renderer::ensure_ahead`]): its stats say whether they compile.
     pub(crate) ahead: bool,

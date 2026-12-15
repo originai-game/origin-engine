@@ -100,7 +100,7 @@ impl Renderer {
             bytemuck::cast_slice(&ribbon_frame.vertices),
         );
         // Only the sprite instances that changed since the last frame.
-        self.sprite.sprite_upload.write(
+        let _ = self.sprite.sprite_upload.write(
             &self.device,
             &self.queue,
             &mut self.sprite.sprite_buffer,
@@ -109,7 +109,7 @@ impl Renderer {
         );
         if let (Some(of), Some(o)) = (overlay_frame, &scene.ui.overlay) {
             if overlay_fresh {
-                self.overlay.upload.write(
+                let _ = self.overlay.upload.write(
                     &self.device,
                     &self.queue,
                     &mut self.overlay.buffer,

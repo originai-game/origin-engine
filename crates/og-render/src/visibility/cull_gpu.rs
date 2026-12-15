@@ -487,6 +487,22 @@ struct HeldTables {
     batches: crate::upload::DirtyUpload,
 }
 
+/// Previous-frame static transforms supplied to [`GpuCulling::encode`].
+pub(crate) enum Previous<'a> {
+    /// No previous-transform compaction this frame (`motion[0]` bit 0 = 0).
+    Absent,
+    /// `GpuCulling::previous` region 0 already holds this frame's previous
+    /// transforms bit-for-bit (`motion[0]` bit 0 = 1, skip CPU gather & upload).
+    Same,
+    /// Upload these transforms into region 0; `steady` is true when they match
+    /// the current frame's transforms and sway so subsequent still frames can
+    /// pass [`Previous::Same`].
+    Data {
+        transforms: &'a [crate::instances::GpuTransform],
+        steady: bool,
+    },
+}
+
 pub(crate) struct GpuCulling {
     layout: wgpu::BindGroupLayout,
     /// Asked for when it is made; the frame culls on the CPU until they
@@ -518,6 +534,8 @@ pub(crate) struct GpuCulling {
     pub skinned_base: u32,
     /// What the static prefix of `instances` holds, written by changes only.
     upload: crate::upload::DirtyUpload,
+    /// What region 0 of `skinned` holds, written by changes only.
+    skinned_upload: crate::upload::DirtyUpload,
     /// The [`crate::instances::Sorted::content`] the static prefix of `instances` holds.
     uploaded_content: Option<u64>,
     /// Reusable scratch buffer for skinned bounding-box transforms uploaded after static instances.
@@ -528,6 +546,9 @@ pub(crate) struct GpuCulling {
     /// path read them). A placeholder while no frame had object motion.
     pub previous: wgpu::Buffer,
     previous_upload: crate::upload::DirtyUpload,
+    /// Set to `Some(content)` only after uploading `Previous::Data { steady: true }`,
+    /// allowing subsequent still frames to pass `Previous::Same`.
+    previous_matches_content: Option<u64>,
     /// What the tables hold, written by changes only: a frame whose
     /// camera and batches stand still sends none of them.
     held: HeldTables,
@@ -539,6 +560,8 @@ pub(crate) struct GpuCulling {
     /// Optional tail of `args`: (pass, batch) to instance-count word,
     /// then pooled indexed draws in submission order. Not read back.
     scene_args: Vec<u32>,
+    /// Last `(args_words, scene_args)` uploaded into `args`.
+    uploaded_scene_args: Option<(usize, Vec<u32>)>,
     groups: Option<[wgpu::BindGroup; 2]>,
     pyramid: Option<Pyramid>,
     /// Bound in the pyramid's place until a frame needs one.
@@ -634,6 +657,14 @@ fn buffer(
 }
 
 impl GpuCulling {
+    /// Whether `previous` region 0 already holds the steady transforms for
+    /// `content` and has capacity for `passes` passes over `total` instances
+    /// without reallocating.
+    pub(crate) fn previous_still_valid(&self, content: u64, passes: usize, total: usize) -> bool {
+        let need = (passes as u64 + 1) * total as u64 * INSTANCE_STRIDE;
+        self.previous_matches_content == Some(content) && need <= self.previous.size()
+    }
+
     /// Whether its pipelines are ready (asked for when not yet:
     /// gpu/deferred.rs).
     pub(crate) fn ready(&self) -> bool {

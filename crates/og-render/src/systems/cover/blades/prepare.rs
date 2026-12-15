@@ -622,10 +622,34 @@ impl GrassRenderer {
                     })
                 })
                 .clone();
+            let light_key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::hash::DefaultHasher::new();
+                di.hash(&mut h);
+                bytemuck::bytes_of(&draw.light).hash(&mut h);
+                bytemuck::bytes_of(&draw.model).hash(&mut h);
+                bytemuck::bytes_of(&draw.unmodel).hash(&mut h);
+                terrain_draws[k].content().hash(&mut h);
+                view.field_revision.hash(&mut h);
+                view.has_probes.hash(&mut h);
+                if view.has_probes {
+                    view.frame.orthographic.hash(&mut h);
+                    if view.frame.orthographic {
+                        bytemuck::cast_slice::<f32, u8>(&draw.forward[..3]).hash(&mut h);
+                    } else {
+                        bytemuck::cast_slice::<f32, u8>(&draw.eye[..3]).hash(&mut h);
+                    }
+                }
+                h.finish()
+            };
+            let gi_off = self.off.contains(crate::pipeline_features::Features::GI);
+            let light_dirty = !gi_off && f.light_key != Some(light_key);
             frame.fields.push(GrassField {
                 slot,
                 maps,
                 light,
+                light_key,
+                light_dirty,
                 terrain_draw: k,
                 jobs: jobs.len() as u32,
                 slices: slices.len() as u32,

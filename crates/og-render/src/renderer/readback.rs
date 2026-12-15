@@ -640,6 +640,8 @@ impl Renderer {
         self.history.prev_view_proj = None;
         self.history.previous_time = None;
         self.instances.previous_sway.clear();
+        self.instances.sway_serial = None;
+        self.instances.sway_rev = None;
         self.history.previous_wind = None;
     }
 }

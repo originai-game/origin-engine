@@ -99,7 +99,7 @@ impl GpuCulling {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         transforms: &[crate::instances::GpuTransform],
-        previous: Option<&[crate::instances::GpuTransform]>,
+        previous: Previous<'_>,
         batches: &[Batch],
         skinned: Option<&SkinnedCull<'_>>,
         meshes: &[GpuMesh],
@@ -211,7 +211,7 @@ impl GpuCulling {
             Self::instance_usage(),
         );
         if ns > 0 {
-            Self::grow(
+            if Self::grow(
                 device,
                 &mut self.skinned,
                 &mut self.groups,
@@ -219,34 +219,72 @@ impl GpuCulling {
                 (p as u64 + 1) * ns as u64 * crate::skin::SKINNED_INSTANCE_STRIDE,
                 self.max_binding,
                 Self::instance_usage(),
-            );
-            let records = &skinned.expect("ns > 0").records[..ns as usize];
-            crate::traffic::write_buffer(queue, &self.skinned, 0, bytemuck::cast_slice(records));
-        }
-        let previous_uploaded = if let Some(prev) = previous {
-            debug_assert_eq!(prev.len(), base as usize);
-            if Self::grow(
-                device,
-                &mut self.previous,
-                &mut self.groups,
-                "culled previous instances",
-                (p as u64 + 1) * n as u64 * INSTANCE_STRIDE,
-                self.max_binding,
-                Self::instance_usage(),
             ) {
-                self.previous_upload.invalidate();
+                self.skinned_upload.invalidate();
             }
-            let bytes: &[u8] = bytemuck::cast_slice(prev);
-            self.previous_upload.write(
+            let records = &skinned.expect("ns > 0").records[..ns as usize];
+            let bytes: &[u8] = bytemuck::cast_slice(records);
+            self.skinned_upload.write(
                 queue,
-                &self.previous,
+                &self.skinned,
                 bytes,
                 std::slice::from_ref(&(0..bytes.len())),
-            )
-        } else {
-            // Not written this frame: what it holds is not known next time.
-            self.previous_upload.invalidate();
-            0
+            );
+        }
+        let previous_uploaded = match previous {
+            Previous::Same => {
+                let replaced = Self::grow(
+                    device,
+                    &mut self.previous,
+                    &mut self.groups,
+                    "culled previous instances",
+                    (p as u64 + 1) * n as u64 * INSTANCE_STRIDE,
+                    self.max_binding,
+                    Self::instance_usage(),
+                );
+                debug_assert!(
+                    !replaced,
+                    "Previous::Same passed when previous buffer needed growth"
+                );
+                if replaced {
+                    self.previous_upload.invalidate();
+                    self.previous_matches_content = None;
+                }
+                0
+            }
+            Previous::Data {
+                transforms: prev,
+                steady,
+            } => {
+                debug_assert_eq!(prev.len(), base as usize);
+                if Self::grow(
+                    device,
+                    &mut self.previous,
+                    &mut self.groups,
+                    "culled previous instances",
+                    (p as u64 + 1) * n as u64 * INSTANCE_STRIDE,
+                    self.max_binding,
+                    Self::instance_usage(),
+                ) {
+                    self.previous_upload.invalidate();
+                    self.previous_matches_content = None;
+                }
+                let bytes: &[u8] = bytemuck::cast_slice(prev);
+                let written = self.previous_upload.write(
+                    queue,
+                    &self.previous,
+                    bytes,
+                    std::slice::from_ref(&(0..bytes.len())),
+                );
+                self.previous_matches_content = steady.then_some(content);
+                written
+            }
+            Previous::Absent => {
+                // Not written this frame: what it holds is not known next time.
+                self.previous_upload.invalidate();
+                self.previous_matches_content = None;
+                0
+            }
         };
         if Self::grow(
             device,
@@ -272,7 +310,7 @@ impl GpuCulling {
         if scan_replaced {
             self.primed = false;
         }
-        Self::grow(
+        let args_replaced = Self::grow(
             device,
             &mut self.args,
             &mut self.groups,
@@ -281,13 +319,32 @@ impl GpuCulling {
             self.max_binding,
             Self::args_usage(),
         );
+        if args_replaced || self.scene_args.is_empty() {
+            self.uploaded_scene_args = None;
+        }
         if !self.scene_args.is_empty() {
-            crate::traffic::write_buffer(
-                queue,
-                &self.args,
-                args_words * 4,
-                bytemuck::cast_slice(&self.scene_args),
-            );
+            let offset_words = args_words as usize;
+            let same_args = self
+                .uploaded_scene_args
+                .as_ref()
+                .is_some_and(|(w, buf)| *w == offset_words && buf.as_slice() == self.scene_args);
+            if !same_args {
+                crate::traffic::write_buffer(
+                    queue,
+                    &self.args,
+                    args_words * 4,
+                    bytemuck::cast_slice(&self.scene_args),
+                );
+                match &mut self.uploaded_scene_args {
+                    Some((w, buf)) => {
+                        *w = offset_words;
+                        buf.clone_from(&self.scene_args);
+                    }
+                    None => {
+                        self.uploaded_scene_args = Some((offset_words, self.scene_args.clone()));
+                    }
+                }
+            }
         }
         // The camera pass's words follow the counts: the cull record's
         // (cull_record.rs), which a publish build does not keep.
@@ -457,7 +514,8 @@ impl GpuCulling {
                     ],
                     sizes: [blocks, levels, width, height],
                     motion: [
-                        (previous.is_some() as u32) | ((self.first_instance as u32) << 1),
+                        (!matches!(previous, Previous::Absent) as u32)
+                            | ((self.first_instance as u32) << 1),
                         base as u32,
                         skinned_from as u32,
                         ns,
@@ -700,18 +758,21 @@ impl GpuCulling {
                 .collect(),
             // The camera pass's opaque instances on its layers, and every
             // skinned one (the CPU path culls them all).
-            opaque: batches
-                .iter()
-                .enumerate()
-                .filter(|&(i, x)| {
-                    (!x.transparent || skinned_batch(i))
-                        && passes
-                            .iter()
-                            .find(|p| p.kind == PassKind::Main)
-                            .is_some_and(|p| x.layers & p.layers != 0)
-                })
-                .map(|(_, x)| x.count)
-                .sum(),
+            opaque: {
+                let main_layers = passes
+                    .iter()
+                    .find(|p| p.kind == PassKind::Main)
+                    .map(|p| p.layers);
+                batches
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, x)| {
+                        (!x.transparent || skinned_batch(i))
+                            && main_layers.is_some_and(|layers| x.layers & layers != 0)
+                    })
+                    .map(|(_, x)| x.count)
+                    .sum()
+            },
             seen: if main.is_empty() { 0 } else { seen },
         };
         self.copy = copy_counts;

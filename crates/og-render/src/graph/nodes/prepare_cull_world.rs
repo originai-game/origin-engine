@@ -33,7 +33,7 @@ impl Renderer {
             batches: &prep.batches,
             sorted,
             submission: &prep.submission,
-            sorted_serial: prep.sorted_serial,
+            sorted_serial: prep.revisions.instances.update,
             sorted_changed: prep.sorted_changed.as_deref(),
             transforms: &prep.transforms,
             spheres: &prep.spheres,

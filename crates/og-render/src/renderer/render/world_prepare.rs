@@ -149,6 +149,8 @@ impl Renderer {
                     trample: self.world.trample.grid(),
                     probes: &self.lights.field.buffer,
                     moments: &self.lights.field.moments.view,
+                    field_revision: self.lights.field.revision(),
+                    has_probes: self.lights.field.has_probes(),
                 },
                 view_frustum,
                 &|h| textures.get(h.index()).map(|t| &t.view),

@@ -468,19 +468,18 @@ impl TerrainRenderer {
                 continue;
             }
             // What the far albedo's blend reads beyond each tile: the
-            // layers' look and maps, the height blend, the quality, the
-            // transform.
-            let look = {
-                use std::hash::{Hash, Hasher};
-                let mut h = std::hash::DefaultHasher::new();
-                bytemuck::bytes_of(&gpu.layers).hash(&mut h);
-                bytemuck::bytes_of(&gpu.params).hash(&mut h);
-                bytemuck::bytes_of(&gpu.quality).hash(&mut h);
-                bytemuck::bytes_of(&gpu.far).hash(&mut h);
-                bytemuck::bytes_of(&gpu.model).hash(&mut h);
-                maps.hash(&mut h);
-                h.finish()
-            };
+            // layers' look and maps, the height blend, the quality, and the
+            // world-space transform (origin-invariant so render-origin shifts
+            // do not invalidate baked far albedo tiles).
+            let look = far_look_hash(
+                &gpu.layers,
+                &gpu.params,
+                &gpu.quality,
+                &gpu.far,
+                &gpu.model,
+                scene.frame.origin,
+                &maps,
+            );
             let far_bake = self.far.bake(
                 device,
                 queue,
@@ -502,7 +501,7 @@ impl TerrainRenderer {
                 di.hash(&mut h);
                 data.generation.hash(&mut h);
                 data.revision.hash(&mut h);
-                bytemuck::cast_slice::<f32, u8>(&data.table_cpu).hash(&mut h);
+                data.table_rev.hash(&mut h);
                 key.0.hash(&mut h);
                 key.1.hash(&mut h);
                 key.2.hash(&mut h);
@@ -575,6 +574,61 @@ impl TerrainRenderer {
         self.prepare_stamps(device, queue, scene, &mut draws);
         Ok(draws)
     }
+}
+
+/// Origin-invariant fingerprint of what `terrain_far_bake.wgsl` reads beyond
+/// each tile: layer shading (excluding origin-derived UV/hex/detail offsets),
+/// params, quality, far settings, world-space transform, and packed layer maps.
+pub(super) fn far_look_hash(
+    layers: &[LayerGpu],
+    params: &[f32; 4],
+    quality: &[f32; 4],
+    far: &[f32; 2],
+    model: &[[f32; 4]; 4],
+    origin: Vec3,
+    maps: &MapsKey,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for &layer in layers {
+        let LayerGpu {
+            color,
+            mapping,
+            slope,
+            altitude,
+            offset,
+            look,
+            hex: _,
+            hex_base: _,
+            detail,
+            macro_color,
+            shape,
+            pad: _,
+        } = layer;
+        bytemuck::bytes_of(&color).hash(&mut h);
+        bytemuck::bytes_of(&mapping).hash(&mut h);
+        bytemuck::bytes_of(&slope).hash(&mut h);
+        bytemuck::bytes_of(&altitude).hash(&mut h);
+        offset[3].to_bits().hash(&mut h);
+        bytemuck::bytes_of(&look).hash(&mut h);
+        detail[3].to_bits().hash(&mut h);
+        bytemuck::bytes_of(&macro_color).hash(&mut h);
+        bytemuck::bytes_of(&shape).hash(&mut h);
+    }
+    bytemuck::bytes_of(params).hash(&mut h);
+    bytemuck::bytes_of(quality).hash(&mut h);
+    bytemuck::bytes_of(far).hash(&mut h);
+    bytemuck::bytes_of(&model[0]).hash(&mut h);
+    bytemuck::bytes_of(&model[1]).hash(&mut h);
+    bytemuck::bytes_of(&model[2]).hash(&mut h);
+    model[3][3].to_bits().hash(&mut h);
+    for a in 0..3 {
+        let v = f64::from(model[3][a]) + f64::from(origin[a]);
+        let canon = if v == 0.0 { 0.0f64 } else { v };
+        canon.to_bits().hash(&mut h);
+    }
+    maps.hash(&mut h);
+    h.finish()
 }
 
 /// A hash of `parts`, in order.
@@ -663,4 +717,61 @@ pub(in super::super) fn uv_offset(origin: Vec3, tile: f32) -> [f32; 4] {
     let k = f64::from(1.0 / tile.max(1e-3));
     let at = |o: f32| (f64::from(o) * k).rem_euclid(1.0) as f32;
     [at(origin.x), at(origin.y), at(origin.z), 0.0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn far_look_hash_is_invariant_under_origin_shift() {
+        let mut l0 = LayerGpu {
+            color: [0.4, 0.5, 0.3, 0.8],
+            mapping: [0.25, 1.0, 0.0, 3.0],
+            slope: [0.0, 1.0, 0.1, 0.2],
+            altitude: [-10.0, 100.0, 5.0, 0.5],
+            offset: [0.0, 0.0, 0.0, 0.12],
+            look: [0.5, 0.4, 0.3, 0.2],
+            hex: [[0.0; 4]; 3],
+            hex_base: [[0; 4]; 2],
+            detail: [0.0, 0.0, 0.0, 0.25],
+            macro_color: [0.2, 0.3, 0.4, 0.1],
+            shape: [4.0, 0.15],
+            pad: [0.0, 0.0],
+        };
+        let params = [0.2, 0.0, 0.0, 0.0];
+        let quality = [1.0, 0.5, 0.0, 0.0];
+        let far = [200.0, 400.0];
+        let maps: MapsKey = [None; 32];
+        let origin0 = Vec3::ZERO;
+        let model0 = Mat4::from_translation(Vec3::new(128.0, 16.0, -64.0)).to_cols_array_2d();
+
+        let h0 = far_look_hash(&[l0], &params, &quality, &far, &model0, origin0, &maps);
+
+        // Shift render origin by an exact grid multiple and update origin-derived fields.
+        let delta = Vec3::new(4096.0, -512.0, 8192.0);
+        let origin1 = origin0 + delta;
+        let model1 =
+            Mat4::from_translation(Vec3::new(128.0, 16.0, -64.0) - delta).to_cols_array_2d();
+        let mut l1 = l0;
+        let uv = uv_offset(origin1, 4.0);
+        l1.offset = [uv[0], uv[1], uv[2], l0.offset[3]];
+        l1.hex = [[0.1, 0.2, 0.3, 0.4]; 3];
+        l1.hex_base = [[12, -34, 56, 78]; 2];
+        l1.detail = [0.7, 0.8, 0.9, l0.detail[3]];
+
+        let h1 = far_look_hash(&[l1], &params, &quality, &far, &model1, origin1, &maps);
+        assert_eq!(h0, h1);
+
+        // Independent world-space terrain translation must invalidate the hash.
+        let model_moved =
+            Mat4::from_translation(Vec3::new(129.0, 16.0, -64.0) - delta).to_cols_array_2d();
+        let h_moved = far_look_hash(&[l1], &params, &quality, &far, &model_moved, origin1, &maps);
+        assert_ne!(h0, h_moved);
+
+        // Non-origin layer field (e.g. color or displacement offset[3]) must invalidate.
+        l0.offset[3] = 0.25;
+        let h_disp = far_look_hash(&[l0], &params, &quality, &far, &model0, origin0, &maps);
+        assert_ne!(h0, h_disp);
+    }
 }

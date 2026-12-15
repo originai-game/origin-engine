@@ -254,6 +254,8 @@ pub(crate) struct Field {
     /// The baked regions this frame draws, each with its volume.
     pub baked: Vec<BakedRegion>,
     written: Vec<[f32; 4]>,
+    /// Monotonic revision bumped whenever probe data or header changes.
+    revision: u64,
 }
 
 /// The frame layout's entry for the buffer.
@@ -278,7 +280,24 @@ impl Field {
             moments: MomentAtlas::new(device, compute),
             baked: Vec::new(),
             written: Vec::new(),
+            revision: 1,
         }
+    }
+
+    /// Monotonic revision bumped whenever probe data, buffer allocation, or header changes.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Marks the GPU irradiance field modified (e.g. after live probe relight).
+    pub(crate) fn bump(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Whether the written header currently exposes at least one probe entry
+    /// (`probe_data.v[0].x > 0`).
+    pub(crate) fn has_probes(&self) -> bool {
+        self.written.first().is_some_and(|r| r[0] > 0.0)
     }
 
     /// A buffer of `capacity` vec4, the BRDF table in its header.
@@ -365,7 +384,11 @@ impl Field {
             for region in &mut self.baked {
                 region.dirty = true;
             }
+            self.bump();
             return true;
+        }
+        if made {
+            self.bump();
         }
         made
     }
@@ -386,6 +409,9 @@ impl Field {
                 bytemuck::cast_slice(&probes),
             );
         }
+        if changed {
+            self.bump();
+        }
         changed
     }
 
@@ -393,6 +419,7 @@ impl Field {
     pub fn restore(&mut self, baked: &[BakedRegion]) {
         self.baked = baked.to_vec();
         self.written.clear();
+        self.bump();
     }
 
     /// Writes the field's header for the baked regions and `live` (the
@@ -410,10 +437,32 @@ impl Field {
         }
         crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&rows));
         self.written = rows;
+        self.bump();
     }
 
     /// The GPU memory it holds, in bytes.
     pub fn bytes(&self) -> u64 {
         self.buffer.size() + self.moments.bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_marks_probe_presence() {
+        let empty = header(&[]);
+        assert_eq!(empty[0][0], 0.0);
+
+        let entry = Entry {
+            grid: Grid::region(Vec3::ZERO, Vec3::splat(4.0), 2.0),
+            first: HEADER,
+            tile: None,
+            region: true,
+            bounce: 1.0,
+        };
+        let populated = header(&[entry]);
+        assert_eq!(populated[0][0], 1.0);
     }
 }

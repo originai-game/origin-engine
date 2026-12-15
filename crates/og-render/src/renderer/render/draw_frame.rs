@@ -164,6 +164,9 @@ impl Renderer {
         if blocked {
             self.planned_display = true;
             // Normally upload_instances returns these to the sort cache.
+            for &(s, old) in &prep.debris_saved_spheres {
+                prep.spheres[s as usize] = old;
+            }
             self.instances
                 .sorted
                 .restore(cw.frame_cull.transforms, prep.spheres, prep.submission);

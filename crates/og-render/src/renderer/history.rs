@@ -254,6 +254,7 @@ impl Renderer {
         self.history.previous_wind = s.previous_wind;
         self.instances.previous_sway.clone_from(&s.previous_sway);
         self.instances.sway_serial = None;
+        self.instances.sway_rev = None;
         self.history.drawn_origin = s.drawn_origin;
         self.stylise_chain = s.stylise_chain;
         if let Some(t) = self.world.terrain.get_mut() {
@@ -314,6 +315,21 @@ impl Renderer {
     }
 }
 
+/// Per-axis frame change revisions tracked across the renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FrameRevisions {
+    pub(crate) instances: instances::InstanceRevisions,
+    // Consumed by P2-P4 pipeline/cull/world caches.
+    #[allow(dead_code)]
+    pub(crate) pose: u64,
+    #[allow(dead_code)]
+    pub(crate) view: u64,
+    #[allow(dead_code)]
+    pub(crate) origin: u64,
+    #[allow(dead_code)]
+    pub(crate) resource: (u64, u64, u64),
+}
+
 /// What the frame carries to the next: the previous camera, clock and
 /// wind (motion vectors), TAA's history, and the origin it is in.
 pub(crate) struct FrameHistory {
@@ -331,4 +347,10 @@ pub(crate) struct FrameHistory {
     /// The scene origin the last frame was drawn at ([`RenderScene::origin`]):
     /// the history above is in its coordinates.
     pub(crate) drawn_origin: Vec3,
+    /// Per-axis frame revisions.
+    pub(crate) revisions: FrameRevisions,
+    /// Cached pose key from the previous frame to detect pose changes.
+    pub(crate) last_pose_key: Option<u64>,
+    /// Cached view key from the previous frame to detect camera/viewport changes.
+    pub(crate) last_view_key: Option<u64>,
 }
