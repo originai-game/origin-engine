@@ -133,16 +133,9 @@ pub fn cook(root: &Path, threads: usize, web: bool) -> Result<Report, String> {
     cook_for(root, threads, web, false)
 }
 
-/// Cooks a project in dev fast-cook mode (RGBA8 passthrough, LOD0, fast QOA,
-/// single-stream video): used by `og dev`, `og test`, and local previews.
-pub fn cook_fast(root: &Path, threads: usize) -> Result<Report, String> {
-    let options = options(root, threads, false, code_graph(root)?)?.with_fast(true);
-    checked_cook(root, &options)
-}
-
-/// A tooling preview cooks its own roots in fast mode, never the game's entry or boot scene.
+/// A tooling preview cooks its own roots, never the game's entry or boot scene.
 pub fn cook_roots(root: &Path, roots: Vec<String>, code: CodeGraph) -> Result<Report, String> {
-    let mut options = options(root, 0, false, code)?.with_fast(true);
+    let mut options = options(root, 0, false, code)?;
     options.roots = Some(roots);
     checked_cook(root, &options)
 }
@@ -150,8 +143,8 @@ pub fn cook_roots(root: &Path, roots: Vec<String>, code: CodeGraph) -> Result<Re
 /// [`cook`] for a publish (`og build --publish`): a prefab override that
 /// no longer does anything is refused, naming it.
 pub fn cook_for(root: &Path, threads: usize, web: bool, publish: bool) -> Result<Report, String> {
-    let options = options(root, threads, web, code_graph(root)?)?;
-    checked_cook(root, &CookOptions { publish, ..options })
+    let options = options(root, threads, web, CodeGraph::default())?;
+    scanned_cook(root, &CookOptions { publish, ..options })
 }
 
 /// What the code of the project at `root` reaches, scanned in pure Rust with
@@ -168,16 +161,15 @@ pub fn code_graph(root: &Path) -> Result<CodeGraph, String> {
 }
 
 /// [`cook_for`] with the code's graph given (`code_graph`, or the one the
-/// bundle a run just made wrote). `fast` enables dev fast-cook mode.
+/// bundle a run just made wrote).
 pub fn cook_with(
     root: &Path,
     threads: usize,
     web: bool,
     publish: bool,
-    fast: bool,
     code: CodeGraph,
 ) -> Result<Report, String> {
-    let options = options(root, threads, web, code)?.with_fast(fast && !publish);
+    let options = options(root, threads, web, code)?;
     let options = CookOptions {
         publish,
         entry_only: true,
@@ -191,17 +183,38 @@ fn selected_cook(
     threads: usize,
     pack: Option<&str>,
     ui_only: bool,
-    fast: bool,
 ) -> Result<Report, String> {
-    let mut options = options(root, threads, false, code_graph(root)?)?.with_fast(fast);
+    let mut options = options(root, threads, false, CodeGraph::default())?;
     options.pack = pack.map(str::to_owned);
     options.ui_only = ui_only;
-    checked_cook(root, &options)
+    scanned_cook(root, &options)
+}
+
+fn scanned_cook(root: &Path, options: &CookOptions) -> Result<Report, String> {
+    let p = Project::open(root)?;
+    if !p.entry.is_file() {
+        return checked_cook(root, options);
+    }
+    let package = crate::project::engine_package(Some(&p.root))
+        .ok_or_else(|| format!("og cook: {}", crate::project::NO_ENGINE))?;
+    checked_report(og_cook::cook::cook_project_scanned(
+        root,
+        options,
+        &package,
+        || {
+            crate::author_types::ensure(root)?;
+            CodeGraph::scan(&p.entry, &p.root, &package, &p.locales)
+        },
+    ))
 }
 
 fn checked_cook(root: &Path, options: &CookOptions) -> Result<Report, String> {
     crate::author_types::ensure(root)?;
-    let report = cook_project(root, options).map_err(|e| format!("og cook: {e}"))?;
+    checked_report(cook_project(root, options))
+}
+
+fn checked_report(result: Result<Report, og_cook::CookError>) -> Result<Report, String> {
+    let report = result.map_err(|e| format!("og cook: {e}"))?;
     if report.ok() {
         Ok(report)
     } else if let Some(missing) = missing_checkout_pins() {
@@ -348,7 +361,6 @@ fn watch(
     threads: usize,
     pack: Option<&str>,
     ui_only: bool,
-    fast: bool,
     json: bool,
     exit_after: Option<usize>,
 ) -> ExitCode {
@@ -419,7 +431,7 @@ fn watch(
             .collect();
         // Refresh bootstrap, generated types and the runtime import graph on
         // every edit; keeping the first graph loses newly imported assets.
-        match selected_cook(root, threads, pack, ui_only, fast) {
+        match selected_cook(root, threads, pack, ui_only) {
             Ok(r) if json => {
                 let cooked: Vec<serde_json::Value> = r
                     .cooked_assets()
@@ -507,9 +519,6 @@ pub struct CookReq {
     /// Cook UI assets only.
     #[serde(default)]
     pub ui_only: bool,
-    /// Use fast dev cook mode.
-    #[serde(default)]
-    pub fast: bool,
 }
 
 pub struct CookAction;
@@ -571,7 +580,7 @@ impl crate::action::Action for CookAction {
                 }
             }
         };
-        match selected_cook(&p.root, threads, req.pack.as_deref(), req.ui_only, req.fast) {
+        match selected_cook(&p.root, threads, req.pack.as_deref(), req.ui_only) {
             Ok(r) => {
                 let mut human = String::new();
                 if let Some(path) = report_md {
@@ -600,7 +609,6 @@ impl crate::action::Action for CookAction {
                         threads,
                         req.pack.as_deref(),
                         req.ui_only,
-                        req.fast,
                         ctx.json,
                         req.exit_after,
                     );
@@ -637,7 +645,6 @@ impl crate::action::Action for CookAction {
                     threads,
                     req.pack.as_deref(),
                     req.ui_only,
-                    req.fast,
                     ctx.json,
                     req.exit_after,
                 );

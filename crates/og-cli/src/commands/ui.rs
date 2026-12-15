@@ -294,7 +294,7 @@ fn prepare(
         project::bundle_native(p, package).map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
     if p.has_assets() {
         og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, false, false, true, code))
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, false, false, code))
             .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
     }
     if !forward.iter().any(|a| a == "--screen") {

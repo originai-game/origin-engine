@@ -693,24 +693,20 @@ pub(crate) static SOUND: KindDef = KindDef {
 pub(crate) static KINDS: &[&KindDef] = &[&SOUND];
 
 fn plan_sound<'a>(
-    cx: &Cx<'a>,
+    _cx: &Cx<'a>,
     state: &mut PlanState,
     s: &'a Source,
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
     let PlanState { early_errors, .. } = state;
-    let mut settings = match SoundSettings::from_input(s.settings.sound()) {
+    let settings = match SoundSettings::from_input(s.settings.sound()) {
         Ok(x) => x,
         Err(e) => {
             early_errors.push((s.rel.clone(), "sound", e));
             return;
         }
     };
-    let fast_qoa = cx.options.fast && settings.codec == Codec::Opus;
-    if fast_qoa {
-        settings.codec = Codec::Qoa;
-    }
     // An unreadable file fails in the cook, with its reason.
     let source_shape = if s.path.extension().is_some_and(|ext| ext == "ts") {
         s.input::<PcmInput>().and_then(|pcm| pcm.shape())
@@ -721,12 +717,10 @@ fn plan_sound<'a>(
         .ok()
         .and_then(|(rate, ch, frames)| settings.chunking(rate, ch, frames));
     let shape = chunking.map_or("whole".to_string(), |(p, n)| format!("{n} chunks of {p}"));
-    let fast_tag: &[u8] = if fast_qoa { b"fast" } else { b"" };
     let st = stamp(
         &[Area::Audio],
         &[
             b"sound",
-            fast_tag,
             &hash,
             settings.describe().as_bytes(),
             shape.as_bytes(),
@@ -742,13 +736,7 @@ fn plan_sound<'a>(
         for n in 1..count {
             let st = stamp(
                 &[Area::Audio],
-                &[
-                    b"sound chunk",
-                    fast_tag,
-                    &hash,
-                    shape.as_bytes(),
-                    &n.to_le_bytes(),
-                ],
+                &[b"sound chunk", &hash, shape.as_bytes(), &n.to_le_bytes()],
             );
             outs.push((
                 format!("{}#chunk{n}", s.rel),
@@ -765,9 +753,9 @@ fn plan_sound<'a>(
 struct SoundJob<'a>(&'a Source, Option<(u32, u32)>);
 
 impl Job for SoundJob<'_> {
-    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let SoundJob(s, chunking) = self;
-        let e = s.encoded(chunking.map(|c| c.0), ex.options.fast)?;
+        let e = s.encoded(chunking.map(|c| c.0))?;
         cook(&e, *chunking, p.stamp).map(|(b, n)| (b, vec![n]))
     }
 
@@ -780,9 +768,9 @@ impl Job for SoundJob<'_> {
 struct SoundChunkJob<'a>(&'a Source, u32, u32);
 
 impl Job for SoundChunkJob<'_> {
-    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let SoundChunkJob(s, per, n) = self;
-        let e = s.encoded(Some(*per), ex.options.fast)?;
+        let e = s.encoded(Some(*per))?;
         cook_chunk(&e, *n, p.stamp).map(|b| (b, Vec::new()))
     }
 

@@ -160,7 +160,7 @@ fn typed_imports_capture_external_inputs_and_keep_canonical_identity() {
     // Even a plain imported mesh can acquire og.Model.sway at runtime.
     // Preview must preserve its clustered draw path and an explicit opt-out.
     for clusters in [false, true] {
-        let mut options = CookOptions::default().with_fast(true);
+        let mut options = CookOptions::default();
         options.mesh.clusters = clusters;
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());

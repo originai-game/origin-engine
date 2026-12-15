@@ -124,7 +124,7 @@ pub(crate) fn prepare(
                 .find(|s| s.rel == id)
                 .ok_or_else(|| format!("effect shader '{id}' has no checked declaration"))?;
             let shader = shader_check::material_shader(&id, shader_src.input()?)?;
-            shader_check::validate_effect_shader(&shader, false)?;
+            shader_check::validate_effect_shader(&shader)?;
             Ok(shader.params)
         })?;
         bind_resources(&mut ef.resources, &asset)?;

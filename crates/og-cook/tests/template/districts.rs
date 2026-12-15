@@ -75,7 +75,20 @@ fn district_buildings_cook_from_building_rules() {
             }
             previous = Some(bytes);
         }
+        // Generated storeys refer to captured maps, not files beside the
+        // virtual model. They must not prevent an unchanged cook from skipping.
+        let idle = cook_project(&root, &options).unwrap();
+        assert!(matches!(&idle.stages[..], [stage] if stage.name == "index"));
     }
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let old = bundle.read("base/surface").unwrap().to_vec();
+    image::RgbaImage::from_pixel(2, 3, image::Rgba([217, 89, 31, 255]))
+        .save(root.join("assets/surface.png"))
+        .unwrap();
+    let changed = cook_project(&root, &options).unwrap();
+    assert!(changed.ok(), "{:?}", changed.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    assert_ne!(bundle.read("base/surface").unwrap().to_vec(), old);
     // Streamed outputs must be discovered before authored scenes bind their
     // references; a cell streams its buildings' models with its own.
     write(

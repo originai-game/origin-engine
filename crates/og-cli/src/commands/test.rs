@@ -304,7 +304,8 @@ impl Action for TestAction {
         // Playtests cook from the bundle graph below. Only unit tests need
         // cooked assets before that bundle exists.
         if !unit.is_empty() && p.has_assets() {
-            crate::cook::cook_fast(&p.root, 0).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+            crate::cook::cook(&p.root, 0, false)
+                .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
         }
 
         let mut events: Vec<Value> = Vec::new();

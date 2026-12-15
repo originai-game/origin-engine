@@ -1,4 +1,4 @@
-//! `og run [project|entry] [--headless] [--full-cook] [--commands "t:action[:args];..." | --commands-file <f>] [--seed S]
+//! `og run [project|entry] [--headless] [--commands "t:action[:args];..." | --commands-file <f>] [--seed S]
 //! [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]...
 //! [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]`
 //!
@@ -59,7 +59,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
-const USAGE: &str = "usage: og run [project|entry] [--headless] [--full-cook] [--commands \"t:action[:args];...\" | --commands-file <f>] [--seed S] [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]... [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--server <url>] [--player <id>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--room ws://127.0.0.1:P/<room>|wss://<host>/<room>] [--shared ws://127.0.0.1:P/|wss://<host>/|https://<host>:P/ [--shared-token-file <f>] [--shared-cert-hash <hex>]] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]\n       og run --device chrome|safari|android[:serial]|iphone[:udid] [project] [--seconds N] [--port P] [--out DIR] [--size WxH] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--json]";
+const USAGE: &str = "usage: og run [project|entry] [--headless] [--commands \"t:action[:args];...\" | --commands-file <f>] [--seed S] [--port P] [--ticks N] [--out DIR] [--size WxH] [--setup action[:arg]]... [--audio null|device|<out.wav>] [--content <dir>] [--platform-store <file.json>] [--platform-fake <file.json>] [--server <url>] [--player <id>] [--clock <UTC ms>] [--locale <tag>] [--trace <out.json>] [--perf <dir> [--budget <line>=<ms>]...] [--gpu-serial] [--profile <out.cpuprofile|out.md>] [--room ws://127.0.0.1:P/<room>|wss://<host>/<room>] [--shared ws://127.0.0.1:P/|wss://<host>/|https://<host>:P/ [--shared-token-file <f>] [--shared-cert-hash <hex>]] [--capture-only] [--forks N] [--restart-at S [--restart-keep Type.field,...]] [--json] [--no-check]\n       og run --device chrome|safari|android[:serial]|iphone[:udid] [project] [--seconds N] [--port P] [--out DIR] [--size WxH] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--json]";
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -70,9 +70,6 @@ pub struct RunReq {
     /// Run as fast as possible without wall-clock pacing.
     #[serde(default)]
     pub headless: bool,
-    /// Cook full model LODs, impostors and compressed textures for native visual review instead of fast preview assets.
-    #[serde(default)]
-    pub full_cook: bool,
     /// Inline probe command script (`t:action[:args];...`).
     #[serde(default)]
     pub commands: Option<String>,
@@ -257,9 +254,6 @@ impl Action for RunAction {
         if req.headless {
             native_flags.push("--headless");
         }
-        if req.full_cook {
-            native_flags.push("--full-cook");
-        }
         if req.no_check {
             native_flags.push("--no-check");
         }
@@ -420,7 +414,6 @@ impl Action for RunAction {
             ctx,
             &mut events,
             trace.as_deref(),
-            req.full_cook,
         )
         .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
         let mut cmd = match &profile {
@@ -491,7 +484,7 @@ pub fn prepare_with_ctx(
     ctx: &ProjectCtx,
     events: &mut Vec<Value>,
 ) -> Result<project::NativeBundle, String> {
-    prepare_traced_ctx(p, package, check, ctx, events, None, false)
+    prepare_traced_ctx(p, package, check, ctx, events, None)
 }
 
 /// [`prepare_traced`], routing type-check events through `ctx`.
@@ -502,7 +495,6 @@ pub fn prepare_traced_ctx(
     ctx: &ProjectCtx,
     events: &mut Vec<Value>,
     trace: Option<&Path>,
-    full_cook: bool,
 ) -> Result<project::NativeBundle, String> {
     let origin = crate::trace::epoch_ms();
     if check {
@@ -512,7 +504,7 @@ pub fn prepare_traced_ctx(
     let mut cook_spans = Vec::new();
     if p.has_assets() {
         let code = og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)?;
-        let report = crate::cook::cook_with(&p.root, 0, false, false, !full_cook, code)?;
+        let report = crate::cook::cook_with(&p.root, 0, false, false, code)?;
         cook_spans = crate::trace::cook_events(&report, origin, origin);
         let cooked = report
             .assets

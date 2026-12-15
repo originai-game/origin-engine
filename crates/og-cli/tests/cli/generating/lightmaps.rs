@@ -75,8 +75,8 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
     assert_eq!(lighting.file.volumes.len(), 1);
     // A local run must use the baked vertex order, including the vertices
     // shared with the post's coarser levels and the room's HLOD proxies.
-    let fast = run(&["cook", ".", "--fast"]);
-    assert!(fast.status.success(), "{}", text(&fast));
+    let recook = run(&["cook", "."]);
+    assert!(recook.status.success(), "{}", text(&recook));
     let preview = Bundle::open(&root.join("cooked")).unwrap();
     for model in &lighting.file.models {
         assert_eq!(

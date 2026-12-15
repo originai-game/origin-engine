@@ -1162,34 +1162,3 @@ pub(crate) fn diagnose(
     }
     (conformed, warnings)
 }
-
-/// Saves the cook index and collects the texture cache's garbage.
-pub(crate) fn save(
-    cook_index: &index::Index,
-    report: &Report,
-    before_code: BeforeCode,
-    sources: &[Source],
-    assets_dir: &Path,
-    texture_cache: Option<&Path>,
-) {
-    let assets_path = assets_dir.canonicalize().ok();
-    let bounded = sources.iter().all(|s| {
-        s.kind != &video::VIDEO
-            && s.gltf.as_ref().is_none_or(|g| {
-                g.external.iter().all(|(name, _)| {
-                    s.path
-                        .parent()
-                        .unwrap_or(assets_dir)
-                        .join(name)
-                        .canonicalize()
-                        .ok()
-                        .zip(assets_path.as_ref())
-                        .is_some_and(|(path, assets)| path.starts_with(assets))
-                })
-            })
-    });
-    cook_index.save(report, bounded.then_some(before_code));
-    if let Some(path) = texture_cache {
-        let _ = cache::Store::new(path.to_owned()).gc_if_due(cache::max_bytes());
-    }
-}

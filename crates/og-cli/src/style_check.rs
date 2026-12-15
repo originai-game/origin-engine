@@ -679,7 +679,7 @@ impl crate::action::Action for InspectArtAction {
             Err(e) => return Err(OgCliError::new("CLI_INSPECT_ERROR", e)),
         };
         let cooked =
-            crate::cook::cook_fast(&root, 0).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+            crate::cook::cook(&root, 0, false).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
         let measured = contract_of(&root, &look)
             .and_then(|c| measure(&root, c, opt_outs_of(&cooked)))
             .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;

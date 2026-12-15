@@ -177,7 +177,7 @@ pub fn prepare_web_ctx(
         let (cook_res, check_res) = std::thread::scope(|s| {
             let cook_h = s.spawn(|| {
                 crate::cook::code_graph(&p.root)
-                    .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))
+                    .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, code))
             });
             let check_res = crate::check::require_with_ctx(p, package, ctx, events)
                 .map_err(|e| format!("{label}: {e}"));
@@ -197,7 +197,7 @@ pub fn prepare_web_ctx(
         if p.has_assets() {
             build_trace("cook-start");
             let r = crate::cook::code_graph(&p.root)
-                .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
+                .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, code))?;
             if !ctx.json && ctx.stream_to_stdout {
                 println!("{}", crate::cook::summary(&r));
             }

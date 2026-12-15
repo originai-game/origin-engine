@@ -1242,7 +1242,7 @@ fn run_dev_loop(
                     }
                 }
             }
-            if let Err(e) = crate::cook::cook_fast(&p.root, 0) {
+            if let Err(e) = crate::cook::cook(&p.root, 0, false) {
                 eprintln!("{e}");
                 continue;
             }
@@ -1298,7 +1298,7 @@ fn run_dev_loop(
             continue;
         }
         if assets || src_changed {
-            match crate::cook::cook_fast(&p.root, 0) {
+            match crate::cook::cook(&p.root, 0, false) {
                 Ok(r) => {
                     eprintln!("{}", crate::cook::summary(&r));
                     for line in crate::cook::cooked_lines(&r) {

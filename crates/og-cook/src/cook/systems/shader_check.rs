@@ -66,9 +66,8 @@ pub fn material_shader(name: &str, input: input::Shader) -> Result<MaterialShade
     Ok(shader)
 }
 
-/// Compiles a post pass for every back end (naga: WGSL, SPIR-V, MSL, HLSL), or
-/// WGSL parse+validate only in dev `fast` mode.
-pub fn validate_post(post: &og_render_data::PostShader, fast: bool) -> Result<Vec<String>, String> {
+/// Compiles a post pass for every back end (naga: WGSL, SPIR-V, MSL, HLSL).
+pub fn validate_post(post: &og_render_data::PostShader) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
     let src = og_render_data::post_module_source(post);
@@ -90,9 +89,6 @@ pub fn validate_post(post: &og_render_data::PostShader, fast: bool) -> Result<Ve
                 user_lines(&e.emit_to_string(&src), first, lines)
             )
         })?;
-    if fast {
-        return Ok(vec!["WGSL (fast)".to_string()]);
-    }
     naga::back::spv::write_vec(&module, &info, &Default::default(), None)
         .map_err(|e| format!("SPIR-V: {e}"))?;
     let msl = naga::back::msl::Options {
@@ -112,11 +108,9 @@ pub fn validate_post(post: &og_render_data::PostShader, fast: bool) -> Result<Ve
     Ok(vec!["SPIR-V, MSL, HLSL".to_string()])
 }
 
-/// Compiles a UI material's composite module for every back end (or WGSL
-/// parse+validate only in dev `fast` mode).
+/// Compiles a UI material's composite module for every back end.
 pub fn validate_ui_material(
     material: &og_render_data::UiMaterialShader,
-    fast: bool,
 ) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -139,9 +133,6 @@ pub fn validate_ui_material(
                 user_lines(&e.emit_to_string(&src), first, lines)
             )
         })?;
-    if fast {
-        return Ok(vec!["WGSL (fast)".to_string()]);
-    }
     naga::back::spv::write_vec(&module, &info, &Default::default(), None)
         .map_err(|e| format!("SPIR-V: {e}"))?;
     // The instance index the UI pass reads needs MSL 2.4 (what wgpu asks of Metal).
@@ -165,8 +156,8 @@ pub fn validate_ui_material(
 /// Validates a material shader attached to an effect material (`file.effect`):
 /// refuses non-hooks modes (`sprite`, `full`) and compiles the effect hook
 /// module (`og_render_data::effect_hook_module_source`) through naga for WGSL,
-/// and SPIR-V / MSL / HLSL when `!fast`.
-pub fn validate_effect_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String>, String> {
+/// and SPIR-V / MSL / HLSL.
+pub fn validate_effect_shader(shader: &MaterialShader) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
     if shader.mode != ShaderMode::Hooks {
@@ -196,9 +187,6 @@ pub fn validate_effect_shader(shader: &MaterialShader, fast: bool) -> Result<Vec
                 user_lines(&e.emit_to_string(&src), first, lines)
             )
         })?;
-    if fast {
-        return Ok(vec!["WGSL (fast)".to_string()]);
-    }
     let (module, info) = naga::back::pipeline_constants::process_overrides(
         &module,
         &info,
@@ -225,9 +213,8 @@ pub fn validate_effect_shader(shader: &MaterialShader, fast: bool) -> Result<Vec
     Ok(vec!["SPIR-V, MSL, HLSL".to_string()])
 }
 
-/// Compiles the lit shader with `shader`'s hooks for every back end (or WGSL
-/// parse+validate only in dev `fast` mode).
-pub fn validate_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String>, String> {
+/// Compiles the lit shader with `shader`'s hooks for every back end.
+pub fn validate_shader(shader: &MaterialShader) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::back::pipeline_constants::process_overrides;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -267,9 +254,6 @@ pub fn validate_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String
                     user_lines(&e.emit_to_string(&src), first, lines)
                 )
             })?;
-        if fast {
-            continue;
-        }
         for effects in [1.0, 0.0] {
             let mut constants = naga::back::PipelineConstants::default();
             // The lit modules' (a shadow module has none).
@@ -298,9 +282,6 @@ pub fn validate_shader(shader: &MaterialShader, fast: bool) -> Result<Vec<String
                 .write(&module, &info, None)
                 .map_err(|e| format!("HLSL: {e}"))?;
         }
-    }
-    if fast {
-        return Ok(vec!["WGSL (fast)".to_string()]);
     }
     Ok(vec!["SPIR-V, MSL, HLSL".to_string()])
 }
@@ -336,14 +317,13 @@ pub(crate) static SHADER: KindDef = KindDef {
 };
 
 fn plan_shader<'a>(
-    cx: &Cx<'a>,
+    _cx: &Cx<'a>,
     _state: &mut PlanState,
     s: &'a Source,
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let mode: &[u8] = if cx.options.fast { b"fast" } else { b"" };
-    let st = stamp(&[Area::Shader], &[b"typed shader", mode, &hash]);
+    let st = stamp(&[Area::Shader], &[b"typed shader", &hash]);
     outs.push((
         s.rel.clone(),
         format::Shader::NAME,
@@ -356,10 +336,10 @@ fn plan_shader<'a>(
 struct ShaderJob<'a>(&'a Source);
 
 impl Job for ShaderJob<'_> {
-    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let ShaderJob(s) = self;
         let shader = material_shader(&s.rel, s.input().map_err(CookError)?).map_err(CookError)?;
-        let compiled = validate_shader(&shader, ex.options.fast)
+        let compiled = validate_shader(&shader)
             .map_err(|e| CookError(format!("the shader does not compile: {e}")))?;
         let mut w = og_blob::BlobWriter::new(format::Shader::type_hash(), p.stamp);
         w.table(
@@ -400,14 +380,13 @@ pub(crate) static POST: KindDef = KindDef {
 };
 
 fn plan_post<'a>(
-    cx: &Cx<'a>,
+    _cx: &Cx<'a>,
     _state: &mut PlanState,
     s: &'a Source,
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let mode: &[u8] = if cx.options.fast { b"fast" } else { b"" };
-    let st = stamp(&[Area::Shader], &[b"typed post", mode, &hash]);
+    let st = stamp(&[Area::Shader], &[b"typed post", &hash]);
     outs.push((s.rel.clone(), format::Post::NAME, st, Box::new(PostJob(s))));
 }
 
@@ -415,7 +394,7 @@ fn plan_post<'a>(
 struct PostJob<'a>(&'a Source);
 
 impl Job for PostJob<'_> {
-    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let PostJob(s) = self;
         let input: input::Post = s.input().map_err(CookError)?;
         let post = og_render_data::PostShader {
@@ -424,7 +403,7 @@ impl Job for PostJob<'_> {
             params: params(input.params),
         };
         post.check().map_err(CookError)?;
-        let compiled = validate_post(&post, ex.options.fast)
+        let compiled = validate_post(&post)
             .map_err(|e| CookError(format!("the post pass does not compile: {e}")))?;
         let mut w = og_blob::BlobWriter::new(format::Post::type_hash(), p.stamp);
         w.table(
@@ -459,14 +438,13 @@ pub(crate) static UI_MATERIAL: KindDef = KindDef {
 };
 
 fn plan_ui_material<'a>(
-    cx: &Cx<'a>,
+    _cx: &Cx<'a>,
     _state: &mut PlanState,
     s: &'a Source,
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let mode: &[u8] = if cx.options.fast { b"fast" } else { b"" };
-    let st = stamp(&[Area::Shader], &[b"typed ui-material", mode, &hash]);
+    let st = stamp(&[Area::Shader], &[b"typed ui-material", &hash]);
     outs.push((
         s.rel.clone(),
         format::UiMaterial::NAME,
@@ -479,7 +457,7 @@ fn plan_ui_material<'a>(
 struct UiMaterialJob<'a>(&'a Source);
 
 impl Job for UiMaterialJob<'_> {
-    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let UiMaterialJob(s) = self;
         let input: input::UiMaterial = s.input().map_err(CookError)?;
         let material = og_render_data::UiMaterialShader {
@@ -488,7 +466,7 @@ impl Job for UiMaterialJob<'_> {
             params: params(input.params),
         };
         material.check().map_err(CookError)?;
-        let compiled = validate_ui_material(&material, ex.options.fast)
+        let compiled = validate_ui_material(&material)
             .map_err(|e| CookError(format!("the UI material does not compile: {e}")))?;
         let mut w = og_blob::BlobWriter::new(format::UiMaterial::type_hash(), p.stamp);
         w.table(

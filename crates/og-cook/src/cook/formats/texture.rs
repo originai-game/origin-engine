@@ -89,9 +89,6 @@ pub fn longest_side(bytes: &[u8]) -> Option<u32> {
 /// (the default) about ETC1S's own (2.3 s for a 1024x1024 map); pixel art is
 /// not encoded. 0 when the header does not say its size.
 pub(crate) fn encode_cost(bytes: &[u8], k: u32, opts: &TextureOptions) -> u64 {
-    if opts.fast {
-        return 0;
-    }
     let Some((w, h)) = size(bytes) else { return 0 };
     let texel = match k {
         kind::PIXEL => 0,
@@ -750,10 +747,6 @@ pub fn cook_roughness(
     opts: &TextureOptions,
     stamp: u64,
 ) -> Result<(Vec<u8>, String), CookError> {
-    if opts.fast {
-        return cook_with(rough, kind::LINEAR, opts, stamp, 1, None)
-            .map(|b| (b, "fast RGBA8 (roughness mips deferred to GPU)".into()));
-    }
     let (first, levels, note) = spread::fold(rough, normal, scale, factor);
     let note = if !opts.mipmaps {
         "no mips, so no normal map spread to fold into its roughness".to_string()
@@ -838,53 +831,10 @@ fn cook_with(
         return Ok(w.finish());
     }
     let srgb = k == kind::COLOR;
-    // GPU-generated mips also sample the RGB under transparent texels.
     let dilated = (srgb && alpha && opts.mipmaps)
         .then(|| dilate_transparent(img))
         .flatten();
     let img = dilated.as_ref().unwrap_or(img);
-    if opts.fast {
-        // A generic GPU box filter cannot preserve the material's alpha test.
-        // Supply the cutout chain, leaving other maps to the upload path.
-        let mut raw = vec![img.rgba.clone()];
-        if opts.mipmaps
-            && let Some(cut) = opts.cutout
-        {
-            let mut mips = cutout_mips(img, srgb);
-            keep_coverage(&mut mips, img, cut, opts.cutout_tiles);
-            raw.extend(mips.into_iter().map(|m| m.rgba));
-        }
-        let levels = raw.len() as u32;
-        let ktx =
-            ktx2::write_rgba8_raw(img.width, img.height, raw, srgb, crate::format::KTX_WRITER);
-        let hash = blake3::hash(&ktx);
-        let hw =
-            og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
-        let meta = TextureMeta {
-            width: img.width,
-            height: img.height,
-            levels,
-            kind: k,
-            codec: codec::RGBA8,
-            color_space: if srgb { 0 } else { 1 },
-            has_alpha: alpha as u32,
-            supercompression: 0,
-            mean_r: mean[0],
-            mean_g: mean[1],
-            mean_b: mean[2],
-            content_hash_0: hw[0],
-            content_hash_1: hw[1],
-            content_hash_2: hw[2],
-            content_hash_3: hw[3],
-        };
-        let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
-        w.table("meta", &[meta], row_hash::<TextureMeta>())
-            .raw("ktx2", ktx, 16);
-        if orientation != 1 {
-            w.raw("orientation", orientation.to_le_bytes(), 4);
-        }
-        return Ok(w.finish());
-    }
     // Every Basis normal map uses dual-plane RRRG ([X, X, X, Y]): UASTC and
     // ASTC 4x4 assign independent weight grids to RGB (X) and A (Y), while
     // BC5 and EAC RG11 transcode R -> R and A -> G. Shaders reconstruct unit Z
@@ -991,9 +941,7 @@ fn plan_texture<'a>(
                 stamp(&[Area::Texture], &parts)
             };
             let source = s.conformed.as_deref().map_or(&s.bytes[..], |b| &b[..]);
-            match (!options.texture.fast && stream)
-                .then(|| not_split(source, k, group_of.get(&s.rel)))
-            {
+            match stream.then(|| not_split(source, k, group_of.get(&s.rel))) {
                 Some(None) => {
                     let mips = st(b"mips");
                     outs.push((
@@ -1130,22 +1078,18 @@ impl Job for TextureJob<'_> {
                 notes.extend(blocks);
                 return cook(&img, k, &t, stamp).map(|b| (b, notes));
             }
-            let note = if options.texture.fast && *k != format::kind::PIXEL {
-                format!("{}x{} fast (RGBA8)", img.width, img.height)
-            } else {
-                format!(
-                    "{}x{} {}",
-                    img.width,
-                    img.height,
-                    match *k {
-                        format::kind::NORMAL => "normal (UASTC)",
-                        format::kind::LINEAR => "linear (UASTC)",
-                        format::kind::SINGLE => "single-channel (UASTC)",
-                        format::kind::PIXEL => "pixel art (RGBA8, no mips)",
-                        _ => "colour (ETC1S)",
-                    }
-                )
-            };
+            let note = format!(
+                "{}x{} {}",
+                img.width,
+                img.height,
+                match *k {
+                    format::kind::NORMAL => "normal (UASTC)",
+                    format::kind::LINEAR => "linear (UASTC)",
+                    format::kind::SINGLE => "single-channel (UASTC)",
+                    format::kind::PIXEL => "pixel art (RGBA8, no mips)",
+                    _ => "colour (ETC1S)",
+                }
+            );
             cook_oriented(&img, *k, &options.texture, stamp, orientation(bytes))
                 .map(|b| (b, vec![note]))
         })
@@ -1313,37 +1257,4 @@ fn a_dense_cluster_cannot_hide_the_loss_of_a_sparse_leaf_tile() {
     let alpha: Vec<_> = levels[0].rgba.iter().skip(3).step_by(4).copied().collect();
     assert_eq!(alpha, [128, 128 + COVERAGE_MARGIN, 0, 0]);
     assert!(levels[1].rgba[3] >= 128);
-}
-
-#[test]
-fn fast_cutouts_keep_their_coverage_chain() {
-    // A single opaque texel per 2x2 block would disappear under a box filter.
-    let image = Image {
-        width: 4,
-        height: 2,
-        rgba: (0..8)
-            .flat_map(|i| [15, 75, 25, if i == 0 || i == 2 { 255 } else { 0 }])
-            .collect(),
-    };
-    for cutout in [None, Some(128)] {
-        let options = TextureOptions {
-            fast: true,
-            cutout,
-            mipmaps: true,
-            ..Default::default()
-        };
-        let bytes = cook_oriented(&image, kind::COLOR, &options, 0, 1).unwrap();
-        let blob = og_blob::Blob::parse(&bytes, "foliage").unwrap();
-        let ktx = blob.raw("ktx2").unwrap();
-        let count = ktx2::parse(ktx).unwrap().levels.len();
-        if let Some(cut) = cutout {
-            assert_eq!(count, 3);
-            for level in 1..count {
-                let (_, _, rgba) = ktx2::decode_rgba8(ktx, level).unwrap();
-                assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[3] >= cut));
-            }
-        } else {
-            assert_eq!(count, 1);
-        }
-    }
 }

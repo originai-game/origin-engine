@@ -109,6 +109,7 @@ struct Entry {
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     options: String,
+    video_tools: Option<String>,
     headers: BTreeMap<String, Option<u64>>,
     inputs: BTreeMap<PathBuf, Stat>,
     outputs: BTreeMap<PathBuf, Stat>,
@@ -142,6 +143,8 @@ pub(crate) struct Index {
     options: String,
     /// The game's code the bundle holds ([`super::graph::CodeGraph::files`]).
     code: Vec<PathBuf>,
+    /// A CLI scan resolves imports against this package and writes author types.
+    engine: Option<PathBuf>,
     /// The files outside the project this cook read ([`Index::note_external`]).
     external: Mutex<External>,
 }
@@ -175,19 +178,23 @@ fn tree(dir: &Path, out: &mut BTreeMap<PathBuf, Stat>) -> std::io::Result<()> {
 /// The cook's inputs: the project's assets and project.ts, the game's
 /// code its bundle holds (`code`, the graph's files), and what is read
 /// from outside the project.
-fn inputs(root: &Path, code: &[PathBuf]) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
+fn inputs(
+    root: &Path,
+    code: &[PathBuf],
+    engine: Option<&Path>,
+) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     let mut files = BTreeMap::new();
     for path in crate::cook::source_project::files(root)? {
-        if path
-            .strip_prefix(root)
-            .is_ok_and(|rel| rel.starts_with("server"))
-        {
-            continue;
-        }
         files.insert(path.clone(), stat(&path)?);
     }
     for path in code {
         files.insert(path.clone(), stat(path)?);
+    }
+    if let Some(engine) = engine {
+        // New files can change resolution even when the old targets still exist.
+        let package = engine.join("package.json");
+        files.insert(package.clone(), stat(&package)?);
+        tree(&engine.join("src"), &mut files)?;
     }
     // The model is an input too, even though its verified cache is outside
     // the project. Resolve the current pin before reusing a cooked checkpoint.
@@ -198,9 +205,12 @@ fn inputs(root: &Path, code: &[PathBuf]) -> std::io::Result<BTreeMap<PathBuf, St
     Ok(files)
 }
 
-fn outputs(root: &Path) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
+fn outputs(root: &Path, scanned: bool) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     let mut files = BTreeMap::new();
     tree(&root.join("cooked"), &mut files)?;
+    if scanned {
+        tree(&root.join(".og/types"), &mut files)?;
+    }
     for file in [
         ".og/publish-assets.json",
         super::assets::SIDECAR,
@@ -223,6 +233,24 @@ fn outputs(root: &Path) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     Ok(files)
 }
 
+// Video planning also depends on which web renditions this ffmpeg can make.
+fn video_tools(report: &Report) -> Option<String> {
+    use super::video::{self, Rendition};
+    report
+        .assets
+        .iter()
+        .any(|a| a.kind == video::VIDEO.name)
+        .then(|| {
+            format!(
+                "{:?} {:?} {:?} {:?}",
+                video::ffmpeg_bin(),
+                video::ffprobe_bin(),
+                video::av1_encoder(),
+                [Rendition::Hevc, Rendition::H264].map(|r| video::has_encoder(r.encoder()))
+            )
+        })
+}
+
 fn headers(report: &Report) -> BTreeMap<String, Option<u64>> {
     report
         .assets
@@ -234,23 +262,24 @@ fn headers(report: &Report) -> BTreeMap<String, Option<u64>> {
 
 impl Index {
     pub fn open(root: &Path, options: &CookOptions) -> Self {
+        Self::open_with_engine(root, options, None)
+    }
+
+    pub fn open_with_engine(root: &Path, options: &CookOptions, engine: Option<&Path>) -> Self {
         let path = root.join(".og/cook-index");
         let saved = std::fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let code = options.code.files.clone();
-        let mut options = options.clone();
-        options.threads = 0;
-        options.progress = false;
-        // The code's files are inputs, stamped below: which ones the bundle
-        // holds changing is a change to code alone.
-        options.code.files.clear();
+        // The project walk also sees unreachable files. A change in which
+        // files the bundle reaches must invalidate even if no stat changed.
         let options = cache::key(
             &crate::format::Area::ALL,
             "index-entry-font-demand",
             &[format!(
-                "{options:?} {:?} {} {:?} {:?}",
+                "{} {engine:?} {options:?} {:?} {} {:?} {:?}",
+                og_core::build_identity::engine(),
                 super::texture::encoder_name(&options.texture),
                 // Internal mesh algorithms move the per-output stamps
                 // without changing a user option. Do not bypass their
@@ -264,7 +293,7 @@ impl Index {
         // The stats, then the clock, then the racy inputs' content: every read
         // of the cook comes after the clock, so a change the clock cannot
         // order against a stat is one the hash or the cook has already seen.
-        let opened = inputs(root, &code).ok().and_then(|inputs| {
+        let opened = inputs(root, &code, engine).ok().and_then(|inputs| {
             let clock = clock(root)?;
             let racy = racy(&inputs, clock).ok()?;
             Some((clock, inputs, racy))
@@ -282,6 +311,7 @@ impl Index {
             racy,
             options,
             code,
+            engine: engine.map(Path::to_owned),
             external: Mutex::new(External::Kept),
         }
     }
@@ -294,6 +324,13 @@ impl Index {
         let stats: Option<BTreeMap<_, _>> = self.clock.and_then(|clock| {
             paths
                 .iter()
+                .filter(|p| {
+                    !p.starts_with(&self.root)
+                        || !self
+                            .inputs
+                            .as_ref()
+                            .is_some_and(|files| files.contains_key(*p))
+                })
                 .map(|p| Some((p.clone(), stat(p).ok().filter(|s| !s.racy(clock))?)))
                 .collect()
         });
@@ -335,7 +372,7 @@ impl Index {
                 .iter()
                 .filter(|(path, _)| !code(path))
                 .eq(saved.inputs.iter().filter(|(path, _)| !code(path)))
-            || outputs(&self.root).ok()? != saved.outputs
+            || outputs(&self.root, self.engine.is_some()).ok()? != saved.outputs
             || saved
                 .external
                 .iter()
@@ -344,7 +381,7 @@ impl Index {
             return None;
         }
         let mut report = saved.report.clone()?;
-        if headers(&report) != saved.headers {
+        if headers(&report) != saved.headers || video_tools(&report) != saved.video_tools {
             return None;
         }
         // An equal racy stat proves nothing; the content decides.
@@ -439,7 +476,16 @@ impl Index {
             External::Unsettled => return None,
         };
         let mut content = Vec::new();
-        for (path, expected) in self.inputs.as_ref()?.iter().chain(&external) {
+        // Only engine files actually read by the cook (in `external`),
+        // not every candidate watched by the import resolver, key actions.
+        let project = self.inputs.as_ref()?.iter().filter(|(path, _)| {
+            path.starts_with(&self.root)
+                || self
+                    .engine
+                    .as_ref()
+                    .is_none_or(|engine| !path.starts_with(engine))
+        });
+        for (path, expected) in project.chain(&external) {
             let known = self
                 .saved
                 .lock()
@@ -464,22 +510,21 @@ impl Index {
         ))
     }
 
-    /// Checkpoints a cook that held `before_code` before it read the
-    /// project's code. `None` for a cook whose sources have dependencies
-    /// outside the watched asset tree: they still use content-addressed
-    /// actions, but must be planned again.
-    pub fn save(&self, report: &Report, before_code: Option<BeforeCode>) {
+    /// Checkpoint only if the inputs stayed stable throughout the cook.
+    pub fn save(&self, report: &Report, before_code: BeforeCode) {
         let mut saved = self.saved.lock().expect("index lock");
         saved.report = None;
         saved.before_code = None;
         // The clock comes before the outputs' stats here: nothing reads an
         // output again, so a rewrite between the two must show in the stat.
         if report.ok()
-            && let Some(before_code) = before_code
             && let Some(before) = &self.inputs
-            && inputs(&self.root, &self.code).ok().as_ref() == Some(before)
+            && inputs(&self.root, &self.code, self.engine.as_deref())
+                .ok()
+                .as_ref()
+                == Some(before)
             && let Some(clock) = clock(&self.root)
-            && let Ok(outputs) = outputs(&self.root)
+            && let Ok(outputs) = outputs(&self.root, self.engine.is_some())
             && let Ok(mut racy) = racy(&outputs, clock)
             && let Some(external) = match &*self.external.lock().expect("index lock") {
                 External::Kept => Some(saved.external.clone()),
@@ -490,6 +535,7 @@ impl Index {
             racy.extend(self.racy.clone());
             saved.external = external;
             saved.options.clone_from(&self.options);
+            saved.video_tools = video_tools(report);
             saved.headers = headers(report);
             saved.inputs.clone_from(before);
             saved.racy = racy;

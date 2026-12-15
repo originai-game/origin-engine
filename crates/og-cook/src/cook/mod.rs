@@ -214,11 +214,7 @@ impl Source {
         generator::value::decode_file_bytes(&self.bytes)
     }
 
-    fn encoded(
-        &self,
-        per_chunk: Option<u32>,
-        fast: bool,
-    ) -> Result<std::sync::Arc<audio::Encoded>, CookError> {
+    fn encoded(&self, per_chunk: Option<u32>) -> Result<std::sync::Arc<audio::Encoded>, CookError> {
         self.encoded
             .get_or_init(|| {
                 let settings = audio::SoundSettings::from_input(self.settings.sound())?;
@@ -228,7 +224,7 @@ impl Source {
                     audio::decode(&self.path.to_string_lossy(), &self.bytes)
                 };
                 pcm.and_then(|pcm| match settings.codec {
-                    audio::Codec::Opus if !fast => audio::encode_opus_chunked(
+                    audio::Codec::Opus => audio::encode_opus_chunked(
                         &pcm,
                         settings.opus_bitrate(pcm.channels),
                         per_chunk,
@@ -386,6 +382,39 @@ pub fn cook_project_with_texture_cache(
     options: &CookOptions,
     texture_cache: Option<&Path>,
 ) -> Result<Report, CookError> {
+    cook_locked(root, options, texture_cache, None)
+}
+
+struct ProjectScan<'a> {
+    engine: &'a Path,
+    prepare: &'a dyn Fn() -> Result<CodeGraph, String>,
+}
+
+/// For CLI cooks whose code graph and author types are derived entirely
+/// from the project and engine package. Bundles supply their graph directly.
+pub fn cook_project_scanned(
+    root: &Path,
+    options: &CookOptions,
+    engine: &Path,
+    prepare: impl Fn() -> Result<CodeGraph, String>,
+) -> Result<Report, CookError> {
+    cook_locked(
+        root,
+        options,
+        cache::default_path().as_deref(),
+        Some(ProjectScan {
+            engine,
+            prepare: &prepare,
+        }),
+    )
+}
+
+fn cook_locked(
+    root: &Path,
+    options: &CookOptions,
+    texture_cache: Option<&Path>,
+    scan: Option<ProjectScan<'_>>,
+) -> Result<Report, CookError> {
     let lock_dir = root.join(".og/cook");
     std::fs::create_dir_all(&lock_dir)
         .map_err(|e| CookError(format!("{}: {e}", lock_dir.display())))?;
@@ -404,7 +433,7 @@ pub fn cook_project_with_texture_cache(
 
     let started = Instant::now();
     let mut laps = Laps::new(started, options.progress);
-    let cook_index = index::Index::open(root, options);
+    let cook_index = index::Index::open_with_engine(root, options, scan.as_ref().map(|s| s.engine));
     let unchanged = cook_index.unchanged();
     laps.lap("index");
     if let Some(mut report) = unchanged {
@@ -412,13 +441,25 @@ pub fn cook_project_with_texture_cache(
         report.stages = laps.stages;
         return Ok(report);
     }
+    let mut scanned;
+    let options = if let Some(scan) = scan {
+        let code = (scan.prepare)().map_err(CookError)?;
+        cook_index.note_external(&code.files);
+        scanned = options.clone();
+        scanned.mesh.raycast = code.raycast;
+        scanned.code = code;
+        laps.lap("prepare");
+        &scanned
+    } else {
+        options
+    };
     // Code alone changed: the assets are as cooked, and only what reads
     // code is done again.
     if let Some((mut report, before_code)) = cook_index.only_code_changed()
         && cook_code(root, &before_code, &options.code)?
     {
         laps.lap("code");
-        cook_index.save(&report, Some(before_code));
+        cook_index.save(&report, before_code);
         laps.lap("save");
         report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         report.stages = laps.stages;
@@ -639,14 +680,10 @@ pub fn cook_project_with_texture_cache(
         })?;
     }
     if options.roots.is_none() {
-        save(
-            &cook_index,
-            &report,
-            before_code,
-            &sources,
-            assets_dir,
-            texture_cache,
-        );
+        cook_index.save(&report, before_code);
+        if let Some(path) = texture_cache {
+            let _ = cache::Store::new(path.to_owned()).gc_if_due(cache::max_bytes());
+        }
     }
     laps.lap("save");
     report.stages = laps.stages;
@@ -796,6 +833,8 @@ fn authored(
         &rigs,
         &model_bindings,
     );
+    cook_index.note_external(&imported.dependencies);
+    cook_index.note_external(&added.dependencies);
     imported.reused_fractures.extend(added.reused_fractures);
     Ok(Authored {
         project,

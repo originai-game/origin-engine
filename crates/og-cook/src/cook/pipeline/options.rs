@@ -50,10 +50,6 @@ pub struct MeshOptions {
     /// atlases, `<id>#impostor` and `<id>#impostor-normal`, drawn as the
     /// model's last level far away. Off by default.
     pub impostor: Option<model::ImpostorBake>,
-    /// Dev fast-cook: force LOD0 only, no raycast BVH,
-    /// no collider bake, and no impostor bake even when a model's own options
-    /// request them.
-    pub fast: bool,
 }
 
 impl Default for MeshOptions {
@@ -72,7 +68,6 @@ impl Default for MeshOptions {
             collider_kind: og_physics_data::trimesh::BakeKind::Trimesh,
             conform: None,
             impostor: None,
-            fast: false,
         }
     }
 }
@@ -134,13 +129,6 @@ impl MeshOptions {
                 Collider::Method(ColliderMethod::Vhacd) => (true, BakeKind::Vhacd),
                 Collider::Method(ColliderMethod::Coacd) => (true, BakeKind::Coacd),
             };
-        }
-        if o.fast {
-            o.lods = None;
-            o.lod_levels = 1;
-            o.raycast = false;
-            o.impostor = None;
-            o.collider = false;
         }
         Ok(o)
     }
@@ -211,9 +199,6 @@ pub struct TextureOptions {
     /// ETC1S for derived material and normal maps. Source maps stay UASTC.
     /// Normal maps use RGB = X, alpha = Y.
     pub data_etc1s: bool,
-    /// Dev fast-cook: uncompressed RGBA8 KTX2. The GPU generates mips on
-    /// upload except for cutouts, whose chain preserves alpha coverage.
-    pub fast: bool,
     /// This texture is a cut-out, the base colour of an alpha-tested material (a glTF material's `alphaMode`
     /// `MASK`), and the least alpha byte the material keeps: its mips are texture.rs `cutout_mips` and
     /// `keep_coverage`, so each level keeps at least the share of texels at or above the cut-off that the
@@ -237,7 +222,6 @@ impl Default for TextureOptions {
             mipmaps: true,
             color_uastc: true,
             data_etc1s: false,
-            fast: false,
             cutout: None,
             cutout_tiles: 1,
         }
@@ -254,9 +238,6 @@ impl TextureOptions {
     }
 
     pub(crate) fn describe(&self) -> String {
-        if self.fast {
-            return format!("fast rgba8 dilated cutout mips {}", self.mipmaps);
-        }
         format!(
             "etc1s {} uastc {} rdo {} zstd {} mips {} normal y in alpha{}{}",
             self.etc1s_quality,
@@ -318,10 +299,6 @@ pub struct CookOptions {
     /// A publish's cook (`og build --publish`): a prefab override that no
     /// longer does anything is refused instead of noted.
     pub publish: bool,
-    /// Dev fast-cook mode (`og run`, `og dev`, `og test`, `og cook --fast`):
-    /// RGBA8 passthrough textures, LOD0 meshes unless bound by a lightmap,
-    /// fast QOA audio, and single-stream video without web fallback renditions.
-    pub fast: bool,
     /// A run or entry build cooks its reference closure; catalogue tooling
     /// (`og cook`) still prepares all content for inspection and authoring.
     pub entry_only: bool,
@@ -331,15 +308,6 @@ pub struct CookOptions {
     /// ([`CodeGraph`]): the built-in UI and string tables the cook adds.
     /// Default: code that reaches none of them.
     pub code: CodeGraph,
-}
-
-impl CookOptions {
-    /// Mesh settings depend on the reachable lightmaps, resolved at the contract stage.
-    pub fn with_fast(mut self, fast: bool) -> Self {
-        self.fast = fast;
-        self.texture.fast = fast;
-        self
-    }
 }
 
 /// An asset's own conform opt-out, in its checked model
@@ -407,9 +375,8 @@ pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions,
     }
     .map_err(CookError)?;
     // A plant bakes its impostor unless it says otherwise: a wood's far
-    // copies draw as cards (impostor.rs). Skipped in dev fast-cook.
-    if !m.fast
-        && let Some(model) = &s.authored_model
+    // copies draw as cards (impostor.rs).
+    if let Some(model) = &s.authored_model
         && model.grows_plant()
         && model.options().and_then(|o| o.impostor).is_none()
     {
