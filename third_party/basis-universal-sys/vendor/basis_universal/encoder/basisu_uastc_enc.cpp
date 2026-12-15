@@ -3816,6 +3816,75 @@ namespace basisu
 		}
 	};
 
+	// A trial changes only selectors. In both UASTC and its BC7 transcode,
+	// each pixel depends only on its own selector and the fixed endpoints
+	// of its subset. Decode the palette once instead of up to 256 times.
+	struct selector_errors
+	{
+		uint32_t error[16][32];
+		uint32_t offset[16], mask[16];
+
+		bool init(unpacked_uastc_block& block, const color_rgba* pixels)
+		{
+			const uint32_t mode = block.m_mode, subsets = g_uastc_mode_subsets[mode];
+			const uint32_t planes = g_uastc_mode_planes[mode], bits = g_uastc_mode_weight_bits[mode];
+			const uint8_t* partition;
+			const uint8_t* anchors = get_anchor_indices(subsets, mode, block.m_common_pattern, partition);
+			uint32_t pos = g_uastc_mode_selector_bits[mode][0];
+			for (uint32_t i = 0; i < 16; ++i)
+			{
+				// Each plane omits the top bit at a subset's anchor.
+				const uint32_t n = (bits - (anchors[partition[i]] == i)) * planes;
+				offset[i] = pos;
+				mask[i] = (1U << n) - 1;
+				pos += n;
+			}
+			assert(pos == g_uastc_mode_selector_bits[mode][0] + g_uastc_mode_selector_bits[mode][1]);
+
+			// A single subset can show 16 different colours in one block.
+			// For partitioned blocks show one selector across all subsets.
+			const uint32_t stride = subsets == 1 ? 16 : 1;
+			const uint32_t count = 1U << (bits * planes);
+			for (uint32_t base = 0; base < count; base += stride)
+			{
+				for (uint32_t i = 0; i < 16; ++i)
+					for (uint32_t p = 0; p < planes; ++p)
+						block.m_astc.m_weights[i * planes + p] = ((base + i % stride) >> (p * bits)) & ((1U << bits) - 1);
+
+				color_rgba astc[16], bc7[16];
+				bc7_optimization_results results;
+				if (!unpack_uastc(block, (color32*)astc, false) || !transcode_uastc_to_bc7(block, results))
+					return false;
+				bc7_block packed;
+				encode_bc7_block(&packed, &results);
+				unpack_block(texture_format::cBC7, &packed, bc7);
+				for (uint32_t i = 0; i < 16; ++i)
+					for (uint32_t v = base; v < minimum(count, base + stride); ++v)
+					{
+						// Dual-plane anchor: two adjacent one-bit selectors,
+						// rather than two two-bit selectors (mode 13 has none).
+						uint32_t j = subsets == 1 ? v - base : i;
+						if (planes == 2 && !i && bits == 2)
+							j = (v & 1) | ((v & 2) << 1);
+						error[i][v] = color_distance(false, pixels[i], astc[j], true) + color_distance(false, pixels[i], bc7[j], true);
+					}
+			}
+			return true;
+		}
+
+		uint32_t score(const uastc_block& candidate) const
+		{
+			uint32_t sum = 0;
+			for (uint32_t i = 0; i < 16; ++i)
+			{
+				const uint32_t byte = minimum(14U, offset[i] / 8);
+				const uint32_t pair = candidate.m_bytes[byte] | (candidate.m_bytes[byte + 1] << 8);
+				sum += error[i][(pair >> (offset[i] - byte * 8)) & mask[i]];
+			}
+			return sum / 2;
+		}
+	};
+
 	class tracked_stat
 	{
 	public:
@@ -3954,12 +4023,24 @@ namespace basisu
 			uint32_t best_block_index = block_index;
 
 			float best_t = cur_ms_err * smooth_block_error_scale + cur_bits * params.m_lambda;
+			selector_errors errors;
+			if (!errors.init(unpacked_blk, pPixels))
+				return false;
 
 			// Now scan through previous blocks, insert their selector bit patterns into the current block, and find 
 			// selector bit patterns which don't increase the overall block error too much.
 			for (int prev_block_index = last_block_to_check; prev_block_index >= first_block_to_check; --prev_block_index)
 			{
 				const basist::uastc_block& prev_blk = pBlocks[prev_block_index];
+				const float trial_ms_err = (float)errors.score(prev_blk) * (1.0f / 64.0f);
+				const float trial_rms_err = sqrtf(trial_ms_err);
+				if (trial_rms_err > cur_rms_err * params.m_max_allowed_rms_increase_ratio)
+					continue;
+				// A newer history entry skips this candidate; an older one
+				// can only cost more bits. Avoid probing history for losers.
+				const float distortion = trial_ms_err * smooth_block_error_scale;
+				if (distortion + compute_match_cost_estimate((block_index - prev_block_index) * 16) * params.m_lambda >= best_t)
+					continue;
 
 				uint32_t bit_offset = first_sel_bit;
 				uint64_t sel_bits = read_bits((const uint8_t*)&prev_blk, bit_offset, basisu::minimum(64U, total_sel_bits));
@@ -3972,73 +4053,17 @@ namespace basisu
 				if (match_block_index > prev_block_index)
 					continue;
 
-				unpacked_uastc_block unpacked_prev_blk;
-				if (!unpack_uastc(prev_blk, unpacked_prev_blk, false, true))
-					return false;
-
-				basist::uastc_block trial_blk(blk);
-
-				set_block_bits((uint8_t*)&trial_blk, sel_bits, basisu::minimum(64U, total_sel_bits), first_sel_bit);
-
-				if (total_sel_bits > 64)
-				{
-					sel_bits = read_bits((const uint8_t*)&prev_blk, bit_offset, total_sel_bits - 64U);
-
-					set_block_bits((uint8_t*)&trial_blk, sel_bits, total_sel_bits - 64U, first_sel_bit + basisu::minimum(64U, total_sel_bits));
-				}
-
-				unpacked_uastc_block unpacked_trial_blk;
-				if (!unpack_uastc(trial_blk, unpacked_trial_blk, false, true))
-					continue;
-
-				color_rgba decoded_trial_uastc_block[4][4];
-				if (!unpack_uastc(unpacked_trial_blk, (basist::color32*)decoded_trial_uastc_block, false))
-					continue;
-
-				uint64_t trial_uastc_err = 0;
-				for (uint32_t i = 0; i < 16; i++)
-					trial_uastc_err += color_distance(perceptual, pPixels[i], ((color_rgba*)decoded_trial_uastc_block)[i], true);
-
 				const int block_dist_in_bytes = (block_index - match_block_index) * 16;
 				const int match_bits = compute_match_cost_estimate(block_dist_in_bytes);
-				// BC7 error is nonnegative. Before transcoding and decoding it,
-				// reject candidates whose UASTC-only lower bound already cannot
-				// improve the incumbent. Keep the original integer rounding and
-				// float evaluation order, including the strict tie rule below.
-				const float min_ms_err = (float)(trial_uastc_err / 2) * (1.0f / 64.0f);
-				if (min_ms_err * smooth_block_error_scale + match_bits * params.m_lambda >= best_t)
-					continue;
-
-				// Transcode trial to BC7, compute error
-				bc7_optimization_results trial_b7_results;
-				if (!transcode_uastc_to_bc7(unpacked_trial_blk, trial_b7_results))
-					return false;
-
-				basist::bc7_block trial_b7_block;
-				basist::encode_bc7_block(&trial_b7_block, &trial_b7_results);
-
-				color_rgba decoded_trial_b7_blk[4][4];
-				unpack_block(texture_format::cBC7, &trial_b7_block, &decoded_trial_b7_blk[0][0]);
-
-				uint64_t trial_bc7_err = 0;
-				for (uint32_t i = 0; i < 16; i++)
-					trial_bc7_err += color_distance(perceptual, pPixels[i], ((color_rgba*)decoded_trial_b7_blk)[i], true);
-
-				uint64_t trial_err = (trial_uastc_err + trial_bc7_err) / 2;
-
-				const float trial_ms_err = (float)trial_err * (1.0f / 64.0f);
-				const float trial_rms_err = sqrtf(trial_ms_err);
-
-				if (trial_rms_err > cur_rms_err * params.m_max_allowed_rms_increase_ratio)
-					continue;
-
-				float t = trial_ms_err * smooth_block_error_scale + match_bits * params.m_lambda;
+				float t = distortion + match_bits * params.m_lambda;
 				if (t < best_t)
 				{
 					best_t = t;
 					best_block_index = prev_block_index;
 
-					best_block = trial_blk;
+					set_block_bits(best_block.m_bytes, sel_bits, minimum(64U, total_sel_bits), first_sel_bit);
+					if (total_sel_bits > 64)
+						set_block_bits(best_block.m_bytes, read_bits(prev_blk.m_bytes, bit_offset, total_sel_bits - 64U), total_sel_bits - 64U, first_sel_bit + 64U);
 				}
 
 			} // prev_block_index
@@ -4196,7 +4221,6 @@ namespace basisu
 		return status;
 	}
 } // namespace basisu
-
 
 
 

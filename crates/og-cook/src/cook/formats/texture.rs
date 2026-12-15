@@ -102,19 +102,24 @@ pub(crate) fn encode_cost(bytes: &[u8], k: u32, opts: &TextureOptions) -> u64 {
 }
 
 thread_local! {
-    /// The threads a texture encode on this thread may use
-    /// ([`with_encode_threads`]).
-    static ENCODE_THREADS: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+    /// Thread budgets for a single encode and for a shared impostor bake.
+    static ENCODE_THREADS: std::cell::Cell<(u32, usize)> = const { std::cell::Cell::new((1, 1)) };
 }
 
-/// Runs `cook` with each texture it encodes allowed `threads` threads.
+pub(crate) fn impostor_threads() -> usize {
+    ENCODE_THREADS.get().1
+}
+
+/// Runs `cook` with each texture it encodes allowed `lanes` threads.
 /// `execute` sets it for every output it cooks, from the cores the other
 /// outputs leave idle: an encode is one thread while there are outputs
 /// enough for every core, and a lone large texture takes them all. The
 /// bytes are the same at every count ([`encode_basisu`]), so this is
 /// scheduling alone and is in no stamp.
-pub(crate) fn with_encode_threads<R>(threads: usize, cook: impl FnOnce() -> R) -> R {
-    let before = ENCODE_THREADS.replace(threads.clamp(1, 64) as u32);
+pub(crate) fn with_encode_threads<R>(lanes: usize, workers: usize, cook: impl FnOnce() -> R) -> R {
+    // The model and three atlas jobs wait for the same OnceLock. Use up
+    // to those four workers' worth of parallelism while filling it.
+    let before = ENCODE_THREADS.replace((lanes.clamp(1, 64) as u32, workers.min(4)));
     let result = cook();
     ENCODE_THREADS.set(before);
     result
@@ -686,7 +691,7 @@ fn encode_basisu(
     // `compressor_params_set_rdo_uastc`), so the bytes are the ones a
     // single thread writes. ETC1S stays on one thread: its codebooks are
     // built across the pool, which nothing here has shown reproducible.
-    let threads = if uastc { ENCODE_THREADS.get() } else { 1 };
+    let threads = if uastc { ENCODE_THREADS.get().0 } else { 1 };
     let mut c = Compressor::new(threads);
     // SAFETY: `params` is fully initialized with valid source image buffers for the duration of `init`/`process`.
     unsafe {

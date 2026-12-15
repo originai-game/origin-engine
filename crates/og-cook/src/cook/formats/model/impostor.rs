@@ -232,8 +232,14 @@ pub fn bake(
             }
         }
     }
-    let ([albedo, normal, mut material], trim) =
-        og_bake::impostor::bake(&tris, &images, center, radius, b);
+    let ([albedo, normal, mut material], trim) = og_bake::impostor::bake(
+        &tris,
+        &images,
+        center,
+        radius,
+        b,
+        crate::cook::texture::impostor_threads(),
+    );
     let front_depth =
         tris.iter().all(|t| t.metallic == 0.0) && tris.iter().any(|t| t.translucency > 0.0);
     if front_depth {

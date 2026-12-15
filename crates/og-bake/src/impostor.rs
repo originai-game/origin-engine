@@ -121,13 +121,17 @@ impl Mips {
         let p = Vec2::new(uv.x * w as f32 - 0.5, uv.y * h as f32 - 0.5);
         let i = p.floor();
         let f = p - i;
-        let at = |dx: i64, dy: i64| {
-            let x = (i.x as i64 + dx).rem_euclid(w);
-            let y = (i.y as i64 + dy).rem_euclid(h);
-            px[(y * w + x) as usize]
+        // The caller wraps uv to the unit square, so only the two
+        // neighbours straddling an edge can need wrapping.
+        let pair = |v: i64, size: i64| {
+            let a = if v < 0 { size - 1 } else { v };
+            (a, if a + 1 == size { 0 } else { a + 1 })
         };
-        let top = at(0, 0).lerp(at(1, 0), f.x);
-        let bottom = at(0, 1).lerp(at(1, 1), f.x);
+        let (x0, x1) = pair(i.x as i64, w);
+        let (y0, y1) = pair(i.y as i64, h);
+        let at = |x, y| px[(y * w + x) as usize];
+        let top = at(x0, y0).lerp(at(x1, y0), f.x);
+        let bottom = at(x0, y1).lerp(at(x1, y1), f.x);
         top.lerp(bottom, f.y)
     }
 
@@ -216,6 +220,7 @@ pub fn bake(
     center: Vec3,
     radius: f32,
     b: ImpostorBake,
+    threads: usize,
 ) -> ([Vec<u8>; 3], CardTrim) {
     let grid = b.grid;
     // The atlases' width (their rows' stride) and height.
@@ -226,15 +231,16 @@ pub fn bake(
     let ss = SUPERSAMPLE;
     let fine = b.frame * ss;
     // The model drawn from `d` (from the centre towards the viewer).
-    let raster = |d: Vec3| {
+    let raster = |d: Vec3, depth_only: bool| {
         let (right, up) = frame_basis(d);
         // Per fine pixel: depth, albedo (linear rgba), normal and
         // material (roughness, translucency, metallic).
         let n_px = (fine * fine) as usize;
         let mut depth = vec![f32::MIN; n_px];
-        let mut col = vec![Vec4::ZERO; n_px];
-        let mut nrm = vec![Vec3::ZERO; n_px];
-        let mut mat = vec![Vec3::ZERO; n_px];
+        let shaded = if depth_only { 0 } else { n_px };
+        let mut col = vec![Vec4::ZERO; shaded];
+        let mut nrm = vec![Vec3::ZERO; shaded];
+        let mut mat = vec![Vec3::ZERO; shaded];
         let to_px = |p: Vec3| {
             let q = p - center;
             let x = q.dot(right) / radius;
@@ -307,6 +313,9 @@ pub fn bake(
                         continue;
                     }
                     depth[at] = z;
+                    if depth_only {
+                        continue;
+                    }
                     col[at] = c.truncate().extend(1.0);
                     let mr = sample(t.mr_texture, false, uv);
                     mat[at] = Vec3::new(
@@ -339,11 +348,15 @@ pub fn bake(
                 .step_by(3)
                 .map(move |i| frame_direction(i, j, grid))
         })
-        .map(|d| (d, frame_basis(d), raster(d).depth))
+        .map(|d| (d, frame_basis(d), raster(d, true).depth))
         .collect();
-    // Per frame (row by row), its covered texels for the card's outline.
-    let mut covers = Vec::with_capacity((grid * b.columns()) as usize);
-    for j in 0..grid {
+    // Each row owns disjoint atlas slices. Only frame_direction needs its
+    // global row number; dilation and coverage never cross a frame edge.
+    let row = |j: u32,
+               albedo: &mut [u8],
+               normal: &mut [u8],
+               material: &mut [u8],
+               covers: &mut [Vec<[f32; 4]>]| {
         for i in 0..b.columns() {
             let d = frame_direction(i, j, grid);
             let (right, up) = frame_basis(d);
@@ -352,7 +365,7 @@ pub fn bake(
                 col,
                 nrm,
                 mat,
-            } = raster(d);
+            } = raster(d, false);
             // How much of `suns` reaches the fine pixel (x, y), whose normal
             // in the frame's basis is `n`, past the model's faces near it
             // ([`near_shade`]), and how much would in the open: each sun
@@ -378,7 +391,7 @@ pub fn bake(
                     })
             };
             // Box filter down to the frame's pixels and write them.
-            let (ox, oy) = (i * b.frame, j * b.frame);
+            let ox = i * b.frame;
             for y in 0..b.frame {
                 for x in 0..b.frame {
                     let (mut c, mut n, mut m, mut z, mut k) =
@@ -406,7 +419,7 @@ pub fn bake(
                             }
                         }
                     }
-                    let at = (((oy + y) * size + ox + x) * 4) as usize;
+                    let at = ((y * size + ox + x) * 4) as usize;
                     if k == 0.0 {
                         continue;
                     }
@@ -432,16 +445,34 @@ pub fn bake(
                     }
                 }
             }
-            dilate(
-                [&mut albedo, &mut normal, &mut material],
-                size,
-                ox,
-                oy,
-                b.frame,
-            );
-            covers.push(frame_cover(&albedo, &normal, size, (ox, oy), b.frame));
+            dilate([albedo, normal, material], size, ox, b.frame);
+            covers[i as usize] = frame_cover(albedo, normal, size, ox, b.frame);
         }
-    }
+    };
+    let columns = b.columns() as usize;
+    let mut covers = vec![Vec::new(); grid as usize * columns];
+    let stride = (size * b.frame * 4) as usize;
+    let rows = std::sync::Mutex::new(
+        albedo
+            .chunks_mut(stride)
+            .zip(normal.chunks_mut(stride))
+            .zip(material.chunks_mut(stride))
+            .zip(covers.chunks_mut(columns))
+            .enumerate(),
+    );
+    let worker = || loop {
+        let next = rows.lock().expect("row iterator").next();
+        let Some((j, (((a, n), m), c))) = next else {
+            break;
+        };
+        row(j as u32, a, n, m, c);
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..threads.min(grid as usize) {
+            scope.spawn(worker);
+        }
+        worker();
+    });
     let trim = card_trim(&covers, b);
     ([albedo, normal, material], trim)
 }
@@ -461,23 +492,28 @@ fn masked_layers_cannot_fill_a_hole_below_the_cutoff() {
         mr_texture: None,
         translucency: 0.5,
     };
-    let visible = |leaf: &Tri| {
-        let ([color, ..], _) = bake(
+    let atlas = |leaf: &Tri, threads| {
+        bake(
             std::slice::from_ref(leaf),
             &Default::default(),
             Vec3::ZERO,
             1.0,
             ImpostorBake {
-                grid: 2,
+                grid: 3,
                 frame: 16,
-                below: false,
+                below: true,
             },
-        );
+            threads,
+        )
+    };
+    let visible = |leaf: &Tri| {
+        let ([color, ..], _) = atlas(leaf, 1);
         color.as_chunks::<4>().0.iter().any(|p| p[3] > 0)
     };
     assert!(!visible(&leaf));
     leaf.base.w = 0.5;
     assert!(visible(&leaf));
+    assert_eq!(atlas(&leaf, 1), atlas(&leaf, 2));
 }
 
 /// What a cooked outline depends on, in the model blob's stamp: the
@@ -513,15 +549,9 @@ const TRIM_BINS: usize = 256;
 /// towards the viewer) the card's parallax steps may land it at: its own,
 /// back to `march::THICK` behind it, and its neighbours' (`TRIM_WINDOW`),
 /// as the atlas stores them (dilated out from the silhouette).
-fn frame_cover(
-    albedo: &[u8],
-    normal: &[u8],
-    size: u32,
-    (ox, oy): (u32, u32),
-    frame: u32,
-) -> Vec<[f32; 4]> {
+fn frame_cover(albedo: &[u8], normal: &[u8], size: u32, ox: u32, frame: u32) -> Vec<[f32; 4]> {
     let f = frame as usize;
-    let at = |x: usize, y: usize| ((oy as usize + y) * size as usize + ox as usize + x) * 4;
+    let at = |x: usize, y: usize| (y * size as usize + ox as usize + x) * 4;
     // A dilated texel's depth (its alpha 0) counts, an empty one's not.
     let depth: Vec<Option<f32>> = (0..f * f)
         .map(|k| {
@@ -677,9 +707,9 @@ fn card_trim(covers: &[Vec<[f32; 4]>], b: ImpostorBake) -> CardTrim {
 /// Gives a frame's uncovered texels their nearest covered neighbour's
 /// colour, normal and material (the albedo's alpha kept 0), a few texels
 /// out from the silhouette.
-fn dilate([albedo, normal, material]: [&mut [u8]; 3], size: u32, ox: u32, oy: u32, frame: u32) {
+fn dilate([albedo, normal, material]: [&mut [u8]; 3], size: u32, ox: u32, frame: u32) {
     let mut filled: Vec<bool> = (0..frame * frame)
-        .map(|k| albedo[((((oy + k / frame) * size) + ox + k % frame) * 4 + 3) as usize] > 0)
+        .map(|k| albedo[((k / frame * size + ox + k % frame) * 4 + 3) as usize] > 0)
         .collect();
     if !filled.iter().any(|f| *f) {
         return;
@@ -702,8 +732,8 @@ fn dilate([albedo, normal, material]: [&mut [u8]; 3], size: u32, ox: u32, oy: u3
                             && before[(ny as u32 * frame + nx as u32) as usize]
                     });
                 if let Some((nx, ny)) = from {
-                    let src = ((((oy + ny as u32) * size) + ox + nx as u32) * 4) as usize;
-                    let dst = ((((oy + y) * size) + ox + x) * 4) as usize;
+                    let src = ((ny as u32 * size + ox + nx as u32) * 4) as usize;
+                    let dst = ((y * size + ox + x) * 4) as usize;
                     for o in 0..3 {
                         albedo[dst + o] = albedo[src + o];
                     }

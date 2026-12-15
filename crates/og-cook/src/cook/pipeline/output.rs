@@ -54,16 +54,20 @@ pub(crate) fn execute(
         ..
     } = *cx;
     let results: Vec<Mutex<Option<Done>>> = plan.iter().map(|_| Mutex::new(None)).collect();
-    // What is stale, each with its cost, the least work first (results
-    // land by plan index, so the order changes no byte). A cook of many
-    // outputs keeps every core on one output each; as the queue empties,
-    // the large encodes left take the cores the others no longer use
-    // (`lanes`), where the largest, started first on one thread, would
-    // hold the whole cook to its own time.
+    // Keep the unpriced work in plan order. Start large textures before
+    // small ones: RDO is serial within a chain. Its two streamed outputs
+    // share one encode, so defer #mips rather than parking another worker
+    // on the same OnceLock. Results still land by plan index.
     let mut todo: Vec<(usize, u64)> = (0..plan.len())
         .filter_map(|i| Some((i, plan[i].work.as_ref()?.cost(options))))
         .collect();
-    todo.sort_by_key(|&(_, cost)| cost);
+    todo.sort_by_key(|&(i, cost)| {
+        (
+            plan[i].id.ends_with("#mips"),
+            cost != 0,
+            std::cmp::Reverse(cost),
+        )
+    });
     // The cost of everything not yet cooked.
     let left = std::sync::atomic::AtomicU64::new(todo.iter().map(|t| t.1).sum());
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -95,7 +99,7 @@ pub(crate) fn execute(
                     *running[worker].lock().expect("no poisoning") = Some((i, t));
                     let start = t.duration_since(started).as_secs_f64() * 1000.0;
                     let r = action_cache::run(texture_cache, p, options, project_key, || {
-                        texture::with_encode_threads(lanes, || {
+                        texture::with_encode_threads(lanes, workers, || {
                             run(p, options, schemas, known, prefab_texts, budgets)
                         })
                     });
