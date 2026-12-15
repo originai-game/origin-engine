@@ -494,6 +494,10 @@ fn face(
             let Some((ye, ax, az)) = natural(o[0] + out[0] * e, o[1] + out[1] * e) else {
                 break;
             };
+            // A sharp crest can reverse the slope without ever going flat.
+            if (ye - y) * dir >= 0.0 {
+                break;
+            }
             (d, y) = (e, ye);
             if (ax * ax + az * az).sqrt() < 0.5 * tan && d.abs() > 1.0 {
                 break;
@@ -717,8 +721,15 @@ fn face(
         let y0 = at(0.0).unwrap_or(y);
         let dir = if y0 > y { 1.0 } else { -1.0 };
         let mut d = 0.0f32;
+        // A neighbouring station can pull the smoothed lip above this
+        // crest. Never search across the valley for a matching elevation.
+        let mut previous = y0;
         while d.abs() <= REACH {
             let Some(yd) = at(d + 0.25 * dir) else { break };
+            if (yd - previous) * dir >= 0.0 {
+                break;
+            }
+            previous = yd;
             d += 0.25 * dir;
             if (yd - y) * dir <= 0.0 {
                 break;

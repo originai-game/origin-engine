@@ -13,6 +13,48 @@ use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
+#[test]
+fn cliff_lips_stop_at_the_local_crest() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 33],
+        halo: 0,
+    };
+    // The smoothed top of the wall stands above the saddle. Following
+    // that elevation across the ridge would stretch the lip into space.
+    let mut field = og_worldgen::Field::from_fn(region, |c, r| {
+        let crest = if r < 3 { 14.0 } else { 18.0 };
+        (20.0 - (c as f32 - 80.0).abs() * 2.0).clamp(0.0, crest)
+    });
+    let built = cliffs(
+        &Lattice { spacing: [1.0; 2] },
+        &mut field,
+        &vec![false; region.len()],
+        &Cliffs {
+            slope: 54.0,
+            height: 6.0,
+            step: 1.0,
+            relief: 0.5,
+            bed: 2.0,
+            hard: 0.5,
+            joint: 3.0,
+            batter: 8.0,
+            talus: 0.2,
+            layer: None,
+            apron: None,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    assert!(!built.faces.is_empty());
+    for face in built.faces {
+        for [x, _, _] in face.positions {
+            assert!((x - 80.0).abs() < 16.0, "lip at {x}");
+        }
+    }
+}
+
 /// Perlin fbm at a 1.8 km wavelength in metres, on a lattice whose
 /// spacing is not a power of two, far from the origin.
 fn setup() -> (Lattice, Noise, Region) {
