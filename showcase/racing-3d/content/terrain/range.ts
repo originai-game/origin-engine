@@ -5,35 +5,37 @@ const square = (r: number) => ({
   points: [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }],
 });
 
-// Cut a valley through the ridges before erosion so gullies drain down
-// through the foothills. Only the lip under the circuit stays flat.
+// Broad massifs first. The 8 m branches span almost five samples; the
+// altitude fade keeps the flat overlap under the circuit intact.
 export default file.terrain({
   collision: false,
   castShadows: false,
   generate: {
     size: { x: 640, y: 640 }, columns: 385, rows: 385, seed: 31,
     noise: {
-      minHeight: 2, maxHeight: 62, frequency: 4.2, octaves: 6, gain: 0.49,
-      warp: 0.24, mask: { kind: "ridge", strength: 0.68 },
+      minHeight: 3, maxHeight: 128, frequency: 2.4, octaves: 3, gain: 0.28,
+      warp: 0.09, mask: { kind: "ridge", strength: 0.3 },
     },
     stages: [
       { kind: "edit", edits: [
-        { kind: "flatten", area: { kind: "circle", centre: { x: -18, y: -15 }, radius: 105 }, height: 0, strength: 0.78, falloff: 146 },
-        { kind: "flatten", area: square(81), height: -3, falloff: 48 },
+        { kind: "flatten", area: { kind: "circle", centre: { x: -18, y: -15 }, radius: 110 }, height: 0, strength: 0.84, falloff: 178 },
+        { kind: "flatten", area: square(81), height: -3, falloff: 66 },
       ] },
-      { kind: "erosion", steps: 48, erosion: 0.004, deposition: 0.5, diffusion: 0.01 },
-      { kind: "thermal", talus: 42, iterations: 5 },
+      { kind: "gullies", wavelength: 64, strength: 0.095, octaves: 4, fadeBottom: 3, fadeTop: 34 },
       { kind: "edit", edits: [
         { kind: "hole", area: square(64) },
       ] },
       { kind: "materials", breakup: { wavelength: 24, octaves: 4 }, rules: [
-        { layer: 0, bands: [{ input: "height", max: 12, fade: 15, breakup: 8 }] },
-        { layer: 1, bands: [{ input: "height", min: 26, fade: 15, breakup: 8 }] },
-        { layer: 1, weight: 2, bands: [{ input: "slope", min: 42, fade: 16, breakup: 6 }] },
+        { layer: 0, bands: [{ input: "height", max: 30, fade: 28, breakup: 8 }] },
+        { layer: 1, bands: [{ input: "height", min: 55, fade: 28, breakup: 8 }] },
+        { layer: 1, weight: 1.2, bands: [{ input: "slope", min: 53, fade: 15, breakup: 6 }] },
+        { layer: 3, weight: 3, bands: [{ input: "ridge", min: 0.52, fade: 0.42 }] },
+        { layer: 3, weight: 1.5, bands: [{ input: "slope", min: 43, fade: 15 }, { input: "noise", min: 0.23, fade: 0.45 }] },
+        { layer: 2, weight: 8, bands: [{ input: "drainage", min: 0.51, fade: 0.13 }, { input: "height", min: 55, fade: 10, breakup: 8 }] },
         // Snow collects on high shoulders, leaving the steep ribs exposed.
-        { layer: 2, weight: 6, bands: [
-          { input: "height", min: 43, fade: 9, breakup: 7 },
-          { input: "slope", max: 28, fade: 17, breakup: 8 },
+        { layer: 2, weight: 9, bands: [
+          { input: "height", min: 73, fade: 5, breakup: 12 },
+          { input: "slope", max: 51, fade: 5, breakup: 10 },
         ] },
       ] },
     ],
@@ -42,8 +44,12 @@ export default file.terrain({
     { albedo: ref("base/textures/grass-diff"), color: [0.17, 0.38, 0.34], roughness: 0.95, tile: 16, macroTint: 0.6 },
     {
       albedo: ref("base/textures/gravel-diff"), normal: ref("base/textures/gravel-nor"),
-      color: [0.23, 0.52, 0.94], roughness: 0.94, tile: 18, macroTint: 0.55, triplanar: true,
+      color: [0.32, 0.56, 0.93], roughness: 0.94, tile: 13, macroTint: 0.55, triplanar: true,
     },
     { color: [0.79, 0.87, 0.98], roughness: 0.84 },
+    {
+      albedo: ref("base/textures/rock_face_03_grey_1k"), normal: ref("base/textures/rock_face_03_nor_gl_1k"),
+      color: [0.74, 0.79, 0.87], roughness: 0.91, tile: 38, triplanar: true, macroTint: 0.6, normalStrength: 1.6,
+    },
   ],
 });

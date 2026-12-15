@@ -101,6 +101,18 @@
       "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
       "size": 1942165,
       "visibility": "public"
+    },
+    {
+      "path": "assets/textures/rock_face_03_grey_1k.jpg",
+      "sha256": "f8d1789bb735784817cfef8f70b9278cd667a395664847cbb6f133e5ca6087a8",
+      "size": 268076,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/rock_face_03_nor_gl_1k.jpg",
+      "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
+      "size": 657054,
+      "visibility": "public"
     }
   ]
 }
