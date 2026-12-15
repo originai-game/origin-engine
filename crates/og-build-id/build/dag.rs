@@ -37,8 +37,9 @@ pub const SIM_ABI_ROOTS: &[&str] = &[
     "packages/engine/src/math.ts",
 ];
 
-/// Shared cook roots included in every cook area (their Cargo DAG transitive
-/// closure is expanded automatically).
+/// Shared cook roots included in every cook area. `og-author` can invoke
+/// `og-generation` (and through it `og-worldgen`) for any generated input,
+/// so those dependencies belong to the shared closure too.
 pub const SHARED_COOK_ROOTS: &[&str] = &[
     "Cargo.lock",
     "Cargo.toml",
@@ -52,8 +53,6 @@ pub const SHARED_COOK_ROOTS: &[&str] = &[
     "crates/og-author",
     "crates/og-cook/src/cook/mod.rs",
     "crates/og-cook/src/cook/pipeline",
-    "crates/og-generation",
-    "crates/og-worldgen",
     "third_party/glamx",
     "third_party/nsh-jsx",
     "packages/engine/src/author.js",
@@ -61,6 +60,21 @@ pub const SHARED_COOK_ROOTS: &[&str] = &[
     "packages/engine/src/records.ts",
     "packages/engine/src/server-schema.ts",
 ];
+
+/// Apply after expanding both Cargo dependencies and embedded files: the
+/// bundle pulls in render-data transitively, and hooks embed WGSL directly.
+pub fn cook_input(area: &str, path: &str) -> bool {
+    if path.starts_with("crates/og-render-data/shaders/") {
+        // shader_check validates composed modules, including effect hooks.
+        // The Rust layouts stay shared. og-bake's own shaders stay in lighting.
+        return matches!(area, "shader" | "effect");
+    }
+    if let Some(module) = path.strip_prefix("crates/og-net/src/") {
+        // Pinned assets use HTTP, never the room or lockstep implementations.
+        return matches!(module, "lib.rs" | "http.rs") || module.starts_with("http/");
+    }
+    true
+}
 
 /// The 18 cook source areas. Each entry lists its direct entry files/crates;
 /// transitive workspace & `third_party` Cargo dependencies are expanded

@@ -149,6 +149,26 @@ mod tests {
     }
 
     #[test]
+    fn shader_validation_does_not_invalidate_texture_or_model_bytes() {
+        for (area, _) in dag::AREAS {
+            assert_eq!(
+                dag::cook_input(area, "crates/og-render-data/shaders/interior.wgsl"),
+                matches!(*area, "shader" | "effect")
+            );
+            assert!(dag::cook_input(
+                area,
+                "crates/og-render-data/src/texture.rs"
+            ));
+            assert!(dag::cook_input(area, "crates/og-net/src/http.rs"));
+            assert!(!dag::cook_input(area, "crates/og-net/src/lockstep.rs"));
+        }
+        assert!(dag::cook_input(
+            "lighting",
+            "crates/og-bake/shaders/bake_trace.wgsl"
+        ));
+    }
+
+    #[test]
     fn sim_abi_scope_excludes_cli_probe_and_shell() {
         let root = workspace_root();
         let workspace_dag = dag::build_workspace_dag(root);

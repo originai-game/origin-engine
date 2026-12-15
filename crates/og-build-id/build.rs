@@ -286,6 +286,7 @@ fn main() {
                 paths.insert(target.clone());
             }
         }
+        paths.retain(|path| dag::cook_input(area, path));
         let sorted: Vec<String> = paths.into_iter().collect();
         let hash = sha256::digest_files(root, &sorted);
         println!(
