@@ -197,14 +197,6 @@ impl Renderer {
             if CloudsPass::runs(scene) {
                 if effects.prepass {
                     self.sky.clouds_low.march_depth.start();
-                    // Water composites clouds after the refraction copy, in
-                    // the pass carrying the reactive target (pass_main.rs).
-                    let over = &self.sky.clouds_low.over_opaque;
-                    if self.marking.attached() && !scene_water.is_empty() {
-                        over.extra().start();
-                    } else {
-                        over.start();
-                    }
                 } else {
                     self.sky.clouds_low.march.start();
                 }

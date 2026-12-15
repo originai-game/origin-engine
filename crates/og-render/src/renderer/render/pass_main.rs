@@ -327,6 +327,33 @@ impl Renderer {
             } else {
                 false
             };
+        // The target for clouds depends on the actual water and fluid draws,
+        // and in fluid-only scenes on which effects attach the reactive target.
+        let attached = reactive.attached()
+            && (oit.is_some()
+                || half_ready
+                || particle_frame.has_draws()
+                || !ribbon_frame.runs.is_empty()
+                || !sprite_frame.runs.is_empty()
+                || !sprite_frame.billboards.is_empty()
+                || !sprite_frame.billboard_shadows.is_empty());
+        let post_split_reactive =
+            reactive.attached() && (!water_draws.is_empty() || overlays.is_some() || attached);
+        let clouds_view = self.graph.try_view(GraphTarget::Clouds);
+        let has_clouds_low = clouds_view.is_some();
+        let composite = clouds_view
+            .zip(self.graph.try_view(GraphTarget::LinDepth))
+            .map(|(clouds, depth)| {
+                use crate::deferred::Start;
+                let over = &self.sky.clouds_low.over_opaque;
+                let pipeline = if water_copy && post_split_reactive {
+                    over.extra()
+                } else {
+                    over.cell()
+                };
+                pipeline.start();
+                (clouds, depth, pipeline)
+            });
         // A serial frame (`set_gpu_serial`) draws each class of draw in a
         // render pass of its own, each waited for, so the perf record
         // reads the main pass's cost by what it draws (`"main: scatter"`,
@@ -506,10 +533,6 @@ impl Renderer {
         // leaves unbound.
         pass.set_bind_group(0, frame_bind_group, &[]);
         pass.set_bind_group(2, fx_group, &[]);
-        // The clouds the cloud pass marched at half the frame's size, when it ran (pass_clouds.rs): the sky draws
-        // them from there.
-        let clouds_view = self.graph.try_view(GraphTarget::Clouds);
-        let has_clouds_low = clouds_view.is_some();
         // A grounded ground that takes shadows (ground_heights.rs): its own
         // pipeline, the cloud pass's clouds and its openness as group 2.
         let ground = ground_heights::wanted(scene)
@@ -545,16 +568,12 @@ impl Renderer {
             pass.draw(0..3, 0..1);
             stats.draw_calls += 2;
         }
-        let draw_clouds_over_opaque = |pass: &mut wgpu::RenderPass,
-                                       scene_depth: Option<&wgpu::TextureView>,
-                                       marked: bool|
-         -> u32 {
-            let (Some(clouds), Some(clouds_depth), Some(depth_view), Some(pipeline)) = (
-                self.graph.try_view(GraphTarget::Clouds),
-                self.graph.try_view(GraphTarget::CloudsDepth),
-                scene_depth,
-                crate::post::reactive::pick(&self.sky.clouds_low.over_opaque, marked),
-            ) else {
+        let draw_clouds_over_opaque = |pass: &mut wgpu::RenderPass| -> u32 {
+            let Some((clouds, depth_view, pipeline)) = composite else {
+                return 0;
+            };
+            let clouds_depth = self.graph.view(GraphTarget::CloudsDepth);
+            let Some(pipeline) = pipeline.get() else {
                 return 0;
             };
             let mut cache = self.sky.clouds_low.over_opaque_cache.borrow_mut();
@@ -631,21 +650,8 @@ impl Renderer {
         // Without water, composite depth-aware clouds over opaque terrain/meshes
         // before any transmission copy so glass canopies refract the cloud sea.
         if !water_copy && has_clouds_low {
-            stats.draw_calls += draw_clouds_over_opaque(
-                &mut pass,
-                self.graph.try_view(GraphTarget::LinDepth),
-                false,
-            );
+            stats.draw_calls += draw_clouds_over_opaque(&mut pass);
         }
-        // Whether post-opaque effects attach the reactive target.
-        let attached = reactive.attached()
-            && (oit.is_some()
-                || half_ready
-                || particle_frame.has_draws()
-                || !ribbon_frame.runs.is_empty()
-                || !sprite_frame.runs.is_empty()
-                || !sprite_frame.billboards.is_empty()
-                || !sprite_frame.billboard_shadows.is_empty());
         // The part the pass is currently in carries the reactive target at slot 1
         // (`MainTargetConfig::HdrWithReactive`).
         let mut marked = false;
@@ -691,8 +697,6 @@ impl Renderer {
             // `MainTargetConfig::HdrWithReactive` pass whenever reactive is
             // attached: non-reactive pipelines bind slot 1 with
             // `ColorWrites::EMPTY`, eliminating TBDR store/load round-trips.
-            let post_split_reactive =
-                reactive.attached() && (!water_draws.is_empty() || overlays.is_some() || attached);
             target_config = if post_split_reactive {
                 MainTargetConfig::HdrWithReactive { samples: 1 }
             } else {
@@ -736,11 +740,7 @@ impl Renderer {
             // With water, the depth-aware clouds over the opaque surfaces and
             // the water's (so what the water refracts stays clear).
             if water_copy && has_clouds_low {
-                stats.draw_calls += draw_clouds_over_opaque(
-                    &mut pass,
-                    self.graph.try_view(GraphTarget::LinDepth),
-                    marked,
-                );
+                stats.draw_calls += draw_clouds_over_opaque(&mut pass);
             }
         }
         // Forward volumetric fog: when 3D froxels are active, apply the volume
