@@ -18,7 +18,8 @@ pub(super) fn apply(
     rs: &mut RenderState,
     h: &mut Hierarchy,
     keys: &[(u64, u32)],
-) -> bool {
+    out_fades: &mut Vec<(u32, u8)>,
+) {
     let layouts = &rs.draw.views;
     let orbit = read_rows::<record::OrbitCamera>(world, layouts.orbit.as_ref());
     let follow = read_rows::<record::FollowCamera>(world, layouts.follow.as_ref());
@@ -48,11 +49,10 @@ pub(super) fn apply(
         )
         .collect::<Vec<_>>();
     if subjects.is_empty() {
-        return false;
+        return;
     }
     let (brain, blend) = shot_blend(world);
     let eye = rs.scene.frame.camera.position;
-    let mut changed = false;
     for s in subjects {
         let (slot, weight) = match &brain {
             Some(b) if b.live != 0 && s.shot == b.live => (0, blend),
@@ -104,8 +104,101 @@ pub(super) fn apply(
                 continue;
             };
             rs.scene.objects.instances[i].fx.sightlines |= mask;
-            changed = true;
+            out_fades.push((i as u32, rs.scene.objects.instances[i].fx.sightlines));
         }
     }
-    changed
+    if out_fades.len() > 1 {
+        og_core::sort::sort_by_key(out_fades, |&(i, _)| i);
+        let mut write = 0usize;
+        for read in 1..out_fades.len() {
+            if out_fades[read].0 == out_fades[write].0 {
+                out_fades[write].1 |= out_fades[read].1;
+            } else {
+                write += 1;
+                out_fades[write] = out_fades[read];
+            }
+        }
+        out_fades.truncate(write + 1);
+    }
+}
+
+/// Preserves `kept.list` and clamps `kept.count` to the earliest rigid
+/// instance index whose occlusion fade mask changed from the previous frame.
+pub(super) fn clamp_kept_for_fades(
+    kept: &mut og_render::KeptInstances,
+    prev_list: u64,
+    prev: &[(u32, u8)],
+    cur: &[(u32, u8)],
+) {
+    if kept.from == 0 {
+        return;
+    }
+    if prev_list != kept.from {
+        kept.count = 0;
+        return;
+    }
+    let mut p = 0;
+    let mut c = 0;
+    while p < prev.len() && c < cur.len() {
+        if prev[p] == cur[c] {
+            p += 1;
+            c += 1;
+            continue;
+        }
+        let diff = prev[p].0.min(cur[c].0) as usize;
+        kept.count = kept.count.min(diff);
+        return;
+    }
+    if p < prev.len() {
+        kept.count = kept.count.min(prev[p].0 as usize);
+    } else if c < cur.len() {
+        kept.count = kept.count.min(cur[c].0 as usize);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept(list: u64, from: u64, count: usize) -> og_render::KeptInstances {
+        og_render::KeptInstances {
+            list,
+            from,
+            count,
+            still: true,
+        }
+    }
+
+    #[test]
+    fn clamp_kept_for_fades_preserves_prefix_and_list() {
+        // Identical fades keep full count and list.
+        let mut k = kept(10, 9, 100);
+        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (20, 2)]);
+        assert_eq!(k.list, 10);
+        assert_eq!(k.count, 100);
+
+        // Added fade at index 12 clamps to 12 while keeping list.
+        let mut k = kept(10, 9, 100);
+        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (12, 1), (20, 2)]);
+        assert_eq!(k.list, 10);
+        assert_eq!(k.count, 12);
+
+        // Removed fade at index 5 clamps to 5.
+        let mut k = kept(10, 9, 100);
+        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(20, 2)]);
+        assert_eq!(k.list, 10);
+        assert_eq!(k.count, 5);
+
+        // Changed mask at index 20 clamps to 20.
+        let mut k = kept(10, 9, 100);
+        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (20, 3)]);
+        assert_eq!(k.list, 10);
+        assert_eq!(k.count, 20);
+
+        // Mismatched prev_list resets count to 0 but keeps list intact.
+        let mut k = kept(10, 9, 100);
+        clamp_kept_for_fades(&mut k, 8, &[(5, 1)], &[(5, 1)]);
+        assert_eq!(k.list, 10);
+        assert_eq!(k.count, 0);
+    }
 }

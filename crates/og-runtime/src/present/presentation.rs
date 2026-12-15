@@ -314,8 +314,14 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     let RenderState {
         scene,
         particle_history,
+        origin_memo,
         ..
     } = rs;
+    // Clear the previous frame's scene & origin-memo particle history refs
+    // before tick recording so `Arc::make_mut` mutates in place when no
+    // checkpoint holds a snapshot (`extract` always precedes `render`).
+    scene.effects.particle_history.clear();
+    origin_memo.clear_particle_histories();
     let mut live = og_core::IdMap::new();
     // A system may come more than once (a composed effect's emitter, for
     // each tick its clock took): its ticks join in order.

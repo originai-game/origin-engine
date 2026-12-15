@@ -181,6 +181,8 @@ pub(crate) struct KeptModels {
     repeats: Option<(u64, usize)>,
     /// The render origin the last list was moved to, as bits.
     origin: Option<[u32; 3]>,
+    /// Reusable scratch for per-row match indices in `Build`.
+    same_from_scratch: Vec<Option<usize>>,
 }
 
 /// A frame's models being built against the last frame's.
@@ -248,7 +250,9 @@ impl KeptModels {
                 .view
                 .is_some_and(|v| v.camera_lod == view.camera_lod);
         let mut positional_all = rows.len() == self.last.rows.len();
-        let mut same_from: Vec<Option<usize>> = Vec::with_capacity(rows.len());
+        let mut same_from = std::mem::take(&mut self.same_from_scratch);
+        same_from.clear();
+        same_from.reserve(rows.len());
         let mut any_miss = false;
         for (i, r) in rows.iter().enumerate() {
             if self.last.rows.get(i).is_some_and(|l| l.same(r)) {
@@ -450,6 +454,7 @@ impl Build {
         kept.repeats = (whole && next.start == 0 && kept.last.start == 0)
             .then(|| (kept.list - 1, scene.objects.instances.len()));
         if whole {
+            kept.same_from_scratch = same_from;
             return kept;
         }
         let matched = same_from.iter().filter(|s| s.is_some()).count();
@@ -459,6 +464,7 @@ impl Build {
             .is_some_and(|v| v.static_view == view.static_view);
         next.view = Some(view);
         next.stored = static_still && 2 * matched >= same_from.len();
+        kept.same_from_scratch = same_from;
         if next.stored {
             let objects = &scene.objects;
             next.instances.extend_from_slice(&objects.instances);

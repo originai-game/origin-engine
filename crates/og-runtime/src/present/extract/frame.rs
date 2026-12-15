@@ -54,7 +54,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     let b = begin(world, rs, &mut h);
     let view = camera(rs, &b);
     settings(world, rs, &b, view.exposure);
-    let mut keys: Vec<(u64, u32)> = Vec::new();
+    let mut keys = std::mem::take(&mut rs.extract_keys);
+    keys.clear();
     models(world, rs, &mut h, &b, &mut keys);
     meshes(world, rs, &mut h, &mut keys);
     let rigid = keys.len();
@@ -65,13 +66,23 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     lights(world, rs, &mut h);
     let (vp, tick) = effects(world, rs, &mut h, &mut keys);
     rs.scene.frame.sightlines = Default::default();
-    let faded = rs.review.is_none() && occlusion::apply(world, rs, &mut h, &keys[..rigid]);
+    let mut cur_fades = std::mem::take(&mut rs.occlusion_fades_scratch);
+    cur_fades.clear();
+    if rs.review.is_none() {
+        occlusion::apply(world, rs, &mut h, &keys[..rigid], &mut cur_fades);
+    }
     texts(rs, b.fresh, vp);
     finish(world, rs, h, &b, &view, &keys, vp, tick);
-    if faded {
-        // The retained model list is unmodified; the published instances are not.
-        rs.scene.objects.kept = Default::default();
-    }
+    occlusion::clamp_kept_for_fades(
+        &mut rs.scene.objects.kept,
+        rs.occlusion_fades_list,
+        &rs.occlusion_fades,
+        &cur_fades,
+    );
+    rs.occlusion_fades_list = rs.scene.objects.kept.list;
+    std::mem::swap(&mut rs.occlusion_fades, &mut cur_fades);
+    rs.occlusion_fades_scratch = cur_fades;
+    rs.extract_keys = keys;
 }
 
 /// The frame begins: the hierarchy, timelines' materials and the art
@@ -406,7 +417,14 @@ fn effects(
     crate::present::vfx::extract(world, rs, h, tick, true);
     super::fx::particle_surfaces(world, rs);
     rs.fx.reclaim_trail_styles();
-    rs.scene.effects.particle_history = rs.particle_history.clone();
+    if rs.particle_history.is_empty() {
+        rs.scene.effects.particle_history.clear();
+    } else {
+        rs.scene
+            .effects
+            .particle_history
+            .clone_from(&rs.particle_history);
+    }
     // Cloth meshes are instances too: keyed for per-object motion.
     keys.extend(super::atmosphere::extract(world, rs, h));
     // The fog of war, as this tick's start cast it.

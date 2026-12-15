@@ -323,6 +323,14 @@ pub(crate) struct RenderState {
     pub sweeps: crate::present::vfx::Sweeps,
     /// The presentation checkpoints kept for probe snapshots (`crate::present::presentation`).
     pub checkpoints: crate::present::presentation::Checkpoints,
+    /// `KeptInstances::list` that `occlusion_fades` corresponds to (0: none).
+    pub occlusion_fades_list: u64,
+    /// Sorted `(instance_index, sightlines_mask)` faded by `occlusion::apply` last frame.
+    pub occlusion_fades: Vec<(u32, u8)>,
+    /// Reusable scratch for this frame's sorted occlusion fades.
+    pub occlusion_fades_scratch: Vec<(u32, u8)>,
+    /// Reusable scratch for `(entity, part)` instance keys during extraction.
+    pub extract_keys: Vec<(u64, u32)>,
 }
 
 impl RenderState {
@@ -419,6 +427,10 @@ impl RenderState {
             particle_history: IdMap::new(),
             sweeps: Default::default(),
             checkpoints: Default::default(),
+            occlusion_fades_list: 0,
+            occlusion_fades: Vec::new(),
+            occlusion_fades_scratch: Vec::new(),
+            extract_keys: Vec::new(),
         }
     }
 }

@@ -31,6 +31,15 @@ use std::sync::Arc;
 pub struct OriginMemo {
     rivers: Vec<Moved<River>>,
     meshes: Vec<Moved<WaterMesh>>,
+    particle_histories: Vec<Moved<crate::ParticleHistory>>,
+}
+
+impl OriginMemo {
+    /// Drops memoized shifted particle histories so tick-start recording sees
+    /// unique `Arc` ownership when no checkpoint holds a history.
+    pub fn clear_particle_histories(&mut self) {
+        self.particle_histories.clear();
+    }
 }
 
 struct Moved<T> {
@@ -93,6 +102,7 @@ impl RenderScene {
         if origin == Vec3::ZERO {
             sweep(&mut memo.rivers);
             sweep(&mut memo.meshes);
+            sweep(&mut memo.particle_histories);
             return;
         }
         self.frame.origin += origin;
@@ -291,7 +301,11 @@ impl RenderScene {
             crate::particles::shift_particle_air(&mut p.air, d);
         }
         for h in self.effects.particle_history.values_mut() {
-            std::sync::Arc::make_mut(h).shift(d);
+            *h = moved_copy(&mut memo.particle_histories, h, d, |src| {
+                let mut copy = src.clone();
+                copy.shift(d);
+                copy
+            });
         }
         for m in &mut self.effects.effect_meshes {
             moved(&mut m.transform, d);
@@ -416,6 +430,7 @@ impl RenderScene {
         }
         sweep(&mut memo.rivers);
         sweep(&mut memo.meshes);
+        sweep(&mut memo.particle_histories);
     }
 }
 
