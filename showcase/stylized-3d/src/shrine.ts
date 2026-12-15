@@ -18,6 +18,13 @@ import {
 
 /** How many ticks a dash lasts. */
 export const DASH_TICKS = 28;
+// Stay left of the orb and stop before the raised dais. Four ticks to turn
+// and accelerate, then the same braking ramp at the other end.
+const DASH_X = -1.1, DASH_Z = -1.9;
+const RAMP = 4;
+const DASH_SPEED = Math.hypot(DASH_X, DASH_Z) * 60 / (DASH_TICKS - RAMP);
+// Median backward toe speed during Sprint_Loop's first support on this rig.
+const SPRINT_SPEED = 9.5;
 export const LOOKS = ["anime", "cartoon", "ink-comic", "watercolor"] as const;
 export type LookName = (typeof LOOKS)[number];
 
@@ -29,6 +36,7 @@ export const ShrineState = defineResource("ShrineState", {
   equipped: u32(1),
   dashing: u32(0),
   dashTicks: u32(0),
+  returning: u32(0),
   beamOn: u32(1),
   tipX: f32(),
   tipZ: f32(),
@@ -191,8 +199,22 @@ export function startShrine(world: World): void {
     quaternion: og.transform.fromHeading(0),
   }));
   must(world.insert(heroine, og.Skeleton, { asset: heroineAnim.skeleton, rootMotion: "off" }));
-  must(world.insert(heroine, og.MotionAgent, { drive: false }));
-  must(og.motion.pose(world, heroine, { pose: "idle", duration: 60 }));
+  const idle = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Idle_Loop", target: heroineAnim.skeleton }));
+  const sprint = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Sprint_Loop", target: heroineAnim.skeleton }));
+  const graph = must(og.anim.graph(world, {
+    clips: [idle, sprint], params: ["dash"],
+    motions: {
+      idle: { kind: "clip", clip: idle.name },
+      dash: { kind: "clip", clip: sprint.name, speed: DASH_SPEED / SPRINT_SPEED },
+    },
+    layers: [{ name: "body", entry: "idle", states: [{ name: "idle", motion: "idle" }, { name: "dash", motion: "dash" }],
+      transitions: [
+        { from: "idle", to: "dash", conditions: [{ param: "dash", op: "eq", value: 1 }], fade: 0.07 },
+        { from: "dash", to: "idle", conditions: [{ param: "dash", op: "eq", value: 0 }], fade: 0.14 },
+      ],
+    }],
+  }));
+  must(world.insert(heroine, og.AnimationGraph, { asset: graph }));
   const sash = must(world.spawn({ name: "sash", parent: heroine, position: { x: 0, y: 0.9, z: 0 } }));
   must(world.insert(sash, og.Trail, {
     lifetime: 0.26, widthStart: 0.28, widthEnd: 0.015, opacity: 0.75,
@@ -343,6 +365,7 @@ export const ShrineDirector = defineSystem(
     writes: [
       ShrineState,
       og.Transform,
+      og.AnimationGraph,
       og.Beam,
       og.Equipment,
       og.Model,
@@ -402,21 +425,29 @@ export const ShrineDirector = defineSystem(
 
     if (equipped !== st.equipped) st.bladeTicks = 120;
 
-    // Arc dash along the stone walkway.
+    // Alternate between the two marks without snapping back after a dash.
+    const rotation = must(world.get(heroine, og.Transform)).quaternion;
     if (st.dashTicks > 0) {
+      if (st.dashTicks === DASH_TICKS) must(og.anim.setParams(world, heroine, { dash: true }));
       st.dashTicks -= 1;
-      const p = (DASH_TICKS - st.dashTicks) / DASH_TICKS;
-      const angle = p * Math.PI * 2;
-      const x = math.sin(angle) * 2.2;
-      const z = 0.5 - (1 - math.cos(angle)) * 1.4;
+      const tick = st.returning ? st.dashTicks : DASH_TICKS - st.dashTicks;
+      const near = Math.min(tick, DASH_TICKS - tick);
+      const travel = near < RAMP ? near * near / (2 * RAMP) : near - RAMP / 2;
+      const fraction = travel / (DASH_TICKS - RAMP);
+      const t = tick <= DASH_TICKS / 2 ? fraction : 1 - fraction;
+      const heading = math.atan2(DASH_X, DASH_Z) + (st.returning ? Math.PI : 0);
       must(world.set(heroine, og.Transform, {
-        position: { x, y: 0.06, z },
-        quaternion: og.transform.fromHeading(angle + Math.PI / 2),
+        position: { x: DASH_X * t, y: 0.06, z: 0.5 + DASH_Z * t },
+        quaternion: og.anim.turn(rotation, heading, time.scaledDt, 40),
       }));
       og.assert.reachable("heroine dashes along the walkway");
       if (st.dashTicks === 0) {
         st.dashing = 0;
+        st.returning = 1 - st.returning;
+        must(og.anim.setParams(world, heroine, { dash: false }));
       }
+    } else if (Math.abs(rotation.y) > 0.0001) {
+      must(world.set(heroine, og.Transform, { quaternion: og.anim.turn(rotation, 0, time.scaledDt, 16) }));
     }
 
     // Read the whole grid only four times a second. Compare with the first simulated tip.

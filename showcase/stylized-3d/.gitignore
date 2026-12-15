@@ -5,6 +5,7 @@ og-out/
 /content/lightmaps/workshop.ts
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/anim/quaternius-ual/UAL1_Standard.glb
 /assets/audio/shrine-theme.mp3
 /assets/fonts/InstrumentSans-Regular.ttf
 /assets/fonts/PTMono-Regular.ttf

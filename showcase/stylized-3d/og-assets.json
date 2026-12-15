@@ -1,6 +1,14 @@
 {
   "files": [
     {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
       "path": "assets/audio/shrine-theme.mp3",
       "sha256": "e7061eba8540ba2fb3fd0d8bd026f8ea86e3adcd316f698b83f85c595183ff3d",
       "size": 481004,
