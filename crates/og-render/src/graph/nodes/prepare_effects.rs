@@ -172,7 +172,7 @@ impl Renderer {
                 self.lit.pbr_pipelines[&key].start(self.frame_features);
             }
         }
-        if let Some(t) = self.world.terrain.get_mut() {
+        if let Some(t) = self.world.terrain.get() {
             let mut stamp_views = Vec::new();
             if self.awaiting_display && !scene.world.terrain_stamps.is_empty() {
                 stamp_views.push(prep.view_frustum.clone());
@@ -184,13 +184,7 @@ impl Renderer {
                     .chain(prep.probe_faces.iter().flatten().map(|f| f.view_proj));
                 stamp_views.extend(secondary_views.map(Frustum::from_view_proj));
             }
-            t.start_passes(
-                &self.device,
-                scene,
-                effects.prepass,
-                secondary,
-                &stamp_views,
-            );
+            t.start_passes(scene, effects.prepass, secondary, &stamp_views);
         }
         {
             use crate::deferred::Start;

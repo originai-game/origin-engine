@@ -30,46 +30,22 @@ impl TerrainPasses {
 }
 
 impl TerrainRenderer {
-    /// Draw the lit pass into a target of `samples` per pixel from now on
-    /// (the hole test's passes, made later, too).
+    /// Draw the lit pass into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&mut self, samples: u32) {
         self.samples = samples;
-        let all = std::iter::once(&self.passes).chain(&self.holed);
-        for passes in all {
-            let lit = passes.lit.iter().chain(&passes.stamp_lit);
-            let over = passes.lit_over.iter().chain(&passes.stamp_lit_over);
-            for lit in lit.chain(over) {
-                for lit in lit.each() {
-                    lit.set_samples(samples);
-                }
+        let passes = &self.passes;
+        let lit = passes.lit.iter().chain(&passes.stamp_lit);
+        let over = passes.lit_over.iter().chain(&passes.stamp_lit_over);
+        for lit in lit.chain(over) {
+            for lit in lit.each() {
+                lit.set_samples(samples);
             }
         }
     }
 
-    // On mixed web scenes share the hole-capable passes for each winding.
-    // terrain_hole_from also checks params.z, so a solid terrain never reads
-    // the mask. Solid-only views keep their discard-free specialization.
-    fn shared_holes(scene: &crate::RenderScene) -> [bool; 2] {
-        let mut holes = [false; 2];
-        if cfg!(target_arch = "wasm32")
-            && scene.world.terrains.len() > 1
-            && !crate::deferred::waits()
-            && !scene.frame.prepare_scripted
-        {
-            for t in &scene.world.terrains {
-                if t.visible && scene.terrain_layout(t.terrain).is_some_and(|l| l.holes) {
-                    holes[usize::from(crate::mirrors(&t.transform))] = true;
-                }
-            }
-        }
-        holes
-    }
-
-    /// Start the frame's longest compiles before tile upload. The GPU cache
-    /// still describes the previous frame; the scene already knows the holes.
+    /// Start the frame's longest compiles before tile upload.
     pub(crate) fn start_passes(
-        &mut self,
-        device: &wgpu::Device,
+        &self,
         scene: &crate::RenderScene,
         prepass: bool,
         secondary: bool,
@@ -78,20 +54,12 @@ impl TerrainRenderer {
         use crate::deferred::Start;
         let features = self.features;
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
-        let holes = Self::shared_holes(scene);
+        let passes = &self.passes;
         for (index, t) in scene.world.terrains.iter().enumerate() {
-            if !t.visible {
+            if !t.visible || scene.terrain_layout(t.terrain).is_none() {
                 continue;
             }
-            let Some(layout) = scene.terrain_layout(t.terrain) else {
-                continue;
-            };
             let m = usize::from(crate::mirrors(&t.transform));
-            let passes = if layout.holes || holes[m] {
-                self.holed_passes(device)
-            } else {
-                &self.passes
-            };
             // Secondary cameras never reuse the main camera's prepass depth.
             if !shared || secondary || !passes.over(m) {
                 passes.lit[m].start(features);

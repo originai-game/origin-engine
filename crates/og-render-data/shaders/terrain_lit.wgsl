@@ -6,7 +6,8 @@
 // terrain_far.wgsl (the baked far albedo), terrain_cover.wgsl,
 // terrain_debug.wgsl and terrain_stamp.wgsl (meshes drawn as the ground).
 //
-// Holes (terrain.wgsl terrain_hole) are discarded in every pass.
+// Passes writing depth discard holes. The lit pass over prepass depth
+// uses the same invariant positions and tests for equality instead.
 //
 // Near the eye a fragment takes its layers (terrain_look); where a pixel
 // spans a texel of the field's tiles or more it reads their baked far
@@ -77,11 +78,19 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
 
 @fragment
 fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
-  // One resident-tile lookup for the hole, the maps, the height and the
-  // horizon (each inlined its own before).
   let s = (in.local.xz - terrain_min()) / terrain_cell();
   let first = resident_from(0u, s);
   if (terrain_hole_from(first)) { discard; }
+  return ground_lit(in, s, first);
+}
+
+@fragment
+fn fs_over(in: TerrainOut) -> @location(0) vec4<f32> {
+  let s = (in.local.xz - terrain_min()) / terrain_cell();
+  return ground_lit(in, s, resident_from(0u, s));
+}
+
+fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);

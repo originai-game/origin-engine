@@ -479,21 +479,17 @@ fn toksvig_roughness(roughness: f32, variance: f32) -> f32 {
   return sqrt(sqrt(clamp(a * a + min(variance, 0.18), 0.0, 1.0)));
 }
 
-// The pipelines of a terrain with holes (terrain.rs terrain_passes);
-// false leaves the hole test and its discard out.
-override TERRAIN_HOLES: bool = true;
-
 // Whether the field cell under field coordinates `s` is cut out: with
 // holes, the hole mask of the finest resident tile there (`hole_cell`,
 // terrain_tiles.rs HoleCounts::tile_mask).
 fn terrain_hole(s: vec2<f32>) -> bool {
-  if (!TERRAIN_HOLES || terrain.params.z < 0.5) { return false; }
+  if (terrain.params.z < 0.5) { return false; }
   return terrain_hole_from(resident_from(0u, s));
 }
 
 // `terrain_hole` from the resident tile `o` already looked up there.
 fn terrain_hole_from(o: Resident) -> bool {
-  if (!TERRAIN_HOLES || terrain.params.z < 0.5) { return false; }
+  if (terrain.params.z < 0.5) { return false; }
   if (o.r.slot < 0.0) { return false; }
   let t = terrain.tiles.x;
   let c = clamp(floor(o.u) - o.r.tile * t, vec2<f32>(0.0), vec2<f32>(t)) + 1.0;

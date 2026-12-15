@@ -57,9 +57,10 @@
 //! **Holes.** [`TerrainData::holes`] cuts cells out (a cave mouth, a
 //! pit): every tile carries its hole mask, a byte per cell at its samples
 //! on its level ([`TerrainTile::holes`], `HoleCounts::tile_mask`: a
-//! coarser cell a hole where most of its field cells are), and the lit,
-//! prepass and shadow passes discard a fragment over a hole of the finest
-//! resident tile, so light falls through it too. No binding: the mask
+//! coarser cell a hole where most of its field cells are). Depth writers
+//! discard fragments over holes of the finest resident tile, including
+//! in shadows. The lit pass reusing prepass depth tests for equality.
+//! No binding: the mask
 //! rides in its slot's rows of the height buffer the passes already read,
 //! three cells a word (`pack_hole_words`). Physics removes the same cells
 //! from the height field (og-physics `HeightfieldDesc`), the field's mask
@@ -243,7 +244,7 @@ pub(crate) struct TerrainDraw {
     /// Whether the corner cache needs to be recomputed this frame (skipped on
     /// static frames when height/layer/clipmap inputs are unchanged).
     pub corners_dirty: bool,
-    /// Its pipelines (the hole test's for a terrain with holes).
+    /// Shared by all terrains.
     pub passes: TerrainPasses,
     /// The features its lit passes draw with this frame (pipeline_features.rs).
     pub features: Features,
@@ -423,9 +424,6 @@ pub(crate) struct TerrainRenderer {
     /// Bakes the drawn terrains' far albedo (`renderer/far.rs`).
     far: FarBaker,
     passes: TerrainPasses,
-    /// The effect group's layout ([`fx::TerrainFx`], which the renderer
-    /// holds: every frame binds it, terrain or not).
-    fx_layout: wgpu::BindGroupLayout,
     /// Draw every resident streamed tile faded in, without stepping the
     /// fades (a capture, `Renderer::render_capture`: tiles arrive by wall
     /// time, so a capture draws them settled).
@@ -436,15 +434,8 @@ pub(crate) struct TerrainRenderer {
     /// The lit features the renderer is made without (pipeline_features.rs):
     /// without the weather on surfaces, lying snow lifts no ground.
     off: crate::pipeline_features::Features,
-    /// The passes with the hole test (a terrain with holes), made when
-    /// first needed.
-    holed: Option<TerrainPasses>,
     /// Packs the terrains' layer maps into their arrays.
     packer: LayerPacker,
-    /// What the hole test's passes are made from.
-    frame_layout: wgpu::BindGroupLayout,
-    shadow_layout: wgpu::BindGroupLayout,
-    lit_source: String,
     samples: u32,
     vertex_storage: bool,
     layer_sampler: wgpu::Sampler,
@@ -509,8 +500,7 @@ pub(crate) struct TerrainPipelines<'a> {
     pub pcss: bool,
 }
 
-/// The lit, prepass and shadow pipelines of the terrain group layout
-/// (without or with the hole test, [`TerrainRenderer`]); and
+/// The lit, prepass and shadow pipelines of the terrain group layout and
 /// the same three for the terrain's stamps ([`TerrainStampDraw`]), which
 /// draw a mesh with the terrain's group and their own (group 2).
 #[derive(Clone)]

@@ -16,32 +16,6 @@ pub(super) fn heights_entry() -> wgpu::BindGroupLayoutEntry {
 }
 
 impl TerrainRenderer {
-    /// The passes with the hole test, made when a terrain with holes
-    /// first needs them.
-    pub(super) fn holed_passes(&mut self, device: &wgpu::Device) -> &TerrainPasses {
-        if self.holed.is_none() {
-            let passes = terrain_passes(
-                device,
-                TerrainPassLayouts {
-                    frame: &self.frame_layout,
-                    shadow: &self.shadow_layout,
-                    terrain: &self.layout,
-                    stamp: &self.stamp_layout,
-                    fx: &self.fx_layout,
-                    corners: &self.corners_layout,
-                    corners_write: &self.corners_write_layout,
-                },
-                self.samples,
-                self.lit_source.clone(),
-                terrain_shadow_source(self.vertex_storage),
-                terrain_corners_source(self.vertex_storage),
-                true,
-            );
-            self.holed = Some(passes);
-        }
-        self.holed.as_ref().expect("made above")
-    }
-
     // Made in the 3D world's engine module through its OnDemand closure
     // (renderer/resources.rs), never inlined into it.
     #[inline(never)]
@@ -175,10 +149,9 @@ impl TerrainRenderer {
                 corners_write: &corners_write_layout,
             },
             p.samples,
-            lit_source.clone(),
+            lit_source,
             terrain_shadow_source(p.vertex_storage),
             terrain_corners_source(p.vertex_storage),
-            false,
         );
         let layer_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("terrain layers"),
@@ -239,15 +212,10 @@ impl TerrainRenderer {
             layout,
             far,
             passes,
-            fx_layout: p.fx_layout.clone(),
             settled: false,
             features: crate::pipeline_features::Features::ALL,
             off: p.off,
-            holed: None,
             packer: LayerPacker::new(device, queue),
-            frame_layout: p.frame_layout.clone(),
-            shadow_layout: p.shadow_layout.clone(),
-            lit_source,
             samples: p.samples,
             vertex_storage: p.vertex_storage,
             layer_sampler,

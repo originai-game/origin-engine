@@ -1,9 +1,6 @@
 use super::*;
 
-/// The pipelines in [`TerrainPasses`] over `layouts`, from these modules;
-/// `holes`: with the hole test (terrain.wgsl `TERRAIN_HOLES`), whose
-/// discard a terrain without holes leaves out (early depth and Apple's
-/// hidden-surface removal keep working for it).
+/// The pipelines in [`TerrainPasses`] over `layouts`, from these modules.
 pub(super) fn terrain_passes(
     device: &wgpu::Device,
     layouts: TerrainPassLayouts,
@@ -11,7 +8,6 @@ pub(super) fn terrain_passes(
     lit_source: String,
     shadow_source: String,
     corners_source: String,
-    holes: bool,
 ) -> TerrainPasses {
     // Made when a terrain is first drawn (deferred.rs).
     let lit_module = crate::deferred::unbounded_module(device, "terrain", lit_source);
@@ -50,18 +46,7 @@ pub(super) fn terrain_passes(
         "terrain stamp shadow",
         &[layouts.shadow, layouts.terrain, layouts.stamp],
     );
-    let constants: &'static [(&'static str, f64)] = if holes {
-        &[("TERRAIN_HOLES", 1.0)]
-    } else {
-        &[("TERRAIN_HOLES", 0.0)]
-    };
-    // The lit module's constants for a variant with `features`.
     let declared = lit_module.declared;
-    let lit_constants = move |features: Features| {
-        let mut c = constants.to_vec();
-        c.extend(features.constants(declared));
-        c
-    };
     const STAMP_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
         &[Some(crate::VERTEX_LAYOUT)];
     // A mirrored terrain's or stamp's triangles wind the other way on
@@ -74,9 +59,7 @@ pub(super) fn terrain_passes(
         .front()
     };
     // `over`: the lit pass over the depth the prepass laid for the ground
-    // (post::shares_prepass_depth), tested for equality and left as it
-    // is: a ground with holes discards, and a stage that discards with
-    // the depth write on is tested after it has run.
+    // (post::shares_prepass_depth). Only that pass can omit the hole test.
     let lit = |label: &'static str,
                layout: &wgpu::PipelineLayout,
                vs: &'static str,
@@ -87,7 +70,7 @@ pub(super) fn terrain_passes(
         let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            let constants = lit_constants(features);
+            let constants = features.constants(declared);
             crate::deferred::Sampled::anywhere(samples, move |samples| {
                 crate::hdr_pipeline_facing(
                     &device,
@@ -115,10 +98,6 @@ pub(super) fn terrain_passes(
             })
         })
     };
-    let options = move || wgpu::PipelineCompilationOptions {
-        constants,
-        ..Default::default()
-    };
     let target = |format| {
         Some(wgpu::ColorTargetState {
             format,
@@ -144,7 +123,7 @@ pub(super) fn terrain_passes(
         let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            let constants = lit_constants(features);
+            let constants = features.constants(declared);
             Deferred::anywhere(move || {
                 let module = module.module();
                 let options = || wgpu::PipelineCompilationOptions {
@@ -205,7 +184,7 @@ pub(super) fn terrain_passes(
                     vertex: wgpu::VertexState {
                         module,
                         entry_point: Some(vs),
-                        compilation_options: options(),
+                        compilation_options: Default::default(),
                         buffers,
                     },
                     primitive: wgpu::PrimitiveState {
@@ -220,7 +199,7 @@ pub(super) fn terrain_passes(
                     fragment: fs.map(|fs| wgpu::FragmentState {
                         module,
                         entry_point: Some(fs),
-                        compilation_options: options(),
+                        compilation_options: Default::default(),
                         targets: &[],
                     }),
                     multiview_mask: None,
@@ -236,7 +215,7 @@ pub(super) fn terrain_passes(
                 "terrain over prepass",
                 &lit_layout,
                 "vs",
-                "fs",
+                "fs_over",
                 &[],
                 m,
                 true,

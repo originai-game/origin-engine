@@ -100,18 +100,11 @@ impl TerrainRenderer {
             });
         }
         let mut draws = Vec::with_capacity(scene.world.terrains.len());
-        let holes = Self::shared_holes(scene);
         for (ti, t) in scene.world.terrains.iter().enumerate() {
             if !t.visible {
                 continue;
             }
             let di = t.terrain.index();
-            let holed = self
-                .datas
-                .get(di)
-                .and_then(Option::as_ref)
-                .is_some_and(|d| d.layout.holes || holes[usize::from(crate::mirrors(&t.transform))])
-                .then(|| self.holed_passes(device).clone());
             let Some(Some(data)) = self.datas.get(di) else {
                 return Err(crate::RenderError::InvalidHandle(format!("terrain {di}")));
             };
@@ -462,7 +455,7 @@ impl TerrainRenderer {
                 });
                 slot.group = Some((key, group));
             }
-            let passes = holed.unwrap_or_else(|| self.passes.clone());
+            let passes = self.passes.clone();
             // Every pass draws its levels from the corner cache and the far
             // albedo the frame fills first: while their pipelines are not
             // ready the terrain is left out, so no pass draws from an
