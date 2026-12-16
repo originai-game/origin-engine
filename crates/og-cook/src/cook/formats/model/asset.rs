@@ -438,8 +438,12 @@ pub fn inspect(
         }
         levels.push(json!({"level":k,"triangles":count,"error":worst,"parts":parts}));
     }
-    let skin = skin_report::report(&src, &Default::default(), None)?;
-    Ok(json!({"lods": levels, "skin": skin, "warnings": notes}))
+    let mut issues = Vec::new();
+    let (mut skin, _) =
+        skin_report::inspect(&src, &Default::default(), None, false, Some(&mut issues))?;
+    skin.extend(src.skin_notes);
+    notes.extend(skin.iter().filter(|n| n.starts_with("warning:")).cloned());
+    Ok(json!({"lods": levels, "skin": skin, "skinIssues": issues, "warnings": notes}))
 }
 
 #[cfg(test)]

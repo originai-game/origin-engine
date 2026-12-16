@@ -179,7 +179,7 @@ pub(in crate::cook) fn report(
     rigs: &Rigs,
     rig: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let (mut notes, _) = inspect(src, rigs, rig, false)?;
+    let (mut notes, _) = inspect(src, rigs, rig, false, None)?;
     notes.extend(src.skin_notes.iter().cloned());
     Ok(notes)
 }
@@ -275,7 +275,7 @@ pub(in crate::cook) fn repair(
     {
         return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
     }
-    let (notes, repairs) = inspect(src, rigs, rig, true)?;
+    let (notes, repairs) = inspect(src, rigs, rig, true, None)?;
     src.skin_rig_hash = rig.and_then(|id| rigs.get(id).map(|rig| rig.hash));
     src.skin_notes
         .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
@@ -322,11 +322,12 @@ fn replace_weights(src: &mut GltfSource, repairs: Repairs) -> Result<(), String>
     Ok(())
 }
 
-fn inspect(
+pub(super) fn inspect(
     src: &GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
     repair: bool,
+    mut issues: Option<&mut Vec<serde_json::Value>>,
 ) -> Result<(Vec<String>, Repairs), String> {
     if src.doc.skins().next().is_none() {
         return Ok((Vec::new(), BTreeMap::new()));
@@ -545,7 +546,18 @@ fn inspect(
                 notes.push(format!("skin diagnostics: {label}: {} vertices, {cross} cross-limb vertices (information only), {} probe poses", positions.len(), poses.len()));
                 for pose in poses {
                     let name = &pose.name;
-                    let bad = stretched(&positions, &indices, &js, &ws, pose);
+                    let edges = stretched(&positions, &indices, &js, &ws, pose);
+                    let bad: Vec<_> = edges.iter().map(|e| e.0).collect();
+                    if let Some(rows) = issues.as_deref_mut() {
+                        rows.extend(edges.into_iter().map(|(triangle, bind, posed)| {
+                            serde_json::json!({
+                                "stage":"import", "kind":"stretch", "skin":binding.skin,
+                                "mesh":mesh.index(), "primitive":prim.index(), "pose":name,
+                                "triangle":triangle, "bindEdge":bind, "posedEdge":posed,
+                                "threshold":stretch_threshold(bind)
+                            })
+                        }));
+                    }
                     let severity = if bad.is_empty() {
                         "skin diagnostics:"
                     } else {
@@ -566,13 +578,17 @@ fn inspect(
     Ok((notes, repairs))
 }
 
+fn stretch_threshold(bind: f32) -> f32 {
+    (2.5 * bind).max(0.08)
+}
+
 fn stretched(
     positions: &[Vec3],
     indices: &[u32],
     js: &[[u16; 4]],
     ws: &[[f32; 4]],
     pose: &Pose,
-) -> Vec<usize> {
+) -> Vec<(usize, f32, f32)> {
     let bind: Vec<_> = positions
         .iter()
         .map(|&p| pose.bind.transform_point3(p))
@@ -600,7 +616,7 @@ fn stretched(
         .filter_map(|(id, t)| {
             let e0 = longest(&bind, t);
             let e1 = longest(&posed, t);
-            (e1 > 0.08 && e1 > 2.5 * e0).then_some(id)
+            (e1 > stretch_threshold(e0)).then_some((id, e0, e1))
         })
         .collect()
 }

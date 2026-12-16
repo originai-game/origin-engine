@@ -501,6 +501,54 @@ fn turning_triangle(root: &std::path::Path) {
 }
 
 #[test]
+fn incompatible_palette_and_unknown_crowd_clip_draw_the_static_model() {
+    let root = super::temp::TempDir::new("invalid-palette");
+    turning_triangle(&root);
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(root.join("assets/body.gltf")).unwrap()).unwrap();
+    doc["nodes"][0]["name"] = json!("different");
+    std::fs::write(root.join("assets/other.gltf"), doc.to_string()).unwrap();
+    std::fs::write(root.join("content/other.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/other.gltf'});").unwrap();
+    let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    set_render_backend(engine, Some(Box::new(Recorder(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let body = og_load_animation(engine, "base/body".into()).unwrap();
+    let other = og_load_animation(engine, "base/other".into()).unwrap();
+    for (skeleton, clip, player) in [
+        (other.skeleton, other.clips[0].clip, true),
+        (other.skeleton, 0, false),
+        (body.skeleton, 999999, false),
+        (body.skeleton, 0, false),
+    ] {
+        let e = og_world_spawn(engine, None).unwrap() as f64;
+        let insert = |name: &str, fields| {
+            og_world_insert(engine, e, name.into(), Some(&encode(fields))).unwrap()
+        };
+        insert("og.Model", json!({"asset":model}));
+        insert(
+            "og.CrowdAnimation",
+            json!({"skeleton":skeleton,"clip":clip}),
+        );
+        if player {
+            insert("og.Skeleton", json!({"asset":skeleton}));
+            insert("og.AnimationPlayer", json!({"clip":clip}));
+        }
+    }
+    assert!(og_engine_advance(engine, 30).ok);
+    assert!(og_engine_frame(engine, 0.0).ok);
+    // The valid rest clip alone enters the crowd batch, outside Recorder.
+    assert_eq!(&*drawn.borrow(), &[og_core::glam::Mat4::IDENTITY; 3]);
+    assert!(og_engine_destroy(engine));
+}
+
+#[test]
 fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     use wire::ToJson;
     let root = super::temp::TempDir::new("node-skins");

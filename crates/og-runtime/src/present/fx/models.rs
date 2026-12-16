@@ -106,6 +106,9 @@ pub(crate) fn skeletons(
 ) -> std::collections::BTreeSet<u64> {
     use crate::host::codec::{Rec, Slot};
     fx.pose_issues.clear();
+    fx.pose_tick = world.time().tick;
+    fx.drawn_poses.clear();
+    fx.checked_skins.clear();
     fx.pose_sources.clear();
     let Some(layout) = layout else {
         return std::collections::BTreeSet::new();
@@ -202,6 +205,38 @@ pub(crate) struct ModelLook {
     pub receive: bool,
 }
 
+// Cache only within the extraction: a streamed replacement can reuse a handle.
+fn check_skin(
+    fx: &mut FxState,
+    asset: u64,
+    skeleton: u64,
+    index: u32,
+    count: Option<usize>,
+) -> Result<(), String> {
+    let expected = fx.checked_skins.entry((asset, skeleton, index)).or_insert_with(|| {
+        let model = fx.skins.get(&fx.models[&asset].id).ok_or("model skin data is not loaded; load its animation asset")?;
+        let source = fx.anim.as_ref().and_then(|a| a.skeleton(skeleton)).ok_or_else(|| format!("skeleton {skeleton} is not loaded"))?;
+        if model.deformation.streams.is_empty() && count.is_some() {
+            return Ok(0);
+        }
+        let expected = model.skeleton.skins.get(index as usize).ok_or_else(|| format!("model has no skin {index}"))?;
+        let actual = source.skins.get(index as usize).ok_or_else(|| format!("skeleton has no skin {index}"))?;
+        if expected.joints != actual.joints || expected.inverse_bind != actual.inverse_bind || expected.joints.iter().any(|&j| model.skeleton.nodes[j as usize].name != source.nodes[j as usize].name) {
+            return Err(format!("model skin {index} and skeleton have different joint order or inverse bind matrices"));
+        }
+        Ok(expected.joints.len())
+    }).as_ref().map_err(Clone::clone)?;
+    if let Some(n) = count
+        && *expected != 0
+        && *expected != n
+    {
+        return Err(format!(
+            "model skin {index} needs {expected} joints but the palette has {n}"
+        ));
+    }
+    Ok(())
+}
+
 /// Draws a model posed by og-anim: its skinned primitives as skinned
 /// instances under the entity's palette (and blendshape weights), the rest
 /// as instances, each with the model's own tint, flash and shadow flags
@@ -243,43 +278,30 @@ pub(crate) fn posed_model(
     // og.motion's generated pose, when it has one: between ticks, blended
     // from the tick before's like og-anim's. Also sync rigid child node
     // transforms (`out.nodes`) when present so rigid accessories follow.
-    let matrices = match motion.drawn(entity, alpha) {
+    let (matrices, origin) = match motion.drawn(entity, alpha) {
         Some(m) if m.len() == out.palette.len() => {
             if let Some(nodes) = motion.drawn_nodes(entity, alpha)
                 && nodes.len() == out.nodes.len()
             {
                 out.nodes = nodes;
             }
-            m
+            (m, "motion")
         }
-        _ => crate::present::interpolate::pose(interp, entity, alpha, &mut out, source.as_deref()),
+        _ => (
+            crate::present::interpolate::pose(interp, entity, alpha, &mut out, source.as_deref()),
+            "anim",
+        ),
     };
     let Some(info) = fx.models.get(&asset).cloned() else {
         return false;
     };
-    let reason = match fx.skins.get(&info.id) {
-        None => Some("model skin data is not loaded; load its animation asset".to_string()),
-        Some(model) if !model.deformation.streams.is_empty() => {
-            match model.skeleton.skins.get(out.skin as usize) {
-                None => Some(format!("model has no skin {}", out.skin)),
-                Some(expected) if expected.joints.len() != matrices.len() => Some(format!(
-                    "model skin {} needs {} joints but the palette has {}",
-                    out.skin, expected.joints.len(), matrices.len(),
-                )),
-                Some(expected) => source.as_ref().and_then(|source| {
-                    let actual = source.skins.get(out.skin as usize)?;
-                    let different_order = expected.joints.iter().zip(&actual.joints).any(|(&a, &b)| {
-                        model.skeleton.nodes[a as usize].name != source.nodes[b as usize].name
-                    });
-                    (expected.inverse_bind != actual.inverse_bind
-                        || different_order)
-                        .then(|| format!("model skin {} and skeleton have different joint order or inverse bind matrices", out.skin))
-                }),
-            }
-        }
-        Some(_) => None,
-    };
-    if let Some(reason) = reason {
+    if let Err(reason) = check_skin(
+        fx,
+        asset,
+        fx.pose_sources[&entity],
+        out.skin,
+        Some(matrices.len()),
+    ) {
         notes.push(format!("og.Model {} on entity {entity}: {reason}", info.id));
         fx.pose_issues.insert(
             entity,
@@ -288,7 +310,19 @@ pub(crate) fn posed_model(
                 "reason": reason,
             }),
         );
+        return false;
     }
+    fx.drawn_poses.insert(
+        entity,
+        (
+            origin,
+            if out.stepped && origin == "anim" {
+                None
+            } else {
+                alpha
+            },
+        ),
+    );
     let Some(skin) = fx.skins.get_mut(&info.id) else {
         return false;
     };
@@ -599,7 +633,11 @@ fn baked_clip(
     }
     let anim = fx.anim.as_ref()?;
     let skel = anim.skeleton(skeleton)?;
-    let clip = anim.clip(clip);
+    let clip = if clip == 0 {
+        None
+    } else {
+        Some(anim.clip(clip)?)
+    };
     let seconds = clip.as_ref().map_or(0.0, |c| c.duration.max(0.0));
     let count = (((seconds * rate).ceil() as usize) + 1).clamp(2, 4096);
     let binding = clip.as_ref().map(|c| og_anim::bind(&skel, c));
@@ -700,12 +738,28 @@ pub(crate) fn crowd_model(
     if !fx.models.contains_key(&asset) {
         return false;
     }
+    if let Err(reason) = check_skin(fx, asset, crowd.skeleton, crowd.skin, None) {
+        rs.notes
+            .push(format!("og.CrowdAnimation on entity {entity}: {reason}"));
+        fx.pose_issues.insert(
+            entity,
+            serde_json::json!({"model": fx.models[&asset].id, "skin":crowd.skin, "reason":reason}),
+        );
+        return false;
+    }
     let Some(Baked {
         index: clip,
         frames: count,
         seconds: length,
     }) = baked_clip(fx, scene, crowd)
     else {
+        let reason = format!(
+            "cannot bake clip {} for skin {}: missing clip or empty skin",
+            crowd.clip, crowd.skin
+        );
+        rs.notes
+            .push(format!("og.CrowdAnimation on entity {entity}: {reason}"));
+        fx.pose_issues.insert(entity, serde_json::json!({"model":fx.models[&asset].id, "skin":crowd.skin, "clip":crowd.clip,"reason":reason}));
         return false;
     };
     let Some(info) = fx.models.get(&asset) else {

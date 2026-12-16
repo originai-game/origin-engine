@@ -14,7 +14,12 @@ pub(super) fn relax(
     let bad = |js: &[[u16; 4]], ws: &[[f32; 4]]| -> Vec<Vec<usize>> {
         palettes
             .iter()
-            .map(|p| stretched(positions, indices, js, ws, p))
+            .map(|p| {
+                stretched(positions, indices, js, ws, p)
+                    .into_iter()
+                    .map(|e| e.0)
+                    .collect()
+            })
             .collect()
     };
     let mut found = bad(joints, weights);

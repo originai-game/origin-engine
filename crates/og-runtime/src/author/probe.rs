@@ -171,6 +171,9 @@ impl Capture for RuntimeCapture {
         if let Some(issue) = rs.fx.pose_issues.get(&entity.to_bits()) {
             out.insert("skinIssue".into(), issue.clone());
         }
+        if let Some((source, alpha)) = rs.fx.drawn_poses.get(&entity.to_bits()) {
+            out.insert("drawnPose".into(), json!({"tick":rs.fx.pose_tick,"source":source,"alpha":alpha,"simulationTick":world.time().tick}));
+        }
         if let Some(issue) = rs.terrain.scatter_issues.get(&entity.to_bits()) {
             out.insert("scatterIssue".into(), json!(issue));
         }

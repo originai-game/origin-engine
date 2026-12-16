@@ -459,7 +459,9 @@ pub(super) fn models(
                 }
                 continue;
             }
-            if let Some(crowd) = crowds.get(&e) {
+            if !posed.contains(&e)
+                && let Some(crowd) = crowds.get(&e)
+            {
                 let seconds = crowd_time(h.blend_alpha(e));
                 let lods = model_lods.get(&asset);
                 // A crowd draws whole: its cards read the look's flash word as is.
@@ -467,8 +469,12 @@ pub(super) fn models(
                 look.fx.reveal = 1.0;
                 if super::fx::crowd_model(rs, e, asset, m, seconds, crowd, &parts, lods, look, keys)
                 {
+                    rs.fx.drawn_poses.insert(e, ("crowd", h.blend_alpha(e)));
                     continue;
                 }
+            }
+            if posed.contains(&e) || crowds.contains_key(&e) {
+                rs.fx.drawn_poses.insert(e, ("bind", None));
             }
             let part_levels = model_lods.get(&asset).map(|l| &l.parts);
             // Its meshes never draw past their coarsest: a posed model at

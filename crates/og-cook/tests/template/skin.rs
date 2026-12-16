@@ -192,6 +192,22 @@ fn skin_relax_is_explicit_local_and_deterministic() {
         (report, animation.skin_streams, bytes)
     };
     let (off, authored, _) = cook("", 1);
+    let report =
+        og_cook::cook::asset::inspect(&std::fs::read(assets.join("mesh.gltf")).unwrap(), &|uri| {
+            std::fs::read(assets.join(uri)).map_err(|e| e.to_string())
+        })
+        .unwrap();
+    let issue = &report["skinIssues"][0];
+    assert_eq!(issue["skin"], 0);
+    assert!(issue["triangle"].is_u64());
+    assert!(issue["posedEdge"].as_f64().unwrap() > issue["threshold"].as_f64().unwrap());
+    assert!(
+        report["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("skin stretch"))
+    );
     assert!(
         off.warnings
             .iter()
