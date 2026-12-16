@@ -214,7 +214,6 @@ fn motion_drawn_nodes_drive_bone_attachment_hierarchy_without_touching_world_fra
     let mut world = og_ecs::World::new(&og_ecs::WorldDesc {
         tick_rate: 60,
         seed: 1,
-        ..Default::default()
     })
     .expect("world");
     world
