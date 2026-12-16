@@ -45,6 +45,12 @@ impl Renderer {
         frame: &crate::crowd::CrowdFrame,
         cards: &mut [crowd_card::CardBatch],
     ) {
+        if let Some(imp) = &mut self.world.crowd_impostors {
+            imp.begin_frame();
+            if cards.is_empty() && imp.atlases.is_empty() {
+                self.world.crowd_impostors = None;
+            }
+        }
         if cards.is_empty() {
             return;
         }
@@ -58,7 +64,6 @@ impl Renderer {
                 &self.shared.palette_layout,
             )
         });
-        imp.begin_frame();
         let mut encoder: Option<Encoder> = None;
         for (card, batch) in frame.cards.iter().zip(cards.iter_mut()) {
             let clip = &scene.objects.baked_clips[card.impostor.clip as usize];
@@ -76,8 +81,10 @@ impl Renderer {
                             .standard_material(p.material)
                             .expect("validated crowd part");
                         let uv = m.uv_transforms()[0];
-                        let map =
-                            m.textures()[0].map(|h| (h.index(), scene.texture_revision(h.index())));
+                        // A stand-in and the final upload share the scene revision,
+                        // but produce different atlases.
+                        let map = m.textures()[0]
+                            .map(|h| (h.index(), self.rw.cache.texture_revisions[h.index()]));
                         PartKey {
                             mesh: (mesh, self.rw.cache.meshes[mesh].revision),
                             map,
@@ -161,7 +168,7 @@ impl Renderer {
             let part_count = crowd.parts.len().min(crate::MAX_SHADER_PARAMS) as f32;
             let mut bits: Vec<u32> = custom.iter().flatten().map(|f| f.to_bits()).collect();
             bits.push(part_count.to_bits());
-            let group = atlas.groups.entry(bits).or_insert_with(|| {
+            let (group, used) = atlas.groups.entry(bits).or_insert_with(|| {
                 let mut uniform =
                     material::uniform(&StandardMaterial::default(), material::NormalEncoding::Xyz);
                 uniform.custom = custom;
@@ -183,7 +190,7 @@ impl Renderer {
                     .stochastic
                     .get_or_init(|| crate::shading::stochastic::Prepare::new(&self.device))
                     .lookup(&self.device, &self.queue, None);
-                bind_group(
+                let group = bind_group(
                     &self.device,
                     "crowd card",
                     &self.shared.material_layout,
@@ -200,8 +207,10 @@ impl Renderer {
                         white,
                         stochastic.as_entire_binding(),
                     ],
-                )
+                );
+                (group, true)
             });
+            *used = true;
             batch.group = Some(group.clone());
         }
         if let Some(encoder) = encoder {

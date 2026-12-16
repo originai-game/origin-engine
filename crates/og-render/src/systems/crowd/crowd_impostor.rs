@@ -73,7 +73,7 @@ pub(crate) struct Atlas {
     pub data: wgpu::TextureView,
     used: u64,
     /// The cards' material groups over it, by their parts' colours (bits).
-    pub groups: HashMap<Vec<u32>, wgpu::BindGroup>,
+    pub groups: HashMap<Vec<u32>, (wgpu::BindGroup, bool)>,
 }
 
 pub(crate) struct CrowdImpostors {
@@ -214,7 +214,11 @@ impl CrowdImpostors {
         self.frame += 1;
         self.next_slot = 0;
         let frame = self.frame;
-        self.atlases.retain(|_, a| frame - a.used < KEEP_FRAMES);
+        self.atlases.retain(|_, a| {
+            // A changing tint must not keep every previous uniform alive.
+            a.groups.retain(|_, (_, used)| std::mem::take(used));
+            frame - a.used < KEEP_FRAMES
+        });
     }
 
     /// The atlas `key` shows, baked into `encoder` now when it has none
