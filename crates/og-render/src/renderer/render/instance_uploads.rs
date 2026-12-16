@@ -100,7 +100,11 @@ impl Renderer {
             prev.clear();
             prev.resize(cpu_instances.len(), instances::GpuTransform::default());
             for k in drawn.iter().flat_map(|r| r.clone()) {
-                let i = origins[offset + k] as usize;
+                let raw = origins[offset + k];
+                if raw == u32::MAX {
+                    continue;
+                }
+                let i = raw as usize;
                 let inst = &scene.objects.instances[i];
                 let p = if previous_valid {
                     scene.objects.previous_transforms[i]
@@ -139,6 +143,9 @@ impl Renderer {
             let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
             let record = |k: usize| -> Option<(usize, glam::Mat4)> {
                 let i = origins[k];
+                if i == u32::MAX {
+                    return None;
+                }
                 let &(p, local) = debris_instances.get(&i)?;
                 let inst = &scene.objects.instances[i as usize];
                 let d = Self::dequant(meshes, materials, inst.mesh.index(), inst.material.index());

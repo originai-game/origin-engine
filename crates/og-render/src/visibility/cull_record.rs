@@ -120,6 +120,9 @@ impl RecordFrame {
             }
         };
         for (k, &i) in slots.sorted.iter().enumerate() {
+            if i == u32::MAX {
+                continue;
+            }
             at(&mut r.instances, i, words.get(k));
         }
         for (j, &i) in slots.skinned.iter().enumerate() {

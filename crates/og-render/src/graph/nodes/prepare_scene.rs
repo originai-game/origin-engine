@@ -68,12 +68,14 @@ impl Renderer {
         let mut debris_saved_spheres = Vec::new();
         if !debris_instances.is_empty() {
             for (s, &i) in submission.iter().enumerate().take(spheres.len()) {
+                if i == u32::MAX {
+                    continue;
+                }
                 if let Some(&(p, _)) = debris_instances.get(&i) {
                     debris_saved_spheres.push((s as u32, spheres[s]));
                     spheres[s] = scene.objects.debris[p].sphere();
                 }
             }
-            sphere_box = instances::fold_box(None, spheres.iter().copied());
             for b in &mut batches {
                 let members = b.first as usize..(b.first + b.count) as usize;
                 if submission[members.clone()]
@@ -83,6 +85,13 @@ impl Renderer {
                     b.reach = instances::fold_box(None, spheres[members].iter().copied());
                 }
             }
+            sphere_box = batches
+                .iter()
+                .filter_map(|b| b.reach)
+                .fold(None, |acc, r| match acc {
+                    Some((lo, hi)) => Some((lo.min(r.0), hi.max(r.1))),
+                    None => Some(r),
+                });
         }
         let mut origins = std::mem::take(&mut self.instances.origins_scratch);
         origins.clear();

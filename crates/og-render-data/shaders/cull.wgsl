@@ -170,12 +170,13 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
   if (k < n_instances()) {
     let bi = batch_of(k);
     let b = batches[bi];
+    let in_batch = k >= b.first && k < b.first + b.count;
     let m = instance_at(k);
     let center = (m * vec4<f32>(b.bounds.xyz, 1.0)).xyz;
     let batch_drawn = (kind == FRUSTUM_ALL || (b.flags & TRANSPARENT) == 0u)
       && (kind != FRUSTUM_ALL || (b.flags & NO_CAST) == 0u);
     let on_layers = (b.layers & pass_info.w) != 0u;
-    var inside = batch_drawn && on_layers;
+    var inside = in_batch && batch_drawn && on_layers;
     for (var p = 0u; p < pass_info.y && inside; p++) {
       let plane = passes[pass_at(wid.y)].planes[p];
       // Exact OBB test for both static and skinned meshes: projects each
@@ -187,7 +188,7 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
       inside = plane_keeps(plane, center, reach);
     }
     if (inside) { atomicAdd(&shared_inside, 1u); }
-    let occluder = (b.flags & OCCLUDER) != 0u && scan[k] == SEEN_DRAWN;
+    let occluder = in_batch && (b.flags & OCCLUDER) != 0u && scan[k] == SEEN_DRAWN;
     switch kind {
       case OCCLUDERS: {
         visible = u32(inside && occluder && large_occluder(m, b.bounds.xyz, b.extent.xyz));
@@ -201,7 +202,7 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
           && occluded(m, b.bounds.xyz, b.extent.xyz * (1.0 + 1e-5) + vec3<f32>(1e-6));
         visible = u32(inside && !hidden);
         var seen = SEEN_DRAWN;
-        if (!batch_drawn) {
+        if (!in_batch || !batch_drawn) {
           seen = SEEN_OTHER;
         } else if (!on_layers) {
           seen = SEEN_LAYER;
@@ -288,6 +289,7 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
   if (k >= n) { return; }
   let bi = batch_of(k);
   let b = batches[bi];
+  if (k < b.first || k >= b.first + b.count) { return; }
   let at = prefix_at(g);
   let start = scan[at + b.first];
   if (scan[at + k + 1u] != scan[at + k] && (b.flags & SKINNED) != 0u) {

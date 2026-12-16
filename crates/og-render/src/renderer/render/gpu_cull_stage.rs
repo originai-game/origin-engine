@@ -99,6 +99,9 @@ impl Renderer {
                     .iter()
                     .zip(&transforms[..sorted as usize])
                     .map(|(&i, now)| {
+                        if i == u32::MAX {
+                            return instances::GpuTransform::default();
+                        }
                         let i = i as usize;
                         let inst = &scene.objects.instances[i];
                         let p = if previous_valid {
@@ -178,6 +181,9 @@ impl Renderer {
                 origins[..sorted as usize]
                     .iter()
                     .map(|&i| {
+                        if i == u32::MAX {
+                            return u8::MAX;
+                        }
                         let i = i as usize;
                         scene
                             .objects

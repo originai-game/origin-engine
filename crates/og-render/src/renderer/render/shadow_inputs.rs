@@ -62,7 +62,11 @@ impl Renderer {
                 meshes.iter().map(|m| m.revision),
                 materials.iter().map(|m| m.revision),
                 |k| {
-                    let inst = &scene.objects.instances[submission[k] as usize];
+                    let sub = submission[k];
+                    if sub == u32::MAX {
+                        return (0, (0, 0));
+                    }
+                    let inst = &scene.objects.instances[sub as usize];
                     let (mesh, material) = (inst.mesh.index(), inst.material.index());
                     let revisions = [meshes[mesh].revision, materials[material].revision];
                     let hash = shadow_cache::instance_hash(&transforms[k], inst, revisions);

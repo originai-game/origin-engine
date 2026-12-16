@@ -140,6 +140,8 @@ pub(crate) struct Run {
     pub layers: u32,
     pub first: u32,
     pub count: u32,
+    /// Allocated capacity in `SortedInstances::arena` (`count <= capacity`).
+    pub capacity: u32,
     /// The run draws its mesh's compact vertices (`compact.rs`): this
     /// undoes their quantisation, as the right factor of each instance's
     /// GPU transform.
@@ -219,6 +221,31 @@ struct RefreshStats {
 }
 
 /// The sorted instances of the last frame and what was derived from them.
+/// Persistent bin identity: instances sharing a `BinKey` live contiguously in
+/// one `Run` allocated from `SortedInstances::arena`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct BinKey {
+    mesh: usize,
+    material: usize,
+    cast: bool,
+    reveal: bool,
+    layers: u32,
+    mirrored: bool,
+    is_static: bool,
+}
+
+fn run_key(r: &Run) -> BinKey {
+    BinKey {
+        mesh: r.mesh,
+        material: r.material,
+        cast: r.cast,
+        reveal: r.reveal,
+        layers: r.layers,
+        mirrored: r.mirrored,
+        is_static: r.is_static,
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SortedInstances {
     /// The scene they came from (a cache is per scene).
@@ -230,6 +257,14 @@ pub(crate) struct SortedInstances {
     /// and whether it was empty (an empty mesh's instances are dropped).
     meshes: Vec<(usize, MeshInfo)>,
     runs: Vec<Run>,
+    /// Coalescing free-list arena managing `[r.first .. r.first + r.capacity)`
+    /// across `order`, `matrices`, `spheres`, `transforms`, `looks`.
+    arena: crate::gpu::ranges::Ranges,
+    /// Map from `BinKey` to index in `runs` (which stays sorted by `first`).
+    bin_of_key: std::collections::HashMap<BinKey, usize>,
+    /// Refcounts of hidden instances per `Ahead` key for O(1) incremental
+    /// hide/unhide tracking.
+    ahead_counts: std::collections::HashMap<Ahead, u32>,
     /// Per sorted instance: its submission index, its transform as last
     /// seen, its world sphere and its GPU transform. `spheres` and
     /// `transforms` are lent to the frame ([`SortedInstances::update`]) and
@@ -476,7 +511,7 @@ fn run_flags(inst: &Instance, is_static: bool) -> u8 {
 /// frame starts the pipelines of its run, fading in and whole, without
 /// waiting for them or drawing it (`Renderer::ahead_batches`), so the
 /// frame that first shows it compiles nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Ahead {
     pub mesh: usize,
     pub material: usize,
@@ -564,6 +599,9 @@ impl SortedInstances {
     ) -> Result<Sorted, RenderError> {
         let instances = &scene.objects.instances;
         let n = instances.len();
+        let old_n = self.seen.len();
+        let prev_list = self.list;
+        let prev_meshes = self.keyed.2;
         let static_count = scene.objects.static_count.min(n);
         self.revisions.update = self.revisions.update.wrapping_add(1);
         let same_scene = self.scene == scene.id();
@@ -590,14 +628,60 @@ impl SortedInstances {
         }
         let layers = &scene.objects.instance_layers;
         let layers_same = self.keyed.1 == *layers;
+        let kept = scene.objects.kept;
+        let common_vouched = kept.count.min(old_n).min(n);
+        let layers_prefix_same = layers_same
+            || (self.keyed.1.is_empty() && layers.is_empty())
+            || (0..common_vouched.min(self.keyed.1.len().max(layers.len()))).all(|i| {
+                crate::views::layer_of(&self.keyed.1, i) == crate::views::layer_of(layers, i)
+            });
         let static_same = self.last_static_count == static_count;
         let keyed = same
-            && self.seen.len() == n
+            && old_n == n
             && self.slots.len() == n
             && table_same
             && layers_same
             && static_same
-            && self.keyed.2 == meshes;
+            && prev_meshes == meshes;
+        // Incremental tail add/remove when a producer vouches a common prefix.
+        let tail_delta = !keyed
+            && same_scene
+            && old_n > 0
+            && self.slots.len() == old_n
+            && self.keys.len() == old_n
+            && self.transforms.len() == self.order.len()
+            && self.spheres.len() == self.order.len()
+            && table_same
+            && static_same
+            && prev_meshes <= meshes
+            && kept.from != 0
+            && kept.from == prev_list
+            && layers_prefix_same;
+        // Same-length layer-only edit when everything else holds.
+        let layer_delta = !keyed
+            && !tail_delta
+            && same_scene
+            && old_n == n
+            && old_n > 0
+            && self.slots.len() == n
+            && self.keys.len() == n
+            && self.transforms.len() == self.order.len()
+            && self.spheres.len() == self.order.len()
+            && table_same
+            && static_same
+            && prev_meshes <= meshes
+            && !layers_same;
+        let mut differ = std::mem::take(&mut self.differ_scratch);
+        differ.clear();
+        if layer_delta {
+            for i in 0..n {
+                if crate::views::layer_of(&self.keyed.1, i) != crate::views::layer_of(layers, i)
+                    || !same_instance(&self.seen[i], &instances[i])
+                {
+                    differ.push(i as u32);
+                }
+            }
+        }
         if !table_same {
             self.keyed.0.clear();
             self.keyed
@@ -616,20 +700,15 @@ impl SortedInstances {
         // One pass in submission order: the instances that differ from
         // the update before's (only their keys and what derives from them
         // are read again), and whether one moved since its previous
-        // transform. A still town of 94,865 instances walked them four
-        // times a frame for these (the keys, the refresh, the motion
-        // test, the sway kept for the next frame).
-        // The instances the producer promises are the list last read
-        // (`SceneObjects::kept`, minus `SceneObjects::dirty_instances`) are
-        // not compared, nor, when it promises they did not move, tested for
-        // motion.
-        let kept = scene.objects.kept;
-        let same_frame = keyed && kept.list != 0 && kept.list == self.list;
-        let from_last = keyed && kept.from != 0 && kept.from == self.list;
+        // transform.
+        let same_frame = keyed && kept.list != 0 && kept.list == prev_list;
+        let from_last = keyed && kept.from != 0 && kept.from == prev_list;
         let vouched = if same_frame {
             n
         } else if from_last {
             kept.count.min(n)
+        } else if tail_delta {
+            common_vouched
         } else {
             0
         };
@@ -638,8 +717,6 @@ impl SortedInstances {
         let prev_len = previous.len();
         let previous = (prev_len == n).then_some(previous.as_slice());
         let mut objects_moved = false;
-        let mut differ = std::mem::take(&mut self.differ_scratch);
-        differ.clear();
         if same_frame {
             if self.last_prev_len == prev_len {
                 objects_moved = self.last_objects_moved;
@@ -649,8 +726,9 @@ impl SortedInstances {
                     .zip(instances)
                     .any(|(p, i)| !same_transform(p, &i.transform));
             }
-        } else if keyed {
-            if from_last {
+        } else if keyed || tail_delta {
+            let common_n = old_n.min(n);
+            if from_last || tail_delta {
                 for &idx in &scene.objects.dirty_instances {
                     let i = idx as usize;
                     if i < vouched {
@@ -664,12 +742,25 @@ impl SortedInstances {
                     }
                 }
             }
-            for (i, (a, b)) in self.seen.iter().zip(instances).enumerate().skip(vouched) {
+            for (i, (a, b)) in self.seen[..common_n]
+                .iter()
+                .zip(&instances[..common_n])
+                .enumerate()
+                .skip(vouched)
+            {
                 if !same_instance(a, b) {
                     differ.push(i as u32);
                 }
                 if !objects_moved && let Some(p) = previous {
                     objects_moved = !same_transform(&p[i], &b.transform);
+                }
+            }
+            if !objects_moved && let Some(p) = previous {
+                for i in common_n..n {
+                    if !same_transform(&p[i], &instances[i].transform) {
+                        objects_moved = true;
+                        break;
+                    }
                 }
             }
             // The promised instances' motion, unless promised too.
@@ -718,8 +809,13 @@ impl SortedInstances {
                 }
                 Ok(())
             };
-            if keyed {
+            if keyed || layer_delta {
                 differ.iter().try_for_each(|&i| check_one(i as usize))
+            } else if tail_delta {
+                differ
+                    .iter()
+                    .try_for_each(|&i| check_one(i as usize))
+                    .and_then(|()| (old_n.min(n)..n).try_for_each(&mut check_one))
             } else {
                 (0..n).try_for_each(&mut check_one)
             }
@@ -734,8 +830,7 @@ impl SortedInstances {
             (Some(a), Some(b)) => same_bits(&a, &b),
             (a, b) => a.is_none() && b.is_none(),
         };
-        same = same
-            && self.meshes.iter().all(|&(m, info)| mesh(m) == info)
+        let invariants_ok = self.meshes.iter().all(|&(m, info)| mesh(m) == info)
             && self.runs.iter().all(|r| {
                 same_dequant(
                     r.dequant,
@@ -744,6 +839,7 @@ impl SortedInstances {
             })
             && self.transforms.len() == self.order.len()
             && self.spheres.len() == self.order.len();
+        same = same && invariants_ok;
         // The materials left out are the same ones (compare without fresh Vec alloc).
         let mut skipped_same = true;
         if !materials_unchanged {
@@ -768,16 +864,33 @@ impl SortedInstances {
             }
         }
         same = same && skipped_same;
-        same = same && self.seen.len() == n && self.slots.len() == n;
+        same = same && old_n == n && self.slots.len() == n;
         let still = same && keyed && differ.is_empty();
-        // An instance that mirrors as it did not sorts again.
+        // Fast path: unchanged keys -> in-place refresh.
         let refreshed = if same {
             self.refresh(scene, &mesh, keyed.then_some(differ.as_slice()))
         } else {
             None
         };
+        // Incremental binned path: handles key changes (cast/reveal/hidden/
+        // layer/mirror/mesh/material) and tail adds/removes in O(touched)
+        // without rebuilding untouched static bins.
+        let mut patched = false;
+        if refreshed.is_none() {
+            let touched = differ.len() + old_n.abs_diff(n);
+            let can_patch = (keyed || tail_delta || layer_delta)
+                && old_n > 0
+                && invariants_ok
+                && skipped_same
+                && touched > 0
+                && touched * 4 <= n.max(16);
+            if can_patch {
+                patched =
+                    self.patch_bins(scene, old_n, static_count, &differ, &mesh, &dequant, &array);
+            }
+        }
         self.differ_scratch = differ;
-        let rebuilt = refreshed.is_none();
+        let rebuilt = refreshed.is_none() && !patched;
         if let Some(stats) = refreshed {
             if stats.moved > 0 {
                 self.revisions.transform = self.revisions.transform.wrapping_add(1);
@@ -791,7 +904,7 @@ impl SortedInstances {
             if stats.bounds_changed {
                 self.revisions.bounds = self.revisions.bounds.wrapping_add(1);
             }
-        } else {
+        } else if !patched {
             self.rebuild(scene, &mesh, &dequant, &array);
             self.revisions.structure = self.revisions.structure.wrapping_add(1);
             self.revisions.transform = self.revisions.transform.wrapping_add(1);
@@ -799,7 +912,7 @@ impl SortedInstances {
             self.revisions.sway = self.revisions.sway.wrapping_add(1);
             self.revisions.bounds = self.revisions.bounds.wrapping_add(1);
         }
-        if rebuilt || !self.changed.is_empty() {
+        if rebuilt || !self.changed.is_empty() || patched {
             self.content = self.content.wrapping_add(1);
         }
         Ok(Sorted {
@@ -898,6 +1011,8 @@ impl SortedInstances {
         self.transforms.clear();
         self.looks.clear();
         self.runs.clear();
+        self.bin_of_key.clear();
+        self.ahead_counts.clear();
         self.ahead.clear();
         self.meshes.clear();
         self.seen.clear();
@@ -930,9 +1045,11 @@ impl SortedInstances {
                     cast,
                     mirrored,
                 };
-                if !self.ahead.contains(&ahead) {
+                let count = self.ahead_counts.entry(ahead).or_insert(0);
+                if *count == 0 {
                     self.ahead.push(ahead);
                 }
+                *count += 1;
                 continue;
             }
             match self.runs.last_mut() {
@@ -945,22 +1062,29 @@ impl SortedInstances {
                         && r.mirrored == mirrored
                         && r.is_static == is_static =>
                 {
-                    r.count += 1
+                    r.count += 1;
+                    r.capacity += 1;
                 }
-                _ => self.runs.push(Run {
-                    mesh,
-                    material,
-                    cast,
-                    reveal,
-                    layers: mask,
-                    first: self.order.len() as u32,
-                    count: 1,
-                    dequant: run_dequant(dequant, mesh, material, reveal),
-                    array: array(material),
-                    mirrored,
-                    is_static,
-                    reach: None,
-                }),
+                _ => {
+                    let idx = self.runs.len();
+                    let run = Run {
+                        mesh,
+                        material,
+                        cast,
+                        reveal,
+                        layers: mask,
+                        first: self.order.len() as u32,
+                        count: 1,
+                        capacity: 1,
+                        dequant: run_dequant(dequant, mesh, material, reveal),
+                        array: array(material),
+                        mirrored,
+                        is_static,
+                        reach: None,
+                    };
+                    self.bin_of_key.insert(run_key(&run), idx);
+                    self.runs.push(run);
+                }
             }
             let m = inst.transform;
             let sphere = world_sphere(&m, bounds);
@@ -973,8 +1097,487 @@ impl SortedInstances {
             self.slots[i] = self.order.len() as u32;
             self.order.push(i as u32);
         }
+        self.arena = crate::gpu::ranges::Ranges::default();
+        if !self.order.is_empty() {
+            let _ = self.arena.alloc(self.order.len() as u64);
+        }
         self.sphere_box = fold_box(None, self.spheres.iter().copied());
         self.order.len()
+    }
+
+    /// Ensures mesh `m` is recorded in `self.meshes` (kept sorted by mesh index).
+    fn record_mesh_info(&mut self, m: usize, info: MeshInfo) {
+        if let Err(pos) = self.meshes.binary_search_by_key(&m, |&(id, _)| id) {
+            self.meshes.insert(pos, (m, info));
+        }
+    }
+
+    /// Removes submission index `sub_i` from its current bin via swap-remove
+    /// (freeing the bin's arena range when empty).
+    fn remove_slot(
+        &mut self,
+        sub_i: usize,
+        dirty_reach: &mut Vec<BinKey>,
+        box_may_shrink: &mut bool,
+    ) {
+        let k = self.slots[sub_i];
+        if k == u32::MAX {
+            return;
+        }
+        let run_idx = self.runs.partition_point(|r| r.first <= k) - 1;
+        let key = run_key(&self.runs[run_idx]);
+        let old_sphere = self.spheres[k as usize];
+        let last = self.runs[run_idx].first + self.runs[run_idx].count - 1;
+        if k != last {
+            let moved_sub = self.order[last as usize];
+            self.order[k as usize] = moved_sub;
+            self.spheres[k as usize] = self.spheres[last as usize];
+            self.transforms[k as usize] = self.transforms[last as usize];
+            self.matrices[k as usize] = self.matrices[last as usize];
+            self.looks[k as usize] = self.looks[last as usize];
+            self.slots[moved_sub as usize] = k;
+            self.changed.push(k);
+        }
+        self.order[last as usize] = u32::MAX;
+        self.transforms[last as usize] = GpuTransform::default();
+        self.spheres[last as usize] = (Vec3::ZERO, 0.0);
+        self.slots[sub_i] = u32::MAX;
+        self.runs[run_idx].count -= 1;
+        let initial_reach = self.runs[run_idx].reach;
+        let touched_reach =
+            initial_reach.is_some_and(|(lo, hi)| sphere_touches_box(old_sphere, lo, hi));
+        if touched_reach
+            && let (Some(ir), Some(ib)) = (initial_reach, self.sphere_box)
+            && box_touches_box(ir, ib)
+        {
+            *box_may_shrink = true;
+        }
+        if self.runs[run_idx].count == 0 {
+            let removed = self.runs.remove(run_idx);
+            self.arena
+                .release(removed.first as u64, removed.capacity as u64);
+            self.bin_of_key.remove(&key);
+            for idx in run_idx..self.runs.len() {
+                self.bin_of_key.insert(run_key(&self.runs[idx]), idx);
+            }
+            if let (Some(ir), Some(ib)) = (removed.reach, self.sphere_box)
+                && box_touches_box(ir, ib)
+            {
+                *box_may_shrink = true;
+            }
+        } else if touched_reach && !dirty_reach.contains(&key) {
+            dirty_reach.push(key);
+        }
+    }
+
+    /// Inserts submission index `sub_i` into bin `key`, allocating or growing
+    /// that bin in `self.arena` without disturbing any other bin. Returns
+    /// `false` if the arena overflows `u32::MAX` (triggering a clean rebuild).
+    #[allow(clippy::too_many_arguments)]
+    fn insert_slot(
+        &mut self,
+        sub_i: usize,
+        inst: &Instance,
+        key: BinKey,
+        bounds: Option<(Vec3, Vec3)>,
+        dequant: &impl Fn(usize, usize) -> Option<Mat4>,
+        array: &impl Fn(usize) -> bool,
+    ) -> bool {
+        let m = inst.transform;
+        let sphere = world_sphere(&m, bounds);
+        if let Some(&run_idx) = self.bin_of_key.get(&key)
+            && self.runs[run_idx].count < self.runs[run_idx].capacity
+        {
+            let run = &mut self.runs[run_idx];
+            let k = run.first + run.count;
+            run.count += 1;
+            run.reach = fold_box(run.reach, [sphere]);
+            let gpu_t = run_transform(&m, inst, run);
+            self.order[k as usize] = sub_i as u32;
+            self.spheres[k as usize] = sphere;
+            self.transforms[k as usize] = gpu_t;
+            self.matrices[k as usize] = m;
+            self.looks[k as usize] = look(inst);
+            self.slots[sub_i] = k;
+            self.changed.push(k);
+            self.sphere_box = fold_box(self.sphere_box, [sphere]);
+            return true;
+        }
+        let existing = self.bin_of_key.get(&key).copied();
+        let old_count = existing.map_or(0, |idx| self.runs[idx].count);
+        let new_cap = (old_count as u64 + 1).max(4).next_power_of_two();
+        let Some((new_first_u64, actual_cap_u64)) =
+            self.arena.try_alloc_aligned(new_cap, 1, 1, u32::MAX as u64)
+        else {
+            return false;
+        };
+        let (new_first, actual_cap) = (new_first_u64 as u32, actual_cap_u64 as u32);
+        let needed = self.arena.end as usize;
+        if self.order.len() < needed {
+            self.order.resize(needed, u32::MAX);
+            self.spheres.resize(needed, (Vec3::ZERO, 0.0));
+            self.transforms.resize(needed, GpuTransform::default());
+            self.matrices.resize(needed, Mat4::IDENTITY);
+            self.looks.resize(needed, (0, 0));
+        }
+        let (run, refresh_from) = if let Some(old_idx) = existing {
+            let mut run = self.runs.remove(old_idx);
+            let old_first = run.first;
+            let old_cap = run.capacity;
+            for off in 0..old_count {
+                let src = (old_first + off) as usize;
+                let dst = (new_first + off) as usize;
+                let moved_sub = self.order[src];
+                self.order[dst] = moved_sub;
+                self.spheres[dst] = self.spheres[src];
+                self.transforms[dst] = self.transforms[src];
+                self.matrices[dst] = self.matrices[src];
+                self.looks[dst] = self.looks[src];
+                self.slots[moved_sub as usize] = dst as u32;
+                self.changed.push(dst as u32);
+                self.order[src] = u32::MAX;
+                self.transforms[src] = GpuTransform::default();
+                self.spheres[src] = (Vec3::ZERO, 0.0);
+            }
+            self.arena.release(old_first as u64, old_cap as u64);
+            run.first = new_first;
+            run.count = old_count + 1;
+            run.capacity = actual_cap;
+            run.reach = fold_box(run.reach, [sphere]);
+            (run, old_idx)
+        } else {
+            let run = Run {
+                mesh: key.mesh,
+                material: key.material,
+                cast: key.cast,
+                reveal: key.reveal,
+                layers: key.layers,
+                first: new_first,
+                count: 1,
+                capacity: actual_cap,
+                dequant: run_dequant(dequant, key.mesh, key.material, key.reveal),
+                array: array(key.material),
+                mirrored: key.mirrored,
+                is_static: key.is_static,
+                reach: fold_box(None, [sphere]),
+            };
+            (run, self.runs.len())
+        };
+        let k = new_first + old_count;
+        let gpu_t = run_transform(&m, inst, &run);
+        self.order[k as usize] = sub_i as u32;
+        self.spheres[k as usize] = sphere;
+        self.transforms[k as usize] = gpu_t;
+        self.matrices[k as usize] = m;
+        self.looks[k as usize] = look(inst);
+        self.slots[sub_i] = k;
+        self.changed.push(k);
+        self.sphere_box = fold_box(self.sphere_box, [sphere]);
+        let pos = self.runs.partition_point(|r| r.first < new_first);
+        self.runs.insert(pos, run);
+        for idx in refresh_from.min(pos)..self.runs.len() {
+            self.bin_of_key.insert(run_key(&self.runs[idx]), idx);
+        }
+        true
+    }
+
+    /// Incrementally applies sparse instance key changes, mirror flips, and
+    /// tail additions/removals directly on the persistent bin arena. Returns
+    /// `false` if compaction or overflow requires a full `rebuild()`.
+    #[allow(clippy::too_many_arguments)]
+    fn patch_bins(
+        &mut self,
+        scene: &RenderScene,
+        old_n: usize,
+        static_count: usize,
+        differ: &[u32],
+        mesh_info: &impl Fn(usize) -> MeshInfo,
+        dequant: &impl Fn(usize, usize) -> Option<Mat4>,
+        array: &impl Fn(usize) -> bool,
+    ) -> bool {
+        let instances = &scene.objects.instances;
+        let n = instances.len();
+        let layers = &scene.objects.instance_layers;
+        let mut dirty_reach: Vec<BinKey> = Vec::new();
+        let mut box_may_shrink = false;
+        let mut ahead_dirty = false;
+        let mut any_moved = false;
+        let mut any_look = false;
+        let mut any_sway = false;
+        let mut any_bounds = false;
+        self.changed.clear();
+
+        let ahead_of = |skipped: &[u32], inst: &Instance, mat: usize| -> Option<Ahead> {
+            let mesh = inst.mesh.index();
+            let (_, empty) = mesh_info(mesh);
+            if empty || skipped.binary_search(&(mat as u32)).is_ok() || !hidden(inst) {
+                return None;
+            }
+            Some(Ahead {
+                mesh,
+                material: mat,
+                cast: inst.cast_shadows,
+                mirrored: mirrors(&inst.transform),
+            })
+        };
+
+        // 1. Tail removals (`n..old_n`).
+        if n < old_n {
+            for i in (n..old_n).rev() {
+                let prev = self.seen[i];
+                let prev_mat = self.keyed.0[prev.material.index()] as usize;
+                if let Some(a) = ahead_of(&self.skipped, &prev, prev_mat)
+                    && let Some(c) = self.ahead_counts.get_mut(&a)
+                {
+                    *c = c.saturating_sub(1);
+                    if *c == 0 {
+                        self.ahead_counts.remove(&a);
+                        ahead_dirty = true;
+                    }
+                }
+                if self.slots[i] != u32::MAX {
+                    self.remove_slot(i, &mut dirty_reach, &mut box_may_shrink);
+                    any_moved = true;
+                    any_bounds = true;
+                }
+            }
+            self.seen.truncate(n);
+            self.slots.truncate(n);
+            any_look = true;
+            any_sway = true;
+        }
+
+        // 2. In-place edits (`differ` strictly below `old_n.min(n)`).
+        let common = old_n.min(n);
+        for &idx in differ {
+            let i = idx as usize;
+            if i >= common {
+                continue;
+            }
+            let prev = self.seen[i];
+            let inst = &instances[i];
+            let prev_mat = self.keyed.0[prev.material.index()] as usize;
+            let new_mat = self.keyed.0[inst.material.index()] as usize;
+            let old_a = ahead_of(&self.skipped, &prev, prev_mat);
+            let new_a = ahead_of(&self.skipped, inst, new_mat);
+            if old_a != new_a {
+                if let Some(a) = old_a
+                    && let Some(c) = self.ahead_counts.get_mut(&a)
+                {
+                    *c = c.saturating_sub(1);
+                    if *c == 0 {
+                        self.ahead_counts.remove(&a);
+                        ahead_dirty = true;
+                    }
+                }
+                if let Some(a) = new_a {
+                    let c = self.ahead_counts.entry(a).or_insert(0);
+                    if *c == 0 {
+                        ahead_dirty = true;
+                    }
+                    *c += 1;
+                }
+            }
+            if prev.sway.to_bits() != inst.sway.to_bits() {
+                any_sway = true;
+            }
+            if !same_fx(&prev.fx, &inst.fx)
+                || prev.material != inst.material
+                || prev.material_layer != inst.material_layer
+                || prev.receive_shadows != inst.receive_shadows
+            {
+                any_look = true;
+            }
+            let mesh = inst.mesh.index();
+            let (bounds, empty) = mesh_info(mesh);
+            self.record_mesh_info(mesh, (bounds, empty));
+            let drawable =
+                !empty && self.skipped.binary_search(&(new_mat as u32)).is_err() && !hidden(inst);
+            let new_key = BinKey {
+                mesh,
+                material: new_mat,
+                cast: inst.cast_shadows,
+                reveal: revealing(inst),
+                layers: crate::views::layer_of(layers, i),
+                mirrored: mirrors(&inst.transform),
+                is_static: i < static_count,
+            };
+            let cur_k = self.slots[i];
+            let same_bin = cur_k != u32::MAX
+                && drawable
+                && self.bin_of_key.get(&new_key).is_some_and(|&r_idx| {
+                    let r = &self.runs[r_idx];
+                    cur_k >= r.first && cur_k < r.first + r.count
+                });
+            if same_bin {
+                let k = cur_k as usize;
+                let run_idx = self.bin_of_key[&new_key];
+                let fx = fx_bits(&inst.fx);
+                let meta = run_meta(inst, &self.runs[run_idx]);
+                let seen_look = look(inst);
+                if !same_bits(&inst.transform, &self.matrices[k]) {
+                    let old_sphere = self.spheres[k];
+                    let new_sphere = world_sphere(&inst.transform, bounds);
+                    if let Some((lo, hi)) = self.runs[run_idx].reach
+                        && sphere_touches_box(old_sphere, lo, hi)
+                    {
+                        if !dirty_reach.contains(&new_key) {
+                            dirty_reach.push(new_key);
+                        }
+                        if let Some(ib) = self.sphere_box
+                            && box_touches_box((lo, hi), ib)
+                        {
+                            box_may_shrink = true;
+                        }
+                    }
+                    self.spheres[k] = new_sphere;
+                    self.runs[run_idx].reach = fold_box(self.runs[run_idx].reach, [new_sphere]);
+                    self.sphere_box = fold_box(self.sphere_box, [new_sphere]);
+                    self.transforms[k] = GpuTransform {
+                        columns: match self.runs[run_idx].dequant {
+                            Some(d) => gpu_columns(&(inst.transform * d)),
+                            None => gpu_columns(&inst.transform),
+                        },
+                        meta_bits: meta,
+                        fx_packed: fx[0],
+                        flash_rgb: fx[1],
+                        tint_rgb: fx[2],
+                    };
+                    self.matrices[k] = inst.transform;
+                    self.looks[k] = seen_look;
+                    self.changed.push(cur_k);
+                    any_moved = true;
+                    any_bounds = true;
+                } else {
+                    let t = &mut self.transforms[k];
+                    if meta != t.meta_bits
+                        || fx != [t.fx_packed, t.flash_rgb, t.tint_rgb]
+                        || seen_look != self.looks[k]
+                    {
+                        self.looks[k] = seen_look;
+                        self.changed.push(cur_k);
+                    }
+                    t.meta_bits = meta;
+                    t.fx_packed = fx[0];
+                    t.flash_rgb = fx[1];
+                    t.tint_rgb = fx[2];
+                }
+            } else {
+                if cur_k != u32::MAX {
+                    self.remove_slot(i, &mut dirty_reach, &mut box_may_shrink);
+                    any_moved = true;
+                    any_bounds = true;
+                }
+                if drawable {
+                    if !self.insert_slot(i, inst, new_key, bounds, dequant, array) {
+                        return false;
+                    }
+                    any_moved = true;
+                    any_bounds = true;
+                }
+            }
+            self.seen[i] = *inst;
+        }
+
+        // 3. Tail additions (`old_n..n`).
+        if n > old_n {
+            self.seen.reserve(n - old_n);
+            self.slots.reserve(n - old_n);
+            for (i, inst) in instances.iter().enumerate().skip(old_n) {
+                self.seen.push(*inst);
+                self.slots.push(u32::MAX);
+                let mesh = inst.mesh.index();
+                let new_mat = self.keyed.0[inst.material.index()] as usize;
+                let (bounds, empty) = mesh_info(mesh);
+                self.record_mesh_info(mesh, (bounds, empty));
+                if empty || self.skipped.binary_search(&(new_mat as u32)).is_ok() {
+                    continue;
+                }
+                if hidden(inst) {
+                    let a = Ahead {
+                        mesh,
+                        material: new_mat,
+                        cast: inst.cast_shadows,
+                        mirrored: mirrors(&inst.transform),
+                    };
+                    let c = self.ahead_counts.entry(a).or_insert(0);
+                    if *c == 0 {
+                        ahead_dirty = true;
+                    }
+                    *c += 1;
+                    continue;
+                }
+                let new_key = BinKey {
+                    mesh,
+                    material: new_mat,
+                    cast: inst.cast_shadows,
+                    reveal: revealing(inst),
+                    layers: crate::views::layer_of(layers, i),
+                    mirrored: mirrors(&inst.transform),
+                    is_static: i < static_count,
+                };
+                if !self.insert_slot(i, inst, new_key, bounds, dequant, array) {
+                    return false;
+                }
+                any_moved = true;
+                any_look = true;
+                any_sway = true;
+                any_bounds = true;
+            }
+        }
+
+        // 4. Truncate trailing freed slots and enforce fragmentation guard.
+        let arena_len = self.arena.end as usize;
+        self.order.truncate(arena_len);
+        self.spheres.truncate(arena_len);
+        self.transforms.truncate(arena_len);
+        self.matrices.truncate(arena_len);
+        self.looks.truncate(arena_len);
+        if self.arena.end > 4096 && self.arena.free_total() * 2 > self.arena.end {
+            return false;
+        }
+        if ahead_dirty {
+            self.ahead.clear();
+            self.ahead.extend(self.ahead_counts.keys().copied());
+            og_core::sort::sort(&mut self.ahead);
+        }
+        for key in dirty_reach {
+            if let Some(&run_idx) = self.bin_of_key.get(&key) {
+                let r = &mut self.runs[run_idx];
+                let first = r.first as usize;
+                let end = (r.first + r.count) as usize;
+                let new_reach = fold_box(None, self.spheres[first..end].iter().copied());
+                if !same_box(r.reach, new_reach) {
+                    r.reach = new_reach;
+                    any_bounds = true;
+                }
+            }
+        }
+        if box_may_shrink {
+            self.sphere_box = self
+                .runs
+                .iter()
+                .filter_map(|r| r.reach)
+                .fold(None, |acc, b| union_box(acc, Some(b)));
+            any_bounds = true;
+        }
+        self.changed.retain(|&k| (k as usize) < arena_len);
+        og_core::sort::sort(&mut self.changed);
+        self.changed.dedup();
+        self.revisions.structure = self.revisions.structure.wrapping_add(1);
+        if any_moved {
+            self.revisions.transform = self.revisions.transform.wrapping_add(1);
+        }
+        if any_look {
+            self.revisions.look = self.revisions.look.wrapping_add(1);
+        }
+        if any_sway {
+            self.revisions.sway = self.revisions.sway.wrapping_add(1);
+        }
+        if any_bounds {
+            self.revisions.bounds = self.revisions.bounds.wrapping_add(1);
+        }
+        true
     }
 
     /// The same sort: recomputes what changed with the transforms; returns
@@ -1019,6 +1622,19 @@ impl SortedInstances {
                 sway_changed: false,
                 bounds_changed: false,
             });
+        }
+        // Pre-check mirror flips before mutating any state so `patch_bins`
+        // can handle mirror transitions cleanly without a full rebuild.
+        for &i in candidates {
+            let k = self.slots[i as usize];
+            if k != u32::MAX {
+                let m = &instances[i as usize].transform;
+                if !same_bits(m, &self.matrices[k as usize])
+                    && mirrors(m) != mirrors(&self.matrices[k as usize])
+                {
+                    return None;
+                }
+            }
         }
         let words = self.order.len().div_ceil(64);
         self.dirty_scratch.resize(words, 0);
@@ -1343,5 +1959,285 @@ mod tests {
         scene.objects.instances[1].transform = Mat4::from_translation(Vec3::new(3.0, 0.0, 0.0));
         let (_, box7) = step(&mut sorted, &scene);
         assert!(box7.unwrap().1.x < 10.0);
+    }
+
+    #[test]
+    fn binned_incremental_tail_add_remove_preserves_static_bins() {
+        let mut scene = RenderScene::new();
+        let mesh0 = crate::MeshHandle::from_index(0);
+        let mesh1 = crate::MeshHandle::from_index(1);
+        let mat0 = scene.add_material(crate::Material::default());
+        let inst = |mesh, pos| Instance {
+            mesh,
+            material: mat0,
+            transform: Mat4::from_translation(pos),
+            material_layer: None,
+            fx: crate::InstanceFx::NONE,
+            cast_shadows: true,
+            receive_shadows: true,
+            sway: 0.0,
+        };
+        for i in 0..1000 {
+            scene
+                .objects
+                .instances
+                .push(inst(mesh0, Vec3::new(i as f32, 0.0, 0.0)));
+        }
+        scene.objects.static_count = 1000;
+        scene.objects.kept = crate::KeptInstances {
+            list: 1,
+            from: 0,
+            count: 0,
+            still: false,
+        };
+        let unit_bounds: MeshInfo = (Some((Vec3::ZERO, Vec3::ONE)), false);
+        let mut sorted = SortedInstances::default();
+        let s1 = sorted
+            .update(
+                &scene,
+                2,
+                |_| unit_bounds,
+                1,
+                |_, _| None,
+                |_| false,
+                |_| false,
+            )
+            .unwrap();
+        assert!(s1.changed.is_none(), "initial frame rebuilds");
+        let static_first = sorted.runs()[0].first;
+        assert_eq!(sorted.runs().len(), 1);
+        assert_eq!(sorted.runs()[0].count, 1000);
+        sorted.restore(s1.transforms, s1.spheres, s1.submission);
+
+        // Append 1 dynamic instance at tail (1000 -> 1001).
+        scene
+            .objects
+            .instances
+            .push(inst(mesh1, Vec3::new(50.0, 5.0, 0.0)));
+        scene.objects.kept = crate::KeptInstances {
+            list: 2,
+            from: 1,
+            count: 1000,
+            still: true,
+        };
+        let s2 = sorted
+            .update(
+                &scene,
+                2,
+                |_| unit_bounds,
+                1,
+                |_, _| None,
+                |_| false,
+                |_| false,
+            )
+            .unwrap();
+        assert!(s2.changed.is_some(), "tail add must patch incrementally");
+        assert_eq!(sorted.runs().len(), 2);
+        assert_eq!(sorted.runs()[0].first, static_first);
+        assert_eq!(sorted.runs()[0].count, 1000);
+        assert_eq!(sorted.runs()[1].count, 1);
+        assert!(sorted.runs().windows(2).all(|w| w[0].first < w[1].first));
+        for r in sorted.runs() {
+            for k in r.first..r.first + r.count {
+                assert_ne!(s2.submission[k as usize], u32::MAX);
+            }
+        }
+        sorted.restore(s2.transforms, s2.spheres, s2.submission);
+
+        // Remove tail dynamic instance (1001 -> 1000).
+        scene.objects.instances.pop();
+        scene.objects.kept = crate::KeptInstances {
+            list: 3,
+            from: 2,
+            count: 1000,
+            still: true,
+        };
+        let s3 = sorted
+            .update(
+                &scene,
+                2,
+                |_| unit_bounds,
+                1,
+                |_, _| None,
+                |_| false,
+                |_| false,
+            )
+            .unwrap();
+        assert!(s3.changed.is_some(), "tail remove must patch incrementally");
+        assert_eq!(sorted.runs().len(), 1);
+        assert_eq!(sorted.runs()[0].first, static_first);
+        assert_eq!(sorted.runs()[0].count, 1000);
+        assert_eq!(s3.submission.len(), 1000);
+        sorted.restore(s3.transforms, s3.spheres, s3.submission);
+    }
+
+    #[test]
+    fn binned_incremental_key_moves_and_static_split() {
+        let mut scene = RenderScene::new();
+        let mesh = crate::MeshHandle::from_index(0);
+        let mat = scene.add_material(crate::Material::default());
+        let inst = |pos| Instance {
+            mesh,
+            material: mat,
+            transform: Mat4::from_translation(pos),
+            material_layer: None,
+            fx: crate::InstanceFx::NONE,
+            cast_shadows: true,
+            receive_shadows: true,
+            sway: 0.0,
+        };
+        for i in 0..1000 {
+            scene
+                .objects
+                .instances
+                .push(inst(Vec3::new(i as f32, 0.0, 0.0)));
+        }
+        scene.objects.static_count = 990;
+        let unit_bounds: MeshInfo = (Some((Vec3::ZERO, Vec3::ONE)), false);
+        let mut sorted = SortedInstances::default();
+        let run_step = |sorted: &mut SortedInstances, scene: &RenderScene| {
+            let s = sorted
+                .update(
+                    scene,
+                    1,
+                    |_| unit_bounds,
+                    1,
+                    |_, _| None,
+                    |_| false,
+                    |_| false,
+                )
+                .unwrap();
+            let was_inc = s.changed.is_some();
+            sorted.restore(s.transforms, s.spheres, s.submission);
+            was_inc
+        };
+
+        assert!(!run_step(&mut sorted, &scene));
+        // Static and dynamic instances sharing (mesh, material) split into 2 distinct runs.
+        assert_eq!(sorted.runs().len(), 2);
+        let static_run = sorted.runs().iter().find(|r| r.is_static).unwrap();
+        let dyn_run = sorted.runs().iter().find(|r| !r.is_static).unwrap();
+        assert_eq!(static_run.count, 990);
+        assert_eq!(dyn_run.count, 10);
+        let static_first = static_run.first;
+
+        // Flip cast_shadows on 1 dynamic instance -> incremental bin move.
+        scene.objects.instances[995].cast_shadows = false;
+        assert!(run_step(&mut sorted, &scene));
+        assert_eq!(sorted.runs().len(), 3);
+        assert_eq!(
+            sorted.runs().iter().find(|r| r.is_static).unwrap().first,
+            static_first
+        );
+
+        // Flip revealing (sightlines) -> incremental bin move.
+        scene.objects.instances[995].fx.sightlines = 1;
+        assert!(run_step(&mut sorted, &scene));
+
+        // Flip mirrors (negative determinant) -> incremental bin move.
+        scene.objects.instances[995].transform = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        assert!(run_step(&mut sorted, &scene));
+
+        // Hide -> enters ahead; unhide -> leaves ahead.
+        scene.objects.instances[995].fx.reveal = 0.0;
+        assert!(run_step(&mut sorted, &scene));
+        assert_eq!(sorted.ahead().len(), 1);
+        scene.objects.instances[995].fx.reveal = 1.0;
+        assert!(run_step(&mut sorted, &scene));
+        assert!(sorted.ahead().is_empty());
+    }
+
+    #[test]
+    fn binned_compaction_triggers_rebuild_when_over_half_free_above_threshold() {
+        let mut scene = RenderScene::new();
+        let mesh0 = crate::MeshHandle::from_index(0);
+        let mesh1 = crate::MeshHandle::from_index(1);
+        let mat = scene.add_material(crate::Material::default());
+        let inst = |mesh, pos| Instance {
+            mesh,
+            material: mat,
+            transform: Mat4::from_translation(pos),
+            material_layer: None,
+            fx: crate::InstanceFx::NONE,
+            cast_shadows: true,
+            receive_shadows: true,
+            sway: 0.0,
+        };
+        // Put 10 instances of `mesh1` first and 4100 instances of `mesh0` at the tail.
+        // Because `mesh0 < mesh1`, `rebuild()` places `mesh0` at `0..4100` and `mesh1` at `4100..4110`.
+        for i in 0..10 {
+            scene
+                .objects
+                .instances
+                .push(inst(mesh1, Vec3::new(i as f32, 1.0, 0.0)));
+        }
+        for i in 0..4100 {
+            scene
+                .objects
+                .instances
+                .push(inst(mesh0, Vec3::new(i as f32, 0.0, 0.0)));
+        }
+        scene.objects.kept = crate::KeptInstances {
+            list: 1,
+            from: 0,
+            count: 0,
+            still: false,
+        };
+        let unit_bounds: MeshInfo = (Some((Vec3::ZERO, Vec3::ONE)), false);
+        let mut sorted = SortedInstances::default();
+        let s1 = sorted
+            .update(
+                &scene,
+                2,
+                |_| unit_bounds,
+                1,
+                |_, _| None,
+                |_| false,
+                |_| false,
+            )
+            .unwrap();
+        sorted.restore(s1.transforms, s1.spheres, s1.submission);
+        // Drain `mesh0` incrementally in small tail batches until the entire 4100-slot
+        // leading bin is freed while `mesh1` remains at `4100..4110` (`end = 4110 > 4096`,
+        // `free_total = 4100`, `free_total * 2 > end`), triggering compaction via rebuild.
+        let mut list = 1u64;
+        let mut compacted = false;
+        while scene.objects.instances.len() > 10 {
+            let cur = scene.objects.instances.len();
+            let remove = ((cur / 5).max(1)).min(cur - 10);
+            scene.objects.instances.truncate(cur - remove);
+            list += 1;
+            scene.objects.kept = crate::KeptInstances {
+                list,
+                from: list - 1,
+                count: scene.objects.instances.len(),
+                still: true,
+            };
+            let s = sorted
+                .update(
+                    &scene,
+                    2,
+                    |_| unit_bounds,
+                    1,
+                    |_, _| None,
+                    |_| false,
+                    |_| false,
+                )
+                .unwrap();
+            if scene.objects.instances.len() == 10 {
+                compacted = s.changed.is_none();
+                assert_eq!(s.submission.len(), 10);
+            } else {
+                assert!(
+                    s.changed.is_some(),
+                    "intermediate tail drain must stay incremental"
+                );
+            }
+            sorted.restore(s.transforms, s.spheres, s.submission);
+        }
+        assert!(
+            compacted,
+            "high fragmentation above 4096 must compact via rebuild"
+        );
     }
 }

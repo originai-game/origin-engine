@@ -337,7 +337,7 @@ impl InstanceHashes {
     ) -> &[u64] {
         let mesh_moved = moved(&mut self.meshes, meshes);
         let material_moved = moved(&mut self.materials, materials);
-        let follows = self.serial == Some(serial.wrapping_sub(1)) && self.hashes.len() == n;
+        let follows = self.serial == Some(serial.wrapping_sub(1));
         self.serial = Some(serial);
         match changed.filter(|_| follows) {
             None => {
@@ -350,9 +350,15 @@ impl InstanceHashes {
                 }
             }
             Some(changed) => {
+                if self.hashes.len() != n {
+                    self.hashes.resize(n, 0);
+                    self.read.resize(n, (0, 0));
+                }
                 let mut put = |s: &mut Self, k: usize| (s.hashes[k], s.read[k]) = hash(k);
                 for &k in changed {
-                    put(self, k as usize);
+                    if (k as usize) < n {
+                        put(self, k as usize);
+                    }
                 }
                 if mesh_moved.is_some() || material_moved.is_some() {
                     let stale = |(m, t): (u32, u32)| {
@@ -443,6 +449,9 @@ impl ShadowCache {
         let mut drawn = vec![false; submitted];
         let mut settled = true;
         for (k, &i) in submission.iter().enumerate() {
+            if i == u32::MAX {
+                continue;
+            }
             let i = i as usize;
             let t = &mut self.instances[i];
             drawn[i] = true;

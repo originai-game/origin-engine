@@ -102,6 +102,7 @@ impl Renderer {
             layers: 1,
             first: 0,
             count: 0,
+            capacity: 0,
             dequant: match reveal {
                 true => None,
                 false => Self::dequant(meshes, materials, a.mesh, a.material),
@@ -163,6 +164,7 @@ impl Renderer {
                     layers: 1,
                     first: 0,
                     count: 0,
+                    capacity: 0,
                     dequant: Self::dequant(meshes, materials, a.mesh, a.material),
                     array: materials[a.material].array.is_some(),
                     mirrored: false,
