@@ -854,7 +854,6 @@ impl MeshAllocator {
 
     /// Releases only the vertex/position slab range of `mesh_idx` (e.g., when
     /// meshlet pooling takes ownership of its vertices), keeping its index range.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn free_vertices(&mut self, mesh_idx: usize) -> bool {
         let Some(entry) = self.entries.get_mut(mesh_idx).and_then(Option::as_mut) else {
             return false;

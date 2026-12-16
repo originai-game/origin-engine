@@ -145,7 +145,12 @@ impl MeshletGpu {
             device,
             queue,
             [slots, soft_first, soft_cap, rows.len() as u32],
-            [&self.batches, &pools.meshes, &self.items, &self.draws],
+            [
+                &self.batches,
+                &pools.meshes.buffer,
+                &self.items,
+                &self.draws,
+            ],
         );
         // The camera's cluster slots alone keep a history (its rows come
         // first): shadow views that come or go leave it as it is.
@@ -278,7 +283,7 @@ impl MeshletGpu {
                 let at = (*slot as usize * MESH_ROWS + 1) * 16 + 8;
                 crate::traffic::write_buffer(
                     queue,
-                    &pools.meshes,
+                    &pools.meshes.buffer,
                     at as u64,
                     bytemuck::bytes_of(&margin),
                 );
@@ -291,8 +296,8 @@ impl MeshletGpu {
             self.batches.clone(),
             self.compact.selected.clone(),
             self.draws.clone(),
-            pools.meshes.clone(),
-            pools.clusters.clone(),
+            pools.meshes.buffer.clone(),
+            pools.clusters.buffer.clone(),
             self.vis.clone(),
             self.chunks.clone(),
             self.levels.clone(),
@@ -329,7 +334,7 @@ impl MeshletGpu {
                     entry(1, &gc.instances),
                     entry(2, &self.views),
                     entry(3, &self.batches),
-                    entry(4, &pools.meshes),
+                    entry(4, &pools.meshes.buffer),
                     entry(7, &self.draws),
                     wgpu::BindGroupEntry {
                         binding: 8,
@@ -346,7 +351,7 @@ impl MeshletGpu {
                     params_entry,
                     entry(1, &gc.instances),
                     entry(2, &self.views),
-                    entry(5, &pools.clusters),
+                    entry(5, &pools.clusters.buffer),
                     wgpu::BindGroupEntry {
                         binding: 6,
                         resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -502,9 +507,9 @@ impl MeshletGpu {
                     instances: &gc.instances,
                     previous,
                     items: &self.items,
-                    clusters: &pools.clusters,
-                    indices: &pools.indices,
-                    vertices: &pools.vertices,
+                    clusters: &pools.clusters.buffer,
+                    indices: &pools.indices.buffer,
+                    vertices: &pools.vertices.buffer,
                     stylise: crate::Retro3d::uniform(scene.look.stylise.retro, width, height),
                     dither,
                     wind: winds.1,

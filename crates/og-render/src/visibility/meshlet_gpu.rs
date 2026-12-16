@@ -277,25 +277,42 @@ pub(crate) fn pool_rows(
     Some((mesh, rows))
 }
 
-/// The clusters of every clustered mesh, on the GPU.
+/// One clustered mesh's ranges inside [`Pools`].
+struct PoolEntry {
+    clusters: Arc<MeshClusters>,
+    foliage: Option<Arc<crate::meshlet::MeshFoliage>>,
+    revision: u64,
+    mesh_slot: u64,
+    cluster_range: (u64, u64),
+    index_range: (u64, u64),
+    vertex_range: (u64, u64),
+    foliage_range: Option<(u64, u64)>,
+    vertex_bytes: u64,
+    foliage_bounds: Option<crate::foliage::FoliageBounds>,
+}
+
+/// The clusters of every clustered mesh, on the GPU, backed by incremental
+/// [`crate::gpu::ranges::GrowableSlab`]s.
 struct Pools {
-    /// What they were built from: each clustered mesh and its clusters.
-    key: Vec<(usize, Arc<MeshClusters>)>,
-    /// And each one's foliage.
-    foliage_key: Vec<Option<Arc<crate::meshlet::MeshFoliage>>>,
+    entries: HashMap<usize, PoolEntry>,
     /// Per mesh index: its slot in the mesh table and its most clusters at
     /// any level.
     slots: HashMap<usize, (u32, u32)>,
-    meshes: wgpu::Buffer,
-    clusters: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    /// Every clustered mesh's f32 vertices, for the visibility buffer
-    /// (its rasteriser reads any mesh's in one dispatch), then each
-    /// foliage mesh's region ([`pool_foliage`]), which every pull reads.
-    vertices: wgpu::Buffer,
+    meshes: crate::gpu::ranges::GrowableSlab,
+    clusters: crate::gpu::ranges::GrowableSlab,
+    indices: crate::gpu::ranges::GrowableSlab,
+    /// Every clustered mesh's f32 vertices and each foliage mesh's deformation
+    /// region (allocated in 64-byte vertex slots so existing offsets never shift).
+    vertices: crate::gpu::ranges::GrowableSlab,
     /// Each foliage mesh's slot and the bounds of its deformation, and the
     /// margin last written into its mesh row.
     foliage: Vec<(u32, crate::foliage::FoliageBounds, f32)>,
+}
+
+impl Pools {
+    fn bytes(&self) -> u64 {
+        self.meshes.bytes() + self.clusters.bytes() + self.indices.bytes() + self.vertices.bytes()
+    }
 }
 
 /// Points the cluster rows of a foliage mesh (`rows`, [`pool_rows`]'s) at
@@ -411,8 +428,8 @@ fn storage(
 }
 
 /// What a mesh's draw group binds: its buffers, the bytes of `items` its
-/// window binds and where its vertices start.
-type DrawBound = (Vec<wgpu::Buffer>, (u64, u64));
+/// window binds, and its vertex binding `(offset, size)`.
+type DrawBound = (Vec<wgpu::Buffer>, (u64, u64, Option<u64>));
 type CullGroupsCache = (
     Vec<wgpu::Buffer>,
     Option<wgpu::TextureView>,
@@ -478,4 +495,16 @@ fn grow(
     true
 }
 
-impl MeshletGpu {}
+impl MeshletGpu {
+    /// Drops scene-owned cluster pools and cached bind groups on scene switch.
+    pub fn reset_scene(&mut self) {
+        self.pools = None;
+        self.cull_groups = None;
+        self.mesh_groups.clear();
+    }
+
+    /// Total GPU bytes held by the clustered meshlet pools.
+    pub fn pool_bytes(&self) -> u64 {
+        self.pools.as_ref().map_or(0, Pools::bytes)
+    }
+}

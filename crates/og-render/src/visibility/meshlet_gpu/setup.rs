@@ -245,192 +245,382 @@ impl MeshletGpu {
             | wgpu::BufferUsages::COPY_SRC
     }
 
-    /// Rebuilds the pools when the scene's clustered meshes changed, or
-    /// one of them was uploaded again. The vertex pool is the one copy of
-    /// its meshes' f32 vertices, each at a base the storage offset
-    /// alignment divides: a mesh without f32 vertices on the GPU (uploaded
-    /// for the pool, or compact) is written there from the CPU, one that
-    /// has them is copied on the GPU from where they are (its own buffer,
-    /// or the last pool), and each mesh then draws from its range of the
-    /// pool ([`crate::GpuMesh::pooled`]). A mesh a surface simulates (it
-    /// writes its own vertices) keeps its own buffer too.
+    /// Incrementally keeps the clustered meshlet pools in step with the scene's
+    /// clustered meshes without rebuilding unchanged entries. Returns newly
+    /// uploaded CPU-to-GPU bytes.
     pub fn sync(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &RenderScene,
         meshes: &mut [crate::GpuMesh],
-    ) {
-        let key: Vec<(usize, Arc<MeshClusters>)> = scene
-            .mesh_clusters_all()
+        allocator: &mut crate::MeshAllocator,
+    ) -> u64 {
+        let clusters_all = scene.mesh_clusters_all();
+        let foliage_all = scene.mesh_foliage_all();
+        let scene_meshes = scene.meshes();
+
+        let is_eligible = |meshes: &[crate::GpuMesh], i: usize, c: &MeshClusters| -> bool {
+            c.levels.len() <= MAX_LEVELS
+                && !c.clusters.is_empty()
+                && scene_meshes.get(i).is_some_and(|s| !s.vertices.is_empty())
+                && meshes
+                    .get(i)
+                    .is_some_and(|g| g.revision != crate::DEFERRED_REVISION)
+        };
+
+        let eligible_count = clusters_all
             .iter()
             .enumerate()
-            .filter_map(|(i, c)| c.clone().map(|c| (i, c)))
-            .collect();
-        let foliage_all = scene.mesh_foliage_all();
-        let foliage_key: Vec<Option<Arc<crate::meshlet::MeshFoliage>>> = key
-            .iter()
-            .map(|(i, _)| foliage_all.get(*i).cloned().flatten())
-            .collect();
-        let same = self.pools.as_ref().is_some_and(|p| {
-            p.key.len() == key.len()
-                && p.key
-                    .iter()
-                    .zip(&key)
-                    .all(|(a, b)| a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1))
-                && p.foliage_key.len() == foliage_key.len()
-                && p.foliage_key
-                    .iter()
-                    .zip(&foliage_key)
-                    .all(|(a, b)| match (a, b) {
-                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                        (None, None) => true,
-                        _ => false,
-                    })
-        });
-        // A mesh uploaded again since (renderer/uploads.rs) left the pool.
-        let moved = self.pools.as_ref().is_some_and(|p| {
-            p.slots.keys().any(|&i| {
-                meshes
-                    .get(i)
-                    .is_some_and(|m| m.pooled.is_none() && !m.simulated)
-            })
-        });
-        if same && !moved {
-            return;
+            .filter(|&(i, c)| c.as_deref().is_some_and(|c| is_eligible(meshes, i, c)))
+            .count();
+
+        let entry_valid = |p: &Pools, meshes: &[crate::GpuMesh], i: usize, e: &PoolEntry| -> bool {
+            let Some(c) = clusters_all.get(i).and_then(Option::as_ref) else {
+                return false;
+            };
+            if !is_eligible(meshes, i, c) || !Arc::ptr_eq(&e.clusters, c) {
+                return false;
+            }
+            let f = foliage_all.get(i).and_then(Option::as_ref);
+            let foliage_same = match (&e.foliage, f) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if !foliage_same {
+                return false;
+            }
+            let gpu = &meshes[i];
+            if gpu.revision != e.revision {
+                return false;
+            }
+            gpu.simulated
+                || (gpu.vertices == p.vertices.buffer
+                    && gpu.pooled == Some((e.vertex_range.0 * 64, e.vertex_bytes)))
+        };
+
+        if let Some(p) = &self.pools
+            && eligible_count == p.entries.len()
+            && p.entries.iter().all(|(&i, e)| entry_valid(p, meshes, i, e))
+        {
+            return 0;
         }
-        // Each base in whole vertices, so a mesh's range binds as storage.
-        let align = (u64::from(device.limits().min_storage_buffer_offset_alignment) / 64).max(1);
+        if eligible_count == 0 && self.pools.is_none() {
+            return 0;
+        }
+
+        let max_binding = self.max_binding;
+        let pools = self.pools.get_or_insert_with(|| Pools {
+            entries: HashMap::new(),
+            slots: HashMap::new(),
+            meshes: crate::gpu::ranges::GrowableSlab::new(
+                device,
+                "meshlet meshes",
+                (MESH_ROWS * 16) as u64,
+                16,
+                max_binding / (MESH_ROWS * 16) as u64,
+                storage_usage(),
+            ),
+            clusters: crate::gpu::ranges::GrowableSlab::new(
+                device,
+                "meshlet clusters",
+                (CLUSTER_ROWS * 16) as u64,
+                256,
+                max_binding / (CLUSTER_ROWS * 16) as u64,
+                storage_usage(),
+            ),
+            indices: crate::gpu::ranges::GrowableSlab::new(
+                device,
+                "meshlet indices",
+                4,
+                4096,
+                max_binding / 4,
+                storage_usage(),
+            ),
+            vertices: crate::gpu::ranges::GrowableSlab::new(
+                device,
+                "meshlet vertex pool",
+                64,
+                4096,
+                max_binding / 64,
+                storage_usage() | wgpu::BufferUsages::VERTEX,
+            ),
+            foliage: Vec::new(),
+        });
+
+        // 1. Remove pass: release stale/removed/replaced clustered meshes.
+        let stale: Vec<usize> = pools
+            .entries
+            .iter()
+            .filter_map(|(&i, e)| (!entry_valid(pools, meshes, i, e)).then_some(i))
+            .collect();
+        let mut foliage_changed = false;
+        for i in stale {
+            let e = pools.entries.remove(&i).expect("listed from entries");
+            pools.slots.remove(&i);
+            self.mesh_groups.remove(&i);
+            pools.meshes.ranges.release(e.mesh_slot, 1);
+            pools
+                .clusters
+                .ranges
+                .release(e.cluster_range.0, e.cluster_range.1);
+            pools
+                .indices
+                .ranges
+                .release(e.index_range.0, e.index_range.1);
+            pools
+                .vertices
+                .ranges
+                .release(e.vertex_range.0, e.vertex_range.1);
+            if let Some((fb, fc)) = e.foliage_range {
+                pools.vertices.ranges.release(fb, fc);
+            }
+            foliage_changed |= e.foliage.is_some();
+            // If clusters were removed from a still-live mesh whose vertices
+            // lived in our vertex pool, restore its vertices into MeshAllocator.
+            if let Some(gpu) = meshes.get(i)
+                && !gpu.simulated
+                && gpu.vertices == pools.vertices.buffer
+                && gpu.revision != crate::DEFERRED_REVISION
+                && scene_meshes.get(i).is_some_and(|s| !s.vertices.is_empty())
+                && clusters_all.get(i).and_then(Option::as_ref).is_none()
+            {
+                let verts = crate::vertices_with_tangents(&scene_meshes[i]);
+                allocator.alloc_vertices_for_existing(device, queue, meshes, i, &verts);
+            }
+        }
+
+        // 2. Insert pass: incrementally allocate and upload only newly eligible meshes.
+        let align_verts =
+            (u64::from(device.limits().min_storage_buffer_offset_alignment) / 64).max(1);
         let vertex_bytes = std::mem::size_of::<crate::Vertex>() as u64;
-        // (mesh, source, its offset, the pool's offset, bytes) per mesh;
-        // no source: written from the CPU.
-        let mut copies: Vec<(usize, Option<wgpu::Buffer>, u64, u64, u64)> = Vec::new();
-        let mut vertex_count: u64 = 0;
-        let mut slots = HashMap::new();
-        let mut mesh_rows: Vec<[u32; 4]> = Vec::new();
-        let mut cluster_rows: Vec<[u32; 4]> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
-        // The foliage regions (after every vertex) and, per foliage mesh,
-        // its cluster rows' range and its region in `regions`.
-        let mut regions: Vec<[f32; 4]> = Vec::new();
-        let mut pointed: Vec<(std::ops::Range<usize>, u32)> = Vec::new();
-        let mut foliage = Vec::new();
-        for ((i, c), f) in key.iter().zip(&foliage_key) {
-            let (Some(source), Some(gpu)) = (scene.meshes().get(*i), meshes.get(*i)) else {
-                continue;
-            };
-            if source.vertices.is_empty() {
+        let mut copy_encoder: Option<wgpu::CommandEncoder> = None;
+        let mut freed_from_allocator: Vec<usize> = Vec::new();
+        let mut any_grew = false;
+        let mut uploaded: u64 = 0;
+
+        for (i, c_opt) in clusters_all.iter().enumerate() {
+            let Some(c) = c_opt.as_ref() else { continue };
+            if pools.entries.contains_key(&i) || !is_eligible(meshes, i, c) {
                 continue;
             }
-            let base = vertex_count.next_multiple_of(align);
-            let Some((mesh, rows)) = pool_rows(
-                c,
-                indices.len() as u32,
-                (cluster_rows.len() / CLUSTER_ROWS) as u32,
-                base as u32,
-            ) else {
-                continue;
-            };
+            let source = &scene_meshes[i];
+            let f = foliage_all.get(i).cloned().flatten();
             let f_rows = f.as_ref().map(|f| f.pool_rows());
-            let bytes = ((indices.len() + c.indices.len()) * 4)
-                .max((cluster_rows.len() + rows.len()) * 16)
-                .max(
-                    (base as usize + source.vertices.len()) * 64
-                        + (regions.len() + f_rows.as_ref().map_or(0, Vec::len)) * 16,
-                ) as u64;
-            if bytes > self.max_binding {
-                break;
+            let f_slots = f_rows
+                .as_ref()
+                .map_or(0u64, |rows| rows.len().div_ceil(4) as u64);
+
+            let old_m_end = pools.meshes.ranges.end;
+            let old_c_end = pools.clusters.ranges.end;
+            let old_i_end = pools.indices.ranges.end;
+            let old_v_end = pools.vertices.ranges.end;
+
+            let Some((m_base, m_cap)) =
+                pools
+                    .meshes
+                    .ranges
+                    .try_alloc_aligned(1, 1, 1, pools.meshes.max_elems)
+            else {
+                continue;
+            };
+            let Some((c_base, c_cap)) = pools.clusters.ranges.try_alloc_aligned(
+                c.clusters.len() as u64,
+                1,
+                1,
+                pools.clusters.max_elems,
+            ) else {
+                pools.meshes.ranges.release(m_base, m_cap);
+                continue;
+            };
+            let Some((i_base, i_cap)) = pools.indices.ranges.try_alloc_aligned(
+                c.indices.len() as u64,
+                1,
+                1,
+                pools.indices.max_elems,
+            ) else {
+                pools.meshes.ranges.release(m_base, m_cap);
+                pools.clusters.ranges.release(c_base, c_cap);
+                continue;
+            };
+            let Some((v_base, v_cap)) = pools.vertices.ranges.try_alloc_aligned(
+                source.vertices.len() as u64,
+                align_verts,
+                1,
+                pools.vertices.max_elems,
+            ) else {
+                pools.meshes.ranges.release(m_base, m_cap);
+                pools.clusters.ranges.release(c_base, c_cap);
+                pools.indices.ranges.release(i_base, i_cap);
+                continue;
+            };
+            let foliage_range = if f_slots > 0 {
+                let Some(fr) = pools.vertices.ranges.try_alloc_aligned(
+                    f_slots,
+                    1,
+                    1,
+                    pools.vertices.max_elems,
+                ) else {
+                    pools.meshes.ranges.release(m_base, m_cap);
+                    pools.clusters.ranges.release(c_base, c_cap);
+                    pools.indices.ranges.release(i_base, i_cap);
+                    pools.vertices.ranges.release(v_base, v_cap);
+                    continue;
+                };
+                Some(fr)
+            } else {
+                None
+            };
+            let Some((mesh_rows, mut cluster_rows)) =
+                pool_rows(c, i_base as u32, c_base as u32, v_base as u32)
+            else {
+                pools.meshes.ranges.release(m_base, m_cap);
+                pools.clusters.ranges.release(c_base, c_cap);
+                pools.indices.ranges.release(i_base, i_cap);
+                pools.vertices.ranges.release(v_base, v_cap);
+                if let Some((fb, fc)) = foliage_range {
+                    pools.vertices.ranges.release(fb, fc);
+                }
+                continue;
+            };
+            if let Some((f_base, _)) = foliage_range {
+                pool_foliage(&mut cluster_rows, (f_base * 4) as u32);
             }
-            let bytes = source.vertices.len() as u64 * vertex_bytes;
-            let (from, _) = gpu.pooled.unwrap_or((0, bytes));
-            let held = gpu.full.then(|| gpu.vertices.clone());
-            copies.push((*i, held, from, base * vertex_bytes, bytes));
-            vertex_count = base + source.vertices.len() as u64;
+
+            // Flush any pending vertex copies before growing `pools.vertices` so
+            // they land in the old buffer prior to the grow-copy.
+            if pools.vertices.ranges.end > pools.vertices.capacity_elems {
+                if let Some(enc) = copy_encoder.take() {
+                    queue.submit([enc.finish()]);
+                }
+                for freed in freed_from_allocator.drain(..) {
+                    allocator.free_vertices(freed);
+                }
+            }
+
+            let m_need = pools.meshes.ranges.end;
+            let c_need = pools.clusters.ranges.end;
+            let i_need = pools.indices.ranges.end;
+            let v_need = pools.vertices.ranges.end;
+            any_grew |= pools
+                .meshes
+                .ensure_capacity(device, queue, m_need, old_m_end);
+            any_grew |= pools
+                .clusters
+                .ensure_capacity(device, queue, c_need, old_c_end);
+            any_grew |= pools
+                .indices
+                .ensure_capacity(device, queue, i_need, old_i_end);
+            let verts_grew = pools
+                .vertices
+                .ensure_capacity(device, queue, v_need, old_v_end);
+            any_grew |= verts_grew;
+            if verts_grew {
+                for &existing in pools.entries.keys() {
+                    if let Some(g) = meshes.get_mut(existing)
+                        && !g.simulated
+                    {
+                        g.vertices = pools.vertices.buffer.clone();
+                    }
+                }
+            }
+
+            let mesh_bytes = bytemuck::cast_slice(&mesh_rows);
+            let cluster_bytes = bytemuck::cast_slice(&cluster_rows);
+            let index_bytes = bytemuck::cast_slice(&c.indices);
+            pools.meshes.write_bytes(queue, m_base, mesh_bytes);
+            pools.clusters.write_bytes(queue, c_base, cluster_bytes);
+            pools.indices.write_bytes(queue, i_base, index_bytes);
+            uploaded += (mesh_bytes.len() + cluster_bytes.len() + index_bytes.len()) as u64;
+
+            if let (Some((f_base, _)), Some(f_rows)) = (foliage_range, &f_rows) {
+                let fb: &[u8] = bytemuck::cast_slice(f_rows);
+                pools.vertices.write_bytes(queue, f_base, fb);
+                uploaded += fb.len() as u64;
+            }
+
+            let v_bytes = source.vertices.len() as u64 * vertex_bytes;
+            let can_copy = meshes[i].full && meshes[i].vertices != pools.vertices.buffer;
+            if can_copy {
+                let from = meshes[i].pooled.map_or(0, |(at, _)| at);
+                let enc = copy_encoder.get_or_insert_with(|| {
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("meshlet vertex pool"),
+                    })
+                });
+                enc.copy_buffer_to_buffer(
+                    &meshes[i].vertices,
+                    from,
+                    &pools.vertices.buffer,
+                    v_base * vertex_bytes,
+                    v_bytes,
+                );
+                if !meshes[i].simulated && meshes[i].slab.is_some() {
+                    freed_from_allocator.push(i);
+                }
+            } else {
+                let verts = crate::vertices_with_tangents(source);
+                let vb: &[u8] = bytemuck::cast_slice(&verts);
+                pools.vertices.write_bytes(queue, v_base, vb);
+                uploaded += vb.len() as u64;
+            }
+
+            let gpu = &mut meshes[i];
+            if !gpu.simulated {
+                gpu.vertices = pools.vertices.buffer.clone();
+                gpu.pooled = Some((v_base * vertex_bytes, v_bytes));
+                gpu.full = true;
+                gpu.slab = None;
+            }
             let most = c
                 .levels
                 .iter()
                 .map(|l| l.clusters.end - l.clusters.start)
                 .max()
                 .unwrap_or(0);
-            let slot = (mesh_rows.len() / MESH_ROWS) as u32;
-            slots.insert(*i, (slot, most));
-            if let (Some(f), Some(f_rows)) = (f, f_rows) {
-                let at = cluster_rows.len();
-                pointed.push((at..at + rows.len(), regions.len() as u32));
-                regions.extend(f_rows);
+            let foliage_bounds = f.as_ref().map(|f| {
                 let positions = source.vertices.iter().map(|v| Vec3::from(v.position));
-                foliage.push((slot, f.bounds(positions), 0.0));
-            }
-            mesh_rows.extend_from_slice(&mesh);
-            cluster_rows.extend(rows);
-            indices.extend_from_slice(&c.indices);
+                f.bounds(positions)
+            });
+            foliage_changed |= foliage_bounds.is_some();
+            let revision = gpu.revision;
+            pools.slots.insert(i, (m_base as u32, most));
+            pools.entries.insert(
+                i,
+                PoolEntry {
+                    clusters: c.clone(),
+                    foliage: f,
+                    revision,
+                    mesh_slot: m_base,
+                    cluster_range: (c_base, c_cap),
+                    index_range: (i_base, i_cap),
+                    vertex_range: (v_base, v_cap),
+                    foliage_range,
+                    vertex_bytes: v_bytes,
+                    foliage_bounds,
+                },
+            );
         }
-        // The regions follow the vertices (four vec4s each).
-        for (range, region) in pointed {
-            pool_foliage(&mut cluster_rows[range], vertex_count as u32 * 4 + region);
+
+        if let Some(enc) = copy_encoder {
+            queue.submit([enc.finish()]);
         }
-        let regions_at = vertex_count * vertex_bytes;
-        let pool = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("meshlet vertex pool"),
-                size: (regions_at + regions.len() as u64 * 16).max(16),
-                // VERTEX: its meshes draw from it; COPY_SRC: the next pool
-                // copies them from it.
-                usage: storage_usage() | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            },
-        );
-        if !regions.is_empty() {
-            crate::traffic::write_buffer(queue, &pool, regions_at, bytemuck::cast_slice(&regions));
+        for freed in freed_from_allocator {
+            allocator.free_vertices(freed);
         }
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("meshlet vertex pool"),
-        });
-        for (i, source, from, to, bytes) in &copies {
-            match source {
-                Some(buffer) => {
-                    encoder.copy_buffer_to_buffer(buffer, *from, &pool, *to, *bytes);
-                }
-                // As upload_vertices would hold them: tangents made where
-                // the mesh has none.
-                None => {
-                    let vertices = crate::vertices_with_tangents(&scene.meshes()[*i]);
-                    crate::traffic::write_buffer(
-                        queue,
-                        &pool,
-                        *to,
-                        bytemuck::cast_slice(&vertices),
-                    );
-                }
-            }
+        if foliage_changed {
+            pools.foliage = pools
+                .entries
+                .values()
+                .filter_map(|e| e.foliage_bounds.map(|b| (e.mesh_slot as u32, b, 0.0)))
+                .collect();
         }
-        queue.submit([encoder.finish()]);
-        for &(i, _, _, to, bytes) in &copies {
-            let gpu = &mut meshes[i];
-            if !gpu.simulated {
-                gpu.vertices = pool.clone();
-                gpu.pooled = Some((to, bytes));
-                gpu.full = true;
-            }
+        if any_grew {
+            self.cull_groups = None;
+            self.mesh_groups.clear();
         }
-        let make = |label: &str, bytes: &[u8]| {
-            let b = buffer(device, label, bytes.len() as u64, storage_usage());
-            crate::traffic::write_buffer(queue, &b, 0, bytes);
-            b
-        };
-        self.pools = Some(Pools {
-            key,
-            foliage_key,
-            foliage,
-            slots,
-            meshes: make("meshlet meshes", bytemuck::cast_slice(&mesh_rows)),
-            clusters: make("meshlet clusters", bytemuck::cast_slice(&cluster_rows)),
-            indices: make("meshlet indices", bytemuck::cast_slice(&indices)),
-            vertices: pool,
-        });
-        self.cull_groups = None;
-        self.mesh_groups.clear();
+        uploaded
     }
 
     /// Whether `mesh` is in the pools (clustered, and within their limits).

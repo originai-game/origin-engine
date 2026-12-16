@@ -200,8 +200,8 @@ static UPLOAD_BUDGET: std::sync::atomic::AtomicU64 =
 pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 * 1024 * 1024;
 /// the textures still drawn from their stand-ins after the last frame.
 static TEXTURES_DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-/// The revision a deferred texture's slot holds: never a scene's.
-const DEFERRED_REVISION: u64 = u64::MAX;
+/// The revision a deferred texture's or mesh's slot holds: never a scene's.
+pub(crate) const DEFERRED_REVISION: u64 = u64::MAX;
 
 /// Set fork s63's per-frame upload budget in bytes (0: none).
 pub fn set_upload_budget(bytes: u64) {

@@ -312,6 +312,11 @@ impl Renderer {
                 .as_ref()
                 .map_or(0, crate::MeshAllocator::bytes)
             + self
+                .visibility
+                .meshlet
+                .as_ref()
+                .map_or(0, meshlet_gpu::MeshletGpu::pool_bytes)
+            + self
                 .cache
                 .garments
                 .values()

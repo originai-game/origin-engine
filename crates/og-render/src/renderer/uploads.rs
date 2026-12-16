@@ -558,12 +558,16 @@ impl Renderer {
     /// meshes, right after their uploads: a mesh [`Self::pools_vertices`]
     /// takes is written into the vertex pool from the CPU, never into a
     /// buffer of its own first.
-    pub(crate) fn sync_meshlet_pool(&mut self, scene: &RenderScene) {
+    pub(crate) fn sync_meshlet_pool(&mut self, scene: &RenderScene) -> u64 {
         if !(self.meshlets(scene) && scene.mesh_clusters_all().iter().any(Option::is_some)) {
-            return;
+            return 0;
         }
+        let cache = &mut self.cache;
+        let alloc = cache
+            .mesh_allocator
+            .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
         self.visibility
             .clusters(&self.device, &self.world.wind_field.lean_view)
-            .sync(&self.device, &self.queue, scene, &mut self.cache.meshes);
+            .sync(&self.device, &self.queue, scene, &mut cache.meshes, alloc)
     }
 }

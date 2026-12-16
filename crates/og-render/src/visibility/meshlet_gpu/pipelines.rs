@@ -346,13 +346,16 @@ impl MeshletGpu {
             let bound = vec![
                 instances.clone(),
                 self.items.clone(),
-                pools.clusters.clone(),
-                pools.indices.clone(),
+                pools.clusters.buffer.clone(),
+                pools.indices.buffer.clone(),
                 v.buffer.clone(),
                 previous.clone(),
-                pools.vertices.clone(),
+                pools.vertices.buffer.clone(),
             ];
-            let bound = (bound, (self.window, v.offset));
+            let bound = (
+                bound,
+                (self.window, v.offset, v.size.map(std::num::NonZeroU64::get)),
+            );
             if self
                 .mesh_groups
                 .get(&mesh)
@@ -376,14 +379,14 @@ impl MeshletGpu {
                             size: wgpu::BufferSize::new(self.window),
                         }),
                     },
-                    entry(11, &pools.clusters),
-                    entry(12, &pools.indices),
+                    entry(11, &pools.clusters.buffer),
+                    entry(12, &pools.indices.buffer),
                     wgpu::BindGroupEntry {
                         binding: 13,
                         resource: wgpu::BindingResource::Buffer(v),
                     },
                     entry(14, previous),
-                    entry(17, &pools.vertices),
+                    entry(17, &pools.vertices.buffer),
                     wgpu::BindGroupEntry {
                         binding: 18,
                         resource: wgpu::BindingResource::TextureView(&self.wind_field),

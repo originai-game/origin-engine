@@ -226,6 +226,9 @@ impl Renderer {
             if let Some(bt) = &mut self.lit.bindless {
                 bt.reset_scene();
             }
+            if let Some(m) = &mut self.visibility.meshlet {
+                m.reset_scene();
+            }
         }
         for index in self.cache.shaders.len()..scene.shaders().len() {
             let (lit, shadow) = custom::module_sources(&scene.shaders()[index], self.planar_slot());
@@ -294,7 +297,7 @@ impl Renderer {
         } else {
             self.cache.morph_ranges.resize(scene.meshes().len(), (0, 0));
         }
-        self.sync_meshlet_pool(scene);
+        uploaded += self.sync_meshlet_pool(scene);
         // Every simulation surface is uploaded, new ones too.
         self.refresh_visual(scene);
         uploaded += self.sync_assets(scene)?;
