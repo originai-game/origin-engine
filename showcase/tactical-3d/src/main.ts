@@ -1,7 +1,8 @@
 // Aegis Outpost: Arctic tactical 3D command & volumetric operations showcase.
 import { og } from "@origingame/engine";
 import { OutpostDirector, OutpostState, outpostCommands, outpostFacts, startOutpost } from "./outpost.ts";
-import { mountUi, screens, startUi, uiFacts } from "./ui.tsx";
+import { screens } from "./screens.ts";
+import { mountUi, startUi, uiFacts } from "./ui.tsx";
 
 export default og.game({
   tick: 60,

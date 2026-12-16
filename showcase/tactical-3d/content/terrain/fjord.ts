@@ -1,4 +1,4 @@
-import { file } from "@origingame/engine/author";
+import { file, ref } from "@origingame/engine/author";
 
 // Leave the perimeter and the river clear of the surrounding snow line.
 export default file.terrain({
@@ -23,7 +23,23 @@ export default file.terrain({
     ],
   },
   layers: [
-    { color: [0.18, 0.24, 0.32], roughness: 0.96 },
-    { color: [0.72, 0.82, 0.94], roughness: 0.85 },
+    {
+      albedo: ref("base/textures/permafrost-diff"),
+      color: [0.42, 0.50, 0.60],
+      roughness: 0.94,
+      tile: 6,
+      antiTiling: 0.45,
+      macroTint: 0.35,
+      macroRelief: 0.4,
+    },
+    {
+      albedo: ref("base/textures/snow-diff"),
+      color: [0.86, 0.92, 1.0],
+      roughness: 0.82,
+      tile: 7,
+      antiTiling: 0.5,
+      macroTint: 0.3,
+      macroRelief: 0.3,
+    },
   ],
 });
