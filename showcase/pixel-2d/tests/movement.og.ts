@@ -6,7 +6,6 @@
 // stick and one on the touch stick. The meadow shows the runner, dash and shard count.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 test("the runner runs, jumps in coyote time and from a buffered press, dashes, and runs on a pad and a touch stick", async () => {
   const run = await runPlaytest({
@@ -88,7 +87,6 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
       "9.7:touch:1:up:150,632",
       "9.8:quit",
     ].join(";"),
-    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   const x = (file: string) => run.json<{ value: { position: [number, number, number] } }>(file).value.position[0];

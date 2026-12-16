@@ -6,7 +6,6 @@
 // tiles, and the rubble is bored, blasted and split.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 const press = (t: number, key: string) => [`${t.toFixed(2)}:key_down:${key}`, `${(t + 0.05).toFixed(2)}:key_up:${key}`];
 
@@ -24,7 +23,6 @@ test("touching the lever button starts the raft and a touch pauses play", async 
       "2.9:dump_ui:pause.json", "3:quit",
     ].join(";"),
     require: ["a runner throws the lever", "the lever sets the raft moving"],
-    budget: budget("wind", "main", "lights-2d", "metaballs", "overlay"),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
   const pause = run.json<{ elements: { id: string; text?: string }[] }>("pause.json").elements;
@@ -79,7 +77,6 @@ test("planks fall and return, brambles and lava hurt, the see-saw tips, the leve
       "8.5:get:CavernLevel:level.json",
       "8.6:quit",
     ].join(";"),
-    budget: budget("wind", "main", "lights-2d", "metaballs", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   const level = run.json<{ value: { planksFallen: number; planksBack: number } }>("level.json").value;

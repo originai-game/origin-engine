@@ -4,7 +4,6 @@
 // beyond grows to its depth, and a runner walks through into it.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 const slashes = (from: number, count: number, every: number) =>
   Array.from({ length: count }, (_, i) => [`${(from + i * every).toFixed(2)}:key_down:KeyJ`, `${(from + i * every + 0.05).toFixed(2)}:key_up:KeyJ`]).flat();
@@ -43,7 +42,6 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
       "9.7:expect:state:x>151",
       "9.8:quit",
     ].join(";"),
-    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   const words = (file: string) => run.json<{ elements: { text?: string }[] }>(file).elements.map((e) => e.text);

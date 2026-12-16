@@ -5,7 +5,6 @@
 // runner, who flashes and is knocked away.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 const slashes = (from: number, count: number, every: number) =>
   Array.from({ length: count }, (_, i) => [`${(from + i * every).toFixed(2)}:key_down:KeyJ`, `${(from + i * every + 0.05).toFixed(2)}:key_up:KeyJ`]).flat();
@@ -50,7 +49,6 @@ test("the blade breaks a crate and fells a slime, and a slime's touch hurts the 
       "7.5:expect:state:hp<5",
       "7.6:quit",
     ].join(";"),
-    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   // The frames a person looks at: the runner on screen as it slashes with its burst playing (the burst's

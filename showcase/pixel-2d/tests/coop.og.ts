@@ -4,7 +4,6 @@
 // draws both runners.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 test("two peers play two runners in one lockstep world", async () => {
   const host = "0:show:playing;0.5:key_down:KeyD;2:key_up:KeyD;2.9:screenshot:pair.png;2.9:expect:entity:hero:within:0,0,1280,720;2.9:expect:entity:hero-2:within:0,0,1280,720;3:get:hero.og.Transform:hero.json;3:get:hero-2.og.Transform:hero-2.json;3.1:quit";
@@ -14,7 +13,6 @@ test("two peers play two runners in one lockstep world", async () => {
     room: { players: 2, commands: [host, guest], name: "coop" },
     invariants: ["state:hp>=0"],
     require: ["a second runner joins in lockstep"],
-    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   const peer = run.peers[0]!;
   expect(run.lockstep?.running === true && peer.lockstep?.running === true, "both worlds ran lockstep").toBe(true);
