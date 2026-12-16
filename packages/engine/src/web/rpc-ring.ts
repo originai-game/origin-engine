@@ -85,13 +85,15 @@ export function writeFrame(ring: SharedArrayBuffer, text: string): boolean {
   return true;
 }
 
+const EMPTY_FRAMES: string[] = [];
+
 /** Every frame written since the last read, oldest first. */
 export function readFrames(ring: SharedArrayBuffer): string[] {
   const c = cached(ring);
   const { ints, cap } = c;
   const write = Atomics.load(ints, 0) >>> 0;
   let read = Atomics.load(ints, 1) >>> 0;
-  if (read === write) return [];
+  if (read === write) return EMPTY_FRAMES;
   const out: string[] = [];
   while (read !== write) {
     const avail = (write - read) >>> 0;

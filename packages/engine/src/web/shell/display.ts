@@ -98,12 +98,14 @@ export class DisplayClock {
     this.wake();
   }
 
+  readonly #onDisplay = (t: number) => this.#display(t);
+
   /** Follow the display while the page shows and the clock plays or the Worker wants a frame. */
   wake(): void {
     if (this.#frame || this.#stopped || typeof requestAnimationFrame !== "function") return;
     if (globalThis.document?.visibilityState === "hidden") return;
     if (!this.#playing() && !this.#wanted) return;
-    this.#frame = requestAnimationFrame((t) => this.#display(t));
+    this.#frame = requestAnimationFrame(this.#onDisplay);
   }
 
   /** No more frames (the shell was disposed). */

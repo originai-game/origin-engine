@@ -36,9 +36,8 @@ export class Gate {
    */
   warmCovered(): void {
     const glue = this.#run.glue;
-    if (this.covered && this.#coveredWarmLeft && !warmBusy() && glue?.og_web_warm && compiling(glue) < WARM_COMPILING) {
-      // Before the first frame: synchronous under prewarm (only warmBehindGate's ask asynchronously).
-      const warm = glue.og_web_warm;
+    const warm = glue?.og_web_warm_behind_gate ?? glue?.og_web_warm;
+    if (this.covered && this.#coveredWarmLeft && !warmBusy() && warm && compiling(glue) < WARM_COMPILING) {
       const engine = this.#run.engine;
       this.#coveredWarmLeft = warmPaced(() => warm(engine!.id));
       if (this.#coveredWarmLeft) this.#coveredWarm++;

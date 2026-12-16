@@ -110,16 +110,16 @@ export function startWorker(game: GameToken): void {
 
   const calls = callsOf(run);
 
-  self.onmessage = async ({ data }) => {
+  self.onmessage = ({ data }) => {
  // a copy of this Worker in the boot's Basis pool.
-    if ((data as { type: string }).type === "og-basis") return basisJob(data as unknown as Parameters<typeof basisJob>[0]);
+    if ((data as { type: string }).type === "og-basis") return void basisJob(data as unknown as Parameters<typeof basisJob>[0]);
     if (data.type === "start") {
-      await start(game, data, run, gate, loop);
+      void start(game, data, run, gate, loop).catch((e) => run.crash(e instanceof Error ? e.message : String(e)));
       return;
     }
     // Also closes a partially booted or crashed run. Headless replays await
     // it before destroying Dawn; no timer may start another compile meanwhile.
-    if (data.type === "stop") return run.destroy();
+    if (data.type === "stop") return void run.destroy();
     const engine = run.engine;
     if (!engine || run.crashed) {
       // A request is answered even now, so that nothing on the page waits for an answer that never comes.
@@ -134,8 +134,10 @@ export function startWorker(game: GameToken): void {
     if (data.type === "viewport" && glue) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
     if (data.type === "resize" && glue) {
       if (run.canvas) {
-        run.canvas.width = Math.max(1, data.width);
-        run.canvas.height = Math.max(1, data.height);
+        const w = Math.max(1, data.width);
+        const h = Math.max(1, data.height);
+        if (run.canvas.width !== w) run.canvas.width = w;
+        if (run.canvas.height !== h) run.canvas.height = h;
       }
       glue.og_web_resize?.(engine.id, data.width, data.height);
       glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));

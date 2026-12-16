@@ -176,6 +176,8 @@ export class Shell {
   #error: HostError | null = null;
   /** The canvas's CSS box, safe area and covered region as the page last laid it out: what a DPR change resizes again. */
   #layout: { width: number; height: number; safeArea?: Record<string, number>; covered?: Record<string, number> } | null = null;
+  /** Deduplication key for the last `"resize"` message posted to the Worker. */
+  #lastResizeKey: string | null = null;
 
   private constructor(worker: Worker, ready: Ready, rpc: RpcRings | undefined, canvas: HTMLCanvasElement, displayKey: string) {
     this.worker = worker;
@@ -527,7 +529,12 @@ export class Shell {
       coarsePointer: globalThis.matchMedia?.("(pointer: coarse)").matches ?? false,
     };
     this.#viewport = viewport;
-    this.worker.postMessage({ type: "resize", width: size.width, height: size.height, viewport: { ...viewport, ...pagePreferences() } });
+    const fullViewport = { ...viewport, ...pagePreferences() };
+    const resizeKey = `${size.width}x${size.height}:${JSON.stringify(fullViewport)}`;
+    if (resizeKey !== this.#lastResizeKey) {
+      this.#lastResizeKey = resizeKey;
+      this.worker.postMessage({ type: "resize", width: size.width, height: size.height, viewport: fullViewport });
+    }
     return size;
   }
 

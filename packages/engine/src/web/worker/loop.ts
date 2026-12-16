@@ -26,11 +26,19 @@ export const BEAT_MS = 1000;
 export class FrameLoop {
   readonly #run: Run;
   readonly #gate: Gate;
-  #scheduled: ((t: number) => void) | null = null;
+  #scheduled = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #lastBeat = 0;
   /** The page answers this Worker's `vsync` asks (it has no requestAnimationFrame): its display frames pace the loop. */
   #pageFrames = false;
+  readonly #onFrame = (t: number) => {
+    if (!this.#scheduled) return;
+    this.#frame(t);
+  };
+  readonly #onTimer = () => {
+    if (!this.#scheduled) return;
+    this.#frame(performance.now());
+  };
 
   constructor(run: Run, gate: Gate) {
     this.#run = run;
@@ -39,7 +47,7 @@ export class FrameLoop {
 
   #frame(now: number): void {
     const run = this.#run;
-    this.#scheduled = null;
+    this.#scheduled = false;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     const engine = run.engine;
@@ -106,18 +114,14 @@ export class FrameLoop {
   schedule(): void {
     const display = !!self.requestAnimationFrame || this.#pageFrames;
     if (!this.#scheduled) {
-      const run = (t: number) => {
-        if (this.#scheduled !== run) return;
-        this.#frame(t);
-      };
-      this.#scheduled = run;
-      if (self.requestAnimationFrame) self.requestAnimationFrame(run);
+      this.#scheduled = true;
+      if (self.requestAnimationFrame) self.requestAnimationFrame(this.#onFrame);
       else self.postMessage({ type: "vsync" });
     }
     // Also arm an already scheduled display callback: a capture may arrive
     // after it was requested, and a hidden/loaded canvas need not deliver it.
     if (this.#timer === undefined && (!this.#run.playing || this.#run.probes.waiting > 0 || !display)) {
-      this.#timer = setTimeout(() => this.#scheduled?.(performance.now()), display ? 100 : 16);
+      this.#timer = setTimeout(this.#onTimer, display ? 100 : 16);
     }
   }
 
@@ -128,7 +132,7 @@ export class FrameLoop {
    */
   vsync(now: number): void {
     this.#pageFrames = true;
-    this.#scheduled?.(Math.max(now, this.#run.last));
+    this.#onFrame(Math.max(now, this.#run.last));
   }
 
   /** Start or stop the clock (the shell's `play`): the next drawn frame is handed no time from before. */

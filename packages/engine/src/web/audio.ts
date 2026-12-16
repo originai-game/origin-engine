@@ -50,24 +50,39 @@ export function createAudioRing(sampleRate: number, frames = AUDIO_RING_FRAMES, 
   return ring;
 }
 
+const audioRingViews = new WeakMap<SharedArrayBuffer, { header: Int32Array; data: Float32Array }>();
+
+function audioViews(ring: SharedArrayBuffer) {
+  let v = audioRingViews.get(ring);
+  if (!v) {
+    v = { header: new Int32Array(ring, 0, RING_HEADER), data: new Float32Array(ring, RING_HEADER * 4) };
+    audioRingViews.set(ring, v);
+  }
+  return v;
+}
+
 /** Frames the producer may write now. */
 export function audioRingFree(ring: SharedArrayBuffer): number {
-  const header = new Int32Array(ring, 0, RING_HEADER);
+  const { header } = audioViews(ring);
   return header[RING_CAPACITY]! - ringAvailable(header);
 }
 
 /** Producer: appends interleaved stereo frames; returns how many fit. */
 export function writeAudioRing(ring: SharedArrayBuffer, pcm: Float32Array): number {
-  const header = new Int32Array(ring, 0, RING_HEADER);
-  const data = new Float32Array(ring, RING_HEADER * 4);
+  if (pcm.length === 0) return 0;
+  const { header, data } = audioViews(ring);
   const capacity = header[RING_CAPACITY]!;
   const mask = capacity - 1;
   const write = Atomics.load(header, RING_WRITE);
   const frames = Math.min(pcm.length >> 1, capacity - ringAvailable(header));
-  for (let i = 0; i < frames; i++) {
-    const at = ((write + i) & mask) * 2;
-    data[at] = pcm[i * 2]!;
-    data[at + 1] = pcm[i * 2 + 1]!;
+  if (frames === 0) return 0;
+  const start = write & mask;
+  const first = Math.min(frames, capacity - start);
+  const firstSamples = first * 2;
+  data.set(pcm.subarray(0, firstSamples), start * 2);
+  const rem = frames - first;
+  if (rem > 0) {
+    data.set(pcm.subarray(firstSamples, frames * 2), 0);
   }
   Atomics.store(header, RING_WRITE, (write + frames) | 0);
   return frames;
@@ -75,7 +90,7 @@ export function writeAudioRing(ring: SharedArrayBuffer, pcm: Float32Array): numb
 
 /** Underrun frames the worklet has played so far, and frames buffered. */
 export function audioRingState(ring: SharedArrayBuffer): { buffered: number; underruns: number; read: number } {
-  const header = new Int32Array(ring, 0, RING_HEADER);
+  const { header } = audioViews(ring);
   return { buffered: ringAvailable(header), underruns: Atomics.load(header, RING_UNDERRUNS), read: Atomics.load(header, RING_READ) };
 }
 
@@ -300,6 +315,7 @@ export class WorkerAudio {
   #ship(): number {
     if (this.#ring) {
       const pcm = this.#glue.og_web_audio_pump(this.#engine, audioRingFree(this.#ring));
+      if (pcm.length === 0) return 0;
       const wrote = writeAudioRing(this.#ring, pcm);
       this.overflow += (pcm.length >> 1) - wrote;
       return wrote;

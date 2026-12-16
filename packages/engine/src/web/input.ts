@@ -105,13 +105,21 @@ const TEXT_BYTES = 48;
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 const SLOT_BYTES = SLOT * 4;
-const ringViews = new WeakMap<SharedArrayBuffer, { ints: Int32Array; floats: Float32Array; bytes: Uint8Array }>();
+const ringViews = new WeakMap<
+  SharedArrayBuffer,
+  { ints: Int32Array; floats: Float32Array; bytes: Uint8Array; view: DataView }
+>();
 let ringDrainScratch: Uint8Array | null = null;
 
 function viewsFor(buffer: SharedArrayBuffer) {
   let v = ringViews.get(buffer);
   if (!v) {
-    v = { ints: new Int32Array(buffer), floats: new Float32Array(buffer), bytes: new Uint8Array(buffer) };
+    v = {
+      ints: new Int32Array(buffer),
+      floats: new Float32Array(buffer),
+      bytes: new Uint8Array(buffer),
+      view: new DataView(buffer),
+    };
     ringViews.set(buffer, v);
   }
   return v;
@@ -140,7 +148,7 @@ export function createRing(): SharedArrayBuffer {
 
 /** Main thread: append one event; false when the ring is full (the event is dropped). */
 export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): boolean {
-  const { ints, floats, bytes: ringBytes } = viewsFor(buffer);
+  const { ints, floats, bytes: ringBytes, view } = viewsFor(buffer);
   const write = Atomics.load(ints, 0);
   const read = Atomics.load(ints, 1);
   if (write - read >= RING_SLOTS) return false;
@@ -173,8 +181,8 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
     const base = at * 4;
     for (let i = 0; i < 16; i++) ringBytes[base + 8 + i] = parseInt(event.guid.slice(2 * i, 2 * i + 2), 16) || 0;
     for (let i = 0; i < RAW_BUTTONS; i++) ringBytes[base + 24 + i] = Math.round(Math.min(1, Math.max(0, event.buttons[i] ?? 0)) * 255);
-    const view = new DataView(buffer, (at + 12) * 4, 16);
-    for (let i = 0; i < RAW_AXES; i++) view.setInt16(2 * i, Math.round(Math.min(1, Math.max(-1, event.axes[i] ?? 0)) * 32767), true);
+    const axisBase = (at + 12) * 4;
+    for (let i = 0; i < RAW_AXES; i++) view.setInt16(axisBase + 2 * i, Math.round(Math.min(1, Math.max(-1, event.axes[i] ?? 0)) * 32767), true);
     Atomics.store(ints, 0, write + 1);
     return true;
   }
@@ -192,7 +200,7 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
     floats[at + 9] = event.movementX ?? 0;
     floats[at + 10] = event.movementY ?? 0;
   }
-  if ((event.kind === "key" || event.kind === "pointer") && event.time !== undefined) new Float64Array(buffer, (at + 6) * 4, 1)[0] = event.time;
+  if ((event.kind === "key" || event.kind === "pointer") && event.time !== undefined) view.setFloat64((at + 6) * 4, event.time, true);
   Atomics.store(ints, 0, write + 1);
   return true;
 }

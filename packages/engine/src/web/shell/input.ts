@@ -57,8 +57,13 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
     layoutSent = text;
     sink.post({ type: "keyboard-layout", labels });
   };
-  const listen = <K extends keyof HTMLElementEventMap>(target: EventTarget, type: K, fn: (e: HTMLElementEventMap[K]) => void) => {
-    target.addEventListener(type, fn as EventListener, { passive: false });
+  const listen = <K extends keyof HTMLElementEventMap>(
+    target: EventTarget,
+    type: K,
+    fn: (e: HTMLElementEventMap[K]) => void,
+    passive = true,
+  ) => {
+    target.addEventListener(type, fn as EventListener, { passive });
     sink.listeners.push(() => target.removeEventListener(type, fn as EventListener));
   };
   // When an event happened on a clock the Worker shares (its `at` within the tick, input.ts stampAt).
@@ -107,18 +112,23 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
   listen(globalThis as unknown as EventTarget, "focus", readLayout);
   const keyboard = (globalThis.navigator as { keyboard?: EventTarget } | undefined)?.keyboard;
   if (keyboard?.addEventListener) listen(keyboard, "layoutchange" as keyof HTMLElementEventMap, readLayout);
-  listen(globalThis as unknown as EventTarget, "keydown", (e) => {
-    if (typing(e) || !e.code) return;
-    // In the text target Space types and shortcuts copy, cut and paste.
-    const shortcut = text.owns(e.target) && (e.ctrlKey || e.metaKey || e.code === "Space");
-    if (KEPT_KEYS.has(e.code) && !shortcut) e.preventDefault();
-    if (e.metaKey && !MODIFIER_KEYS.has(e.code)) underCommand.add(e.code);
-    if (!mapped && learner.learn(e)) sendLayout(learner.labels());
-    // A key is a gesture: a fullscreen the browser refused without one is asked again.
-    sink.presentation.gesture();
-    heldKeys.add(e.code);
-    if (!e.repeat) sink.send({ kind: "key", key: e.code, action: "down", time: stamp(e) });
-  });
+  listen(
+    globalThis as unknown as EventTarget,
+    "keydown",
+    (e) => {
+      if (typing(e) || !e.code) return;
+      // In the text target Space types and shortcuts copy, cut and paste.
+      const shortcut = text.owns(e.target) && (e.ctrlKey || e.metaKey || e.code === "Space");
+      if (KEPT_KEYS.has(e.code) && !shortcut) e.preventDefault();
+      if (e.metaKey && !MODIFIER_KEYS.has(e.code)) underCommand.add(e.code);
+      if (!mapped && learner.learn(e)) sendLayout(learner.labels());
+      // A key is a gesture: a fullscreen the browser refused without one is asked again.
+      sink.presentation.gesture();
+      heldKeys.add(e.code);
+      if (!e.repeat) sink.send({ kind: "key", key: e.code, action: "down", time: stamp(e) });
+    },
+    false,
+  );
   const releaseAll = () => {
     underCommand.clear();
     for (const e of releaseHeld(heldKeys, performance.timeOrigin + performance.now())) sink.send(e);
@@ -211,25 +221,30 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
       time: stamp(e),
     });
   };
-  listen(canvas, "pointerdown", (e) => {
-    // The game wants the lock: this press is the gesture browsers grant it to.
-    if (e.pointerType === "mouse") sink.presentation.press();
-    sink.presentation.gesture();
-    let id = pointers.get(e.pointerId);
-    if (id === undefined) {
-      const taken = new Set(pointers.values());
-      id = [0, 1, 2, 3, 4].find((i) => !taken.has(i));
-      if (id === undefined) return; // a sixth finger: ignored
-      pointers.set(e.pointerId, id);
-    }
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {
-      /* a synthetic event has no active pointer */
-    }
-    if (e.pointerType !== "mouse") e.preventDefault();
-    point(e, "down", id);
-  });
+  listen(
+    canvas,
+    "pointerdown",
+    (e) => {
+      // The game wants the lock: this press is the gesture browsers grant it to.
+      if (e.pointerType === "mouse") sink.presentation.press();
+      sink.presentation.gesture();
+      let id = pointers.get(e.pointerId);
+      if (id === undefined) {
+        const taken = new Set(pointers.values());
+        id = [0, 1, 2, 3, 4].find((i) => !taken.has(i));
+        if (id === undefined) return; // a sixth finger: ignored
+        pointers.set(e.pointerId, id);
+      }
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        /* a synthetic event has no active pointer */
+      }
+      if (e.pointerType !== "mouse") e.preventDefault();
+      point(e, "down", id);
+    },
+    false,
+  );
   listen(canvas, "pointermove", (e) => {
     const id = pointers.get(e.pointerId);
     const targetId =
@@ -256,11 +271,16 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
   };
   listen(canvas, "pointerup", end);
   listen(canvas, "pointercancel", end);
-  listen(canvas, "contextmenu", (e) => e.preventDefault());
-  listen(canvas, "wheel", (e) => {
-    e.preventDefault();
-    const p = at(e);
-    sink.send({ kind: "wheel", x: p.x, y: p.y, deltaX: e.deltaX, deltaY: e.deltaY });
-  });
+  listen(canvas, "contextmenu", (e) => e.preventDefault(), false);
+  listen(
+    canvas,
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const p = at(e);
+      sink.send({ kind: "wheel", x: p.x, y: p.y, deltaX: e.deltaX, deltaY: e.deltaY });
+    },
+    false,
+  );
   return { text, mirror };
 }

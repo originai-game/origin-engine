@@ -123,6 +123,7 @@ export function stopDevice(): void {
   request++;
   onAdapter = null;
   onStall = null;
+  chosen = null;
   current?.cancel(new Error("WebGPU renderer stopped"));
 }
 
@@ -277,7 +278,8 @@ export const warmBusy = () => (current?.warmsInFlight ?? 0) >= WARM_AHEAD;
 export function warmPaced(warm: () => boolean): boolean {
   const more = warm();
   const compiler = current;
-  if (more && compiler) {
+  // Async mode dispatches via create*PipelineAsync and needs no empty queue submit fence.
+  if (more && compiler && chosen?.mode !== "async") {
     const gpuQueue = compiler.device.queue;
     const done = () => {
       compiler.warmsInFlight--;

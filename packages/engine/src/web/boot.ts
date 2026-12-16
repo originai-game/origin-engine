@@ -603,6 +603,11 @@ export function installFetcher(
   });
 }
 
+/** Copies only when backed by a SharedArrayBuffer (rejected by `new Blob`). */
+function blobPart(bytes: Uint8Array): BlobPart {
+  return bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
+}
+
 /**
  * Gives the engine the browser's DecompressionStream for zlib bytes (terrain
  * tiles): it inflates natively off the engine's work and answers by key; an
@@ -613,7 +618,7 @@ export function installInflater(glue: Pick<WebExtras, "og_web_set_inflater" | "o
   const { og_web_set_inflater: set, og_web_put_inflated: put, og_web_fail_inflated: fail } = glue;
   if (!Stream || !set || !put || !fail) return false;
   set((key: number, bytes: Uint8Array) => {
-    new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new Stream("deflate")))
+    new Response(new Blob([blobPart(bytes)]).stream().pipeThrough(new Stream("deflate")))
       .arrayBuffer()
       .then(
         (b) => put(key, new Uint8Array(b)),
@@ -650,7 +655,7 @@ export function installImageDecoder(glue: Pick<WebExtras, "og_web_set_image_deco
   const decode = g.createImageBitmap;
   const Canvas = g.OffscreenCanvas;
   set((key: number, bytes: Uint8Array) => {
-    decode(new Blob([new Uint8Array(bytes)]), { premultiplyAlpha: "none", colorSpaceConversion: "none" })
+    decode(new Blob([blobPart(bytes)]), { premultiplyAlpha: "none", colorSpaceConversion: "none" })
       .then((bitmap) => {
         const t = texels(bitmap, Canvas);
         put(key, t.width, t.height, t.rgba);
