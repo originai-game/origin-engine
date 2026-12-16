@@ -134,7 +134,14 @@ export function startEarthworks(world: World): void {
   const e = state.value;
   const ring = og.render.ringGeometry(world, { innerRadius: COURT.inner, outerRadius: COURT.outer, thetaSegments: 40 });
   if (!ring.ok) throw new Error(ring.reason);
-  const flags = og.render.standardMaterial(world, { color: { r: 0.55, g: 0.52, b: 0.47 }, roughness: 0.8 });
+  const flagsDiff = og.load.texture(world, "base/textures/village-stone-diff");
+  const flagsNor = og.load.texture(world, "base/textures/village-stone-nor");
+  const flags = og.render.standardMaterial(world, {
+    ...(flagsDiff.ok ? { map: flagsDiff.value } : {}),
+    ...(flagsNor.ok ? { normalMap: flagsNor.value } : {}),
+    color: { r: 0.76, g: 0.73, b: 0.68 },
+    roughness: 0.85,
+  });
   if (!flags.ok) throw new Error(flags.reason);
   e.courtRing = ring.value;
   e.courtFlags = flags.value;
@@ -159,7 +166,14 @@ export function startEarthworks(world: World): void {
 
   // The capstone lies by the cairn, inside the pit's full depth.
   const box = og.render.boxGeometry(world, { width: 0.8, height: 0.2, depth: 0.5 });
-  const slate = og.render.standardMaterial(world, { color: { r: 0.36, g: 0.37, b: 0.38 }, roughness: 0.85 });
+  const rockDiff = og.load.texture(world, "base/terrain/textures/rock_face_03_grey_1k");
+  const rockNor = og.load.texture(world, "base/terrain/textures/rock_face_03_nor_gl_1k");
+  const slate = og.render.standardMaterial(world, {
+    ...(rockDiff.ok ? { map: rockDiff.value } : {}),
+    ...(rockNor.ok ? { normalMap: rockNor.value } : {}),
+    color: { r: 0.58, g: 0.56, b: 0.52 },
+    roughness: 0.85,
+  });
   const cx = BARROW.x + 0.3;
   const stone = world.spawn({ name: "barrow-capstone", position: { x: cx, y: heightAt(world, cx, BARROW.z) + 0.12, z: BARROW.z } });
   if (stone.ok && box.ok && slate.ok) {

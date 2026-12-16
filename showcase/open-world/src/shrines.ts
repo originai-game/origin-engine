@@ -36,7 +36,9 @@ export function startShrines(world: World): void {
   const rows = og.table.rows(world, SHRINES);
   if (!rows.ok) throw new Error(rows.reason);
   const monolith = og.load.gltf(world, "base/models/wayshrine");
-  const orb = og.render.sphereGeometry(world, { radius: 0.18 });
+  const ringTex = og.load.texture(world, "base/textures/shrine-ring");
+  const embersEmitter = og.load.emitter(world, "base/fx/shrine-embers");
+  const orb = og.render.sphereGeometry(world, { radius: 0.16 });
   for (const [i, row] of rows.value.entries()) {
     const data = og.table.get(world, row, Wayshrine);
     if (!data.ok) continue;
@@ -49,12 +51,24 @@ export function startShrines(world: World): void {
     const beacon = world.spawn({ name: `shrine-${i}/beacon`, parent: shrine.value, position: { x: 0, y: 3.1, z: 0 } });
     if (beacon.ok) world.insert(beacon.value, og.PointLight, { color: { r: 0.25, g: 0.92, b: 0.82 }, intensity: LAMP_INTENSITY, distance: 18 });
     // The flame the relic lights, folded to nothing until then.
-    const lit = world.spawn({ name: `shrine-${i}/flame`, parent: shrine.value, position: { x: 0, y: 3.7, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
-    const glow = og.render.standardMaterial(world, { color: flame, emissive: flame, emissiveIntensity: 0.85, roughness: 0.4 });
+    const lit = world.spawn({ name: `shrine-${i}/flame`, parent: shrine.value, position: { x: 0, y: 3.38, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
+    const glow = og.render.standardMaterial(world, { color: flame, emissive: flame, emissiveIntensity: 0.58, roughness: 0.4 });
     if (lit.ok && orb.ok && glow.ok) world.insert(lit.value, og.Mesh, { geometry: orb.value, material: glow.value });
-    // A ring of the flame's light thrown on the ground round the steps once the shrine burns (a decal projected straight down).
-    const ring = world.spawn({ name: `shrine-${i}/ring`, parent: shrine.value, position: { x: 0, y: 1, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2), scale: { x: 7, y: 7, z: 3 } });
-    if (ring.ok) world.insert(ring.value, og.Decal, { color: flame, emissive: flame, opacity: 0, visible: false, angleFade: 60 });
+    // Rising embers drifting above the kindled brazier bowl.
+    const embers = world.spawn({ name: `shrine-${i}/embers`, parent: shrine.value, position: { x: 0, y: 3.25, z: 0 } });
+    if (embers.ok && embersEmitter.ok) world.insert(embers.value, og.ParticleSystem, { emitter: embersEmitter.value, visible: false, startTick: 4294967295 });
+    // A carved rune ring projected softly on the ground round the plinth once the shrine burns.
+    const ring = world.spawn({ name: `shrine-${i}/ring`, parent: shrine.value, position: { x: 0, y: 1, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2), scale: { x: 6.2, y: 6.2, z: 3 } });
+    if (ring.ok) {
+      world.insert(ring.value, og.Decal, {
+        texture: ringTex.ok ? ringTex.value : (0 as never),
+        color: flame,
+        emissive: { r: flame.r * 0.08, g: flame.g * 0.08, b: flame.b * 0.08 },
+        opacity: 0,
+        visible: false,
+        angleFade: 60,
+      });
+    }
     // The grass keeps off the shrine's steps and no further: a wider clearing shows as a bare square round them.
     const steps = world.spawn({ name: `shrine-${i}/steps`, parent: shrine.value });
     if (steps.ok) world.insert(steps.value, og.CoverClearing, { size: { x: 2.3, y: 3, z: 2.3 } });
@@ -120,7 +134,7 @@ export const ShrineKindling = defineSystem(
   "ShrineKindling",
   {
     reads: [og.Interacted, Satchel],
-    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal, og.WindMotor, og.Vfx],
+    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal, og.WindMotor, og.Vfx, og.ParticleSystem],
     after: ["og.interact"],
   },
   (_q, _time, world) => {
@@ -169,9 +183,11 @@ export function lightShrine(world: World, entity: Entity): void {
   const ring = world.find(`shrine-${shrine.value.index}/ring`);
   if (ring !== null) {
     world.set(ring, og.Decal, { visible: true });
-    og.tween.to(world, { entity: ring, component: og.Decal, field: "opacity", to: 0.1, duration: 1.5, ease: "power2.out" });
+    og.tween.to(world, { entity: ring, component: og.Decal, field: "opacity", to: 0.38, duration: 1.5, ease: "power2.out" });
   }
-  og.tween.to(world, { entity: shrine.value.flame, field: "position.y", to: 4.1, duration: 1.6, ease: "power1.inOut", delay: 0.9, repeat: -1, yoyo: true });
+  const embers = world.find(`shrine-${shrine.value.index}/embers`);
+  if (embers !== null) world.set(embers, og.ParticleSystem, { visible: true, startTick: world.tick });
+  og.tween.to(world, { entity: shrine.value.flame, field: "position.y", to: 3.68, duration: 1.6, ease: "power1.inOut", delay: 0.9, repeat: -1, yoyo: true });
 }
 
 /** Every wayshrine's place and state, for the compass and the minimap. */

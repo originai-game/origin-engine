@@ -1,7 +1,7 @@
 import { bool, defineResource, defineSystem, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
 import { GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/landmarks.ts";
 import { groundAt, islandTerrain } from "./island.ts";
-import { LAMP_INTENSITY } from "../lib/lamp.ts";
+import { LAMP_INTENSITY, LAMP_LUMINANCE } from "../lib/lamp.ts";
 import { traveller } from "./traveller.ts";
 
 const CHAMBER_RADIUS = 9.5;
@@ -47,8 +47,37 @@ export function startGrotto(world: World): void {
   if (!cave.ok) return;
   world.insert(cave.value, og.TerrainStamp, { data: island.data, geometry, blend: 1.5 });
   world.insert(cave.value, og.Collider, { shape: "trimesh", mesh: geometry, layers: 1 });
-  const lamp = world.spawn({ name: "grotto-lamp", position: { x: GROTTO_CHAMBER.x, y: GROTTO_CHAMBER.y + 1.8, z: GROTTO_CHAMBER.z } });
-  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 0.35, g: 0.85, b: 0.95 }, intensity: LAMP_INTENSITY * 6, distance: 18 });
+  // Local reflection probe inside the cave so the chamber's sea mirrors rock and hearth light rather than open sky.
+  const probe = world.spawn({ name: "grotto-probe", position: { x: -36, y: 4.5, z: 108 } });
+  if (probe.ok) {
+    world.insert(probe.value, og.ReflectionProbe, { mode: "baked", resolution: 128, intensity: 1 });
+    world.insert(probe.value, og.Volume, { size: { x: 20, y: 12, z: 24 }, fade: 4 });
+  }
+  const lamp = world.spawn({ name: "grotto-lamp", position: { x: GROTTO_CHAMBER.x + 2.2, y: GROTTO_CHAMBER.y + 1.5, z: GROTTO_CHAMBER.z - 2.2 } });
+  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 1.0, g: 0.68, b: 0.32 }, intensity: LAMP_INTENSITY * 18, distance: 22 });
+  // Grounded boulder pedestal + warm hearth lantern on the right-back rock ledge, clear of the hermit's navmesh hearth.
+  const hearthPos = { x: GROTTO_CHAMBER.x + 2.6, y: GROTTO_CHAMBER.y - 0.05, z: GROTTO_CHAMBER.z - 2.4 };
+  const boulder = og.load.gltf(world, "base/models/boulder");
+  if (boulder.ok) world.instantiate(boulder.value, { name: "grotto-hearth/rock", position: hearthPos, scale: { x: 0.75, y: 0.75, z: 0.75 } });
+  const lantern = og.load.gltf(world, "base/models/lantern");
+  if (lantern.ok) world.instantiate(lantern.value, { name: "grotto-hearth/lantern", position: { x: hearthPos.x, y: hearthPos.y + 0.32, z: hearthPos.z }, scale: { x: 1.35, y: 1.35, z: 1.35 } });
+  const emberGeo = og.render.sphereGeometry(world, { radius: 0.075 });
+  const emberMat = og.render.standardMaterial(world, { color: { r: 1, g: 0.82, b: 0.45 }, emissive: { r: 1, g: 0.68, b: 0.28 }, emissiveIntensity: LAMP_LUMINANCE * 1.5, roughness: 0.25 });
+  const ember = world.spawn({ name: "grotto-hearth/glow", position: { x: hearthPos.x, y: hearthPos.y + 0.52, z: hearthPos.z } });
+  if (ember.ok && emberGeo.ok && emberMat.ok) world.insert(ember.value, og.Mesh, { geometry: emberGeo.value, material: emberMat.value, castShadow: false, receiveShadow: false });
+  // Subtle cool daylight spilling down the blowhole shaft (calibrated to physical cave scale).
+  const skyShaftLight = world.spawn({ name: "grotto-blowhole/light", position: { x: GROTTO_BLOWHOLE.x, y: 9.5, z: GROTTO_BLOWHOLE.z } });
+  if (skyShaftLight.ok) world.insert(skyShaftLight.value, og.PointLight, { color: { r: 0.65, g: 0.84, b: 1.0 }, intensity: LAMP_INTENSITY * 12, distance: 18 });
+  const skyShaft = world.spawn({ name: "grotto-blowhole/beam", position: { x: GROTTO_BLOWHOLE.x, y: 13.5, z: GROTTO_BLOWHOLE.z } });
+  if (skyShaft.ok) {
+    world.insert(skyShaft.value, og.Beam, {
+      end: { x: GROTTO_BLOWHOLE.x, y: GROTTO_CHAMBER.y - 0.6, z: GROTTO_BLOWHOLE.z },
+      width: 1.45,
+      color: { r: 0.65 * LAMP_INTENSITY * 6, g: 0.86 * LAMP_INTENSITY * 6, b: 1.0 * LAMP_INTENSITY * 6 },
+      opacity: 0.24,
+      look: "emissive",
+    });
+  }
 
   // A loose stone at the blowhole's lip drops down the shaft onto the chamber's floor.
   const top = groundAt(world, GROTTO_BLOWHOLE.x, GROTTO_BLOWHOLE.z);

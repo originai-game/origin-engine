@@ -32,7 +32,7 @@ export default file.look({
     vignetteIntensity: 0.25,
     vignetteRadius: 0.72,
     temperature: 0.06,
-    contrast: 0.16,
+    contrast: 0.05,
     saturation: 0.12,
     vibrance: 0.25,
     sharpen: 0.2,

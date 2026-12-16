@@ -2,7 +2,7 @@ import { bool, defineResource, f32, defineSystem, Entity, math, NAV_ARRIVED, Nav
 import { groundAt, type Settlement } from "./island.ts";
 import { traveller } from "./traveller.ts";
 import { Skies } from "./weather.ts";
-import { LAMP_INTENSITY } from "../lib/lamp.ts";
+import { LAMP_INTENSITY, LAMP_LUMINANCE } from "../lib/lamp.ts";
 
 /** The warden's study door is stiff: use must be held on it this many ticks. */
 const DOOR_HOLD = 30;
@@ -31,6 +31,8 @@ export const Lodge = defineResource("Lodge", {
   warden: Entity(),
   body: Entity(),
   lamp: Entity(),
+  lampGlow: Entity(),
+  leverArm: Entity(),
   hallLight: Entity(),
   interacted: u32(0),
   linkReached: u32(0),
@@ -165,40 +167,81 @@ export function startLodge(world: World, settlement: Settlement): void {
   og.assert.always(yard !== null, "the lodge's navmesh has floor in the yard before its front door");
   if (yard !== null) Object.assign(l, { yardFound: true, yardX: yard.x, yardY: yard.y, yardZ: yard.z });
 
-  const post = og.render.boxGeometry(world, { width: 0.12, height: 1.1, depth: 0.12 });
+  const post = og.render.boxGeometry(world, { width: 0.1, height: 0.95, depth: 0.1 });
+  const plinthGeo = og.render.boxGeometry(world, { width: 0.38, height: 0.26, depth: 0.38 });
+  const collarGeo = og.render.boxGeometry(world, { width: 0.2, height: 0.08, depth: 0.2 });
+  const knobGeo = og.render.sphereGeometry(world, { radius: 0.085 });
   const iron = og.render.standardMaterial(world, { color: { r: 0.09, g: 0.1, b: 0.105 }, metalness: 0.65, roughness: 0.48 });
-  const timber = og.render.standardMaterial(world, { color: { r: 0.19, g: 0.105, b: 0.055 }, roughness: 0.8 });
-  const stone = og.render.standardMaterial(world, {
-    map: must(og.load.texture(world, "base/terrain/textures/rock_face_03_grey_1k")),
-    normalMap: must(og.load.texture(world, "base/terrain/textures/rock_face_03_nor_gl_1k")),
-    color: { r: 0.68, g: 0.64, b: 0.57 }, roughness: 0.88,
+  const bronze = og.render.standardMaterial(world, { color: { r: 0.48, g: 0.36, b: 0.2 }, metalness: 0.7, roughness: 0.4 });
+  const timber = og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/planks-diff")),
+    normalMap: must(og.load.texture(world, "base/textures/planks-nor")),
+    color: { r: 0.56, g: 0.42, b: 0.28 }, roughness: 0.78,
   });
-  const lever = must(world.spawn({ name: "lodge/lever", position: at(2.4, 0, 0.55) }));
+  const stone = og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/village-stone-diff")),
+    normalMap: must(og.load.texture(world, "base/textures/village-stone-nor")),
+    color: { r: 0.78, g: 0.74, b: 0.68 }, roughness: 0.88,
+  });
+  const lever = must(world.spawn({ name: "lodge/lever", position: at(2.4, 0, 0.55), quaternion: facing }));
   world.insert(lever, og.Interactable, {});
   world.insert(lever, og.Toggle, {});
-  mesh(world, lever, post, iron);
+  mesh(world, must(world.spawn({ parent: lever, position: { x: 0, y: -0.42, z: 0 } })), plinthGeo, stone);
+  mesh(world, must(world.spawn({ parent: lever, position: { x: 0, y: -0.26, z: 0 } })), collarGeo, iron);
+  const leverArm = must(world.spawn({ name: "lodge/lever/arm", parent: lever, position: { x: 0, y: -0.22, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, -0.28) }));
+  mesh(world, must(world.spawn({ parent: leverArm, position: { x: 0, y: 0.42, z: 0 } })), post, iron);
+  mesh(world, must(world.spawn({ parent: leverArm, position: { x: 0, y: 0.9, z: 0 } })), knobGeo, bronze);
   // A lever behind a pillar: in reach and in the cone when the explorer turns to the road, out of sight.
-  const hidden = must(world.spawn({ name: "lodge/hidden-lever", position: at(0, 2.5, 0.55) }));
+  const hidden = must(world.spawn({ name: "lodge/hidden-lever", position: at(0, 2.5, 0.55), quaternion: facing }));
   world.insert(hidden, og.Interactable, {});
   world.insert(hidden, og.Toggle, {});
   mesh(world, hidden, post, iron);
+  mesh(world, must(world.spawn({ parent: hidden, position: { x: 0, y: -0.42, z: 0 } })), plinthGeo, stone);
+  mesh(world, must(world.spawn({ parent: hidden, position: { x: 0, y: -0.26, z: 0 } })), collarGeo, iron);
+  mesh(world, must(world.spawn({ parent: hidden, position: { x: 0, y: 0.52, z: 0 } })), knobGeo, iron);
   const pillar = must(world.spawn({ name: "lodge/pillar", position: at(0, 1.3, 1), quaternion: facing }));
   world.insert(pillar, og.Collider, { shape: "box", size: { x: 1, y: 2, z: 0.4 }, layers: 1 });
   mesh(world, pillar, og.render.boxGeometry(world, { width: 1, height: 2, depth: 0.4 }), stone);
+  mesh(world, must(world.spawn({ parent: pillar, position: { x: 0, y: -0.86, z: 0 } })), og.render.boxGeometry(world, { width: 1.18, height: 0.28, depth: 0.58 }), stone);
   const cap = must(world.spawn({ parent: pillar, position: { x: 0, y: 0.94, z: 0 } }));
   mesh(world, cap, og.render.boxGeometry(world, { width: 1.12, height: 0.14, depth: 0.52 }), stone);
 
+  // Decorative perimeter stone wall (no colliders) framing the yard along o = +1.3 and linking to the gateposts.
+  const placeWall = (r: number, o: number, width: number, depth: number, height = 0.92) => {
+    const wall = must(world.spawn({ position: at(r, o, height * 0.5 - 0.08), quaternion: facing }));
+    mesh(world, wall, og.render.boxGeometry(world, { width, height, depth }), stone);
+    const coping = must(world.spawn({ parent: wall, position: { x: 0, y: height * 0.5 + 0.04, z: 0 } }));
+    mesh(world, coping, og.render.boxGeometry(world, { width: width + 0.08, height: 0.1, depth: depth + 0.06 }), stone);
+  };
+  placeWall(1.95, 1.3, 0.34, 3.4);
+  const cornerPier = must(world.spawn({ position: at(3.75, 1.3, 0.58), quaternion: facing }));
+  mesh(world, cornerPier, og.render.boxGeometry(world, { width: 0.52, height: 1.25, depth: 0.52 }), stone);
+  mesh(world, must(world.spawn({ parent: cornerPier, position: { x: 0, y: 0.66, z: 0 } })), og.render.boxGeometry(world, { width: 0.6, height: 0.12, depth: 0.6 }), stone);
+  placeWall(-4.21, 1.3, 0.34, 2.82);
+  placeWall(-5.62, 0.72, 1.15, 0.34);
+  placeWall(-8.38, 0, 0.34, 1.25);
+
   // The crate, thrown onto the plate two metres past it; only the crate's layer (8) weighs on the plate.
+  const crateModel = og.load.gltf(world, "base/models/cargo-crate");
+  const barrelModel = og.load.gltf(world, "base/models/oak-barrel");
   const crate = must(world.spawn({ name: "lodge/crate", position: at(-2, 0, 0.3), quaternion: facing }));
   world.insert(crate, og.RigidBody, { kind: "dynamic", linearDamping: 2 });
   world.insert(crate, og.Collider, { shape: "box", size: { x: 0.5, y: 0.5, z: 0.5 }, layers: 9 });
   world.insert(crate, og.Interactable, {});
   world.insert(crate, og.Grab, { carry: { x: 0, y: 1, z: 0.8 }, throwSpeed: 8 });
-  mesh(world, crate, og.render.boxGeometry(world, { width: 0.5, height: 0.5, depth: 0.5 }), timber);
+  if (crateModel.ok) {
+    world.instantiate(crateModel.value, { name: "lodge/crate/model", parent: crate });
+  } else {
+    mesh(world, crate, og.render.boxGeometry(world, { width: 0.5, height: 0.5, depth: 0.5 }), timber);
+  }
   const plate = must(world.spawn({ name: "lodge/plate", position: at(-4.2, 0, 0.05), quaternion: facing }));
   world.insert(plate, og.Collider, { shape: "box", size: { x: 2, y: 0.6, z: 3 }, sensor: true, layers: 4, mask: 8 });
   world.insert(plate, og.Toggle, { plate: true });
   mesh(world, plate, og.render.boxGeometry(world, { width: 2, height: 0.06, depth: 3 }), stone);
+  const rimLong = og.render.boxGeometry(world, { width: 0.08, height: 0.025, depth: 2.7 });
+  const rimShort = og.render.boxGeometry(world, { width: 1.7, height: 0.025, depth: 0.08 });
+  for (const x of [-0.85, 0.85]) mesh(world, must(world.spawn({ parent: plate, position: { x, y: 0.04, z: 0 } })), rimLong, bronze);
+  for (const z of [-1.35, 1.35]) mesh(world, must(world.spawn({ parent: plate, position: { x: 0, y: 0.04, z } })), rimShort, bronze);
   const gate = must(world.spawn({ name: "lodge/gate", position: at(-6.5, 0, 0.9), quaternion: facing }));
   world.insert(gate, og.Door, { toggle: plate });
   const board = og.render.boxGeometry(world, { width: 0.06, height: 1.8, depth: 0.17 });
@@ -209,10 +252,38 @@ export function startLodge(world: World, settlement: Settlement): void {
   for (const y of [-0.6, 0.6]) {
     mesh(world, must(world.spawn({ parent: gate, position: { x: 0, y, z: 0 } })), rail, iron);
   }
+  // Diagonal timber brace and hinge/latch straps on the yard gate.
+  mesh(world, must(world.spawn({ parent: gate, position: { x: 0.02, y: 0, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, 0.66) })), og.render.boxGeometry(world, { width: 0.05, height: 0.1, depth: 1.85 }), timber);
+  for (const y of [-0.6, 0.6]) {
+    mesh(world, must(world.spawn({ parent: gate, position: { x: 0.045, y, z: 0.65 } })), og.render.boxGeometry(world, { width: 0.03, height: 0.12, depth: 0.34 }), iron);
+  }
+  // Twin stone gateposts flanking the closed gate with clearance for its 90° swing.
+  for (const r of [-5.62, -7.56]) {
+    const gp = must(world.spawn({ position: at(r, 0, 0.96), quaternion: facing }));
+    mesh(world, gp, og.render.boxGeometry(world, { width: 0.42, height: 2.04, depth: 0.42 }), stone);
+    mesh(world, must(world.spawn({ parent: gp, position: { x: 0, y: 1.07, z: 0 } })), og.render.boxGeometry(world, { width: 0.5, height: 0.12, depth: 0.5 }), stone);
+  }
+  // Coastal yard props tucked neatly along the lodge front wall (no colliders) and grass clearing over the courtyard.
+  if (barrelModel.ok) {
+    for (const [r, o, yaw] of [[3.35, -1.55, 0.4], [4.15, -1.35, 2.1], [-3.85, -1.45, 1.3]] as const) {
+      world.instantiate(barrelModel.value, { position: at(r, o, -0.02), quaternion: og.transform.fromHeading(yaw) });
+    }
+  }
+  if (crateModel.ok) {
+    world.instantiate(crateModel.value, { position: at(-3.15, -1.55, 0.25), quaternion: og.transform.fromHeading(0.35) });
+  }
+  const clearing = must(world.spawn({ name: "lodge/yard-clearing", position: at(-1.4, -0.2, 0), quaternion: facing }));
+  world.insert(clearing, og.CoverClearing, { size: { x: 4.0, y: 3.0, z: 10.5 } });
 
-  // The lodge's lamp over the door, lit by the lever.
-  const lamp = must(world.spawn({ name: "lodge/lamp", position: { x: front.at.x + out.x * 0.6, y: front.at.y + 2.6, z: front.at.z + out.z * 0.6 } }));
+  // The lodge's lamp under the door canopy, lit by the lever, with a wrought-iron bracket and hanging lantern model.
+  const lamp = must(world.spawn({ name: "lodge/lamp", position: { x: front.at.x + out.x * 0.6, y: front.at.y + 2.22, z: front.at.z + out.z * 0.6 }, quaternion: facing }));
   world.insert(lamp, og.PointLight, { color: { r: 1, g: 0.75, b: 0.45 }, intensity: 0, distance: 10 });
+  mesh(world, must(world.spawn({ parent: lamp, position: { x: -0.32, y: 0.14, z: 0 } })), og.render.boxGeometry(world, { width: 0.64, height: 0.035, depth: 0.035 }), iron);
+  const doorLantern = og.load.gltf(world, "base/models/lantern");
+  if (doorLantern.ok) world.instantiate(doorLantern.value, { name: "lodge/lamp/lantern", parent: lamp, position: { x: 0, y: -0.18, z: 0 }, scale: { x: 1.15, y: 1.15, z: 1.15 } });
+  const lampGlow = must(world.spawn({ name: "lodge/lamp/glow", parent: lamp, position: { x: 0, y: -0.05, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } }));
+  const lampGlowMat = og.render.standardMaterial(world, { color: { r: 1, g: 0.85, b: 0.55 }, emissive: { r: 1, g: 0.75, b: 0.42 }, emissiveIntensity: LAMP_LUMINANCE, roughness: 0.2 });
+  mesh(world, lampGlow, og.render.sphereGeometry(world, { radius: 0.055 }), lampGlowMat);
 
   // The warden waits in the study behind its door and walks out into the hall once it opens.
   const into = og.nav.nearest(world, nav.mesh, { x: study.at.x + study.hall.x * 1.6, y: study.at.y, z: study.at.z + study.hall.z * 1.6 }, { x: 0.4, y: 0.6, z: 0.4 });
@@ -235,7 +306,7 @@ export function startLodge(world: World, settlement: Settlement): void {
   }
   Object.assign(l, { frontDoor: front.door, frontX: front.at.x, frontY: front.at.y, frontZ: front.at.z, outX: out.x, outZ: out.z, upperY });
   Object.assign(l, { hallStandX: study.stand.x, hallStandY: study.stand.y + 0.1, hallStandZ: study.stand.z, yardStandX: yardStand.x, yardStandY: yardStand.y, yardStandZ: yardStand.z });
-  Object.assign(l, { lever, hidden, crate, plate, gate, warden, body, lamp, doorX: study.at.x, doorZ: study.at.z, hallX: study.hall.x, hallZ: study.hall.z });
+  Object.assign(l, { lever, leverArm, hidden, crate, plate, gate, warden, body, lamp, lampGlow, doorX: study.at.x, doorZ: study.at.z, hallX: study.hall.x, hallZ: study.hall.z });
 }
 
 /** What og.systems.interact and og.nav did at the lodge: uses counted, the lamp lit by its lever, the gate swung with its door, the warden through the door. */
@@ -276,7 +347,11 @@ export const LodgeWatch = defineSystem(
       og.assert.reachable("the warden walks out of the lodge's front door into the yard");
     }
     const lever = world.get(l.lever, og.Toggle);
-    world.set(l.lamp, og.PointLight, { intensity: lever.ok && lever.value.on ? LAMP_INTENSITY : 0 });
+    const lit = lever.ok && lever.value.on;
+    world.set(l.lamp, og.PointLight, { intensity: lit ? LAMP_INTENSITY : 0 });
+    const glowScale = lit ? 1 : 0.001;
+    if (l.lampGlow !== 0) world.set(l.lampGlow, og.Transform, { scale: { x: glowScale, y: glowScale, z: glowScale } });
+    if (l.leverArm !== 0) world.set(l.leverArm, og.Transform, { quaternion: og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, lit ? 0.28 : -0.28) });
     // The entrance admits moonlight (~19 stops below daylight), not lamplight.
     const skies = world.resource(Skies);
     if (skies.ok) {

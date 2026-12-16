@@ -55,9 +55,33 @@ export function startScenery(world: World): void {
 
   const ruin = og.load.gltf(world, "base/models/ruin");
   if (ruin.ok) {
-    const x = GROTTO_MOUTH.x + 6;
-    const z = GROTTO_MOUTH.z - 4;
-    world.instantiate(ruin.value, { name: "coastal-ruin", position: { x, y: groundAt(world, x, z), z } });
+    const x = GROTTO_MOUTH.x;
+    const z = GROTTO_MOUTH.z - 12;
+    world.instantiate(ruin.value, {
+      name: "coastal-ruin",
+      position: { x, y: groundAt(world, x, z) - 0.85, z },
+      quaternion: og.transform.fromHeading(0.15),
+    });
+  }
+  // Grounded surf boulders nestled along the waterline outside the grotto mouth and sea arch footings (clear of the tunnel).
+  const mouthBoulder = og.load.gltf(world, "base/models/boulder");
+  if (mouthBoulder.ok) {
+    const rocks: ReadonlyArray<{ x: number; z: number; yOff: number; scale: number; yaw: number }> = [
+      { x: -24.0, z: 132.0, yOff: -0.25, scale: 2.1, yaw: 0.4 },
+      { x: -26.0, z: 133.0, yOff: 0.35, scale: 1.9, yaw: 1.8 },
+      { x: -38.0, z: 133.0, yOff: 0.35, scale: 2.0, yaw: 2.5 },
+      { x: -40.0, z: 131.0, yOff: -0.25, scale: 2.1, yaw: 0.9 },
+      { x: -43.2, z: 126.2, yOff: -0.55, scale: 2.1, yaw: 3.7 },
+      { x: -56.4, z: 126.4, yOff: 0.2, scale: 2.3, yaw: 5.1 },
+    ];
+    for (const [i, r] of rocks.entries()) {
+      world.instantiate(mouthBoulder.value, {
+        name: `coastal-grotto/rock-${i}`,
+        position: { x: r.x, y: groundAt(world, r.x, r.z) + r.yOff, z: r.z },
+        quaternion: og.transform.fromHeading(r.yaw),
+        scale: { x: r.scale, y: r.scale * 1.15, z: r.scale },
+      });
+    }
   }
 }
 

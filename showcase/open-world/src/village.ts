@@ -1,4 +1,5 @@
 import { bool, defineResource, defineSystem, Entity, math, og, u32, type StreamState, type World } from "@origingame/engine";
+import { LAMP_LUMINANCE } from "../lib/lamp.ts";
 import { Island, islandTerrain } from "./island.ts";
 import { Lodge } from "./lodge.ts";
 
@@ -60,7 +61,22 @@ export function startVillage(world: World): void {
   village.value.doorless = houses.filter((h) => !world.children(h).some((c) => world.get(c, og.Door).ok)).length;
   const doors = og.play.entitiesWith(world, "og.Door");
   village.value.doors = doors.ok ? doors.value.length : 0;
-  village.value.lamps = world.children(roads.value).filter((e) => world.children(e).some((c) => world.get(c, og.PointLight).ok)).length;
+  const lampLights = world.children(roads.value).flatMap((e) => world.children(e).filter((c) => world.get(c, og.PointLight).ok));
+  village.value.lamps = lampLights.length;
+  // Place a small warm physically-scaled lantern flame nestled at the base of each hanging streetlamp cage.
+  const bulbGeo = og.render.sphereGeometry(world, { radius: 0.065 });
+  const bulbMat = og.render.standardMaterial(world, {
+    color: { r: 0.95, g: 0.78, b: 0.48 },
+    emissive: { r: 1, g: 0.74, b: 0.38 },
+    emissiveIntensity: LAMP_LUMINANCE * 0.22,
+    roughness: 0.3,
+  });
+  if (bulbGeo.ok && bulbMat.ok) {
+    for (const light of lampLights) {
+      const core = world.spawn({ parent: light, position: { x: 0, y: -0.05, z: 0 } });
+      if (core.ok) world.insert(core.value, og.Mesh, { geometry: bulbGeo.value, material: bulbMat.value, castShadow: false, receiveShadow: false });
+    }
+  }
 }
 
 /** The village's furnishings are asked for as the explorer nears the lodge and let go as it leaves (og.stream). */
