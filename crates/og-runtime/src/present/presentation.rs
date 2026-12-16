@@ -196,6 +196,9 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
                 .restore(&Default::default());
         }
     }
+    rs.kept_models.forget();
+    rs.occlusion_fades_list = 0;
+    rs.occlusion_fades.clear();
 }
 
 /// The presentation hash: FNV-1a over the state a checkpoint keeps that the

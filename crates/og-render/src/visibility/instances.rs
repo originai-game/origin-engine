@@ -150,6 +150,8 @@ pub(crate) struct Run {
     /// Its instances mirror the mesh ([`mirrors`]): its triangles wind the
     /// other way as seen ([`crate::Faces::mirrored`]).
     pub mirrored: bool,
+    /// Whether this run holds leading static instances (`i < static_count`).
+    pub is_static: bool,
     /// The box of its instances' world spheres ([`fold_box`]). A pass under
     /// GPU culling draws a run whole, whatever the GPU keeps of it, so it
     /// leaves out the runs whose box misses it ([`crate::Batch::reaches`]).
@@ -280,6 +282,16 @@ pub(crate) struct SortedInstances {
     candidates_scratch: Vec<u32>,
     /// Reusable bitset scratch for dirty sorted slots inside `refresh`.
     dirty_scratch: Vec<u64>,
+    /// Cached `objects_moved` result and `previous_transforms.len()` for
+    /// same-list repeat renders (e.g. `render_capture` warmup).
+    last_objects_moved: bool,
+    last_prev_len: usize,
+    /// Last seen `scene.material_serial()` and whether `params_moved` was
+    /// non-empty, to skip O(M) `drawn`/`skipped` checks on steady frames.
+    last_material_serial: Option<u64>,
+    had_params_moved: bool,
+    /// Last seen `scene.objects.static_count`.
+    last_static_count: usize,
 }
 
 /// The material `m`'s instances batch under: the one it is an alias of
@@ -451,9 +463,13 @@ fn hidden(inst: &Instance) -> bool {
 }
 
 /// What an instance's key holds of its flags: bit 0 that it casts
-/// shadows, bit 1 that it is fading in, bit 2 that it is still hidden.
-fn run_flags(inst: &Instance) -> u8 {
-    u8::from(inst.cast_shadows) | (u8::from(revealing(inst)) << 1) | (u8::from(hidden(inst)) << 2)
+/// shadows, bit 1 that it is fading in, bit 2 that it is still hidden,
+/// bit 3 that it sits in the leading static partition (`i < static_count`).
+fn run_flags(inst: &Instance, is_static: bool) -> u8 {
+    u8::from(inst.cast_shadows)
+        | (u8::from(revealing(inst)) << 1)
+        | (u8::from(hidden(inst)) << 2)
+        | (u8::from(is_static) << 3)
 }
 
 /// What a still hidden instance will draw with once its fade starts: the
@@ -548,13 +564,23 @@ impl SortedInstances {
     ) -> Result<Sorted, RenderError> {
         let instances = &scene.objects.instances;
         let n = instances.len();
+        let static_count = scene.objects.static_count.min(n);
         self.revisions.update = self.revisions.update.wrapping_add(1);
-        let mut same = self.scene == scene.id() && self.keys.len() == n;
+        let same_scene = self.scene == scene.id();
+        let mut same = same_scene && self.keys.len() == n;
         self.scene = scene.id();
         // What the keys are read from besides the instances (compare in place
         // against cached table and layers with zero per-frame allocations).
-        let mut table_same = self.keyed.0.len() == materials && self.keyed.3 == materials;
-        if table_same {
+        let mat_serial = scene.material_serial();
+        let materials_unchanged = same_scene
+            && self.keyed.0.len() == materials
+            && self.keyed.3 == materials
+            && self.last_material_serial == Some(mat_serial)
+            && self.params_moved.is_empty()
+            && !self.had_params_moved;
+        let mut table_same =
+            materials_unchanged || (self.keyed.0.len() == materials && self.keyed.3 == materials);
+        if table_same && !materials_unchanged {
             for m in 0..materials {
                 if self.keyed.0[m] != drawn(scene, &self.params_moved, m) as u32 {
                     table_same = false;
@@ -564,11 +590,13 @@ impl SortedInstances {
         }
         let layers = &scene.objects.instance_layers;
         let layers_same = self.keyed.1 == *layers;
+        let static_same = self.last_static_count == static_count;
         let keyed = same
             && self.seen.len() == n
             && self.slots.len() == n
             && table_same
             && layers_same
+            && static_same
             && self.keyed.2 == meshes;
         if !table_same {
             self.keyed.0.clear();
@@ -582,6 +610,9 @@ impl SortedInstances {
         }
         self.keyed.2 = meshes;
         self.keyed.3 = materials;
+        self.last_material_serial = Some(mat_serial);
+        self.had_params_moved = !self.params_moved.is_empty();
+        self.last_static_count = static_count;
         // One pass in submission order: the instances that differ from
         // the update before's (only their keys and what derives from them
         // are read again), and whether one moved since its previous
@@ -589,20 +620,50 @@ impl SortedInstances {
         // times a frame for these (the keys, the refresh, the motion
         // test, the sway kept for the next frame).
         // The instances the producer promises are the list last read
-        // (`SceneObjects::kept`) are not compared, nor, when it promises
-        // they did not move, tested for motion.
+        // (`SceneObjects::kept`, minus `SceneObjects::dirty_instances`) are
+        // not compared, nor, when it promises they did not move, tested for
+        // motion.
         let kept = scene.objects.kept;
-        let vouched = match keyed && kept.from != 0 && kept.from == self.list {
-            true => kept.count.min(n),
-            false => 0,
+        let same_frame = keyed && kept.list != 0 && kept.list == self.list;
+        let from_last = keyed && kept.from != 0 && kept.from == self.list;
+        let vouched = if same_frame {
+            n
+        } else if from_last {
+            kept.count.min(n)
+        } else {
+            0
         };
         self.list = kept.list;
         let previous = &scene.objects.previous_transforms;
-        let previous = (previous.len() == n).then_some(previous.as_slice());
+        let prev_len = previous.len();
+        let previous = (prev_len == n).then_some(previous.as_slice());
         let mut objects_moved = false;
         let mut differ = std::mem::take(&mut self.differ_scratch);
         differ.clear();
-        if keyed {
+        if same_frame {
+            if self.last_prev_len == prev_len {
+                objects_moved = self.last_objects_moved;
+            } else if let Some(p) = previous {
+                objects_moved = p
+                    .iter()
+                    .zip(instances)
+                    .any(|(p, i)| !same_transform(p, &i.transform));
+            }
+        } else if keyed {
+            if from_last {
+                for &idx in &scene.objects.dirty_instances {
+                    let i = idx as usize;
+                    if i < vouched {
+                        let b = &instances[i];
+                        if !same_instance(&self.seen[i], b) {
+                            differ.push(idx);
+                        }
+                        if !objects_moved && let Some(p) = previous {
+                            objects_moved = !same_transform(&p[i], &b.transform);
+                        }
+                    }
+                }
+            }
             for (i, (a, b)) in self.seen.iter().zip(instances).enumerate().skip(vouched) {
                 if !same_instance(a, b) {
                     differ.push(i as u32);
@@ -626,6 +687,8 @@ impl SortedInstances {
                 .zip(instances)
                 .any(|(p, i)| !same_transform(p, &i.transform));
         }
+        self.last_objects_moved = objects_moved;
+        self.last_prev_len = prev_len;
         // The submission's keys against the last frame's (and kept for the
         // next), each checked against the scene's resources on the way.
         self.keys.resize(n, (u32::MAX, u32::MAX, 1, 1));
@@ -646,7 +709,7 @@ impl SortedInstances {
                 let k = (
                     k.0 as u32,
                     table[k.1],
-                    run_flags(inst),
+                    run_flags(inst, i < static_count),
                     crate::views::layer_of(layers, i),
                 );
                 if *key != k {
@@ -683,22 +746,24 @@ impl SortedInstances {
             && self.spheres.len() == self.order.len();
         // The materials left out are the same ones (compare without fresh Vec alloc).
         let mut skipped_same = true;
-        let mut skipped_idx = 0usize;
-        for m in 0..materials as u32 {
-            if skip(m as usize) {
-                if self.skipped.get(skipped_idx) != Some(&m) {
-                    skipped_same = false;
-                    break;
-                }
-                skipped_idx += 1;
-            }
-        }
-        skipped_same &= skipped_idx == self.skipped.len();
-        if !skipped_same {
-            self.skipped.clear();
+        if !materials_unchanged {
+            let mut skipped_idx = 0usize;
             for m in 0..materials as u32 {
                 if skip(m as usize) {
-                    self.skipped.push(m);
+                    if self.skipped.get(skipped_idx) != Some(&m) {
+                        skipped_same = false;
+                        break;
+                    }
+                    skipped_idx += 1;
+                }
+            }
+            skipped_same &= skipped_idx == self.skipped.len();
+            if !skipped_same {
+                self.skipped.clear();
+                for m in 0..materials as u32 {
+                    if skip(m as usize) {
+                        self.skipped.push(m);
+                    }
                 }
             }
         }
@@ -809,6 +874,7 @@ impl SortedInstances {
         array: &impl Fn(usize) -> bool,
     ) -> usize {
         let instances = &scene.objects.instances;
+        let static_count = scene.objects.static_count.min(instances.len());
         let mut order: Vec<usize> = (0..instances.len()).collect();
         // Stable: instances of one batch keep their submission order. A
         // (mesh, material) pair's casters come first, then each layer mask
@@ -823,6 +889,7 @@ impl SortedInstances {
                 revealing(inst),
                 layers(i),
                 mirrors(&inst.transform),
+                !(i < static_count),
             )
         });
         self.order.clear();
@@ -839,13 +906,14 @@ impl SortedInstances {
         self.slots.resize(instances.len(), u32::MAX);
         for &i in &order {
             let inst = &instances[i];
-            let (mesh, material, cast, reveal, mask, mirrored) = (
+            let (mesh, material, cast, reveal, mask, mirrored, is_static) = (
                 inst.mesh.index(),
                 drawn(scene, &self.params_moved, inst.material.index()),
                 inst.cast_shadows,
                 revealing(inst),
                 layers(i),
                 mirrors(&inst.transform),
+                i < static_count,
             );
             let (bounds, empty) = mesh_info(mesh);
             // Sorted by mesh: a mesh's instances are together.
@@ -874,7 +942,8 @@ impl SortedInstances {
                         && r.cast == cast
                         && r.reveal == reveal
                         && r.layers == mask
-                        && r.mirrored == mirrored =>
+                        && r.mirrored == mirrored
+                        && r.is_static == is_static =>
                 {
                     r.count += 1
                 }
@@ -889,6 +958,7 @@ impl SortedInstances {
                     dequant: run_dequant(dequant, mesh, material, reveal),
                     array: array(material),
                     mirrored,
+                    is_static,
                     reach: None,
                 }),
             }

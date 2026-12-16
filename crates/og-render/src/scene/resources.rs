@@ -17,6 +17,8 @@ pub(super) struct Slots {
     /// Whether any slot of the kind was ever removed (no check is needed
     /// before).
     pub(super) any_removed: bool,
+    /// Monotonic removal counter (bumped on every `remove`).
+    pub(super) removals: u64,
 }
 
 impl Slots {
@@ -45,6 +47,7 @@ impl Slots {
         self.removed[index] = true;
         self.generation[index] = self.generation[index].wrapping_add(1);
         self.any_removed = true;
+        self.removals = self.removals.wrapping_add(1);
         self.free.push(index as u32);
     }
 

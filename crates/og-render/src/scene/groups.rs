@@ -283,7 +283,8 @@ pub struct KeptInstances {
     pub from: u64,
     pub count: usize,
     /// Whether those `count` instances' previous transforms (when there is
-    /// one per instance) are their transforms, bit for bit.
+    /// one per instance) are their transforms, bit for bit — except any
+    /// indices listed in [`SceneObjects::dirty_instances`].
     pub still: bool,
 }
 
@@ -329,6 +330,14 @@ pub struct SceneObjects {
     /// made before, so the renderer need not compare them again
     /// ([`KeptInstances`]); the default promises nothing.
     pub kept: KeptInstances,
+    /// Sorted, deduplicated indices strictly below `kept.count` whose
+    /// `Instance` changed since `kept.from` (empty when `kept.from == 0` or
+    /// everything in `0..kept.count` is unchanged).
+    pub dirty_instances: Vec<u32>,
+    /// Number of leading instances (`0..static_count`) emitted as static.
+    /// Bins split on `i < static_count` so dynamic props do not share a
+    /// shadow batch with static geometry. `0` leaves all instances unsplit.
+    pub static_count: usize,
     pub skinned_instances: Vec<SkinnedInstance>,
     /// The same for `skinned_instances`.
     pub skinned_layers: Vec<u32>,

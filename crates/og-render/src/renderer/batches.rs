@@ -108,6 +108,7 @@ impl Renderer {
             },
             array: materials[a.material].array.is_some(),
             mirrored: a.mirrored,
+            is_static: false,
             reach: None,
         };
         let hidden = ahead.iter().flat_map(|&a| [run(a, true), run(a, false)]);
@@ -165,6 +166,7 @@ impl Renderer {
                     dequant: Self::dequant(meshes, materials, a.mesh, a.material),
                     array: materials[a.material].array.is_some(),
                     mirrored: false,
+                    is_static: false,
                     reach: None,
                 };
                 Self::batch_of(materials, scene, &run)

@@ -132,6 +132,9 @@ pub(crate) struct SceneCache {
     /// (`Features::of_material`).
     pub(crate) material_features: crate::pipeline_features::Features,
     pub(crate) scene_id: u64,
+    /// Last validated `(kept.list, removal_serial, instances.len())` for
+    /// incremental `stale_handle` checks.
+    pub(crate) stale_checked: Option<(u64, u64, usize)>,
     pub(crate) meshes: Vec<GpuMesh>,
     /// Incremented whenever a new or deferred mesh finishes uploading.
     pub(crate) meshes_ready: u64,

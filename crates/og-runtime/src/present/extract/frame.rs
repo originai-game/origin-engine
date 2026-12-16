@@ -75,6 +75,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     finish(world, rs, h, &b, &view, &keys, vp, tick);
     occlusion::clamp_kept_for_fades(
         &mut rs.scene.objects.kept,
+        &mut rs.scene.objects.dirty_instances,
         rs.occlusion_fades_list,
         &rs.occlusion_fades,
         &cur_fades,
@@ -140,6 +141,8 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     rs.scene.frame.prepare_scripted = rs.display.kind == crate::FrameKind::Prepare;
     let scene = &mut rs.scene;
     scene.objects.instances.clear();
+    scene.objects.dirty_instances.clear();
+    scene.objects.static_count = 0;
     scene.lighting.lights.clear();
     scene.sprite.texts.clear();
     scene.sprite.sprites.clear();
@@ -594,7 +597,9 @@ fn finish(
     super::interpolate::end(rs, &mut h);
     rebase(&mut rs.scene, &mut rs.origin_memo, origin, look_along);
     // What the renderer need not compare of the list (`kept.rs`).
-    rs.scene.objects.kept = rs.kept_models.promise(origin, previous);
+    rs.scene.objects.kept =
+        rs.kept_models
+            .promise(origin, previous, &mut rs.scene.objects.dirty_instances);
     // The frame's zero is the grid point, in the absolute world.
     rs.scene.frame.origin += zero.as_vec3();
     rs.zero = zero.as_vec3();

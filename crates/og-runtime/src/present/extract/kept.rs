@@ -99,6 +99,7 @@ pub(crate) struct RowIn {
     pub matrix: Mat4,
     pub posed: bool,
     pub crowd: bool,
+    pub is_static: bool,
 }
 
 impl RowIn {
@@ -116,7 +117,7 @@ impl RowIn {
         let m = |r: &RowIn| r.matrix.to_cols_array().map(f32::to_bits);
         (self.entity, self.asset, self.source, self.variant)
             == (o.entity, o.asset, o.source, o.variant)
-            && (self.posed, self.crowd) == (o.posed, o.crowd)
+            && (self.posed, self.crowd, self.is_static) == (o.posed, o.crowd, o.is_static)
             && look(self) == look(o)
             && m(self) == m(o)
     }
@@ -181,8 +182,15 @@ pub(crate) struct KeptModels {
     repeats: Option<(u64, usize)>,
     /// The render origin the last list was moved to, as bits.
     origin: Option<[u32; 3]>,
+    /// Sorted, deduplicated indices strictly below `repeats.1` whose
+    /// `Instance` changed since `repeats.0`.
+    dirty: Vec<u32>,
     /// Reusable scratch for per-row match indices in `Build`.
     same_from_scratch: Vec<Option<usize>>,
+    /// Reusable scratch for entity-to-row lookup when rows shift.
+    last_by_entity_scratch: og_core::IdMap<u64, usize>,
+    /// Reusable scratch recording whether each row in `Build` was copied.
+    row_copied_scratch: Vec<bool>,
 }
 
 /// A frame's models being built against the last frame's.
@@ -199,6 +207,8 @@ pub(crate) struct Build {
     /// inputs match bit for bit (keyed by `entity` when row indices shift due
     /// to spawns/despawns).
     same_from: Vec<Option<usize>>,
+    /// Per row of this frame, whether it was copied from `last` (vs built).
+    row_copied: Vec<bool>,
     /// True only when every row matched at the exact same positional index
     /// (required for whole-list zero-copy `repeats`).
     positional_all: bool,
@@ -212,24 +222,35 @@ impl KeptModels {
     pub(crate) fn forget(&mut self) {
         self.last.view = None;
         self.last.stored = false;
+        self.repeats = None;
+        self.dirty.clear();
     }
 
     /// The renderer's promise for this frame's list, moved to render origin
     /// `origin`, whose previous transforms are list `previous`'s
     /// transforms (`crate::present::fx::motion`; 0: none): its models'
-    /// instances are the last list's when every model was copied and the
-    /// origin held.
-    pub(crate) fn promise(&mut self, origin: Vec3, previous: u64) -> og_render::KeptInstances {
+    /// instances are the last list's (except `dirty_out`) when the prefix
+    /// and origin held.
+    pub(crate) fn promise(
+        &mut self,
+        origin: Vec3,
+        previous: u64,
+        dirty_out: &mut Vec<u32>,
+    ) -> og_render::KeptInstances {
+        dirty_out.clear();
         let origin = origin.to_array().map(f32::to_bits);
         let moved = self.origin.replace(origin) != Some(origin);
         let list = self.list;
         match self.repeats.filter(|_| !moved) {
-            Some((from, count)) => og_render::KeptInstances {
-                list,
-                from,
-                count,
-                still: previous == from,
-            },
+            Some((from, count)) => {
+                dirty_out.extend_from_slice(&self.dirty);
+                og_render::KeptInstances {
+                    list,
+                    from,
+                    count,
+                    still: previous == from,
+                }
+            }
             None => og_render::KeptInstances {
                 list,
                 ..Default::default()
@@ -254,19 +275,32 @@ impl KeptModels {
         same_from.clear();
         same_from.reserve(rows.len());
         let mut any_miss = false;
+        let mut any_entity_shift = rows.len() != self.last.rows.len();
         for (i, r) in rows.iter().enumerate() {
-            if self.last.rows.get(i).is_some_and(|l| l.same(r)) {
-                same_from.push(Some(i));
+            if let Some(l) = self.last.rows.get(i) {
+                if l.same(r) {
+                    same_from.push(Some(i));
+                } else {
+                    same_from.push(None);
+                    positional_all = false;
+                    any_miss = true;
+                    if l.entity != r.entity {
+                        any_entity_shift = true;
+                    }
+                }
             } else {
                 same_from.push(None);
                 positional_all = false;
                 any_miss = true;
             }
         }
-        if any_miss && !self.last.rows.is_empty() {
-            let mut last_by_entity: og_core::IdMap<u64, usize> = og_core::IdMap::new();
+        if any_miss && any_entity_shift && !self.last.rows.is_empty() {
+            let mut last_by_entity = std::mem::take(&mut self.last_by_entity_scratch);
+            last_by_entity.clear();
             for (j, l) in self.last.rows.iter().enumerate() {
-                last_by_entity.insert(l.entity, j);
+                if same_from.get(j) != Some(&Some(j)) {
+                    last_by_entity.insert(l.entity, j);
+                }
             }
             for (i, r) in rows.iter().enumerate() {
                 if same_from[i].is_none()
@@ -276,7 +310,11 @@ impl KeptModels {
                     same_from[i] = Some(j);
                 }
             }
+            self.last_by_entity_scratch = last_by_entity;
         }
+        let mut row_copied = std::mem::take(&mut self.row_copied_scratch);
+        row_copied.clear();
+        row_copied.reserve(rows.len());
         let next = &mut self.next;
         next.rows = rows;
         next.drew.clear();
@@ -292,6 +330,7 @@ impl KeptModels {
             static_reusable,
             camera_same,
             same_from,
+            row_copied,
             positional_all,
             copied: 0,
             fresh: 0,
@@ -375,6 +414,7 @@ impl Build {
         }
         append(last, scene, keys, last.at[j], last.at[j + 1]);
         self.kept.next.drew.push(d);
+        self.row_copied.push(true);
         self.copied += 1;
         Some((!replaced).then_some(d.level))
     }
@@ -401,6 +441,7 @@ impl Build {
         }
         append(last, scene, keys, last.at[j], last.at[j + 1]);
         self.kept.next.drew.push(d);
+        self.row_copied.push(true);
         self.copied += 1;
         true
     }
@@ -414,25 +455,23 @@ impl Build {
             has_lod,
             copyable,
         });
+        self.row_copied.push(false);
         self.fresh += 1;
     }
 
     /// Ends the frame: keeps what it drew for the next. A frame that
     /// copied everything keeps the last frame's lists as they are; one
-    /// where most rows matched keeps its output so even while the camera
-    /// moves, unchanged rows reuse their instances.
-    pub(crate) fn finish(
-        self,
-        scene: &og_render::RenderScene,
-        keys: &[(u64, u32)],
-        fractured: bool,
-    ) -> KeptModels {
+    /// where only a few rows changed in place updates `last` in place and
+    /// emits sparse `dirty` indices; one where most rows matched keeps its
+    /// output so unchanged rows still reuse their instances.
+    pub(crate) fn finish(self, scene: &og_render::RenderScene, keys: &[(u64, u32)]) -> KeptModels {
         let Build {
             mut kept,
             view,
             static_reusable,
             camera_same: _,
             same_from,
+            row_copied,
             positional_all,
             copied,
             fresh,
@@ -441,6 +480,7 @@ impl Build {
         kept.copied = copied;
         kept.copied_hlod = hlod_copied;
         kept.list += 1;
+        kept.dirty.clear();
         let next = &mut kept.next;
         next.at.push(At {
             instances: scene.objects.instances.len(),
@@ -448,13 +488,14 @@ impl Build {
             impostors: scene.objects.impostors.len(),
         });
         let hlod_same = hlod_copied || (kept.last.hlod.is_none() && next.hlod.is_none());
-        let whole = static_reusable && fresh == 0 && !fractured && hlod_same && positional_all;
+        let whole = static_reusable && fresh == 0 && hlod_same && positional_all;
         // Every model copied, from the start of both lists: the models'
         // instances are the last list's.
-        kept.repeats = (whole && next.start == 0 && kept.last.start == 0)
-            .then(|| (kept.list - 1, scene.objects.instances.len()));
         if whole {
+            kept.repeats = (next.start == 0 && kept.last.start == 0)
+                .then(|| (kept.list - 1, scene.objects.instances.len()));
             kept.same_from_scratch = same_from;
+            kept.row_copied_scratch = row_copied;
             return kept;
         }
         let matched = same_from.iter().filter(|s| s.is_some()).count();
@@ -464,7 +505,104 @@ impl Build {
             .is_some_and(|v| v.static_view == view.static_view);
         next.view = Some(view);
         next.stored = static_still && 2 * matched >= same_from.len();
+        let total = scene.objects.instances.len();
+        let mut same_layout = false;
+        let mut dirty_rows: Vec<usize> = Vec::new();
+        if static_reusable
+            && hlod_same
+            && next.start == 0
+            && kept.last.start == 0
+            && kept.last.stored
+            && kept.last.at.len() > 1
+            && next.at.len() > 1
+        {
+            let common_rows = next.rows.len().min(kept.last.rows.len());
+            let mut prefix = 0usize;
+            let mut layout_ok =
+                next.rows.len() == kept.last.rows.len() && next.at.len() == kept.last.at.len();
+            let mut aborted = false;
+            for i in 0..common_rows {
+                let l0 = kept.last.at[i];
+                let l1 = kept.last.at[i + 1];
+                let n0 = next.at[i];
+                let n1 = next.at[i + 1];
+                if l0.instances != n0.instances || l1.instances != n1.instances {
+                    layout_ok = false;
+                    prefix = n0.instances.min(l0.instances);
+                    break;
+                }
+                if !(same_from[i] == Some(i) && row_copied[i]) {
+                    dirty_rows.push(i);
+                    for idx in n0.instances..n1.instances {
+                        kept.dirty.push(idx as u32);
+                    }
+                    if kept.dirty.len() * 4 > total.max(16) {
+                        aborted = true;
+                        layout_ok = false;
+                        break;
+                    }
+                }
+                prefix = n1.instances;
+            }
+            if aborted {
+                kept.dirty.clear();
+                kept.repeats = None;
+            } else if layout_ok {
+                same_layout = true;
+                kept.repeats = Some((kept.list - 1, total));
+            } else if prefix > 0 && kept.dirty.len() * 4 <= prefix.max(16) {
+                kept.dirty.retain(|&idx| (idx as usize) < prefix);
+                kept.repeats = Some((kept.list - 1, prefix));
+            } else {
+                kept.dirty.clear();
+                kept.repeats = None;
+            }
+        } else {
+            kept.repeats = None;
+        }
         kept.same_from_scratch = same_from;
+        kept.row_copied_scratch = row_copied;
+        // Sparse in-place update of `kept.last`: avoids copying tens of
+        // thousands of untouched `Instance` records back into `next`.
+        if same_layout
+            && next.stored
+            && kept.last.instances.len() == total
+            && kept.last.keys.len() == keys.len()
+            && kept.last.levels.len() == total
+        {
+            let objects = &scene.objects;
+            let mut impostors_dirty = kept.last.impostors.len() != objects.impostors.len();
+            for &i in &dirty_rows {
+                let l0 = kept.last.at[i];
+                let l1 = kept.last.at[i + 1];
+                let n0 = next.at[i];
+                let n1 = next.at[i + 1];
+                kept.last.instances[n0.instances..n1.instances]
+                    .copy_from_slice(&objects.instances[n0.instances..n1.instances]);
+                if l0.keys == n0.keys && l1.keys == n1.keys {
+                    kept.last.keys[n0.keys..n1.keys].copy_from_slice(&keys[n0.keys..n1.keys]);
+                } else {
+                    kept.last.keys.clear();
+                    kept.last.keys.extend_from_slice(keys);
+                }
+                for idx in n0.instances..n1.instances {
+                    kept.last.levels[idx] =
+                        objects.instance_levels.get(idx).copied().unwrap_or(u8::MAX);
+                }
+                if l0.impostors != l1.impostors || n0.impostors != n1.impostors {
+                    impostors_dirty = true;
+                }
+            }
+            if impostors_dirty {
+                kept.last.impostors.clear();
+                kept.last.impostors.extend_from_slice(&objects.impostors);
+            }
+            kept.last.view = next.view;
+            std::mem::swap(&mut kept.last.rows, &mut kept.next.rows);
+            std::mem::swap(&mut kept.last.drew, &mut kept.next.drew);
+            std::mem::swap(&mut kept.last.at, &mut kept.next.at);
+            return kept;
+        }
         if next.stored {
             let objects = &scene.objects;
             next.instances.extend_from_slice(&objects.instances);

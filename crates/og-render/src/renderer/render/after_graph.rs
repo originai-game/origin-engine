@@ -31,7 +31,7 @@ impl Renderer {
         {
             return Ok(None);
         }
-        if let Some(stale) = scene.stale_handle() {
+        if let Some(stale) = scene.stale_handle(0, &[]) {
             return Err(RenderError::InvalidHandle(stale));
         }
         let _policy = crate::deferred::FramePolicy::open(false);

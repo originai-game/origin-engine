@@ -91,6 +91,8 @@ impl RenderScene {
                 instance_levels: Vec::new(),
                 previous_transforms: Vec::new(),
                 kept: Default::default(),
+                dirty_instances: Vec::new(),
+                static_count: 0,
                 skinned_instances: Vec::new(),
                 skinned_layers: Vec::new(),
                 joint_palettes: Vec::new(),
@@ -277,9 +279,23 @@ impl RenderScene {
     /// environment map, texture array, palette or LUT: instances,
     /// skinned instances, sprites (and the arrays they draw from), texts,
     /// the overlay's, the environment map, the colour grading's LUT and the
+    /// Monotonic removal counter across every removable resource slot kind.
+    pub(crate) fn removal_serial(&self) -> u64 {
+        self.mesh_slots
+            .removals
+            .wrapping_add(self.texture_slots.removals)
+            .wrapping_add(self.material_slots.removals)
+            .wrapping_add(self.environment_map_slots.removals)
+            .wrapping_add(self.texture_array_slots.removals)
+            .wrapping_add(self.palette_slots.removals)
+            .wrapping_add(self.lut_slots.removals)
+    }
+
     /// stylisation's palette (nothing to look at until something was
-    /// removed).
-    pub(crate) fn stale_handle(&self) -> Option<String> {
+    /// removed). Instances in `0..vouched` not listed in `dirty` are skipped
+    /// when the caller verified they were already checked at the same
+    /// [`Self::removal_serial`].
+    pub(crate) fn stale_handle(&self, vouched: usize, dirty: &[u32]) -> Option<String> {
         let (m, t, mat) = (&self.mesh_slots, &self.texture_slots, &self.material_slots);
         if !(m.any_removed
             || t.any_removed
@@ -330,18 +346,9 @@ impl RenderScene {
                 ));
             }
         }
-        let draws = self
-            .objects
-            .instances
-            .iter()
-            .map(|i| (i.mesh, i.material))
-            .chain(
-                self.objects
-                    .skinned_instances
-                    .iter()
-                    .map(|i| (i.mesh, i.material)),
-            );
-        for (k, (mesh, material)) in draws.enumerate() {
+        let n = self.objects.instances.len();
+        let vouched = vouched.min(n);
+        let check_inst = |k: usize, mesh: MeshHandle, material: MaterialHandle| -> Option<String> {
             if !m.live(mesh.index(), mesh.generation()) {
                 return Some(format!("instance {k}: mesh {} was removed", mesh.index()));
             }
@@ -350,6 +357,26 @@ impl RenderScene {
                     "instance {k}: material {} was removed",
                     material.index()
                 ));
+            }
+            None
+        };
+        for &idx in dirty {
+            let k = idx as usize;
+            if k < vouched {
+                let i = &self.objects.instances[k];
+                if let Some(err) = check_inst(k, i.mesh, i.material) {
+                    return Some(err);
+                }
+            }
+        }
+        for (k, i) in self.objects.instances.iter().enumerate().skip(vouched) {
+            if let Some(err) = check_inst(k, i.mesh, i.material) {
+                return Some(err);
+            }
+        }
+        for (offset, i) in self.objects.skinned_instances.iter().enumerate() {
+            if let Some(err) = check_inst(n + offset, i.mesh, i.material) {
+                return Some(err);
             }
         }
         let overlay = self.ui.overlay.as_ref();

@@ -111,8 +111,9 @@ pub(super) fn models(
                         cast: on(&cast, true),
                         receive: on(&receive, true),
                     };
+                    let row_static = on(&is_static, false);
                     // A static model with a bake draws its lightmapped parts.
-                    let lightmapped = (baked && on(&is_static, false))
+                    let lightmapped = (baked && row_static)
                         .then(|| lightmapped_parts.get(&e))
                         .flatten();
                     // A lightmapped model keeps still: its light was baked where it stands.
@@ -146,6 +147,7 @@ pub(super) fn models(
                         matrix: Mat4::IDENTITY,
                         posed: false,
                         crowd: false,
+                        is_static: row_static,
                     };
                     Some((parts, row))
                 })
@@ -209,113 +211,14 @@ pub(super) fn models(
     let (chunked, model_parts): (Vec<_>, Vec<_>) = model_parts
         .into_iter()
         .partition(|m| fractured.contains_key(&m.1.entity));
-    for (parts, r) in chunked {
-        let (e, asset, look) = (r.entity, r.asset, r.look);
-        let nodes = rs
-            .fx
-            .models
-            .get(&asset)
-            .map(|i| i.part_nodes.clone())
-            .unwrap_or_default();
-        for &(chunk, node, centre, outline) in &fractured[&e].chunks {
-            let w = h.world_of(chunk) * Mat4::from_translation(-centre);
-            for (k, &(mesh, material, local)) in parts.iter().enumerate() {
-                if nodes.get(k) != Some(&(node as usize)) {
-                    continue;
-                }
-                if rs.scene.meshlet_drawable(mesh, material) {
-                    let at = rs.scene.objects.instances.len();
-                    rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
-                    rs.scene.objects.instance_levels[at] = 0;
-                }
-                rs.scene.objects.instances.push(og_render::Instance {
-                    mesh,
-                    material,
-                    transform: w * local,
-                    material_layer: None,
-                    fx: og_render::InstanceFx { outline, ..look.fx },
-                    cast_shadows: look.cast,
-                    receive_shadows: look.receive,
-                    sway: 0.0,
-                });
-                keys.push((chunk, k as u32));
-            }
-        }
-        // Its fine pieces: instances the renderer's debris layer moves,
-        // given where each broke off (og_render::DebrisPiece).
-        for d in &fractured[&e].debris {
-            let (position, rotation, scale) = d.pose;
-            let body = Mat4::from_scale_rotation_translation(scale, rotation, position);
-            let mut drawn_by = Vec::new();
-            for (k, &(mesh, material, local)) in parts.iter().enumerate() {
-                if nodes.get(k) != Some(&(d.node as usize)) {
-                    continue;
-                }
-                let to_mesh = Mat4::from_translation(-d.centre) * local;
-                if rs.scene.meshlet_drawable(mesh, material) {
-                    let at = rs.scene.objects.instances.len();
-                    rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
-                    rs.scene.objects.instance_levels[at] = 0;
-                }
-                drawn_by.push((rs.scene.objects.instances.len() as u32, to_mesh));
-                rs.scene.objects.instances.push(og_render::Instance {
-                    mesh,
-                    material,
-                    transform: body * to_mesh,
-                    material_layer: None,
-                    fx: look.fx,
-                    cast_shadows: look.cast,
-                    receive_shadows: look.receive,
-                    sway: 0.0,
-                });
-                // Keyed by the piece, so its previous transform is its own.
-                keys.push((d.id, k as u32));
-            }
-            let piece = og_render::DebrisPiece {
-                id: d.id,
-                tick: d.tick,
-                position,
-                rotation,
-                scale,
-                velocity: d.velocity,
-                angular_velocity: d.angular,
-                points: d.points.clone(),
-                friction: 0.6,
-                restitution: 0.15,
-                reach: DEBRIS_REACH,
-                instances: drawn_by,
-            };
-            // Its node's materials in the cook's order: the cut faces' last.
-            let materials: Vec<_> = parts
-                .iter()
-                .enumerate()
-                .filter(|(k, _)| nodes.get(*k) == Some(&(d.node as usize)))
-                .map(|(_, p)| p.1)
-                .collect();
-            throw_chips(rs, &piece, &materials, &look, keys);
-            rs.scene.objects.debris.push(piece);
-        }
-        // The grit its broken joints shed.
-        let drawn = &fractured[&e];
-        let mortar = rs
-            .fx
-            .model_materials
-            .get(&asset)
-            .and_then(|m| m.get(drawn.mortar as usize))
-            .copied();
-        for c in &drawn.crumbs {
-            // The clay: the cut faces of the piece on the joint's first side.
-            let inner = parts
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(k, _)| nodes.get(*k) == Some(&(c.node as usize)))
-                .map(|(_, p)| p.1);
-            if let Some(inner) = inner {
-                throw_crumb(rs, c, inner, mortar, &look, keys);
-            }
-        }
-    }
+    // Partition static models before dynamic models (stably preserving ECS
+    // order within each half) so dynamic spawns/despawns never shift static
+    // prefix indices and static/dynamic props never share shadow batches.
+    let (mut static_parts, dynamic_parts): (Vec<_>, Vec<_>) =
+        model_parts.into_iter().partition(|m| m.1.is_static);
+    let static_row_count = static_parts.len();
+    static_parts.extend(dynamic_parts);
+    let model_parts = static_parts;
     // The rows' drawn places and paths, then the rows against the last
     // frame's (`crate::present::extract::kept`).
     let (parts_of, rows): (Vec<_>, Vec<_>) = model_parts
@@ -372,7 +275,12 @@ pub(super) fn models(
     // much of each is drawn, and whether it is the side fading out. Empty
     // when the proxies were copied (a frame with a fade never is).
     let crossing = std::mem::take(&mut rs.hlod.crossing);
+    let total_rows = parts_of.len();
+    let mut static_end = rs.scene.objects.instances.len();
     for (i, parts) in parts_of.into_iter().enumerate() {
+        if i == static_row_count {
+            static_end = rs.scene.objects.instances.len();
+        }
         let r = build.rows()[i];
         let (e, asset, bias, sway, m) = (r.entity, r.asset, r.bias, r.sway, r.matrix);
         let mut look = r.look;
@@ -617,7 +525,120 @@ pub(super) fn models(
             }
         }
     }
-    rs.kept_models = build.finish(&rs.scene, keys, !fractured.is_empty());
+    if static_row_count == total_rows {
+        static_end = rs.scene.objects.instances.len();
+    }
+    rs.scene.objects.static_count = static_end;
+    rs.kept_models = build.finish(&rs.scene, keys);
+    // Fractured destructibles follow intact models so flying chunks and debris
+    // never shift the kept-model prefix.
+    for (parts, r) in chunked {
+        let (e, asset, look) = (r.entity, r.asset, r.look);
+        let nodes = rs
+            .fx
+            .models
+            .get(&asset)
+            .map(|i| i.part_nodes.clone())
+            .unwrap_or_default();
+        for &(chunk, node, centre, outline) in &fractured[&e].chunks {
+            let w = h.world_of(chunk) * Mat4::from_translation(-centre);
+            for (k, &(mesh, material, local)) in parts.iter().enumerate() {
+                if nodes.get(k) != Some(&(node as usize)) {
+                    continue;
+                }
+                if rs.scene.meshlet_drawable(mesh, material) {
+                    let at = rs.scene.objects.instances.len();
+                    rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
+                    rs.scene.objects.instance_levels[at] = 0;
+                }
+                rs.scene.objects.instances.push(og_render::Instance {
+                    mesh,
+                    material,
+                    transform: w * local,
+                    material_layer: None,
+                    fx: og_render::InstanceFx { outline, ..look.fx },
+                    cast_shadows: look.cast,
+                    receive_shadows: look.receive,
+                    sway: 0.0,
+                });
+                keys.push((chunk, k as u32));
+            }
+        }
+        // Its fine pieces: instances the renderer's debris layer moves,
+        // given where each broke off (og_render::DebrisPiece).
+        for d in &fractured[&e].debris {
+            let (position, rotation, scale) = d.pose;
+            let body = Mat4::from_scale_rotation_translation(scale, rotation, position);
+            let mut drawn_by = Vec::new();
+            for (k, &(mesh, material, local)) in parts.iter().enumerate() {
+                if nodes.get(k) != Some(&(d.node as usize)) {
+                    continue;
+                }
+                let to_mesh = Mat4::from_translation(-d.centre) * local;
+                if rs.scene.meshlet_drawable(mesh, material) {
+                    let at = rs.scene.objects.instances.len();
+                    rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
+                    rs.scene.objects.instance_levels[at] = 0;
+                }
+                drawn_by.push((rs.scene.objects.instances.len() as u32, to_mesh));
+                rs.scene.objects.instances.push(og_render::Instance {
+                    mesh,
+                    material,
+                    transform: body * to_mesh,
+                    material_layer: None,
+                    fx: look.fx,
+                    cast_shadows: look.cast,
+                    receive_shadows: look.receive,
+                    sway: 0.0,
+                });
+                // Keyed by the piece, so its previous transform is its own.
+                keys.push((d.id, k as u32));
+            }
+            let piece = og_render::DebrisPiece {
+                id: d.id,
+                tick: d.tick,
+                position,
+                rotation,
+                scale,
+                velocity: d.velocity,
+                angular_velocity: d.angular,
+                points: d.points.clone(),
+                friction: 0.6,
+                restitution: 0.15,
+                reach: DEBRIS_REACH,
+                instances: drawn_by,
+            };
+            // Its node's materials in the cook's order: the cut faces' last.
+            let materials: Vec<_> = parts
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| nodes.get(*k) == Some(&(d.node as usize)))
+                .map(|(_, p)| p.1)
+                .collect();
+            throw_chips(rs, &piece, &materials, &look, keys);
+            rs.scene.objects.debris.push(piece);
+        }
+        // The grit its broken joints shed.
+        let drawn = &fractured[&e];
+        let mortar = rs
+            .fx
+            .model_materials
+            .get(&asset)
+            .and_then(|m| m.get(drawn.mortar as usize))
+            .copied();
+        for c in &drawn.crumbs {
+            // The clay: the cut faces of the piece on the joint's first side.
+            let inner = parts
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(k, _)| nodes.get(*k) == Some(&(c.node as usize)))
+                .map(|(_, p)| p.1);
+            if let Some(inner) = inner {
+                throw_crumb(rs, c, inner, mortar, &look, keys);
+            }
+        }
+    }
     rs.hlod.replaced = replaced;
     rs.model_lods = model_lods;
     rs.lod_drawn = drawn;

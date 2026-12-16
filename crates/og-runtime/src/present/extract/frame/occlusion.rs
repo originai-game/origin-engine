@@ -122,10 +122,11 @@ pub(super) fn apply(
     }
 }
 
-/// Preserves `kept.list` and clamps `kept.count` to the earliest rigid
-/// instance index whose occlusion fade mask changed from the previous frame.
+/// Preserves `kept.list` and `kept.count`, appending rigid instance indices
+/// whose occlusion fade mask changed from the previous frame into `dirty`.
 pub(super) fn clamp_kept_for_fades(
     kept: &mut og_render::KeptInstances,
+    dirty: &mut Vec<u32>,
     prev_list: u64,
     prev: &[(u32, u8)],
     cur: &[(u32, u8)],
@@ -135,8 +136,10 @@ pub(super) fn clamp_kept_for_fades(
     }
     if prev_list != kept.from {
         kept.count = 0;
+        dirty.clear();
         return;
     }
+    let before = dirty.len();
     let mut p = 0;
     let mut c = 0;
     while p < prev.len() && c < cur.len() {
@@ -145,14 +148,39 @@ pub(super) fn clamp_kept_for_fades(
             c += 1;
             continue;
         }
-        let diff = prev[p].0.min(cur[c].0) as usize;
-        kept.count = kept.count.min(diff);
-        return;
+        if prev[p].0 < cur[c].0 {
+            if (prev[p].0 as usize) < kept.count {
+                dirty.push(prev[p].0);
+            }
+            p += 1;
+        } else if cur[c].0 < prev[p].0 {
+            if (cur[c].0 as usize) < kept.count {
+                dirty.push(cur[c].0);
+            }
+            c += 1;
+        } else {
+            if (prev[p].0 as usize) < kept.count {
+                dirty.push(prev[p].0);
+            }
+            p += 1;
+            c += 1;
+        }
     }
-    if p < prev.len() {
-        kept.count = kept.count.min(prev[p].0 as usize);
-    } else if c < cur.len() {
-        kept.count = kept.count.min(cur[c].0 as usize);
+    while p < prev.len() {
+        if (prev[p].0 as usize) < kept.count {
+            dirty.push(prev[p].0);
+        }
+        p += 1;
+    }
+    while c < cur.len() {
+        if (cur[c].0 as usize) < kept.count {
+            dirty.push(cur[c].0);
+        }
+        c += 1;
+    }
+    if dirty.len() > before {
+        og_core::sort::sort(dirty);
+        dirty.dedup();
     }
 }
 
@@ -170,35 +198,63 @@ mod tests {
     }
 
     #[test]
-    fn clamp_kept_for_fades_preserves_prefix_and_list() {
-        // Identical fades keep full count and list.
+    fn clamp_kept_for_fades_preserves_prefix_and_marks_dirty() {
+        // Identical fades keep full count, list, and empty dirty list.
         let mut k = kept(10, 9, 100);
-        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (20, 2)]);
+        let mut dirty = Vec::new();
+        clamp_kept_for_fades(
+            &mut k,
+            &mut dirty,
+            9,
+            &[(5, 1), (20, 2)],
+            &[(5, 1), (20, 2)],
+        );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
+        assert!(dirty.is_empty());
 
-        // Added fade at index 12 clamps to 12 while keeping list.
+        // Added fade at index 12 keeps full count and marks only 12 dirty.
         let mut k = kept(10, 9, 100);
-        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (12, 1), (20, 2)]);
+        let mut dirty = Vec::new();
+        clamp_kept_for_fades(
+            &mut k,
+            &mut dirty,
+            9,
+            &[(5, 1), (20, 2)],
+            &[(5, 1), (12, 1), (20, 2)],
+        );
         assert_eq!(k.list, 10);
-        assert_eq!(k.count, 12);
+        assert_eq!(k.count, 100);
+        assert_eq!(dirty, vec![12]);
 
-        // Removed fade at index 5 clamps to 5.
+        // Removed fade at index 5 marks only 5 dirty and merges with existing dirty.
         let mut k = kept(10, 9, 100);
-        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(20, 2)]);
+        let mut dirty = vec![12, 5];
+        clamp_kept_for_fades(&mut k, &mut dirty, 9, &[(5, 1), (20, 2)], &[(20, 2)]);
         assert_eq!(k.list, 10);
-        assert_eq!(k.count, 5);
+        assert_eq!(k.count, 100);
+        assert_eq!(dirty, vec![5, 12]);
 
-        // Changed mask at index 20 clamps to 20.
+        // Changed mask at index 20 marks only 20 dirty; indices >= count are ignored.
         let mut k = kept(10, 9, 100);
-        clamp_kept_for_fades(&mut k, 9, &[(5, 1), (20, 2)], &[(5, 1), (20, 3)]);
+        let mut dirty = Vec::new();
+        clamp_kept_for_fades(
+            &mut k,
+            &mut dirty,
+            9,
+            &[(5, 1), (20, 2)],
+            &[(5, 1), (20, 3), (120, 1)],
+        );
         assert_eq!(k.list, 10);
-        assert_eq!(k.count, 20);
+        assert_eq!(k.count, 100);
+        assert_eq!(dirty, vec![20]);
 
-        // Mismatched prev_list resets count to 0 but keeps list intact.
+        // Mismatched prev_list resets count to 0 and clears dirty while keeping list intact.
         let mut k = kept(10, 9, 100);
-        clamp_kept_for_fades(&mut k, 8, &[(5, 1)], &[(5, 1)]);
+        let mut dirty = vec![3];
+        clamp_kept_for_fades(&mut k, &mut dirty, 8, &[(5, 1)], &[(5, 1)]);
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 0);
+        assert!(dirty.is_empty());
     }
 }

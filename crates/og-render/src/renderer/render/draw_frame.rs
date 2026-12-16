@@ -13,8 +13,33 @@ impl Renderer {
         if let Some(reason) = self.lost() {
             return Err(RenderError::DeviceLost(reason));
         }
-        if let Some(stale) = scene.stale_handle() {
+        let kept = scene.objects.kept;
+        let rem = scene.removal_serial();
+        let inst_len = scene.objects.instances.len();
+        let (vouched, dirty) = if self.cache.scene_id == scene.id()
+            && kept.list != 0
+            && let Some((prev_list, prev_rem, prev_n)) = self.cache.stale_checked
+            && prev_rem == rem
+        {
+            if kept.list == prev_list && inst_len == prev_n {
+                (inst_len, &[][..])
+            } else if kept.from != 0 && kept.from == prev_list {
+                (
+                    kept.count.min(inst_len).min(prev_n),
+                    scene.objects.dirty_instances.as_slice(),
+                )
+            } else {
+                (0, &[][..])
+            }
+        } else {
+            (0, &[][..])
+        };
+        if let Some(stale) = scene.stale_handle(vouched, dirty) {
+            self.cache.stale_checked = None;
             return Err(RenderError::InvalidHandle(stale));
+        }
+        if self.cache.scene_id == scene.id() && kept.list != 0 {
+            self.cache.stale_checked = Some((kept.list, rem, inst_len));
         }
         // Early COVERED bailout before CPU sync & GPU uploads.
         if matches!(target, RenderTarget::Surface)
