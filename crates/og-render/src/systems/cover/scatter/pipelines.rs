@@ -476,3 +476,217 @@ fn lit_pipeline(
         },
     )
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::ShadowFilter;
+    use crate::pipeline_features::Features;
+
+    async fn try_lit(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        desc: &LitDesc,
+        over: Option<wgpu::CompareFunction>,
+        samples: u32,
+        constants: &[(&str, f64)],
+    ) -> Result<(), String> {
+        let v_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let i_scope = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let _p = lit_pipeline(
+            device,
+            layout,
+            desc,
+            (ScatterPass::Lit, over),
+            samples,
+            constants,
+        );
+        let i_err = i_scope.pop().await;
+        let v_err = v_scope.pop().await;
+        match i_err.or(v_err) {
+            Some(err) => Err(err.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn scatter_lit_pipelines_compile() {
+        pollster::block_on(async {
+            let mut renderer = crate::Renderer::new(&crate::RenderDesc::default())
+                .await
+                .expect("GPU renderer");
+            let device = renderer.device.clone();
+            let kept_depth = renderer.info.caps.contains(crate::Caps::RG32_STORAGE);
+            let off = renderer.info.without.features();
+            let (scatter, _) = renderer.world.scatter.make();
+            let layout = scatter.lit_fx_layout.clone();
+            let pcss_module = scatter.lit_module.clone();
+            let pcss_declared = scatter.declared;
+
+            let make_module = |label, kept, pcss| {
+                let src = off.compose_lit(
+                    scatter_lit_source(&crate::hooks::default_hooks(), kept),
+                    pcss,
+                );
+                let declared = Features::declared(&src);
+                let module = crate::gpu::shader_module(
+                    &device,
+                    wgpu::ShaderModuleDescriptor {
+                        label: Some(label),
+                        source: wgpu::ShaderSource::Wgsl(src.into()),
+                    },
+                );
+                (module, declared)
+            };
+            let (no_pcss_module, no_pcss_declared) =
+                make_module("scatter (no pcss)", kept_depth, false);
+            let (no_kept_module, no_kept_declared) = make_module("scatter (no kept)", false, true);
+
+            let mut failures = Vec::new();
+            let mut check = |label: String,
+                             module: &wgpu::ShaderModule,
+                             declared: Features,
+                             samples: u32,
+                             vs: &'static str,
+                             buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
+                             fs: &'static str,
+                             over: Option<wgpu::CompareFunction>,
+                             f: Features| {
+                let constants = f.constants(declared);
+                let desc = LitDesc {
+                    label: "scatter",
+                    module: module.clone(),
+                    declared,
+                    vs,
+                    fs,
+                    buffers,
+                    cull: crate::cull_mode(Side::Front),
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                };
+                if let Err(err) =
+                    pollster::block_on(try_lit(&device, &layout, &desc, over, samples, &constants))
+                {
+                    failures.push(format!("{label}: {err}"));
+                }
+            };
+
+            let filters = [
+                ("Hard", ShadowFilter::Hard),
+                ("Soft", ShadowFilter::Soft),
+                ("Layered", ShadowFilter::Layered),
+            ];
+            let frags = [
+                ("fs", None),
+                ("fs_equal", Some(wgpu::CompareFunction::Equal)),
+            ];
+            for (pcss, module, declared) in [
+                (true, &pcss_module, pcss_declared),
+                (false, &no_pcss_module, no_pcss_declared),
+            ] {
+                for &(fs, over) in &frags {
+                    for &(filt_name, filt) in &filters {
+                        check(
+                            format!("pcss={pcss} s=1 {fs} LOCAL_LIGHTS {filt_name}"),
+                            module,
+                            declared,
+                            1,
+                            "vs",
+                            MESH_BUFFERS,
+                            fs,
+                            over,
+                            Features::LOCAL_LIGHTS.with_filter(filt),
+                        );
+                    }
+                }
+            }
+            check(
+                "pcss=true s=4 fs LOCAL_LIGHTS Hard".into(),
+                &pcss_module,
+                pcss_declared,
+                4,
+                "vs",
+                MESH_BUFFERS,
+                "fs",
+                None,
+                Features::LOCAL_LIGHTS.with_filter(ShadowFilter::Hard),
+            );
+            for (name, mask, filt) in [
+                ("NONE", Features::NONE, ShadowFilter::Hard),
+                (
+                    "LOCAL_LIGHTS|AREA",
+                    Features::LOCAL_LIGHTS | Features::AREA,
+                    ShadowFilter::Hard,
+                ),
+                (
+                    "LOCAL_LIGHTS|DECALS",
+                    Features::LOCAL_LIGHTS | Features::DECALS,
+                    ShadowFilter::Hard,
+                ),
+                (
+                    "LOCAL_LIGHTS|GI",
+                    Features::LOCAL_LIGHTS | Features::GI,
+                    ShadowFilter::Hard,
+                ),
+                (
+                    "LOCAL_LIGHTS|WEATHER",
+                    Features::LOCAL_LIGHTS | Features::WEATHER,
+                    ShadowFilter::Hard,
+                ),
+                ("ALL", Features::ALL, ShadowFilter::Hard),
+                ("ALL", Features::ALL, ShadowFilter::Soft),
+                (
+                    "ALL&!LOCAL_LIGHTS",
+                    Features::ALL & !Features::LOCAL_LIGHTS,
+                    ShadowFilter::Hard,
+                ),
+            ] {
+                check(
+                    format!("pcss=true s=1 fs {name} {filt:?}"),
+                    &pcss_module,
+                    pcss_declared,
+                    1,
+                    "vs",
+                    MESH_BUFFERS,
+                    "fs",
+                    None,
+                    mask.with_filter(filt),
+                );
+            }
+            check(
+                "pcss=true kept=false s=1 fs LOCAL_LIGHTS Hard".into(),
+                &no_kept_module,
+                no_kept_declared,
+                1,
+                "vs",
+                MESH_BUFFERS,
+                "fs",
+                None,
+                Features::LOCAL_LIGHTS.with_filter(ShadowFilter::Hard),
+            );
+            for (vs, buffers) in [
+                ("vs_foliage", FOLIAGE_BUFFERS),
+                ("vs_rooted", ROOTED_BUFFERS),
+            ] {
+                check(
+                    format!("pcss=true s=1 {vs} fs LOCAL_LIGHTS Soft"),
+                    &pcss_module,
+                    pcss_declared,
+                    1,
+                    vs,
+                    buffers,
+                    "fs",
+                    None,
+                    Features::LOCAL_LIGHTS.with_filter(ShadowFilter::Soft),
+                );
+            }
+
+            assert!(
+                failures.is_empty(),
+                "{} scatter pipeline compile failures:\n{}",
+                failures.len(),
+                failures.join("\n")
+            );
+        });
+    }
+}

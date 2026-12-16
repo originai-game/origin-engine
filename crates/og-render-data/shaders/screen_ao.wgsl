@@ -80,5 +80,9 @@ fn contact_visibility(w: f32, sun: bool, frag: vec2f) -> f32 {
   let c = select(i32(round(fract(w) * 4.0)), 0, sun);
   if (select(w < 0.0 || c == 0 || frame.cluster.x <= 0.0, fx.motion.y < 0.5, sun)) { return 1.0; }
   let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0);
-  return m[c];
+  // One-hot dot matches WGSL clamped indexing on [0, 1] finite contact masks
+  // (contact.wgsl `cs_contact_compose`) and avoids an Apple Silicon AGX
+  // compiler crash (MCObjectStreamer::emitInstruction) in scatter's `fs` when
+  // `OG_LOCAL_LIGHTS` is active with lean feature masks.
+  return dot(m, vec4f(f32(c <= 0), f32(c == 1), f32(c == 2), f32(c >= 3)));
 }
