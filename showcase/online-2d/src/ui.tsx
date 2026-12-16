@@ -25,14 +25,14 @@ export const screens = defineScreenStack<string>({
 });
 
 export function startUi(world: World): void {
-  // The farm's skin: dusk purple grounds, lamp-gold accent, cream text.
+  // The farm's skin: warm cedar-wood panels, lamp-gold accent, parchment cream text.
   og.ui.configure(world, {
     theme: {
       radius: { panel: 3, control: 3 },
       colors: {
-        shade: "#120c1c", "layer-1": "#1b1424", "layer-2": "#2a2038",
-        fg: "#fff1d0", "fg-strong": "#fff7e6", "fg-soft": "#f0e2c4", "fg-muted": "#d9cfe6", "fg-subtle": "#a99bbd",
-        accent: "#e8b45a", "accent-hover": "#f3c877", "accent-active": "#d39a3c", "accent-fg": "#1b1206", "accent-ink": "#ffd77a",
+        shade: "#1b110b", "layer-1": "#291a11", "layer-2": "#3b2618",
+        fg: "#fff1d2", "fg-strong": "#fff8e8", "fg-soft": "#f2dfb8", "fg-muted": "#e5cfa8", "fg-subtle": "#bfa27a",
+        accent: "#e8a848", "accent-hover": "#f5be66", "accent-active": "#cf8d2e", "accent-fg": "#1e1106", "accent-ink": "#ffd479",
       },
     },
   });
@@ -99,7 +99,7 @@ export function mountUi(world: World, restart: (world: World) => void): void {
             backdrop={() => (
               <View class="absolute inset-0">
                 <Image src="base/ui/dusk" class="absolute inset-0 w-full h-full object-cover" />
-                <View class="absolute inset-0 bg-gradient-to-r from-shade/60 via-shade/10 to-transparent" />
+                <View class="absolute inset-0 bg-gradient-to-r from-shade/65 via-shade/15 to-transparent" />
               </View>
             )}
           >

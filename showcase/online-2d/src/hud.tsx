@@ -135,9 +135,9 @@ export function FarmHud() {
     <SafeFrame class="pointer-events-none">
       <View class="absolute top-3 start-3 flex-col items-start gap-y-1">
         <View class="flex-row items-stretch bg-shade border-2 border-shade rounded-control">
-          <View class="flex-col items-center justify-center gap-y-1 px-2 py-1.5 bg-accent">
-            <Text class="text-sm text-trim font-bold text-accent-fg">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
-            <Text class="text-xs text-trim font-mono text-accent-fg">{Math.floor(time() / 60)}:{String(time() % 60).padStart(2, "0")}</Text>
+          <View class="flex-col items-center justify-center gap-y-1 px-2.5 py-1.5 min-w-[4.5rem] shrink-0 bg-accent">
+            <Text class="text-sm text-trim font-bold text-accent-fg whitespace-nowrap">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
+            <Text class="text-xs text-trim font-mono text-accent-fg whitespace-nowrap">{Math.floor(time() / 60)}:{String(time() % 60).padStart(2, "0")}</Text>
           </View>
           <View class="flex-col">
             <For each={both() ?? []} key={(p) => p.seat}>
@@ -150,7 +150,7 @@ export function FarmHud() {
                   <Currency amount={p().coins} label={t("goods.coin")} />
                   <View role="status" label={t("farm.seeds", { seeds: p().seeds })} class="flex-row items-center gap-x-1">
                     <Show when={p().next} fallback={<Text class="text-xs text-fg">{t("shop.seeds")}</Text>}>
-                      <Image src={cropImages[p().next]} class="size-8 object-contain" />
+                      <Image src={cropImages[p().next]} class="size-8 object-contain pixelated" />
                     </Show>
                     <Text class="font-mono text-lg text-trim text-fg-strong">{p().seeds}</Text>
                   </View>
@@ -199,10 +199,12 @@ export function FarmHud() {
         aside={() => (
           <View class={`flex-col gap-y-3 ${narrow() ? "" : "ps-4 border-s-2 border-accent/30"}`}>
             <Show when={current()}>
-              <ItemDetail item={current()!} compact={narrow()} description={current()!.description} />
+              <View class="pixelated">
+                <ItemDetail item={current()!} compact={narrow()} description={current()!.description} />
+              </View>
             </Show>
             <Text class="text-xs font-semibold tracking-[0.15em] uppercase text-trim text-fg-soft">{t("shop.stock")}</Text>
-            <InventoryGrid id="bag" label={t("shop.stock")} items={stock()} selected={current()?.id} onSelect={(id) => selected.set(id)} class={narrow() ? "" : "max-w-44 gap-3"} />
+            <InventoryGrid id="bag" label={t("shop.stock")} items={stock()} selected={current()?.id} onSelect={(id) => selected.set(id)} class={`${narrow() ? "" : "max-w-44 gap-3"} pixelated`} />
             <Show when={!narrow()}>
               <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-trim text-accent-ink">{t("shop.keeper")}</Text>
               <Text class="text-sm leading-relaxed text-fg-muted">{shop()?.line || t("shop.greeting")}</Text>
@@ -215,7 +217,7 @@ export function FarmHud() {
             {(s, i) => (
               <ItemRow id={`buy-${i()}`} name={s().name} label={t("shop.buy", { name: s().name, price: s().price })}
                 image={s().image} line={t("shop.owned", { count: s().count })} verb={t("shop.verb.buy")} price={s().price} unaffordable={coinsNow() < s().price}
-                socketClass="border border-accent/40 bg-accent/10 rounded-control" class={current()?.id === s().id ? "bg-accent/15" : ""}
+                socketClass="border border-accent/40 bg-accent/10 rounded-control pixelated" class={current()?.id === s().id ? "bg-accent/15" : ""}
                 onFocus={() => selected.set(s().id)} onPointerEnter={() => selected.set(s().id)} onPress={() => { selected.set(s().id); order(VERB.buy, s().row, 1); }} />
             )}
           </For>
@@ -224,6 +226,7 @@ export function FarmHud() {
           <MenuGroup label={t("shop.harvest")}>
             {(goods()?.crops ?? []).map((c, i) => (
               <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} image={cropImages[c.art]} count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count}
+                socketClass="border border-accent/40 bg-accent/10 rounded-control pixelated"
                 onFocus={() => selected.set(c.name)} onPointerEnter={() => selected.set(c.name)} onPress={() => order(VERB.sell, c.row, c.count)} />
             ))}
           </MenuGroup>

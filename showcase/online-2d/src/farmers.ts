@@ -32,9 +32,9 @@ export const toolOf = (world: World, seat: number, tool: "hoe" | "can"): Entity 
 
 /** Spawn seat `seat`'s farmer at (x, y), its og.PlayerInput carrying the seat's input, with its hoe and its can. */
 export function spawnFarmer(world: World, seat: number, x: number, y: number): Entity {
-  const sheet = must(og.load.flipbook(world, "base/farmer/farmer"));
+  const sheet = must(og.load.flipbook(world, seat === 1 ? "base/farmer/farmer_p2" : "base/farmer/farmer"));
   const e = must(world.spawn({ name: `farmer-${seat}`, position: { x, y, z: 0 } }));
-  must(world.insert(e, og.Sprite, { width: sheet.frameWidth * TEX, height: sheet.frameHeight * TEX, sortY: true, shadow: 0.4, layer: LAYER.ground, ...(seat === 1 ? { color: { r: 0.85, g: 0.95, b: 1.15 } } : {}) }));
+  must(world.insert(e, og.Sprite, { width: sheet.frameWidth * TEX, height: sheet.frameHeight * TEX, sortY: true, shadow: 0.4, layer: LAYER.ground }));
   must(world.insert(e, og.Flipbook, { sheet: sheet.sheet, clip: og.anim.clip(sheet, "walk"), playing: false }));
   must(world.insert(e, og.PlayerInput, { player: seat }));
   must(world.insert(e, Farmer, { seat }));
@@ -56,6 +56,7 @@ const CATCH = 7;
 export const Look = defineResource("FarmLook", { on: u32(), x: f32(), y: f32() });
 
 export function startFarmers(world: World): void {
+  must(og.load.flipbook(world, "base/farmer/farmer_p2"));
   spawnFarmer(world, 0, START.x, START.y);
   must(world.insert(must(world.spawn({ name: "ears", position: { x: START.x, y: START.y, z: 0 } })), og.AudioListener, {}));
   // The top-down view: an orthographic camera over the farm, at the first farmer.

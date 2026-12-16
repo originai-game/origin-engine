@@ -31,7 +31,7 @@ const AMBIENT: ReadonlyArray<readonly [number, Rgb]> = [
   [5.2, { r: 0.12, g: 0.12, b: 0.24 }],
   [7, { r: 0.92, g: 0.88, b: 0.8 }],
   [16.5, { r: 0.95, g: 0.9, b: 0.82 }],
-  [18.6, { r: 0.24, g: 0.2, b: 0.36 }],
+  [18.6, { r: 0.3, g: 0.25, b: 0.44 }],
   [20.5, { r: 0.1, g: 0.11, b: 0.22 }],
   [24, { r: 0.1, g: 0.11, b: 0.22 }],
 ];
@@ -53,7 +53,12 @@ const isNight = (hour: number) => hour >= DUSK || hour < DAWN;
 function lamp(world: World, x: number, y: number): void {
   prop(world, "lamp", x, y, { shadow: 0.3, glow: 0.6 });
   const light = must(world.spawn({ name: `lamp${x},${y}`, position: { x, y: y + 1.7, z: 0 } }));
-  must(world.insert(light, og.Light2D, { color: { r: 1, g: 0.7, b: 0.38 }, intensity: 1.4, distance: 4, falloff: 1.8, sourceRadius: 0.25, castShadows: true }));
+  must(world.insert(light, og.Light2D, { color: { r: 1, g: 0.72, b: 0.4 }, intensity: 1.4, distance: 5.2, falloff: 1.6, sourceRadius: 0.25, castShadows: true }));
+}
+
+function porchGlow(world: World, name: string, x: number, y: number, distance: number): void {
+  const light = must(world.spawn({ name, position: { x, y, z: 0 } }));
+  must(world.insert(light, og.Light2D, { color: { r: 1, g: 0.74, b: 0.42 }, intensity: 1.3, distance, falloff: 1.6, sourceRadius: 0.3, castShadows: false }));
 }
 
 export function startDaylight(world: World): void {
@@ -66,7 +71,9 @@ export function startDaylight(world: World): void {
   post.vignetteIntensity = 0.4;
   post.temperature = 0.15;
   post.glow = true;
-  for (const [x, y] of [[21.2, 23.4], [24.8, 17.6], [20.8, 11.4], [12.5, 16.4], [33.5, 16.4]] as const) lamp(world, x, y);
+  for (const [x, y] of [[21.55, 24.6], [24.8, 17.6], [20.8, 11.4], [12.5, 16.4], [33.5, 16.4], [34.8, 10.3]] as const) lamp(world, x, y);
+  porchGlow(world, "farmhouse-glow", 29.8, 27.0, 4.8);
+  porchGlow(world, "barn-glow", 30.0, 6.6, 5.2);
 }
 
 /** Sleep through to the next dawn: the clock moves on, the day turns at once. */

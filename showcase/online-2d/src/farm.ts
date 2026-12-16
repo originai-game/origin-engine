@@ -5,7 +5,7 @@
 // the cook packs into one sheet (base/props/props). The map is world state:
 // og.tilemap.setTile tills, waters and dries its cells (src/crops.ts).
 import { og, math, defineResource, defineSystem, list, u32, type Entity, type World } from "@origingame/engine";
-import { MAP, PROPS, TREES } from "./art.ts";
+import { BUILDINGS, MAP, PROPS, TREES } from "./art.ts";
 import { LAYER, TEX, must, rowOf, rowY } from "./state.ts";
 
 /** The tiles of tiles/farm.ogt the game reads: grass, soil, watered soil and the path. */
@@ -42,6 +42,15 @@ function tree(world: World, kind: keyof typeof TREES, x: number, y: number, name
   must(world.insert(e, og.Sprite, { texture, width: t.w * TEX, height: t.h * TEX, anchor: t.anchor, sortY: true, shadow: 0.35, sway: 1 }));
   const trunk = must(world.spawn({ position: { x, y: y + 0.2, z: 0 } }));
   must(world.insert(trunk, og.Occluder2D, { width: 0.45, height: 0.35 }));
+}
+
+/** A homestead landmark standing at (x, y) in its own pixel-art texture. */
+function building(world: World, kind: keyof typeof BUILDINGS, x: number, y: number, opts: { shadow?: number; sortY?: boolean; layer?: number } = {}, name?: string): Entity {
+  const b = BUILDINGS[kind];
+  const texture = must(og.load.texture(world, `base/buildings/${kind}`));
+  const e = must(world.spawn({ ...(name ? { name } : {}), position: { x, y, z: 0 } }));
+  must(world.insert(e, og.Sprite, { texture, width: b.w * TEX, height: b.h * TEX, anchor: b.anchor, sortY: opts.sortY ?? true, layer: opts.layer ?? LAYER.ground, ...(opts.shadow !== undefined ? { shadow: opts.shadow } : {}) }));
+  return e;
 }
 
 /** The farm map's entity. */
@@ -102,26 +111,48 @@ export function startFarm(world: World): void {
       if (Math.abs(x - (px + 1.5)) > 0.6) prop(world, "fence_h", x, bottom, { castShadow: true });
     }
     for (let y = bottom + 0.5; y < top; y += 0.5) {
-      prop(world, "fence_post", x0, y, { castShadow: true });
-      prop(world, "fence_post", x1, y, { castShadow: true });
+      const pathGate = py === 5 && Math.abs(y - 22.45) < 0.8;
+      if (!(pathGate && px === 27)) prop(world, "fence_post", x0, y, { castShadow: true });
+      if (!(pathGate && px === 8)) prop(world, "fence_post", x1, y, { castShadow: true });
     }
   }
   prop(world, "scarecrow", 33, rowY(8), { shadow: 0.3 }, "scarecrow");
 
+  // Homestead landmarks: wooden farmhouse above the mailbox, merchant's seed stall, SE red barn and duck pond.
+  building(world, "farmhouse", 29.8, 25.68, { shadow: 0.25 }, "farmhouse");
+  building(world, "stall", 20.45, 21.35, { shadow: 0.25 }, "stall");
+  building(world, "barn", 30.0, 5.2, { shadow: 0.25 }, "barn");
+  building(world, "pond", 39.2, 6.6, { sortY: false, layer: LAYER.soil }, "pond");
+
   // Trees round the farm (tree-0 to tree-11), the sign and the yard's crates.
-  const trees = [["tree", 4, 26], ["pine", 2, 21], ["tree", 19.5, 29], ["tree", 28, 28.5], ["pine", 42, 27], ["tree", 45, 20], ["pine", 44, 13], ["tree", 4, 13], ["pine", 6, 6], ["tree", 30, 9.5], ["pine", 40, 3], ["tree", 19.6, 15.2]] as const;
+  const trees = [["tree", 4, 26], ["pine", 2, 21], ["tree", 19.5, 29], ["tree", 34.8, 26.8], ["pine", 42, 27], ["tree", 45, 20], ["pine", 44, 13], ["tree", 4, 13], ["pine", 6, 6], ["tree", 25.4, 6.0], ["pine", 40, 3], ["tree", 19.6, 15.2]] as const;
   trees.forEach(([k, x, y], i) => tree(world, k, x, y, `tree-${i}`));
   prop(world, "sign", 21.2, 14.2, { shadow: 0.25 });
-  for (const [k, x, y] of [["crate", 26.2, 15.6], ["barrel", 27.3, 15.8], ["hay", 29.6, 15.9], ["crate", 26.5, 14.9]] as const) prop(world, k, x, y, { shadow: 0.3, castShadow: true });
+  for (const [k, x, y] of [
+    ["crate", 26.2, 15.6], ["barrel", 27.3, 15.8], ["hay", 29.6, 15.9], ["crate", 26.5, 14.9],
+    ["hay", 26.4, 4.9], ["hay", 33.7, 5.3], ["barrel", 34.2, 6.0],
+    ["rock", 36.3, 5.5], ["rock", 42.0, 7.6], ["bush_a", 41.8, 5.4], ["flowers_b", 36.7, 8.2],
+  ] as const) prop(world, k, x, y, { shadow: 0.3, castShadow: true });
 
   // Wild flowers, bushes and stones on the grass, scattered by a seeded hash.
   const rnd = (s: number) => { const v = math.sin(s * 127.1) * 43758.5453; return v - Math.floor(v); };
   const wild = ["flowers_a", "flowers_b", "flowers_c", "bush_a", "bush_b", "rock", "stump", "flowers_a"] as const;
+  const keepClear: ReadonlyArray<readonly [number, number, number, number]> = [
+    [25.8, 33.8, 25.0, 30.0], // farmhouse
+    [18.4, 22.0, 19.8, 24.8], // market stall & lamp
+    [25.6, 34.8, 4.2, 10.6],  // barn & hay
+    [35.4, 43.0, 4.0, 9.2],   // duck pond
+    [24.0, 26.8, 19.6, 25.5], // well & mailbox
+    [25.5, 30.5, 14.2, 16.8], // chest & crates
+  ];
   for (let i = 0; i < 70; i++) {
     const x = 1 + rnd(i) * (MAP.w - 2);
     const y = 1 + rnd(i + 100) * (MAP.h - 2);
     const [c, r] = [Math.floor(x), rowOf(y)];
-    const busy = (MAP.pathX as readonly number[]).includes(c) || (MAP.pathY as readonly number[]).includes(r) || MAP.plots.some(([px, py, pw, ph]) => c >= px - 1 && c <= px + pw && r >= py - 1 && r <= py + ph);
+    const busy = (MAP.pathX as readonly number[]).includes(c)
+      || (MAP.pathY as readonly number[]).includes(r)
+      || MAP.plots.some(([px, py, pw, ph]) => c >= px - 1 && c <= px + pw && r >= py - 1 && r <= py + ph)
+      || keepClear.some(([x0, x1, y0, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
     if (!busy) prop(world, wild[i % wild.length]!, x, y, { flipX: i % 3 === 0 });
   }
 

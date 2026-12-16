@@ -20,9 +20,9 @@ export const Shop = defineResource("FarmShop", { bought: u32(), sold: u32(), ref
 const STALL = { x: 20.4, y: 21.2 };
 
 export function startMerchant(world: World): void {
-  const sheet = must(og.load.flipbook(world, "base/farmer/farmer"));
+  const sheet = must(og.load.flipbook(world, "base/farmer/merchant"));
   const merchant = must(world.spawn({ name: "merchant", position: { x: STALL.x, y: STALL.y, z: 0 } }));
-  must(world.insert(merchant, og.Sprite, { width: sheet.frameWidth / 16, height: sheet.frameHeight / 16, sortY: true, shadow: 0.4, color: { r: 0.7, g: 1.05, b: 0.75 } }));
+  must(world.insert(merchant, og.Sprite, { width: sheet.frameWidth / 16, height: sheet.frameHeight / 16, sortY: true, shadow: 0.4 }));
   must(world.insert(merchant, og.Flipbook, { sheet: sheet.sheet, clip: og.anim.clip(sheet, "walk"), speed: 0.8 }));
   must(world.insert(merchant, og.Interactable, {}));
   const grid = must(og.nav.gridFromTilemap(world, { entity: farmMap(world), layers: ["ground"] }));
