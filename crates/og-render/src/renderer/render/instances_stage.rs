@@ -116,12 +116,14 @@ impl Renderer {
             });
             // The cull record's opaque and skinned verdicts are the camera
             // pass's words, read back after the frame (cull_record.rs).
-            if let Some(f) = self
-                .rw
-                .visibility
-                .records
-                .as_mut()
-                .and_then(|r| r.frame.as_mut())
+            // Crowd counters alone produce no per-instance words to wait for.
+            if (sorted != 0 || (skinned_gpu && !skinned.origins.is_empty()))
+                && let Some(f) = self
+                    .rw
+                    .visibility
+                    .records
+                    .as_mut()
+                    .and_then(|r| r.frame.as_mut())
             {
                 let slot = f
                     .gpu

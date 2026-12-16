@@ -645,6 +645,11 @@ impl GpuCulling {
             Some((p as u64 + b as u64 + CROWD_COUNT_WORDS) * 4),
         );
         let run = |pass: &mut wgpu::ComputePass, group: &wgpu::BindGroup, stage_passes: u32| {
+            // Crowds use the counters above even with no mesh batches. A zero-work
+            // dispatch would still validate the empty array as a full BatchGpu.
+            if b == 0 {
+                return;
+            }
             pass.set_bind_group(0, group, &[]);
             self.stages.wait().run(pass, blocks, stage_passes);
         };

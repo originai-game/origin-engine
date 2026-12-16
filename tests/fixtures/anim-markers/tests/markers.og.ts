@@ -14,7 +14,11 @@ test("cross-fade and blend markers say where they came from and which clip domin
       "a marker of the lighter clip fires too",
       "a blend's tie goes to its later clip",
     ],
-    commands: ["2.5:expect:state:markers>10", "2.5:quit"].join(";"),
+    commands: ["0.5:dump_drawn:actors.json", "0.5:screenshot:actors.png", "2.5:expect:state:markers>10", "2.5:quit"].join(";"),
+  });
+  run.frame("actors.png", () => {
+    const { entities } = run.json<{ entities: { id: string; reason: string }[] }>("actors.json");
+    expect(entities.find(e => e.id === "walker")?.reason).toBe("drawn");
   });
   expect(run.hashes.length).toBe(2);
   expect(run.hashes[1]).toBe(run.hashes[0]);

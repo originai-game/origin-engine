@@ -94,6 +94,13 @@ function start(world: World): void {
   s.wave = clip("wave");
   s.fade = spawn("fade", -1, graph("walk", "run"), 0);
   s.blend = spawn("blend", 1, graph("wave", "stride"), 0.5);
+
+  // Only the crowd submits geometry. A regular mesh would mask empty-batch
+  // validation errors in the GPU culler on the first frame.
+  const actor = must(world.instantiate(must(og.load.gltf(world, "base/models/walker")), { name: "walker" }));
+  must(world.insert(actor, og.CrowdAnimation, { skeleton: a.skeleton, clip: clip("walk"), loop: true }));
+  const camera = must(world.resource(og.Camera));
+  camera.position = { x: 0, y: 0.9, z: 3 };
 }
 
 export default og.game({
