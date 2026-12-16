@@ -149,13 +149,7 @@ export class Browser {
           "--lang=en-US", "--accept-lang=en-US",
           `--window-size=${o.width ?? 1280},${o.height ?? 720}`, "--hide-scrollbars",
           ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
-          // OG_WEB_GPU=nvidia: the set for the L4 GPU host, which gives
-          // WebGPU the NVIDIA adapter (no canvas shows; frames are read back).
-          ...(o.webgpu === false
-            ? []
-            : ["--enable-unsafe-webgpu", ...(process.env.OG_WEB_GPU === "nvidia"
-              ? ["--use-angle=vulkan", "--enable-features=WebGPU,Vulkan", "--disable-vulkan-surface"]
-              : webGpuSwitches(true))]),
+          ...(o.webgpu === false ? [] : ["--enable-unsafe-webgpu", ...webGpuSwitches(true)]),
           "--ignore-gpu-blocklist", "--disable-gpu-vsync",
           // Chrome refuses to start as root (a CI host such as Colab) without it.
           ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),

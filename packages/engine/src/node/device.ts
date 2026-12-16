@@ -456,6 +456,10 @@ export function webGpuSwitches(
   platform = process.platform,
   gpu = existsSync("/dev/dri") || existsSync("/dev/nvidia0"),
 ): string[] {
+  // On GPU hosts use page readback, not the headless compositor's canvas.
+  if (platform === "linux" && headless && process.env.OG_WEB_GPU === "nvidia") {
+    return ["--use-angle=vulkan", "--enable-features=WebGPU,Vulkan", "--disable-vulkan-surface"];
+  }
   if (platform === "linux" && (headless || !gpu)) return ["--use-angle=vulkan", "--use-vulkan=swiftshader", "--enable-features=WebGPU,Vulkan"];
   return ["--enable-features=WebGPU"];
 }
