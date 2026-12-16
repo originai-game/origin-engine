@@ -94,6 +94,53 @@ impl DirtyUpload {
         )
     }
 
+    /// Maximum unchanged gap (in bytes) bridged when coalescing adjacent dirty
+    /// slot runs into a single `queue.write_buffer` call.
+    const GAP_MERGE_BYTES: usize = 256;
+
+    /// Computes coalesced `(start_slot, end_slot)` ranges (bridging gaps up to
+    /// [`Self::GAP_MERGE_BYTES`]) for ascending `sorted_slots` within `byte_len`.
+    fn coalesced_slot_runs(
+        sorted_slots: &[u32],
+        stride: usize,
+        byte_len: usize,
+    ) -> Vec<(usize, usize)> {
+        let mut runs = Vec::new();
+        let mut i = 0usize;
+        while i < sorted_slots.len() {
+            let start_slot = sorted_slots[i] as usize;
+            let Some(start) = start_slot.checked_mul(stride) else {
+                break;
+            };
+            if start + stride > byte_len {
+                break;
+            }
+            let mut end_slot = start_slot + 1;
+            i += 1;
+            while i < sorted_slots.len() {
+                let next = sorted_slots[i] as usize;
+                if next < end_slot {
+                    i += 1;
+                    continue;
+                }
+                let gap_bytes = (next - end_slot).saturating_mul(stride);
+                if gap_bytes <= Self::GAP_MERGE_BYTES
+                    && next
+                        .checked_add(1)
+                        .and_then(|e| e.checked_mul(stride))
+                        .is_some_and(|e| e <= byte_len)
+                {
+                    end_slot = next + 1;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            runs.push((start_slot, end_slot));
+        }
+        runs
+    }
+
     /// Writes only the ascending `sorted_slots` (each `stride` bytes) when
     /// `0..bytes.len()` is already known and the dirty set is sparse, falling
     /// back to [`Self::write_all`] otherwise.
@@ -116,30 +163,8 @@ impl DirtyUpload {
             return 0;
         }
         let mut written = 0u64;
-        let mut i = 0usize;
-        while i < sorted_slots.len() {
-            let start_slot = sorted_slots[i] as usize;
-            let Some(start) = start_slot.checked_mul(stride) else {
-                break;
-            };
-            if start + stride > bytes.len() {
-                break;
-            }
-            let mut end_slot = start_slot + 1;
-            i += 1;
-            while i < sorted_slots.len() {
-                let next = sorted_slots[i] as usize;
-                if next < end_slot {
-                    i += 1;
-                    continue;
-                }
-                if next == end_slot && (end_slot + 1) * stride <= bytes.len() {
-                    end_slot += 1;
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
+        for (start_slot, end_slot) in Self::coalesced_slot_runs(sorted_slots, stride, bytes.len()) {
+            let start = start_slot * stride;
             let end = end_slot * stride;
             if self.held[start..end] != bytes[start..end] {
                 self.held[start..end].copy_from_slice(&bytes[start..end]);
@@ -150,8 +175,59 @@ impl DirtyUpload {
         written
     }
 
+    /// Collects the next gap-coalesced patch run from `pairs[i..]` into `scratch`,
+    /// returning `(start_byte, end_byte, next_index)` or `None` when done.
+    fn next_patch_run<T: bytemuck::Pod>(
+        held: &[u8],
+        pairs: &[(u32, T)],
+        mut i: usize,
+        scratch: &mut Vec<T>,
+    ) -> Option<(usize, usize, usize)> {
+        let stride = std::mem::size_of::<T>();
+        if stride == 0 || i >= pairs.len() {
+            return None;
+        }
+        let start_slot = pairs[i].0 as usize;
+        let start = start_slot.checked_mul(stride)?;
+        if start + stride > held.len() {
+            return None;
+        }
+        scratch.clear();
+        scratch.push(pairs[i].1);
+        let mut end_slot = start_slot + 1;
+        i += 1;
+        while i < pairs.len() {
+            let next = pairs[i].0 as usize;
+            if next < end_slot {
+                break;
+            }
+            let gap_slots = next - end_slot;
+            let gap_bytes = gap_slots.saturating_mul(stride);
+            if gap_bytes <= Self::GAP_MERGE_BYTES
+                && next
+                    .checked_add(1)
+                    .and_then(|e| e.checked_mul(stride))
+                    .is_some_and(|e| e <= held.len())
+            {
+                for gap in end_slot..next {
+                    let gstart = gap * stride;
+                    scratch.push(bytemuck::pod_read_unaligned::<T>(
+                        &held[gstart..gstart + stride],
+                    ));
+                }
+                scratch.push(pairs[i].1);
+                end_slot = next + 1;
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        Some((start, end_slot * stride, i))
+    }
+
     /// Patches sparse ascending `(slot, value)` pairs directly into a buffer
-    /// whose prefix is already known, coalescing adjacent slots via `scratch`.
+    /// whose prefix is already known, coalescing adjacent slots (and gaps up to
+    /// [`Self::GAP_MERGE_BYTES`]) via `scratch`.
     pub fn patch_pairs<T: bytemuck::Pod>(
         &mut self,
         queue: &wgpu::Queue,
@@ -165,29 +241,8 @@ impl DirtyUpload {
         }
         let mut written = 0u64;
         let mut i = 0usize;
-        while i < pairs.len() {
-            let start_slot = pairs[i].0 as usize;
-            let Some(start) = start_slot.checked_mul(stride) else {
-                break;
-            };
-            if start + stride > self.held.len() {
-                break;
-            }
-            scratch.clear();
-            scratch.push(pairs[i].1);
-            let mut end_slot = start_slot + 1;
-            i += 1;
-            while i < pairs.len() {
-                let next = pairs[i].0 as usize;
-                if next == end_slot && (end_slot + 1) * stride <= self.held.len() {
-                    scratch.push(pairs[i].1);
-                    end_slot += 1;
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            let end = end_slot * stride;
+        while let Some((start, end, next_i)) = Self::next_patch_run(&self.held, pairs, i, scratch) {
+            i = next_i;
             let bytes: &[u8] = bytemuck::cast_slice(scratch);
             if self.held[start..end] != *bytes {
                 self.held[start..end].copy_from_slice(bytes);
@@ -270,5 +325,29 @@ mod tests {
 
         d.invalidate();
         assert!(!d.is_known(1));
+    }
+
+    #[test]
+    fn write_slots_and_patch_pairs_coalesce_small_gaps_only() {
+        // stride = 64 bytes -> gap of 4 slots (256 B) merges, 5 slots (320 B) splits.
+        let runs = DirtyUpload::coalesced_slot_runs(&[1, 6, 12], 64, 20 * 64);
+        assert_eq!(runs, vec![(1, 7), (12, 13)]);
+
+        // patch_pairs fills bridged gaps with the existing held values and splits past 256 B.
+        let initial: Vec<u32> = (0..100).collect();
+        let held = bytemuck::cast_slice(&initial).to_vec();
+        let pairs = [(1u32, 901u32), (3u32, 903u32), (70u32, 970u32)];
+        let mut scratch = Vec::new();
+
+        let (start0, end0, next0) =
+            DirtyUpload::next_patch_run(&held, &pairs, 0, &mut scratch).expect("first run");
+        assert_eq!((start0, end0, next0), (4, 16, 2));
+        assert_eq!(scratch, vec![901, 2, 903]);
+
+        let (start1, end1, next1) =
+            DirtyUpload::next_patch_run(&held, &pairs, next0, &mut scratch).expect("second run");
+        assert_eq!((start1, end1, next1), (280, 284, 3));
+        assert_eq!(scratch, vec![970]);
+        assert!(DirtyUpload::next_patch_run(&held, &pairs, next1, &mut scratch).is_none());
     }
 }

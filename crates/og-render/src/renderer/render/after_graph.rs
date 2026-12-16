@@ -103,10 +103,8 @@ impl Renderer {
             stats.draw_calls += 1;
             self.queue.submit([encoder.finish()]);
             self.queue.present(surface);
-        } else {
-            self.queue.submit([encoder.finish()]);
+            self.track_submission();
         }
-        self.track_submission();
         Ok(Some(stats))
     }
 }

@@ -41,10 +41,10 @@ impl Hooks for WebHooks {
             .dispatcher
             .apply(&JsValue::NULL, &args)
             .map_err(|e| format!("{e:?}"))?;
-        if !answer.is_instance_of::<js_sys::Uint8Array>() {
+        let Ok(bytes) = answer.dyn_into::<js_sys::Uint8Array>() else {
             return Err("dispatcher must return OGWire bytes".into());
-        }
-        Dispatch::answer(&js_sys::Uint8Array::new(&answer).to_vec())
+        };
+        Dispatch::answer(&bytes.to_vec())
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
@@ -311,7 +311,7 @@ impl Hooks for WebHooks {
 /// the pool Worker it runs on.
 pub(crate) fn clock_ms() -> f64 {
     PERFORMANCE.with(|p| match p {
-        Some((performance, now)) => now
+        Some((performance, now, _)) => now
             .call0(performance)
             .ok()
             .and_then(|v| v.as_f64())
@@ -325,11 +325,7 @@ pub(crate) fn clock_ms() -> f64 {
 /// since each pool Worker's `performance.now()` counts from its own start.
 pub(crate) fn epoch_ms() -> f64 {
     PERFORMANCE.with(|p| match p {
-        Some((performance, now)) => {
-            let origin = js_sys::Reflect::get(performance, &JsValue::from_str("timeOrigin"))
-                .ok()
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0);
+        Some((performance, now, origin)) => {
             origin
                 + now
                     .call0(performance)

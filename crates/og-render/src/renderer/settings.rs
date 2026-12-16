@@ -130,6 +130,7 @@ impl Renderer {
             config.width = width;
             config.height = height;
             surface.configure(&self.device, config);
+            self.surface_suboptimal = false;
         }
     }
 

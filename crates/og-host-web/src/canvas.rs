@@ -41,6 +41,8 @@ struct CanvasBackend {
     /// While the device is lost: when the loss was found and when the
     /// next attempt at a new renderer may start (ms, `Date.now`).
     lost_at: Option<(f64, f64)>,
+    /// Last time a transient `RenderError::Surface` warning was logged (ms).
+    surface_warned_at: Option<f64>,
 }
 
 /// How long a lost device is asked again for, and how often: right after
@@ -104,6 +106,9 @@ impl CanvasBackend {
     /// that fails is made again every [`RETRY_MS`] for [`RECOVERY_MS`]
     /// from the loss; after that every frame is refused.
     fn recover_device(&mut self) -> Result<bool, String> {
+        if self.recovering.is_none() && self.lost_at.is_none() && self.renderer.lost().is_none() {
+            return Ok(false);
+        }
         let now = js_sys::Date::now();
         if let Some(made) = self.recovering.as_ref().and_then(|slot| slot.take()) {
             self.recovering = None;
@@ -120,11 +125,21 @@ impl CanvasBackend {
                     return Ok(true);
                 }
             };
-            super::FORMATS.with(|f| {
-                f.borrow_mut()
-                    .insert(self.engine, renderer.info().texture_formats.clone())
-            });
+            let tier = renderer.info().backend_tier();
+            let formats = renderer.info().texture_formats.clone();
+            let device = renderer.device();
+            let gpu = super::gpu_report(
+                &device.limits(),
+                renderer.info().adapter_features,
+                renderer.info().device_type == og_render::wgpu::DeviceType::Cpu,
+            );
+            super::FORMATS.with(|f| f.borrow_mut().insert(self.engine, formats));
+            super::GPUS.with(|g| g.borrow_mut().insert(self.engine, gpu));
+            self.tier = tier;
             self.renderer = renderer;
+            // Old `Renderer::drop` has now cancelled stale `PipelineTicket`s;
+            // reset the web pipeline scheduler for the replacement device.
+            og_render::reset_pipeline_pool();
             // Creation is not recovery: a device can die at its first
             // presentation. Keep the episode's deadline until it survives.
             self.lost_at = self.lost_at.map(|(since, _)| (since, now + RETRY_MS));
@@ -339,6 +354,21 @@ impl RenderBackend for CanvasBackend {
             // Neither case submitted a frame: recover or wait for visibility.
             Err(og_render::RenderError::DeviceLost(_))
             | Err(og_render::RenderError::SurfaceOccluded) => return Ok(()),
+            // Transient swapchain error (outdated/lost/reconfigured): skip this
+            // frame instead of crashing the Worker, with a throttled warning.
+            Err(og_render::RenderError::Surface(why)) => {
+                let now = js_sys::Date::now();
+                if self
+                    .surface_warned_at
+                    .is_none_or(|prev| now - prev >= 2000.0)
+                {
+                    self.surface_warned_at = Some(now);
+                    super::console_warn(&format!(
+                        "origin-engine: transient WebGPU surface error ({why}); skipping frame"
+                    ));
+                }
+                return Ok(());
+            }
             Err(e) => return Err(e.to_string()),
         }
         if self.warming_surface {
@@ -656,7 +686,11 @@ async fn attach(
     cpu_pass_timing_only: bool,
     render_tier: Option<String>,
 ) -> Result<String, JsValue> {
-    if !wgpu::util::is_browser_webgpu_supported().await {
+    let has_gpu = js_sys::Reflect::get(&js_sys::global(), &"navigator".into())
+        .ok()
+        .and_then(|nav| js_sys::Reflect::get(&nav, &"gpu".into()).ok())
+        .is_some_and(|gpu| !gpu.is_undefined() && !gpu.is_null());
+    if !has_gpu {
         return Err(JsValue::from_str(
             "no WebGPU adapter: this host offers no WebGPU (navigator.gpu), which the engine needs",
         ));
@@ -740,6 +774,7 @@ async fn attach(
             waiting_for_scene: false,
             recovering: None,
             lost_at: None,
+            surface_warned_at: None,
         })),
     )
     .map_err(|e| JsValue::from_str(&e))?;

@@ -129,6 +129,9 @@ impl Renderer {
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(target_arch = "wasm32")]
         if blocked && (!self.awaiting_display || self.planned_display || !self.reach.world) {
+            if self.planned_display && self.reach.world {
+                self.sync(scene)?;
+            }
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }

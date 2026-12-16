@@ -111,8 +111,18 @@ impl<T> PriorityQueue<T> {
         None
     }
 
+    /// Resets per-device release state when a WebGPU device is recovered so
+    /// speculative background compiles wait again until the first frames land.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn reset_device(&mut self) {
+        self.background_released = false;
+        self.held.extend(self.background.drain(..));
+    }
+
     /// Pops the next dispatchable item if in-flight concurrency is below
     /// `max_in_flight`, always draining `Frame` before `Background`.
+    /// When `max_in_flight >= 2`, at least one slot is reserved for `Frame`
+    /// compiles so `Background` work cannot saturate all slots.
     pub(crate) fn pop_next(&mut self) -> Option<(u64, Priority, T)> {
         if self.in_flight_frame + self.in_flight_background >= self.max_in_flight {
             return None;
@@ -121,7 +131,9 @@ impl<T> PriorityQueue<T> {
             self.in_flight_frame += 1;
             return Some((id, Priority::Frame, item));
         }
-        if let Some((id, item)) = self.background.pop_front() {
+        if (self.max_in_flight <= 1 || self.in_flight_background + 1 < self.max_in_flight)
+            && let Some((id, item)) = self.background.pop_front()
+        {
             self.in_flight_background += 1;
             return Some((id, Priority::Background, item));
         }
@@ -182,8 +194,11 @@ mod tests {
         assert_eq!(q.frame_pending(), 1);
         q.finish(Priority::Frame);
         assert_eq!(q.frame_pending(), 0);
-        assert_eq!(q.pop_next(), Some((b2, Priority::Background, "bg-2")));
+        // With h1 (Background) still in flight at max_in_flight == 2, the
+        // remaining slot stays reserved for Frame until h1 completes.
+        assert!(q.pop_next().is_none());
         q.finish(Priority::Background);
+        assert_eq!(q.pop_next(), Some((b2, Priority::Background, "bg-2")));
         q.finish(Priority::Background);
         assert!(q.pop_next().is_none());
     }
@@ -210,5 +225,38 @@ mod tests {
         assert_eq!(q.frame_pending(), 1);
         q.finish(Priority::Frame);
         assert_eq!(q.frame_pending(), 0);
+    }
+
+    #[test]
+    fn background_reserves_one_frame_slot_without_starving_single_slot() {
+        // max_in_flight = 2: Background uses at most 1 slot, keeping 1 for Frame.
+        let mut q = PriorityQueue::new(2);
+        q.release_background();
+        let b1 = q.alloc_id();
+        let b2 = q.alloc_id();
+        q.push(b1, Priority::Background, "b1");
+        q.push(b2, Priority::Background, "b2");
+        assert_eq!(q.pop_next(), Some((b1, Priority::Background, "b1")));
+        assert!(q.pop_next().is_none());
+
+        // A Frame compile immediately takes the reserved second slot.
+        let f1 = q.alloc_id();
+        q.push(f1, Priority::Frame, "f1");
+        assert_eq!(q.pop_next(), Some((f1, Priority::Frame, "f1")));
+        assert!(q.pop_next().is_none());
+
+        q.finish(Priority::Background);
+        q.finish(Priority::Frame);
+        assert_eq!(q.pop_next(), Some((b2, Priority::Background, "b2")));
+        q.finish(Priority::Background);
+
+        // max_in_flight = 1: single-slot devices must not starve Background.
+        let mut q1 = PriorityQueue::new(1);
+        q1.release_background();
+        let solo = q1.alloc_id();
+        q1.push(solo, Priority::Background, "solo");
+        assert_eq!(q1.pop_next(), Some((solo, Priority::Background, "solo")));
+        assert!(q1.pop_next().is_none());
+        q1.finish(Priority::Background);
     }
 }

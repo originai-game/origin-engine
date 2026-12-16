@@ -939,6 +939,7 @@ impl Renderer {
     /// once its copy is issued.
     fn copy_stream_frames(&mut self, scene: &RenderScene) {
         let frames = std::mem::take(&mut *scene.stream_external_cell().borrow_mut());
+        let mut to_fold: Vec<(usize, wgpu::TextureView)> = Vec::new();
         for (index, frame) in frames {
             let Ok(TextureSource::Target(t)) = scene.texture_source(index) else {
                 frame.close();
@@ -986,8 +987,11 @@ impl Renderer {
                 f.close();
             }
             if packed {
-                self.fold_stream(index, &target);
+                to_fold.push((index, target));
             }
+        }
+        if !to_fold.is_empty() {
+            self.fold_streams(&to_fold);
         }
     }
 
@@ -1097,13 +1101,10 @@ impl Renderer {
             })
     }
 
-    /// Draws stream texture `index`'s staging copy, folded (colour above,
-    /// matte below as alpha), into the stream texture `target`.
-    fn fold_stream(&mut self, index: usize, target: &wgpu::TextureView) {
-        let (Some((pipeline, _)), Some((_, group))) = (
-            self.rw.cache.stream_fold.as_ref(),
-            self.rw.cache.stream_staging.get(&index),
-        ) else {
+    /// Draws all queued packed stream textures' staging copies, folded (colour
+    /// above, matte below as alpha), into their targets in a single submission.
+    fn fold_streams(&mut self, streams: &[(usize, wgpu::TextureView)]) {
+        let Some((pipeline, _)) = self.rw.cache.stream_fold.as_ref() else {
             return;
         };
         let mut encoder = self
@@ -1111,7 +1112,11 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("video fold"),
             });
-        {
+        let mut encoded = false;
+        for (index, target) in streams {
+            let Some((_, group)) = self.rw.cache.stream_staging.get(index) else {
+                continue;
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("video fold"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1131,8 +1136,11 @@ impl Renderer {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
+            encoded = true;
         }
-        self.queue.submit(Some(encoder.finish()));
+        if encoded {
+            self.queue.submit(Some(encoder.finish()));
+        }
     }
 }
 

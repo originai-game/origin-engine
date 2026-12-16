@@ -492,6 +492,10 @@ impl Renderer {
                 "RenderTarget::Surface on a renderer created without one".into(),
             )
         })?;
+        if self.surface_suboptimal {
+            self.surface_suboptimal = false;
+            surface.configure(&self.device, config);
+        }
         let asked = self.timing.clock.map(|c| c());
         let current = surface.get_current_texture();
         if let (Some(c), Some(t0)) = (self.timing.clock, asked) {
@@ -500,8 +504,7 @@ impl Renderer {
                 .set(self.timing.surface_wait_ms.get() + c() - t0);
         }
         match current {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+            wgpu::CurrentSurfaceTexture::Success(t) => {
                 let view = t.texture.create_view(&wgpu::TextureViewDescriptor {
                     format: Some(config.format),
                     ..Default::default()
@@ -514,11 +517,35 @@ impl Renderer {
                 });
                 Ok(Some((t, view, twin)))
             }
-            wgpu::CurrentSurfaceTexture::Occluded => {
+            wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                self.surface_suboptimal = true;
+                let view = t.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(config.format),
+                    ..Default::default()
+                });
+                let twin = config.view_formats.first().map(|&format| {
+                    t.texture.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(format),
+                        ..Default::default()
+                    })
+                });
+                Ok(Some((t, view, twin)))
+            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
                     gc.dropped();
                 }
                 Err(RenderError::SurfaceOccluded)
+            }
+            other @ (wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost) => {
+                if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+                    gc.dropped();
+                }
+                if let Some(reason) = self.lost() {
+                    return Err(RenderError::DeviceLost(reason));
+                }
+                surface.configure(&self.device, config);
+                Err(RenderError::Surface(format!("{other:?}")))
             }
             other => {
                 if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
@@ -527,7 +554,6 @@ impl Renderer {
                 if let Some(reason) = self.lost() {
                     return Err(RenderError::DeviceLost(reason));
                 }
-                surface.configure(&self.device, config);
                 Err(RenderError::Surface(format!("{other:?}")))
             }
         }

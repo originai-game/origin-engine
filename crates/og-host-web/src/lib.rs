@@ -121,12 +121,16 @@ thread_local! {
     /// The Worker's `decodeImage(key, bytes)` (createImageBitmap), and what it answered by key.
     static IMAGE_DECODER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     static DECODED_IMAGES: RefCell<IdMap<u64, Result<og_runtime::Decoded, String>>> = const { RefCell::new(IdMap::new()) };
-    /// `performance` and its `now`, where the global has them (Workers do).
-    static PERFORMANCE: Option<(JsValue, js_sys::Function)> = {
+    /// `performance`, its `now` method, and its cached `timeOrigin`, where the global has them.
+    static PERFORMANCE: Option<(JsValue, js_sys::Function, f64)> = {
         let performance = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("performance")).ok();
         performance.and_then(|p| {
             let now = js_sys::Reflect::get(&p, &JsValue::from_str("now")).ok()?;
-            Some((p, now.dyn_into::<js_sys::Function>().ok()?))
+            let origin = js_sys::Reflect::get(&p, &JsValue::from_str("timeOrigin"))
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            Some((p, now.dyn_into::<js_sys::Function>().ok()?, origin))
         })
     };
 }

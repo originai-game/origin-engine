@@ -114,6 +114,8 @@ pub use deferred::{
 use gpu::deferred;
 pub use mesh::foliage;
 pub(crate) use og_gpu::buffer_init;
+#[cfg(target_arch = "wasm32")]
+pub use og_gpu::pipeline_pool::reset_device_state as reset_pipeline_pool;
 use particles::effect;
 use scene::effects;
 use shading::environment;
@@ -506,6 +508,12 @@ pub struct Renderer {
     /// The offscreen target's plain view format ([`encoded_view_format`]).
     offscreen_encoded: Option<wgpu::TextureFormat>,
     surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+    /// Set when `get_current_texture()` returned `Suboptimal` so the next
+    /// acquire reconfigures the swapchain before drawing.
+    surface_suboptimal: bool,
+    /// Whether `set_pass_clock` enabled GPU pass timestamp queries (preserved
+    /// across device recovery in `Successor::make`).
+    gpu_pass_timing: bool,
     /// Copy each presented surface frame into the offscreen target, so
     /// [`Renderer::begin_capture`] reads it ([`Renderer::set_keep_frame`]).
     keep_frame: bool,
@@ -520,6 +528,10 @@ pub struct Renderer {
     /// wait on the device.
     #[cfg(target_arch = "wasm32")]
     submitted: std::collections::VecDeque<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Opt-in flag set on the first [`Renderer::frames_in_flight`] query so
+    /// normal display frames avoid per-frame `on_submitted_work_done` fences.
+    #[cfg(target_arch = "wasm32")]
+    track_submissions: bool,
     samples: u32,
     /// Retained per-scene render world (`renderer/world.rs`).
     rw: renderer::world::RenderWorld,

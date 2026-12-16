@@ -96,20 +96,27 @@ pub fn buffer_init(
         // The size create_buffer_init gives it: the contents rounded up to
         // COPY_BUFFER_ALIGNMENT, the padding zero.
         let align = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+        let padded_len = desc.contents.len().div_ceil(align) * align;
         let whole = desc.contents.len() / align * align;
         let buffer = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
                 label: desc.label,
-                size: desc.contents.len().div_ceil(align) as u64 * wgpu::COPY_BUFFER_ALIGNMENT,
+                size: padded_len as u64,
                 usage: desc.usage | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );
-        if whole > 0 {
-            crate::traffic::write_buffer(queue, &buffer, 0, &desc.contents[..whole]);
-        }
-        if whole < desc.contents.len() {
+        if whole == desc.contents.len() {
+            crate::traffic::write_buffer(queue, &buffer, 0, desc.contents);
+        } else if padded_len <= 4096 {
+            let mut padded = [0u8; 4096];
+            padded[..desc.contents.len()].copy_from_slice(desc.contents);
+            crate::traffic::write_buffer(queue, &buffer, 0, &padded[..padded_len]);
+        } else {
+            if whole > 0 {
+                crate::traffic::write_buffer(queue, &buffer, 0, &desc.contents[..whole]);
+            }
             let mut tail = [0u8; wgpu::COPY_BUFFER_ALIGNMENT as usize];
             tail[..desc.contents.len() - whole].copy_from_slice(&desc.contents[whole..]);
             crate::traffic::write_buffer(queue, &buffer, whole as u64, &tail);

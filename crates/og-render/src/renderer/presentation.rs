@@ -17,6 +17,7 @@
 //! GPU particles, and render targets until their views draw again.
 
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The render scale's bounds ([`Renderer::set_render_scale`]).
@@ -24,19 +25,23 @@ pub const MIN_RENDER_SCALE: f32 = 0.5;
 pub const MAX_RENDER_SCALE: f32 = 2.0;
 
 /// Why the device was lost, once it was: set by the device-lost callback
-/// (any thread), read by the renderer.
+/// (any thread), read by the renderer with a lock-free atomic fast path.
 #[derive(Clone, Default)]
-pub(crate) struct LostFlag(Arc<Mutex<Option<String>>>);
+pub(crate) struct LostFlag(Arc<(AtomicBool, Mutex<Option<String>>)>);
 
 impl LostFlag {
     fn set(&self, reason: String) {
-        if let Ok(mut l) = self.0.lock() {
+        if let Ok(mut l) = self.0.1.lock() {
             l.get_or_insert(reason);
         }
+        self.0.0.store(true, Ordering::Release);
     }
 
     fn get(&self) -> Option<String> {
-        self.0.lock().ok().and_then(|l| l.clone())
+        if !self.0.0.load(Ordering::Acquire) {
+            return None;
+        }
+        self.0.1.lock().ok().and_then(|l| l.clone())
     }
 
     /// Watches `device`: its loss sets the flag. Natively the device's
@@ -116,6 +121,7 @@ pub struct Successor {
     desc: RenderDesc,
     render_scale: f32,
     clock: Option<fn() -> f64>,
+    gpu_pass_timing: bool,
     keep_frame: bool,
     texture_slots: usize,
     mesh_slots: usize,
@@ -152,7 +158,7 @@ impl Successor {
             renderer.render_scale = self.render_scale;
             renderer.restoring_slots = self.texture_slots;
             renderer.restoring_mesh_slots = self.mesh_slots;
-            renderer.set_clock(self.clock);
+            renderer.set_pass_clock(self.clock, self.gpu_pass_timing);
             if self.keep_frame {
                 let _ = renderer.set_keep_frame(true);
             }
@@ -211,6 +217,7 @@ impl Renderer {
     /// frame N-2 (`draw_frame`); a frame the display paces needs none.
     #[cfg(target_arch = "wasm32")]
     pub fn frames_in_flight(&mut self) -> usize {
+        self.track_submissions = true;
         if self.lost().is_some() {
             self.submitted.clear();
         }
@@ -257,6 +264,7 @@ impl Renderer {
             },
             render_scale: self.render_scale,
             clock: self.timing.clock,
+            gpu_pass_timing: self.gpu_pass_timing,
             keep_frame: self.keep_frame,
             texture_slots: self.rw.cache.textures.len().max(self.restoring_slots),
             mesh_slots: self.rw.cache.meshes.len().max(self.restoring_mesh_slots),

@@ -80,6 +80,25 @@ thread_local! {
     };
     static COMPILES: RefCell<Vec<PipelineCompile>> = const { RefCell::new(Vec::new()) };
     static SCHEDULER: RefCell<WebScheduler> = RefCell::new(WebScheduler::default());
+    static PERFORMANCE: Option<(wasm_bindgen::JsValue, js_sys::Function)> = {
+        let perf = js_sys::Reflect::get(&js_sys::global(), &"performance".into()).ok()?;
+        let now = js_sys::Reflect::get(&perf, &"now".into())
+            .ok()?
+            .dyn_into::<js_sys::Function>()
+            .ok()?;
+        Some((perf, now))
+    };
+}
+
+/// Resets per-device web pipeline scheduler state on device recovery.
+pub fn reset_device_state() {
+    COMPILES.with(|c| c.borrow_mut().clear());
+    SCHEDULER.with(|s| {
+        let mut sched = s.borrow_mut();
+        sched.queue.reset_device();
+        sched.in_flight_render.clear();
+        sched.in_flight_compute.clear();
+    });
 }
 
 pub fn set_pipeline_mode(mode: PipelineMode) {
@@ -123,15 +142,10 @@ fn read_concurrency() -> usize {
 }
 
 fn now() -> f64 {
-    js_sys::Reflect::get(&js_sys::global(), &"performance".into())
-        .ok()
-        .and_then(|p| js_sys::Reflect::get(&p, &"now".into()).ok())
-        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
-        .and_then(|f| {
-            let perf = js_sys::Reflect::get(&js_sys::global(), &"performance".into()).ok()?;
-            f.call0(&perf).ok()?.as_f64()
-        })
-        .unwrap_or(0.0)
+    PERFORMANCE.with(|p| match p {
+        Some((perf, now)) => now.call0(perf).ok().and_then(|v| v.as_f64()).unwrap_or(0.0),
+        None => 0.0,
+    })
 }
 
 use wasm_bindgen::JsCast;
@@ -249,10 +263,13 @@ fn schedule_drain() {
     // Defer to the microtask turn so synchronous `.wait()` calls in the same
     // frame turn can cancel queued jobs before `record()` dispatches to JS.
     wasm_bindgen_futures::spawn_local(async {
+        let max_in_flight = read_concurrency();
+        SCHEDULER.with(|s| {
+            s.borrow_mut().queue.set_max_in_flight(max_in_flight);
+        });
         loop {
             let next = SCHEDULER.with(|s| {
                 let mut sched = s.borrow_mut();
-                sched.queue.set_max_in_flight(read_concurrency());
                 match sched.queue.pop_next() {
                     Some((_id, prio, job)) => Some((prio, job)),
                     None => {

@@ -86,7 +86,12 @@ impl RetainedUpload {
     }
 }
 
-/// Visits byte ranges of maximal runs of changed whole stream elements.
+/// Maximum unchanged gap (in bytes) bridged when coalescing adjacent dirty
+/// runs into a single `queue.write_buffer` call to cut WebGPU IPC overhead.
+const GAP_MERGE_BYTES: usize = 256;
+
+/// Visits byte ranges of changed whole stream elements, coalescing adjacent
+/// runs separated by at most [`GAP_MERGE_BYTES`] unchanged bytes.
 /// Element sizes must be nonzero multiples of COPY_BUFFER_ALIGNMENT. A missing
 /// snapshot means a new allocation, not an empty previous live prefix.
 /// Truncated tails need no clearing: draws use live counts; regrown tails
@@ -107,17 +112,26 @@ pub(crate) fn changed_ranges<T: bytemuck::Pod>(
         }
         return;
     };
-    let mut start = None;
+    let mut run: Option<(usize, usize)> = None;
     for offset in (0..bytes.len()).step_by(stride) {
         let end = offset + stride;
         if previous.get(offset..end) != Some(&bytes[offset..end]) {
-            start.get_or_insert(offset);
-        } else if let Some(begin) = start.take() {
-            write(begin..offset);
+            match run {
+                Some((rs, re)) if offset - re <= GAP_MERGE_BYTES => {
+                    run = Some((rs, end));
+                }
+                Some((rs, re)) => {
+                    write(rs..re);
+                    run = Some((offset, end));
+                }
+                None => {
+                    run = Some((offset, end));
+                }
+            }
         }
     }
-    if let Some(begin) = start {
-        write(begin..bytes.len());
+    if let Some((rs, re)) = run {
+        write(rs..re);
     }
 }
 
@@ -137,10 +151,27 @@ mod tests {
         changed_ranges(Some(&snapshot), &initial, |r| ranges.push(r));
         assert!(ranges.is_empty());
 
+        // Edits separated by <= GAP_MERGE_BYTES coalesce into one aligned write.
         let edited = [1u32, 99, 3, 42];
         ranges.clear();
         changed_ranges(Some(&snapshot), &edited, |r| ranges.push(r));
-        assert_eq!(ranges, vec![4..8, 12..16]);
+        assert_eq!(ranges, vec![4..16]);
+
+        // Edits separated by > GAP_MERGE_BYTES remain separate writes.
+        let large_initial = vec![0u32; 80];
+        let large_snap: Vec<u8> = bytemuck::cast_slice(&large_initial).to_vec();
+        let mut large_edited = large_initial;
+        large_edited[1] = 7; // bytes 4..8
+        large_edited[66] = 9; // bytes 264..268 (gap = 256 bytes -> merges)
+        ranges.clear();
+        changed_ranges(Some(&large_snap), &large_edited, |r| ranges.push(r));
+        assert_eq!(ranges, vec![4..268]);
+
+        large_edited[66] = 0;
+        large_edited[67] = 9; // bytes 268..272 (gap = 260 bytes > 256 -> splits)
+        ranges.clear();
+        changed_ranges(Some(&large_snap), &large_edited, |r| ranges.push(r));
+        assert_eq!(ranges, vec![4..8, 268..272]);
 
         // Shrinking to an identical prefix emits no write; regrowing after
         // truncating the snapshot uploads the regrown tail.

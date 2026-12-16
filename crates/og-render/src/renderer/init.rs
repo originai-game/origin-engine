@@ -105,6 +105,7 @@ impl Renderer {
     /// Sets the CPU pass clock and whether to collect GPU pass timestamps.
     pub fn set_pass_clock(&mut self, clock: Option<fn() -> f64>, gpu: bool) {
         self.timing.clock = clock;
+        self.gpu_pass_timing = gpu;
         // The host arms the clock before each attempt. A pending browser
         // readback can skip the renderer altogether, leaving no new timings.
         self.timing.pass_ms.clear();
@@ -805,6 +806,8 @@ impl Renderer {
             offscreen_linear,
             offscreen_encoded,
             surface,
+            surface_suboptimal: false,
+            gpu_pass_timing: true,
             display,
             keep_frame: false,
             capture_spare: Default::default(),
@@ -812,6 +815,8 @@ impl Renderer {
             offscreen_submissions: Default::default(),
             #[cfg(target_arch = "wasm32")]
             submitted: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            track_submissions: false,
             samples,
             rw: world::RenderWorld {
                 cache: SceneCache::default(),
@@ -968,5 +973,7 @@ fn webkit() -> bool {
 /// desktop and Android agents carry beside it.
 #[cfg(target_arch = "wasm32")]
 fn is_webkit(user_agent: &str) -> bool {
-    user_agent.contains("AppleWebKit/") && !user_agent.contains("Chrome/")
+    user_agent.contains("AppleWebKit/")
+        && !user_agent.contains("Chrome/")
+        && !user_agent.contains("Chromium/")
 }

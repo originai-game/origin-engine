@@ -10,7 +10,9 @@
 //! the UI, not the entity, so the entity's visible pixels, box, point and
 //! occlusion count the UI as something in front of it.
 
-use crate::present::extract::{RenderCell, RenderState, extract};
+#[cfg(not(feature = "publish"))]
+use crate::present::extract::RenderState;
+use crate::present::extract::{RenderCell, extract};
 use og_core::IdMap;
 use og_ecs::{Entity, World};
 use og_probe::{Pick, SceneView, Seen};

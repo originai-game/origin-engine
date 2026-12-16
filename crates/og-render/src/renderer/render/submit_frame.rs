@@ -40,6 +40,9 @@ pub(super) struct SubmitFrameInputs<'a> {
 impl Renderer {
     #[cfg(target_arch = "wasm32")]
     pub(super) fn track_submission(&mut self) {
+        if !self.track_submissions {
+            return;
+        }
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = done.clone();
         self.queue.on_submitted_work_done(move || {

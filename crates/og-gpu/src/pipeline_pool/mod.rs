@@ -92,6 +92,12 @@ pub fn global_counts() -> (u32, u32) {
     }
 }
 
+/// Resets per-device pipeline scheduler state after WebGPU device recovery.
+#[cfg(target_arch = "wasm32")]
+pub fn reset_device_state() {
+    web::reset_device_state();
+}
+
 /// Count of queued and in-flight `Frame`-priority pipelines (excludes
 /// `Background` and `Held` work so startup does not wait on speculative jobs).
 pub fn frame_pipelines_pending() -> u32 {
