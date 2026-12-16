@@ -114,6 +114,12 @@ impl Features {
     // One bit per mutually exclusive choice: another filter cannot cover this mask.
     pub(crate) const FILTERS: Features = Features(256 | 512 | 1024);
 
+    /// Depth, motion and surface normals share a module with lighting, but
+    /// their entry points never evaluate lights or sample shadow maps.
+    pub(crate) fn prepass(self) -> Self {
+        self & !(Self::LOCAL_LIGHTS | Self::AREA | Self::FILTERS)
+    }
+
     pub(crate) fn with_filter(self, filter: crate::ShadowFilter) -> Features {
         (self & !Self::FILTERS) | Features(256 << filter as u32)
     }

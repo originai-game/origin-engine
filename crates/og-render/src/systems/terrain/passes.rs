@@ -129,6 +129,7 @@ pub(super) fn terrain_passes(
                    buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
                    mirrored: bool| {
         let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
+        let declared = declared.prepass();
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
             let constants = features.constants(declared);

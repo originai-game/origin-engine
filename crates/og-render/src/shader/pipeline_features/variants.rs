@@ -613,6 +613,28 @@ mod tests {
     }
 
     #[test]
+    fn prepass_reuses_depth_across_lighting_changes_but_not_dissolve() {
+        let _scripted = crate::deferred::FramePolicy::open(true);
+        let variants = Variants::new(Features::ALL.prepass(), |id| StubCell {
+            id,
+            ready: Shared::new(true),
+            asked: Shared::new(false),
+        });
+        let outside = Features::NONE.with_filter(crate::ShadowFilter::Hard);
+        let inside =
+            (Features::AREA | Features::LOCAL_LIGHTS).with_filter(crate::ShadowFilter::Soft);
+        variants.start(outside);
+        variants.start(inside);
+        variants.start(inside | Features::DISSOLVE);
+        assert_eq!(variants.each().count(), 3); // full, solid and dissolving
+        assert_eq!(variants.get(outside), variants.get(inside));
+        assert_ne!(
+            variants.get(inside),
+            variants.get(inside | Features::DISSOLVE)
+        );
+    }
+
+    #[test]
     fn three_bucket_shadow_filter_variants_retain_and_fallback_without_eviction() {
         let builds = Arc::new(AtomicUsize::new(0));
         let builds_c = builds.clone();

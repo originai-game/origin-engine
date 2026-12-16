@@ -253,6 +253,10 @@ impl Renderer {
                 Work::Once(job) => job,
                 Work::Variants(job) => {
                     let start = eager || matches!(slot, Slot::Lean(_) | Slot::LeanPrepass(_));
+                    let declared = match slot {
+                        Slot::LeanPrepass(_) | Slot::Prepass(_) => declared.prepass(),
+                        _ => declared,
+                    };
                     let v = variants(&self.device, declared, start.then_some(features), job);
                     match slot {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),

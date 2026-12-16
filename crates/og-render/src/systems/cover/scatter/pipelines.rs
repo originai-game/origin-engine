@@ -214,7 +214,10 @@ impl ScatterRenderer {
         over: Option<wgpu::CompareFunction>,
     ) -> LitVariants {
         let (device, samples) = (device.clone(), self.samples);
-        let declared = d.declared;
+        let declared = match pass {
+            ScatterPass::Prepass => d.declared.prepass(),
+            _ => d.declared,
+        };
         Variants::new(declared, move |features: Features| {
             let (device, layout, d) = (device.clone(), layout.clone(), d.clone());
             let constants = features.constants(declared);
