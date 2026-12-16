@@ -232,7 +232,7 @@ impl Renderer {
         if self.frame_index == 1
             && let Some(cache) = &mut self.pipeline_disk
         {
-            cache.save();
+            cache.save_async();
         }
         // The full lit variants asked for so far compile from the second
         // frame on (pipeline_features.rs): a renderer dropped after one

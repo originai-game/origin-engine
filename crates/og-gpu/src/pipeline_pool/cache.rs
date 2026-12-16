@@ -86,14 +86,18 @@ mod native {
         u64::from_le_bytes(h.as_bytes()[..8].try_into().expect("8 bytes"))
     }
 
-    /// Wraps `payload` with a 32-byte [`DiskCacheHeader`].
-    pub fn encode_cache_blob(payload: &[u8], abi_hash: u64) -> Vec<u8> {
+    /// Wraps `payload` with a 32-byte [`DiskCacheHeader`] using a precomputed digest.
+    pub fn encode_cache_blob_with_digest(
+        payload: &[u8],
+        abi_hash: u64,
+        digest: [u8; 8],
+    ) -> Vec<u8> {
         let header = DiskCacheHeader {
             magic: CACHE_MAGIC,
             format_version: CACHE_FORMAT_VERSION,
             abi_hash,
             payload_len: payload.len() as u64,
-            payload_blake3: payload_digest(payload),
+            payload_blake3: digest,
         };
         let mut out = Vec::with_capacity(32 + payload.len());
         out.extend_from_slice(bytemuck::bytes_of(&header));
@@ -101,8 +105,16 @@ mod native {
         out
     }
 
-    /// Validates a 32-byte v2 header + Blake3 digest and returns the inner payload.
-    pub fn decode_cache_blob(raw: &[u8], expected_abi: u64) -> Result<&[u8], CacheCorruptError> {
+    /// Wraps `payload` with a 32-byte [`DiskCacheHeader`].
+    pub fn encode_cache_blob(payload: &[u8], abi_hash: u64) -> Vec<u8> {
+        encode_cache_blob_with_digest(payload, abi_hash, payload_digest(payload))
+    }
+
+    /// Validates a 32-byte v2 header + Blake3 digest and returns `(payload, digest)`.
+    pub fn decode_cache_blob(
+        raw: &[u8],
+        expected_abi: u64,
+    ) -> Result<(&[u8], [u8; 8]), CacheCorruptError> {
         if raw.len() < 32 {
             return Err(CacheCorruptError::TooShort(raw.len()));
         }
@@ -126,10 +138,11 @@ mod native {
                 actual: payload.len(),
             });
         }
-        if payload_digest(payload) != header.payload_blake3 {
+        let digest = payload_digest(payload);
+        if digest != header.payload_blake3 {
             return Err(CacheCorruptError::ChecksumMismatch);
         }
-        Ok(payload)
+        Ok((payload, digest))
     }
 
     /// Non-blocking cross-process advisory lockfile using `O_CREAT | O_EXCL`.
@@ -257,17 +270,29 @@ mod native {
     /// cache concurrently. Returns `Ok(true)` if written, `Ok(false)` if
     /// skipped (contended or superseded by larger valid cache).
     pub fn save_blob_atomic(path: &Path, payload: &[u8], abi_hash: u64) -> std::io::Result<bool> {
+        save_blob_atomic_with_digest(path, payload, abi_hash, payload_digest(payload))
+    }
+
+    fn save_blob_atomic_with_digest(
+        path: &Path,
+        payload: &[u8],
+        abi_hash: u64,
+        digest: [u8; 8],
+    ) -> std::io::Result<bool> {
         static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let Some(_lock) = LockFileGuard::try_acquire(path) else {
             return Ok(false);
         };
-        if let Ok(existing_raw) = std::fs::read(path)
-            && let Ok(existing_payload) = decode_cache_blob(&existing_raw, abi_hash)
+        let encoded_len = (32 + payload.len()) as u64;
+        if let Ok(meta) = std::fs::metadata(path)
+            && meta.len() > encoded_len
+            && let Ok(existing_raw) = std::fs::read(path)
+            && let Ok((existing_payload, _)) = decode_cache_blob(&existing_raw, abi_hash)
             && existing_payload.len() > payload.len()
         {
             return Ok(false);
         }
-        let encoded = encode_cache_blob(payload, abi_hash);
+        let encoded = encode_cache_blob_with_digest(payload, abi_hash, digest);
         let n = SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
         let res = path
@@ -281,6 +306,8 @@ mod native {
         res.map(|()| true)
     }
 
+    type SavedStamp = (u64, [u8; 8]);
+
     /// A renderer's Vulkan pipeline cache and its validated v2 backing file.
     pub struct DiskCache {
         device: wgpu::Device,
@@ -288,7 +315,9 @@ mod native {
         path: PathBuf,
         abi_hash: u64,
         /// `(payload_len, blake3_prefix)` of the last saved/loaded payload.
-        last_saved: Option<(u64, [u8; 8])>,
+        last_saved: Option<SavedStamp>,
+        /// In-flight background save (offloaded from frame 1 on the render thread).
+        pending_save: Option<std::thread::JoinHandle<Option<SavedStamp>>>,
     }
 
     impl DiskCache {
@@ -307,7 +336,7 @@ mod native {
             let valid_payload: Option<(&[u8], [u8; 8])> =
                 raw.as_deref()
                     .and_then(|bytes| match decode_cache_blob(bytes, abi_hash) {
-                        Ok(payload) => Some((payload, payload_digest(payload))),
+                        Ok(decoded) => Some(decoded),
                         Err(e) => {
                             log::info!(
                                 "og-gpu: ignoring stale/corrupt pipeline cache {}: {e}",
@@ -333,10 +362,58 @@ mod native {
                 path,
                 abi_hash,
                 last_saved,
+                pending_save: None,
             })
         }
 
+        fn join_pending(&mut self) {
+            if let Some(handle) = self.pending_save.take()
+                && let Ok(Some(stamp)) = handle.join()
+            {
+                self.last_saved = Some(stamp);
+            }
+        }
+
+        /// Offloads reading, hashing, and atomically saving the Vulkan pipeline
+        /// cache to a background thread so frame 1 does not stall on disk I/O.
+        pub fn save_async(&mut self) {
+            if let Some(handle) = self.pending_save.as_ref() {
+                if !handle.is_finished() {
+                    return;
+                }
+                self.join_pending();
+            }
+            let cache = self.cache.clone();
+            let path = self.path.clone();
+            let abi_hash = self.abi_hash;
+            let last_saved = self.last_saved;
+            if let Ok(handle) = std::thread::Builder::new()
+                .name("og-pipeline-cache-save".into())
+                .spawn(move || {
+                    let data = cache.get_data()?;
+                    let digest = payload_digest(&data);
+                    let stamp = (data.len() as u64, digest);
+                    if last_saved == Some(stamp) {
+                        return None;
+                    }
+                    match save_blob_atomic_with_digest(&path, &data, abi_hash, digest) {
+                        Ok(true) => Some(stamp),
+                        Ok(false) => None,
+                        Err(e) => {
+                            log::warn!("og-gpu: pipeline cache {}: {e}", path.display());
+                            None
+                        }
+                    }
+                })
+            {
+                self.pending_save = Some(handle);
+            } else {
+                self.save();
+            }
+        }
+
         pub fn save(&mut self) {
+            self.join_pending();
             let Some(data) = self.cache.get_data() else {
                 return;
             };
@@ -345,7 +422,7 @@ mod native {
             if self.last_saved == Some(stamp) {
                 return;
             }
-            match save_blob_atomic(&self.path, &data, self.abi_hash) {
+            match save_blob_atomic_with_digest(&self.path, &data, self.abi_hash, digest) {
                 Ok(true) => self.last_saved = Some(stamp),
                 Ok(false) => {}
                 Err(e) => log::warn!("og-gpu: pipeline cache {}: {e}", self.path.display()),
@@ -388,8 +465,11 @@ mod native {
             let payload = b"vulkan-pipeline-blob-bytes-123456";
             let encoded = encode_cache_blob(payload, 0xCAFE_BABE_1234_5678);
             assert_eq!(encoded.len(), 32 + payload.len());
-            let decoded = decode_cache_blob(&encoded, 0xCAFE_BABE_1234_5678).unwrap();
+            let (decoded, digest) = decode_cache_blob(&encoded, 0xCAFE_BABE_1234_5678).unwrap();
             assert_eq!(decoded, payload);
+            assert_eq!(digest, payload_digest(payload));
+            let encoded2 = encode_cache_blob_with_digest(payload, 0xCAFE_BABE_1234_5678, digest);
+            assert_eq!(encoded, encoded2);
         }
 
         #[test]
@@ -437,7 +517,12 @@ mod native {
             // Smaller concurrent write must not clobber larger valid cache.
             assert!(!save_blob_atomic(&path, &small, abi).unwrap());
             let disk = std::fs::read(&path).unwrap();
-            assert_eq!(decode_cache_blob(&disk, abi).unwrap(), large.as_slice());
+            assert_eq!(decode_cache_blob(&disk, abi).unwrap().0, large.as_slice());
+            // Equal-sized or larger write replaces the existing cache on disk.
+            let equal = vec![0xEFu8; 256];
+            assert!(save_blob_atomic(&path, &equal, abi).unwrap());
+            let disk2 = std::fs::read(&path).unwrap();
+            assert_eq!(decode_cache_blob(&disk2, abi).unwrap().0, equal.as_slice());
 
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -465,5 +550,6 @@ mod web {
             None
         }
         pub fn save(&mut self) {}
+        pub fn save_async(&mut self) {}
     }
 }
