@@ -480,15 +480,17 @@ struct GiParams {
 /// A storage buffer grown to fit (in bytes, to a power of two).
 struct Grown {
     label: &'static str,
+    usage: wgpu::BufferUsages,
     buffer: Option<wgpu::Buffer>,
     /// Bumped when the buffer is made again.
     generation: u64,
 }
 
 impl Grown {
-    fn new(label: &'static str) -> Grown {
+    fn new(label: &'static str, extra_usage: wgpu::BufferUsages) -> Grown {
         Grown {
             label,
+            usage: wgpu::BufferUsages::STORAGE | extra_usage,
             buffer: None,
             generation: 0,
         }
@@ -504,9 +506,7 @@ impl Grown {
             &wgpu::BufferDescriptor {
                 label: Some(self.label),
                 size: bytes.max(256).next_power_of_two(),
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_DST
-                    | wgpu::BufferUsages::COPY_SRC,
+                usage: self.usage,
                 mapped_at_creation: false,
             },
         ));
@@ -831,10 +831,16 @@ impl GiProbes {
             trace,
             blend,
             params,
-            bvh: Grown::new("gi probes scene"),
-            rays: Grown::new("gi probes rays"),
-            estimator: Grown::new("gi probes estimator"),
-            history: Grown::new("gi probes moments"),
+            bvh: Grown::new("gi probes scene", wgpu::BufferUsages::COPY_DST),
+            rays: Grown::new("gi probes rays", wgpu::BufferUsages::empty()),
+            estimator: Grown::new(
+                "gi probes estimator",
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            ),
+            history: Grown::new(
+                "gi probes moments",
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            ),
             scene: GiScene::default(),
             trace_desc: None,
             sky_light: None,

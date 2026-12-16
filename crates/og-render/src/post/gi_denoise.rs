@@ -30,9 +30,35 @@ const WGSL: &str = wgsl_library!(
     "gi_denoise.wgsl"
 );
 
-/// The module's source, for validation (`shaders.rs`).
-pub(crate) fn source() -> String {
-    WGSL.to_string()
+/// The module's source, for validation (`shaders.rs`) and pipeline creation.
+pub(crate) fn source(rg32_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, compose};
+    let guide_io = if rg32_storage {
+        "@group(0) @binding(9) var out_guide: texture_storage_2d<rg32uint, write>;\n\
+         @group(0) @binding(10) var guide: texture_2d<u32>;\n\
+         fn gi_store_guide(q: vec2<i32>, d: f32, n: vec3<f32>) {\n\
+           textureStore(out_guide, q, vec4<u32>(bitcast<u32>(d), pack2x16snorm(oct_encode(n)), 0u, 0u));\n\
+         }\n\
+         fn gi_load_guide(q: vec2<i32>) -> vec4<f32> {\n\
+           let raw = textureLoad(guide, q, 0);\n\
+           return vec4<f32>(bitcast<f32>(raw.x), oct_decode(unpack2x16snorm(raw.y)));\n\
+         }"
+    } else {
+        "@group(0) @binding(9) var out_guide: texture_storage_2d<rgba32float, write>;\n\
+         @group(0) @binding(10) var guide: texture_2d<f32>;\n\
+         fn gi_store_guide(q: vec2<i32>, d: f32, n: vec3<f32>) {\n\
+           textureStore(out_guide, q, vec4<f32>(d, n));\n\
+         }\n\
+         fn gi_load_guide(q: vec2<i32>) -> vec4<f32> {\n\
+           return textureLoad(guide, q, 0);\n\
+         }"
+    };
+    compose(&ShaderComposeRequest {
+        source: WGSL,
+        hooks: &[("gi_guide_io", guide_io)],
+        ..ShaderComposeRequest::new(WGSL)
+    })
+    .expect("valid gi_denoise WGSL composition")
 }
 
 /// The à-trous iterations: taps 1, 2, 4 and 8 texels apart, a footprint
@@ -40,8 +66,16 @@ pub(crate) fn source() -> String {
 pub(crate) const GI_PASSES: usize = 4;
 /// The accumulation, its moments and the filter's targets.
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// The guide: view depth (32 bits, for the plane test far off) and normal.
-const GUIDE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+
+/// The guide format: `Rg32Uint` (32-bit view depth + oct-packed 2x16 snorm
+/// normal) under `Caps::RG32_STORAGE`, else `Rgba32Float`.
+fn guide_format(rg32_storage: bool) -> wgpu::TextureFormat {
+    if rg32_storage {
+        wgpu::TextureFormat::Rg32Uint
+    } else {
+        wgpu::TextureFormat::Rgba32Float
+    }
+}
 
 /// `struct GiStep` in gi_denoise.wgsl.
 #[repr(C)]
@@ -93,7 +127,7 @@ fn texture(
 }
 
 impl GiTargets {
-    fn new(device: &wgpu::Device, size: (u32, u32)) -> GiTargets {
+    fn new(device: &wgpu::Device, size: (u32, u32), rg32_storage: bool) -> GiTargets {
         let kept = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         let none = wgpu::TextureUsages::empty();
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
@@ -101,7 +135,13 @@ impl GiTargets {
             size,
             history: [0, 1].map(|_| texture(device, "gi history", size, COLOR_FORMAT, kept)),
             meta: [0, 1].map(|_| texture(device, "gi moments", size, COLOR_FORMAT, kept)),
-            guide: view(texture(device, "gi guide", size, GUIDE_FORMAT, none)),
+            guide: view(texture(
+                device,
+                "gi guide",
+                size,
+                guide_format(rg32_storage),
+                none,
+            )),
             work: [0, 1].map(|_| view(texture(device, "gi filter", size, COLOR_FORMAT, none))),
             var: [0, 1].map(|_| view(texture(device, "gi variance", size, COLOR_FORMAT, none))),
         }
@@ -142,6 +182,7 @@ impl GiDenoiseSave {
 
 /// The pass's pipelines, its per-iteration steps and its targets.
 pub(crate) struct GiDenoisePasses {
+    rg32_storage: bool,
     temporal_layout: wgpu::BindGroupLayout,
     atrous_layout: wgpu::BindGroupLayout,
     temporal: Deferred<wgpu::ComputePipeline>,
@@ -155,7 +196,7 @@ pub(crate) struct GiDenoisePasses {
 }
 
 impl GiDenoisePasses {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> GiDenoisePasses {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, rg32_storage: bool) -> GiDenoisePasses {
         let stride = (std::mem::size_of::<GiStep>() as u32)
             .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment);
         let layout = |label, numbered: &[(u32, B)], dynamic: bool| {
@@ -198,7 +239,7 @@ impl GiDenoisePasses {
                 (6, B::Tex(false)),
                 (7, B::Storage(COLOR_FORMAT)),
                 (8, B::Storage(COLOR_FORMAT)),
-                (9, B::Storage(GUIDE_FORMAT)),
+                (9, B::Storage(guide_format(rg32_storage))),
             ],
             false,
         );
@@ -206,7 +247,7 @@ impl GiDenoisePasses {
             "gi atrous",
             &[
                 (0, B::Uniform),
-                (10, B::Tex(false)),
+                (10, if rg32_storage { B::UTex } else { B::Tex(false) }),
                 (11, B::Tex(false)),
                 (12, B::Tex(false)),
                 (13, B::Storage(COLOR_FORMAT)),
@@ -214,7 +255,7 @@ impl GiDenoisePasses {
             ],
             true,
         );
-        let module = crate::deferred::module(device, "gi denoise", WGSL.to_string());
+        let module = crate::deferred::module(device, "gi denoise", source(rg32_storage));
         let pipeline =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str| {
                 let (d, layout, module) = (device.clone(), layout.clone(), module.clone());
@@ -256,6 +297,7 @@ impl GiDenoisePasses {
         }
         crate::traffic::write_buffer(queue, &steps, 0, &bytes);
         GiDenoisePasses {
+            rg32_storage,
             temporal: pipeline("gi temporal", &temporal_layout, "cs_gi_temporal"),
             atrous: pipeline("gi atrous", &atrous_layout, "cs_gi_atrous"),
             temporal_layout,
@@ -274,7 +316,9 @@ impl GiDenoisePasses {
         let mut held = self.targets.borrow_mut();
         match &*held {
             Some(t) if t.size == size => t.clone(),
-            _ => held.insert(GiTargets::new(device, size)).clone(),
+            _ => held
+                .insert(GiTargets::new(device, size, self.rg32_storage))
+                .clone(),
         }
     }
 

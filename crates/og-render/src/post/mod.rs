@@ -873,7 +873,7 @@ pub(crate) fn post_sources() -> Vec<(&'static str, String)> {
         ("contact", contact::source()),
         ("depth mips", depth_mips::source()),
         ("color mips", depth_mips::color_source()),
-        ("gi denoise", gi_denoise::source()),
+        ("gi denoise", gi_denoise::source(false)),
         ("exposure hist", exposure_hist::source()),
         ("bloom spd", bloom_spd::source()),
         ("oit reactive", reactive::oit_source()),

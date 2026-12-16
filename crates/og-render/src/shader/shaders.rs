@@ -145,7 +145,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         crate::post::incident::source(true, true),
     );
     add("pre-exposure", crate::post::pre_exposure::source());
-    add("ssr", crate::ssr::source());
+    add("ssr", crate::ssr::source(false));
     add("ribbon", crate::ribbon_source());
     add("volumetric", crate::volumetric::source(true));
     // RenderDesc::volumetric's raymarch.
@@ -309,6 +309,16 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         "pbr array maps (weather excluded)",
         crate::material::array_lit_source(&crate::lit_source_with(&hooks, false), false, every),
         crate::Caps::NONE,
+    ));
+    out.push(ShaderSource::with_caps(
+        "ssr (rg32)",
+        crate::ssr::source(true),
+        crate::Caps::COMPUTE | crate::Caps::RG32_STORAGE,
+    ));
+    out.push(ShaderSource::with_caps(
+        "gi denoise (rg32)",
+        crate::post::gi_denoise::source(true),
+        crate::Caps::COMPUTE | crate::Caps::RG32_STORAGE,
     ));
 }
 

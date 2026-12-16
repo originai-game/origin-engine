@@ -57,9 +57,26 @@ use crate::gpu::layout::{sampler_entry, uniform_entry};
 
 const SSR_WGSL: &str = wgsl_library!("ggx.wgsl", "ssr.wgsl");
 
-/// The passes' module source (`shaders.rs` validates it).
-pub(crate) fn source() -> String {
-    SSR_WGSL.to_string()
+/// The passes' module source (`shaders.rs` validates both RG32 and Compat variants).
+pub(crate) fn source(rg32_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, compose};
+    let hiz_out = if rg32_storage {
+        "@group(1) @binding(0) var hiz_out0: texture_storage_2d<rg32float, write>;\n\
+         @group(1) @binding(19) var hiz_out1: texture_storage_2d<rg32float, write>;\n\
+         @group(1) @binding(20) var hiz_out2: texture_storage_2d<rg32float, write>;\n\
+         @group(1) @binding(21) var hiz_out3: texture_storage_2d<rg32float, write>;"
+    } else {
+        "@group(1) @binding(0) var hiz_out0: texture_storage_2d<rgba32float, write>;\n\
+         @group(1) @binding(19) var hiz_out1: texture_storage_2d<rgba32float, write>;\n\
+         @group(1) @binding(20) var hiz_out2: texture_storage_2d<rgba32float, write>;\n\
+         @group(1) @binding(21) var hiz_out3: texture_storage_2d<rgba32float, write>;"
+    };
+    compose(&ShaderComposeRequest {
+        source: SSR_WGSL,
+        hooks: &[("ssr_hiz_out", hiz_out)],
+        ..ShaderComposeRequest::new(SSR_WGSL)
+    })
+    .expect("valid ssr WGSL composition")
 }
 
 /// The format of every target the lit shaders and the passes read.
@@ -168,9 +185,16 @@ fn block_offset(frame: u64) -> [f32; 2] {
 /// (level 0): two dispatches of four (`ssr.wgsl` `hiz_down`), the coarsest
 /// a cell of 256 pixels.
 const PYRAMID_LEVELS: u32 = 8;
-/// The pyramid's (min, max) depths, in rg: rgba32float, as compatibility
-/// mode stores no two-channel format (ssr.wgsl `hiz_out0`).
-const PYRAMID_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// The pyramid's (min, max) depths, in rg: `Rg32Float` under
+/// `Caps::RG32_STORAGE` (halving VRAM/bandwidth), else `Rgba32Float` for
+/// compatibility mode.
+fn pyramid_format(rg32_storage: bool) -> wgpu::TextureFormat {
+    if rg32_storage {
+        wgpu::TextureFormat::Rg32Float
+    } else {
+        wgpu::TextureFormat::Rgba32Float
+    }
+}
 
 /// The pyramid's level 1 for a `width` x `height` screen: half the screen
 /// padded to 256 pixels, so that every level halves exactly.
@@ -246,6 +270,7 @@ fn texture(
     (width, height): (u32, u32),
     format: wgpu::TextureFormat,
     mips: u32,
+    extra_usage: wgpu::TextureUsages,
 ) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -260,8 +285,7 @@ fn texture(
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+            | extra_usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
@@ -280,45 +304,63 @@ impl Targets {
             .collect()
     }
 
-    fn new(device: &wgpu::Device, size: (u32, u32), divisor: u32) -> Targets {
+    fn new(device: &wgpu::Device, size: (u32, u32), divisor: u32, rg32_storage: bool) -> Targets {
         let ray_size = (size.0.div_ceil(divisor), size.1.div_ceil(divisor));
+        let scratch = wgpu::TextureUsages::empty();
+        let kept = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         let hiz = texture(
             device,
             "ssr depth pyramid",
             pyramid_size(size.0, size.1),
-            PYRAMID_FORMAT,
+            pyramid_format(rg32_storage),
             PYRAMID_LEVELS,
+            scratch,
         );
         let hiz_levels = crate::mips::level_views(&hiz, "ssr depth pyramid level");
-        let view = |label: &str, size, format| {
-            texture(device, label, size, format, 1).create_view(&Default::default())
+        let view = |label: &str, size, format, extra| {
+            texture(device, label, size, format, 1, extra).create_view(&Default::default())
         };
         // The denoiser runs on the ray grid; at half resolution the
         // upsample writes the full-resolution image the lit shaders read.
-        let history_textures = [0, 1].map(|_| texture(device, "ssr history", ray_size, FORMAT, 1));
-        let lit_texture = texture(device, "ssr", size, FORMAT, 1);
+        let history_textures =
+            [0, 1].map(|_| texture(device, "ssr history", ray_size, FORMAT, 1, kept));
+        let lit_texture = texture(
+            device,
+            "ssr",
+            size,
+            FORMAT,
+            1,
+            wgpu::TextureUsages::COPY_DST,
+        );
         Targets {
             size,
             divisor,
             ray_size,
             hiz_levels,
             hiz: hiz.create_view(&Default::default()),
-            ray_radiance: view("ssr rays", ray_size, FORMAT),
-            ray_hit: view("ssr ray hits", ray_size, FORMAT),
-            resolved: view("ssr resolved", ray_size, FORMAT),
-            filtered: view("ssr filtered", ray_size, FORMAT),
+            ray_radiance: view("ssr rays", ray_size, FORMAT, scratch),
+            ray_hit: view("ssr ray hits", ray_size, FORMAT, scratch),
+            resolved: view("ssr resolved", ray_size, FORMAT, scratch),
+            filtered: view("ssr filtered", ray_size, FORMAT, scratch),
             history: [0, 1].map(|i| history_textures[i].create_view(&Default::default())),
             history_textures,
-            meta: [0, 1].map(|_| view("ssr history meta", ray_size, FORMAT)),
-            spread: [0, 1].map(|_| view("ssr history spread", ray_size, FORMAT)),
-            fast: [0, 1].map(|_| view("ssr history fast", ray_size, FORMAT)),
+            meta: [0, 1].map(|_| view("ssr history meta", ray_size, FORMAT, kept)),
+            spread: [0, 1].map(|_| view("ssr history spread", ray_size, FORMAT, kept)),
+            fast: [0, 1].map(|_| view("ssr history fast", ray_size, FORMAT, kept)),
             lit: lit_texture.create_view(&Default::default()),
             lit_texture,
             upsampled: (divisor > 1).then(|| {
-                let t = texture(device, "ssr upsampled", size, FORMAT, 1);
+                let t = texture(
+                    device,
+                    "ssr upsampled",
+                    size,
+                    FORMAT,
+                    1,
+                    wgpu::TextureUsages::COPY_SRC,
+                );
                 (t.create_view(&Default::default()), t)
             }),
-            guide: view("ssr guide", ray_size, FORMAT),
+            guide: view("ssr guide", ray_size, FORMAT, scratch),
             groups: None,
         }
     }
@@ -432,6 +474,7 @@ impl SsrSave {
 
 /// The reflections' passes, targets and history (`Renderer::ssr`).
 pub(crate) struct SsrRenderer {
+    rg32_storage: bool,
     pipelines: crate::deferred::Deferred<Pipelines>,
     targets: Option<Targets>,
     uniform: wgpu::Buffer,
@@ -457,10 +500,13 @@ impl SsrRenderer {
         self.pipelines.ahead()
     }
 
-    pub fn new(device: &wgpu::Device) -> SsrRenderer {
+    pub fn new(device: &wgpu::Device, rg32_storage: bool) -> SsrRenderer {
         let d = device.clone();
         SsrRenderer {
-            pipelines: crate::deferred::Deferred::anywhere(move || Pipelines::new(&d)),
+            rg32_storage,
+            pipelines: crate::deferred::Deferred::anywhere(move || {
+                Pipelines::new(&d, rg32_storage)
+            }),
             targets: None,
             uniform: crate::traffic::create_buffer(
                 device,
@@ -473,7 +519,15 @@ impl SsrRenderer {
             ),
             common_cache: Default::default(),
             trace_cache: Default::default(),
-            off: texture(device, "ssr off", (1, 1), FORMAT, 1).create_view(&Default::default()),
+            off: texture(
+                device,
+                "ssr off",
+                (1, 1),
+                FORMAT,
+                1,
+                wgpu::TextureUsages::empty(),
+            )
+            .create_view(&Default::default()),
             history: None,
             generation: 0,
         }
@@ -509,7 +563,7 @@ impl SsrRenderer {
         {
             return false;
         }
-        self.targets = Some(Targets::new(device, size, divisor));
+        self.targets = Some(Targets::new(device, size, divisor, self.rg32_storage));
         self.common_cache.get_mut().clear();
         self.trace_cache.get_mut().clear();
         self.history = None;
@@ -763,7 +817,7 @@ impl SsrRenderer {
 }
 
 impl Pipelines {
-    fn new(device: &wgpu::Device) -> Pipelines {
+    fn new(device: &wgpu::Device, rg32_storage: bool) -> Pipelines {
         let compute = wgpu::ShaderStages::COMPUTE;
         let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
             binding,
@@ -799,7 +853,7 @@ impl Pipelines {
             "ssr",
             &[uniform, texture(1, false), texture(2, false), sampler],
         );
-        let pyramid = PYRAMID_FORMAT;
+        let pyramid = pyramid_format(rg32_storage);
         let layouts = [
             layout(
                 "ssr hiz base",
@@ -872,7 +926,7 @@ impl Pipelines {
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("ssr"),
-                source: wgpu::ShaderSource::Wgsl(SSR_WGSL.into()),
+                source: wgpu::ShaderSource::Wgsl(source(rg32_storage).into()),
             },
         );
         let entries = [

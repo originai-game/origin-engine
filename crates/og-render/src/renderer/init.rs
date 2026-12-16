@@ -679,6 +679,7 @@ impl Renderer {
             &queue,
             output_format,
             rgb_hdr_format,
+            caps.contains(Caps::RG32_STORAGE),
             antialias,
             post::AaOptions {
                 taa_sharpen: desc.taa_sharpen.clamp(0.0, 1.0),
@@ -769,7 +770,7 @@ impl Renderer {
         );
 
         let lost = LostFlag::watch(&device);
-        let ssr = ssr::SsrRenderer::new(&device);
+        let ssr = ssr::SsrRenderer::new(&device, caps.contains(Caps::RG32_STORAGE));
         let aerial = aerial::Aerial::new(&device);
         let shadows = Shadows::new(
             (&device, &queue),

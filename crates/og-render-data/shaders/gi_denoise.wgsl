@@ -55,9 +55,9 @@ struct GiStep {
 @group(0) @binding(6) var prev_meta: texture_2d<f32>;
 @group(0) @binding(7) var out_history: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var out_meta: texture_storage_2d<rgba16float, write>;
-// The filter's guide: view depth, view-space normal.
-@group(0) @binding(9) var out_guide: texture_storage_2d<rgba32float, write>;
-@group(0) @binding(10) var guide: texture_2d<f32>;
+// The filter's guide: view depth (f32) and view-space normal (oct-packed
+// in rg32uint under Caps::RG32_STORAGE, or rgba32float on Compat).
+//#hook gi_guide_io
 @group(0) @binding(11) var in_color: texture_2d<f32>;
 // The first iteration: the moments (prev_meta's layout); later ones: the
 // variance of the luminance (x) and of the occlusion (y).
@@ -116,12 +116,12 @@ fn cs_gi_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
   if (is_sky_depth(d)) {
     textureStore(out_history, q, vec4<f32>(1.0, 0.0, 0.0, 0.0));
     textureStore(out_meta, q, vec4<f32>(0.0, 1.0, 0.0, SKY_VIEW_DEPTH));
-    textureStore(out_guide, q, vec4<f32>(SKY_VIEW_DEPTH, 0.0, 0.0, 1.0));
+    gi_store_guide(q, SKY_VIEW_DEPTH, vec3<f32>(0.0, 0.0, 1.0));
     return;
   }
   let ortho = fxp.cam.y > 0.5;
   let n = shape_normal(tex_depth, fxp.inv_proj, px);
-  textureStore(out_guide, q, vec4<f32>(d, n));
+  gi_store_guide(q, d, n);
   let uv = gi_uv(px);
   // Where the surface was last frame and how far from the camera: the
   // velocity for its place, the camera's move for its depth.
@@ -189,7 +189,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = vec2<i32>(textureDimensions(in_color));
   if (any(vec2<i32>(id.xy) >= size)) { return; }
   let q = vec2<i32>(id.xy);
-  let g0 = textureLoad(guide, q, 0);
+  let g0 = gi_load_guide(q);
   let c0 = textureLoad(in_color, q, 0);
   if (is_sky_depth(g0.x) || fxp.cam.w > 0.5) {
     textureStore(out_color, q, c0);
@@ -210,7 +210,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
         let t = clamp(q + vec2<i32>(i, j), vec2<i32>(0), size - 1);
-        let gt = textureLoad(guide, t, 0);
+        let gt = gi_load_guide(t);
         if (is_sky_depth(gt.x) || dot(gt.yzw, g0.yzw) < 0.8) { continue; }
         let c = textureLoad(in_color, t, 0);
         let v = vec2<f32>(gi_y(c.gba), c.r);
@@ -258,7 +258,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
       let o = vec2<i32>(i, j) * gstep.step;
       let t = q + o;
       if (any(t < vec2<i32>(0)) || any(t >= size)) { continue; }
-      let gt = textureLoad(guide, t, 0);
+      let gt = gi_load_guide(t);
       if (is_sky_depth(gt.x)) { continue; }
       // On the centre's surface: within the footprint of the taps between
       // them from its plane, and turned its way.
