@@ -15,8 +15,8 @@ export default file.import({
   animation: {
     compress: true,
     events: [
-      { clip: "Walk_Fight_Forward", marker: "step", time: 0.87 },
-      { clip: "Walk_Fight_Forward", marker: "step", time: 1.68 },
+      { clip: "Walk_Fight_Forward_inplace", marker: "step", time: 0.87 },
+      { clip: "Walk_Fight_Forward_inplace", marker: "step", time: 1.68 },
     ],
   },
 });

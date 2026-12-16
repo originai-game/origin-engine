@@ -104,9 +104,11 @@
     },
     {
       "path": "assets/characters/revenant.glb",
-      "sha256": "c77582ac4ceacdcfb9d126ff0575a3876cbd10ce2c3d6c411ab5bbbae82f0bcb",
-      "size": 4743384,
-      "visibility": "public"
+      "sha256": "0a16a4e1aa737bcfb50ac7d75ff410dfc1e92387e4cd3c39424b0d52c669d5ce",
+      "size": 15288636,
+      "visibility": "public",
+      "source": "origingame-mcp/gemini-nano-banana-3+meshy-6-rig-animate",
+      "licence": "generated"
     },
     {
       "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
@@ -307,40 +309,26 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/keep-spire.glb",
+      "sha256": "87f9d045ef4f326e0746154cda40f1abb1e52a754e375fc5e1fc06ba1d359ecd",
+      "size": 14414396,
+      "visibility": "public",
+      "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
+      "licence": "generated"
+    },
+    {
       "path": "assets/props/axe.glb",
       "sha256": "b3b815e6c9df6b07ec6b5eef0dde7b389c658de497e941d576b2750b3cda066e",
       "size": 387940,
       "visibility": "public"
     },
     {
-      "path": "assets/props/barrel/barrel_03.bin",
-      "sha256": "10f3202e9ac9acf8dd896f1562c64db58311ffef89efb402d8433e03ad486427",
-      "size": 44872,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/props/barrel/barrel_03_1k.gltf",
-      "sha256": "80e2faf48b7423bb522b573e459d99c5656a16763285ec8268e957fc7d41f9b8",
-      "size": 2638,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/props/barrel/textures/barrel_03_arm_1k.jpg",
-      "sha256": "dded48a46cdcc0de7f21357dc6bc198127d42435e5dcbfac1837c48cb7718aaa",
-      "size": 82012,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/props/barrel/textures/barrel_03_diff_1k.jpg",
-      "sha256": "9245c4a106be3770fa7013fc23cab6db94405b6dbdb3e1e98d83c230c8c2b70e",
-      "size": 53358,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/props/barrel/textures/barrel_03_nor_gl_1k.jpg",
-      "sha256": "7142f0f704cd8434710c5c65570d1b89778d4e4be23354c3e5081acdcb4a54a4",
-      "size": 45067,
-      "visibility": "public"
+      "path": "assets/props/barrel.glb",
+      "sha256": "700eb2dd745a54026090206e691dccb402280c791dd9e6b4e43421c7211cb16c",
+      "size": 11506832,
+      "visibility": "public",
+      "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
+      "licence": "generated"
     },
     {
       "path": "assets/props/brazier.glb",
@@ -385,12 +373,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/props/gothic-arch.glb",
-      "sha256": "3bf815aa38bb0b9f6135d8b430174112f3417bed2652264b193591a4f8f69b7b",
-      "size": 9992516,
-      "visibility": "public"
-    },
-    {
       "path": "assets/props/lantern/Lantern_01.bin",
       "sha256": "cb0c7eaaea361546201ba1c4324581ac7147c221851657b6e23d2f854beabe49",
       "size": 864852,
@@ -419,6 +401,14 @@
       "sha256": "f0d7f762afc615e27d671e9f4ea6c29b424e55880e3b0fe3e6f5671047dffcf5",
       "size": 53657,
       "visibility": "public"
+    },
+    {
+      "path": "assets/props/rubble.glb",
+      "sha256": "aa2235cfc0d33b685264dbab6b7ec2542193c017cc91a438d4a2aa6699ee51e5",
+      "size": 13780572,
+      "visibility": "public",
+      "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
+      "licence": "generated"
     },
     {
       "path": "assets/props/sword.glb",

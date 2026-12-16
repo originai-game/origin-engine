@@ -9,7 +9,7 @@ const bind = (name: string, clip: string) => ({ name, source: revenant, clip });
 export default file.animgraph({
   bindings: [
     bind("stance", "Combat_Stance"),
-    bind("walk", "Walk_Fight_Forward"),
+    bind("walk", "Walk_Fight_Forward_inplace"),
     bind("cleave", "Attack"),
     bind("overhead", "Heavy_Hammer_Swing"),
     bind("flinch", "Hit_Reaction"),
