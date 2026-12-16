@@ -37,6 +37,13 @@ export default file.look({
     saturation: -0.05,
     vibrance: 0.16,
     vignette: true,
-    vignetteIntensity: 0.18,
+    vignetteIntensity: 0.16,
+  },
+  Fog: {
+    enabled: true,
+    density: 0.0038,
+    color: [0.90, 0.90, 0.94],
+    anisotropy: 0.35,
+    sky: 0.5,
   },
 });

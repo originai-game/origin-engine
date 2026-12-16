@@ -7,8 +7,9 @@ export default file.look({
     toon: true,
     shadowTint: "#3a2548",
     shadowTintAmount: 0.55,
-    outlineWidth: 2.4,
-    outlineDistance: 10,
+    outlineWidth: 1.8,
+    outlineDistance: 9,
+    outlineNearCap: 1.15,
     outlinePlace: "outside",
     outlineColor: "#261610",
   },
@@ -26,7 +27,14 @@ export default file.look({
   PostEffects: {
     ao: false,
     vignette: true,
-    vignetteIntensity: 0.2,
+    vignetteIntensity: 0.18,
     saturation: 0.15,
+  },
+  Fog: {
+    enabled: true,
+    density: 0.0042,
+    color: [0.82, 0.88, 0.96],
+    anisotropy: 0.4,
+    sky: 0.55,
   },
 });
