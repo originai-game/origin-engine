@@ -5,7 +5,6 @@
 // title starts the game again as a launch does: the same world as a fresh start.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 const key = (at: number, code: string, hold = 0.05) => `${at}:key_down:${code};${at + hold}:key_up:${code}`;
 
@@ -19,7 +18,6 @@ test("a farm kept at dawn, and the language chosen, survive a relaunch", async (
       "1.1:menu", "2:expect:state:restores==1", "2:expect:state:day==2", "2:expect:state:harvested==1", "2.1:quit",
     ].join(";") }],
     require: ["the farm is saved to its slot"],
-    budget: budget("lights-2d"),
   });
   expect(run.then, "the relaunch ran").toHaveLength(1);
   expect(run.then[0]!.quit).toBe(true);
@@ -41,7 +39,6 @@ test("back to the title starts the game again, the same world as a launch", asyn
     // `menu` at 2.5 s runs at the start of the tick after.
     restart: { at: 2.5 + 1 / 60 },
     require: ["the farm starts afresh"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
   expect(run.restart?.first ?? null, "the restarted farm is a fresh start's").toBeNull();

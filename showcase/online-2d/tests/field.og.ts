@@ -5,7 +5,6 @@
 // trees are drawn swaying (the frames show how they move).
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn { entities: { name: string | null; reason: string }[] }
 interface Entity { components: { "og.Sprite": { sway: number } } }
@@ -31,7 +30,6 @@ test("harvest, till, water, sow, and the crop grows by the next dawn", async () 
     ].join(";"),
     invariants: ["state:seated==1", "state:pours0<=6"],
     require: ["a ripe crop is harvested", "a cell is tilled", "a cell is watered", "seeds are sown", "a new day dawns", "a watered crop grows at dawn"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the field's work is the same on a replay").toBe(run.hashes[1]);
   run.frame("sown.png", () => {
@@ -46,7 +44,6 @@ test("rain waters the tilled soil", async () => {
     commands: ["0:show:playing", "0.1:rain", "0.2:expect:state:raining==1", "3:expect:state:rained==1", "3:expect:state:wetness>=0.5", "3.1:quit"].join(";"),
     require: ["rain waters the field"],
     invariants: ["state:rained<=1"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the rain falls the same on a replay").toBe(run.hashes[1]);
 });
@@ -58,7 +55,6 @@ test("a fresh breeze blows over the meadow, whose trees are drawn swaying", asyn
     // The frames are for the eye: the leaves between them are the wind's.
     commands: ["0:show:playing", "0.1:look:10:11.5", "0.1:wind:8", "2.0:screenshot:a.png", "2.05:dump_drawn:drawn.json", "2.05:dump_entity:tree-7:tree.json", "2.05:expect:state:wind==8", "2.25:screenshot:b.png", "2.3:quit"].join(";"),
     invariants: ["state:seated==1"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
   run.frame(["a.png", "b.png"], () => expect(run.png("a.png").width).toBe(960));

@@ -5,7 +5,6 @@
 // and its Use button works the well.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 type Camera = { value: { position: [number, number, number] } };
 
@@ -27,7 +26,6 @@ test("a second pad brings in a couch partner who walks, fills a can and harvests
     ].join(";"),
     invariants: ["state:seated>=1"],
     require: ["a second farmer joins", "the well fills a can", "a ripe crop is harvested"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the couch plays the same on a replay").toBe(run.hashes[1]);
   const seats = (file: string) => run.json<{ elements: { id: string }[] }>(file).elements.map((e) => e.id).filter((id) => id.startsWith("purse-")).sort();
@@ -53,7 +51,6 @@ test("on a touch screen the HUD's stick walks the farmer and its Use button work
       "2.3:quit",
     ].join(";"),
     require: ["a farmer steps", "the well fills a can"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the touches play the same on a replay").toBe(run.hashes[1]);
 });

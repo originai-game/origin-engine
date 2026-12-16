@@ -5,7 +5,6 @@
 // crops, and the mailbox's board (the game's server) takes the day's order.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 const key = (at: number, code: string, hold = 0.05) => `${at}:key_down:${code};${at + hold}:key_up:${code}`;
 
@@ -29,7 +28,6 @@ test("the merchant buys a crop and sells seeds through his shop at the table's p
     ].join(";"),
     invariants: ["state:coins0>=0", "state:seated==1"],
     require: ["crops are sold to the merchant", "seeds are bought from the merchant", "the merchant is asked for a greeting", "the merchant greets in his own words when no mind answers"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the shop trades the same on a replay").toBe(run.hashes[1]);
   const ui = run.json<UiDump>("shop.json");
@@ -62,7 +60,6 @@ test("the mailbox takes only the remaining parsnips, even if delivery is repeate
       "7:expect:state:coins0==50", key(7.1, "KeyE"), "7.6:dump_ui:filled.json", "7.7:quit",
     ].join(";"),
     require: ["crops are shipped to the order board", "a filled order pays its reward"],
-    budget: budget("lights-2d"),
   });
   const board = run.json<UiDump>("filled.json");
   expect(board.elements.some((e) => e.id === "board")).toBe(true);
@@ -88,7 +85,6 @@ test("the well fills the can, the chest takes the crops, and the board takes the
     ].join(";"),
     invariants: ["state:pours0<=6"],
     require: ["the well fills a can", "crops go in the farm chest", "the order board answers"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
 });

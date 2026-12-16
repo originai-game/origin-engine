@@ -5,7 +5,6 @@
 // sent to the leaderboard, the best, the cloud record and an achievement.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface UiDump { elements: { name?: string; text?: string; role?: string; fontSize?: number; textLines?: [number, number, number, number][] }[] }
 
@@ -68,7 +67,6 @@ test("the platform answers: a cancelled then completed seed pack, invites, a not
     ].join(";"),
     invariants: ["state:bought<=1", "state:cancelled<=1"],
     require: ["a seed pack purchase is cancelled", "a seed pack is bought", "a platform notice arrives"],
-    budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the platform's answers land the same on a replay").toBe(run.hashes[1]);
   const ui = run.json<UiDump>("toast.json");

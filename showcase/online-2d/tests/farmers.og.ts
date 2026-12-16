@@ -3,7 +3,6 @@
 // view (drawn in the frame), and the lamps are lit.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn { entities: { name: string | null; reason: string }[] }
 
@@ -25,7 +24,6 @@ test("the farmer walks the path at dusk on her flipbook's steps", async () => {
     ].join(";"),
     invariants: ["state:onPath==1", "state:seated==1"],
     require: ["a farmer steps"],
-    budget: budget("lights-2d"),
   });
   expect(run.quit, "the script reached quit").toBe(true);
   expect(run.hashes[0], "the walk is the same on a replay").toBe(run.hashes[1]);

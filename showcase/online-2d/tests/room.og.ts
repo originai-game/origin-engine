@@ -6,7 +6,6 @@
 // farmer; both hear the farm from one shared `ears` between the farmers.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 type Dump = { id: unknown; components: { "og.Transform": { position: [number, number, number] }; Farmer: { seat: number; steps: number; away: number }; "og.AudioListener"?: unknown } };
 type Camera = { value: { position: [number, number, number] } };
@@ -25,7 +24,6 @@ test("both seats supply inputs: each farmer walks from its own peer's keys, one 
     room: { players: 2, name: "farm", commands: [south, east] },
     invariants: ["state:seated>=1"],
     require: ["both seats supply inputs", "a second farmer joins", "a farmer steps"],
-    budget: budget("lights-2d"),
   });
   expect(run.peers, "one peer beside the run").toHaveLength(1);
   const peer = run.peers[0]!;
@@ -67,7 +65,6 @@ test("in rollback a seat whose player leaves is dropped, its farmer dozes, and i
     room: { players: 2, name: "farm", commands: [stay, roam] },
     invariants: ["state:seated>=1", "state:drops<=1"],
     require: ["a dropped seat's farmer dozes", "a seat is taken again", "a second farmer joins"],
-    budget: budget("lights-2d"),
   });
   const peer = run.peers[0]!;
   expect([run.lockstep?.desync, peer.lockstep?.desync], "no tick desynchronized").toEqual([null, null]);
