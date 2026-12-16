@@ -297,8 +297,7 @@ impl Presenter {
         let Some(anim) = anim else {
             return out;
         };
-        let Ok(attached) =
-            world.query(&og_ecs::QueryDesc::new().read::<og_anim::BoneAttachment>())
+        let Ok(attached) = world.query(&og_ecs::QueryDesc::new().read::<og_anim::BoneAttachment>())
         else {
             return out;
         };
