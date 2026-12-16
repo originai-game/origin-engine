@@ -328,14 +328,7 @@ impl GrassRenderer {
                 .fields
                 .get(slot)
                 .map_or((0, 0), |f| (f.pages(), f.slice_cap));
-            let pages = pages
-                .max(old_pages)
-                .next_power_of_two()
-                .clamp(16, POOL_BLADES / PAGE);
-            let slices = slices
-                .max(old_slices)
-                .next_power_of_two()
-                .clamp(64, FILL_SLICES);
+            let (pages, slices) = field_cache_capacity(pages, old_pages, slices, old_slices);
             let f = self.make_cache(device, pages, slices, job.next_power_of_two(), blade_tex);
             if slot < self.fields.len() {
                 self.fields[slot] = f;
@@ -557,6 +550,51 @@ impl GrassRenderer {
             show_group,
             draw_group,
             maps_cache: Default::default(),
+        }
+    }
+}
+
+fn field_cache_capacity(pages: u32, old_pages: u32, slices: u32, old_slices: u32) -> (u32, u32) {
+    let max_pages = POOL_BLADES / PAGE;
+    let pages = pages
+        .max(old_pages)
+        .min(max_pages)
+        .next_power_of_two()
+        .clamp(16, max_pages);
+    let min_slices = (pages * PAGE).div_ceil(SLICE * 4).max(64);
+    let slices = slices
+        .max(old_slices)
+        .min(FILL_SLICES)
+        .next_power_of_two()
+        .clamp(min_slices, FILL_SLICES);
+    (pages, slices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_cache_capacity_covers_pool_indices() {
+        let cases = [
+            (0, 0, 0, 0),
+            (1, 0, 128, 0),
+            (2, 0, 192, 0),
+            (16, 0, 64, 0),
+            (1024, 0, 1, 0),
+            (8, 32, 64, 128),
+            (u32::MAX, 0, u32::MAX, 0),
+        ];
+        for (req_pages, old_pages, req_slices, old_slices) in cases {
+            let (pages, slices) =
+                field_cache_capacity(req_pages, old_pages, req_slices, old_slices);
+            assert!(pages.is_power_of_two());
+            assert!(slices.is_power_of_two());
+            assert!((16..=POOL_BLADES / PAGE).contains(&pages));
+            assert!(slices <= FILL_SLICES);
+            assert!(slices * SLICE * 4 >= pages * PAGE);
+            assert!(pages >= old_pages);
+            assert!(slices >= old_slices);
         }
     }
 }

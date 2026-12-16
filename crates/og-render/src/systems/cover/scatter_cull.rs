@@ -574,7 +574,7 @@ impl ScatterList {
         }
         let card = draw(SCATTER_LEVELS);
         self.card_vertices += u64::from(card[0]) * u64::from(card[1]);
-        self.triangles += u64::from(card[0] - 2) * u64::from(card[1]);
+        self.triangles += u64::from(card[0].saturating_sub(2)) * u64::from(card[1]);
         if first_part {
             self.chunks += 1;
             self.copies += card[4] & 0xffff;
@@ -1712,4 +1712,52 @@ pub(crate) fn lod_distance(view_proj: Mat4, height: u32) -> f32 {
         return 1e30;
     }
     row(1).length() * height.max(1) as f32 * 0.5
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scatter_list_add_handles_short_card_strip() {
+        let zeros = [0u32; 5];
+        let mut list = ScatterList::default();
+        list.add(|_| &zeros, true);
+        assert_eq!(list.card_vertices, 0);
+        assert_eq!(list.triangles, 0);
+        assert_eq!(list.chunks, 1);
+
+        let degenerate = [1u32, 4, 0, 0, 0];
+        let mut list = ScatterList::default();
+        list.add(
+            |i| {
+                if i == SCATTER_LEVELS {
+                    &degenerate
+                } else {
+                    &zeros
+                }
+            },
+            true,
+        );
+        assert_eq!(list.card_vertices, 4);
+        assert_eq!(list.triangles, 0);
+
+        let quad = [4u32, 3, 0, 0, (2 << 16) | 7];
+        let mut list = ScatterList::default();
+        list.add(|i| if i == SCATTER_LEVELS { &quad } else { &zeros }, true);
+        assert_eq!(list.card_vertices, 12);
+        assert_eq!(list.triangles, 6);
+        assert_eq!(list.chunks, 1);
+        assert_eq!(list.copies, 7);
+        assert_eq!(list.kept, 2);
+        assert_eq!(list.cards, 3);
+
+        list.add(|i| if i == SCATTER_LEVELS { &quad } else { &zeros }, false);
+        assert_eq!(list.card_vertices, 24);
+        assert_eq!(list.triangles, 12);
+        assert_eq!(list.chunks, 1);
+        assert_eq!(list.copies, 7);
+        assert_eq!(list.kept, 2);
+        assert_eq!(list.cards, 3);
+    }
 }
