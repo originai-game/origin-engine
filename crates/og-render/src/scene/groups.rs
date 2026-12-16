@@ -304,6 +304,10 @@ pub struct SceneObjects {
     /// listed until a frame's stats say none of them is still being made
     /// ([`crate::FrameStats::compiling_ahead`]), then clears it.
     pub prepare: Vec<(MeshHandle, MaterialHandle)>,
+    /// Keep the lighting branches of preloaded scenes in the shared shader
+    /// for this scene store's lifetime. Only actual lights illuminate a frame.
+    pub prepare_local_lights: bool,
+    pub prepare_area_lights: bool,
     /// Three.js layer masks of the instances, by index in `instances`
     /// (bit `n` set: on layer `n`): an index past the end is on layer 0
     /// alone (mask 1), as every object is in three.js. A camera draws the

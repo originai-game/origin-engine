@@ -87,6 +87,8 @@ impl RenderScene {
             mesh_visual: Vec::new(),
             objects: SceneObjects {
                 prepare: Vec::new(),
+                prepare_local_lights: false,
+                prepare_area_lights: false,
                 instances: Vec::new(),
                 instance_layers: Vec::new(),
                 instance_levels: Vec::new(),

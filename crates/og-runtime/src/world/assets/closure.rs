@@ -316,7 +316,19 @@ pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
             let boot = |owner: usize, id: &str| a.source(id, Some(owner)).ok() == a.default_bundle;
             let (mut models, mut scenes) = (Vec::new(), Vec::new());
             let mut bindings = Vec::new();
+            let mut render = eng.render.borrow_mut();
             walk(&a, scene, |part| {
+                if let Part::Scene(s) = &part {
+                    for component in &s.components {
+                        match component.name.as_str() {
+                            "og.PointLight" | "og.SpotLight" => {
+                                render.scene.objects.prepare_local_lights = true
+                            }
+                            "og.RectLight" => render.scene.objects.prepare_area_lights = true,
+                            _ => {}
+                        }
+                    }
+                }
                 match part {
                     Part::Scene(s) if Some(s.bundle) == a.default_bundle => {
                         for records in s

@@ -118,10 +118,12 @@ impl Renderer {
     pub fn warm(&mut self) -> bool {
         let r = self.reach;
         let world = r.world;
-        (world && self.warm_plain_lit())
+        self.warm_full_lit()
+            || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
+            || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
+            || (world && self.warm_plain_lit())
             || self.warm_loaded_materials()
             || self.warm_loaded_oit()
-            || self.warm_full_lit()
             || (r.sprites
                 && deferred::warm_one(&[
                     &self.sprite.sprite_pipeline,
@@ -161,8 +163,6 @@ impl Renderer {
                     .lights_2d
                     .warm(self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)))
             || (r.water && self.world.water.get().is_some_and(|w| w.warm()))
-            || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
-            || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
             || (r.metaballs && self.world.metaballs.warm())
             || (r.fluids && self.world.fluid3d.get().is_some_and(|f| f.warm()))
             || (r.lines && self.lines.warm())

@@ -100,13 +100,17 @@ impl TerrainRenderer {
     /// Makes one of its pipelines no frame used yet (Renderer::warm).
     pub(crate) fn warm(&self) -> bool {
         let p = &self.passes;
-        crate::deferred::warm_one(&[
-            p.lit[0][0].full(),
-            p.prepass[0][0].full(),
-            &p.shadow[0],
-            &p.corners,
-            &self.far.pipeline,
-        ])
+        p.lit
+            .iter()
+            .flatten()
+            .chain(&p.stamp_lit)
+            .any(|v| v.warm_used(self.features))
+            || p.prepass
+                .iter()
+                .flatten()
+                .chain(&p.stamp_prepass)
+                .any(|v| v.warm_used(self.features))
+            || crate::deferred::warm_one(&[&p.corners, &self.far.pipeline])
     }
 
     pub(crate) fn passes(&self) -> &TerrainPasses {

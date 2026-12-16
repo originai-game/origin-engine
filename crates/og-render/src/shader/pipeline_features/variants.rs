@@ -534,6 +534,16 @@ impl<C: Cell> Variants<C> {
         self.full_for(Features::ALL)
     }
 
+    /// Only warm layouts already requested in this shadow filter bucket.
+    pub(crate) fn warm_used(&self, features: Features) -> bool {
+        let full = self.full_for(features);
+        if full.asked() || !self.leans_in(features).any(|l| l.cell.asked()) {
+            return false;
+        }
+        full.start_at(Priority::Background);
+        true
+    }
+
     pub(crate) fn full_for(&self, features: Features) -> &C {
         &self.full[if self.full.len() == 1 {
             0
@@ -610,6 +620,25 @@ mod tests {
         assert!(std::ptr::eq(choose(), &shared));
         fast.exact(features).unwrap().cell.ready.set(true);
         assert!(std::ptr::eq(choose(), &fast));
+    }
+
+    #[test]
+    fn warm_only_used_layouts_in_the_requested_shadow_filter() {
+        let _scripted = crate::deferred::FramePolicy::open(true);
+        let variants = Variants::new(Features::ALL, |id| StubCell {
+            id,
+            ready: Shared::new(false),
+            asked: Shared::new(false),
+        });
+        let hard = Features::WEATHER.with_filter(crate::ShadowFilter::Hard);
+        let soft = Features::WEATHER.with_filter(crate::ShadowFilter::Soft);
+        assert!(!variants.warm_used(hard));
+        variants.start(hard);
+        assert!(!variants.warm_used(soft));
+        assert!(variants.warm_used(hard));
+        assert!(!variants.warm_used(hard));
+        assert!(variants.full_for(hard).asked());
+        assert!(!variants.full_for(soft).asked());
     }
 
     #[test]

@@ -46,8 +46,7 @@ impl ScatterRenderer {
     /// Makes the full variant of one of its lit or prepass pipelines that
     /// is not made yet (Renderer::warm).
     pub(crate) fn warm(&self) -> bool {
-        use crate::deferred::Warm;
-        self.pipelines.values().any(|v| v.full().warm())
+        self.pipelines.values().any(|v| v.warm_used(self.features))
     }
 
     // Made in the 3D world's engine module through its OnDemand closure

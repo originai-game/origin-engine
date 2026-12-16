@@ -367,7 +367,12 @@ impl Features {
                     .surface_weather
                     .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0),
             )
-            .with(Features::LOCAL_LIGHTS, !scene.lighting.lights.is_empty())
+            .with(
+                Features::LOCAL_LIGHTS,
+                scene.objects.prepare_local_lights
+                    || scene.objects.prepare_area_lights
+                    || !scene.lighting.lights.is_empty(),
+            )
             .with(Features::DECALS, !scene.effects.decals.is_empty())
             .with(
                 Features::GI,
@@ -382,11 +387,12 @@ impl Features {
             )
             .with(
                 Features::AREA,
-                scene
-                    .lighting
-                    .lights
-                    .iter()
-                    .any(|l| matches!(l.kind, crate::LightKind::Rect { .. })),
+                scene.objects.prepare_area_lights
+                    || scene
+                        .lighting
+                        .lights
+                        .iter()
+                        .any(|l| matches!(l.kind, crate::LightKind::Rect { .. })),
             )
     }
 
