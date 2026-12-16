@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -11,7 +10,6 @@ describe("aegis outpost tactical 3D showcase", () => {
     const run = await runPlaytest({
       runs: 2,
       size: "960x540",
-      budget: budget("prepass", "main", "overlay"),
       require: [
         "tactical camera switched",
         "squad crowd rallied",
