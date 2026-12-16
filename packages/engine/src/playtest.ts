@@ -227,7 +227,10 @@ export class FrameUnchecked extends Error {
 
 /** What `runPlaytest` plays: the script and the processes it runs in. */
 export interface PlaytestDesc {
-  /** `t:action[:args];...`, as `og run --commands`. End it with `quit`. */
+  /** `t:action[:args];...`, as `og run --commands`. End it with `quit`.
+   * Native local video: `0:record:start:gameplay.mp4:1920x1080:60;10:record:stop;10:quit`.
+   * One silent H.264 MP4 in run.files (ffmpeg with libx264), even dimensions up to 1920x1080
+   * matching size if set, 30 or 60 fps, at most 60 simulation seconds and under 128 MiB. */
   readonly commands: string;
   /** The replay seed; omitted is GameDesc.seed. */
   readonly seed?: number;

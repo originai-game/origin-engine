@@ -1,0 +1,103 @@
+// Native script-only action. Only the command line chooses a destination;
+// the probe's scheduled callbacks determine the actual capture boundaries.
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { boundHost, registerCommand, type Result } from "../runtime.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { CommandStep } from "../../types/index.d.ts";
+import type { NativeRenderFrame } from "../../types/internal.d.ts";
+
+const maxBytes = 128 * 1024 * 1024;
+const maxSeconds = 60;
+
+function encoder(out: string, size: string, fps: number) {
+  mkdirSync(out, { recursive: true });
+  const temp = mkdtempSync(join(out, ".record-"));
+  const file = join(temp, "clip.mp4");
+  const ffmpeg = spawn(process.env.OG_FFMPEG || "ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-framerate", String(fps), "-i", "pipe:0",
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", String(maxBytes), file,
+  ], { stdio: ["pipe", "ignore", "inherit"] });
+  const input = ffmpeg.stdin!;
+  let failure: Error | undefined;
+  input.on("error", (err) => { failure = err; });
+  const closed = new Promise<number | null>((done) => {
+    ffmpeg.on("error", (err) => { failure = err; done(null); });
+    ffmpeg.once("close", done);
+  });
+  const failed = (reason: unknown) => new Error(`record: ffmpeg failed (${failure?.message ?? reason}); check OG_FFMPEG, libx264 and the 128 MiB limit`);
+  return {
+    async write(bytes: Uint8Array) {
+      // Wait for the pipe to consume each readback, even on a slow CPU encoder.
+      await new Promise<void>((done, reject) => {
+        input.write(bytes, (err) => err ? reject(failed(err)) : done());
+      });
+    },
+    async finish(path: string) {
+      input.end();
+      const code = await closed;
+      if (failure || code !== 0) throw failed(code);
+      if (statSync(file).size >= maxBytes) throw new Error("record: video reached 128 MiB");
+      renameSync(file, path);
+    },
+    dispose() {
+      if (ffmpeg.exitCode === null) ffmpeg.kill();
+      rmSync(temp, { recursive: true, force: true });
+    },
+  };
+}
+
+export function recording(script: string, out: string) {
+  if (!script.includes("record")) return;
+  const parsed = decodeWire<Result<CommandStep[]>>(boundHost()!.abi.og_commands_parse(script));
+  if (!parsed.ok) throw new Error(parsed.reason);
+  const steps = parsed.value.filter((s) => s.action === "record");
+  if (!steps.length) return;
+  const [start, stop] = steps;
+  const [verb, name, size, frequency] = start.args;
+  const match = /^(\d+)x(\d+)$/.exec(size);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  const fps = Number(frequency);
+  if (steps.length !== 2 || verb !== "start" || start.args.length !== 4 || stop.args.length !== 1 || stop.args[0] !== "stop" ||
+      !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4$/.test(name) || !(width >= 2 && width <= 1920 && height >= 2 && height <= 1080) ||
+      width % 2 || height % 2 || ![30, 60].includes(fps)) {
+    throw new Error("record: use 0:record:start:gameplay.mp4:1920x1080:60;10:record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps)");
+  }
+  if (stop.at <= start.at || stop.at - start.at > maxSeconds) throw new Error("record: duration must be positive and at most 60 seconds");
+  const path = resolve(out, name);
+  let active = false;
+  let stopped = false;
+  let ticks = 0;
+  let frames = 0;
+  let video: ReturnType<typeof encoder> | undefined;
+  const registered = registerCommand("record", (_world: unknown, args: string[]) => {
+    if (args[0] === "start") active = true;
+    if (args[0] === "stop") stopped = true;
+  }, { usage: "record:start:file.mp4:WxH:fps | record:stop", doc: "Record a native fixed-step run as H.264 MP4." });
+  if (!registered.ok) throw new Error(registered.reason);
+  return {
+    width, height, path,
+    async frame(count: number, rate: number, read: () => NativeRenderFrame) {
+      if (!active || stopped || !count) return;
+      if (count !== 1) throw new Error("record: expected one fixed step per rendered frame");
+      if (++ticks > maxSeconds * rate) throw new Error("record: duration exceeded 60 seconds");
+      // Sample [start, stop) on the simulation clock, including games whose
+      // tick rate is not a multiple of the video frame rate.
+      if (frames * rate >= ticks * fps) return;
+      const image = read();
+      if (image.width !== width || image.height !== height) throw new Error(`record: expected ${size}, got ${image.width}x${image.height}`);
+      video ??= encoder(out, size, fps);
+      while (frames * rate < ticks * fps) {
+        await video.write(image.rgba);
+        frames++;
+      }
+    },
+    async finish() {
+      if (!video || !stopped) throw new Error("record: expected at least one frame and record:stop before quit");
+      await video.finish(path);
+    },
+    dispose() { video?.dispose(); },
+  };
+}

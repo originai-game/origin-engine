@@ -7,11 +7,16 @@ use std::path::{Path, PathBuf};
 use og_idl::search::{Entry, first_sentence};
 use serde_json::{Value, json};
 
-/// The built-in timed-command vocabulary, owned by the probe interpreter.
+/// The probe interpreter's vocabulary plus the native host's video action.
 pub fn commands() -> Value {
+    let record = (
+        "record",
+        "record:start:file.mp4:WxH:fps | record:stop",
+        "Native local og run and runPlaytest only: 0:record:start:gameplay.mp4:1920x1080:60;10:record:stop;10:quit. One silent H.264 MP4, even dimensions up to 1920x1080, 30 or 60 fps, at most 60 seconds, under 128 MiB. Requires ffmpeg with libx264.",
+    );
     json!({
         "syntax": "t:action[:args];...",
-        "actions": og_probe::command::CORE_ACTIONS.iter().map(|(name, usage, description)| {
+        "actions": og_probe::command::CORE_ACTIONS.iter().chain([&record]).map(|(name, usage, description)| {
             json!({"name": name, "usage": usage, "description": description})
         }).collect::<Vec<_>>()
     })

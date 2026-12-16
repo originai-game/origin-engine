@@ -8,7 +8,15 @@ declare module "node:module" {
 
 declare module "node:child_process" {
   export interface ChildProcess {
+    readonly exitCode: number | null;
+    readonly stdin: {
+      write(data: Uint8Array, done: (error?: Error | null) => void): boolean;
+      end(): void;
+      on(event: "error", listener: (error: Error) => void): void;
+    } | null;
     readonly stderr: { on(event: "data", listener: (data: Uint8Array) => void): void } | null;
+    on(event: "error", listener: (error: Error) => void): void;
+    once(event: "close", listener: (code: number | null) => void): void;
     on(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
     kill(signal?: string): boolean;
   }
@@ -58,6 +66,7 @@ declare module "node:fs" {
   export function appendFileSync(path: string, data: string): void;
   export function writeSync(fd: number, data: Uint8Array, offset?: number, length?: number): number;
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
+  export function mkdtempSync(prefix: string): string;
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   export const constants: { COPYFILE_FICLONE: number; COPYFILE_FICLONE_FORCE: number };
   export function copyFileSync(from: string, to: string, mode?: number): void;

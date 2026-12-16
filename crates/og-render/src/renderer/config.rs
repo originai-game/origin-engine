@@ -341,6 +341,8 @@ pub struct RenderDesc {
     pub width: u32,
     pub height: u32,
     pub backend: Backend,
+    /// An offline recording can use software Vulkan. Never enable this for GPU checks.
+    pub allow_software: bool,
     /// The output (offscreen, surface or caller view) format. `None` picks
     /// [`DEFAULT_OUTPUT_FORMAT`] offscreen and the surface's preference on a surface.
     pub output_format: Option<wgpu::TextureFormat>,
@@ -464,6 +466,7 @@ impl Default for RenderDesc {
             width: 1280,
             height: 720,
             backend: Backend::Auto,
+            allow_software: false,
             output_format: None,
             output: DisplayOutput::Best,
             display_high_dynamic_range: None,

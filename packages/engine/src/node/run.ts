@@ -93,6 +93,7 @@ import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject } from "./project.ts";
 import { openAudio, type AudioSink } from "./audio.ts";
 import { readCommandsFile } from "./commands-file.ts";
+import { recording } from "./record.ts";
 import { decodePng } from "./png.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
@@ -313,6 +314,14 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     beginBundle();
     const game = await importGame(entry);
     hostPhase("game-import", importStart);
+    const clip = recording(commands ?? "", out);
+    if (clip) {
+      if (!render || realtime || captureOnly || port !== undefined || watchFile || room || shared || forks)
+        fail("record requires a local fixed-step run with rendering, without forks");
+      if (argv.includes("--size") && (size.width !== clip.width || size.height !== clip.height)) fail("record dimensions must match --size");
+      size = { width: clip.width, height: clip.height };
+      cleanup.push(clip.dispose);
+    }
     // Loads made while the engine is created (its boot scene's) are traced too.
     const BEFORE_ENGINE = 0xffffffff;
     if (tracePath) {
@@ -341,6 +350,11 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (!created.ok) fail(`${entry}: ${created.reason}`);
     const engine: Engine = created.value;
     cleanup.push(() => engine.destroy());
+    const readFrame = (): NativeRenderFrame => {
+      const frame = decodeWire<Result<NativeRenderFrame>>(extras.og_node_render_frame(engine.id));
+      if (!frame.ok) throw new Error(frame.reason);
+      return frame.value;
+    };
     // The failure capture's external frame.rgba: width and height (u32 LE), then RGBA8 rows.
     const captureRgba = (): Uint8Array => {
       let img: NativeRenderFrame;
@@ -348,11 +362,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         const c = (engine.probe as unknown as { capture(w: number, h: number, fit: number): { png: string } | null }).capture(0, 0, 0);
         if (!c) return new Uint8Array();
         img = decodePng(Uint8Array.from(atob(c.png), (ch) => ch.charCodeAt(0)));
-      } else {
-        const frame = decodeWire<Result<NativeRenderFrame>>(extras.og_node_render_frame(engine.id));
-        if (!frame.ok) throw new Error(frame.reason);
-        img = frame.value;
-      }
+      } else img = readFrame();
       const out = new Uint8Array(8 + img.rgba.length);
       new DataView(out.buffer).setUint32(0, img.width, true);
       new DataView(out.buffer).setUint32(4, img.height, true);
@@ -373,7 +383,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     };
     // Without --realtime every frame is the script's (elapsed is one tick): its time is the machine's load, not a
     // display's, so automatic quality must not read it, or the same script draws at another render scale per run.
-    if (!realtime) extras.og_node_frame_kind(engine.id, "scripted");
+    if (!realtime) extras.og_node_frame_kind(engine.id, clip ? "recorded" : "scripted");
     // --capture-only: the frames step the ticks and draw nothing; screenshots and frame checks are captures.
     if (captureOnly) extras.og_node_capture_only(engine.id, true);
     if (tracePath) {
@@ -498,6 +508,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       if (!attached.ok) fail(attached.reason);
       tier = attached.value;
       adapterError = attached.adapterError;
+      if (clip && tier === "none") fail(adapterError ?? "record requires a renderer");
       if (tier === "vulkan-cpu") {
         process.stderr.write("WARNING software adapter (vulkan-cpu): GPU frames, timings and expectations are unchecked, not passed\n");
       }
@@ -912,6 +923,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           frameFailed = answer.reason ?? "the frame failed";
           break;
         }
+        if (clip) await clip.frame(answer.ticks ?? 0, rate, () => {
+          if (!answer.rendered) throw new Error("record: the engine did not draw this tick");
+          return readFrame();
+        });
         if (answer.rendered && listening !== undefined) control.onRendered?.(listening, tier);
         if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, false);
         if (asJson && framesSeen > 5) {
@@ -969,6 +984,13 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const ms = performance.now() - t0;
     hostPhase("run-loop", performance.timeOrigin + t0);
     drain();
+    if (clip && !frameFailed) {
+      if (outputs.includes(clip.path)) fail(`record: another command already wrote ${clip.path}`);
+      await clip.finish();
+      outputs.push(clip.path);
+      if (tier === "vulkan-cpu") unchecked.push(relative(resolve(out), clip.path));
+      if (!asJson) process.stdout.write(`record: wrote ${clip.path}\n`);
+    }
     if (tracePath) {
       takeTrace(engine.id, true);
       mkdirSync(dirname(tracePath), { recursive: true });

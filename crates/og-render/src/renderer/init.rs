@@ -369,9 +369,11 @@ impl Renderer {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let info = adapter.get_info();
-            // Rendering needs a hardware GPU (any vendor); a CPU rasterizer is
-            // never used.
-            if is_software_adapter(info.device_type, &info.name) {
+            if is_software_adapter(info.device_type, &info.name)
+                && !(desc.allow_software
+                    && surface.is_none()
+                    && info.backend == wgpu::Backend::Vulkan)
+            {
                 return Err(RenderError::NoAdapter(format!(
                     "no hardware GPU: only the software adapter '{}' is available. Run on a machine with a GPU, or set {RENDERER_SWITCH}=none for simulation only",
                     info.name
