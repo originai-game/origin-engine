@@ -69,7 +69,7 @@ struct AtlasFrame {
     name: String,
     rect: [u32; 4],
     duration: Option<f32>,
-    pivot: Option<[f32; 2]>,
+    pivot: [f32; 2],
 }
 
 fn json_u32(v: &serde_json::Value, k: &str) -> Result<u32, String> {
@@ -80,7 +80,10 @@ fn json_u32(v: &serde_json::Value, k: &str) -> Result<u32, String> {
 }
 
 /// Frames and tags of an Aseprite or TexturePacker JSON, in sheet order.
-fn read_atlas(text: &str) -> Result<(Vec<AtlasFrame>, Vec<input::Clip>), String> {
+fn read_atlas(
+    text: &str,
+    default: [f32; 2],
+) -> Result<(Vec<AtlasFrame>, Vec<input::Clip>), String> {
     let json: serde_json::Value =
         serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
     let frame_of = |name: String, v: &serde_json::Value| -> Result<AtlasFrame, String> {
@@ -97,12 +100,36 @@ fn read_atlas(text: &str) -> Result<(Vec<AtlasFrame>, Vec<input::Clip>), String>
             ));
         }
         // TexturePacker pivots run from the top left; sheets from the bottom left.
-        let pivot = v["pivot"].as_object().and_then(|p| {
-            Some([
-                p.get("x")?.as_f64()? as f32,
-                1.0 - p.get("y")?.as_f64()? as f32,
-            ])
-        });
+        let mut pivot = default;
+        if let Some(p) = v.get("pivot") {
+            pivot = [
+                p["x"].as_f64().ok_or("invalid pivot.x")? as f32,
+                1.0 - p["y"].as_f64().ok_or("invalid pivot.y")? as f32,
+            ];
+        }
+        if v["trimmed"] == true {
+            let crop = &v["spriteSourceSize"];
+            let size = &v["sourceSize"];
+            let (x, y) = (json_u32(crop, "x")?, json_u32(crop, "y")?);
+            let (w, h) = (json_u32(size, "w")?, json_u32(size, "h")?);
+            let [_, _, cw, ch] = rect;
+            if cw == 0
+                || ch == 0
+                || cw != json_u32(crop, "w")?
+                || ch != json_u32(crop, "h")?
+                || x.checked_add(cw).is_none_or(|r| r > w)
+                || y.checked_add(ch).is_none_or(|b| b > h)
+            {
+                return Err(format!(
+                    "frame `{name}`: trim rectangle does not match sourceSize and frame"
+                ));
+            }
+            // Preserve the source-canvas anchor, including pivots outside the crop.
+            pivot = [
+                (pivot[0] * w as f32 - x as f32) / cw as f32,
+                (pivot[1] * h as f32 - (h - y - ch) as f32) / ch as f32,
+            ];
+        }
         Ok(AtlasFrame {
             name,
             rect,
@@ -290,12 +317,12 @@ pub(crate) fn declaration(
         });
     }
     if let Some(text) = input.atlas {
-        let (frames, tags) = read_atlas(&text)?;
+        let (frames, tags) = read_atlas(&text, pivot)?;
         for f in frames {
             sheet.frames.push(SheetFrame {
                 name: f.name,
                 rect: f.rect,
-                pivot: f.pivot.unwrap_or(pivot),
+                pivot: f.pivot,
             });
         }
         let tags: Vec<_> = tags

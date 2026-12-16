@@ -47,7 +47,8 @@ fn typed_flipbooks_cook_native_sheets_and_arrays() {
         "import {file,ref,input} from '@origingame/engine/author';export default file.flipbook({texture:ref('base/sheet'),conform:{kind:'off'},atlas:input.text('sources/atlas.json')});",
     );
     let atlas = r#"{"frames":{"run2":{"frame":{"x":4,"y":1,"w":3,"h":2},"duration":125,"pivot":{"x":0.25,"y":0.75}},"run1":{"frame":{"x":0,"y":0,"w":3,"h":2},"duration":250}},"meta":{"frameTags":[{"name":"run","from":0,"to":1,"direction":"reverse"}]}}"#;
-    write("sources/atlas.json", atlas);
+    let atlas = atlas.replace("\"run1\":{", r#""run1":{"trimmed":true,"sourceSize":{"w":8,"h":6},"spriteSourceSize":{"x":1,"y":2,"w":3,"h":2},"#);
+    write("sources/atlas.json", &atlas);
     write(
         "content/animated.ts",
         "import {file} from '@origingame/engine/author';export default file.flipbook({sources:[{source:'sources/idle.gif',clip:'pose',events:[[0,'ready']]}],conform:{kind:'off'},array:true,padding:0,align:'none',pivot:[0.2,0.8]});",
@@ -73,6 +74,7 @@ fn typed_flipbooks_cook_native_sheets_and_arrays() {
         assert_eq!(sheet.clips[0].mode, FlipMode::PingPong);
         assert_eq!(sheet.clips[0].events, [(1, "step".into())]);
         let imported = b.load_flipbook("base/atlas").unwrap();
+        assert_eq!(imported.frames[0].pivot, [1.0, 0.5]);
         assert_eq!(imported.frames[1].name, "run2");
         assert_eq!(imported.frames[1].pivot, [0.25, 0.25]);
         assert_eq!(imported.clips[0].frames, [1, 0]);

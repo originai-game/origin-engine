@@ -90,19 +90,30 @@ fn plan<'a>(
     })();
     match result {
         Ok((text, deps)) => {
+            let mut notes = Vec::new();
+            if let Some(graph) = s.animgraph.as_ref().filter(|g| g.sprite) {
+                for layer in &graph.asset.layers {
+                    if layer.mode == og_anim::LayerMode::Additive {
+                        notes.push(format!("warning: 2D animation ignores additive layer '{}'; use an override layer", layer.name));
+                    } else if !layer.mask.is_empty() {
+                        notes.push(format!("warning: 2D animation applies layer '{}' to the entire pose, ignoring its mask", layer.name));
+                    }
+                }
+                notes.push("Flipbook selects one leaf at a frame boundary; Skeleton2D blends the two heaviest leaves".into());
+            }
             let st = stamp(&[Area::Anim], &[b"animgraph", &hash, &deps, &text]);
             outs.push((
                 s.rel.clone(),
                 format::AnimGraph::NAME,
                 st,
-                Box::new(GraphJob(text)),
+                Box::new(GraphJob(text, notes)),
             ));
         }
         Err(e) => state.early_errors.push((s.rel.clone(), "animgraph", e)),
     }
 }
 
-struct GraphJob(Vec<u8>);
+struct GraphJob(Vec<u8>, Vec<String>);
 impl Job for GraphJob {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let mut w = BlobWriter::new(format::AnimGraph::type_hash(), p.stamp);
@@ -114,7 +125,7 @@ impl Job for GraphJob {
             format::row_hash::<format::AnimGraphMeta>(),
         )
         .raw("data", self.0.clone(), 16);
-        Ok((w.finish(), Vec::new()))
+        Ok((w.finish(), self.1.clone()))
     }
     fn action(&self) -> crate::cook::ActionKey {
         crate::cook::ActionKey::content(&self.0, false)
