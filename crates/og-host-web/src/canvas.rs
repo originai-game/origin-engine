@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 
 struct CanvasBackend {
     engine: u32,
-    renderer: Renderer,
+    renderer: Box<Renderer>,
     /// Fallback adapters render with WebGPU but cannot share swap images
     /// with Chrome's compositor. Only their presentation crosses the CPU.
     readback: Option<ReadbackCanvas>,
@@ -55,7 +55,7 @@ const RETRY_MS: f64 = 250.0;
 // A request already accepted by the browser can be queued behind the
 // previous device's pipeline compiles. Bound it separately from retries.
 const REQUEST_MS: f64 = 60_000.0;
-type Recovery = std::rc::Rc<std::cell::Cell<Option<Result<Renderer, String>>>>;
+type Recovery = std::rc::Rc<std::cell::Cell<Option<Result<Box<Renderer>, String>>>>;
 
 thread_local! {
     // Like og-render's frame_skipped, describes the last display attempt.
@@ -188,14 +188,17 @@ impl CanvasBackend {
                 let instance = Backend::WebGpu.instance();
                 let made = if let Some(canvas) = canvas.filter(|_| !readback) {
                     match instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas)) {
-                        Ok(surface) => successor
-                            .make(Some((&instance, surface)))
+                        Ok(surface) => Box::pin(successor.make(Some((&instance, surface))))
                             .await
+                            .map(Box::new)
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(format!("surface: {e}")),
                     }
                 } else {
-                    successor.make(None).await.map_err(|e| e.to_string())
+                    Box::pin(successor.make(None))
+                        .await
+                        .map(Box::new)
+                        .map_err(|e| e.to_string())
                 };
                 slot.set(Some(made));
             });
@@ -742,8 +745,9 @@ async fn attach(
     } else {
         (None, None)
     };
-    let renderer = Renderer::on_adapter(&desc, adapter, surface)
+    let renderer = Box::pin(Renderer::on_adapter(&desc, adapter, surface))
         .await
+        .map(Box::new)
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
     let tier = renderer.info().backend_tier();
     let formats = renderer.info().texture_formats.clone();

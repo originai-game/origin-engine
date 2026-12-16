@@ -534,44 +534,44 @@ pub struct Renderer {
     track_submissions: bool,
     samples: u32,
     /// Retained per-scene render world (`renderer/world.rs`).
-    rw: renderer::world::RenderWorld,
+    rw: Box<renderer::world::RenderWorld>,
     /// Cross-frame temporal histories, presentation checkpoints, and frame counters.
-    temporal: renderer::history::TemporalState,
+    temporal: Box<renderer::history::TemporalState>,
     /// Device-scoped shared samplers, layouts, fallback textures, and pipeline cache.
-    shared: renderer::SharedResources,
+    shared: Box<renderer::SharedResources>,
     /// Per-frame CPU/GPU timing and measurement state.
-    timing: renderer::FrameTiming,
-    graph: post::FrameGraph,
+    timing: Box<renderer::FrameTiming>,
+    graph: Box<post::FrameGraph>,
     /// The secondary cameras' GPU state (`views.rs`).
-    views: views::Views,
+    views: Box<views::Views>,
     /// The custom post passes on the device (`post_custom.rs`).
     custom_posts: post_custom::CustomPosts,
     /// The shadow passes' state: the cascade and local shadow arrays, their
     /// uniforms, pipelines and caches, the shelter map's key and the light
     /// cookies.
-    shadows: renderer::Shadows,
-    post: post::PostPasses,
+    shadows: Box<renderer::Shadows>,
+    post: Box<post::PostPasses>,
     /// The sprites' resources: their samplers and layouts, pipelines (plain, additive, untonemapped, cover, glow, text), effects uniform and instance buffer, the white group, and the optional array, mesh, normal, hook and GPU tile renderers.
-    sprite: renderer::SpriteState,
+    sprite: Box<renderer::SpriteState>,
     /// Resolves the main pass's depth for fog and water without MRT.
     view_depth: std::sync::OnceLock<water::UnderDepth>,
     /// The sky's resources: its layout, cloud noise, parameters, aurora map, its two pipelines (the sky cube's and the procedural look's) and the live sky's capture.
-    sky: renderer::SkyState,
+    sky: Box<renderer::SkyState>,
     /// The frame's lighting every lit pass binds: the frame uniform, the light
     /// tables and clusters, the irradiance field, the IBL and environment, the
     /// decals, and the effect buffer and groups.
-    lights: renderer::Lights,
+    lights: Box<renderer::Lights>,
     /// Volumetric fog (made on first use).
-    volumetric: volumetric::Volumetric,
+    volumetric: Box<volumetric::Volumetric>,
     /// The physical sky's air between the eye and the scene: its volume and
     /// passes (made on first use).
-    aerial: aerial::Aerial,
+    aerial: Box<aerial::Aerial>,
     /// The planar reflections' per-slot buffers and clusters: their frame and effects uniforms, their light tables and the clusters the mirrored cameras build, and whether a missing planar slot was reported.
-    reflections: renderer::ReflectionTargets,
+    reflections: Box<renderer::ReflectionTargets>,
     /// The lit passes' pipelines: the standard, lean and physical ones by key,
     /// their layouts and shader, the array maps' variants, and the features a
     /// scene used that the renderer was made without.
-    lit: renderer::LitPipelines,
+    lit: Box<renderer::LitPipelines>,
     /// Lit pipelines, each made when a batch first needs it (or by
     /// [`Renderer::warm`]).
     /// The features this frame's lit passes draw with
@@ -595,19 +595,19 @@ pub struct Renderer {
     restoring_mesh_slots: usize,
     /// The depth prepass's pipelines: the standard and the lean ones by key,
     /// and stylise's object pass.
-    prepass: renderer::PrepassState,
+    prepass: Box<renderer::PrepassState>,
     /// The 3D world's renderers: water, 3D fluids, terrain, scattered copies, grass, metaballs, the wind field and trample map, the visual simulations, surfaces and garments, and the crowds' GPU path and impostors.
-    world: renderer::WorldRenderers,
+    world: Box<renderer::WorldRenderers>,
     /// The probe GI (`gi_probes.rs`), made the first frame that asks for it.
     gi_probes: Option<gi_probes::GiProbes>,
     /// Reflection probes' cubes and frame uniforms (`probes.rs`).
-    probes: probes::Probes,
+    probes: Box<probes::Probes>,
     /// The strips' resources: their two pipelines, shader, vertex buffer and sampler, and the CPU and GPU trails.
-    strips: renderer::StripState,
+    strips: Box<renderer::StripState>,
     /// Lines, points and wireframes (`lines.rs`).
-    lines: lines::LineRenderer,
-    particles: renderer::Particles,
-    lights_2d: light2d::Light2dRenderer,
+    lines: Box<lines::LineRenderer>,
+    particles: Box<renderer::Particles>,
+    lights_2d: Box<light2d::Light2dRenderer>,
     mips: mips::MipGenerator,
     /// The copy of the opaque scene transmission refracts, with its mip
     /// chain, at the renderer's size (made when a frame first needs it),
@@ -616,27 +616,29 @@ pub struct Renderer {
     transmission: Option<(wgpu::Texture, wgpu::TextureView, mips::MipChain)>,
     /// Geometric exits and opaque depth, only allocated for visible transmission.
     transmission_volume: Option<physical::volume::Volume>,
-    overlay: overlay::OverlayRenderer,
-    paint: ui::paint::PaintRenderer,
+    overlay: Box<overlay::OverlayRenderer>,
+    paint: Box<ui::paint::PaintRenderer>,
     /// The glass source the frame is routed through (`post/glass.rs`): its
     /// passes, and its textures for the output's size.
-    glass: glass::GlassPasses,
+    glass: Box<glass::GlassPasses>,
     glass_targets: Option<glass::GlassTargets>,
     /// The web presenter retries incomplete frames before revealing the scene.
     awaiting_display: bool,
     #[cfg(target_arch = "wasm32")]
     planned_display: bool,
     /// Screen-space reflections' passes, targets and history (`ssr.rs`).
-    ssr: ssr::SsrRenderer,
+    ssr: Box<ssr::SsrRenderer>,
     /// Order-independent transparency's mode, arena, resolve and
     /// pipelines (`oit.rs`).
-    oit: oit::OitState,
+    oit: Box<oit::OitState>,
     /// The systems the last scene rendered has ([`renderer::readback::Reach`]).
     reach: renderer::readback::Reach,
 }
 
 /// Key for `RenderWorld::loaded`: `(materials, meshes, meshes_ready, fx, decals)`.
 pub(crate) type LoadedKey = (usize, usize, u64, bool, bool);
+
+const _: () = assert!(std::mem::size_of::<Renderer>() <= 8192);
 
 #[cfg(not(target_arch = "wasm32"))]
 const _: fn() = || {

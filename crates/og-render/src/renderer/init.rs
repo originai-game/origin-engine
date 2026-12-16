@@ -93,6 +93,26 @@ pub async fn request_adapter(
     }
 }
 
+struct BuildOnDeviceInputs<'a> {
+    adapter: wgpu::Adapter,
+    surface: Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+    output_format: wgpu::TextureFormat,
+    desc: &'a RenderDesc,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline_disk: Option<pipeline_cache::DiskCache>,
+    adapter_info: wgpu::AdapterInfo,
+    caps: Caps,
+    flags: wgpu::DownlevelFlags,
+    indirect: bool,
+    antialias: Antialias,
+    samples: u32,
+    shadow_size: u32,
+    cascades: u32,
+    crowd_indirect: bool,
+    info: RenderInfo,
+}
+
 impl Renderer {
     /// Times each render-graph pass's CPU encoding with `clock` (ms) and,
     /// where the device has timestamp queries, its GPU time
@@ -389,7 +409,7 @@ impl Renderer {
         // The adapter's capabilities and the device's plan (init/adapter.rs).
         let AdapterPlanOutputs {
             adapter_info,
-            mut caps,
+            caps,
             flags,
             indirect,
             antialias,
@@ -399,7 +419,7 @@ impl Renderer {
             cascades,
             cache_dir,
             crowd_indirect,
-            mut info,
+            info,
             features,
         } = Self::adapter_plan(AdapterPlanInputs {
             adapter: &adapter,
@@ -423,6 +443,52 @@ impl Renderer {
                 (device, queue, disk)
             }
         };
+        Self::build_on_device(BuildOnDeviceInputs {
+            adapter,
+            surface,
+            output_format,
+            desc,
+            device,
+            queue,
+            pipeline_disk,
+            adapter_info,
+            caps,
+            flags,
+            indirect,
+            antialias,
+            samples,
+            shadow_size,
+            cascades,
+            crowd_indirect,
+            info,
+        })
+    }
+
+    /// Synchronous post-device initialization kept out of `from_adapter`'s
+    /// async state machine so its locals do not bloat the WASM shadow stack.
+    #[inline(never)]
+    #[allow(clippy::too_many_lines)]
+    fn build_on_device(
+        BuildOnDeviceInputs {
+            adapter,
+            mut surface,
+            output_format,
+            desc,
+            device,
+            queue,
+            pipeline_disk,
+            adapter_info,
+            mut caps,
+            flags,
+            indirect,
+            antialias,
+            samples,
+            shadow_size,
+            cascades,
+            crowd_indirect,
+            mut info,
+        }: BuildOnDeviceInputs<'_>,
+    ) -> Result<Renderer, RenderError> {
         // Before any pipeline is made: every one is made with the cache.
         info.pipeline_cache = pipeline_disk.is_some();
         // Timestamps only where the device was made with them (not asked
@@ -444,7 +510,6 @@ impl Renderer {
             log::info!("og-render: OG_GPU_VALIDATION=1 active (driver validation flags enabled)");
         }
         let max = device.limits().max_texture_dimension_2d;
-        let mut surface = surface;
         if let Some((surface, config)) = &mut surface {
             config.width = config.width.clamp(1, max);
             config.height = config.height.clamp(1, max);
@@ -818,7 +883,7 @@ impl Renderer {
             #[cfg(target_arch = "wasm32")]
             track_submissions: false,
             samples,
-            rw: world::RenderWorld {
+            rw: Box::new(world::RenderWorld {
                 cache: SceneCache::default(),
                 instances,
                 phases: Default::default(),
@@ -827,8 +892,8 @@ impl Renderer {
                 conformed,
                 canvas_stats: (None, [0.0; 2]),
                 loaded: Default::default(),
-            },
-            temporal: history::TemporalState {
+            }),
+            temporal: Box::new(history::TemporalState {
                 persistent,
                 history: history::FrameHistory::new(),
                 saves: Default::default(),
@@ -836,8 +901,8 @@ impl Renderer {
                 stylise_chain: None,
                 frame_index: 0,
                 phase_base: 0,
-            },
-            shared: SharedResources {
+            }),
+            shared: Box::new(SharedResources {
                 trilinear_sampler,
                 material_sampler,
                 material_anisotropy,
@@ -852,21 +917,21 @@ impl Renderer {
                 stand_ins: [None, None, None],
                 pipeline_disk,
                 shader_modules: Default::default(),
-            },
-            timing: FrameTiming {
+            }),
+            timing: Box::new(FrameTiming {
                 clock: None,
                 surface_wait_ms: std::cell::Cell::new(0.0),
                 pass_ms: Vec::new(),
                 stage_ms: Vec::new(),
                 gpu_timer: None,
-            },
-            graph: post::FrameGraph::default(),
-            shadows,
-            probes: probes::Probes::default(),
-            views: views::Views::default(),
+            }),
+            graph: Box::new(post::FrameGraph::default()),
+            shadows: Box::new(shadows),
+            probes: Box::new(probes::Probes::default()),
+            views: Box::new(views::Views::default()),
             custom_posts: post_custom::CustomPosts::default(),
-            post,
-            sprite: SpriteState::new(
+            post: Box::new(post),
+            sprite: Box::new(SpriteState::new(
                 sprite_pipelines,
                 (sprite_sampler, sprite_sampler_nearest),
                 (sprite_layout, sprite_fx_layout, plate_layout),
@@ -879,64 +944,68 @@ impl Renderer {
                 white_sprite_group,
                 flags,
                 sprite_shader,
-            ),
+            )),
             view_depth: Default::default(),
-            sky: SkyState::new(
+            sky: Box::new(SkyState::new(
                 sky_layout,
                 (sky_pipeline, sky_look_pipeline),
                 (clouds_low, ground_catcher),
                 (cloud_noise, cloud_shadow),
                 sky_params,
                 (aurora_map, sky_lut),
-            ),
-            lights: Lights::new(
+            )),
+            lights: Box::new(Lights::new(
                 (frame_buffer, light_tables),
                 (ltc, caustic_grid),
                 (lightmaps, field),
                 (ibl, reflections),
                 (fx_buffer, decal_buffers),
                 off,
-            ),
-            volumetric,
-            aerial,
-            reflections: ReflectionTargets::new(
+            )),
+            volumetric: Box::new(volumetric),
+            aerial: Box::new(aerial),
+            reflections: Box::new(ReflectionTargets::new(
                 reflection_buffer,
                 reflection_fx_buffer,
                 reflection_light_tables,
                 reflection_clusters,
-            ),
-            lit: LitPipelines::new(pbr_layout, pbr_skinned_layout, pbr_shader),
+            )),
+            lit: Box::new(LitPipelines::new(
+                pbr_layout,
+                pbr_skinned_layout,
+                pbr_shader,
+            )),
             frame_features: crate::pipeline_features::Features::ALL,
             marking: crate::post::reactive::Marking::None,
             capturing: false,
             uploads_whole: false,
             restoring_slots: 0,
             restoring_mesh_slots: 0,
-            prepass: PrepassState::new(),
-            world: WorldRenderers::new(sims, ground, crowd_indirect),
+            prepass: Box::new(PrepassState::new()),
+            world: Box::new(WorldRenderers::new(sims, ground, crowd_indirect)),
             gi_probes: None,
-            strips: StripState::new(
+            strips: Box::new(StripState::new(
                 strip_pipelines,
                 ribbon_pl,
                 ribbon_buffer,
                 ribbon_sampler,
                 ribbon_shader,
-            ),
-            lines,
-            particles,
-            lights_2d,
+            )),
+            lines: Box::new(lines),
+            particles: Box::new(particles),
+            lights_2d: Box::new(lights_2d),
             mips,
             transmission: None,
             transmission_volume: None,
-            overlay,
-            paint,
-            glass,
+            overlay: Box::new(overlay),
+            paint: Box::new(paint),
+            glass: Box::new(glass),
             glass_targets: None,
             awaiting_display: cfg!(target_arch = "wasm32"),
             #[cfg(target_arch = "wasm32")]
             planned_display: false,
-            ssr,
-            oit,
+            ssr: Box::new(ssr),
+            oit: Box::new(oit),
             reach: Default::default(),
         })
     }

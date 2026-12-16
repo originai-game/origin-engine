@@ -148,9 +148,9 @@ impl Successor {
     ) -> Result<Renderer, RenderError> {
         let mut result = match surface {
             Some((instance, surface)) => {
-                Renderer::with_surface(&self.desc, instance, surface).await
+                Box::pin(Renderer::with_surface(&self.desc, instance, surface)).await
             }
-            None => Renderer::new(&self.desc).await,
+            None => Box::pin(Renderer::new(&self.desc)).await,
         };
         // Keep the large renderer in its result: unwrap/rewrap temporaries
         // otherwise exhaust a default debug thread's stack while polling init.
