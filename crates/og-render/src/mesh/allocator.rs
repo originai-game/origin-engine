@@ -432,10 +432,13 @@ impl MeshAllocator {
                         <= self.max_slab_indices
             })
         });
-        let Some(slot) = target_idx else {
-            return;
+        let slot = match target_idx {
+            Some(slot) => slot,
+            None if !self.has_slabs() => self.find_or_create_slab(device).0 as usize,
+            // The batch can split across existing slabs or reuse their holes.
+            None => return,
         };
-        let slab = self.slabs[slot].as_mut().expect("found above");
+        let slab = self.slabs[slot].as_mut().expect("selected slab");
         let old_v = slab.vertices.ranges.end;
         let old_i = slab.indices.ranges.end;
         let mut grew = false;

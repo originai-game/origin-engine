@@ -378,8 +378,12 @@ impl Renderer {
                 if budget.allow_mesh(estimate) {
                     budget.take_mesh(estimate);
                     estimated_meshlet_bytes = estimated_meshlet_bytes.saturating_add(meshlet_est);
-                    reserve_verts = reserve_verts.saturating_add(slab_verts);
-                    reserve_indices = reserve_indices.saturating_add(slab_indices);
+                    // Replacements first try to overwrite or recycle their live
+                    // ranges. Reserving their full size again can double the slab.
+                    if self.rw.cache.meshes[i].revision == DEFERRED_REVISION {
+                        reserve_verts = reserve_verts.saturating_add(slab_verts);
+                        reserve_indices = reserve_indices.saturating_add(slab_indices);
+                    }
                     to_upload.push(i);
                 } else if self.restoring_mesh_slots != 0 && i < self.restoring_mesh_slots {
                     restoring_deferred = true;
