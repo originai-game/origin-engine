@@ -29,21 +29,33 @@ function fillBays(world: World, selected: string) {
 function serviceBay(world: World, parent: Entity, floor: number) {
   const bay = must(world.spawn({ name: "garage/bay", parent, position: { ...TURNTABLE, y: floor } }));
   const geometry = must(og.render.boxGeometry(world, {}));
+  const floorMat = must(og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/garage-floor-diff")),
+    mapRepeat: { x: 6, y: 5 },
+    color: { r: 0.85, g: 0.88, b: 0.92 },
+    metalness: 0.14,
+    roughness: 0.42,
+  }));
   const steel = must(og.render.standardMaterial(world, { color: { r: 0.08, g: 0.11, b: 0.16 }, metalness: 0.5, roughness: 0.38 }));
-  const panel = must(og.render.standardMaterial(world, { color: { r: 0.24, g: 0.3, b: 0.37 }, roughness: 0.58 }));
+  const panel = must(og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/concrete-diff")),
+    mapRepeat: { x: 5, y: 2.2 },
+    color: { r: 0.36, g: 0.42, b: 0.48 },
+    roughness: 0.62,
+  }));
   const stripe = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.36, b: 0.015 }, roughness: 0.46 }));
   const neon = must(og.render.standardMaterial(world, { emissive: { r: 3, g: 3.5, b: 4 } }));
   function slab(material: typeof steel, x: number, y: number, z: number, w: number, h: number, d: number) {
     const part = must(world.spawn({ parent: bay, position: { x, y, z }, scale: { x: w, y: h, z: d } }));
     must(world.insert(part, og.Mesh, { geometry, material, receiveShadow: true, castShadow: true }));
   }
-  slab(steel, 0, -0.16, 0, 18, 0.22, 16);
+  slab(floorMat, 0, -0.16, 0, 18, 0.22, 16);
   slab(steel, 0, 7, 0, 18, 0.2, 16);
   for (const side of [-1, 1]) {
     slab(panel, 9 * side, 3.4, 0, 0.2, 7, 16);
     slab(panel, 0, 3.4, 8 * side, 18, 7, 0.2);
     slab(stripe, 8.87 * side, 1.6, 0, 0.1, 0.21, 16);
-    slab(stripe, 0, 1.6, 7.87 * side, 18, 0.21, 0.1);
+    if (side > 0) slab(stripe, 0, 1.6, 7.87, 18, 0.21, 0.1);
     slab(neon, side * 2.8, 6.75, 0, 0.48, 0.12, 12);
     slab(stripe, side * 3.6, -0.04, 0, 0.095, 0.015, 16);
   }
@@ -53,6 +65,13 @@ function serviceBay(world: World, parent: Entity, floor: number) {
     slab(neon, i * 2.5, 3.2, -7.48, 0.085, 3.2, 0.06);
     slab(neon, 8.48, 3.2, i * 2.5, 0.06, 3.2, 0.085);
   }
+  // Motorsport workshop equipment in front of turntable.glb's diagonal backdrop wall.
+  const cabinet = must(og.load.gltf(world, "base/models/tool-cabinet"));
+  const rack = must(og.load.gltf(world, "base/models/tire-rack"));
+  const facingBay = og.transform.fromHeading(-0.9109);
+  must(world.instantiate(rack, { name: "garage/tire-rack-0", parent: bay, position: { x: 2.23, y: -0.05, z: -4.14 }, quaternion: facingBay }));
+  must(world.instantiate(rack, { name: "garage/tire-rack-1", parent: bay, position: { x: 3.64, y: -0.05, z: -2.32 }, quaternion: facingBay }));
+  must(world.instantiate(cabinet, { name: "garage/tool-cabinet-0", parent: bay, position: { x: 4.81, y: -0.05, z: -0.82 }, quaternion: facingBay }));
 }
 
 /** Where the garage is: 0 away, 1 loading, 2 asked to be put in place, 3 in place, 4 on the way back; the car picked. */

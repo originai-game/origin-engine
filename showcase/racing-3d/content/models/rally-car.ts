@@ -5,6 +5,6 @@ export default file.import({
   source: "assets/models/rally-car.glb",
   pivot: "bottom",
   front: "-x",
-  height: 1.48,
+  height: 1.60,
   lods: [1, 0.5, 0.2],
 });
