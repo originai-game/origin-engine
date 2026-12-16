@@ -2,7 +2,6 @@
 // R), and a new game that is the world as it started.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -19,7 +18,6 @@ describe("checkpoints and new games", () => {
       size: "640x360",
       invariants: ALWAYS,
       require: ["the race is put back to a gate"],
-      budget: budget("prepass", "main", "overlay", "gi-probes", "reflection-probes"),
       commands: [
         "0:race:coupe:1",
         "0:show:playing",

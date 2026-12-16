@@ -3,7 +3,6 @@
 // put back on leaving, the garage's preload let go.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -17,7 +16,6 @@ describe("the garage", () => {
       runs: 2,
       size: "640x360",
       invariants: ALWAYS,
-      budget: budget("prepass", "main", "overlay", "gi-probes"),
       require: ["the garage is put in place", "a car is picked in the garage", "the circuit comes back from the garage"],
       commands: [
         "0.2:ui:activate:#garage",

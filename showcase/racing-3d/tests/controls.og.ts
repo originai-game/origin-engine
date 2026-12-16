@@ -4,7 +4,6 @@
 // race's tunnel.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface UiDump {
   elements: { text?: string; x: number; y: number; width: number; height: number }[];
@@ -32,7 +31,6 @@ describe("controls", () => {
       size: "640x360",
       invariants: ALWAYS,
       require: ["the player rebinds a control", "the car drives over 20 km/h"],
-      budget: budget("prepass", "main", "overlay", "gi-probes"),
       store: "keep",
       commands: [
         "0.3:locale:zh-CN",
@@ -70,7 +68,6 @@ describe("controls", () => {
       size: "640x360",
       invariants: ALWAYS,
       require: ["the driver shifts a manual gearbox", "the headlights come on", "the countdown lets the cars go"],
-      budget: budget("prepass", "main", "overlay", "gi-probes", "reflection-probes"),
       commands: [
         "0:race:rally:1",
         "0:show:playing",

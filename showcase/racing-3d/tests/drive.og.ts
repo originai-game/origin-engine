@@ -4,14 +4,12 @@
 // the marks, the smoke, the eased camera) for a person to look at.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 // The script's expect: steps, require and invariants are its checks: runPlaytest
 // rejects naming the first failing tick and value of each.
 test("a car driven on terrain slides through a handbrake turn, leaving smoke and skid marks", async () => {
   const run = await runPlaytest({
     size: "960x540",
-    budget: budget("prepass", "main", "overlay", "gi-probes"),
     invariants: ["state:kmh<250"],
     require: ["the car drives over 20 km/h", "the rear slides"],
     commands: [

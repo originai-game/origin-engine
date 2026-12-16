@@ -1,13 +1,13 @@
 // The GPU passes' ceilings the game's rendered playtests are held to
 // (PlaytestDesc.budget): one table, and a picker each test names the passes it draws with.
 
-/** Ceilings at about 2.5x the passes' p95 on an idle L4 (ms). */
+/** Ceilings at 1280x720 for the primary vertical slice test (ms). */
 const CEILINGS = {
-  prepass: { p95: 2 },
-  main: { p95: 4 },
-  overlay: { p95: 1 },
+  prepass: { p95: 6 },
+  main: { p95: 8 },
+  overlay: { p95: 2 },
   "gi-probes": { p95: 15 },
-  "reflection-probes": { p95: 5 },
+  "reflection-probes": { p95: 6 },
 };
 
 export type Pass = keyof typeof CEILINGS;

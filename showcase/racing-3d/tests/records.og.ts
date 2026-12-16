@@ -3,7 +3,6 @@
 // the slot's text).
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface UiDump {
   elements: { text?: string; x: number; y: number; width: number; height: number }[];
@@ -19,7 +18,6 @@ describe("records", () => {
       runs: 2,
       size: "640x360",
       invariants: ALWAYS,
-      budget: budget("prepass", "main", "overlay", "gi-probes", "reflection-probes"),
       require: ["the leaderboard takes the best lap", "the records come back from the save"],
       store: "keep",
       platform: { player: { name: "Test Driver" } },

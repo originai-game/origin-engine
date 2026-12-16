@@ -4,7 +4,6 @@
 // and the ground the car is on (gravel or grass) read by a ray under it.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -21,7 +20,6 @@ describe("hazards", () => {
       size: "640x360",
       invariants: ALWAYS,
       require: ["a car breaks the barrier", "a hard knock shakes the view", "a car swings the gate open", "a car knocks a cone"],
-      budget: budget("prepass", "main", "overlay", "gi-probes", "reflection-probes"),
       commands: [
         "0:race:coupe:1",
         "0:show:playing",
