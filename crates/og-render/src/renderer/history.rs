@@ -31,12 +31,14 @@ const HISTORY_BYTES: u64 = 768 << 20;
 struct GpuParts {
     taa: Option<GpuCopy>,
     taa_depth: Option<GpuCopy>,
+    resolved_depth: Option<GpuCopy>,
     smaa: Option<GpuCopy>,
     gi: Option<((u32, u32), GpuCopy)>,
     gi_denoise: Option<post::gi_denoise::GiDenoiseSave>,
     gi_probes: Option<gi_probes::GiSave>,
     ssr: Option<ssr::SsrSave>,
     clouds: Option<clouds::CloudsSave>,
+    volumetric: volumetric::VolumetricSave,
     fsr: post::fsr::FsrSave,
     wind: wind_field::WindSave,
     trample: trample::TrampleSave,
@@ -46,6 +48,7 @@ impl GpuParts {
     fn bytes(&self) -> u64 {
         self.taa.as_ref().map_or(0, GpuCopy::bytes)
             + self.taa_depth.as_ref().map_or(0, GpuCopy::bytes)
+            + self.resolved_depth.as_ref().map_or(0, GpuCopy::bytes)
             + self.smaa.as_ref().map_or(0, GpuCopy::bytes)
             + self.gi.as_ref().map_or(0, |(_, c)| c.bytes())
             + self
@@ -55,6 +58,7 @@ impl GpuParts {
             + self.gi_probes.as_ref().map_or(0, gi_probes::GiSave::bytes)
             + self.ssr.as_ref().map_or(0, ssr::SsrSave::bytes)
             + self.clouds.as_ref().map_or(0, clouds::CloudsSave::bytes)
+            + self.volumetric.bytes()
             + post::fsr::FsrPasses::saved_bytes(&self.fsr)
             + self.wind.bytes()
             + self.trample.bytes()
@@ -174,6 +178,12 @@ impl Renderer {
                     .taa_depth
                     .as_ref()
                     .map(|(_, view)| GpuCopy::of(device, e, &[view.texture()], &[])),
+                resolved_depth: self
+                    .temporal
+                    .persistent
+                    .resolved_depth
+                    .as_ref()
+                    .map(|(_, view)| GpuCopy::of(device, e, &[view.texture()], &[])),
                 smaa: pair(&self.temporal.persistent.smaa_history, e),
                 gi: self.temporal.persistent.gi.as_ref().map(|(size, [a, b])| {
                     (
@@ -191,6 +201,7 @@ impl Renderer {
                     .and_then(|g| g.save(device, e, &self.lights.field)),
                 ssr: self.ssr.save(device, e),
                 clouds: self.sky.clouds_low.temporal.save(device, e),
+                volumetric: self.volumetric.save(device, e, self.temporal.frame_index),
                 fsr: self.post.fsr.save(device, e),
                 wind: self.world.wind_field.save(device, e),
                 trample: self.world.trample.save(device, e),
@@ -307,13 +318,23 @@ impl Renderer {
                 (None, Some(_)) => s.taa_history.is_none(),
                 _ => false,
             };
-            if pair(&g.taa, &self.temporal.persistent.history, e) && depth {
+            let resolved_depth = match (&g.resolved_depth, &self.temporal.persistent.resolved_depth)
+            {
+                (Some(c), Some((_, view))) => c.back(e, &[view.texture()], &[]),
+                (None, None) => true,
+                (None, Some(_)) => s.taa_history.is_none(),
+                _ => false,
+            };
+            let smaa = pair(&g.smaa, &self.temporal.persistent.smaa_history, e);
+            if pair(&g.taa, &self.temporal.persistent.history, e) && depth && resolved_depth && smaa
+            {
                 self.temporal.history.taa_history = s.taa_history;
                 self.temporal.history.taa_history_frames = s.taa_history_frames;
             } else {
+                self.temporal.history.taa_history = None;
+                self.temporal.history.taa_history_frames = 0;
                 whole = false;
             }
-            whole &= pair(&g.smaa, &self.temporal.persistent.smaa_history, e);
             let gi = match (&g.gi, &self.temporal.persistent.gi) {
                 (Some((size, c)), Some((now, [a, b]))) if size == now => {
                     c.back(e, &[a.texture(), b.texture()], &[])
@@ -335,6 +356,9 @@ impl Renderer {
             };
             whole &= self.ssr.restore(e, g.ssr.as_ref());
             whole &= self.sky.clouds_low.temporal.restore(e, g.clouds.as_ref());
+            whole &= self
+                .volumetric
+                .restore(e, &g.volumetric, self.temporal.frame_index);
             whole &= self.post.fsr.restore(e, &g.fsr);
             whole &= self.world.wind_field.restore(e, &g.wind);
             whole &= self.world.trample.restore(e, &g.trample);

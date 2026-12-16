@@ -685,11 +685,31 @@ fn froxel_volume(device: &wgpu::Device, label: &str, grid: [u32; 3]) -> wgpu::Te
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
             format: FROXEL_FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
+}
+
+/// Saved froxel temporal histories for [`crate::Renderer::save_state`].
+#[derive(Default)]
+pub(crate) struct VolumetricSave {
+    fog: Option<crate::GpuCopy>,
+    fog_water: bool,
+    phase: usize,
+    prev_distance: f32,
+    light: Option<crate::GpuCopy>,
+}
+
+impl VolumetricSave {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.fog.as_ref().map_or(0, crate::GpuCopy::bytes)
+            + self.light.as_ref().map_or(0, crate::GpuCopy::bytes)
+    }
 }
 
 /// The renderer's volumetric fog: made on the first frame that has it.
@@ -903,6 +923,87 @@ impl Volumetric {
     /// fills it (the frame uniform's `vol_light`).
     pub(crate) fn light_reach(&self) -> Option<f32> {
         (self.light_reach > 0.0).then_some(self.light_reach)
+    }
+
+    /// Forgets the froxel and light-grid temporal histories (camera cut,
+    /// resize, scene switch).
+    pub(crate) fn reset(&mut self) {
+        if let Some(f) = &mut self.froxels {
+            f.fog_drawn = None;
+            f.light.reset();
+        }
+    }
+
+    /// Copies the froxel and light-grid histories on the GPU for `frame`.
+    pub(crate) fn save(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: u64,
+    ) -> VolumetricSave {
+        let Some(f) = &self.froxels else {
+            return VolumetricSave::default();
+        };
+        let fog_water = f
+            .fog_drawn
+            .and_then(|(drawn, water)| (drawn + 1 == frame).then_some(water));
+        let fog = fog_water.and_then(|_| {
+            f.fog.as_ref().map(|v| {
+                crate::GpuCopy::of(
+                    device,
+                    encoder,
+                    &[v.scatter[0].texture(), v.scatter[1].texture()],
+                    &[],
+                )
+            })
+        });
+        let light = f.light.save(device, encoder, frame);
+        VolumetricSave {
+            fog,
+            fog_water: fog_water.unwrap_or(false),
+            phase: f.phase,
+            prev_distance: f.prev_distance,
+            light,
+        }
+    }
+
+    /// Restores [`Volumetric::save`]'s histories for `frame`; true when every
+    /// saved volume came back (or none was saved).
+    pub(crate) fn restore(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        saved: &VolumetricSave,
+        frame: u64,
+    ) -> bool {
+        self.reset();
+        let mut whole = true;
+        if let Some(copy) = &saved.fog {
+            if let Some(f) = &mut self.froxels
+                && let Some(v) = &f.fog
+                && copy.back(
+                    encoder,
+                    &[v.scatter[0].texture(), v.scatter[1].texture()],
+                    &[],
+                )
+            {
+                f.phase = saved.phase;
+                f.prev_distance = saved.prev_distance;
+                f.fog_drawn = Some((frame.wrapping_sub(1), saved.fog_water));
+            } else {
+                whole = false;
+            }
+        }
+        if let Some(copy) = &saved.light {
+            if let Some(f) = &mut self.froxels
+                && f.light.restore_grid(encoder, copy)
+            {
+                f.prev_distance = saved.prev_distance;
+                f.light.set_filled(Some(frame.wrapping_sub(1)));
+            } else {
+                whole = false;
+            }
+        }
+        whole
     }
 
     /// Makes the module, the froxel grid's layouts (of `grid`) and the

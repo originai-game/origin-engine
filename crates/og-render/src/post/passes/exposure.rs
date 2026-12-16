@@ -94,6 +94,7 @@ impl PostPasses {
     pub fn forget_exposure(&mut self) {
         self.exposure.last = None;
         self.exposure.drawn = None;
+        self.exposure.pre.set_manual(None);
     }
 
     fn texel_copy(
@@ -153,6 +154,7 @@ impl PostPasses {
             id,
             drawn: self.exposure.drawn.is_some(),
             last_tick: self.exposure.last.map(|(t, ..)| t),
+            manual: self.exposure.pre.manual(),
         });
         id
     }
@@ -162,7 +164,8 @@ impl PostPasses {
     /// Recorded into `encoder`.
     pub fn restore_exposure(&mut self, encoder: &mut crate::Encoder, id: u64) {
         let at = (id % EXPOSURE_SAVES as u64) as usize;
-        let kept = self.exposure.ring[at].filter(|s| s.id == id && id != 0 && s.drawn);
+        let entry = self.exposure.ring[at].filter(|s| s.id == id && id != 0);
+        let kept = entry.filter(|s| s.drawn);
         if kept.is_some() {
             for t in &self.exposure.textures {
                 Self::texel_copy(encoder, &self.exposure.saves, at as u32, t, 0);
@@ -171,5 +174,6 @@ impl PostPasses {
         // Both textures hold them: whichever the next frame reads.
         self.exposure.drawn = kept.map(|_| (0, true));
         self.exposure.last = kept.and_then(|s| s.last_tick).map(|tick| (tick, 0, true));
+        self.exposure.pre.set_manual(entry.and_then(|s| s.manual));
     }
 }

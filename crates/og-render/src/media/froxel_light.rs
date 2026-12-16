@@ -128,7 +128,9 @@ impl LightGrid {
             device,
             "froxel light",
             size,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
         );
         let next = volume(
             device,
@@ -186,6 +188,48 @@ impl LightGrid {
                 v.grid.texture().size(),
             );
         }
+    }
+
+    /// Forgets the grid's temporal history (camera cut, resize, scene switch).
+    pub fn reset(&mut self) {
+        self.filled = None;
+    }
+
+    /// Whether the grid holds history from the frame immediately before `frame`.
+    pub fn has_history_for(&self, frame: u64) -> bool {
+        self.filled.is_some_and(|f| f + 1 == frame)
+    }
+
+    pub fn set_filled(&mut self, frame: Option<u64>) {
+        self.filled = frame;
+    }
+
+    /// Saves the grid texture on the GPU when it holds history for `frame`.
+    pub fn save(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: u64,
+    ) -> Option<crate::GpuCopy> {
+        if !self.has_history_for(frame) {
+            return None;
+        }
+        let v = self.volumes.as_ref()?;
+        Some(crate::GpuCopy::of(
+            device,
+            encoder,
+            &[v.grid.texture()],
+            &[],
+        ))
+    }
+
+    /// Restores a saved grid texture into the current volume; false if the
+    /// volume was not allocated or changed size.
+    pub fn restore_grid(&self, encoder: &mut wgpu::CommandEncoder, copy: &crate::GpuCopy) -> bool {
+        let Some(v) = &self.volumes else {
+            return false;
+        };
+        copy.back(encoder, &[v.grid.texture()], &[])
     }
 
     /// GPU bytes of its volumes.

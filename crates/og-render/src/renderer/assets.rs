@@ -213,9 +213,11 @@ impl Renderer {
     pub(crate) fn sync(&mut self, scene: &RenderScene) -> Result<(), RenderError> {
         if self.rw.cache.scene_id != scene.id() {
             self.rw.reset_scene(scene.id());
-            self.temporal.history.taa_history = None;
-            self.temporal.gi_history = None;
-            self.ssr.reset();
+            self.reset_history();
+            self.post.forget_exposure();
+            if let Some(c) = &self.sky.sky_capture {
+                c.cancel_slice();
+            }
             self.temporal.history.previous_time = None;
             self.temporal.history.previous_wind = None;
             self.shadows.shadow_cache = Default::default();

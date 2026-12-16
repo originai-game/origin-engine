@@ -167,6 +167,7 @@ struct ExposureSave {
     id: u64,
     drawn: bool,
     last_tick: Option<u64>,
+    manual: Option<f32>,
 }
 
 /// The adapted exposure between frames: two 1x1 textures (frame `n` reads

@@ -284,6 +284,17 @@ impl SkyCapture {
         self.active.set(true);
     }
 
+    /// Cancels an in-flight sliced capture so a camera cut or scene switch
+    /// does not finish committing faces captured from the previous shot.
+    pub fn cancel_slice(&self) {
+        if !matches!(self.next.get(), None | Some(0)) {
+            self.next.set(None);
+            self.captured.borrow_mut().take();
+            self.last_seconds.set(f32::NAN);
+            self.active.set(false);
+        }
+    }
+
     pub fn active(&self) -> bool {
         self.active.get()
     }

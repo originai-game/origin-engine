@@ -39,9 +39,13 @@ impl Renderer {
         // reprojects; motion vectors take the cut from `prev_view_proj`.
         let chain = scene.look.stylise.chain_bits();
         if scene.frame.camera_cut || self.temporal.stylise_chain.is_some_and(|c| c != chain) {
-            self.temporal.history.taa_history = None;
-            self.temporal.gi_history = None;
-            self.ssr.reset();
+            self.reset_history();
+        }
+        if scene.frame.camera_cut {
+            self.post.forget_exposure();
+            if let Some(c) = &self.sky.sky_capture {
+                c.cancel_slice();
+            }
         }
         self.temporal.stylise_chain = Some(chain);
         let (grid, pixel) = self.pixel_grid(scene.look.stylise.pixel);

@@ -415,6 +415,7 @@ impl Renderer {
         self.post.gi_denoise.reset();
         self.ssr.reset();
         self.sky.clouds_low.temporal.reset();
+        self.volumetric.reset();
     }
 
     /// Draws the capture of `scene` into `target`: a pure function of the

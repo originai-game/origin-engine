@@ -125,9 +125,7 @@ impl Renderer {
             self.temporal(),
         );
         self.graph.invalidate();
-        self.temporal.history.taa_history = None;
-        self.temporal.gi_history = None;
-        self.ssr.reset();
+        self.reset_history();
         if let Some((surface, config)) = &mut self.surface {
             config.width = width;
             config.height = height;
@@ -309,9 +307,7 @@ impl Renderer {
         self.temporal
             .persistent
             .resize_history(&self.device, hw, hh, self.temporal());
-        self.temporal.history.taa_history = None;
-        self.temporal.gi_history = None;
-        self.ssr.reset();
+        self.reset_history();
     }
 
     /// The temporal resolve this frame's antialiasing runs at the size the

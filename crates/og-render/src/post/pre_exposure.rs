@@ -134,6 +134,16 @@ impl PreExposure {
         }
     }
 
+    /// The manual EV of the frame before, if any (for state save/restore).
+    pub fn manual(&self) -> Option<f32> {
+        self.manual.get()
+    }
+
+    /// Restores or forgets the previous frame's manual EV.
+    pub fn set_manual(&self, ev: Option<f32>) {
+        self.manual.set(ev);
+    }
+
     /// Writes the pass's uniform for a frame: `exposure` the camera's,
     /// `adapted` whether the frame before left its adapted exposure in the
     /// texture this frame reads.

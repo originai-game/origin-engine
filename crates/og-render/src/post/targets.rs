@@ -127,7 +127,9 @@ impl Persistent {
             size.0,
             size.1,
             LINDEPTH_FORMAT,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
         )
         .create_view(&Default::default());
         self.resolved_depth = Some((size, view));
