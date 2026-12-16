@@ -532,6 +532,8 @@ pub struct HumanoidMap {
     pub scheme: String,
     /// Per standard bone ([`HUMAN_BONES`] order): the node index, or [`NONE`].
     pub nodes: [u32; HUMAN_BONE_COUNT],
+    /// Per-role evidence, since one rig may mix overrides, embedded roles and names.
+    pub sources: [&'static str; HUMAN_BONE_COUNT],
     /// The height of the left and right foot joints above the ground when
     /// the character stands (model space, the ground at y = 0), from a rig
     /// file's `footHeight`; `None` takes the rest pose's foot heights.
@@ -598,12 +600,12 @@ impl HumanoidMap {
     /// The map `scheme` reads from the node names (the first node of each
     /// bone, in node order); an unknown scheme is refused.
     pub fn with_scheme(skeleton: &SkeletonAsset, scheme: &str) -> Result<HumanoidMap> {
-        if !SCHEMES.contains(&scheme) {
+        let Some(scheme) = SCHEMES.into_iter().find(|&s| s == scheme) else {
             return Err(invalid(format!(
                 "'{scheme}' is not a rig naming scheme ({})",
                 SCHEMES.join(", ")
             )));
-        }
+        };
         let mut nodes = [NONE; HUMAN_BONE_COUNT];
         for (i, n) in skeleton.nodes.iter().enumerate() {
             if let Some(b) = classify(scheme, &n.name)
@@ -618,6 +620,7 @@ impl HumanoidMap {
         spine_by_hierarchy(skeleton, &mut nodes);
         Ok(HumanoidMap {
             scheme: scheme.to_string(),
+            sources: [scheme; HUMAN_BONE_COUNT],
             nodes,
             foot_height: None,
         })

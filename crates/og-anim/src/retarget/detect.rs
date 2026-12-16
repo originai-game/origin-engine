@@ -46,6 +46,7 @@ pub(super) fn infer(
     let mut map = HumanoidMap {
         scheme: "none".into(),
         nodes: overrides.map(|n| n.unwrap_or(NONE)),
+        sources: overrides.map(|n| if n.is_some() { "custom" } else { "none" }),
         foot_height: None,
     };
     let mut fixed = overrides.map(|n| n.is_some());
@@ -55,6 +56,7 @@ pub(super) fn infer(
             if !fixed[b] && !map.nodes.contains(&row.node) {
                 fixed[b] = true;
                 map.nodes[b] = row.node;
+                map.sources[b] = "embedded";
                 map.scheme = "vrm".into();
             }
         }
@@ -76,6 +78,7 @@ pub(super) fn infer(
     // A node with two readings (e.g. LeftLeg) belongs to the connected
     // scheme. Other conventions can still supply missing roles.
     let mut choices: [Vec<u32>; HUMAN_BONE_COUNT] = std::array::from_fn(|_| Vec::new());
+    let mut named_by = vec!["none"; s.nodes.len()];
     for (i, node) in s.nodes.iter().enumerate() {
         for m in &schemes {
             let Some(b) = m
@@ -98,6 +101,7 @@ pub(super) fn infer(
             }
             if !fixed[b] && !map.nodes.contains(&(i as u32)) {
                 choices[b].push(i as u32);
+                named_by[i] = m.sources[b];
             }
             break;
         }
@@ -105,6 +109,7 @@ pub(super) fn infer(
     for (b, candidates) in choices.iter().enumerate() {
         if let [n] = candidates[..] {
             map.nodes[b] = n;
+            map.sources[b] = named_by[n as usize];
         }
     }
     let mut conflict = None;
@@ -119,6 +124,7 @@ pub(super) fn infer(
                 && (choices[b].is_empty() || choices[b].contains(&n))
             {
                 map.nodes[b] = n;
+                map.sources[b] = "topology";
                 if map.scheme == "none" {
                     map.scheme = "topology".into();
                 }
@@ -135,6 +141,7 @@ pub(super) fn infer(
         }
         if let [n] = candidates[..] {
             map.nodes[b] = n;
+            map.sources[b] = named_by[n as usize];
         } else if !candidates.is_empty() {
             conflict.get_or_insert_with(|| ambiguity(s, b, candidates));
         }

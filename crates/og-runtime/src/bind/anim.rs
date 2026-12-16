@@ -372,7 +372,9 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         }
         let rig = self.0.ragdoll_rig(entity)?;
         let bodies = self.0.ragdoll_pose(entity)?;
-        let skin = skeleton.skins.first()?;
+        let skin = skeleton
+            .skins
+            .get(world.get::<og_anim::Skeleton>(entity).ok()?.skin as usize)?;
         let matrix = og_ecs::transform::world_matrix(
             entity,
             &og_core::IdMap::new(),
@@ -854,15 +856,31 @@ pub(crate) fn humanoid_of(
 fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
     let sys = system(eng)?;
     let (skeleton, map) = humanoid_of(eng, &sys, desc.skeleton, desc.rig, "skeleton")?;
+    let skin = skeleton.skins.get(desc.skin as usize);
+    if skin.is_none() && (desc.skin != 0 || !skeleton.skins.is_empty()) {
+        return Err(format!("skeleton has no skin {}", desc.skin));
+    }
+    let mut bones = Vec::new();
+    let mut missing = Vec::new();
+    for (i, bone) in og_anim::HUMAN_BONES.into_iter().enumerate() {
+        let node_index = map.nodes[i];
+        if node_index == og_anim::NONE {
+            missing.push(bone.to_string());
+            continue;
+        }
+        bones.push(HumanBone {
+            bone: bone.into(),
+            node: skeleton.nodes[node_index as usize].name.clone(),
+            node_index,
+            joint: skin
+                .and_then(|s| s.joints.iter().position(|&n| n == node_index))
+                .map(|j| j as u32),
+            source: map.sources[i].into(),
+        });
+    }
     Ok(Humanoid {
-        bones: map
-            .bones(&skeleton)
-            .into_iter()
-            .map(|(bone, node)| HumanBone {
-                bone: bone.into(),
-                node: node.into(),
-            })
-            .collect(),
+        bones,
+        missing,
         scheme: map.scheme,
     })
 }

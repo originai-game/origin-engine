@@ -116,9 +116,13 @@ macro_rules! __og_host_bindings_simulation {
                 world: u32,
                 skeleton: f64,
                 bones: Self::Bytes,
+                desc: Option<Self::Bytes>,
             ) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_ragdoll_rig_from_skeleton(
-                    world, skeleton, &bones,
+                    world,
+                    skeleton,
+                    &bones,
+                    desc.as_deref(),
                 ))
             }
             fn og_physics_apply_ragdoll_impulse(

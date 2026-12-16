@@ -6,6 +6,7 @@ use super::*;
 pub(crate) struct KeptRig {
     pub rig: RagdollRig,
     pub skeleton: u64,
+    skin: u32,
     pub joints: Vec<i32>,
     stretch: Option<Mat4>,
 }
@@ -75,6 +76,7 @@ fn rig_of(d: RagdollRigDesc) -> Result<KeptRig, String> {
     Ok(KeptRig {
         rig,
         skeleton: d.skeleton,
+        skin: d.skin,
         joints,
         stretch: None,
     })
@@ -97,14 +99,18 @@ pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Re
     }
 }
 
-/// A rig from a skeleton's first skin: a bone per joint, parents first,
+/// A rig from a skeleton's selected skin: a bone per joint, parents first,
 /// each from its joint's rest pose in model space to its first child joint
 /// (a leaf gets 60% of its parent's length, pointing on).
 pub(crate) fn rig_from_skeleton(
     s: &og_anim::SkeletonAsset,
     selected: &[u32],
+    index: u32,
 ) -> Result<RagdollRigDesc, String> {
-    let skin = s.skins.first().ok_or("the skeleton has no skin")?;
+    let skin = s
+        .skins
+        .get(index as usize)
+        .ok_or_else(|| format!("the skeleton has no skin {index}"))?;
     if selected.is_empty() || selected.iter().any(|&j| j as usize >= skin.joints.len()) {
         return Err("bones must explicitly select valid skin joints".into());
     }
@@ -180,7 +186,11 @@ pub(crate) fn rig_from_skeleton(
             twist_max: 0.0,
         });
     }
-    Ok(RagdollRigDesc { bones, skeleton: 0 })
+    Ok(RagdollRigDesc {
+        bones,
+        skeleton: 0,
+        skin: index,
+    })
 }
 
 /// The system that hands each og.Ragdoll the animation's pose of this
@@ -234,7 +244,9 @@ pub(crate) fn schedule_ragdoll_targets(
                         let model = skeleton.as_ref().and_then(|s| {
                             anim.as_ref()?.pose(e).map(|pose| s.model_matrices(&pose))
                         });
-                        let skin = skeleton.as_ref().and_then(|s| s.skins.first());
+                        let skin = skeleton
+                            .as_ref()
+                            .and_then(|s| s.skins.get(kept.skin as usize));
                         let matrix = og_ecs::transform::world_matrix(
                             e,
                             &frames,
@@ -295,6 +307,7 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
     world: u32,
     skeleton: f64,
     bones: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<RagdollRigDesc, String> {
     (|| {
         let eng = engine(world)?;
@@ -311,7 +324,8 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
             .skeleton(skeleton as u64)
             .ok_or_else(|| format!("{skeleton} is not a loaded skeleton (og.load.animation)"))?;
         let selected: Vec<u32> = wire::decode(Some(bones), "bones")?;
-        let mut rig = rig_from_skeleton(&s, &selected)?;
+        let selection: wire::RagdollSkinDesc = wire::decode(desc, "desc")?;
+        let mut rig = rig_from_skeleton(&s, &selected, selection.skin)?;
         rig.skeleton = skeleton as u64;
         Ok(rig)
     })()
@@ -376,9 +390,15 @@ pub(crate) fn draw_ragdolls(
         ) else {
             continue;
         };
-        let Some(skin) = skeleton.skins.first() else {
+        let Some(skin) = skeleton.skins.get(kept.skin as usize) else {
             continue;
         };
+        if !world
+            .get::<og_anim::Skeleton>(Entity::from_bits(e))
+            .is_ok_and(|s| s.asset == kept.skeleton && s.skin == kept.skin)
+        {
+            continue;
+        }
         let Some(matrices) = scene
             .objects
             .joint_palettes

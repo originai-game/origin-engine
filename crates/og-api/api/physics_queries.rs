@@ -531,6 +531,8 @@ pub struct RagdollBoneDesc {
 /// The bones of a ragdoll, parents first, for og.physics.setRagdollRig; og.physics.ragdollRigFromSkeleton makes one from a model's skeleton.
 #[og::desc]
 pub struct RagdollRigDesc {
+    /// Skin whose joint indices the bones use. Match og.Skeleton.skin.
+    pub skin: u32,
     /// The bones.
     pub bones: List<RagdollBoneDesc>,
     /// The skeleton the bones' joints belong to (0: none): the entity's posed model is drawn blended towards the bones by og.Ragdoll.blend.
@@ -626,7 +628,14 @@ pub fn vehicleWheels(
 ) -> Result<List<WheelPose>> {
 }
 
-/// Build a rest-pose rig from explicitly selected joints of the first skin, parents first. No name-based humanoid inference. Edit per-bone mass, shape and joint limits before setRagdollRig.
+/// Skin selection for a rest-pose ragdoll.
+#[og::desc]
+pub struct RagdollSkinDesc {
+    /// Match og.Skeleton.skin. Defaults to the first skin.
+    pub skin: u32,
+}
+
+/// Build a rest-pose rig from explicitly selected joints, parents first. Edit per-bone mass, shape and joint limits before setRagdollRig.
 #[og::returns("Refused for a skeleton that is not loaded or has no skin.")]
 pub fn ragdollRigFromSkeleton(
     /// The world.
@@ -635,6 +644,8 @@ pub fn ragdollRigFromSkeleton(
     skeleton: SkeletonAsset,
     /// Explicit nonempty whitelist of skin joint indices.
     bones: List<u32>,
+    /// Which skin owns the selected joints.
+    desc: RagdollSkinDesc,
 ) -> Result<RagdollRigDesc> {
 }
 

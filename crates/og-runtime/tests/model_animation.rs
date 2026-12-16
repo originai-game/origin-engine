@@ -555,8 +555,8 @@ fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     turning_triangle(&root);
     let path = root.join("assets/body.gltf");
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    doc["nodes"] = json!([{"name":"bone"},{"mesh":0,"skin":1},{"mesh":0,"skin":0},
-                          {"name":"other","translation":[3,0,0]}, {"mesh":0,"translation":[7,0,0]}]);
+    doc["nodes"] = json!([{"name":"mixamorig:Hips"},{"mesh":0,"skin":1},{"mesh":0,"skin":0},
+                          {"name":"other","translation":[3,0,0]}, {"name":"mixamorig:Head","mesh":0,"translation":[7,0,0]}]);
     // Joint 0 on the second skin has its own inverse bind, so merely
     // selecting the right node without applying that bind is wrong too.
     let mut binds = [og_core::glam::Mat4::IDENTITY; 2];
@@ -593,6 +593,32 @@ fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
     let anim = og_load_animation(engine, "base/body".into()).unwrap();
     let emitter = og_load_emitter(engine, "base/dust".into()).unwrap();
+    let roles = |skin| {
+        og_anim_humanoid(
+            engine,
+            Some(&encode(json!({"skeleton":anim.skeleton,"skin":skin}))),
+        )
+    };
+    let first = roles(0).unwrap().to_json();
+    let second = roles(1).unwrap().to_json();
+    assert_eq!(first["bones"][0]["joint"], 0);
+    assert_eq!(second["bones"][0]["joint"], 1);
+    assert_eq!(
+        second["bones"][0]["nodeIndex"],
+        first["bones"][0]["nodeIndex"]
+    );
+    assert_eq!(second["bones"][1]["bone"], "head");
+    assert!(second["bones"][1]["joint"].is_null());
+    assert!(roles(2).is_err());
+    let rig = og_physics_ragdoll_rig_from_skeleton(
+        engine,
+        anim.skeleton as f64,
+        &encode(json!([0])),
+        Some(&encode(json!({"skin":1}))),
+    )
+    .unwrap();
+    assert_eq!(rig.skin, 1);
+    assert_eq!(rig.bones[0].position.x, 3.0);
     let e = og_world_spawn(engine, None).unwrap() as f64;
     for (component, fields) in [
         ("og.Model", json!({"asset":model})),

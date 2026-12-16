@@ -1096,6 +1096,12 @@ pub struct HumanBone {
     pub bone: String,
     /// The skeleton node that is that bone.
     pub node: String,
+    /// Index in Animation.nodes, usable even for an unskinned socket.
+    pub nodeIndex: u32,
+    /// Index in the selected skin, null for a node outside its joints.
+    pub joint: Option<u32>,
+    /// custom, embedded, topology or the naming scheme that identified this role.
+    pub source: String,
 }
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
@@ -1104,6 +1110,8 @@ pub struct Humanoid {
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,
+    /// Standard roles with no matching node, in standard order.
+    pub missing: List<String>,
 }
 
 /// A skeleton and, optionally, the rig that says how its bones are named.
@@ -1111,6 +1119,8 @@ pub struct Humanoid {
 pub struct HumanoidDesc {
     /// The skeleton (og.load.animation's `skeleton`).
     pub skeleton: SkeletonAsset,
+    /// Skin for joint indices, as on og.Skeleton. Zero also allows node-only rigs.
+    pub skin: u32,
     /// A humanoid map from og.load.rig. Defaults to the model's animation.rig, then automatic detection from embedded roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
     pub rig: Rig,
 }

@@ -31,6 +31,19 @@ pub(super) fn prepare_foot_lock(
     scratch: &mut AnimScratch,
 ) -> Result<PreparedFootLock> {
     let foot = resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
+    if !fl.bone.as_str().is_empty()
+        && !w
+            .asset
+            .skins
+            .get(w.skeleton.skin as usize)
+            .is_some_and(|s| s.joints.contains(&foot))
+    {
+        return Err(invalid(format!(
+            "og.FootLock.bone '{}' is not a joint of skin {}",
+            fl.bone.as_str(),
+            w.skeleton.skin
+        )));
+    }
     let Some(leg) = ik::chain(&w.asset, foot, 2) else {
         return Err(invalid(format!(
             "og.FootLock: joint {} has fewer than 2 bones above it",
