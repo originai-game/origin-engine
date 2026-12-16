@@ -22,9 +22,9 @@
 
 use crate::deferred::{Deferred, Sampled};
 use crate::gpu::data_texture::DataTexture;
+use crate::gpu::ranges::Ranges;
 use crate::oit::{ARENA_WGSL, OIT_WGSL};
 use crate::particles::MAX_CURVE_KEYS;
-use crate::particles::ranges::Ranges;
 use crate::ribbons::{
     Beam, MAX_TRAIL_POINTS, Ribbon, RibbonFrame, RibbonRun, StripPoint, Trail, TrailStyle,
     fixed_strips, life_ticks, strip_points, strip_seed, trail_layer,
@@ -407,11 +407,12 @@ impl GpuTrails {
             let mut reset = false;
             if self.slots.get(&t.id).is_none_or(|s| need_cap > s.cap) {
                 if let Some(old) = self.slots.remove(&t.id) {
-                    self.ranges.release(old.base, old.cap + 1);
+                    self.ranges
+                        .release(u64::from(old.base), u64::from(old.cap + 1));
                 }
                 reset = true;
                 let cap = need_cap.max(32).next_power_of_two().min(MAX_TRAIL_POINTS);
-                let base = self.ranges.alloc(cap + 1);
+                let base = self.ranges.alloc(u64::from(cap + 1)) as u32;
                 self.slots.insert(
                     t.id,
                     Slot {
@@ -458,7 +459,7 @@ impl GpuTrails {
         self.slots.retain(|_, s| {
             let keep = s.seen == frame;
             if !keep {
-                ranges.release(s.base, s.cap + 1);
+                ranges.release(u64::from(s.base), u64::from(s.cap + 1));
             }
             keep
         });
@@ -540,7 +541,7 @@ impl GpuTrails {
         if jobs.is_empty() {
             return Ok(out);
         }
-        let ring_bytes = u64::from(self.ranges.end) * RING_BYTES;
+        let ring_bytes = self.ranges.end * RING_BYTES;
         let grown_from = (ring_bytes > self.ring.size()).then(|| {
             let grown = buffer(
                 device,

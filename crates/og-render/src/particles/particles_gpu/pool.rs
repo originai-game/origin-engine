@@ -2,7 +2,7 @@
 //! simulation, alive compaction and indirect draw paths.
 
 use super::*;
-use crate::particles::ranges::Ranges;
+use crate::gpu::ranges::Ranges;
 use std::sync::Mutex;
 
 /// Bytes between [`SimDispatchGpu`] entries (256-byte dynamic uniform stride).
@@ -332,7 +332,7 @@ impl ParticlePool {
         let storage_rw = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
-        let need_p = u64::from(self.particle_ranges.end) * PARTICLE_STRIDE;
+        let need_p = self.particle_ranges.end * PARTICLE_STRIDE;
         if need_p > self.particles.size() {
             let grown = make_buffer(
                 device,
@@ -348,7 +348,7 @@ impl ParticlePool {
                 .pending
                 .particles = Some(old);
         }
-        let need_t = u64::from(self.trail_ranges.end) * TRAIL_POINTS as u64 * 16;
+        let need_t = self.trail_ranges.end * TRAIL_POINTS as u64 * 16;
         if need_t > self.trails.size() {
             let grown = make_buffer(
                 device,
@@ -364,7 +364,7 @@ impl ParticlePool {
                 .pending
                 .trails = Some(old);
         }
-        let need_c = u64::from(self.counter_ranges.end.max(min_sub_counters)) * 4;
+        let need_c = self.counter_ranges.end.max(u64::from(min_sub_counters)) * 4;
         if need_c > self.sub_counters.size() {
             let grown = make_buffer(
                 device,

@@ -26,7 +26,8 @@ fn ensure_points(
         if let Some(old) = points.remove(&key)
             && let Some(offset) = old.pool_offset
         {
-            pool.points_ranges.release(offset, old.table.len() as u32);
+            pool.points_ranges
+                .release(u64::from(offset), old.table.len() as u64);
         }
         let mesh = match e.shape {
             _ if surface.is_some() => None,
@@ -51,10 +52,11 @@ fn ensure_points(
         if let Some(crate::particles::VectorField::Grid { vectors, .. }) = &e.field {
             table.extend(vectors.iter().map(|v| v.extend(0.0).to_array()));
         }
-        let offset = pool.points_ranges.alloc(table.len() as u32);
+        let offset = pool.points_ranges.alloc(table.len() as u64) as u32;
         let end = offset as usize + table.len();
         let pool_offset = if end as u64 * 16 > pool.storage_limit {
-            pool.points_ranges.release(offset, table.len() as u32);
+            pool.points_ranges
+                .release(u64::from(offset), table.len() as u64);
             None
         } else {
             if pool.points_shadow.len() < end {
@@ -778,7 +780,8 @@ impl ParticleRenderer {
         self.points.retain(|key, pt| {
             let keep = matches!(key, EmitterKey::Scene(_)) || pt.seen == frame;
             if !keep && let Some(offset) = pt.pool_offset {
-                pool.points_ranges.release(offset, pt.table.len() as u32);
+                pool.points_ranges
+                    .release(u64::from(offset), pt.table.len() as u64);
             }
             keep
         });

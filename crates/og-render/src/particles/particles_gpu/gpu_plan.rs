@@ -28,13 +28,16 @@ pub(super) fn gpu_subs_ok(e: &ParticleEmitter, subs: &[Option<&ParticleEmitter>]
 
 /// Releases every slab owned by a retired or reallocated [`GpuSystem`].
 pub(super) fn release_gpu_system(pool: &mut ParticlePool, g: GpuSystem, max: u32) {
-    pool.particle_ranges.release(g.particle_base, max);
+    pool.particle_ranges
+        .release(u64::from(g.particle_base), u64::from(max));
     if g.trail_max > 0 {
-        pool.trail_ranges.release(g.trail_base, g.trail_max);
+        pool.trail_ranges
+            .release(u64::from(g.trail_base), u64::from(g.trail_max));
     }
     for c in g.children {
-        pool.particle_ranges.release(c.particle_base, c.max);
-        pool.counter_ranges.release(c.counter_idx, 1);
+        pool.particle_ranges
+            .release(u64::from(c.particle_base), u64::from(c.max));
+        pool.counter_ranges.release(u64::from(c.counter_idx), 1);
     }
 }
 
@@ -269,8 +272,8 @@ pub(super) fn reserve_system(
     pool: &mut ParticlePool,
 ) -> bool {
     let g = state.gpu.get_or_insert_with(|| {
-        let particle_base = pool.particle_ranges.alloc(e.max_particles);
-        let trail_base = pool.trail_ranges.alloc(trail_need);
+        let particle_base = pool.particle_ranges.alloc(u64::from(e.max_particles)) as u32;
+        let trail_base = pool.trail_ranges.alloc(u64::from(trail_need)) as u32;
         GpuSystem {
             particle_base,
             trail_base,
@@ -297,13 +300,14 @@ pub(super) fn reserve_system(
             });
     if !children_match {
         for old in g.children.drain(..) {
-            pool.particle_ranges.release(old.particle_base, old.max);
-            pool.counter_ranges.release(old.counter_idx, 1);
+            pool.particle_ranges
+                .release(u64::from(old.particle_base), u64::from(old.max));
+            pool.counter_ranges.release(u64::from(old.counter_idx), 1);
         }
         for (sub, ce) in e.sub_emitters.iter().zip(subs) {
             let ce = ce.expect("validated above");
-            let particle_base = pool.particle_ranges.alloc(ce.max_particles);
-            let counter_idx = pool.counter_ranges.alloc(1);
+            let particle_base = pool.particle_ranges.alloc(u64::from(ce.max_particles)) as u32;
+            let counter_idx = pool.counter_ranges.alloc(1) as u32;
             g.children.push(GpuChild {
                 emitter: sub.emitter.index(),
                 max: ce.max_particles,
@@ -315,8 +319,8 @@ pub(super) fn reserve_system(
     }
 
     slabs_fit(
-        pool.particle_ranges.end,
-        pool.trail_ranges.end,
+        pool.particle_ranges.end as u32,
+        pool.trail_ranges.end as u32,
         pool.storage_limit,
     )
 }
@@ -903,7 +907,7 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
         &mut pool.sim_dispatch_bytes,
     );
 
-    let scratch_base = pool.counter_ranges.end;
+    let scratch_base = pool.counter_ranges.end as u32;
     let mut max_sub_counters = scratch_base;
     let mut sub_scan_jobs: Vec<[u32; 4]> = Vec::new();
     let mut sub_emit_list: Vec<(u32, u32)> = Vec::new();
