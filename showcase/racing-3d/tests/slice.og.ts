@@ -14,14 +14,14 @@ interface Drawn {
 }
 
 const ALWAYS = ["entity:car:og.Transform.position.y>-1", "entity:rival:og.Transform.position.y>-1", "state:kmh<250"];
-/** A whole lap, drawn, twice: longer than a playtest's default ten minutes on a shared GPU. */
+/** Allow for a full rendered lap and its deterministic simulation replay. */
 const LONG = 1_800_000;
 
 describe("a race", () => {
   test("one lap against the rival: held on the grid, timed at every gate, finished in slow motion, then the results", async () => {
     const run = await runPlaytest({
       runs: 2,
-      size: "640x360",
+      size: "1280x720",
       invariants: ALWAYS,
       require: [
         "the course is laid",
@@ -47,8 +47,11 @@ describe("a race", () => {
         "2.0:expect:state:shot==cam/start",
         "2.0:expect:state:kmh<1",
         "2.0:dump_ui:grid.json",
+        "2.0:screenshot:grid.png",
         "6.0:expect:state:phase==3",
         "6.0:expect:state:shot==cam/chase",
+        "9.0:dump_drawn:portal.json",
+        "9.0:screenshot:portal.png",
         "12.0:expect:state:onRoad==1",
         "12.0:dump_drawn:racing.json",
         "12.0:screenshot:racing.png",
@@ -57,6 +60,7 @@ describe("a race", () => {
         "18.0:expect:entity:rival:og.Buoyancy.submerged>0",
         "18.6:expect:state:kmh>20",
         "19.0:expect:entity:car:og.Buoyancy.submerged>0",
+        "19.0:screenshot:ford.png",
         "20.0:expect:entity:rival:og.Buoyancy.submerged==0",
         "20.0:expect:entity:car:og.Buoyancy.submerged==0",
         "20.0:expect:state:kmh>20",
@@ -74,7 +78,10 @@ describe("a race", () => {
         "29.0:get:Race:finish.json",
         "29.0:dump_ui:results.json",
         "29.0:screenshot:results.png",
-        "29.1:quit",
+        "29.1:ui:activate:#again",
+        "29.5:expect:state:phase==2",
+        "29.5:expect:state:kmh<1",
+        "29.6:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
@@ -82,7 +89,7 @@ describe("a race", () => {
     const grid = gauges.map((e) => e.text ?? "");
     expect(grid, "the HUD's place and lap").toContain("P1");
     expect(grid).toContain("Lap 1/1");
-    for (const unit of ["Gear", "km/h"]) expect(gauges.find((e) => e.text === unit)?.x, "both dials stay in the right quarter of a 640px frame").toBeGreaterThan(480);
+    for (const unit of ["Gear", "km/h"]) expect(gauges.find((e) => e.text === unit)?.x, "both dials stay in the right quarter").toBeGreaterThan(960);
     const elements = run.json<UiDump>("results.json").elements;
     const results = elements.map((e) => e.text ?? "");
     expect(results).toContain("Second place");
@@ -95,11 +102,12 @@ describe("a race", () => {
     const { total } = run.json<{ value: { total: number } }>("finish.json").value;
     expect(times[1]!.text, "the player's final race clock").toBe(`0:${(Math.floor(total * 100) / 100).toFixed(2)}`);
     expect(results).toContain(`Best lap ${times[1]!.text}`);
-    run.frame(["racing.png", "results.png"], () => {
+    run.frame(["grid.png", "portal.png", "racing.png", "ford.png", "results.png"], () => {
+      expect(run.json<Drawn>("portal.json").entities.find((e) => e.id === "tunnel/roof")?.reason).toBe("drawn");
       // On the road (gravel under the car), the chase shot draws the car and the hills the road is painted on.
       const drawn = run.json<Drawn>("racing.json").entities;
       for (const id of ["car/body", "hills"]) expect(drawn.find((e) => e.id === id)?.reason, id).toBe("drawn");
-      expect(run.pixels("results.png").width).toBe(640);
+      expect(run.pixels("results.png").width).toBe(1280);
     });
   }, LONG);
 });

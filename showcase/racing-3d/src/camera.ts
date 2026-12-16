@@ -42,7 +42,7 @@ function spawnShots(world: World): void {
   const car = named(world, "car");
   must(world.set(named(world, "cam/chase"), og.VirtualCamera, { blendTime: 1.2 }));
   // Keep the camera above a drafting rival instead of trailing behind it.
-  must(world.set(car, og.FollowCamera, { offset: { x: 0, y: 3.5, z: 8 }, smoothTime: 0.095 }));
+  must(world.set(car, og.FollowCamera, { offset: { x: 0, y: 3.2, z: 8 }, smoothTime: 0.095, collide: true, radius: 0.4, recoverTime: 0.35 }));
   const grid = along(world, must(world.resource(Course)).length - 4);
   const start = must(world.spawn({ name: "cam/start", position: { x: grid.position.x + grid.left.x * 9, y: grid.position.y + 2.5, z: grid.position.z + grid.left.z * 9 } }));
   must(world.insert(start, og.VirtualCamera, { priority: 10, lookAt: car, lookOffset: { x: 0, y: 0.42, z: 0 }, fov: 40, blendTime: 1.5 }));

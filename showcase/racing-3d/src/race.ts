@@ -106,7 +106,7 @@ export const RaceDirector = defineSystem(
     reads: [RaceRequest, og.TimelineMarker],
     writes: [Race, RaceStaged, RaceGo],
     access: {
-      write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.VehicleWheel, og.RigidBody, og.Terrain, og.Collider, og.Mesh, og.Trail, og.Timeline, og.Destructible, og.Model, og.Joint, og.ReflectionProbe, og.Water, og.Lake, og.Buoyancy, og.AudioSource, Gate, Racer, Held, Pilot, Cone],
+      write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.VehicleWheel, og.RigidBody, og.Terrain, og.Collider, og.Mesh, og.Trail, og.Timeline, og.Destructible, og.Model, og.Joint, og.ReflectionProbe, og.PointLight, og.Water, og.Lake, og.Buoyancy, og.AudioSource, Gate, Racer, Held, Pilot, Cone],
       resourcesWrite: [Course],
     },
   },

@@ -14,6 +14,35 @@ import { tune } from "./tuning.ts";
 const GARAGE = "garage";
 const CIRCUIT = "circuit";
 
+function serviceBay(world: World, parent: Entity, floor: number) {
+  const bay = must(world.spawn({ name: "garage/bay", parent, position: { ...TURNTABLE, y: floor } }));
+  const geometry = must(og.render.boxGeometry(world, {}));
+  const steel = must(og.render.standardMaterial(world, { color: { r: 0.08, g: 0.11, b: 0.16 }, metalness: 0.5, roughness: 0.38 }));
+  const panel = must(og.render.standardMaterial(world, { color: { r: 0.24, g: 0.3, b: 0.37 }, roughness: 0.58 }));
+  const stripe = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.36, b: 0.015 }, roughness: 0.46 }));
+  const neon = must(og.render.standardMaterial(world, { emissive: { r: 3, g: 3.5, b: 4 } }));
+  function slab(material: typeof steel, x: number, y: number, z: number, w: number, h: number, d: number) {
+    const part = must(world.spawn({ parent: bay, position: { x, y, z }, scale: { x: w, y: h, z: d } }));
+    must(world.insert(part, og.Mesh, { geometry, material, receiveShadow: true, castShadow: true }));
+  }
+  slab(steel, 0, -0.16, 0, 18, 0.22, 16);
+  slab(steel, 0, 7, 0, 18, 0.2, 16);
+  for (const side of [-1, 1]) {
+    slab(panel, 9 * side, 3.4, 0, 0.2, 7, 16);
+    slab(panel, 0, 3.4, 8 * side, 18, 7, 0.2);
+    slab(stripe, 8.87 * side, 1.6, 0, 0.1, 0.21, 16);
+    slab(stripe, 0, 1.6, 7.87 * side, 18, 0.21, 0.1);
+    slab(neon, side * 2.8, 6.75, 0, 0.48, 0.12, 12);
+    slab(stripe, side * 3.6, -0.04, 0, 0.095, 0.015, 16);
+  }
+  for (let i = -3; i <= 3; i++) {
+    slab(steel, i * 2.5, 3.4, -7.7, 0.24, 7, 0.36);
+    slab(steel, 8.7, 3.4, i * 2.5, 0.36, 7, 0.24);
+    slab(neon, i * 2.5, 3.2, -7.48, 0.085, 3.2, 0.06);
+    slab(neon, 8.48, 3.2, i * 2.5, 0.06, 3.2, 0.085);
+  }
+}
+
 /** Where the garage is: 0 away, 1 loading, 2 asked to be put in place, 3 in place, 4 on the way back; the car picked. */
 export const Garage = defineResource("Garage", { phase: u32(), car: str(16, "roadster"), visits: u32() });
 
@@ -64,7 +93,8 @@ export const GarageKeeper = defineSystem(
       if (g.phase === 2 && name.endsWith(GARAGE)) {
         g.phase = 3;
         g.visits += 1;
-        const ground = groundAt(world, TURNTABLE.x, TURNTABLE.z);
+        const ground = groundAt(world, TURNTABLE.x, TURNTABLE.z) + 1;
+        serviceBay(world, changed.root, ground);
         const plinth = must(og.load.gltf(world, "base/models/turntable"));
         must(world.instantiate(plinth, { name: "garage/turntable", parent: changed.root, position: { x: TURNTABLE.x, y: ground - 0.24, z: TURNTABLE.z } }));
         // The deck is 0.28 m above the plinth pivot. The display car rests

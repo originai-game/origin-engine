@@ -25,7 +25,7 @@ export const Headlights = defineSystem(
     const ahead = og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0, y: -0.12, z: 1 });
     for (const [i, name] of LAMPS.entries()) {
       const lamp = must(world.spawn({ name, parent: car, position: { x: i === 0 ? 0.6 : -0.6, y: 0.35, z: 2.0 }, quaternion: ahead }));
-      must(world.insert(lamp, og.SpotLight, { color: { r: 1, g: 0.93, b: 0.8 }, intensity: 60, distance: 40, angle: 0.45, penumbra: 0.5, mobility: "movable" }));
+      must(world.insert(lamp, og.SpotLight, { color: { r: 1, g: 0.93, b: 0.8 }, intensity: 680, distance: 40, angle: 0.45, penumbra: 0.5, mobility: "movable" }));
     }
     og.assert.reachable("the headlights come on");
   },

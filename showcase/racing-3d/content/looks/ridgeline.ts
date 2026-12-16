@@ -29,18 +29,18 @@ export default file.look({
     sharpen: 0.22,
   },
   Sky: {
-    haze: 1.5,
+    haze: 0.65,
     airDensity: 1.05,
     stars: 0.5,
   },
   Fog: {
     enabled: true,
     color: [0.76, 0.85, 0.96],
-    density: 0.004,
-    heightDensity: 0.003,
+    density: 0.0018,
+    heightDensity: 0.0012,
     height: 3,
     falloff: 0.65,
-    anisotropy: 0.55,
+    anisotropy: 0.32,
     sky: 0.7,
   },
 });

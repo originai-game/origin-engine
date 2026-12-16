@@ -60,7 +60,7 @@ export function layCourse(world: World): Entity {
   og.assert.always(must(og.terrain.sample(world, { data, x: points[0]!.x, z: points[0]!.z })).layer === ASPHALT, "the start of the road is paved");
 
   const box = must(og.render.boxGeometry(world, {}));
-  const post = must(og.render.standardMaterial(world, { color: { r: 0.85, g: 0.85, b: 0.82 }, roughness: 0.6 }));
+  const post = must(og.render.standardMaterial(world, { color: { r: 0.08, g: 0.11, b: 0.15 }, metalness: 0.65, roughness: 0.38 }));
   const finish = must(og.render.standardMaterial(world, { color: { r: 0.95, g: 0.95, b: 0.95 }, emissive: { r: 0.6, g: 0.6, b: 0.6 } }));
   const check = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.6, b: 0.1 }, emissive: { r: 0.8, g: 0.4, b: 0.05 } }));
   // The racing line floats above the centre of the road. Sink supports into
@@ -84,22 +84,68 @@ export function layCourse(world: World): Entity {
       const p = must(world.spawn({ name: `gate-${i}/post-${side < 0 ? "l" : "r"}`, parent: gate, position: { x: side * 8, y: (3 + bottom) / 2, z: 0 }, scale: { x: 0.3, y: 3 - bottom, z: 0.3 } }));
       must(world.insert(p, og.Mesh, { geometry: box, material: post, castShadow: true }));
     }
-    const banner = must(world.spawn({ name: `gate-${i}/banner`, parent: gate, position: { x: 0, y: 3.2, z: 0 }, scale: { x: 16.3, y: 0.7, z: 0.15 } }));
-    must(world.insert(banner, og.Mesh, { geometry: box, material: i === 0 ? finish : check, castShadow: true }));
+    const banner = must(world.spawn({ name: `gate-${i}/banner`, parent: gate, position: { x: 0, y: 3.2, z: 0 }, scale: { x: 16.3, y: 1, z: 0.55 } }));
+    must(world.insert(banner, og.Mesh, { geometry: box, material: post, castShadow: true }));
+    for (const side of [-1, 1]) {
+      const rim = must(world.spawn({ parent: gate, position: { x: 0, y: 3.2 + side * 0.48, z: 0 }, scale: { x: 16.4, y: 0.09, z: 0.58 } }));
+      must(world.insert(rim, og.Mesh, { geometry: box, material: check }));
+      for (let j = 0; j < 6; j++) {
+        const tile = must(world.spawn({ parent: gate, position: { x: side * (7.7 - j * 0.42), y: 2.99 + (j % 2) * 0.42, z: 0 }, scale: { x: 0.42, y: 0.42, z: 0.59 } }));
+        must(world.insert(tile, og.Mesh, { geometry: box, material: finish }));
+      }
+    }
   }
-  // The tunnel round the circuit scene's echo (its og.ReverbZone): two walls and a roof over the road.
+  // A continuous vaulted lining around the scene's echo. The inside of the
+  // arch is also the collision surface, including the shoulders of the bore.
   const echo = must(world.get(named(world, "tunnel-echo"), og.Transform)).position;
   const mouth = must(og.path.nearest(world, course.line, echo));
   const bore = along(world, mouth.t * course.length);
   const stone = must(og.render.standardMaterial(world, { color: { r: 0.42, g: 0.4, b: 0.37 }, roughness: 0.95 }));
   const tunnel = must(world.spawn({ name: "tunnel", parent: root, position: bore.position, quaternion: bore.quaternion }));
-  for (const [part, x, w] of [["wall-l", 5.2, 0.6], ["wall-r", -5.2, 0.6], ["roof", 0, 11]] as const) {
-    const bottom = part === "roof" ? 4.35 : footing(bore, x, 7);
-    const top = part === "roof" ? 4.85 : 4.4;
-    const piece = must(world.spawn({ name: `tunnel/${part}`, parent: tunnel, position: { x, y: (bottom + top) / 2, z: 0 }, scale: { x: w, y: top - bottom, z: 14 } }));
-    must(world.insert(piece, og.Mesh, { geometry: box, material: stone, castShadow: true }));
-    must(world.insert(piece, og.RigidBody, { kind: "fixed" }));
-    must(world.insert(piece, og.Collider, { shape: "box", size: { x: 1, y: 1, z: 1 } }));
+  const base = Math.min(footing(bore, -5.2, 8), footing(bore, 5.2, 8));
+  function arch(radius: number) {
+    const points = [{ x: radius, y: base }];
+    for (let i = 0; i <= 24; i++) {
+      const a = Math.PI * i / 24;
+      points.push({ x: radius * Math.cos(a), y: 1.65 + (radius - 1.9) * Math.sin(a) });
+    }
+    points.push({ x: -radius, y: base });
+    return points;
+  }
+  const shell = must(og.render.extrudeGeometry(world, { shapes: [...arch(5.6), ...arch(4.9).reverse()], depth: 14, bevelEnabled: false }));
+  const roof = must(world.spawn({ name: "tunnel/roof", parent: tunnel, position: { x: 0, y: 0, z: -7 } }));
+  must(world.insert(roof, og.Mesh, { geometry: shell, material: stone, castShadow: true, receiveShadow: true }));
+  must(world.insert(roof, og.RigidBody, { kind: "fixed" }));
+  must(world.insert(roof, og.Collider, { shape: "trimesh", mesh: shell }));
+  // Cut the same bore through the outcrop. Recess its faces behind the
+  // concrete portals and overlap the lining so daylight cannot show through.
+  const cliff = [
+    { x: 16, y: base - 3 }, { x: 13, y: 2 }, { x: 12, y: 5.2 }, { x: 9, y: 6.6 },
+    { x: 8, y: 8.8 }, { x: 6, y: 9.1 }, { x: 3, y: 7.4 }, { x: -1, y: 6.8 },
+    { x: -4, y: 7.1 }, { x: -7, y: 5.9 }, { x: -9, y: 3.4 }, { x: -12, y: 2.6 },
+    { x: -15, y: base - 3 }, ...arch(5.4).reverse(),
+  ];
+  const ridge = must(og.render.extrudeGeometry(world, { shapes: cliff, depth: 11.5, bevelEnabled: false }));
+  const repeat = { x: 0.12, y: 0.12 };
+  const rock = must(og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/rock_face_03_grey_1k")), mapRepeat: repeat,
+    normalMap: must(og.load.texture(world, "base/textures/rock_face_03_nor_gl_1k")), normalMapRepeat: repeat, roughness: 0.94,
+  }));
+  const outcrop = must(world.spawn({ name: "tunnel/ridge", parent: tunnel, position: { x: 0, y: 0, z: -5.75 } }));
+  must(world.insert(outcrop, og.Mesh, { geometry: ridge, material: rock, castShadow: true, receiveShadow: true }));
+  must(world.insert(outcrop, og.RigidBody, { kind: "fixed" }));
+  must(world.insert(outcrop, og.Collider, { shape: "trimesh", mesh: ridge }));
+  const rib = must(og.render.extrudeGeometry(world, { shapes: [...arch(5.8), ...arch(4.87).reverse()], depth: 0.32, bevelEnabled: false }));
+  for (const z of [-7, -3.5, 0, 3.5, 7]) {
+    const ring = must(world.spawn({ parent: tunnel, position: { x: 0, y: 0, z: z - 0.16 } }));
+    must(world.insert(ring, og.Mesh, { geometry: rib, material: post, castShadow: true }));
+    for (const side of [-1, 1]) {
+      const strip = must(world.spawn({ parent: tunnel, position: { x: side * 4.84, y: 0.55, z: z * 0.8 }, scale: { x: 0.1, y: 0.14, z: 2.8 } }));
+      must(world.insert(strip, og.Mesh, { geometry: box, material: check }));
+    }
+    const lamp = must(world.spawn({ parent: tunnel, position: { x: 0, y: 4.46, z }, scale: { x: 2.2, y: 0.08, z: 0.26 } }));
+    must(world.insert(lamp, og.Mesh, { geometry: box, material: finish }));
+    if (Math.abs(z) === 3.5) must(world.insert(lamp, og.PointLight, { color: { r: 0.78, g: 0.87, b: 1 }, intensity: 95, distance: 7 }));
   }
 
   // The start's reflections for the cars' paint, renewed as they pass.

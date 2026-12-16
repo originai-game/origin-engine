@@ -282,7 +282,7 @@ function GarageMenu(props: { world: World; stores: MenuStores }) {
               {(car) => (
                 <Pressable id={`pick-${car().id}`} selected={car().id === picked()} autofocus={car().id === picked()}
                   label={car().id === picked() ? t("garage.driving", { car: t(car().name) }) : t(car().name)} onPress={() => ask("pick", car().id)}
-                  class="group flex-1 flex-row items-center gap-x-3 py-2 text-shadow-soft focus-visible:border-b-2 focus-visible:border-accent hover:border-b-2 hover:border-accent">
+                  class="group flex-1 flex-row items-center gap-x-3 py-2 text-shadow-soft border-b-2 border-transparent focus-visible:outline-0 focus-visible:bg-tint/10 focus-visible:border-accent hover:border-accent">
                   <View class={`w-1.5 h-8 rotate-12 group-hover:bg-accent ${car().id === picked() ? "bg-accent-ink" : "bg-tint/40"}`} />
                   <View class="flex-col gap-y-2">
                     <Text class={`text-base uppercase tracking-wide font-bold text-trim ${car().id === picked() ? "text-accent-ink" : "text-fg"}`}>{t(car().name)}</Text>
