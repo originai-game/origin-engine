@@ -306,6 +306,10 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     crate::present::reveal::step(rs, world);
     let mut h = std::mem::take(&mut rs.hierarchy);
     h.refresh(world);
+    let overrides = rs
+        .motion
+        .attachment_frames(world, rs.fx.anim.as_ref(), |_| None);
+    h.set_frame_overrides(overrides);
     // Extract ONLY particle emitters (og.ParticleSystem and composed VFX
     // emitters) into a scratch list so before_tick never touches unrelated
     // scene lists (lights, trails, trail_layers, beams, decals, effect_meshes)

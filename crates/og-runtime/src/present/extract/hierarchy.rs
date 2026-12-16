@@ -31,6 +31,10 @@ pub struct Hierarchy {
     chain_buf: Vec<u64>,
     /// Posed model frames inserted before an attached entity's local TRS.
     frames: std::sync::Arc<IdMap<u64, Mat4>>,
+    /// Presentation-only overrides for `frames` (e.g. `og.motion`'s drawn bone
+    /// transforms for external `og.BoneAttachment` children). Never written
+    /// back into the simulation world.
+    frame_overrides: IdMap<u64, Mat4>,
     /// World matrices of chain members without `og.Transform` (no slot).
     loose: IdMap<u64, Mat4>,
     /// World matrices composed since the last read of the world (the
@@ -575,6 +579,83 @@ impl Hierarchy {
         self.blend.take().map(|b| b.prev)
     }
 
+    /// Replaces presentation-only bone-attachment frame overrides and
+    /// invalidates only affected entities and their descendants.
+    pub(crate) fn set_frame_overrides(&mut self, next: IdMap<u64, Mat4>) {
+        if self.frame_overrides.is_empty() && next.is_empty() {
+            return;
+        }
+        let mut dirty = IdMap::new();
+        for &e in self.frame_overrides.keys().chain(next.keys()) {
+            if self.frame_overrides.get(&e) != next.get(&e) {
+                dirty.insert(e, ());
+            }
+        }
+        self.frame_overrides = next;
+        if dirty.is_empty() {
+            return;
+        }
+        if let Some(p) = self.pending.as_mut() {
+            for &e in dirty.keys() {
+                p.frames.insert(e, ());
+            }
+            return;
+        }
+        if let Some(b) = self.blend.as_mut() {
+            b.drawn_cache.clear();
+        }
+        for &e in dirty.keys() {
+            self.loose.remove(&e);
+            if let Some((s, _)) = self.slot(e) {
+                s.changed = true;
+                s.world_set = false;
+            }
+        }
+        if !self.children.is_empty() {
+            let mut stack = std::mem::take(&mut self.chain_buf);
+            stack.clear();
+            for &e in dirty.keys() {
+                if self.children.contains_key(&e) {
+                    stack.push(e);
+                }
+            }
+            let mut visited = 0usize;
+            let cap = self.parent.len().saturating_add(1);
+            while let Some(p) = stack.pop() {
+                visited += 1;
+                if visited > cap {
+                    for s in &mut self.slots {
+                        s.world_set = false;
+                    }
+                    self.loose.clear();
+                    break;
+                }
+                if let Some(kids) = self.children.get(&p) {
+                    for &child in kids {
+                        self.loose.remove(&child);
+                        let index = Entity::from_bits(child).index() as usize;
+                        let push_kids = match self.slots.get_mut(index) {
+                            Some(s) if s.bits == child => {
+                                if s.world_set {
+                                    s.world_set = false;
+                                    true
+                                } else {
+                                    !s.changed
+                                }
+                            }
+                            _ => true,
+                        };
+                        if push_kids && self.children.contains_key(&child) {
+                            stack.push(child);
+                        }
+                    }
+                }
+            }
+            stack.clear();
+            self.chain_buf = stack;
+        }
+    }
+
     /// How far the frame is from the tick before the world's towards it,
     /// 0 to 1; `None` on a frame at the tick.
     pub(crate) fn frame_alpha(&self) -> Option<f32> {
@@ -636,7 +717,17 @@ impl Hierarchy {
                     .get(&c.to_bits())
                     .copied()
                     .map(Entity::from_bits)
-            });
+            }) || (!self.frame_overrides.is_empty()
+                && og_ecs::transform::under_parent_frame(
+                    Entity::from_bits(e),
+                    &self.frame_overrides,
+                    |c| {
+                        self.parent
+                            .get(&c.to_bits())
+                            .copied()
+                            .map(Entity::from_bits)
+                    },
+                ));
         let result = if affected && let Some(mut b) = self.blend.take() {
             let drawn = if b.holds(&self.parent, e) || !b.prev.knows(e) {
                 m
@@ -651,21 +742,26 @@ impl Hierarchy {
                     .map(|(_, d)| d.local())
                     .unwrap_or(Mat4::IDENTITY);
                 let local = blend(old, local, b.alpha, b.snap_sq);
-                let frame = self.frames.get(&e).copied().unwrap_or(Mat4::IDENTITY);
-                let held_pose = self
-                    .parent
-                    .get(&e)
-                    .is_some_and(|p| b.stepped.contains_key(p));
-                let frame = match (b.paced.get(&e), b.prev.frames.get(&e)) {
-                    _ if held_pose => frame,
-                    (Some(p), prev) => match p.before.or(prev.copied()) {
-                        Some(before) => {
-                            blend(before, frame, (p.held + b.alpha) / p.every, f32::INFINITY)
-                        }
-                        None => frame,
-                    },
-                    (None, Some(&prev)) => blend(prev, frame, b.alpha, f32::INFINITY),
-                    (None, None) => frame,
+                let frame = if let Some(&override_frame) = self.frame_overrides.get(&e) {
+                    // Already interpolated at `alpha` by `motion.drawn_nodes`.
+                    override_frame
+                } else {
+                    let frame = self.frames.get(&e).copied().unwrap_or(Mat4::IDENTITY);
+                    let held_pose = self
+                        .parent
+                        .get(&e)
+                        .is_some_and(|p| b.stepped.contains_key(p));
+                    match (b.paced.get(&e), b.prev.frames.get(&e)) {
+                        _ if held_pose => frame,
+                        (Some(p), prev) => match p.before.or(prev.copied()) {
+                            Some(before) => {
+                                blend(before, frame, (p.held + b.alpha) / p.every, f32::INFINITY)
+                            }
+                            None => frame,
+                        },
+                        (None, Some(&prev)) => blend(prev, frame, b.alpha, f32::INFINITY),
+                        (None, None) => frame,
+                    }
                 };
                 self.blend = Some(b);
                 let parent = match self.parent.get(&e).copied() {
@@ -677,7 +773,10 @@ impl Hierarchy {
             };
             self.blend = Some(b);
             drawn
-        } else if !self.parent.contains_key(&e) && !self.frames.contains_key(&e) {
+        } else if !self.parent.contains_key(&e)
+            && !self.frames.contains_key(&e)
+            && !self.frame_overrides.contains_key(&e)
+        {
             // Fast path for root entities: blend raw TRS bytes directly without
             // two `Mat4::to_scale_rotation_translation` decompositions.
             let cur_trs = self.slot(e).map(|(_, d)| d.trs_parts());
@@ -773,7 +872,11 @@ impl Hierarchy {
                 continue;
             }
             self.composed += 1;
-            if let Some(frame) = self.frames.get(&id) {
+            if let Some(frame) = self
+                .frame_overrides
+                .get(&id)
+                .or_else(|| self.frames.get(&id))
+            {
                 m *= *frame;
             }
             match self.slot(id) {

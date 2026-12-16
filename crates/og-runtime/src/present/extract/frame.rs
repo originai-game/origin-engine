@@ -127,6 +127,10 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     // A display frame between ticks: every world matrix and the camera
     // from here on are blended with the tick before (`super::interpolate`).
     super::interpolate::begin(world, rs, settings.as_ref(), h);
+    let overrides = rs
+        .motion
+        .attachment_frames(world, rs.fx.anim.as_ref(), |p| h.blend_alpha(p));
+    h.set_frame_overrides(overrides);
     let blended = rs.interp.drawn;
     rs.atmo.palettes.clear();
     rs.ids.sprites.clear();

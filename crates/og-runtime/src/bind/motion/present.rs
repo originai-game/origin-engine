@@ -281,6 +281,72 @@ impl Presenter {
         })
     }
 
+    /// Presentation-only bone-attachment parent frames from `og.motion`'s drawn
+    /// poses. Leaves `world.parent_frames_arc()` untouched so simulation and
+    /// determinism never read `og.motion`.
+    pub(crate) fn attachment_frames(
+        &self,
+        world: &og_ecs::World,
+        anim: Option<&og_anim::AnimationSystem>,
+        mut alpha_of: impl FnMut(u64) -> Option<f32>,
+    ) -> IdMap<u64, Mat4> {
+        let mut out = IdMap::new();
+        if self.nodes.is_empty() && self.held.is_none() {
+            return out;
+        }
+        let Some(anim) = anim else {
+            return out;
+        };
+        let Ok(attached) =
+            world.query(&og_ecs::QueryDesc::new().read::<og_anim::BoneAttachment>())
+        else {
+            return out;
+        };
+        let mut cache: IdMap<u64, Option<Vec<Mat4>>> = IdMap::new();
+        for a in attached {
+            for &e in a.entities() {
+                let Ok(att) = world.get::<og_anim::BoneAttachment>(e) else {
+                    continue;
+                };
+                let Ok(parent) = world.get::<og_ecs::transform::Parent>(e) else {
+                    continue;
+                };
+                let parent_entity = og_ecs::Entity::from_bits(parent.entity);
+                let Ok(skeleton) = world.get::<og_anim::Skeleton>(parent_entity) else {
+                    continue;
+                };
+                let nodes = cache
+                    .entry(parent.entity)
+                    .or_insert_with(|| self.drawn_nodes(parent.entity, alpha_of(parent.entity)));
+                let Some(nodes) = nodes.as_ref() else {
+                    continue;
+                };
+                let Some(asset) = anim.skeleton(skeleton.asset) else {
+                    continue;
+                };
+                let Ok(idx) = asset.resolve_bone(
+                    skeleton.skin,
+                    &att.bone,
+                    att.node,
+                    true,
+                    "og.BoneAttachment",
+                ) else {
+                    continue;
+                };
+                let Some(&node_mat) = nodes.get(idx as usize) else {
+                    continue;
+                };
+                let matrix = if att.inherit_scale {
+                    node_mat
+                } else {
+                    og_anim::orthonormalize_basis(node_mat)
+                };
+                out.insert(e.to_bits(), matrix);
+            }
+        }
+        out
+    }
+
     /// The state a presentation checkpoint keeps (`crate::present::presentation`):
     /// every agent as drawn, the model's characters with their queued
     /// frames, and the batch outstanding (its inputs and tick, not its GPU

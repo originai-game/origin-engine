@@ -208,3 +208,149 @@ fn non_driven_predict_anchors_to_context_and_never_reverses_on_stop() {
         "hysteresis keeps run at 2.45 m/s"
     );
 }
+
+#[test]
+fn motion_drawn_nodes_drive_bone_attachment_hierarchy_without_touching_world_frames() {
+    let mut world = og_ecs::World::new(&og_ecs::WorldDesc {
+        tick_rate: 60,
+        seed: 1,
+        ..Default::default()
+    })
+    .expect("world");
+    world
+        .register::<og_ecs::transform::Transform>()
+        .expect("register transform");
+    world
+        .register::<og_ecs::transform::Parent>()
+        .expect("register parent");
+    let anim = og_anim::install(&mut world).expect("install anim");
+
+    let node = |name: &str, parent: u32, at: [f32; 3]| SkeletonNode {
+        name: name.into(),
+        parent,
+        rest: Trs::new(Vec3::from_array(at), glam::Quat::IDENTITY, Vec3::ONE),
+        mesh: NONE,
+    };
+    let skel_asset = SkeletonAsset {
+        nodes: vec![
+            node("Hips", NONE, [0.0, 1.0, 0.0]),
+            node("RightHand", 0, [0.3, 0.0, 0.0]),
+        ],
+        ..Default::default()
+    };
+    anim.add_skeleton(7, skel_asset).expect("add skeleton");
+
+    let knight = world.spawn(()).expect("spawn knight");
+    world
+        .insert(
+            knight,
+            og_ecs::transform::Transform {
+                position: Vec3::new(1.0, 0.0, 2.0),
+                ..Default::default()
+            },
+        )
+        .expect("knight transform");
+    world
+        .insert(
+            knight,
+            og_anim::Skeleton {
+                asset: 7,
+                ..Default::default()
+            },
+        )
+        .expect("knight skeleton");
+
+    let sword = world.spawn(()).expect("spawn sword");
+    world
+        .insert(
+            sword,
+            og_ecs::transform::Parent {
+                entity: knight.to_bits(),
+            },
+        )
+        .expect("sword parent");
+    world
+        .insert(
+            sword,
+            og_ecs::transform::Transform {
+                position: Vec3::new(0.0, 0.5, 0.0),
+                ..Default::default()
+            },
+        )
+        .expect("sword transform");
+    world
+        .insert(
+            sword,
+            og_anim::BoneAttachment {
+                node: 0,
+                bone: og_core::Str64::new("RightHand").expect("bone name"),
+                inherit_scale: false,
+            },
+        )
+        .expect("sword attachment");
+
+    let flame = world.spawn(()).expect("spawn flame");
+    world
+        .insert(
+            flame,
+            og_ecs::transform::Parent {
+                entity: sword.to_bits(),
+            },
+        )
+        .expect("flame parent");
+    world
+        .insert(
+            flame,
+            og_ecs::transform::Transform {
+                position: Vec3::new(0.0, 0.4, 0.0),
+                ..Default::default()
+            },
+        )
+        .expect("flame transform");
+
+    // Simulation pose from rest puts RightHand at waist height (0.3, 1.0, 0.0).
+    let sim_frames = (*world.parent_frames_arc().expect("sim frames")).clone();
+    let mut h = crate::present::extract::Hierarchy::of(&world);
+    let sim_sword = h.world_of(sword.to_bits()).w_axis.truncate();
+    let sim_flame = h.world_of(flame.to_bits()).w_axis.truncate();
+    assert!((sim_sword - Vec3::new(1.3, 1.5, 2.0)).length() < 1e-4);
+    assert!((sim_flame - Vec3::new(1.3, 1.9, 2.0)).length() < 1e-4);
+
+    // og.motion raises RightHand to y=2.2 with a 0.01 cm rig scale that inherit_scale=false must strip.
+    let mut presenter = Presenter::default();
+    presenter.nodes.insert(
+        knight.to_bits(),
+        vec![
+            Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0)),
+            Mat4::from_scale_rotation_translation(
+                Vec3::splat(0.01),
+                glam::Quat::IDENTITY,
+                Vec3::new(0.4, 2.2, 0.1),
+            ),
+        ],
+    );
+    let overrides = presenter.attachment_frames(&world, Some(&anim), |_| None);
+    assert_eq!(overrides.len(), 1);
+    h.set_frame_overrides(overrides);
+
+    // Sword and its nested flame follow the raised hand at 1:1 metre scale.
+    let cheer_sword = h.world_of(sword.to_bits()).w_axis.truncate();
+    let cheer_flame = h.world_of(flame.to_bits()).w_axis.truncate();
+    assert!(
+        (cheer_sword - Vec3::new(1.4, 2.7, 2.1)).length() < 1e-4,
+        "expected sword at (1.4, 2.7, 2.1), got {cheer_sword}"
+    );
+    assert!(
+        (cheer_flame - Vec3::new(1.4, 3.1, 2.1)).length() < 1e-4,
+        "expected flame at (1.4, 3.1, 2.1), got {cheer_flame}"
+    );
+    // Simulation parent frames stay untouched.
+    assert_eq!(*world.parent_frames_arc().expect("frames"), sim_frames);
+
+    // Clearing overrides cleanly restores the simulation pose on sword and flame.
+    h.set_frame_overrides(IdMap::new());
+    let restored_sword = h.world_of(sword.to_bits()).w_axis.truncate();
+    let restored_flame = h.world_of(flame.to_bits()).w_axis.truncate();
+    assert!((restored_sword - sim_sword).length() < 1e-4);
+    assert!((restored_flame - sim_flame).length() < 1e-4);
+}
