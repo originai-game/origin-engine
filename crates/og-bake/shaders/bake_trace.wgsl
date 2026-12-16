@@ -295,6 +295,8 @@ fn slab_dist(bmin: vec3<f32>, bmax: vec3<f32>, origin: vec3<f32>, inv_dir: vec3<
     return -1.0;
 }
 
+const BVH_STACK: u32 = 32u;
+
 fn bvh_closest_raw(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> HitInfo {
     var out = HitInfo(false, 0u, t_max, 0.0, 0.0);
     if (params.counts0.x == 0u) {
@@ -305,17 +307,24 @@ fn bvh_closest_raw(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> HitInfo {
         select(1e30, 1.0 / dir.y, abs(dir.y) > 1e-12),
         select(1e30, 1.0 / dir.z, abs(dir.z) > 1e-12),
     );
-    var stack: array<u32, 64>;
-    var sp = 1u;
-    stack[0] = 0u;
+    // Matches `og_core::bvh::MAX_DEPTH = 32` under push-far-only traversal (zero overflow).
+    var stack: array<u32, 32>;
+    var sp = 0u;
+    var idx = 0u;
+    var has_idx = true;
 
-    while (sp > 0u) {
-        sp -= 1u;
-        let idx = stack[sp];
+    loop {
+        if (!has_idx) {
+            if (sp == 0u) { break; }
+            sp -= 1u;
+            idx = stack[sp];
+            has_idx = true;
+        }
         let node = nodes[idx];
         let bmin = node.min_first.xyz;
         let bmax = node.max_count.xyz;
         if (slab_dist(bmin, bmax, origin, inv_dir, out.t) < 0.0) {
+            has_idx = false;
             continue;
         }
         let first = bitcast<u32>(node.min_first.w);
@@ -352,6 +361,7 @@ fn bvh_closest_raw(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> HitInfo {
                     out.v = v;
                 }
             }
+            has_idx = false;
             continue;
         }
         let left = idx + 1u;
@@ -359,29 +369,18 @@ fn bvh_closest_raw(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> HitInfo {
         let d1 = slab_dist(nodes[left].min_first.xyz, nodes[left].max_count.xyz, origin, inv_dir, out.t);
         let d2 = slab_dist(nodes[right].min_first.xyz, nodes[right].max_count.xyz, origin, inv_dir, out.t);
         if (d1 >= 0.0 && d2 >= 0.0) {
-            if (d1 <= d2) {
-                if (sp + 2u <= 64u) {
-                    stack[sp] = right;
-                    stack[sp + 1u] = left;
-                    sp += 2u;
-                }
-            } else {
-                if (sp + 2u <= 64u) {
-                    stack[sp] = left;
-                    stack[sp + 1u] = right;
-                    sp += 2u;
-                }
+            let l_near = d1 <= d2;
+            if (sp < BVH_STACK) {
+                stack[sp] = select(left, right, l_near);
+                sp += 1u;
             }
+            idx = select(right, left, l_near);
         } else if (d1 >= 0.0) {
-            if (sp < 64u) {
-                stack[sp] = left;
-                sp += 1u;
-            }
+            idx = left;
         } else if (d2 >= 0.0) {
-            if (sp < 64u) {
-                stack[sp] = right;
-                sp += 1u;
-            }
+            idx = right;
+        } else {
+            has_idx = false;
         }
     }
     return out;

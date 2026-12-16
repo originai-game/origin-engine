@@ -8,6 +8,10 @@ use glam::Vec3;
 
 /// The most triangles a leaf holds.
 pub const LEAF: usize = 4;
+/// Maximum edge-depth of a built tree; GPU traversals (`scene_colliders.wgsl`,
+/// `bake_trace.wgsl`) share `BVH_STACK = 32u` under push-one traversal, so
+/// worst-case stack occupancy is `<= MAX_DEPTH` (zero overflow).
+pub const MAX_DEPTH: usize = 32;
 const BINS: usize = 12;
 
 /// One node of the tree, in its depth-first order.
@@ -34,7 +38,7 @@ pub fn build(corners: &[[Vec3; 3]]) -> (Vec<BvhNode>, Vec<u32>) {
     let mut nodes = Vec::with_capacity(tris.len() / 2 + 1);
     if !tris.is_empty() {
         let len = tris.len();
-        build_node(&mut nodes, &mut tris, 0, len, corners, &centroids);
+        build_node(&mut nodes, &mut tris, 0, len, 0, corners, &centroids);
     }
     (nodes, tris)
 }
@@ -193,6 +197,7 @@ fn build_node(
     tris: &mut [u32],
     from: usize,
     to: usize,
+    depth: usize,
     corners: &[[Vec3; 3]],
     centroids: &[Vec3],
 ) {
@@ -205,7 +210,7 @@ fn build_node(
         count: (to - from) as u32,
     });
     let count = to - from;
-    if count <= LEAF {
+    if count <= LEAF || depth >= MAX_DEPTH {
         return;
     }
     // The centroids' extent: the bins' axis and span.
@@ -215,81 +220,161 @@ fn build_node(
         clo = clo.min(centroids[t as usize]);
         chi = chi.max(centroids[t as usize]);
     }
-    let mut best: Option<(f32, usize, f32)> = None;
-    for axis in 0..3 {
-        let span = chi[axis] - clo[axis];
-        if span <= 1e-12 {
-            continue;
+    let extent = chi - clo;
+    // Guarantee leaves reach `<= LEAF` within `MAX_DEPTH` even on adversarial
+    // geometric-outlier distributions by switching to a balanced median split
+    // once remaining depth equals the balanced height needed.
+    let remaining = MAX_DEPTH - depth;
+    let need = (count.div_ceil(LEAF).max(1) - 1)
+        .checked_ilog2()
+        .map_or(0, |k| k as usize + 1);
+    let mid = if need >= remaining {
+        if extent.max_element() > 1e-12 {
+            let axis = extent.max_position();
+            tris[from..to].sort_by(|a, b| {
+                centroids[*a as usize][axis]
+                    .total_cmp(&centroids[*b as usize][axis])
+                    .then_with(|| a.cmp(b))
+            });
+            from + count / 2
+        } else if count > LEAF * 8 {
+            from + count / 2
+        } else {
+            return;
         }
-        let mut bins = [(
-            0usize,
-            Vec3::splat(f32::INFINITY),
-            Vec3::splat(f32::NEG_INFINITY),
-        ); BINS];
-        let scale = BINS as f32 / span;
-        for &t in &tris[from..to] {
-            let b = (((centroids[t as usize][axis] - clo[axis]) * scale) as usize).min(BINS - 1);
-            let bin = &mut bins[b];
-            bin.0 += 1;
-            for p in corners[t as usize] {
-                bin.1 = bin.1.min(p);
-                bin.2 = bin.2.max(p);
-            }
-        }
-        // Sweep: the cost of splitting after bin k.
-        let mut left = [(0usize, 0.0f32); BINS];
-        let (mut n, mut lo, mut hi) = (
-            0,
-            Vec3::splat(f32::INFINITY),
-            Vec3::splat(f32::NEG_INFINITY),
-        );
-        for k in 0..BINS - 1 {
-            n += bins[k].0;
-            lo = lo.min(bins[k].1);
-            hi = hi.max(bins[k].2);
-            left[k] = (n, if n > 0 { area(lo, hi) } else { 0.0 });
-        }
-        let (mut n, mut lo, mut hi) = (
-            0,
-            Vec3::splat(f32::INFINITY),
-            Vec3::splat(f32::NEG_INFINITY),
-        );
-        for k in (1..BINS).rev() {
-            n += bins[k].0;
-            lo = lo.min(bins[k].1);
-            hi = hi.max(bins[k].2);
-            let (ln, la) = left[k - 1];
-            if ln == 0 || n == 0 {
+    } else {
+        let mut best: Option<(f32, usize, usize, f32)> = None;
+        for axis in 0..3 {
+            let span = extent[axis];
+            if span <= 1e-12 {
                 continue;
             }
-            let cost = ln as f32 * la + n as f32 * area(lo, hi);
-            if best.is_none_or(|b| cost < b.0) {
-                best = Some((cost, axis, clo[axis] + k as f32 / scale));
-            }
-        }
-    }
-    let leaf_cost = count as f32 * area(min, max);
-    let mid = match best {
-        Some((cost, axis, at)) if cost < leaf_cost || count > LEAF * 8 => {
-            let slice = &mut tris[from..to];
-            let mut i = 0;
-            for j in 0..slice.len() {
-                if centroids[slice[j] as usize][axis] < at {
-                    slice.swap(i, j);
-                    i += 1;
+            let mut bins = [(
+                0usize,
+                Vec3::splat(f32::INFINITY),
+                Vec3::splat(f32::NEG_INFINITY),
+            ); BINS];
+            let scale = BINS as f32 / span;
+            for &t in &tris[from..to] {
+                let b =
+                    (((centroids[t as usize][axis] - clo[axis]) * scale) as usize).min(BINS - 1);
+                let bin = &mut bins[b];
+                bin.0 += 1;
+                for p in corners[t as usize] {
+                    bin.1 = bin.1.min(p);
+                    bin.2 = bin.2.max(p);
                 }
             }
-            from + i
+            // Sweep: the cost of splitting after bin k.
+            let mut left = [(0usize, 0.0f32); BINS];
+            let (mut n, mut lo, mut hi) = (
+                0,
+                Vec3::splat(f32::INFINITY),
+                Vec3::splat(f32::NEG_INFINITY),
+            );
+            for k in 0..BINS - 1 {
+                n += bins[k].0;
+                lo = lo.min(bins[k].1);
+                hi = hi.max(bins[k].2);
+                left[k] = (n, if n > 0 { area(lo, hi) } else { 0.0 });
+            }
+            let (mut n, mut lo, mut hi) = (
+                0,
+                Vec3::splat(f32::INFINITY),
+                Vec3::splat(f32::NEG_INFINITY),
+            );
+            for k in (1..BINS).rev() {
+                n += bins[k].0;
+                lo = lo.min(bins[k].1);
+                hi = hi.max(bins[k].2);
+                let (ln, la) = left[k - 1];
+                if ln == 0 || n == 0 {
+                    continue;
+                }
+                let cost = ln as f32 * la + n as f32 * area(lo, hi);
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, axis, k - 1, scale));
+                }
+            }
         }
-        // Coincident centroids: halve by order, so the depth stays bounded.
-        None if count > LEAF * 8 => from + count / 2,
-        _ => return,
+        let leaf_cost = count as f32 * area(min, max);
+        let raw_mid = match best {
+            Some((cost, axis, best_k, scale)) if cost < leaf_cost || count > LEAF * 8 => {
+                let slice = &mut tris[from..to];
+                let mut i = 0;
+                for j in 0..slice.len() {
+                    let b = (((centroids[slice[j] as usize][axis] - clo[axis]) * scale) as usize)
+                        .min(BINS - 1);
+                    if b <= best_k {
+                        slice.swap(i, j);
+                        i += 1;
+                    }
+                }
+                from + i
+            }
+            // Coincident centroids: halve by order, so the depth stays bounded.
+            None if count > LEAF * 8 => from + count / 2,
+            _ => return,
+        };
+        if raw_mid == from || raw_mid == to {
+            from + count / 2
+        } else {
+            raw_mid
+        }
     };
-    if mid == from || mid == to {
-        return;
-    }
     nodes[me].count = 0;
-    build_node(nodes, tris, from, mid, corners, centroids);
+    build_node(nodes, tris, from, mid, depth + 1, corners, centroids);
     nodes[me].first = nodes.len() as u32;
-    build_node(nodes, tris, mid, to, corners, centroids);
+    build_node(nodes, tris, mid, to, depth + 1, corners, centroids);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree_depth(nodes: &[BvhNode], idx: usize) -> usize {
+        let n = nodes[idx];
+        if n.count > 0 {
+            return 0;
+        }
+        1 + tree_depth(nodes, idx + 1).max(tree_depth(nodes, n.first as usize))
+    }
+
+    fn collect_leaves(nodes: &[BvhNode], order: &[u32], idx: usize, out: &mut Vec<u32>) {
+        let n = nodes[idx];
+        if n.count > 0 {
+            let start = n.first as usize;
+            out.extend_from_slice(&order[start..start + n.count as usize]);
+        } else {
+            collect_leaves(nodes, order, idx + 1, out);
+            collect_leaves(nodes, order, n.first as usize, out);
+        }
+    }
+
+    #[test]
+    fn adversarial_outliers_stay_within_max_depth_and_visit_all_triangles() {
+        for n in [200usize, 500] {
+            let corners: Vec<[Vec3; 3]> = (0..n)
+                .map(|i| {
+                    let v = 0.7_f32.powi((i / 3) as i32);
+                    let mut p = Vec3::ZERO;
+                    p[i % 3] = v;
+                    let eps = v * 0.01;
+                    [
+                        p + Vec3::new(-eps, 0.0, 0.0),
+                        p + Vec3::new(eps, eps, 0.0),
+                        p + Vec3::new(0.0, -eps, eps),
+                    ]
+                })
+                .collect();
+            let (nodes, order) = build(&corners);
+            let depth = tree_depth(&nodes, 0);
+            assert!(depth <= MAX_DEPTH, "depth {depth} > MAX_DEPTH {MAX_DEPTH}");
+            assert!(nodes.iter().all(|nd| nd.count as usize <= LEAF * 8));
+            let mut visited = Vec::with_capacity(n);
+            collect_leaves(&nodes, &order, 0, &mut visited);
+            visited.sort_unstable();
+            assert_eq!(visited, (0..n as u32).collect::<Vec<_>>());
+        }
+    }
 }

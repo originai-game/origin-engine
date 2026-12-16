@@ -566,11 +566,9 @@ impl<'a> PreparedCollider<'a> {
                 let thick = 0.03 * *inv_scale;
                 let mut best_d2 = thick * thick;
                 let mut best_n = None;
-                let mut stack = [0u32; 64];
-                let mut sp = 1usize;
-                while sp > 0 {
-                    sp -= 1;
-                    let idx = stack[sp] as usize;
+                let mut stack = og_core::bvh::TraversalStack::with_root(0);
+                while let Some(idx) = stack.pop() {
+                    let idx = idx as usize;
                     let node = nodes[idx];
                     if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
                         continue;
@@ -595,10 +593,9 @@ impl<'a> PreparedCollider<'a> {
                                 best_n = Some(n);
                             }
                         }
-                    } else if sp + 2 <= stack.len() {
-                        stack[sp] = node.first;
-                        stack[sp + 1] = (idx + 1) as u32;
-                        sp += 2;
+                    } else {
+                        stack.push(node.first);
+                        stack.push((idx + 1) as u32);
                     }
                 }
                 best_n.map(|n| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
@@ -757,11 +754,9 @@ impl<'a> PreparedCollider<'a> {
                 );
                 let mut best_t = 1.0f32;
                 let mut best_n = None;
-                let mut stack = [0u32; 64];
-                let mut sp = 1usize;
-                while sp > 0 {
-                    sp -= 1;
-                    let idx = stack[sp] as usize;
+                let mut stack = og_core::bvh::TraversalStack::with_root(0);
+                while let Some(idx) = stack.pop() {
+                    let idx = idx as usize;
                     let node = nodes[idx];
                     if og_core::bvh::slab(node.min, node.max, ro, inv_rd, best_t).is_none() {
                         continue;
@@ -787,10 +782,9 @@ impl<'a> PreparedCollider<'a> {
                                 best_n = Some(n);
                             }
                         }
-                    } else if sp + 2 <= stack.len() {
-                        stack[sp] = node.first;
-                        stack[sp + 1] = (idx + 1) as u32;
-                        sp += 2;
+                    } else {
+                        stack.push(node.first);
+                        stack.push((idx + 1) as u32);
                     }
                 }
                 best_n.map(|n| (best_t, inv_t.transform_vector3(n).normalize_or(Vec3::Y)))
@@ -961,11 +955,9 @@ impl<'a> PreparedCollider<'a> {
                 let mut best_d2 = thick * thick;
                 let mut best_q = None;
                 let mut best_face = Vec3::Y;
-                let mut stack = [0u32; 64];
-                let mut sp = 1usize;
-                while sp > 0 {
-                    sp -= 1;
-                    let idx = stack[sp] as usize;
+                let mut stack = og_core::bvh::TraversalStack::with_root(0);
+                while let Some(idx) = stack.pop() {
+                    let idx = idx as usize;
                     let node = nodes[idx];
                     if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
                         continue;
@@ -988,10 +980,9 @@ impl<'a> PreparedCollider<'a> {
                                 best_face = (b - a).cross(c - a).normalize_or(Vec3::Y);
                             }
                         }
-                    } else if sp + 2 <= stack.len() {
-                        stack[sp] = node.first;
-                        stack[sp + 1] = (idx + 1) as u32;
-                        sp += 2;
+                    } else {
+                        stack.push(node.first);
+                        stack.push((idx + 1) as u32);
                     }
                 }
                 let q = best_q?;

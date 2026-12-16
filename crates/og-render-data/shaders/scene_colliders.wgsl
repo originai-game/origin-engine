@@ -7,6 +7,8 @@
 // a list's colliders, each in turn (`push_collider`). Shared with the GPU
 // visual-body solver.
 
+const BVH_STACK: u32 = 32u;
+
 struct Hit { p: vec3<f32>, n: vec3<f32>, hit: bool }
 struct SweepHit { t: f32, n: vec3<f32>, hit: bool }
 
@@ -262,18 +264,24 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
     var best_q = l;
     var best_face = vec3<f32>(0.0, 1.0, 0.0);
     var found = false;
+    // Matches `og_core::bvh::MAX_DEPTH = 32` under push-one traversal (zero overflow).
     var stack: array<u32, 32>;
-    var sp = 1u;
-    stack[0] = 0u;
-    while (sp > 0u) {
-      sp -= 1u;
-      let idx = stack[sp];
+    var sp = 0u;
+    var idx = 0u;
+    var has_idx = true;
+    loop {
+      if (!has_idx) {
+        if (sp == 0u) { break; }
+        sp -= 1u;
+        idx = stack[sp];
+        has_idx = true;
+      }
       let nw = nodes_base + idx * 8u;
       let lo = collider_vec3(nw);
       let first = bitcast<u32>(collider_word(nw + 3u));
       let hi = collider_vec3(nw + 4u);
       let count = bitcast<u32>(collider_word(nw + 7u));
-      if (aabb_dist_sq(l, lo, hi) >= best_d2) { continue; }
+      if (aabb_dist_sq(l, lo, hi) >= best_d2) { has_idx = false; continue; }
       if (count > 0u) {
         for (var k = 0u; k < count; k++) {
           let tw = tris_base + (first + k) * 9u;
@@ -290,10 +298,13 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
             found = true;
           }
         }
-      } else if (sp + 2u <= 32u) {
-        stack[sp] = first;
-        stack[sp + 1u] = idx + 1u;
-        sp += 2u;
+        has_idx = false;
+      } else {
+        if (sp < BVH_STACK) {
+          stack[sp] = first;
+          sp += 1u;
+        }
+        idx = idx + 1u;
       }
     }
     if (found) {
@@ -416,18 +427,24 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
     var best_t = 1.0;
     var best_n = vec3<f32>(0.0, 1.0, 0.0);
     var found = false;
+    // Matches `og_core::bvh::MAX_DEPTH = 32` under push-one traversal (zero overflow).
     var stack: array<u32, 32>;
-    var sp = 1u;
-    stack[0] = 0u;
-    while (sp > 0u) {
-      sp -= 1u;
-      let idx = stack[sp];
+    var sp = 0u;
+    var idx = 0u;
+    var has_idx = true;
+    loop {
+      if (!has_idx) {
+        if (sp == 0u) { break; }
+        sp -= 1u;
+        idx = stack[sp];
+        has_idx = true;
+      }
       let nw = nodes_base + idx * 8u;
       let lo = collider_vec3(nw);
       let first = bitcast<u32>(collider_word(nw + 3u));
       let hi = collider_vec3(nw + 4u);
       let count = bitcast<u32>(collider_word(nw + 7u));
-      if (!ray_aabb_hit(ro, inv_rd, lo, hi, best_t)) { continue; }
+      if (!ray_aabb_hit(ro, inv_rd, lo, hi, best_t)) { has_idx = false; continue; }
       if (count > 0u) {
         for (var k = 0u; k < count; k++) {
           let tw = tris_base + (first + k) * 9u;
@@ -455,10 +472,13 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
             found = true;
           }
         }
-      } else if (sp + 2u <= 32u) {
-        stack[sp] = first;
-        stack[sp + 1u] = idx + 1u;
-        sp += 2u;
+        has_idx = false;
+      } else {
+        if (sp < BVH_STACK) {
+          stack[sp] = first;
+          sp += 1u;
+        }
+        idx = idx + 1u;
       }
     }
     if (found) {
