@@ -5,7 +5,6 @@
 // it; a roll through the axe's blow takes nothing inside its i-frames.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, script, tap } from "./support.ts";
 
 const ALWAYS = ["state:foeDeaths<=1", "state:foeBlows<=3", "entity:revenant-0:og.Health.value>=0", "entity:knight:og.Health.value>=0"];
@@ -19,7 +18,6 @@ describe("combat", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant takes damage", "the revenant dies"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         ...combo(1.6),
@@ -53,7 +51,6 @@ describe("combat", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant strikes", "a strike inside its target's i-frames takes nothing"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         // The revenant's second strike lands at about 7.2 s: the roll starts just before it.

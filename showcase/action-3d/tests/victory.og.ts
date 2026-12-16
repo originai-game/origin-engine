@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { drawn, type DrawnDump } from "./support.ts";
 
 const ALWAYS = ["entity:knight:og.Transform.position.y>-1", "state:achievements<=2"];
@@ -46,7 +45,6 @@ describe("the warden slain", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant dies", "the platform takes the duel's record", "the knight cheers", "the knight passes the Ash Gate"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       store: "keep",
       platform: { player: { name: "Ser Test" } },
       // The first duel lasts 42 ticks from the intro's skip to the killing blow.

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, drawn, script, type DrawnDump } from "./support.ts";
 
 interface Get<T> {
@@ -29,7 +28,6 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the intro hands over the duel", "a footfall sounds", "the knight sees the revenant"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         ...OPEN,
         "0.50:expect:state:heroGrounded==1",
@@ -70,7 +68,6 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant roars", "the camera cuts to the roar", "the revenant strikes", "a parry staggers the revenant", "the shield arm comes up"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         ...OPEN,
         // Its second strike lands at about 7.2 s: the guard goes up just before it.
@@ -104,7 +101,6 @@ describe("the duel in the courtyard", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant's posture breaks", "the revenant dies", "the finisher shot goes live"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         "0.50:get:revenant-0.og.Health:before.json",

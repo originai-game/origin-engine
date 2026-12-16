@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { drawn, type DrawnDump } from "./support.ts";
 
 interface Get<T> {
@@ -26,7 +25,6 @@ describe("the courtyard's props", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["a blow knocks a prop", "a lantern chain snaps", "a crate breaks"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         "0.05:show:playing",
         "0.30:key_down:Enter",

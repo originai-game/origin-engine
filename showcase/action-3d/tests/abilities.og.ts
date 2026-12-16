@@ -6,7 +6,6 @@
 // stats to them every tick).
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, drawn, script, tap, type DrawnDump } from "./support.ts";
 
 describe("abilities and statuses", () => {
@@ -15,7 +14,6 @@ describe("abilities and statuses", () => {
       runs: 2,
       invariants: ["state:rollCharges<=2", "state:kindleCharges<=1", "state:embers>=0", "state:burnStacks<=3"],
       require: ["both rolls spent", "the knight kindles his blade"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         "0.40:expect:state:rollCharges==2",

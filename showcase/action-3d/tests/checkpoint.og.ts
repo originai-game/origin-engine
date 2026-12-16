@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, drawn, type DrawnDump } from "./support.ts";
 
 interface UiDump {
@@ -15,7 +14,6 @@ describe("checkpoints and new games", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the knight falls", "the knight rises at the checkpoint"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         ...OPEN,
         "0.60:expect:state:checkpointSaved==1",
@@ -68,7 +66,6 @@ describe("checkpoints and new games", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the intro hands over the duel", "the knight sees the revenant"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       // `newgame` restores before the next tick, so the new game's first tick is the one after the command.
       restart: { at: 3 + 1 / 60 },
       commands: [

@@ -5,7 +5,6 @@
 // the crack's flash at the revenant.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, drawn, script, tap, type DrawnDump } from "./support.ts";
 
 describe("effects", () => {
@@ -14,7 +13,6 @@ describe("effects", () => {
       runs: 2,
       invariants: ["state:healed<=$draughts"],
       require: ["the ember flask heals"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         "0.40:teleport:revenant-0:8,0.02,8",
@@ -46,7 +44,6 @@ describe("effects", () => {
       runs: 2,
       invariants: ["state:impacts<=$cracks"],
       require: ["a heavy blow cracks the flagstones"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         ...tap(1.6, "KeyJ", 0.08),

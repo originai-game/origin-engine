@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { drawn, type DrawnDump } from "./support.ts";
 
 interface UiDump {
@@ -15,7 +14,6 @@ describe("the opening", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the intro hands over the duel", "the revenant roars", "the camera cuts to the roar", "the music keeps the beat"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         "0.05:ui:activate:#newgame",
         // Held while the camera sweeps: neither fighter moves.

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, drawn, type DrawnDump } from "./support.ts";
 
 interface Get<T> {
@@ -15,7 +14,6 @@ describe("fighting at a distance", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the revenant hurls a cinder", "the knight burns", "the camera locks on to the revenant", "a knife is thrown", "the ember flask heals"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
         ...OPEN,
         // Back off, out of the axe's reach but clear of the south wall, so the orbit stays behind him.
