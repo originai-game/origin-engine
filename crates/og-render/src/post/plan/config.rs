@@ -19,6 +19,10 @@ pub(crate) struct GraphConfig {
     pub rgb_hdr_format: wgpu::TextureFormat,
     pub samples: u32,
     pub taa: bool,
+    /// FSR 3.1 compute resolve runs in place of built-in fragment TAA.
+    pub fsr: bool,
+    /// Main pass has at least one reactive writer under TAA.
+    pub reactive: bool,
     /// The 2D light map's size.
     pub lightmap: (u32, u32),
     /// The 2D light map keeps the lights' directions too (`lightdir`, the
@@ -71,9 +75,8 @@ pub(crate) struct GraphConfig {
     pub ui_depth: bool,
     /// The main pass draws its blended surfaces order independently
     /// (oit.rs) into `oit.accum` and `oit.reveal`, whose coverage it marks
-    /// in the reactive target under TAA; `Some(true)`: with the linked
-    /// lists, whose resolve reads the depth.
-    pub oit: Option<bool>,
+    /// in the reactive target under TAA.
+    pub oit: Option<crate::oit::Oit>,
     /// [`crate::Caps::RG32_STORAGE`]: the main pass's scatter cards read
     /// `lindepth` as storage (impostor_kept.wgsl), so it is made with
     /// that usage, which a device without it refuses for its format.

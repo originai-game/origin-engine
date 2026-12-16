@@ -13,6 +13,20 @@
 use super::*;
 
 impl Renderer {
+    /// Whether any sprite run in `runs` writes to the TAA reactive target
+    /// (additive sprites/2D particles or non-ordered/emissive 2D strips).
+    pub(super) fn has_reactive_sprite_runs(&self, runs: &[sprites::SpriteRun]) -> bool {
+        runs.iter().any(|run| match run.source {
+            RunSource::Sprite(blend, _) => blend == SpriteBlend::Additive,
+            RunSource::Particles(k) => matches!(
+                self.particles.sprite_sources[k as usize],
+                RunSource::Sprite(SpriteBlend::Additive, _)
+            ),
+            RunSource::Strip(look, ..) => !look.ordered() || look == ribbons::StripLook::Emissive,
+            _ => false,
+        })
+    }
+
     /// Draws the reactive target when the frame has one (under TAA): the
     /// OIT pass's coverage from its revealage, the half-resolution effects
     /// from their target (`half_ready`: they drew), then every particle

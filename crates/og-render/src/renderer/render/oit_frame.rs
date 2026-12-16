@@ -73,15 +73,7 @@ impl Renderer {
             && (oit_candidates
                 || batches.iter().any(|b| b.transparent && b.blend)
                 || skinned_batches.iter().any(|b| b.transparent && b.blend)))
-        .then(|| {
-            self.oit.frame_mode(
-                &self.device,
-                &self.queue,
-                self.width,
-                self.height,
-                self.samples,
-            )
-        });
+        .then(|| self.oit.planned_mode(self.width, self.height, self.samples));
         if let Some(mode) = oit_frame {
             self.ensure_oit_pipelines(
                 mode,

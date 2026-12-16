@@ -17,6 +17,7 @@ mod screen;
 mod targets;
 pub(crate) use config::*;
 use cx::PlanCx;
+pub(crate) use cx::needs_resolved_depth;
 pub(crate) use pass::*;
 
 /// Whether the prepass draws into the main pass's `depth`, which the main

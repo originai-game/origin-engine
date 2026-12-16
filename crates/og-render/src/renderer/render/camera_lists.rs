@@ -328,15 +328,26 @@ impl Renderer {
         }
         culled += blended_culled + skinned_culled;
         // The OIT pass runs when the main camera draws a blended surface
-        // after culling (`oit_frame` says the frame may).
-        let oit_mode = oit_frame.filter(|_| {
-            blended_list
-                .ranges
-                .iter()
-                .any(|r| batches[r.0 as usize].blend)
-                || skinned_visible.iter().any(|b| b.transparent && b.blend)
-                || oit_candidates
-        });
+        // after culling (`oit_frame` says the frame may). Allocate the OIT
+        // arena lazily only once blended draws survive culling.
+        let oit_mode = oit_frame
+            .filter(|_| {
+                blended_list
+                    .ranges
+                    .iter()
+                    .any(|r| batches[r.0 as usize].blend)
+                    || skinned_visible.iter().any(|b| b.transparent && b.blend)
+                    || oit_candidates
+            })
+            .map(|_| {
+                self.oit.frame_mode(
+                    &self.device,
+                    &self.queue,
+                    self.width,
+                    self.height,
+                    self.samples,
+                )
+            });
         PlanCameraListsOutputs {
             vis,
             cull_inside,

@@ -739,6 +739,25 @@ impl OitState {
     /// weighted mode with its front layer while one word a pixel fits
     /// (the arena made or made again here at that size), else weighted
     /// alone (no arena: the device writes no storage from fragments).
+    /// Computes the OIT mode for `(width, height, samples)` without allocating
+    /// the arena, so pre-cull pipeline warming does not allocate GPU memory when
+    /// all blended draws are culled.
+    pub fn planned_mode(&self, width: u32, height: u32, samples: u32) -> Oit {
+        self.plan_arena(width, height, samples)
+            .map_or(Oit::Weighted, |(_, mode)| mode)
+    }
+
+    fn plan_arena(&self, width: u32, height: u32, samples: u32) -> Option<(ArenaSize, Oit)> {
+        self.frame_list_layout.as_ref()?;
+        let list = (self.mode == Transparency::LinkedList)
+            .then(|| ArenaSize::new(width, height, self.layers, self.budget, samples > 1))
+            .flatten();
+        match list {
+            Some(size) => Some((size, Oit::List)),
+            None => ArenaSize::front(width, height, self.budget).map(|size| (size, Oit::Front)),
+        }
+    }
+
     pub fn frame_mode(
         &mut self,
         device: &wgpu::Device,
@@ -747,17 +766,7 @@ impl OitState {
         height: u32,
         samples: u32,
     ) -> Oit {
-        if self.frame_list_layout.is_none() {
-            return Oit::Weighted;
-        }
-        let list = (self.mode == Transparency::LinkedList)
-            .then(|| ArenaSize::new(width, height, self.layers, self.budget, samples > 1))
-            .flatten();
-        let (size, mode) = match list {
-            Some(size) => (Some(size), Oit::List),
-            None => (ArenaSize::front(width, height, self.budget), Oit::Front),
-        };
-        let Some(size) = size else {
+        let Some((size, mode)) = self.plan_arena(width, height, samples) else {
             self.arena = None;
             return Oit::Weighted;
         };

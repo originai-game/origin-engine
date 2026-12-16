@@ -366,12 +366,36 @@ impl Renderer {
             self.graph.invalidate_plan();
             self.temporal.history.taa_history = None;
         }
+        let has_prepass = passes.contains(&FramePass::Prepass);
+        if prep.taa
+            && post::needs_resolved_depth(&passes, has_prepass)
+            && self
+                .temporal
+                .persistent
+                .ensure_resolved_depth(&self.device, self.history_size())
+        {
+            self.graph.invalidate_plan();
+        }
+        let fx_half = fx.particle_frame.has_half_res(scene.frame.camera_layers) && has_prepass;
+        let reactive = !scene_water.is_empty()
+            || fx.effects.fluids_3d
+            || cw.oit_mode.is_some()
+            || fx_half
+            || fx.particle_frame.has_draws()
+            || !fx.arenas.ribbon_frame.runs.is_empty()
+            || !fx.arenas.sprite_frame.billboards.is_empty()
+            || !fx.arenas.sprite_frame.billboard_shadows.is_empty()
+            || fx.particle_frame.distortion
+            || self.has_reactive_sprite_runs(&fx.arenas.sprite_frame.runs);
         self.prepare_graph(PrepareGraphInputs {
             scene,
             effects: &fx.effects,
-            fog_depth: prep.volumetric_fog.is_some() && !passes.contains(&FramePass::Prepass),
+            fog_depth: (prep.volumetric_fog.is_some() && !has_prepass)
+                || (fx.effects.fluids_3d
+                    && (passes.contains(&FramePass::Aerial) || prep.volumetric_fog.is_some())),
             passes,
             taa: prep.taa,
+            reactive,
             lightmap_size,
             lightdir_on,
             gtao,
@@ -382,8 +406,7 @@ impl Renderer {
             reflections: &prep.reflections,
             object_space: fx.object_space,
             oit_mode: cw.oit_mode,
-            fx_half: fx.particle_frame.has_half_res(scene.frame.camera_layers)
-                && fx.effects.prepass,
+            fx_half,
             adjusted,
             lut_index: fx.lut_index,
             stylise_key,

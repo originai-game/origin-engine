@@ -442,14 +442,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if cfg.fx_half {
                 writes.extend([GraphTarget::FxHalfDepth, GraphTarget::FxHalf]);
             }
-            if cfg.taa {
+            if cfg.taa && cfg.reactive {
                 writes.push(GraphTarget::Reactive);
             }
             let mut b = g.pass(key, PassKind::Raster, &reads, &writes);
             // Declare writable OIT arena storage buffer so the RenderGraph
             // automatically synthesizes `BarrierOp::RasterStorageBuffer`
             // for wgpu-flash home-state transitions.
-            if cfg.oit.is_some() {
+            if cfg.oit.is_some_and(crate::oit::Oit::arena) {
                 b.write_buf(GraphBuffer::OitArena, BufferAccess::StorageReadWrite);
             }
             if has(FramePass::Particles) {

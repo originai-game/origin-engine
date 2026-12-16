@@ -39,14 +39,16 @@ impl Renderer {
             }
         };
         let attachment = |view, store| {
+            let load = if store == wgpu::StoreOp::Discard {
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+            } else {
+                wgpu::LoadOp::Load
+            };
             Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store,
-                },
+                ops: wgpu::Operations { load, store },
             })
         };
         let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

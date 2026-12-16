@@ -116,7 +116,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         );
     }
     let mut depth_usage = if ((cfg.taa || smaa_t2x) && !msaa)
-        || cfg.oit == Some(true)
+        || cfg.oit == Some(crate::oit::Oit::List)
         || cfg.transmission
         || water_reads_depth
         || cfg.fog_depth
@@ -126,7 +126,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     } else {
         wgpu::TextureUsages::RENDER_ATTACHMENT
     };
-    if cfg.taa {
+    if cfg.taa && !cfg.fsr {
         depth_usage |= wgpu::TextureUsages::COPY_SRC;
     }
     if cfg.oit.is_some() {
@@ -158,7 +158,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
             desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND),
         );
     }
-    if cfg.taa {
+    if cfg.taa && cfg.reactive {
         g.transient(
             GraphTarget::Reactive,
             desc(w, h, crate::post::reactive::FORMAT, 1, ATTACH_BIND),
@@ -557,7 +557,7 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
         if has(FramePass::BloomUp(0)) {
             g.import(GraphTarget::BloomUp);
         }
-    } else {
+    } else if cx.bloom {
         for i in 0..bloom_levels(pw, ph) {
             g.transient(
                 GraphTarget::Bloom(i as u8),

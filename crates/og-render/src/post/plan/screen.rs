@@ -9,12 +9,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let targets = &cx.targets;
     let prepass = cx.prepass;
     let (aa, after_dof) = (cx.aa, cx.after_dof);
-    let after = |reads: &[GraphTarget]| {
-        let mut reads = reads.to_vec();
-        if cx.resolved_depth() {
-            reads.push(GraphTarget::DepthResolved);
-        }
-        reads
+    let after_depth = if cx.resolved_depth() {
+        GraphTarget::DepthResolved
+    } else {
+        GraphTarget::LinDepth
     };
     let key = PassKey::Frame(p);
     match p {
@@ -124,8 +122,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 GraphTarget::Depth,
                 GraphTarget::HistoryRead,
                 GraphTarget::HistoryDepthRead,
-                GraphTarget::Reactive,
             ];
+            if cfg.taa && cfg.reactive {
+                reads.push(GraphTarget::Reactive);
+            }
             if prepass {
                 reads.extend([
                     GraphTarget::GBuffer,
@@ -146,7 +146,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(
                 key,
                 PassKind::Raster,
-                &after(&[aa, GraphTarget::LinDepth, GraphTarget::GBuffer]),
+                &[aa, after_depth, GraphTarget::GBuffer],
                 &[GraphTarget::DofCoc],
             );
         }
@@ -154,11 +154,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(
                 key,
                 PassKind::Raster,
-                &after(&[
-                    GraphTarget::DofCoc,
-                    GraphTarget::LinDepth,
-                    GraphTarget::GBuffer,
-                ]),
+                &[GraphTarget::DofCoc, after_depth, GraphTarget::GBuffer],
                 &[GraphTarget::DofGather],
             );
         }
@@ -166,12 +162,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(
                 key,
                 PassKind::Raster,
-                &after(&[
+                &[
                     GraphTarget::DofGather,
                     GraphTarget::DofCoc,
-                    GraphTarget::LinDepth,
+                    after_depth,
                     GraphTarget::GBuffer,
-                ]),
+                ],
                 &[GraphTarget::DofBlur],
             );
         }
@@ -179,21 +175,15 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(
                 key,
                 PassKind::Raster,
-                &after(&[
-                    aa,
-                    GraphTarget::DofBlur,
-                    GraphTarget::LinDepth,
-                    GraphTarget::GBuffer,
-                ]),
+                &[aa, GraphTarget::DofBlur, after_depth, GraphTarget::GBuffer],
                 &[GraphTarget::HdrDof],
             );
         }
         FramePass::MotionBlur => {
-            let reads = after(&[after_dof, GraphTarget::GBuffer, GraphTarget::LinDepth]);
             g.pass(
                 key,
                 PassKind::Raster,
-                &reads,
+                &[after_dof, GraphTarget::GBuffer, after_depth],
                 &[
                     GraphTarget::MotionX,
                     GraphTarget::MotionTile,
@@ -217,7 +207,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 g.pass(
                     key,
                     PassKind::Raster,
-                    &after(&[after_mb, GraphTarget::GBuffer, GraphTarget::LinDepth]),
+                    &[after_mb, GraphTarget::GBuffer, after_depth],
                     outputs,
                 );
             } else {

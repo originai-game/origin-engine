@@ -60,20 +60,16 @@ impl Renderer {
         // prepass's cost by what it draws. Subsequent serial sub-passes reopen
         // with LoadOp::Load, so attachments must be stored while serial is on.
         let serial = super::settings::gpu_serial(self.temporal.frame_index);
-        let stored = |name| {
-            if serial
-                || scatter_batches.split_depth
-                || self.graph.used_after(FramePass::Prepass, name)
-            {
-                wgpu::StoreOp::Store
-            } else {
-                wgpu::StoreOp::Discard
-            }
+        // When `WaterPrepass` follows, it only preserves `OutlineId`/`MotionDepth`
+        // if a pass *after* `WaterPrepass` reads them; checking `Prepass` directly
+        // would treat `WaterPrepass`'s own read as a consumer and force Store.
+        let check_after = if water_after {
+            FramePass::WaterPrepass
+        } else {
+            FramePass::Prepass
         };
-        let (outline_store, motion_store) = (
-            stored(GraphTarget::OutlineId),
-            stored(GraphTarget::MotionDepth),
-        );
+        let outline_used = self.graph.used_after(check_after, GraphTarget::OutlineId);
+        let motion_used = self.graph.used_after(check_after, GraphTarget::MotionDepth);
         let attachment = |view, clear: f64, store| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -90,58 +86,75 @@ impl Renderer {
                 },
             })
         };
-        let begin = |encoder: &mut crate::Encoder, first: bool, label: &'static str| {
-            let attachment = |view, clear: f64, store| {
-                let mut a = attachment(view, clear, store);
-                if let (false, Some(a)) = (first, a.as_mut()) {
-                    a.ops.load = wgpu::LoadOp::Load;
-                }
-                a
-            };
-            encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some(label),
-                    color_attachments: &[
-                        attachment(
-                            self.graph.view(GraphTarget::GBuffer),
-                            0.0,
-                            wgpu::StoreOp::Store,
-                        ),
-                        attachment(
-                            self.graph.view(GraphTarget::LinDepth),
-                            post::FAR_DEPTH as f64,
-                            wgpu::StoreOp::Store,
-                        ),
-                        attachment(self.graph.view(GraphTarget::OutlineId), 0.0, outline_store),
-                        attachment(self.graph.view(GraphTarget::MotionDepth), 0.0, motion_store),
-                    ],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.graph.view(post::prepass_depth(self.samples)),
-                        depth_ops: Some(wgpu::Operations {
-                            load: if first {
-                                wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
-                            } else {
-                                wgpu::LoadOp::Load
-                            },
-                            // Stylise's object pass tests against it, and the main
-                            // pass goes on in it (post::shares_prepass_depth).
-                            store: if serial || object_space || water_after {
-                                wgpu::StoreOp::Store
-                            } else {
-                                kept_depth
-                            },
+        let begin =
+            |encoder: &mut crate::Encoder, first: bool, keep_aux: bool, label: &'static str| {
+                let attachment = |view, clear: f64, store| {
+                    let mut a = attachment(view, clear, store);
+                    if let (false, Some(a)) = (first, a.as_mut()) {
+                        a.ops.load = wgpu::LoadOp::Load;
+                    }
+                    a
+                };
+                let aux_store = |used: bool| {
+                    if serial || keep_aux || used {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    }
+                };
+                encoder
+                    .begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some(label),
+                        color_attachments: &[
+                            attachment(
+                                self.graph.view(GraphTarget::GBuffer),
+                                0.0,
+                                wgpu::StoreOp::Store,
+                            ),
+                            attachment(
+                                self.graph.view(GraphTarget::LinDepth),
+                                post::FAR_DEPTH as f64,
+                                wgpu::StoreOp::Store,
+                            ),
+                            attachment(
+                                self.graph.view(GraphTarget::OutlineId),
+                                0.0,
+                                aux_store(outline_used),
+                            ),
+                            attachment(
+                                self.graph.view(GraphTarget::MotionDepth),
+                                0.0,
+                                aux_store(motion_used),
+                            ),
+                        ],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: self.graph.view(post::prepass_depth(self.samples)),
+                            depth_ops: Some(wgpu::Operations {
+                                load: if first {
+                                    wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
+                                } else {
+                                    wgpu::LoadOp::Load
+                                },
+                                // Stylise's object pass tests against it, and the main
+                                // pass goes on in it (post::shares_prepass_depth).
+                                store: if serial || object_space || water_after {
+                                    wgpu::StoreOp::Store
+                                } else {
+                                    kept_depth
+                                },
+                            }),
+                            stencil_ops: None,
                         }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime()
-        };
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    })
+                    .forget_lifetime()
+            };
         let mut p = begin(
             encoder,
             true,
+            scatter_batches.split_depth,
             if serial { "prepass: opaque" } else { "prepass" },
         );
         p.set_bind_group(0, frame_bind_group, &[]);
@@ -151,7 +164,7 @@ impl Renderer {
                 if serial {
                     drop(p);
                     self.serial_cut(encoder);
-                    p = begin(encoder, false, $label);
+                    p = begin(encoder, false, true, $label);
                     p.set_bind_group(0, frame_bind_group, &[]);
                     p.set_bind_group(2, fx_group, &[]);
                 }
@@ -388,6 +401,7 @@ impl Renderer {
                 let depth = x.card_depth_group(&self.device, snapshot);
                 p = begin(
                     encoder,
+                    false,
                     false,
                     if serial {
                         "prepass: background"

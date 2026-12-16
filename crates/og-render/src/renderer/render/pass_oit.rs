@@ -606,7 +606,7 @@ impl Renderer {
         &self,
         encoder: &mut crate::Encoder,
         mode: Oit,
-        reactive: Option<&wgpu::TextureView>,
+        reactive: Option<(&wgpu::TextureView, bool)>,
     ) -> u32 {
         let list = mode == Oit::List;
         let list_limit = list.then(|| {
@@ -666,12 +666,16 @@ impl Renderer {
                     store: wgpu::StoreOp::Store,
                 },
             }),
-            reactive.map(|view| wgpu::RenderPassColorAttachment {
+            reactive.map(|(view, clear)| wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: if clear {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             }),

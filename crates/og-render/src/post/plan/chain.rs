@@ -119,14 +119,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 FramePass::Paint | FramePass::Watercolor | FramePass::Lines | FramePass::Quantize
             ) && prepass
             {
-                reads.extend([
-                    GraphTarget::LinDepth,
-                    GraphTarget::GBuffer,
-                    GraphTarget::OutlineId,
-                ]);
-                if cx.resolved_depth() {
-                    reads.push(GraphTarget::DepthResolved);
-                }
+                let depth = if cx.resolved_depth() {
+                    GraphTarget::DepthResolved
+                } else {
+                    GraphTarget::LinDepth
+                };
+                reads.extend([depth, GraphTarget::GBuffer, GraphTarget::OutlineId]);
                 if cfg.object_space {
                     reads.push(GraphTarget::ObjectSpace);
                 }

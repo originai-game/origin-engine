@@ -181,7 +181,7 @@ impl Renderer {
                 (
                     self.graph.view(GraphTarget::HdrMsaa),
                     Some(hdr),
-                    if keep || fog_depth.is_some() {
+                    if keep {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -223,7 +223,6 @@ impl Renderer {
                             // TAA and T2x reproject through the depth.
                             store: if taa
                                 || keep
-                                || fog_depth.is_some()
                                 || (!self.graph.order().contains(&FramePass::Prepass)
                                     && self.graph.order().contains(&FramePass::Meter))
                             {
@@ -339,16 +338,17 @@ impl Renderer {
             };
         // The target for clouds depends on the actual water and fluid draws,
         // and in fluid-only scenes on which effects attach the reactive target.
-        let attached = reactive.attached()
+        let reactive_attached = reactive_view.is_some() && reactive.attached();
+        let attached = reactive_attached
             && (oit.is_some()
                 || half_ready
                 || particle_frame.has_draws()
                 || !ribbon_frame.runs.is_empty()
-                || !sprite_frame.runs.is_empty()
+                || self.has_reactive_sprite_runs(&sprite_frame.runs)
                 || !sprite_frame.billboards.is_empty()
                 || !sprite_frame.billboard_shadows.is_empty());
         let post_split_reactive =
-            reactive.attached() && (!water_draws.is_empty() || overlays.is_some() || attached);
+            reactive_attached && (!water_draws.is_empty() || overlays.is_some() || attached);
         let clouds_view = self.graph.try_view(GraphTarget::Clouds);
         let has_clouds_low = clouds_view.is_some();
         let composite = clouds_view
@@ -370,13 +370,18 @@ impl Renderer {
         // timing.rs `split_queries`). Every pass loads and stores what
         // the one before it left: the image is the same.
         let serial = super::settings::gpu_serial(self.temporal.frame_index);
+        let has_prepass = self.graph.order().contains(&FramePass::Prepass);
+        let air = self.graph.order().contains(&FramePass::Aerial);
+        let need_fog_resolve = fog_depth.is_some()
+            && ((!has_prepass && volumetric_fog.is_some())
+                || (fluid_frame.is_some() && ((air && water_copy) || volumetric_fog.is_some())));
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
         let mut pass = begin(
             encoder,
             true,
-            serial || split || oit.is_some() || distort,
+            serial || split || need_fog_resolve || oit.is_some() || distort,
             if serial { "main: opaque" } else { "main" },
             target_config,
         );
@@ -650,7 +655,6 @@ impl Renderer {
         // The physical sky's air (aerial.rs) and the fog over the opaque
         // surfaces by their depth, before the clouds in front of them (which
         // bring their own air) and the lit fog.
-        let air = self.graph.order().contains(&FramePass::Aerial);
         let draw_air =
             |pass: &mut wgpu::RenderPass, depth: &wgpu::TextureView, marked: bool| -> u32 {
                 let n = self
@@ -722,7 +726,11 @@ impl Renderer {
                 }
             };
             marked = target_config.is_reactive();
-            let keep = serial || oit.is_some() || distort || (reactive.attached() && !marked);
+            let keep = serial
+                || need_fog_resolve
+                || oit.is_some()
+                || distort
+                || (reactive_attached && !marked);
             pass = begin(
                 encoder,
                 false,
@@ -759,7 +767,9 @@ impl Renderer {
                     resolve_depth(encoder, depth);
                     stats.draw_calls += 1;
                     fog_depth_resolved = true;
-                    pass = begin(encoder, false, true, "main (air)", target_config);
+                    let keep_after =
+                        serial || oit.is_some() || distort || (reactive_attached && !marked);
+                    pass = begin(encoder, false, keep_after, "main (air)", target_config);
                     depth
                 } else {
                     self.graph.view(GraphTarget::LinDepth)
@@ -776,12 +786,16 @@ impl Renderer {
         // to opaque surfaces, sky and water/fluids directly inside the open
         // Main pass (keeping `HdrWithReactive` open without spilling tiles).
         if volumetric_fog.is_some() {
-            let depth = if let Some(depth) = fog_depth {
+            let depth = if (!has_prepass || fluid_frame.is_some())
+                && let Some(depth) = fog_depth
+            {
                 if !fog_depth_resolved {
                     drop(pass);
                     resolve_depth(encoder, depth);
                     stats.draw_calls += 1;
-                    pass = begin(encoder, false, true, "main (fog)", target_config);
+                    let keep_after =
+                        serial || oit.is_some() || distort || (reactive_attached && !marked);
+                    pass = begin(encoder, false, keep_after, "main (fog)", target_config);
                 }
                 depth
             } else {
@@ -812,11 +826,20 @@ impl Renderer {
         };
         let diagnostic = scene.frame.debug != DebugView::None;
         if let Some(water) = overlays {
-            if reactive.attached() && !marked {
+            if reactive_attached && !marked {
                 drop(pass);
                 target_config = MainTargetConfig::HdrWithReactive { samples: 1 };
                 marked = true;
-                pass = begin(encoder, false, true, "main: water overlays", target_config);
+                let has_lit_blended = !blended_list.ranges.is_empty()
+                    || skinned_visible.iter().any(|b| b.transparent);
+                let keep_over = serial || oit.is_some() || distort || has_lit_blended;
+                pass = begin(
+                    encoder,
+                    false,
+                    keep_over,
+                    "main: water overlays",
+                    target_config,
+                );
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);
             }
@@ -1083,7 +1106,7 @@ impl Renderer {
                 if mode == oit::Oit::List {
                     let reactive = reactive_view
                         .filter(|_| marked)
-                        .inspect(|_| reactive_written.set(true));
+                        .map(|view| (view, !reactive_written.replace(true)));
                     stats.draw_calls += self.encode_oit_resolve(encoder, mode, reactive);
                 }
                 // Over the resolved scene: the billboards the OIT pass

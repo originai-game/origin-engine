@@ -11,6 +11,7 @@ pub(super) struct PrepareGraphInputs<'a> {
     pub fog_depth: bool,
     pub passes: Vec<FramePass>,
     pub taa: bool,
+    pub reactive: bool,
     pub lightmap_size: (u32, u32),
     pub lightdir_on: bool,
     pub gtao: bool,
@@ -38,6 +39,7 @@ impl Renderer {
             fog_depth,
             passes,
             taa,
+            reactive,
             lightmap_size,
             lightdir_on,
             gtao,
@@ -103,6 +105,8 @@ impl Renderer {
                     rgb_hdr_format: self.post.rgb_hdr_format,
                     samples: self.samples,
                     taa,
+                    fsr: self.will_use_fsr(scene, taa),
+                    reactive,
                     lightmap: lightmap_size,
                     lightdir: lightdir_on,
                     gtao,
@@ -129,7 +133,7 @@ impl Renderer {
                     ],
                     object_space,
                     ui_depth: ui_depth && prepass,
-                    oit: oit_mode.map(|m| m == oit::Oit::List),
+                    oit: oit_mode,
                     lindepth_storage: self.info.caps.contains(Caps::RG32_STORAGE)
                         && self.samples == 1
                         && (!scene.world.scatters.is_empty()

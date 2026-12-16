@@ -98,17 +98,6 @@ impl Renderer {
         {
             self.temporal.gi_history = None;
         }
-        // The view depth TAA resolves beside the colour (`depth.resolved`)
-        // keeps its last frame at the post chain's size.
-        if taa
-            && prepass
-            && self
-                .temporal
-                .persistent
-                .ensure_resolved_depth(&self.device, self.history_size())
-        {
-            self.graph.invalidate_plan();
-        }
         let gi_history = if taa {
             self.temporal.history.taa_history.is_some()
         } else {

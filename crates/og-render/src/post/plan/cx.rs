@@ -60,12 +60,13 @@ impl<'a> PlanCx<'a> {
 
     pub(super) fn taau_moving(&self) -> bool {
         self.has(FramePass::Taa)
+            && !self.cfg.fsr
             && self.prepass
             && self.cfg.post != (self.cfg.width, self.cfg.height)
     }
 
     pub(super) fn resolved_depth(&self) -> bool {
-        self.has(FramePass::Taa) && self.prepass
+        self.has(FramePass::Taa) && needs_resolved_depth(self.passes, self.prepass)
     }
 
     pub(super) fn has(&self, pass: FramePass) -> bool {
@@ -82,4 +83,24 @@ impl<'a> PlanCx<'a> {
         ];
         &ALL[..(self.cfg.fluid_fields as usize).clamp(1, ALL.len())]
     }
+}
+
+/// Whether any post-TAA pass in `passes` consumes `GraphTarget::DepthResolved`.
+pub(crate) fn needs_resolved_depth(passes: &[FramePass], prepass: bool) -> bool {
+    prepass
+        && passes.iter().any(|p| {
+            matches!(
+                p,
+                FramePass::DofCoc
+                    | FramePass::DofBlur
+                    | FramePass::DofFill
+                    | FramePass::DofComposite
+                    | FramePass::MotionBlur
+                    | FramePass::ScreenBlur
+                    | FramePass::Paint
+                    | FramePass::Watercolor
+                    | FramePass::Lines
+                    | FramePass::Quantize
+            )
+        })
 }
