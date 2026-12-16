@@ -12,7 +12,13 @@ pub(super) fn has_entity_ref(value: &Value) -> bool {
     }
 }
 
-pub(super) fn preload(eng: &Engine, records: &[(String, Map<String, Value>)]) -> Vec<String> {
+pub(super) struct Preload {
+    pub name: String,
+    pub fields: Map<String, Value>,
+    pub row: Option<Value>,
+}
+
+pub(super) fn preload(eng: &Engine, records: Vec<Preload>) -> Vec<String> {
     // Runtime bundles fetch on demand and acquire handles only at the held
     // spawn tick, never according to one host's file-arrival timing.
     fn boot(a: &Assets, value: &Value) -> bool {
@@ -56,21 +62,28 @@ pub(super) fn preload(eng: &Engine, records: &[(String, Map<String, Value>)]) ->
     }
     let layouts = eng.state.borrow().layouts.clone();
     let mut failed = Vec::new();
-    for (name, fields) in records {
-        let fields = {
+    for Preload {
+        name,
+        mut fields,
+        row,
+    } in records
+    {
+        let mut value = row.unwrap_or_else(|| json!({}));
+        {
             let assets = eng.assets.borrow();
-            fields
-                .iter()
-                .filter(|(_, v)| !has_entity_ref(v) && boot(&assets, v))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect()
-        };
+            let complete = fields.len();
+            fields.retain(|_, v| !has_entity_ref(v) && boot(&assets, v));
+            if fields.len() != complete && name == "og.CrowdAnimation" {
+                // A streamed clip is not a request for the rest pose.
+                continue;
+            }
+        }
         if let Some(layout) = layouts
-            .get(name)
+            .get(&name)
             .or_else(|| layouts.get(&format!("og.{name}")))
             && let Err(e) = eng
                 .world()
-                .and_then(|mut world| apply(eng, &mut world, layout, &fields, &mut json!({})))
+                .and_then(|mut world| apply(eng, &mut world, layout, &fields, &mut value))
         {
             failed.push(e);
         }
@@ -94,6 +107,21 @@ pub(crate) fn apply(
             .ok_or_else(|| format!("{}.{}: no registered column", layout.schema, name))?;
         value[name] = load(eng, world, &field.column, reference)
             .map_err(|e| format!("{}.{}: {e}", layout.schema, name))?;
+    }
+    if layout.schema == "og.CrowdAnimation"
+        && let Some(skeleton) = value["skeleton"].as_u64()
+        && skeleton != 0
+    {
+        let mut rs = eng.render.borrow_mut();
+        let present::extract::RenderState { fx, scene, .. } = &mut *rs;
+        present::fx::baked_clip(
+            fx,
+            scene,
+            skeleton,
+            value["skin"].as_f64().unwrap_or(0.) as u32,
+            value["clip"].as_u64().unwrap_or(0),
+            value["rate"].as_f64().unwrap_or(30.) as f32,
+        );
     }
     Ok(())
 }

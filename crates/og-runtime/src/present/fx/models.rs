@@ -213,13 +213,24 @@ fn check_skin(
     index: u32,
     count: Option<usize>,
 ) -> Result<(), String> {
-    let expected = fx.checked_skins.entry((asset, skeleton, index)).or_insert_with(|| {
+    let crowd = count.is_none();
+    let expected = fx.checked_skins.entry((asset, skeleton, index, crowd)).or_insert_with(|| {
         let model = fx.skins.get(&fx.models[&asset].id).ok_or("model skin data is not loaded; load its animation asset")?;
         let source = fx.anim.as_ref().and_then(|a| a.skeleton(skeleton)).ok_or_else(|| format!("skeleton {skeleton} is not loaded"))?;
-        if model.deformation.streams.is_empty() && count.is_some() {
+        if model.deformation.streams.is_empty() && !crowd {
             return Ok(0);
         }
         let expected = model.skeleton.skins.get(index as usize).ok_or_else(|| format!("model has no skin {index}"))?;
+        // A crowd member supplies one palette to all its parts. Ordinary
+        // animation can instead rebuild each node's palette from its pose.
+        if crowd && fx.models[&asset].part_nodes.iter().any(|&node| {
+            let other = model.deformation.node_skins[node];
+            other != og_anim::NONE && other != index && model.skeleton.skins.get(other as usize).is_none_or(|s| {
+                s.joints != expected.joints || s.inverse_bind != expected.inverse_bind
+            })
+        }) {
+            return Err(format!("not all model parts can use crowd skin {index}; use og.Skeleton for per-node palettes"));
+        }
         let actual = source.skins.get(index as usize).ok_or_else(|| format!("skeleton has no skin {index}"))?;
         if expected.joints != actual.joints || expected.inverse_bind != actual.inverse_bind || expected.joints.iter().any(|&j| model.skeleton.nodes[j as usize].name != source.nodes[j as usize].name) {
             return Err(format!("model skin {index} and skeleton have different joint order or inverse bind matrices"));
@@ -612,18 +623,17 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
         .collect()
 }
 
-/// The baked clip of an og.CrowdAnimation (`crowd`): baked from og-anim's
-/// skeleton and clip the first time it is drawn, at `rate` frames a
-/// second evenly over the clip, and shared from then on; `None` while the
-/// skeleton is not loaded, or its skin has no joints.
-fn baked_clip(
+/// Scene preparation and dynamic spawns share a single resident palette.
+pub(crate) fn baked_clip(
     fx: &mut FxState,
     scene: &mut og_render::RenderScene,
-    crowd: &CrowdPlay,
+    skeleton: u64,
+    skin: u32,
+    clip: u64,
+    rate: f32,
 ) -> Option<Baked> {
-    let (skeleton, clip, skin) = (crowd.skeleton, crowd.clip, crowd.skin);
-    let rate = if crowd.rate.is_finite() {
-        crowd.rate.clamp(1.0, 120.0)
+    let rate = if rate.is_finite() {
+        rate.clamp(1.0, 120.0)
     } else {
         30.0
     };
@@ -633,6 +643,10 @@ fn baked_clip(
     }
     let anim = fx.anim.as_ref()?;
     let skel = anim.skeleton(skeleton)?;
+    let joints = skel.skins.get(skin as usize)?.joints.len();
+    if joints == 0 {
+        return None;
+    }
     let clip = if clip == 0 {
         None
     } else {
@@ -641,8 +655,8 @@ fn baked_clip(
     let seconds = clip.as_ref().map_or(0.0, |c| c.duration.max(0.0));
     let count = (((seconds * rate).ceil() as usize) + 1).clamp(2, 4096);
     let binding = clip.as_ref().map(|c| og_anim::bind(&skel, c));
-    let mut frames = Vec::new();
-    let mut palette = Vec::new();
+    let mut frames = Vec::with_capacity(count * joints);
+    let mut palette = Vec::with_capacity(joints);
     for k in 0..count {
         let mut pose = og_anim::Pose::rest(&skel);
         if let (Some(c), Some(b)) = (&clip, &binding) {
@@ -653,14 +667,21 @@ fn baked_clip(
         skel.palette(skin, &pose.nodes, &mut palette);
         frames.extend_from_slice(&palette);
     }
-    if palette.is_empty() {
-        return None;
-    }
-    let index = scene.objects.baked_clips.len() as u32;
-    scene.objects.baked_clips.push(og_render::BakedClip {
-        joints: palette.len() as u32,
+    let clips = &mut scene.objects.baked_clips;
+    let slot = clips
+        .iter()
+        .position(|c| c.frames.is_empty())
+        .unwrap_or(clips.len());
+    let index = slot as u32;
+    let baked = og_render::BakedClip {
+        joints: joints as u32,
         frames,
-    });
+    };
+    if slot == clips.len() {
+        clips.push(baked);
+    } else {
+        clips[slot] = baked;
+    }
     let b = Baked {
         index,
         frames: count,
@@ -668,6 +689,36 @@ fn baked_clip(
     };
     fx.baked.insert(key, b);
     Some(b)
+}
+
+/// Only retired assets lose their clocks. Other transitions keep stable indices.
+pub(crate) fn release_bakes(
+    rs: &mut RenderState,
+    skeletons: &std::collections::BTreeSet<u64>,
+    clips: &std::collections::BTreeSet<u64>,
+) {
+    let slots = &mut rs.scene.objects.baked_clips;
+    rs.fx.baked.retain(|&(s, _, c, _), b| {
+        let retire = skeletons.contains(&s) || clips.contains(&c);
+        if retire {
+            slots[b.index as usize] = Default::default();
+        }
+        !retire
+    });
+    for history in [&mut rs.fx.drawn_baked, &mut rs.fx.baked_now] {
+        history.retain(|_, pose| {
+            if pose
+                .transition
+                .is_some_and(|t| slots[t.clip as usize].frames.is_empty())
+            {
+                pose.transition = None;
+            }
+            !slots[pose.clip as usize].frames.is_empty()
+        });
+    }
+    while slots.last().is_some_and(|c| c.frames.is_empty()) {
+        slots.pop();
+    }
 }
 
 fn crowd_parts_match(
@@ -735,7 +786,7 @@ pub(crate) fn crowd_model(
     keys: &mut Vec<(u64, u32)>,
 ) -> bool {
     let RenderState { scene, fx, .. } = rs;
-    if !fx.models.contains_key(&asset) {
+    if crowd.skeleton == 0 || !fx.models.contains_key(&asset) {
         return false;
     }
     if let Err(reason) = check_skin(fx, asset, crowd.skeleton, crowd.skin, None) {
@@ -751,7 +802,14 @@ pub(crate) fn crowd_model(
         index: clip,
         frames: count,
         seconds: length,
-    }) = baked_clip(fx, scene, crowd)
+    }) = baked_clip(
+        fx,
+        scene,
+        crowd.skeleton,
+        crowd.skin,
+        crowd.clip,
+        crowd.rate,
+    )
     else {
         let reason = format!(
             "cannot bake clip {} for skin {}: missing clip or empty skin",
@@ -938,6 +996,45 @@ pub(crate) fn crowd_model(
 #[cfg(test)]
 mod tests {
     use super::{CrowdClock, CrowdPlay, DrawnBaked, Mat4, Transition};
+
+    #[test]
+    fn crowd_bakes_share_slots_without_aliasing_released_assets() {
+        let mut rs = super::RenderState::new(serde_json::json!({}));
+        let mut world = og_ecs::World::new(&Default::default()).unwrap();
+        let anim = og_anim::install(&mut world).unwrap();
+        let skeleton = og_anim::SkeletonAsset {
+            nodes: vec![og_anim::SkeletonNode {
+                name: "root".into(),
+                parent: og_anim::NONE,
+                mesh: og_anim::NONE,
+                rest: Default::default(),
+            }],
+            skins: vec![og_anim::Skin {
+                name: "body".into(),
+                joints: vec![0],
+                inverse_bind: vec![Mat4::IDENTITY],
+            }],
+            ..Default::default()
+        };
+        anim.add_skeleton(1, skeleton.clone()).unwrap();
+        anim.add_skeleton(2, skeleton).unwrap();
+        rs.fx.anim = Some(anim);
+        let bake = |rs: &mut super::RenderState, s| {
+            super::baked_clip(&mut rs.fx, &mut rs.scene, s, 0, 0, 30.)
+                .unwrap()
+                .index
+        };
+        assert_eq!(bake(&mut rs, 1), 0);
+        assert_eq!(bake(&mut rs, 2), 1);
+        for _ in 0..16 {
+            super::release_bakes(&mut rs, &[1].into(), &Default::default());
+            assert!(rs.scene.objects.baked_clips[0].frames.is_empty());
+            assert_eq!(bake(&mut rs, 2), 1);
+            assert_eq!(bake(&mut rs, 1), 0);
+        }
+        super::release_bakes(&mut rs, &[1, 2].into(), &Default::default());
+        assert!(rs.scene.objects.baked_clips.is_empty() && rs.fx.baked.is_empty());
+    }
 
     #[test]
     fn crowd_fade_keeps_the_outgoing_pose_through_the_last_motion_vector() {

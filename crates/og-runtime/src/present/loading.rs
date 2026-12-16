@@ -108,6 +108,16 @@ pub fn warm_tick(id: u32) {
     }
     let physics = eng.state.borrow().physics.clone();
     crate::present::ui::pack_images(id);
+    if let Ok(world) = eng.world_ref()
+        && crate::present::extract::any_rows(&world, "og.CrowdAnimation")
+    {
+        let mut rs = eng.render.borrow_mut();
+        let crowds = super::fx::crowds(&world, &rs);
+        let super::extract::RenderState { fx, scene, .. } = &mut *rs;
+        for c in crowds.values() {
+            super::fx::baked_clip(fx, scene, c.skeleton, c.skin, c.clip, c.rate);
+        }
+    }
     if let (Some(physics), Ok(world)) = (physics, eng.world_ref()) {
         // A world without the physics settings, or without a collider, has
         // nothing to build (and so never loads the physics engine module).

@@ -237,7 +237,7 @@ pub(crate) struct FxState {
     pub pose_issues: IdMap<u64, Value>,
     pub pose_tick: u64,
     pub drawn_poses: IdMap<u64, (&'static str, Option<f32>)>,
-    pub checked_skins: BTreeMap<(u64, u64, u32), Result<usize, String>>,
+    pub checked_skins: BTreeMap<(u64, u64, u32, bool), Result<usize, String>>,
     /// Each entity's og.LipSync as this frame read it, and the mouth weights
     /// (jaw, oo, ee) the last frame drew: the presentation's own, never
     /// written to the world (`models::lip_weights`).

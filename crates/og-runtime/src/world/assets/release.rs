@@ -1032,6 +1032,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             .instance_ids
             .retain(|_, i| !ba.instance_sets.contains(i));
 
+        crate::present::fx::release_bakes(&mut rs, &ba.skeleton_handles, &ba.clip_handles);
         let skin_keys: Vec<String> = rs
             .fx
             .skin_bundles

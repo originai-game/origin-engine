@@ -304,6 +304,7 @@ pub(crate) enum Prepared {
 /// broken file), which placing the scene reports too.
 pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
     let mut failed = Vec::new();
+    let layouts = eng.state.borrow().layouts.clone();
     let mut tried = BTreeSet::new();
     loop {
         let (models, scenes, bindings) = {
@@ -331,16 +332,33 @@ pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
                 }
                 match part {
                     Part::Scene(s) if Some(s.bundle) == a.default_bundle => {
-                        for records in s
+                        for (entity, records) in s
                             .bindings
-                            .values()
-                            .chain(std::iter::once(&s.resource_bindings))
+                            .iter()
+                            .map(|(&i, r)| (Some(i), r))
+                            .chain(std::iter::once((None, &s.resource_bindings)))
                         {
-                            bindings.extend(
-                                records
-                                    .iter()
-                                    .map(|(name, fields)| (name.clone(), fields.clone())),
-                            );
+                            for (name, fields) in records {
+                                // Skin and sampling rate live in the row, not the handle bindings.
+                                let row =
+                                    entity
+                                        .filter(|_| name == "og.CrowdAnimation")
+                                        .and_then(|i| {
+                                            let table =
+                                                s.components.iter().find(|t| t.name == *name)?;
+                                            Some(super::spawn::migrate(
+                                                &table.schema,
+                                                table.get(i)?,
+                                                layouts.get(name)?,
+                                                &mut Vec::new(),
+                                            ))
+                                        });
+                                bindings.push(super::bindings::Preload {
+                                    name: name.clone(),
+                                    fields: fields.clone(),
+                                    row,
+                                });
+                            }
                         }
                     }
                     Part::Scene(_) | Part::Asset { .. } => {}
@@ -359,7 +377,7 @@ pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
             });
             (models, scenes, bindings)
         };
-        failed.extend(super::bindings::preload(eng, &bindings));
+        failed.extend(super::bindings::preload(eng, bindings));
         // A nested scene decoded now names models of its own: walk again.
         let mut again = false;
         for (owner, id) in scenes {

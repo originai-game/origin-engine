@@ -673,6 +673,22 @@ fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     assert!(matrices[1].x_axis.z < -0.5);
     assert_eq!(matrices[2].w_axis.x, 7.0);
     assert_eq!(matrices[2].x_axis.x, 1.0);
+    drop(matrices);
+    // The same skin passes on the ordinary path, but a single crowd
+    // palette cannot draw both joint orders. Keep all three rigid parts.
+    let crowd = og_world_spawn(engine, None).unwrap() as f64;
+    for (component, fields) in [
+        ("og.Model", json!({"asset":model})),
+        (
+            "og.CrowdAnimation",
+            json!({"skeleton":anim.skeleton,"clip":anim.clips[0].clip}),
+        ),
+    ] {
+        og_world_insert(engine, crowd, component.into(), Some(&encode(fields))).unwrap();
+    }
+    assert!(og_engine_advance(engine, 1).ok);
+    assert!(og_engine_frame(engine, 0.0).ok);
+    assert_eq!(drawn.borrow().len(), 6);
     assert!(og_engine_destroy(engine));
 }
 
