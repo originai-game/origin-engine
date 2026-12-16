@@ -174,6 +174,16 @@ impl Capture for RuntimeCapture {
         if let Some((source, alpha)) = rs.fx.drawn_poses.get(&entity.to_bits()) {
             out.insert("drawnPose".into(), json!({"tick":rs.fx.pose_tick,"source":source,"alpha":alpha,"simulationTick":world.time().tick}));
         }
+        if let Ok(s) = world.get::<og_anim::Skeleton>(entity) {
+            let travel = world
+                .get::<og_physics::CharacterController>(entity)
+                .ok()
+                .map(|c| (c.velocity * world.time().dt()).to_array());
+            out.insert("rootMotion".into(), json!({"tick":world.time().tick, "requested":s.root_delta.to_array(), "controllerTravel":travel}));
+        }
+        if let Some(foot) = rs.fx.anim.as_ref().and_then(|a| a.foot_contact(entity)) {
+            out.insert("footContact".into(), json!({"support":foot.body.map(|e| e.to_bits()), "heel":foot.points[0].to_array(), "ball":foot.points[1].to_array(), "anchor":foot.anchor.map(|p| p.to_array()), "pivot":foot.anchor.map(|_| if foot.forefoot {"ball"} else {"heel"})}));
+        }
         if let Some(issue) = rs.terrain.scatter_issues.get(&entity.to_bits()) {
             out.insert("scatterIssue".into(), json!(issue));
         }

@@ -43,6 +43,8 @@ pub const SYSTEM_NAME: &str = "og.anim";
 /// A world-space surface reached by a ground ray or a spring's swept sphere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceHit {
+    /// Owning body, not a child collider. None for a world-fixed surface.
+    pub body: Option<Entity>,
     pub point: Vec3,
     pub normal: Vec3,
 }
@@ -344,18 +346,40 @@ enum Lock {
     Releasing(Vec3, f32),
 }
 
+/// Last pre-IK sole samples and planted pivot, in support space (world if absent).
+pub struct FootContact {
+    pub body: Option<Entity>,
+    pub points: [Vec3; 2],
+    pub anchor: Option<Vec3>,
+    pub forefoot: bool,
+}
+
 /// One `og.FootLock` entity's state, keyed by that entity.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct LockState {
     /// The skeleton entity it held (a lock moved to another restarts).
     skeleton: u64,
     lock: Lock,
-    /// Unconstrained world points from the last posed tick, never IK output.
+    /// Held point and samples are local to this body, otherwise world space.
+    body: Option<Entity>,
+    /// Unconstrained points from the last posed tick, never IK output.
     sample: Option<(u32, [Vec3; 2])>,
 }
 
 impl LockState {
+    fn transform(&mut self, frame: Mat4) {
+        if let Lock::Held(p, _) = &mut self.lock {
+            *p = frame.transform_point3(*p);
+        }
+        if let Some((_, points)) = &mut self.sample {
+            *points = points.map(|p| frame.transform_point3(p));
+        }
+    }
+
     fn shift(&mut self, d: og_core::glam::DVec3) {
+        if self.body.is_some() {
+            return;
+        }
         let m = |p: &mut Vec3| *p = (p.as_dvec3() + d).as_vec3();
         if let Lock::Held(p, _) = &mut self.lock {
             m(p);
@@ -1175,6 +1199,20 @@ impl AnimationSystem {
         lock(&self.shared).outputs.get(&entity.to_bits()).cloned()
     }
 
+    /// Contact of a FootLock entity, including after a restore.
+    pub fn foot_contact(&self, entity: Entity) -> Option<FootContact> {
+        let state = *lock(&self.shared).locks.get(&entity.to_bits())?;
+        Some(FootContact {
+            body: state.body,
+            points: state.sample?.1,
+            anchor: match state.lock {
+                Lock::Held(at, _) => Some(at),
+                _ => None,
+            },
+            forefoot: matches!(state.lock, Lock::Held(_, 1)),
+        })
+    }
+
     /// `entity`'s og.Skeleton.updateEvery and the ticks its last pose has
     /// been held (`AnimOutput::every`, `held`), without its matrices.
     pub fn pace(&self, entity: Entity) -> Option<(u32, u32)> {
@@ -1842,6 +1880,7 @@ fn run(
             }
             let prep = prepare_foot_lock(
                 ctx,
+                &frames,
                 &sh,
                 w,
                 f,

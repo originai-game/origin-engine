@@ -294,6 +294,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 ..Default::default()
             })?
             .map(|hit| og_anim::SurfaceHit {
+                body: Some(hit.body),
                 point: hit.point,
                 normal: hit.normal,
             }))
@@ -327,6 +328,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 ..Default::default()
             })?
             .map(|hit| og_anim::SurfaceHit {
+                body: Some(hit.body),
                 point: hit.point,
                 normal: hit.normal,
             }))

@@ -581,7 +581,7 @@ fn morph_index_lookup_resolves_names() {
 
 #[test]
 fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
-    struct SlopedGround;
+    struct SlopedGround(Entity);
     impl AnimationEnvironment for SlopedGround {
         fn raycast(
             &self,
@@ -593,11 +593,13 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         ) -> og_core::Result<Option<SurfaceHit>> {
             if origin.x < 0.0 {
                 Ok(Some(SurfaceHit {
+                    body: None,
                     point: Vec3::new(origin.x, -0.15, origin.z),
                     normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
                 }))
             } else {
                 Ok(Some(SurfaceHit {
+                    body: Some(self.0),
                     point: Vec3::new(origin.x, 0.0, origin.z),
                     normal: Vec3::Y,
                 }))
@@ -627,7 +629,8 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     }
 
     let (mut world, anim) = new_world();
-    anim.set_environment(SlopedGround);
+    let platform = world.spawn((Transform::default(),)).unwrap();
+    anim.set_environment(SlopedGround(platform));
     let n = |name: &str, parent: u32, t: [f32; 3]| SkeletonNode {
         name: name.into(),
         parent,
@@ -731,6 +734,35 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         left_up.x > 0.2,
         "left foot should align to slope normal, got up={left_up:?}"
     );
+    // The heel is the pivot, not the offset mesh vertex used for clearance.
+    let heel = -Vec3::Y * 0.13;
+    let initial = out.nodes[7].transform_point3(heel);
+    let moved = Transform {
+        position: Vec3::new(0.05, 0., -0.02),
+        quaternion: Quat::from_rotation_y(0.2),
+        ..Default::default()
+    };
+    let snapshot = world.snapshot();
+    let advance = |world: &mut World| {
+        world.insert(platform, moved).unwrap();
+        world.step().unwrap();
+        let foot = anim.output(e).unwrap().nodes[7];
+        assert!(foot.transform_point3(shoe).y.abs() < 0.001);
+        let sole = foot.transform_point3(heel);
+        assert!(
+            moved
+                .matrix()
+                .inverse()
+                .transform_point3(sole)
+                .distance(initial)
+                < 0.001,
+            "{initial:?} -> {sole:?}"
+        );
+        world.snapshot()
+    };
+    let after = advance(&mut world);
+    world.restore(&snapshot).unwrap();
+    assert_eq!(advance(&mut world), after);
 }
 
 #[test]

@@ -39,6 +39,7 @@ const SECTION_HELD: u32 = 6;
 const SECTION_INERTIALIZE: u32 = 7;
 /// Last pre-IK foot samples used to distinguish support from a low swing.
 const SECTION_CONTACTS: u32 = 8;
+const SECTION_SUPPORTS: u32 = 9;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -234,6 +235,16 @@ fn encode(
             w.vec3(ball);
         }
     }
+    let supports = locks.iter().filter_map(|(&e, l)| l.body.map(|b| (e, b)));
+    let count = supports.clone().count();
+    if count > 0 {
+        w.u32(SECTION_SUPPORTS);
+        w.u32(count as u32);
+        for (e, body) in supports {
+            w.u64(e);
+            w.u64(body.to_bits());
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -356,6 +367,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                         LockState {
                             skeleton,
                             lock,
+                            body: None,
                             sample: None,
                         },
                     );
@@ -507,11 +519,23 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     l.sample = Some((r.u32()?, [r.vec3()?, r.vec3()?]));
                 }
             }
+            SECTION_SUPPORTS => {
+                for _ in 0..r.count(16)? {
+                    let e = r.u64()?;
+                    let l = saved.locks.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim support for missing lock {e}"),
+                        )
+                    })?;
+                    l.body = Some(Entity::from_bits(r.u64()?));
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
                     format!(
-                        "og.anim state section {t}; this engine reads up to {SECTION_CONTACTS}"
+                        "og.anim state section {t}; this engine reads up to {SECTION_SUPPORTS}"
                     ),
                 ));
             }
@@ -684,6 +708,9 @@ impl StateBlock for AnimState {
                 .field("mode", Field::of(&mode))
                 .field("at", Field::of(&at.to_array()))
                 .field("t", Field::of(&t));
+            if let Some(body) = l.body {
+                record = record.field("support", Field::Entity(body.to_bits()));
+            }
             if let Some((foot, points)) = l.sample {
                 record = record
                     .field("foot", Field::of(&foot))

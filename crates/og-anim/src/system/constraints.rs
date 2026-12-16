@@ -22,11 +22,12 @@ pub(super) struct PreparedFootLock {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_foot_lock(
     ctx: &SystemContext<'_>,
+    frames: &IdMap<u64, Mat4>,
     sh: &Shared,
     w: &Work,
     entity: Entity,
     mut fl: FootLock,
-    prev: LockState,
+    mut prev: LockState,
     dt: f32,
     scratch: &mut AnimScratch,
 ) -> Result<PreparedFootLock> {
@@ -100,6 +101,32 @@ pub(super) fn prepare_foot_lock(
         sole = sole.map(|s| s + adjust);
     }
     let points = sole.map(|v| animated + frame.transform_vector3(v));
+    // Use the parent frames captured before locking the animation system.
+    // Querying sockets again here would re-enter the pose solver.
+    let body_frame = |body: Entity| {
+        if !ctx.is_alive(body) || ctx.get::<Transform>(body).is_err() {
+            return None;
+        }
+        let m = og_ecs::transform::world_matrix(
+            body,
+            frames,
+            |e| {
+                ctx.get::<og_ecs::transform::Parent>(e)
+                    .ok()
+                    .filter(|p| p.entity != 0)
+                    .map(|p| Entity::from_bits(p.entity))
+            },
+            |e| ctx.get::<Transform>(e).ok(),
+        );
+        (m.determinant().abs() > 1e-10).then_some(m)
+    };
+    if let Some(body) = prev.body {
+        if let Some(m) = body_frame(body) {
+            prev.transform(m);
+        } else {
+            prev = LockState::default();
+        }
+    }
     let (old, previous, tracked) = match prev.sample {
         Some((node, last)) if node == foot => (prev.lock, last, true),
         _ => (Lock::Free, points, false),
@@ -122,23 +149,34 @@ pub(super) fn prepare_foot_lock(
         (_, Some(j)) => points[j],
         (_, None) => points[0],
     };
-    let ground = if fl.weight > 0. && fl.ground_reach > 0.0 {
+    let cast = |at: Vec3| -> Result<Option<SurfaceHit>> {
+        if fl.weight <= 0. || fl.ground_reach <= 0. {
+            return Ok(None);
+        }
         sh.environment
             .as_ref()
             .map(|q| {
                 q.raycast(
                     ctx,
-                    ray_at + Vec3::Y * fl.ground_reach,
+                    at + Vec3::Y * fl.ground_reach,
                     -Vec3::Y,
                     2.0 * fl.ground_reach,
                     w.entity,
                 )
             })
-            .transpose()?
-            .flatten()
-    } else {
-        None
+            .transpose()
+            .map(Option::flatten)
     };
+    let mut ground = cast(ray_at)?;
+    let changed = prev.body.is_some() && ground.and_then(|h| h.body) != prev.body;
+    let ray_at = if changed {
+        points[pivot.unwrap_or(0)]
+    } else {
+        ray_at
+    };
+    if changed {
+        ground = cast(ray_at)?;
+    }
     let ground = ground.filter(|h| {
         h.normal.y > 1e-4
             && (fl.max_distance <= 0.
@@ -148,7 +186,7 @@ pub(super) fn prepare_foot_lock(
     // Release the previous correction, not a fixed world position. The
     // animated swing and root displacement continue from the first tick.
     let lock = match (old, pivot) {
-        _ if fl.weight <= 0. => Lock::Free,
+        _ if fl.weight <= 0. || (prev.body.is_some() && ground.is_none()) => Lock::Free,
         (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
             Lock::Free
         }
@@ -227,16 +265,24 @@ pub(super) fn prepare_foot_lock(
     };
     fl.planted = contact[0] || contact[1];
     fl.locked = matches!(lock, Lock::Held(..));
+    let mut state = LockState {
+        skeleton: fl.skeleton,
+        lock,
+        sample: Some((foot, points)),
+        body: None,
+    };
+    if let Some(body) = ground.and_then(|h| h.body)
+        && let Some(m) = body_frame(body)
+    {
+        state.body = Some(body);
+        state.transform(m.inverse());
+    }
     Ok(PreparedFootLock {
         entity,
         fl,
         foot,
         leg: [leg[0], leg[1], leg[2]],
-        state: LockState {
-            skeleton: fl.skeleton,
-            lock,
-            sample: Some((foot, points)),
-        },
+        state,
         target,
         foot_rot: unit(tilt * foot_model.rotation),
         pelvis,
