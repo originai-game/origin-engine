@@ -718,6 +718,12 @@ impl CountReadbacks {
         owners: &[CountOwner],
     ) {
         let bytes = owners.len() as u64 * DRAW_WORDS * 4;
+        if bytes == 0 {
+            if self.latest.as_ref().is_none_or(|l| l.frame < frame) {
+                self.latest = Some(ScatterCounts::read(frame, owners, &[]));
+            }
+            return;
+        }
         let free = self.slots.iter().position(|r| r.copied.is_none());
         let slot = match free {
             Some(i) if self.slots[i].buffer.size() >= bytes => i,
