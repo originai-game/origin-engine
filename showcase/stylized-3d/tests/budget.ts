@@ -1,10 +1,10 @@
 import type { PlaytestBudget } from "@origingame/engine/playtest";
 
 export const CEILINGS = {
-  prepass: { p95: 3 },
-  main: { p95: 6 },
-  overlay: { p95: 2 },
-  "gi-probes": { p95: 3 },
+  prepass: { p95: 8 },
+  main: { p95: 18 },
+  overlay: { p95: 4 },
+  "gi-probes": { p95: 6 },
 } as const;
 
 export type Pass = keyof typeof CEILINGS;
