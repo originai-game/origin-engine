@@ -7,10 +7,34 @@
       "visibility": "public"
     },
     {
+      "path": "assets/audio/beacon-lock.mp3",
+      "sha256": "460c754fc0fdfd5ca2180658904b92947ba43a3212c536053bdbf28ef784807f",
+      "size": 33061,
+      "visibility": "public",
+      "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/audio/drone-destroy.mp3",
+      "sha256": "9426579f56bcd8d8b7d6b503735919f425e177c73eae2c2db9fecfbbcb417c16",
+      "size": 20105,
+      "visibility": "public",
+      "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/audio/outpost-ambient.mp3",
       "sha256": "8a4248205cb46a3d57621d3d2ecc674e76ce420b09c6bb4c01c6ff4586d7a3f5",
       "size": 481004,
       "visibility": "public"
+    },
+    {
+      "path": "assets/audio/pulse-rifle.mp3",
+      "sha256": "7cbc3b6d6a5a269b119d36d1c90ab559d9f52e5ddcdcbb100e88e6a883d98fdb",
+      "size": 8820,
+      "visibility": "public",
+      "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/fonts/InstrumentSans-Regular.ttf",
@@ -31,6 +55,14 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/arctic-rover.glb",
+      "sha256": "41b188c92a5ed723e47c172705b97a90c9c8d2bf243052362235af5097de0e2a",
+      "size": 20377536,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/models/bunker.glb",
       "sha256": "02c4170e9abb87083d7212ab5288eb0247ac619d43f18a3f3731ea31062a628b",
       "size": 470300,
@@ -41,6 +73,78 @@
       "sha256": "a4f815983fd78365a499d1e8b4c6bed8e91ca34f325302aa4e6c72b7e109a15c",
       "size": 2577280,
       "visibility": "public"
+    },
+    {
+      "path": "assets/models/enemy-drone.glb",
+      "sha256": "69da42e3ecf16dfc524f745b61e1e86f1def3d8f3069dbc4e9391b41bddb255c",
+      "size": 18636828,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/radar-tower.glb",
+      "sha256": "a41a9031686f85939ac4cb48e7d2e6859c484f83fafb00694e582db1370af48f",
+      "size": 21617448,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/searchlight-mast.glb",
+      "sha256": "46df57b7eb33a6a669be101aaf5d5e8512387427a7b749a1b93ca849532ac9db",
+      "size": 19071376,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/shipping-crate.glb",
+      "sha256": "d8074d0dafbf6acfc97ef31e8728fb8e3edf94cedb970650325a878a0d51ec71",
+      "size": 16017952,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/tactical-barrier.glb",
+      "sha256": "0a08b151a34021b967ade6fcd3879b4239d8d9625656fe508664b46cb24d48ed",
+      "size": 16569332,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/tactical-rifle.glb",
+      "sha256": "a1e65ee1543650a3e4466bb27108a14767d55e54513729cb192003bf03371e29",
+      "size": 15630212,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6 + remesh)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/deck-diff.png",
+      "sha256": "cde0c61e239cdb050716d89ccc6624ebcd65356197fea2c75b06c3f4e997d50e",
+      "size": 2223933,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/permafrost-diff.png",
+      "sha256": "22144b11ed6446753e37c694818c4a4d134192de2432892c474c9067426bc617",
+      "size": 2843864,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/snow-diff.png",
+      "sha256": "0429f1c2f7ccc10cdaa0d815a119a3b29d4eb12453ce7688267c4d2ce56fcc45",
+      "size": 1730954,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/ui/icon-coolant.png",
