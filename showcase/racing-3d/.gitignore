@@ -9,17 +9,24 @@ og-out/
 /assets/fonts/PTMono-Regular.ttf
 /assets/models/alpine-pine.glb
 /assets/models/alpine-spruce.glb
+/assets/models/chevron-sign.glb
 /assets/models/coupe-car.glb
+/assets/models/grandstand.glb
 /assets/models/gt-roadster.glb
+/assets/models/guardrail.glb
 /assets/models/rally-car.glb
+/assets/models/tire-barrier.glb
+/assets/models/tire-rack.glb
+/assets/models/tool-cabinet.glb
 /assets/models/turntable.glb
-/assets/textures/asphalt-diff.jpg
 /assets/textures/asphalt-nor.png
-/assets/textures/asphalt-rough.png
+/assets/textures/concrete-diff.png
+/assets/textures/garage-floor-diff.png
 /assets/textures/grass-diff.jpg
 /assets/textures/grass-nor.png
 /assets/textures/gravel-diff.jpg
 /assets/textures/gravel-nor.png
 /assets/textures/rock_face_03_grey_1k.jpg
 /assets/textures/rock_face_03_nor_gl_1k.jpg
+/assets/textures/tarmac-diff.png
 # og-assets end

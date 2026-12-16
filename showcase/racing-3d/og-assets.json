@@ -37,10 +37,26 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/chevron-sign.glb",
+      "sha256": "350ee14ec54878fa83ca9ec8c78437a023d1e57027e04f49f0b4832306813e0c",
+      "size": 8400212,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/models/coupe-car.glb",
       "sha256": "f2a03c8d715dc942892c2052a7d0c976dde1c9e7211f4f1213fac091ceda9916",
       "size": 2158272,
       "visibility": "public"
+    },
+    {
+      "path": "assets/models/grandstand.glb",
+      "sha256": "3087beea0f4dfe80bb2cb591d48ccc9bf659d5c64ee99b2d563aa147855e4672",
+      "size": 15579132,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/models/gt-roadster.glb",
@@ -49,21 +65,47 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/guardrail.glb",
+      "sha256": "af892a2df3dc474c91c95de7604d4ed3074f60df196d2f3c72e7cc1067e54d94",
+      "size": 10485212,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/models/rally-car.glb",
       "sha256": "8bbbd80f34411370b941fb0c4f864fb71f89cd967b94db53c2dff67360b23f5c",
       "size": 2652708,
       "visibility": "public"
     },
     {
+      "path": "assets/models/tire-barrier.glb",
+      "sha256": "c74fb30e8d2827724f5a6907db55e72cfc740ff5445aee50793d22bc085dd505",
+      "size": 11088352,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/tire-rack.glb",
+      "sha256": "afe1ba994d91792f1a007ae28232f4a5a4454f0d0c71e2cf35215649911df3eb",
+      "size": 10871772,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/tool-cabinet.glb",
+      "sha256": "7210488f1d39717e417f46eb808ae779be0319e5b25f3806c88acdd9dc876628",
+      "size": 7998332,
+      "visibility": "public",
+      "source": "Origin MCP generate_3d (meshy-6)",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/models/turntable.glb",
       "sha256": "95a4c150ec46d2b63b3ca72b44c7ebbe8d2f37b85a5c6783e728546af59b5535",
       "size": 595208,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/asphalt-diff.jpg",
-      "sha256": "046f358c70d6b52780d6c542bf77b7d9cc606e916f8fc4aa61c2950341f4f1cc",
-      "size": 289324,
       "visibility": "public"
     },
     {
@@ -73,10 +115,20 @@
       "visibility": "public"
     },
     {
-      "path": "assets/textures/asphalt-rough.png",
-      "sha256": "0a50b923380176c604e832c1989c9e4894c2033e376f48c678d561b96764a91c",
-      "size": 1727305,
-      "visibility": "public"
+      "path": "assets/textures/concrete-diff.png",
+      "sha256": "bc030912ad6fbb75470f605cbfc0655f726dfbf571197b6eccc7b86ae2095e61",
+      "size": 1956449,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/textures/garage-floor-diff.png",
+      "sha256": "bfe81a6c53288c4fed46a1586eb5368473738eda716a32c8b4551f7ddb806207",
+      "size": 1897084,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/textures/grass-diff.jpg",
@@ -113,6 +165,14 @@
       "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
       "size": 657054,
       "visibility": "public"
+    },
+    {
+      "path": "assets/textures/tarmac-diff.png",
+      "sha256": "73e80b921355e7826db901e01f4cc1ec7f17b688a6e26437d6138c224742627e",
+      "size": 3062066,
+      "visibility": "public",
+      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
+      "licence": "CC0-1.0"
     }
   ]
 }
