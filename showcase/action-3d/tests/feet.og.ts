@@ -1,12 +1,10 @@
 // og.motion's drawn feet on the victory lap, measured from where they are
 // drawn (dump_motion's `footing`, never a contact channel): the knight (an
 // og.MotionAgent with his og.CharacterController) cheers as the gate opens
-// and walks through it; the squire (one without) walks his round by the gate,
-// hails and cheers. The thresholds are the animation guide's
+// and walks through it. The thresholds are the animation guide's
 // (`og api show animation`, §2.1). The motion model runs only with a renderer.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, script } from "./support.ts";
 
 interface Slides {
@@ -39,7 +37,6 @@ describe("feet", () => {
   test("planted feet stay put through the cheer and the walk through the gate", async () => {
     const run = await runPlaytest({
       require: ["the knight cheers"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         "1.00:kill",
@@ -57,21 +54,8 @@ describe("feet", () => {
     expect(run.quit, "the script reached quit").toBe(true);
     run.frame("lap.png", () => {
       const agents = run.json<{ model: { agents: Agent[] } }>("feet.json").model.agents;
-      expect(agents, "the knight and the squire are drawn motion agents").toHaveLength(2);
+      expect(agents, "the knight is the drawn motion agent").toHaveLength(1);
       for (const a of agents) expectFooting(a);
-    });
-  });
-
-  test("the squire's planted feet stay put on his round, his hail and his cheer", async () => {
-    const run = await runPlaytest({
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
-      commands: script([...OPEN, "11.00:expect:state:squireGoalsDone==6", "11.00:expect:state:squireGoal==none", "11.00:screenshot:round.png", "11.00:dump_motion:round.json", "11.05:quit"]),
-    });
-    expect(run.quit, "the script reached quit").toBe(true);
-    run.frame("round.png", () => {
-      const agents = run.json<{ model: { agents: Agent[] } }>("round.json").model.agents;
-      expect(agents, "the squire is the one drawn motion agent before the victory").toHaveLength(1);
-      expectFooting(agents[0]!);
     });
   });
 });

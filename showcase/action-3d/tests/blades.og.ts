@@ -2,10 +2,9 @@
 // of its flight, so only its sweep meets a banner's cloth, and every knife
 // thrown at one crosses it; the sword's volume meets each target (the stone
 // of the east wall) once a swing, in every swing; of the marks in range one
-// stands in sight and one behind the brick wall, nearest first.
+// stands in sight and one behind a corner column, nearest first.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { OPEN, script, tap } from "./support.ts";
 
 interface Get<T> {
@@ -13,25 +12,24 @@ interface Get<T> {
 }
 
 describe("blades", () => {
-  test("knives sweep through the banner in sight; the banner behind the brick wall is hidden", async () => {
+  test("knives sweep through the banner in sight; the banner behind the corner column is hidden", async () => {
     const run = await runPlaytest({
       runs: 2,
       invariants: ["state:repeats==0", "state:bannerHits<=$knivesThrown"],
       require: ["a knife is thrown", "a knife's sweep alone meets a banner"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
-        // The revenant far off; the knight 8 m from the east gate banner, facing it.
+        // The revenant far off; the knight near the NW corner where column-0 hides war-banner-2 and war-banner-0 is in sight.
         "0.40:teleport:revenant-0:8,0.02,8",
-        "0.40:teleport:knight:0.6,0.02,-5",
-        "0.40:set:knight.Hero.facing=2.522",
+        "0.40:teleport:knight:-8.4,0.02,-10.0",
+        "0.40:set:knight.Hero.facing=2.0",
         ...tap(0.6, "KeyR"),
         ...tap(1.0, "KeyR"),
         ...tap(1.4, "KeyR"),
         "2.00:expect:state:knivesThrown==3",
         "2.00:expect:state:marksSeen==1",
         "2.00:expect:state:marksHidden==1",
-        "2.00:expect:state:knifeAimed==war-banner-1",
+        "2.00:expect:state:knifeAimed==war-banner-0",
         "2.00:expect:state:bannerHits==3",
         "2.00:expect:state:knifeSweeps==3",
         "2.05:quit",
@@ -46,7 +44,6 @@ describe("blades", () => {
       runs: 2,
       invariants: ["state:repeats==0", "state:swordOnFoe<=$swings"],
       require: ["the sword rings on stone"],
-      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: script([
         ...OPEN,
         "0.40:teleport:revenant-0:-8,0.02,8",

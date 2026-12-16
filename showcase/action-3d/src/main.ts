@@ -13,13 +13,9 @@ import { Draughts, Flask, flaskFacts, startFlask } from "./flask.ts";
 import { Knight, heroFacts, startHero } from "./hero.ts";
 import { Intro, IntroShot, introFacts, startIntro } from "./intro.ts";
 import { Kindle, Kindling, kindleFacts, startKindle } from "./kindle.ts";
-import { Flagstones, Masonries, Masonry, masonryCommands, masonryFacts, masonryHelp, startMasonry } from "./masonry.ts";
 import { KnifeThrows, Knives, knifeFacts, startKnives } from "./knives.ts";
-import { AlarmPlate, Plate, plateFacts, startPlate } from "./plate.ts";
 import { PropPhysics, Props, propFacts, startProps } from "./props.ts";
 import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
-import { StrideMarkers, Strides, startStrides, strideFacts } from "./strides.ts";
-import { squireFacts, startSquire } from "./squire.ts";
 import { Sighted, Sightlines, sightFacts, startSight } from "./sight.ts";
 import { screens } from "./screens.ts";
 import { NewGameStarter, gameCommands, mountUi, startUi, uiHelp } from "./ui.tsx";
@@ -27,7 +23,7 @@ import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({
   states: screens.states,
-  resources: [Arena, Afflictions, Kindling, Crates, Masonry, Plate, Draughts, Strides, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
+  resources: [Arena, Afflictions, Kindling, Crates, Draughts, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
   systems: [
     screens.router,
     NewGameStarter,
@@ -43,23 +39,19 @@ export default og.game({
     KnifeThrows,
     Kindle,
     CrateBreaking,
-    Masonries,
-    Flagstones,
     PropPhysics,
-    AlarmPlate,
     Duel,
     Checkpoints,
     VictoryLap,
     BodyLanguage,
-    StrideMarkers,
     Sightlines,
     Cinematography,
     Soundscape,
     DebugDraws,
     ...og.systems.rig,
   ],
-  commands: { ...gameCommands, ...afflictionCommands, ...masonryCommands, ...debugCommands },
-  commandHelp: { ...uiHelp, ...afflictionHelp, ...masonryHelp, ...debugHelp },
+  commands: { ...gameCommands, ...afflictionCommands, ...debugCommands },
+  commandHelp: { ...uiHelp, ...afflictionHelp, ...debugHelp },
   start(world: World) {
     og.scene.preload(world, "base/scenes/keep");
     buildCourtyard(world);
@@ -67,17 +59,13 @@ export default og.game({
     startAfflictions(world);
     startKindle(world);
     startRevenant(world);
-    startSquire(world);
     startCrates(world);
-    startMasonry(world);
     startProps(world);
-    startPlate(world);
     startFlask(world);
     startKnives(world);
     startSight(world);
     startCamera(world);
     startAnim(world);
-    startStrides(world);
     startIntro(world);
     startAudio(world);
     startVictory(world);
@@ -97,9 +85,7 @@ export default og.game({
     ...knifeFacts(world),
     ...cinderFacts(world),
     ...crateFacts(world),
-    ...masonryFacts(world),
     ...propFacts(world),
-    ...plateFacts(world),
     ...sightFacts(world),
     ...cameraFacts(world),
     ...introFacts(world),
@@ -107,7 +93,5 @@ export default og.game({
     ...victoryFacts(world),
     ...checkpointFacts(world),
     ...animFacts(world),
-    ...strideFacts(world),
-    ...squireFacts(world),
   }),
 });
