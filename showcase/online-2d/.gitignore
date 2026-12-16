@@ -3,7 +3,13 @@ cooked/
 og-out/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/buildings/barn.png
+/assets/buildings/farmhouse.png
+/assets/buildings/pond.png
+/assets/buildings/stall.png
+/assets/farmer/farmer_p2_walk.gif
 /assets/farmer/farmer_walk.gif
+/assets/farmer/merchant_walk.gif
 /assets/props/barrel.png
 /assets/props/bush_a.png
 /assets/props/bush_b.png

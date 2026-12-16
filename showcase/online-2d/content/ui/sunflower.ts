@@ -1,3 +1,3 @@
 import { file } from "@origingame/engine/author";
 
-export default file.import({ kind: "texture", source: "assets/props/sunflower.png", usage: "color" });
+export default file.import({ kind: "texture", source: "assets/props/sunflower.png", usage: "pixel" });

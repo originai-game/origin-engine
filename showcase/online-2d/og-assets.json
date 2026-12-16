@@ -1,190 +1,298 @@
 {
   "files": [
     {
+      "path": "assets/buildings/barn.png",
+      "sha256": "2ff76ed0e088c0e2b517aa5d9387d9500b3480ea97f14525d6e9afce98288811",
+      "size": 10337,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-barn-v2), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/buildings/farmhouse.png",
+      "sha256": "6e70b8671bb5c04761ce1d050d73e2b34dce8dc7a0ce430c4d35759d40f70a7d",
+      "size": 11875,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-farmhouse-v2), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/buildings/pond.png",
+      "sha256": "3d6a1b3924a52f3eb71c14a7c6c592665d20352d3aa9ee74a89be4af1ce8ce91",
+      "size": 10218,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-pond-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/buildings/stall.png",
+      "sha256": "983d288cbde8b4742855366eaff77885c68219e287042a98bd0fec0b7ef124b1",
+      "size": 4573,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-stall-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/farmer/farmer_p2_walk.gif",
+      "sha256": "f9ccbb5df7ab8b715ec01715fef3d51e2bc1134966d5bb97b34e71ede66798b2",
+      "size": 10010,
+      "visibility": "public",
+      "source": "Derived from assets/farmer/farmer_walk.gif 8-frame pixel grid for seat 1 co-op farmer",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/farmer/farmer_walk.gif",
       "sha256": "021bd79c10ac4e296475a85df99d97f62dfaa672851acefca86a22f29340520e",
       "size": 237024,
       "visibility": "public"
     },
     {
+      "path": "assets/farmer/merchant_walk.gif",
+      "sha256": "0dd6e56631ecab7ac0f6c6a24993d6112cc74ea16b3f2532a0f0f0c3b947ae7e",
+      "size": 9619,
+      "visibility": "public",
+      "source": "Derived from assets/farmer/farmer_walk.gif 8-frame pixel grid for village seed merchant",
+      "licence": "CC0-1.0"
+    },
+    {
       "path": "assets/props/barrel.png",
-      "sha256": "1e3fa556622fdd9c3a0bff05f11e9f1f8d73870a4945dfc03a51851e7faae907",
-      "size": 189,
-      "visibility": "public"
+      "sha256": "920a8cd2d7a5e340091566aed69766dcd55c925486300578e03b7eb285a7e5af",
+      "size": 782,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/bush_a.png",
-      "sha256": "6e006e78d596f4ec6cce6c3f48c2cc41f0d7cfb82c2e3a63416496eaf11b3ef1",
-      "size": 296,
-      "visibility": "public"
+      "sha256": "eb80c9d2376f0f0b1adbd7a21282f76a8fe9ed09d751c5e2bd69426670ba2d00",
+      "size": 1459,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/bush_b.png",
-      "sha256": "d35f3226c51cf8e86771bc5a94c0480a5e99bbdfd42ff13198158fd2ad25e324",
-      "size": 295,
-      "visibility": "public"
+      "sha256": "7cd15ae9447822d9e1fde1cad0efdbb308f633a170ede3aca18d2ad855a81d76",
+      "size": 1466,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/cauliflower.png",
-      "sha256": "20769ce328c4789bbfe0931d29087c7983ca9341b4b822f07319f8b920209f59",
-      "size": 287,
-      "visibility": "public"
+      "sha256": "a214b6bc9b0e6122fc1afe40ac35bb57605c40b474522e6e00cf9a36c60fc8ff",
+      "size": 886,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/chest.png",
-      "sha256": "5d880fff9b89502302381d0851c1b3de9e14c46477235e3c267e4f173f92d57d",
-      "size": 158,
-      "visibility": "public"
+      "sha256": "2a4facbb74a284505ac9e924c0d0e0040168d3ec10752638dccb9ae1020941d6",
+      "size": 1012,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/crate.png",
-      "sha256": "fd02b94d1db2f37c5a41fab68a38585f78c626d8f51a8901bb47b39010276c7d",
-      "size": 178,
-      "visibility": "public"
+      "sha256": "94af54ee658bac884436d259e4854030f5320bca488c5771e7db37499836a727",
+      "size": 928,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/fence_h.png",
-      "sha256": "46642e49362abb6b531a4b93c83ddf75c0f318c01531567bd2938a4ffa37c588",
-      "size": 163,
-      "visibility": "public"
+      "sha256": "2a4fea4729cf7e71d565d5970fe0af0ab64525a941a211c18d76191ec2e120ef",
+      "size": 261,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/fence_post.png",
-      "sha256": "814c6f4dfeecf457bf3e0cab73ca24a80970b65ddd27e37b80dd9f6482a14ae6",
-      "size": 110,
-      "visibility": "public"
+      "sha256": "3ec23eabb7bf6144430396caf41a2714e4e6cd26da9702d94ac42e4e6665ad2f",
+      "size": 173,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/flowers_a.png",
-      "sha256": "996f4ae0082b7aba481a8aa5ff4ed8b76e273da37d9dee45345b28fa9af54f4a",
-      "size": 186,
-      "visibility": "public"
+      "sha256": "14b62e826a1167d962e50438c0ccff861c7d007847d213bd197f50bf9798385a",
+      "size": 243,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/flowers_b.png",
-      "sha256": "123e81c1699f145d80e45c7a9fb8f0d981eba19c0a9fccd34f11ebd76ddedb50",
-      "size": 230,
-      "visibility": "public"
+      "sha256": "2f28656c5ea6c15cbfde7ba0c38cac67dc489edb4add70eb53157a90b42e6323",
+      "size": 248,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/flowers_c.png",
-      "sha256": "026d5a8d2ff396baa5dcbe9bdd8b0482e6ce937b3afb93717edda4dff8c0ecb0",
-      "size": 189,
-      "visibility": "public"
+      "sha256": "0073e4d88c92979322babf53156fab5397b94c3b9d0d3c5cc00857dfcc07deb3",
+      "size": 238,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/hay.png",
-      "sha256": "7d9cb75f18ad89bc7fc541bbea8b681a460adbdc7ee56f885bbd5f504d7330bb",
-      "size": 243,
-      "visibility": "public"
+      "sha256": "a81cbab3d61a1fcbfa2881120ea9819f42b5151ad54f59e051e8b6905395bbb2",
+      "size": 1072,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lamp.png",
-      "sha256": "c226d0d8d336f58b2b408ec45fff09584d4e59db0974ee77372a4ed75b182095",
-      "size": 219,
-      "visibility": "public"
+      "sha256": "cff2fd8a2053e73d7c96e7f2c9ad5a68bf908cb6a2b5be56984829aaf45503ec",
+      "size": 822,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/mailbox.png",
-      "sha256": "968a94e264cb457edfe627bc1e9350c9877f9a07d4506ec0c349be4919a7ce6c",
-      "size": 165,
-      "visibility": "public"
+      "sha256": "ac3ffe39d0b00a4652dc927e7e9dc21740562cfb6228164af1615676a08ffa14",
+      "size": 637,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/parsnip_0.png",
-      "sha256": "de2d8245d27ceceb5afe92640d567b58895984b53e04d6d25288efa5e7e1b77d",
-      "size": 114,
-      "visibility": "public"
+      "sha256": "e6d85eb632d6a06449a304404e1beaff8379f39e11cb33038dc285f9307d042c",
+      "size": 188,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/parsnip_1.png",
-      "sha256": "1f2b887a607ff68ab3a628d75d70ba8965a99ece624151d07aa62a241d24acbd",
-      "size": 197,
-      "visibility": "public"
+      "sha256": "ddb3499faa5731018fb22e69836e7a769ad66f3179903a8b93cfb16fe20e4713",
+      "size": 256,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/parsnip_2.png",
-      "sha256": "a83a5b764686bd4be3b50b15a791c87e76e4e19a4f485ee358306bbef5de9ee3",
-      "size": 229,
-      "visibility": "public"
+      "sha256": "aec3190d6851d970d3a803029fcd54d634d370e69dbfcddd78303993823be7ac",
+      "size": 619,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/pumpkin.png",
-      "sha256": "e214dbbf05804df3e3c6c871bb8e2fad13f3828d8643e847079f472a92def4aa",
-      "size": 276,
-      "visibility": "public"
+      "sha256": "1ce9afc02a7c6087a024eba621453216d6883fef69dbfc8052349633134f7b3c",
+      "size": 823,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/rock.png",
-      "sha256": "edc6bc7a7efab94bda0bdde03b9ead929ae8b44baabbcc860e9592066960c448",
-      "size": 205,
-      "visibility": "public"
+      "sha256": "26fccd1201acbb4fb608aa6a351fceccf8335cba236ade53b6777cb753f93da0",
+      "size": 262,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/scarecrow.png",
-      "sha256": "33fc9f595a300b2c79fb1dad42487e4da6595a0bd562735800878d83e97764eb",
-      "size": 334,
-      "visibility": "public"
+      "sha256": "5ab715b8e833a9ada3c46a7d47fa099576443a95e303ace556f683fef75b6280",
+      "size": 1466,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/sign.png",
-      "sha256": "d6def4dbc1dcda9c6a3fa41d0f91c5ca65d96940d6a71fb7fed868af8afec582",
-      "size": 159,
-      "visibility": "public"
+      "sha256": "a08a39c74e58141c89a626552abd1fef5e05da6a9faf5419c140b16684bb1524",
+      "size": 577,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/stump.png",
-      "sha256": "4641c42db42eb9a2017d0bd6b392c42d8409bca1f0af93b303bb7d4f13cca05a",
-      "size": 168,
-      "visibility": "public"
+      "sha256": "217fabebd581bf7dd547583ff2870ca956a99dc88362925d96ef58dc10295e37",
+      "size": 273,
+      "visibility": "public",
+      "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/sunflower.png",
-      "sha256": "15017503ac9175feb4aa0e744aa12227c0827e1db1d84507f85a8da412ed43d8",
-      "size": 333,
-      "visibility": "public"
+      "sha256": "527e3b14d0f637b694e26b5f7045d9b5c5f31909ce102fb00233afd902d60e67",
+      "size": 1243,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/tomato.png",
-      "sha256": "47d85f7a6c263587626ca1e1b3943fab5f8262e9fb4eda095544d563ff977958",
-      "size": 282,
-      "visibility": "public"
+      "sha256": "531287f972f1afa9401945eb48acf848cab9cb8682a9af6b1ee18352f4a98234",
+      "size": 806,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/well.png",
-      "sha256": "4fde89f5a146e6fa2ef368b36f26df3c954ba53a86f5ea7a1d5a0cf538e9e8cd",
-      "size": 291,
-      "visibility": "public"
+      "sha256": "f8feddc8031f3fe1031de50e1d8bca057f40697b6896f89bab4b96869d3d38a3",
+      "size": 2599,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/wheat_a.png",
-      "sha256": "7e97e7eb11efd157b5cde67496c0e44bf7bec73cc2b6f978190b31485ceffad2",
-      "size": 211,
-      "visibility": "public"
+      "sha256": "3c69d7f7953618fb1582169cbe4cf808bd07f4c623719757f4d51d0600a5b9cf",
+      "size": 994,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/wheat_b.png",
-      "sha256": "534ca0cfcaada2c3a6634a60aa686a8f62c81c99bf6317fe29e26b42802919df",
-      "size": 228,
-      "visibility": "public"
+      "sha256": "c4fc98bbb562f3df983849c56b173d357db05d2daec18b492f0df38ecdd89438",
+      "size": 967,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/tiles/farm.png",
-      "sha256": "daa8c76c563df5013f668d3c2f909222ff9431c480b5f02fc06c875adbd1bbd9",
-      "size": 1505,
-      "visibility": "public"
+      "sha256": "1007ecd00f54491183ba53861a00627bda561ea3e450007be8ce7a155e744fee",
+      "size": 3492,
+      "visibility": "public",
+      "source": "Procedural 16x16 Stardew-palette tileset and edge overlays authored for Duskacre Co-op",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/trees/pine.png",
-      "sha256": "24ac7980ba816ee60635406ee72d0a600c3337abd97bcaafe808c0f5ad16c295",
-      "size": 429,
-      "visibility": "public"
+      "sha256": "a05810097d7977d703d85f069c911a9d795aea47d087dfd13d702729a2513b30",
+      "size": 3005,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-trees-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/trees/tree.png",
-      "sha256": "3fd29ffc860195a34f44db51da6b595d208f1e5be58d52b8bc300db948085d3d",
-      "size": 849,
-      "visibility": "public"
+      "sha256": "86601436fc1570843b1e80f08aa6a1ab3a424aab727dbf85ae2285e1e822fbc8",
+      "size": 4362,
+      "visibility": "public",
+      "source": "OriginGame MCP gemini-nano-banana-3 (online2d-trees-v1), grid-snapped 16 px/tile",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/ui/dusk.png",
