@@ -133,6 +133,8 @@ pub(crate) struct SceneCache {
     pub(crate) material_features: crate::pipeline_features::Features,
     pub(crate) scene_id: u64,
     pub(crate) meshes: Vec<GpuMesh>,
+    /// Incremented whenever a new or deferred mesh finishes uploading.
+    pub(crate) meshes_ready: u64,
     /// GPU simulation surfaces (`systems/softbody/surface.rs`), parallel to `meshes`.
     pub(crate) surfaces: Vec<Option<crate::surface::SurfaceMesh>>,
     /// Slab-based GPU mesh vertex/position/index allocator (`mesh/allocator.rs`).

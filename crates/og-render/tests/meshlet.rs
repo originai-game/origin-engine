@@ -295,3 +295,77 @@ fn foliage_motion_follows_shown_frames_across_restore() {
         "replayed second half-tick"
     );
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
+    let mut small_data = MeshData::default();
+    for position in [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]] {
+        small_data.vertices.push(Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+    }
+    small_data.indices = vec![0, 1, 2];
+
+    // Exceeds DEFAULT_UPLOAD_BUDGET (16 MiB) on its own (> 16 MiB of Vertex data).
+    let big_data = MeshData {
+        vertices: vec![
+            Vertex {
+                position: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                ..Default::default()
+            };
+            262_145
+        ],
+        indices: vec![0, 1, 2],
+    };
+
+    let mut scene = RenderScene::new();
+    scene.lighting.light.cast_shadows = false;
+    scene.frame.camera.position = Vec3::new(0.0, 0.0, 5.0);
+    scene.frame.camera.target = Vec3::ZERO;
+    // Register `big` first to also verify distance prioritization puts closer `small` first.
+    let big = scene.add_mesh(big_data);
+    let small = scene.add_mesh(small_data);
+    let material = scene.add_material(Material::default());
+    scene.add_instance(small, material, Mat4::IDENTITY);
+    scene.add_instance(
+        big,
+        material,
+        Mat4::from_translation(Vec3::new(0.0, 0.0, -50.0)),
+    );
+
+    scene.frame.display = true;
+    let desc = RenderDesc {
+        width: 64,
+        height: 64,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    };
+    let mut r = Renderer::new_blocking(&desc).unwrap();
+    r.render(&scene, &RenderTarget::Offscreen).unwrap();
+    assert!(
+        r.mesh_uploaded(&scene, small),
+        "closer small mesh must upload on frame 1"
+    );
+    assert!(
+        !r.mesh_uploaded(&scene, big),
+        "oversized distant mesh must defer behind display upload budget on frame 1"
+    );
+    r.render(&scene, &RenderTarget::Offscreen).unwrap();
+    assert!(r.mesh_uploaded(&scene, small));
+    assert!(
+        r.mesh_uploaded(&scene, big),
+        "deferred mesh must upload via soft progress on frame 2"
+    );
+
+    scene.frame.display = false;
+    let mut r2 = Renderer::new_blocking(&desc).unwrap();
+    r2.render(&scene, &RenderTarget::Offscreen).unwrap();
+    assert!(
+        r2.mesh_uploaded(&scene, small) && r2.mesh_uploaded(&scene, big),
+        "non-display frame must upload all meshes immediately"
+    );
+}

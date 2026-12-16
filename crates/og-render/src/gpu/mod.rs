@@ -20,6 +20,7 @@ pub(crate) mod targets;
 pub(crate) mod texture;
 pub(crate) mod texture_array;
 pub use og_gpu::traffic;
+pub(crate) mod upload_budget;
 pub(crate) mod video;
 
 pub use og_gpu::compat_wgsl;

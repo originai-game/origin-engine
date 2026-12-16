@@ -404,7 +404,6 @@ impl MeshAllocator {
 
     /// Pre-grows an existing slab (or creates one if none exists) so a batch of
     /// incoming meshes triggers at most one geometric copy.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn reserve(
         &mut self,
         device: &wgpu::Device,

@@ -269,6 +269,8 @@ export interface WebExtras {
   og_web_upload_budget?(bytes: number): void;
   /** Fork s63: the textures still drawn from their stand-ins after the last frame. */
   og_web_textures_deferred?(): number;
+  /** The meshes still waiting for a later frame's upload. */
+  og_web_meshes_deferred?(): number;
   og_web_fonts_pending?(): number;
   /** Fork s70: the page's loading screen covers the canvas: frames prepare without drawing. */
   og_web_covered?(on: boolean): void;

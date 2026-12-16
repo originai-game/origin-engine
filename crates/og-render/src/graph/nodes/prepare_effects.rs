@@ -232,6 +232,7 @@ impl Renderer {
         let read = (
             self.cache.materials.len(),
             self.cache.meshes.len(),
+            self.cache.meshes_ready,
             plain,
             decals,
         );

@@ -128,16 +128,32 @@ impl Renderer {
 
         // Keep the per-frame upload budget, but don't draw the recovered
         // world into the surface or its temporal histories with stand-ins.
+        let mut recovery_waiting = false;
         if self.restoring_slots != 0 {
             let slots = self.restoring_slots.min(self.cache.texture_revisions.len());
             if self.cache.texture_revisions[..slots].contains(&DEFERRED_REVISION) {
-                if let Some(gc) = self.visibility.gpu_cull.as_mut() {
-                    gc.dropped();
-                }
-                crate::deferred::skip();
-                return Ok(FrameStats::default());
+                recovery_waiting = true;
+            } else {
+                self.restoring_slots = 0;
             }
-            self.restoring_slots = 0;
+        }
+        if self.restoring_mesh_slots != 0 {
+            let slots = self.restoring_mesh_slots.min(self.cache.meshes.len());
+            if self.cache.meshes[..slots]
+                .iter()
+                .any(|m| m.revision == DEFERRED_REVISION)
+            {
+                recovery_waiting = true;
+            } else {
+                self.restoring_mesh_slots = 0;
+            }
+        }
+        if recovery_waiting {
+            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+                gc.dropped();
+            }
+            crate::deferred::skip();
+            return Ok(FrameStats::default());
         }
 
         let mut frames = PassFrames::default();

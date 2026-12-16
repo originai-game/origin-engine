@@ -226,6 +226,9 @@ impl Renderer {
             }
         }
         for (i, mesh) in self.cache.meshes.iter_mut().enumerate() {
+            if mesh.revision == DEFERRED_REVISION {
+                continue;
+            }
             let Some(source) = &scene.mesh_foliage_all()[i] else {
                 if mesh.foliage.take().is_some() {
                     // set_mesh may have changed the geometry as well.
@@ -388,112 +391,112 @@ impl Renderer {
         }
     }
 
-    /// Uploads meshes the scene replaced since they were last uploaded: in
-    /// place when the existing slab slot fits, else freeing the old slot and
-    /// allocating fresh.
-    pub(crate) fn refresh_meshes(&mut self, scene: &RenderScene) {
-        let mut any_freed = false;
-        for (i, &revision) in scene.mesh_revisions().iter().enumerate() {
-            let Some(gpu) = self.cache.meshes.get(i) else {
-                break;
-            };
-            let source = &scene.meshes()[i];
-            if let Some(kind) = scene.mesh_surfaces[i] {
-                let level = surface::subdivisions(scene.objects.cloth_subdivisions);
-                if let Some(surface) = self.cache.surfaces[i]
-                    .as_ref()
-                    .filter(|s| s.matches(source, level))
-                {
-                    // A visual body's vertices are its GPU simulation's.
-                    if gpu.revision != revision && scene.mesh_visual[i].is_none() {
-                        surface.update(&self.queue, source);
-                    }
-                    let gpu = &mut self.cache.meshes[i];
-                    gpu.bounds = surface::bounds(source);
-                    gpu.revision = revision;
-                } else {
-                    if let Some(alloc) = &mut self.cache.mesh_allocator {
-                        any_freed |= alloc.free(i);
-                    }
-                    let (mut fresh, surf) = self.upload_surface(i, source, kind, level);
-                    fresh.revision = revision;
-                    self.cache.meshes[i] = fresh;
-                    self.cache.surfaces[i] = surf;
+    /// Uploads or updates one mesh slot `i` to `revision`. Returns `true` if
+    /// an existing slab allocation was freed.
+    pub(crate) fn upload_mesh_slot(
+        &mut self,
+        scene: &RenderScene,
+        i: usize,
+        revision: u64,
+    ) -> bool {
+        let source = &scene.meshes()[i];
+        let gpu_simulated = self.cache.meshes[i].simulated;
+        let gpu_revision = self.cache.meshes[i].revision;
+        let gpu_has_compact = self.cache.meshes[i].compact.is_some();
+        if let Some(kind) = scene.mesh_surfaces[i] {
+            let level = surface::subdivisions(scene.objects.cloth_subdivisions);
+            if let Some(surface) = self.cache.surfaces[i]
+                .as_ref()
+                .filter(|s| s.matches(source, level))
+            {
+                if gpu_revision != revision && scene.mesh_visual[i].is_none() {
+                    surface.update(&self.queue, source);
                 }
-                continue;
+                let gpu = &mut self.cache.meshes[i];
+                gpu.bounds = surface::bounds(source);
+                gpu.revision = revision;
+                return false;
             }
-            let pooled = self.pools_vertices(scene, i);
-            if gpu.simulated {
-                if let Some(alloc) = &mut self.cache.mesh_allocator {
-                    any_freed |= alloc.free(i);
-                }
-                let mut fresh = self.upload_mesh(i, source, false, pooled);
-                fresh.revision = revision;
-                self.cache.meshes[i] = fresh;
-                self.cache.surfaces[i] = None;
-                continue;
-            }
-            if gpu.revision == revision {
-                continue;
-            }
-            let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
-                && scene.skins()[i].is_none()
-                && scene.morphs()[i].is_none();
-            if compact || gpu.compact.is_some() {
-                if let Some(alloc) = &mut self.cache.mesh_allocator {
-                    any_freed |= alloc.free(i);
-                }
-                let mut fresh = self.upload_mesh(i, source, compact, pooled);
-                fresh.revision = revision;
-                self.cache.meshes[i] = fresh;
-                continue;
-            }
-            if source.vertices.is_empty() && source.indices.is_empty() {
-                let alloc = self
-                    .cache
-                    .mesh_allocator
-                    .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
-                any_freed |= alloc.free(i);
-                self.cache.meshes[i] = alloc.empty_mesh(revision);
-                continue;
-            }
-            if !pooled {
-                let vertices = crate::vertices_with_tangents(source);
-                let updated = {
-                    let cache = &mut self.cache;
-                    cache.mesh_allocator.as_mut().is_some_and(|alloc| {
-                        alloc.try_update_in_place(
-                            &self.queue,
-                            i,
-                            &mut cache.meshes[i],
-                            &vertices,
-                            &source.indices,
-                        )
-                    })
-                };
-                if updated {
-                    let bounds = source
-                        .bounds()
-                        .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
-                    let gpu = &mut self.cache.meshes[i];
-                    gpu.bounds = bounds;
-                    gpu.revision = revision;
-                    continue;
-                }
-            }
-            if let Some(alloc) = &mut self.cache.mesh_allocator {
-                any_freed |= alloc.free(i);
-            }
+            let freed = self
+                .cache
+                .mesh_allocator
+                .as_mut()
+                .is_some_and(|alloc| alloc.free(i));
+            let (mut fresh, surf) = self.upload_surface(i, source, kind, level);
+            fresh.revision = revision;
+            self.cache.meshes[i] = fresh;
+            self.cache.surfaces[i] = surf;
+            return freed;
+        }
+        let pooled = self.pools_vertices(scene, i);
+        if gpu_simulated {
+            let freed = self
+                .cache
+                .mesh_allocator
+                .as_mut()
+                .is_some_and(|alloc| alloc.free(i));
             let mut fresh = self.upload_mesh(i, source, false, pooled);
             fresh.revision = revision;
             self.cache.meshes[i] = fresh;
+            self.cache.surfaces[i] = None;
+            return freed;
         }
-        if any_freed {
-            let cache = &mut self.cache;
-            if let Some(alloc) = &mut cache.mesh_allocator {
-                alloc.compact_if_fragmented(&self.device, &self.queue, &mut cache.meshes);
+        let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
+            && scene.skins()[i].is_none()
+            && scene.morphs()[i].is_none();
+        if compact || gpu_has_compact {
+            let freed = self
+                .cache
+                .mesh_allocator
+                .as_mut()
+                .is_some_and(|alloc| alloc.free(i));
+            let mut fresh = self.upload_mesh(i, source, compact, pooled);
+            fresh.revision = revision;
+            self.cache.meshes[i] = fresh;
+            return freed;
+        }
+        if source.vertices.is_empty() && source.indices.is_empty() {
+            let alloc = self
+                .cache
+                .mesh_allocator
+                .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+            let freed = alloc.free(i);
+            self.cache.meshes[i] = alloc.empty_mesh(revision);
+            return freed;
+        }
+        if !pooled && gpu_revision != DEFERRED_REVISION {
+            let vertices = crate::vertices_with_tangents(source);
+            let updated = {
+                let cache = &mut self.cache;
+                cache.mesh_allocator.as_mut().is_some_and(|alloc| {
+                    alloc.try_update_in_place(
+                        &self.queue,
+                        i,
+                        &mut cache.meshes[i],
+                        &vertices,
+                        &source.indices,
+                    )
+                })
+            };
+            if updated {
+                let bounds = source
+                    .bounds()
+                    .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
+                let gpu = &mut self.cache.meshes[i];
+                gpu.bounds = bounds;
+                gpu.revision = revision;
+                return false;
             }
         }
+        let freed = self
+            .cache
+            .mesh_allocator
+            .as_mut()
+            .is_some_and(|alloc| alloc.free(i));
+        let mut fresh = self.upload_mesh(i, source, false, pooled);
+        fresh.revision = revision;
+        self.cache.meshes[i] = fresh;
+        freed
     }
 
     /// Uploads a compact mesh's f32 vertices and lean positions, for a pipeline
@@ -504,7 +507,7 @@ impl Renderer {
             .cache
             .meshes
             .get(mesh)
-            .is_none_or(|m| m.full || m.index_count == 0)
+            .is_none_or(|m| m.full || m.index_count == 0 || m.revision == DEFERRED_REVISION)
             || scene.meshes()[mesh].vertices.is_empty()
         {
             return;
@@ -527,12 +530,9 @@ impl Renderer {
     /// a meshlet-pooled mesh that is drawn through a non-meshlet `pos_only`
     /// path (e.g. legacy shadow / occluder fallback).
     pub(crate) fn ensure_positions(&mut self, scene: &RenderScene, mesh: usize) {
-        if self
-            .cache
-            .meshes
-            .get(mesh)
-            .is_none_or(|m| m.has_positions || m.simulated || m.index_count == 0)
-            || scene.meshes()[mesh].vertices.is_empty()
+        if self.cache.meshes.get(mesh).is_none_or(|m| {
+            m.has_positions || m.simulated || m.index_count == 0 || m.revision == DEFERRED_REVISION
+        }) || scene.meshes()[mesh].vertices.is_empty()
         {
             return;
         }

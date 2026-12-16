@@ -12,6 +12,15 @@ impl Renderer {
                 == Some(&scene.texture_revision(texture.index()))
     }
 
+    /// Whether this scene mesh's current revision reached the GPU,
+    /// rather than its upload being deferred behind the frame budget.
+    pub fn mesh_uploaded(&self, scene: &RenderScene, mesh: MeshHandle) -> bool {
+        self.cache.scene_id == scene.id()
+            && scene.contains_mesh(mesh)
+            && self.cache.meshes.get(mesh.index()).map(|m| m.revision)
+                == Some(scene.mesh_revisions()[mesh.index()])
+    }
+
     /// The environment maps, texture arrays and palettes the scene added,
     /// refilled or removed since the last frame: each slot whose revision
     /// moved is uploaded again, or freed when the scene removed it. Answers
@@ -120,6 +129,9 @@ impl Renderer {
                     &rgba,
                 )
             });
+            if view.is_some() {
+                uploaded += PALETTE_BYTES;
+            }
             if fresh {
                 self.cache.palettes.push(view);
                 self.cache.palette_revisions.push(revision);
@@ -229,6 +241,8 @@ impl Renderer {
             if let Some(m) = &mut self.visibility.meshlet {
                 m.reset_scene();
             }
+            MESHES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
+            TEXTURES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
         }
         for index in self.cache.shaders.len()..scene.shaders().len() {
             let (lit, shadow) = custom::module_sources(&scene.shaders()[index], self.planar_slot());
@@ -244,48 +258,163 @@ impl Renderer {
             let module = shader(&self.device, "shadow (material shader)", shadow);
             self.cache.shadow_shaders.push(module);
         }
-        // Skins and blendshapes of slots the scene changed (removed, filled
-        // again, given morph targets), checked before `refresh_meshes`
-        // records their revisions: a bad one fails again next frame.
-        let mut morphs_moved = false;
-        for i in 0..self.cache.meshes.len() {
-            if self.cache.meshes[i].revision != scene.mesh_revisions()[i] {
-                let source = skin_source(scene, i)?;
-                morphs_moved |= self.set_skin(scene, i, source.as_deref());
+        // Only a display frame defers: a capture, a scripted or recorded
+        // frame (`SceneFrame::display` false) uploads every mesh and texture it
+        // draws, so its bytes never depend on how earlier frames were paced.
+        let upload_budget = if self.uploads_whole || self.capturing || !scene.frame.display {
+            0
+        } else {
+            UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let mut budget = crate::gpu::upload_budget::UploadBudget::new(upload_budget);
+
+        // Validate skins and blendshapes before mutating the cache: a bad mesh
+        // or skin fails again next frame without shifting its neighbours' slots.
+        let mesh_count = scene.meshes().len();
+        let old_len = self.cache.meshes.len();
+        let revisions = scene.mesh_revisions();
+        for i in 0..mesh_count {
+            if i >= old_len || self.cache.meshes[i].revision != revisions[i] {
+                let _ = skin_source(scene, i)?;
             }
         }
-        self.refresh_meshes(scene);
-        // What this frame uploads, counted against the texture budget: the
-        // meshes added since the last frame, then the other assets'.
-        let mut uploaded = 0u64;
-        for index in self.cache.meshes.len()..scene.meshes().len() {
-            let mesh = &scene.meshes()[index];
-            // Checked before anything joins the cache: `meshes`, `skins` and
-            // `joint_boxes` stay the same length, and a bad mesh fails again
-            // next frame instead of shifting its neighbours' entries.
-            let source = skin_source(scene, index)?;
-            let compact = scene.mesh_encodings()[index] == VertexEncoding::Compact
-                && source.is_none()
-                && scene.morphs()[index].is_none();
-            let (mut gpu, surf) = match scene.mesh_surfaces[index] {
-                Some(kind) => self.upload_surface(
-                    index,
-                    mesh,
-                    kind,
-                    surface::subdivisions(scene.objects.cloth_subdivisions),
-                ),
-                None => (
-                    self.upload_mesh(index, mesh, compact, self.pools_vertices(scene, index)),
-                    None,
-                ),
+        if old_len < mesh_count {
+            let device = &self.device;
+            let alloc = self
+                .cache
+                .mesh_allocator
+                .get_or_insert_with(|| crate::MeshAllocator::new(device));
+            for _ in old_len..mesh_count {
+                self.cache.meshes.push(alloc.empty_mesh(DEFERRED_REVISION));
+                self.cache.surfaces.push(None);
+                self.cache.skins.push(None);
+                self.cache.joint_boxes.push(Vec::new());
+            }
+        }
+
+        let level = surface::subdivisions(scene.objects.cloth_subdivisions);
+        let mut pending_meshes = Vec::new();
+        for (i, &rev) in revisions.iter().enumerate() {
+            let gpu = &self.cache.meshes[i];
+            let rev_changed = gpu.revision != rev;
+            let surface_changed = match scene.mesh_surfaces[i] {
+                Some(_) => !self.cache.surfaces[i]
+                    .as_ref()
+                    .is_some_and(|s| s.matches(&scene.meshes()[i], level)),
+                None => gpu.simulated,
             };
-            gpu.revision = scene.mesh_revisions()[index];
-            uploaded += mesh_upload_bytes(&gpu);
-            self.cache.meshes.push(gpu);
-            self.cache.surfaces.push(surf);
-            self.cache.skins.push(None);
-            self.cache.joint_boxes.push(Vec::new());
-            morphs_moved |= self.set_skin(scene, index, source.as_deref());
+            if rev_changed || surface_changed {
+                pending_meshes.push(i);
+            }
+        }
+
+        let mut morphs_moved = false;
+        let mut estimated_meshlet_bytes = 0u64;
+        if !pending_meshes.is_empty() {
+            let mut any_freed = false;
+            let mut remaining = Vec::with_capacity(pending_meshes.len());
+            for i in pending_meshes {
+                let mesh = &scene.meshes()[i];
+                if mesh.vertices.is_empty()
+                    && mesh.indices.is_empty()
+                    && scene.mesh_surfaces[i].is_none()
+                {
+                    let prev_rev = self.cache.meshes[i].revision;
+                    let rev = revisions[i];
+                    any_freed |= self.upload_mesh_slot(scene, i, rev);
+                    if prev_rev != rev {
+                        let source = skin_source(scene, i)?;
+                        morphs_moved |= self.set_skin(scene, i, source.as_deref());
+                    }
+                    if prev_rev == DEFERRED_REVISION {
+                        self.cache.meshes_ready = self.cache.meshes_ready.wrapping_add(1);
+                    }
+                } else {
+                    remaining.push(i);
+                }
+            }
+            if budget.is_limited() && remaining.len() > 1 {
+                if self.restoring_mesh_slots != 0 {
+                    remaining.sort_by_key(|&i| {
+                        (
+                            i >= self.restoring_mesh_slots,
+                            self.cache.meshes[i].revision != DEFERRED_REVISION,
+                            i,
+                        )
+                    });
+                } else {
+                    let prio = mesh_priority_dist_sq(scene);
+                    remaining.sort_by(|&a, &b| prio[a].total_cmp(&prio[b]).then_with(|| a.cmp(&b)));
+                }
+            }
+            let remaining_len = remaining.len();
+            let mut to_upload = Vec::with_capacity(remaining_len);
+            let mut reserve_verts = 0u64;
+            let mut reserve_indices = 0u64;
+            let mut restoring_deferred = false;
+            for i in remaining {
+                let pooled = self.pools_vertices(scene, i);
+                let (estimate, meshlet_est, slab_verts, slab_indices) = estimate_mesh_upload_bytes(
+                    scene,
+                    i,
+                    pooled,
+                    self.cache.surfaces[i].as_ref(),
+                    level,
+                );
+                if self.restoring_mesh_slots != 0
+                    && restoring_deferred
+                    && i >= self.restoring_mesh_slots
+                    && budget.is_limited()
+                    && estimate > 0
+                {
+                    continue;
+                }
+                if budget.allow_mesh(estimate) {
+                    budget.take_mesh(estimate);
+                    estimated_meshlet_bytes = estimated_meshlet_bytes.saturating_add(meshlet_est);
+                    reserve_verts = reserve_verts.saturating_add(slab_verts);
+                    reserve_indices = reserve_indices.saturating_add(slab_indices);
+                    to_upload.push(i);
+                } else if self.restoring_mesh_slots != 0 && i < self.restoring_mesh_slots {
+                    restoring_deferred = true;
+                }
+            }
+            if reserve_verts > 0 || reserve_indices > 0 {
+                let cache = &mut self.cache;
+                let alloc = cache
+                    .mesh_allocator
+                    .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+                alloc.reserve(
+                    &self.device,
+                    &self.queue,
+                    &mut cache.meshes,
+                    reserve_verts,
+                    reserve_indices,
+                );
+            }
+            for &i in &to_upload {
+                let prev_rev = self.cache.meshes[i].revision;
+                let rev = revisions[i];
+                any_freed |= self.upload_mesh_slot(scene, i, rev);
+                if prev_rev != rev {
+                    let source = skin_source(scene, i)?;
+                    morphs_moved |= self.set_skin(scene, i, source.as_deref());
+                }
+                if prev_rev == DEFERRED_REVISION {
+                    self.cache.meshes_ready = self.cache.meshes_ready.wrapping_add(1);
+                }
+            }
+            if any_freed {
+                let cache = &mut self.cache;
+                if let Some(alloc) = cache.mesh_allocator.as_mut() {
+                    let _ =
+                        alloc.compact_if_fragmented(&self.device, &self.queue, &mut cache.meshes);
+                }
+            }
+            MESHES_DEFERRED.store(
+                remaining_len.saturating_sub(to_upload.len()) as u32,
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         // Every morphed mesh's deltas sit after the previous one's, so a
         // change to one moves those after it.
@@ -295,12 +424,13 @@ impl Renderer {
             self.cache.morph_data_len = len;
             self.cache.morphs_dirty = true;
         } else {
-            self.cache.morph_ranges.resize(scene.meshes().len(), (0, 0));
+            self.cache.morph_ranges.resize(mesh_count, (0, 0));
         }
-        uploaded += self.sync_meshlet_pool(scene);
+        let synced_meshlet = self.sync_meshlet_pool(scene);
+        budget.record(synced_meshlet.saturating_sub(estimated_meshlet_bytes));
         // Every simulation surface is uploaded, new ones too.
         self.refresh_visual(scene);
-        uploaded += self.sync_assets(scene)?;
+        budget.record(self.sync_assets(scene)?);
         let revisions = scene.lut_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
             let fresh = i >= self.cache.luts.len();
@@ -312,6 +442,7 @@ impl Renderer {
                 lut.validate()
                     .map_err(|e| RenderError::InvalidData(format!("lut {i}: {e}")))?;
                 let bytes = u64::from(lut.size).pow(3) * 4;
+                budget.record(bytes);
                 Some((post::lut_texture(&self.device, &self.queue, lut), bytes))
             } else {
                 None
@@ -324,34 +455,24 @@ impl Renderer {
                 self.cache.lut_revisions[i] = revision;
             }
         }
-        // Only a display frame defers: a capture, a scripted or recorded
-        // frame (`SceneFrame::display` false) uploads every texture it
-        // draws, so its bytes never depend on how earlier frames were paced.
-        let upload_budget = if self.uploads_whole || self.capturing || !scene.frame.display {
-            0
-        } else {
-            UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
-        };
-        // Whether a texture was uploaded this frame: the first always is,
-        // whatever the meshes and other assets took.
-        let mut textured = false;
-        let over = |uploaded: u64, bytes: u64, textured: bool| {
-            upload_budget > 0 && bytes > 0 && textured && uploaded + bytes > upload_budget
-        };
-        if self.cache.textures.len() < scene.texture_count() {
+        let start = self.cache.textures.len();
+        if start < scene.texture_count() {
             // Every texture is checked before any is recorded: an error
             // never drops an encoder holding earlier textures' mip passes.
-            for index in self.cache.textures.len()..scene.texture_count() {
+            let mut new_total_bytes = 0u64;
+            for index in start..scene.texture_count() {
                 if scene.texture_live(index) {
-                    self.check_texture(index, scene.texture_source(index)?)?;
+                    let source = scene.texture_source(index)?;
+                    self.check_texture(index, source)?;
+                    new_total_bytes = new_total_bytes.saturating_add(source_upload_bytes(source));
                 }
             }
-            let mut encoder = Encoder::untimed(self.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("texture upload"),
-                },
-            ));
-            for index in self.cache.textures.len()..scene.texture_count() {
+            let defer_to_priority = self.restoring_slots == 0
+                && budget.is_limited()
+                && scene.texture_count() - start > 1
+                && budget.overflows(new_total_bytes);
+            let mut batch = crate::gpu::upload_budget::UploadBatch::new("texture upload", 32);
+            for index in start..scene.texture_count() {
                 // past the frame's budget, a stand-in now and the
                 // texture later.
                 let source = scene.texture_source(index)?;
@@ -363,15 +484,16 @@ impl Renderer {
                 // Let the replacement loop service inherited slots first.
                 // A stream of new uploads must not starve device recovery.
                 let streaming = self.restoring_slots != 0 && index >= self.restoring_slots;
-                let (gpu, revision) = if over(uploaded, bytes, textured)
-                    || (streaming && upload_budget > 0 && bytes > 0)
+                let (gpu, revision) = if bytes > 0
+                    && (defer_to_priority
+                        || !budget.allow_texture(bytes)
+                        || (streaming && budget.is_limited()))
                 {
                     (self.stand_in(source), DEFERRED_REVISION)
                 } else {
-                    uploaded += bytes;
-                    textured |= bytes > 0;
+                    budget.take_texture(bytes);
                     (
-                        self.texture_for(scene, index, &mut encoder)?,
+                        self.texture_for(scene, index, &mut batch)?,
                         scene.texture_revisions()[index],
                     )
                 };
@@ -380,7 +502,7 @@ impl Renderer {
                 self.cache.sprite_groups.push(None);
                 self.cache.ribbon_groups.push(None);
             }
-            self.queue.submit(Some(encoder.finish()));
+            batch.flush(&self.queue);
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
             }
@@ -392,11 +514,22 @@ impl Renderer {
         let mut replaced: Vec<usize> = (0..self.cache.textures.len())
             .filter(|&i| self.cache.texture_revisions[i] != scene.texture_revisions()[i])
             .collect();
-        if self.restoring_slots != 0 && upload_budget > 0 {
-            replaced.sort_by_key(|&i| self.cache.texture_revisions[i] != DEFERRED_REVISION);
+        if budget.is_limited() && replaced.len() > 1 {
+            if self.restoring_slots != 0 {
+                replaced.sort_by_key(|&i| {
+                    (
+                        i >= self.restoring_slots,
+                        self.cache.texture_revisions[i] != DEFERRED_REVISION,
+                        i,
+                    )
+                });
+            } else {
+                let prio = texture_priority(scene);
+                replaced.sort_by(|&a, &b| prio[a].total_cmp(&prio[b]).then_with(|| a.cmp(&b)));
+            }
         }
         replaced.retain(|&i| {
-            if self.restoring_slots != 0 && upload_budget > 0 {
+            if self.restoring_slots != 0 && budget.is_limited() {
                 return true;
             }
             let Some([x, y, w, h]) =
@@ -408,7 +541,7 @@ impl Renderer {
                 return true;
             };
             let bytes = u64::from(w) * u64::from(h) * 4;
-            if over(uploaded, bytes, textured) {
+            if !budget.allow_texture(bytes) {
                 return false;
             }
             let gpu = &mut self.cache.textures[i];
@@ -432,8 +565,7 @@ impl Renderer {
                     depth_or_array_layers: 1,
                 },
             );
-            uploaded += bytes;
-            textured |= bytes > 0;
+            budget.take_texture(bytes);
             // Conservative bounds remain correct after either clearing or
             // filling texels, without a full-image CPU alpha scan.
             gpu.alpha_bounds = [0.0, 0.0, 1.0, 1.0];
@@ -442,7 +574,7 @@ impl Renderer {
         });
         // the deferred textures (and replaced ones) within what is
         // left of the budget.
-        if upload_budget > 0 {
+        if budget.is_limited() {
             let mut kept = Vec::with_capacity(replaced.len());
             for i in replaced {
                 let bytes = if scene.texture_live(i) {
@@ -450,20 +582,20 @@ impl Renderer {
                 } else {
                     0
                 };
-                if !over(uploaded, bytes, textured) {
-                    uploaded += bytes;
-                    textured |= bytes > 0;
+                if budget.allow_texture(bytes) {
+                    budget.take_texture(bytes);
                     kept.push(i);
                 }
             }
             replaced = kept;
         }
+        let replaced_set: std::collections::HashSet<usize> = replaced.iter().copied().collect();
         TEXTURES_DEFERRED.store(
             self.cache
                 .texture_revisions
                 .iter()
                 .enumerate()
-                .filter(|&(i, &r)| r == DEFERRED_REVISION && !replaced.contains(&i))
+                .filter(|&(i, &r)| r == DEFERRED_REVISION && !replaced_set.contains(&i))
                 .count() as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
@@ -473,19 +605,15 @@ impl Renderer {
                     self.check_texture(index, scene.texture_source(index)?)?;
                 }
             }
-            let mut encoder = Encoder::untimed(self.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("texture replace"),
-                },
-            ));
+            let mut batch = crate::gpu::upload_budget::UploadBatch::new("texture replace", 32);
             for &index in &replaced {
-                let gpu = self.texture_for(scene, index, &mut encoder)?;
+                let gpu = self.texture_for(scene, index, &mut batch)?;
                 self.cache.textures[index] = gpu;
                 self.cache.texture_revisions[index] = scene.texture_revisions()[index];
                 self.cache.sprite_groups[index] = None;
                 self.cache.ribbon_groups[index] = None;
             }
-            self.queue.submit(Some(encoder.finish()));
+            batch.flush(&self.queue);
             self.lights.fx_groups = None;
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
@@ -504,18 +632,21 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         self.copy_stream_frames(scene);
         // A pack holding a replaced texture is made again with its materials.
-        let replaced_slot = |slot: &u32| {
-            TextureHandle::from_slot(*slot).is_some_and(|h| replaced.contains(&h.index()))
-        };
-        self.cache
-            .packs
-            .retain(|key, _| !key.iter().any(replaced_slot));
+        if !replaced_set.is_empty() {
+            let replaced_slot = |slot: &u32| {
+                TextureHandle::from_slot(*slot).is_some_and(|h| replaced_set.contains(&h.index()))
+            };
+            self.cache
+                .packs
+                .retain(|key, _| !key.iter().any(replaced_slot));
+        }
         let samples_replaced = |m: &StandardMaterial| {
-            m.textures()
-                .iter()
-                .chain(m.physical_textures().iter())
-                .flatten()
-                .any(|h| replaced.contains(&h.index()))
+            !replaced_set.is_empty()
+                && m.textures()
+                    .iter()
+                    .chain(m.physical_textures().iter())
+                    .flatten()
+                    .any(|h| replaced_set.contains(&h.index()))
         };
         // The scene's material style: every lit material takes it where it
         // leaves a field at its default, so a change restyles them all.
@@ -544,6 +675,7 @@ impl Renderer {
         // its aliases (SortedInstances::set_params_moved).
         let mut params_moved = Vec::new();
         let mut bindless_dirty = false;
+        let mut pack_batch = crate::gpu::upload_budget::UploadBatch::new("material pack", 32);
         for (i, (material, revision)) in scene.materials().enumerate() {
             if unchanged {
                 break;
@@ -648,7 +780,13 @@ impl Renderer {
                     );
                     self.cache.physical_shaders.insert(sh.index(), module);
                 }
-                Some(self.physical_bind_group(i, material, &factors, &stochastic)?)
+                Some(self.physical_bind_group(
+                    i,
+                    material,
+                    &factors,
+                    &stochastic,
+                    &mut pack_batch,
+                )?)
             } else {
                 None
             };
@@ -731,6 +869,7 @@ impl Renderer {
                 self.cache.materials.push(gpu);
             }
         }
+        pack_batch.flush(&self.queue);
         if !unchanged {
             self.cache.material_serial = Some(serial);
             self.cache.material_features = self
@@ -1235,32 +1374,208 @@ impl Renderer {
     }
 }
 
-/// The bytes a mesh's upload wrote: its own vertex buffers (its range of
-/// the meshlet pool's), the compact vertices and the indices.
-fn mesh_upload_bytes(gpu: &GpuMesh) -> u64 {
-    let vertices = match gpu.pooled {
-        Some((_, bytes)) => bytes,
-        None if gpu.full => gpu.vertices.size(),
-        None => 0,
-    };
-    let positions = if gpu.has_positions {
-        gpu.pooled_positions
-            .map_or_else(|| gpu.positions.size(), |(_, bytes)| bytes)
+/// Estimates the bytes `sync_meshlet_pool` will upload for mesh `i`.
+fn meshlet_pool_estimate(scene: &RenderScene, i: usize, pooled: bool) -> u64 {
+    if !pooled {
+        return 0;
+    }
+    let vert_bytes = scene.meshes()[i].vertices.len() as u64 * std::mem::size_of::<Vertex>() as u64;
+    let cluster_bytes = scene.mesh_clusters_all()[i].as_ref().map_or(0, |c| {
+        c.indices.len() as u64 * 4
+            + c.clusters.len() as u64 * std::mem::size_of::<crate::meshlet::Cluster>() as u64
+    });
+    let foliage_bytes = scene.mesh_foliage_all()[i].as_ref().map_or(0, |f| {
+        f.vertices.len().div_ceil(4) as u64 * std::mem::size_of::<Vertex>() as u64
+    });
+    vert_bytes + cluster_bytes + foliage_bytes
+}
+
+/// Estimates `(total_bytes, meshlet_bytes, slab_verts, slab_indices)` for
+/// uploading mesh slot `i`.
+fn estimate_mesh_upload_bytes(
+    scene: &RenderScene,
+    i: usize,
+    pooled: bool,
+    existing_surface: Option<&surface::SurfaceMesh>,
+    level: u32,
+) -> (u64, u64, u64, u64) {
+    let mesh = &scene.meshes()[i];
+    let v = mesh.vertices.len() as u64;
+    let idx = mesh.indices.len() as u64;
+    let skin_bytes = if scene.skins()[i].is_some() || scene.morphs()[i].is_some() {
+        v * std::mem::size_of::<skin::SkinVertex>() as u64
     } else {
         0
     };
-    let indices = gpu.pooled_indices.map_or_else(
-        || {
-            if gpu.index_count > 0 {
-                gpu.indices.size()
+    if scene.mesh_surfaces[i].is_some() {
+        if existing_surface.is_some_and(|s| s.matches(mesh, level)) {
+            let bytes = if scene.mesh_visual[i].is_none() {
+                v * 12
             } else {
                 0
+            };
+            return (bytes, 0, 0, 0);
+        }
+        let est = v * (std::mem::size_of::<Vertex>() as u64 + 12) + idx * 4 + skin_bytes;
+        return (est, 0, 0, 0);
+    }
+    let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
+        && scene.skins()[i].is_none()
+        && scene.morphs()[i].is_none();
+    if compact {
+        let bytes = v * std::mem::size_of::<crate::mesh::compact::CompactVertex>() as u64 + idx * 4;
+        return (bytes, 0, 0, 0);
+    }
+    if pooled {
+        let meshlet = meshlet_pool_estimate(scene, i, true);
+        return (meshlet + idx * 4 + skin_bytes, meshlet, 0, idx);
+    }
+    let full = v * (std::mem::size_of::<Vertex>() as u64 + std::mem::size_of::<[f32; 3]>() as u64)
+        + idx * 4
+        + skin_bytes;
+    (full, 0, v, idx)
+}
+
+/// Minimum squared distance from the camera to any user of each mesh slot
+/// (smaller uploads first; `0.0` for scatter, lake meshes, and surfaces).
+fn mesh_priority_dist_sq(scene: &RenderScene) -> Vec<f32> {
+    let n = scene.meshes().len();
+    let mut dist = vec![f32::INFINITY; n];
+    let cam = scene.frame.camera.position;
+    for inst in &scene.objects.instances {
+        let i = inst.mesh.index();
+        if i < n {
+            let d = inst.transform.w_axis.truncate().distance_squared(cam);
+            if d.is_finite() {
+                dist[i] = dist[i].min(d);
             }
-        },
-        |(_, bytes)| bytes,
-    );
-    let compact = gpu.compact.as_ref().map_or(0, |(b, _)| b.size());
-    vertices + positions + compact + indices
+        }
+    }
+    for inst in &scene.objects.skinned_instances {
+        let i = inst.mesh.index();
+        if i < n {
+            let d = inst.transform.w_axis.truncate().distance_squared(cam);
+            if d.is_finite() {
+                dist[i] = dist[i].min(d);
+            }
+        }
+    }
+    for s in &scene.world.scatters {
+        let i = s.mesh.index();
+        if i < n {
+            dist[i] = 0.0;
+        }
+    }
+    for w in &scene.world.water {
+        if let crate::water::WaterForm::Lake(lake) = &w.form
+            && let crate::water::LakeOutline::Mesh { mesh, .. } = &lake.outline
+        {
+            let i = mesh.index();
+            if i < n {
+                dist[i] = 0.0;
+            }
+        }
+    }
+    for (i, surf) in scene.mesh_surfaces.iter().enumerate() {
+        if surf.is_some() && i < n {
+            dist[i] = 0.0;
+        }
+    }
+    dist
+}
+
+/// Minimum squared distance from the camera to any user of each texture slot
+/// (smaller uploads first; `0.0` for terrain, sprites, ribbons, and beams).
+fn texture_priority(scene: &RenderScene) -> Vec<f32> {
+    let n = scene.texture_count();
+    let mut dist = vec![f32::INFINITY; n];
+    let mut mat_dist = vec![f32::INFINITY; scene.material_count()];
+    let cam = scene.frame.camera.position;
+    for inst in &scene.objects.instances {
+        let mi = inst.material.index();
+        if mi < mat_dist.len() {
+            let d = inst.transform.w_axis.truncate().distance_squared(cam);
+            if d.is_finite() {
+                mat_dist[mi] = mat_dist[mi].min(d);
+            }
+        }
+    }
+    for inst in &scene.objects.skinned_instances {
+        let mi = inst.material.index();
+        if mi < mat_dist.len() {
+            let d = inst.transform.w_axis.truncate().distance_squared(cam);
+            if d.is_finite() {
+                mat_dist[mi] = mat_dist[mi].min(d);
+            }
+        }
+    }
+    for s in &scene.world.scatters {
+        let mi = s.material.index();
+        if mi < mat_dist.len() {
+            mat_dist[mi] = 0.0;
+        }
+    }
+    for (mi, (mat, _)) in scene.materials().enumerate() {
+        let d = mat_dist[mi];
+        if d < f32::INFINITY {
+            for h in mat
+                .textures()
+                .iter()
+                .chain(mat.physical_textures().iter())
+                .flatten()
+            {
+                let ti = h.index();
+                if ti < n {
+                    dist[ti] = dist[ti].min(d);
+                }
+            }
+        }
+    }
+    for t in &scene.world.terrains {
+        for layer in &t.layers {
+            for h in [layer.albedo, layer.normal].into_iter().flatten() {
+                let ti = h.index();
+                if ti < n {
+                    dist[ti] = 0.0;
+                }
+            }
+        }
+    }
+    for s in &scene.sprite.sprites {
+        if let Some(h) = s.texture {
+            let ti = h.index();
+            if ti < n {
+                dist[ti] = 0.0;
+            }
+        }
+    }
+    for r in &scene.effects.ribbons {
+        if let Some(h) = r.texture {
+            let ti = h.index();
+            if ti < n {
+                dist[ti] = 0.0;
+            }
+        }
+    }
+    for b in &scene.effects.beams {
+        if let Some(h) = b.texture {
+            let ti = h.index();
+            if ti < n {
+                dist[ti] = 0.0;
+            }
+        }
+    }
+    for d in &scene.effects.decals {
+        let dist_sq = d.transform.w_axis.truncate().distance_squared(cam);
+        let d_val = if dist_sq.is_finite() { dist_sq } else { 0.0 };
+        for h in [d.texture, d.normal_map].into_iter().flatten() {
+            let ti = h.index();
+            if ti < n {
+                dist[ti] = dist[ti].min(d_val);
+            }
+        }
+    }
+    dist
 }
 
 /// The skin a mesh draws with: its own, all-zero weights for a morphed

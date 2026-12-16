@@ -126,32 +126,31 @@ impl Renderer {
     pub(super) fn prepare_full_meshes(&mut self, scene: &RenderScene, batches: &[Batch]) {
         // The f32 vertices of compact meshes drawn without their compact
         // ones: by a material that is not plain, skinned or scattered.
-        let full: Vec<usize> = batches
-            .iter()
-            .filter(|b| !b.compact)
-            .map(|b| b.mesh)
-            .chain(
-                scene
-                    .objects
-                    .skinned_instances
-                    .iter()
-                    .map(|s| s.mesh.index()),
-            )
-            .chain(scene.world.scatters.iter().map(|s| s.mesh.index()))
-            .collect();
-        for mesh in full {
-            self.ensure_full(scene, mesh);
+        let needs_full = |m: usize| {
+            self.cache.meshes.get(m).is_some_and(|g| {
+                !g.full
+                    && g.revision != DEFERRED_REVISION
+                    && g.index_count > 0
+                    && !scene.meshes()[m].vertices.is_empty()
+            })
+        };
+        let mut full = Vec::new();
+        for b in batches.iter().filter(|b| !b.compact) {
+            if needs_full(b.mesh) {
+                full.push(b.mesh);
+            }
         }
-        // Non-compact meshes drawn in standard batches (including pooled
-        // meshlet meshes falling back to a non-meshlet shadow/occluder pass)
-        // need the lean 12 B/vertex `positions` buffer on demand.
-        let pos_needed: Vec<usize> = batches
-            .iter()
-            .filter(|b| !b.compact)
-            .map(|b| b.mesh)
-            .collect();
-        for mesh in pos_needed {
-            self.ensure_positions(scene, mesh);
+        for s in &scene.objects.skinned_instances {
+            let m = s.mesh.index();
+            if needs_full(m) {
+                full.push(m);
+            }
+        }
+        for s in &scene.world.scatters {
+            let m = s.mesh.index();
+            if needs_full(m) {
+                full.push(m);
+            }
         }
         // A lake drawn over its outline's mesh reads its f32 vertices.
         for w in &scene.world.water {
@@ -159,9 +158,31 @@ impl Renderer {
                 outline: crate::LakeOutline::Mesh { mesh, .. },
                 ..
             }) = &w.form
+                && needs_full(mesh.index())
             {
-                self.ensure_full(scene, mesh.index());
+                full.push(mesh.index());
             }
+        }
+        for mesh in full {
+            self.ensure_full(scene, mesh);
+        }
+        // Non-compact meshes drawn in standard batches (including pooled
+        // meshlet meshes falling back to a non-meshlet shadow/occluder pass)
+        // need the lean 12 B/vertex `positions` buffer on demand.
+        let mut pos_needed = Vec::new();
+        for b in batches.iter().filter(|b| !b.compact) {
+            if self.cache.meshes.get(b.mesh).is_some_and(|g| {
+                !g.has_positions
+                    && !g.simulated
+                    && g.revision != DEFERRED_REVISION
+                    && g.index_count > 0
+                    && !scene.meshes()[b.mesh].vertices.is_empty()
+            }) {
+                pos_needed.push(b.mesh);
+            }
+        }
+        for mesh in pos_needed {
+            self.ensure_positions(scene, mesh);
         }
     }
 }

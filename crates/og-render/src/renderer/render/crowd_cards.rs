@@ -124,6 +124,9 @@ impl Renderer {
                 .iter()
                 .filter_map(|&(mesh, material)| {
                     let m = &meshes[mesh];
+                    if !m.full || m.index_count == 0 {
+                        return None;
+                    }
                     Some(BakePart {
                         vertices: m.vertex_slice(false),
                         indices: m.index_slice(),

@@ -31,7 +31,16 @@ impl Renderer {
         }
         for (i, s) in scene.objects.skinned_instances.iter().enumerate() {
             let mesh = s.mesh.index();
-            if mesh >= self.cache.meshes.len() || self.cache.skins[mesh].is_none() {
+            if mesh >= self.cache.meshes.len() {
+                self.instances.skinned_scratch.offsets = offsets;
+                return Err(RenderError::InvalidHandle(format!(
+                    "skinned instance {i}: mesh {mesh} has neither a skin nor morph targets"
+                )));
+            }
+            if self.cache.meshes[mesh].revision == crate::DEFERRED_REVISION {
+                continue;
+            }
+            if self.cache.skins[mesh].is_none() {
                 self.instances.skinned_scratch.offsets = offsets;
                 return Err(RenderError::InvalidHandle(format!(
                     "skinned instance {i}: mesh {mesh} has neither a skin nor morph targets"

@@ -449,6 +449,13 @@ pub fn og_web_textures_deferred() -> u32 {
     og_render::textures_deferred()
 }
 
+/// the meshes still waiting for a later frame's upload (the Worker draws the
+/// first frame again until none is left).
+#[wasm_bindgen]
+pub fn og_web_meshes_deferred() -> u32 {
+    og_render::meshes_deferred()
+}
+
 /// Font-pack faces the locale's chain still waits for:
 /// the Worker draws the first frame again until none is left.
 #[wasm_bindgen]

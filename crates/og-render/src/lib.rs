@@ -200,6 +200,8 @@ static UPLOAD_BUDGET: std::sync::atomic::AtomicU64 =
 pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 * 1024 * 1024;
 /// the textures still drawn from their stand-ins after the last frame.
 static TEXTURES_DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// the meshes still waiting for a later frame's upload.
+static MESHES_DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The revision a deferred texture's or mesh's slot holds: never a scene's.
 pub(crate) const DEFERRED_REVISION: u64 = u64::MAX;
 
@@ -211,6 +213,11 @@ pub fn set_upload_budget(bytes: u64) {
 /// the textures waiting for a later frame's upload.
 pub fn textures_deferred() -> u32 {
     TEXTURES_DEFERRED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// the meshes waiting for a later frame's upload.
+pub fn meshes_deferred() -> u32 {
+    MESHES_DEFERRED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// the page covers the surface (a loading screen over the canvas),
@@ -466,7 +473,6 @@ use shadow_atlas::{
 use shadow_fit::Cascade;
 use sprites::{RunSource, SPRITE_LAYOUT, SPRITE_STRIDE};
 use std::collections::HashMap;
-use wgpu::util::DeviceExt;
 
 /// The renderer. Create it once per output, call [`Renderer::render`] per frame.
 pub struct Renderer {
@@ -598,6 +604,8 @@ pub struct Renderer {
     uploads_whole: bool,
     /// Texture slots inherited from the lost device, excluding later streaming.
     restoring_slots: usize,
+    /// Mesh slots inherited from the lost device, excluding later streaming.
+    restoring_mesh_slots: usize,
     /// The depth prepass's pipelines: the standard and the lean ones by key,
     /// and stylise's object pass.
     prepass: renderer::PrepassState,
@@ -641,6 +649,8 @@ pub struct Renderer {
     /// texture slot and revision they were measured from.
     canvas_stats: (Option<(usize, u64)>, [f32; 2]),
     default_normal: wgpu::TextureView,
+    /// Shared 1x1 stand-in textures for deferred uploads: `[srgb, normal, linear]`.
+    stand_ins: [Option<wgpu::TextureView>; 3],
     overlay: overlay::OverlayRenderer,
     paint: ui::paint::PaintRenderer,
     /// The glass source the frame is routed through (`post/glass.rs`): its
@@ -683,9 +693,8 @@ pub struct Renderer {
     /// of mesh it can draw and its skinned batch
     /// ([`Renderer::loaded_batches`]): what [`Renderer::warm`] makes the
     /// pipelines of before any instance does.
-    loaded: (
-        (usize, usize, bool, bool),
-        Vec<renderer::Batch>,
-        Vec<renderer::Batch>,
-    ),
+    loaded: (LoadedKey, Vec<renderer::Batch>, Vec<renderer::Batch>),
 }
+
+/// Key for `Renderer::loaded`: `(materials, meshes, meshes_ready, fx, decals)`.
+type LoadedKey = (usize, usize, u64, bool, bool);

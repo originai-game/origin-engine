@@ -57,7 +57,7 @@ impl Renderer {
         &mut self,
         scene: &crate::RenderScene,
         index: usize,
-        encoder: &mut crate::Encoder,
+        batch: &mut crate::gpu::upload_budget::UploadBatch,
     ) -> Result<GpuTexture, RenderError> {
         if scene.texture_live(index) {
             let previous = self
@@ -65,11 +65,7 @@ impl Renderer {
                 .textures
                 .get(index)
                 .map(|g| (g.format, g.view.texture().clone()));
-            return Ok(self.upload_source(
-                scene.texture_source(index)?,
-                previous.as_ref(),
-                encoder,
-            ));
+            return Ok(self.upload_source(scene.texture_source(index)?, previous.as_ref(), batch));
         }
         Ok(GpuTexture {
             view: self.default_white.clone(),
@@ -81,8 +77,8 @@ impl Renderer {
         })
     }
 
-    /// a deferred texture's 1x1 stand-in until a later frame
-    /// uploads it: mid grey and transparent for colour, a flat normal for a
+    /// a deferred texture's shared 1x1 stand-in until a later frame uploads
+    /// it: mid grey and transparent for colour, a flat normal for a
     /// two-channel or dual-plane normal map, white occlusion and roughness for
     /// another linear one.
     pub(crate) fn stand_in(&mut self, source: &TextureSource) -> GpuTexture {
@@ -95,29 +91,43 @@ impl Renderer {
             ),
             TextureSource::Target(_) => (false, false),
         };
-        let rgba = if srgb {
-            vec![128, 128, 128, 0]
+        let slot = if srgb {
+            0
         } else if is_normal {
-            vec![128, 128, 255, 255]
+            1
         } else {
-            vec![255, 255, 0, 255]
+            2
         };
-        let data = TextureData {
-            width: 1,
-            height: 1,
-            rgba,
-            color_space: if srgb {
-                ColorSpace::Srgb
-            } else {
-                ColorSpace::Linear
-            },
-            mips: Mips::Generate,
+        let view = if let Some(cached) = &self.stand_ins[slot] {
+            cached.clone()
+        } else {
+            let rgba = match slot {
+                0 => vec![128, 128, 128, 0],
+                1 => vec![128, 128, 255, 255],
+                _ => vec![255, 255, 0, 255],
+            };
+            let data = TextureData {
+                width: 1,
+                height: 1,
+                rgba,
+                color_space: if srgb {
+                    ColorSpace::Srgb
+                } else {
+                    ColorSpace::Linear
+                },
+                mips: Mips::None,
+            };
+            let mut batch = crate::gpu::upload_budget::UploadBatch::new("stand-in texture", 1);
+            let created = self.upload_texture(&data, &mut batch);
+            batch.flush(&self.queue);
+            self.stand_ins[slot] = Some(created.clone());
+            created
         };
         GpuTexture {
-            view: self.upload_texture(&data),
+            view,
             format: TextureFormat::Rgba8,
             normal_ra: false,
-            bytes: 4,
+            bytes: 0,
             target: false,
             alpha_bounds: FULL_UV,
         }
@@ -127,18 +137,18 @@ impl Renderer {
         &mut self,
         source: &TextureSource,
         previous: Option<&(TextureFormat, wgpu::Texture)>,
-        encoder: &mut crate::Encoder,
+        batch: &mut crate::gpu::upload_budget::UploadBatch,
     ) -> GpuTexture {
         match source {
             TextureSource::Rgba(texture) => GpuTexture {
-                view: self.upload_texture(texture),
+                view: self.upload_texture(texture, batch),
                 format: TextureFormat::Rgba8,
                 normal_ra: false,
                 bytes: rgba_texture_bytes(texture),
                 target: false,
                 alpha_bounds: rgba_alpha_bounds(texture),
             },
-            TextureSource::Encoded(upload) => self.upload_encoded(upload, previous, encoder),
+            TextureSource::Encoded(upload) => self.upload_encoded(upload, previous, batch),
             TextureSource::Target(t) => GpuTexture {
                 view: targets::create(&self.device, *t).create_view(&Default::default()),
                 format: TextureFormat::Rgba8,
@@ -150,7 +160,11 @@ impl Renderer {
         }
     }
 
-    fn upload_texture(&mut self, texture: &TextureData) -> wgpu::TextureView {
+    fn upload_texture(
+        &mut self,
+        texture: &TextureData,
+        batch: &mut crate::gpu::upload_budget::UploadBatch,
+    ) -> wgpu::TextureView {
         let format = match texture.color_space {
             ColorSpace::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
             ColorSpace::Linear => wgpu::TextureFormat::Rgba8Unorm,
@@ -198,18 +212,10 @@ impl Renderer {
             size,
         );
         if mip_level_count > 1 {
-            // Its levels in an encoder of their own, submitted now: wgpu opens
-            // a command buffer for every pass, and a scene's textures (a dozen
-            // passes each) in the frame's one encoder outran Metal's budget of
-            // outstanding command buffers (wgpu-hal's MAX_COMMAND_BUFFERS), which
-            // loses the device. Level 0's write lands before this submission.
-            let mut own = crate::Encoder::untimed(self.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("texture mips"),
-                },
-            ));
-            self.mips.generate(&self.device, &mut own, &tex);
-            self.queue.submit(Some(own.finish()));
+            // Batch mip generation across textures while capping passes per
+            // command buffer below Metal's MAX_COMMAND_BUFFERS budget.
+            let enc = batch.reserve_passes(&self.device, &self.queue, mip_level_count - 1);
+            self.mips.generate(&self.device, enc, &tex);
         }
         tex.create_view(&Default::default())
     }
@@ -223,7 +229,7 @@ impl Renderer {
         &self,
         upload: &TextureUpload,
         previous: Option<&(TextureFormat, wgpu::Texture)>,
-        encoder: &mut crate::Encoder,
+        batch: &mut crate::gpu::upload_budget::UploadBatch,
     ) -> GpuTexture {
         use crate::texture::TextureFormatGpu;
         let desc = &upload.desc;
@@ -259,34 +265,9 @@ impl Renderer {
                     view_formats: &[],
                     texture_binding_view_dimension: None,
                 });
+                write_encoded_levels(&self.queue, &texture, desc, format, &upload.levels);
                 let (bw, bh) = format.block_dimensions();
-                let block_bytes = desc.format.block_bytes();
-                for (level, data) in upload.levels.iter().enumerate() {
-                    let lw = (desc.width >> level).max(1);
-                    let lh = (desc.height >> level).max(1);
-                    let blocks_w = lw.div_ceil(bw);
-                    let blocks_h = lh.div_ceil(bh);
-                    crate::traffic::write_texture(
-                        &self.queue,
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &texture,
-                            mip_level: level as u32,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        data,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(blocks_w * block_bytes),
-                            rows_per_image: Some(blocks_h),
-                        },
-                        wgpu::Extent3d {
-                            width: blocks_w * bw,
-                            height: blocks_h * bh,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                }
+                let encoder = batch.encoder(&self.device);
                 for l in 0..tail_mips {
                     let lw = (tail_w >> l).max(1);
                     let lh = (tail_h >> l).max(1);
@@ -325,28 +306,24 @@ impl Renderer {
                 };
             }
         }
-        let texture = self.device.create_texture_with_data(
-            &self.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("texture (encoded)"),
-                size: wgpu::Extent3d {
-                    width: desc.width,
-                    height: desc.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: desc.mip_levels,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("texture (encoded)"),
+            size: wgpu::Extent3d {
+                width: desc.width,
+                height: desc.height,
+                depth_or_array_layers: 1,
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &upload.levels.concat(),
-        );
+            mip_level_count: desc.mip_levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        write_encoded_levels(&self.queue, &texture, desc, format, &upload.levels);
         GpuTexture {
             view: texture.create_view(&Default::default()),
             format: desc.format,
@@ -359,6 +336,45 @@ impl Renderer {
 }
 
 const FULL_UV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// Writes every encoded mip level directly via `traffic::write_texture`,
+/// avoiding CPU-side mip concatenation copies.
+fn write_encoded_levels(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    desc: &crate::TextureDesc,
+    format: wgpu::TextureFormat,
+    levels: &[Vec<u8>],
+) {
+    let (bw, bh) = format.block_dimensions();
+    let block_bytes = desc.format.block_bytes();
+    for (level, data) in levels.iter().enumerate() {
+        let lw = (desc.width >> level).max(1);
+        let lh = (desc.height >> level).max(1);
+        let blocks_w = lw.div_ceil(bw);
+        let blocks_h = lh.div_ceil(bh);
+        crate::traffic::write_texture(
+            queue,
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(blocks_w * block_bytes),
+                rows_per_image: Some(blocks_h),
+            },
+            wgpu::Extent3d {
+                width: blocks_w * bw,
+                height: blocks_h * bh,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
 
 /// Computes the tight non-transparent UV box `[u0, v0, u1, v1]` of an RGBA8
 /// texture, padded by one texel on each side so bilinear filtering outside the

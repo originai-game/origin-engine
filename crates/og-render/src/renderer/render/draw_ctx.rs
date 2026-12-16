@@ -122,15 +122,19 @@ impl<'f> DrawCtx<'f> {
     /// A scattered copy's mesh buffers and index count, by mesh index.
     pub(super) fn scatter_mesh(&self, m: usize) -> Option<scatter::ScatterMesh<'f>> {
         let &DrawCtx { r, .. } = self;
-        r.cache.meshes.get(m).map(|g| scatter::ScatterMesh {
-            vertices: g.vertex_slice(false),
-            indices: g.index_slice(),
-            count: g.index_count,
-            foliage: g.foliage.as_ref().map(|f| {
-                let split = std::mem::size_of_val(&f.source.vertices[..]) as u64;
-                (f.vertices.slice(..split), f.vertices.slice(split..))
-            }),
-        })
+        r.cache
+            .meshes
+            .get(m)
+            .filter(|g| g.full && g.index_count > 0)
+            .map(|g| scatter::ScatterMesh {
+                vertices: g.vertex_slice(false),
+                indices: g.index_slice(),
+                count: g.index_count,
+                foliage: g.foliage.as_ref().map(|f| {
+                    let split = std::mem::size_of_val(&f.source.vertices[..]) as u64;
+                    (f.vertices.slice(..split), f.vertices.slice(split..))
+                }),
+            })
     }
 
     /// A pass's effect group without the planar reflection, for its

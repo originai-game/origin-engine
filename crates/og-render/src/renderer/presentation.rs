@@ -118,6 +118,7 @@ pub struct Successor {
     clock: Option<fn() -> f64>,
     keep_frame: bool,
     texture_slots: usize,
+    mesh_slots: usize,
 }
 
 impl Successor {
@@ -150,6 +151,7 @@ impl Successor {
         if let Ok(renderer) = &mut result {
             renderer.render_scale = self.render_scale;
             renderer.restoring_slots = self.texture_slots;
+            renderer.restoring_mesh_slots = self.mesh_slots;
             renderer.set_clock(self.clock);
             if self.keep_frame {
                 let _ = renderer.set_keep_frame(true);
@@ -257,6 +259,7 @@ impl Renderer {
             clock: self.clock,
             keep_frame: self.keep_frame,
             texture_slots: self.cache.textures.len().max(self.restoring_slots),
+            mesh_slots: self.cache.meshes.len().max(self.restoring_mesh_slots),
         }
     }
 

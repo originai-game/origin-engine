@@ -218,6 +218,7 @@ impl Renderer {
         m: &StandardMaterial,
         factors: &wgpu::Buffer,
         stochastic: &wgpu::Buffer,
+        pack_batch: &mut crate::gpu::upload_budget::UploadBatch,
     ) -> Result<wgpu::BindGroup, RenderError> {
         if self.lit.physical.is_none() {
             self.lit.physical = Some(physical::PhysicalPipelines::new(
@@ -265,20 +266,16 @@ impl Renderer {
                     }
                     sources.push((layer.uniform, views));
                 }
-                let mut encoder = Encoder::untimed(self.device.create_command_encoder(
-                    &wgpu::CommandEncoderDescriptor {
-                        label: Some("material pack"),
-                    },
-                ));
+                let encoder =
+                    pack_batch.reserve_passes(&self.device, &self.queue, sources.len() as u32);
                 let view = physical.pack(
                     &self.device,
                     &self.queue,
-                    &mut encoder,
+                    encoder,
                     &sources,
                     size,
                     &self.material_sampler,
                 );
-                self.queue.submit(Some(encoder.finish()));
                 self.cache.packs.insert(key, view.clone());
                 view
             }
