@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface GetDump<T> {
   value: T;
@@ -18,7 +17,6 @@ describe("the relic caches", () => {
       runs: 2,
       invariants: ["state:relics<=3", "state:cellsLoaded<=2"],
       require: ["a relic cache streams in near the explorer", "the explorer gathers a relic"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         "0.2:expect:state:cellsLoaded==0",

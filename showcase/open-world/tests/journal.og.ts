@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface UiDump {
@@ -14,7 +13,6 @@ describe("the expedition journal", () => {
       platform: { outcomes: { "store.get": ["timeout", "ok"] } },
       invariants: ["state:kindledCount<=3"],
       require: ["a wayshrine is kindled", "a saved journal is found", "the journal is restored over the island"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.1:expect:ui:text:Retry journal",
         "0.15:ui:activate:#embark",

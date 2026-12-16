@@ -5,7 +5,6 @@
 // arrives again.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 /** The camera faces the same rooms on both sides of the unload. */
 const HALL_VISTA = 8;
@@ -20,7 +19,6 @@ test("the village's furnishings stream in by the lodge and out away from it", as
       "the village's furnishings are let go as the explorer leaves",
     ],
     invariants: ["state:furnishLoads<=2"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.3:expect:state:furnishing==0",

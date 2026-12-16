@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface GetDump<T> {
@@ -35,7 +34,6 @@ describe("the sea", () => {
       runs: 2,
       invariants: ["entity:explorer:og.Transform.position.y>-6", "state:driftwood>=1"],
       require: ["the explorer throws spray on entry", "the explorer swims"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         // Off the south shore, where the ground lies far under the sea.

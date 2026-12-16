@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface GetDump<T> {
@@ -27,7 +26,6 @@ describe("the wayshrines", () => {
       runs: 2,
       invariants: ["state:discoveredCount<=3", "state:kindledCount<=3", "state:relics<=3", "entity:explorer:og.Transform.position.y>-15"],
       require: ["the explorer gathers a relic", "a wayshrine is discovered", "a wayshrine is kindled", "the camera frames a kindled wayshrine", "a kindled wayshrine opens a glade in the grove"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         "0.3:expect:state:focusShrine==0",

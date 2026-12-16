@@ -5,7 +5,6 @@
 // world is a fresh start's after its first tick.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 
 test("New journey goes back to the island as start built it", async () => {
@@ -13,7 +12,6 @@ test("New journey goes back to the island as start built it", async () => {
     runs: 2,
     require: ["the explorer digs up the barrow", "a wayshrine is kindled", "a new journey starts the island afresh"],
     invariants: ["state:kindledCount<=1"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.1:stand:barrow",

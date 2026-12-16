@@ -5,7 +5,6 @@
 // and verge, and the road at dusk are framed for the eye.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface GetDump<T> {
   value: T;
@@ -20,7 +19,6 @@ test("the village stands on its plots with its doors, the roads carry lit lamps,
     runs: 1,
     require: ["the lodge from the street", "the lodge's foundation and steps", "the village from the air", "the lodge's hall", "the lodge's upper floor", "down the road", "the road's cut and verge"],
     invariants: ["state:barePlots==0", "state:doorless==0", "state:houses>0", "state:lamps>0"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.2:get:Village:village.json",

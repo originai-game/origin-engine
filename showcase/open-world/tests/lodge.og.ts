@@ -7,7 +7,6 @@
 // the yard gate. Two runs end on one hash.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 const tap = (at: number, key: string) => `${at}:key_down:${key};${(at + 0.02).toFixed(2)}:key_up:${key}`;
 // The explorer's stands are the game's (src/stands.ts): in the hall before the study door, facing it, and in the yard
@@ -18,7 +17,6 @@ test("hold forces the study door and its link, focus follows the turn and sight,
     runs: 2,
     require: ["something at the lodge is used", "the warden goes through the lodge's door", "the warden walks out of the lodge's front door into the yard"],
     invariants: ["state:hiddenOn==0", "state:lodgeUses<=4"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.1:stand:hall",

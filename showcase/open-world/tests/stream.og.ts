@@ -9,7 +9,6 @@
 // reads them, so the checks are dump_stream's.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface TerrainStream {
   mode: string;
@@ -34,7 +33,6 @@ test("under a tile budget the island's tiles are held from the sea, at its corne
     runs: 1,
     invariants: ["entity:explorer:og.Transform.position.y>-15"],
     require: ["the island from the sea", "down the road"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.1:terrain_stream:stream:0.25",

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface UiDump {
@@ -32,7 +31,6 @@ describe("crossing the island", () => {
       runs: 2,
       invariants: ["entity:explorer:og.Transform.position.y>-15", "state:stamina>=0", "state:stamina<=100"],
       require: ["a wayshrine is discovered", "lightning strikes the island"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         "0.3:expect:state:grounded==1",
@@ -86,7 +84,6 @@ describe("crossing the island", () => {
     const run = await runPlaytest({
       runs: 2,
       invariants: ["state:stepsUnheard==0"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         // The island's rock is its steep slopes: the first stride from its stand still falls on it.

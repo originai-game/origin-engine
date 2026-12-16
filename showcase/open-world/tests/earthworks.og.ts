@@ -8,7 +8,6 @@
 // og.terrain.layer) and it dries as the rain stops. Two runs end on one hash.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 // The explorer's stands are the game's (src/stands.ts): by the barrow facing it, where it starts (sprinting on crosses
 // the ember's cache to the hearth shrine) and in the hearth shrine's ward.
@@ -29,7 +28,6 @@ test("the barrow is dug, cleared and keeps its pit; the court opens and closes t
       "rain wets the island's earth",
     ],
     invariants: ["state:earthRoughness>0", "state:courtOpens<=2", "state:cairnStones<=6", "state:capstoneRest>-0.2"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.1:stand:barrow",

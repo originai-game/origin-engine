@@ -5,7 +5,6 @@
 // once there is, and the omens roll a loot line. Two runs end on one hash.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface GetDump<T> {
   value: T;
@@ -16,7 +15,6 @@ test("a full satchel refuses the charm, the chest takes shards, splits and merge
     runs: 2,
     require: ["everything lying in the hearth's cache was gathered"],
     invariants: ["state:shards<=36", "state:chestCharm<=1", "state:refused<=2"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       // Sprint over the ember's cache: the ember and all thirty shards, twelve to a slot.

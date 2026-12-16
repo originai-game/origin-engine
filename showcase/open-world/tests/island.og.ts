@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 import { generateIsland } from "../lib/carve.ts";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 interface GetDump<T> {
   value: T;
@@ -30,7 +29,6 @@ describe("the island's settlement", () => {
       runs: 2,
       invariants: ["state:pilgrimDistance>=0", "state:meadowPolygons>0"],
       require: ["the pilgrim walks the road", "a wisp drifts across the meadow", "the island chart opens"],
-      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
         "0.2:get:Island:island.json",

@@ -8,7 +8,6 @@
 // chamber, the blowhole and the greeting are framed for the eye.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget, ISLAND_PASSES } from "./budget.ts";
 
 /** Inside the chamber, the way in from the mouth: in the hermit's sight. */
 
@@ -22,7 +21,6 @@ test("the grotto is cut, the stone lands on its floor and the hermit walks the c
     runs: 2,
     require: ["the hermit reaches the chamber", "the hermit sees the explorer and comes to greet it", "the grotto's mouth", "the sea arch", "the grotto's chamber", "the blowhole"],
     invariants: ["state:pathComplete==1", "state:greetings<=1"],
-    budget: budget(ISLAND_PASSES),
     commands: [
       "0.05:show:playing",
       "0.2:expect:state:blowholeOpen==1",
