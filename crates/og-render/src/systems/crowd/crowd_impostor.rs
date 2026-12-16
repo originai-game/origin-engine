@@ -6,9 +6,9 @@
 //! (their materials' colours are the cards', not the atlas's). An atlas
 //! not drawn for [`KEEP_FRAMES`] frames is dropped.
 //!
-//! Each atlas is two textures of `views × size` by `frames × size` texels
-//! with a mip chain down to 4 texels a tile: the colour detail with its
-//! coverage (sRGB) and the normal, depth and part (half floats), both
+//! Each atlas uses 12 bytes per texel with mips down to 4 texels a tile:
+//! colour with coverage (sRGB), normal and material maps (linear UNORM),
+//! and signed depth and part (half floats). All are
 //! premultiplied by coverage, so the 4× multisample resolve and the mips
 //! (`mips.rs`, a box filter) average them as coverage does. The bake is
 //! one instanced draw per part, an instance per tile.
@@ -25,7 +25,8 @@ const SLOT: u64 = 256;
 const KEEP_FRAMES: u64 = 120;
 
 pub(crate) const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-pub(crate) const DATA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DATA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// `Bake` in crowd_bake.wgsl.
@@ -42,8 +43,8 @@ pub(crate) struct BakeGpu {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PartKey {
     pub mesh: (usize, u64),
-    pub map: Option<(usize, u64)>,
-    pub uv_and_cut: [u32; 7],
+    pub maps: [Option<(usize, u64)>; 3],
+    pub uv_and_cut: [u32; 12],
 }
 
 /// What an atlas shows: its parts' meshes (with their revisions) and
@@ -70,6 +71,7 @@ pub(crate) struct BakePart<'a> {
 
 pub(crate) struct Atlas {
     pub albedo: wgpu::TextureView,
+    pub surface: wgpu::TextureView,
     pub data: wgpu::TextureView,
     used: u64,
     /// The cards' material groups over it, by their parts' colours (bits).
@@ -86,7 +88,7 @@ pub(crate) struct CrowdImpostors {
     pub atlases: HashMap<AtlasKey, Atlas>,
     frame: u64,
     /// The multisampled targets of the last bake's size.
-    msaa: Option<((u32, u32), [wgpu::TextureView; 3])>,
+    msaa: Option<((u32, u32), [wgpu::TextureView; 4])>,
 }
 
 impl CrowdImpostors {
@@ -160,7 +162,11 @@ impl CrowdImpostors {
                     module: &module,
                     entry_point: Some("fs_bake"),
                     compilation_options: Default::default(),
-                    targets: &[target(ALBEDO_FORMAT), target(DATA_FORMAT)],
+                    targets: &[
+                        target(ALBEDO_FORMAT),
+                        target(SURFACE_FORMAT),
+                        target(DATA_FORMAT),
+                    ],
                 }),
                 multiview_mask: None,
                 cache: crate::pipeline_cache::of(device).as_ref(),
@@ -292,6 +298,7 @@ impl CrowdImpostors {
             })
         };
         let albedo = texture("crowd impostor albedo", ALBEDO_FORMAT);
+        let surface = texture("crowd impostor surface", SURFACE_FORMAT);
         let data = texture("crowd impostor data", DATA_FORMAT);
         if self.msaa.as_ref().is_none_or(|m| m.0 != extent) {
             let target = |label, format| {
@@ -317,6 +324,7 @@ impl CrowdImpostors {
                 extent,
                 [
                     target("crowd bake albedo", ALBEDO_FORMAT),
+                    target("crowd bake surface", SURFACE_FORMAT),
                     target("crowd bake data", DATA_FORMAT),
                     target("crowd bake depth", DEPTH_FORMAT),
                 ],
@@ -342,7 +350,9 @@ impl CrowdImpostors {
         }
         let level0 = |t: &wgpu::Texture| crate::mips::level_view(t, "crowd impostor level", 0);
         let (albedo0, data0) = (level0(&albedo), level0(&data));
-        let [msaa_albedo, msaa_data, msaa_depth] = &self.msaa.as_ref().expect("made above").1;
+        let surface0 = level0(&surface);
+        let [msaa_albedo, msaa_surface, msaa_data, msaa_depth] =
+            &self.msaa.as_ref().expect("made above").1;
         {
             let clear = |view, resolve| {
                 Some(wgpu::RenderPassColorAttachment {
@@ -357,7 +367,11 @@ impl CrowdImpostors {
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("crowd bake"),
-                color_attachments: &[clear(msaa_albedo, &albedo0), clear(msaa_data, &data0)],
+                color_attachments: &[
+                    clear(msaa_albedo, &albedo0),
+                    clear(msaa_surface, &surface0),
+                    clear(msaa_data, &data0),
+                ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: msaa_depth,
                     depth_ops: Some(wgpu::Operations {
@@ -381,11 +395,12 @@ impl CrowdImpostors {
                 pass.draw_indexed(0..p.index_count, 0, 0..views * frames);
             }
         }
-        for t in [&albedo, &data] {
+        for t in [&albedo, &surface, &data] {
             mips.generate(device, encoder, t);
         }
         Atlas {
             albedo: albedo.create_view(&Default::default()),
+            surface: surface.create_view(&Default::default()),
             data: data.create_view(&Default::default()),
             used: self.frame,
             groups: HashMap::new(),

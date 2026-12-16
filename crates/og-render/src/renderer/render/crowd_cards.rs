@@ -80,20 +80,26 @@ impl Renderer {
                         let m = scene
                             .standard_material(p.material)
                             .expect("validated crowd part");
-                        let uv = m.uv_transforms()[0];
+                        let [uv, mr, ..] = m.uv_transforms();
                         // A stand-in and the final upload share the scene revision,
                         // but produce different atlases.
-                        let map = m.textures()[0]
-                            .map(|h| (h.index(), self.rw.cache.texture_revisions[h.index()]));
+                        let [color, metal, rough, ..] = m.textures();
                         PartKey {
                             mesh: (mesh, self.rw.cache.meshes[mesh].revision),
-                            map,
+                            maps: [color, metal, rough].map(|map| {
+                                map.map(|h| (h.index(), self.rw.cache.texture_revisions[h.index()]))
+                            }),
                             uv_and_cut: [
                                 uv.offset.x,
                                 uv.offset.y,
                                 uv.scale.x,
                                 uv.scale.y,
                                 uv.rotation,
+                                mr.offset.x,
+                                mr.offset.y,
+                                mr.scale.x,
+                                mr.scale.y,
+                                mr.rotation,
                                 m.opacity,
                                 m.alphaTest,
                             ]
@@ -160,19 +166,23 @@ impl Renderer {
             // Each part's colour (linear) and roughness (up to MAX_SHADER_PARAMS parts);
             // the parts' count goes in `material.flags.w` so slot 4 is never clobbered.
             let mut custom = [[0.0f32; 4]; crate::MAX_SHADER_PARAMS];
-            for (slot, p) in custom.iter_mut().zip(&crowd.parts) {
+            let mut metal = [0.0f32; crate::MAX_SHADER_PARAMS];
+            for ((slot, factor), p) in custom.iter_mut().zip(&mut metal).zip(&crowd.parts) {
                 if let Some(m) = scene.standard_material(p.material) {
                     *slot = [m.color.x, m.color.y, m.color.z, m.roughness];
+                    *factor = m.metalness;
                 }
             }
             let part_count = crowd.parts.len().min(crate::MAX_SHADER_PARAMS) as f32;
             let mut bits: Vec<u32> = custom.iter().flatten().map(|f| f.to_bits()).collect();
+            bits.extend(metal.map(f32::to_bits));
             bits.push(part_count.to_bits());
             let (group, used) = atlas.groups.entry(bits).or_insert_with(|| {
                 let mut uniform =
                     material::uniform(&StandardMaterial::default(), material::NormalEncoding::Xyz);
                 uniform.custom = custom;
-                uniform.previous_custom = custom;
+                // Cards have no animated material hooks; use the spare bank for metalness.
+                uniform.previous_custom = metal.map(|m| [m, 0.0, 0.0, 0.0]);
                 uniform.flags[3] = part_count;
                 let factors = crate::buffer_init(
                     &self.device,
@@ -197,9 +207,9 @@ impl Renderer {
                     &[
                         factors.as_entire_binding(),
                         wgpu::BindingResource::TextureView(&atlas.albedo),
-                        white.clone(),
-                        white.clone(),
                         wgpu::BindingResource::TextureView(&atlas.data),
+                        white.clone(),
+                        wgpu::BindingResource::TextureView(&atlas.surface),
                         white.clone(),
                         white.clone(),
                         wgpu::BindingResource::Sampler(&self.shared.material_sampler),

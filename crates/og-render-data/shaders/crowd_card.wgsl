@@ -82,7 +82,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   let world = card_surface(in, s);
   var o: CardLit;
   o.depth = card_depth(world);
-  let part = card_part(s.part);
+  let part = card_part(s);
   var albedo = part.rgb * s.detail;
   if (in.look.w != 0u) { albedo *= vec3<f32>(1.0) - card_rgb(in.look.w); }
   if (frame.light_color.w > 0.5) {
@@ -92,10 +92,10 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   }
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   var surface: Surface;
-  surface.metallic = 0.0;
-  surface.roughness = clamp(part.a, 0.04, 1.0);
+  surface.metallic = part.metallic;
+  surface.roughness = part.roughness;
   surface.albedo = albedo;
-  surface.f0 = vec3<f32>(0.04);
+  surface.f0 = mix(vec3<f32>(0.04), albedo, surface.metallic);
   let v = toward_eye(world);
   var n = safe_normalize(m3 * s.normal, vec3<f32>(0.0, 1.0, 0.0));
   if (dot(n, v) < 0.0) { n = safe_normalize(n - v * dot(n, v) * 1.01, v); }
@@ -157,11 +157,11 @@ fn fs_crowd_card_prepass(in: CardOut) -> CardPrepass {
   let prev_clip = mul_point(scatter.prev_view_proj, vec4<f32>(in.previous + in.previous_axis * s.depth, 1.0));
   let md = pack_motion_depth(cur_clip, prev_clip);
   var o: CardPrepass;
-  let part = card_part(s.part);
-  let wet = wet_decal_gloss(in.clip.xy, world, n, n, clamp(part.a, 0.04, 1.0));
+  let part = card_part(s);
+  let wet = wet_decal_gloss(in.clip.xy, world, n, n, part.roughness);
   o.gbuffer = vec4<f32>(oct_encode(wet.xyz), md.xy);
   o.motion_depth = md.z;
-  o.depth = vec4<f32>(view_depth_of(world), reflectivity_bits(wet.w, 0.0), 0.0, 1.0);
+  o.depth = vec4<f32>(view_depth_of(world), reflectivity_bits(wet.w, part.metallic), 0.0, 1.0);
   o.outline = vec4<f32>(0.0);
   o.frag_depth = card_depth(world);
   return o;

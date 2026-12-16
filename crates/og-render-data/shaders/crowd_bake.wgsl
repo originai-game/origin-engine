@@ -7,12 +7,12 @@
 // with noise.wgsl, material.wgsl and material_maps.wgsl (group 1: the
 // part's material) and the palette (group 2, skin_storage.wgsl).
 //
-// Both targets are premultiplied by coverage (the background is 0), so the
+// All targets are premultiplied by coverage (the background is 0), so the
 // multisample resolve and the mip chain average them as coverage does:
 //   albedo  rgb: the part's colour detail (its base colour map times its
 //           vertex colour, not its material's colour), a: coverage
-//   data    xy: the normal in the view's basis (octahedral), z: the depth
-//           towards the viewer in sphere radii, w: the part's index
+//   surface xy: oct normal remapped to UNORM, zw: metalness and roughness maps
+//   data    x: signed depth in sphere radii, y: the part's index
 
 struct Bake {
   // x: the clip's first slot in the baked buffer, y: its joints, z: its
@@ -92,12 +92,17 @@ fn vs_bake(@builtin(instance_index) tile: u32, v: BakeVertex, s: BakeSkin) -> Ba
 
 struct BakeTargets {
   @location(0) albedo: vec4<f32>,
-  @location(1) data: vec4<f32>,
+  @location(1) surface: vec4<f32>,
+  @location(2) data: vec2<f32>,
 };
 
 @fragment
 fn fs_bake(in: BakeOut) -> BakeTargets {
-  let tex = textureSample(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv));
+  // The atlas is filtered again at draw time. Preserve one level of source detail.
+  let tex = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), -1.0);
+  let uv = material_uv(UV_METALNESS, in.uv);
+  let metal = textureSampleBias(metalness_tex, material_sampler, uv, -1.0).b;
+  let rough = textureSampleBias(roughness_tex, material_sampler, uv, -1.0).g;
   let alpha = tex.a * in.color.a * material.base_color.a;
   // Nothing spills into the next tile; alpha-tested pixels stay clear.
   if (any(abs(in.tile.xy) > vec2<f32>(1.0)) || (material.emissive.w >= 0.0 && alpha < material.emissive.w)) {
@@ -105,6 +110,7 @@ fn fs_bake(in: BakeOut) -> BakeTargets {
   }
   var o: BakeTargets;
   o.albedo = vec4<f32>(tex.rgb * in.color.rgb, 1.0);
-  o.data = vec4<f32>(oct_encode(normalize(in.normal)), in.tile.z, f32(bake.clip.w));
+  o.surface = vec4<f32>(oct_encode(normalize(in.normal)) * 0.5 + 0.5, metal, rough);
+  o.data = vec2<f32>(in.tile.z, f32(bake.clip.w));
   return o;
 }

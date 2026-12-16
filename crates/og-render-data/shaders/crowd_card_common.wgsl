@@ -8,9 +8,10 @@
 //
 // The atlas (crowd_bake.wgsl), premultiplied by coverage:
 //   base_color_tex  rgb: the parts' colour detail, a: coverage
-//   normal_tex      xy: the normal in the view's basis (octahedral),
-//                   z: the depth towards the viewer in radii, w: the part
+//   normal_tex      xy: oct normal in UNORM, zw: metalness and roughness maps
+//   metalness_tex   x: signed depth in radii, y: the part
 // material.custom[p]: part p's colour (rgb) and roughness (a).
+// material.previous_custom[p].x: the part's metalness factor.
 //
 // group 2 (scatter.rs ScatterGpu): impostor xyz the sphere's centre, w
 // its radius; fade.z the views, fade.w the frames; impostor_light.w the
@@ -102,7 +103,8 @@ fn card_set_level(local: vec3<f32>) {
   let size = f32(textureDimensions(base_color_tex, 0).x) / f32(card_views());
   let d = max(length(dpdxFine(local)), length(dpdyFine(local))) * size * 0.5;
   let top = f32(textureNumLevels(base_color_tex) - 1u);
-  card_level = clamp(log2(max(d, 1e-6)), 0.0, top);
+  // Avoid filtering the already multisampled silhouette twice at the mesh handoff.
+  card_level = clamp(log2(max(d, 1e-6)) - 0.5, 0.0, top);
 }
 
 // Where tile (col, row)'s point `uv` ([-1, 1]², y up) is in the atlas,
@@ -123,13 +125,15 @@ struct CardSample {
   // the viewer (radii) and the part, all divided by the coverage.
   detail: vec3<f32>,
   normal: vec3<f32>,
+  mr: vec2<f32>,
   depth: f32,
   part: f32,
 };
 
 fn card_sample(local: vec3<f32>, cols: vec2<f32>, col_w: f32, rows: vec2<f32>, row_w: f32) -> CardSample {
   var a = vec4<f32>(0.0);
-  var d = vec4<f32>(0.0);
+  var d = vec2<f32>(0.0);
+  var mr = vec2<f32>(0.0);
   var n = vec3<f32>(0.0);
   for (var i = 0u; i < 2u; i++) {
     let col = cols[i];
@@ -141,12 +145,14 @@ fn card_sample(local: vec3<f32>, cols: vec2<f32>, col_w: f32, rows: vec2<f32>, r
       let w = wc * select(1.0 - row_w, row_w, j == 1u);
       let at = card_atlas(col, rows[j], uv);
       let ak = textureSampleLevel(base_color_tex, material_sampler, at, card_level);
-      let dk = textureSampleLevel(normal_tex, material_sampler, at, card_level);
+      let surface = textureSampleLevel(normal_tex, material_sampler, at, card_level);
       a += ak * w;
-      d += dk * w;
+      d += textureSampleLevel(metalness_tex, material_sampler, at, card_level).xy * w;
+      mr += surface.zw * w;
       // Each tile's normal out of its own basis (premultiplied: divided
       // by its coverage first).
-      n += b * oct_decode(dk.xy / max(ak.a, 1e-4)) * (ak.a * w);
+      let oct = clamp(surface.xy / max(ak.a, 1e-4), vec2f(0.0), vec2f(1.0)) * 2.0 - 1.0;
+      n += b * oct_decode(oct) * (ak.a * w);
     }
   }
   var o: CardSample;
@@ -154,19 +160,28 @@ fn card_sample(local: vec3<f32>, cols: vec2<f32>, col_w: f32, rows: vec2<f32>, r
   let c = max(a.a, 1e-4);
   o.detail = a.rgb / c;
   o.normal = normalize(n + vec3<f32>(0.0, 1e-6, 0.0));
-  o.depth = d.z / c;
-  o.part = d.w / c;
+  o.mr = mr / c;
+  o.depth = d.x / c;
+  o.part = d.y / c;
   return o;
 }
 
 // Part `part`'s colour and roughness (a fraction between two parts, where
 // a coarse level of the atlas averaged them, blends theirs).
-fn card_part(part: f32) -> vec4<f32> {
+struct CardPart {
+  rgb: vec3f,
+  metallic: f32,
+  roughness: f32,
+};
+
+fn card_part(s: CardSample) -> CardPart {
   let last = clamp(material.flags.w - 1.0, 0.0, 7.0);
-  let p = clamp(part, 0.0, last);
+  let p = clamp(s.part, 0.0, last);
   let lo = u32(floor(p));
   let hi = min(lo + 1u, u32(last));
-  return mix(material.custom[lo], material.custom[hi], p - floor(p));
+  let part = mix(material.custom[lo], material.custom[hi], fract(p));
+  let metal = mix(material.previous_custom[lo].x, material.previous_custom[hi].x, fract(p));
+  return CardPart(part.rgb, clamp(metal * s.mr.x, 0.0, 1.0), clamp(part.a * s.mr.y, 0.04, 1.0));
 }
 
 // A colour packed 8:8:8 (instances.rs fx_bits; pbr.wgsl look_rgb).
