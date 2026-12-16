@@ -1,0 +1,186 @@
+//! GPU mesh records, vertex buffer layouts and tangent generation.
+
+use super::{compact, foliage};
+use glam::Vec3;
+use og_render_data::meshlet::MeshFoliage;
+use og_render_data::{MeshData, Vertex};
+use std::borrow::Cow;
+
+pub(crate) const VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<Vertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 15 => Float32x4],
+};
+
+/// One attribute of [`Vertex`] at its offset in the shared vertex buffer.
+const fn vertex_attribute(
+    format: wgpu::VertexFormat,
+    offset: usize,
+    location: u32,
+) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format,
+        offset: offset as u64,
+        shader_location: location,
+    }
+}
+
+const POSITION_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
+    wgpu::VertexFormat::Float32x3,
+    std::mem::offset_of!(Vertex, position),
+    0,
+);
+const NORMAL_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
+    wgpu::VertexFormat::Float32x3,
+    std::mem::offset_of!(Vertex, normal),
+    1,
+);
+const COLOR_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
+    wgpu::VertexFormat::Float32x4,
+    std::mem::offset_of!(Vertex, color),
+    3,
+);
+
+/// The shared vertex buffer as the lean lit stage reads it
+/// (`pbr_lean.wgsl` `vs_lean`): position, normal and colour.
+pub(crate) const LEAN_VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<Vertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &[POSITION_ATTRIBUTE, NORMAL_ATTRIBUTE, COLOR_ATTRIBUTE],
+};
+
+/// As the lean prepass reads it (`vs_prepass_lean`): position and normal.
+pub(crate) const POSITION_NORMAL_LAYOUT: wgpu::VertexBufferLayout<'static> =
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &[POSITION_ATTRIBUTE, NORMAL_ATTRIBUTE],
+    };
+
+/// The water's mesh surfaces (`water_surface.wgsl` `vs_mesh`): position, normal, uv.
+pub(crate) const POSITION_NORMAL_UV_LAYOUT: wgpu::VertexBufferLayout<'static> =
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &[
+            POSITION_ATTRIBUTE,
+            NORMAL_ATTRIBUTE,
+            vertex_attribute(
+                wgpu::VertexFormat::Float32x2,
+                std::mem::offset_of!(Vertex, uv),
+                2,
+            ),
+        ],
+    };
+
+/// Tightly-packed 12-byte position-only vertex stream (`shadow.wgsl` `vs_lean`
+/// and `cull_gpu` occluder depth): 5.3x less vertex bandwidth than 64-byte `Vertex`.
+pub(crate) const POSITION_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<[f32; 3]>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+};
+
+/// Returns `mesh`'s vertices with tangents populated, borrowing in place when
+/// tangents are already present.
+pub(crate) fn vertices_with_tangents(mesh: &MeshData) -> Cow<'_, [Vertex]> {
+    if mesh.lacks_tangents() {
+        let mut owned = mesh.clone();
+        owned.generate_tangents();
+        Cow::Owned(owned.vertices)
+    } else {
+        Cow::Borrowed(&mesh.vertices)
+    }
+}
+
+pub(crate) struct GpuMesh {
+    /// The f32 vertices ([`Vertex`]); a placeholder while `full` is false.
+    pub(crate) vertices: wgpu::Buffer,
+    /// Tightly-packed `[f32; 3]` position stream (12 B/vertex) for lean shadow
+    /// and occluder depth passes; placeholder when compact, pooled, or simulated.
+    pub(crate) positions: wgpu::Buffer,
+    /// Offset and length in a shared position stream. Clustered meshes pool
+    /// full vertices only.
+    pub(crate) pooled_positions: Option<(u64, u64)>,
+    /// Where in `vertices` the mesh is, `(byte_offset, bytes)`, when `vertices`
+    /// is a shared pool (clustered or slabbed geometry). `None`: dedicated buffer.
+    pub(crate) pooled: Option<(u64, u64)>,
+    /// Whether `vertices` holds the mesh: false for a compact or deferred mesh
+    /// no pipeline that reads [`Vertex`] has drawn yet.
+    pub(crate) full: bool,
+    /// Whether `positions` holds the tightly-packed 12 B/vertex stream (false
+    /// for compact, deferred, or meshlet-pooled meshes until requested).
+    pub(crate) has_positions: bool,
+    /// The compact vertices ([`og_render_data::VertexEncoding::Compact`], `compact.rs`)
+    /// and how to undo their positions' quantisation.
+    pub(crate) compact: Option<(wgpu::Buffer, compact::Dequant)>,
+    pub(crate) indices: wgpu::Buffer,
+    pub(crate) index_count: u32,
+    /// The scene's revision of the mesh this holds (`RenderScene::set_mesh`).
+    pub(crate) revision: u64,
+    /// Local-space bounds as `(center, half extent)`.
+    pub(crate) bounds: Option<(Vec3, Vec3)>,
+    pub(crate) foliage: Option<FoliageMesh>,
+    /// Whether this mesh is backed by a GPU simulation surface (`SceneCache::surfaces`).
+    pub(crate) simulated: bool,
+}
+
+/// Attachment bounds cached by the scene's immutable foliage allocation.
+pub(crate) struct FoliageMesh {
+    pub(crate) source: std::sync::Arc<MeshFoliage>,
+    /// Only seasonal impostor cards need the original mesh's mean colour.
+    pub(crate) card_mean: std::sync::OnceLock<Vec3>,
+    pub(crate) rest: Option<(Vec3, Vec3)>,
+    pub(crate) deformation: foliage::FoliageBounds,
+    /// Its vertices' branch pivots and leaf anchors as a vertex stream
+    /// ([`foliage::FoliageVertex`], [`FOLIAGE_LAYOUT`]): what the scattered
+    /// copies of the mesh read their foliage from.
+    pub(crate) vertices: wgpu::Buffer,
+}
+
+/// A foliage mesh's vertex stream ([`FoliageMesh::vertices`]): per vertex
+/// its branch pivot and stiffness (location 9) and its leaf anchor and
+/// flutter (location 10), `scatter_common.wgsl` `ScatterFoliage`.
+pub(crate) const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<foliage::FoliageVertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![9 => Float32x4, 10 => Float32x4],
+};
+
+impl GpuMesh {
+    /// What a draw binds: the compact vertices for a compact draw, else f32.
+    pub(crate) fn vertex_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
+        match &self.compact {
+            Some((buffer, _)) if compact => buffer.slice(..),
+            _ => {
+                debug_assert!(self.full, "a compact mesh's f32 vertices were not uploaded");
+                match self.pooled {
+                    Some((at, bytes)) => self.vertices.slice(at..at + bytes),
+                    None => self.vertices.slice(..),
+                }
+            }
+        }
+    }
+
+    /// Position-only stream for lean shadow and occluder passes: compact buffer
+    /// when `compact`, else tightly-packed 12 B/vertex `positions`.
+    pub(crate) fn position_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
+        match &self.compact {
+            Some((buffer, _)) if compact => buffer.slice(..),
+            _ => match self.pooled_positions {
+                Some((at, bytes)) => self.positions.slice(at..at + bytes),
+                None => self.positions.slice(..),
+            },
+        }
+    }
+
+    /// Its f32 vertices as a storage binding (the meshlet draws').
+    pub(crate) fn vertex_binding(&self) -> wgpu::BufferBinding<'_> {
+        let (offset, size) = self.pooled.unwrap_or((0, self.vertices.size()));
+        wgpu::BufferBinding {
+            buffer: &self.vertices,
+            offset,
+            size: wgpu::BufferSize::new(size),
+        }
+    }
+}

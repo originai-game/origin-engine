@@ -278,9 +278,15 @@ impl Renderer {
                 + m.pooled_positions.map_or(m.positions.size(), |_| 0)
                 + m.indices.size()
                 + m.compact.as_ref().map_or(0, |(b, _)| b.size())
-                + m.surface.as_ref().map_or(0, surface::SurfaceMesh::bytes)
         };
         let meshes = self.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
+            + self
+                .cache
+                .surfaces
+                .iter()
+                .flatten()
+                .map(surface::SurfaceMesh::bytes)
+                .sum::<u64>()
             + self.cache.scene_pool.as_ref().map_or(0, |p| {
                 p.vertices.size() + p.positions.size() + p.indices.size()
             })

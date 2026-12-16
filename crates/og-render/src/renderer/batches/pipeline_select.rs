@@ -68,7 +68,7 @@ impl Renderer {
         b: &Batch,
         skinned: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        if !skinned && b.simulated && self.cache.meshes[b.mesh].surface.is_some() {
+        if !skinned && b.simulated && self.cache.meshes[b.mesh].simulated {
             return self
                 .cache
                 .surface_prepass_pipelines

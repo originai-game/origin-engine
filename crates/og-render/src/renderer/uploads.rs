@@ -13,16 +13,8 @@ impl Renderer {
     /// The f32 vertices of `mesh` on the GPU (its tangents generated where
     /// it lacks them); a 16-byte placeholder for a mesh without vertices.
     fn upload_vertices(&self, mesh: &MeshData) -> wgpu::Buffer {
-        let tangents;
-        let mesh = if mesh.lacks_tangents() {
-            let mut m = mesh.clone();
-            m.generate_tangents();
-            tangents = m;
-            &tangents
-        } else {
-            mesh
-        };
-        let bytes: &[u8] = bytemuck::cast_slice(&mesh.vertices);
+        let vertices = crate::vertices_with_tangents(mesh);
+        let bytes: &[u8] = bytemuck::cast_slice(&vertices);
         // on the web written with writeBuffer straight from wasm
         // memory (buffer_init): no 1.8 GB of short-lived ArrayBuffers in a
         // 1072-cell boot.
@@ -126,7 +118,7 @@ impl Renderer {
             bounds,
             revision: 0,
             foliage: None,
-            surface: None,
+            simulated: false,
         }
     }
 
@@ -135,7 +127,7 @@ impl Renderer {
         mesh: &MeshData,
         kind: SimulationSurface,
         level: u32,
-    ) -> GpuMesh {
+    ) -> (GpuMesh, Option<crate::surface::SurfaceMesh>) {
         let count = mesh.indices.len() as u64 * u64::from(level * level);
         let bytes = count * std::mem::size_of::<Vertex>() as u64;
         let Some(pipelines) =
@@ -143,7 +135,10 @@ impl Renderer {
                 bytes > 0 && bytes <= self.device.limits().max_storage_buffer_binding_size
             })
         else {
-            return self.upload_mesh(&surface::fallback(mesh, kind), false, false);
+            return (
+                self.upload_mesh(&surface::fallback(mesh, kind), false, false),
+                None,
+            );
         };
         let vertices = crate::traffic::create_buffer(
             &self.device,
@@ -168,21 +163,24 @@ impl Renderer {
             },
         );
         let surface = pipelines.mesh(&self.device, &self.queue, mesh, &vertices, level);
-        GpuMesh {
-            vertices,
-            positions,
-            pooled: None,
-            pooled_positions: None,
-            indices,
-            index_count: count as u32,
-            full: true,
-            has_positions: false,
-            compact: None,
-            bounds: surface::bounds(mesh),
-            revision: 0,
-            foliage: None,
-            surface: Some(surface),
-        }
+        (
+            GpuMesh {
+                vertices,
+                positions,
+                pooled: None,
+                pooled_positions: None,
+                indices,
+                index_count: count as u32,
+                full: true,
+                has_positions: false,
+                compact: None,
+                bounds: surface::bounds(mesh),
+                revision: 0,
+                foliage: None,
+                simulated: true,
+            },
+            Some(surface),
+        )
     }
 
     /// Use the same conservative box for CPU sorting and every GPU cull pass.
@@ -294,8 +292,13 @@ impl Renderer {
             return;
         };
         let mut bodies = Vec::new();
-        for (i, gpu) in cache.meshes.iter_mut().enumerate() {
-            let Some(surface) = gpu.surface.as_mut() else {
+        for (i, (gpu, surface_slot)) in cache
+            .meshes
+            .iter_mut()
+            .zip(cache.surfaces.iter_mut())
+            .enumerate()
+        {
+            let Some(surface) = surface_slot.as_mut() else {
                 continue;
             };
             let Some(body) = scene.mesh_visual.get(i).and_then(Option::as_ref) else {
@@ -338,7 +341,7 @@ impl Renderer {
         let mut bounds: Vec<_> = bodies
             .iter()
             .map(|&(i, _)| {
-                let s = cache.meshes[i].surface.as_ref().expect("a surface");
+                let s = cache.surfaces[i].as_ref().expect("a surface");
                 s.visual.as_ref().expect("a visual body").bounds
             })
             .collect();
@@ -357,7 +360,7 @@ impl Renderer {
         };
         for ((i, rest), list) in bodies.into_iter().zip(lists) {
             let body = scene.mesh_visual[i].as_ref().expect("visual");
-            let surface = cache.meshes[i].surface.as_mut().expect("a surface");
+            let surface = cache.surfaces[i].as_mut().expect("a surface");
             let crate::surface::SurfaceMesh { source, visual, .. } = surface;
             pipelines.prepare(
                 device,
@@ -388,7 +391,10 @@ impl Renderer {
             let source = &scene.meshes()[i];
             if let Some(kind) = scene.mesh_surfaces[i] {
                 let level = surface::subdivisions(scene.objects.cloth_subdivisions);
-                if let Some(surface) = gpu.surface.as_ref().filter(|s| s.matches(source, level)) {
+                if let Some(surface) = self.cache.surfaces[i]
+                    .as_ref()
+                    .filter(|s| s.matches(source, level))
+                {
                     // A visual body's vertices are its GPU simulation's.
                     if gpu.revision != revision && scene.mesh_visual[i].is_none() {
                         surface.update(&self.queue, source);
@@ -397,17 +403,19 @@ impl Renderer {
                     gpu.bounds = surface::bounds(source);
                     gpu.revision = revision;
                 } else {
-                    let mut fresh = self.upload_surface(source, kind, level);
+                    let (mut fresh, surf) = self.upload_surface(source, kind, level);
                     fresh.revision = revision;
                     self.cache.meshes[i] = fresh;
+                    self.cache.surfaces[i] = surf;
                 }
                 continue;
             }
             let pooled = self.pools_vertices(scene, i);
-            if gpu.surface.is_some() {
+            if gpu.simulated {
                 let mut fresh = self.upload_mesh(source, false, pooled);
                 fresh.revision = revision;
                 self.cache.meshes[i] = fresh;
+                self.cache.surfaces[i] = None;
                 continue;
             }
             if gpu.revision == revision {
@@ -422,19 +430,11 @@ impl Renderer {
                 self.cache.meshes[i] = fresh;
                 continue;
             }
-            let tangents;
-            let mesh = if source.lacks_tangents() {
-                let mut m = source.clone();
-                m.generate_tangents();
-                tangents = m;
-                &tangents
-            } else {
-                source
-            };
-            let vb: &[u8] = bytemuck::cast_slice(&mesh.vertices);
-            let positions: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| v.position).collect();
+            let vertices = crate::vertices_with_tangents(source);
+            let vb: &[u8] = bytemuck::cast_slice(&vertices);
+            let positions: Vec<[f32; 3]> = vertices.iter().map(|v| v.position).collect();
             let pb: &[u8] = bytemuck::cast_slice(&positions);
-            let ib: &[u8] = bytemuck::cast_slice(&mesh.indices);
+            let ib: &[u8] = bytemuck::cast_slice(&source.indices);
             // A pooled mesh is written where the pool holds it, for its
             // draws and the meshlet passes at once.
             let (at, held) = gpu.pooled.unwrap_or((0, gpu.vertices.size()));
@@ -447,14 +447,14 @@ impl Renderer {
                 crate::traffic::write_buffer(&self.queue, &gpu.vertices, at, vb);
                 crate::traffic::write_buffer(&self.queue, &gpu.positions, pos_at, pb);
                 crate::traffic::write_buffer(&self.queue, &gpu.indices, 0, ib);
-                let bounds = mesh
+                let bounds = source
                     .bounds()
                     .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
                 let gpu = &mut self.cache.meshes[i];
                 gpu.bounds = bounds;
                 gpu.revision = revision;
             } else {
-                let mut fresh = self.upload_mesh(mesh, false, pooled);
+                let mut fresh = self.upload_mesh(source, false, pooled);
                 fresh.revision = revision;
                 self.cache.meshes[i] = fresh;
             }
@@ -485,7 +485,7 @@ impl Renderer {
             .cache
             .meshes
             .get(mesh)
-            .is_none_or(|m| m.has_positions || m.surface.is_some())
+            .is_none_or(|m| m.has_positions || m.simulated)
         {
             return;
         }

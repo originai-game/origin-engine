@@ -45,11 +45,7 @@ impl Renderer {
             let discard = b.lit_discard(samples);
             let prepass_discard = b.lit_discard(1);
             let key = (b.shader, b.faces, b.array);
-            if prepass
-                && !is_skinned
-                && !b.transparent
-                && self.cache.meshes[b.mesh].surface.is_some()
-            {
+            if prepass && !is_skinned && !b.transparent && self.cache.meshes[b.mesh].simulated {
                 add_job!(
                     jobs,
                     Slot::SurfacePrepass(key),
@@ -360,7 +356,7 @@ impl Renderer {
                 && !(b.lean && !is_skinned && b.compact);
             if uses_standard_shadow {
                 let surface_shadow =
-                    !is_skinned && b.simulated && self.cache.meshes[b.mesh].surface.is_some();
+                    !is_skinned && b.simulated && self.cache.meshes[b.mesh].simulated;
                 let key = (b.faces, is_skinned, b.shadow_cut() || surface_shadow);
                 add_job!(
                     jobs,
@@ -385,7 +381,7 @@ impl Renderer {
                 && b.shader.is_none()
                 && !b.array
                 && !(b.lean && !is_skinned)
-                && !(!is_skinned && b.simulated && self.cache.meshes[b.mesh].surface.is_some());
+                && !(!is_skinned && b.simulated && self.cache.meshes[b.mesh].simulated);
             if uses_standard_prepass {
                 let key = (b.faces, is_skinned, prepass_discard);
                 add_job!(

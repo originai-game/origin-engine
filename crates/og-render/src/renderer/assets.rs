@@ -264,17 +264,21 @@ impl Renderer {
             let compact = scene.mesh_encodings()[index] == VertexEncoding::Compact
                 && source.is_none()
                 && scene.morphs()[index].is_none();
-            let mut gpu = match scene.mesh_surfaces[index] {
+            let (mut gpu, surf) = match scene.mesh_surfaces[index] {
                 Some(kind) => self.upload_surface(
                     mesh,
                     kind,
                     surface::subdivisions(scene.objects.cloth_subdivisions),
                 ),
-                None => self.upload_mesh(mesh, compact, self.pools_vertices(scene, index)),
+                None => (
+                    self.upload_mesh(mesh, compact, self.pools_vertices(scene, index)),
+                    None,
+                ),
             };
             gpu.revision = scene.mesh_revisions()[index];
             uploaded += mesh_upload_bytes(&gpu);
             self.cache.meshes.push(gpu);
+            self.cache.surfaces.push(surf);
             self.cache.skins.push(None);
             self.cache.joint_boxes.push(Vec::new());
             morphs_moved |= self.set_skin(scene, index, source.as_deref());

@@ -22,181 +22,11 @@ const _: () = assert!(std::mem::size_of::<ShadowPassUniform>() <= 256);
 /// texture-array layer and its look ([`instances::GpuTransform`]).
 pub(crate) const INSTANCE_STRIDE: u64 = std::mem::size_of::<instances::GpuTransform>() as u64;
 
-pub(crate) const VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: std::mem::size_of::<Vertex>() as u64,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 15 => Float32x4],
-};
-
 pub(crate) const INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: INSTANCE_STRIDE,
     step_mode: wgpu::VertexStepMode::Instance,
     attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Uint32x4],
 };
-
-/// One attribute of [`Vertex`] at its offset in the shared vertex buffer.
-pub(crate) const fn vertex_attribute(
-    format: wgpu::VertexFormat,
-    offset: usize,
-    location: u32,
-) -> wgpu::VertexAttribute {
-    wgpu::VertexAttribute {
-        format,
-        offset: offset as u64,
-        shader_location: location,
-    }
-}
-
-const POSITION_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
-    wgpu::VertexFormat::Float32x3,
-    std::mem::offset_of!(Vertex, position),
-    0,
-);
-const NORMAL_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
-    wgpu::VertexFormat::Float32x3,
-    std::mem::offset_of!(Vertex, normal),
-    1,
-);
-const COLOR_ATTRIBUTE: wgpu::VertexAttribute = vertex_attribute(
-    wgpu::VertexFormat::Float32x4,
-    std::mem::offset_of!(Vertex, color),
-    3,
-);
-
-/// The shared vertex buffer as the lean lit stage reads it
-/// (`pbr_lean.wgsl` `vs_lean`): position, normal and colour.
-pub(crate) const LEAN_VERTEX_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: std::mem::size_of::<Vertex>() as u64,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &[POSITION_ATTRIBUTE, NORMAL_ATTRIBUTE, COLOR_ATTRIBUTE],
-};
-
-/// As the lean prepass reads it (`vs_prepass_lean`): position and normal.
-pub(crate) const POSITION_NORMAL_LAYOUT: wgpu::VertexBufferLayout<'static> =
-    wgpu::VertexBufferLayout {
-        array_stride: std::mem::size_of::<Vertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &[POSITION_ATTRIBUTE, NORMAL_ATTRIBUTE],
-    };
-
-/// The water's mesh surfaces (water_surface.wgsl `vs_mesh`): position, normal, uv.
-pub(crate) const POSITION_NORMAL_UV_LAYOUT: wgpu::VertexBufferLayout<'static> =
-    wgpu::VertexBufferLayout {
-        array_stride: std::mem::size_of::<Vertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &[
-            POSITION_ATTRIBUTE,
-            NORMAL_ATTRIBUTE,
-            vertex_attribute(
-                wgpu::VertexFormat::Float32x2,
-                std::mem::offset_of!(Vertex, uv),
-                2,
-            ),
-        ],
-    };
-
-/// Tightly-packed 12-byte position-only vertex stream (`shadow.wgsl` `vs_lean`
-/// and `cull_gpu` occluder depth): 5.3x less vertex bandwidth than 64-byte `Vertex`.
-pub(crate) const POSITION_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: std::mem::size_of::<[f32; 3]>() as u64,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-};
-
-pub(crate) struct GpuMesh {
-    /// The f32 vertices ([`Vertex`]); a 16-byte placeholder while `full`
-    /// is false.
-    pub(crate) vertices: wgpu::Buffer,
-    /// Tightly-packed `[f32; 3]` position stream (12 B/vertex) for lean shadow
-    /// and occluder depth passes; 16-byte placeholder when compact or simulated.
-    pub(crate) positions: wgpu::Buffer,
-    /// Offset and length in the static scene's position stream. Clustered
-    /// meshes pool full vertices only.
-    pub(crate) pooled_positions: Option<(u64, u64)>,
-    /// Where in `vertices` the mesh is, (byte offset, bytes), when
-    /// `vertices` is a shared pool (clustered or static geometry).
-    /// None: `vertices` is its own.
-    pub(crate) pooled: Option<(u64, u64)>,
-    /// Whether `vertices` holds the mesh: false for a compact mesh no
-    /// pipeline that reads [`Vertex`] has drawn yet ([`Renderer::ensure_full`]).
-    pub(crate) full: bool,
-    /// Whether `positions` holds the tightly-packed 12 B/vertex stream (false
-    /// for compact or meshlet-pooled meshes until a non-meshlet `pos_only`
-    /// pass requests it via [`Renderer::ensure_positions`]).
-    pub(crate) has_positions: bool,
-    /// The compact vertices ([`VertexEncoding::Compact`], `compact.rs`)
-    /// and how to undo their positions' quantisation.
-    pub(crate) compact: Option<(wgpu::Buffer, compact::Dequant)>,
-    pub(crate) indices: wgpu::Buffer,
-    pub(crate) index_count: u32,
-    /// The scene's revision of the mesh this holds (`RenderScene::set_mesh`).
-    pub(crate) revision: u64,
-    /// Local-space bounds as (center, half extent).
-    pub(crate) bounds: Option<(Vec3, Vec3)>,
-    pub(crate) foliage: Option<FoliageMesh>,
-    pub(crate) surface: Option<crate::surface::SurfaceMesh>,
-}
-
-/// Attachment bounds cached by the scene's immutable foliage allocation.
-pub(crate) struct FoliageMesh {
-    pub(crate) source: std::sync::Arc<crate::meshlet::MeshFoliage>,
-    /// Only seasonal impostor cards need the original mesh's mean colour.
-    pub(crate) card_mean: std::sync::OnceLock<Vec3>,
-    pub(crate) rest: Option<(Vec3, Vec3)>,
-    pub(crate) deformation: crate::foliage::FoliageBounds,
-    /// Its vertices' branch pivots and leaf anchors as a vertex stream
-    /// ([`crate::foliage::FoliageVertex`], [`FOLIAGE_LAYOUT`]): what the
-    /// scattered copies of the mesh read their foliage from.
-    pub(crate) vertices: wgpu::Buffer,
-}
-
-/// A foliage mesh's vertex stream ([`FoliageMesh::vertices`]): per vertex
-/// its branch pivot and stiffness (location 9) and its leaf anchor and
-/// flutter (location 10), scatter_common.wgsl `ScatterFoliage`.
-pub(crate) const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: std::mem::size_of::<crate::foliage::FoliageVertex>() as u64,
-    step_mode: wgpu::VertexStepMode::Vertex,
-    attributes: &wgpu::vertex_attr_array![9 => Float32x4, 10 => Float32x4],
-};
-
-impl GpuMesh {
-    /// What a draw binds: the compact vertices for a [`Batch::compact`]
-    /// draw, else the f32 ones.
-    pub(crate) fn vertex_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
-        match &self.compact {
-            Some((buffer, _)) if compact => buffer.slice(..),
-            _ => {
-                debug_assert!(self.full, "a compact mesh's f32 vertices were not uploaded");
-                match self.pooled {
-                    Some((at, bytes)) => self.vertices.slice(at..at + bytes),
-                    None => self.vertices.slice(..),
-                }
-            }
-        }
-    }
-
-    /// Position-only stream for lean shadow and occluder passes: compact buffer
-    /// when `compact`, else tightly-packed 12 B/vertex `positions`.
-    pub(crate) fn position_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
-        match &self.compact {
-            Some((buffer, _)) if compact => buffer.slice(..),
-            _ => match self.pooled_positions {
-                Some((at, bytes)) => self.positions.slice(at..at + bytes),
-                None => self.positions.slice(..),
-            },
-        }
-    }
-
-    /// Its f32 vertices as a storage binding (the meshlet draws').
-    pub(crate) fn vertex_binding(&self) -> wgpu::BufferBinding<'_> {
-        let (offset, size) = self.pooled.unwrap_or((0, self.vertices.size()));
-        wgpu::BufferBinding {
-            buffer: &self.vertices,
-            offset,
-            size: wgpu::BufferSize::new(size),
-        }
-    }
-}
 
 pub(crate) struct GpuMaterial {
     pub(crate) revision: u64,
@@ -303,6 +133,8 @@ pub(crate) struct SceneCache {
     pub(crate) material_features: crate::pipeline_features::Features,
     pub(crate) scene_id: u64,
     pub(crate) meshes: Vec<GpuMesh>,
+    /// GPU simulation surfaces (`systems/softbody/surface.rs`), parallel to `meshes`.
+    pub(crate) surfaces: Vec<Option<crate::surface::SurfaceMesh>>,
     pub(crate) scene_pool: Option<meshlet_gpu::ScenePool>,
     /// The lit shader with each of the scene's material shaders.
     pub(crate) shaders: Vec<wgpu::ShaderModule>,

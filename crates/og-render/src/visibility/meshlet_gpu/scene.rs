@@ -49,7 +49,7 @@ impl ScenePool {
                 && m.full
                 && m.has_positions
                 && m.index_count != 0
-                && m.surface.is_none()
+                && !m.simulated
                 && scene.mesh_clusters_all()[b.mesh].is_none()
             {
                 selected[b.mesh] = true;

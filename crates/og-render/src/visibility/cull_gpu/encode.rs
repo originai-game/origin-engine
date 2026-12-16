@@ -608,7 +608,7 @@ impl GpuCulling {
                         let x = &batches[i];
                         !skinned_batch(i)
                             && !x.simulated
-                            && meshes[x.mesh].surface.is_none()
+                            && !meshes[x.mesh].simulated
                             && materials[x.material].occluder
                             && !x.reveal
                             && x.reaches(seen)

@@ -293,7 +293,7 @@ impl MeshletGpu {
             p.slots.keys().any(|&i| {
                 meshes
                     .get(i)
-                    .is_some_and(|m| m.pooled.is_none() && m.surface.is_none())
+                    .is_some_and(|m| m.pooled.is_none() && !m.simulated)
             })
         });
         if same && !moved {
@@ -395,24 +395,20 @@ impl MeshletGpu {
                 // As upload_vertices would hold them: tangents made where
                 // the mesh has none.
                 None => {
-                    let mesh = &scene.meshes()[*i];
-                    let made;
-                    let vertices = if mesh.lacks_tangents() {
-                        let mut m = mesh.clone();
-                        m.generate_tangents();
-                        made = m;
-                        &made.vertices
-                    } else {
-                        &mesh.vertices
-                    };
-                    crate::traffic::write_buffer(queue, &pool, *to, bytemuck::cast_slice(vertices));
+                    let vertices = crate::vertices_with_tangents(&scene.meshes()[*i]);
+                    crate::traffic::write_buffer(
+                        queue,
+                        &pool,
+                        *to,
+                        bytemuck::cast_slice(&vertices),
+                    );
                 }
             }
         }
         queue.submit([encoder.finish()]);
         for &(i, _, _, to, bytes) in &copies {
             let gpu = &mut meshes[i];
-            if gpu.surface.is_none() {
+            if !gpu.simulated {
                 gpu.vertices = pool.clone();
                 gpu.pooled = Some((to, bytes));
                 gpu.full = true;

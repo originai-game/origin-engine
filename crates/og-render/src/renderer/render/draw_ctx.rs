@@ -602,7 +602,7 @@ impl<'f> DrawCtx<'f> {
                 pass.set_vertex_buffer(1, instances.slice(range.clone()));
                 pass.set_vertex_buffer(2, instances.slice(range));
             }
-            if let Some(surface) = &mesh.surface {
+            if let Some(surface) = &r.cache.surfaces[batch.mesh] {
                 pass.set_vertex_buffer(3, surface.previous.slice(..));
             }
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

@@ -277,11 +277,12 @@ impl Renderer {
         let has_visual_meshes = self.world.visual.is_some()
             && self
                 .cache
-                .meshes
+                .surfaces
                 .iter()
-                .any(|m| m.surface.as_ref().and_then(|s| s.visual.as_ref()).is_some());
+                .flatten()
+                .any(|s| s.visual.is_some());
         let has_deforming_surfaces =
-            self.world.surfaces.is_some() && self.cache.meshes.iter().any(|m| m.surface.is_some());
+            self.world.surfaces.is_some() && self.cache.surfaces.iter().any(Option::is_some);
         let pre_graph = PreGraphPredicates::evaluate(
             scene,
             PreGraphRuntimeFlags {

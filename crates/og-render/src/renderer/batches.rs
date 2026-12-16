@@ -136,7 +136,7 @@ impl Renderer {
     /// or is yet to spawn.
     pub(crate) fn loaded_batches(&self, scene: &RenderScene) -> (Vec<Batch>, Vec<Batch>) {
         let meshes = &self.cache.meshes;
-        let plain = |m: &&GpuMesh| m.index_count > 0 && m.foliage.is_none() && m.surface.is_none();
+        let plain = |m: &&GpuMesh| m.index_count > 0 && m.foliage.is_none() && !m.simulated;
         let first = |compact: bool| {
             (meshes.iter()).position(|m| plain(&m) && m.compact.is_some() == compact)
         };

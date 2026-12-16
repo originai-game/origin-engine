@@ -269,8 +269,7 @@ impl Renderer {
                     }
                 }
             } else {
-                let surface_shadow =
-                    batch.simulated && self.cache.meshes[batch.mesh].surface.is_some();
+                let surface_shadow = batch.simulated && self.cache.meshes[batch.mesh].simulated;
                 let shadow_dissolve = batch.shadow_cut() || surface_shadow;
                 pos_only = batch.shader.is_none() && !batch.array && !shadow_dissolve;
                 let key = (
@@ -411,8 +410,7 @@ impl Renderer {
                                 && next.material == batch.material
                         }
                     } else {
-                        let next_surface =
-                            next.simulated && self.cache.meshes[next.mesh].surface.is_some();
+                        let next_surface = next.simulated && self.cache.meshes[next.mesh].simulated;
                         let next_dissolve = next.shadow_cut() || next_surface;
                         let next_pos_only = next.shader.is_none() && !next.array && !next_dissolve;
                         let next_key = (

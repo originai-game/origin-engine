@@ -141,8 +141,8 @@ impl Renderer {
             }
             FramePass::Visual => {
                 if let Some(pipelines) = &self.world.visual {
-                    for mesh in &self.cache.meshes {
-                        if let Some(v) = mesh.surface.as_ref().and_then(|s| s.visual.as_ref()) {
+                    for surface in self.cache.surfaces.iter().flatten() {
+                        if let Some(v) = surface.visual.as_ref() {
                             pipelines.encode(encoder, v, false);
                         }
                     }
@@ -160,8 +160,14 @@ impl Renderer {
                             *slot = true;
                         }
                     }
-                    for (i, mesh) in self.cache.meshes.iter().enumerate() {
-                        if let Some(surface) = &mesh.surface {
+                    for (i, (mesh, surface)) in self
+                        .cache
+                        .meshes
+                        .iter()
+                        .zip(&self.cache.surfaces)
+                        .enumerate()
+                    {
+                        if let Some(surface) = surface {
                             pipelines.encode(
                                 encoder,
                                 surface,

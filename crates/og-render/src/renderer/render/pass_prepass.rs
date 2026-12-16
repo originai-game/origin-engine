@@ -260,7 +260,7 @@ impl Renderer {
                     batch.dissolve,
                     batch.compact,
                     batch.array,
-                    self.cache.meshes[batch.mesh].surface.is_some(),
+                    self.cache.meshes[batch.mesh].simulated,
                 );
                 if current != Some(key) {
                     let Some(pipe) = self.prepass_pipeline_of(batch, false) else {
@@ -277,7 +277,7 @@ impl Renderer {
                 let mesh = &self.cache.meshes[batch.mesh];
                 if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, false)) {
                     p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
-                    if let Some(surface) = &mesh.surface {
+                    if let Some(surface) = &self.cache.surfaces[batch.mesh] {
                         p.set_vertex_buffer(3, surface.previous.slice(..));
                     }
                 }
