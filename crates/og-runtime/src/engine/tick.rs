@@ -721,10 +721,7 @@ fn render(
             && rs.display.kind == crate::FrameKind::Display
             && rs.backend.as_ref().is_some_and(|b| b.supports_pipelined());
         if pipeline {
-            let spare = rs
-                .spare_scene
-                .take()
-                .unwrap_or_else(og_render::RenderScene::new);
+            let spare = rs.spare_scene.take().unwrap_or_default();
             let scene = std::mem::replace(&mut rs.scene, spare);
             let started = if let Some(b) = rs.backend.as_mut() {
                 b.set_clock(Some(rprobe::now_ms));
@@ -741,7 +738,8 @@ fn render(
                     rs.spare_scene = Some(std::mem::replace(&mut rs.scene, returned));
                     Some(rs.apply_rendered_frame(pending))
                 }
-                Err((returned, e)) => {
+                Err(err) => {
+                    let (returned, e) = *err;
                     rs.spare_scene = Some(std::mem::replace(&mut rs.scene, returned));
                     return Err(e);
                 }

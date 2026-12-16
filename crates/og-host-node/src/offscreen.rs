@@ -170,9 +170,9 @@ impl RenderBackend for OffscreenBackend {
     fn start_render(
         &mut self,
         scene: og_render::RenderScene,
-    ) -> Result<Option<og_render::RenderScene>, (og_render::RenderScene, String)> {
+    ) -> Result<Option<og_render::RenderScene>, Box<(og_render::RenderScene, String)>> {
         if let Err(e) = self.recreate() {
-            return Err((scene, e));
+            return Err(Box::new((scene, e)));
         }
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
@@ -184,7 +184,7 @@ impl RenderBackend for OffscreenBackend {
             {
                 return match self.render(&scene) {
                     Ok(()) => Ok(Some(scene)),
-                    Err(e) => Err((scene, e)),
+                    Err(e) => Err(Box::new((scene, e))),
                 };
             }
             let post = self.frames.take().map(|frames| {

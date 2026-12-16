@@ -607,9 +607,9 @@ impl RenderBackend for WindowBackend {
     fn start_render(
         &mut self,
         scene: RenderScene,
-    ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+    ) -> Result<Option<RenderScene>, Box<(RenderScene, String)>> {
         if let Err(e) = self.recreate() {
-            return Err((scene, e));
+            return Err(Box::new((scene, e)));
         }
         if let Some((w, h)) = RESIZE.take() {
             self.renderer.resize(w, h);

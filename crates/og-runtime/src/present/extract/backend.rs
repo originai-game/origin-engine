@@ -73,10 +73,10 @@ pub trait RenderBackend {
     fn start_render(
         &mut self,
         scene: RenderScene,
-    ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+    ) -> Result<Option<RenderScene>, Box<(RenderScene, String)>> {
         match self.render(&scene) {
             Ok(()) => Ok(Some(scene)),
-            Err(e) => Err((scene, e)),
+            Err(e) => Err(Box::new((scene, e))),
         }
     }
     /// Waits for an in-flight `start_render` to finish and returns `(scene, result)`.

@@ -356,7 +356,7 @@ mod tests {
         for n in [200usize, 500] {
             let corners: Vec<[Vec3; 3]> = (0..n)
                 .map(|i| {
-                    let v = 0.7_f32.powi((i / 3) as i32);
+                    let v = crate::math::pow(0.7_f32, (i / 3) as f32);
                     let mut p = Vec3::ZERO;
                     p[i % 3] = v;
                     let eps = v * 0.01;

@@ -777,7 +777,7 @@ mod tests {
         fn start_render(
             &mut self,
             scene: RenderScene,
-        ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+        ) -> Result<Option<RenderScene>, Box<(RenderScene, String)>> {
             self.in_flight_scene = Some(scene);
             Ok(None)
         }
@@ -809,7 +809,7 @@ mod tests {
     fn dispatch_in_flight(cell: &RenderCell, tick: u64) {
         {
             let mut rs = cell.borrow_mut();
-            let spare = rs.spare_scene.take().unwrap_or_else(RenderScene::new);
+            let spare = rs.spare_scene.take().unwrap_or_default();
             let scene = std::mem::replace(&mut rs.scene, spare);
             let b = rs.backend.as_mut().expect("backend");
             let started = b.start_render(scene).expect("start_render");
