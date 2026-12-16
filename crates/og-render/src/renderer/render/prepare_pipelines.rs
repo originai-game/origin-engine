@@ -42,12 +42,14 @@ impl Renderer {
         }: PrepareFramePipelinesInputs<'_>,
     ) -> (bool, bool, bool) {
         #[cfg(not(target_arch = "wasm32"))]
-        if prepass && matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. }) {
+        if matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. }) {
+            let hardware = !prepass;
+            let msaa = hardware && self.samples > 1;
             crate::deferred::Start::start(self.post.exposure.incident.pipeline(
                 &self.device,
                 &self.frame_layout,
-                false,
-                false,
+                hardware,
+                msaa,
             ));
         }
         // Decals and screen-space AO (or GI) need the effect shader on every batch.
@@ -167,6 +169,12 @@ impl Renderer {
             skinned_batches,
             prepass || view_depth || face_depth,
         );
+        let bindless_active = self.gpu_culls()
+            && self
+                .visibility
+                .gpu_cull
+                .as_ref()
+                .is_some_and(|gc| gc.uses_first_instance());
         if let Some(bt) = &mut self.lit.bindless {
             let instance_count = batches
                 .iter()
@@ -188,14 +196,16 @@ impl Renderer {
                 &self.material_sampler,
                 self.cache.scene_pool.as_ref().map(|p| &p.vertices),
             );
-            bt.ensure_pipelines(
-                &self.device,
-                batches,
-                &self.cache.materials,
-                self.samples,
-                self.frame_features,
-                prepass,
-            );
+            if bindless_active {
+                bt.ensure_pipelines(
+                    &self.device,
+                    batches,
+                    &self.cache.materials,
+                    self.samples,
+                    self.frame_features,
+                    prepass,
+                );
+            }
         }
         // The instances fading in whose first frame is still to come.
         self.ensure_ahead(ahead, prepass || view_depth || face_depth);

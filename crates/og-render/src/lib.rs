@@ -98,8 +98,8 @@ use visibility::cull_gpu;
 pub use visibility::cull_record::{CullRecord, Culled};
 pub mod debug;
 pub use deferred::{
-    CompileTime, frame_skipped, log_compiles, pipeline_counts, set_compile_workers,
-    settle_pipelines, take_compile_times,
+    CompileTime, frame_pipelines_pending, frame_skipped, log_compiles, pipeline_counts,
+    set_compile_workers, settle_pipelines, take_compile_times,
 };
 #[cfg(target_arch = "wasm32")]
 pub use deferred::{

@@ -194,19 +194,18 @@ impl Renderer {
                     }
                     *current = None;
                     bindless_pipe_key = None;
-                } else if can_bindless(batch, physical, lightmapped) {
-                    let bt = bindless.expect("checked by can_bindless");
+                } else if can_bindless(batch, physical, lightmapped)
+                    && let Some(bt) = bindless
+                    && let Some(pipe) = bt.pipeline(
+                        batch.faces,
+                        batch.effects,
+                        pooled.is_some(),
+                        self.frame_features,
+                    )
+                {
                     let bkey = (batch.faces, batch.effects, pooled.is_some());
                     if bindless_pipe_key != Some(bkey) {
-                        pass.set_pipeline(
-                            bt.pipeline(
-                                batch.faces,
-                                batch.effects,
-                                pooled.is_some(),
-                                self.frame_features,
-                            )
-                            .expect("checked"),
-                        );
+                        pass.set_pipeline(pipe);
                         bindless_pipe_key = Some(bkey);
                     }
                     *current = None;

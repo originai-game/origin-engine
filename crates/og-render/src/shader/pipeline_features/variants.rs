@@ -410,6 +410,48 @@ impl<C: Cell> Variants<C> {
         asked.unwrap_or(full).get()
     }
 
+    /// Strictly non-blocking poll returning the best already-ready variant for
+    /// `features` without waiting or incrementing `frame.skipped`. Used by
+    /// optional fast paths (e.g. bindless) that fall back cleanly when still
+    /// compiling.
+    pub(crate) fn poll(&self, features: Features) -> Option<&C::Value> {
+        let wanted = self.wanted(features & Features::ALL);
+        let full = self.full_for(wanted);
+        if wanted | Features::FILTERS == Features::ALL {
+            return full.poll();
+        }
+        let now = now();
+        if let Some(lean) = self.exact(wanted) {
+            lean.used.set(now);
+            if let Some(v) = lean.cell.poll() {
+                return Some(v);
+            }
+        }
+        if let Some((cell, lean)) = self.cover(wanted) {
+            if let Some(lean) = lean {
+                lean.used.set(now);
+            }
+            return cell.poll();
+        }
+        if let Some(lean) = self.leans_in(wanted).find(|l| l.cell.poll().is_some()) {
+            lean.used.set(now);
+            return lean.cell.poll();
+        }
+        let active = self.bucket_index(wanted);
+        for (idx, bucket) in self.buckets.iter().enumerate() {
+            if idx == active {
+                continue;
+            }
+            if let Some(lean) = bucket.leans().find(|l| l.cell.poll().is_some()) {
+                return lean.cell.poll();
+            }
+            if let Some(v) = self.full[idx].poll() {
+                return Some(v);
+            }
+        }
+        None
+    }
+
     /// Whether what a frame with `features` asked for is still compiling,
     /// without waiting for it ([`Variants::get`] would not wait either). A
     /// variant nothing asked for compiles nothing: one for other features

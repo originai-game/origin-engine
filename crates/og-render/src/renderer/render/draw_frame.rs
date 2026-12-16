@@ -95,10 +95,9 @@ impl Renderer {
         let blocked = !crate::deferred::waits()
             && (!self.pass_pipelines_ahead(scene)
                 || (self.awaiting_display && self.frame_index > 0 && {
-                    // Autoplay can re-enter before the first frame's promises
-                    // resolve. Don't resubmit partial probe faces each tick.
-                    let stats = crate::pipeline_stats();
-                    stats.requested != stats.settled
+                    // Autoplay can re-enter before the first frame's Frame-priority
+                    // promises resolve. Don't wait on Background/Held compiles.
+                    crate::frame_pipelines_pending() != 0
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(target_arch = "wasm32")]
@@ -237,13 +236,26 @@ impl Renderer {
         let quality = &scene.frame.quality;
         let depth_mips = (quality.ambient_occlusion && post.ao.is_some())
             || (quality.global_illumination && quality.ssgi && post.gi.is_some());
+        let prepass_likely = self.runs(FramePass::Prepass)
+            && (air
+                || depth_mips
+                || self.frame_ssr(scene).is_some()
+                || self.info.antialias.temporal()
+                || post.motion_blur.is_some());
+        let incident_hardware = !prepass_likely;
+        let incident_msaa = incident_hardware && self.samples > 1;
         let made = [
-            !air || !auto
+            !auto
                 || self
                     .post
                     .exposure
                     .incident
-                    .pipeline(&self.device, &self.frame_layout, false, false)
+                    .pipeline(
+                        &self.device,
+                        &self.frame_layout,
+                        incident_hardware,
+                        incident_msaa,
+                    )
                     .ahead(),
             !air || self.aerial.fill_pipeline(&self.device).ahead(),
             !quality.bloom || post.bloom.is_none() || self.post.bloom_spd.ahead(),

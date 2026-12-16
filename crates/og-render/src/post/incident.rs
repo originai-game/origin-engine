@@ -33,13 +33,17 @@ pub(crate) fn weight(scene: &crate::RenderScene) -> f32 {
     }
 }
 
+fn slot_index(hardware: bool, msaa: bool) -> usize {
+    (usize::from(hardware) << 1) | usize::from(msaa)
+}
+
 /// The meter's texel and its pipeline (made on its first frame, over the
 /// renderer's frame layout).
 pub(crate) struct IncidentMeter {
     pub view: wgpu::TextureView,
-    pipelines: [OnceCell<crate::deferred::Deferred<wgpu::RenderPipeline>>; 3],
+    pipelines: [OnceCell<crate::deferred::Deferred<wgpu::RenderPipeline>>; 4],
     surfaces: [wgpu::BindGroupLayout; 2],
-    groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 3],
+    groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 4],
 }
 
 impl IncidentMeter {
@@ -85,32 +89,36 @@ impl IncidentMeter {
         hardware: bool,
         msaa: bool,
     ) -> &crate::deferred::Deferred<wgpu::RenderPipeline> {
-        let layout = &self.surfaces[usize::from(msaa)];
-        let kind = usize::from(hardware) + usize::from(msaa);
+        let kind = slot_index(hardware, msaa);
         self.pipelines[kind].get_or_init(|| {
-            let module = crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
+            let dev = device.clone();
+            let frame_layout = frame_layout.clone();
+            let surface_layout = self.surfaces[usize::from(msaa)].clone();
+            crate::deferred::Deferred::from_render_desc_lazy(device, move || {
+                let module = crate::gpu::shader_module(
+                    &dev,
+                    wgpu::ShaderModuleDescriptor {
+                        label: Some("incident meter"),
+                        source: wgpu::ShaderSource::Wgsl(source(hardware, msaa).into()),
+                    },
+                );
+                let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("incident meter"),
-                    source: wgpu::ShaderSource::Wgsl(source(hardware, msaa).into()),
-                },
-            );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("incident meter"),
-                bind_group_layouts: &[Some(frame_layout), Some(layout)],
-                immediate_size: 0,
-            });
-            let mut desc = super::fullscreen_pipeline_desc(
-                "incident meter",
-                &module,
-                "fs_incident",
-                &layout,
-                super::INCIDENT_FORMAT,
-                None,
-                &[],
-            );
-            desc.vertex_entry = "vs_incident".into();
-            crate::deferred::Deferred::from_render_desc(device, desc)
+                    bind_group_layouts: &[Some(&frame_layout), Some(&surface_layout)],
+                    immediate_size: 0,
+                });
+                let mut desc = super::fullscreen_pipeline_desc(
+                    "incident meter",
+                    &module,
+                    "fs_incident",
+                    &layout,
+                    super::INCIDENT_FORMAT,
+                    None,
+                    &[],
+                );
+                desc.vertex_entry = "vs_incident".into();
+                desc
+            })
         })
     }
 
@@ -126,8 +134,10 @@ impl IncidentMeter {
     ) {
         let msaa = surfaces[0].texture().sample_count() > 1;
         let layout = &self.surfaces[usize::from(msaa)];
-        let kind = usize::from(hardware) + usize::from(msaa);
-        let pipeline = self.pipeline(device, frame_layout, hardware, msaa).wait();
+        let kind = slot_index(hardware, msaa);
+        let Some(pipeline) = self.pipeline(device, frame_layout, hardware, msaa).ready() else {
+            return;
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("incident meter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -159,5 +169,18 @@ impl IncidentMeter {
         });
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_index_maps_all_four_hardware_msaa_pairs_distinctly() {
+        assert_eq!(slot_index(false, false), 0);
+        assert_eq!(slot_index(false, true), 1);
+        assert_eq!(slot_index(true, false), 2);
+        assert_eq!(slot_index(true, true), 3);
     }
 }

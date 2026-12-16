@@ -264,13 +264,13 @@ impl BindlessTable {
     ) -> Option<&wgpu::RenderPipeline> {
         self.pipelines
             .get(&(faces, Pass::Lit { effects, pull }))
-            .and_then(|v| v.get(features))
+            .and_then(|v| v.poll(features))
     }
 
     pub fn prepass(&self, faces: Faces, features: Features) -> Option<&wgpu::RenderPipeline> {
         self.pipelines
             .get(&(faces, Pass::Prepass))
-            .and_then(|v| v.get(features))
+            .and_then(|v| v.poll(features))
     }
 
     /// Uploads changed records of the flat `BindlessMaterialGpu` table, reusing

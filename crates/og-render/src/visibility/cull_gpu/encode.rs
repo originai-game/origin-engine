@@ -12,45 +12,45 @@ impl GpuCulling {
         compact: bool,
         samples: u32,
     ) {
-        self.depth_pipelines
+        let entry = self
+            .depth_pipelines
             .entry((faces, compact, samples))
             .or_insert_with(|| {
-                crate::traffic::create_render_pipeline(
-                    device,
-                    &wgpu::RenderPipelineDescriptor {
-                        label: Some("occluder depth"),
-                        layout: Some(&self.depth_pipeline_layout),
-                        vertex: wgpu::VertexState {
-                            module: &self.depth_module,
-                            entry_point: Some(if compact { "vs_compact" } else { "vs" }),
-                            compilation_options: Default::default(),
-                            buffers: &[
-                                Some(if compact {
-                                    crate::compact::POSITION_LAYOUT
-                                } else {
-                                    crate::POSITION_LAYOUT
-                                }),
-                                Some(crate::INSTANCE_LAYOUT),
-                            ],
-                        },
-                        primitive: faces.primitive(faces.cull()),
-                        depth_stencil: Some(wgpu::DepthStencilState {
-                            format: DEPTH_FORMAT,
-                            depth_write_enabled: Some(true),
-                            depth_compare: Some(wgpu::CompareFunction::Greater),
-                            stencil: Default::default(),
-                            bias: Default::default(),
-                        }),
-                        multisample: wgpu::MultisampleState {
-                            count: samples,
-                            ..Default::default()
-                        },
-                        fragment: None,
-                        multiview_mask: None,
-                        cache: crate::pipeline_cache::of(device).as_ref(),
+                let desc = crate::deferred::OwnedRenderPipelineDesc {
+                    label: "occluder depth".into(),
+                    layout: Some(self.depth_pipeline_layout.clone()),
+                    vertex_module: self.depth_module.clone(),
+                    vertex_entry: if compact { "vs_compact" } else { "vs" }.into(),
+                    vertex_buffers: vec![
+                        Some(
+                            if compact {
+                                crate::compact::POSITION_LAYOUT
+                            } else {
+                                crate::POSITION_LAYOUT
+                            }
+                            .into(),
+                        ),
+                        Some(crate::INSTANCE_LAYOUT.into()),
+                    ],
+                    vertex_overrides: Vec::new(),
+                    primitive: faces.primitive(faces.cull()),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
                     },
-                )
+                    fragment: None,
+                    multiview_mask: None,
+                };
+                crate::deferred::Deferred::from_render_desc(device, desc)
             });
+        crate::deferred::Start::start(entry);
     }
 
     /// Grows a buffer to at least `size` bytes (dropping its bind groups).
@@ -648,14 +648,18 @@ impl GpuCulling {
                     if self.first_instance {
                         pass.set_vertex_buffer(1, self.pass_instances_slice(g as u32));
                     }
+                    let waits = crate::deferred::waits();
                     let mut k = 0;
                     while k < occluder_batches.len() {
                         let i = occluder_batches[k];
                         let x = &batches[i];
                         if kind != Some((x.faces, x.compact)) {
-                            pass.set_pipeline(
-                                &self.depth_pipelines[&(x.faces, x.compact, occluder_samples)],
-                            );
+                            let p = &self.depth_pipelines[&(x.faces, x.compact, occluder_samples)];
+                            let Some(pipe) = (if waits { Some(p.wait()) } else { p.poll() }) else {
+                                k += 1;
+                                continue;
+                            };
+                            pass.set_pipeline(pipe);
                             kind = Some((x.faces, x.compact));
                         }
                         let mesh = &meshes[x.mesh];
