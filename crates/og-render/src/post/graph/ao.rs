@@ -44,14 +44,15 @@ pub(super) fn draw(cx: &PostCx, pass: FramePass) -> Option<fx::Draw> {
     // GTAO with its bent normals: four channels blurred as the GI's.
     let bent = cx.graph.cfg.is_some_and(|c| c.bent);
     let half = cx.graph.try_view(GraphTarget::AoBlur).is_some();
+    select(pass, gi, bent, half, cx.gtao)
+}
+
+fn select(pass: FramePass, gi: bool, bent: bool, half: bool, gtao: bool) -> Option<fx::Draw> {
     let ao = GraphTarget::AoLayer(0);
     Some(match pass {
         FramePass::Ao if gi => ("fs_ssgi", GraphTarget::AoRaw),
         FramePass::Ao if bent => ("fs_gtao_bent", GraphTarget::AoRaw),
-        FramePass::Ao => (
-            if cx.gtao { "fs_gtao" } else { "fs_ssao" },
-            GraphTarget::AoRaw,
-        ),
+        FramePass::Ao => (if gtao { "fs_gtao" } else { "fs_ssao" }, GraphTarget::AoRaw),
         FramePass::AoBlur if bent => ("fs_gi_blur", if half { GraphTarget::AoBlur } else { ao }),
         // Half resolution: the blur's depth is at twice its texel, which
         // gathers do not read.
@@ -61,4 +62,28 @@ pub(super) fn draw(cx: &PostCx, pass: FramePass) -> Option<fx::Draw> {
         FramePass::AoUpsample => ("fs_ao_upsample", ao),
         _ => return None,
     })
+}
+
+impl PostPasses {
+    pub(crate) fn start_ao(
+        &self,
+        resolution: crate::AoResolution,
+        gi: bool,
+        bent: bool,
+        gtao: bool,
+    ) {
+        use crate::deferred::Start;
+        let half = resolution == crate::AoResolution::Half;
+        let start = |pass| {
+            let (entry, _) = select(pass, gi, bent, half, gtao).unwrap();
+            self.fx[entry].start();
+        };
+        start(FramePass::Ao);
+        if !gi {
+            start(FramePass::AoBlur);
+        }
+        if half {
+            start(FramePass::AoUpsample);
+        }
+    }
 }

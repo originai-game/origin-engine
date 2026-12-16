@@ -85,10 +85,7 @@ impl Renderer {
                 local_shadows,
                 prepass: effects.prepass,
                 water_prepass: water_visible,
-                ao: effects
-                    .gi
-                    .map(|g| g.resolution)
-                    .or(effects.ao.map(|a| a.resolution)),
+                ao: effects.ao_resolution(),
                 gi: effects.gi.is_some(),
                 depth_mips: effects.gi.is_some()
                     || effects

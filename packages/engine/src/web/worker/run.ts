@@ -143,13 +143,13 @@ export class Run {
     self.postMessage(this.ready ? { type: "crash", message: text, error } : { type: "error", message: text, error });
   }
 
-  /** The scene still uses stand-in textures, awaits deferred meshes, or awaits a locale's font faces. */
+  /** Only uploads advance on another draw. Font faces arrive independently. */
+  uploadsPending(): number {
+    return (this.glue?.og_web_textures_deferred?.() ?? 0) + (this.glue?.og_web_meshes_deferred?.() ?? 0);
+  }
+
   assetsWaiting(): boolean {
-    return (
-      (this.glue?.og_web_textures_deferred?.() ?? 0) > 0 ||
-      (this.glue?.og_web_meshes_deferred?.() ?? 0) > 0 ||
-      (this.glue?.og_web_fonts_pending?.() ?? 0) > 0
-    );
+    return this.uploadsPending() > 0 || (this.glue?.og_web_fonts_pending?.() ?? 0) > 0;
   }
 
   /** A page consuming a bitmap does not imply that the GPU has finished its work. Bound both queues. */

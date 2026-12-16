@@ -219,6 +219,19 @@ impl Renderer {
             }
         }
         self.post.start(self.temporal.history.taa_history.is_some());
+        if self.awaiting_display {
+            if let Some(resolution) = effects.ao_resolution() {
+                self.post.start_ao(
+                    resolution,
+                    effects.gi.is_some(),
+                    effects.bent,
+                    effects.gtao(),
+                );
+            }
+            if matches!(prep.camera.exposure, Exposure::Auto { .. }) {
+                self.post.start_adapt();
+            }
+        }
         // The offscreen warm-up seeds history before the first surface draw.
         if self.awaiting_display && prep.temporal && self.temporal.history.taa_history.is_none() {
             self.post.start(true);

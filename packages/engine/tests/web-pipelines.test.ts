@@ -237,6 +237,38 @@ test("filmstrips may step between readbacks; a camera series must stay on the sa
   expect(replies).toMatchObject([{ id: 2, error: { code: -32603 } }, { result: { tiles: [] } }]);
 });
 
+test("the gate drains upload slices during compilation and stops drawing when they stall", () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  const draw = jest.fn(() => ({ ok: true, rendered: true }));
+  run.engine = { frame: draw, takeRoom: () => [], takeShared: () => [] } as unknown as Engine;
+  run.rendering = true;
+  run.flushLog = () => {};
+  let meshes = 2, settled = 0;
+  run.glue = {
+    og_web_pipeline_stats: () => encodeWire({ requested: 1, settled }),
+    og_web_frame_skipped: () => 1 - settled,
+    og_web_meshes_deferred: () => meshes,
+  } as unknown as Glue;
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  try {
+    new Gate(run).present();
+    meshes = 1;
+    jest.advanceTimersByTime(32);
+    expect(draw).toHaveBeenCalledTimes(3);
+    jest.advanceTimersByTime(200);
+    expect(draw).toHaveBeenCalledTimes(3);
+    expect(run.firstFrame).toBe(false);
+    meshes = 0;
+    settled = 1;
+    jest.advanceTimersByTime(50);
+    expect(draw).toHaveBeenCalledTimes(4);
+    expect(run.firstFrame).toBe(true);
+  } finally {
+    post.mockRestore();
+  }
+});
+
 test("a complete scripted draw reports the first frame once and retires the gate retry", async () => {
   jest.useFakeTimers();
   const run = new Run(() => {});

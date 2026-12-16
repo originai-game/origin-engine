@@ -56,6 +56,21 @@ pub(super) struct FrameEffects {
     pub froxel_light: bool,
 }
 
+impl FrameEffects {
+    pub(super) fn gtao(&self) -> bool {
+        !matches!(
+            self.ao.map(|a| a.method),
+            Some(AoMethod::Ssao | AoMethod::Screen)
+        )
+    }
+
+    pub(super) fn ao_resolution(&self) -> Option<AoResolution> {
+        self.gi
+            .map(|g| g.resolution)
+            .or(self.ao.map(|a| a.resolution))
+    }
+}
+
 impl Renderer {
     /// Decides the frame's effects and its depth prepass.
     #[allow(clippy::too_many_lines)]

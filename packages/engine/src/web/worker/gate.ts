@@ -19,7 +19,7 @@ export class Gate {
   /** While the first frame waits for the platform's first answers (settle.ts): a resize then draws nothing yet. */
   settling = false;
   /** The first frame drawn again behind the gate until it draws the whole scene: how often, since when. */
-  #waiting = { frames: 0, since: 0, again: 0 as ReturnType<typeof setTimeout> | 0 };
+  #waiting = { frames: 0, since: 0, uploads: Infinity, again: 0 as ReturnType<typeof setTimeout> | 0 };
 
   constructor(run: Run) {
     this.#run = run;
@@ -152,10 +152,12 @@ export class Gate {
       const awaitingFirst = !run.firstFrame;
       run.relay(answered);
       if (awaitingFirst && answered.rendered !== false) {
-        // A frame that drew less than the scene is drawn again, each try its own task: once no
-        // pipeline compiles (polled without drawing: a frame meanwhile only slows them), or at
-        // once while textures wait to upload (s63). The first frame is the first one drawn whole.
+        // Keep draining budgeted uploads while pipelines compile. Once the queue stalls or
+        // empties, poll without drawing: extra frames only compete with the compiler.
         if (!run.firstFrame) {
+          const uploads = run.uploadsPending();
+          const advance = uploads > 0 && uploads < waiting.uploads;
+          waiting.uploads = uploads;
           if (!waiting.since) waiting.since = performance.now();
           waiting.frames++;
           // The pipelines ready of those requested (each count only goes up; the page's bar never
@@ -169,12 +171,12 @@ export class Gate {
           const poll = () => {
             waiting.again = 0;
             if (run.firstFrame || run.crashed || run.engine !== engine) return;
-            if (compiling(run.glue) > 0) {
+            if (!advance && compiling(run.glue) > 0) {
               bar();
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };
-          if (!waiting.again) waiting.again = setTimeout(poll, compiling(run.glue) > 0 ? 50 : 16);
+          if (!waiting.again) waiting.again = setTimeout(poll, !advance && compiling(run.glue) > 0 ? 50 : 16);
           run.flushLog();
           return;
         }

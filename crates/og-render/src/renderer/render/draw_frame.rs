@@ -88,6 +88,9 @@ impl Renderer {
             && scene.lighting.background() == crate::Background::Procedural;
         if capture_sky {
             crate::deferred::Start::start(self.sky.sky_look_pipeline.single());
+            if self.awaiting_display {
+                self.lights.ibl.live_ready();
+            }
         }
         // Both constructors start their compute stages. Leave the wait to
         // the culling plan, after uploads, instead of serialising them here.
@@ -128,10 +131,7 @@ impl Renderer {
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(target_arch = "wasm32")]
-        if blocked && (!self.awaiting_display || self.planned_display || !self.reach.world) {
-            if self.planned_display && self.reach.world {
-                self.sync(scene)?;
-            }
+        if blocked && (!self.awaiting_display || !self.reach.world) {
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -153,8 +153,21 @@ impl Renderer {
             self.offscreen_submissions.pop_front();
         }
         stages.end("wait for frame N-2");
+        #[cfg(target_arch = "wasm32")]
+        let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");
+
+        // The first plan could not see batches whose meshes were deferred.
+        // Rebuild once when the last upload lands, not on every slice.
+        #[cfg(target_arch = "wasm32")]
+        if blocked && self.planned_display && (!pending || crate::meshes_deferred() != 0) {
+            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
+                gc.dropped();
+            }
+            crate::deferred::skip();
+            return Ok(FrameStats::default());
+        }
 
         // Keep the per-frame upload budget, but don't draw the recovered
         // world into the surface or its temporal histories with stand-ins.

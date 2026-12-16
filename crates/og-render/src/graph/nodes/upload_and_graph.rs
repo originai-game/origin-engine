@@ -234,11 +234,7 @@ impl Renderer {
             );
         }
         let slot = (self.temporal.frame_index % 2) as usize;
-        let gtao = match fx.effects.ao.map(|a| a.method) {
-            Some(AoMethod::Gtao) => true,
-            Some(AoMethod::Ssao | AoMethod::Screen) => false,
-            _ => true,
-        };
+        let gtao = fx.effects.gtao();
         let lens = post_fx.lens_distortion.filter(|l| l.amount != 0.0);
         plans.live_sky = LiveSkyPass::bind(self, &mut frames.live_sky, ());
         plans.clouds = CloudsPass::bind(self, &mut frames.clouds, scene);

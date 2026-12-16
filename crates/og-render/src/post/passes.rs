@@ -6,6 +6,10 @@ mod exposure;
 mod uniforms;
 
 impl PostPasses {
+    pub(crate) fn start_adapt(&self) {
+        crate::deferred::Start::start(&self.adapt);
+    }
+
     /// Starts compiling the passes every frame of a camera draws, the
     /// tonemap and TAA with its sharpening, on worker threads before the
     /// scene's passes are encoded (deferred.rs).
