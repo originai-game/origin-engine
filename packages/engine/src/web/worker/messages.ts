@@ -137,7 +137,7 @@ export type Message =
   | AudioLatencyMessage;
 
 export interface WorkerScope {
-  onmessage: ((e: { data: Message }) => void) | null;
+  onmessage: ((e: { data: Message }) => void | Promise<unknown>) | null;
   addEventListener?(type: string, fn: (e: { message?: string; error?: unknown; reason?: unknown; preventDefault?(): void }) => void): void;
   postMessage(message: unknown, transfer?: Transferable[]): void;
   requestAnimationFrame?(fn: (t: number) => void): number;

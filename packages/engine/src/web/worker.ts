@@ -111,15 +111,12 @@ export function startWorker(game: GameToken): void {
   const calls = callsOf(run);
 
   self.onmessage = ({ data }) => {
- // a copy of this Worker in the boot's Basis pool.
-    if ((data as { type: string }).type === "og-basis") return void basisJob(data as unknown as Parameters<typeof basisJob>[0]);
-    if (data.type === "start") {
-      void start(game, data, run, gate, loop).catch((e) => run.crash(e instanceof Error ? e.message : String(e)));
-      return;
-    }
+    // a copy of this Worker in the boot's Basis pool.
+    if ((data as { type: string }).type === "og-basis") return basisJob(data as unknown as Parameters<typeof basisJob>[0]);
+    if (data.type === "start") return start(game, data, run, gate, loop);
     // Also closes a partially booted or crashed run. Headless replays await
     // it before destroying Dawn; no timer may start another compile meanwhile.
-    if (data.type === "stop") return void run.destroy();
+    if (data.type === "stop") return run.destroy();
     const engine = run.engine;
     if (!engine || run.crashed) {
       // A request is answered even now, so that nothing on the page waits for an answer that never comes.
