@@ -9,10 +9,22 @@ import { Held } from "./car.ts";
 import { START, TURNTABLE } from "../lib/circuit.ts";
 import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
-import { tune } from "./tuning.ts";
+import { carIds, carModelAsset, tune } from "./tuning.ts";
 
 const GARAGE = "garage";
 const CIRCUIT = "circuit";
+
+export function prepareGarage(world: World) {
+  must(og.scene.preload(world, GARAGE));
+}
+
+function fillBays(world: World, selected: string) {
+  const parked = carIds(world).filter((id) => id !== selected);
+  for (const [index, bay] of ["garage/east", "garage/west"].entries()) {
+    const asset = must(og.load.gltf(world, carModelAsset(parked[index]!)));
+    must(world.set(named(world, bay), og.Model, { asset }));
+  }
+}
 
 function serviceBay(world: World, parent: Entity, floor: number) {
   const bay = must(world.spawn({ name: "garage/bay", parent, position: { ...TURNTABLE, y: floor } }));
@@ -59,20 +71,28 @@ export const garageCommands = {
 export const GarageKeeper = defineSystem(
   "GarageKeeper",
   {
+    queries: { vegetation: { all: [og.GroundCover] } },
     reads: [GarageRequest, og.SceneChanged],
     writes: [Garage, og.CameraBrain],
-    access: { write: [og.Terrain, og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
+    access: { write: [og.GroundCover, og.Terrain, og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
   },
-  (_q, _t, world) => {
+  (q, _t, world) => {
+    function outdoors(visible: boolean) {
+      for (const id of ["hills", "range"]) must(world.set(named(world, id), og.Terrain, { visible }));
+      for (const a of q.archetypes()) {
+        for (let i = 0; i < a.count; i++) must(world.set(a.entity(i), og.GroundCover, { visible }));
+      }
+    }
     const g = must(world.resource(Garage));
     const car = named(world, "car");
     for (const req of world.events(GarageRequest)) {
       if (req.action === "enter" && g.phase === 0) {
         g.phase = 1;
-        must(og.scene.preload(world, GARAGE));
+        prepareGarage(world);
       } else if (req.action === "pick" && g.phase === 3) {
         g.car = req.car;
         tune(world, car, named(world, "car/body"), req.car);
+        fillBays(world, g.car);
         og.assert.reachable("a car is picked in the garage", { car: req.car });
       } else if (req.action === "leave" && g.phase === 3) {
         g.phase = 4;
@@ -94,10 +114,13 @@ export const GarageKeeper = defineSystem(
         g.phase = 3;
         g.visits += 1;
         const ground = groundAt(world, TURNTABLE.x, TURNTABLE.z) + 1;
-        for (const id of ["hills", "range"]) must(world.set(named(world, id), og.Terrain, { visible: false }));
+        outdoors(false);
         serviceBay(world, changed.root, ground);
-        const plinth = must(og.load.gltf(world, "base/models/turntable"));
-        must(world.instantiate(plinth, { name: "garage/turntable", parent: changed.root, position: { x: TURNTABLE.x, y: ground - 0.24, z: TURNTABLE.z } }));
+        must(world.set(named(world, "garage/turntable"), og.Transform, { position: { ...TURNTABLE, y: ground - 0.24 } }));
+        for (const [name, x, z, heading] of [["garage/east", 6, 1.1, -1.2], ["garage/west", 0.3, -5.4, -0.25]] as const) {
+          must(world.set(named(world, name), og.Transform, { position: { x: TURNTABLE.x + x, y: ground - 0.05, z: TURNTABLE.z + z }, quaternion: og.transform.fromHeading(heading) }));
+        }
+        fillBays(world, g.car);
         // The deck is 0.28 m above the plinth pivot. The display car rests
         // on it, not on the terrain sampled by the driving suspension.
         const body = must(world.get(named(world, "car/body"), og.Transform));
@@ -109,7 +132,7 @@ export const GarageKeeper = defineSystem(
         og.assert.reachable("the garage is put in place");
       } else if (g.phase === 4 && name.endsWith(CIRCUIT)) {
         g.phase = 0;
-        for (const id of ["hills", "range"]) must(world.set(named(world, id), og.Terrain, { visible: true }));
+        outdoors(true);
         must(og.scene.release(world, GARAGE));
         must(world.resource(og.CameraBrain)).solo = 0 as Entity;
         must(world.set(car, og.RigidBody, { kind: "dynamic" }));

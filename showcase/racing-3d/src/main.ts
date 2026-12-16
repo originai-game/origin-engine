@@ -11,7 +11,7 @@ import { Drive, Driver, Ground, Speedo, WheelPoses, carFacts, startCar } from ".
 import { ControlKeeper, Controls, controlsFacts, startControls } from "./controls.ts";
 import { Course, DebugLine, courseCommands, courseFacts } from "./course.ts";
 import { startHills } from "./hills.ts";
-import { Garage, GarageKeeper, garageCommands, garageFacts } from "./garage.ts";
+import { Garage, GarageKeeper, garageCommands, garageFacts, prepareGarage } from "./garage.ts";
 import { Hazard, Hazards, hazardFacts } from "./hazards.ts";
 import { Headlights, lightsFacts, startLights } from "./lights.ts";
 import { HudFeed } from "./hud.tsx";
@@ -25,7 +25,7 @@ import { SkidMarks, Smoke, Tyres, startTyres, tyreFacts } from "./tyres.ts";
 import { MenuActions, gameCommands, mountUi, screens, startUi, uiFacts } from "./ui.tsx";
 
 /** Each feature's start, in build order: what a later one stands on comes first; the session's fresh save is last. */
-const starts: ReadonlyArray<(world: World) => void> = [startTuning, startHills, startCar, startTyres, startAudio, startCamera, startControls, startLights, startRace, startRecords, dressRoad, startUi, startSession];
+const starts: ReadonlyArray<(world: World) => void> = [startTuning, startHills, startCar, startTyres, startAudio, startCamera, startControls, startLights, startRace, startRecords, dressRoad, startUi, prepareGarage, startSession];
 
 const facts: ReadonlyArray<(world: World) => Record<string, number | string>> = [carFacts, tyreFacts, raceFacts, courseFacts, recordsFacts, sessionFacts, controlsFacts, lightsFacts, uiFacts, cameraFacts, hazardFacts, garageFacts];
 

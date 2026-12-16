@@ -54,8 +54,9 @@ describe("the garage", () => {
     }
     run.frame("garage.png", () => {
       // The car on the turntable under the garage's lamps, in the solo shot's view.
-      const drawn = garage.find((e) => e.id === "car/body");
-      expect(drawn?.reason, "the car in view").toBe("drawn");
+      for (const id of ["car/body", "garage/east", "garage/west"]) {
+        expect(garage.find((e) => e.id === id)?.reason, id).toBe("drawn");
+      }
     });
   });
 });
