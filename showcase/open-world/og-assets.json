@@ -33,6 +33,14 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/cargo-crate.glb",
+      "sha256": "87b0d1b3ff7c6ddab3fac0e808564de39d479979585d60a8343a384102e1755a",
+      "size": 12880684,
+      "visibility": "public",
+      "source": "Origin MCP Meshy-6 image-to-3d task_Tqw96buvrcIOTkfQUtwqNOMktfkt9Nkk (from media fe8bab74324f0a64eedfacd1bec2e650)",
+      "licence": "Origin MCP generated asset"
+    },
+    {
       "path": "assets/models/chest.glb",
       "sha256": "cc88a4d18b8cead1c0d14dd6861dd4402e389d916ccd4fa7d608bf5bba8ebe0e",
       "size": 943580,
@@ -89,15 +97,25 @@
     },
     {
       "path": "assets/models/lamp.glb",
-      "sha256": "44e6492ef8db6ab4abdb2e4e1eda3f50bd91e60d2718c11d65d8d5c6a03e0865",
-      "size": 42980,
-      "visibility": "public"
+      "sha256": "ec5866a8ab0b6176fc14baf03162e2efd8a1080bf4edce5eb3c59bb5c088f21a",
+      "size": 11967952,
+      "visibility": "public",
+      "source": "Origin MCP Meshy-6 image-to-3d task_9Gy0x2QyWZZzhpWhFuT3auWGNVSEvagp (from media 287bcc60debbb5d3aabec8f9ae10bd26, +90deg Y axis aligned)",
+      "licence": "Origin MCP generated asset"
     },
     {
       "path": "assets/models/lantern.glb",
       "sha256": "0ac02152f06eb1640fb344448ca1f54290036eefbe113359d1b74c2fe38c8b97",
       "size": 304412,
       "visibility": "public"
+    },
+    {
+      "path": "assets/models/oak-barrel.glb",
+      "sha256": "f4fdf0b5b777ab0d42c72e8d2d13961d494eb92dd22f4caaa95aab4875bbfd57",
+      "size": 12232904,
+      "visibility": "public",
+      "source": "Origin MCP Meshy-6 image-to-3d task_Z1XV1pX5VdgwXetrHJZIu6sqO9UpTySL (from media c6b2797bc8f06d75182750b566d326e5)",
+      "licence": "Origin MCP generated asset"
     },
     {
       "path": "assets/models/ruin.glb",
@@ -119,9 +137,11 @@
     },
     {
       "path": "assets/models/wayshrine.glb",
-      "sha256": "d0f7412172c10b76cee4dc77912a76e1905cd306728a13b8c76f3cbab82b7757",
-      "size": 10194708,
-      "visibility": "public"
+      "sha256": "9d7ca611ef088a994cbda3b3bd00a6f4ba301950b3aac2949bdd581febf484ff",
+      "size": 13464552,
+      "visibility": "public",
+      "source": "Origin MCP Meshy-6 image-to-3d task_TOVk8plwCrwMU2a9dy4VOHAI87JNoJ2B (from media 9fd4f66efea9e8dd70050637496ba979)",
+      "licence": "Origin MCP generated asset"
     },
     {
       "path": "assets/terrain/stromboli.png",
@@ -186,6 +206,30 @@
       "visibility": "public"
     },
     {
+      "path": "assets/textures/shrine-ring.png",
+      "sha256": "b48733e8edd5ec3528e8cd250851f59169af40d133ea2c8eb339555086dfa2fc",
+      "size": 66325,
+      "visibility": "public",
+      "source": "Procedural radial-falloff coastal rune-circle RGBA decal",
+      "licence": "Generated for Vaelen Reach showcase"
+    },
+    {
+      "path": "assets/textures/village-cobble-diff.png",
+      "sha256": "e3d79d08576722724d3860269271e815a57be7661c79d5958693356f9b5cead1",
+      "size": 2199175,
+      "visibility": "public",
+      "source": "Origin MCP gemini-nano-banana-3 media e4902c23eb3d823f127b6229deacc1d5",
+      "licence": "Origin MCP generated asset"
+    },
+    {
+      "path": "assets/textures/village-cobble-nor.png",
+      "sha256": "aff9efcf813e33312fd64430923888e2b1ee65eff107e7a5584ee16984359102",
+      "size": 993772,
+      "visibility": "public",
+      "source": "Procedural seamless OpenGL normal map derived from assets/textures/village-cobble-diff.png",
+      "licence": "Generated for Vaelen Reach showcase"
+    },
+    {
       "path": "assets/textures/village-plaster-diff.jpg",
       "sha256": "90b08e7b2829f0ba9dca38d61d54691667be6f64ceff2e593d5a22e013fbc07f",
       "size": 225916,
@@ -195,18 +239,6 @@
       "path": "assets/textures/village-plaster-nor.png",
       "sha256": "1024b5494e62a2bb861b33155a2d21f65f7bbb4c608fa1e756af6169c011e36b",
       "size": 1994648,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/village-road-diff.jpg",
-      "sha256": "07bd87b5b0ab4a8287037f5c45cf09f1304885f40d3ffa4995c10c13c5c499c2",
-      "size": 190587,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/village-road-nor.png",
-      "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
-      "size": 1942165,
       "visibility": "public"
     },
     {

@@ -10,6 +10,7 @@ node_modules/
 /assets/fonts/latin/en.hyph
 /assets/models/bed.glb
 /assets/models/boulder.glb
+/assets/models/cargo-crate.glb
 /assets/models/chest.glb
 /assets/models/cottage.glb
 /assets/models/cupboard.glb
@@ -21,6 +22,7 @@ node_modules/
 /assets/models/island-pine-b.glb
 /assets/models/lamp.glb
 /assets/models/lantern.glb
+/assets/models/oak-barrel.glb
 /assets/models/ruin.glb
 /assets/models/shelves.glb
 /assets/models/table.glb
@@ -35,6 +37,9 @@ node_modules/
 /assets/textures/coastal-rock-diff.jpg
 /assets/textures/planks.color.jpg
 /assets/textures/planks.normal.jpg
+/assets/textures/shrine-ring.png
+/assets/textures/village-cobble-diff.png
+/assets/textures/village-cobble-nor.png
 /assets/textures/village-plaster-diff.jpg
 /assets/textures/village-plaster-nor.png
 /assets/textures/village-road-diff.jpg
