@@ -135,7 +135,7 @@ export const GuardianLife = defineSystem(
       play(world, "break", false);
       must(world.remove(e, og.HurtVolume));
       must(world.set(world.find("guardian/core")!, og.Light2D, { intensity: 0 }));
-      burst(world, "victory", at.x, at.y + 2);
+      burst(world, "victory", at.x, at.y);
       // A moment in slow motion as it breaks.
       screens.setRunScale(world, 0.3);
       g.slowTicks = 45;

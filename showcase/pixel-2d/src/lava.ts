@@ -18,10 +18,10 @@ export function startLava(world: World): void {
   const pool = must(world.spawn({ name: "lava", position: { x: PLACE.lavaStart + width / 2, y: (FLOOR + GROUND) / 2, z: 0 } }));
   must(world.insert(pool, og.Fluid2D, {
     count: 520, size: { x: width - 0.4, y: 1.4 }, radius: 0.2, viscosity: 1.2, seed: 7,
-    color: { r: 1, g: 0.36, b: 0.08 }, opacity: 0.95, blobScale: 1.8, layer: LAYER.lava,
+    color: { r: 0.92, g: 0.14, b: 0.01 }, opacity: 1, blobScale: 1.8, layer: LAYER.lava,
   }));
   const glow = must(world.spawn({ name: "lava/glow", parent: pool, position: { x: 0, y: 0.5, z: 0 } }));
-  must(world.insert(glow, og.Light2D, { color: { r: 1, g: 0.42, b: 0.12 }, intensity: 1.6, distance: 9, falloff: 1.3, castShadows: false }));
+  must(world.insert(glow, og.Light2D, { color: { r: 1, g: 0.34, b: 0.06 }, intensity: 1.9, distance: 9, falloff: 1.3, castShadows: false }));
 }
 
 /** A runner in the lava is burnt and thrown up. */

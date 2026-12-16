@@ -53,9 +53,10 @@ bridge[at(34, 17)] = TILE.plankL + 1;
 for (let x = 35; x <= 44; x++) bridge[at(x, 17)] = TILE.plank + 1;
 bridge[at(45, 17)] = TILE.plankR + 1;
 for (const x of [34, 45]) for (const y of [18, 19]) decor[at(x, y)] = TILE.post + 1;
-// The pit's back wall: stone fill behind the posts and brambles, no collision.
+// The pits' back wall: stone fill behind the bramble pit and lower lava basin, no collision.
 const back = new Uint32Array(W * H);
 for (let x = 34; x <= 45; x++) for (let y = 17; y <= 19; y++) back[at(x, y)] = 44 + 1 + ((x * 3 + y) % 4);
+for (let x = 87; x <= 96; x++) for (let y = 18; y <= 19; y++) back[at(x, y)] = 44 + 1 + ((x * 3 + y) % 4);
 // Brambles along the pit floor (the game hurts whoever lands in them).
 for (let x = 35; x <= 44; x++) decor[at(x, 19)] = TILE.bramble + 1 + (x % 2);
 
@@ -100,6 +101,29 @@ const objects: Obj[] = [
   { name: "pillar-2", kind: "prop", x: 79.5, row: 11, properties: { prop: "pillar" } },
 ];
 
+// Varied interior earth, roots, stones and deeper subsoil (non-colliding overlay over strict interior cells).
+const earthDetail = new Uint32Array(W * H);
+for (let x = 0; x < W; x++) {
+  const top = surface(x);
+  for (let y = top + 1; y < H; y++) {
+    if (earth[at(x, y)] !== 1) continue;
+    const n = y === 0 || earth[at(x, y - 1)] === 1;
+    const s = y === H - 1 || earth[at(x, y + 1)] === 1;
+    const w = x === 0 || earth[at(x - 1, y)] === 1;
+    const e = x === W - 1 || earth[at(x + 1, y)] === 1;
+    if (!n || !s || !w || !e) continue;
+    const depth = y - top;
+    const r = (((x * 73856093) ^ (y * 19349663)) >>> 0) % 100;
+    const tid =
+      depth === 1
+        ? (r < 42 ? 15 : r < 68 ? 38 : r < 82 ? 39 : r < 95 ? 40 : 41)
+        : depth === 2
+          ? (r < 30 ? 38 : r < 55 ? 39 : r < 72 ? 15 : r < 84 ? 41 : r < 94 ? 42 : 43)
+          : (r < 55 ? 42 : r < 78 ? 38 : r < 90 ? 43 : 41);
+    earthDetail[at(x, y)] = tid + 1;
+  }
+}
+
 export default file.tilemap({
   width: W,
   height: H,
@@ -111,9 +135,10 @@ export default file.tilemap({
     { name: "pit-back", tileset: 0, cells: back, z: -1 },
     { name: "posts", tileset: 0, cells: decor.map((c) => (c === TILE.post + 1 ? c : 0)), z: 0 },
     { name: "earth", tileset: 0, cells: earth, terrain: "earth", collision: true, z: 1 },
-    { name: "stone", tileset: 0, cells: stone, terrain: "stone", collision: true, z: 2 },
-    { name: "bridge", tileset: 0, cells: bridge, collision: true, colliderLayers: 2, z: 3 },
-    { name: "brambles", tileset: 0, cells: decor.map((c) => (c > TILE.post + 1 ? c : 0)), z: 4 },
+    { name: "earth-detail", tileset: 0, cells: earthDetail, z: 2 },
+    { name: "stone", tileset: 0, cells: stone, terrain: "stone", collision: true, z: 3 },
+    { name: "bridge", tileset: 0, cells: bridge, collision: true, colliderLayers: 2, z: 4 },
+    { name: "brambles", tileset: 0, cells: decor.map((c) => (c > TILE.post + 1 ? c : 0)), z: 5 },
   ],
   objects: objects.map((o) => ({ name: o.name, kind: o.kind, x: o.x, y: -o.row, ...(o.properties ? { properties: o.properties } : {}) })),
 });
