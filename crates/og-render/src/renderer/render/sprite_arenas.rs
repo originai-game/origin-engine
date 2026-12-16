@@ -92,7 +92,7 @@ impl Renderer {
         .map_err(RenderError::InvalidHandle)?;
         for run in &ribbon_frame.runs {
             if let Some(t) = run.texture
-                && t.index() >= self.cache.textures.len()
+                && t.index() >= self.rw.cache.textures.len()
             {
                 return Err(RenderError::InvalidHandle(format!(
                     "strip texture {}",
@@ -190,7 +190,7 @@ impl Renderer {
                 })
         };
         layered.extend(layered_meshes(scene.frame.camera_layers));
-        let arrays = &self.cache.texture_arrays;
+        let arrays = &self.rw.cache.texture_arrays;
         let array_layers = |a: TextureArrayHandle| {
             scene
                 .contains_texture_array(a)
@@ -210,7 +210,7 @@ impl Renderer {
         let mut sprite_instances: Vec<sprites::SpriteInstance> = Vec::new();
         let shared = sprites::prepare(
             scene,
-            self.cache.textures.len(),
+            self.rw.cache.textures.len(),
             array_layers,
             &particle_frame.sprites,
             particle_frame.sprite_systems.len(),
@@ -219,6 +219,7 @@ impl Renderer {
         )?;
         // The main camera's sprites into the cull record (cull_record.rs).
         let mut record = self
+            .rw
             .visibility
             .records
             .as_mut()
@@ -240,7 +241,7 @@ impl Renderer {
             record.as_mut().map(|f| &mut f.record),
             &mut sprite_instances,
         )?;
-        if let Some(records) = self.visibility.records.as_mut() {
+        if let Some(records) = self.rw.visibility.records.as_mut() {
             records.frame = record;
         }
         // Each view's world sprites, 2D particles and text on its layers
@@ -307,7 +308,7 @@ impl Renderer {
         if !probe_frame.due.is_empty() {
             let unlit = sprites::prepare(
                 scene,
-                self.cache.textures.len(),
+                self.rw.cache.textures.len(),
                 array_layers,
                 &particle_frame.sprites,
                 particle_frame.sprite_systems.len(),

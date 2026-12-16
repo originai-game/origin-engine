@@ -13,7 +13,7 @@ impl Renderer {
         motion: bool,
     ) -> Result<crate::crowd::CrowdFrame, RenderError> {
         let mut frame = std::mem::take(&mut self.world.crowd_tables);
-        let cache = &self.cache;
+        let cache = &self.rw.cache;
         crate::crowd::build(
             &mut frame,
             &scene.objects.crowds,
@@ -47,7 +47,7 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(k, d)| {
-                let m = &self.cache.materials[d.material];
+                let m = &self.rw.cache.materials[d.material];
                 let c = &scene.objects.crowds[d.crowd as usize];
                 Batch {
                     mesh: d.mesh,
@@ -203,6 +203,7 @@ impl Renderer {
                 // GPU culling must take the frame too (its pyramid, its
                 // passes): checked for every instance the frame may sort.
                 let culls = self
+                    .rw
                     .visibility
                     .culling(&self.device, &self.queue, self.info.indirect_per_draw)
                     .fits(

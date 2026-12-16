@@ -73,7 +73,7 @@ impl Renderer {
                 };
                 let traced = self.graph.order().contains(&FramePass::WaterPrepass)
                     && self.graph.order().contains(&FramePass::Ssr);
-                let cache = &self.cache;
+                let cache = &self.rw.cache;
                 water.prepare(
                     &self.device,
                     &self.queue,

@@ -89,7 +89,8 @@ impl Renderer {
                         &self.sprite.white_sprite_group,
                         &gpu.effects,
                         &|m: crate::MeshHandle| {
-                            self.cache
+                            self.rw
+                                .cache
                                 .meshes
                                 .get(m.index())
                                 .filter(|g| g.full)
@@ -113,7 +114,7 @@ impl Renderer {
                 pass.set_bind_group(
                     1,
                     normal.unwrap_or_else(|| {
-                        self.cache.sprite_groups[texture.index()]
+                        self.rw.cache.sprite_groups[texture.index()]
                             .as_ref()
                             .expect("prepared")
                     }),
@@ -169,7 +170,7 @@ impl Renderer {
                     1,
                     match mesh.texture {
                         None => &self.sprite.white_sprite_group,
-                        Some(t) => self.cache.sprite_groups[t.index()]
+                        Some(t) => self.rw.cache.sprite_groups[t.index()]
                             .as_ref()
                             .expect("made before the pass"),
                     },
@@ -198,7 +199,7 @@ impl Renderer {
                     continue;
                 };
                 pass.set_pipeline(pipeline);
-                let (group, _) = self.cache.sprite_array_groups[a.index()]
+                let (group, _) = self.rw.cache.sprite_array_groups[a.index()]
                     .as_ref()
                     .expect("made before the pass");
                 pass.set_bind_group(1, group, &[]);
@@ -220,7 +221,8 @@ impl Renderer {
                     let hooks = self.sprite.sprite_hooks.as_ref();
                     let shader = scene.sprite_shader(m).map(|(s, _)| s.index());
                     let clean_edge = t.is_some_and(|t| {
-                        self.cache
+                        self.rw
+                            .cache
                             .filters
                             .get(t.index())
                             .copied()
@@ -245,7 +247,7 @@ impl Renderer {
                             1,
                             match t {
                                 None => &self.sprite.white_sprite_group,
-                                Some(t) => self.cache.sprite_groups[t.index()]
+                                Some(t) => self.rw.cache.sprite_groups[t.index()]
                                     .as_ref()
                                     .expect("made before the pass"),
                             },
@@ -270,7 +272,8 @@ impl Renderer {
                 && let Some(group) = self.normal_group(scene, t)
             {
                 let clean_edge = t.is_some_and(|t| {
-                    self.cache
+                    self.rw
+                        .cache
                         .filters
                         .get(t.index())
                         .copied()
@@ -320,13 +323,14 @@ impl Renderer {
                 RunSource::Sprite(blend, Some(t)) => (
                     false,
                     blend,
-                    self.cache
+                    self.rw
+                        .cache
                         .filters
                         .get(t.index())
                         .copied()
                         .unwrap_or_default()
                         == TextureFilter::CleanEdge,
-                    self.cache.sprite_groups[t.index()]
+                    self.rw.cache.sprite_groups[t.index()]
                         .as_ref()
                         .expect("made before the pass"),
                 ),

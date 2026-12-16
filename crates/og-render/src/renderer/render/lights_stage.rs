@@ -124,7 +124,7 @@ impl Renderer {
             );
         }
         // Cookies in their array (area.rs; fit_shadow_atlas made it).
-        let textures = &self.cache.textures;
+        let textures = &self.rw.cache.textures;
         self.shadows
             .cookies
             .prepare(&self.device, &self.queue, scene, |h| {

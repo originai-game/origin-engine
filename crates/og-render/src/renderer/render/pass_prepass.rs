@@ -59,7 +59,7 @@ impl Renderer {
         // own (as the main pass's, pass_main.rs): the record reads the
         // prepass's cost by what it draws. Subsequent serial sub-passes reopen
         // with LoadOp::Load, so attachments must be stored while serial is on.
-        let serial = super::settings::gpu_serial(self.frame_index);
+        let serial = super::settings::gpu_serial(self.temporal.frame_index);
         let stored = |name| {
             if serial
                 || scatter_batches.split_depth
@@ -159,14 +159,14 @@ impl Renderer {
         }
         let instances = match (main_list.indirect, culled_gpu) {
             (Some(_), Some(gc)) => &gc.instances,
-            _ => &self.instances.instance_buffer,
+            _ => &self.rw.instances.instance_buffer,
         };
         // Last frame's transforms laid out as `instances`: GPU culling's
         // own (its camera pass compacts them), or the CPU path's.
         let prev = match (object_motion, main_list.indirect, culled_gpu) {
             (false, ..) => instances,
             (true, Some(_), Some(gc)) => &gc.previous,
-            (true, ..) => &self.instances.prev_instance_buffer,
+            (true, ..) => &self.rw.instances.prev_instance_buffer,
         };
         // Each part plays from its render bundle while its draws repeat
         // (gpu/bundle.rs), as the main pass's do (pass_main.rs).
@@ -181,7 +181,7 @@ impl Renderer {
         );
         macro_rules! bundled {
             ($part:literal, |$d:ident| $draw:expr) => {{
-                if !self.bundles.supported() {
+                if !self.rw.bundles.supported() {
                     let $d = &mut p;
                     $d.set_bind_group(0, frame_bind_group, &[]);
                     $d.set_bind_group(2, fx_group, &[]);
@@ -189,12 +189,12 @@ impl Renderer {
                     crate::gpu::bundle::Played::Direct.count(stats);
                     out
                 } else {
-                    let (out, played) = self.bundles.play(
+                    let (out, played) = self.rw.bundles.play(
                         &self.device,
                         &mut p,
                         ($part, 0),
                         &target,
-                        self.frame_index,
+                        self.temporal.frame_index,
                         |$d| {
                             $d.set_bind_group(0, frame_bind_group, &[]);
                             $d.set_bind_group(2, fx_group, &[]);
@@ -241,10 +241,11 @@ impl Renderer {
                     if Bound::set(&mut bound.material, (usize::MAX, false, false)) {
                         p.set_bind_group(1, bt.bind_group().expect("planned scene draw"), &[]);
                     }
-                    let slab_id = self.cache.meshes[batch.mesh]
+                    let slab_id = self.rw.cache.meshes[batch.mesh]
                         .slab
                         .expect("planned scene draw");
                     let slab = self
+                        .rw
                         .cache
                         .mesh_allocator
                         .as_ref()
@@ -262,7 +263,7 @@ impl Renderer {
                     let run = Bound::scene_run(
                         ranges,
                         batches,
-                        &self.cache.meshes,
+                        &self.rw.cache.meshes,
                         at,
                         |id| gc.scene_offset(g, id),
                         false,
@@ -280,7 +281,7 @@ impl Renderer {
                     batch.dissolve,
                     batch.compact,
                     batch.array,
-                    self.cache.meshes[batch.mesh].simulated,
+                    self.rw.cache.meshes[batch.mesh].simulated,
                 );
                 if current != Some(key) {
                     let Some(pipe) = self.prepass_pipeline_of(batch, false) else {
@@ -291,16 +292,16 @@ impl Renderer {
                 }
                 submissions += 1;
                 if Bound::set(&mut bound.material, (batch.material, false, batch.array)) {
-                    let m = &self.cache.materials[batch.material];
+                    let m = &self.rw.cache.materials[batch.material];
                     p.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
                 }
-                let mesh = &self.cache.meshes[batch.mesh];
+                let mesh = &self.rw.cache.meshes[batch.mesh];
                 if Bound::set(
                     &mut bound.vertices,
                     BoundVertex::Mesh(batch.mesh, batch.compact, false),
                 ) {
                     p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
-                    if let Some(surface) = &self.cache.surfaces[batch.mesh] {
+                    if let Some(surface) = &self.rw.cache.surfaces[batch.mesh] {
                         p.set_vertex_buffer(3, surface.previous.slice(..));
                     }
                 }
@@ -325,13 +326,14 @@ impl Renderer {
         });
         part!("prepass: meshlets");
         if let Some(m) = self
+            .rw
             .visibility
             .meshlet
             .as_ref()
             .filter(|m| !m.frame.is_empty())
         {
             stats.prepass_draws += bundled!("prepass: meshlets", |p| {
-                let material = |b: &Batch| &self.cache.materials[b.material].bind_group;
+                let material = |b: &Batch| &self.rw.cache.materials[b.material].bind_group;
                 m.draw(p, batches, 0, None, self.frame_features, material)
                     + m.draw_resolve(p, batches, true, self.frame_features, material)
             });
@@ -474,9 +476,9 @@ impl Renderer {
                     side = Some(batch.faces);
                 }
                 if Bound::set(&mut bound.material, (batch.material, false, false)) {
-                    p.set_bind_group(1, &self.cache.materials[batch.material].bind_group, &[]);
+                    p.set_bind_group(1, &self.rw.cache.materials[batch.material].bind_group, &[]);
                 }
-                let mesh = &self.cache.meshes[batch.mesh];
+                let mesh = &self.rw.cache.meshes[batch.mesh];
                 if Bound::set(
                     &mut bound.vertices,
                     BoundVertex::Mesh(batch.mesh, false, false),

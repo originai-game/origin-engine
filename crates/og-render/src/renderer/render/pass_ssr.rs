@@ -44,7 +44,7 @@ impl Pass for SsrPass {
         let (taa, slot) = (r.temporal() == TemporalResolve::Taa, cx.slot);
         // The previous frame's lit image: TAA's history, or
         // without TAA the main pass's copy (`gi-write`).
-        let prev = match (&r.persistent.history, &r.persistent.gi) {
+        let prev = match (&r.temporal.persistent.history, &r.temporal.persistent.gi) {
             (Some(h), _) if taa => &h[1 - slot],
             (_, Some((_, g))) if !taa => &g[1 - slot],
             _ => &r.post.black,

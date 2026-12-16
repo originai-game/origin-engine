@@ -36,7 +36,7 @@ impl Pass for AerialPass {
         let samples = r.marking.samples(r.samples);
         r.aerial.prepare(
             &r.device,
-            &r.frame_layout,
+            &r.shared.frame_layout,
             (&r.lights.frame_buffer, &r.sky.cloud_shadow.view),
             &scene.frame.quality,
             samples,

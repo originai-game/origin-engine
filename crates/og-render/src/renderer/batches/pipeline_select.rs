@@ -51,10 +51,10 @@ impl Renderer {
                 .get(),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, true);
-                self.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx)].get()
+                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx)].get()
             }
             (false, Some(sh)) => {
-                self.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned, filter_idx)].get()
+                self.rw.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned, filter_idx)].get()
             }
             (false, None) => self.lit.pbr_pipelines[&key].get(self.frame_features),
         }
@@ -68,8 +68,9 @@ impl Renderer {
         b: &Batch,
         skinned: bool,
     ) -> Option<&wgpu::RenderPipeline> {
-        if !skinned && b.simulated && self.cache.meshes[b.mesh].simulated {
+        if !skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated {
             return self
+                .rw
                 .cache
                 .surface_prepass_pipelines
                 .get(&(b.shader, b.faces, b.array))
@@ -77,6 +78,7 @@ impl Renderer {
         }
         if let Some(sh) = b.shader {
             return self
+                .rw
                 .cache
                 .hook_prepass_pipelines
                 .get(&(sh, b.faces, skinned))
@@ -113,7 +115,7 @@ impl Renderer {
         // On the web, let the actual pass request those via Variants::get:
         // even an unused async request holds the first-frame gate open.
         let eager = !cfg!(target_arch = "wasm32")
-            || self.visibility.meshlet.is_none()
+            || self.rw.visibility.meshlet.is_none()
             || crate::deferred::waits();
         self.ensure_pipelines_now(batches, skinned, prepass, eager);
     }
@@ -124,7 +126,7 @@ impl Renderer {
     /// the frames go on, and [`Renderer::pipelines_compiling`] says when
     /// they are made, on every host.
     pub(crate) fn ensure_ahead(&mut self, ahead: &[Batch], prepass: bool) {
-        self.instances.ahead = !ahead.is_empty();
+        self.rw.instances.ahead = !ahead.is_empty();
         if !ahead.is_empty() {
             self.ensure_pipelines_now(ahead, &[], prepass, true);
         }
@@ -146,10 +148,10 @@ impl Renderer {
             .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
         let physical = self.lit.physical.iter();
-        let once = (self.cache.surface_prepass_pipelines.values())
-            .chain(self.cache.hook_pipelines.values())
-            .chain(self.cache.hook_prepass_pipelines.values())
-            .chain(self.cache.physical_hook_pipelines.values())
+        let once = (self.rw.cache.surface_prepass_pipelines.values())
+            .chain(self.rw.cache.hook_pipelines.values())
+            .chain(self.rw.cache.hook_prepass_pipelines.values())
+            .chain(self.rw.cache.physical_hook_pipelines.values())
             .chain(
                 array
                     .clone()
@@ -159,12 +161,13 @@ impl Renderer {
             .any(|p| p.asked() && p.poll().is_none());
         let shadows = (self.shadows.shadow_pipelines.values())
             .chain(self.shadows.compact_shadow_pipelines.values())
-            .chain(self.cache.hook_shadow_pipelines.values())
+            .chain(self.rw.cache.hook_shadow_pipelines.values())
             .chain(array.flat_map(|a| a.shadow.values()))
             .any(|s| s.asked() && s.poll().is_none());
         let async_paths = self.lit.bindless.as_ref().is_some_and(|b| b.compiling(f))
             || self.lights.lightmaps.compiling(f)
             || self
+                .rw
                 .visibility
                 .meshlet
                 .as_ref()
@@ -182,7 +185,7 @@ impl Renderer {
     /// spawned with a material the game loaded at start then draws its
     /// first frame without compiling.
     pub(crate) fn warm_loaded_materials(&mut self) -> bool {
-        let (read, loaded, skinned) = std::mem::take(&mut self.loaded);
+        let (read, loaded, skinned) = std::mem::take(&mut self.rw.loaded);
         let samples = self.samples;
         let oit = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
         let mode = loaded
@@ -233,7 +236,7 @@ impl Renderer {
                 }
             }
         }
-        self.loaded = (read, loaded, skinned);
+        self.rw.loaded = (read, loaded, skinned);
         made
     }
 
@@ -276,7 +279,7 @@ impl Renderer {
                         .insert(k, p);
                 }
                 Slot::HookShadow(k) => {
-                    self.cache.hook_shadow_pipelines.insert(k, p);
+                    self.rw.cache.hook_shadow_pipelines.insert(k, p);
                 }
                 Slot::CompactShadow(k) => {
                     self.shadows.compact_shadow_pipelines.insert(k, p);
@@ -285,7 +288,7 @@ impl Renderer {
                     self.shadows.shadow_pipelines.insert(k, p);
                 }
                 Slot::SurfacePrepass(k) => {
-                    self.cache.surface_prepass_pipelines.insert(k, p);
+                    self.rw.cache.surface_prepass_pipelines.insert(k, p);
                 }
                 Slot::ArrayLit(k) => {
                     self.lit
@@ -312,13 +315,13 @@ impl Renderer {
                         .insert(k, p);
                 }
                 Slot::PhysicalHook(k) => {
-                    self.cache.physical_hook_pipelines.insert(k, p);
+                    self.rw.cache.physical_hook_pipelines.insert(k, p);
                 }
                 Slot::Hook(k) => {
-                    self.cache.hook_pipelines.insert(k, p);
+                    self.rw.cache.hook_pipelines.insert(k, p);
                 }
                 Slot::HookPrepass(k) => {
-                    self.cache.hook_prepass_pipelines.insert(k, p);
+                    self.rw.cache.hook_prepass_pipelines.insert(k, p);
                 }
                 _ => unreachable!("the shadow and varying slots are matched above"),
             }

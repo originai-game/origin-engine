@@ -198,7 +198,7 @@ impl Renderer {
                 None,
             );
             if let Some(group) = &view_particle_groups[i] {
-                let groups = &self.cache.sprite_groups;
+                let groups = &self.rw.cache.sprite_groups;
                 let white = &self.sprite.white_sprite_group;
                 stats.draw_calls += self.particles.gpu.draw(
                     &mut pass,
@@ -215,7 +215,8 @@ impl Renderer {
                         Some(t) => groups[t.index()].as_ref().expect("made before the pass"),
                     },
                     |m: crate::MeshHandle| {
-                        self.cache
+                        self.rw
+                            .cache
                             .meshes
                             .get(m.index())
                             .filter(|g| g.full)
@@ -230,7 +231,7 @@ impl Renderer {
                 line_frame,
                 &view_line_groups[i],
                 p.layers,
-                &|m| &self.cache.materials[m].bind_group,
+                &|m| &self.rw.cache.materials[m].bind_group,
                 false,
             );
             if n > 0 {
@@ -285,7 +286,7 @@ impl Renderer {
         {
             let tonemap = post_fx.tonemap;
             let (device, queue) = (&self.device, &self.queue);
-            let view = &self.cache.textures[color].view;
+            let view = &self.rw.cache.textures[color].view;
             self.views.resolve(
                 device,
                 queue,
@@ -298,7 +299,7 @@ impl Renderer {
                 false,
             );
             if let Some(d) = depth {
-                let view = &self.cache.textures[d].view;
+                let view = &self.rw.cache.textures[d].view;
                 let f = wgpu::TextureFormat::Rgba16Float;
                 self.views
                     .resolve(device, queue, encoder, p, tonemap, [0.0; 4], view, f, true);
@@ -388,7 +389,7 @@ impl Pass for ViewPass {
     ) -> ViewFrame {
         let r = &*r;
         let batches = seen.batches;
-        let meshlet_gpu = r.visibility.meshlet.as_ref();
+        let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
         // Each view's transparent meshes on its layers, back to front from
         // its eye.
         let blended: Vec<DrawList> = view_plans
@@ -526,7 +527,10 @@ impl Pass for ViewPass {
             .iter()
             .map(|p| {
                 let slot = r.views.slots[p.index].as_ref().expect("written");
-                let light_map = slot.light_map.as_ref().map_or(&r.default_white, |(_, v)| v);
+                let light_map = slot
+                    .light_map
+                    .as_ref()
+                    .map_or(&r.shared.default_white, |(_, v)| v);
                 let light_dir = slot.light_dir.as_ref().unwrap_or(&r.post.black);
                 let key = (
                     light_map.clone(),

@@ -6,18 +6,18 @@ impl Renderer {
     /// Whether this scene texture's current revision reached the GPU,
     /// rather than its upload being deferred behind the frame budget.
     pub fn texture_uploaded(&self, scene: &RenderScene, texture: TextureHandle) -> bool {
-        self.cache.scene_id == scene.id()
+        self.rw.cache.scene_id == scene.id()
             && scene.contains_texture(texture)
-            && self.cache.texture_revisions.get(texture.index())
+            && self.rw.cache.texture_revisions.get(texture.index())
                 == Some(&scene.texture_revision(texture.index()))
     }
 
     /// Whether this scene mesh's current revision reached the GPU,
     /// rather than its upload being deferred behind the frame budget.
     pub fn mesh_uploaded(&self, scene: &RenderScene, mesh: MeshHandle) -> bool {
-        self.cache.scene_id == scene.id()
+        self.rw.cache.scene_id == scene.id()
             && scene.contains_mesh(mesh)
-            && self.cache.meshes.get(mesh.index()).map(|m| m.revision)
+            && self.rw.cache.meshes.get(mesh.index()).map(|m| m.revision)
                 == Some(scene.mesh_revisions()[mesh.index()])
     }
 
@@ -29,8 +29,8 @@ impl Renderer {
         let mut uploaded = 0u64;
         let revisions = scene.environment_map_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
-            let fresh = i >= self.cache.environment_maps.len();
-            if !fresh && self.cache.environment_map_revisions[i] == revision {
+            let fresh = i >= self.rw.cache.environment_maps.len();
+            if !fresh && self.rw.cache.environment_map_revisions[i] == revision {
                 continue;
             }
             let gpu = if let Some(image) = scene
@@ -69,17 +69,17 @@ impl Renderer {
             };
             uploaded += gpu.as_ref().map_or(0, |m| m.bytes);
             if fresh {
-                self.cache.environment_maps.push(gpu);
-                self.cache.environment_map_revisions.push(revision);
+                self.rw.cache.environment_maps.push(gpu);
+                self.rw.cache.environment_map_revisions.push(revision);
             } else {
-                self.cache.environment_maps[i] = gpu;
-                self.cache.environment_map_revisions[i] = revision;
+                self.rw.cache.environment_maps[i] = gpu;
+                self.rw.cache.environment_map_revisions[i] = revision;
             }
         }
         let revisions = scene.texture_array_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
-            let fresh = i >= self.cache.texture_arrays.len();
-            if !fresh && self.cache.texture_array_revisions[i] == revision {
+            let fresh = i >= self.rw.cache.texture_arrays.len();
+            if !fresh && self.rw.cache.texture_array_revisions[i] == revision {
                 continue;
             }
             let (live, generation) = scene.texture_array_slot(i);
@@ -101,19 +101,19 @@ impl Renderer {
                 None
             };
             if fresh {
-                self.cache.texture_arrays.push(gpu);
-                self.cache.texture_array_revisions.push(revision);
-                self.cache.sprite_array_groups.push(None);
+                self.rw.cache.texture_arrays.push(gpu);
+                self.rw.cache.texture_array_revisions.push(revision);
+                self.rw.cache.sprite_array_groups.push(None);
             } else {
-                self.cache.texture_arrays[i] = gpu;
-                self.cache.texture_array_revisions[i] = revision;
-                self.cache.sprite_array_groups[i] = None;
+                self.rw.cache.texture_arrays[i] = gpu;
+                self.rw.cache.texture_array_revisions[i] = revision;
+                self.rw.cache.sprite_array_groups[i] = None;
             }
         }
         let revisions = scene.palette_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
-            let fresh = i >= self.cache.palettes.len();
-            if !fresh && self.cache.palette_revisions[i] == revision {
+            let fresh = i >= self.rw.cache.palettes.len();
+            if !fresh && self.rw.cache.palette_revisions[i] == revision {
                 continue;
             }
             let view = scene.palette_live(i).then(|| {
@@ -133,11 +133,11 @@ impl Renderer {
                 uploaded += PALETTE_BYTES;
             }
             if fresh {
-                self.cache.palettes.push(view);
-                self.cache.palette_revisions.push(revision);
+                self.rw.cache.palettes.push(view);
+                self.rw.cache.palette_revisions.push(revision);
             } else {
-                self.cache.palettes[i] = view;
-                self.cache.palette_revisions[i] = revision;
+                self.rw.cache.palettes[i] = view;
+                self.rw.cache.palette_revisions[i] = revision;
             }
         }
         Ok(uploaded)
@@ -147,6 +147,7 @@ impl Renderer {
     /// and colour LUTs (removed ones are freed and count nothing).
     pub(crate) fn asset_bytes(&self) -> u64 {
         let maps: u64 = self
+            .rw
             .cache
             .environment_maps
             .iter()
@@ -154,14 +155,15 @@ impl Renderer {
             .map(|m| m.bytes)
             .sum();
         let arrays: u64 = self
+            .rw
             .cache
             .texture_arrays
             .iter()
             .flatten()
             .map(|a| a.info.bytes)
             .sum();
-        let palettes = self.cache.palettes.iter().flatten().count() as u64 * PALETTE_BYTES;
-        let luts: u64 = self.cache.luts.iter().flatten().map(|l| l.1).sum();
+        let palettes = self.rw.cache.palettes.iter().flatten().count() as u64 * PALETTE_BYTES;
+        let luts: u64 = self.rw.cache.luts.iter().flatten().map(|l| l.1).sum();
         maps + arrays + palettes + luts
     }
 
@@ -171,7 +173,7 @@ impl Renderer {
         if self.sprite.sprite_arrays.is_none() {
             self.sprite.sprite_arrays = Some(sprite_array::SpriteArrayPipelines::new(
                 &self.device,
-                &self.frame_layout,
+                &self.shared.frame_layout,
                 &self.sprite.sprite_fx_layout,
                 self.samples,
                 self.info.without.features(),
@@ -184,13 +186,13 @@ impl Renderer {
             .set_filter(self.frame_features.filter_index());
         let i = array.index();
         let filter = scene.texture_array_filter(array);
-        if self.cache.sprite_array_groups[i]
+        if self.rw.cache.sprite_array_groups[i]
             .as_ref()
             .is_some_and(|(_, f)| *f == filter)
         {
             return;
         }
-        let Some(gpu) = self.cache.texture_arrays[i].as_ref() else {
+        let Some(gpu) = self.rw.cache.texture_arrays[i].as_ref() else {
             return;
         };
         let sampler = if filter.is_nearest() {
@@ -204,31 +206,18 @@ impl Renderer {
             .as_ref()
             .expect("made above")
             .bind_group(&self.device, &gpu.texture, sampler);
-        self.cache.sprite_array_groups[i] = Some((group, filter));
+        self.rw.cache.sprite_array_groups[i] = Some((group, filter));
     }
 
     /// Uploads whatever the scene added (or changed) since the last frame.
     pub(crate) fn sync(&mut self, scene: &RenderScene) -> Result<(), RenderError> {
-        if self.cache.scene_id != scene.id() {
-            self.cache = SceneCache {
-                scene_id: scene.id(),
-                ..Default::default()
-            };
-            self.history.taa_history = None;
-            self.gi_history = None;
+        if self.rw.cache.scene_id != scene.id() {
+            self.rw.reset_scene(scene.id());
+            self.temporal.history.taa_history = None;
+            self.temporal.gi_history = None;
             self.ssr.reset();
-            self.history.previous_time = None;
-            self.history.previous_wind = None;
-            self.instances.previous_sway.clear();
-            self.instances.sway_serial = None;
-            self.instances.sway_rev = None;
-            self.instances.sway_structure_rev = None;
-            self.instances.prev_dirty_slots.clear();
-            self.instances.prev_synced_key = None;
-            self.instances.prev_synced_serial = None;
-            self.instances.meshlet_levels_key = None;
-            self.instances.last_changed_valid = false;
-            self.phases = Default::default();
+            self.temporal.history.previous_time = None;
+            self.temporal.history.previous_wind = None;
             self.shadows.shadow_cache = Default::default();
             self.shadows.shadow_hashes = Default::default();
             self.probes.forget_layers();
@@ -241,20 +230,13 @@ impl Renderer {
             if let Some(s) = self.world.scatter.get_mut() {
                 s.clear_hooked();
             }
-            self.bundles.clear();
             if let Some(bt) = &mut self.lit.bindless {
                 bt.reset_scene();
-            }
-            if let Some(m) = &mut self.visibility.meshlet {
-                m.reset_scene();
-            }
-            if let Some(gc) = &mut self.visibility.gpu_cull {
-                gc.reset_scene();
             }
             MESHES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
             TEXTURES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
         }
-        for index in self.cache.shaders.len()..scene.shaders().len() {
+        for index in self.rw.cache.shaders.len()..scene.shaders().len() {
             let (lit, shadow) = custom::module_sources(&scene.shaders()[index], self.planar_slot());
             // Without the features the renderer is made without
             // (pipeline_features.rs), in every pipeline made from it.
@@ -264,9 +246,9 @@ impl Renderer {
                 .features()
                 .compose_lit(lit, self.info.tier == Tier::Full);
             let module = shader(&self.device, "pbr (material shader)", lit);
-            self.cache.shaders.push(module);
+            self.rw.cache.shaders.push(module);
             let module = shader(&self.device, "shadow (material shader)", shadow);
-            self.cache.shadow_shaders.push(module);
+            self.rw.cache.shadow_shaders.push(module);
         }
         // Only a display frame defers: a capture, a scripted or recorded
         // frame (`SceneFrame::display` false) uploads every mesh and texture it
@@ -281,34 +263,38 @@ impl Renderer {
         // Validate skins and blendshapes before mutating the cache: a bad mesh
         // or skin fails again next frame without shifting its neighbours' slots.
         let mesh_count = scene.meshes().len();
-        let old_len = self.cache.meshes.len();
+        let old_len = self.rw.cache.meshes.len();
         let revisions = scene.mesh_revisions();
         for i in 0..mesh_count {
-            if i >= old_len || self.cache.meshes[i].revision != revisions[i] {
+            if i >= old_len || self.rw.cache.meshes[i].revision != revisions[i] {
                 let _ = skin_source(scene, i)?;
             }
         }
         if old_len < mesh_count {
             let device = &self.device;
             let alloc = self
+                .rw
                 .cache
                 .mesh_allocator
                 .get_or_insert_with(|| crate::MeshAllocator::new(device));
             for _ in old_len..mesh_count {
-                self.cache.meshes.push(alloc.empty_mesh(DEFERRED_REVISION));
-                self.cache.surfaces.push(None);
-                self.cache.skins.push(None);
-                self.cache.joint_boxes.push(Vec::new());
+                self.rw
+                    .cache
+                    .meshes
+                    .push(alloc.empty_mesh(DEFERRED_REVISION));
+                self.rw.cache.surfaces.push(None);
+                self.rw.cache.skins.push(None);
+                self.rw.cache.joint_boxes.push(Vec::new());
             }
         }
 
         let level = surface::subdivisions(scene.objects.cloth_subdivisions);
         let mut pending_meshes = Vec::new();
         for (i, &rev) in revisions.iter().enumerate() {
-            let gpu = &self.cache.meshes[i];
+            let gpu = &self.rw.cache.meshes[i];
             let rev_changed = gpu.revision != rev;
             let surface_changed = match scene.mesh_surfaces[i] {
-                Some(_) => !self.cache.surfaces[i]
+                Some(_) => !self.rw.cache.surfaces[i]
                     .as_ref()
                     .is_some_and(|s| s.matches(&scene.meshes()[i], level)),
                 None => gpu.simulated,
@@ -329,7 +315,7 @@ impl Renderer {
                     && mesh.indices.is_empty()
                     && scene.mesh_surfaces[i].is_none()
                 {
-                    let prev_rev = self.cache.meshes[i].revision;
+                    let prev_rev = self.rw.cache.meshes[i].revision;
                     let rev = revisions[i];
                     any_freed |= self.upload_mesh_slot(scene, i, rev);
                     if prev_rev != rev {
@@ -337,7 +323,7 @@ impl Renderer {
                         morphs_moved |= self.set_skin(scene, i, source.as_deref());
                     }
                     if prev_rev == DEFERRED_REVISION {
-                        self.cache.meshes_ready = self.cache.meshes_ready.wrapping_add(1);
+                        self.rw.cache.meshes_ready = self.rw.cache.meshes_ready.wrapping_add(1);
                     }
                 } else {
                     remaining.push(i);
@@ -348,7 +334,7 @@ impl Renderer {
                     remaining.sort_by_key(|&i| {
                         (
                             i >= self.restoring_mesh_slots,
-                            self.cache.meshes[i].revision != DEFERRED_REVISION,
+                            self.rw.cache.meshes[i].revision != DEFERRED_REVISION,
                             i,
                         )
                     });
@@ -368,7 +354,7 @@ impl Renderer {
                     scene,
                     i,
                     pooled,
-                    self.cache.surfaces[i].as_ref(),
+                    self.rw.cache.surfaces[i].as_ref(),
                     level,
                 );
                 if self.restoring_mesh_slots != 0
@@ -390,7 +376,7 @@ impl Renderer {
                 }
             }
             if reserve_verts > 0 || reserve_indices > 0 {
-                let cache = &mut self.cache;
+                let cache = &mut self.rw.cache;
                 let alloc = cache
                     .mesh_allocator
                     .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
@@ -404,7 +390,7 @@ impl Renderer {
             }
             let mut any_mesh_written = any_freed || !to_upload.is_empty();
             for &i in &to_upload {
-                let prev_rev = self.cache.meshes[i].revision;
+                let prev_rev = self.rw.cache.meshes[i].revision;
                 let rev = revisions[i];
                 any_freed |= self.upload_mesh_slot(scene, i, rev);
                 if prev_rev != rev {
@@ -412,20 +398,20 @@ impl Renderer {
                     morphs_moved |= self.set_skin(scene, i, source.as_deref());
                 }
                 if prev_rev == DEFERRED_REVISION {
-                    self.cache.meshes_ready = self.cache.meshes_ready.wrapping_add(1);
+                    self.rw.cache.meshes_ready = self.rw.cache.meshes_ready.wrapping_add(1);
                 }
             }
             if any_freed {
                 any_mesh_written = true;
-                let cache = &mut self.cache;
+                let cache = &mut self.rw.cache;
                 if let Some(alloc) = cache.mesh_allocator.as_mut() {
                     let _ =
                         alloc.compact_if_fragmented(&self.device, &self.queue, &mut cache.meshes);
                 }
             }
             if any_mesh_written {
-                self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
-                self.cache.mesh_bounds_rev = self.cache.mesh_bounds_rev.wrapping_add(1);
+                self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
+                self.rw.cache.mesh_bounds_rev = self.rw.cache.mesh_bounds_rev.wrapping_add(1);
             }
             MESHES_DEFERRED.store(
                 remaining_len.saturating_sub(to_upload.len()) as u32,
@@ -436,11 +422,11 @@ impl Renderer {
         // change to one moves those after it.
         if morphs_moved {
             let (ranges, len) = morph_layout(scene);
-            self.cache.morph_ranges = ranges;
-            self.cache.morph_data_len = len;
-            self.cache.morphs_dirty = true;
+            self.rw.cache.morph_ranges = ranges;
+            self.rw.cache.morph_data_len = len;
+            self.rw.cache.morphs_dirty = true;
         } else {
-            self.cache.morph_ranges.resize(mesh_count, (0, 0));
+            self.rw.cache.morph_ranges.resize(mesh_count, (0, 0));
         }
         let synced_meshlet = self.sync_meshlet_pool(scene);
         budget.record(synced_meshlet.saturating_sub(estimated_meshlet_bytes));
@@ -449,8 +435,8 @@ impl Renderer {
         budget.record(self.sync_assets(scene)?);
         let revisions = scene.lut_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
-            let fresh = i >= self.cache.luts.len();
-            if !fresh && self.cache.lut_revisions[i] == revision {
+            let fresh = i >= self.rw.cache.luts.len();
+            if !fresh && self.rw.cache.lut_revisions[i] == revision {
                 continue;
             }
             let gpu = if scene.lut_live(i) {
@@ -464,14 +450,14 @@ impl Renderer {
                 None
             };
             if fresh {
-                self.cache.luts.push(gpu);
-                self.cache.lut_revisions.push(revision);
+                self.rw.cache.luts.push(gpu);
+                self.rw.cache.lut_revisions.push(revision);
             } else {
-                self.cache.luts[i] = gpu;
-                self.cache.lut_revisions[i] = revision;
+                self.rw.cache.luts[i] = gpu;
+                self.rw.cache.lut_revisions[i] = revision;
             }
         }
-        let start = self.cache.textures.len();
+        let start = self.rw.cache.textures.len();
         if start < scene.texture_count() {
             // Every texture is checked before any is recorded: an error
             // never drops an encoder holding earlier textures' mip passes.
@@ -513,13 +499,13 @@ impl Renderer {
                         scene.texture_revisions()[index],
                     )
                 };
-                self.cache.textures.push(gpu);
-                self.cache.texture_revisions.push(revision);
-                self.cache.sprite_groups.push(None);
-                self.cache.ribbon_groups.push(None);
+                self.rw.cache.textures.push(gpu);
+                self.rw.cache.texture_revisions.push(revision);
+                self.rw.cache.sprite_groups.push(None);
+                self.rw.cache.ribbon_groups.push(None);
             }
             batch.flush(&self.queue);
-            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
+            self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
             }
@@ -528,15 +514,15 @@ impl Renderer {
         // view (materials, sprite and trail groups, fonts, the effect
         // groups' decal atlas) made again; a terrain packs its layers again by
         // their revisions.
-        let mut replaced: Vec<usize> = (0..self.cache.textures.len())
-            .filter(|&i| self.cache.texture_revisions[i] != scene.texture_revisions()[i])
+        let mut replaced: Vec<usize> = (0..self.rw.cache.textures.len())
+            .filter(|&i| self.rw.cache.texture_revisions[i] != scene.texture_revisions()[i])
             .collect();
         if budget.is_limited() && replaced.len() > 1 {
             if self.restoring_slots != 0 {
                 replaced.sort_by_key(|&i| {
                     (
                         i >= self.restoring_slots,
-                        self.cache.texture_revisions[i] != DEFERRED_REVISION,
+                        self.rw.cache.texture_revisions[i] != DEFERRED_REVISION,
                         i,
                     )
                 });
@@ -550,7 +536,7 @@ impl Renderer {
                 return true;
             }
             let Some([x, y, w, h]) =
-                scene.texture_updated_region(i, self.cache.texture_revisions[i])
+                scene.texture_updated_region(i, self.rw.cache.texture_revisions[i])
             else {
                 return true;
             };
@@ -561,7 +547,7 @@ impl Renderer {
             if !budget.allow_texture(bytes) {
                 return false;
             }
-            let gpu = &mut self.cache.textures[i];
+            let gpu = &mut self.rw.cache.textures[i];
             crate::traffic::write_texture(
                 &self.queue,
                 wgpu::TexelCopyTextureInfo {
@@ -586,7 +572,7 @@ impl Renderer {
             // Conservative bounds remain correct after either clearing or
             // filling texels, without a full-image CPU alpha scan.
             gpu.alpha_bounds = [0.0, 0.0, 1.0, 1.0];
-            self.cache.texture_revisions[i] = scene.texture_revisions()[i];
+            self.rw.cache.texture_revisions[i] = scene.texture_revisions()[i];
             false
         });
         // the deferred textures (and replaced ones) within what is
@@ -608,7 +594,8 @@ impl Renderer {
         }
         let replaced_set: std::collections::HashSet<usize> = replaced.iter().copied().collect();
         TEXTURES_DEFERRED.store(
-            self.cache
+            self.rw
+                .cache
                 .texture_revisions
                 .iter()
                 .enumerate()
@@ -625,13 +612,13 @@ impl Renderer {
             let mut batch = crate::gpu::upload_budget::UploadBatch::new("texture replace", 32);
             for &index in &replaced {
                 let gpu = self.texture_for(scene, index, &mut batch)?;
-                self.cache.textures[index] = gpu;
-                self.cache.texture_revisions[index] = scene.texture_revisions()[index];
-                self.cache.sprite_groups[index] = None;
-                self.cache.ribbon_groups[index] = None;
+                self.rw.cache.textures[index] = gpu;
+                self.rw.cache.texture_revisions[index] = scene.texture_revisions()[index];
+                self.rw.cache.sprite_groups[index] = None;
+                self.rw.cache.ribbon_groups[index] = None;
             }
             batch.flush(&self.queue);
-            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
+            self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
             self.lights.fx_groups = None;
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
@@ -641,10 +628,10 @@ impl Renderer {
         // A texture uploaded again (its slot replaced) takes its picture
         // again.
         for &index in &replaced {
-            self.cache.stream_serials.remove(&index);
-            self.cache.stream_planes.remove(&index);
+            self.rw.cache.stream_serials.remove(&index);
+            self.rw.cache.stream_planes.remove(&index);
             #[cfg(target_arch = "wasm32")]
-            self.cache.stream_staging.remove(&index);
+            self.rw.cache.stream_staging.remove(&index);
         }
         self.convert_stream_planes(scene);
         #[cfg(target_arch = "wasm32")]
@@ -654,7 +641,8 @@ impl Renderer {
             let replaced_slot = |slot: &u32| {
                 TextureHandle::from_slot(*slot).is_some_and(|h| replaced_set.contains(&h.index()))
             };
-            self.cache
+            self.rw
+                .cache
                 .packs
                 .retain(|key, _| !key.iter().any(replaced_slot));
         }
@@ -668,14 +656,14 @@ impl Renderer {
         };
         // The scene's material style: every lit material takes it where it
         // leaves a field at its default, so a change restyles them all.
-        let mut restyle = self.cache.material_style != scene.look.stylise.material;
-        self.cache.material_style = scene.look.stylise.material;
+        let mut restyle = self.rw.cache.material_style != scene.look.stylise.material;
+        self.rw.cache.material_style = scene.look.stylise.material;
         // The quality's anisotropy: a new materials' sampler, which every
         // material's group (and the bindless one) binds.
         let anisotropy = scene.frame.quality.anisotropy(self.info.sprite_anisotropy);
-        if anisotropy != self.material_anisotropy {
-            self.material_anisotropy = anisotropy;
-            self.material_sampler =
+        if anisotropy != self.shared.material_anisotropy {
+            self.shared.material_anisotropy = anisotropy;
+            self.shared.material_sampler =
                 crate::renderer::init::material_sampler(&self.device, anisotropy);
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
@@ -687,7 +675,7 @@ impl Renderer {
         // on the web, engine s96).
         let serial = scene.material_serial();
         let unchanged =
-            self.cache.material_serial == Some(serial) && !restyle && replaced.is_empty();
+            self.rw.cache.material_serial == Some(serial) && !restyle && replaced.is_empty();
         // The materials whose parameters this frame stamps (their motion
         // this frame): the frame draws each with its own uniform, apart from
         // its aliases (SortedInstances::set_params_moved).
@@ -698,7 +686,7 @@ impl Renderer {
             if unchanged {
                 break;
             }
-            if let Some(m) = self.cache.materials.get_mut(i)
+            if let Some(m) = self.rw.cache.materials.get_mut(i)
                 && m.revision == revision
                 && !samples_replaced(material)
                 && !restyle
@@ -721,7 +709,7 @@ impl Renderer {
                     let change = material::ParamsChange {
                         custom: p,
                         previous_custom: m.params.unwrap_or(p),
-                        stamp: [self.frame_index as u32, 0, 0, 0],
+                        stamp: [self.temporal.frame_index as u32, 0, 0, 0],
                     };
                     crate::traffic::write_buffer(
                         &self.queue,
@@ -742,10 +730,10 @@ impl Renderer {
                     &self.device,
                     &self.queue,
                     [
-                        &self.frame_layout,
-                        &self.fx_layout,
-                        &self.palette_layout,
-                        &self.shadow_bind_layout,
+                        &self.shared.frame_layout,
+                        &self.shared.fx_layout,
+                        &self.shared.palette_layout,
+                        &self.shared.shadow_bind_layout,
                     ],
                     self.info
                         .without
@@ -762,6 +750,7 @@ impl Renderer {
             // uniform with this frame's number (engine s100). A different
             // shader has no comparable previous state.
             let previous_params = self
+                .rw
                 .cache
                 .materials
                 .get(i)
@@ -785,7 +774,7 @@ impl Renderer {
             });
             let physical = if material.is_physical() && !full {
                 if let Some((sh, _)) = hooked
-                    && !self.cache.physical_shaders.contains_key(&sh.index())
+                    && !self.rw.cache.physical_shaders.contains_key(&sh.index())
                 {
                     let hooks = scene.shaders()[sh.index()].hooks_wgsl();
                     let module = shader(
@@ -796,7 +785,7 @@ impl Renderer {
                             .features()
                             .compose_lit(physical_source(&hooks), self.info.tier == Tier::Full),
                     );
-                    self.cache.physical_shaders.insert(sh.index(), module);
+                    self.rw.cache.physical_shaders.insert(sh.index(), module);
                 }
                 Some(self.physical_bind_group(
                     i,
@@ -875,46 +864,46 @@ impl Renderer {
                     && material.textures().iter().all(Option::is_none),
                 ..gpu
             };
-            if i < self.cache.materials.len() {
-                if bytemuck::bytes_of(&self.cache.materials[i].bindless_record)
+            if i < self.rw.cache.materials.len() {
+                if bytemuck::bytes_of(&self.rw.cache.materials[i].bindless_record)
                     != bytemuck::bytes_of(&gpu.bindless_record)
                 {
                     bindless_dirty = true;
                 }
-                self.cache.materials[i] = gpu;
+                self.rw.cache.materials[i] = gpu;
             } else {
                 bindless_dirty = true;
-                self.cache.materials.push(gpu);
+                self.rw.cache.materials.push(gpu);
             }
         }
         pack_batch.flush(&self.queue);
         if !unchanged {
-            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
-            self.cache.material_serial = Some(serial);
+            self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
+            self.rw.cache.material_serial = Some(serial);
             let mut features = crate::pipeline_features::Features::NONE;
             let mut any_effects = false;
             let mut any_wire = false;
-            for m in &self.cache.materials {
+            for m in &self.rw.cache.materials {
                 features = features | m.features;
                 any_effects |= m.effects;
                 any_wire |= m.wireframe.is_some();
             }
-            self.cache.material_features = features;
-            self.cache.any_effects = any_effects;
-            self.cache.any_wire = any_wire;
+            self.rw.cache.material_features = features;
+            self.rw.cache.any_effects = any_effects;
+            self.rw.cache.any_wire = any_wire;
             if self
                 .info
                 .caps
                 .contains(Caps::BINDLESS_TEXTURES | Caps::VERTEX_STORAGE)
-                && !self.cache.materials.is_empty()
+                && !self.rw.cache.materials.is_empty()
             {
                 let created = self.lit.bindless.is_none();
                 let planar = self.planar_slot();
                 let bt = self.lit.bindless.get_or_insert_with(|| {
                     crate::bindless::BindlessTable::new(
                         &self.device,
-                        &self.frame_layout,
-                        &self.fx_layout,
+                        &self.shared.frame_layout,
+                        &self.shared.fx_layout,
                         self.info.without.features().leave_out(
                             crate::bindless::bindless_lit_source(
                                 &lit_source_with(&hooks::default_hooks(), planar),
@@ -924,12 +913,12 @@ impl Renderer {
                     )
                 });
                 if created || bindless_dirty {
-                    bt.sync_materials_from(&self.device, &self.queue, &self.cache.materials);
+                    bt.sync_materials_from(&self.device, &self.queue, &self.rw.cache.materials);
                 }
             }
         }
         // Also when the pass was skipped: nothing is stamped in that frame.
-        self.instances.sorted.set_params_moved(params_moved);
+        self.rw.instances.sorted.set_params_moved(params_moved);
         Ok(())
     }
 }
@@ -946,7 +935,7 @@ impl Renderer {
                 frame.close();
                 continue;
             };
-            let Some(gpu) = self.cache.textures.get(index) else {
+            let Some(gpu) = self.rw.cache.textures.get(index) else {
                 frame.close();
                 continue;
             };
@@ -1001,7 +990,7 @@ impl Renderer {
         width: u32,
         tall: u32,
     ) -> &(wgpu::Texture, wgpu::BindGroup) {
-        if self.cache.stream_fold.is_none() {
+        if self.rw.cache.stream_fold.is_none() {
             let module = crate::gpu::shader_module(
                 &self.device,
                 wgpu::ShaderModuleDescriptor {
@@ -1059,48 +1048,52 @@ impl Renderer {
                     cache: crate::pipeline_cache::of(&self.device).as_ref(),
                 },
             );
-            self.cache.stream_fold = Some((pipeline, layout));
+            self.rw.cache.stream_fold = Some((pipeline, layout));
         }
-        let (_, layout) = self.cache.stream_fold.as_ref().expect("made above");
+        let (_, layout) = self.rw.cache.stream_fold.as_ref().expect("made above");
         let device = &self.device;
-        self.cache.stream_staging.entry(index).or_insert_with(|| {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("video fold staging"),
-                size: wgpu::Extent3d {
-                    width,
-                    height: tall,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                // copyExternalImageToTexture needs the attachment usage.
-                usage: wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-            let view = texture.create_view(&Default::default());
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("video fold"),
-                layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                }],
-            });
-            (texture, group)
-        })
+        self.rw
+            .cache
+            .stream_staging
+            .entry(index)
+            .or_insert_with(|| {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("video fold staging"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height: tall,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    // copyExternalImageToTexture needs the attachment usage.
+                    usage: wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let view = texture.create_view(&Default::default());
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("video fold"),
+                    layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    }],
+                });
+                (texture, group)
+            })
     }
 
     /// Draws stream texture `index`'s staging copy, folded (colour above,
     /// matte below as alpha), into the stream texture `target`.
     fn fold_stream(&mut self, index: usize, target: &wgpu::TextureView) {
         let (Some((pipeline, _)), Some((_, group))) = (
-            self.cache.stream_fold.as_ref(),
-            self.cache.stream_staging.get(&index),
+            self.rw.cache.stream_fold.as_ref(),
+            self.rw.cache.stream_staging.get(&index),
         ) else {
             return;
         };
@@ -1152,10 +1145,10 @@ impl Renderer {
     fn convert_stream_planes(&mut self, scene: &RenderScene) {
         let mut encoder: Option<wgpu::CommandEncoder> = None;
         for (&index, (serial, picture)) in scene.stream_frames() {
-            if self.cache.stream_serials.get(&index) == Some(serial) {
+            if self.rw.cache.stream_serials.get(&index) == Some(serial) {
                 continue;
             }
-            let (Some(planes), Some(gpu)) = (picture.planes(), self.cache.textures.get(index))
+            let (Some(planes), Some(gpu)) = (picture.planes(), self.rw.cache.textures.get(index))
             else {
                 continue;
             };
@@ -1168,8 +1161,8 @@ impl Renderer {
             ];
             self.yuv_planes(index, (w, h));
             let (Some((pipeline, _)), Some(staged)) = (
-                self.cache.stream_yuv.as_ref(),
-                self.cache.stream_planes.get(&index),
+                self.rw.cache.stream_yuv.as_ref(),
+                self.rw.cache.stream_planes.get(&index),
             ) else {
                 continue;
             };
@@ -1233,7 +1226,7 @@ impl Renderer {
             pass.set_bind_group(0, &staged.group, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
-            self.cache.stream_serials.insert(index, *serial);
+            self.rw.cache.stream_serials.insert(index, *serial);
         }
         if let Some(encoder) = encoder {
             self.queue.submit(Some(encoder.finish()));
@@ -1244,7 +1237,7 @@ impl Renderer {
     /// the conversion's pipeline, on the first) or made again for a new
     /// size.
     fn yuv_planes(&mut self, index: usize, size: (u32, u32)) {
-        if self.cache.stream_yuv.is_none() {
+        if self.rw.cache.stream_yuv.is_none() {
             let module = crate::gpu::shader_module(
                 &self.device,
                 wgpu::ShaderModuleDescriptor {
@@ -1317,19 +1310,20 @@ impl Renderer {
                     cache: crate::pipeline_cache::of(&self.device).as_ref(),
                 },
             );
-            self.cache.stream_yuv = Some((pipeline, layout));
+            self.rw.cache.stream_yuv = Some((pipeline, layout));
         }
         if self
+            .rw
             .cache
             .stream_planes
             .get(&index)
             .is_some_and(|p| p.size != size)
         {
-            self.cache.stream_planes.remove(&index);
+            self.rw.cache.stream_planes.remove(&index);
         }
-        let (_, layout) = self.cache.stream_yuv.as_ref().expect("made above");
+        let (_, layout) = self.rw.cache.stream_yuv.as_ref().expect("made above");
         let device = &self.device;
-        self.cache.stream_planes.entry(index).or_insert_with(|| {
+        self.rw.cache.stream_planes.entry(index).or_insert_with(|| {
             let (w, h) = size;
             let plane = |width: u32, height: u32| {
                 device.create_texture(&wgpu::TextureDescriptor {
@@ -1648,7 +1642,7 @@ impl Renderer {
     /// buffer is dropped) and its joint boxes. Whether the morph storage's
     /// layout moved: the mesh has blendshape targets, or had some.
     fn set_skin(&mut self, scene: &RenderScene, index: usize, source: Option<&SkinData>) -> bool {
-        self.cache.skins[index] = source.map(|skin| {
+        self.rw.cache.skins[index] = source.map(|skin| {
             let data: Vec<skin::SkinVertex> = skin
                 .joints
                 .iter()
@@ -1669,7 +1663,7 @@ impl Renderer {
                 },
             )
         });
-        self.cache.joint_boxes[index] = scene.skins()[index]
+        self.rw.cache.joint_boxes[index] = scene.skins()[index]
             .as_ref()
             .map(|k| {
                 let positions: Vec<[f32; 3]> = scene.meshes()[index]
@@ -1682,6 +1676,7 @@ impl Renderer {
             .unwrap_or_default();
         scene.morphs()[index].is_some()
             || self
+                .rw
                 .cache
                 .morph_ranges
                 .get(index)

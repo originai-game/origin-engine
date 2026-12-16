@@ -42,11 +42,11 @@ impl Renderer {
                 on_array = Some(array);
             }
             let group = match source {
-                RunSource::Sprite(_, Some(t)) => self.cache.sprite_groups[t.index()]
+                RunSource::Sprite(_, Some(t)) => self.rw.cache.sprite_groups[t.index()]
                     .as_ref()
                     .expect("made before the pass"),
                 RunSource::Array(_, a) => {
-                    &self.cache.sprite_array_groups[a.index()]
+                    &self.rw.cache.sprite_array_groups[a.index()]
                         .as_ref()
                         .expect("made before the pass")
                         .0

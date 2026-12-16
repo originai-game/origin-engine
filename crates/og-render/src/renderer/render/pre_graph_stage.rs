@@ -35,7 +35,7 @@ impl Renderer {
     /// write their timestamps into (`timing.rs`): the encoder puts a pair
     /// around every pass.
     pub(super) fn open_frame_encoder(&mut self) -> Encoder {
-        let gpu_set = match (&mut self.gpu_timer, self.clock) {
+        let gpu_set = match (&mut self.timing.gpu_timer, self.timing.clock) {
             (Some(t), Some(_)) => t.begin(&self.device),
             _ => None,
         };
@@ -83,7 +83,7 @@ impl Renderer {
             FramePass::CrowdCull => pre_graph::encode_crowd_cull(
                 encoder,
                 (&self.device, &self.queue, (self.width, self.height)),
-                self.visibility.gpu_cull.as_ref().expect("made above"),
+                self.rw.visibility.gpu_cull.as_ref().expect("made above"),
                 self.world
                     .crowd_gpu
                     .as_mut()
@@ -93,14 +93,14 @@ impl Renderer {
                 &vis.cull_passes,
                 (camera, cam),
                 crowd_previous,
-                self.instances.palette.view(),
+                self.rw.instances.palette.view(),
             )
             .map(|q| ("cull: crowds".to_string(), q))
             .into_iter()
             .collect(),
             // GPU culling's counts' readback, after every cull that writes them.
             FramePass::CullCounts => {
-                if gpu_cull && let Some(gc) = self.visibility.gpu_cull.as_mut() {
+                if gpu_cull && let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                     gc.copy_counts(encoder);
                 }
                 Vec::new()
@@ -141,7 +141,7 @@ impl Renderer {
             }
             FramePass::Visual => {
                 if let Some(pipelines) = &self.world.visual {
-                    for surface in self.cache.surfaces.iter().flatten() {
+                    for surface in self.rw.cache.surfaces.iter().flatten() {
                         if let Some(v) = surface.visual.as_ref() {
                             pipelines.encode(encoder, v, false);
                         }
@@ -154,17 +154,18 @@ impl Renderer {
             }
             FramePass::Surfaces => {
                 if let Some(pipelines) = &self.world.surfaces {
-                    let mut drawn = vec![false; self.cache.meshes.len()];
+                    let mut drawn = vec![false; self.rw.cache.meshes.len()];
                     for b in batches {
                         if let Some(slot) = drawn.get_mut(b.mesh) {
                             *slot = true;
                         }
                     }
                     for (i, (mesh, surface)) in self
+                        .rw
                         .cache
                         .meshes
                         .iter()
-                        .zip(&self.cache.surfaces)
+                        .zip(&self.rw.cache.surfaces)
                         .enumerate()
                     {
                         if let Some(surface) = surface {
@@ -184,21 +185,21 @@ impl Renderer {
                             &self.device,
                             &self.queue,
                             encoder,
-                            &mut self.cache.garments,
+                            &mut self.rw.cache.garments,
                             scene,
                             &skinned.garments,
-                            self.instances.palette.view(),
+                            self.rw.instances.palette.view(),
                             skinned_motion.map(|_| skinned_section),
                             self.world.visual.as_ref(),
                         );
                     } else {
-                        self.cache.garments.clear();
+                        self.rw.cache.garments.clear();
                     }
                 }
                 if let Some(pre_skin) = &mut self.world.pre_skin
                     && !skinned.pre_skin.is_empty()
                 {
-                    let meshes = &self.cache.meshes;
+                    let meshes = &self.rw.cache.meshes;
                     pre_skin.encode(
                         &self.device,
                         &self.queue,
@@ -207,9 +208,9 @@ impl Renderer {
                         joint_matrices,
                         prev_joint_matrices,
                         |m| (&meshes[m].vertices, meshes[m].pooled),
-                        &self.cache.skins,
-                        self.instances.palette.morphs_view(),
-                        self.instances.palette.view(),
+                        &self.rw.cache.skins,
+                        self.rw.instances.palette.morphs_view(),
+                        self.rw.instances.palette.view(),
                         skinned_motion.map(|_| skinned_section),
                     );
                 }
@@ -238,7 +239,7 @@ impl Renderer {
             // main camera sees, culled on the GPU against its view and the
             // depth pyramid the culling drew.
             FramePass::Scatter => {
-                let textures = &self.cache.textures;
+                let textures = &self.rw.cache.textures;
                 let Some(scatter) = self.world.scatter.get_mut() else {
                     return Vec::new();
                 };
@@ -255,7 +256,7 @@ impl Renderer {
                             wind: (
                                 crate::foliage::foliage_winds(
                                     scene,
-                                    self.history.previous_wind,
+                                    self.temporal.history.previous_wind,
                                     self.world.wind_field.grids(),
                                 )
                                 .1,
@@ -264,13 +265,14 @@ impl Renderer {
                             trample: (self.world.trample.grid(), &self.world.trample.view),
                             size: (self.width, self.height),
                             pyramid: self
+                                .rw
                                 .visibility
                                 .gpu_cull
                                 .as_ref()
                                 .filter(|_| gpu_cull)
                                 .and_then(|gc| gc.pyramid()),
-                            frame: self.frame_index,
-                            counts: self.visibility.culling_counts,
+                            frame: self.temporal.frame_index,
+                            counts: self.rw.visibility.culling_counts,
                         },
                         &|h| textures.get(h.index()).map(|t| &t.view),
                         terrain_draws,

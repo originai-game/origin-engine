@@ -117,7 +117,7 @@ impl Renderer {
         }
         pass.set_bind_group(0, frame_bind_group, &[]);
         if let Some(group) = particle_group {
-            let groups = &self.cache.sprite_groups;
+            let groups = &self.rw.cache.sprite_groups;
             let white = &self.sprite.white_sprite_group;
             stats.draw_calls += self.particles.gpu.draw(
                 &mut pass,
@@ -137,7 +137,8 @@ impl Renderer {
                     Some(t) => groups[t.index()].as_ref().expect("made before the pass"),
                 },
                 |m: crate::MeshHandle| {
-                    self.cache
+                    self.rw
+                        .cache
                         .meshes
                         .get(m.index())
                         .filter(|g| g.full)
@@ -216,7 +217,7 @@ impl Renderer {
                         1,
                         match texture {
                             None => &self.sprite.white_sprite_group,
-                            Some(t) => self.cache.sprite_groups[t.index()]
+                            Some(t) => self.rw.cache.sprite_groups[t.index()]
                                 .as_ref()
                                 .expect("made before the pass"),
                         },
@@ -242,7 +243,7 @@ impl Renderer {
     /// made on first use.
     fn sprite_reactive(&self, blend: SpriteBlend) -> Option<wgpu::RenderPipeline> {
         let layouts = [
-            self.frame_layout.clone(),
+            self.shared.frame_layout.clone(),
             self.sprite.sprite_layout.clone(),
             self.sprite.sprite_fx_layout.clone(),
         ];

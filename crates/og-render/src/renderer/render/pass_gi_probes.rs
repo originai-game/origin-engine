@@ -157,7 +157,7 @@ impl Renderer {
                 if baked_changed {
                     g.wake();
                 }
-                let resource_key = (scene.id(), self.cache.asset_rev);
+                let resource_key = (scene.id(), self.rw.cache.asset_rev);
                 g.prepare(
                     &self.device,
                     &self.queue,

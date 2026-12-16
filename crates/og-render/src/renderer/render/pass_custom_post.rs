@@ -50,8 +50,8 @@ impl Pass for CustomPostPass {
             unreachable!("a custom post pass")
         };
         let (r, slot) = (cx.ctx.r, cx.slot);
-        let (read, write) = r.graph.custom_post_views(&r.persistent, i, slot);
-        let lit = r.graph.custom_post_views(&r.persistent, 0, slot).0;
+        let (read, write) = r.graph.custom_post_views(&r.temporal.persistent, i, slot);
+        let lit = r.graph.custom_post_views(&r.temporal.persistent, 0, slot).0;
         cx.stats.draw_calls += st.encode(
             &r.device,
             &r.queue,

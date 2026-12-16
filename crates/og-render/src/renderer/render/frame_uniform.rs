@@ -183,7 +183,7 @@ impl Renderer {
             env_dome: crate::GroundProjection::gpu(scene.lighting.environment.ground),
             foliage_wind: crate::foliage::foliage_winds(
                 scene,
-                self.history.previous_wind,
+                self.temporal.history.previous_wind,
                 self.world.wind_field.grids(),
             )
             .1,
@@ -197,7 +197,7 @@ impl Renderer {
             // The stamp a material's shader parameter change carries in
             // this frame (`sync_assets`; engine s100).
             drawn: [
-                self.frame_index as u32,
+                self.temporal.frame_index as u32,
                 u32::from(scene.frame.debug == crate::DebugView::Lod),
                 0,
                 dither,
@@ -235,6 +235,7 @@ impl Renderer {
             water.fog(&mut uniform.atmosphere);
         }
         uniform.atmosphere.time[3] = self
+            .temporal
             .history
             .previous_time
             .unwrap_or(uniform.atmosphere.time[0]);

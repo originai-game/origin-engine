@@ -521,53 +521,30 @@ pub struct Renderer {
     #[cfg(target_arch = "wasm32")]
     submitted: std::collections::VecDeque<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     samples: u32,
-    persistent: post::Persistent,
+    /// Retained per-scene render world (`renderer/world.rs`).
+    rw: renderer::world::RenderWorld,
+    /// Cross-frame temporal histories, presentation checkpoints, and frame counters.
+    temporal: renderer::history::TemporalState,
+    /// Device-scoped shared samplers, layouts, fallback textures, and pipeline cache.
+    shared: renderer::SharedResources,
+    /// Per-frame CPU/GPU timing and measurement state.
+    timing: renderer::FrameTiming,
     graph: post::FrameGraph,
-    /// Measures each graph pass's encoding (`set_clock`); measurement only.
-    clock: Option<fn() -> f64>,
-    /// The frame's milliseconds blocked on the display's swapchain so far,
-    /// with a clock (`FrameStats::present_wait_us`).
-    surface_wait_ms: std::cell::Cell<f64>,
-    /// The last frame's passes in execution order, each with the start and
-    /// length of its encoding (`pass_timings`).
-    pass_ms: Vec<PassTiming>,
-    /// The last frame's CPU stages in order (`stage_timings`).
-    stage_ms: Vec<PassTiming>,
-    /// Each pass's GPU time where the device has timestamp queries and a
-    /// clock is set (`timing.rs`, `gpu_timings`).
-    gpu_timer: Option<timing::GpuTimer>,
-    /// The instance records every pass that draws meshes reads: this
-    /// frame's and the previous frame's, the skinned instances', the joint
-    /// palette, the sway and the debris moved on the GPU.
-    instances: renderer::InstanceRecords,
     /// The secondary cameras' GPU state (`views.rs`).
     views: views::Views,
     /// The custom post passes on the device (`post_custom.rs`).
     custom_posts: post_custom::CustomPosts,
-    /// Visibility: where instances are culled, and the GPU culling, indirect
-    /// draws and meshlets every view registers into.
-    visibility: renderer::Visibility,
     /// The shadow passes' state: the cascade and local shadow arrays, their
     /// uniforms, pipelines and caches, the shelter map's key and the light
     /// cookies.
     shadows: renderer::Shadows,
     post: post::PostPasses,
-    material_sampler: wgpu::Sampler,
-    /// The anisotropy `material_sampler` filters with (the frame quality's,
-    /// `RenderQuality::anisotropy`): another one makes it, and the
-    /// materials' groups, again.
-    material_anisotropy: u16,
     /// The sprites' resources: their samplers and layouts, pipelines (plain, additive, untonemapped, cover, glow, text), effects uniform and instance buffer, the white group, and the optional array, mesh, normal, hook and GPU tile renderers.
     sprite: renderer::SpriteState,
-    /// The font atlases', the decal atlas's and the 2D lightmap's:
-    /// trilinear, clamped, never anisotropic.
-    trilinear_sampler: wgpu::Sampler,
-    frame_layout: wgpu::BindGroupLayout,
     /// Resolves the main pass's depth for fog and water without MRT.
     view_depth: std::sync::OnceLock<water::UnderDepth>,
     /// The sky's resources: its layout, cloud noise, parameters, aurora map, its two pipelines (the sky cube's and the procedural look's) and the live sky's capture.
     sky: renderer::SkyState,
-    material_layout: wgpu::BindGroupLayout,
     /// The frame's lighting every lit pass binds: the frame uniform, the light
     /// tables and clusters, the irradiance field, the IBL and environment, the
     /// decals, and the effect buffer and groups.
@@ -583,8 +560,6 @@ pub struct Renderer {
     /// their layouts and shader, the array maps' variants, and the features a
     /// scene used that the renderer was made without.
     lit: renderer::LitPipelines,
-    /// The shadow pass's slot (group 0 of every caster's pipeline).
-    shadow_bind_layout: wgpu::BindGroupLayout,
     /// Lit pipelines, each made when a batch first needs it (or by
     /// [`Renderer::warm`]).
     /// The features this frame's lit passes draw with
@@ -617,21 +592,10 @@ pub struct Renderer {
     probes: probes::Probes,
     /// The strips' resources: their two pipelines, shader, vertex buffer and sampler, and the CPU and GPU trails.
     strips: renderer::StripState,
-    fx_layout: wgpu::BindGroupLayout,
-    /// `fx_layout` without the planar reflection, where it has it (two
-    /// planar reflections, [`planar_slot`]): the lightmapped pipelines'
-    /// group 2, whose lightmap pages would otherwise be a seventeenth
-    /// texture (`Renderer::fx_lean_group`). `None` with one: `fx_layout`
-    /// serves them.
-    fx_lean_layout: Option<wgpu::BindGroupLayout>,
-    palette_layout: wgpu::BindGroupLayout,
     /// Lines, points and wireframes (`lines.rs`).
     lines: lines::LineRenderer,
     particles: renderer::Particles,
     lights_2d: light2d::Light2dRenderer,
-    /// What the frame carries to the next: the previous camera, clock and
-    /// wind (motion vectors), TAA's history, and the origin it is in.
-    history: renderer::history::FrameHistory,
     mips: mips::MipGenerator,
     /// The copy of the opaque scene transmission refracts, with its mip
     /// chain, at the renderer's size (made when a frame first needs it),
@@ -640,63 +604,24 @@ pub struct Renderer {
     transmission: Option<(wgpu::Texture, wgpu::TextureView, mips::MipChain)>,
     /// Geometric exits and opaque depth, only allocated for visible transmission.
     transmission_volume: Option<physical::volume::Volume>,
-    default_white: wgpu::TextureView,
-    /// The conformed colours' hash table the stylise quantiser reads
-    /// (`stylise::conformed_table`) and the scene revision it was made at.
-    conformed: (u64, wgpu::TextureView),
-    /// The paint canvas's mean height and spread (linear red; the
-    /// watercolour wash reads the paper's relief in those units), and the
-    /// texture slot and revision they were measured from.
-    canvas_stats: (Option<(usize, u64)>, [f32; 2]),
-    default_normal: wgpu::TextureView,
-    /// Shared 1x1 stand-in textures for deferred uploads: `[srgb, normal, linear]`.
-    stand_ins: [Option<wgpu::TextureView>; 3],
     overlay: overlay::OverlayRenderer,
     paint: ui::paint::PaintRenderer,
     /// The glass source the frame is routed through (`post/glass.rs`): its
     /// passes, and its textures for the output's size.
     glass: glass::GlassPasses,
     glass_targets: Option<glass::GlassTargets>,
-    cache: SceneCache,
-    /// Retained render-phase caches (`phases.rs`).
-    phases: renderer::phases::RetainedPhases,
-    /// Frames rendered so far.
-    frame_index: u64,
     /// The web presenter retries incomplete frames before revealing the scene.
     awaiting_display: bool,
     #[cfg(target_arch = "wasm32")]
     planned_display: bool,
-    /// The passes' parts whose draws repeat, each recorded once into a
-    /// render bundle (`gpu/bundle.rs`).
-    bundles: gpu::bundle::Bundles,
-    /// `frame_index` at the last [`Renderer::render_capture`]: the
-    /// temporal phase ([`Renderer::phase`]) counts from it.
-    phase_base: u64,
-    /// The frame histories kept for world snapshots (`renderer/history.rs`).
-    saves: renderer::history::Saves,
-    /// Compiled pipelines kept across runs (`pipeline_cache.rs`), when kept.
-    pipeline_disk: Option<pipeline_cache::DiskCache>,
-    /// The frame whose lit image screen-space GI's copy holds
-    /// (`Persistent::gi`, without TAA); forgotten with the TAA history.
-    gi_history: Option<u64>,
     /// Screen-space reflections' passes, targets and history (`ssr.rs`).
     ssr: ssr::SsrRenderer,
-    /// The last frame's stylisation primitives, on or off
-    /// ([`Stylise::chain_bits`]): a change resets the TAA history.
-    stylise_chain: Option<u16>,
     /// Order-independent transparency's mode, arena, resolve and
     /// pipelines (`oit.rs`).
     oit: oit::OitState,
     /// The systems the last scene rendered has ([`renderer::readback::Reach`]).
     reach: renderer::readback::Reach,
-    /// What the loaded materials and meshes were read at (their counts,
-    /// whether every batch takes the effect shader and the decals'
-    /// derivatives), then a batch for each loaded material on each kind
-    /// of mesh it can draw and its skinned batch
-    /// ([`Renderer::loaded_batches`]): what [`Renderer::warm`] makes the
-    /// pipelines of before any instance does.
-    loaded: (LoadedKey, Vec<renderer::Batch>, Vec<renderer::Batch>),
 }
 
-/// Key for `Renderer::loaded`: `(materials, meshes, meshes_ready, fx, decals)`.
-type LoadedKey = (usize, usize, u64, bool, bool);
+/// Key for `RenderWorld::loaded`: `(materials, meshes, meshes_ready, fx, decals)`.
+pub(crate) type LoadedKey = (usize, usize, u64, bool, bool);

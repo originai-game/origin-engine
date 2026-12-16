@@ -237,7 +237,7 @@ impl Renderer {
     /// device goes (the frame may still cull on the CPU: an empty frame,
     /// buffers over the device's limits).
     pub(crate) fn gpu_culls(&self) -> bool {
-        self.visibility.indirect
+        self.rw.visibility.indirect
     }
 
     /// Whether `scene`'s clustered meshes draw on the meshlet path: culled

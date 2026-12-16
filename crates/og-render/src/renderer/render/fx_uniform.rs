@@ -165,7 +165,7 @@ impl Renderer {
                     index: handle.index(),
                     normal,
                 };
-                let Some(gpu) = self.cache.textures.get(key.index) else {
+                let Some(gpu) = self.rw.cache.textures.get(key.index) else {
                     continue;
                 };
                 if wanted.iter().any(|w| w.key == key) {
@@ -185,7 +185,7 @@ impl Renderer {
                 wanted.push(Wanted {
                     key,
                     size: (size.width, size.height),
-                    revision: self.cache.texture_revisions[key.index],
+                    revision: self.rw.cache.texture_revisions[key.index],
                     live: gpu.target,
                 });
                 copies.push((
@@ -218,7 +218,7 @@ impl Renderer {
             .filter(|(key, _)| stale.contains(key))
             .map(|&(key, copy)| Blit {
                 key,
-                source: &self.cache.textures[key.index].view,
+                source: &self.rw.cache.textures[key.index].view,
                 copy,
             })
             .collect();

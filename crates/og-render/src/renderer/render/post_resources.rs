@@ -81,7 +81,7 @@ impl Renderer {
                 .iter()
                 .map(|r| (&batches[r.0 as usize], false))
                 .chain(skinned_visible.iter().map(|b| (b, true)))
-                .filter(|(b, _)| self.cache.materials[b.material].volumetric)
+                .filter(|(b, _)| self.rw.cache.materials[b.material].volumetric)
                 .peekable();
             if volumes.peek().is_none() {
                 return transmission;
@@ -93,7 +93,7 @@ impl Renderer {
             if stale {
                 self.transmission_volume = Some(physical::volume::Volume::new(
                     &self.device,
-                    &self.frame_layout,
+                    &self.shared.frame_layout,
                     self.width,
                     self.height,
                     self.samples,
@@ -104,7 +104,7 @@ impl Renderer {
             for (batch, skinned) in volumes {
                 let module = batch
                     .shader
-                    .map_or(&physical.module, |sh| &self.cache.physical_shaders[&sh]);
+                    .map_or(&physical.module, |sh| &self.rw.cache.physical_shaders[&sh]);
                 volume.prepare_pipeline(
                     &self.device,
                     (&physical.layouts.0, &physical.layouts.1),

@@ -36,33 +36,40 @@ impl Renderer {
         let texture = |t: Option<TextureHandle>| -> Result<Option<&GpuTexture>, RenderError> {
             match t {
                 None => Ok(None),
-                Some(h) => self.cache.textures.get(h.index()).map(Some).ok_or_else(|| {
-                    RenderError::InvalidHandle(format!(
-                        "material {index} uses texture {} (slot {})",
-                        h.index(),
-                        h.slot()
-                    ))
-                }),
+                Some(h) => self
+                    .rw
+                    .cache
+                    .textures
+                    .get(h.index())
+                    .map(Some)
+                    .ok_or_else(|| {
+                        RenderError::InvalidHandle(format!(
+                            "material {index} uses texture {} (slot {})",
+                            h.index(),
+                            h.slot()
+                        ))
+                    }),
             }
         };
         let view = |t: Option<TextureHandle>, fallback: &wgpu::TextureView| {
             texture(t).map(|g| g.map_or_else(|| fallback.clone(), |g| g.view.clone()))
         };
-        let base = view(map, &self.default_white)?;
-        let metal = view(metalness, &self.default_white)?;
-        let rough = view(roughness, &self.default_white)?;
+        let base = view(map, &self.shared.default_white)?;
+        let metal = view(metalness, &self.shared.default_white)?;
+        let rough = view(roughness, &self.shared.default_white)?;
         let normal_gpu = texture(normal)?;
         let normal_view =
-            normal_gpu.map_or_else(|| self.default_normal.clone(), |g| g.view.clone());
-        let emissive_view = view(emissive, &self.default_white)?;
-        let ao_view = view(ao, &self.default_white)?;
-        let gradient_view = view(gradient, &self.default_white)?;
-        let dissolve_view = view(dissolve, &self.default_white)?;
+            normal_gpu.map_or_else(|| self.shared.default_normal.clone(), |g| g.view.clone());
+        let emissive_view = view(emissive, &self.shared.default_white)?;
+        let ao_view = view(ao, &self.shared.default_white)?;
+        let gradient_view = view(gradient, &self.shared.default_white)?;
+        let dissolve_view = view(dissolve, &self.shared.default_white)?;
         let normal_encoding = normal_gpu.map_or(material::NormalEncoding::Xyz, |g| {
             material::NormalEncoding::of(g.format, g.normal_ra)
         });
         let mut uniform: MaterialUniform = material::uniform(m, normal_encoding);
         let stochastic = self
+            .rw
             .cache
             .stochastic
             .get_or_init(|| crate::shading::stochastic::Prepare::new(&self.device))
@@ -84,7 +91,7 @@ impl Renderer {
             // only (engine s100): a colour or texture edit keeps the
             // vertex's motion.
             uniform.previous_custom = previous.unwrap_or(c);
-            uniform.stamp = [self.frame_index as u32, 0, 0, 0];
+            uniform.stamp = [self.temporal.frame_index as u32, 0, 0, 0];
         }
         let tex_slot = |t: Option<TextureHandle>, default: u32| -> Option<u32> {
             match t {
@@ -126,7 +133,8 @@ impl Renderer {
             Some(a) if custom.is_none() && m.draws_array_maps() => {
                 let [map_array, normal_array] = m.array_maps().map(|h| {
                     h.map(|h| {
-                        self.cache
+                        self.rw
+                            .cache
                             .texture_arrays
                             .get(h.index())
                             .and_then(Option::as_ref)
@@ -186,12 +194,17 @@ impl Renderer {
             wgpu::BindingResource::TextureView(&normal_view),
             wgpu::BindingResource::TextureView(&emissive_view),
             wgpu::BindingResource::TextureView(&ao_view),
-            wgpu::BindingResource::Sampler(&self.material_sampler),
+            wgpu::BindingResource::Sampler(&self.shared.material_sampler),
             wgpu::BindingResource::TextureView(&gradient_view),
             wgpu::BindingResource::TextureView(&dissolve_view),
             stochastic.as_entire_binding(),
         ];
-        let group = bind_group(&self.device, "material", &self.material_layout, &entries);
+        let group = bind_group(
+            &self.device,
+            "material",
+            &self.shared.material_layout,
+            &entries,
+        );
         let array = arrays.map(|(a, base, normal)| {
             let mut entries = entries.clone();
             entries[1] = wgpu::BindingResource::TextureView(&base);
@@ -223,15 +236,15 @@ impl Renderer {
         if self.lit.physical.is_none() {
             self.lit.physical = Some(physical::PhysicalPipelines::new(
                 &self.device,
-                &self.frame_layout,
-                &self.palette_layout,
+                &self.shared.frame_layout,
+                &self.shared.palette_layout,
                 self.info.without.features().compose_lit(
                     physical_source(&hooks::default_hooks()),
                     self.info.tier == Tier::Full,
                 ),
             ));
         }
-        let textures = &self.cache.textures;
+        let textures = &self.rw.cache.textures;
         let gpu = |h: TextureHandle| {
             textures.get(h.index()).ok_or_else(|| {
                 RenderError::InvalidHandle(format!(
@@ -249,7 +262,7 @@ impl Renderer {
                 })
         });
         let physical = self.lit.physical.as_ref().expect("made above");
-        let pack = match self.cache.packs.get(&key) {
+        let pack = match self.rw.cache.packs.get(&key) {
             Some(view) => view.clone(),
             None if layers.is_empty() => physical.empty_pack.clone(),
             None => {
@@ -257,7 +270,7 @@ impl Renderer {
                 let mut sources = Vec::with_capacity(layers.len());
                 for layer in &layers {
                     let mut views: [wgpu::TextureView; 4] =
-                        std::array::from_fn(|_| self.default_white.clone());
+                        std::array::from_fn(|_| self.shared.default_white.clone());
                     for (k, &h) in layer.sources.iter().enumerate() {
                         let view = &gpu(h)?.view;
                         let t = view.texture();
@@ -274,9 +287,9 @@ impl Renderer {
                     encoder,
                     &sources,
                     size,
-                    &self.material_sampler,
+                    &self.shared.material_sampler,
                 );
-                self.cache.packs.insert(key, view.clone());
+                self.rw.cache.packs.insert(key, view.clone());
                 view
             }
         };
@@ -287,10 +300,10 @@ impl Renderer {
                     Some(h) => Ok(gpu(h)?.view.clone()),
                 }
             };
-        let base = view(m.map, &self.default_white)?;
-        let normal = view(m.normalMap, &self.default_normal)?;
-        let emissive = view(m.emissiveMap, &self.default_white)?;
-        let gradient = view(m.gradientMap, &self.default_white)?;
+        let base = view(m.map, &self.shared.default_white)?;
+        let normal = view(m.normalMap, &self.shared.default_normal)?;
+        let emissive = view(m.emissiveMap, &self.shared.default_white)?;
+        let gradient = view(m.gradientMap, &self.shared.default_white)?;
         let uniform = crate::buffer_init(
             &self.device,
             &self.queue,
@@ -309,7 +322,7 @@ impl Renderer {
                 wgpu::BindingResource::TextureView(&base),
                 wgpu::BindingResource::TextureView(&normal),
                 wgpu::BindingResource::TextureView(&emissive),
-                wgpu::BindingResource::Sampler(&self.material_sampler),
+                wgpu::BindingResource::Sampler(&self.shared.material_sampler),
                 wgpu::BindingResource::TextureView(&gradient),
                 wgpu::BindingResource::TextureView(&pack),
                 uniform.as_entire_binding(),

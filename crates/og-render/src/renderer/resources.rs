@@ -867,3 +867,51 @@ pub(crate) struct WorldRenderers {
     /// with an impostor is first drawn.
     pub(crate) crowd_impostors: Option<crowd_impostor::CrowdImpostors>,
 }
+
+/// Device-scoped samplers, shared bind-group layouts, fallback textures, and
+/// disk pipeline cache shared across passes.
+pub(crate) struct SharedResources {
+    /// The font atlases', the decal atlas's and the 2D lightmap's:
+    /// trilinear, clamped, never anisotropic.
+    pub(crate) trilinear_sampler: wgpu::Sampler,
+    pub(crate) material_sampler: wgpu::Sampler,
+    /// The anisotropy `material_sampler` filters with (the frame quality's,
+    /// `RenderQuality::anisotropy`): another one makes it, and the
+    /// materials' groups, again.
+    pub(crate) material_anisotropy: u16,
+    pub(crate) frame_layout: wgpu::BindGroupLayout,
+    pub(crate) material_layout: wgpu::BindGroupLayout,
+    /// The shadow pass's slot (group 0 of every caster's pipeline).
+    pub(crate) shadow_bind_layout: wgpu::BindGroupLayout,
+    pub(crate) fx_layout: wgpu::BindGroupLayout,
+    /// `fx_layout` without the planar reflection, where it has it (two
+    /// planar reflections, [`crate::Renderer::planar_slot`]): the lightmapped
+    /// pipelines' group 2, whose lightmap pages would otherwise be a seventeenth
+    /// texture (`Renderer::fx_lean_group`). `None` with one: `fx_layout`
+    /// serves them.
+    pub(crate) fx_lean_layout: Option<wgpu::BindGroupLayout>,
+    pub(crate) palette_layout: wgpu::BindGroupLayout,
+    pub(crate) default_white: wgpu::TextureView,
+    pub(crate) default_normal: wgpu::TextureView,
+    /// Shared 1x1 stand-in textures for deferred uploads: `[srgb, normal, linear]`.
+    pub(crate) stand_ins: [Option<wgpu::TextureView>; 3],
+    /// Compiled pipelines kept across runs (`pipeline_cache.rs`), when kept.
+    pub(crate) pipeline_disk: Option<crate::pipeline_cache::DiskCache>,
+}
+
+/// Per-frame CPU/GPU timing and measurement state.
+pub(crate) struct FrameTiming {
+    /// Measures each graph pass's encoding (`set_clock`); measurement only.
+    pub(crate) clock: Option<fn() -> f64>,
+    /// The frame's milliseconds blocked on the display's swapchain so far,
+    /// with a clock (`FrameStats::present_wait_us`).
+    pub(crate) surface_wait_ms: std::cell::Cell<f64>,
+    /// The last frame's passes in execution order, each with the start and
+    /// length of its encoding (`pass_timings`).
+    pub(crate) pass_ms: Vec<crate::PassTiming>,
+    /// The last frame's CPU stages in order (`stage_timings`).
+    pub(crate) stage_ms: Vec<crate::PassTiming>,
+    /// Each pass's GPU time where the device has timestamp queries and a
+    /// clock is set (`timing.rs`, `gpu_timings`).
+    pub(crate) gpu_timer: Option<crate::timing::GpuTimer>,
+}

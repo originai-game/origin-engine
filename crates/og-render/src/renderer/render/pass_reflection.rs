@@ -286,7 +286,7 @@ impl Pass for ReflectionPass {
     ) -> ReflectionFrame {
         let r = &*r;
         let batches = seen.batches;
-        let meshlet_gpu = r.visibility.meshlet.as_ref();
+        let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
         // (The GPU culling has one reflection pass: the second slot is culled here.)
         let mut list = Vec::new();
         let mut meshlets: Vec<u32> = Vec::new();
@@ -396,12 +396,12 @@ impl Pass for ReflectionPass {
                         fx::fx_group(
                             &r.device,
                             "fx (planar reflection)",
-                            &r.fx_layout,
+                            &r.shared.fx_layout,
                             &[
                                 r.reflections.reflection_fx_buffer[k].as_entire_binding(),
                                 wgpu::BindingResource::TextureView(&r.post.white_ao),
                                 wgpu::BindingResource::TextureView(atlas_view),
-                                wgpu::BindingResource::Sampler(&r.trilinear_sampler),
+                                wgpu::BindingResource::Sampler(&r.shared.trilinear_sampler),
                                 // Not the reflection itself: this pass draws it.
                                 wgpu::BindingResource::TextureView(&r.post.white),
                             ][..if r.planar_slot() { 5 } else { 4 }],
@@ -415,7 +415,7 @@ impl Pass for ReflectionPass {
         // lightmapped draws (`fx_lean_group`), cached per mirror slot.
         frame.fx_lean = (0..reflections.len())
             .map(|k| {
-                r.fx_lean_layout.as_ref().map(|_| {
+                r.shared.fx_lean_layout.as_ref().map(|_| {
                     r.reflections.reflection_fx_lean_caches[k]
                         .borrow_mut()
                         .get_or_insert_with((atlas_view.clone(), decal_gen), || {

@@ -75,7 +75,7 @@ impl Renderer {
         }: SubmitFrameInputs<'_>,
     ) {
         let gpu_queries = encoder.used();
-        self.pass_ms = pass_ms;
+        self.timing.pass_ms = pass_ms;
         // HDR already rendered scene + overlay into the float offscreen target.
         // Keep that paper-white-linear frame for capture, not the encoded surface.
         if let Some((frame, ..)) = surface_frame
@@ -99,12 +99,13 @@ impl Renderer {
                     cull_commands.into_iter().collect::<Vec<_>>(),
                 )
             };
-        if let (Some(t), Some(_)) = (self.gpu_timer.as_mut(), self.clock) {
+        if let (Some(t), Some(_)) = (self.timing.gpu_timer.as_mut(), self.timing.clock) {
             t.encode_resolves(&mut encoder);
         }
         // The per-draw args the frame's draws read (WebKit, indirect_own.rs),
         // copied after the cull and before the draws.
         let draw_copies = self
+            .rw
             .visibility
             .gpu_cull
             .as_ref()
@@ -159,7 +160,7 @@ impl Renderer {
         {
             arena.after_submit();
         }
-        if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+        if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
             gc.after_submit();
         }
         if let Some(s) = self.world.scatter.get_mut() {
@@ -170,90 +171,92 @@ impl Renderer {
         self.post.exposure_hist.after_submit();
         // A request covers the frame submitted (instances_stage, the
         // scatter's cull), and with it the cull record's GPU words.
-        if let Some(records) = self.visibility.records.as_mut() {
-            records.submitted(gpu_cull && self.visibility.culling_counts);
+        if let Some(records) = self.rw.visibility.records.as_mut() {
+            records.submitted(gpu_cull && self.rw.visibility.culling_counts);
         }
-        self.visibility.culling_counts = false;
-        if let (Some(t), Some(c)) = (self.gpu_timer.as_mut(), self.clock) {
+        self.rw.visibility.culling_counts = false;
+        if let (Some(t), Some(c)) = (self.timing.gpu_timer.as_mut(), self.timing.clock) {
             t.after_submit(
                 &self.queue,
-                self.frame_index,
+                self.temporal.frame_index,
                 pass_queries,
                 gpu_queries,
                 c(),
             );
         }
         if let Some((frame, ..)) = surface_frame {
-            let asked = self.clock.map(|c| c());
+            let asked = self.timing.clock.map(|c| c());
             self.queue.present(frame);
-            if let (Some(c), Some(t0)) = (self.clock, asked) {
-                self.surface_wait_ms
-                    .set(self.surface_wait_ms.get() + c() - t0);
+            if let (Some(c), Some(t0)) = (self.timing.clock, asked) {
+                self.timing
+                    .surface_wait_ms
+                    .set(self.timing.surface_wait_ms.get() + c() - t0);
             }
         }
         if temporal {
             // A history reset since the last frame (a cut, a resize, a
             // look switch) starts the count again.
-            self.history.taa_history_frames = match self.history.taa_history {
-                Some(_) => self.history.taa_history_frames + 1,
+            self.temporal.history.taa_history_frames = match self.temporal.history.taa_history {
+                Some(_) => self.temporal.history.taa_history_frames + 1,
                 None => 1,
             };
-            self.history.taa_history = Some(cam.view_proj);
+            self.temporal.history.taa_history = Some(cam.view_proj);
         } else {
-            self.history.taa_history = None;
-            self.history.taa_history_frames = 0;
+            self.temporal.history.taa_history = None;
+            self.temporal.history.taa_history_frames = 0;
         }
         // The main pass copied its lit image for the next frame's GI.
-        self.gi_history = gi_copy.then_some(self.frame_index);
-        self.history.prev_view_proj = Some(cam.view_proj);
-        self.history.previous_time = Some(t[0]);
+        self.temporal.gi_history = gi_copy.then_some(self.temporal.frame_index);
+        self.temporal.history.prev_view_proj = Some(cam.view_proj);
+        self.temporal.history.previous_time = Some(t[0]);
         // Every instance's sway matches what `previous_sway` already holds:
         // kept even when transforms moved without changing sway.
-        let kept = self.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
-            && (still || self.instances.sway_rev == Some(revisions.sway))
-            && self.instances.previous_sway.len() == scene.objects.instances.len();
+        let kept = self.rw.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
+            && (still || self.rw.instances.sway_rev == Some(revisions.sway))
+            && self.rw.instances.previous_sway.len() == scene.objects.instances.len();
         if !kept {
             let kept_inst = scene.objects.kept;
-            if self.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
-                && self.instances.sway_structure_rev == Some(revisions.structure)
-                && self.instances.last_changed_valid
-                && self.instances.previous_sway.len() == scene.objects.instances.len()
+            if self.rw.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
+                && self.rw.instances.sway_structure_rev == Some(revisions.structure)
+                && self.rw.instances.last_changed_valid
+                && self.rw.instances.previous_sway.len() == scene.objects.instances.len()
                 && kept_inst.from != 0
                 && kept_inst.count >= scene.objects.instances.len()
             {
-                for &k in &self.instances.last_changed_scratch {
-                    if let Some(sub) = self.instances.sorted.submission_of(k as usize)
+                for &k in &self.rw.instances.last_changed_scratch {
+                    if let Some(sub) = self.rw.instances.sorted.submission_of(k as usize)
                         && let Some(inst) = scene.objects.instances.get(sub as usize)
                     {
-                        self.instances.previous_sway[sub as usize] = inst.sway;
+                        self.rw.instances.previous_sway[sub as usize] = inst.sway;
                     }
                 }
                 for &i in &scene.objects.dirty_instances {
                     if let Some(inst) = scene.objects.instances.get(i as usize) {
-                        self.instances.previous_sway[i as usize] = inst.sway;
+                        self.rw.instances.previous_sway[i as usize] = inst.sway;
                     }
                 }
             } else {
-                self.instances.previous_sway.clear();
-                self.instances
+                self.rw.instances.previous_sway.clear();
+                self.rw
+                    .instances
                     .previous_sway
                     .extend(scene.objects.instances.iter().map(|i| i.sway));
             }
         }
-        self.instances.sway_serial = Some(revisions.update);
-        self.instances.sway_rev = Some(revisions.sway);
-        self.instances.sway_structure_rev = Some(revisions.structure);
-        self.history.previous_wind = Some(crate::wind::WindSample::drawn(
+        self.rw.instances.sway_serial = Some(revisions.update);
+        self.rw.instances.sway_rev = Some(revisions.sway);
+        self.rw.instances.sway_structure_rev = Some(revisions.structure);
+        self.temporal.history.previous_wind = Some(crate::wind::WindSample::drawn(
             scene,
-            self.history.previous_wind,
+            self.temporal.history.previous_wind,
         ));
-        self.frame_index += 1;
+        self.temporal.frame_index += 1;
         // The first frame made the scene's pipelines: keep them now, not
         // only when the renderer is dropped (a killed process never is).
         // Later saves would copy the whole cache and write it on the render
         // thread mid-play, a hitch; the drop keeps what compiled since.
-        if self.frame_index == 1
-            && let Some(cache) = &mut self.pipeline_disk
+        if self.temporal.frame_index == 1
+            && let Some(cache) = &mut self.shared.pipeline_disk
         {
             cache.save_async();
         }
@@ -261,13 +264,13 @@ impl Renderer {
         // frame on (pipeline_features.rs): a renderer dropped after one
         // frame (a test's, a capture tool's) has none running to wait for
         // (deferred.rs `Pending`), and its drop takes them off the queue.
-        if self.frame_index > 1 {
+        if self.temporal.frame_index > 1 {
             crate::deferred::release_background();
         }
         stats.compile_wait_us = crate::deferred::take_waited_us().min(u64::from(u32::MAX)) as u32;
         stats.present_wait_us =
-            (self.surface_wait_ms.get().max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32;
-        stats.compiling_ahead = self.instances.ahead && self.pipelines_compiling();
+            (self.timing.surface_wait_ms.get().max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32;
+        stats.compiling_ahead = self.rw.instances.ahead && self.pipelines_compiling();
         stats.traffic = crate::traffic::take_frame();
     }
 }

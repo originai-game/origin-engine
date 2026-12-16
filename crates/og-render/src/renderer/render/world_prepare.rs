@@ -48,7 +48,7 @@ impl Renderer {
         let motion = scene.frame.motion_camera.map(|c| {
             frame::camera_frame(&c, self.width as f32 / self.height as f32, Vec2::ZERO).view_proj
         });
-        let prev_view_proj = match motion.or(self.history.prev_view_proj) {
+        let prev_view_proj = match motion.or(self.temporal.history.prev_view_proj) {
             Some(vp) if !scene.frame.camera_cut => vp,
             _ => cam.view_proj,
         };
@@ -56,8 +56,8 @@ impl Renderer {
         self.make_world(scene, !card_inputs.is_empty());
         // The cover field's size before the terrains bind it.
         self.world.cover_field.resize(&self.device, scene);
-        let textures = &self.cache.textures;
-        let revisions = &self.cache.texture_revisions;
+        let textures = &self.rw.cache.textures;
+        let revisions = &self.rw.cache.texture_revisions;
         let terrain_draws = match self.world.terrain.get_mut() {
             Some(terrain) => terrain.prepare(
                 &self.device,
@@ -87,8 +87,8 @@ impl Renderer {
         let canopies = self.world.cover_field.canopies(scene);
         let scatter_batches = match self.world.scatter.get_mut() {
             Some(scatter) => {
-                let materials = &self.cache.materials;
-                let meshes = &self.cache.meshes;
+                let materials = &self.rw.cache.materials;
+                let meshes = &self.rw.cache.meshes;
                 scatter.prepare(
                     &self.device,
                     &self.queue,
@@ -141,7 +141,7 @@ impl Renderer {
                     height: self.height,
                     wind: crate::foliage::foliage_winds(
                         scene,
-                        self.history.previous_wind,
+                        self.temporal.history.previous_wind,
                         self.world.wind_field.grids(),
                     )
                     .1

@@ -16,7 +16,7 @@ impl Renderer {
             sprite_hooks::SpriteHooks::new(
                 &self.device,
                 [
-                    &self.frame_layout,
+                    &self.shared.frame_layout,
                     &self.sprite.sprite_layout,
                     &self.sprite.sprite_fx_layout,
                 ],
@@ -40,21 +40,21 @@ impl Renderer {
             return;
         };
         let (i, ni) = (t.index(), n.index());
-        if ni >= self.cache.textures.len() {
+        if ni >= self.rw.cache.textures.len() {
             return;
         }
-        let filter = self.cache.filters.get(i).copied().unwrap_or_default();
+        let filter = self.rw.cache.filters.get(i).copied().unwrap_or_default();
         let key = (
-            self.cache.texture_revisions[i],
+            self.rw.cache.texture_revisions[i],
             ni,
-            self.cache.texture_revisions[ni],
+            self.rw.cache.texture_revisions[ni],
             filter.is_nearest(),
             filter == TextureFilter::CleanEdge,
         );
         let normals = self.sprite.sprite_normals.get_or_insert_with(|| {
             sprite_normals::SpriteNormals::new(
                 &self.device,
-                [&self.frame_layout, &self.sprite.sprite_fx_layout],
+                [&self.shared.frame_layout, &self.sprite.sprite_fx_layout],
                 self.samples,
             )
         });
@@ -79,14 +79,14 @@ impl Renderer {
             "sprite (normal map)",
             &normals.layout,
             &[
-                wgpu::BindingResource::TextureView(&self.cache.textures[i].view),
+                wgpu::BindingResource::TextureView(&self.rw.cache.textures[i].view),
                 wgpu::BindingResource::Sampler(if key.3 {
                     &self.sprite.sprite_sampler_nearest
                 } else {
                     &self.sprite.sprite_sampler
                 }),
                 buffer.as_entire_binding(),
-                wgpu::BindingResource::TextureView(&self.cache.textures[ni].view),
+                wgpu::BindingResource::TextureView(&self.rw.cache.textures[ni].view),
             ],
         );
         normals.groups[i] = Some((group, key));
@@ -109,9 +109,9 @@ impl Renderer {
         let p = scene.frame.plate.filter(FramePlate::active)?;
         let valid = p
             .texture
-            .is_some_and(|t| t.index() < self.cache.textures.len())
+            .is_some_and(|t| t.index() < self.rw.cache.textures.len())
             || p.previous
-                .is_some_and(|t| t.index() < self.cache.textures.len());
+                .is_some_and(|t| t.index() < self.rw.cache.textures.len());
         valid.then(|| self.sprite.plate_under_group.as_ref().map(|(_, g)| g))?
     }
 
@@ -120,9 +120,9 @@ impl Renderer {
         let p = scene.frame.plate_over.filter(FramePlate::active)?;
         let valid = p
             .texture
-            .is_some_and(|t| t.index() < self.cache.textures.len())
+            .is_some_and(|t| t.index() < self.rw.cache.textures.len())
             || p.previous
-                .is_some_and(|t| t.index() < self.cache.textures.len());
+                .is_some_and(|t| t.index() < self.rw.cache.textures.len());
         valid.then(|| self.sprite.plate_over_group.as_ref().map(|(_, g)| g))?
     }
 
@@ -156,18 +156,19 @@ impl Renderer {
             return &self.sprite.white_sprite_group;
         };
         let filter = self
+            .rw
             .cache
             .filters
             .get(t.index())
             .copied()
             .unwrap_or_default();
-        let slot = &mut self.cache.sprite_groups[t.index()];
+        let slot = &mut self.rw.cache.sprite_groups[t.index()];
         if slot.is_none() {
             *slot = Some(sprite_bind_group(
                 &self.device,
                 &self.queue,
                 &self.sprite.sprite_layout,
-                &self.cache.textures[t.index()].view,
+                &self.rw.cache.textures[t.index()].view,
                 if filter.is_nearest() {
                     &self.sprite.sprite_sampler_nearest
                 } else {
@@ -189,12 +190,12 @@ impl Renderer {
         let Some(t) = texture else {
             return;
         };
-        if self.cache.ribbon_groups[t.index()].is_none() {
-            self.cache.ribbon_groups[t.index()] = Some(sprite_bind_group(
+        if self.rw.cache.ribbon_groups[t.index()].is_none() {
+            self.rw.cache.ribbon_groups[t.index()] = Some(sprite_bind_group(
                 &self.device,
                 &self.queue,
                 &self.sprite.sprite_layout,
-                &self.cache.textures[t.index()].view,
+                &self.rw.cache.textures[t.index()].view,
                 &self.strips.ribbon_sampler,
                 [0.0; 4],
             ));

@@ -485,7 +485,7 @@ impl FrameLink {
                     label: Some("shared frame copy"),
                 });
         encoder.copy_texture_to_texture(
-            renderer.persistent.offscreen.as_image_copy(),
+            renderer.temporal.persistent.offscreen.as_image_copy(),
             current.textures[slot as usize].as_image_copy(),
             wgpu::Extent3d {
                 width: size.0,

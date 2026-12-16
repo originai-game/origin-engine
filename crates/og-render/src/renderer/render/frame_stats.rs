@@ -87,7 +87,7 @@ impl Renderer {
             lights_culled: cluster_stats.culled,
             cluster_lights: cluster_stats.refs,
             cluster_lights_dropped: cluster_stats.refs_dropped,
-            texture_bytes: self.cache.textures.iter().map(|t| t.bytes).sum::<u64>()
+            texture_bytes: self.rw.cache.textures.iter().map(|t| t.bytes).sum::<u64>()
                 + self.asset_bytes(),
             sprites: sprite_frame.sprites,
             sprites_culled: sprite_frame.culled,
@@ -102,8 +102,8 @@ impl Renderer {
             transparent_draws: blended_list.ranges.len() as u32,
             graph_passes: self.graph.order().len() as u32,
             transient_textures: self.graph.transient_textures() as u32,
-            frame: self.frame_index,
-            serial: super::settings::gpu_serial(self.frame_index),
+            frame: self.temporal.frame_index,
+            serial: super::settings::gpu_serial(self.temporal.frame_index),
             particle_systems: scene.effects.particles.len() as u32,
             particle_capacity: particle_frame.capacity,
             particles_cpu: particle_frame.cpu_alive,
@@ -138,7 +138,7 @@ impl Renderer {
             match arena.poll() {
                 Some((frame, pixels)) => {
                     stats.transparency_fallback_pixels = pixels;
-                    stats.transparency_fallback_lag = (self.frame_index - frame) as u32;
+                    stats.transparency_fallback_lag = (self.temporal.frame_index - frame) as u32;
                 }
                 None => stats.transparency_fallback_lag = u32::MAX,
             }
@@ -152,7 +152,8 @@ impl Renderer {
             stats.in_view_triangles = c.triangles + c.occluded_triangles;
             stats.triangles += c.triangles;
             stats.shadow_casters += c.shadow_casters;
-            stats.counts_lag = lagged.map_or(u32::MAX, |l| (self.frame_index - l.frame) as u32);
+            stats.counts_lag =
+                lagged.map_or(u32::MAX, |l| (self.temporal.frame_index - l.frame) as u32);
             stats.occluder_draws = occluder_draws;
             stats.draw_calls += occluder_draws;
         }
@@ -166,7 +167,8 @@ impl Renderer {
         }
         // Under GPU culling its counts hold the skinned draws too.
         for b in skinned_visible.iter().filter(|_| !skinned_gpu) {
-            stats.triangles += (self.cache.meshes[b.mesh].index_count / 3) as u64 * b.count as u64;
+            stats.triangles +=
+                (self.rw.cache.meshes[b.mesh].index_count / 3) as u64 * b.count as u64;
         }
         FrameStatsOutputs { stats }
     }

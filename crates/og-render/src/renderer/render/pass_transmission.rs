@@ -17,13 +17,15 @@ impl Renderer {
             .ranges
             .iter()
             .copied()
-            .filter(|&(b, _, _)| self.cache.materials[plan.batches[b as usize].material].volumetric)
+            .filter(|&(b, _, _)| {
+                self.rw.cache.materials[plan.batches[b as usize].material].volumetric
+            })
             .peekable();
         if ranges.peek().is_none()
             && !plan
                 .skinned_visible
                 .iter()
-                .any(|b| self.cache.materials[b.material].volumetric && b.crowd.is_none())
+                .any(|b| self.rw.cache.materials[b.material].volumetric && b.crowd.is_none())
         {
             return;
         }
@@ -63,7 +65,7 @@ impl Renderer {
         });
         pass.set_bind_group(0, plan.frame_bind_group, &[]);
         pass.set_bind_group(2, plan.backface_fx.expect("exit capture group"), &[]);
-        pass.set_vertex_buffer(1, self.instances.instance_buffer.slice(..));
+        pass.set_vertex_buffer(1, self.rw.instances.instance_buffer.slice(..));
         for (b, first, count) in ranges {
             let batch = &plan.batches[b as usize];
             let key = (batch.shader, batch.faces, false, batch.effects);
@@ -73,13 +75,13 @@ impl Renderer {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(
                 1,
-                self.cache.materials[batch.material]
+                self.rw.cache.materials[batch.material]
                     .physical
                     .as_ref()
                     .expect("physical material"),
                 &[],
             );
-            let mesh = &self.cache.meshes[batch.mesh];
+            let mesh = &self.rw.cache.meshes[batch.mesh];
             pass.set_vertex_buffer(0, mesh.vertex_slice(false));
             pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, first..first + count);
@@ -91,11 +93,9 @@ impl Renderer {
                 .indirect
                 .filter(|_| ctx.skinned_gpu)
                 .zip(ctx.culled_gpu);
-            for (k, batch) in
-                plan.skinned_visible.iter().enumerate().filter(|(_, b)| {
-                    self.cache.materials[b.material].volumetric && b.crowd.is_none()
-                })
-            {
+            for (k, batch) in plan.skinned_visible.iter().enumerate().filter(|(_, b)| {
+                self.rw.cache.materials[b.material].volumetric && b.crowd.is_none()
+            }) {
                 let key = (batch.shader, batch.faces, true, batch.effects);
                 let Some(pipeline) = volume.pipeline(&key) else {
                     continue;
@@ -103,7 +103,7 @@ impl Renderer {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(
                     1,
-                    self.cache.materials[batch.material]
+                    self.rw.cache.materials[batch.material]
                         .physical
                         .as_ref()
                         .expect("physical material"),
@@ -112,16 +112,16 @@ impl Renderer {
                 pass.set_bind_group(3, palette, &[]);
                 let (records, first) = match indirect {
                     Some((g, gc)) => (&gc.skinned, gc.skinned_region(g, batch.first)),
-                    None => (&self.instances.skinned_buffer, batch.first),
+                    None => (&self.rw.instances.skinned_buffer, batch.first),
                 };
                 let start = first as u64 * skin::SKINNED_INSTANCE_STRIDE;
                 let end = start + batch.count as u64 * skin::SKINNED_INSTANCE_STRIDE;
                 pass.set_vertex_buffer(1, records.slice(start..end));
-                let mesh = &self.cache.meshes[batch.mesh];
+                let mesh = &self.rw.cache.meshes[batch.mesh];
                 pass.set_vertex_buffer(0, mesh.vertex_slice(false));
                 pass.set_vertex_buffer(
                     2,
-                    self.cache.skins[batch.mesh]
+                    self.rw.cache.skins[batch.mesh]
                         .as_ref()
                         .expect("skinned mesh")
                         .slice(..),

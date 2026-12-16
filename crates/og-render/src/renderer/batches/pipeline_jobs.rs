@@ -45,11 +45,11 @@ impl Renderer {
             let discard = b.lit_discard(samples);
             let prepass_discard = b.lit_discard(1);
             let key = (b.shader, b.faces, b.array);
-            if prepass && !is_skinned && !b.transparent && self.cache.meshes[b.mesh].simulated {
+            if prepass && !is_skinned && !b.transparent && self.rw.cache.meshes[b.mesh].simulated {
                 add_job!(
                     jobs,
                     Slot::SurfacePrepass(key),
-                    self.cache.surface_prepass_pipelines.contains_key(&key),
+                    self.rw.cache.surface_prepass_pipelines.contains_key(&key),
                     {
                         let (layouts, module) = if b.array {
                             let a = self.lit.array_maps.as_ref().expect("array material");
@@ -58,7 +58,7 @@ impl Renderer {
                             (
                                 pbr.clone(),
                                 b.shader.map_or(Shader::Lazy(pbr_shader.clone()), |sh| {
-                                    Shader::Made(self.cache.shaders[sh].clone())
+                                    Shader::Made(self.rw.cache.shaders[sh].clone())
                                 }),
                             )
                         };
@@ -188,10 +188,10 @@ impl Renderer {
                         add_job!(
                             jobs,
                             Slot::PhysicalHook(map_key),
-                            self.cache.physical_hook_pipelines.contains_key(&map_key),
+                            self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
                             {
                                 let layouts = physical.layouts.clone();
-                                let module = self.cache.physical_shaders[&sh].clone();
+                                let module = self.rw.cache.physical_shaders[&sh].clone();
                                 let filter = self.frame_features.constants(Features::FILTERS);
                                 Work::Once(Box::new(move || {
                                     Made::Desc(lit_pipeline_desc(
@@ -214,9 +214,9 @@ impl Renderer {
                 add_job!(
                     jobs,
                     Slot::Hook(key),
-                    self.cache.hook_pipelines.contains_key(&key),
+                    self.rw.cache.hook_pipelines.contains_key(&key),
                     {
-                        let (layouts, module) = (pbr.clone(), self.cache.shaders[sh].clone());
+                        let (layouts, module) = (pbr.clone(), self.rw.cache.shaders[sh].clone());
                         let filter = self.frame_features.constants(Features::FILTERS);
                         Work::Once(Box::new(move || {
                             Made::Desc(lit_pipeline_desc(
@@ -236,12 +236,12 @@ impl Renderer {
                 add_job!(
                     jobs,
                     Slot::HookShadow(key),
-                    !b.cast || self.cache.hook_shadow_pipelines.contains_key(&key),
+                    !b.cast || self.rw.cache.hook_shadow_pipelines.contains_key(&key),
                     {
                         let (d, layouts, module) = (
                             device.clone(),
                             shadow_layouts.clone(),
-                            self.cache.shadow_shaders[sh].clone(),
+                            self.rw.cache.shadow_shaders[sh].clone(),
                         );
                         Work::Once(Box::new(move || {
                             Made::Desc(shadow_pipeline_desc(
@@ -254,10 +254,10 @@ impl Renderer {
                     add_job!(
                         jobs,
                         Slot::HookPrepass(key),
-                        self.cache.hook_prepass_pipelines.contains_key(&key),
+                        self.rw.cache.hook_prepass_pipelines.contains_key(&key),
                         {
                             let (layouts, module, side) =
-                                (pbr.clone(), self.cache.shaders[sh].clone(), b.faces);
+                                (pbr.clone(), self.rw.cache.shaders[sh].clone(), b.faces);
                             Work::Once(Box::new(move || {
                                 Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
@@ -356,7 +356,7 @@ impl Renderer {
                 && !(b.lean && !is_skinned && b.compact);
             if uses_standard_shadow {
                 let surface_shadow =
-                    !is_skinned && b.simulated && self.cache.meshes[b.mesh].simulated;
+                    !is_skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated;
                 let key = (b.faces, is_skinned, b.shadow_cut() || surface_shadow);
                 add_job!(
                     jobs,
@@ -381,7 +381,7 @@ impl Renderer {
                 && b.shader.is_none()
                 && !b.array
                 && !(b.lean && !is_skinned)
-                && !(!is_skinned && b.simulated && self.cache.meshes[b.mesh].simulated);
+                && !(!is_skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated);
             if uses_standard_prepass {
                 let key = (b.faces, is_skinned, prepass_discard);
                 add_job!(

@@ -37,7 +37,7 @@ impl Renderer {
             ),
             _ => &[],
         };
-        let textures = &self.cache.textures;
+        let textures = &self.rw.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
             &self.device,
             &self.queue,
@@ -56,7 +56,7 @@ impl Renderer {
             self.ensure_full(scene, m);
         }
         {
-            let textures = &self.cache.textures;
+            let textures = &self.rw.cache.textures;
             self.particles.gpu.effects.prepare(
                 &self.device,
                 &self.queue,
@@ -156,7 +156,7 @@ impl Renderer {
         // Meshlets leave ordinary slots lazy, but the visible skinned meshes
         // still draw with them. Queue those alongside the secondary cameras'
         // PBR variants before terrain and post fill the web queue.
-        if self.awaiting_display && self.visibility.meshlet.is_some() {
+        if self.awaiting_display && self.rw.visibility.meshlet.is_some() {
             for b in &prep.skinned_visible {
                 if b.shader.is_some() || b.array {
                     continue;
@@ -218,9 +218,9 @@ impl Renderer {
                 self.sprite.plate_over_pipeline.start();
             }
         }
-        self.post.start(self.history.taa_history.is_some());
+        self.post.start(self.temporal.history.taa_history.is_some());
         // The offscreen warm-up seeds history before the first surface draw.
-        if self.awaiting_display && prep.temporal && self.history.taa_history.is_none() {
+        if self.awaiting_display && prep.temporal && self.temporal.history.taa_history.is_none() {
             self.post.start(true);
         }
         if let Some(w) = self.world.water.get_mut() {
@@ -230,36 +230,36 @@ impl Renderer {
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
         let plain = self.lit.plain_effects;
         let read = (
-            self.cache.materials.len(),
-            self.cache.meshes.len(),
-            self.cache.meshes_ready,
+            self.rw.cache.materials.len(),
+            self.rw.cache.meshes.len(),
+            self.rw.cache.meshes_ready,
             plain,
             decals,
         );
-        if self.loaded.0 != read {
+        if self.rw.loaded.0 != read {
             let (mut loaded, mut skinned) = self.loaded_batches(scene);
             for b in (loaded.iter_mut().chain(&mut skinned)).filter(|_| plain) {
                 b.effects = true;
             }
-            self.loaded = (read, loaded, skinned);
+            self.rw.loaded = (read, loaded, skinned);
         }
         let filter_key = (
             scene.id(),
             scene.texture_filter_serial(),
-            self.cache.textures.len(),
+            self.rw.cache.textures.len(),
         );
-        if self.phases.texture_filter_key != Some(filter_key) {
-            for i in 0..self.cache.textures.len() {
+        if self.rw.phases.texture_filter_key != Some(filter_key) {
+            for i in 0..self.rw.cache.textures.len() {
                 let f = scene.texture_filter(TextureHandle::from_index(i));
-                if self.cache.filters.len() <= i {
-                    self.cache.filters.resize(i + 1, TextureFilter::Linear);
+                if self.rw.cache.filters.len() <= i {
+                    self.rw.cache.filters.resize(i + 1, TextureFilter::Linear);
                 }
-                if self.cache.filters[i] != f {
-                    self.cache.filters[i] = f;
-                    self.cache.sprite_groups[i] = None;
+                if self.rw.cache.filters[i] != f {
+                    self.rw.cache.filters[i] = f;
+                    self.rw.cache.sprite_groups[i] = None;
                 }
             }
-            self.phases.texture_filter_key = Some(filter_key);
+            self.rw.phases.texture_filter_key = Some(filter_key);
         }
         self.particles.gpu.ensure_pipelines(
             &self.device,
@@ -277,7 +277,7 @@ impl Renderer {
                 main_oit_capable,
             );
         }
-        let arrays = &self.cache.texture_arrays;
+        let arrays = &self.rw.cache.texture_arrays;
         let array_layers = |a: TextureArrayHandle| {
             scene
                 .contains_texture_array(a)
@@ -294,7 +294,7 @@ impl Renderer {
                 revisions: og_core::hash::hash_words(
                     scene.texture_array_revisions().iter().copied(),
                 ),
-                textures: self.cache.textures.len(),
+                textures: self.rw.cache.textures.len(),
             })
         });
         let kept_frame = match self.overlay.kept.take() {
@@ -306,7 +306,7 @@ impl Renderer {
             (Some(_), Some(frame)) => Some(frame),
             (Some(o), None) => Some(overlay::build(
                 o,
-                self.cache.textures.len(),
+                self.rw.cache.textures.len(),
                 array_layers,
                 {
                     let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
@@ -371,6 +371,7 @@ impl Renderer {
         if let Some(g) = post_fx.color_grading
             && !(scene.contains_lut(g.lut)
                 && self
+                    .rw
                     .cache
                     .luts
                     .get(g.lut.index())

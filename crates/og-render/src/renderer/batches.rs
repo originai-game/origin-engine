@@ -25,8 +25,8 @@ impl Renderer {
         &mut self,
         scene: &RenderScene,
     ) -> Result<(Vec<Batch>, instances::Sorted), RenderError> {
-        let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
-        let sorted = self.instances.sorted.update(
+        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
+        let sorted = self.rw.instances.sorted.update(
             scene,
             meshes.len(),
             |m| (meshes[m].bounds, meshes[m].index_count == 0),
@@ -35,18 +35,18 @@ impl Renderer {
             |material| materials[material].array.is_some(),
             |material| materials[material].wire_only,
         )?;
-        let runs = self.instances.sorted.runs();
+        let runs = self.rw.instances.sorted.runs();
         let key = crate::renderer::phases::BatchesKey {
             scene_id: scene.id(),
             structure_rev: sorted.revisions.structure,
-            asset_rev: self.cache.asset_rev,
+            asset_rev: self.rw.cache.asset_rev,
             material_serial: scene.material_serial(),
             meshlet_serial: scene.meshlet_serial(),
             foliage_serial: scene.foliage_serial(),
-            mesh_count: self.cache.meshes.len(),
-            material_count: self.cache.materials.len(),
+            mesh_count: self.rw.cache.meshes.len(),
+            material_count: self.rw.cache.materials.len(),
         };
-        let cached = &mut self.phases.batches;
+        let cached = &mut self.rw.phases.batches;
         if cached.key == Some(key)
             && cached.style == Some(scene.look.stylise.material)
             && cached.batches.len() == runs.len()
@@ -63,8 +63,8 @@ impl Renderer {
             cached.transparent_runs.clear();
             let mut summary = crate::renderer::phases::BatchSummary::default();
             for (idx, r) in runs.iter().enumerate() {
-                let b = Self::batch_of(&self.cache.materials, scene, r);
-                let m = &self.cache.materials[b.material];
+                let b = Self::batch_of(&self.rw.cache.materials, scene, r);
+                let m = &self.rw.cache.materials[b.material];
                 if b.transparent {
                     cached.transparent_runs.push(idx as u32);
                 }
@@ -180,13 +180,13 @@ impl Renderer {
     /// pipelines, which no frame makes while it stands still off screen
     /// or is yet to spawn.
     pub(crate) fn loaded_batches(&self, scene: &RenderScene) -> (Vec<Batch>, Vec<Batch>) {
-        let meshes = &self.cache.meshes;
+        let meshes = &self.rw.cache.meshes;
         let plain = |m: &&GpuMesh| m.index_count > 0 && m.foliage.is_none() && !m.simulated;
         let first = |compact: bool| {
             (meshes.iter()).position(|m| plain(&m) && m.compact.is_some() == compact)
         };
         let kinds: Vec<usize> = [first(false), first(true)].into_iter().flatten().collect();
-        let pairs: Vec<instances::Ahead> = (0..self.cache.materials.len())
+        let pairs: Vec<instances::Ahead> = (0..self.rw.cache.materials.len())
             .flat_map(|material| {
                 kinds.iter().map(move |&mesh| instances::Ahead {
                     mesh,
@@ -196,7 +196,7 @@ impl Renderer {
                 })
             })
             .collect();
-        let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
         let plain: Vec<Batch> = (pairs.iter())
             .map(|a| {
                 let run = instances::Run {
@@ -217,7 +217,7 @@ impl Renderer {
                 Self::batch_of(materials, scene, &run)
             })
             .collect();
-        let skinned = (self.cache.skins.iter())
+        let skinned = (self.rw.cache.skins.iter())
             .position(|s| s.is_some())
             .filter(|&mesh| meshes[mesh].index_count > 0)
             .map_or(Vec::new(), |mesh| {
@@ -286,7 +286,7 @@ impl Renderer {
             visible.clear();
             visible.extend(range.clone().filter(|&k| inside[k]));
             culled += b.count - visible.len() as u32;
-            let index_count = self.cache.meshes[b.mesh].index_count;
+            let index_count = self.rw.cache.meshes[b.mesh].index_count;
             list.in_view_triangles += (index_count / 3) as u64 * visible.len() as u64;
             let (first, count) = if visible.is_empty() {
                 continue;
@@ -321,7 +321,7 @@ impl Renderer {
         self.lights
             .decal_atlas
             .as_ref()
-            .map_or(&self.default_white, |a| &a.view)
+            .map_or(&self.shared.default_white, |a| &a.view)
     }
 
     /// An effect group without the planar reflection, for the lightmapped
@@ -336,12 +336,12 @@ impl Renderer {
         Some(crate::fx::fx_group(
             &self.device,
             "fx (lightmapped)",
-            self.fx_lean_layout.as_ref()?,
+            self.shared.fx_lean_layout.as_ref()?,
             &[
                 buffer.as_entire_binding(),
                 wgpu::BindingResource::TextureView(ao),
                 wgpu::BindingResource::TextureView(atlas),
-                wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
             ],
             &self.lights.decal_buffers,
         ))
@@ -375,7 +375,7 @@ impl Renderer {
         let mut keyed: Vec<(f32, u32, usize, u32)> = Vec::new();
         let mut culled = 0;
         let drawn = |b: &Batch| b.transparent && b.layers & layers != 0;
-        for &b_index in &self.phases.batches.transparent_runs {
+        for &b_index in &self.rw.phases.batches.transparent_runs {
             let b = &batches[b_index as usize];
             if !drawn(b) {
                 continue;
@@ -410,7 +410,8 @@ impl Renderer {
                 }
             }
             list.instances += 1;
-            list.triangles += (self.cache.meshes[batches[b as usize].mesh].index_count / 3) as u64;
+            list.triangles +=
+                (self.rw.cache.meshes[batches[b as usize].mesh].index_count / 3) as u64;
         }
         (list, culled)
     }

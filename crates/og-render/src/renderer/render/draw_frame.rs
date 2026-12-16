@@ -16,9 +16,9 @@ impl Renderer {
         let kept = scene.objects.kept;
         let rem = scene.removal_serial();
         let inst_len = scene.objects.instances.len();
-        let (vouched, dirty) = if self.cache.scene_id == scene.id()
+        let (vouched, dirty) = if self.rw.cache.scene_id == scene.id()
             && kept.list != 0
-            && let Some((prev_list, prev_rem, prev_n)) = self.cache.stale_checked
+            && let Some((prev_list, prev_rem, prev_n)) = self.rw.cache.stale_checked
             && prev_rem == rem
         {
             if kept.list == prev_list && inst_len == prev_n {
@@ -35,17 +35,17 @@ impl Renderer {
             (0, &[][..])
         };
         if let Some(stale) = scene.stale_handle(vouched, dirty) {
-            self.cache.stale_checked = None;
+            self.rw.cache.stale_checked = None;
             return Err(RenderError::InvalidHandle(stale));
         }
-        if self.cache.scene_id == scene.id() && kept.list != 0 {
-            self.cache.stale_checked = Some((kept.list, rem, inst_len));
+        if self.rw.cache.scene_id == scene.id() && kept.list != 0 {
+            self.rw.cache.stale_checked = Some((kept.list, rem, inst_len));
         }
         // Early COVERED bailout before CPU sync & GPU uploads.
         if matches!(target, RenderTarget::Surface)
             && COVERED.load(std::sync::atomic::Ordering::Relaxed)
         {
-            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
             return Ok(FrameStats {
@@ -54,15 +54,15 @@ impl Renderer {
             });
         }
 
-        let first = cfg!(not(target_arch = "wasm32")) && self.frame_index == 0;
+        let first = cfg!(not(target_arch = "wasm32")) && self.temporal.frame_index == 0;
         let _policy = crate::deferred::FramePolicy::open(
             !scene.frame.display || self.capturing || self.uploads_whole || first,
         );
         let visible = matches!(target, RenderTarget::Surface) && !self.awaiting_display;
         crate::pipeline_features::begin_frame(visible && crate::deferred::compiler_idle());
-        let mut stages = Stages::start(self.clock);
+        let mut stages = Stages::start(self.timing.clock);
         crate::deferred::take_waited_us();
-        self.surface_wait_ms.set(0.0);
+        self.timing.surface_wait_ms.set(0.0);
 
         // Browser-driven frames and their readbacks share a single binary.
         // Interactive frames still specialise to the active scene.
@@ -91,13 +91,15 @@ impl Renderer {
         }
         // Both constructors start their compute stages. Leave the wait to
         // the culling plan, after uploads, instead of serialising them here.
-        if self.visibility.meshlet.is_none()
+        if self.rw.visibility.meshlet.is_none()
             && self.meshlets(scene)
             && scene.mesh_clusters_all().iter().any(Option::is_some)
         {
-            self.visibility
+            self.rw
+                .visibility
                 .culling(&self.device, &self.queue, self.info.indirect_per_draw);
-            self.visibility
+            self.rw
+                .visibility
                 .clusters(&self.device, &self.world.wind_field.lean_view);
         }
         self.frame_features = features;
@@ -119,7 +121,7 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         let blocked = !crate::deferred::waits()
             && (!self.pass_pipelines_ahead(scene)
-                || (self.awaiting_display && self.frame_index > 0 && {
+                || (self.awaiting_display && self.temporal.frame_index > 0 && {
                     // Autoplay can re-enter before the first frame's Frame-priority
                     // promises resolve. Don't wait on Background/Held compiles.
                     crate::frame_pipelines_pending() != 0
@@ -127,7 +129,7 @@ impl Renderer {
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(target_arch = "wasm32")]
         if blocked && (!self.awaiting_display || self.planned_display || !self.reach.world) {
-            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
             crate::deferred::skip();
@@ -155,16 +157,18 @@ impl Renderer {
         // world into the surface or its temporal histories with stand-ins.
         let mut recovery_waiting = false;
         if self.restoring_slots != 0 {
-            let slots = self.restoring_slots.min(self.cache.texture_revisions.len());
-            if self.cache.texture_revisions[..slots].contains(&DEFERRED_REVISION) {
+            let slots = self
+                .restoring_slots
+                .min(self.rw.cache.texture_revisions.len());
+            if self.rw.cache.texture_revisions[..slots].contains(&DEFERRED_REVISION) {
                 recovery_waiting = true;
             } else {
                 self.restoring_slots = 0;
             }
         }
         if self.restoring_mesh_slots != 0 {
-            let slots = self.restoring_mesh_slots.min(self.cache.meshes.len());
-            if self.cache.meshes[..slots]
+            let slots = self.restoring_mesh_slots.min(self.rw.cache.meshes.len());
+            if self.rw.cache.meshes[..slots]
                 .iter()
                 .any(|m| m.revision == DEFERRED_REVISION)
             {
@@ -174,7 +178,7 @@ impl Renderer {
             }
         }
         if recovery_waiting {
-            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
             crate::deferred::skip();
@@ -207,10 +211,12 @@ impl Renderer {
             for &(s, old) in &prep.debris_saved_spheres {
                 prep.spheres[s as usize] = old;
             }
-            self.instances
-                .sorted
-                .restore(cw.frame_cull.transforms, prep.spheres, prep.submission);
-            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+            self.rw.instances.sorted.restore(
+                cw.frame_cull.transforms,
+                prep.spheres,
+                prep.submission,
+            );
+            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
             crate::deferred::skip();
@@ -245,7 +251,7 @@ impl Renderer {
                 }
             }
         }
-        self.stage_ms = stages.done;
+        self.timing.stage_ms = stages.done;
         Ok(stats)
     }
 
@@ -253,7 +259,7 @@ impl Renderer {
     /// (see `draw_frame`); whether all are made.
     #[cfg(target_arch = "wasm32")]
     fn pass_pipelines_ahead(&mut self, scene: &RenderScene) -> bool {
-        if self.awaiting_display && self.frame_index == 0 {
+        if self.awaiting_display && self.temporal.frame_index == 0 {
             self.world.wind_field.start(&self.device, scene);
         }
         // Don't advance the probe history while either stage is compiling.
@@ -293,7 +299,7 @@ impl Renderer {
                     .incident
                     .pipeline(
                         &self.device,
-                        &self.frame_layout,
+                        &self.shared.frame_layout,
                         incident_hardware,
                         incident_msaa,
                     )
@@ -308,7 +314,10 @@ impl Renderer {
         ];
         // Ground kernels only need the terrain layout. Queue them behind
         // the required passes, without waiting for the first resident tile.
-        if self.awaiting_display && self.frame_index == 0 && !scene.world.terrains.is_empty() {
+        if self.awaiting_display
+            && self.temporal.frame_index == 0
+            && !scene.world.terrains.is_empty()
+        {
             use crate::ground::GroundGpu;
             self.make_world(scene, false);
             if let Some(layout) = self.world.terrain.get().and_then(GroundGpu::group_layout) {

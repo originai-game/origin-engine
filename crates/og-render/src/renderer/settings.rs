@@ -12,7 +12,10 @@ impl Renderer {
     /// 0 when the last frame drew without TAA). What a capture's temporal
     /// noise was resolved over (`dump_render`).
     pub fn history(&self) -> (u64, u64) {
-        (self.frame_index, self.history.taa_history_frames)
+        (
+            self.temporal.frame_index,
+            self.temporal.history.taa_history_frames,
+        )
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -38,7 +41,8 @@ impl Renderer {
     /// browsers (og-tests-web's `og_gfx_cull_buffer`).
     #[cfg(not(feature = "publish"))]
     pub fn debug_cull_counts(&self) -> Option<(u32, u32)> {
-        self.visibility
+        self.rw
+            .visibility
             .gpu_cull
             .as_ref()
             .filter(|c| c.n > 0)
@@ -81,7 +85,8 @@ impl Renderer {
     /// culled on the GPU).
     #[cfg(not(feature = "publish"))]
     pub fn debug_cull_buffers(&self) -> Vec<(&'static str, &wgpu::Buffer)> {
-        self.visibility
+        self.rw
+            .visibility
             .gpu_cull
             .as_ref()
             .filter(|c| c.n > 0)
@@ -111,7 +116,7 @@ impl Renderer {
         self.width = width;
         self.height = height;
         self.taau = false;
-        self.persistent = post::Persistent::new(
+        self.temporal.persistent = post::Persistent::new(
             &self.device,
             width,
             height,
@@ -120,8 +125,8 @@ impl Renderer {
             self.temporal(),
         );
         self.graph.invalidate();
-        self.history.taa_history = None;
-        self.gi_history = None;
+        self.temporal.history.taa_history = None;
+        self.temporal.gi_history = None;
         self.ssr.reset();
         if let Some((surface, config)) = &mut self.surface {
             config.width = width;
@@ -235,11 +240,11 @@ impl Renderer {
     fn forget_lit_pipelines(&mut self) {
         self.lit.pbr_pipelines.clear();
         self.lit.lean_pipelines.clear();
-        self.cache.hook_pipelines.clear();
-        self.cache.physical_hook_pipelines.clear();
-        self.cache.hook_shadow_pipelines.clear();
-        self.cache.hook_prepass_pipelines.clear();
-        self.cache.physical_shaders.clear();
+        self.rw.cache.hook_pipelines.clear();
+        self.rw.cache.physical_hook_pipelines.clear();
+        self.rw.cache.hook_shadow_pipelines.clear();
+        self.rw.cache.hook_prepass_pipelines.clear();
+        self.rw.cache.physical_shaders.clear();
         self.strips.clear_hooked();
         self.particles.gpu.clear_hooked();
         self.oit.clear_hooked();
@@ -255,7 +260,7 @@ impl Renderer {
         if let Some(p) = &mut self.lit.physical {
             p.pipelines.clear();
         }
-        if let Some(m) = &mut self.visibility.meshlet {
+        if let Some(m) = &mut self.rw.visibility.meshlet {
             m.clear_lit_pipelines();
         }
         self.lights.lightmaps.forget_pipelines();
@@ -301,10 +306,11 @@ impl Renderer {
         }
         self.graph.invalidate();
         let (hw, hh) = self.history_size();
-        self.persistent
+        self.temporal
+            .persistent
             .resize_history(&self.device, hw, hh, self.temporal());
-        self.history.taa_history = None;
-        self.gi_history = None;
+        self.temporal.history.taa_history = None;
+        self.temporal.gi_history = None;
         self.ssr.reset();
     }
 

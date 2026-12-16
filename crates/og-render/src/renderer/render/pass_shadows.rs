@@ -147,7 +147,7 @@ impl<'a> Casters<'a> {
             {
                 return None;
             }
-            r.cache.meshes[b.mesh].mdi_slot()
+            r.rw.cache.meshes[b.mesh].mdi_slot()
         };
         list.ranges.sort_by_key(|&(id, _, _)| {
             let b = &batches[id as usize];
@@ -210,7 +210,7 @@ impl<'a> Casters<'a> {
                 continue;
             }
             if b.reach.is_none_or(|(lo, hi)| f.intersects_box(lo, hi)) {
-                let per = u64::from(r.cache.meshes[b.mesh].index_count / 3);
+                let per = u64::from(r.rw.cache.meshes[b.mesh].index_count / 3);
                 tris = tris.saturating_add(per.saturating_mul(u64::from(b.count)));
             }
         }
@@ -271,7 +271,7 @@ impl<'a> Casters<'a> {
         }
         let batches = self.seen.batches;
         if self.seen.gpu_cull {
-            let meshlet_gpu = r.visibility.meshlet.as_ref();
+            let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
             let g = cull.vis.gpu_pass(
                 cull_gpu::PassKind::Shadow,
                 frustum,
@@ -468,7 +468,7 @@ impl Pass for CascadePass {
         let mut fitted = (Vec3::ZERO, 0.0);
         let count = r.frame_cascades(scene).clamp(1, crate::MAX_CASCADES) as usize;
         let sliced = scene.frame.quality.shadow_cascades_sliced && count > 1;
-        let refresh = r.frame_index as usize % count;
+        let refresh = r.temporal.frame_index as usize % count;
         let (anchor, mut cascades) = if light.cast_shadows && has_casters {
             let bounds = match light.shadow_bounds {
                 ShadowBounds::Sphere { center, radius } => (center, radius.max(1e-3)),
@@ -476,7 +476,7 @@ impl Pass for CascadePass {
                     // The instances' box, plus skinned, scatter (trees/rocks),
                     // and terrain bounds so tall canopies never clip the near plane.
                     let skinned = scene.objects.skinned_instances.iter().map(|s| {
-                        let r = r.cache.meshes[s.mesh.index()]
+                        let r = r.rw.cache.meshes[s.mesh.index()]
                             .bounds
                             .map_or(1.0, |(_, e)| e.length() * 2.0);
                         (s.transform.w_axis.truncate(), r)
@@ -725,7 +725,7 @@ fn map_casters(
     let mut view = 0;
     let list = map.as_ref().filter(|s| s.3).map(|s| {
         let list = if casters.seen.gpu_cull {
-            let meshlet_gpu = r.visibility.meshlet.as_ref();
+            let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
             let batches = casters.seen.batches;
             let g = cull
                 .vis

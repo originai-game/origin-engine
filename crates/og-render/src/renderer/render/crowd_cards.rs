@@ -48,11 +48,15 @@ impl Renderer {
         if cards.is_empty() {
             return;
         }
-        let Some(palette) = self.instances.palette.bind_group.clone() else {
+        let Some(palette) = self.rw.instances.palette.bind_group.clone() else {
             return;
         };
         let imp = self.world.crowd_impostors.get_or_insert_with(|| {
-            CrowdImpostors::new(&self.device, &self.material_layout, &self.palette_layout)
+            CrowdImpostors::new(
+                &self.device,
+                &self.shared.material_layout,
+                &self.shared.palette_layout,
+            )
         });
         imp.begin_frame();
         let mut encoder: Option<Encoder> = None;
@@ -60,7 +64,7 @@ impl Renderer {
             let clip = &scene.objects.baked_clips[card.impostor.clip as usize];
             let (views, frames, size, elevation) = card.impostor.resolved();
             let crowd = &scene.objects.crowds[card.crowd as usize];
-            let clip_hash = self.instances.palette.baked_hash(card.impostor.clip);
+            let clip_hash = self.rw.instances.palette.baked_hash(card.impostor.clip);
             let key = AtlasKey {
                 scene: scene.id(),
                 parts: card
@@ -75,7 +79,7 @@ impl Renderer {
                         let map =
                             m.textures()[0].map(|h| (h.index(), scene.texture_revision(h.index())));
                         PartKey {
-                            mesh: (mesh, self.cache.meshes[mesh].revision),
+                            mesh: (mesh, self.rw.cache.meshes[mesh].revision),
                             map,
                             uv_and_cut: [
                                 uv.offset.x,
@@ -102,7 +106,7 @@ impl Renderer {
             };
             let bake = BakeGpu {
                 clip: [
-                    self.instances.palette.baked_offset(card.impostor.clip) as u32,
+                    self.rw.instances.palette.baked_offset(card.impostor.clip) as u32,
                     clip.joints,
                     clip.frame_count() as u32,
                     0,
@@ -116,9 +120,9 @@ impl Renderer {
                     0.0,
                 ],
             };
-            let meshes = &self.cache.meshes;
-            let skins = &self.cache.skins;
-            let materials = &self.cache.materials;
+            let meshes = &self.rw.cache.meshes;
+            let skins = &self.rw.cache.skins;
+            let materials = &self.rw.cache.materials;
             let parts: Vec<BakePart> = card
                 .parts
                 .iter()
@@ -172,8 +176,9 @@ impl Renderer {
                         usage: wgpu::BufferUsages::UNIFORM,
                     },
                 );
-                let white = wgpu::BindingResource::TextureView(&self.default_white);
+                let white = wgpu::BindingResource::TextureView(&self.shared.default_white);
                 let stochastic = self
+                    .rw
                     .cache
                     .stochastic
                     .get_or_init(|| crate::shading::stochastic::Prepare::new(&self.device))
@@ -181,7 +186,7 @@ impl Renderer {
                 bind_group(
                     &self.device,
                     "crowd card",
-                    &self.material_layout,
+                    &self.shared.material_layout,
                     &[
                         factors.as_entire_binding(),
                         wgpu::BindingResource::TextureView(&atlas.albedo),
@@ -190,7 +195,7 @@ impl Renderer {
                         wgpu::BindingResource::TextureView(&atlas.data),
                         white.clone(),
                         white.clone(),
-                        wgpu::BindingResource::Sampler(&self.material_sampler),
+                        wgpu::BindingResource::Sampler(&self.shared.material_sampler),
                         white.clone(),
                         white,
                         stochastic.as_entire_binding(),

@@ -59,7 +59,7 @@ impl Renderer {
             .bounds()
             .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
         let full = compact.is_none() && !pooled;
-        let cache = &mut self.cache;
+        let cache = &mut self.rw.cache;
         let alloc = cache
             .mesh_allocator
             .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
@@ -153,6 +153,7 @@ impl Renderer {
             },
         );
         let positions = self
+            .rw
             .cache
             .mesh_allocator
             .get_or_insert_with(|| crate::MeshAllocator::new(&self.device))
@@ -195,12 +196,12 @@ impl Renderer {
     /// this avoids adding a per-instance cull stream just for the margin.
     pub(crate) fn refresh_foliage_bounds(&mut self, scene: &RenderScene) {
         let scene_has_foliage = scene.mesh_foliage_all().iter().any(Option::is_some);
-        if !scene_has_foliage && self.cache.meshes.iter().all(|m| m.foliage.is_none()) {
+        if !scene_has_foliage && self.rw.cache.meshes.iter().all(|m| m.foliage.is_none()) {
             return;
         }
         let winds = crate::foliage::foliage_winds(
             scene,
-            self.history.previous_wind,
+            self.temporal.history.previous_wind,
             [crate::wind_field::NO_GRID; 2],
         )
         .0;
@@ -208,58 +209,58 @@ impl Renderer {
         if scene_has_foliage {
             let n = scene.objects.instances.len();
             let kept = scene.objects.kept;
-            let meshes_len = self.cache.meshes.len();
+            let meshes_len = self.rw.cache.meshes.len();
             let foliage_serial = scene.foliage_serial();
-            let asset_rev = self.cache.asset_rev;
+            let asset_rev = self.rw.cache.asset_rev;
             let can_reuse = kept.list != 0
                 && scene.objects.dirty_instances.is_empty()
                 && kept.count >= n
-                && self.instances.previous_sway.len() == n
-                && self.phases.foliage_sway.len() == meshes_len
-                && self.instances.sway_rev.is_some_and(|sway_rev| {
-                    self.phases.foliage_sway_key.is_some_and(|k| {
+                && self.rw.instances.previous_sway.len() == n
+                && self.rw.phases.foliage_sway.len() == meshes_len
+                && self.rw.instances.sway_rev.is_some_and(|sway_rev| {
+                    self.rw.phases.foliage_sway_key.is_some_and(|k| {
                         k.0 == scene.id()
                             && (k.1 == kept.list || (kept.from != 0 && k.1 == kept.from))
                             && k.2 == scene.meshlet_serial()
                             && k.3 == foliage_serial
                             && k.4 == asset_rev
-                            && k.5 == self.cache.meshes_ready
+                            && k.5 == self.rw.cache.meshes_ready
                             && k.6 == meshes_len
                             && k.7 == sway_rev
                     })
                 });
             if can_reuse {
-                if let Some(sway_rev) = self.instances.sway_rev {
-                    self.phases.foliage_sway_key = Some((
+                if let Some(sway_rev) = self.rw.instances.sway_rev {
+                    self.rw.phases.foliage_sway_key = Some((
                         scene.id(),
                         kept.list,
                         scene.meshlet_serial(),
                         foliage_serial,
                         asset_rev,
-                        self.cache.meshes_ready,
+                        self.rw.cache.meshes_ready,
                         meshes_len,
                         sway_rev,
                     ));
                 }
             } else {
-                self.phases.foliage_sway.clear();
-                self.phases.foliage_sway.resize(meshes_len, 0.0);
-                let previous = if self.instances.previous_sway.len() == n {
-                    self.instances.previous_sway.as_slice()
+                self.rw.phases.foliage_sway.clear();
+                self.rw.phases.foliage_sway.resize(meshes_len, 0.0);
+                let previous = if self.rw.instances.previous_sway.len() == n {
+                    self.rw.instances.previous_sway.as_slice()
                 } else {
                     &[]
                 };
                 for (i, inst) in scene.objects.instances.iter().enumerate() {
                     if scene.mesh_foliage(inst.mesh).is_some() {
-                        let slot = &mut self.phases.foliage_sway[inst.mesh.index()];
+                        let slot = &mut self.rw.phases.foliage_sway[inst.mesh.index()];
                         *slot = (*slot)
                             .max(inst.sway)
                             .max(previous.get(i).copied().unwrap_or(inst.sway));
                     }
                 }
-                self.phases.foliage_sway_key = if kept.list != 0
-                    && self.instances.previous_sway.len() == n
-                    && let Some(sway_rev) = self.instances.sway_rev
+                self.rw.phases.foliage_sway_key = if kept.list != 0
+                    && self.rw.instances.previous_sway.len() == n
+                    && let Some(sway_rev) = self.rw.instances.sway_rev
                 {
                     Some((
                         scene.id(),
@@ -267,7 +268,7 @@ impl Renderer {
                         scene.meshlet_serial(),
                         foliage_serial,
                         asset_rev,
-                        self.cache.meshes_ready,
+                        self.rw.cache.meshes_ready,
                         meshes_len,
                         sway_rev,
                     ))
@@ -276,8 +277,8 @@ impl Renderer {
                 };
             }
         }
-        let sway = &self.phases.foliage_sway;
-        for (i, mesh) in self.cache.meshes.iter_mut().enumerate() {
+        let sway = &self.rw.phases.foliage_sway;
+        for (i, mesh) in self.rw.cache.meshes.iter_mut().enumerate() {
             if mesh.revision == DEFERRED_REVISION {
                 continue;
             }
@@ -342,7 +343,7 @@ impl Renderer {
             }
         }
         if bounds_changed {
-            self.cache.mesh_bounds_rev = self.cache.mesh_bounds_rev.wrapping_add(1);
+            self.rw.cache.mesh_bounds_rev = self.rw.cache.mesh_bounds_rev.wrapping_add(1);
         }
     }
 
@@ -353,11 +354,12 @@ impl Renderer {
     pub(crate) fn refresh_visual(&mut self, scene: &RenderScene) {
         let Renderer {
             world,
-            cache,
+            rw,
             device,
             queue,
             ..
         } = self;
+        let cache = &mut rw.cache;
         let Some(pipelines) = world.visual.as_mut() else {
             return;
         };
@@ -460,45 +462,47 @@ impl Renderer {
         revision: u64,
     ) -> bool {
         let source = &scene.meshes()[i];
-        let gpu_simulated = self.cache.meshes[i].simulated;
-        let gpu_revision = self.cache.meshes[i].revision;
-        let gpu_has_compact = self.cache.meshes[i].compact.is_some();
+        let gpu_simulated = self.rw.cache.meshes[i].simulated;
+        let gpu_revision = self.rw.cache.meshes[i].revision;
+        let gpu_has_compact = self.rw.cache.meshes[i].compact.is_some();
         if let Some(kind) = scene.mesh_surfaces[i] {
             let level = surface::subdivisions(scene.objects.cloth_subdivisions);
-            if let Some(surface) = self.cache.surfaces[i]
+            if let Some(surface) = self.rw.cache.surfaces[i]
                 .as_ref()
                 .filter(|s| s.matches(source, level))
             {
                 if gpu_revision != revision && scene.mesh_visual[i].is_none() {
                     surface.update(&self.queue, source);
                 }
-                let gpu = &mut self.cache.meshes[i];
+                let gpu = &mut self.rw.cache.meshes[i];
                 gpu.bounds = surface::bounds(source);
                 gpu.revision = revision;
                 return false;
             }
             let freed = self
+                .rw
                 .cache
                 .mesh_allocator
                 .as_mut()
                 .is_some_and(|alloc| alloc.free(i));
             let (mut fresh, surf) = self.upload_surface(i, source, kind, level);
             fresh.revision = revision;
-            self.cache.meshes[i] = fresh;
-            self.cache.surfaces[i] = surf;
+            self.rw.cache.meshes[i] = fresh;
+            self.rw.cache.surfaces[i] = surf;
             return freed;
         }
         let pooled = self.pools_vertices(scene, i);
         if gpu_simulated {
             let freed = self
+                .rw
                 .cache
                 .mesh_allocator
                 .as_mut()
                 .is_some_and(|alloc| alloc.free(i));
             let mut fresh = self.upload_mesh(i, source, false, pooled);
             fresh.revision = revision;
-            self.cache.meshes[i] = fresh;
-            self.cache.surfaces[i] = None;
+            self.rw.cache.meshes[i] = fresh;
+            self.rw.cache.surfaces[i] = None;
             return freed;
         }
         let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
@@ -506,28 +510,30 @@ impl Renderer {
             && scene.morphs()[i].is_none();
         if compact || gpu_has_compact {
             let freed = self
+                .rw
                 .cache
                 .mesh_allocator
                 .as_mut()
                 .is_some_and(|alloc| alloc.free(i));
             let mut fresh = self.upload_mesh(i, source, compact, pooled);
             fresh.revision = revision;
-            self.cache.meshes[i] = fresh;
+            self.rw.cache.meshes[i] = fresh;
             return freed;
         }
         if source.vertices.is_empty() && source.indices.is_empty() {
             let alloc = self
+                .rw
                 .cache
                 .mesh_allocator
                 .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
             let freed = alloc.free(i);
-            self.cache.meshes[i] = alloc.empty_mesh(revision);
+            self.rw.cache.meshes[i] = alloc.empty_mesh(revision);
             return freed;
         }
         if !pooled && gpu_revision != DEFERRED_REVISION {
             let vertices = crate::vertices_with_tangents(source);
             let updated = {
-                let cache = &mut self.cache;
+                let cache = &mut self.rw.cache;
                 cache.mesh_allocator.as_mut().is_some_and(|alloc| {
                     alloc.try_update_in_place(
                         &self.queue,
@@ -542,20 +548,21 @@ impl Renderer {
                 let bounds = source
                     .bounds()
                     .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
-                let gpu = &mut self.cache.meshes[i];
+                let gpu = &mut self.rw.cache.meshes[i];
                 gpu.bounds = bounds;
                 gpu.revision = revision;
                 return false;
             }
         }
         let freed = self
+            .rw
             .cache
             .mesh_allocator
             .as_mut()
             .is_some_and(|alloc| alloc.free(i));
         let mut fresh = self.upload_mesh(i, source, false, pooled);
         fresh.revision = revision;
-        self.cache.meshes[i] = fresh;
+        self.rw.cache.meshes[i] = fresh;
         freed
     }
 
@@ -564,6 +571,7 @@ impl Renderer {
     /// plain, a scatter, a skinned instance); nothing for a mesh that has them.
     pub(crate) fn ensure_full(&mut self, scene: &RenderScene, mesh: usize) {
         if self
+            .rw
             .cache
             .meshes
             .get(mesh)
@@ -573,7 +581,7 @@ impl Renderer {
             return;
         }
         let verts = crate::vertices_with_tangents(&scene.meshes()[mesh]);
-        let cache = &mut self.cache;
+        let cache = &mut self.rw.cache;
         let alloc = cache
             .mesh_allocator
             .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
@@ -591,17 +599,17 @@ impl Renderer {
     /// a meshlet-pooled mesh that is drawn through a non-meshlet `pos_only`
     /// path (e.g. legacy shadow / occluder fallback).
     pub(crate) fn ensure_positions(&mut self, scene: &RenderScene, mesh: usize) {
-        if self.cache.meshes.get(mesh).is_none_or(|m| {
+        if self.rw.cache.meshes.get(mesh).is_none_or(|m| {
             m.has_positions || m.simulated || m.index_count == 0 || m.revision == DEFERRED_REVISION
         }) || scene.meshes()[mesh].vertices.is_empty()
         {
             return;
         }
         let positions = self.upload_positions(&scene.meshes()[mesh]);
-        let gpu = &mut self.cache.meshes[mesh];
+        let gpu = &mut self.rw.cache.meshes[mesh];
         gpu.positions = positions;
         gpu.has_positions = true;
-        self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
+        self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
     }
 
     /// Whether mesh `i`'s f32 vertices live in the meshlet vertex pool
@@ -624,11 +632,12 @@ impl Renderer {
         if !(self.meshlets(scene) && scene.mesh_clusters_all().iter().any(Option::is_some)) {
             return 0;
         }
-        let cache = &mut self.cache;
+        let cache = &mut self.rw.cache;
         let alloc = cache
             .mesh_allocator
             .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
-        self.visibility
+        self.rw
+            .visibility
             .clusters(&self.device, &self.world.wind_field.lean_view)
             .sync(&self.device, &self.queue, scene, &mut cache.meshes, alloc)
     }

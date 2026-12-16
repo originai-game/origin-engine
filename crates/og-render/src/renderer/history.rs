@@ -90,6 +90,27 @@ pub(crate) struct Saves {
     kept: VecDeque<(u64, FrameSave)>,
 }
 
+/// Cross-frame temporal history, presentation checkpoints, and frame counters.
+pub(crate) struct TemporalState {
+    pub(crate) persistent: crate::post::Persistent,
+    /// What the frame carries to the next: the previous camera, clock and
+    /// wind (motion vectors), TAA's history, and the origin it is in.
+    pub(crate) history: FrameHistory,
+    /// The frame histories kept for world snapshots (`renderer/history.rs`).
+    pub(crate) saves: Saves,
+    /// The frame whose lit image screen-space GI's copy holds
+    /// (`Persistent::gi`, without TAA); forgotten with the TAA history.
+    pub(crate) gi_history: Option<u64>,
+    /// The last frame's stylisation primitives, on or off
+    /// ([`Stylise::chain_bits`]): a change resets the TAA history.
+    pub(crate) stylise_chain: Option<u16>,
+    /// Frames rendered so far.
+    pub(crate) frame_index: u64,
+    /// `frame_index` at the last [`crate::Renderer::render_capture`]: the
+    /// temporal phase ([`crate::Renderer::phase`]) counts from it.
+    pub(crate) phase_base: u64,
+}
+
 /// What a restore brought back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restored {
@@ -110,7 +131,7 @@ impl Renderer {
     /// within [`HISTORY_BYTES`].
     pub fn save_state(&mut self) -> RendererState {
         let save = self.take_frames();
-        let saves = &mut self.saves;
+        let saves = &mut self.temporal.saves;
         saves.next += 1;
         let id = saves.next;
         saves.kept.push_back((id, save));
@@ -146,20 +167,24 @@ impl Renderer {
                     .map(|[a, b]| GpuCopy::of(device, e, &[a.texture(), b.texture()], &[]))
             };
             GpuParts {
-                taa: pair(&self.persistent.history, e),
+                taa: pair(&self.temporal.persistent.history, e),
                 taa_depth: self
+                    .temporal
                     .persistent
                     .taa_depth
                     .as_ref()
                     .map(|(_, view)| GpuCopy::of(device, e, &[view.texture()], &[])),
-                smaa: pair(&self.persistent.smaa_history, e),
-                gi: self.persistent.gi.as_ref().map(|(size, [a, b])| {
+                smaa: pair(&self.temporal.persistent.smaa_history, e),
+                gi: self.temporal.persistent.gi.as_ref().map(|(size, [a, b])| {
                     (
                         *size,
                         GpuCopy::of(device, e, &[a.texture(), b.texture()], &[]),
                     )
                 }),
-                gi_denoise: self.post.gi_denoise.save(device, e, self.frame_index),
+                gi_denoise: self
+                    .post
+                    .gi_denoise
+                    .save(device, e, self.temporal.frame_index),
                 gi_probes: self
                     .gi_probes
                     .as_ref()
@@ -174,17 +199,20 @@ impl Renderer {
         self.queue.submit(Some(encoder.finish()));
         FrameSave {
             exposure,
-            parity: self.frame_index % 2,
+            parity: self.temporal.frame_index % 2,
             phase: self.phase(),
-            taa_history: self.history.taa_history,
-            taa_history_frames: self.history.taa_history_frames,
-            gi_valid: self.gi_history.is_some_and(|f| f + 1 == self.frame_index),
-            prev_view_proj: self.history.prev_view_proj,
-            previous_time: self.history.previous_time,
-            previous_wind: self.history.previous_wind,
-            previous_sway: self.instances.previous_sway.clone(),
-            drawn_origin: self.history.drawn_origin,
-            stylise_chain: self.stylise_chain,
+            taa_history: self.temporal.history.taa_history,
+            taa_history_frames: self.temporal.history.taa_history_frames,
+            gi_valid: self
+                .temporal
+                .gi_history
+                .is_some_and(|f| f + 1 == self.temporal.frame_index),
+            prev_view_proj: self.temporal.history.prev_view_proj,
+            previous_time: self.temporal.history.previous_time,
+            previous_wind: self.temporal.history.previous_wind,
+            previous_sway: self.rw.instances.previous_sway.clone(),
+            drawn_origin: self.temporal.history.drawn_origin,
+            stylise_chain: self.temporal.stylise_chain,
             terrain: self
                 .world
                 .terrain
@@ -201,6 +229,7 @@ impl Renderer {
     /// the next adapted frame takes the metered exposure.
     pub fn restore_state(&mut self, state: RendererState) -> Restored {
         let at = self
+            .temporal
             .saves
             .kept
             .iter()
@@ -218,9 +247,9 @@ impl Renderer {
                 Restored::None
             }
             Some(at) => {
-                let (id, save) = self.saves.kept.remove(at).expect("found");
+                let (id, save) = self.temporal.saves.kept.remove(at).expect("found");
                 let whole = self.put_frames(&save);
-                self.saves.kept.insert(at, (id, save));
+                self.temporal.saves.kept.insert(at, (id, save));
                 if whole {
                     Restored::Whole
                 } else {
@@ -245,18 +274,18 @@ impl Renderer {
         // The ping-pong slots go by the frame's parity: on the saved one, so
         // each history is read from the slot it was written to.
         // `frame_index` only grows (readbacks are stamped with it).
-        if self.frame_index % 2 != s.parity {
-            self.frame_index += 1;
+        if self.temporal.frame_index % 2 != s.parity {
+            self.temporal.frame_index += 1;
         }
-        self.phase_base = self.frame_index.saturating_sub(s.phase);
-        self.history.prev_view_proj = s.prev_view_proj;
-        self.history.previous_time = s.previous_time;
-        self.history.previous_wind = s.previous_wind;
-        self.instances.previous_sway.clone_from(&s.previous_sway);
-        self.instances.sway_serial = None;
-        self.instances.sway_rev = None;
-        self.history.drawn_origin = s.drawn_origin;
-        self.stylise_chain = s.stylise_chain;
+        self.temporal.phase_base = self.temporal.frame_index.saturating_sub(s.phase);
+        self.temporal.history.prev_view_proj = s.prev_view_proj;
+        self.temporal.history.previous_time = s.previous_time;
+        self.temporal.history.previous_wind = s.previous_wind;
+        self.rw.instances.previous_sway.clone_from(&s.previous_sway);
+        self.rw.instances.sway_serial = None;
+        self.rw.instances.sway_rev = None;
+        self.temporal.history.drawn_origin = s.drawn_origin;
+        self.temporal.stylise_chain = s.stylise_chain;
         if let Some(t) = self.world.terrain.get_mut() {
             t.restore(&s.terrain);
         }
@@ -270,7 +299,7 @@ impl Renderer {
                 (None, None) => true,
                 _ => false,
             };
-            let depth = match (&g.taa_depth, &self.persistent.taa_depth) {
+            let depth = match (&g.taa_depth, &self.temporal.persistent.taa_depth) {
                 (Some(c), Some((_, view))) => c.back(e, &[view.texture()], &[]),
                 (None, None) => true,
                 // A save before the first TAA frame had no valid history
@@ -278,14 +307,14 @@ impl Renderer {
                 (None, Some(_)) => s.taa_history.is_none(),
                 _ => false,
             };
-            if pair(&g.taa, &self.persistent.history, e) && depth {
-                self.history.taa_history = s.taa_history;
-                self.history.taa_history_frames = s.taa_history_frames;
+            if pair(&g.taa, &self.temporal.persistent.history, e) && depth {
+                self.temporal.history.taa_history = s.taa_history;
+                self.temporal.history.taa_history_frames = s.taa_history_frames;
             } else {
                 whole = false;
             }
-            whole &= pair(&g.smaa, &self.persistent.smaa_history, e);
-            let gi = match (&g.gi, &self.persistent.gi) {
+            whole &= pair(&g.smaa, &self.temporal.persistent.smaa_history, e);
+            let gi = match (&g.gi, &self.temporal.persistent.gi) {
                 (Some((size, c)), Some((now, [a, b]))) if size == now => {
                     c.back(e, &[a.texture(), b.texture()], &[])
                 }
@@ -293,13 +322,13 @@ impl Renderer {
                 _ => false,
             };
             if gi && s.gi_valid {
-                self.gi_history = Some(self.frame_index - 1);
+                self.temporal.gi_history = Some(self.temporal.frame_index - 1);
             }
             whole &= gi;
-            whole &= self
-                .post
-                .gi_denoise
-                .restore(e, g.gi_denoise.as_ref(), self.frame_index);
+            whole &=
+                self.post
+                    .gi_denoise
+                    .restore(e, g.gi_denoise.as_ref(), self.temporal.frame_index);
             whole &= match &mut self.gi_probes {
                 Some(probes) => probes.restore(e, &mut self.lights.field, g.gi_probes.as_ref()),
                 None => g.gi_probes.is_none(),

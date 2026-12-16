@@ -70,6 +70,7 @@ impl Renderer {
         if taa
             && !using_fsr
             && self
+                .temporal
                 .persistent
                 .ensure_taa_depth(&self.device, self.width, self.height)
         {
@@ -82,7 +83,7 @@ impl Renderer {
             } else {
                 // Colour and depth must describe the same frame. The new
                 // depth is not a previous frame, and its bindings changed.
-                self.history.taa_history = None;
+                self.temporal.history.taa_history = None;
                 self.graph.invalidate();
             }
         }
@@ -91,25 +92,31 @@ impl Renderer {
         let gi_copy = (gi.is_some() || ssr.is_some()) && !taa;
         if gi_copy
             && self
+                .temporal
                 .persistent
                 .ensure_gi(&self.device, self.width, self.height)
         {
-            self.gi_history = None;
+            self.temporal.gi_history = None;
         }
         // The view depth TAA resolves beside the colour (`depth.resolved`)
         // keeps its last frame at the post chain's size.
         if taa
             && prepass
             && self
+                .temporal
                 .persistent
                 .ensure_resolved_depth(&self.device, self.history_size())
         {
             self.graph.invalidate();
         }
         let gi_history = if taa {
-            self.history.taa_history.is_some()
+            self.temporal.history.taa_history.is_some()
         } else {
-            gi_copy && self.gi_history.is_some_and(|f| f + 1 == self.frame_index)
+            gi_copy
+                && self
+                    .temporal
+                    .gi_history
+                    .is_some_and(|f| f + 1 == self.temporal.frame_index)
         };
         // AO/GI and contacts read the rasterized prepass, not TAA's
         // unjittered output. Reconstruct the same subpixel rays it drew.
@@ -258,7 +265,10 @@ impl Renderer {
                         AoResolution::Half => (self.width.div_ceil(2), self.height.div_ceil(2)),
                         AoResolution::Full => (self.width, self.height),
                     };
-                    let kept = self.post.gi_denoise.prepare(self.frame_index, size);
+                    let kept = self
+                        .post
+                        .gi_denoise
+                        .prepare(self.temporal.frame_index, size);
                     rows[2][3] = (kept && !scene.frame.camera_cut) as u32 as f32;
                 }
                 rows
@@ -270,7 +280,10 @@ impl Renderer {
                 let prev_vp = if scene.frame.camera_cut {
                     cam.view_proj
                 } else {
-                    self.history.prev_view_proj.unwrap_or(cam.view_proj)
+                    self.temporal
+                        .history
+                        .prev_view_proj
+                        .unwrap_or(cam.view_proj)
                 };
                 (prev_vp * cam.view.inverse()).to_cols_array_2d()
             },
@@ -332,7 +345,7 @@ impl Renderer {
         if let Some(s) = ssr {
             self.prepare_ssr(s, cam, camera, gi_history);
         }
-        let taa_blend = taa && self.history.taa_history.is_some();
+        let taa_blend = taa && self.temporal.history.taa_history.is_some();
         self.write_frame_taa_uniform(temporal, prepass, taa_depth_valid, cam);
         FramePostHistory { gi_copy, taa_blend }
     }
@@ -359,7 +372,7 @@ impl Renderer {
         cam: &frame::CameraFrame,
     ) {
         if taa {
-            let prev = self.history.taa_history.unwrap_or(cam.view_proj);
+            let prev = self.temporal.history.taa_history.unwrap_or(cam.view_proj);
             let jitter = self.taa_jitter();
             let (hw, hh) = self.history_size();
             // Histories and phase are saved/restored together. A valid
@@ -374,7 +387,7 @@ impl Renderer {
                 cur_view_proj: cam.view_proj.to_cols_array_2d(),
                 prev_view_proj: prev.to_cols_array_2d(),
                 params: [
-                    post::taa_weight(self.history.taa_history.is_some()),
+                    post::taa_weight(self.temporal.history.taa_history.is_some()),
                     self.width as f32,
                     self.height as f32,
                     self.post.taa_sharpen,

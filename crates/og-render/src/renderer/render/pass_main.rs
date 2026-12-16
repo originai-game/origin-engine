@@ -55,14 +55,14 @@ impl Renderer {
         batches: &[Batch],
         view: u32,
     ) -> u32 {
-        match self.visibility.meshlet.as_ref() {
+        match self.rw.visibility.meshlet.as_ref() {
             Some(m) if view > 0 => m.draw(
                 pass,
                 batches,
                 view,
                 Some(self.samples),
                 self.frame_features,
-                |b| &self.cache.materials[b.material].bind_group,
+                |b| &self.rw.cache.materials[b.material].bind_group,
             ),
             _ => 0,
         }
@@ -135,7 +135,7 @@ impl Renderer {
         let fog_depth = self.graph.try_view(GraphTarget::FogDepth);
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
             self.view_depth
-                .get_or_init(|| water::UnderDepth::new(&self.device, &self.frame_layout))
+                .get_or_init(|| water::UnderDepth::new(&self.device, &self.shared.frame_layout))
                 .encode(
                     &self.device,
                     encoder,
@@ -250,7 +250,7 @@ impl Renderer {
             let Some(group) = group_override.or(particle_group.as_ref()) else {
                 return 0;
             };
-            let groups = &self.cache.sprite_groups;
+            let groups = &self.rw.cache.sprite_groups;
             let white = &self.sprite.white_sprite_group;
             self.particles.gpu.draw(
                 pass,
@@ -271,7 +271,8 @@ impl Renderer {
                     Some(t) => groups[t.index()].as_ref().expect("made before the pass"),
                 },
                 |m: crate::MeshHandle| {
-                    self.cache
+                    self.rw
+                        .cache
                         .meshes
                         .get(m.index())
                         .filter(|g| g.full)
@@ -368,7 +369,7 @@ impl Renderer {
         // reads the main pass's cost by what it draws (`"main: scatter"`,
         // timing.rs `split_queries`). Every pass loads and stores what
         // the one before it left: the image is the same.
-        let serial = super::settings::gpu_serial(self.frame_index);
+        let serial = super::settings::gpu_serial(self.temporal.frame_index);
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
@@ -407,7 +408,7 @@ impl Renderer {
         );
         macro_rules! bundled {
             ($part:literal, |$d:ident| $draw:expr) => {{
-                if !self.bundles.supported() {
+                if !self.rw.bundles.supported() {
                     let $d = &mut pass;
                     $d.set_bind_group(0, frame_bind_group, &[]);
                     $d.set_bind_group(2, fx_group, &[]);
@@ -415,12 +416,12 @@ impl Renderer {
                     crate::gpu::bundle::Played::Direct.count(stats);
                     out
                 } else {
-                    let (out, played) = self.bundles.play(
+                    let (out, played) = self.rw.bundles.play(
                         &self.device,
                         &mut pass,
                         ($part, 0),
                         &target,
-                        self.frame_index,
+                        self.temporal.frame_index,
                         |$d| {
                             $d.set_bind_group(0, frame_bind_group, &[]);
                             $d.set_bind_group(2, fx_group, &[]);
@@ -444,6 +445,7 @@ impl Renderer {
         // The clustered batches (meshlet_gpu.rs), each one draw of its
         // visible clusters.
         if let Some(m) = self
+            .rw
             .visibility
             .meshlet
             .as_ref()
@@ -457,11 +459,11 @@ impl Renderer {
                     0,
                     Some(self.samples),
                     self.frame_features,
-                    |b| &self.cache.materials[b.material].bind_group,
+                    |b| &self.rw.cache.materials[b.material].bind_group,
                 );
                 // The visibility buffer's pixels of each soft batch.
                 n + m.draw_resolve(d, batches, false, self.frame_features, |b| {
-                    &self.cache.materials[b.material].bind_group
+                    &self.rw.cache.materials[b.material].bind_group
                 })
             });
         }
@@ -1053,7 +1055,7 @@ impl Renderer {
                 );
                 drop(oit_pass);
                 if let Some(a) = arena.filter(|_| mode == oit::Oit::List) {
-                    a.copy_count(encoder, self.frame_index);
+                    a.copy_count(encoder, self.temporal.frame_index);
                 }
                 target_config = if attached {
                     MainTargetConfig::HdrWithReactive { samples: 1 }
@@ -1135,7 +1137,7 @@ impl Renderer {
             &mut pass,
             line_frame,
             scene.frame.camera_layers,
-            &|m| &self.cache.materials[m].bind_group,
+            &|m| &self.rw.cache.materials[m].bind_group,
             marked,
         );
         if n > 0 {
@@ -1184,7 +1186,7 @@ impl Renderer {
         // pass of its own when the parts above did not carry the target.
         self.encode_reactive(plan, encoder, stats, half_ready, reactive_written.get());
         // The lit image for the next frame's GI (`gi-write`).
-        if let (true, Some((_, copies))) = (gi_copy, &self.persistent.gi) {
+        if let (true, Some((_, copies))) = (gi_copy, &self.temporal.persistent.gi) {
             encoder.copy_texture_to_texture(
                 self.graph.view(GraphTarget::Hdr).texture().as_image_copy(),
                 copies[cx.slot].texture().as_image_copy(),

@@ -146,7 +146,7 @@ impl Renderer {
                 && batch.shader.is_none()
                 && !batch.dissolve
                 && !batch.reveal
-                && self.cache.materials[batch.material].bindless_ok
+                && self.rw.cache.materials[batch.material].bindless_ok
                 && bt.bind_group().is_some()
                 && bt
                     .pipeline(batch.faces, batch.effects, self.frame_features)
@@ -165,7 +165,7 @@ impl Renderer {
                 .zip(self.lights.lightmaps.group(batch.mesh))
                 // Where the planar reflection takes a slot, a pass
                 // without the lean group draws it unbaked.
-                .filter(|_| physical || self.fx_lean_layout.is_none() || lean.is_some())
+                .filter(|_| physical || self.shared.fx_lean_layout.is_none() || lean.is_some())
         };
         let mut idx = 0;
         while idx < list.ranges.len() {
@@ -266,7 +266,7 @@ impl Renderer {
                 } else {
                     let mat_key = (batch.material, physical, batch.array);
                     if Bound::set(&mut bound.material, mat_key) {
-                        let m = &self.cache.materials[batch.material];
+                        let m = &self.rw.cache.materials[batch.material];
                         pass.set_bind_group(
                             1,
                             match (&m.physical, &m.array) {
@@ -279,7 +279,7 @@ impl Renderer {
                     }
                 }
             } else {
-                let surface_shadow = batch.simulated && self.cache.meshes[batch.mesh].simulated;
+                let surface_shadow = batch.simulated && self.rw.cache.meshes[batch.mesh].simulated;
                 let shadow_dissolve = batch.shadow_cut() || surface_shadow;
                 pos_only = batch.shader.is_none() && !batch.array && !shadow_dissolve;
                 let key = (
@@ -290,7 +290,7 @@ impl Renderer {
                 );
                 if shadow_key != Some(key) {
                     let Some(set) = match batch.shader {
-                        Some(sh) => &self.cache.hook_shadow_pipelines[&(sh, batch.faces, false)],
+                        Some(sh) => &self.rw.cache.hook_shadow_pipelines[&(sh, batch.faces, false)],
                         None if batch.array => {
                             &self.lit.array_maps.as_ref().expect("an array batch").shadow
                                 [&(batch.faces, batch.shadow_cut())]
@@ -312,7 +312,7 @@ impl Renderer {
                 if shadow_needs_mat
                     && Bound::set(&mut bound.material, (batch.material, false, batch.array))
                 {
-                    let m = &self.cache.materials[batch.material];
+                    let m = &self.rw.cache.materials[batch.material];
                     let bg = if batch.array {
                         m.array.as_ref().unwrap_or(&m.bind_group)
                     } else {
@@ -324,10 +324,11 @@ impl Renderer {
             submissions += 1;
             let pooled = if lit && !used_bindless { None } else { pooled };
             if let Some(at) = pooled {
-                let slab_id = self.cache.meshes[batch.mesh]
+                let slab_id = self.rw.cache.meshes[batch.mesh]
                     .slab
                     .expect("planned scene draw");
                 let slab = self
+                    .rw
                     .cache
                     .mesh_allocator
                     .as_ref()
@@ -349,7 +350,7 @@ impl Renderer {
                 let run = Bound::scene_run(
                     &list.ranges[idx..],
                     batches,
-                    &self.cache.meshes,
+                    &self.rw.cache.meshes,
                     at,
                     scene_offset,
                     lit,
@@ -362,7 +363,7 @@ impl Renderer {
                 idx += run as usize;
                 continue;
             }
-            let mesh = &self.cache.meshes[batch.mesh];
+            let mesh = &self.rw.cache.meshes[batch.mesh];
             if Bound::set(
                 &mut bound.vertices,
                 BoundVertex::Mesh(batch.mesh, batch.compact, pos_only),
@@ -383,7 +384,7 @@ impl Renderer {
                 let start = first as u64 * INSTANCE_STRIDE;
                 let instances = match (list.indirect, culled_gpu) {
                     (Some(_), Some(gc)) => &gc.instances,
-                    _ => &self.instances.instance_buffer,
+                    _ => &self.rw.instances.instance_buffer,
                 };
                 pass.set_vertex_buffer(
                     1,
@@ -446,7 +447,8 @@ impl Renderer {
                                 && next.material == batch.material
                         }
                     } else {
-                        let next_surface = next.simulated && self.cache.meshes[next.mesh].simulated;
+                        let next_surface =
+                            next.simulated && self.rw.cache.meshes[next.mesh].simulated;
                         let next_dissolve = next.shadow_cut() || next_surface;
                         let next_pos_only = next.shader.is_none() && !next.array && !next_dissolve;
                         let next_key = (

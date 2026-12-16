@@ -52,9 +52,9 @@ impl Renderer {
         if !skinned_data.is_empty() || crowd_gpu || !crowd_frame.cards.is_empty() {
             let bytes: &[u8] = bytemuck::cast_slice(skinned_data);
             if !bytes.is_empty() {
-                if bytes.len() as u64 > self.instances.skinned_buffer.size() {
-                    let usage = self.instances.skinned_buffer.usage();
-                    self.instances.skinned_buffer = crate::traffic::create_buffer(
+                if bytes.len() as u64 > self.rw.instances.skinned_buffer.size() {
+                    let usage = self.rw.instances.skinned_buffer.usage();
+                    self.rw.instances.skinned_buffer = crate::traffic::create_buffer(
                         &self.device,
                         &wgpu::BufferDescriptor {
                             label: Some("skinned instances"),
@@ -63,25 +63,25 @@ impl Renderer {
                             mapped_at_creation: false,
                         },
                     );
-                    self.instances.skinned_upload.invalidate();
+                    self.rw.instances.skinned_upload.invalidate();
                 }
-                self.instances.skinned_upload.write(
+                self.rw.instances.skinned_upload.write(
                     &self.queue,
-                    &self.instances.skinned_buffer,
+                    &self.rw.instances.skinned_buffer,
                     bytes,
                     std::slice::from_ref(&(0..bytes.len())),
                 );
             }
-            let morphs_changed = std::mem::take(&mut self.cache.morphs_dirty);
+            let morphs_changed = std::mem::take(&mut self.rw.cache.morphs_dirty);
             let packed_morphs: Vec<[f32; 4]> = if morphs_changed {
-                crate::renderer::assets::pack_scene_morphs(scene, self.cache.morph_data_len)
+                crate::renderer::assets::pack_scene_morphs(scene, self.rw.cache.morph_data_len)
             } else {
                 Vec::new()
             };
-            self.instances.palette.write(
+            self.rw.instances.palette.write(
                 &self.device,
                 &self.queue,
-                &self.palette_layout,
+                &self.shared.palette_layout,
                 palette_slots,
                 joint_matrices,
                 prev_joint_matrices,
@@ -157,7 +157,7 @@ impl Renderer {
         // `upload_glyphs()` internally, so only upload glyphs directly when the
         // paint arena is empty (world/overlay text without UI paint).
         if !scene.ui.paint.is_empty() {
-            let textures = self.cache.textures.len();
+            let textures = self.rw.cache.textures.len();
             // An image waits for its texture: a loaded one re-resolves.
             let revisions = og_core::hash::hash_words([textures as u64]);
             let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());

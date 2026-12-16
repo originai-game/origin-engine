@@ -97,7 +97,7 @@ impl Renderer {
                 tiles_gpu::Tiles::new(
                     &self.device,
                     [
-                        &self.frame_layout,
+                        &self.shared.frame_layout,
                         &self.sprite.sprite_layout,
                         &self.sprite.sprite_fx_layout,
                     ],
@@ -110,10 +110,13 @@ impl Renderer {
                 &self.queue,
                 scene,
                 draws,
-                self.sprite
-                    .sprite_normals
-                    .as_ref()
-                    .map(|n| [&self.frame_layout, &n.layout, &self.sprite.sprite_fx_layout]),
+                self.sprite.sprite_normals.as_ref().map(|n| {
+                    [
+                        &self.shared.frame_layout,
+                        &n.layout,
+                        &self.sprite.sprite_fx_layout,
+                    ]
+                }),
                 self.samples,
             );
         }
@@ -124,7 +127,7 @@ impl Renderer {
                 sprite_mesh::SpriteMeshRenderer::new(
                     &self.device,
                     [
-                        &self.frame_layout,
+                        &self.shared.frame_layout,
                         &self.sprite.sprite_layout,
                         &self.sprite.sprite_fx_layout,
                     ],
@@ -138,10 +141,13 @@ impl Renderer {
                     &self.device,
                     &self.queue,
                     scene,
-                    self.sprite
-                        .sprite_normals
-                        .as_ref()
-                        .map(|n| [&self.frame_layout, &n.layout, &self.sprite.sprite_fx_layout]),
+                    self.sprite.sprite_normals.as_ref().map(|n| {
+                        [
+                            &self.shared.frame_layout,
+                            &n.layout,
+                            &self.sprite.sprite_fx_layout,
+                        ]
+                    }),
                     self.samples,
                 );
             }
@@ -172,7 +178,7 @@ impl Renderer {
         };
         let valid = |t: Option<TextureHandle>| -> Option<usize> {
             t.map(TextureHandle::index)
-                .filter(|&i| i < self.cache.textures.len())
+                .filter(|&i| i < self.rw.cache.textures.len())
         };
         let cur_idx = valid(p.texture);
         let prev_idx = valid(p.previous);
@@ -180,12 +186,12 @@ impl Renderer {
             return;
         }
         let rev = |idx: Option<usize>| -> u64 {
-            idx.and_then(|i| self.cache.texture_revisions.get(i).copied())
+            idx.and_then(|i| self.rw.cache.texture_revisions.get(i).copied())
                 .unwrap_or(0)
         };
         let nearest = cur_idx
             .or(prev_idx)
-            .and_then(|i| self.cache.filters.get(i).copied())
+            .and_then(|i| self.rw.cache.filters.get(i).copied())
             .is_some_and(TextureFilter::is_nearest);
         let key: PlateCacheKey = (cur_idx, prev_idx, rev(cur_idx), rev(prev_idx), nearest);
         let u = PlateUniform {
@@ -212,8 +218,12 @@ impl Renderer {
         if cached.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        let cur_view = cur_idx.map_or(&self.default_white, |i| &self.cache.textures[i].view);
-        let prev_view = prev_idx.map_or(&self.default_white, |i| &self.cache.textures[i].view);
+        let cur_view = cur_idx.map_or(&self.shared.default_white, |i| {
+            &self.rw.cache.textures[i].view
+        });
+        let prev_view = prev_idx.map_or(&self.shared.default_white, |i| {
+            &self.rw.cache.textures[i].view
+        });
         let sampler = if nearest {
             &self.sprite.sprite_sampler_nearest
         } else {

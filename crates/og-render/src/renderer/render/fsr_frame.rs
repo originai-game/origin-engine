@@ -57,7 +57,7 @@ impl Renderer {
         let fsr = self.will_use_fsr(scene, taa);
         match self
             .graph
-            .fsr_views(&self.post.black, &self.persistent, slot)
+            .fsr_views(&self.post.black, &self.temporal.persistent, slot)
         {
             Some((color, depth, prepass_views, reactive, output, previous_output)) if fsr => {
                 let frame = post::fsr::FsrFrame {
@@ -67,10 +67,11 @@ impl Renderer {
                     phases: frame::jitter_phases((self.width, self.height), post_size),
                     inv_view_proj: cam.jittered_view_proj.inverse(),
                     view_proj: cam.view_proj,
-                    prev_view_proj: self.history.taa_history.unwrap_or(cam.view_proj),
+                    prev_view_proj: self.temporal.history.taa_history.unwrap_or(cam.view_proj),
                     proj: cam.proj,
-                    reset: self.history.taa_history.is_none(),
+                    reset: self.temporal.history.taa_history.is_none(),
                     still: self
+                        .temporal
                         .history
                         .taa_history
                         .is_none_or(|p| still_camera(&p, &cam.view_proj)),

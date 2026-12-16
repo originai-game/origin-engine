@@ -61,6 +61,7 @@ impl Renderer {
     ) -> Result<GpuTexture, RenderError> {
         if scene.texture_live(index) {
             let previous = self
+                .rw
                 .cache
                 .textures
                 .get(index)
@@ -68,7 +69,7 @@ impl Renderer {
             return Ok(self.upload_source(scene.texture_source(index)?, previous.as_ref(), batch));
         }
         Ok(GpuTexture {
-            view: self.default_white.clone(),
+            view: self.shared.default_white.clone(),
             format: TextureFormat::Rgba8,
             normal_ra: false,
             bytes: 0,
@@ -98,7 +99,7 @@ impl Renderer {
         } else {
             2
         };
-        let view = if let Some(cached) = &self.stand_ins[slot] {
+        let view = if let Some(cached) = &self.shared.stand_ins[slot] {
             cached.clone()
         } else {
             let rgba = match slot {
@@ -120,7 +121,7 @@ impl Renderer {
             let mut batch = crate::gpu::upload_budget::UploadBatch::new("stand-in texture", 1);
             let created = self.upload_texture(&data, &mut batch);
             batch.flush(&self.queue);
-            self.stand_ins[slot] = Some(created.clone());
+            self.shared.stand_ins[slot] = Some(created.clone());
             created
         };
         GpuTexture {

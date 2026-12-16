@@ -104,15 +104,15 @@ impl Renderer {
 
     /// Sets the CPU pass clock and whether to collect GPU pass timestamps.
     pub fn set_pass_clock(&mut self, clock: Option<fn() -> f64>, gpu: bool) {
-        self.clock = clock;
+        self.timing.clock = clock;
         // The host arms the clock before each attempt. A pending browser
         // readback can skip the renderer altogether, leaving no new timings.
-        self.pass_ms.clear();
-        self.stage_ms.clear();
+        self.timing.pass_ms.clear();
+        self.timing.stage_ms.clear();
         if clock.is_none() || !gpu {
-            self.gpu_timer = None;
-        } else if self.gpu_timer.is_none() && self.info.caps.contains(Caps::TIMESTAMPS) {
-            self.gpu_timer = timing::GpuTimer::new(&self.device, &self.queue);
+            self.timing.gpu_timer = None;
+        } else if self.timing.gpu_timer.is_none() && self.info.caps.contains(Caps::TIMESTAMPS) {
+            self.timing.gpu_timer = timing::GpuTimer::new(&self.device, &self.queue);
         }
     }
 
@@ -120,7 +120,7 @@ impl Renderer {
     /// the clock's reading when its encoding began and the milliseconds it
     /// took; empty without a clock.
     pub fn pass_timings(&self) -> &[PassTiming] {
-        &self.pass_ms
+        &self.timing.pass_ms
     }
 
     /// The last frame's `render` call as its CPU stages in order (the
@@ -129,7 +129,7 @@ impl Renderer {
     /// and the milliseconds it took; together they cover the whole call.
     /// Empty without a clock.
     pub fn stage_timings(&self) -> &[PassTiming] {
-        &self.stage_ms
+        &self.timing.stage_ms
     }
 
     /// What this device said when it refused the visibility buffer's
@@ -150,7 +150,8 @@ impl Renderer {
                 "this tier has no meshlet path (compute, indirect draws and vertex-stage storage)",
             );
         }
-        self.visibility
+        self.rw
+            .visibility
             .meshlet
             .as_ref()?
             .visibility_buffer_refused()
@@ -167,7 +168,7 @@ impl Renderer {
     /// after it was rendered. With `wait` (native), every frame in flight
     /// is waited for. Empty without a clock or timestamp queries.
     pub fn gpu_timings(&mut self, wait: bool) -> Vec<GpuFrame> {
-        match self.gpu_timer.as_mut() {
+        match self.timing.gpu_timer.as_mut() {
             Some(t) => t.take(&self.device, &self.queue, wait),
             None => Vec::new(),
         }
@@ -223,7 +224,11 @@ impl Renderer {
             None,
             self.output_format,
             &self.desc,
-            Some((self.device.clone(), self.queue.clone(), self.pipeline_disk)),
+            Some((
+                self.device.clone(),
+                self.queue.clone(),
+                self.shared.pipeline_disk,
+            )),
         )
         .await?;
         if self.samples == fresh.samples {
@@ -807,22 +812,53 @@ impl Renderer {
             #[cfg(target_arch = "wasm32")]
             submitted: Default::default(),
             samples,
-            persistent,
+            rw: world::RenderWorld {
+                cache: SceneCache::default(),
+                instances,
+                phases: Default::default(),
+                visibility: Visibility::new(indirect),
+                bundles: crate::gpu::bundle::Bundles::new(!webkit()),
+                conformed,
+                canvas_stats: (None, [0.0; 2]),
+                loaded: Default::default(),
+            },
+            temporal: history::TemporalState {
+                persistent,
+                history: history::FrameHistory::new(),
+                saves: Default::default(),
+                gi_history: None,
+                stylise_chain: None,
+                frame_index: 0,
+                phase_base: 0,
+            },
+            shared: SharedResources {
+                trilinear_sampler,
+                material_sampler,
+                material_anisotropy,
+                frame_layout,
+                material_layout,
+                shadow_bind_layout,
+                fx_layout,
+                fx_lean_layout,
+                palette_layout,
+                default_white,
+                default_normal,
+                stand_ins: [None, None, None],
+                pipeline_disk,
+            },
+            timing: FrameTiming {
+                clock: None,
+                surface_wait_ms: std::cell::Cell::new(0.0),
+                pass_ms: Vec::new(),
+                stage_ms: Vec::new(),
+                gpu_timer: None,
+            },
             graph: post::FrameGraph::default(),
-            clock: None,
-            surface_wait_ms: std::cell::Cell::new(0.0),
-            pass_ms: Vec::new(),
-            stage_ms: Vec::new(),
-            gpu_timer: None,
-            visibility: Visibility::new(indirect),
             shadows,
             probes: probes::Probes::default(),
-            instances,
             views: views::Views::default(),
             custom_posts: post_custom::CustomPosts::default(),
             post,
-            material_sampler,
-            material_anisotropy,
             sprite: SpriteState::new(
                 sprite_pipelines,
                 (sprite_sampler, sprite_sampler_nearest),
@@ -837,8 +873,6 @@ impl Renderer {
                 flags,
                 sprite_shader,
             ),
-            trilinear_sampler,
-            frame_layout,
             view_depth: Default::default(),
             sky: SkyState::new(
                 sky_layout,
@@ -848,7 +882,6 @@ impl Renderer {
                 sky_params,
                 (aurora_map, sky_lut),
             ),
-            material_layout,
             lights: Lights::new(
                 (frame_buffer, light_tables),
                 (ltc, caustic_grid),
@@ -866,7 +899,6 @@ impl Renderer {
                 reflection_clusters,
             ),
             lit: LitPipelines::new(pbr_layout, pbr_skinned_layout, pbr_shader),
-            shadow_bind_layout,
             frame_features: crate::pipeline_features::Features::ALL,
             marking: crate::post::reactive::Marking::None,
             capturing: false,
@@ -883,41 +915,22 @@ impl Renderer {
                 ribbon_sampler,
                 ribbon_shader,
             ),
-            fx_layout,
-            fx_lean_layout,
-            palette_layout,
             lines,
             particles,
             lights_2d,
-            history: history::FrameHistory::new(),
             mips,
             transmission: None,
             transmission_volume: None,
-            conformed,
-            canvas_stats: (None, [0.0; 2]),
-            default_white,
-            default_normal,
-            stand_ins: [None, None, None],
             overlay,
             paint,
             glass,
             glass_targets: None,
-            cache: SceneCache::default(),
-            phases: Default::default(),
-            frame_index: 0,
             awaiting_display: cfg!(target_arch = "wasm32"),
             #[cfg(target_arch = "wasm32")]
             planned_display: false,
-            bundles: crate::gpu::bundle::Bundles::new(!webkit()),
-            phase_base: 0,
-            saves: Default::default(),
-            pipeline_disk,
-            gi_history: None,
             ssr,
-            stylise_chain: None,
             oit,
             reach: Default::default(),
-            loaded: Default::default(),
         })
     }
 }

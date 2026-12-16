@@ -168,14 +168,14 @@ impl Renderer {
             && !self.info.without.contains(LitFeatures::GI);
         // The style's outline also lines what no batch draws: the terrain
         // and scattered copies (lighting.wgsl outline_bytes).
-        let summary = self.phases.summary();
+        let summary = self.rw.phases.summary();
         let outline = has_3d_geometry
             && (post_fx.outline.is_some()
                 || scene.look.stylise.material.outline_width > 0.0
                 || summary.any_outline
                 || skinned_batches
                     .iter()
-                    .any(|b| !b.transparent && self.cache.materials[b.material].outline));
+                    .any(|b| !b.transparent && self.rw.cache.materials[b.material].outline));
         // The widest line, for the jump flood's reach (post::jfa_first): the
         // post outline's, the style's and each drawn material's, a styled
         // line grown up to its near cap (lighting.wgsl style_line_width).
@@ -188,7 +188,7 @@ impl Renderer {
         let material_widest = skinned_batches
             .iter()
             .filter(|b| !b.transparent)
-            .map(|b| self.cache.materials[b.material].outline_width)
+            .map(|b| self.rw.cache.materials[b.material].outline_width)
             .fold(
                 style
                     .outline_width

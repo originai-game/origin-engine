@@ -221,7 +221,7 @@ impl crate::Renderer {
                 let slot = self.views.slots[p.index].as_ref().expect("written");
                 let frame = self.cached_frame_group(
                     "frame (view)",
-                    &self.frame_layout,
+                    &self.shared.frame_layout,
                     super::FrameGroupParts {
                         uniform: slot.frame_buffer.as_entire_binding(),
                         lights: &slot.light_tables,
@@ -235,12 +235,12 @@ impl crate::Renderer {
                         crate::fx::fx_group(
                             &self.device,
                             "fx (view)",
-                            &self.fx_layout,
+                            &self.shared.fx_layout,
                             &[
                                 slot.fx_buffer.as_entire_binding(),
                                 wgpu::BindingResource::TextureView(&self.post.white_ao),
                                 wgpu::BindingResource::TextureView(atlas_view),
-                                wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                                wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
                                 // No planar reflection in a view (the main camera's).
                                 wgpu::BindingResource::TextureView(&self.post.white),
                             ][..if self.planar_slot() { 5 } else { 4 }],
@@ -248,7 +248,7 @@ impl crate::Renderer {
                         )
                     })
                     .clone();
-                let lean = self.fx_lean_layout.as_ref().map(|_| {
+                let lean = self.shared.fx_lean_layout.as_ref().map(|_| {
                     slot.fx_lean_cache
                         .borrow_mut()
                         .get_or_insert_with((atlas_view.clone(), decal_gen), || {

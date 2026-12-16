@@ -108,7 +108,7 @@ impl Renderer {
         let meshlet_on = self.meshlets(scene)
             && !object_space
             && scene.mesh_clusters_all().iter().any(Option::is_some);
-        let mut meshlet_taken: Vec<u32> = match self.visibility.meshlet.as_ref() {
+        let mut meshlet_taken: Vec<u32> = match self.rw.visibility.meshlet.as_ref() {
             Some(m) if meshlet_on => batches
                 .iter()
                 .enumerate()
@@ -118,7 +118,7 @@ impl Renderer {
                         b,
                         m.clustered(b.mesh),
                         self.lights.lightmaps.group(b.mesh).is_some(),
-                    ) && !self.cache.materials[b.material].wire_only
+                    ) && !self.rw.cache.materials[b.material].wire_only
                 })
                 .map(|(i, _)| i as u32)
                 .collect(),
@@ -128,11 +128,12 @@ impl Renderer {
         // binding limit: the camera's first, then each shadow view while
         // they fit (a view past it culls and draws its casters as before).
         let meshlet_max = self
+            .rw
             .visibility
             .meshlet
             .as_ref()
             .map_or(0, |m| m.max_items());
-        let mut meshlet_items = match self.visibility.meshlet.as_ref() {
+        let mut meshlet_items = match self.rw.visibility.meshlet.as_ref() {
             Some(m) => m.items(batches, &meshlet_taken, true),
             None => None,
         }
@@ -141,10 +142,11 @@ impl Renderer {
             meshlet_taken.clear();
             meshlet_items = 0;
         }
-        self.visibility.lean = !crowd_gpu && sorted + skinned_n < OCCLUSION_MIN_INSTANCES;
+        self.rw.visibility.lean = !crowd_gpu && sorted + skinned_n < OCCLUSION_MIN_INSTANCES;
         let fits = self.gpu_culls() && (!batches.is_empty() || skinned_n > 0 || crowd_gpu) && {
             let gc =
-                self.visibility
+                self.rw
+                    .visibility
                     .culling(&self.device, &self.queue, self.info.indirect_per_draw);
             gc.fits(sorted, skinned_n, max_passes)
                 && gc.draws_fit((batches.len() + skinned_batches.len()) as u32, max_passes)
@@ -156,9 +158,9 @@ impl Renderer {
             // foliage's sway) is the one it shows. Crowds take the GPU path
             // alone, and wait at their dispatch.
             && (crowd_gpu
-                || (self.visibility.gpu_cull.as_ref().is_some_and(|gc| gc.ready())
+                || (self.rw.visibility.gpu_cull.as_ref().is_some_and(|gc| gc.ready())
                     && (meshlet_taken.is_empty()
-                        || self.visibility.meshlet.as_ref().is_none_or(|m| m.ready()))));
+                        || self.rw.visibility.meshlet.as_ref().is_none_or(|m| m.ready()))));
         if !gpu_cull {
             // The dispatch needs the cull kernels; the render descriptors
             // only need the batches that fit. Start them on the first web
@@ -166,7 +168,7 @@ impl Renderer {
             if self.awaiting_display
                 && fits
                 && !meshlet_taken.is_empty()
-                && let Some(m) = self.visibility.meshlet.as_mut()
+                && let Some(m) = self.rw.visibility.meshlet.as_mut()
                 && m.frame.is_empty()
             {
                 let ahead: Vec<_> = meshlet_taken
@@ -176,7 +178,11 @@ impl Renderer {
                     .collect();
                 m.ensure_pipelines(
                     &self.device,
-                    [&self.frame_layout, &self.material_layout, &self.fx_layout],
+                    [
+                        &self.shared.frame_layout,
+                        &self.shared.material_layout,
+                        &self.shared.fx_layout,
+                    ],
                     planar_slot(self.info.planar_reflections),
                     &self.info,
                     &self.lit.pbr_shader,
@@ -188,7 +194,10 @@ impl Renderer {
                 );
                 m.ensure_shadow_pipelines(
                     &self.device,
-                    (&self.shadow_bind_layout, &self.material_layout),
+                    (
+                        &self.shared.shadow_bind_layout,
+                        &self.shared.material_layout,
+                    ),
                     batches,
                     &ahead,
                 );
@@ -207,7 +216,7 @@ impl Renderer {
         let object_motion = previous_valid && (blur_motion || temporal);
         // Foliage's auxiliary record carries current sway as well as history,
         // including array materials whose current layer word is occupied.
-        let foliage_instances = self.phases.summary().any_foliage;
+        let foliage_instances = self.rw.phases.summary().any_foliage;
         let auxiliary_instances = object_motion || foliage_instances;
         // The shadow casters among them: every shadow pass takes each one
         // (on any layer) through its own view of the dispatch.

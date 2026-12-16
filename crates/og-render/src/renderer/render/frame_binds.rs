@@ -121,7 +121,7 @@ impl Renderer {
             let face_groups: Vec<wgpu::BindGroup> = (0..6 * probe_frame.due.len())
                 .map(|k| {
                     group_in(
-                        &self.frame_layout,
+                        &self.shared.frame_layout,
                         None,
                         "frame (probe face)",
                         self.probes.binding(k),
@@ -163,7 +163,7 @@ impl Renderer {
                             self.lights.fx_buffer.as_entire_binding(),
                             wgpu::BindingResource::TextureView(ao_view),
                             wgpu::BindingResource::TextureView(atlas_view),
-                            wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                            wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
                             wgpu::BindingResource::TextureView(copy),
                         ];
                         let mut entries: Vec<_> = resources

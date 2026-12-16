@@ -293,7 +293,7 @@ impl Renderer {
         };
         encoder.copy_texture_to_texture(
             frame.as_image_copy(),
-            self.persistent.offscreen.as_image_copy(),
+            self.temporal.persistent.offscreen.as_image_copy(),
             size,
         );
     }
@@ -311,7 +311,10 @@ impl Renderer {
         let linear_half = self.output_format == wgpu::TextureFormat::Rgba16Float;
         // Both probe paths (presented-frame keeping and explicit captures)
         // enter here and read this same retained target, never the swapchain.
-        debug_assert_eq!(self.persistent.offscreen.format(), self.output_format);
+        debug_assert_eq!(
+            self.temporal.persistent.offscreen.format(),
+            self.output_format
+        );
         debug_assert!(self.display.is_none() || linear_half);
         let row = width * if linear_half { 8 } else { 4 };
         let padded_row =
@@ -346,7 +349,7 @@ impl Renderer {
             });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.persistent.offscreen,
+                texture: &self.temporal.persistent.offscreen,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,

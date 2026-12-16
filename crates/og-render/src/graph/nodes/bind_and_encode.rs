@@ -45,7 +45,7 @@ impl Renderer {
             cover_frame: &cw.world_frame.cover_frame,
             batches: &prep.batches,
         };
-        if super::super::settings::gpu_serial(self.frame_index) {
+        if super::super::settings::gpu_serial(self.temporal.frame_index) {
             self.queue.submit(
                 ug.instance_uploads
                     .debris_commands
@@ -114,21 +114,21 @@ impl Renderer {
                 .filter(|_| cw.transmission)
                 .map(|(_, view, chain)| (view, chain));
             let destination: &wgpu::TextureView = match target {
-                RenderTarget::Offscreen => &self.persistent.offscreen_view,
+                RenderTarget::Offscreen => &self.temporal.persistent.offscreen_view,
                 RenderTarget::View(v) => v,
                 RenderTarget::Surface => &ug.surface_frame.as_ref().expect("acquired above").1,
             };
             let composed = self.display.is_some() && matches!(target, RenderTarget::Surface);
             let output = if composed {
-                &self.persistent.offscreen_view
+                &self.temporal.persistent.offscreen_view
             } else {
                 destination
             };
             let output_texture = (composed || matches!(target, RenderTarget::Offscreen))
-                .then_some(&self.persistent.offscreen);
+                .then_some(&self.temporal.persistent.offscreen);
             let overlay_view = match target {
                 _ if self.output_format.has_srgb_suffix() || self.display.is_some() => None,
-                RenderTarget::Offscreen => self.persistent.offscreen_linear.as_ref(),
+                RenderTarget::Offscreen => self.temporal.persistent.offscreen_linear.as_ref(),
                 RenderTarget::Surface => ug.surface_frame.as_ref().and_then(|f| f.2.as_ref()),
                 RenderTarget::View(_) => None,
             };
@@ -137,7 +137,7 @@ impl Renderer {
                     Some(output)
                 }
                 _ if self.display.is_some() => None,
-                RenderTarget::Offscreen => self.persistent.offscreen_encoded.as_ref(),
+                RenderTarget::Offscreen => self.temporal.persistent.offscreen_encoded.as_ref(),
                 RenderTarget::Surface => ug.surface_frame.as_ref().and_then(|f| f.2.as_ref()),
                 RenderTarget::View(_) => None,
             };
@@ -163,6 +163,7 @@ impl Renderer {
                 fx.effects.prepass,
             );
             let culled_gpu = self
+                .rw
                 .visibility
                 .gpu_cull
                 .as_ref()
@@ -244,7 +245,7 @@ impl Renderer {
                     )
                     .filter_map(|(fx_g, lean)| Some((fx_g, lean?)))
                     .collect();
-            let palette_group = self.instances.palette.bind_group.as_ref();
+            let palette_group = self.rw.instances.palette.bind_group.as_ref();
             let ctx = DrawCtx {
                 r: self,
                 scene,

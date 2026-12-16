@@ -62,7 +62,7 @@ impl Renderer {
             blended_list: &mut cw.blended_list,
             content: prep.sorted_content,
         });
-        self.instances.origins_scratch = std::mem::take(&mut cw.frame_cull.origins);
+        self.rw.instances.origins_scratch = std::mem::take(&mut cw.frame_cull.origins);
         stages.end("instance records");
 
         let moved = ListsMoved {
@@ -232,7 +232,7 @@ impl Renderer {
                 scene.frame.camera_cut,
             );
         }
-        let slot = (self.frame_index % 2) as usize;
+        let slot = (self.temporal.frame_index % 2) as usize;
         let gtao = match fx.effects.ao.map(|a| a.method) {
             Some(AoMethod::Gtao) => true,
             Some(AoMethod::Ssao | AoMethod::Screen) => false,
@@ -277,13 +277,14 @@ impl Renderer {
         // Data-driven pre-graph compute activation predicates (0 active in pure 2D scenes).
         let has_visual_meshes = self.world.visual.is_some()
             && self
+                .rw
                 .cache
                 .surfaces
                 .iter()
                 .flatten()
                 .any(|s| s.visual.is_some());
         let has_deforming_surfaces =
-            self.world.surfaces.is_some() && self.cache.surfaces.iter().any(Option::is_some);
+            self.world.surfaces.is_some() && self.rw.cache.surfaces.iter().any(Option::is_some);
         let pre_graph = PreGraphPredicates::evaluate(
             scene,
             PreGraphRuntimeFlags {
@@ -356,14 +357,14 @@ impl Renderer {
                 prepass: fx.effects.prepass,
             });
         let adjusted = self.prepare_colour_lut(scene);
-        if self.persistent.ensure_history_storage(
+        if self.temporal.persistent.ensure_history_storage(
             &self.device,
             self.history_size(),
             self.temporal(),
             self.fsr_history(scene),
         ) {
             self.graph.invalidate();
-            self.history.taa_history = None;
+            self.temporal.history.taa_history = None;
         }
         self.prepare_graph(PrepareGraphInputs {
             scene,
@@ -457,11 +458,12 @@ impl Renderer {
                 "RenderTarget::Surface on a renderer created without one".into(),
             )
         })?;
-        let asked = self.clock.map(|c| c());
+        let asked = self.timing.clock.map(|c| c());
         let current = surface.get_current_texture();
-        if let (Some(c), Some(t0)) = (self.clock, asked) {
-            self.surface_wait_ms
-                .set(self.surface_wait_ms.get() + c() - t0);
+        if let (Some(c), Some(t0)) = (self.timing.clock, asked) {
+            self.timing
+                .surface_wait_ms
+                .set(self.timing.surface_wait_ms.get() + c() - t0);
         }
         match current {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -479,13 +481,13 @@ impl Renderer {
                 Ok(Some((t, view, twin)))
             }
             wgpu::CurrentSurfaceTexture::Occluded => {
-                if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+                if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
                     gc.dropped();
                 }
                 Err(RenderError::SurfaceOccluded)
             }
             other => {
-                if let Some(gc) = self.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
+                if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
                     gc.dropped();
                 }
                 if let Some(reason) = self.lost() {

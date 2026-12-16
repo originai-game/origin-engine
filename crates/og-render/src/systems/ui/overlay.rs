@@ -411,7 +411,7 @@ impl Renderer {
                     pipes.sprite.get(),
                     match t {
                         None => &self.sprite.white_sprite_group,
-                        Some(t) => self.cache.sprite_groups[t.index()]
+                        Some(t) => self.rw.cache.sprite_groups[t.index()]
                             .as_ref()
                             .expect("made before the pass"),
                     },
@@ -435,7 +435,7 @@ impl Renderer {
                         .expect("made before the pass")
                         .overlay(linear)
                         .into(),
-                    &self.cache.sprite_array_groups[a.index()]
+                    &self.rw.cache.sprite_array_groups[a.index()]
                         .as_ref()
                         .expect("made before the pass")
                         .0,

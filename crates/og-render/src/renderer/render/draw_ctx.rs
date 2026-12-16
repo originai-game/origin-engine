@@ -116,13 +116,13 @@ impl<'f> DrawCtx<'f> {
     /// A scattered copy's material group, by material index.
     pub(super) fn scatter_material(&self, m: usize) -> Option<&'f wgpu::BindGroup> {
         let &DrawCtx { r, .. } = self;
-        r.cache.materials.get(m).map(|g| &g.bind_group)
+        r.rw.cache.materials.get(m).map(|g| &g.bind_group)
     }
 
     /// A scattered copy's mesh buffers and index count, by mesh index.
     pub(super) fn scatter_mesh(&self, m: usize) -> Option<scatter::ScatterMesh<'f>> {
         let &DrawCtx { r, .. } = self;
-        r.cache
+        r.rw.cache
             .meshes
             .get(m)
             .filter(|g| g.full && g.index_count > 0)
@@ -594,19 +594,19 @@ impl<'f> DrawCtx<'f> {
                 continue;
             };
             pass.set_pipeline(pipeline);
-            let m = &r.cache.materials[batch.material];
+            let m = &r.rw.cache.materials[batch.material];
             pass.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
-            let mesh = &r.cache.meshes[batch.mesh];
+            let mesh = &r.rw.cache.meshes[batch.mesh];
             pass.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
             if !pass_wide {
                 let start = first as u64 * INSTANCE_STRIDE;
                 let range = start..start + count as u64 * INSTANCE_STRIDE;
                 let instances =
-                    indirect.map_or(&r.instances.instance_buffer, |(_, gc)| &gc.instances);
+                    indirect.map_or(&r.rw.instances.instance_buffer, |(_, gc)| &gc.instances);
                 pass.set_vertex_buffer(1, instances.slice(range.clone()));
                 pass.set_vertex_buffer(2, instances.slice(range));
             }
-            if let Some(surface) = &r.cache.surfaces[batch.mesh] {
+            if let Some(surface) = &r.rw.cache.surfaces[batch.mesh] {
                 pass.set_vertex_buffer(3, surface.previous.slice(..));
             }
             pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);

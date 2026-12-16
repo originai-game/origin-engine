@@ -86,7 +86,7 @@ impl Renderer {
         // Upload instances, previous transforms, skinned data, strips and
         // sprites. With GPU culling the sorted instances go to its buffer and
         // this one holds only the transparent draws.
-        let copy_counts = self.visibility.culling_counts;
+        let copy_counts = self.rw.visibility.culling_counts;
         let (cull_commands, gpu_counts) = if gpu_cull {
             let (commands, counts) = self.encode_gpu_cull(GpuCullInputs {
                 scene,
@@ -117,6 +117,7 @@ impl Renderer {
             // The cull record's opaque and skinned verdicts are the camera
             // pass's words, read back after the frame (cull_record.rs).
             if let Some(f) = self
+                .rw
                 .visibility
                 .records
                 .as_mut()
@@ -141,16 +142,16 @@ impl Renderer {
             ListsMoved { gpu_cull, sorted }.apply(std::iter::once(blended_list));
             (commands, Some(counts))
         } else {
-            if let Some(m) = self.visibility.meshlet.as_mut() {
+            if let Some(m) = self.rw.visibility.meshlet.as_mut() {
                 m.frame.clear();
             }
             (Vec::new(), None)
         };
         // The records a draw reads and the debris step (instance_uploads.rs).
-        self.instances.last_changed_scratch.clear();
-        self.instances.last_changed_valid = sorted_changed.is_some();
+        self.rw.instances.last_changed_scratch.clear();
+        self.rw.instances.last_changed_valid = sorted_changed.is_some();
         if let Some(c) = sorted_changed {
-            self.instances.last_changed_scratch.extend_from_slice(c);
+            self.rw.instances.last_changed_scratch.extend_from_slice(c);
         }
         let (instance_upload_bytes, debris_commands) =
             self.upload_instance_records(InstanceUploadInputs {
@@ -167,7 +168,8 @@ impl Renderer {
         for &(s, old) in debris_saved_spheres {
             spheres[s as usize] = old;
         }
-        self.instances
+        self.rw
+            .instances
             .sorted
             .restore(transforms, spheres, submission);
         UploadInstancesOutputs {

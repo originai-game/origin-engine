@@ -106,7 +106,8 @@ impl Renderer {
         scene: &RenderScene,
     ) -> Option<(crate::EnvironmentMap, Option<(usize, f32)>)> {
         let live = |i: usize| {
-            self.cache
+            self.rw
+                .cache
                 .environment_maps
                 .get(i)
                 .is_some_and(Option::is_some)
@@ -193,11 +194,11 @@ impl Renderer {
             Some(m) => EnvironmentKey::Map {
                 scene: scene.id(),
                 map: m.map.index(),
-                revision: self.cache.environment_map_revisions[m.map.index()],
+                revision: self.rw.cache.environment_map_revisions[m.map.index()],
                 rotation: m.rotation.to_bits(),
                 background: m.background_intensity.to_bits(),
                 blend: blend
-                    .map(|(i, w)| (i, self.cache.environment_map_revisions[i], w.to_bits())),
+                    .map(|(i, w)| (i, self.rw.cache.environment_map_revisions[i], w.to_bits())),
             },
             None => EnvironmentKey::Sky(*sky),
         };
@@ -285,7 +286,7 @@ impl Renderer {
         // (gpu/deferred.rs).
         let baking = dirty && self.lights.ibl.ready(map.is_some());
         let view = |i: usize| {
-            &self.cache.environment_maps[i]
+            &self.rw.cache.environment_maps[i]
                 .as_ref()
                 .expect("filtered above")
                 .view
@@ -331,7 +332,7 @@ impl Renderer {
         let ibl = self.lights.ibl.views();
         let group = self.frame_group(
             "frame",
-            &self.frame_layout,
+            &self.shared.frame_layout,
             FrameGroupParts {
                 uniform: self.lights.frame_buffer.as_entire_binding(),
                 lights: &self.lights.light_tables,
@@ -343,7 +344,7 @@ impl Renderer {
         let reflection_group = (0..self.reflections.reflection_buffer.len()).map(|k| {
             self.frame_group(
                 "frame (planar reflection)",
-                &self.frame_layout,
+                &self.shared.frame_layout,
                 FrameGroupParts {
                     uniform: self.reflections.reflection_buffer[k].as_entire_binding(),
                     lights: &self.reflections.reflection_light_tables[k],
@@ -353,7 +354,7 @@ impl Renderer {
         });
         let reflection_group = reflection_group.collect();
         let background = |i: usize| {
-            let gpu = self.cache.environment_maps[i]
+            let gpu = self.rw.cache.environment_maps[i]
                 .as_ref()
                 .expect("loaded above");
             gpu.background.as_ref().map_or(&gpu.view, |(_, view)| view)

@@ -34,11 +34,12 @@ impl Renderer {
             previous_valid,
         }: InstanceUploadInputs<'_>,
     ) -> (u64, Option<wgpu::CommandBuffer>) {
-        let previous_sway = if self.instances.previous_sway.len() == scene.objects.instances.len() {
-            self.instances.previous_sway.as_slice()
-        } else {
-            &[]
-        };
+        let previous_sway =
+            if self.rw.instances.previous_sway.len() == scene.objects.instances.len() {
+                self.rw.instances.previous_sway.as_slice()
+            } else {
+                &[]
+            };
         let cpu_instances = if gpu_cull {
             &transforms[sorted as usize..]
         } else {
@@ -56,7 +57,7 @@ impl Renderer {
         if !gpu_cull {
             for (b, _) in batches
                 .iter()
-                .zip(&self.visibility.cull_inside.whole)
+                .zip(&self.rw.visibility.cull_inside.whole)
                 .filter(|(_, w)| **w)
             {
                 draw(b.first as usize..(b.first + b.count) as usize);
@@ -75,28 +76,28 @@ impl Renderer {
         let instance_bytes: &[u8] = bytemuck::cast_slice(cpu_instances);
         if grow(
             &self.device,
-            &mut self.instances.instance_buffer,
+            &mut self.rw.instances.instance_buffer,
             "instances",
             instance_bytes.len() as u64,
         ) {
-            self.instances.instance_upload.invalidate();
+            self.rw.instances.instance_upload.invalidate();
         }
-        let mut instance_upload_bytes = self.instances.instance_upload.write(
+        let mut instance_upload_bytes = self.rw.instances.instance_upload.write(
             &self.queue,
-            &self.instances.instance_buffer,
+            &self.rw.instances.instance_buffer,
             instance_bytes,
             &drawn_bytes,
         );
-        if gpu_cull && let Some(gc) = &self.visibility.gpu_cull {
+        if gpu_cull && let Some(gc) = &self.rw.visibility.gpu_cull {
             instance_upload_bytes += gc.uploaded;
         }
         if auxiliary_instances {
             // As the instances' own: with a compact run's dequantisation,
             // for the records a draw reads.
-            let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+            let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
             // Under GPU culling these records start after the sorted ones.
             let offset = if gpu_cull { sorted as usize } else { 0 };
-            let prev = &mut self.instances.prev_scratch;
+            let prev = &mut self.rw.instances.prev_scratch;
             prev.clear();
             prev.resize(cpu_instances.len(), instances::GpuTransform::default());
             for k in drawn.iter().flat_map(|r| r.clone()) {
@@ -119,28 +120,28 @@ impl Renderer {
             let bytes: &[u8] = bytemuck::cast_slice(prev);
             if grow(
                 &self.device,
-                &mut self.instances.prev_instance_buffer,
+                &mut self.rw.instances.prev_instance_buffer,
                 "previous instances",
                 bytes.len() as u64,
             ) {
-                self.instances.prev_instance_upload.invalidate();
+                self.rw.instances.prev_instance_upload.invalidate();
             }
-            instance_upload_bytes += self.instances.prev_instance_upload.write(
+            instance_upload_bytes += self.rw.instances.prev_instance_upload.write(
                 &self.queue,
-                &self.instances.prev_instance_buffer,
+                &self.rw.instances.prev_instance_buffer,
                 bytes,
                 &drawn_bytes,
             );
         } else {
             // Not written this frame: what it holds is not known next time.
-            self.instances.prev_instance_upload.invalidate();
+            self.rw.instances.prev_instance_upload.invalidate();
         }
         // The debris layer: its pieces stepped and their transforms
         // written into the records just uploaded (and last frame's beside
         // them), in a command buffer submitted before any that reads them
         // (debris.rs).
         let debris_commands = {
-            let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+            let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
             let record = |k: usize| -> Option<(usize, glam::Mat4)> {
                 let i = origins[k];
                 if i == u32::MAX {
@@ -161,7 +162,7 @@ impl Renderer {
                         .collect()
                 };
             let mut targets = Vec::new();
-            if gpu_cull && let Some(gc) = &self.visibility.gpu_cull {
+            if gpu_cull && let Some(gc) = &self.rw.visibility.gpu_cull {
                 targets.push(crate::debris::Target {
                     instances: &gc.instances,
                     previous: auxiliary_instances.then_some(&gc.previous),
@@ -170,11 +171,12 @@ impl Renderer {
             }
             let base = if gpu_cull { sorted as usize } else { 0 };
             targets.push(crate::debris::Target {
-                instances: &self.instances.instance_buffer,
-                previous: auxiliary_instances.then_some(&self.instances.prev_instance_buffer),
+                instances: &self.rw.instances.instance_buffer,
+                previous: auxiliary_instances.then_some(&self.rw.instances.prev_instance_buffer),
                 records: records(base..base + cpu_instances.len(), base),
             });
-            self.instances
+            self.rw
+                .instances
                 .debris
                 .encode(&self.device, &self.queue, scene, &targets)
         };

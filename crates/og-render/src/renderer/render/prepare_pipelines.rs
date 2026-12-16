@@ -47,7 +47,7 @@ impl Renderer {
             let msaa = hardware && self.samples > 1;
             crate::deferred::Start::start(self.post.exposure.incident.pipeline(
                 &self.device,
-                &self.frame_layout,
+                &self.shared.frame_layout,
                 hardware,
                 msaa,
             ));
@@ -62,7 +62,7 @@ impl Renderer {
         // with a variant already made while the new one compiles. The
         // frame has it with a material's own effects too (a capture has
         // every feature already).
-        let materials = self.cache.any_effects;
+        let materials = self.rw.cache.any_effects;
         self.frame_features = (self.frame_features).with(
             crate::pipeline_features::Features::EFFECTS,
             self.lit.plain_effects || materials,
@@ -81,13 +81,17 @@ impl Renderer {
             bt.settle();
         }
         self.lights.lightmaps.settle();
-        if let Some(m) = &mut self.visibility.meshlet {
+        if let Some(m) = &mut self.rw.visibility.meshlet {
             m.settle();
             m.start_drawn(self.frame_features);
             if self.lit.plain_effects {
                 m.start_effects(
                     &self.device,
-                    [&self.frame_layout, &self.material_layout, &self.fx_layout],
+                    [
+                        &self.shared.frame_layout,
+                        &self.shared.material_layout,
+                        &self.shared.fx_layout,
+                    ],
                     self.samples,
                     self.frame_features,
                 );
@@ -149,6 +153,7 @@ impl Renderer {
         let need_prepass = prepass || view_depth || face_depth;
         let bindless_active = self.gpu_culls()
             && self
+                .rw
                 .visibility
                 .gpu_cull
                 .as_ref()
@@ -156,6 +161,7 @@ impl Renderer {
         let mdi_prepass = prepass
             && self.mdi_slabs_enabled()
             && self
+                .rw
                 .cache
                 .mesh_allocator
                 .as_ref()
@@ -163,9 +169,9 @@ impl Renderer {
         let object_space = prepass && scene.look.stylise.in_object_space();
         let pipe_key = crate::renderer::phases::PipelinesCheckKey {
             scene_id: scene.id(),
-            structure_rev: self.instances.sorted.revisions().structure,
-            batches_rev: self.phases.batches.revision,
-            asset_rev: self.cache.asset_rev,
+            structure_rev: self.rw.instances.sorted.revisions().structure,
+            batches_rev: self.rw.phases.batches.revision,
+            asset_rev: self.rw.cache.asset_rev,
             material_serial: scene.material_serial(),
             samples: self.samples,
             frame_features: self.frame_features,
@@ -176,7 +182,7 @@ impl Renderer {
             lightmap_rev: self.lights.lightmaps.revision(),
         };
         let check_static_pipelines =
-            self.phases.pipelines_pending || self.phases.pipelines_key != Some(pipe_key);
+            self.rw.phases.pipelines_pending || self.rw.phases.pipelines_key != Some(pipe_key);
         if check_static_pipelines {
             self.ensure_pipelines(batches, skinned_batches, need_prepass);
         } else if !skinned_batches.is_empty() {
@@ -191,22 +197,22 @@ impl Renderer {
             bt.sync_instances(
                 &self.device,
                 &self.queue,
-                self.instances.sorted.revisions().structure,
+                self.rw.instances.sorted.revisions().structure,
                 instance_count,
                 batches,
             );
             bt.ensure_bind_group(
                 &self.device,
-                &self.default_white,
-                &self.default_normal,
-                &self.cache.textures,
-                &self.material_sampler,
+                &self.shared.default_white,
+                &self.shared.default_normal,
+                &self.rw.cache.textures,
+                &self.shared.material_sampler,
             );
             if bindless_active && check_static_pipelines {
                 bt.ensure_pipelines(
                     &self.device,
                     batches,
-                    &self.cache.materials,
+                    &self.rw.cache.materials,
                     self.samples,
                     self.frame_features,
                     mdi_prepass,
@@ -235,17 +241,21 @@ impl Renderer {
                     };
                     use lightmap::Family;
                     // Without the planar reflection, where it takes a slot.
-                    let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
+                    let lightmap_fx = self
+                        .shared
+                        .fx_lean_layout
+                        .as_ref()
+                        .unwrap_or(&self.shared.fx_layout);
                     let filter_only = crate::pipeline_features::Features::FILTERS;
                     let (groups, module, declared) = match family {
                         Family::Standard | Family::Compact => (
-                            [&self.material_layout, lightmap_fx],
+                            [&self.shared.material_layout, lightmap_fx],
                             self.lit.pbr_shader.get(),
                             self.lit.pbr_shader.declared,
                         ),
                         Family::Shader(sh) => (
-                            [&self.material_layout, lightmap_fx],
-                            &self.cache.shaders[sh],
+                            [&self.shared.material_layout, lightmap_fx],
+                            &self.rw.cache.shaders[sh],
                             filter_only,
                         ),
                         Family::Array => {
@@ -255,7 +265,7 @@ impl Renderer {
                         Family::Physical | Family::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
                             let module = match family {
-                                Family::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
+                                Family::PhysicalShader(sh) => &self.rw.cache.physical_shaders[&sh],
                                 _ => &p.module,
                             };
                             ([&p.material_layout, &p.fx_layout], module, filter_only)
@@ -298,8 +308,8 @@ impl Renderer {
                 );
             }
         }
-        self.phases.pipelines_key = Some(pipe_key);
-        self.phases.pipelines_pending = crate::deferred::frame_pipelines_pending() > 0
+        self.rw.phases.pipelines_key = Some(pipe_key);
+        self.rw.phases.pipelines_pending = crate::deferred::frame_pipelines_pending() > 0
             || self
                 .lit
                 .bindless

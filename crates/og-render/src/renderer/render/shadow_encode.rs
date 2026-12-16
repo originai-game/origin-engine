@@ -73,10 +73,10 @@ impl DrawCtx<'_> {
         // dynamic overlay passes).
         let draw_static_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
             if view > 0
-                && let Some(m) = r.visibility.meshlet.as_ref()
+                && let Some(m) = r.rw.visibility.meshlet.as_ref()
             {
                 stats.draw_calls += m.draw_shadow(pass, batches, view, |b| {
-                    &r.cache.materials[b.material].bind_group
+                    &r.rw.cache.materials[b.material].bind_group
                 });
             }
             // The still covers' copies: static casters, kept with the terrain.
@@ -176,12 +176,12 @@ impl DrawCtx<'_> {
                     | dynamic_rest as u32,
             );
             let bundle_target = Target::of(&[], Some((target.layer, false)));
-            let (_, played) = r.bundles.play(
+            let (_, played) = r.rw.bundles.play(
                 &r.device,
                 &mut pass,
                 part,
                 &bundle_target,
-                r.frame_index,
+                r.temporal.frame_index,
                 |d| {
                     if over_kept {
                         keep.put_back(d, kept());

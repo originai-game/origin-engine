@@ -269,7 +269,7 @@ impl Renderer {
                 &lights_frame.local_shadows,
             ),
         );
-        self.visibility.cull_inside = std::mem::take(&mut frame_cull.cull_inside);
+        self.rw.visibility.cull_inside = std::mem::take(&mut frame_cull.cull_inside);
         CascadePass::upload(self, &mut frames.cascade, shadow_size);
         LocalFacePass::upload(self, &mut frames.local_face, ());
         stages.end("world, lights, shadows");

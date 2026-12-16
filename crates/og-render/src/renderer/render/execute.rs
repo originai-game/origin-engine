@@ -33,7 +33,7 @@ impl Renderer {
     /// end before the next pass is encoded.
     pub(super) fn serial_cut(&self, encoder: &mut Encoder) {
         #[cfg(not(feature = "publish"))]
-        if super::settings::gpu_serial(self.frame_index) {
+        if super::settings::gpu_serial(self.temporal.frame_index) {
             encoder.cut(&self.device, &self.queue);
         }
         #[cfg(feature = "publish")]
@@ -92,7 +92,7 @@ impl Renderer {
             pass_queries,
         }: GraphRun<'_, '_>,
     ) {
-        let clock = self.clock;
+        let clock = self.timing.clock;
         let caps = self.info.caps;
         // The light on visible surfaces (auto exposure's incident meter, through
         // the frame group the lit passes read), then the frame's
@@ -109,7 +109,7 @@ impl Renderer {
             ) {
                 self.post.exposure.incident.encode(
                     &self.device,
-                    &self.frame_layout,
+                    &self.shared.frame_layout,
                     encoder,
                     frame_bind_group,
                     [
@@ -219,12 +219,12 @@ impl Renderer {
                     stats.draw_calls += self.graph.encode_post(
                         encoder,
                         &self.post,
-                        &self.persistent,
+                        &self.temporal.persistent,
                         post_pass,
                         slot,
                         post_output,
                         gtao,
-                        self.history.taa_history.is_some(),
+                        self.temporal.history.taa_history.is_some(),
                     );
                 }
             }
@@ -239,7 +239,7 @@ impl Renderer {
             {
                 self.post.exposure.incident.encode(
                     &self.device,
-                    &self.frame_layout,
+                    &self.shared.frame_layout,
                     encoder,
                     frame_bind_group,
                     [self.graph.view(GraphTarget::Depth), &self.post.white],

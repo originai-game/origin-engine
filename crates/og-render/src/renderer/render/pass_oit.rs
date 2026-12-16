@@ -130,7 +130,7 @@ impl Renderer {
             if self.oit.pipelines.contains_key(&(source, mode, samples)) {
                 continue;
             }
-            let frame = &self.frame_layout;
+            let frame = &self.shared.frame_layout;
             let device = self.device.clone();
             // Each made by a job owning what it reads, on the compile
             // workers natively; the built-in lit shader's in the variant for
@@ -149,21 +149,21 @@ impl Renderer {
                     ) = match module {
                         LitModule::Standard => (
                             "pbr (oit)",
-                            [&self.material_layout, &self.fx_layout],
+                            [&self.shared.material_layout, &self.shared.fx_layout],
                             self.lit.pbr_shader.get(),
                             self.lit.pbr_shader.declared,
                         ),
                         LitModule::Shader(sh) => (
                             "pbr (oit)",
-                            [&self.material_layout, &self.fx_layout],
-                            &self.cache.shaders[sh],
+                            [&self.shared.material_layout, &self.shared.fx_layout],
+                            &self.rw.cache.shaders[sh],
                             filter,
                         ),
                         LitModule::Array => {
                             let a = self.lit.array_maps.as_ref().expect("an array batch");
                             (
                                 "pbr array maps (oit)",
-                                [&a.layout, &self.fx_layout],
+                                [&a.layout, &self.shared.fx_layout],
                                 &a.module,
                                 filter,
                             )
@@ -171,7 +171,9 @@ impl Renderer {
                         LitModule::Physical | LitModule::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
                             let shader = match module {
-                                LitModule::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
+                                LitModule::PhysicalShader(sh) => {
+                                    &self.rw.cache.physical_shaders[&sh]
+                                }
                                 _ => &p.module,
                             };
                             (
@@ -188,7 +190,10 @@ impl Renderer {
                             "pbr array maps (oit)" => "pbr array maps skinned (oit)",
                             _ => "physical skinned (oit)",
                         };
-                        (name, vec![groups[0], groups[1], &self.palette_layout])
+                        (
+                            name,
+                            vec![groups[0], groups[1], &self.shared.palette_layout],
+                        )
                     } else {
                         (name, groups.to_vec())
                     };
@@ -231,7 +236,11 @@ impl Renderer {
                 }
                 Source::Lightmap(family, faces) => {
                     use lightmap::Family;
-                    let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
+                    let lightmap_fx = self
+                        .shared
+                        .fx_lean_layout
+                        .as_ref()
+                        .unwrap_or(&self.shared.fx_layout);
                     let (name, groups, shader, declared): (
                         &'static str,
                         [&wgpu::BindGroupLayout; 2],
@@ -240,14 +249,14 @@ impl Renderer {
                     ) = match family {
                         Family::Standard | Family::Compact => (
                             "lightmapped (oit)",
-                            [&self.material_layout, lightmap_fx],
+                            [&self.shared.material_layout, lightmap_fx],
                             self.lit.pbr_shader.get(),
                             self.lit.pbr_shader.declared,
                         ),
                         Family::Shader(sh) => (
                             "lightmapped (oit)",
-                            [&self.material_layout, lightmap_fx],
-                            &self.cache.shaders[sh],
+                            [&self.shared.material_layout, lightmap_fx],
+                            &self.rw.cache.shaders[sh],
                             filter,
                         ),
                         Family::Array => {
@@ -262,7 +271,7 @@ impl Renderer {
                         Family::Physical | Family::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
                             let shader = match family {
-                                Family::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
+                                Family::PhysicalShader(sh) => &self.rw.cache.physical_shaders[&sh],
                                 _ => &p.module,
                             };
                             (
@@ -519,7 +528,7 @@ impl Renderer {
             }
             let group = match run.source {
                 RunSource::Sprite(_, None) => &self.sprite.white_sprite_group,
-                RunSource::Sprite(_, Some(t)) => self.cache.sprite_groups[t.index()]
+                RunSource::Sprite(_, Some(t)) => self.rw.cache.sprite_groups[t.index()]
                     .as_ref()
                     .expect("made before the pass"),
                 RunSource::Glyphs(tier, page) => match self.paint.glyph_group(tier, page) {

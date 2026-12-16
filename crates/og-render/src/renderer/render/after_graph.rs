@@ -54,7 +54,7 @@ impl Renderer {
             }
         }
         let mut encoder = Encoder::untimed(self.device.create_command_encoder(&Default::default()));
-        let output = &self.persistent.offscreen_view;
+        let output = &self.temporal.persistent.offscreen_view;
         crate::post::fullscreen_pass(
             &mut encoder,
             "cover",
@@ -81,7 +81,7 @@ impl Renderer {
                     overlay_view: None,
                     paint_view: None,
                     output,
-                    output_texture: Some(&self.persistent.offscreen),
+                    output_texture: Some(&self.temporal.persistent.offscreen),
                 },
             },
             &mut encoder,
@@ -97,7 +97,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 &mut encoder,
-                (&self.persistent.offscreen_view, &destination),
+                (&self.temporal.persistent.offscreen_view, &destination),
                 scene.look.range_limit,
             );
             stats.draw_calls += 1;
@@ -339,7 +339,7 @@ impl OverlayPass {
         let paint_shared = decode && overlay_view.is_none() && !r.paint.splits();
         fn paint_group(r: &Renderer, bind: ui::paint::PaintBind) -> &wgpu::BindGroup {
             match bind {
-                ui::paint::PaintBind::Texture(t) => r.cache.sprite_groups[t.index()]
+                ui::paint::PaintBind::Texture(t) => r.rw.cache.sprite_groups[t.index()]
                     .as_ref()
                     .expect("made at upload"),
                 // A glyph page and a group's result are the pass's own.
@@ -361,9 +361,9 @@ impl OverlayPass {
             // texture's until its upload (assets.rs's budget).
             texture_revision: &|t| match plan.scene.texture_drawn_on_gpu(t) {
                 true => None,
-                false => r.cache.texture_revisions.get(t.index()).copied(),
+                false => r.rw.cache.texture_revisions.get(t.index()).copied(),
             },
-            texture_view: &|t| r.cache.textures.get(t.index()).map(|g| g.view.clone()),
+            texture_view: &|t| r.rw.cache.textures.get(t.index()).map(|g| g.view.clone()),
         };
         // The groups' layers and their filters, before anything reads them.
         if paint {

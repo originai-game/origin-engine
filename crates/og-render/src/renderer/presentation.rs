@@ -256,10 +256,10 @@ impl Renderer {
                 ..self.desc
             },
             render_scale: self.render_scale,
-            clock: self.clock,
+            clock: self.timing.clock,
             keep_frame: self.keep_frame,
-            texture_slots: self.cache.textures.len().max(self.restoring_slots),
-            mesh_slots: self.cache.meshes.len().max(self.restoring_mesh_slots),
+            texture_slots: self.rw.cache.textures.len().max(self.restoring_slots),
+            mesh_slots: self.rw.cache.meshes.len().max(self.restoring_mesh_slots),
         }
     }
 
@@ -275,7 +275,7 @@ impl Renderer {
     /// The GPU memory this renderer holds now ([`GpuMemory`]).
     pub fn gpu_memory(&self) -> GpuMemory {
         let (targets, textures): (Vec<&GpuTexture>, Vec<&GpuTexture>) =
-            self.cache.textures.iter().partition(|t| t.target);
+            self.rw.cache.textures.iter().partition(|t| t.target);
         let mesh_bytes = |m: &GpuMesh| {
             m.pooled
                 .map_or_else(|| if m.full { m.vertices.size() } else { 0 }, |_| 0)
@@ -301,8 +301,9 @@ impl Renderer {
                 )
                 + m.compact.as_ref().map_or(0, |(b, _)| b.size())
         };
-        let meshes = self.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
+        let meshes = self.rw.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
             + self
+                .rw
                 .cache
                 .surfaces
                 .iter()
@@ -310,16 +311,19 @@ impl Renderer {
                 .map(surface::SurfaceMesh::bytes)
                 .sum::<u64>()
             + self
+                .rw
                 .cache
                 .mesh_allocator
                 .as_ref()
                 .map_or(0, crate::MeshAllocator::bytes)
             + self
+                .rw
                 .visibility
                 .meshlet
                 .as_ref()
                 .map_or(0, meshlet_gpu::MeshletGpu::pool_bytes)
             + self
+                .rw
                 .cache
                 .garments
                 .values()
@@ -331,22 +335,25 @@ impl Renderer {
                 .as_ref()
                 .map_or(0, crate::visual_fluid::VisualFluids::bytes)
             + self
+                .rw
                 .cache
                 .skins
                 .iter()
                 .flatten()
                 .map(wgpu::Buffer::size)
                 .sum::<u64>();
-        let persistent = texture_bytes(&self.persistent.offscreen)
+        let persistent = texture_bytes(&self.temporal.persistent.offscreen)
             + self
+                .temporal
                 .persistent
                 .history
                 .iter()
-                .chain(self.persistent.smaa_history.iter())
+                .chain(self.temporal.persistent.smaa_history.iter())
                 .flatten()
                 .map(view_bytes)
                 .sum::<u64>()
             + self
+                .temporal
                 .persistent
                 .taa_depth
                 .as_ref()
@@ -380,10 +387,10 @@ impl Renderer {
             &self.shadows.shadow_buffer,
             &self.lights.fx_buffer,
             &self.sprite.sprite_fx_buffer,
-            &self.instances.skinned_buffer,
-            &self.instances.prev_instance_buffer,
+            &self.rw.instances.skinned_buffer,
+            &self.rw.instances.prev_instance_buffer,
             &self.strips.ribbon_buffer,
-            &self.instances.instance_buffer,
+            &self.rw.instances.instance_buffer,
             &self.sprite.sprite_buffer,
         ]
         .into_iter()

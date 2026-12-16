@@ -91,7 +91,7 @@ impl Renderer {
             }
             let mat_key = (batch.material, physical);
             if mat_bound != Some(mat_key) {
-                let m = &self.cache.materials[batch.material];
+                let m = &self.rw.cache.materials[batch.material];
                 pass.set_bind_group(
                     material_group,
                     match (&m.physical, &m.array) {
@@ -107,9 +107,9 @@ impl Renderer {
                 pass.set_bind_group(palette_at, palette, &[]);
                 palette_bound = true;
             }
-            let mesh = &self.cache.meshes[batch.mesh];
+            let mesh = &self.rw.cache.meshes[batch.mesh];
             if mesh_bound != Some(batch.mesh) {
-                let skin = self.cache.skins[batch.mesh]
+                let skin = self.rw.cache.skins[batch.mesh]
                     .as_ref()
                     .expect("a skinned mesh");
                 pass.set_vertex_buffer(0, mesh.vertex_slice(false));
@@ -129,7 +129,7 @@ impl Renderer {
                 _ => {
                     let (records, first) = match indirect {
                         Some((gc, g)) => (&gc.skinned, gc.skinned_region(g, batch.first)),
-                        None => (&self.instances.skinned_buffer, batch.first),
+                        None => (&self.rw.instances.skinned_buffer, batch.first),
                     };
                     let start = first as u64 * skin::SKINNED_INSTANCE_STRIDE;
                     let end = start + batch.count as u64 * skin::SKINNED_INSTANCE_STRIDE;

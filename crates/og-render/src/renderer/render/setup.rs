@@ -10,13 +10,15 @@ impl Renderer {
         self.apply_quality(&scene.frame.quality);
         // The render origin moved (`origin.rs`): what the renderer keeps
         // from the frames before moves with it, so the move is invisible.
-        if scene.frame.origin != self.history.drawn_origin {
-            let d = self.history.drawn_origin - scene.frame.origin;
-            self.history.prev_view_proj = self
+        if scene.frame.origin != self.temporal.history.drawn_origin {
+            let d = self.temporal.history.drawn_origin - scene.frame.origin;
+            self.temporal.history.prev_view_proj = self
+                .temporal
                 .history
                 .prev_view_proj
                 .map(|m| crate::origin::shift_matrix(m, d));
-            self.history.taa_history = self
+            self.temporal.history.taa_history = self
+                .temporal
                 .history
                 .taa_history
                 .map(|m| crate::origin::shift_matrix(m, d));
@@ -25,8 +27,9 @@ impl Renderer {
             if let Some(g) = &mut self.strips.gpu_trails {
                 g.shift(d);
             }
-            self.history.drawn_origin = scene.frame.origin;
-            self.history.revisions.origin = self.history.revisions.origin.wrapping_add(1);
+            self.temporal.history.drawn_origin = scene.frame.origin;
+            self.temporal.history.revisions.origin =
+                self.temporal.history.revisions.origin.wrapping_add(1);
         }
         // A look that switches the stylisation on or off (passes added or
         // removed, the pixel grid, the material style) is a cut: no ghost of
@@ -35,12 +38,12 @@ impl Renderer {
         // ghost of the previous shot. TAA is the only history the renderer
         // reprojects; motion vectors take the cut from `prev_view_proj`.
         let chain = scene.look.stylise.chain_bits();
-        if scene.frame.camera_cut || self.stylise_chain.is_some_and(|c| c != chain) {
-            self.history.taa_history = None;
-            self.gi_history = None;
+        if scene.frame.camera_cut || self.temporal.stylise_chain.is_some_and(|c| c != chain) {
+            self.temporal.history.taa_history = None;
+            self.temporal.gi_history = None;
             self.ssr.reset();
         }
-        self.stylise_chain = Some(chain);
+        self.temporal.stylise_chain = Some(chain);
         let (grid, pixel) = self.pixel_grid(scene.look.stylise.pixel);
         // The render scale's frame (not a pixel grid) below the
         // output under TAA is resolved to the output by TAA itself (TAAU);
@@ -112,7 +115,8 @@ impl Renderer {
             scene,
             self.samples,
             |h| {
-                self.cache
+                self.rw
+                    .cache
                     .environment_maps
                     .get(h.index())
                     .and_then(Option::as_ref)
@@ -128,14 +132,14 @@ impl Renderer {
         // ones: by a material that is not plain, skinned or scattered.
         let full_key = (
             scene.id(),
-            self.instances.sorted.revisions().structure,
-            self.phases.batches.revision,
-            self.cache.asset_rev,
-            self.cache.meshes_ready,
+            self.rw.instances.sorted.revisions().structure,
+            self.rw.phases.batches.revision,
+            self.rw.cache.asset_rev,
+            self.rw.cache.meshes_ready,
         );
-        let check_batches = self.phases.full_meshes_key != Some(full_key);
+        let check_batches = self.rw.phases.full_meshes_key != Some(full_key);
         let needs_full = |m: usize| {
-            self.cache.meshes.get(m).is_some_and(|g| {
+            self.rw.cache.meshes.get(m).is_some_and(|g| {
                 !g.full
                     && g.revision != DEFERRED_REVISION
                     && g.index_count > 0
@@ -182,7 +186,7 @@ impl Renderer {
         if check_batches {
             let mut pos_needed = Vec::new();
             for b in batches.iter().filter(|b| !b.compact) {
-                if self.cache.meshes.get(b.mesh).is_some_and(|g| {
+                if self.rw.cache.meshes.get(b.mesh).is_some_and(|g| {
                     !g.has_positions
                         && !g.simulated
                         && g.revision != DEFERRED_REVISION
@@ -195,12 +199,12 @@ impl Renderer {
             for mesh in pos_needed {
                 self.ensure_positions(scene, mesh);
             }
-            self.phases.full_meshes_key = Some((
+            self.rw.phases.full_meshes_key = Some((
                 scene.id(),
-                self.instances.sorted.revisions().structure,
-                self.phases.batches.revision,
-                self.cache.asset_rev,
-                self.cache.meshes_ready,
+                self.rw.instances.sorted.revisions().structure,
+                self.rw.phases.batches.revision,
+                self.rw.cache.asset_rev,
+                self.rw.cache.meshes_ready,
             ));
         }
     }

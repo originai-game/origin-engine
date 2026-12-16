@@ -169,7 +169,7 @@ impl Renderer {
             1,
             match texture {
                 None => &self.sprite.white_sprite_group,
-                Some(t) => self.cache.ribbon_groups[t.index()]
+                Some(t) => self.rw.cache.ribbon_groups[t.index()]
                     .as_ref()
                     .expect("made before the pass"),
             },

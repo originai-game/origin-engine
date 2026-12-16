@@ -22,6 +22,7 @@ pub(crate) use resources::{Lights, Shadows};
 mod settings;
 mod shader_source;
 mod uploads;
+pub(crate) mod world;
 pub(crate) use buffers::*;
 pub use config::*;
 pub use history::Restored;

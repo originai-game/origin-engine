@@ -26,7 +26,7 @@ impl Renderer {
                 .lights
                 .decal_atlas
                 .as_ref()
-                .map_or(&self.default_white, |a| &a.view);
+                .map_or(&self.shared.default_white, |a| &a.view);
             let ao_view = if ao {
                 self.graph.view(GraphTarget::Ao)
             } else {
@@ -39,7 +39,7 @@ impl Renderer {
                     ao: ao_view,
                     white: &self.post.white_ao,
                     atlas: atlas_view,
-                    sampler: &self.trilinear_sampler,
+                    sampler: &self.shared.trilinear_sampler,
                     records: &self.lights.decal_buffers,
                     trample: &self.world.trample.view,
                     cover: self.world.cover_field.reader(),
@@ -56,7 +56,7 @@ impl Renderer {
             let lightmap_view = if scene.sprite.lighting_2d.is_some() {
                 self.graph.view(GraphTarget::Lightmap)
             } else {
-                &self.default_white
+                &self.shared.default_white
             };
             // The lights' directions (normal-mapped receivers), black
             // (none) without.
@@ -71,7 +71,7 @@ impl Renderer {
                     &self.sprite.sprite_fx_layout,
                     &[
                         wgpu::BindingResource::TextureView(light),
-                        wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                        wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
                         self.sprite.sprite_fx_buffer.as_entire_binding(),
                         wgpu::BindingResource::TextureView(dir),
                     ],
@@ -82,12 +82,12 @@ impl Renderer {
                 fx: fx::fx_group(
                     &self.device,
                     "fx",
-                    &self.fx_layout,
+                    &self.shared.fx_layout,
                     &[
                         self.lights.fx_buffer.as_entire_binding(),
                         wgpu::BindingResource::TextureView(ao_view),
                         wgpu::BindingResource::TextureView(atlas_view),
-                        wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                        wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
                         wgpu::BindingResource::TextureView(planar_view),
                     ][..if self.planar_slot() { 5 } else { 4 }],
                     &self.lights.decal_buffers,
@@ -95,12 +95,12 @@ impl Renderer {
                 prepass_fx: fx::fx_group(
                     &self.device,
                     "prepass fx",
-                    &self.fx_layout,
+                    &self.shared.fx_layout,
                     &[
                         self.lights.fx_buffer.as_entire_binding(),
                         wgpu::BindingResource::TextureView(&self.post.white_ao),
                         wgpu::BindingResource::TextureView(atlas_view),
-                        wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                        wgpu::BindingResource::Sampler(&self.shared.trilinear_sampler),
                         wgpu::BindingResource::TextureView(&self.post.white),
                     ][..if self.planar_slot() { 5 } else { 4 }],
                     &self.lights.decal_buffers,
@@ -109,7 +109,11 @@ impl Renderer {
                 sprite: sprite_group(lightmap_view, lightdir_view, "sprite fx"),
                 // The glow pass draws into a target that may alias the light
                 // map: its sprites read a placeholder instead.
-                glow: sprite_group(&self.default_white, &self.post.black, "sprite fx (glow)"),
+                glow: sprite_group(
+                    &self.shared.default_white,
+                    &self.post.black,
+                    "sprite fx (glow)",
+                ),
             };
             self.lights.fx_groups = Some(groups);
         }

@@ -66,7 +66,7 @@ impl Renderer {
     /// the GPU until someone asks. Natively [`Renderer::finish_stats`]
     /// needs no request: it reads the last frame's at once.
     pub fn request_culling_counts(&mut self) {
-        self.visibility.culling_counts = true;
+        self.rw.visibility.culling_counts = true;
     }
 
     /// What the main camera's cull made of each drawable of the last frame
@@ -77,23 +77,23 @@ impl Renderer {
     /// asks for the next frame's and answers the newest whole record.
     /// `None` in a publish build, or before a frame was drawn.
     pub fn cull_record(&mut self) -> Option<&crate::CullRecord> {
-        let pending = self.visibility.records.as_ref()?.pending();
-        if let (Some(frame), Some(gc)) = (pending, self.visibility.gpu_cull.as_mut()) {
+        let pending = self.rw.visibility.records.as_ref()?.pending();
+        if let (Some(frame), Some(gc)) = (pending, self.rw.visibility.gpu_cull.as_mut()) {
             #[cfg(not(target_arch = "wasm32"))]
             gc.finish(&self.device, &self.queue, frame);
             #[cfg(target_arch = "wasm32")]
             {
                 let _ = frame;
-                self.visibility.culling_counts = true;
+                self.rw.visibility.culling_counts = true;
                 gc.poll_counts();
             }
             if let Some((f, words)) = gc.take_seen()
-                && let Some(records) = self.visibility.records.as_mut()
+                && let Some(records) = self.rw.visibility.records.as_mut()
             {
                 records.landed(f, &words);
             }
         }
-        self.visibility.records.as_ref()?.newest()
+        self.rw.visibility.records.as_ref()?.newest()
     }
 
     /// The last frame drawn, when its cull record's GPU words were copied
@@ -101,7 +101,7 @@ impl Renderer {
     /// what it needs of that frame (which entity each drawable is) until
     /// the record answers it.
     pub fn cull_asked(&self) -> Option<u64> {
-        self.visibility.records.as_ref()?.asked()
+        self.rw.visibility.records.as_ref()?.asked()
     }
 
     /// Makes one pipeline that the last scene rendered can reach and no
@@ -236,6 +236,7 @@ impl Renderer {
                 .is_some_and(|b| b.warm_full(self.frame_features))
             || self.lights.lightmaps.warm_full(self.frame_features)
             || self
+                .rw
                 .visibility
                 .meshlet
                 .as_ref()
@@ -298,6 +299,7 @@ impl Renderer {
             return true;
         }
         let Some((exact, given)) = self
+            .rw
             .visibility
             .gpu_cull
             .as_mut()
@@ -326,7 +328,7 @@ impl Renderer {
     /// blends in ([`linear_view_format`]).
     pub(crate) fn has_linear_view(&self, target: &RenderTarget) -> bool {
         match target {
-            RenderTarget::Offscreen => self.persistent.offscreen_linear.is_some(),
+            RenderTarget::Offscreen => self.temporal.persistent.offscreen_linear.is_some(),
             RenderTarget::Surface => self
                 .surface
                 .as_ref()
@@ -408,8 +410,8 @@ impl Renderer {
     /// Forgets the TAA history: the next frame starts from its own samples
     /// (call it on a camera cut).
     pub fn reset_history(&mut self) {
-        self.history.taa_history = None;
-        self.gi_history = None;
+        self.temporal.history.taa_history = None;
+        self.temporal.gi_history = None;
         self.post.gi_denoise.reset();
         self.ssr.reset();
         self.sky.clouds_low.temporal.reset();
@@ -440,7 +442,7 @@ impl Renderer {
     ) -> Result<FrameStats, RenderError> {
         let kept = self.take_frames();
         self.forget_frames();
-        self.phase_base = self.frame_index;
+        self.temporal.phase_base = self.temporal.frame_index;
         self.post.forget_exposure();
         let jitter = if self.info.antialias.temporal() {
             frame::jitter_phases((self.width, self.height), self.history_size())
@@ -547,7 +549,7 @@ impl Renderer {
     /// frame to frame. `frame_index` itself only grows (readbacks are
     /// stamped with it).
     pub(crate) fn phase(&self) -> u64 {
-        self.frame_index - self.phase_base
+        self.temporal.frame_index - self.temporal.phase_base
     }
 
     /// Requests a one-shot 1,044-byte `GpuTelemetryHeader` + 256-bin luminance
@@ -618,7 +620,8 @@ impl Renderer {
                 })
                 .unwrap_or_default();
             telemetry.passes = Some(
-                self.pass_ms
+                self.timing
+                    .pass_ms
                     .iter()
                     .map(|p| crate::PassTimingFact {
                         name: p.name.clone(),
@@ -637,18 +640,18 @@ impl Renderer {
         if let Some(g) = &mut self.gi_probes {
             g.restart();
         }
-        self.history.prev_view_proj = None;
-        self.history.previous_time = None;
-        self.instances.previous_sway.clear();
-        self.instances.sway_serial = None;
-        self.instances.sway_rev = None;
-        self.instances.sway_structure_rev = None;
-        self.instances.prev_dirty_slots.clear();
-        self.instances.prev_synced_key = None;
-        self.instances.prev_synced_serial = None;
-        self.instances.meshlet_levels_key = None;
-        self.instances.last_changed_valid = false;
-        self.phases.foliage_sway_key = None;
-        self.history.previous_wind = None;
+        self.temporal.history.prev_view_proj = None;
+        self.temporal.history.previous_time = None;
+        self.rw.instances.previous_sway.clear();
+        self.rw.instances.sway_serial = None;
+        self.rw.instances.sway_rev = None;
+        self.rw.instances.sway_structure_rev = None;
+        self.rw.instances.prev_dirty_slots.clear();
+        self.rw.instances.prev_synced_key = None;
+        self.rw.instances.prev_synced_serial = None;
+        self.rw.instances.meshlet_levels_key = None;
+        self.rw.instances.last_changed_valid = false;
+        self.rw.phases.foliage_sway_key = None;
+        self.temporal.history.previous_wind = None;
     }
 }

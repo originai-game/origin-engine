@@ -52,8 +52,14 @@ impl Renderer {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = self.world.wind_field.has_work()
                 || wind(scene.atmosphere.wind.as_ref())
-                || wind(self.history.previous_wind.as_ref().map(|w| &w.wind));
-            let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+                || wind(
+                    self.temporal
+                        .history
+                        .previous_wind
+                        .as_ref()
+                        .map(|w| &w.wind),
+                );
+            let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
             // Hashed again only where an instance or its mesh's or
             // material's revision changed (shadow_cache.rs `InstanceHashes`).
             let hashes_serial = sorted_revisions.update;

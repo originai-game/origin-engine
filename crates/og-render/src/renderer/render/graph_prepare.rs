@@ -73,7 +73,7 @@ impl Renderer {
             (Some(view), _) => (Some((0, 0)), view),
             (None, Some(i)) => (
                 Some((scene.id(), i)),
-                &self.cache.luts[i].as_ref().expect("checked above").0,
+                &self.rw.cache.luts[i].as_ref().expect("checked above").0,
             ),
             (None, None) => (None, &self.post.identity_lut),
         };
@@ -81,14 +81,14 @@ impl Renderer {
         let palette_view = st
             .quantize
             .and_then(|q| q.palette)
-            .and_then(|p| self.cache.palettes.get(p.index()))
+            .and_then(|p| self.rw.cache.palettes.get(p.index()))
             .and_then(Option::as_ref)
-            .unwrap_or(&self.default_white);
+            .unwrap_or(&self.shared.default_white);
         let canvas_view = st
             .paint
             .and_then(|p| p.canvas)
-            .and_then(|t| self.cache.textures.get(t.index()))
-            .map_or(&self.default_white, |g| &g.view);
+            .and_then(|t| self.rw.cache.textures.get(t.index()))
+            .map_or(&self.shared.default_white, |g| &g.view);
         self.graph
             .prepare(
                 &self.device,
@@ -139,10 +139,10 @@ impl Renderer {
                     compute_bloom: self.info.caps.contains(Caps::COMPUTE),
                 },
                 &self.post,
-                &self.persistent,
+                &self.temporal.persistent,
                 (&self.lights.field.buffer, &self.lights.field.moments.view),
                 (lut_key, lut_view),
-                (palette_view, canvas_view, &self.conformed.1, stylise_key),
+                (palette_view, canvas_view, &self.rw.conformed.1, stylise_key),
             )
             .map_err(|e| RenderError::Graph(e.to_string()))?;
         Ok(())

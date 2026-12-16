@@ -11,9 +11,12 @@ impl Renderer {
         stages: &mut Stages,
     ) -> Result<(ScenePrepBoard, Option<crate::deferred::FramePolicy>), RenderError> {
         self.make_world(scene, false);
-        self.world
-            .wind_field
-            .prepare(&self.device, &self.queue, scene, self.history.previous_wind);
+        self.world.wind_field.prepare(
+            &self.device,
+            &self.queue,
+            scene,
+            self.temporal.history.previous_wind,
+        );
         self.world.trample.prepare(&self.device, &self.queue, scene);
         self.refresh_foliage_bounds(scene);
         let samples = self.samples;
@@ -23,11 +26,11 @@ impl Renderer {
         let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
         let (mut batches, sorted_instances) = self.build_batches(scene)?;
         let mut ahead = Self::ahead_batches(
-            &self.cache.meshes,
-            &self.cache.materials,
+            &self.rw.cache.meshes,
+            &self.rw.cache.materials,
             scene,
             &batches,
-            self.instances.sorted.ahead(),
+            self.rw.instances.sorted.ahead(),
         );
         if !scene.objects.prepare.is_empty() {
             let pairs: Vec<instances::Ahead> = scene
@@ -35,8 +38,8 @@ impl Renderer {
                 .prepare
                 .iter()
                 .filter(|(mesh, material)| {
-                    mesh.index() < self.cache.meshes.len()
-                        && material.index() < self.cache.materials.len()
+                    mesh.index() < self.rw.cache.meshes.len()
+                        && material.index() < self.rw.cache.materials.len()
                 })
                 .map(|&(mesh, material)| instances::Ahead {
                     mesh: mesh.index(),
@@ -46,8 +49,8 @@ impl Renderer {
                 })
                 .collect();
             ahead.extend(Self::ahead_batches(
-                &self.cache.meshes,
-                &self.cache.materials,
+                &self.rw.cache.meshes,
+                &self.rw.cache.materials,
                 scene,
                 &[],
                 &pairs,
@@ -93,13 +96,14 @@ impl Renderer {
                     None => Some(r),
                 });
         }
-        let mut origins = std::mem::take(&mut self.instances.origins_scratch);
+        let mut origins = std::mem::take(&mut self.rw.instances.origins_scratch);
         origins.clear();
         origins.extend_from_slice(&submission);
-        if let Some(records) = self.visibility.records.as_mut() {
+        if let Some(records) = self.rw.visibility.records.as_mut() {
             let f = records.frame.get_or_insert_default();
-            f.begin(self.frame_index, scene);
-            self.instances
+            f.begin(self.temporal.frame_index, scene);
+            self.rw
+                .instances
                 .sorted
                 .record_left_out(scene, &mut f.record.instances);
         }
@@ -110,7 +114,7 @@ impl Renderer {
         let mut crowd_frame = self.build_crowds(scene, crowd_motion)?;
         stages.end("crowd tables");
         let mut skinned = self.build_skinned(scene, &mut crowd_frame)?;
-        let palette = &self.instances.palette;
+        let palette = &self.rw.instances.palette;
         crowd_frame.place_clips(&|c| palette.baked_offset(c));
         stages.end("skinned");
 
@@ -156,7 +160,8 @@ impl Renderer {
             &mut skinned,
             &view_frustum,
             scene.frame.camera_layers,
-            self.visibility
+            self.rw
+                .visibility
                 .records
                 .as_mut()
                 .and_then(|r| r.frame.as_mut())
@@ -171,7 +176,7 @@ impl Renderer {
         let skinned_data = std::mem::take(&mut skinned.data);
         let joint_matrices = std::mem::take(&mut skinned.matrices);
         let skinned_section = skinned.total_slots as u32;
-        let joints_drawn = skinned_section + self.instances.palette.baked_len() as u32;
+        let joints_drawn = skinned_section + self.rw.instances.palette.baked_len() as u32;
         let (prev_joint_matrices, skinned_motion) =
             if temporal || scene.look.post.motion_blur.is_some() {
                 match skin::build_previous(
@@ -230,24 +235,26 @@ impl Renderer {
             (self.width, self.height).hash(&mut h);
             h.finish()
         };
-        self.history.revisions.instances = sorted_revisions;
-        self.history.revisions.resource = (
+        self.temporal.history.revisions.instances = sorted_revisions;
+        self.temporal.history.revisions.resource = (
             scene.material_serial(),
             scene.meshlet_serial(),
             scene.stream_serial,
         );
         match pose_key {
-            Some(key) if self.history.last_pose_key == Some(key) => {}
+            Some(key) if self.temporal.history.last_pose_key == Some(key) => {}
             other => {
-                self.history.last_pose_key = other;
-                self.history.revisions.pose = self.history.revisions.pose.wrapping_add(1);
+                self.temporal.history.last_pose_key = other;
+                self.temporal.history.revisions.pose =
+                    self.temporal.history.revisions.pose.wrapping_add(1);
             }
         }
-        if self.history.last_view_key != Some(view_key) {
-            self.history.last_view_key = Some(view_key);
-            self.history.revisions.view = self.history.revisions.view.wrapping_add(1);
+        if self.temporal.history.last_view_key != Some(view_key) {
+            self.temporal.history.last_view_key = Some(view_key);
+            self.temporal.history.revisions.view =
+                self.temporal.history.revisions.view.wrapping_add(1);
         }
-        let revisions = self.history.revisions;
+        let revisions = self.temporal.history.revisions;
         stages.end("camera, crowd plan, skinned culling");
 
         Ok((

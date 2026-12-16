@@ -38,7 +38,7 @@ impl Renderer {
             .iter()
             .map(|b| match b.shader {
                 _ if !b.cast => None,
-                Some(sh) => self.cache.hook_shadow_pipelines[&(sh, b.faces, true)].get(),
+                Some(sh) => self.rw.cache.hook_shadow_pipelines[&(sh, b.faces, true)].get(),
                 None => self.shadows.shadow_pipelines[&(b.faces, true, b.shadow_cut())].get(),
             })
             .collect();
@@ -46,9 +46,12 @@ impl Renderer {
             skinned_visible
                 .iter()
                 .map(|b| {
-                    let hooked = b
-                        .shader
-                        .and_then(|sh| self.cache.hook_prepass_pipelines.get(&(sh, b.faces, true)));
+                    let hooked = b.shader.and_then(|sh| {
+                        self.rw
+                            .cache
+                            .hook_prepass_pipelines
+                            .get(&(sh, b.faces, true))
+                    });
                     let array = self
                         .lit
                         .array_maps

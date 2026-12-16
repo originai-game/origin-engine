@@ -549,7 +549,7 @@ impl Renderer {
                 // text, as the main pass draws them over its
                 // scene (every layer; sprites unlit).
                 if let Some(group) = &face_particle_groups[k] {
-                    let groups = &self.cache.sprite_groups;
+                    let groups = &self.rw.cache.sprite_groups;
                     let white = &self.sprite.white_sprite_group;
                     stats.draw_calls += self.particles.gpu.draw(
                         &mut pass,
@@ -566,7 +566,8 @@ impl Renderer {
                             Some(t) => groups[t.index()].as_ref().expect("made before the pass"),
                         },
                         |m: crate::MeshHandle| {
-                            self.cache
+                            self.rw
+                                .cache
                                 .meshes
                                 .get(m.index())
                                 .filter(|g| g.full)
@@ -579,7 +580,7 @@ impl Renderer {
                     line_frame,
                     &face_line_groups[k],
                     u32::MAX,
-                    &|m| &self.cache.materials[m].bind_group,
+                    &|m| &self.rw.cache.materials[m].bind_group,
                     false,
                 );
                 if n > 0 {
@@ -699,7 +700,7 @@ impl Pass for ProbesPass {
     ) -> ProbesFrame {
         let r = &*r;
         let batches = seen.batches;
-        let meshlet_gpu = r.visibility.meshlet.as_ref();
+        let meshlet_gpu = r.rw.visibility.meshlet.as_ref();
         // Reflection probes: each due capture's faces culled, their
         // transparent meshes sorted back to front from the probe (probes.rs).
         let mut lists: Vec<DrawList> = Vec::new();
@@ -762,7 +763,7 @@ impl Pass for ProbesPass {
                     );
                     for &(i, first, count) in &lists.last().unwrap().ranges {
                         let b = &batches[i as usize];
-                        let m = &r.cache.materials[b.material];
+                        let m = &r.rw.cache.materials[b.material];
                         if dynamic[i as usize]
                             || !m.occluder
                             || b.reveal
@@ -781,7 +782,7 @@ impl Pass for ProbesPass {
                         bg.key = og_core::hash::hash_words([
                             bg.key,
                             b.mesh as u64,
-                            r.cache.meshes[b.mesh].revision,
+                            r.rw.cache.meshes[b.mesh].revision,
                             b.material as u64,
                             m.revision,
                             b.faces.mirrored as u64,
