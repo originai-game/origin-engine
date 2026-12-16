@@ -45,7 +45,6 @@ struct Fsr {
 @group(0) @binding(0) var<uniform> fsr: Fsr;
 
 const FP16_MIN: f32 = 6.10e-05;
-const FP16_MAX: f32 = 65504.0;
 const EPSILON: f32 = FP16_MIN;
 const TONEMAP_EPSILON: f32 = FP16_MIN;
 const FP32_MAX: f32 = 3.4028234e38;

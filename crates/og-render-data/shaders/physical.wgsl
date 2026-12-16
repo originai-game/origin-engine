@@ -850,7 +850,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 
   var k: Lobes;
-  k.sheen_color = physical.sheen.rgb * srgb_decode(sheen_maps.rgb);
+  k.sheen_color = physical.sheen.rgb * max(sheen_maps.rgb, vec3<f32>(0.0));
   k.sheen_roughness = clamp(physical.sheen.w * sheen_maps.a, 0.07, 1.0);
   k.sheen_albedo = sheen_albedo(n_dot_v, k.sheen_roughness);
   k.iridescence = physical.iridescence.x * film_maps.a;

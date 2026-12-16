@@ -8,7 +8,7 @@ const BRDF_SIDE: u32 = 32u;
 
 // The table at `n_dot_v` and `roughness`, bilinear between its nodes.
 fn brdf_table(n_dot_v: f32, roughness: f32) -> vec3<f32> {
-  let g = clamp(vec2<f32>(n_dot_v, roughness), vec2<f32>(0.0), vec2<f32>(1.0)) * f32(BRDF_SIDE - 1u);
+  let g = clamp(vec2<f32>(finite_or(n_dot_v, 0.0), finite_or(roughness, 0.0)), vec2<f32>(0.0), vec2<f32>(1.0)) * f32(BRDF_SIDE - 1u);
   let i = min(vec2<u32>(floor(g)), vec2<u32>(BRDF_SIDE - 2u));
   let f = g - vec2<f32>(i);
   let at = BRDF_AT + i.y * BRDF_SIDE + i.x;

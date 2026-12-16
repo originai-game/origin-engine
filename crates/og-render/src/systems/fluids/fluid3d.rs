@@ -568,12 +568,19 @@ impl Fluid3dRenderer {
             let k = -(1.0 - f.opacity.clamp(0.0, 0.999)).ln();
             let share = f.volume.max(0.0) / (4.0 / 3.0 * std::f32::consts::PI * r * r * r);
             let density = if share.is_finite() { k * share } else { 0.0 };
+            let clean = |c: Vec3| {
+                Vec3::new(
+                    if c.x.is_finite() { c.x.max(0.0) } else { 0.0 },
+                    if c.y.is_finite() { c.y.max(0.0) } else { 0.0 },
+                    if c.z.is_finite() { c.z.max(0.0) } else { 0.0 },
+                )
+            };
             // A visual fluid's particles are the GPU's, after these; where
             // the device does not simulate, its spawn box still.
             let rest;
             let particles: &[Vec3] = match &f.visual {
                 Some(v) if simulates => {
-                    visual.push((v.clone(), r, f.color, density));
+                    visual.push((v.clone(), r, clean(f.color), density));
                     continue;
                 }
                 Some(v) => {
@@ -587,10 +594,10 @@ impl Fluid3dRenderer {
                 if !p.is_finite() {
                     continue;
                 }
-                let c = colors.map_or(f.color, |c| c[i]);
+                let c = clean(colors.map_or(f.color, |c| c[i]));
                 self.scratch.push(Instance {
                     center_radius: p.extend(r).to_array(),
-                    color_k: c.max(Vec3::ZERO).extend(density).to_array(),
+                    color_k: c.extend(density).to_array(),
                 });
             }
         }

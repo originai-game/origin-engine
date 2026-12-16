@@ -34,7 +34,12 @@ pub(crate) fn rows() -> &'static [[f32; 4]] {
             for i in 0..SIDE {
                 let n_dot_v = (i as f32 / (SIDE - 1) as f32).max(1e-3);
                 let (scale, bias) = ggx_albedo(n_dot_v, roughness);
-                out.push([scale, bias, sheen_albedo(n_dot_v, roughness), 0.0]);
+                out.push([
+                    scale.clamp(0.0, 1.0),
+                    bias.clamp(0.0, 1.0),
+                    sheen_albedo(n_dot_v, roughness).clamp(0.0, 1.0),
+                    0.0,
+                ]);
             }
         }
         out

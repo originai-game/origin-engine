@@ -461,7 +461,8 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 4. Fresnel and the reflection. The facets the eye sees at a grazing view lean towards it (their projected area,
   // their masking: Bruneton et al. 2010), so the mean reflector tilts up; the slopes along the view spread by sigma.
-  let vh = normalize(vec3<f32>(v.x, 0.0, v.z) + vec3<f32>(1e-5, 0.0, 0.0));
+  let vh2 = safe_normalize2(vec2<f32>(v.x, v.z), vec2<f32>(1.0, 0.0));
+  let vh = vec3<f32>(vh2.x, 0.0, vh2.y);
   let sigma = sqrt(max(vh.x * vh.x * cov.x + vh.z * vh.z * cov.y + 2.0 * vh.x * vh.z * cov.z, 1e-6));
   let a_v = max(v.y, 1e-3) / max(sqrt(1.0 - v.y * v.y), 1e-3) / (1.4142 * sigma);
   let nv = normalize(n + vh * (0.32 * sigma * (1.0 - smoothstep(0.0, 2.5, a_v))));

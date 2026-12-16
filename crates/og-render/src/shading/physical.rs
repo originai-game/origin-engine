@@ -8,14 +8,14 @@
 //! emissive and toon ramp, and a lit pipeline has sixteen texture slots
 //! per stage (the downlevel limits the device is asked for). So its scalar
 //! maps are packed, once per set of maps, into the layers of
-//! one RGBA8 array texture by a render pass per layer and mip level
+//! one RGBA16F array texture by a render pass per layer and mip level
 //! (`shaders/pack.wgsl`; the implicit derivatives pick each source's mip):
 //!
 //! | layer | r | g | b | a |
 //! |---|---|---|---|---|
 //! | standard | metalness (`metalnessMap` b) | roughness (`roughnessMap` g) | `aoMap` r | `dissolveMap` r |
 //! | coat | `clearcoatMap` r | `clearcoatRoughnessMap` g | `transmissionMap` r | `thicknessMap` g |
-//! | sheen | `sheenColorMap` rgb (stored sRGB) | | | `sheenRoughnessMap` a |
+//! | sheen | `sheenColorMap` rgb (linear) | | | `sheenRoughnessMap` a |
 //! | film | `clearcoatNormalMap` xyz (z rebuilt for two channels) | | | `iridescenceMap` r |
 //! | anisotropy | `anisotropyMap` rgb | | | `iridescenceThicknessMap` g |
 //!
@@ -37,8 +37,9 @@ use crate::{PbrKey, sampler_entry, tex2d, texture_entry, uniform_entry};
 
 pub(crate) mod volume;
 
-/// The pack's format: linear 8-bit, as the maps it holds.
-pub(crate) const PACK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// The pack's format: linear 16-bit float so linear sheen colour and scalar
+/// maps filter and blend linearly without 8-bit sRGB re-encoding.
+pub(crate) const PACK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// `struct PhysicalFactors` in material_physical.wgsl.
 #[repr(C)]
@@ -77,8 +78,7 @@ pub(crate) struct PackUniform {
     /// Per output channel: source * 4 + channel, or [`DEFAULT`].
     pub pick: [u32; 4],
     pub fallback: [f32; 4],
-    /// x: channels stored sRGB-encoded (a bit each), y: 1 to rebuild b as
-    /// a two-channel normal's z.
+    /// x: unused, y: 1 to rebuild b as a two-channel normal's z.
     pub flags: [u32; 4],
 }
 
@@ -93,21 +93,19 @@ pub(crate) struct PackLayer {
 }
 
 /// One map group (a pack layer): each output channel as (slot, source
-/// channel), the fallbacks, the sRGB-encoded channels and whether it is
-/// a normal map (its z is rebuilt when the source has two channels).
+/// channel), the fallbacks, and whether it is a normal map (its z is
+/// rebuilt when the source has two channels).
 struct Group {
     channels: [(u32, u32); 4],
     fallback: [f32; 4],
-    srgb: u32,
     normal: bool,
 }
 
 /// The map groups in layer order.
 fn groups(m: &StandardMaterial) -> [Group; 5] {
-    let group = |channels, fallback, srgb, normal| Group {
+    let group = |channels, fallback, normal| Group {
         channels,
         fallback,
-        srgb,
         normal,
     };
     [
@@ -119,7 +117,6 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
                 (m.dissolveMap, 0),
             ],
             [1.0; 4],
-            0,
             false,
         ),
         group(
@@ -130,7 +127,6 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
                 (m.thicknessMap, 1),
             ],
             [1.0; 4],
-            0,
             false,
         ),
         group(
@@ -141,7 +137,6 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
                 (m.sheenRoughnessMap, 3),
             ],
             [1.0; 4],
-            0b0111,
             false,
         ),
         group(
@@ -152,7 +147,6 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
                 (m.iridescenceMap, 0),
             ],
             [0.5, 0.5, 1.0, 1.0],
-            0,
             true,
         ),
         group(
@@ -163,7 +157,6 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
                 (m.iridescenceThicknessMap, 1),
             ],
             [1.0, 0.5, 1.0, 1.0],
-            0,
             false,
         ),
     ]
@@ -187,7 +180,6 @@ pub(crate) fn pack_plan(
         let Group {
             channels,
             fallback,
-            srgb,
             normal,
         } = group;
         for (c, (slot, _)) in channels.iter().enumerate() {
@@ -228,7 +220,7 @@ pub(crate) fn pack_plan(
             uniform: PackUniform {
                 pick,
                 fallback,
-                flags: [srgb, rebuild as u32, 0, 0],
+                flags: [0, rebuild as u32, 0, 0],
             },
         });
     }

@@ -88,7 +88,7 @@ fn coverage(px: vec2<i32>, step: vec2<i32>) -> vec2<f32> {
     }
     if (scale >= NONE) { return vec2<f32>(here.r, here.g); }
   }
-  let sigma = 0.7 * particle_px(scale);
+  let sigma = max(0.7 * particle_px(scale), 1e-4);
   // Out to two sigmas in at most the largest radius's taps, spread apart past it: a near particle is wider than
   // the depth filter's reach, and the outline is smoothed at its radius whatever its size on screen.
   let taps = i32(ceil(clamp(2.0 * sigma, 1.0, blur.dir.w)));

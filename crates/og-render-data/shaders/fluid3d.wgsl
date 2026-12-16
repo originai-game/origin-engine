@@ -74,7 +74,7 @@ fn fs_depth(in: SphereOut) -> DepthOut {
   let c = frame.view_proj * vec4<f32>(front, 1.0);
   var o: DepthOut;
   o.depth = vec4<f32>(d, 1.0, 0.0, 0.0);
-  o.frag = clamp(c.z / c.w, 0.0, 1.0);
+  o.frag = clamp(c.z / max(abs(c.w), 1e-6), 0.0, 1.0);
   return o;
 }
 
@@ -249,8 +249,8 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   var toward_outline = select(saturate((0.75 - here.g) * 4.0), 1.0, filled);
   if (dot(slope, slope) <= 1e-12) { toward_outline = 0.0; }
   let out_px = -slope * inverseSqrt(max(dot(slope, slope), 1e-12));
-  let n_outline = normalize(fluid.right.xyz * out_px.x - fluid.up.xyz * out_px.y + v * 0.25);
-  n = normalize(mix(n, n_outline, toward_outline));
+  let n_outline = safe_normalize(fluid.right.xyz * out_px.x - fluid.up.xyz * out_px.y + v * 0.25, v);
+  n = safe_normalize(mix(n, n_outline, toward_outline), v);
 
   let thick = thickness_at(in.pos.xy, d);
   let a = max(thick.a, 1e-5);
@@ -276,15 +276,15 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   if (fluid.look.y < 0.5) { reach /= max(d, 1e-3); }
   let k = i32(clamp(round(reach), 1.0, 16.0));
   let wc = cross(tangent(px, rel, d, vec2<i32>(0, k)), tangent(px, rel, d, vec2<i32>(k, 0)));
-  let n_wide = normalize(mix(select(n, wc * inverseSqrt(max(dot(wc, wc), 1e-30)), dot(wc, wc) > 1e-20), n_outline,
-    toward_outline));
+  let n_wide = safe_normalize(mix(select(n, wc * inverseSqrt(max(dot(wc, wc), 1e-30)), dot(wc, wc) > 1e-20), n_outline,
+    toward_outline), n);
   let into = refract(-v, n_wide, 1.0 / 1.333);
   let exit = frame.view_proj * vec4<f32>(p + into * path * fluid.look.x, 1.0);
   var ruv = uv;
   if (exit.w > 1e-4) {
     ruv = clamp(vec2<f32>(exit.x, -exit.y) / exit.w * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
   }
-  let behind = textureLoad(scene_depth, vec2<i32>(ruv * fluid.screen.xy), 0).r;
+  let behind = textureLoad(scene_depth, clamp(vec2<i32>(ruv * fluid.screen.xy), vec2<i32>(0), vec2<i32>(fluid.screen.xy) - 1), 0).r;
   if (behind < d) { ruv = uv; }
   let background = unexposed(textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb);
   let through = background * transmit3;
@@ -298,7 +298,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   s.coat = 0.0;
   s.coat_roughness = 0.0;
   s.coat_normal = n;
-  let l = normalize(frame.light_dir.xyz);
+  let l = safe_normalize(frame.light_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
@@ -321,12 +321,13 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let fresnel = clamp((0.02 + 0.98 * pow(1.0 - n_dot_v, 5.0)) * fluid.up.w, 0.0, 1.0) * coverage;
   out = out * (1.0 - fresnel) + lit.specular * fluid.up.w * coverage;
   let h = safe_normalize(l + v, n);
-  out += frame.light_color.rgb * pow(max(dot(n, h), 0.0), 200.0) * 2.0 * fresnel * fluid.up.w * shadow;
+  out += frame.light_color.rgb * pow(max(dot(n, h), 0.0), 200.0) * 2.0 * fresnel * fluid.up.w * shadow
+    * f32(n_dot_l > 0.0) * sun_cloud_restore(p);
 
   let c = frame.view_proj * vec4<f32>(p, 1.0);
   var o: CompositeOut;
   let behind_here = textureSampleLevel(scene_color, fluid_sampler, in.pos.xy * fluid.screen.zw, 0.0).rgb;
-  o.color = vec4<f32>(mix(behind_here, apply_fog(out, p), edge), 1.0);
+  o.color = finite_half(vec4<f32>(mix(behind_here, apply_fog(out, p), edge), 1.0));
   o.depth = clamp(c.z / max(abs(c.w), 1e-6), 0.0, 1.0);
   if (frame.light_color.w > 0.5) { o.color = debug_unsupported(in.pos.xy); }
   return o;

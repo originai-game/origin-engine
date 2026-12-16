@@ -64,15 +64,16 @@ fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
   // the fraction of the pixel to tone map: the rest is their colour as
   // given, without exposure or the curve.
   let lit = sample_exact(source, linear_sampler, uv);
-  var raw = lit.rgb;
+  var raw = finite_pos3(lit.rgb);
   // The glow its neighbours spread over it (an authored LDR sky behind a
   // bright shot) still lands on it, curved on its own: without it the glow
   // shows only over tone-mapped pixels, outlining every mesh in front.
   if (post.bloom.z > 0.0) {
-    let glow = textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb * post.bloom.z;
+    let glow = max(finite_half3(textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * post.bloom.z;
     if (post.hdr.x > 0.0) { raw += tone_curve_hdr(glow, post.mode.x, post.hdr); } else { raw += tone_curve(glow, post.mode.x); }
   }
-  return mix(clamp(raw, vec3<f32>(0.0), vec3<f32>(1.0)), curved, clamp(lit.a, 0.0, 1.0));
+  let top = max(post.hdr.x, 1.0);
+  return mix(clamp(raw, vec3<f32>(0.0), vec3<f32>(top)), curved, clamp(finite_or(lit.a, 1.0), 0.0, 1.0));
 }
 
 // Filament's starburst (colorGrading.mat `starburst`, google/filament
@@ -117,17 +118,18 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
   } else {
     lit = sample_exact(source, linear_sampler, uv).rgb;
   }
-  var c = night_vision(lit * exposure());
+  var c = night_vision(finite_pos3(lit) * exposure());
   if (post.bloom.z > 0.0) {
-    c += textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb * post.bloom.z;
+    c += max(finite_half3(textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * post.bloom.z;
   }
   // Exposed already, as bloom is (lens_flare.wgsl).
   if (post.flare.x > 0.0) {
     // The starburst on the halo's share (its luma in the alpha) alone:
     // its rays from the centre would draw lines across the ghosts.
-    let f = textureSampleLevel(flare_tex, linear_sampler, uv, 0.0);
-    let halo = clamp(f.a / max(dot(f.rgb, LUMA), 1e-6), 0.0, 1.0);
-    c += f.rgb * (post.flare.x * mix(1.0, starburst(uv), halo));
+    let f = finite_half(textureSampleLevel(flare_tex, linear_sampler, uv, 0.0));
+    let frgb = max(f.rgb, vec3<f32>(0.0));
+    let halo = clamp(max(f.a, 0.0) / max(dot(frgb, LUMA), 1e-6), 0.0, 1.0);
+    c += frgb * (post.flare.x * mix(1.0, starburst(uv), halo));
   }
   if (post.hdr.x > 0.0) { return tone_curve_hdr(c, post.mode.x, post.hdr); }
   return tone_curve(c, post.mode.x);
@@ -164,7 +166,7 @@ fn graded(uv: vec2<f32>) -> vec3<f32> {
 // the centre and measure local contrast from the 4 cardinal neighbours of
 // `source` in perceptual luma space via direct integer loads.
 fn cas_luma(px: vec2<i32>, last: vec2<i32>, exp_gain: f32) -> f32 {
-  let l = max(luma(textureLoad(source, clamp(px, vec2<i32>(0), last), 0).rgb) * exp_gain, 0.0);
+  let l = clamp(finite_pos(luma(textureLoad(source, clamp(px, vec2<i32>(0), last), 0).rgb) * exp_gain), 0.0, FP16_MAX);
   return sqrt(l / (1.0 + l));
 }
 
@@ -188,9 +190,10 @@ fn sharpened(uv: vec2<f32>, sharpen: bool) -> vec3<f32> {
   let w = -amp * post.grain.w / 5.0;
   let sharp_l = clamp((c_l + (n_l + w_l + e_l + s_l) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
   let delta = sharp_l - c_l;
+  let under = min(center, vec3<f32>(0.0));
   let highlights = select(vec3<f32>(0.0), max(center - 1.0, vec3<f32>(0.0)), post.hdr.x > 0.0);
   let enc = srgb_encode(clamp(center, vec3<f32>(0.0), vec3<f32>(1.0)));
-  return srgb_decode(clamp(enc + vec3<f32>(delta), vec3<f32>(0.0), vec3<f32>(1.0))) + highlights;
+  return under + srgb_decode(clamp(enc + vec3<f32>(delta), vec3<f32>(0.0), vec3<f32>(1.0))) + highlights;
 }
 
 // Display-linear colour (paper-white units in HDR): grading, vignette, sharpening, grain, flash.
@@ -232,8 +235,9 @@ fn bloom_source_size() -> vec2<f32> {
 // so those sprites neither bloom nor dim the bloom round them.
 fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   let s = textureSampleLevel(source, linear_sampler, uv, 0.0);
-  if (post.mode.y > 0.5) { return s.rgb * clamp(s.a, 0.0, 1.0); }
-  return s.rgb;
+  let rgb = max(finite_half3(s.rgb), vec3<f32>(0.0));
+  if (post.mode.y > 0.5) { return rgb * clamp(finite_or(s.a, 1.0), 0.0, 1.0); }
+  return rgb;
 }
 
 @fragment
@@ -250,18 +254,18 @@ fn fs_bloom_prefilter(in: VsOut) -> @location(0) vec4<f32> {
   if (post.mode.w > 0.0) {
     // The order-independent glow buffer joins without a threshold, scaled by
     // its relative intensity against the bloom composite weight.
-    out += textureSampleLevel(bloom_tex, linear_sampler, in.uv, 0.0).rgb * exposure() * post.mode.w;
+    out += max(finite_half3(textureSampleLevel(bloom_tex, linear_sampler, in.uv, 0.0).rgb), vec3<f32>(0.0)) * exposure() * post.mode.w;
   }
-  return vec4<f32>(out, 1.0);
+  return finite_half(vec4<f32>(out, 1.0));
 }
 
 @fragment
 fn fs_bloom_down(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(downsample13(in.uv), 1.0);
+  return finite_half(vec4<f32>(downsample13(in.uv), 1.0));
 }
 
 // The tent upsample (bloom_chain.wgsl), added onto the larger level by blending.
 @fragment
 fn fs_bloom_up(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(bloom_tent(in.uv, 1.0), 1.0);
+  return finite_half(vec4<f32>(bloom_tent(in.uv, 1.0), 1.0));
 }

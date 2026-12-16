@@ -110,9 +110,11 @@ fn history_between(p0: vec2<i32>, p1: vec2<i32>, t: f32) -> vec4<f32> {
   return mix(load_history(p0), load_history(p1), t);
 }
 
-// ClampCoord of ffx_fsr3upscaler_sample.h.
+// ClampCoord of ffx_fsr3upscaler_sample.h (guarded for sizes < 3).
 fn clamp_coord(p: vec2<i32>, offset: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
-  return clamp(p + offset, vec2<i32>(1), size - 2);
+  let hi = max(size - 2, vec2<i32>(0));
+  let lo = min(vec2<i32>(1), hi);
+  return clamp(p + offset, lo, hi);
 }
 
 // The four Lanczos-2 weights of a 4-tap row at fraction `t` (taps at
@@ -140,9 +142,8 @@ fn lanczos2_weights(t: f32) -> vec4<f32> {
 // on both axes) are left out and the sum renormalised: 8 loads on borders
 // and 1D pans, 12 L1 loads worst-case, instead of 16.
 fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
-  var px = uv * vec2<f32>(size) - 0.5;
+  let px = clamp(uv * vec2<f32>(size) - 0.5, vec2<f32>(0.0), vec2<f32>(max(size - 1, vec2<i32>(0))));
   let f = fract(px);
-  px = clamp(px, vec2<f32>(0.0), vec2<f32>(size - 1));
   let ip = vec2<i32>(floor(px));
   let wx = lanczos2_weights(f.x);
   let wy = lanczos2_weights(f.y);
@@ -171,8 +172,8 @@ fn history_sample(uv: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
 
 fn prepared_color(p: vec2<i32>) -> vec4<f32> {
   let rgba = textureLoad(color_tex, p, 0);
-  let rgb = max(vec3<f32>(0.0), rgba.rgb);
-  return vec4<f32>(rgb_to_ycocg(rgb), rgba.a);
+  let rgb = max(finite_half3(rgba.rgb), vec3<f32>(0.0));
+  return vec4<f32>(rgb_to_ycocg(rgb), clamp(finite_or(rgba.a, 1.0), 0.0, 1.0));
 }
 
 fn init_params(hr: vec2<i32>) -> Params {
@@ -197,7 +198,7 @@ fn init_params(hr: vec2<i32>) -> Params {
   p.disocclusion = saturate(masks[DISOCCLUSION]);
   p.shading_change = saturate(masks[SHADING_CHANGE]);
   p.accumulation = saturate(masks[ACCUMULATION]);
-  p.accumulation *= f32(round(p.accumulation * 100.0) > 1.0);
+  p.accumulation *= f32(round(p.accumulation * 100.0) > 1.0) * f32(!p.is_new_sample);
   return p;
 }
 
@@ -214,8 +215,8 @@ fn reproject_history_color(p: Params, d: ptr<function, Data>) {
     // middle 2x2's range as a bilinear one does).
     lock = bilinear_r(lock_tex, p.reprojected_hr_uv);
   }
-  (*d).history_color = rgb_to_ycocg(h.rgb * delta_pre_exposure());
-  (*d).history_alpha = h.a;
+  (*d).history_color = rgb_to_ycocg(max(finite_half3(h.rgb * delta_pre_exposure()), vec3<f32>(0.0)));
+  (*d).history_alpha = clamp(finite_or(h.a, 1.0), 0.0, 1.0);
   (*d).lock = lock;
 }
 
@@ -313,7 +314,7 @@ fn compute_upsampled_color_and_weight(p: Params, d: ptr<function, Data>) {
     flip_col,
     flip_row,
     src_unjittered - src_output,
-    p.accumulation == 0.0,
+    p.is_new_sample || p.accumulation == 0.0,
     kernel_bias,
   );
   upsample_tap(t, d, 0, 0);
@@ -334,7 +335,7 @@ fn compute_upsampled_color_and_weight(p: Params, d: ptr<function, Data>) {
     // Deringing.
     (*d).upsampled_color = clamp((*d).upsampled_color, (*d).clipping_box.aabb_min, (*d).clipping_box.aabb_max);
   }
-  if (p.accumulation == 0.0) {
+  if (p.is_new_sample || p.accumulation == 0.0) {
     (*d).upsampled_color = rgb_to_ycocg(inverse_tonemap(ycocg_to_rgb((*d).clipping_box.center)));
     (*d).upsampled_weight = 1.0;
     (*d).history_weight = 0.0;
@@ -353,7 +354,7 @@ fn rectify_history(p: Params, d: ptr<function, Data>) {
   let scale = mix(3.0, 1.0, t);
   let scaled = (*d).clipping_box.vec * vec3<f32>(1.7, 1.0, 1.0) * scale;
   let clamped_scaled = max(scaled, vec3<f32>(1.193e-7));
-  let transformed = ((*d).history_color - (*d).clipping_box.center) / clamped_scaled;
+  let transformed = clamp(((*d).history_color - (*d).clipping_box.center) / clamped_scaled, vec3<f32>(-1e18), vec3<f32>(1e18));
   if (length(transformed) > 1.0) {
     let clamped = normalize(transformed) * scaled + (*d).clipping_box.center;
     let contribution = max(p.luma_instability, (*d).lock_contribution) * p.accumulation * (1.0 - p.disocclusion);

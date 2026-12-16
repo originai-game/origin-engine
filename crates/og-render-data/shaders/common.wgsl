@@ -11,13 +11,31 @@ const PI: f32 = 3.141592653589793;
 
 // Classify the exponent bits, not a floating comparison (which may assume
 // finite operands). Neither min nor clamp is a NaN filter on all hosts.
+const FP16_MAX: f32 = 65504.0;
 fn finite(v: f32) -> bool { return (bitcast<u32>(v) & 0x7f800000u) != 0x7f800000u; }
 fn finite_or(v: f32, fallback: f32) -> f32 { return select(fallback, v, finite(v)); }
+
+// Keep finite values (including negative wide-gamut channels), map +Inf to
+// FP16_MAX so tone curves roll it off instead of producing NaN, and zero NaN/-Inf.
+fn finite_pos(v: f32) -> f32 {
+  let b = bitcast<u32>(v);
+  if ((b & 0x7f800000u) != 0x7f800000u) { return v; }
+  return select(0.0, FP16_MAX, b == 0x7f800000u);
+}
+
+fn finite_pos3(v: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(finite_pos(v.x), finite_pos(v.y), finite_pos(v.z));
+}
 
 // At an HDR/history write, also prevent overflow in the f32 -> f16 store.
 fn finite_half(v: vec4<f32>) -> vec4<f32> {
   return clamp(vec4<f32>(finite_or(v.x, 0.0), finite_or(v.y, 0.0),
-    finite_or(v.z, 0.0), finite_or(v.w, 0.0)), vec4<f32>(-65504.0), vec4<f32>(65504.0));
+    finite_or(v.z, 0.0), finite_or(v.w, 0.0)), vec4<f32>(-FP16_MAX), vec4<f32>(FP16_MAX));
+}
+
+fn finite_half3(v: vec3<f32>) -> vec3<f32> {
+  return clamp(vec3<f32>(finite_or(v.x, 0.0), finite_or(v.y, 0.0), finite_or(v.z, 0.0)),
+    vec3<f32>(-FP16_MAX), vec3<f32>(FP16_MAX));
 }
 
 // Texel `i` of a data texture (data_texture.rs): an array a vertex stage
@@ -30,6 +48,11 @@ fn data_at(i: u32) -> vec2<u32> {
 
 // Safe normalization that returns `fallback` instead of NaN on degenerate vectors.
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+  let l2 = dot(v, v);
+  return select(fallback, v * inverseSqrt(max(l2, 1e-30)), l2 > 1e-20);
+}
+
+fn safe_normalize2(v: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
   let l2 = dot(v, v);
   return select(fallback, v * inverseSqrt(max(l2, 1e-30)), l2 > 1e-20);
 }

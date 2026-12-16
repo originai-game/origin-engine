@@ -222,15 +222,8 @@ fn ssr_lobe_sample(px: vec2<i32>) -> vec2<f32> {
   return fract(shift + r2);
 }
 
-// GGX's distribution and Smith's masking of one direction, for
-// alpha = roughness² (its visibility is ggx.wgsl's `v_ggx`). The
-// distribution is ggx.wgsl's `d_ggx` without its 1e-7 floor, which would
-// flatten the lobe a near-mirror's rays are drawn from (alpha down to 1e-3).
-fn ssr_d(n_dot_h: f32, a2: f32) -> f32 {
-  let k = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-  return a2 / (PI * k * k);
-}
-
+// Smith's masking of one direction, for alpha = roughness² (GGX's
+// distribution and visibility are ggx.wgsl's `d_ggx` and `v_ggx`).
 fn ssr_g1(n_dot_v: f32, a2: f32) -> f32 {
   return 2.0 * n_dot_v / (n_dot_v + sqrt(a2 + (1.0 - a2) * n_dot_v * n_dot_v));
 }
@@ -443,7 +436,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   textureStore(
     guide_out,
     rt,
-    vec4<f32>(oct_rep, log2(max(dr_rep.r, 1e-4)), ssr_decode_roughness(dr_rep.g)),
+    finite_half(vec4<f32>(oct_rep, log2(max(finite_or(dr_rep.r, SKY_VIEW_DEPTH), 1e-4)), ssr_decode_roughness(dr_rep.g))),
   );
   // Without a previous frame's lit image no hit has valid radiance: skip the march.
   if (ssr.flags.x < 0.5) {
@@ -489,7 +482,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
       pdf = 65000.0;
     } else {
       l = normalize(basis * wo);
-      pdf = min(ssr_d(h.z, a2) * ssr_g1(wi.z, a2) / (4.0 * wi.z), 65000.0);
+      pdf = min(d_ggx(h.z, alpha) * ssr_g1(wi.z, a2) / (4.0 * wi.z), 65000.0);
     }
   }
   let origin = p + n * (0.01 + 0.002 * d);
@@ -517,7 +510,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     // A ray out from behind an occluder met the surface where it is
     // hidden, at about the depth it shows past the occluder's edge.
     let emerged = march.w > 1.5;
-    let ray_depth = select(-1.0 / hit.z, surface_depth, emerged);
+    let ray_depth = select(-1.0 / min(hit.z, -1e-6), surface_depth, emerged);
     hit_view = ssr_view_pos(hit.xy, ray_depth);
     // FidelityFX's validation: not on the starting pixel, not the sky, not
     // a back face, and within the thickness behind the surface.
@@ -547,12 +540,12 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         confidence = 0.0;
       }
       if (confidence > 0.0) {
-        let light = max(ssr_exposed_now(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0)).rgb, vec3<f32>(0.0));
+        let light = max(finite_half(ssr_exposed_now(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0))).rgb, vec3<f32>(0.0));
         radiance = vec4<f32>(light, confidence);
       }
     }
   }
-  textureStore(ray_radiance_out, rt, radiance);
+  textureStore(ray_radiance_out, rt, finite_half(radiance));
   textureStore(ray_hit_out, rt, vec4<f32>(hit_view, pdf));
 }
 
@@ -616,12 +609,15 @@ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
     let n_dot_l = dot(n, l);
     if (n_dot_l <= 0.0) { continue; }
     let h = safe_normalize(v + l, n);
-    let brdf = ssr_d(max(dot(n, h), 0.0), a2) * v_ggx(n_dot_v, n_dot_l, alpha) * n_dot_l;
+    let brdf = d_ggx(max(dot(n, h), 0.0), alpha) * v_ggx(n_dot_v, n_dot_l, alpha) * n_dot_l;
     let w = brdf / max(hit.w, 1e-6) * bilateral;
     let r = textureLoad(ray_radiance, rt, 0);
+    if (!finite(w) || !(w > 0.0) || !finite(r.r) || !finite(r.g) || !finite(r.b) || !finite(r.a)) {
+      continue;
+    }
     // Gentle high-tail luma weighting suppresses extreme fireflies without
     // systematically darkening normal HDR specular reflections.
-    let tw = 1.0 / (1.0 + 0.125 * luma(r.rgb));
+    let tw = 1.0 / (1.0 + 0.125 * max(luma(r.rgb), 0.0));
     sum_w += w;
     sum_c += w * r.a;
     sum_tc += w * r.a * tw;
@@ -677,7 +673,7 @@ fn ssr_prefilter(px: vec2<i32>, step: f32, stream: u32) {
   let sky_log = log2(max(ssr.params.z * 0.999, 1e-4));
   // A mirror keeps its own ray: a blur would soften what it reflects.
   if (d_log >= sky_log || roughness > ssr.trace.w || roughness < SSR_MIRROR) {
-    textureStore(filtered_out, px, center);
+    textureStore(filtered_out, px, finite_half(center));
     return;
   }
   let n = oct_decode(own.xy);
@@ -718,7 +714,7 @@ fn ssr_prefilter(px: vec2<i32>, step: f32, stream: u32) {
   // The wide pass only where the lobe is wide: a near-mirror's blotches
   // are small and its detail is not.
   let wide = smoothstep(0.1, 0.25, roughness) * (step - 1.0) + (2.0 - step);
-  textureStore(filtered_out, px, mix(center, sum / weight, wide));
+  textureStore(filtered_out, px, finite_half(mix(center, sum / weight, wide)));
 }
 
 // ---- 5. The temporal pass.
@@ -739,7 +735,7 @@ fn ssr_disocclusion(n: vec3<f32>, history_n: vec3<f32>, d: f32, history_d: f32) 
     * exp(-abs(history_d - d) / max(d, 1e-3) * SSR_DISOCCLUSION_DEPTH);
 }
 
-// The history's meta at `uv`: x sample count, y view depth, zw oct normal.
+// The history's meta at `uv`: x sample count, y log2(view depth), zw oct normal.
 fn ssr_meta(uv: vec2<f32>) -> vec4<f32> {
   return textureLoad(history_meta, ssr_clamp_chain(vec2<i32>(uv * ssr.chain.xy)), 0);
 }
@@ -758,9 +754,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
   let roughness = ssr_decode_roughness(dr.g);
   let gb = textureLoad(ssr_gbuffer, rp, 0);
   let world_n = oct_decode(gb.xy);
+  let d_meta = clamp(log2(max(finite_or(d, SKY_VIEW_DEPTH), 1e-4)), -14.0, 30.0);
   if (ssr_is_sky(d) || roughness > ssr.trace.w) {
     textureStore(history_out, px, vec4<f32>(0.0));
-    textureStore(meta_out, px, vec4<f32>(0.0, d, gb.xy));
+    textureStore(meta_out, px, finite_half(vec4<f32>(0.0, d_meta, gb.xy)));
     textureStore(fast_out, px, vec4<f32>(0.0));
     textureStore(spread_out, px, vec4<f32>(0.0));
     return;
@@ -819,7 +816,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (ssr_on_screen(history_uv)) {
       let m = ssr_meta(history_uv);
-      let kept = ssr_disocclusion(world_n, oct_decode(m.zw), d, m.y);
+      let kept = ssr_disocclusion(world_n, oct_decode(m.zw), d, exp2(m.y));
       if (kept > SSR_DISOCCLUSION_THRESHOLD && m.x > 0.0) {
         // How still the history is on screen: 1 for a still camera over a
         // still surface.
@@ -876,7 +873,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
   out = finite_half(max(out, vec4<f32>(0.0)));
   textureStore(history_out, px, out);
-  textureStore(meta_out, px, vec4<f32>(samples, d, gb.xy));
+  textureStore(meta_out, px, finite_half(vec4<f32>(samples, d_meta, gb.xy)));
   textureStore(fast_out, px, finite_half(max(fast, vec4<f32>(0.0))));
   textureStore(spread_out, px, finite_half(max(spread, vec4<f32>(0.0))));
 }
@@ -925,5 +922,5 @@ fn upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
       likest = v;
     }
   }
-  textureStore(lit_out, px, select(likest, sum / weight, weight > 1e-4));
+  textureStore(lit_out, px, finite_half(select(likest, sum / weight, weight > 1e-4)));
 }

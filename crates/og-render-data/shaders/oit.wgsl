@@ -55,7 +55,7 @@ const OIT_MOST_LIGHT: f32 = 64.0;
 // over-bright colour keeps its hue (a channel clamped alone would turn an
 // orange of 180, 63, 9 yellow), only its brightness is limited.
 fn oit_limit(rgb: vec3<f32>, most: f32) -> vec3<f32> {
-  let c = max(rgb, vec3<f32>(0.0));
+  let c = max(finite_half3(rgb), vec3<f32>(0.0));
   return c * min(1.0, most / max(max(c.r, max(c.g, c.b)), 1e-20));
 }
 

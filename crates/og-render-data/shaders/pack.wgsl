@@ -6,7 +6,7 @@
 struct Pack {
   pick: vec4<u32>,      // per output channel: source * 4 + channel, or 255 for `fallback`
   fallback: vec4<f32>,
-  flags: vec4<u32>,     // x: channels stored sRGB-encoded (bit per channel), y: 1 to rebuild b as a normal's z from r and g
+  flags: vec4<u32>,     // x: unused, y: 1 to rebuild b as a normal's z from r and g
 };
 @group(0) @binding(0) var<uniform> pack: Pack;
 @group(0) @binding(1) var t0: texture_2d<f32>;
@@ -29,9 +29,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
   for (var c = 0u; c < 4u; c++) {
     let k = picks[c];
     if (k < 16u) {
-      var v = s[k >> 2u][k & 3u];
-      if (((pack.flags.x >> c) & 1u) != 0u) { v = srgb_encode(vec3<f32>(clamp(v, 0.0, 1.0))).x; }
-      o[c] = v;
+      o[c] = s[k >> 2u][k & 3u];
     }
   }
   if (pack.flags.y != 0u) {

@@ -4,7 +4,8 @@
 // (`tone_curve_hdr`).
 
 // ACES, Narkowicz's fit.
-fn aces(x: vec3<f32>) -> vec3<f32> {
+fn aces(raw: vec3<f32>) -> vec3<f32> {
+  let x = clamp(finite_pos3(raw), vec3<f32>(0.0), vec3<f32>(FP16_MAX));
   let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
 }
@@ -28,11 +29,12 @@ fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
 // (fullscreen.wgsl `metered_key`).
 fn agx_punchy(c: vec3<f32>) -> vec3<f32> {
   let p = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.35));
-  let l = dot(p, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let l = luma(p);
   return l + 1.4 * (p - l);
 }
 
-fn agx_ev(x: vec3<f32>, max_ev: f32) -> vec3<f32> {
+fn agx_ev(raw: vec3<f32>, max_ev: f32) -> vec3<f32> {
+  let x = clamp(finite_pos3(raw), vec3<f32>(-FP16_MAX), vec3<f32>(FP16_MAX));
   let srgb_to_2020 = mat3x3<f32>(
     vec3<f32>(0.6274, 0.0691, 0.0164),
     vec3<f32>(0.3293, 0.9195, 0.0880),
@@ -54,7 +56,9 @@ fn agx_ev(x: vec3<f32>, max_ev: f32) -> vec3<f32> {
   c = clamp((log2(max(c, vec3<f32>(1e-10))) - min_ev) / (max_ev - min_ev), vec3<f32>(0.0), vec3<f32>(1.0));
   c = outset * agx_punchy(agx_contrast(c));
   c = pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
-  return clamp(rec2020_to_srgb * c, vec3<f32>(0.0), vec3<f32>(1.0));
+  // Keep negative sRGB channels for wide-gamut Display P3 (display_transfer.wgsl);
+  // SDR outputs clamp to 0..1 in fullscreen.wgsl `to_output`.
+  return min(rec2020_to_srgb * c, vec3<f32>(1.0));
 }
 
 fn agx(x: vec3<f32>) -> vec3<f32> {
@@ -66,7 +70,8 @@ fn agx(x: vec3<f32>) -> vec3<f32> {
 // black); a colour whose peak is then under 0.76 passes through, a
 // brighter one is scaled so the peak rolls off towards 1 and is mixed
 // towards white by how far it rolled.
-fn neutral(color: vec3<f32>) -> vec3<f32> {
+fn neutral(raw: vec3<f32>) -> vec3<f32> {
+  let color = clamp(finite_pos3(raw), vec3<f32>(0.0), vec3<f32>(FP16_MAX));
   let start = 0.76;
   let x = min(color.r, min(color.g, color.b));
   let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
@@ -85,14 +90,15 @@ fn neutral(color: vec3<f32>) -> vec3<f32> {
 fn tone_curve(c: vec3<f32>, curve: f32) -> vec3<f32> {
   if (curve > 2.5) { return neutral(c); }
   if (curve > 1.5) { return agx(c); }
-  if (curve > 0.5) { return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)); }
+  if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(1.0)); }
   return aces(c);
 }
 
 // Khronos PBR Neutral with its shoulder rolling off towards `top` instead
 // of 1: below 0.76 it passes through as in SDR, so the HDR image matches
 // the SDR one until the highlights, which keep rising to the headroom.
-fn neutral_hdr(color: vec3<f32>, top: f32) -> vec3<f32> {
+fn neutral_hdr(raw: vec3<f32>, top: f32) -> vec3<f32> {
+  let color = clamp(finite_pos3(raw), vec3<f32>(0.0), vec3<f32>(FP16_MAX));
   let start = 0.76;
   let x = min(color.r, min(color.g, color.b));
   let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
@@ -116,6 +122,6 @@ fn tone_curve_hdr(c: vec3<f32>, curve: f32, hdr: vec4<f32>) -> vec3<f32> {
     let max_ev = 4.026069 + log2(max(hdr.x, 1.0));
     return agx_ev(c * hdr.z, max_ev) * hdr.x;
   }
-  if (curve > 0.5) { return clamp(c, vec3<f32>(0.0), vec3<f32>(hdr.x)); }
+  if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(hdr.x)); }
   return aces(c * hdr.y) * hdr.x;
 }

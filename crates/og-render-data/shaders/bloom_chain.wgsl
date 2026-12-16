@@ -61,7 +61,7 @@ fn downsample13_karis(uv: vec2<f32>, scale: f32) -> vec3<f32> {
   );
   for (var n = 0; n < 5; n++) {
     let box = boxes[n];
-    let w = select(0.125, 0.5, n == 0) / (1.0 + luma(box * scale));
+    let w = select(0.125, 0.5, n == 0) / (1.0 + max(luma(box * scale), 0.0));
     sum += box * w;
     norm += w;
   }
@@ -71,25 +71,26 @@ fn downsample13_karis(uv: vec2<f32>, scale: f32) -> vec3<f32> {
 // What of the exposed colour `c` blooms: its brightest channel past
 // `threshold`, eased in over a quadratic knee `knee` wide round it.
 fn bloom_threshold(c: vec3<f32>, threshold: f32, knee: f32) -> vec3<f32> {
-  let brightness = max(c.r, max(c.g, c.b));
+  let clean = max(finite_half3(c), vec3<f32>(0.0));
+  let brightness = max(clean.r, max(clean.g, clean.b));
   let k = max(knee, 1e-4);
   var soft = clamp(brightness - threshold + k, 0.0, 2.0 * k);
   soft = soft * soft / (4.0 * k);
-  return c * (max(soft, brightness - threshold) / max(brightness, 1e-4));
+  return clean * (max(soft, brightness - threshold) / max(brightness, 1e-4));
 }
 
 // A 3x3 tent over the smaller level, `radius` texels wide, which the
 // upsample adds onto the larger one by blending.
 fn bloom_tent(uv: vec2<f32>, radius: f32) -> vec3<f32> {
   let t = radius / bloom_source_size();
-  var c = textureSampleLevel(source, linear_sampler, uv, 0.0).rgb * 4.0;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, 0.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, 0.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(0.0, -1.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(0.0, 1.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, -1.0), 0.0).rgb;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, -1.0), 0.0).rgb;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, 1.0), 0.0).rgb;
-  c += textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, 1.0), 0.0).rgb;
+  var c = max(finite_half3(textureSampleLevel(source, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * 4.0;
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, 0.0), 0.0).rgb), vec3<f32>(0.0)) * 2.0;
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, 0.0), 0.0).rgb), vec3<f32>(0.0)) * 2.0;
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(0.0, -1.0), 0.0).rgb), vec3<f32>(0.0)) * 2.0;
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(0.0, 1.0), 0.0).rgb), vec3<f32>(0.0)) * 2.0;
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, -1.0), 0.0).rgb), vec3<f32>(0.0));
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, -1.0), 0.0).rgb), vec3<f32>(0.0));
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(-1.0, 1.0), 0.0).rgb), vec3<f32>(0.0));
+  c += max(finite_half3(textureSampleLevel(source, linear_sampler, uv + t * vec2<f32>(1.0, 1.0), 0.0).rgb), vec3<f32>(0.0));
   return c / 16.0;
 }

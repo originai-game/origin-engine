@@ -11,7 +11,7 @@
 fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
   let l = normalize(frame.light_dir.xyz);
   let outer = select(0.99929, cos(1.2 * frame.sky_sun.w), frame.sky_sun_dir.w > 0.5 && frame.sky_sun.w > 0.0);
-  let rough = 1.0 - sqrt(1.0 - clamp(mip / max(frame.params.y, 1.0), 0.0, 1.0));
+  let rough = lod_roughness(mip);
   let edge = min(acos(clamp(outer, -1.0, 1.0)) + radians(0.7) + 2.0 * rough * rough, 1.0);
   let c = dot(r, l);
   if (c <= cos(edge)) { return r; }
@@ -87,7 +87,7 @@ fn under_horizon(a: f32, sigma: f32) -> f32 {
 // over the whole lobe would average the ground under the horizon into a grazing view's mirror and darken the far
 // water against the sky over it.
 fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32) -> vec3<f32> {
-  let h = normalize(vec2<f32>(r.x, r.z) + vec2<f32>(1e-5, 0.0));
+  let h = safe_normalize2(vec2<f32>(r.x, r.z), vec2<f32>(1.0, 0.0));
   let el = asin(clamp(r.y, -1.0, 1.0));
   let spread = 1.6 * sigma;
   let sharp = min(rough, 0.25);
