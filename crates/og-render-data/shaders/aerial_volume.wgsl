@@ -20,7 +20,8 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
   let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(size.xy);
   let f = f32(id.z + 1u) / f32(size.z);
   let t = AIR_RANGE * f * f;
-  textureStore(air_out, id, min(air_along(air_ray(uv), t, air_steps(t, AIR_VOLUME_STEPS)), vec4<f32>(65504.0)));
+  let a = air_along(air_ray(uv), t, air_steps(t, AIR_VOLUME_STEPS));
+  textureStore(air_out, id, finite_half(vec4<f32>(exposed(max(a.rgb, vec3<f32>(0.0))), clamp(a.a, 0.0, 1.0))));
 }
 
 @group(1) @binding(0) var air_volume: texture_3d<f32>;
@@ -29,7 +30,8 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // The volume's air at uv out to `t` metres along the ray: nearer than the first slice, that slice's share of it.
 fn air_at(uv: vec2<f32>, t: f32) -> vec4<f32> {
-  return volume_path(air_volume, air_sampler, uv, t, AIR_RANGE, f32(textureDimensions(air_volume).z));
+  let v = volume_path(air_volume, air_sampler, uv, t, AIR_RANGE, f32(textureDimensions(air_volume).z));
+  return vec4<f32>(unexposed(v.rgb), v.a);
 }
 
 struct AirOut {
@@ -55,5 +57,5 @@ fn fs_aerial(in: AirOut) -> @location(0) vec4<f32> {
   let dir = air_ray(uv);
   let t = depth / max(dot(dir, frame.view_forward.xyz), 1e-3);
   let o = media_between(FogRay(frame.view_pos.xyz, dir, t), volume_end(dir), 1.0, air_at(uv, t));
-  return vec4<f32>(exposed(o.light), o.through.x);
+  return finite_half(vec4<f32>(exposed(o.light), o.through.x));
 }

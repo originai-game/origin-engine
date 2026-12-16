@@ -1076,6 +1076,9 @@ pub(crate) fn face_uniform(
     u.caustics = [[0.0; 4]; 4];
     u.stylise = [0.0; 4];
     u.ssr = [0.0; 4];
+    // No sun disc in probe or live-sky captures: the analytic directional
+    // light already supplies shadowed sun diffuse and specular.
+    u.atmosphere.sky[2][0] = 0.0;
     u.vol_froxel = [0.0; 4];
     u.vol_light = [0.0; 4];
     u

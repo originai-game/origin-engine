@@ -18,5 +18,6 @@ fn froxel_light(p: vec3<f32>, frag: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, -1.0);
   }
   // A froxel's slice spans view depths reach × f² over its share of f.
-  return textureSampleLevel(fx_light_grid, ibl_sampler, vec3<f32>(uv, sqrt(d / grid.x)), 0.0);
+  let v = textureSampleLevel(fx_light_grid, ibl_sampler, vec3<f32>(uv, sqrt(d / grid.x)), 0.0);
+  return vec4<f32>(unexposed(v.rgb), v.a);
 }

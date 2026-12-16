@@ -65,7 +65,8 @@ fn effect_media(world: vec3<f32>, frag: vec2<f32>) -> MediaPath {
   if (grid) {
     let d = max(dot(world - frame.view_pos.xyz, frame.view_forward.xyz), 0.0);
     let uv = clamp(frag * frame.vol_froxel.zw, vec2<f32>(0.0), vec2<f32>(1.0));
-    let vol = volume_path(fx_froxel, ibl_sampler, uv, d, frame.vol_froxel.x, frame.vol_froxel.y);
+    let raw_vol = volume_path(fx_froxel, ibl_sampler, uv, d, frame.vol_froxel.x, frame.vol_froxel.y);
+    let vol = vec4<f32>(unexposed(raw_vol.rgb), raw_vol.a);
     let keep = select(vol.a, 1.0, frame.fog_color.w > 1.5);
     return MediaPath(path.light * keep + vol.rgb, path.through * keep);
   }

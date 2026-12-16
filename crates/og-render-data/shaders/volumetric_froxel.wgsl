@@ -118,7 +118,11 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
     // Store the finite column, not extinction per metre, in the half-float grid.
     fog *= deep * n;
   }
-  return Injected(min(fog, vec4<f32>(65504.0)), min(vec4<f32>(even_sum.rgb / n + ambient, even_sum.a / n), vec4<f32>(65504.0)), middle);
+  return Injected(
+    finite_half(vec4<f32>(exposed(max(fog.rgb, vec3<f32>(0.0))), max(fog.a, 0.0))),
+    finite_half(vec4<f32>(exposed(max(even_sum.rgb / n + ambient, vec3<f32>(0.0))), clamp(even_sum.a / n, 0.0, 1.0))),
+    middle,
+  );
 }
 
 // Where the froxel's middle was in last frame's grid: xyz its coordinates there, w 1 inside it (else 0).
@@ -169,7 +173,9 @@ fn froxel_blend(sample: vec4<f32>, weight: f32, prev: vec4<f32>, history: textur
   let pad = sigma * 1.75;
   let lo = max(nb_min, mean - pad);
   let hi = min(nb_max, mean + pad);
-  let hist = clamp(textureSampleLevel(history, froxel_hist_sampler, prev.xyz, 0.0), lo, hi);
+  let raw_hist = textureSampleLevel(history, froxel_hist_sampler, prev.xyz, 0.0);
+  let rescaled = finite_half(vec4<f32>(raw_hist.rgb * (frame.exposure.x * frame.exposure.z), raw_hist.a));
+  let hist = clamp(rescaled, lo, hi);
   return mix(sample, hist, weight);
 }
 
@@ -224,7 +230,7 @@ fn inject_light(
     let p = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + froxel_noise(id)) / vol.grid.z) * stretch);
     middle = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + 0.5) / vol.grid.z) * stretch);
     let lit = tap_light(p, dir, uv * vol.extent.zw, vec3<f32>(0.0));
-    light = min(vec4<f32>(lit.even.rgb + media_ambient(middle), lit.even.a), vec4<f32>(65504.0));
+    light = finite_half(vec4<f32>(exposed(max(lit.even.rgb + media_ambient(middle), vec3<f32>(0.0))), clamp(lit.even.a, 0.0, 1.0)));
   }
   inject_tile[lid.y * 8u + lid.x][1] = light;
   workgroupBarrier();
@@ -257,7 +263,7 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
       acc += transmittance * s.rgb * select(thick, (1.0 - tr) / s.a, s.a > 1e-5);
     }
     transmittance *= tr;
-    textureStore(froxel_sum, vec3<u32>(id.xy, z), vec4<f32>(min(acc, vec3<f32>(65504.0)), transmittance));
+    textureStore(froxel_sum, vec3<u32>(id.xy, z), finite_half(vec4<f32>(max(acc, vec3<f32>(0.0)), clamp(transmittance, 0.0, 1.0))));
   }
 }
 
@@ -265,7 +271,8 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
 @group(1) @binding(6) var froxel_sampler: sampler;
 
 fn froxel_at(uv: vec2<f32>, d: f32) -> vec4<f32> {
-  return volume_path(froxel_tex, froxel_sampler, uv, d, vol.extent.x, vol.grid.z);
+  let v = volume_path(froxel_tex, froxel_sampler, uv, d, vol.extent.x, vol.grid.z);
+  return vec4<f32>(unexposed(v.rgb), v.a);
 }
 
 // Samples each spot's light takes along a pixel ray (`spots_in`): equi-angular

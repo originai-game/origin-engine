@@ -9,6 +9,9 @@
 // sky look's (its outer edge) or the built-in sky's (1.8°), widened by a texel of the capture's faces and the lobe of
 // the level read.
 fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
+  // Procedural/live sky captures already suppress the sun disc; only mask
+  // baked sun discs in cooked HDRI environment maps.
+  if (frame.sky_sun_dir.w > 0.5) { return r; }
   let l = normalize(frame.light_dir.xyz);
   let outer = select(0.99929, cos(1.2 * frame.sky_sun.w), frame.sky_sun_dir.w > 0.5 && frame.sky_sun.w > 0.0);
   let rough = lod_roughness(mip);

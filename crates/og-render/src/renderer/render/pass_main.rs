@@ -671,6 +671,7 @@ impl Renderer {
         // The part the pass is currently in carries the reactive target at slot 1
         // (`MainTargetConfig::HdrWithReactive`).
         let mut marked = false;
+        let mut fog_depth_resolved = false;
         if split {
             drop(pass);
             if transmission_view.is_some() {
@@ -748,10 +749,22 @@ impl Renderer {
             }
             // The air over the opaque surfaces and the water's, by the view
             // depth (which holds the water's surfaces): the scene copy the
-            // water refracted holds none of it.
-            if air {
-                stats.draw_calls +=
-                    draw_air(&mut pass, self.graph.view(GraphTarget::LinDepth), marked);
+            // water refracted holds none of it. Only when `water_copy` deferred
+            // air past the scene copy (otherwise it already ran before the split).
+            if air && water_copy {
+                let depth = if fluid_frame.is_some()
+                    && let Some(depth) = fog_depth
+                {
+                    drop(pass);
+                    resolve_depth(encoder, depth);
+                    stats.draw_calls += 1;
+                    fog_depth_resolved = true;
+                    pass = begin(encoder, false, true, "main (air)", target_config);
+                    depth
+                } else {
+                    self.graph.view(GraphTarget::LinDepth)
+                };
+                stats.draw_calls += draw_air(&mut pass, depth, marked);
             }
             // With water, the depth-aware clouds over the opaque surfaces and
             // the water's (so what the water refracts stays clear).
@@ -764,10 +777,12 @@ impl Renderer {
         // Main pass (keeping `HdrWithReactive` open without spilling tiles).
         if volumetric_fog.is_some() {
             let depth = if let Some(depth) = fog_depth {
-                drop(pass);
-                resolve_depth(encoder, depth);
-                stats.draw_calls += 1;
-                pass = begin(encoder, false, true, "main (fog)", target_config);
+                if !fog_depth_resolved {
+                    drop(pass);
+                    resolve_depth(encoder, depth);
+                    stats.draw_calls += 1;
+                    pass = begin(encoder, false, true, "main (fog)", target_config);
+                }
                 depth
             } else {
                 self.graph.view(GraphTarget::LinDepth)

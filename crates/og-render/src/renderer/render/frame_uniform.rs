@@ -454,6 +454,9 @@ impl Renderer {
             u.caustics = [[0.0; 4]; 4];
             u.cluster = self.reflections.reflection_clusters[k].params;
             u.ssr = [0.0; 4];
+            // Suppress the sun disc in planar reflections: `water_glints` and
+            // analytic lighting draw the shadowed sun highlight directly.
+            u.atmosphere.sky[2][0] = 0.0;
             u.vol_froxel = [0.0; 4];
             u.vol_light = [0.0; 4];
             crate::traffic::write_buffer(

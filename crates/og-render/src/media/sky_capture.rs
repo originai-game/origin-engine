@@ -381,7 +381,8 @@ impl SkyCapture {
             // camera fog here would light the fog from its own previous
             // capture, then attenuate the result again on every refresh.
             u.atmosphere.fog_color[3] = 0.0;
-            // No stars: they would only add noise to the light.
+            // No stars (and no sun disc, already zeroed by `face_uniform`):
+            // they would add noise or double-count the analytic sun.
             u.view_up[3] = 0.0;
             u.atmosphere.sky[2][3] = 0.0;
             u.exposure = [scale, 1.0 / scale, 1.0 / scale, 0.0];

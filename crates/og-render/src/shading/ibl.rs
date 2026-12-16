@@ -544,10 +544,12 @@ impl IblGenerator {
         atlas: &AtlasLayers,
         sky: &crate::ProceduralSky,
     ) {
-        let [sun, light, bodies, ..] = sky.gpu();
+        let [sun, light, ..] = sky.gpu();
         let base = Params {
             sun_dir: [sun[0], sun[1], sun[2], light[3].cos()],
-            sun_light: [light[0], light[1], light[2], bodies[0]],
+            // No sun disc in IBL captures: the analytic directional light and
+            // water glints provide shadowed sun specular/diffuse.
+            sun_light: [light[0], light[1], light[2], 0.0],
             scatter: sky.sky.air.gpu(),
             moon: [
                 sky.sky
