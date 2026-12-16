@@ -98,6 +98,8 @@ impl CullIds {
         };
         let particle_layers = &rs.scene.effects.particle_layers;
         let laid_out = (rs.ids.terrains.iter())
+            .zip(&rs.scene.world.terrains)
+            .filter_map(|(e, terrain)| terrain.visible.then_some(e))
             .chain(&rs.ids.stamps)
             .chain(&rs.ids.grass)
             .chain(&rs.ids.water)
