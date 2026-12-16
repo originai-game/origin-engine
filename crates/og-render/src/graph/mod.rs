@@ -169,7 +169,8 @@ mod tests {
             if with_cover {
                 passes.push(FramePass::CoverField);
                 g.add_pass(PassKey::Frame(FramePass::CoverField), PassKind::Compute)
-                    .write_buf(GraphBuffer::CoverField, BufferAccess::StorageWrite);
+                    .write_buf(GraphBuffer::CoverField, BufferAccess::StorageWrite)
+                    .side_effect();
             }
             for i in 0..local_faces {
                 let p = FramePass::LocalFace(i);
@@ -211,5 +212,54 @@ mod tests {
             key_a.transient_passes,
             vec![FramePass::Main, FramePass::Tonemap]
         );
+    }
+
+    #[test]
+    fn culls_unread_compute_pass_unless_side_effect_or_buffer_root() {
+        let mut g = RenderGraph::new();
+        let tex =
+            desc(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let hdr = GraphTarget::Hdr;
+        let dead_tex = GraphTarget::Custom(0);
+        g.transient(hdr, tex);
+        g.transient(dead_tex, tex);
+        g.import(GraphTarget::Output);
+        g.import_buffer(GraphBuffer::CoverField);
+        g.import_buffer(GraphBuffer::WindField);
+        g.import_buffer(GraphBuffer::ExposureHistogram);
+
+        // Unread compute pass without side_effect -> culled.
+        g.add_pass(PassKey::Custom(1), PassKind::Compute)
+            .write_buf(GraphBuffer::CoverField, BufferAccess::StorageWrite);
+        // Side-effect compute pass -> kept.
+        g.add_pass(PassKey::Custom(2), PassKind::Compute)
+            .write_buf(GraphBuffer::WindField, BufferAccess::StorageReadWrite)
+            .side_effect();
+        // Mixed dead-texture + root-buffer pass -> kept via buf_roots.
+        g.add_pass(PassKey::Custom(3), PassKind::Compute)
+            .write(dead_tex)
+            .write_buf(
+                GraphBuffer::ExposureHistogram,
+                BufferAccess::StorageReadWrite,
+            );
+        // Out-of-order consumer before producer, plus duplicate write/read on hdr.
+        g.add_pass(PassKey::Custom(4), PassKind::Raster)
+            .read(hdr)
+            .read(hdr)
+            .write(GraphTarget::Output);
+        g.add_pass(PassKey::Custom(5), PassKind::Raster)
+            .write(hdr)
+            .write(hdr);
+
+        let plan = g
+            .compile_culled_with_buffers(&[GraphTarget::Output], &[GraphBuffer::ExposureHistogram])
+            .unwrap();
+        let keys = plan.ordered_keys();
+        assert!(!keys.contains(&PassKey::Custom(1)));
+        assert!(keys.contains(&PassKey::Custom(2)));
+        assert!(keys.contains(&PassKey::Custom(3)));
+        let pos5 = keys.iter().position(|&k| k == PassKey::Custom(5)).unwrap();
+        let pos4 = keys.iter().position(|&k| k == PassKey::Custom(4)).unwrap();
+        assert!(pos5 < pos4);
     }
 }

@@ -84,7 +84,7 @@ impl Renderer {
                 // Colour and depth must describe the same frame. The new
                 // depth is not a previous frame, and its bindings changed.
                 self.temporal.history.taa_history = None;
-                self.graph.invalidate();
+                self.graph.invalidate_plan();
             }
         }
         // Screen-space GI reads the previous frame's lit image: TAA's
@@ -107,7 +107,7 @@ impl Renderer {
                 .persistent
                 .ensure_resolved_depth(&self.device, self.history_size())
         {
-            self.graph.invalidate();
+            self.graph.invalidate_plan();
         }
         let gi_history = if taa {
             self.temporal.history.taa_history.is_some()

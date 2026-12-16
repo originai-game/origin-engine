@@ -52,6 +52,14 @@ impl Renderer {
         pass_queries: &mut Vec<(String, std::ops::Range<u32>)>,
     ) {
         let caps = self.info.caps;
+        debug_assert!(
+            self.graph
+                .order()
+                .iter()
+                .skip_while(|p| p.pre_graph())
+                .all(|p| !p.pre_graph()),
+            "pre-graph passes must form a contiguous prefix"
+        );
         let pre: Vec<FramePass> = self
             .graph
             .order()

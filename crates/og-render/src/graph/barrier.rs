@@ -52,26 +52,22 @@ impl PassBarriers {
 }
 
 /// Synthesizes barriers for every pass in compiled execution order.
-pub(crate) fn synthesize(
+pub(super) fn synthesize(
     order: &[usize],
-    pass_kinds: &[PassKind],
-    pass_buf_reads: &[Vec<(GraphBuffer, BufferAccess)>],
-    pass_buf_writes: &[Vec<(GraphBuffer, BufferAccess)>],
+    passes: &[super::compile::PassDecl],
 ) -> Vec<PassBarriers> {
     let mut last_write: std::collections::HashMap<GraphBuffer, (PassKind, BufferAccess)> =
         std::collections::HashMap::new();
     let mut result = Vec::with_capacity(order.len());
 
     for &pass_idx in order {
-        let kind = pass_kinds[pass_idx];
+        let pass = &passes[pass_idx];
+        let kind = pass.kind;
         let mut ops = Vec::new();
         let mut seen_raster_bufs: HashSet<GraphBuffer> = HashSet::new();
 
         // Record compute hazards when reading or overwriting a previously written buffer.
-        for &(buf, access) in pass_buf_reads[pass_idx]
-            .iter()
-            .chain(&pass_buf_writes[pass_idx])
-        {
+        for &(buf, access) in pass.buf_reads.iter().chain(&pass.buf_writes) {
             if let Some(&(prev_kind, prev_access)) = last_write.get(&buf)
                 && (prev_kind == PassKind::Compute || kind == PassKind::Compute)
             {
@@ -87,7 +83,7 @@ pub(crate) fn synthesize(
         // writable storage buffer declared by a Raster pass requires an explicit
         // pre-pass `transition_resources` barrier.
         if kind == PassKind::Raster {
-            for &(buf, access) in &pass_buf_writes[pass_idx] {
+            for &(buf, access) in &pass.buf_writes {
                 if matches!(
                     access,
                     BufferAccess::StorageWrite | BufferAccess::StorageReadWrite
@@ -101,7 +97,7 @@ pub(crate) fn synthesize(
             }
         }
 
-        for &(buf, access) in &pass_buf_writes[pass_idx] {
+        for &(buf, access) in &pass.buf_writes {
             if access.is_write() {
                 last_write.insert(buf, (kind, access));
             }

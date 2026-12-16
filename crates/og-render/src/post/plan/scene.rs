@@ -26,19 +26,23 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.add_pass(key, PassKind::Copy)
                 .read_buf(GraphBuffer::GpuCullCommands, BufferAccess::CopySrc)
                 .read_buf(GraphBuffer::CrowdVisible, BufferAccess::CopySrc)
-                .write_buf(GraphBuffer::GpuCullCounts, BufferAccess::CopyDst);
+                .write_buf(GraphBuffer::GpuCullCounts, BufferAccess::CopyDst)
+                .side_effect();
         }
         FramePass::Wind => {
             g.add_pass(key, PassKind::Compute)
-                .write_buf(GraphBuffer::WindField, BufferAccess::StorageReadWrite);
+                .write_buf(GraphBuffer::WindField, BufferAccess::StorageReadWrite)
+                .side_effect();
         }
         FramePass::WaterFields => {
             g.add_pass(key, PassKind::Compute)
-                .write_buf(GraphBuffer::WaterFields, BufferAccess::StorageReadWrite);
+                .write_buf(GraphBuffer::WaterFields, BufferAccess::StorageReadWrite)
+                .side_effect();
         }
         FramePass::Trails => {
             g.add_pass(key, PassKind::Compute)
-                .write_buf(GraphBuffer::Trails, BufferAccess::StorageReadWrite);
+                .write_buf(GraphBuffer::Trails, BufferAccess::StorageReadWrite)
+                .side_effect();
         }
         FramePass::SkyLut => {
             g.add_pass(key, PassKind::Compute)
@@ -50,12 +54,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         }
         FramePass::Visual => {
             g.add_pass(key, PassKind::Compute)
-                .write_buf(GraphBuffer::VisualSim, BufferAccess::StorageReadWrite);
+                .write_buf(GraphBuffer::VisualSim, BufferAccess::StorageReadWrite)
+                .side_effect();
         }
         FramePass::Surfaces => {
             g.add_pass(key, PassKind::Compute)
                 .read_buf(GraphBuffer::VisualSim, BufferAccess::StorageRead)
-                .write_buf(GraphBuffer::Surfaces, BufferAccess::StorageWrite);
+                .write_buf(GraphBuffer::Surfaces, BufferAccess::StorageWrite)
+                .side_effect();
         }
         FramePass::TerrainCorners => {
             g.add_pass(key, PassKind::Compute)
@@ -88,6 +94,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         | FramePass::Shelter
         | FramePass::GroundHeights => {
             let mut b = g.pass(key, PassKind::Raster, &[], &[GraphTarget::Cascades]);
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
             if has(FramePass::TerrainCorners) {
                 b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
             }
@@ -99,7 +108,19 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
         }
         FramePass::LocalFace(_) => {
-            g.pass(key, PassKind::Raster, &[], &[GraphTarget::LocalShadows]);
+            let mut b = g.pass(key, PassKind::Raster, &[], &[GraphTarget::LocalShadows]);
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
         }
         FramePass::Prepass => {
             let mut writes = vec![
@@ -113,6 +134,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 writes.push(GraphTarget::ObjectSpace);
             }
             let mut b = g.pass(key, PassKind::Raster, &[], &writes);
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
             if has(FramePass::TerrainCorners) {
                 b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
             }
@@ -186,18 +210,37 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             );
         }
         FramePass::Probes => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[GraphTarget::Cascades, GraphTarget::LocalShadows],
                 &[],
             );
+            b.side_effect();
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
+            if has(FramePass::SkyLut) {
+                b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
         }
         FramePass::LiveSky => {
-            g.pass(key, PassKind::Raster, &[], &[]);
+            g.pass(key, PassKind::Raster, &[], &[]).side_effect();
         }
         FramePass::Clouds if prepass && has(FramePass::DepthMips) => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[GraphTarget::DepthMips],
@@ -208,9 +251,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
         }
         FramePass::Clouds if prepass => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[GraphTarget::LinDepth],
@@ -221,9 +267,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
         }
         FramePass::Clouds => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[],
@@ -234,42 +283,88 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
         }
         FramePass::GiProbes => {
             g.add_pass(key, PassKind::Compute)
                 .read(GraphTarget::Cascades)
-                .write_buf(GraphBuffer::GiProbes, BufferAccess::StorageReadWrite);
+                .write_buf(GraphBuffer::GiProbes, BufferAccess::StorageReadWrite)
+                .side_effect();
         }
         FramePass::Reflection(k) => {
             let mut writes = vec![GraphTarget::Reflection(k), GraphTarget::ReflectionDepth(k)];
             if msaa {
                 writes.push(GraphTarget::ReflectionMsaa(k));
             }
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[GraphTarget::Cascades, GraphTarget::LocalShadows],
                 &writes,
             );
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
+            if has(FramePass::SkyLut) {
+                b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
         }
         FramePass::View(_) => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
                 &[GraphTarget::Cascades, GraphTarget::LocalShadows],
                 &[GraphTarget::Views],
             );
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
+            if has(FramePass::SkyLut) {
+                b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::Grass) {
+                b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);
+            }
+            if has(FramePass::Scatter) {
+                b.read_buf(GraphBuffer::ScatterDraw, BufferAccess::Indirect);
+            }
         }
         FramePass::Volumetric => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Compute,
                 &[GraphTarget::Cascades, GraphTarget::LocalShadows],
                 &[GraphTarget::Froxels],
             );
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
         }
         FramePass::Aerial => {
-            g.pass(key, PassKind::Compute, &[], &[GraphTarget::Air]);
+            let mut b = g.pass(key, PassKind::Compute, &[], &[GraphTarget::Air]);
+            if has(FramePass::SkyLut) {
+                b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
+            }
         }
         FramePass::Main => {
             let mut reads = vec![GraphTarget::Cascades, GraphTarget::LocalShadows];
@@ -368,6 +463,18 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if has(FramePass::Trails) {
                 b.read_buf(GraphBuffer::Trails, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CrowdCull) {
+                b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
+            }
+            if has(FramePass::SkyLut) {
+                b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
+            }
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
+            if has(FramePass::TerrainCorners) {
+                b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
             }
             if has(FramePass::Grass) {
                 b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);

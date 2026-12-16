@@ -348,10 +348,11 @@ impl TransientLayoutKey {
         stylise_key: u64,
         sight_key: u64,
     ) -> Self {
-        let transient_passes = passes
+        let transient_passes = plan
+            .order()
             .iter()
-            .enumerate()
-            .filter_map(|(idx, &p)| {
+            .filter_map(|&idx| {
+                let p = passes[idx];
                 (plan.touches_transients(idx) || matches!(p, FramePass::BloomUp(_))).then_some(p)
             })
             .collect();

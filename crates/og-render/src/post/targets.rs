@@ -184,7 +184,11 @@ impl Persistent {
         resolve: TemporalResolve,
         need_storage: bool,
     ) -> bool {
-        if resolve != TemporalResolve::Taa || self.history_storage == need_storage {
+        if resolve != TemporalResolve::Taa {
+            self.history_storage = false;
+            return false;
+        }
+        if self.history_storage == need_storage {
             return false;
         }
         self.history_storage = need_storage;

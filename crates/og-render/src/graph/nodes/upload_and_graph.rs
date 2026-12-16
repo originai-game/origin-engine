@@ -363,7 +363,7 @@ impl Renderer {
             self.temporal(),
             self.fsr_history(scene),
         ) {
-            self.graph.invalidate();
+            self.graph.invalidate_plan();
             self.temporal.history.taa_history = None;
         }
         self.prepare_graph(PrepareGraphInputs {

@@ -128,11 +128,17 @@ pub(crate) struct FrameGraph {
     cfg: Option<GraphConfig>,
     layout_key: Option<TransientLayoutKey>,
     order: Vec<FramePass>,
-    plan: Option<GraphPlan>,
+    plan: Option<std::sync::Arc<GraphPlan>>,
     /// Bounded 8-entry LRU cache of compiled `(passes, cfg) -> (plan, order)`
     /// so toggling time-sliced passes avoids recompiling the render graph DAG.
-    plan_cache: Vec<(Vec<FramePass>, GraphConfig, GraphPlan, Vec<FramePass>)>,
+    plan_cache: Vec<(
+        Vec<FramePass>,
+        GraphConfig,
+        std::sync::Arc<GraphPlan>,
+        Vec<FramePass>,
+    )>,
     pool: Vec<(TargetDesc, u64, wgpu::TextureView)>,
+    active_pool_slots: Vec<usize>,
     views: HashMap<GraphTarget, wgpu::TextureView>,
     realized: Vec<(GraphTarget, wgpu::TextureView)>,
     depth_mips: Option<depth_mips::DepthMips>,
@@ -165,11 +171,12 @@ impl FrameGraph {
         self.bindings = None;
         self.views.clear();
         self.realized.clear();
+        self.active_pool_slots.clear();
         self.generation += 1;
     }
 
     pub fn plan(&self) -> Option<&GraphPlan> {
-        self.plan.as_ref()
+        self.plan.as_deref()
     }
 
     pub fn barriers_for(&self, pass: FramePass) -> Option<&crate::graph::PassBarriers> {
@@ -203,7 +210,7 @@ impl FrameGraph {
         slot: usize,
     ) -> (&'a wgpu::TextureView, &'a wgpu::TextureView) {
         let read = match i {
-            0 => match lit_targets(&self.passes).before_custom {
+            0 => match lit_targets(&self.order).before_custom {
                 Some(t) => self.view(t),
                 None => &persistent.history.as_ref().expect("TAA history")[slot],
             },
@@ -227,14 +234,14 @@ impl FrameGraph {
         &'a wgpu::TextureView,
     )> {
         let history = persistent.history.as_ref()?;
-        if !self.passes.contains(&FramePass::Taa) {
+        if !self.order.contains(&FramePass::Taa) {
             return None;
         }
         let prepass = self
             .try_view(GraphTarget::GBuffer)
             .zip(self.try_view(GraphTarget::LinDepth));
         Some((
-            self.view(lit_targets(&self.passes).main),
+            self.view(lit_targets(&self.order).main),
             self.view(GraphTarget::Depth),
             prepass,
             self.try_view(GraphTarget::Reactive).unwrap_or(none),
@@ -297,12 +304,30 @@ impl FrameGraph {
             });
         if self.plan.is_some() && same_inputs && passes == self.passes {
             let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
-            for (_, last, v) in &mut self.pool {
-                if self.views.values().any(|used| used == v) {
-                    *last = epoch;
-                }
+            for &slot in &self.active_pool_slots {
+                self.pool[slot].1 = epoch;
             }
-            self.pool.retain(|(_, last, _)| *last >= cutoff);
+            if self.pool.iter().any(|(_, last, _)| *last < cutoff) {
+                let mut active = vec![false; self.pool.len()];
+                for &slot in &self.active_pool_slots {
+                    active[slot] = true;
+                }
+                let mut new_active = Vec::with_capacity(self.active_pool_slots.len());
+                let mut write = 0usize;
+                for read in 0..self.pool.len() {
+                    if self.pool[read].1 >= cutoff {
+                        if active[read] {
+                            new_active.push(write);
+                        }
+                        if write != read {
+                            self.pool.swap(write, read);
+                        }
+                        write += 1;
+                    }
+                }
+                self.pool.truncate(write);
+                self.active_pool_slots = new_active;
+            }
             return Ok(());
         }
         let (plan, order) = if let Some(pos) = self
@@ -315,7 +340,7 @@ impl FrameGraph {
             self.plan_cache.push(entry);
             out
         } else {
-            let plan = build_graph(&passes, cfg).compile_culled(&[
+            let plan = std::sync::Arc::new(build_graph(&passes, cfg).compile_culled(&[
                 GraphTarget::Output,
                 GraphTarget::HistoryWrite,
                 GraphTarget::HistoryDepthWrite,
@@ -326,7 +351,7 @@ impl FrameGraph {
                 GraphTarget::Cascades,
                 GraphTarget::LocalShadows,
                 GraphTarget::Ssr,
-            ])?;
+            ])?);
             let order: Vec<FramePass> = plan.order().iter().map(|&i| passes[i]).collect();
             if self.plan_cache.len() >= 8 {
                 self.plan_cache.remove(0);
@@ -382,8 +407,22 @@ impl FrameGraph {
             slot_views.push(self.pool[index].2.clone());
         }
         let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
-        self.pool
-            .retain(|(_, last, _)| *last == epoch || *last >= cutoff);
+        let mut active_pool_slots = Vec::with_capacity(slot_views.len());
+        let mut write = 0usize;
+        for read in 0..self.pool.len() {
+            let last = self.pool[read].1;
+            if last == epoch || last >= cutoff {
+                if taken[read] {
+                    active_pool_slots.push(write);
+                }
+                if write != read {
+                    self.pool.swap(write, read);
+                }
+                write += 1;
+            }
+        }
+        self.pool.truncate(write);
+        self.active_pool_slots = active_pool_slots;
         let mut realized: Vec<(GraphTarget, wgpu::TextureView)> = plan
             .transients()
             .map(|(target, slot)| (target, slot_views[slot].clone()))
@@ -402,7 +441,7 @@ impl FrameGraph {
 
         let size = (cfg.width.max(16), cfg.height.max(16));
         self.depth_mips =
-            passes
+            self.order
                 .contains(&FramePass::DepthMips)
                 .then(|| match self.depth_mips.take() {
                     Some(m) if m.size() == size => m,
@@ -411,23 +450,21 @@ impl FrameGraph {
         let color_src = persistent
             .history
             .as_ref()
-            .filter(|_| passes.contains(&FramePass::Taa))
+            .filter(|_| self.order.contains(&FramePass::Taa))
             .map(|h| {
                 let s = h[0].texture().size();
                 (s.width.max(16), s.height.max(16))
             })
             .unwrap_or((cfg.width.max(16), cfg.height.max(16)));
-        self.color_mips = (cfg.gi && passes.contains(&FramePass::DepthMips)).then(|| {
-            match self.color_mips.take() {
-                Some(m) if m.source_size() == color_src => m,
-                _ => depth_mips::ColorMips::new(device, color_src),
-            }
-        });
-        self.bloom_spd =
-            (cfg.compute_bloom && passes.contains(&FramePass::BloomPrefilter)).then(|| match self
-                .bloom_spd
-                .take()
-            {
+        self.color_mips =
+            (cfg.gi && self.order.contains(&FramePass::DepthMips)).then(|| {
+                match self.color_mips.take() {
+                    Some(m) if m.source_size() == color_src => m,
+                    _ => depth_mips::ColorMips::new(device, color_src),
+                }
+            });
+        self.bloom_spd = (cfg.compute_bloom && self.order.contains(&FramePass::BloomPrefilter))
+            .then(|| match self.bloom_spd.take() {
                 Some(b) if b.post_size() == cfg.post => b,
                 _ => bloom_spd::BloomSpd::new(device, cfg.post),
             });
@@ -459,11 +496,11 @@ impl FrameGraph {
             passes: post,
             persistent,
             field,
-            frame: &passes,
+            frame: &self.order,
             cfg,
             lut: lut.1,
             stylise: (stylise.0, stylise.1, stylise.2),
-            targets: lit_targets(&passes),
+            targets: lit_targets(&self.order),
         }));
         self.generation += 1;
         self.realized = realized;

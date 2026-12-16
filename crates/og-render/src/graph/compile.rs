@@ -14,14 +14,14 @@ struct TargetDecl {
 }
 
 #[derive(Clone, Debug)]
-struct PassDecl {
-    key: PassKey,
-    kind: PassKind,
+pub(super) struct PassDecl {
+    pub(super) key: PassKey,
+    pub(super) kind: PassKind,
+    pub(super) side_effect: bool,
     reads: Vec<GraphTarget>,
     writes: Vec<GraphTarget>,
-    binds: Vec<GraphTarget>,
-    buf_reads: Vec<(GraphBuffer, BufferAccess)>,
-    buf_writes: Vec<(GraphBuffer, BufferAccess)>,
+    pub(super) buf_reads: Vec<(GraphBuffer, BufferAccess)>,
+    pub(super) buf_writes: Vec<(GraphBuffer, BufferAccess)>,
 }
 
 /// Fluent builder for declaring one pass's texture and buffer accesses.
@@ -50,16 +50,6 @@ impl<'a> PassBuilder<'a> {
         self
     }
 
-    pub fn bind(&mut self, target: GraphTarget) -> &mut Self {
-        self.decl.binds.push(target);
-        self
-    }
-
-    pub fn bind_slice(&mut self, targets: &[GraphTarget]) -> &mut Self {
-        self.decl.binds.extend_from_slice(targets);
-        self
-    }
-
     pub fn read_buf(&mut self, buffer: GraphBuffer, access: BufferAccess) -> &mut Self {
         self.decl.buf_reads.push((buffer, access));
         self
@@ -67,6 +57,13 @@ impl<'a> PassBuilder<'a> {
 
     pub fn write_buf(&mut self, buffer: GraphBuffer, access: BufferAccess) -> &mut Self {
         self.decl.buf_writes.push((buffer, access));
+        self
+    }
+
+    /// Marks this pass as having observable persistent/external side effects
+    /// so dead-pass culling always treats it as a live root.
+    pub fn side_effect(&mut self) -> &mut Self {
+        self.decl.side_effect = true;
         self
     }
 }
@@ -143,9 +140,9 @@ impl RenderGraph {
         self.passes.push(PassDecl {
             key,
             kind,
+            side_effect: false,
             reads: Vec::new(),
             writes: Vec::new(),
-            binds: Vec::new(),
             buf_reads: Vec::new(),
             buf_writes: Vec::new(),
         });
@@ -174,16 +171,30 @@ impl RenderGraph {
 
     /// Compiles the graph without dead-pass culling.
     pub fn compile(&self) -> Result<GraphPlan, GraphError> {
-        self.compile_with_roots(None)
+        self.compile_with_roots(None, &[])
     }
 
-    /// Compiles the graph, pruning passes that cannot reach `roots` (while
-    /// keeping side-effect passes that update persistent buffers/targets).
+    /// Compiles the graph, pruning passes that cannot reach `roots` or any
+    /// pass marked [`PassBuilder::side_effect`].
     pub fn compile_culled(&self, roots: &[GraphTarget]) -> Result<GraphPlan, GraphError> {
-        self.compile_with_roots(Some(roots))
+        self.compile_with_roots(Some(roots), &[])
     }
 
-    fn compile_with_roots(&self, roots: Option<&[GraphTarget]>) -> Result<GraphPlan, GraphError> {
+    /// Compiles the graph, pruning passes that cannot reach `roots`,
+    /// `buf_roots`, or any pass marked [`PassBuilder::side_effect`].
+    pub fn compile_culled_with_buffers(
+        &self,
+        roots: &[GraphTarget],
+        buf_roots: &[GraphBuffer],
+    ) -> Result<GraphPlan, GraphError> {
+        self.compile_with_roots(Some(roots), buf_roots)
+    }
+
+    fn compile_with_roots(
+        &self,
+        roots: Option<&[GraphTarget]>,
+        buf_roots: &[GraphBuffer],
+    ) -> Result<GraphPlan, GraphError> {
         if let Some(t) = self.duplicate_target {
             return Err(GraphError::DuplicateTarget(t));
         }
@@ -197,7 +208,6 @@ impl RenderGraph {
         let n = self.passes.len();
         let mut reads = Vec::with_capacity(n);
         let mut writes = Vec::with_capacity(n);
-        let mut binds = Vec::with_capacity(n);
         let mut buf_reads = Vec::with_capacity(n);
         let mut buf_writes = Vec::with_capacity(n);
 
@@ -232,12 +242,6 @@ impl RenderGraph {
                     .map(resolve_tex)
                     .collect::<Result<Vec<_>, _>>()?,
             );
-            binds.push(
-                p.binds
-                    .iter()
-                    .map(resolve_tex)
-                    .collect::<Result<Vec<_>, _>>()?,
-            );
             buf_reads.push(
                 p.buf_reads
                     .iter()
@@ -255,83 +259,122 @@ impl RenderGraph {
         let mut tex_writers: Vec<Vec<usize>> = vec![Vec::new(); self.targets.len()];
         for (p, ws) in writes.iter().enumerate() {
             for &t in ws {
-                tex_writers[t].push(p);
+                if tex_writers[t].last() != Some(&p) {
+                    tex_writers[t].push(p);
+                }
             }
         }
         let mut buf_writers: Vec<Vec<usize>> = vec![Vec::new(); self.buffers.len()];
         for (p, ws) in buf_writes.iter().enumerate() {
             for &b in ws {
-                buf_writers[b].push(p);
+                if buf_writers[b].last() != Some(&p) {
+                    buf_writers[b].push(p);
+                }
             }
         }
 
-        let bound_tex_writer = |p: usize, t: usize| -> Result<Option<usize>, GraphError> {
-            let w = &tex_writers[t];
-            if let Some(&before) = w.iter().rev().find(|&&q| q < p) {
-                return Ok(Some(before));
-            }
-            if let Some(&after) = w.iter().find(|&&q| q > p) {
-                return Ok(Some(after));
-            }
-            if self.targets[t].transient.is_some() {
-                return Err(GraphError::NeverWritten {
-                    target: self.targets[t].id,
-                    pass: self.passes[p].key,
-                });
-            }
-            Ok(None)
-        };
-
-        let bound_buf_writer = |p: usize, b: usize| -> Option<usize> {
-            let w = &buf_writers[b];
-            w.iter()
-                .rev()
-                .find(|&&q| q < p)
-                .or_else(|| w.iter().find(|&&q| q > p))
-                .copied()
-        };
-
         let mut edges: Vec<Vec<usize>> = vec![Vec::new(); n];
-        let add = |from: usize, to: usize, edges: &mut Vec<Vec<usize>>| {
-            if from != to && !edges[from].contains(&to) {
-                edges[from].push(to);
-            }
-        };
+        let mut tex_last_writer: Vec<Option<usize>> = vec![None; self.targets.len()];
+        let mut tex_readers: Vec<Vec<usize>> = vec![Vec::new(); self.targets.len()];
+        let mut buf_last_writer: Vec<Option<usize>> = vec![None; self.buffers.len()];
+        let mut buf_readers: Vec<Vec<usize>> = vec![Vec::new(); self.buffers.len()];
 
         for p in 0..n {
-            // Texture RAW / WAW / WAR edges
+            // Texture RAW / WAW / WAR edges in O(N + E).
             for &t in &reads[p] {
-                if let Some(w) = bound_tex_writer(p, t)? {
-                    add(w, p, &mut edges);
+                let w = match tex_last_writer[t] {
+                    Some(prev) => Some(prev),
+                    None => match tex_writers[t].first().copied() {
+                        Some(fw) if fw == p => tex_writers[t].get(1).copied(),
+                        other => other,
+                    },
+                };
+                match w {
+                    Some(writer) => {
+                        if writer != p {
+                            edges[writer].push(p);
+                        }
+                    }
+                    None if self.targets[t].transient.is_some() => {
+                        return Err(GraphError::NeverWritten {
+                            target: self.targets[t].id,
+                            pass: self.passes[p].key,
+                        });
+                    }
+                    None => {}
+                }
+                if w == tex_last_writer[t] {
+                    tex_readers[t].push(p);
                 }
             }
             for &t in &writes[p] {
-                let previous = tex_writers[t].iter().rev().find(|&&q| q < p).copied();
-                if let Some(w) = previous {
-                    add(w, p, &mut edges);
+                if tex_last_writer[t] == Some(p) {
+                    continue;
                 }
-                for (r, read) in reads.iter().enumerate().take(p) {
-                    if read.contains(&t) && bound_tex_writer(r, t)? == previous {
-                        add(r, p, &mut edges);
+                if let Some(prev) = tex_last_writer[t] {
+                    if prev != p {
+                        edges[prev].push(p);
                     }
+                    for r in tex_readers[t].drain(..) {
+                        if r != p {
+                            edges[r].push(p);
+                        }
+                    }
+                } else {
+                    tex_readers[t].clear();
                 }
+                tex_last_writer[t] = Some(p);
             }
-            // Buffer RAW / WAW / WAR edges
+            // Buffer RAW / WAW / WAR edges in O(N + E).
             for &b in &buf_reads[p] {
-                if let Some(w) = bound_buf_writer(p, b) {
-                    add(w, p, &mut edges);
+                let w = match buf_last_writer[b] {
+                    Some(prev) => Some(prev),
+                    None => match buf_writers[b].first().copied() {
+                        Some(fw) if fw == p => buf_writers[b].get(1).copied(),
+                        other => other,
+                    },
+                };
+                if let Some(writer) = w
+                    && writer != p
+                {
+                    edges[writer].push(p);
+                }
+                if w == buf_last_writer[b] {
+                    buf_readers[b].push(p);
                 }
             }
             for &b in &buf_writes[p] {
-                let previous = buf_writers[b].iter().rev().find(|&&q| q < p).copied();
-                if let Some(w) = previous {
-                    add(w, p, &mut edges);
+                if buf_last_writer[b] == Some(p) {
+                    continue;
                 }
-                for (r, read) in buf_reads.iter().enumerate().take(p) {
-                    if read.contains(&b) && bound_buf_writer(r, b) == previous {
-                        add(r, p, &mut edges);
+                if let Some(prev) = buf_last_writer[b] {
+                    if prev != p {
+                        edges[prev].push(p);
                     }
+                    for r in buf_readers[b].drain(..) {
+                        if r != p {
+                            edges[r].push(p);
+                        }
+                    }
+                } else {
+                    buf_readers[b].clear();
                 }
+                buf_last_writer[b] = Some(p);
+            }
+        }
+        // O(N + E) edge deduplication via per-source stamp array.
+        let mut seen = vec![0usize; n];
+        for (from, tos) in edges.iter_mut().enumerate() {
+            if tos.len() > 1 {
+                let stamp = from + 1;
+                tos.retain(|&to| {
+                    if seen[to] == stamp {
+                        false
+                    } else {
+                        seen[to] = stamp;
+                        true
+                    }
+                });
             }
         }
 
@@ -360,7 +403,7 @@ impl RenderGraph {
             return Err(GraphError::Cycle(self.find_cycle(&edges, &indegree)));
         }
 
-        // Dead-pass culling from root texture targets & persistent-side-effect passes.
+        // Dead-pass culling from root texture targets, root buffers, and explicit side-effect passes.
         if let Some(roots) = roots {
             let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); n];
             for (from, tos) in edges.iter().enumerate() {
@@ -371,9 +414,7 @@ impl RenderGraph {
             let mut live = vec![false; n];
             let mut stack = Vec::new();
             for p in 0..n {
-                // Passes writing no texture (pure persistent/buffer compute passes)
-                // are live roots unless pruned by PassDecisions/PreGraphPredicates.
-                if writes[p].is_empty() && !live[p] {
+                if self.passes[p].side_effect && !live[p] {
                     live[p] = true;
                     stack.push(p);
                 }
@@ -381,6 +422,16 @@ impl RenderGraph {
             for root_id in roots {
                 if let Some(&t) = self.target_index.get(root_id) {
                     for &w in &tex_writers[t] {
+                        if !live[w] {
+                            live[w] = true;
+                            stack.push(w);
+                        }
+                    }
+                }
+            }
+            for buf_id in buf_roots {
+                if let Some(&b) = self.buffer_index.get(buf_id) {
+                    for &w in &buf_writers[b] {
                         if !live[w] {
                             live[w] = true;
                             stack.push(w);
@@ -407,7 +458,7 @@ impl RenderGraph {
         let mut lifetimes: Vec<Option<(usize, usize)>> = vec![None; self.targets.len()];
         for (p, pos) in position.iter().enumerate() {
             let Some(at) = *pos else { continue };
-            for &t in reads[p].iter().chain(&writes[p]).chain(&binds[p]) {
+            for &t in reads[p].iter().chain(&writes[p]) {
                 if self.targets[t].transient.is_none() {
                     continue;
                 }
@@ -456,18 +507,12 @@ impl RenderGraph {
                 reads[p]
                     .iter()
                     .chain(&writes[p])
-                    .chain(&binds[p])
                     .any(|&t| self.targets[t].transient.is_some())
             })
             .collect();
 
         // Synthesize explicit wgpu-flash barriers for every compiled pass.
-        let pass_kinds: Vec<PassKind> = self.passes.iter().map(|p| p.kind).collect();
-        let raw_buf_reads: Vec<Vec<(GraphBuffer, BufferAccess)>> =
-            self.passes.iter().map(|p| p.buf_reads.clone()).collect();
-        let raw_buf_writes: Vec<Vec<(GraphBuffer, BufferAccess)>> =
-            self.passes.iter().map(|p| p.buf_writes.clone()).collect();
-        let barriers = barrier::synthesize(&order, &pass_kinds, &raw_buf_reads, &raw_buf_writes);
+        let barriers = barrier::synthesize(&order, &self.passes);
 
         Ok(GraphPlan {
             pass_keys: self.passes.iter().map(|p| p.key).collect(),
