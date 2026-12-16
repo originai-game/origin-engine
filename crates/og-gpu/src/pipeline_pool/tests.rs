@@ -89,3 +89,80 @@ fn background_jobs_submitted_after_release_run_without_stalling() {
     assert_eq!(ticket.state(), CompileState::Ready);
     guard.shutdown();
 }
+
+#[test]
+fn dropping_original_ticket_does_not_cancel_or_deadlock_clone() {
+    let (pool, guard) = PipelinePool::new(1);
+    let ran = Arc::new(AtomicU32::new(0));
+    let r = Arc::clone(&ran);
+    let original = pool.submit_fn(Priority::Background, move || {
+        r.fetch_add(1, Ordering::SeqCst);
+        123u32
+    });
+    let clone = original.clone();
+    // Dropping the original while still queued must keep the job alive for `clone`.
+    drop(original);
+    assert_eq!(*clone.wait(), 123);
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+    guard.shutdown();
+}
+
+#[test]
+fn dropping_last_owner_cancels_queued_job_without_running() {
+    let (pool, guard) = PipelinePool::new(1);
+    let ran = Arc::new(AtomicU32::new(0));
+    let r = Arc::clone(&ran);
+    let t1 = pool.submit_fn(Priority::Background, move || {
+        r.fetch_add(1, Ordering::SeqCst);
+        5u32
+    });
+    let t2 = t1.clone();
+    drop(t1);
+    drop(t2);
+    pool.settle();
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+    guard.shutdown();
+}
+
+#[test]
+fn shutdown_resolves_drained_jobs_so_waiter_wakes_without_hanging() {
+    let (pool, guard) = PipelinePool::new(1);
+    let started = Arc::new(std::sync::Barrier::new(2));
+    let release = Arc::new(std::sync::Barrier::new(2));
+    let s = Arc::clone(&started);
+    let r = Arc::clone(&release);
+    // Occupy the single worker so `ticket` stays queued even after `wait()` promotes it.
+    let _blocker = pool.submit_fn(Priority::Frame, move || {
+        s.wait();
+        r.wait();
+    });
+    started.wait();
+
+    let ticket = pool.submit_fn(Priority::Background, || 7u32);
+    let waiter = std::thread::spawn(move || {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| *ticket.wait()));
+        assert!(res.is_err());
+    });
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    let shutdown = std::thread::spawn(move || guard.shutdown());
+    // `shutdown()` drains queued jobs before joining workers, waking `waiter` immediately.
+    waiter.join().expect("waiter must wake on shutdown");
+    release.wait();
+    shutdown
+        .join()
+        .expect("shutdown must finish once blocker returns");
+}
+
+#[test]
+fn ticket_slot_forwarding_resolves_non_blockingly_on_single_worker() {
+    let (pool, guard) = PipelinePool::new(1);
+    let upstream = pool.submit_fn(Priority::Background, || 456u32);
+    let outer_slot = ticket::TicketSlot::new(CompileState::Compiling);
+    ticket::TicketSlot::attach_upstream(&outer_slot, upstream.clone());
+    // Dropping the original handle must not cancel upstream while outer holds it.
+    drop(upstream);
+    outer_slot.promote_upstream(true);
+    assert_eq!(*outer_slot.wait_resolved(), 456);
+    guard.shutdown();
+}

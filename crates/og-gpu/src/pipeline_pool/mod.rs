@@ -1,16 +1,18 @@
 //! Unified asynchronous pipeline compilation pool ([`PipelinePool`]) with
 //! explicit [`ShutdownGuard`] lifecycle management.
 //!
-//! - **Native**: bounded worker thread pool (`min(cores - 1, 4)` by default)
+//! - **Native**: bounded worker thread pool (`min(cores - 1, 6)` by default)
 //!   with `Frame` / `Background` / `Held` queues, priority promotion on
-//!   [`PipelineTicket::wait`], zero duplicate compiles, and clean worker thread
-//!   join via [`ShutdownGuard`] (no `Box::leak` or double `atexit`).
-//! - **Web (`wasm32`)**: starts deferred pipelines with the browser's
-//!   asynchronous constructors and reuses the returned pipelines once their
-//!   promises settle. A frame that cannot wait makes them at once.
+//!   [`PipelineTicket::wait`], in-flight descriptor deduplication, and clean
+//!   worker thread join via [`ShutdownGuard`].
+//! - **Web (`wasm32`)**: bounded `Frame` / `Background` / `Held` priority queue
+//!   with in-flight descriptor deduplication, promotion, cancellation, and
+//!   asynchronous browser compilation.
 
 pub mod cache;
 pub mod desc;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod queue;
 pub mod ticket;
 
 pub use cache::{DiskCache, dir as cache_dir, of as cache_of, set_pipeline_cache_dir};
@@ -20,11 +22,13 @@ pub use desc::{
 pub use ticket::{CompileState, OnceTicket, PipelineTicket};
 
 #[cfg(not(target_arch = "wasm32"))]
-use std::collections::VecDeque;
+use desc::{ComputePipelineKey, RenderPipelineKey};
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::{HashMap, VecDeque};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 #[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
 #[cfg(not(target_arch = "wasm32"))]
@@ -88,8 +92,49 @@ pub fn global_counts() -> (u32, u32) {
     }
 }
 
+/// Count of queued and in-flight `Frame`-priority pipelines (excludes
+/// `Background` and `Held` work so startup does not wait on speculative jobs).
+pub fn frame_pipelines_pending() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web::frame_pipelines_pending()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        GLOBAL_POOL.get().map_or(0, |(pool, _)| {
+            let q = pool.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            q.frame.len() as u32
+        })
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 type Job = Box<dyn FnOnce() + Send>;
+
+/// Runs a cleanup closure if a queued `Job` is dropped without executing (e.g.
+/// on `ShutdownGuard::shutdown` or `cancel_job`), waking any live waiter.
+#[cfg(not(target_arch = "wasm32"))]
+struct CancelOnDrop<F: FnOnce()>(Option<F>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<F: FnOnce()> CancelOnDrop<F> {
+    fn new(f: F) -> Self {
+        Self(Some(f))
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<F: FnOnce()> Drop for CancelOnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f();
+        }
+    }
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
@@ -101,6 +146,8 @@ struct Queues {
     running: usize,
     background_released: bool,
     shutting_down: bool,
+    in_flight_render: HashMap<RenderPipelineKey, (u64, Weak<TicketSlot<wgpu::RenderPipeline>>)>,
+    in_flight_compute: HashMap<ComputePipelineKey, (u64, Weak<TicketSlot<wgpu::ComputePipeline>>)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -119,6 +166,50 @@ struct PoolInner {
     work_cv: Condvar,
     idle_cv: Condvar,
     count_global: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PoolInner {
+    fn ticket_for<P>(self: &Arc<Self>, slot: Arc<TicketSlot<P>>, id: u64) -> PipelineTicket<P> {
+        let inner_promote = Arc::clone(self);
+        let promote = Arc::new(move |waited: bool| promote_job(&inner_promote, id, waited));
+        let inner_cancel = Arc::clone(self);
+        let cancel = Arc::new(move || cancel_job(&inner_cancel, id));
+        PipelineTicket {
+            slot,
+            promote: Some(promote),
+            cancel: Some(cancel),
+            owned: true,
+        }
+    }
+
+    fn remove_render_dedup(
+        &self,
+        key: &RenderPipelineKey,
+        slot: &Weak<TicketSlot<wgpu::RenderPipeline>>,
+    ) {
+        let mut q = self.queues.lock().unwrap_or_else(|e| e.into_inner());
+        if q.in_flight_render
+            .get(key)
+            .is_some_and(|(_, existing)| Weak::ptr_eq(existing, slot))
+        {
+            q.in_flight_render.remove(key);
+        }
+    }
+
+    fn remove_compute_dedup(
+        &self,
+        key: &ComputePipelineKey,
+        slot: &Weak<TicketSlot<wgpu::ComputePipeline>>,
+    ) {
+        let mut q = self.queues.lock().unwrap_or_else(|e| e.into_inner());
+        if q.in_flight_compute
+            .get(key)
+            .is_some_and(|(_, existing)| Weak::ptr_eq(existing, slot))
+        {
+            q.in_flight_compute.remove(key);
+        }
+    }
 }
 
 /// RAII guard that shuts down a [`PipelinePool`]'s worker threads cleanly on
@@ -143,6 +234,8 @@ impl ShutdownGuard {
         let dropped_jobs: Vec<(u64, Job)> = {
             let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
             q.shutting_down = true;
+            q.in_flight_render.clear();
+            q.in_flight_compute.clear();
             let mut cancelled = Vec::new();
             cancelled.extend(q.frame.drain(..));
             cancelled.extend(q.background.drain(..));
@@ -153,6 +246,8 @@ impl ShutdownGuard {
         if self.inner.count_global && !dropped_jobs.is_empty() {
             GLOBAL_FINISHED.fetch_add(dropped_jobs.len() as u32, Ordering::Relaxed);
         }
+        // Dropping outside lock fires each job's `CancelOnDrop` guard, waking
+        // any live waiter instead of hanging forever.
         drop(dropped_jobs);
         for handle in handles {
             let _ = handle.join();
@@ -230,6 +325,24 @@ impl PipelinePool {
         )
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enqueue_with_id(&self, q: &mut Queues, priority: Priority, id: u64, job: Job) {
+        match priority {
+            Priority::Frame => {
+                q.frame.push_back((id, job));
+                self.inner.work_cv.notify_one();
+            }
+            Priority::Background => {
+                if q.background_released {
+                    q.background.push_back((id, job));
+                    self.inner.work_cv.notify_one();
+                } else {
+                    q.held.push((id, job));
+                }
+            }
+        }
+    }
+
     /// Submits a generic compilation closure to the pool (returns a cloneable
     /// [`PipelineTicket`] supporting deduplicated concurrent `wait()`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -240,14 +353,19 @@ impl PipelinePool {
     ) -> PipelineTicket<T> {
         let slot = TicketSlot::new(CompileState::Queued);
         let slot_run = Arc::clone(&slot);
+        let slot_cancel = Arc::clone(&slot);
         let count_global = self.inner.count_global;
         if count_global {
             GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
         }
+        let mut on_drop = CancelOnDrop::new(move || {
+            slot_cancel.resolve_cancelled("pipeline job cancelled");
+        });
         let job: Job = Box::new(move || {
             slot_run.mark_compiling();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make));
             slot_run.resolve(result);
+            on_drop.disarm();
             if count_global {
                 GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
             }
@@ -266,32 +384,10 @@ impl PipelinePool {
             }
             let id = q.next_id;
             q.next_id += 1;
-            match priority {
-                Priority::Frame => {
-                    q.frame.push_back((id, job));
-                    self.inner.work_cv.notify_one();
-                }
-                Priority::Background => {
-                    if q.background_released {
-                        q.background.push_back((id, job));
-                        self.inner.work_cv.notify_one();
-                    } else {
-                        q.held.push((id, job));
-                    }
-                }
-            }
+            self.enqueue_with_id(&mut q, priority, id, job);
             id
         };
-        let inner_promote = Arc::clone(&self.inner);
-        let promote = Arc::new(move |waited: bool| promote_job(&inner_promote, id, waited));
-        let inner_cancel = Arc::clone(&self.inner);
-        let cancel = Arc::new(move || cancel_job(&inner_cancel, id));
-        PipelineTicket {
-            slot,
-            promote: Some(promote),
-            cancel: Some(cancel),
-            owned: true,
-        }
+        self.inner.ticket_for(slot, id)
     }
 
     /// Submits a move-once compilation closure for any `T: Send + 'static`.
@@ -303,14 +399,19 @@ impl PipelinePool {
     ) -> OnceTicket<T> {
         let slot = OnceSlot::new();
         let slot_run = Arc::clone(&slot);
+        let slot_cancel = Arc::clone(&slot);
         let count_global = self.inner.count_global;
         if count_global {
             GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
         }
+        let mut on_drop = CancelOnDrop::new(move || {
+            slot_cancel.resolve_cancelled("pipeline job cancelled");
+        });
         let job: Job = Box::new(move || {
             slot_run.mark_compiling();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make));
             slot_run.resolve(result);
+            on_drop.disarm();
             if count_global {
                 GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
             }
@@ -324,20 +425,7 @@ impl PipelinePool {
             }
             let id = q.next_id;
             q.next_id += 1;
-            match priority {
-                Priority::Frame => {
-                    q.frame.push_back((id, job));
-                    self.inner.work_cv.notify_one();
-                }
-                Priority::Background => {
-                    if q.background_released {
-                        q.background.push_back((id, job));
-                        self.inner.work_cv.notify_one();
-                    } else {
-                        q.held.push((id, job));
-                    }
-                }
-            }
+            self.enqueue_with_id(&mut q, priority, id, job);
             id
         };
         let inner_promote = Arc::clone(&self.inner);
@@ -347,7 +435,8 @@ impl PipelinePool {
         OnceTicket::new(slot, Some(promote), Some(cancel))
     }
 
-    /// Submits an [`OwnedRenderPipelineDesc`] for direct async compilation.
+    /// Submits an [`OwnedRenderPipelineDesc`] for direct async compilation with
+    /// in-flight content deduplication.
     pub fn submit_render(
         &self,
         device: &wgpu::Device,
@@ -356,17 +445,79 @@ impl PipelinePool {
     ) -> PipelineTicket<wgpu::RenderPipeline> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let device = device.clone();
-            self.submit_fn(priority, move || desc.compile_sync(&device))
+            let key = RenderPipelineKey {
+                device: device.clone(),
+                desc,
+            };
+            let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            if !q.shutting_down
+                && let Some(&(existing_id, ref weak)) = q.in_flight_render.get(&key)
+                && let Some(existing_slot) = weak.upgrade()
+                && existing_slot.try_acquire_owner()
+            {
+                let ticket = self.inner.ticket_for(existing_slot, existing_id);
+                drop(q);
+                if priority == Priority::Frame {
+                    promote_job(&self.inner, existing_id, false);
+                }
+                return ticket;
+            }
+            let slot = TicketSlot::new(CompileState::Queued);
+            let weak = Arc::downgrade(&slot);
+            if q.shutting_down {
+                drop(q);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                slot.resolve(result);
+                return PipelineTicket {
+                    slot,
+                    promote: None,
+                    cancel: None,
+                    owned: false,
+                };
+            }
+            let id = q.next_id;
+            q.next_id += 1;
+            q.in_flight_render.insert(key.clone(), (id, weak.clone()));
+            let count_global = self.inner.count_global;
+            if count_global {
+                GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
+            }
+            let pool_drop = Arc::clone(&self.inner);
+            let key_drop = key.clone();
+            let weak_drop = weak.clone();
+            let slot_cancel = Arc::clone(&slot);
+            let mut on_drop = CancelOnDrop::new(move || {
+                pool_drop.remove_render_dedup(&key_drop, &weak_drop);
+                slot_cancel.resolve_cancelled("pipeline job cancelled");
+            });
+            let pool_run = Arc::clone(&self.inner);
+            let slot_run = Arc::clone(&slot);
+            let job: Job = Box::new(move || {
+                slot_run.mark_compiling();
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                pool_run.remove_render_dedup(&key, &weak);
+                slot_run.resolve(result);
+                on_drop.disarm();
+                if count_global {
+                    GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+            self.enqueue_with_id(&mut q, priority, id, job);
+            drop(q);
+            self.inner.ticket_for(slot, id)
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = priority;
-            web::submit_render(device, desc)
+            web::submit_render(device, desc, priority)
         }
     }
 
-    /// Submits an [`OwnedComputePipelineDesc`] for direct async compilation.
+    /// Submits an [`OwnedComputePipelineDesc`] for direct async compilation
+    /// with in-flight content deduplication.
     pub fn submit_compute(
         &self,
         device: &wgpu::Device,
@@ -375,14 +526,261 @@ impl PipelinePool {
     ) -> PipelineTicket<wgpu::ComputePipeline> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let device = device.clone();
-            self.submit_fn(priority, move || desc.compile_sync(&device))
+            let key = ComputePipelineKey {
+                device: device.clone(),
+                desc,
+            };
+            let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            if !q.shutting_down
+                && let Some(&(existing_id, ref weak)) = q.in_flight_compute.get(&key)
+                && let Some(existing_slot) = weak.upgrade()
+                && existing_slot.try_acquire_owner()
+            {
+                let ticket = self.inner.ticket_for(existing_slot, existing_id);
+                drop(q);
+                if priority == Priority::Frame {
+                    promote_job(&self.inner, existing_id, false);
+                }
+                return ticket;
+            }
+            let slot = TicketSlot::new(CompileState::Queued);
+            let weak = Arc::downgrade(&slot);
+            if q.shutting_down {
+                drop(q);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                slot.resolve(result);
+                return PipelineTicket {
+                    slot,
+                    promote: None,
+                    cancel: None,
+                    owned: false,
+                };
+            }
+            let id = q.next_id;
+            q.next_id += 1;
+            q.in_flight_compute.insert(key.clone(), (id, weak.clone()));
+            let count_global = self.inner.count_global;
+            if count_global {
+                GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
+            }
+            let pool_drop = Arc::clone(&self.inner);
+            let key_drop = key.clone();
+            let weak_drop = weak.clone();
+            let slot_cancel = Arc::clone(&slot);
+            let mut on_drop = CancelOnDrop::new(move || {
+                pool_drop.remove_compute_dedup(&key_drop, &weak_drop);
+                slot_cancel.resolve_cancelled("pipeline job cancelled");
+            });
+            let pool_run = Arc::clone(&self.inner);
+            let slot_run = Arc::clone(&slot);
+            let job: Job = Box::new(move || {
+                slot_run.mark_compiling();
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                pool_run.remove_compute_dedup(&key, &weak);
+                slot_run.resolve(result);
+                on_drop.disarm();
+                if count_global {
+                    GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+            self.enqueue_with_id(&mut q, priority, id, job);
+            drop(q);
+            self.inner.ticket_for(slot, id)
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = priority;
-            web::submit_compute(device, desc)
+            web::submit_compute(device, desc, priority)
         }
+    }
+
+    /// Runs `make()` off-thread to keep lazy WGSL parsing off the render
+    /// thread, then deduplicates against in-flight render compiles without
+    /// blocking the worker thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn submit_render_lazy(
+        &self,
+        device: &wgpu::Device,
+        priority: Priority,
+        make: impl FnOnce() -> OwnedRenderPipelineDesc + Send + 'static,
+    ) -> PipelineTicket<wgpu::RenderPipeline> {
+        let slot = TicketSlot::new(CompileState::Queued);
+        let slot_run = Arc::clone(&slot);
+        let slot_cancel = Arc::clone(&slot);
+        let pool_run = Arc::clone(&self.inner);
+        let device = device.clone();
+        let count_global = self.inner.count_global;
+        if count_global {
+            GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
+        }
+        let mut on_drop = CancelOnDrop::new(move || {
+            slot_cancel.resolve_cancelled("pipeline job cancelled");
+        });
+        let id = {
+            let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            let id = q.next_id;
+            q.next_id += 1;
+            let job: Job = Box::new(move || {
+                slot_run.mark_compiling();
+                let desc = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)) {
+                    Ok(d) => d,
+                    Err(p) => {
+                        slot_run.resolve(Err(p));
+                        on_drop.disarm();
+                        if count_global {
+                            GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                        }
+                        return;
+                    }
+                };
+                let key = RenderPipelineKey { device, desc };
+                let weak = Arc::downgrade(&slot_run);
+                let existing = {
+                    let mut q = pool_run.queues.lock().unwrap_or_else(|e| e.into_inner());
+                    if !q.shutting_down
+                        && let Some(&(existing_id, ref eweak)) = q.in_flight_render.get(&key)
+                        && let Some(existing_slot) = eweak.upgrade()
+                        && existing_slot.try_acquire_owner()
+                    {
+                        Some((existing_id, pool_run.ticket_for(existing_slot, existing_id)))
+                    } else {
+                        if !q.shutting_down {
+                            q.in_flight_render.insert(key.clone(), (id, weak.clone()));
+                        }
+                        None
+                    }
+                };
+                if let Some((existing_id, upstream)) = existing {
+                    if priority == Priority::Frame {
+                        promote_job(&pool_run, existing_id, false);
+                    }
+                    TicketSlot::attach_upstream(&slot_run, upstream);
+                    on_drop.disarm();
+                    if count_global {
+                        GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                    }
+                    return;
+                }
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                pool_run.remove_render_dedup(&key, &weak);
+                slot_run.resolve(result);
+                on_drop.disarm();
+                if count_global {
+                    GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+            if q.shutting_down {
+                drop(q);
+                job();
+                return PipelineTicket {
+                    slot,
+                    promote: None,
+                    cancel: None,
+                    owned: false,
+                };
+            }
+            self.enqueue_with_id(&mut q, priority, id, job);
+            id
+        };
+        self.inner.ticket_for(slot, id)
+    }
+
+    /// Runs `make()` off-thread to keep lazy WGSL parsing off the render
+    /// thread, then deduplicates against in-flight compute compiles without
+    /// blocking the worker thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn submit_compute_lazy(
+        &self,
+        device: &wgpu::Device,
+        priority: Priority,
+        make: impl FnOnce() -> OwnedComputePipelineDesc + Send + 'static,
+    ) -> PipelineTicket<wgpu::ComputePipeline> {
+        let slot = TicketSlot::new(CompileState::Queued);
+        let slot_run = Arc::clone(&slot);
+        let slot_cancel = Arc::clone(&slot);
+        let pool_run = Arc::clone(&self.inner);
+        let device = device.clone();
+        let count_global = self.inner.count_global;
+        if count_global {
+            GLOBAL_STARTED.fetch_add(1, Ordering::Relaxed);
+        }
+        let mut on_drop = CancelOnDrop::new(move || {
+            slot_cancel.resolve_cancelled("pipeline job cancelled");
+        });
+        let id = {
+            let mut q = self.inner.queues.lock().unwrap_or_else(|e| e.into_inner());
+            let id = q.next_id;
+            q.next_id += 1;
+            let job: Job = Box::new(move || {
+                slot_run.mark_compiling();
+                let desc = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)) {
+                    Ok(d) => d,
+                    Err(p) => {
+                        slot_run.resolve(Err(p));
+                        on_drop.disarm();
+                        if count_global {
+                            GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                        }
+                        return;
+                    }
+                };
+                let key = ComputePipelineKey { device, desc };
+                let weak = Arc::downgrade(&slot_run);
+                let existing = {
+                    let mut q = pool_run.queues.lock().unwrap_or_else(|e| e.into_inner());
+                    if !q.shutting_down
+                        && let Some(&(existing_id, ref eweak)) = q.in_flight_compute.get(&key)
+                        && let Some(existing_slot) = eweak.upgrade()
+                        && existing_slot.try_acquire_owner()
+                    {
+                        Some((existing_id, pool_run.ticket_for(existing_slot, existing_id)))
+                    } else {
+                        if !q.shutting_down {
+                            q.in_flight_compute.insert(key.clone(), (id, weak.clone()));
+                        }
+                        None
+                    }
+                };
+                if let Some((existing_id, upstream)) = existing {
+                    if priority == Priority::Frame {
+                        promote_job(&pool_run, existing_id, false);
+                    }
+                    TicketSlot::attach_upstream(&slot_run, upstream);
+                    on_drop.disarm();
+                    if count_global {
+                        GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                    }
+                    return;
+                }
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    key.desc.compile_sync(&key.device)
+                }));
+                pool_run.remove_compute_dedup(&key, &weak);
+                slot_run.resolve(result);
+                on_drop.disarm();
+                if count_global {
+                    GLOBAL_FINISHED.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+            if q.shutting_down {
+                drop(q);
+                job();
+                return PipelineTicket {
+                    slot,
+                    promote: None,
+                    cancel: None,
+                    owned: false,
+                };
+            }
+            self.enqueue_with_id(&mut q, priority, id, job);
+            id
+        };
+        self.inner.ticket_for(slot, id)
     }
 
     /// Releases held `Priority::Background` jobs into the background queue.
@@ -398,9 +796,14 @@ impl PipelinePool {
             q.background.extend(held);
             self.inner.work_cv.notify_all();
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            web::release_background();
+        }
     }
 
-    /// Blocks until every queued and running job in this pool completes.
+    /// Blocks until every queued and running job in this pool completes
+    /// (on `wasm32`, releases held background jobs without blocking the event loop).
     pub fn settle(&self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -413,6 +816,10 @@ impl PipelinePool {
                     .wait(q)
                     .unwrap_or_else(|e| e.into_inner());
             }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            web::release_background();
         }
     }
 }
@@ -523,8 +930,8 @@ pub fn shutdown_global_pool() {
     }
 }
 
-/// Web direct-async pipeline compilation (zero `StandIns`, zero `probe`/`take`
-/// double execution, zero WGSL re-parsing on sync fallback).
+/// Web direct-async pipeline compilation with bounded priority scheduling and
+/// in-flight descriptor deduplication.
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 

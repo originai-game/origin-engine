@@ -26,7 +26,7 @@ type Job = { make: () => Promise<unknown>; resolve(value: unknown): void; reject
 
 class Compiler {
   readonly device: Device;
-  readonly #limit: number;
+  readonly limit: number;
   readonly #waiting: Job[] = [];
   readonly #running = new Set<Job>();
   #timer?: ReturnType<typeof setTimeout>;
@@ -41,14 +41,14 @@ class Compiler {
     this.device = device;
     // NVIDIA can overlap costly fragment compiles. Keep the smaller queue on
     // other drivers where async constructors can still block synchronous draws.
-    this.#limit = device.adapterInfo?.vendor === "nvidia" ? 16 : 3;
+    this.limit = device.adapterInfo?.vendor === "nvidia" ? 16 : 3;
   }
 
   compile(make: Job["make"]): Promise<unknown> {
     if (this.#closed) return Promise.reject(this.#closed);
     return new Promise((resolve, reject) => {
       this.#waiting.push({ make, resolve, reject });
-      if (this.#running.size < this.#limit) this.#start();
+      if (this.#running.size < this.limit) this.#start();
     });
   }
 
@@ -108,6 +108,7 @@ export function watchDevice(device: Device): Compiler {
   const compiler = new Compiler(device);
   compilers.set(device, compiler);
   current = compiler;
+  (globalThis as Record<string, unknown>).__ogPipelineConcurrency = compiler.limit;
   void device.lost.then((l) => {
     if (current !== compiler) return;
     // CanvasBackend::recover_device needs the next frame to replace the

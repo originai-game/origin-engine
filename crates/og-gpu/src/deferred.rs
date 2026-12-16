@@ -14,7 +14,7 @@ pub use crate::pipeline_pool::web::{
 pub use crate::pipeline_pool::{
     OnceTicket, OwnedComputePipelineDesc, OwnedFragmentState, OwnedRenderPipelineDesc,
     OwnedVertexBufferLayout, PipelinePool, PipelineTicket, Priority, ShutdownGuard,
-    set_compile_workers, take_waited_us,
+    frame_pipelines_pending, set_compile_workers, take_waited_us,
 };
 
 use std::cell::{Cell, OnceCell};
@@ -70,8 +70,7 @@ pub trait Maker<T>: Fn() -> T {}
 #[cfg(target_arch = "wasm32")]
 impl<T, F: Fn() -> T> Maker<T> for F {}
 
-#[cfg(target_arch = "wasm32")]
-enum WebSubmitResult<T> {
+enum SubmitResult<T> {
     Ticket(PipelineTicket<T>),
     Ready(T),
 }
@@ -82,8 +81,7 @@ enum Make<T> {
     Ticket(PipelineTicket<T>),
     #[cfg(not(target_arch = "wasm32"))]
     Once(OnceTicket<T>),
-    #[cfg(target_arch = "wasm32")]
-    Submit(Box<dyn FnOnce(Option<Priority>) -> WebSubmitResult<T>>),
+    Submit(Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T>>),
 }
 
 struct Frame {
@@ -362,7 +360,12 @@ impl Deferred<wgpu::RenderPipeline> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let device = device.clone();
-            Deferred::anywhere(move || make().compile_sync(&device))
+            Deferred::with(Make::Submit(Box::new(move |priority| match priority {
+                Some(p) => SubmitResult::Ticket(
+                    crate::pipeline_pool::global_pool().submit_render_lazy(&device, p, make),
+                ),
+                None => SubmitResult::Ready(made_here(move || make().compile_sync(&device))),
+            })))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -370,10 +373,10 @@ impl Deferred<wgpu::RenderPipeline> {
             Deferred::with(Make::Submit(Box::new(move |priority| {
                 let desc = make();
                 match priority {
-                    Some(p) => WebSubmitResult::Ticket(
+                    Some(p) => SubmitResult::Ticket(
                         crate::pipeline_pool::global_pool().submit_render(&device, desc, p),
                     ),
-                    None => WebSubmitResult::Ready(crate::pipeline_pool::web::compile_render_sync(
+                    None => SubmitResult::Ready(crate::pipeline_pool::web::compile_render_sync(
                         &device, desc,
                     )),
                 }
@@ -404,7 +407,12 @@ impl Deferred<wgpu::ComputePipeline> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let device = device.clone();
-            Deferred::anywhere(move || make().compile_sync(&device))
+            Deferred::with(Make::Submit(Box::new(move |priority| match priority {
+                Some(p) => SubmitResult::Ticket(
+                    crate::pipeline_pool::global_pool().submit_compute_lazy(&device, p, make),
+                ),
+                None => SubmitResult::Ready(made_here(move || make().compile_sync(&device))),
+            })))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -412,12 +420,12 @@ impl Deferred<wgpu::ComputePipeline> {
             Deferred::with(Make::Submit(Box::new(move |priority| {
                 let desc = make();
                 match priority {
-                    Some(p) => WebSubmitResult::Ticket(
+                    Some(p) => SubmitResult::Ticket(
                         crate::pipeline_pool::global_pool().submit_compute(&device, desc, p),
                     ),
-                    None => WebSubmitResult::Ready(
-                        crate::pipeline_pool::web::compile_compute_sync(&device, desc),
-                    ),
+                    None => SubmitResult::Ready(crate::pipeline_pool::web::compile_compute_sync(
+                        &device, desc,
+                    )),
                 }
             })))
         }
@@ -469,18 +477,17 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             }
             #[cfg(target_arch = "wasm32")]
             Some(Make::Here((make, asker)) | Make::Anywhere((make, asker))) => {
-                let ticket = crate::pipeline_pool::web::submit(asker.to_string(), make);
+                let ticket = crate::pipeline_pool::web::submit(asker.to_string(), priority, make);
                 if ticket.try_get().is_some() {
                     MADE_HERE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
                 let _ = self.ticket.set(ticket);
             }
-            #[cfg(target_arch = "wasm32")]
             Some(Make::Submit(submit)) => match submit(Some(priority)) {
-                WebSubmitResult::Ticket(ticket) => {
+                SubmitResult::Ticket(ticket) => {
                     let _ = self.ticket.set(ticket);
                 }
-                WebSubmitResult::Ready(value) => {
+                SubmitResult::Ready(value) => {
                     let _ = self.value.set(value);
                 }
             },
@@ -535,10 +542,9 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             Some(Make::Here((make, _)) | Make::Anywhere((make, _))) => {
                 self.value.get_or_init(|| made_here(|| make()))
             }
-            #[cfg(target_arch = "wasm32")]
             Some(Make::Submit(submit)) => match submit(None) {
-                WebSubmitResult::Ready(value) => self.value.get_or_init(|| value),
-                WebSubmitResult::Ticket(ticket) => {
+                SubmitResult::Ready(value) => self.value.get_or_init(|| value),
+                SubmitResult::Ticket(ticket) => {
                     let _ = self.ticket.set(ticket);
                     self.ticket.get().expect("ticket set").wait()
                 }
