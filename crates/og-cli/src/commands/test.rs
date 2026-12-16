@@ -456,6 +456,9 @@ impl Action for TestAction {
             });
             let command = |i: usize, t: &PathBuf| {
                 let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
+                if jobs > 1 && playtests.len() > 1 {
+                    cmd.env("OG_PLAYTEST_GPU_LOCK", bundle.with_file_name("gpu.lock"));
+                }
                 cmd.env_remove("OG_GATE_PLAYTESTS")
                     .env_remove("OG_GATE_PREVIOUS_PLAYTESTS");
                 if let Some((bin, addon)) = &host {

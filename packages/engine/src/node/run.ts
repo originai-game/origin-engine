@@ -314,13 +314,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     beginBundle();
     const game = await importGame(entry);
     hostPhase("game-import", importStart);
-    const clip = recording(commands ?? "", out);
-    if (clip) {
+    const hashOnly = hostProcess.env.OG_PLAYTEST_HASH_ONLY === "1";
+    const video = recording(commands ?? "", out);
+    const clip = hashOnly ? undefined : video;
+    if (video) {
       if (!render || realtime || captureOnly || port !== undefined || watchFile || room || shared || forks)
         fail("record requires a local fixed-step run with rendering, without forks");
-      if (argv.includes("--size") && (size.width !== clip.width || size.height !== clip.height)) fail("record dimensions must match --size");
-      size = { width: clip.width, height: clip.height };
-      cleanup.push(clip.dispose);
+      if (argv.includes("--size") && (size.width !== video.width || size.height !== video.height)) fail("record dimensions must match --size");
+      size = { width: video.width, height: video.height };
+      cleanup.push(video.dispose);
     }
     // Loads made while the engine is created (its boot scene's) are traced too.
     const BEFORE_ENGINE = 0xffffffff;
@@ -461,6 +463,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         return;
       }
       for (const o of engine.takeOutputs()) {
+        if (hashOnly) continue;
         // A script names its output relative to --out; one that would land
         // outside it (an absolute path or `..`) is refused, never written.
         const path = resolve(out, o.file);

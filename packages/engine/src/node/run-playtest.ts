@@ -217,7 +217,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     if (desc.restart?.keep?.length && !room) c.push("--restart-keep", desc.restart.keep.join(","));
     return c;
   };
-  const summarise = (exitCode: number, stdout: string, stderr: string, what: string): Summary | null => {
+  const summarise = (exitCode: number, stdout: string, stderr: string, what: string, replay = false): Summary | null => {
     let summary: Summary | null = null;
     try {
       summary = JSON.parse(stdout.trim().split("\n").pop() ?? "");
@@ -230,13 +230,15 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
       failures.push(`${what} failed (exit ${exitCode}): ${stderr.trim() || stdout.trim()}`);
       return null;
     }
-    if (summary.adapterError && !adapterErrors.has(summary.adapterError)) {
+    if (!replay && summary.adapterError && !adapterErrors.has(summary.adapterError)) {
       adapterErrors.add(summary.adapterError);
       const expected = env.OG_RENDERER?.trim().toLowerCase() === "none";
       process.stderr.write(`WARNING ${expected ? "" : "unexpected "}missing GPU: ${summary.adapterError}; frame checks are unchecked, not passed\n`);
     }
     for (const e of summary.expectations?.results ?? []) {
-      if (e.status === "unchecked") unchecked.push(`${what}: expect:${e.expect}`);
+      if (e.status === "unchecked") {
+        if (!replay) unchecked.push(`${what}: expect:${e.expect}`);
+      }
       else {
         checks++;
         if (e.kind === "region" || e.kind === "frame") frameChecks++;
@@ -261,11 +263,22 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     }
     return summary;
   };
-  // Awaited, never spawnSync: the playtest's game server answers the run from this process while it plays.
-  const spawn = async (c: string[], what: string): Promise<Summary | null> => {
-    const p = Bun.spawn(c, { env, stdout: "pipe", stderr: "pipe" });
-    const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    return summarise(code, stdout, stderr, what);
+  // The whole room takes one lease. Waiting must yield to the relay and game server.
+  async function withGpu<T>(play: () => Promise<T>): Promise<T> {
+    const lock = env.OG_PLAYTEST_GPU_LOCK;
+    if (!lock || env.OG_RENDERER === "none") return play();
+    loadNativeHost();
+    let lease;
+    while (!(lease = native().og_node_playtest_gpu(lock, !!desc.budget))) await new Promise((done) => setTimeout(done, 20));
+    try { return await play(); } finally { lease.release(); }
+  }
+  const spawn = async (c: string[], what: string, replay = false): Promise<Summary | null> => {
+    const play = async () => {
+      const p = Bun.spawn(c, { env: replay ? { ...env, OG_RENDERER: "none", OG_PLAYTEST_HASH_ONLY: "1" } : env, stdout: "pipe", stderr: "pipe" });
+      const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      return summarise(code, stdout, stderr, what, replay);
+    };
+    return replay ? play() : withGpu(play);
   };
   /**
    * PlaytestDesc.require over every process of the playtest (the script, its `then` steps, the
@@ -340,7 +353,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     const roomEnv = desc.budget ? { ...env, OG_ROOM_GPU_LOCK: join(out, ".room-gpu.lock") } : env;
     playRoom = async (roomName, scripts, dirOf, at, what) => {
       const url = `ws://127.0.0.1:${relayPort}/${roomName}`;
-      const results = await Promise.all(
+      const results = await withGpu(() => Promise.all(
         Array.from({ length: players }, async (_, i) => {
           const dir = dirOf(i);
           mkdirSync(dir, { recursive: true });
@@ -348,7 +361,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
           const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
           return summarise(code, stdout, stderr, `${what} (peer ${i})`);
         }),
-      );
+      ));
       if (results.some((r) => r === null)) refuse();
       return results as Summary[];
     };
@@ -370,7 +383,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   // its own directory: only their end hashes are kept.
   const hashes = [summary.hash];
   for (let i = 1; i < Math.max(1, Math.floor(desc.runs ?? 1)); i++) {
-    const again = await spawn(command(desc.commands, join(out, `.run-${i + 1}`), clock, undefined, i), `run ${i + 1} of ${desc.runs}`);
+    const again = await spawn(command(desc.commands, join(out, `.run-${i + 1}`), clock, undefined, i), `run ${i + 1} of ${desc.runs}`, true);
     if (again) hashes.push(again.hash);
   }
 

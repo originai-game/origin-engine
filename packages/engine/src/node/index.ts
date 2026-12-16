@@ -28,6 +28,8 @@ export interface NativeExtras {
   og_node_attach_offscreen(engine: number, width: number, height: number): Uint8Array;
   /** Waits for the offscreen renderer's GPU work (frame-time benches). */
   og_node_wait_gpu(engine: number): Uint8Array;
+  /** A budget run gets the adapter exclusively; functional runs may overlap. */
+  og_node_playtest_gpu(path: string, exclusive: boolean): { release(): void } | null;
   /** Runs a local room frame with exclusive use of the peers' GPU. */
   og_node_room_frame<T>(engine: number, path: string, frame: () => T): T;
   /**

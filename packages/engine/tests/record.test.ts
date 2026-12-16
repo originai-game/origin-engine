@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,8 @@ function play(commands: string, check: (out: string, status: number | null, text
     const entry = join(out, "game.ts");
     writeFileSync(entry, `import { og } from ${JSON.stringify(join(src, "index.ts"))}; export default og.game({ tick: 60 });`);
     const script = `import { runPlaytest } from ${JSON.stringify(join(src, "node/run-playtest.ts"))};
-      const run = await runPlaytest({ commands: ${JSON.stringify(commands)} }); console.log(JSON.stringify(run.files));`;
+      const run = await runPlaytest({ runs: 2, commands: ${JSON.stringify(commands)} });
+      console.log(JSON.stringify({ files: run.files, hashes: run.hashes }));`;
     const result = spawnSync("bun", ["-e", script], { encoding: "utf8", env: { ...process.env, OG_PLAYTEST_ENTRY: entry, OG_PLAYTEST_OUT: out } });
     check(out, result.status, result.stdout + result.stderr);
   } finally {
@@ -35,9 +36,13 @@ test("record refuses a path outside the playtest and an unbounded capture before
 
 const missingTools = [process.env.OG_FFMPEG || "ffmpeg", "ffprobe"].some((bin) => spawnSync(bin, ["-version"], { encoding: "utf8" }).status !== 0);
 test.skipIf(gpuUnavailable || missingTools)("runPlaytest records only the requested interval, ending on the quit tick", () => {
-  play("0.1:record:start:clip.mp4:160x90:30;0.3:record:stop;0.3:quit", (out, status, text) => {
+  play("0.1:record:start:clip.mp4:160x90:30;0.2:screenshot:still.png;0.3:record:stop;0.3:quit", (out, status, text) => {
     expect(status, text).toBe(0);
-    expect(text.trim()).toBe('["clip.mp4"]');
+    const { files, hashes } = JSON.parse(text);
+    expect(files.sort()).toEqual(["clip.mp4", "still.png"]);
+    expect(hashes).toHaveLength(2);
+    expect(hashes[1]).toBe(hashes[0]);
+    for (const file of files) expect(existsSync(join(out, "run-1", ".run-2", file))).toBe(false);
     const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_frames", "-of", "json", join(out, "run-1", "clip.mp4")], { encoding: "utf8" });
     expect(JSON.parse(probe.stdout).streams).toEqual([{ codec_name: "h264", width: 160, height: 90, r_frame_rate: "30/1", nb_frames: "6" }]);
   });

@@ -523,6 +523,38 @@ fn wait_gpu(engine: u32) -> Result<(), String> {
     }
 }
 
+/// Hold one lease per playtest, not per room peer: peers must run together.
+/// File locks also release on exit if a timeout kills the test process.
+#[napi]
+pub struct PlaytestGpu(Option<std::fs::File>);
+
+#[napi]
+impl PlaytestGpu {
+    #[napi]
+    pub fn release(&mut self) {
+        self.0.take();
+    }
+}
+
+#[napi(js_name = "og_node_playtest_gpu")]
+pub fn playtest_gpu(path: String, exclusive: bool) -> napi::Result<Option<PlaytestGpu>> {
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match if exclusive {
+        file.try_lock()
+    } else {
+        file.try_lock_shared()
+    } {
+        Ok(()) => Ok(Some(PlaytestGpu(Some(file)))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
+}
+
 /// Local room peers share an adapter. A timestamp pair includes time the driver
 /// gave another process, so take turns outside the frame's CPU clock and drain
 /// the submission before letting the next peer start. Closing releases the lock.
