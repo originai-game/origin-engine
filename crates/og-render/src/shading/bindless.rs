@@ -277,15 +277,27 @@ impl BindlessTable {
         effects: bool,
         features: Features,
     ) -> Option<&wgpu::RenderPipeline> {
+        let waits = crate::deferred::waits();
         self.pipelines
             .get(&(faces, Pass::Lit { effects }))
-            .and_then(|v| v.poll(features))
+            .and_then(|v| {
+                if waits {
+                    v.get(features)
+                } else {
+                    v.poll(features)
+                }
+            })
     }
 
     pub fn prepass(&self, faces: Faces, features: Features) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines
-            .get(&(faces, Pass::Prepass))
-            .and_then(|v| v.poll(features))
+        let waits = crate::deferred::waits();
+        self.pipelines.get(&(faces, Pass::Prepass)).and_then(|v| {
+            if waits {
+                v.get(features)
+            } else {
+                v.poll(features)
+            }
+        })
     }
 
     /// Uploads changed records of the flat `BindlessMaterialGpu` table, reusing
