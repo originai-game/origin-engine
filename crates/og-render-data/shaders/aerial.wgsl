@@ -141,7 +141,7 @@ fn air_shafts(d: vec3<f32>, pixel: vec2<f32>, mean: f32) -> vec3<f32> {
   let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let o = vec3<f32>(0.0, scatter_row(3u).x + sky_viewer_km(), 0.0);
   let phases = scatter_phases(dot(d, sun));
-  let jitter = ign(floor(pixel) + 5.588238 * f32(frame.drawn.w % 64u));
+  let jitter = ign(floor(pixel) + IGN_FRAME_SHIFT * f32(frame.drawn.w % 64u));
   let n = f32(steps);
   var gained = vec3<f32>(0.0);
   var through = vec3<f32>(1.0);

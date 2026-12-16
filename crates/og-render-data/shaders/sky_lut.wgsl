@@ -57,6 +57,6 @@ fn cs_sky_lut(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(
     sky_lut_out,
     vec2<i32>(id.xy),
-    vec4<f32>(clamp(rad * scale, vec3<f32>(0.0), vec3<f32>(65504.0)), inverseSqrt(scale)),
+    finite_half(vec4<f32>(max(rad * scale, vec3<f32>(0.0)), inverseSqrt(scale))),
   );
 }

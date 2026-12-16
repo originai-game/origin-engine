@@ -177,7 +177,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
 
   // The clear water: what lies behind, bent by the face and seen through the water's path; the light it scatters;
   // its reflection and the key light's highlight.
-  let here = view_depth(p);
+  let here = view_depth_of(p);
   let under_here = textureLoad(under_depth, under_texel(uv), 0).r;
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
   var ruv = clamp(screen_uv(refracted_point(p, v, n, ng, straight)), vec2<f32>(0.0), vec2<f32>(1.0));

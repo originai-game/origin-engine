@@ -295,7 +295,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
       }
       if (atten <= 0.0) { continue; }
       let contrib = light.color_kind.rgb * (atten * ndl);
-      let target_w = max(dot(contrib, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+      let target_w = max(luma(contrib), 0.0);
       if (target_w <= 0.0) { continue; }
       w_sum += target_w;
       rng = pcg(rng);

@@ -339,15 +339,8 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   return shaded_color(lit);
 }
 
-struct ScatterPrepass {
-  @location(0) gbuffer: vec4<f32>,
-  @location(1) depth: vec4<f32>,
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
-
 @fragment
-fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrepass {
+fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTargets {
   let h = scatter_hook(in, front);
   let params = shader_params();
   let flat_n = safe_normalize(cross(dpdxFine(in.world), dpdyFine(in.world)), vec3<f32>(0.0, 1.0, 0.0));
@@ -359,13 +352,10 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   if ((u32(material.flags.w) & 1u) != 0u) { n = -flat_n * face; }
   let geo_n = n * material_face(face);
   n = surface_normal(h, params, geo_n);
-  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
-  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
-  var o: ScatterPrepass;
-  o.gbuffer = vec4<f32>(oct_encode(n), velocity);
-  o.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
+  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  var o: PrepassTargets;
+  o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
+  o.motion_depth = md.z;
   // The reflectivity screen-space reflections read, as the lit pass shades
   // the copy (none unlit).
   var reflectivity = 0.0;
@@ -378,7 +368,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
     let g = weather_gloss(wet.w, mr.x, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
     let roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
     reflectivity = reflectivity_bits(roughness, g.s.metallic);
-    o.gbuffer = vec4<f32>(oct_encode(g.n), velocity);
+    o.gbuffer = vec4<f32>(oct_encode(g.n), md.xy);
   }
   o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), prepass_material(reflectivity), 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round

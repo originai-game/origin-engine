@@ -488,7 +488,7 @@ fn gradient_t(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
   if (kind > 1.5) {
     let d = p - shape.xy;
     let a = atan2(d.x, -d.y) - g.x;
-    t = fract(a / 6.2831853);
+    t = fract(a / TAU);
   } else if (kind > 0.5) {
     t = length((p - shape.xy) / max(shape.zw, vec2<f32>(1e-4)));
   } else {
@@ -544,7 +544,7 @@ fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
   if (kind > 1.5 && count >= 2u) {
     let shape = gradients[5u * gi + 1u];
     let r_px = length(p - shape.xy) * max(frame.output.z, 1.0);
-    let aa_t = 0.75 / max(6.2831853 * r_px, 1.0);
+    let aa_t = 0.75 / max(TAU * r_px, 1.0);
     if (t < aa_t || t > 1.0 - aa_t) {
       let s0 = stops[2u * first];
       let s1 = stops[2u * (first + count - 1u)];
@@ -602,7 +602,7 @@ fn apply_surface(
   flags: u32,
 ) -> vec3<f32> {
   var c = base_srgb;
-  let luma = dot(srgb_decode(base_srgb), vec3<f32>(0.2126, 0.7152, 0.0722));
+  let lum = luma(srgb_decode(base_srgb));
   // Central-difference analytic SDF normal when rim or bevel needs it.
   if ((flags & 3u) != 0u) {
     let eps = max(0.45 / max(scale, 1e-3), 0.25);
@@ -618,10 +618,10 @@ fn apply_surface(
       let rim_w = max(1.35, 1.25 * inv_s);
       let band = smoothstep(-rim_w - 0.5 * inv_s, -0.15 * inv_s, d);
       let top_lit = pow(clamp(-nrm.y * 0.90 - nrm.x * 0.22, 0.0, 1.0), 1.25);
-      let rim_strength = mix(0.32, 0.42, smoothstep(0.55, 0.92, luma));
+      let rim_strength = mix(0.32, 0.42, smoothstep(0.55, 0.92, lum));
       c = mix(c, vec3<f32>(1.0), rim_strength * band * top_lit);
       let bot_lit = clamp(nrm.y * 0.85 + nrm.x * 0.15, 0.0, 1.0);
-      let bot_shade = mix(0.04, 0.08, smoothstep(0.45, 0.88, luma));
+      let bot_shade = mix(0.04, 0.08, smoothstep(0.45, 0.88, lum));
       c *= 1.0 - bot_shade * band * bot_lit;
     }
     if ((flags & 2u) != 0u) {
@@ -650,7 +650,7 @@ fn apply_surface(
     let yn = local.y / max(half.y, 1.0);
     let gloss_y = smoothstep(-0.18, -0.32, yn) * smoothstep(-0.98, -0.78, yn);
     let gloss_inset = smoothstep(-0.8, -2.2, d);
-    let gloss_strength = mix(0.16, 0.07, smoothstep(0.55, 0.90, luma));
+    let gloss_strength = mix(0.16, 0.07, smoothstep(0.55, 0.90, lum));
     let lip_shade = 0.36 * bottom_lip;
     c = c * (1.0 - lip_shade) + (c * c) * (0.18 * lip_shade);
     c = mix(c, vec3<f32>(1.0), gloss_strength * gloss_y * gloss_inset);
@@ -693,7 +693,7 @@ fn apply_surface(
   if ((flags & 64u) != 0u) {
     // DPR-independent crisp horizontal CRT scanlines (2 CSS px pitch, zero Retina moiré).
     let css_y = pixel.y / max(frame.output.z, 1.0);
-    let scan = sin(css_y * 3.14159265) * 0.5 + 0.5;
+    let scan = sin(css_y * PI) * 0.5 + 0.5;
     c *= 1.0 - 0.075 * scan;
   }
   if ((flags & 128u) != 0u) {
@@ -704,7 +704,7 @@ fn apply_surface(
     let cell = fract(p_rot / 6.0) - vec2<f32>(0.5);
     let dot_r = 0.14 + 0.24 * t;
     let mask = (1.0 - smoothstep(dot_r - 0.07, dot_r + 0.07, length(cell))) * smoothstep(0.22, 0.92, t);
-    if (luma > 0.45) {
+    if (lum > 0.45) {
       c *= 1.0 - 0.11 * mask;
     } else {
       c = mix(c, min(c + vec3<f32>(0.22), vec3<f32>(1.0)), 0.18 * mask);
@@ -783,11 +783,11 @@ fn surface_marks(local: vec2<f32>, half: vec2<f32>, d: f32, scale: f32, flags: u
 // present and adjusted for contrast against `base_srgb`; otherwise a warm
 // highlight on dark fills or a deep shade on light ones.
 fn mark_ink(base_srgb: vec3<f32>, hint: vec4<f32>) -> vec3<f32> {
-  let luma = dot(base_srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let lum = luma(base_srgb);
   if (hint.a > 0.0) {
     let tint = srgb_encode(hint.rgb);
-    let tluma = dot(tint, vec3<f32>(0.2126, 0.7152, 0.0722));
-    if (luma < 0.52) {
+    let tluma = luma(tint);
+    if (lum < 0.52) {
       let lifted = mix(tint, min(tint * 1.42 + vec3<f32>(0.16), vec3<f32>(1.0)), smoothstep(0.56, 0.16, tluma));
       return mix(lifted, vec3<f32>(1.0), 0.10);
     } else {
@@ -795,7 +795,7 @@ fn mark_ink(base_srgb: vec3<f32>, hint: vec4<f32>) -> vec3<f32> {
     }
   }
   let warm_hi = mix(base_srgb, vec3<f32>(0.98, 0.95, 0.88), 0.72);
-  return select(base_srgb * 0.24, warm_hi, luma < 0.52);
+  return select(base_srgb * 0.24, warm_hi, lum < 0.52);
 }
 
 // Analytic circular arc SDF with semicircular endcaps (`BORDER_WIPE_ROUND`).
@@ -804,7 +804,7 @@ fn sd_arc_round(p: vec2<f32>, radius: f32, half_thick: f32, start: f32, sweep: f
   if (sweep <= 1e-5) {
     return 1e6;
   }
-  if (sweep >= 6.283185) {
+  if (sweep >= TAU - 1e-5) {
     return abs(length(p) - radius) - half_thick;
   }
   let half_a = 0.5 * sweep;
@@ -830,7 +830,7 @@ fn radial_wipe(local: vec2<f32>, w: vec4<f32>, scale: f32) -> f32 {
   if (shown <= 0.0) {
     return 0.0;
   }
-  let turn = 6.2831853;
+  let turn = TAU;
   var t = (atan2(local.x, -local.y) - w.y) / turn;
   t = select(t, -t, w.z > 0.5);
   t = fract(t);
@@ -1183,7 +1183,7 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
         if (q.w.x > 0.0 && (q.k.z & 64u) != 0u && uniform_w && cshape == 0u && min_r >= min_h - 1.0 && min_h > 0.0) {
           let ht = 0.5 * min(w.x, min_h);
           let arc_r = max(min_h - ht, 0.0);
-          let sweep = clamp(1.0 - q.w.x, 0.0, 1.0) * 6.2831853;
+          let sweep = clamp(1.0 - q.w.x, 0.0, 1.0) * TAU;
           ring = edge_px(sd_arc_round(b_local, arc_r, ht, q.w.y, sweep, q.w.z > 0.5), scale, pix_edge);
         } else {
           if (cshape >= 6u && uniform_w) {

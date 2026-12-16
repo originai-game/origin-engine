@@ -496,5 +496,5 @@ fn fs_clouds_over_opaque(in: SkyOut) -> @location(0) vec4<f32> {
     let scale = (1.0 - new_t) / max(1.0 - out_c.a, 1e-4);
     out_c = vec4<f32>(out_c.rgb * scale, new_t);
   }
-  return vec4<f32>(clamp(out_c.rgb, vec3<f32>(0.0), vec3<f32>(65504.0)), clamp(out_c.a, 0.0, 1.0));
+  return vec4<f32>(max(finite_half3(out_c.rgb), vec3<f32>(0.0)), clamp(finite_or(out_c.a, 1.0), 0.0, 1.0));
 }

@@ -107,10 +107,7 @@ fn aurora_sheet(u: f32, va: f32, vb: f32, l: u32) -> f32 {
   return dot(b - a, weights) / span;
 }
 fn aurora_hash(a: u32, b: u32) -> f32 {
-  var h = a * 747796405u + b * 2891336453u + 0x9e3779b9u;
-  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
-  h = (h >> 22u) ^ h;
-  return f32(h & 0xffffffu) / 16777216.0;
+  return hash_unit(pcg(a) ^ (b * 2891336453u + 0x9e3779b9u));
 }
 // Field-aligned beams along an arc at `a` km, their mean 1: one in a `cell` km cell where they bunch, few where they
 // thin (a clumping `clump` cells long), each a Gaussian `sigma` + `spread` × [0, 1) km wide, widened by `blur` (the

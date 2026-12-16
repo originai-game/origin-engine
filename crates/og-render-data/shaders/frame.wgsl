@@ -498,3 +498,20 @@ fn cloud_shadow(p: vec3<f32>) -> f32 {
 fn sun_radiance_at(p: vec3<f32>) -> vec3<f32> {
   return frame.light_color.rgb * sun_cloud_restore(p);
 }
+
+// Positive view depth (metres) of world-space point `p` along the camera forward axis.
+fn view_depth_of(p: vec3<f32>) -> f32 {
+  return dot(p - frame.view_pos.xyz, frame.view_forward.xyz);
+}
+
+// Shared depth-normal-velocity prepass fragment outputs (pbr_prepass, terrain,
+// scatter, grass, water, custom lit).
+struct PrepassTargets {
+  // xy: world normal (octahedral), zw: screen-space velocity (uv per frame).
+  @location(0) gbuffer: vec4<f32>,
+  // View depth along the camera's forward axis (world units) and packed reflectivity.
+  @location(1) depth: vec4<f32>,
+  // Bytes (`outline_bytes`): outline colour/clump, width, and object id.
+  @location(2) outline: vec4<f32>,
+  @location(3) motion_depth: f32,
+};

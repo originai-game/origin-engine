@@ -103,7 +103,7 @@ fn oit_weighted_fx(over: vec4<f32>, emit: vec3<f32>, depth: f32) -> OitOutput {
   var o = oit_weighted(over, depth);
   o.emit = vec4<f32>(oit_limit(emit, OIT_MOST_LIGHT), 0.0);
   if (OIT_KEY) {
-    let power = dot(o.emit.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let power = luma(o.emit.rgb);
     o.front = vec4<f32>(o.front.xy, oit_depth_sum(power / OIT_MOST_LIGHT, depth));
   }
   return o;
@@ -160,7 +160,7 @@ fn reactive_of(c: vec4<f32>, blend: u32) -> vec4<f32> {
   let a = clamp(c.a, 0.0, 1.0);
   switch blend {
     case 0u, 2u: {
-      let light = dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+      let light = luma(max(c.rgb, vec3<f32>(0.0)));
       return vec4<f32>(0.0, light * a, 0.0, 0.0);
     }
     case 3u: {

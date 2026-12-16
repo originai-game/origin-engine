@@ -104,14 +104,13 @@ fn fx_target(o: FxOut, kind: u32) -> vec4<f32> {
 // share it covers (r) and the light it adds or takes away (g).
 fn fx_reactive(o: FxOut, kind: u32) -> vec4<f32> {
   let a = clamp(o.over.a, 0.0, 1.0);
-  let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
   if (kind == FX_MULTIPLY) {
     return vec4<f32>(a * (1.0 - clamp(min(o.over.r, min(o.over.g, o.over.b)), 0.0, 1.0)), 0.0, 0.0, 0.0);
   }
   if (kind == FX_SUBTRACT) {
-    return vec4<f32>(0.0, dot(max(o.over.rgb, vec3<f32>(0.0)), luma) * a, 0.0, 0.0);
+    return vec4<f32>(0.0, luma(max(o.over.rgb, vec3<f32>(0.0))) * a, 0.0, 0.0);
   }
-  return vec4<f32>(a, dot(max(o.emit, vec3<f32>(0.0)), luma), 0.0, 0.0);
+  return vec4<f32>(a, luma(max(o.emit, vec3<f32>(0.0))), 0.0, 0.0);
 }
 
 fn fx_marked(o: FxOut, kind: u32) -> Marked {

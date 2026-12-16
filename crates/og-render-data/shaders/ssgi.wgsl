@@ -121,11 +121,11 @@ fn gi_bits(lo: f32, hi: f32, dither: f32) -> u32 {
 // z dithers the sectors. Interleaved gradient noise (common.wgsl `ign`),
 // whose every small neighbourhood holds a spread of values (what the
 // denoiser's kernel averages), stepped each frame (gi1.y) by Jimenez's
-// 5.588238 pixels so the frames the accumulation keeps hold others; y on
+// IGN_FRAME_SHIFT pixels so the frames the accumulation keeps hold others; y on
 // the transposed pattern so the two do not move together, z white.
 fn gi_noise(pos: vec2<f32>) -> vec3<f32> {
   let frame = fxp.gi1.y;
-  let shift = 5.588238 * frame;
+  let shift = IGN_FRAME_SHIFT * frame;
   let at = vec3<i32>(vec2<i32>(pos), i32(frame));
   return vec3<f32>(ign(pos + shift), ign(pos.yx + vec2<f32>(37.0, 11.0) + shift), lattice3(at, 3u));
 }

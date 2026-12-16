@@ -99,9 +99,9 @@ fn material(m: MaterialInput, p: Params) -> vec4<f32> {
       // Colour adjust: hue, saturation, brightness, grayscale.
       let c = layer(m.uv);
       var rgb = hue_rotate(c.rgb, p.a.x);
-      let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-      rgb = mix(vec3<f32>(luma), rgb, p.a.y) * p.a.z;
-      let grey = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+      let lum = luma(rgb);
+      rgb = mix(vec3<f32>(lum), rgb, p.a.y) * p.a.z;
+      let grey = luma(rgb);
       rgb = mix(rgb, vec3<f32>(grey), clamp(p.a.w, 0.0, 1.0));
       return vec4<f32>(max(rgb, vec3<f32>(0.0)), c.a);
     }

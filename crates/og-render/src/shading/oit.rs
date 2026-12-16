@@ -866,9 +866,8 @@ fn fs_resolve(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) 
 fn fs_resolve(@builtin(position) pos: vec4<f32>) -> Resolved {
   let p = vec2<i32>(pos.xy);
   let c = oit_resolve(p, 0u);
-  let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
   let emit = max(oit_emit_at(p, 0u), vec3<f32>(0.0));
-  let emit_luma = max(dot(emit, luma), select(0.0, dot(max(c.rgb, vec3<f32>(0.0)), luma), c.a <= 1e-4));
+  let emit_luma = max(luma(emit), select(0.0, luma(max(c.rgb, vec3<f32>(0.0))), c.a <= 1e-4));
   return Resolved(c, vec4<f32>(c.a, emit_luma, 0.0, 0.0));
 }
 "

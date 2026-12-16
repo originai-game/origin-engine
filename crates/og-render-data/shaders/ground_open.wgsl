@@ -52,7 +52,7 @@ fn fs_ground_open(in: OpenOut) -> @location(0) vec4<f32> {
   let phase = (bayer[b.y * 4u + b.x] + 0.5) / 16.0;
   var open = 0.0;
   for (var d = 0u; d < GROUND_DIRS; d++) {
-    let a = (f32(d) + phase) * 6.2831853 / f32(GROUND_DIRS);
+    let a = (f32(d) + phase) * TAU / f32(GROUND_DIRS);
     let along = vec2<f32>(cos(a), sin(a));
     var rise = 0.0;
     for (var s = 0u; s < GROUND_STEPS; s++) {

@@ -52,10 +52,6 @@ fn vs_sphere(@builtin(vertex_index) vi: u32, @location(0) center_radius: vec4<f3
   return o;
 }
 
-fn view_depth(p: vec3<f32>) -> f32 {
-  return dot(p - frame.view_pos.xyz, frame.view_forward.xyz);
-}
-
 struct DepthOut {
   @location(0) depth: vec4<f32>,
   @builtin(frag_depth) frag: f32,
@@ -68,7 +64,7 @@ fn fs_depth(in: SphereOut) -> DepthOut {
   let z = sqrt(max(1.0 - rr, 0.0));
   let on_quad = in.center + (fluid.right.xyz * in.corner.x + fluid.up.xyz * in.corner.y) * in.radius;
   let front = on_quad - frame.view_forward.xyz * (in.radius * z);
-  let d = view_depth(front);
+  let d = view_depth_of(front);
   let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
   if (rr > 1.0 || d > scene) { discard; }
   let c = frame.view_proj * vec4<f32>(front, 1.0);
@@ -85,7 +81,7 @@ fn fs_depth(in: SphereOut) -> DepthOut {
 fn fs_thick(in: SphereOut) -> @location(0) vec4<f32> {
   let rr = dot(in.corner, in.corner);
   let z = sqrt(max(1.0 - rr, 0.0));
-  let center_depth = view_depth(in.center);
+  let center_depth = view_depth_of(in.center);
   let front = center_depth - in.radius * z;
   let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
   let chord = clamp(scene - front, 0.0, 2.0 * in.radius * z);

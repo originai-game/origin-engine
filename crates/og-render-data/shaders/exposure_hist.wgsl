@@ -18,7 +18,7 @@ fn is_f32_nan(x: f32) -> bool {
 
 fn is_f32_inf_or_huge(x: f32) -> bool {
   let b = bitcast<u32>(x) & 0x7fffffffu;
-  // Exceeds f16::MAX (65504.0 = 0x477fe000) or +/-Inf (NaN already filtered).
+  // Exceeds FP16_MAX (0x477fe000) or +/-Inf (NaN already filtered).
   return b > 0x477fe000u;
 }
 

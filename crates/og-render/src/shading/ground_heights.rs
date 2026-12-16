@@ -301,7 +301,8 @@ impl GroundCatcher {
 /// The openness bake's module (ground_open.wgsl), with the heights' range.
 pub(crate) fn open_source() -> String {
     format!(
-        "const GROUND_BELOW: f32 = {GROUND_BELOW:?};\nconst GROUND_ABOVE: f32 = {GROUND_ABOVE:?};\n{}",
+        "{}const GROUND_BELOW: f32 = {GROUND_BELOW:?};\nconst GROUND_ABOVE: f32 = {GROUND_ABOVE:?};\n{}",
+        crate::LIBRARY_WGSL,
         wgsl!("ground_open.wgsl")
     )
 }

@@ -730,8 +730,8 @@ fn fs_depth_range(in: VsOut) -> @location(0) vec4<f32> {
   let size = textureDimensions(tex_depth);
   let start = tile * size / 64u;
   let end = (tile + 1u) * size / 64u;
-  var lo = 65504.0;
-  var hi = -65504.0;
+  var lo = FP16_MAX;
+  var hi = -FP16_MAX;
   for (var y = start.y; y < end.y; y++) {
     for (var x = start.x; x < end.x; x++) {
       let d = textureLoad(tex_depth, vec2<i32>(i32(x), i32(y)), 0).r;
@@ -747,8 +747,8 @@ fn fs_depth_range(in: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_depth_range_reduce(in: VsOut) -> @location(0) vec4<f32> {
   let start = vec2<i32>(in.pos.xy) * 8;
-  var lo = 65504.0;
-  var hi = -65504.0;
+  var lo = FP16_MAX;
+  var hi = -FP16_MAX;
   for (var y = 0; y < 8; y++) {
     for (var x = 0; x < 8; x++) {
       let range = textureLoad(tex_a, start + vec2<i32>(x, y), 0).rg;

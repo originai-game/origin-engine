@@ -2,19 +2,12 @@
 // overlay's (overlay.wgsl) and the UI materials' (ui_material.wgsl). sRGB's
 // transfer on clamped colour, and text ink's coverage.
 
-const TAU: f32 = 6.28318531;
-
 fn encode(c: vec3<f32>) -> vec3<f32> {
-  let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-  let lo = x * 12.92;
-  let hi = 1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055;
-  return select(hi, lo, x <= vec3<f32>(0.0031308));
+  return srgb_encode(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 
 fn decode(c: vec3<f32>) -> vec3<f32> {
-  let lo = c / 12.92;
-  let hi = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
-  return select(hi, lo, c <= vec3<f32>(0.04045));
+  return srgb_decode(c);
 }
 
 // A mask's fraction `m` restated for linear-light blending of a
@@ -27,7 +20,7 @@ fn decode(c: vec3<f32>) -> vec3<f32> {
 // whole and light text stays bright until its very edge: either fade
 // reads as a line, not a fade.
 fn mask_weight(m: f32, rgb: vec3<f32>) -> f32 {
-  let lc = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let lc = luma(rgb);
   let cs = encode(vec3<f32>(lc)).x;
   let gs = 1.0 - cs;
   let lg = decode(vec3<f32>(gs)).x;

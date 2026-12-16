@@ -18,9 +18,9 @@
 fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>, depths: vec4<f32>) -> vec4<f32> {
   let r = clamp(reveal, 0.0, 1.0);
   let alpha = 1.0 - r;
-  // A saturated half float (infinity) stays finite; alpha is never
-  // inferred from the weights.
-  let sums = min(accum, vec4<f32>(65504.0));
+  // A saturated half float (+Inf) stays finite at FP16_MAX while filtering NaN;
+  // alpha is never inferred from the weights.
+  let sums = clamp(vec4<f32>(finite_pos3(accum.rgb), finite_pos(accum.a)), vec4<f32>(0.0), vec4<f32>(FP16_MAX));
   var seen = 1.0;
   if (r < 0.999) { seen = alpha / max(-log(max(r, 1e-6)), 1e-6); }
   // List overflow: separated centroids approach either fully exposed
@@ -28,13 +28,14 @@ fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>, depths: ve
   // keep the mixed-medium estimate. Relative reverse-Z separation makes
   // the transition independent of the near plane; ignore half-float noise
   // within 1%, treating a 6% separation as distinct layers.
-  if (all(depths > vec4<f32>(0.0)) && all(depths < vec4<f32>(65504.0))) {
+  if (all(depths > vec4<f32>(0.0)) && all(depths < vec4<f32>(FP16_MAX))) {
     let cover_z = depths.y / depths.x;
     let light_z = depths.w / depths.z;
     let delta = (light_z - cover_z) / max(cover_z, light_z);
     seen = mix(seen, select(r, 1.0, delta > 0.0), smoothstep(0.01, 0.06, abs(delta)));
   }
-  return vec4<f32>(sums.rgb / max(sums.a, 1e-5) * alpha + min(emit, vec3<f32>(65504.0)) * seen, alpha);
+  let clean_emit = clamp(finite_pos3(emit), vec3<f32>(0.0), vec3<f32>(FP16_MAX));
+  return vec4<f32>(sums.rgb / max(sums.a, 1e-5) * alpha + clean_emit * seen, alpha);
 }
 
 // The weighted mode's front layer (oit_arena.wgsl `oit_hybrid`) over the
@@ -45,7 +46,7 @@ fn oit_hybrid_color(accum: vec4<f32>, reveal: vec2<f32>, front: vec4<f32>, emit:
   if (OIT_LIST) { return oit_weighted_color(accum, reveal.x, emit, front); }
   let tail = oit_weighted_color(accum, reveal.x, emit, vec4<f32>(0.0));
   let front_alpha = 1.0 - clamp(reveal.y, 0.0, 1.0);
-  let sums = min(front, vec4<f32>(65504.0));
+  let sums = clamp(vec4<f32>(finite_pos3(front.rgb), finite_pos(front.a)), vec4<f32>(0.0), vec4<f32>(FP16_MAX));
   let scale = select(1.0, front_alpha / sums.a, sums.a > 1e-5);
   let near = vec4<f32>(sums.rgb * scale, front_alpha);
   return near + tail * (1.0 - front_alpha);

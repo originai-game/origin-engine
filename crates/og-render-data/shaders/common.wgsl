@@ -5,9 +5,12 @@
 // The library's files are LIBRARY_WGSL, which the frame group's text
 // starts with (FRAME_WGSL) and a module without the frame group puts first.
 
-// Pi as an f32 (every shorter spelling of it rounds to this one); write a
-// turn as 2.0 * PI and other multiples from it.
+// Pi, a full turn (2*pi), and 1/pi as f32.
 const PI: f32 = 3.141592653589793;
+const TAU: f32 = 6.283185307179586;
+const INV_PI: f32 = 0.3183098861837907;
+// Jimenez's per-frame interleaved gradient noise shift (pixels per frame).
+const IGN_FRAME_SHIFT: f32 = 5.588238;
 
 // Classify the exponent bits, not a floating comparison (which may assume
 // finite operands). Neither min nor clamp is a NaN filter on all hosts.
@@ -98,6 +101,25 @@ fn view_point(inv_proj: mat4x4<f32>, uv: vec2<f32>, d: f32) -> vec3<f32> {
   return mix(p0, p1, t);
 }
 
+// Positive view depth (metres) of a hardware depth sample from `device_to_view`.
+fn hw_view_depth(device_depth: f32, k: vec4<f32>, fallback: f32) -> f32 {
+  let w = k.z * device_depth + k.w;
+  let z = -(k.x * device_depth + k.y);
+  if (abs(w) < 1e-30) { return fallback; }
+  return z / w;
+}
+
+// Screen-space velocity (uv per frame, xy) and previous window depth (z)
+// from current and previous unjittered clip-space positions.
+fn pack_motion_depth(cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> vec3<f32> {
+  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
+  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
+  let valid = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
+  let vel = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid);
+  let md = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid);
+  return vec3<f32>(vel, md);
+}
+
 // Interleaved gradient noise (Jimenez 2014), 0..1: a fixed pattern over
 // the pixels, blue-noise-like without a texture.
 fn ign(px: vec2<f32>) -> f32 {
@@ -124,7 +146,7 @@ fn ign(px: vec2<f32>) -> f32 {
 // Callers fold it into their entry point's one discard.
 fn dither_cut(hidden: f32, pixel: vec2<f32>, turn: u32) -> bool {
   if (hidden == 0.0) { return false; }
-  let noise = ign(floor(pixel) + 5.588238 * f32(turn % 64u));
+  let noise = ign(floor(pixel) + IGN_FRAME_SHIFT * f32(turn % 64u));
   if (hidden > 0.0) { return noise < hidden; }
   return noise >= 1.0 + hidden;
 }

@@ -112,19 +112,8 @@ fn min_divided_by_max(v0: f32, v1: f32) -> f32 {
   return min_divided_by_max_or(v0, v1, 0.0);
 }
 
-fn ycocg_to_rgb(c: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-
-fn rgb_to_ycocg(c: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(
-    0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
-    0.5 * c.r - 0.5 * c.b,
-    -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
-}
-
 fn rgb_to_luma(c: vec3<f32>) -> f32 {
-  return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return luma(c);
 }
 
 fn tonemap(c: vec3<f32>) -> vec3<f32> {
@@ -165,11 +154,7 @@ fn compute_hr_pos_from_lr_pos(lr: vec2<i32>) -> vec2<i32> {
 // the engine's view space is in metres, ViewSpaceToMetersFactor 1). Far
 // past FP16_MAX stays finite: callers clamp to it as AMD's do.
 fn view_depth(device_depth: f32) -> f32 {
-  let k = fsr.device_to_view;
-  let w = k.z * device_depth + k.w;
-  let z = -(k.x * device_depth + k.y);
-  if (abs(w) < 1e-30) { return FP32_MAX; }
-  return z / w;
+  return hw_view_depth(device_depth, fsr.device_to_view, FP32_MAX);
 }
 
 struct BilinearSamplingData {

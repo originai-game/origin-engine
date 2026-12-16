@@ -257,10 +257,6 @@ fn vs_mesh(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @lo
 
 // ---- The pixel ------------------------------------------------------------------------------------------------------
 
-fn view_depth(p: vec3<f32>) -> f32 {
-  return dot(p - frame.view_pos.xyz, frame.view_forward.xyz);
-}
-
 fn screen_uv(p: vec3<f32>) -> vec2<f32> {
   let c = frame.view_proj * vec4<f32>(p, 1.0);
   let ndc = c.xy / max(c.w, 1e-6);
@@ -417,7 +413,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let stir = pw.stir;
   let flow = pw.flow;
   var n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
-  let here = view_depth(p);
+  let here = view_depth_of(p);
   let under_here = textureLoad(under_depth, under_texel(uv), 0).r;
   let edge_rate = fwidthFine(under_here - here);
 
@@ -546,31 +542,22 @@ fn fs_marked(in: WaterOut) -> MarkedOut {
 
 // ---- The prepass ----------------------------------------------------------------------------------------------------
 
-// What the surface writes into the depth prepass's targets (pbr_prepass.wgsl `PrepassTargets`), drawn after the
+// What the surface writes into the depth prepass's targets (frame.wgsl `PrepassTargets`), drawn after the
 // opaque surfaces against their depth, writing none: its normal (octahedral) and its velocity (uv per frame, the
 // vertices' positions now and a frame earlier without the jitter), its view depth and the reflectivity the
 // screen-space reflections trace it by (its facets' roughness; seen from under the water, none), no outline, and its
 // window depth a frame earlier.
-struct WaterPrepass {
-  @location(0) gbuffer: vec4<f32>,
-  @location(1) depth: vec4<f32>,
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
-
 @fragment
-fn fs_prepass(in: WaterOut) -> WaterPrepass {
+fn fs_prepass(in: WaterOut) -> PrepassTargets {
   let pw = pixel_waves(in);
   let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
   let below = dot(toward_eye(in.world), vec3<f32>(0.0, 1.0, 0.0)) < 0.0;
-  let cur = in.now.xy / max(in.now.w, 1e-4);
-  let prev = in.prev.xy / max(in.prev.w, 1e-4);
-  let valid = in.now.w > 1e-4 && in.prev.w > 1e-4;
-  var o: WaterPrepass;
-  o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid));
+  let md = pack_motion_depth(in.now, in.prev);
+  var o: PrepassTargets;
+  o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), md.xy);
   let reflectivity = select(reflectivity_bits(water_roughness(pw.cov), 0.0), 0.0, below);
-  o.depth = vec4<f32>(view_depth(in.world), reflectivity, 0.0, 1.0);
+  o.depth = vec4<f32>(view_depth_of(in.world), reflectivity, 0.0, 1.0);
   o.outline = vec4<f32>(0.0);
-  o.motion_depth = select(in.now.z / max(in.now.w, 1e-4), in.prev.z / max(in.prev.w, 1e-4), valid);
+  o.motion_depth = md.z;
   return o;
 }

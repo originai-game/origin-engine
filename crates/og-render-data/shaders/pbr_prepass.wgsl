@@ -1,15 +1,4 @@
-// The depth-normal prepass's fragment shader, after pbr_fs.wgsl.
-
-struct PrepassTargets {
-  // xy: world normal (octahedral), zw: screen-space velocity (uv per frame).
-  @location(0) gbuffer: vec4<f32>,
-  // View depth along the camera's forward axis (world units).
-  @location(1) depth: vec4<f32>,
-  // Bytes (`outline_bytes`): the outline colour and clump bit over r and g, the
-  // width in eighths of a pixel (0: the scene's outline), the object's id.
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
+// The depth-normal prepass's fragment shader, after pbr_fs.wgsl (`PrepassTargets` is in frame.wgsl).
 
 //#if !ARRAY_MAPS
 @fragment
@@ -99,13 +88,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     }
   }
   n = surface_normal(hook, params, n);
-  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
-  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
+  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
   var o: PrepassTargets;
-  o.gbuffer = vec4<f32>(oct_encode(n), velocity);
-  o.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
+  o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
+  o.motion_depth = md.z;
   // y: the reflectivity screen-space reflections read (ssr.rs): the gloss
   // and metalness as the lit pass shades them (the factors times their
   // maps' b and g), none for an unlit material (mode bit 2).
@@ -167,7 +153,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       out_n = normalize(mix(out_n, geo_n, coat_w));
       roughness = mix(roughness, min(roughness, coat_rough), coat_w);
     }
-    o.gbuffer = vec4<f32>(oct_encode(out_n), velocity);
+    o.gbuffer = vec4<f32>(oct_encode(out_n), md.xy);
     reflectivity = reflectivity_bits(roughness, metalness);
   }
   // Above the reflectivity's 16 bits, the painterly filter's detail byte

@@ -116,7 +116,7 @@ fn fs_upsample(in: VsOut) -> Composite {
 // the transmittance) and the light they add (Rec. 709 luminance, as
 // reactive.wgsl weighs it).
 fn half_mark(c: vec4<f32>) -> vec4<f32> {
-  return vec4<f32>(1.0 - clamp(c.a, 0.0, 1.0), dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 0.0);
+  return vec4<f32>(1.0 - clamp(c.a, 0.0, 1.0), luma(max(c.rgb, vec3<f32>(0.0))), 0.0, 0.0);
 }
 
 // The half-resolution effects' mark in the reactive pass (post/reactive.rs,

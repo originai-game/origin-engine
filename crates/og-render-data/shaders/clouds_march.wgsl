@@ -729,7 +729,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   if (frame.view_pos.w > 0.5) {
     spread = vec2<f32>(0.0, length(frame.inv_view_proj[1].xyz) / 270.0);
   }
-  let taa_dither = select(max(frame.shadow.w - 1.0, 0.0) * 5.588238, 0.0, temporal_dither);
+  let taa_dither = select(max(frame.shadow.w - 1.0, 0.0) * IGN_FRAME_SHIFT, 0.0, temporal_dither);
   var jitter = ign(pixel + taa_dither);
   var light_jitter = ign(pixel.yx + 31.7 + taa_dither);
   if (pixel.x < 0.0) {

@@ -514,10 +514,7 @@ fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
   let offset = vec4<f32>(surface.world - in.world, 0.0);
   let cur_clip = in.cur_clip + mul_point(scatter.view_proj, offset);
   let prev_clip = in.prev_clip + mul_point(scatter.prev_view_proj, offset);
-  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
-  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
-  let valid_vel = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
+  let md = pack_motion_depth(cur_clip, prev_clip);
   var o: ImpostorPrepass;
   let unlit = (u32(material.flags.w) & 2u) != 0u;
   // The atlas's material, as the lit pass shades by (imp_shade).
@@ -528,10 +525,10 @@ fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
     n = wet.xyz;
     roughness = wet.w;
   }
-  o.gbuffer = vec4<f32>(oct_encode(n), velocity);
-  o.motion_depth = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid_vel);
+  o.gbuffer = vec4<f32>(oct_encode(n), md.xy);
+  o.motion_depth = md.z;
   let reflectivity = select(reflectivity_bits(roughness, clamp(mat.z, 0.0, 1.0)), 0.0, unlit);
-  o.depth = vec4<f32>(dot(surface.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
+  o.depth = vec4<f32>(view_depth_of(surface.world), reflectivity, 0.0, 1.0);
   // The copy's outline as its mesh writes it (scatter.wgsl fs_prepass).
   var width = material.outline.w;
   if ((u32(material.flags.w) & 8u) == 0u) {

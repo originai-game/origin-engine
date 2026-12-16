@@ -170,7 +170,7 @@ fn scatter_hidden(near: f32) -> f32 {
 // [0, 1 - t) and the coarser [1 - t, 1), so each pixel is drawn once.
 fn scatter_cut(near: f32, keep: vec2<f32>, pixel: vec2<f32>, turn: u32) -> bool {
   if (near >= 1.0 && keep.x <= 0.0 && keep.y <= 0.0) { return false; }
-  let noise = ign(floor(pixel) + 5.588238 * f32(turn % 64u));
+  let noise = ign(floor(pixel) + IGN_FRAME_SHIFT * f32(turn % 64u));
   return noise < keep.x || noise >= min(1.0 - keep.y, near);
 }
 
@@ -197,7 +197,7 @@ fn scatter_tint(tone: vec2f) -> vec3f {
   let warm = tone.y;
   let toward = select(vec3<f32>(0.8, 0.97, 1.3), vec3<f32>(1.2, 1.05, 0.62), warm > 0.0);
   let hue = mix(vec3<f32>(1.0), toward, abs(warm) * scatter.tint.y);
-  return hue / dot(hue, vec3<f32>(0.2126, 0.7152, 0.0722)) * (1.0 + light * scatter.tint.x);
+  return hue / luma(hue) * (1.0 + light * scatter.tint.x);
 }
 
 // How large the copy standing at `at` draws over the distance fade, 0..1:

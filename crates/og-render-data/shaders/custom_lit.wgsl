@@ -211,15 +211,8 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
   return custom_prepass(o, o.world + prev_w - now_w);
 }
 
-struct CustomPrepassTargets {
-  @location(0) gbuffer: vec4<f32>,
-  @location(1) depth: vec4<f32>,
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
-
 @fragment
-fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> CustomPrepassTargets {
+fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> PrepassTargets {
   var o: CustomOut;
   o.clip = in.clip;
   o.world = in.world;
@@ -246,13 +239,11 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Custo
     let rough = specular_aa(g.s.roughness, dpdxFine(n), dpdyFine(n));
     reflectivity = reflectivity_bits(rough, g.s.metallic);
   }
-  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
-  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
-  var t: CustomPrepassTargets;
-  t.gbuffer = vec4<f32>(oct_encode(n), select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel));
-  t.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
-  t.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
+  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  var t: PrepassTargets;
+  t.gbuffer = vec4<f32>(oct_encode(n), md.xy);
+  t.motion_depth = md.z;
+  t.depth = vec4<f32>(view_depth_of(in.world), reflectivity, 0.0, 1.0);
   // No outline of its own (the scene's outline still lines it).
   t.outline = vec4<f32>(0.0);
   return t;

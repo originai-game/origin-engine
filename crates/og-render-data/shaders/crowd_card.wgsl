@@ -155,16 +155,13 @@ fn fs_crowd_card_prepass(in: CardOut) -> CardPrepass {
   // transform. This follows root movement and turns, not limb deformation.
   let cur_clip = mul_point(scatter.view_proj, vec4<f32>(world, 1.0));
   let prev_clip = mul_point(scatter.prev_view_proj, vec4<f32>(in.previous + in.previous_axis * s.depth, 1.0));
-  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
-  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
-  let valid_vel = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
+  let md = pack_motion_depth(cur_clip, prev_clip);
   var o: CardPrepass;
   let part = card_part(s.part);
   let wet = wet_decal_gloss(in.clip.xy, world, n, n, clamp(part.a, 0.04, 1.0));
-  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), velocity);
-  o.motion_depth = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid_vel);
-  o.depth = vec4<f32>(dot(world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity_bits(wet.w, 0.0), 0.0, 1.0);
+  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), md.xy);
+  o.motion_depth = md.z;
+  o.depth = vec4<f32>(view_depth_of(world), reflectivity_bits(wet.w, 0.0), 0.0, 1.0);
   o.outline = vec4<f32>(0.0);
   o.frag_depth = card_depth(world);
   return o;

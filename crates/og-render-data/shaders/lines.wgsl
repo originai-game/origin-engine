@@ -185,5 +185,5 @@ fn shade(in: LineOut, color: vec4<f32>) -> vec4<f32> {
   if (lf.viewport.w > 0.5) {
     return vec4<f32>(srgb_encode(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), c.a);
   }
-  return vec4<f32>(min(c.rgb * lf.exposure.x, vec3<f32>(65504.0)), c.a);
+  return vec4<f32>(max(finite_half3(c.rgb * lf.exposure.x), vec3<f32>(0.0)), c.a);
 }

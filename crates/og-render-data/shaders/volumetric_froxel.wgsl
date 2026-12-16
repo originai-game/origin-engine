@@ -18,7 +18,7 @@ const INJECT_TAPS: u32 = 2u;
 // Interleaved gradient noise (Jimenez 2014) at a froxel, moved by the
 // frame's seed (vol.grid.w) so successive frames take other strata.
 fn froxel_noise(id: vec3<u32>) -> f32 {
-  let p = vec2<f32>(id.xy) + vec2<f32>(5.588238, 3.1415) * f32(id.z) + vec2<f32>(47.0, 17.0) * vol.grid.w;
+  let p = vec2<f32>(id.xy) + vec2<f32>(IGN_FRAME_SHIFT, PI) * f32(id.z) + vec2<f32>(47.0, 17.0) * vol.grid.w;
   return ign(p);
 }
 

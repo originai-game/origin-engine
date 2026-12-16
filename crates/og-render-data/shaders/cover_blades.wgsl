@@ -415,33 +415,23 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
 }
 
-struct GrassPrepass {
-  @location(0) gbuffer: vec4<f32>,
-  @location(1) depth: vec4<f32>,
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
-
 @fragment
-fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPrepass {
+fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> PrepassTargets {
   var cut = in.strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(in.strip.x, in.strip.y, in.strip.z));
   if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
   if (cut) { discard; }
   let n = grass_normal(in.normal, front, in.shading.y, in.shading.z);
-  let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
-  let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
-  let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
-  var o: GrassPrepass;
+  let md = pack_motion_depth(in.cur_clip, in.prev_clip);
+  var o: PrepassTargets;
   let roughness = grass_roughness(in.shading.x, in.shading.y);
   let wet = wet_decal_gloss(in.clip.xy, in.world, n, vec3<f32>(0.0, 1.0, 0.0), roughness);
-  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), velocity);
-  o.motion_depth = select(in.cur_clip.z / max(in.cur_clip.w, 1e-4), in.prev_clip.z / max(in.prev_clip.w, 1e-4), valid_vel);
+  o.gbuffer = vec4<f32>(oct_encode(wet.xyz), md.xy);
+  o.motion_depth = md.z;
   // Like material.wgsl's prepass_material, mark foliage without changing
   // the low 24 bits. TAA reconstructs coverage across depth layers when
   // a jitter sample alternates between a moving blade and the ground.
   let leaf = reflectivity_bits(wet.w, 0.0) - 16777216.0;
-  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), leaf, 0.0, 1.0);
+  o.depth = vec4<f32>(view_depth_of(in.world), leaf, 0.0, 1.0);
   // No line of its own; a clump with the ground (id 0), so a line filter
   // draws no blade against it.
   o.outline = outline_bytes(vec3<f32>(0.0), 0.0, 0u, true);

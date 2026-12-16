@@ -109,7 +109,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     let local = vec2<f32>(dot(eye, normalize(emitter.transform[0].xyz)), dot(eye, normalize(emitter.transform[2].xyz)));
     var angle = 0.0;
     if (dot(local, local) > 1e-8) { angle = atan2(local.x, local.y); }
-    let index = fract(angle / 6.28318530718) * views;
+    let index = fract(angle / TAU) * views;
     base = (floor(index) % views) * frames;
     o.fx_a = vec4<f32>(((floor(index) + 1.0) % views) * frames, fract(index), f, (f + 1.0) % frames);
   }

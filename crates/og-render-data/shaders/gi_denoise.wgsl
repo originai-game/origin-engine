@@ -83,15 +83,6 @@ fn gi_y(c: vec3<f32>) -> f32 {
   return dot(c, vec3<f32>(0.25, 0.5, 0.25));
 }
 
-fn gi_ycocg(c: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(gi_y(c), 0.5 * (c.r - c.b), 0.5 * (-c.r + 2.0 * c.g - c.b) * 0.5);
-}
-
-fn gi_rgb(y: vec3<f32>) -> vec3<f32> {
-  let t = y.x - y.z;
-  return vec3<f32>(t + y.y, y.x + y.z, t - y.y);
-}
-
 // How many full-resolution pixels a GI texel spans (1, or 2 at half
 // resolution: the texel's gather was searched at pixel 2q).
 fn gi_divisor() -> i32 {
@@ -248,7 +239,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
   let uv0 = gi_uv(q * gi_divisor());
   let p0 = view_point(fxp.inv_proj, uv0, g0.x);
   let foot = gi_footprint(g0.x);
-  let y0 = gi_ycocg(c0.gba);
+  let y0 = rgb_to_ycocg(c0.gba);
   let luma_scale = GI_SIGMA_LUMA * sqrt(var0.x) + 0.05 * y0.x + 1e-6;
   let ao_scale = GI_SIGMA_AO * sqrt(var0.y) + 0.02;
   // The centre with its own weights of 1.
@@ -283,7 +274,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
       } else {
         vt = textureLoad(in_var, t, 0).xy;
       }
-      let yt = gi_ycocg(c.gba);
+      let yt = rgb_to_ycocg(c.gba);
       let wy = geo * exp(-abs(yt.x - y0.x) / luma_scale);
       let wa = geo * exp(-abs(c.r - c0.r) / ao_scale);
       sum_y += yt.x * wy;
@@ -297,7 +288,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   let ycocg = vec3<f32>(sum_y / w_y, sum_c / w_c);
-  let light = max(gi_rgb(ycocg), vec3<f32>(0.0));
+  let light = max(ycocg_to_rgb(ycocg), vec3<f32>(0.0));
   let ao = select(sum_a / w_a, min(sum_a / w_a, 1.0), gstep.last == 1u);
   textureStore(out_color, q, vec4<f32>(ao, light));
   textureStore(out_var, q, vec4<f32>(var_y / (w_y * w_y), var_a / (w_a * w_a), 0.0, 0.0));

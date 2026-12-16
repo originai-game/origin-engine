@@ -252,29 +252,19 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);
 }
 
-struct TerrainPrepass {
-  @location(0) gbuffer: vec4<f32>,
-  @location(1) depth: vec4<f32>,
-  @location(2) outline: vec4<f32>,
-  @location(3) motion_depth: f32,
-};
-
 // The prepass's targets for a fragment of the ground or a stamp: `n` its
 // drawn normal, `n_geo` the field's (or the stamp's) the weather lies by,
 // `layers` its estimated roughness and neutral height. Reflections
 // include the weather's gloss but not individual texture hollows.
-fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>, cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> TerrainPrepass {
-  let cur = cur_clip.xy / max(cur_clip.w, 1e-4);
-  let prev = prev_clip.xy / max(prev_clip.w, 1e-4);
-  let valid_vel = cur_clip.w > 1e-4 && prev_clip.w > 1e-4;
-  let velocity = select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid_vel);
+fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<f32>, layers: vec2<f32>, cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> PrepassTargets {
+  let md = pack_motion_depth(cur_clip, prev_clip);
   let wet = wet_decal_gloss(frag, p, n, n_geo, clamp(layers.x, 0.04, 1.0));
   let g = weather_gloss(wet.w, 0.0, wet.xyz, n_geo, p, terrain_cavity(layers.y), 1.0, WEATHER_GROUND);
-  var o: TerrainPrepass;
-  o.gbuffer = vec4<f32>(oct_encode(g.n), velocity);
-  o.motion_depth = select(cur_clip.z / max(cur_clip.w, 1e-4), prev_clip.z / max(prev_clip.w, 1e-4), valid_vel);
+  var o: PrepassTargets;
+  o.gbuffer = vec4<f32>(oct_encode(g.n), md.xy);
+  o.motion_depth = md.z;
   let reflectivity = reflectivity_bits(g.s.roughness, g.s.metallic);
-  o.depth = vec4<f32>(dot(p - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
+  o.depth = vec4<f32>(view_depth_of(p), reflectivity, 0.0, 1.0);
   // The style's outline round the ground as one clump (id 0, the grass's):
   // where it ends against the sky or stands before an object, never along
   // its own folds, which at a grazing angle are a depth step every pixel.
@@ -283,7 +273,7 @@ fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<
 }
 
 @fragment
-fn fs_prepass(in: TerrainOut) -> TerrainPrepass {
+fn fs_prepass(in: TerrainOut) -> PrepassTargets {
   // One resident-tile lookup for the hole and the maps, as fs.
   let s = (in.local.xz - terrain_min()) / terrain_cell();
   let first = resident_from(0u, s);

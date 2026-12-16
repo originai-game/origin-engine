@@ -95,7 +95,7 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
   let uv = px * water.body.screen.zw;
   // Where the ray ends: what the scene drew there, or the pool's surface.
   let under = textureLoad(under_depth, under_texel(uv), 0).r;
-  var t1 = select((under - view_depth(o)) / max(dot(r, frame.view_forward.xyz), 1e-3), 1e5, is_sky_depth(under));
+  var t1 = select((under - view_depth_of(o)) / max(dot(r, frame.view_forward.xyz), 1e-3), 1e5, is_sky_depth(under));
   if (r.y < -1e-4 && o.y > in.look.w) { t1 = min(t1, (in.look.w - o.y) / r.y); }
   let c = in.centre.xyz;
   let s = in.centre.w;

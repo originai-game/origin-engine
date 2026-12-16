@@ -11,7 +11,7 @@ use crate::deferred::{Deferred, Sampled};
 use crate::particles::blend::KEEP_ALPHA;
 use std::sync::Mutex;
 
-pub(crate) const FX_UPSAMPLE_WGSL: &str = wgsl!("fx_upsample.wgsl");
+pub(crate) const FX_UPSAMPLE_WGSL: &str = wgsl_library!("fx_upsample.wgsl");
 
 /// Premultiplied radiance + transmittance composite (`C + hdr * T`).
 const COMPOSITE_BLEND: wgpu::BlendState = wgpu::BlendState {

@@ -57,27 +57,16 @@ fn history_now(h: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(h.rgb * (pre.x * pre.z), h.a);
 }
 
-fn to_ycocg(c: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(
-    0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
-    0.5 * c.r - 0.5 * c.b,
-    -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
-}
-
-fn from_ycocg(c: vec3<f32>) -> vec3<f32> {
-  return max(vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z), vec3<f32>(0.0));
-}
-
 // Reversible Karis tonemap in YCoCg so HDR fireflies do not inflate the
 // neighbourhood variance box during temporal clipping; `c` pre-exposed.
 fn tonemap_ycocg(c: vec3<f32>) -> vec3<f32> {
-  let yc = to_ycocg(max(c, vec3<f32>(0.0)));
+  let yc = rgb_to_ycocg(max(c, vec3<f32>(0.0)));
   return yc / (1.0 + max(yc.x, 0.0));
 }
 
 fn untonemap_ycocg(yc: vec3<f32>) -> vec3<f32> {
   let inv = 1.0 / max(1.0 - yc.x, 1e-4);
-  return from_ycocg(yc * inv);
+  return max(ycocg_to_rgb(yc * inv), vec3<f32>(0.0));
 }
 
 // 5-tap Catmull-Rom over the 4x4 texels around `uv` (Jimenez, "Filmic SMAA",
@@ -419,7 +408,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // Drop stale bright transients (vanished flash/lightning/light off) whose
   // history luminance exceeds 2x the brightest current neighbour.
   let top = untonemap_ycocg(hi).r * 0.25 + untonemap_ycocg(hi).g * 0.5 + untonemap_ycocg(hi).b * 0.25;
-  let gone = clamp((to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
+  let gone = clamp((rgb_to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
 
   if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone)); }
   var current_weight = taa.params.x;
@@ -448,21 +437,12 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   return vec4<f32>((cur * wc + hist * wh) / (wc + wh), (cur4.a * wc + hist_a * wh) / (wc + wh));
 }
 
-// Positive view depth (metres) of a hardware depth sample.
-fn hw_view_depth(device_depth: f32) -> f32 {
-  let k = taa.device_to_view;
-  let w = k.z * device_depth + k.w;
-  let z = -(k.x * device_depth + k.y);
-  if (abs(w) < 1e-30) { return 1.0e20; }
-  return z / w;
-}
-
 // Whether the prepass surface at `q` matches the final hardware depth `hw_d`
 // (rejecting the prepass's velocity under a surface it does not hold: a blended one in front).
 fn prepass_matches_hw(q: vec2<i32>, hw_d: f32) -> bool {
   let pd = textureLoad(view_depth_tex, q, 0).r;
   if (is_sky_depth(pd)) { return false; }
-  let vd = hw_view_depth(hw_d);
+  let vd = hw_view_depth(hw_d, taa.device_to_view, 1.0e20);
   return abs(vd - pd) <= max(0.05, 0.02 * pd);
 }
 

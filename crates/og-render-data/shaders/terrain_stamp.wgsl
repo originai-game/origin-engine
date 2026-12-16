@@ -188,7 +188,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_stamp_prepass(in: StampOut) -> TerrainPrepass {
+fn fs_stamp_prepass(in: StampOut) -> PrepassTargets {
   let p = in.world;
   let g = stamp_ground(p, normalize(in.normal));
   let roughness = terrain_roughness(p, g.rule, g.under);

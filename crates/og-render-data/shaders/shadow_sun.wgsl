@@ -157,7 +157,7 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
   if (in_band && frame.shadow.w > 0.5) {
     let sp = frame.cascade_view_proj[c] * vec4<f32>(p, 1.0);
     let texel_pos = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) / shadow_texel();
-    let dither = ign(texel_pos + (frame.shadow.w - 1.0) * 5.588238);
+    let dither = ign(texel_pos + (frame.shadow.w - 1.0) * IGN_FRAME_SHIFT);
     first = select(c, c + 1u, blend > dither);
   } else if (in_band) { samples = 2u; }
   var shadow = 1.0;

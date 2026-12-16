@@ -75,7 +75,7 @@ fn shadow_tent(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
 // the history averages the taps into the disc they sample.
 fn shadow_turn(texel: vec2<f32>) -> f32 {
   let k = max(frame.shadow.w - 1.0, 0.0);
-  return 2.0 * PI * ign(texel + k * 5.588238);
+  return 2.0 * PI * ign(texel + k * IGN_FRAME_SHIFT);
 }
 
 // Tap `i` of `n` on a Vogel disc of `radius`, turned by `turn` radians.

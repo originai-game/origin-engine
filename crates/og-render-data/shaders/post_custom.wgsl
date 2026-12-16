@@ -77,6 +77,6 @@ fn fs_custom_post(in: VsOut) -> @location(0) vec4<f32> {
   f.inv_view_proj = u.inv_view_proj;
   f.camera_pos = u.camera_pos.xyz;
   let c = post(f, post_params());
-  return vec4<f32>(min(c.rgb * textureLoad(stored_scale, vec2<i32>(0), 0).x, vec3<f32>(65504.0)), c.a);
+  return vec4<f32>(finite_half3(c.rgb * textureLoad(stored_scale, vec2<i32>(0), 0).x), finite_or(c.a, 1.0));
 }
 

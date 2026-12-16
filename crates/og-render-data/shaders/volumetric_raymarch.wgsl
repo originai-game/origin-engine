@@ -14,7 +14,7 @@ fn fs_raymarch(in: VolOut) -> @location(0) vec4<f32> {
   let dt = length / f32(steps);
   // Interleaved gradient noise, turned each frame: the steps' banding
   // becomes grain TAA resolves.
-  let jitter = ign(in.pos.xy + vol.grid.w * 5.588238);
+  let jitter = ign(in.pos.xy + vol.grid.w * IGN_FRAME_SHIFT);
   var acc = vec3<f32>(0.0);
   var transmittance = 1.0;
   for (var i = 0u; i < steps; i++) {

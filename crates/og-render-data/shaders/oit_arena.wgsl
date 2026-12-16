@@ -97,7 +97,7 @@ fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key
     atomicStore(&oit_arena[node + 4u], key.y & 0x0fffffffu);
   }
   // Half floats end at 65504; past it scaled whole, as the weighted targets.
-  let rgb = oit_limit(light.rgb, 65504.0);
+  let rgb = oit_limit(light.rgb, FP16_MAX);
   atomicStore(&oit_arena[node], bitcast<u32>(position.z));
   atomicStore(&oit_arena[node + 1u], pack_f16x2(rgb.rg));
   atomicStore(&oit_arena[node + 2u], pack_f16x2(vec2<f32>(rgb.b, alpha)));

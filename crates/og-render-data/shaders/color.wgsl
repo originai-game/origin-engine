@@ -34,6 +34,18 @@ fn luma(c: vec3<f32>) -> f32 {
   return dot(c, LUMA);
 }
 
+// Linear RGB to YCoCg and back (TAA, FSR, GI denoise).
+fn rgb_to_ycocg(c: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(
+    0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
+    0.5 * c.r - 0.5 * c.b,
+    -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+
+fn ycocg_to_rgb(c: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
 // `rgb` with its hue turned by `a` radians: Rodrigues' rotation about the
 // grey axis, so grey stays grey and the sum of the channels is kept.
 fn hue_rotate(rgb: vec3<f32>, a: f32) -> vec3<f32> {
