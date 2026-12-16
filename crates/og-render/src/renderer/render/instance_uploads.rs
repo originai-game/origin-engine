@@ -91,7 +91,8 @@ impl Renderer {
         if gpu_cull && let Some(gc) = &self.rw.visibility.gpu_cull {
             instance_upload_bytes += gc.uploaded;
         }
-        if auxiliary_instances {
+        let cpu_previous = auxiliary_instances && !gpu_cull;
+        if cpu_previous {
             // As the instances' own: with a compact run's dequantisation,
             // for the records a draw reads.
             let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
@@ -172,7 +173,7 @@ impl Renderer {
             let base = if gpu_cull { sorted as usize } else { 0 };
             targets.push(crate::debris::Target {
                 instances: &self.rw.instances.instance_buffer,
-                previous: auxiliary_instances.then_some(&self.rw.instances.prev_instance_buffer),
+                previous: cpu_previous.then_some(&self.rw.instances.prev_instance_buffer),
                 records: records(base..base + cpu_instances.len(), base),
             });
             self.rw

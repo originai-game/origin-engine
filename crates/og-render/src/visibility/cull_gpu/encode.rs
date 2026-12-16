@@ -234,6 +234,13 @@ impl GpuCulling {
                 std::slice::from_ref(&(0..bytes.len())),
             );
         }
+        debug_assert!(
+            passes
+                .iter()
+                .enumerate()
+                .all(|(g, p)| p.kind != PassKind::Main || g == 0),
+            "PassKind::Main must be registered at most once at pass index 0"
+        );
         let previous_uploaded = match previous {
             Previous::Same => {
                 let replaced = Self::grow(
@@ -241,7 +248,7 @@ impl GpuCulling {
                     &mut self.previous,
                     &mut self.groups,
                     "culled previous instances",
-                    (p as u64 + 1) * n as u64 * INSTANCE_STRIDE,
+                    Self::previous_bytes(base as usize),
                     self.max_binding,
                     Self::instance_usage(),
                 );
@@ -265,7 +272,7 @@ impl GpuCulling {
                     &mut self.previous,
                     &mut self.groups,
                     "culled previous instances",
-                    (p as u64 + 1) * n as u64 * INSTANCE_STRIDE,
+                    Self::previous_bytes(base as usize),
                     self.max_binding,
                     Self::instance_usage(),
                 ) {
@@ -545,13 +552,15 @@ impl GpuCulling {
         self.held
             .passes
             .write_all(queue, &self.passes, bytemuck::cast_slice(&table));
-        for ((buffer, held), (which, base)) in self
+        for (stage, ((buffer, held), (which, base))) in self
             .params
             .iter()
             .zip(&mut self.held.params)
             .zip([(&others, 0), (&main, others.len())])
+            .enumerate()
         {
             if !which.is_empty() {
+                let scatter_previous = stage == 1 && !matches!(previous, Previous::Absent);
                 let params = Params {
                     counts: [
                         n,
@@ -565,8 +574,7 @@ impl GpuCulling {
                     ],
                     sizes: [blocks, levels, width, height],
                     motion: [
-                        (!matches!(previous, Previous::Absent) as u32)
-                            | ((self.first_instance as u32) << 1),
+                        (scatter_previous as u32) | ((self.first_instance as u32) << 1),
                         base as u32,
                         skinned_from as u32,
                         ns,

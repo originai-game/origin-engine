@@ -322,7 +322,15 @@ impl Renderer {
                     let start = first as u64 * INSTANCE_STRIDE;
                     let end = start + count as u64 * INSTANCE_STRIDE;
                     p.set_vertex_buffer(1, instances.slice(start..end));
-                    p.set_vertex_buffer(2, prev.slice(start..end));
+                    p.set_vertex_buffer(
+                        2,
+                        match (object_motion, main_list.indirect, culled_gpu) {
+                            (true, Some(g), Some(gc)) => {
+                                gc.pass_previous_range(g, batch.first, count)
+                            }
+                            _ => prev.slice(start..end),
+                        },
+                    );
                 }
                 if Bound::set(&mut bound.indices, BoundIndex::Mesh(batch.mesh)) {
                     p.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);

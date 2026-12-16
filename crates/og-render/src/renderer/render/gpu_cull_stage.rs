@@ -92,7 +92,6 @@ impl Renderer {
         // The sorted instances' previous transforms (as the CPU path's
         // below), compacted with the camera pass's and, for foliage,
         // every pass that reads its current sway.
-        let total_instances = sorted as usize + skinned.as_ref().map_or(0, |s| s.len() as usize);
         let kept_prev_valid = !previous_valid
             || (scene.objects.kept.still
                 && scene.objects.kept.from != 0
@@ -102,7 +101,7 @@ impl Renderer {
             && sway_matches
             && kept_prev_valid
             && self.rw.instances.prev_synced_key == Some(prev_key)
-            && gc.previous_patch_ready(vis.cull_passes.len(), total_instances, sorted as usize)
+            && gc.previous_patch_ready(sorted as usize)
             && sorted_changed.is_some_and(|c| {
                 c.len() + self.rw.instances.prev_dirty_slots.len() <= 256
                     && self.rw.instances.prev_synced_serial.is_some_and(|s| {
@@ -144,8 +143,7 @@ impl Renderer {
             self.rw.instances.prev_synced_serial = None;
             self.rw.instances.prev_dirty_slots.clear();
             cull_gpu::Previous::Absent
-        } else if steady && gc.previous_still_valid(content, vis.cull_passes.len(), total_instances)
-        {
+        } else if steady && gc.previous_still_valid(content, sorted as usize) {
             self.rw.instances.prev_dirty_slots.clear();
             self.rw.instances.prev_synced_key = Some(prev_key);
             self.rw.instances.prev_synced_serial = Some(sorted_revisions.update);

@@ -684,21 +684,27 @@ impl GpuCulling {
         self.previous_matches_content = None;
     }
 
+    /// Byte size required for `previous`: region 0 (static input transforms)
+    /// plus region 1 (Main pass compacted static transforms), independent of
+    /// total pass count and skinned instances.
+    pub(crate) fn previous_bytes(base: usize) -> u64 {
+        2 * base as u64 * INSTANCE_STRIDE
+    }
+
     /// Whether `previous` region 0 is sized and known for sparse `Previous::Patch`.
-    pub(crate) fn previous_patch_ready(&self, passes: usize, total: usize, base: usize) -> bool {
-        let needed = (passes as u64 + 1) * total as u64 * INSTANCE_STRIDE;
-        self.previous.size() >= needed
+    pub(crate) fn previous_patch_ready(&self, base: usize) -> bool {
+        self.previous.size() >= Self::previous_bytes(base)
             && self
                 .previous_upload
                 .is_known(base * INSTANCE_STRIDE as usize)
     }
 
     /// Whether `previous` region 0 already holds the steady transforms for
-    /// `content` and has capacity for `passes` passes over `total` instances
-    /// without reallocating.
-    pub(crate) fn previous_still_valid(&self, content: u64, passes: usize, total: usize) -> bool {
-        let need = (passes as u64 + 1) * total as u64 * INSTANCE_STRIDE;
-        self.previous_matches_content == Some(content) && need <= self.previous.size()
+    /// `content` and has capacity for `base` static instances without
+    /// reallocating.
+    pub(crate) fn previous_still_valid(&self, content: u64, base: usize) -> bool {
+        self.previous_matches_content == Some(content)
+            && Self::previous_bytes(base) <= self.previous.size()
     }
 
     /// Whether its pipelines are ready (asked for when not yet:
@@ -763,11 +769,29 @@ impl GpuCulling {
         self.instances.slice(base..end)
     }
 
-    /// Pass `g`'s compacted previous transforms slice (`(g + 1) * n .. (g + 2) * n`).
+    /// Pass `g`'s compacted previous transforms slice (`Main` pass `g == 0`,
+    /// static region 1: `base .. 2 * base`).
     pub fn pass_previous_slice(&self, g: u32) -> wgpu::BufferSlice<'_> {
-        let base = ((g as u64 + 1) * self.n as u64 * INSTANCE_STRIDE).min(self.previous.size());
-        let end = ((g as u64 + 2) * self.n as u64 * INSTANCE_STRIDE).min(self.previous.size());
+        debug_assert_eq!(g, 0, "only PassKind::Main (g == 0) compacts previous");
+        let sz = self.previous.size();
+        let base = (self.skinned_base as u64 * INSTANCE_STRIDE).min(sz);
+        let end = (2 * self.skinned_base as u64 * INSTANCE_STRIDE).min(sz);
         self.previous.slice(base..end)
+    }
+
+    /// Sub-range of `Main` pass `g == 0`'s compacted previous transforms for
+    /// one static batch (`base + batch_first .. base + batch_first + count`).
+    pub fn pass_previous_range(
+        &self,
+        g: u32,
+        batch_first: u32,
+        count: u32,
+    ) -> wgpu::BufferSlice<'_> {
+        debug_assert_eq!(g, 0, "only PassKind::Main (g == 0) compacts previous");
+        let sz = self.previous.size();
+        let start = ((self.skinned_base as u64 + batch_first as u64) * INSTANCE_STRIDE).min(sz);
+        let end = (start + count as u64 * INSTANCE_STRIDE).min(sz);
+        self.previous.slice(start..end)
     }
 
     /// The buffer and byte offset pass `g`'s draw of batch `b` reads its
@@ -806,5 +830,20 @@ impl GpuCulling {
     /// Where pass `g`'s instances of the batch starting at `first` begin.
     pub fn region(&self, g: u32, first: u32) -> u32 {
         (g + 1) * self.n + first
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn previous_buffer_sizing_depends_only_on_static_base() {
+        assert_eq!(GpuCulling::previous_bytes(0), 0);
+        assert_eq!(GpuCulling::previous_bytes(1024), 2 * 1024 * INSTANCE_STRIDE);
+        assert_eq!(
+            GpuCulling::previous_bytes(100_000),
+            2 * 100_000 * INSTANCE_STRIDE
+        );
     }
 }

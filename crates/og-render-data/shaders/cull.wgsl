@@ -301,8 +301,9 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
   } else if (scan[at + k + 1u] != scan[at + k]) {
     let to = ((g + 1u) * n + b.first + scan[at + k] - start) * 16u;
     for (var j = 0u; j < 16u; j++) { instances[to + j] = instances[k * 16u + j]; }
-    if ((params.motion.x & 1u) != 0u && ((b.flags & FOLIAGE) != 0u || passes[pass_at(wid.y)].info.x == MAIN)) {
-      for (var j = 0u; j < 16u; j++) { previous[to + j] = previous[k * 16u + j]; }
+    if ((params.motion.x & 1u) != 0u && passes[pass_at(wid.y)].info.x == MAIN) {
+      let prev_to = (params.motion.z + b.first + scan[at + k] - start) * 16u;
+      for (var j = 0u; j < 16u; j++) { previous[prev_to + j] = previous[k * 16u + j]; }
     }
   }
   if (k == b.first) {
