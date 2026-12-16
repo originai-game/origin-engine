@@ -145,7 +145,12 @@ impl Renderer {
                     ]),
             );
         };
-        if !self.graph.order().contains(&FramePass::Prepass) {
+        // Without a prepass, the incident meter still reads GI probes, shadows, and
+        // the live sky; run exposure prep after those passes update (and after
+        // `GiProbes::record` clears restarted probe buffers on `render_capture`).
+        let exposure_after = exposure_anchor(self.graph.order());
+        let mut exposure_prepared = exposure_after.is_none();
+        if exposure_prepared {
             prepare_exposure(encoder);
         }
         // The passes over the finished frame are drawn again each frame:
@@ -236,8 +241,9 @@ impl Renderer {
                     );
                 }
             }
-            if pass == FramePass::Prepass {
+            if exposure_after == Some(pass) {
                 prepare_exposure(encoder);
+                exposure_prepared = true;
             }
             // Without a prepass the dome predicts the HDR storage scale.
             // Meter the visible surfaces for display once main has drawn them.
@@ -276,5 +282,81 @@ impl Renderer {
                 ));
             }
         }
+        debug_assert!(
+            exposure_prepared,
+            "exposure_anchor must run during execute_graph"
+        );
+    }
+}
+
+/// The pass after which `prepare_exposure` runs: `Prepass` when present,
+/// otherwise the last pre-main lighting/shadow/sky/GI pass so the incident
+/// meter reads the current frame's updated (or restarted) probes and shadows.
+fn exposure_anchor(order: &[FramePass]) -> Option<FramePass> {
+    if order.contains(&FramePass::Prepass) {
+        return Some(FramePass::Prepass);
+    }
+    order.iter().copied().rfind(|p| {
+        p.timed() != Timed::OwnQueries
+            && matches!(
+                p,
+                FramePass::LiveSky
+                    | FramePass::Cascade(_)
+                    | FramePass::FarShadow
+                    | FramePass::GiProbes
+                    | FramePass::Shelter
+                    | FramePass::GroundHeights
+                    | FramePass::LocalFace(_)
+            )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exposure_anchor_prefers_prepass_when_present() {
+        let order = [
+            FramePass::Cascade(0),
+            FramePass::GiProbes,
+            FramePass::Prepass,
+            FramePass::Main,
+            FramePass::Tonemap,
+        ];
+        assert_eq!(exposure_anchor(&order), Some(FramePass::Prepass));
+    }
+
+    #[test]
+    fn exposure_anchor_waits_for_pre_main_lighting_without_prepass() {
+        let order = [
+            FramePass::CullCounts,
+            FramePass::Cascade(0),
+            FramePass::GiProbes,
+            FramePass::Main,
+            FramePass::Tonemap,
+        ];
+        assert_eq!(exposure_anchor(&order), Some(FramePass::GiProbes));
+
+        let with_local = [
+            FramePass::LiveSky,
+            FramePass::Cascade(0),
+            FramePass::GiProbes,
+            FramePass::LocalFace(1),
+            FramePass::Main,
+        ];
+        assert_eq!(exposure_anchor(&with_local), Some(FramePass::LocalFace(1)));
+    }
+
+    #[test]
+    fn exposure_anchor_none_without_prepass_or_pre_main_lighting() {
+        assert_eq!(
+            exposure_anchor(&[FramePass::Main, FramePass::Tonemap]),
+            None
+        );
+        assert_eq!(
+            exposure_anchor(&[FramePass::CullCounts, FramePass::Main]),
+            None
+        );
     }
 }
