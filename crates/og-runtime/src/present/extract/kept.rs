@@ -585,9 +585,12 @@ impl Build {
                     kept.last.keys.clear();
                     kept.last.keys.extend_from_slice(keys);
                 }
-                for idx in n0.instances..n1.instances {
-                    kept.last.levels[idx] =
-                        objects.instance_levels.get(idx).copied().unwrap_or(u8::MAX);
+                for (offset, dst) in kept.last.levels[n0.instances..n1.instances]
+                    .iter_mut()
+                    .enumerate()
+                {
+                    let idx = n0.instances + offset;
+                    *dst = objects.instance_levels.get(idx).copied().unwrap_or(u8::MAX);
                 }
                 if l0.impostors != l1.impostors || n0.impostors != n1.impostors {
                     impostors_dirty = true;
