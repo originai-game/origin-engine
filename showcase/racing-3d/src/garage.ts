@@ -61,7 +61,7 @@ export const GarageKeeper = defineSystem(
   {
     reads: [GarageRequest, og.SceneChanged],
     writes: [Garage, og.CameraBrain],
-    access: { read: [og.Terrain], write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
+    access: { write: [og.Terrain, og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
   },
   (_q, _t, world) => {
     const g = must(world.resource(Garage));
@@ -94,6 +94,7 @@ export const GarageKeeper = defineSystem(
         g.phase = 3;
         g.visits += 1;
         const ground = groundAt(world, TURNTABLE.x, TURNTABLE.z) + 1;
+        for (const id of ["hills", "range"]) must(world.set(named(world, id), og.Terrain, { visible: false }));
         serviceBay(world, changed.root, ground);
         const plinth = must(og.load.gltf(world, "base/models/turntable"));
         must(world.instantiate(plinth, { name: "garage/turntable", parent: changed.root, position: { x: TURNTABLE.x, y: ground - 0.24, z: TURNTABLE.z } }));
@@ -108,6 +109,7 @@ export const GarageKeeper = defineSystem(
         og.assert.reachable("the garage is put in place");
       } else if (g.phase === 4 && name.endsWith(CIRCUIT)) {
         g.phase = 0;
+        for (const id of ["hills", "range"]) must(world.set(named(world, id), og.Terrain, { visible: true }));
         must(og.scene.release(world, GARAGE));
         must(world.resource(og.CameraBrain)).solo = 0 as Entity;
         must(world.set(car, og.RigidBody, { kind: "dynamic" }));

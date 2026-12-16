@@ -38,6 +38,7 @@ describe("the garage", () => {
         // The rally is handed over in first: it drives off on the throttle alone.
         "4.0:expect:state:gear>=1",
         "4.0:expect:state:kmh>10",
+        "4.0:dump_drawn:circuit.json",
         "4.1:quit",
       ].join(";"),
     });
@@ -45,9 +46,15 @@ describe("the garage", () => {
     const choices = run.json<{ elements: { id: string; name: string }[] }>("selection.json").elements.filter((e) => e.id.startsWith("pick-"));
     expect(choices).toHaveLength(3);
     expect(choices.find((e) => e.id === "pick-rally")?.name).toBe("Driving the Rally");
+    const garage = run.json<Drawn>("garage.json").entities;
+    const circuit = run.json<Drawn>("circuit.json").entities;
+    for (const id of ["hills", "range"]) {
+      expect(garage.find((e) => e.id === id)?.reason, id).toBe("hidden");
+      expect(circuit.find((e) => e.id === id)?.reason, id).toBe("drawn");
+    }
     run.frame("garage.png", () => {
       // The car on the turntable under the garage's lamps, in the solo shot's view.
-      const drawn = run.json<Drawn>("garage.json").entities.find((e) => e.id === "car/body");
+      const drawn = garage.find((e) => e.id === "car/body");
       expect(drawn?.reason, "the car in view").toBe("drawn");
     });
   });
