@@ -31,6 +31,7 @@ pub(super) struct PassListInputs<'a> {
     pub smaa_t2x: bool,
     /// What is drawn over the finished frame (after_graph.rs).
     pub after: schedule::AfterGraph,
+    pub water_visible: bool,
 }
 
 impl Renderer {
@@ -63,6 +64,7 @@ impl Renderer {
             taa,
             smaa_t2x,
             after,
+            water_visible,
         }: PassListInputs<'_>,
     ) -> Vec<FramePass> {
         let post_fx = &scene.look.post;
@@ -82,7 +84,7 @@ impl Renderer {
                 ground_heights: ground_redraw,
                 local_shadows,
                 prepass: effects.prepass,
-                water_prepass: !scene.world.water.is_empty(),
+                water_prepass: water_visible,
                 ao: effects
                     .gi
                     .map(|g| g.resolution)

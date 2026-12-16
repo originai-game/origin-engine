@@ -250,6 +250,7 @@ struct Board {
 /// eye are in the frame's buffer once, sorted, so each pass ([`select`])
 /// draws ranges of them and places only what depends on its eye (faced
 /// sprites keyed by depth, billboards, tiles) after them.
+#[derive(Default)]
 pub(crate) struct SpriteSet {
     /// The scene's textures (for the tile layers' handles).
     texture_count: usize,
@@ -274,6 +275,41 @@ pub(crate) struct SpriteSet {
     errors: Vec<(u32, RenderError)>,
 }
 
+impl SpriteSet {
+    fn clear(&mut self, texture_count: usize) {
+        self.texture_count = texture_count;
+        self.masks.clear();
+        self.bounds.clear();
+        self.shared.clear();
+        self.glow.clear();
+        self.locals.clear();
+        self.boards.clear();
+        self.board_shadows.clear();
+        self.gpu_seq = 0;
+        self.mesh_ranges.clear();
+        self.errors.clear();
+    }
+}
+
+/// Reusable per-pass scratch storage for [`select`].
+#[derive(Default)]
+pub(crate) struct SelectScratch {
+    seen: Vec<Seen>,
+}
+
+/// Reusable CPU scratch storage and sort-key permutation cache across frames.
+#[derive(Default)]
+pub(crate) struct SpriteScratch {
+    pub instances: Vec<SpriteInstance>,
+    pub set: SpriteSet,
+    raw: Vec<SpriteInstance>,
+    glowing: Vec<(RunSource, Owner, SpriteInstance)>,
+    prev_keys: Vec<SortKey>,
+    prev_order: Vec<u32>,
+    shared_scratch: Vec<Shared>,
+    pub select: SelectScratch,
+}
+
 /// The view-independent half of a pass's 2D batch: validates the scene's
 /// sprites, 2D particles (`extra`) and texts and makes their instances,
 /// appending to `instances` the sorted section and the glowing ones (see
@@ -284,6 +320,7 @@ pub(crate) struct SpriteSet {
 /// (`light2d::LightSlots`). A sprite or particle drawn from an array
 /// ([`RenderScene::sprite_arrays`]) joins its array's run, and the glow
 /// pass by array when it glows.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare(
     scene: &RenderScene,
     texture_count: usize,
@@ -291,8 +328,9 @@ pub(crate) fn prepare(
     extra: &[ExtraSprite],
     gpu_systems: usize,
     lit: impl Fn(i32, u32) -> f32,
+    scratch: &mut SpriteScratch,
     instances: &mut Vec<SpriteInstance>,
-) -> Result<SpriteSet, RenderError> {
+) -> Result<(), RenderError> {
     // Per-sprite effects by index (the last entry for an index wins).
     let mut fx: HashMap<u32, &crate::SpriteFx> = HashMap::new();
     for f in &scene.sprite.sprite_fx {
@@ -383,23 +421,18 @@ pub(crate) fn prepare(
     }
 
     let count = scene.sprite.sprites.len();
-    let mut set = SpriteSet {
-        texture_count,
-        masks: Vec::with_capacity(count),
-        bounds: Vec::with_capacity(count),
-        shared: Vec::with_capacity(count + extra.len()),
-        glow: Vec::new(),
-        locals: Vec::new(),
-        boards: Vec::new(),
-        board_shadows: Vec::new(),
-        gpu_seq: 0,
-        mesh_ranges: Vec::new(),
-        errors: Vec::new(),
-    };
+    let set = &mut scratch.set;
+    set.clear(texture_count);
+    set.masks.reserve(count);
+    set.bounds.reserve(count);
+    set.shared.reserve(count + extra.len());
     // The shared section's instances in submission order (sorted below),
     // and the glowing ones.
-    let mut raw: Vec<SpriteInstance> = Vec::with_capacity(count + extra.len());
-    let mut glowing: Vec<(RunSource, Owner, SpriteInstance)> = Vec::new();
+    let raw = &mut scratch.raw;
+    raw.clear();
+    raw.reserve(count + extra.len());
+    let glowing = &mut scratch.glowing;
+    glowing.clear();
     let mut seq = 0u32;
     let share = |set: &mut SpriteSet,
                  raw: &mut Vec<SpriteInstance>,
@@ -415,180 +448,214 @@ pub(crate) fn prepare(
         });
         raw.push(inst);
     };
-    for (i, s) in scene.sprite.sprites.iter().enumerate() {
-        if let Some(t) = s.texture
-            && t.index() >= texture_count
-        {
-            return Err(RenderError::InvalidHandle(format!(
-                "sprite {i}: texture {}",
-                t.index()
-            )));
-        }
-        let idx = i as u32;
-        set.masks
-            .push(crate::views::layer_of(&scene.sprite.sprite_layers, i));
-        let non_empty = s.size.x != 0.0 && s.size.y != 0.0;
-        let found = map_get(&fx, idx);
-        let (flash, glow, blend, tone_mapped) = match found {
-            Some(f) => (
-                f.flash,
-                f.glow.max(0.0),
-                f.blend,
-                // Additive light is always the scene's.
-                f.tone_mapped || f.blend == SpriteBlend::Additive,
-            ),
-            None => ([1.0, 1.0, 1.0, 0.0], 0.0, SpriteBlend::Alpha, true),
-        };
-        let mut inst = sprite_instance(
-            s,
-            flash,
-            glow,
-            lit(
-                s.layer,
-                crate::views::layer_of(&scene.sprite.sprite_light_masks, i),
-            ),
-            false,
-        );
-        if let Some(o) = map_get(&lines, idx) {
-            outline(&mut inst, o, s.texture.and_then(|t| scene.texture_size(t)));
-        }
-        let facing = facing_of(&scene.sprite.sprite_facing, i);
-        inst.facing = facing_code(facing);
-        let faced = facing != SpriteFacing::None;
-        // A billboard of its own depth sorts with the transparent meshes
-        // (`billboards`); with a key, or untonemapped (its cover pass is
-        // the sprite order's), it keeps the layer order.
-        let shaded = map_get(&shading, idx).copied();
-        let explicit_order = map_get(&order, idx).copied();
-        let board = faced && tone_mapped && shaded.is_none() && explicit_order.is_none();
-        // Its texture, with the material's hooks when it has one.
-        let plain = |blend| match shaded {
-            Some(m) => RunSource::Shaded(blend, s.texture, m),
-            None => RunSource::Sprite(blend, s.texture),
-        };
-        // A faced sprite sorts back to front from the eye within its layer.
-        let key_order = match explicit_order {
-            Some(k) => Order::Fixed(k),
-            None if faced => Order::Depth(s.position),
-            None => Order::Fixed(0.0),
-        };
-        let array_entry = map_get(&arrays, idx).copied();
-        // Its drop shadow: the same quad and texel alpha in black, projected
-        // onto the ground, before every sprite of the layer.
-        if let (Some(g), Some(&(opacity, on))) = (ground, map_get(&shadows, idx))
-            && opacity > 0.0
-        {
-            let mut shadow = sprite_instance(s, [1.0, 1.0, 1.0, 0.0], 0.0, 0.0, false);
-            shadow.color = [0.0, 0.0, 0.0, opacity * s.color[3]];
-            let height = if on.height.is_finite() {
-                on.height
-            } else {
-                0.0
-            };
-            shadow.ground = [g[0], g[1], g[2], g[3] + height];
-            let [rise_x, rise_z] = on.slope();
-            shadow.fx = [0.0, rise_x, rise_z];
-            if faced {
-                shadow.facing = FACING_SUN;
+    let plain = fx.is_empty()
+        && order.is_empty()
+        && arrays.is_empty()
+        && shadows.is_empty()
+        && lines.is_empty()
+        && shading.is_empty()
+        && scene.sprite.sprite_facing.is_empty()
+        && scene.sprite.sprite_layers.is_empty();
+    if plain {
+        let light_masks = &scene.sprite.sprite_light_masks;
+        for (i, s) in scene.sprite.sprites.iter().enumerate() {
+            if let Some(t) = s.texture
+                && t.index() >= texture_count
+            {
+                return Err(RenderError::InvalidHandle(format!(
+                    "sprite {i}: texture {}",
+                    t.index()
+                )));
             }
-            let source = match array_entry {
-                Some((array, layer)) => {
-                    shadow.layer = layer;
-                    RunSource::Array(SpriteBlend::Alpha, array)
-                }
-                None => plain(SpriteBlend::Alpha),
+            set.masks.push(1);
+            let non_empty = s.size.x != 0.0 && s.size.y != 0.0;
+            set.bounds
+                .push(non_empty.then(|| (s.position, sprite_radius(s))));
+            let inst = sprite_instance(
+                s,
+                [1.0, 1.0, 1.0, 0.0],
+                0.0,
+                lit(s.layer, crate::views::layer_of(light_masks, i)),
+                false,
+            );
+            let key = SortKey {
+                layer: s.layer,
+                order: 0.0,
+                source: RunSource::Sprite(SpriteBlend::Alpha, s.texture),
+                untonemapped: false,
+                seq: take(&mut seq),
             };
-            let cells = match on.bend {
-                // Bent over the ground: one instance per cell of the quad.
-                Some(bend) => bent_shadow(shadow, &bend, g[3]).collect(),
-                None => vec![shadow],
+            share(set, raw, key, Owner::Sprite(i as u32), Kind::Sprite, inst);
+        }
+    } else {
+        for (i, s) in scene.sprite.sprites.iter().enumerate() {
+            if let Some(t) = s.texture
+                && t.index() >= texture_count
+            {
+                return Err(RenderError::InvalidHandle(format!(
+                    "sprite {i}: texture {}",
+                    t.index()
+                )));
+            }
+            let idx = i as u32;
+            set.masks
+                .push(crate::views::layer_of(&scene.sprite.sprite_layers, i));
+            let non_empty = s.size.x != 0.0 && s.size.y != 0.0;
+            let found = map_get(&fx, idx);
+            let (flash, glow, blend, tone_mapped) = match found {
+                Some(f) => (
+                    f.flash,
+                    f.glow.max(0.0),
+                    f.blend,
+                    // Additive light is always the scene's.
+                    f.tone_mapped || f.blend == SpriteBlend::Additive,
+                ),
+                None => ([1.0, 1.0, 1.0, 0.0], 0.0, SpriteBlend::Alpha, true),
             };
-            for cell in cells {
-                if board {
-                    set.board_shadows.push((Owner::ShadowOf(idx), source, cell));
+            let mut inst = sprite_instance(
+                s,
+                flash,
+                glow,
+                lit(
+                    s.layer,
+                    crate::views::layer_of(&scene.sprite.sprite_light_masks, i),
+                ),
+                false,
+            );
+            if let Some(o) = map_get(&lines, idx) {
+                outline(&mut inst, o, s.texture.and_then(|t| scene.texture_size(t)));
+            }
+            let facing = facing_of(&scene.sprite.sprite_facing, i);
+            inst.facing = facing_code(facing);
+            let faced = facing != SpriteFacing::None;
+            // A billboard of its own depth sorts with the transparent meshes
+            // (`billboards`); with a key, or untonemapped (its cover pass is
+            // the sprite order's), it keeps the layer order.
+            let shaded = map_get(&shading, idx).copied();
+            let explicit_order = map_get(&order, idx).copied();
+            let board = faced && tone_mapped && shaded.is_none() && explicit_order.is_none();
+            // Its texture, with the material's hooks when it has one.
+            let plain = |blend| match shaded {
+                Some(m) => RunSource::Shaded(blend, s.texture, m),
+                None => RunSource::Sprite(blend, s.texture),
+            };
+            // A faced sprite sorts back to front from the eye within its layer.
+            let key_order = match explicit_order {
+                Some(k) => Order::Fixed(k),
+                None if faced => Order::Depth(s.position),
+                None => Order::Fixed(0.0),
+            };
+            let array_entry = map_get(&arrays, idx).copied();
+            // Its drop shadow: the same quad and texel alpha in black, projected
+            // onto the ground, before every sprite of the layer.
+            if let (Some(g), Some(&(opacity, on))) = (ground, map_get(&shadows, idx))
+                && opacity > 0.0
+            {
+                let mut shadow = sprite_instance(s, [1.0, 1.0, 1.0, 0.0], 0.0, 0.0, false);
+                shadow.color = [0.0, 0.0, 0.0, opacity * s.color[3]];
+                let height = if on.height.is_finite() {
+                    on.height
                 } else {
-                    let key = SortKey {
-                        layer: s.layer,
-                        order: f32::MIN,
-                        source,
-                        untonemapped: false,
-                        seq: take(&mut seq),
-                    };
+                    0.0
+                };
+                shadow.ground = [g[0], g[1], g[2], g[3] + height];
+                let [rise_x, rise_z] = on.slope();
+                shadow.fx = [0.0, rise_x, rise_z];
+                if faced {
+                    shadow.facing = FACING_SUN;
+                }
+                let source = match array_entry {
+                    Some((array, layer)) => {
+                        shadow.layer = layer;
+                        RunSource::Array(SpriteBlend::Alpha, array)
+                    }
+                    None => plain(SpriteBlend::Alpha),
+                };
+                let cells = match on.bend {
+                    // Bent over the ground: one instance per cell of the quad.
+                    Some(bend) => bent_shadow(shadow, &bend, g[3]).collect(),
+                    None => vec![shadow],
+                };
+                for cell in cells {
+                    if board {
+                        set.board_shadows.push((Owner::ShadowOf(idx), source, cell));
+                    } else {
+                        let key = SortKey {
+                            layer: s.layer,
+                            order: f32::MIN,
+                            source,
+                            untonemapped: false,
+                            seq: take(&mut seq),
+                        };
+                        share(set, raw, key, Owner::ShadowOf(idx), Kind::Shadow, cell);
+                    }
+                }
+            }
+            set.bounds.push(non_empty.then(|| {
+                let mut radius = sprite_radius(s);
+                if inst.outline[2] > 0.0 {
+                    let du = (s.uv_rect[2] - s.uv_rect[0]).abs().max(1e-4);
+                    let dv = (s.uv_rect[3] - s.uv_rect[1]).abs().max(1e-4);
+                    radius += (s.size.x.abs() / du * inst.outline[0])
+                        .max(s.size.y.abs() / dv * inst.outline[1])
+                        * inst.outline[2];
+                }
+                (s.position, radius)
+            }));
+            let owner = Owner::Sprite(idx);
+            let (source, glow_source) = match array_entry {
+                Some((array, layer)) => {
+                    inst.layer = layer;
+                    (
+                        RunSource::Array(blend, array),
+                        RunSource::Array(SpriteBlend::Additive, array),
+                    )
+                }
+                None => (
+                    plain(blend),
+                    RunSource::Sprite(SpriteBlend::Additive, s.texture),
+                ),
+            };
+            if glow > 0.0 {
+                glowing.push((glow_source, owner, inst));
+            }
+            if board {
+                // (Without a material: its texture or array, plainly.)
+                set.boards.push(Board {
+                    owner,
+                    at: s.position,
+                    layer: s.layer,
+                    source,
+                    inst,
+                    glyph: false,
+                });
+                continue;
+            }
+            let key = SortKey {
+                layer: s.layer,
+                order: 0.0,
+                source,
+                untonemapped: !tone_mapped,
+                seq: take(&mut seq),
+            };
+            match key_order {
+                Order::Fixed(order) => {
                     share(
-                        &mut set,
-                        &mut raw,
-                        key,
-                        Owner::ShadowOf(idx),
-                        Kind::Shadow,
-                        cell,
+                        set,
+                        raw,
+                        SortKey { order, ..key },
+                        owner,
+                        Kind::Sprite,
+                        inst,
                     );
                 }
-            }
-        }
-        set.bounds.push(non_empty.then(|| {
-            let mut radius = sprite_radius(s);
-            if inst.outline[2] > 0.0 {
-                let du = (s.uv_rect[2] - s.uv_rect[0]).abs().max(1e-4);
-                let dv = (s.uv_rect[3] - s.uv_rect[1]).abs().max(1e-4);
-                radius += (s.size.x.abs() / du * inst.outline[0])
-                    .max(s.size.y.abs() / dv * inst.outline[1])
-                    * inst.outline[2];
-            }
-            (s.position, radius)
-        }));
-        let owner = Owner::Sprite(idx);
-        let (source, glow_source) = match array_entry {
-            Some((array, layer)) => {
-                inst.layer = layer;
-                (
-                    RunSource::Array(blend, array),
-                    RunSource::Array(SpriteBlend::Additive, array),
-                )
-            }
-            None => (
-                plain(blend),
-                RunSource::Sprite(SpriteBlend::Additive, s.texture),
-            ),
-        };
-        if glow > 0.0 {
-            glowing.push((glow_source, owner, inst));
-        }
-        if board {
-            // (Without a material: its texture or array, plainly.)
-            set.boards.push(Board {
-                owner,
-                at: s.position,
-                layer: s.layer,
-                source,
-                inst,
-                glyph: false,
-            });
-            continue;
-        }
-        let key = SortKey {
-            layer: s.layer,
-            order: 0.0,
-            source,
-            untonemapped: !tone_mapped,
-            seq: take(&mut seq),
-        };
-        match key_order {
-            Order::Fixed(order) => {
-                share(
-                    &mut set,
-                    &mut raw,
-                    SortKey { order, ..key },
+                Order::Depth(at) => set.locals.push(Local {
+                    key,
+                    at,
                     owner,
-                    Kind::Sprite,
                     inst,
-                );
+                }),
             }
-            Order::Depth(at) => set.locals.push(Local {
-                key,
-                at,
-                owner,
-                inst,
-            }),
         }
     }
     for e in extra {
@@ -637,7 +704,7 @@ pub(crate) fn prepare(
             untonemapped: false,
             seq: take(&mut seq),
         };
-        share(&mut set, &mut raw, key, owner, Kind::Sprite, inst);
+        share(set, raw, key, owner, Kind::Sprite, inst);
     }
     // The 2D particles simulated in compute: each pass places its ranges
     // (`select`), sorted as the CPU's particles are, after them.
@@ -661,7 +728,9 @@ pub(crate) fn prepare(
         });
     }
     // The glyph atlas's page sides by tier, for the glyphs' texels.
-    let sides = {
+    let sides = if scene.sprite.texts.is_empty() {
+        [1.0; GlyphTier::ALL.len()]
+    } else {
         let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
         GlyphTier::ALL.map(|t| atlas.pages(t).1.max(1) as f32)
     };
@@ -733,7 +802,7 @@ pub(crate) fn prepare(
                     untonemapped: false,
                     seq: take(&mut seq),
                 };
-                share(&mut set, &mut raw, key, Owner::All, Kind::Glyph, inst);
+                share(set, raw, key, Owner::All, Kind::Glyph, inst);
             } else if size[0].abs() > 1e-6 && size[1].abs() > 1e-6 {
                 inst.position_rotation[0] = origin.x;
                 inst.position_rotation[1] = origin.y;
@@ -751,12 +820,35 @@ pub(crate) fn prepare(
             }
         }
     }
-    // The shared section into the buffer, sorted.
+    // The shared section into the buffer, sorted (reusing the cached sort
+    // permutation across frames when the pre-sort key sequence is unchanged).
+    let n = set.shared.len();
     if !set
         .shared
         .is_sorted_by(|a, b| cmp_key(&a.key, &b.key).is_le())
     {
-        og_core::sort::sort_by(&mut set.shared, |a, b| cmp_key(&a.key, &b.key));
+        let hit = n == scratch.prev_keys.len()
+            && set
+                .shared
+                .iter()
+                .zip(&scratch.prev_keys)
+                .all(|(e, k)| cmp_key(&e.key, k).is_eq());
+        if !hit {
+            scratch.prev_keys.clear();
+            scratch.prev_keys.extend(set.shared.iter().map(|e| e.key));
+            scratch.prev_order.clear();
+            scratch.prev_order.extend(0..n as u32);
+            let keys = &scratch.prev_keys;
+            og_core::sort::sort_by(&mut scratch.prev_order, |&a, &b| {
+                cmp_key(&keys[a as usize], &keys[b as usize])
+            });
+        }
+        scratch.shared_scratch.clear();
+        scratch.shared_scratch.reserve(n);
+        for &idx in &scratch.prev_order {
+            scratch.shared_scratch.push(set.shared[idx as usize]);
+        }
+        std::mem::swap(&mut set.shared, &mut scratch.shared_scratch);
     }
     instances.reserve(raw.len() + glowing.len());
     for item in &mut set.shared {
@@ -769,13 +861,13 @@ pub(crate) fn prepare(
     // The glowing ones by texture or array (additive, so order does not
     // matter; a stable sort keeps the plain textures' order as before).
     if !glowing.is_sorted_by_key(|(source, ..)| *source) {
-        og_core::sort::sort_by_key(&mut glowing, |(source, ..)| *source);
+        og_core::sort::sort_by_key(glowing, |(source, ..)| *source);
     }
-    for (source, owner, inst) in glowing {
+    for (source, owner, inst) in glowing.drain(..) {
         set.glow.push((source, owner, instances.len() as u32));
         instances.push(inst);
     }
-    Ok(set)
+    Ok(())
 }
 
 /// The next submission place.
@@ -813,6 +905,7 @@ enum Seen {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select(
     set: &SpriteSet,
+    scratch: &mut SelectScratch,
     scene: &RenderScene,
     array_layers: impl Fn(TextureArrayHandle) -> Option<u32>,
     gpu: (&[crate::particles_gpu::SpriteSystem], &mut GpuSprites),
@@ -833,31 +926,30 @@ pub(crate) fn select(
         }
     };
     let mut culled = 0u32;
-    let sprites_seen: Vec<Seen> = set
-        .masks
-        .iter()
-        .zip(&set.bounds)
-        .enumerate()
-        .map(|(i, (&m, bounds))| {
-            if m & mask == 0 {
-                verdict(i, crate::Culled::Layer);
-                return Seen::Masked;
-            }
-            let Some((at, radius)) = *bounds else {
-                verdict(i, crate::Culled::Empty);
-                return Seen::Drawn;
-            };
+    scratch.seen.clear();
+    scratch.seen.reserve(set.masks.len());
+    for (i, (&m, bounds)) in set.masks.iter().zip(&set.bounds).enumerate() {
+        let s = if m & mask == 0 {
+            verdict(i, crate::Culled::Layer);
+            Seen::Masked
+        } else if let Some((at, radius)) = *bounds {
             if let Some(frustum) = eye.frustum
                 && !frustum.intersects_sphere(at, radius)
             {
                 verdict(i, crate::Culled::OutsideView);
                 culled += 1;
-                return Seen::Culled;
+                Seen::Culled
+            } else {
+                verdict(i, crate::Culled::Drawn);
+                Seen::Drawn
             }
-            verdict(i, crate::Culled::Drawn);
+        } else {
+            verdict(i, crate::Culled::Empty);
             Seen::Drawn
-        })
-        .collect();
+        };
+        scratch.seen.push(s);
+    }
+    let sprites_seen = scratch.seen.as_slice();
     let draws = |owner: Owner| match owner {
         Owner::Sprite(i) => sprites_seen[i as usize] == Seen::Drawn,
         Owner::ShadowOf(i) => sprites_seen[i as usize] != Seen::Masked,
@@ -1014,21 +1106,11 @@ pub(crate) fn select(
     };
     // The shared section and what this pass placed, merged in key order.
     let (mut sprites, mut glyphs) = (0u32, 0u32);
-    let (mut a, mut b) = (0usize, 0usize);
-    loop {
-        while a < set.shared.len() && !draws(set.shared[a].owner) {
-            a += 1;
-        }
-        let shared = match (a < set.shared.len(), b < placed.len()) {
-            (false, false) => break,
-            (true, false) => true,
-            (false, true) => false,
-            (true, true) => cmp_key(&set.shared[a].key, &placed[b].0).is_lt(),
-        };
-        if shared {
-            let item = set.shared[a];
-            a += 1;
-            place_under(item.key.layer, instances, &mut runs, &mut next_under);
+    if placed.is_empty() && under.is_empty() && set.locals.is_empty() {
+        for &item in &set.shared {
+            if !draws(item.owner) {
+                continue;
+            }
             match item.kind {
                 Kind::Mesh => {
                     let RunSource::Mesh(i) = item.key.source else {
@@ -1049,25 +1131,63 @@ pub(crate) fn select(
                 item.slot,
                 1,
             );
-        } else {
-            let (key, what) = &placed[b];
-            b += 1;
-            place_under(key.layer, instances, &mut runs, &mut next_under);
-            match *what {
-                Placed::Particles(p) => {
-                    let r = &gpu_sprites.ranges[p as usize];
-                    push(&mut runs, key.source, true, r.first, r.count);
+        }
+    } else {
+        let (mut a, mut b) = (0usize, 0usize);
+        loop {
+            while a < set.shared.len() && !draws(set.shared[a].owner) {
+                a += 1;
+            }
+            let shared = match (a < set.shared.len(), b < placed.len()) {
+                (false, false) => break,
+                (true, false) => true,
+                (false, true) => false,
+                (true, true) => cmp_key(&set.shared[a].key, &placed[b].0).is_lt(),
+            };
+            if shared {
+                let item = set.shared[a];
+                a += 1;
+                place_under(item.key.layer, instances, &mut runs, &mut next_under);
+                match item.kind {
+                    Kind::Mesh => {
+                        let RunSource::Mesh(i) = item.key.source else {
+                            unreachable!("a mesh's source")
+                        };
+                        let (first, count) = set.mesh_ranges[i as usize];
+                        push(&mut runs, item.key.source, true, first, count);
+                        continue;
+                    }
+                    Kind::Sprite => sprites += 1,
+                    Kind::Glyph => glyphs += 1,
+                    Kind::Shadow => {}
                 }
-                Placed::Local(k) => {
-                    sprites += 1;
-                    let index = instances.len() as u32;
-                    instances.push(set.locals[k].inst);
-                    push(&mut runs, key.source, !key.untonemapped, index, 1);
+                push(
+                    &mut runs,
+                    item.key.source,
+                    !item.key.untonemapped,
+                    item.slot,
+                    1,
+                );
+            } else {
+                let (key, what) = &placed[b];
+                b += 1;
+                place_under(key.layer, instances, &mut runs, &mut next_under);
+                match *what {
+                    Placed::Particles(p) => {
+                        let r = &gpu_sprites.ranges[p as usize];
+                        push(&mut runs, key.source, true, r.first, r.count);
+                    }
+                    Placed::Local(k) => {
+                        sprites += 1;
+                        let index = instances.len() as u32;
+                        instances.push(set.locals[k].inst);
+                        push(&mut runs, key.source, !key.untonemapped, index, 1);
+                    }
                 }
             }
         }
+        place_under(i32::MAX, instances, &mut runs, &mut next_under);
     }
-    place_under(i32::MAX, instances, &mut runs, &mut next_under);
     // The billboards' shadows, then the billboards far to near (ties by
     // layer, then as submitted), after the layer runs in the buffer.
     let mut billboard_shadows: Vec<SpriteRun> = Vec::new();
@@ -1166,8 +1286,19 @@ mod tests {
                 ..Default::default()
             });
         }
+        let mut scratch = SpriteScratch::default();
         let mut instances = Vec::new();
-        let set = prepare(&scene, 0, |_| None, &[], 0, |_, _| 0.0, &mut instances).unwrap();
+        prepare(
+            &scene,
+            0,
+            |_| None,
+            &[],
+            0,
+            |_, _| 0.0,
+            &mut scratch,
+            &mut instances,
+        )
+        .unwrap();
         let layered = [LayeredStrip {
             layer: 10,
             source: RunSource::EffectMesh(0),
@@ -1176,7 +1307,8 @@ mod tests {
         }];
         let mut gpu = GpuSprites::default();
         let frame = select(
-            &set,
+            &scratch.set,
+            &mut scratch.select,
             &scene,
             |_| None,
             (&[], &mut gpu),
@@ -1244,14 +1376,26 @@ mod tests {
                 light_mask: 1,
             });
         }
+        let mut scratch = SpriteScratch::default();
         let mut instances = Vec::new();
-        let set = prepare(&scene, 1, |_| None, &[], 0, |_, _| 0.0, &mut instances).unwrap();
+        prepare(
+            &scene,
+            1,
+            |_| None,
+            &[],
+            0,
+            |_, _| 0.0,
+            &mut scratch,
+            &mut instances,
+        )
+        .unwrap();
         let mut record = crate::CullRecord {
             tile_layers: vec![crate::Culled::Empty; 2],
             ..Default::default()
         };
         select(
-            &set,
+            &scratch.set,
+            &mut scratch.select,
             &scene,
             |_| None,
             (&[], &mut GpuSprites::default()),
@@ -1275,5 +1419,71 @@ mod tests {
             record.tile_layers,
             [crate::Culled::Drawn, crate::Culled::OutsideView]
         );
+    }
+
+    #[test]
+    fn sort_permutation_cache_reuses_order_and_updates_on_key_change() {
+        let mut scene = RenderScene::new();
+        for (x, layer) in [(1.0, 20), (2.0, -5), (3.0, 10), (4.0, -5)] {
+            scene.sprite.sprites.push(crate::Sprite {
+                position: Vec3::new(x, 0.0, 0.0),
+                size: glam::Vec2::ONE,
+                layer,
+                ..Default::default()
+            });
+        }
+        let mut scratch = SpriteScratch::default();
+        let mut instances = Vec::new();
+        // Frame 1: miss -> computes prev_order.
+        prepare(
+            &scene,
+            0,
+            |_| None,
+            &[],
+            0,
+            |_, _| 0.0,
+            &mut scratch,
+            &mut instances,
+        )
+        .unwrap();
+        let xs1: Vec<f32> = instances.iter().map(|i| i.position_rotation[0]).collect();
+        assert_eq!(xs1, [2.0, 4.0, 3.0, 1.0]);
+        assert_eq!(scratch.prev_order, [1, 3, 2, 0]);
+
+        // Frame 2: move positions only -> same sort keys -> permutation cache hit.
+        scene.sprite.sprites[0].position.x = 10.0;
+        scene.sprite.sprites[1].position.x = 20.0;
+        instances.clear();
+        prepare(
+            &scene,
+            0,
+            |_| None,
+            &[],
+            0,
+            |_, _| 0.0,
+            &mut scratch,
+            &mut instances,
+        )
+        .unwrap();
+        let xs2: Vec<f32> = instances.iter().map(|i| i.position_rotation[0]).collect();
+        assert_eq!(xs2, [20.0, 4.0, 3.0, 10.0]);
+
+        // Frame 3: change a layer -> cache miss -> re-sorts.
+        scene.sprite.sprites[0].layer = -10;
+        instances.clear();
+        prepare(
+            &scene,
+            0,
+            |_| None,
+            &[],
+            0,
+            |_, _| 0.0,
+            &mut scratch,
+            &mut instances,
+        )
+        .unwrap();
+        let xs3: Vec<f32> = instances.iter().map(|i| i.position_rotation[0]).collect();
+        assert_eq!(xs3, [10.0, 20.0, 4.0, 3.0]);
+        assert_eq!(scratch.prev_order, [0, 1, 3, 2]);
     }
 }

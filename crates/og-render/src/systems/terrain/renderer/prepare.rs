@@ -598,9 +598,7 @@ impl TerrainRenderer {
                     corners_dirty_mask |= 1u32 << k;
                 }
             }
-            for k in list.len()..MAX_TERRAIN_LEVELS {
-                slot.corner_level_keys[k] = None;
-            }
+            slot.corner_level_keys[list.len()..].fill(None);
             let shadow_parts = if t.cast_shadows {
                 out.iter()
                     .zip(&layouts)
@@ -785,6 +783,41 @@ pub(in super::super) fn uv_offset(origin: Vec3, tile: f32) -> [f32; 4] {
     [at(origin.x), at(origin.y), at(origin.z), 0.0]
 }
 
+/// Whether any corner of clipmap level `k` that can be drawn (or read as a
+/// coarser morph target by level `k - 1`) may fall within `reach` metres of
+/// the camera for surface displacement fade.
+pub(super) fn level_in_displacement_reach(
+    reach: f32,
+    cam: Vec2,
+    unit: f32,
+    terrain_size: Vec2,
+    k: usize,
+    step: f64,
+    prev: Option<&crate::fields::ground::TerrainLevel>,
+) -> bool {
+    if reach <= 0.0 {
+        return false;
+    }
+    let cam_m = cam * unit;
+    let dx = (0.0f32 - cam_m.x).max(cam_m.x - terrain_size.x).max(0.0);
+    let dz = (0.0f32 - cam_m.y).max(cam_m.y - terrain_size.y).max(0.0);
+    if dx * dx + dz * dz >= reach * reach {
+        return false;
+    }
+    if k == 0 {
+        return true;
+    }
+    let Some(prev) = prev else {
+        return true;
+    };
+    if !prev.morph {
+        return true;
+    }
+    let min_hole_xz =
+        (prev.morph_start.max(0.0) * prev.step as f32 - 4.0 * step as f32).max(0.0) * unit;
+    min_hole_xz < reach
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -912,39 +945,4 @@ mod tests {
             0.0, cam, unit, size, 0, fine.step, None
         ));
     }
-}
-
-/// Whether any corner of clipmap level `k` that can be drawn (or read as a
-/// coarser morph target by level `k - 1`) may fall within `reach` metres of
-/// the camera for surface displacement fade.
-pub(super) fn level_in_displacement_reach(
-    reach: f32,
-    cam: Vec2,
-    unit: f32,
-    terrain_size: Vec2,
-    k: usize,
-    step: f64,
-    prev: Option<&crate::fields::ground::TerrainLevel>,
-) -> bool {
-    if reach <= 0.0 {
-        return false;
-    }
-    let cam_m = cam * unit;
-    let dx = (0.0f32 - cam_m.x).max(cam_m.x - terrain_size.x).max(0.0);
-    let dz = (0.0f32 - cam_m.y).max(cam_m.y - terrain_size.y).max(0.0);
-    if dx * dx + dz * dz >= reach * reach {
-        return false;
-    }
-    if k == 0 {
-        return true;
-    }
-    let Some(prev) = prev else {
-        return true;
-    };
-    if !prev.morph {
-        return true;
-    }
-    let min_hole_xz =
-        (prev.morph_start.max(0.0) * prev.step as f32 - 4.0 * step as f32).max(0.0) * unit;
-    min_hole_xz < reach
 }

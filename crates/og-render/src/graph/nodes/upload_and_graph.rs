@@ -11,7 +11,7 @@ impl Renderer {
         scene: &'f RenderScene,
         target: &RenderTarget<'_>,
         prep: &mut ScenePrepBoard,
-        fx: &EffectsBoard,
+        fx: &mut EffectsBoard,
         cw: &mut CullWorldBoard,
         frames: &mut PassFrames,
         plans: &mut FramePlans<'f>,
@@ -94,6 +94,7 @@ impl Renderer {
             overlay_fresh: fx.overlay_fresh,
             light_slots: &fx.arenas.light_slots,
         });
+        self.sprite.scratch.instances = std::mem::take(&mut fx.arenas.sprite_instances);
         stages.end("skinned and sprite uploads");
 
         ParticlesPass::upload(
@@ -308,6 +309,15 @@ impl Renderer {
             },
         );
 
+        let water_visible = !scene_water.is_empty()
+            && (prep.underwater.is_some()
+                || !prep.probe_frame.due.is_empty()
+                || scene_water.iter().any(|w| {
+                    let (lo, hi) = water::bounds(w);
+                    prep.view_frustum.intersects_box(lo, hi)
+                }));
+        let visible_water: &[crate::WaterBody] = if water_visible { scene_water } else { &[] };
+
         let passes = self.plan_pass_list(PassListInputs {
             scene,
             camera: &prep.camera,
@@ -346,6 +356,7 @@ impl Renderer {
                         .is_some_and(|of| !of.runs.is_empty()),
                 hdr_output: self.display.is_some() && matches!(target, RenderTarget::Surface),
             },
+            water_visible,
         });
         let PrepareFrameStyliseOutputs { stylise_key } =
             self.prepare_frame_stylise(PrepareFrameStyliseInputs {
@@ -377,7 +388,7 @@ impl Renderer {
             self.graph.invalidate_plan();
         }
         let fx_half = fx.particle_frame.has_half_res(scene.frame.camera_layers) && has_prepass;
-        let reactive = !scene_water.is_empty()
+        let reactive = water_visible
             || fx.effects.fluids_3d
             || cw.oit_mode.is_some()
             || fx_half
@@ -399,7 +410,7 @@ impl Renderer {
             lightmap_size,
             lightdir_on,
             gtao,
-            scene_water,
+            scene_water: visible_water,
             distortion: fx.particle_frame.distortion,
             transmission: cw.transmission,
             fluids: fx.arenas.fluids,
@@ -432,7 +443,7 @@ impl Renderer {
         let water_fluids = self.prepare_water_and_fluids(PrepareWaterAndFluidsInputs {
             scene,
             cam: &prep.cam,
-            scene_water,
+            scene_water: visible_water,
             reflections: &prep.reflections,
             prev_view_proj: cw.world_frame.prev_view_proj,
             water_blur: cw.water_blur && cw.transmission,

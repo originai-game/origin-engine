@@ -207,14 +207,16 @@ impl Renderer {
         // The frame's sprites, 2D particles and text, made once into the
         // sprite buffer for the main camera and every view (sprites.rs
         // `prepare`); each takes its ranges of them (`select`).
-        let mut sprite_instances: Vec<sprites::SpriteInstance> = Vec::new();
-        let shared = sprites::prepare(
+        let mut sprite_instances = std::mem::take(&mut self.sprite.scratch.instances);
+        sprite_instances.clear();
+        sprites::prepare(
             scene,
             self.rw.cache.textures.len(),
             array_layers,
             &particle_frame.sprites,
             particle_frame.sprite_systems.len(),
             lit,
+            &mut self.sprite.scratch,
             &mut sprite_instances,
         )?;
         // The main camera's sprites into the cull record (cull_record.rs).
@@ -225,7 +227,8 @@ impl Renderer {
             .as_mut()
             .and_then(|r| r.frame.take());
         let sprite_frame = sprites::select(
-            &shared,
+            &self.sprite.scratch.set,
+            &mut self.sprite.scratch.select,
             scene,
             array_layers,
             (&particle_frame.sprite_systems, &mut gpu_sprites),
@@ -278,7 +281,8 @@ impl Renderer {
                 .chain(layered_meshes(p.layers))
                 .collect();
             let f = sprites::select(
-                &shared,
+                &self.sprite.scratch.set,
+                &mut self.sprite.scratch.select,
                 scene,
                 array_layers,
                 (&particle_frame.sprite_systems, &mut gpu_sprites),
@@ -306,20 +310,22 @@ impl Renderer {
         let mut face_sprites: Vec<Vec<sprites::SpriteRun>> = Vec::new();
         let mut face_boards: Vec<sprites::Billboards> = Vec::new();
         if !probe_frame.due.is_empty() {
-            let unlit = sprites::prepare(
+            sprites::prepare(
                 scene,
                 self.rw.cache.textures.len(),
                 array_layers,
                 &particle_frame.sprites,
                 particle_frame.sprite_systems.len(),
                 |_, _| 0.0,
+                &mut self.sprite.scratch,
                 &mut sprite_instances,
             )?;
             for (d, &(_, i)) in probe_frame.due.iter().enumerate() {
                 for cam in &probe_faces[d] {
                     let frustum = Frustum::from_view_proj(cam.view_proj);
                     let f = sprites::select(
-                        &unlit,
+                        &self.sprite.scratch.set,
+                        &mut self.sprite.scratch.select,
                         scene,
                         array_layers,
                         (&particle_frame.sprite_systems, &mut gpu_sprites),

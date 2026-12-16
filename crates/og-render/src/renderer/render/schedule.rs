@@ -310,9 +310,6 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         if d.contact {
             push(FramePass::Contact);
         }
-        if d.water_prepass {
-            push(FramePass::WaterPrepass);
-        }
     }
     if let Some(resolution) = d.ao {
         if d.depth_mips {
@@ -327,6 +324,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         if resolution == AoResolution::Half {
             push(FramePass::AoUpsample);
         }
+    }
+    if d.prepass && d.water_prepass {
+        push(FramePass::WaterPrepass);
     }
     if d.particles {
         push(FramePass::Particles);

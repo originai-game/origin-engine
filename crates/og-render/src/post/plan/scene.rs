@@ -239,7 +239,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::LiveSky => {
             g.pass(key, PassKind::Raster, &[], &[]).side_effect();
         }
-        FramePass::Clouds if prepass && has(FramePass::DepthMips) => {
+        FramePass::Clouds
+            if prepass && has(FramePass::DepthMips) && !has(FramePass::WaterPrepass) =>
+        {
             let mut b = g.pass(
                 key,
                 PassKind::Raster,

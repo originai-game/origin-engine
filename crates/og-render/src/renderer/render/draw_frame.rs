@@ -191,7 +191,7 @@ impl Renderer {
         // 1. Scene prep: batches, crowds, skinned culling, camera & reflections.
         let (mut prep, _samples_changed) = self.node_prepare_scene(scene, &mut stages)?;
         // 2. Effects, particles, pipeline warming, overlay, lines & sprite arenas.
-        let fx =
+        let mut fx =
             self.node_prepare_effects(scene, &mut prep, &mut frames, &mut plans, &mut stages)?;
         // 3. Shadow inputs, GPU/CPU culling plans, world, lights & shadow planning.
         let mut cw = self.node_prepare_cull_world(
@@ -216,6 +216,7 @@ impl Renderer {
                 prep.spheres,
                 prep.submission,
             );
+            self.sprite.scratch.instances = std::mem::take(&mut fx.arenas.sprite_instances);
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -227,7 +228,7 @@ impl Renderer {
             scene,
             target,
             &mut prep,
-            &fx,
+            &mut fx,
             &mut cw,
             &mut frames,
             &mut plans,

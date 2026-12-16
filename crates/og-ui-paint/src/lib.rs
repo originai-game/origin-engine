@@ -881,7 +881,7 @@ impl PaintRenderer {
             },
             count: None,
         };
-        let vertex_storage = device.limits().max_storage_buffers_per_shader_stage > 0;
+        let vertex_storage = device.limits().max_storage_buffers_in_vertex_stage > 0;
         let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ui paint"),

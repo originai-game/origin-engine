@@ -65,6 +65,48 @@ pub(crate) fn surface(body: &WaterBody) -> (Vec3, Vec3, Vec2, Vec2) {
     }
 }
 
+/// World-space bounding box of `body` for frustum culling (in view checks for
+/// `WaterPrepass` and planar reflections). Accounts for river elevation range,
+/// ocean storm crests, and tilted lake surfaces.
+pub(crate) fn bounds(body: &WaterBody) -> (Vec3, Vec3) {
+    let (n, at, lo, hi) = surface(body);
+    match &body.form {
+        WaterForm::River(r) => {
+            let pts = r.course.points();
+            let (min_y, max_y) = if pts.is_empty() {
+                (at.y, at.y)
+            } else {
+                pts.iter()
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), p| {
+                        (a.min(p.y), b.max(p.y))
+                    })
+            };
+            (
+                Vec3::new(lo.x, min_y - 0.5, lo.y),
+                Vec3::new(hi.x, max_y + 0.5, hi.y),
+            )
+        }
+        WaterForm::Sea(s) => {
+            let crest = 2.0
+                * og_env::ocean::SeaSpectrum::of(&s.state)
+                    .significant_height()
+                    .max(0.0);
+            let rise = 0.5 + crest + (hi - lo).length() * 0.5 * (1.0 - n.y * n.y).max(0.0).sqrt();
+            (
+                Vec3::new(lo.x, at.y - rise, lo.y),
+                Vec3::new(hi.x, at.y + rise, hi.y),
+            )
+        }
+        WaterForm::Lake(_) => {
+            let rise = 0.5 + (hi - lo).length() * 0.5 * (1.0 - n.y * n.y).max(0.0).sqrt();
+            (
+                Vec3::new(lo.x, at.y - rise, lo.y),
+                Vec3::new(hi.x, at.y + rise, hi.y),
+            )
+        }
+    }
+}
+
 /// The surface's height (world y) at frame xz `at` where the body covers
 /// it, as the tick floats bodies on it (`og_env::WaterShape`): a river's
 /// level, a lake outline's, a lake's plane with og.WaterSurface's heights

@@ -37,14 +37,27 @@ pub(crate) fn planar_auto(bodies: &[WaterBody], visible: &[bool]) -> Option<usiz
         .map(|(i, _)| i)
 }
 
-/// A calm body: still or flowing inland water, or a sea whose waves stay
-/// under [`CALM_HS`].
+/// A calm body: still inland water, a nearly flat river (total drop `<= 0.25 m`,
+/// so one reflection plane fits its course), or a sea whose waves stay under
+/// [`CALM_HS`].
 fn calm(body: &WaterBody) -> bool {
     match &body.form {
         WaterForm::Sea(s) => {
             og_env::ocean::SeaSpectrum::of(&s.state).significant_height() < CALM_HS
         }
-        WaterForm::Lake(_) | WaterForm::River(_) => true,
+        WaterForm::Lake(_) => true,
+        WaterForm::River(r) => {
+            let pts = r.course.points();
+            if pts.is_empty() {
+                return true;
+            }
+            let (min_y, max_y) = pts
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), p| {
+                    (a.min(p.y), b.max(p.y))
+                });
+            (max_y - min_y) <= 0.25
+        }
     }
 }
 
@@ -77,4 +90,32 @@ pub(crate) fn oblique(proj: Mat4, view: Mat4, n: Vec3, at: Vec3, lift: f32) -> M
         rows[2] = proj.row(2);
     }
     Mat4::from_cols(rows[0], rows[1], rows[2], rows[3]).transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::systems::water::{RiverForm, bounds};
+    use std::sync::Arc;
+
+    fn river_body(points: &[Vec3]) -> WaterBody {
+        let course = Arc::new(og_env::river::River::new(points, 10.0, 1.0).unwrap());
+        WaterBody {
+            form: WaterForm::River(RiverForm { course, mist: 0.0 }),
+            ..WaterBody::default()
+        }
+    }
+
+    #[test]
+    fn calm_accepts_flat_river_and_rejects_sloped_river() {
+        let flat = river_body(&[Vec3::new(0.0, 2.0, 0.0), Vec3::new(100.0, 2.2, 0.0)]);
+        let sloped = river_body(&[Vec3::new(0.0, 10.0, 0.0), Vec3::new(100.0, 2.0, 0.0)]);
+        assert!(calm(&flat));
+        assert!(!calm(&sloped));
+        assert_eq!(planar_auto(&[sloped.clone(), flat], &[true, true]), Some(1));
+        assert_eq!(planar_auto(std::slice::from_ref(&sloped), &[true]), None);
+
+        let (lo, hi) = bounds(&sloped);
+        assert!(lo.y <= 1.5 && hi.y >= 10.5);
+    }
 }

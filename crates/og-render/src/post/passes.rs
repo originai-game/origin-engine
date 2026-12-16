@@ -62,6 +62,7 @@ impl PostPasses {
         crate::deferred::warm_one(&items)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

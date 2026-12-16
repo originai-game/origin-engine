@@ -118,6 +118,13 @@ impl Bindings {
 
 const POOL_KEEP_FRAMES: u64 = 120;
 
+type CachedPlan = (
+    Vec<FramePass>,
+    GraphConfig,
+    std::sync::Arc<GraphPlan>,
+    Vec<FramePass>,
+);
+
 /// The frame's realized render graph with [`TransientLayoutKey`] caching:
 /// adding/removing non-transient passes (dynamic `LocalFace`, `Cascade`,
 /// `Probes`, or pre-graph compute passes) preserves realized textures and
@@ -131,12 +138,7 @@ pub(crate) struct FrameGraph {
     plan: Option<std::sync::Arc<GraphPlan>>,
     /// Bounded 8-entry LRU cache of compiled `(passes, cfg) -> (plan, order)`
     /// so toggling time-sliced passes avoids recompiling the render graph DAG.
-    plan_cache: Vec<(
-        Vec<FramePass>,
-        GraphConfig,
-        std::sync::Arc<GraphPlan>,
-        Vec<FramePass>,
-    )>,
+    plan_cache: Vec<CachedPlan>,
     pool: Vec<(TargetDesc, u64, wgpu::TextureView)>,
     active_pool_slots: Vec<usize>,
     views: HashMap<GraphTarget, wgpu::TextureView>,

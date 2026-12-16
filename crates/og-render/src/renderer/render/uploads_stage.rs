@@ -136,17 +136,22 @@ impl Renderer {
         // The sprite shaders' light map strips and ambient
         // (`SpriteFxFrame::light`).
         let ambient_2d = scene.sprite.lighting_2d.map_or(Vec3::ONE, |l| l.ambient);
-        crate::traffic::write_buffer(
-            &self.queue,
-            &self.sprite.sprite_fx_buffer,
-            16,
-            bytemuck::bytes_of(&[
-                light_slots.count() as f32,
-                ambient_2d.x,
-                ambient_2d.y,
-                ambient_2d.z,
-            ]),
-        );
+        let fx_vals = [
+            light_slots.count() as f32,
+            ambient_2d.x,
+            ambient_2d.y,
+            ambient_2d.z,
+        ];
+        let fx_words: [u32; 4] = bytemuck::cast(fx_vals);
+        if self.sprite.last_sprite_fx != Some(fx_words) {
+            crate::traffic::write_buffer(
+                &self.queue,
+                &self.sprite.sprite_fx_buffer,
+                16,
+                bytemuck::bytes_of(&fx_vals),
+            );
+            self.sprite.last_sprite_fx = Some(fx_words);
+        }
     }
 
     pub(super) fn upload_paint(&mut self, scene: &RenderScene, target: &RenderTarget) {
@@ -186,7 +191,13 @@ impl Renderer {
                     self.sprite_group(Some(t));
                 }
             }
-        } else {
+        } else if !scene.sprite.texts.is_empty()
+            || scene
+                .ui
+                .overlay
+                .as_ref()
+                .is_some_and(|o| !o.texts.is_empty())
+        {
             let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
             self.paint.upload_glyphs(&self.device, &self.queue, &glyphs);
         }

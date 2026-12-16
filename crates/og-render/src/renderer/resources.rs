@@ -765,10 +765,14 @@ pub(crate) struct SpriteState {
         crate::gpu::bind_cache::BindCache<(wgpu::TextureView, wgpu::Buffer, wgpu::TextureView)>,
     >,
     pub(crate) sprite_fx_buffer: wgpu::Buffer,
+    /// Last `SpriteFxFrame::light` words uploaded to `sprite_fx_buffer` at offset 16.
+    pub(crate) last_sprite_fx: Option<[u32; 4]>,
     pub(crate) sprite_buffer: wgpu::Buffer,
     /// What `sprite_buffer` holds: a frame writes only the instances that
     /// changed (none for a 2D scene that stood still).
     pub(crate) sprite_upload: crate::gpu::buffers::RetainedUpload,
+    /// Reusable CPU scratch buffers and sort-key permutation cache for 2D sprites.
+    pub(crate) scratch: sprites::SpriteScratch,
     pub(crate) white_sprite_group: wgpu::BindGroup,
     /// The array sprite pipelines, made on the first frame that draws one.
     pub(crate) sprite_arrays: Option<sprite_array::SpriteArrayPipelines>,

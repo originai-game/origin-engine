@@ -132,40 +132,49 @@ impl Renderer {
                 let looks: Vec<(bool, bool)> = scene_water
                     .iter()
                     .map(|w| {
-                        let (n, at, lo, hi) = water::surface(w);
-                        // In view: its bounds, a box flat but for its tilt and half a metre, meet the frustum. A sphere
-                        // round a lake kilometres wide holds a camera on its shore whichever way it looks.
-                        let rise =
-                            0.5 + (hi - lo).length() * 0.5 * (1.0 - n.y * n.y).max(0.0).sqrt();
-                        let seen = view_frustum.intersects_box(
-                            Vec3::new(lo.x, at.y - rise, lo.y),
-                            Vec3::new(hi.x, at.y + rise, hi.y),
-                        );
+                        let (n, at, _, _) = water::surface(w);
+                        let (lo, hi) = water::bounds(w);
+                        let seen = view_frustum.intersects_box(lo, hi);
                         (seen, (camera.position - at).dot(n) > 0.0)
                     })
                     .collect();
                 let seen: Vec<bool> = looks.iter().map(|l| l.0 && l.1).collect();
-                let picked = water::WaterQuality::preset(scene.frame.quality.water)
-                    .planar_auto
-                    .then(|| water::planar_auto(scene_water, &seen))
-                    .flatten();
-                let asks: Vec<(usize, bool, bool)> = scene_water
+                let cap = self.info.planar_reflections as usize;
+                let shaders_read_first = cap >= 2;
+                let explicit: Vec<(usize, bool, bool)> = scene_water
                     .iter()
                     .enumerate()
-                    .filter(|(i, w)| looks[*i].1 && (water::asks_planar(w) || picked == Some(*i)))
+                    .filter(|(i, w)| looks[*i].1 && water::asks_planar(w))
                     .map(|(i, w)| (i, !matches!(w.form, crate::WaterForm::River(_)), looks[i].0))
                     .collect();
-                let shaders_read_first = self.info.planar_reflections >= 2;
-                let candidates: Vec<_> =
-                    asks.iter().filter(|a| a.2 || shaders_read_first).collect();
-                let first = candidates
+                let explicit_candidates = explicit
+                    .iter()
+                    .filter(|a| a.2 || shaders_read_first)
+                    .count();
+                let picked = (self.info.tier == Tier::Full
+                    && water::WaterQuality::preset(scene.frame.quality.water).planar_auto
+                    && explicit_candidates < cap)
+                    .then(|| water::planar_auto(scene_water, &seen))
+                    .flatten();
+                let explicit_eligible: Vec<_> = explicit
+                    .iter()
+                    .filter(|a| a.2 || shaders_read_first)
+                    .collect();
+                let first = explicit_eligible
                     .iter()
                     .find(|a| a.1)
-                    .or(candidates.first())
-                    .map(|a| a.0);
-                let second = asks.iter().find(|a| Some(a.0) != first && a.2).map(|a| a.0);
-                if second.is_some()
-                    && self.info.planar_reflections < 2
+                    .or(explicit_eligible.first())
+                    .map(|a| a.0)
+                    .or(picked);
+                let second = explicit
+                    .iter()
+                    .filter(|a| Some(a.0) != first && a.2)
+                    .find(|a| a.1)
+                    .or_else(|| explicit.iter().find(|a| Some(a.0) != first && a.2))
+                    .map(|a| a.0)
+                    .or_else(|| picked.filter(|&i| Some(i) != first && looks[i].0));
+                if explicit.iter().filter(|a| a.2).count() > 1
+                    && cap == 1
                     && !self.reflections.warned_planar
                 {
                     self.reflections.warned_planar = true;
@@ -174,11 +183,7 @@ impl Renderer {
                          draws one (RenderOptions.planarReflections 1), so it reflects without one"
                     );
                 }
-                first
-                    .into_iter()
-                    .chain(second)
-                    .take(self.info.planar_reflections as usize)
-                    .collect()
+                first.into_iter().chain(second).take(cap).collect()
             }
             _ => Vec::new(),
         };
