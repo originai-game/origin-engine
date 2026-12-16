@@ -32,7 +32,7 @@ pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// takes so D3D12 filters as Metal does) as the plain ones, which that
 /// mode allows alone (gpuweb's compatibility-mode proposal).
 pub fn compat_wgsl(wgsl: &str) -> String {
-    shader_composer::lower_compat(wgsl)
+    shader_composer::lower_compat(wgsl).into_owned()
 }
 
 /// Rewrites `wgsl` via [`compat_wgsl`] when `device` is a WebGPU
@@ -47,7 +47,10 @@ pub fn maybe_compat_wgsl<'a>(
             .features()
             .contains(wgpu::Features::CORE_FEATURES_AND_LIMITS)
     {
-        std::borrow::Cow::Owned(compat_wgsl(&wgsl))
+        match shader_composer::lower_compat(&wgsl) {
+            std::borrow::Cow::Borrowed(_) => wgsl,
+            std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s),
+        }
     } else {
         wgsl
     }

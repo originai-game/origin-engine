@@ -868,6 +868,52 @@ pub(crate) struct WorldRenderers {
     pub(crate) crowd_impostors: Option<crowd_impostor::CrowdImpostors>,
 }
 
+/// Bounded device-scoped cache of compiled `ShaderModule`s keyed by exact
+/// WGSL source (hash bucket + `Arc<str>` equality), surviving `reset_scene()`.
+#[derive(Default)]
+pub(crate) struct ShaderModuleCache {
+    entries: HashMap<u64, Vec<(std::sync::Arc<str>, wgpu::ShaderModule)>>,
+    order: std::collections::VecDeque<(u64, std::sync::Arc<str>)>,
+}
+
+impl ShaderModuleCache {
+    const MAX_ENTRIES: usize = 512;
+
+    pub(crate) fn get_or_create(
+        &mut self,
+        device: &wgpu::Device,
+        label: &str,
+        source: String,
+    ) -> wgpu::ShaderModule {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        source.hash(&mut h);
+        let hash = h.finish();
+        if let Some(bucket) = self.entries.get(&hash)
+            && let Some((_, module)) = bucket.iter().find(|(k, _)| k.as_ref() == source.as_str())
+        {
+            return module.clone();
+        }
+        let key: std::sync::Arc<str> = std::sync::Arc::from(source.as_str());
+        let module = crate::shader(device, label, source);
+        if self.order.len() >= Self::MAX_ENTRIES
+            && let Some((old_hash, old_key)) = self.order.pop_front()
+            && let Some(bucket) = self.entries.get_mut(&old_hash)
+        {
+            bucket.retain(|(k, _)| !std::sync::Arc::ptr_eq(k, &old_key) && k != &old_key);
+            if bucket.is_empty() {
+                self.entries.remove(&old_hash);
+            }
+        }
+        self.entries
+            .entry(hash)
+            .or_default()
+            .push((key.clone(), module.clone()));
+        self.order.push_back((hash, key));
+        module
+    }
+}
+
 /// Device-scoped samplers, shared bind-group layouts, fallback textures, and
 /// disk pipeline cache shared across passes.
 pub(crate) struct SharedResources {
@@ -897,6 +943,8 @@ pub(crate) struct SharedResources {
     pub(crate) stand_ins: [Option<wgpu::TextureView>; 3],
     /// Compiled pipelines kept across runs (`pipeline_cache.rs`), when kept.
     pub(crate) pipeline_disk: Option<crate::pipeline_cache::DiskCache>,
+    /// Bounded cache of compiled custom/physical shader modules across scenes.
+    pub(crate) shader_modules: ShaderModuleCache,
 }
 
 /// Per-frame CPU/GPU timing and measurement state.

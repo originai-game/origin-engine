@@ -304,7 +304,7 @@ pub fn hook_functions_from(
     let mut s = String::from("// Material shader hooks (hooks.rs).\n");
     s.push_str(HOOK_STRUCT);
     if code.contains("hook_interior") && !defines(code, "hook_interior") {
-        s.push_str(include_str!("../shaders/interior.wgsl"));
+        s.push_str(wgsl!("interior.wgsl"));
     }
     // Use the draw's existing texture and sampler. Emit only on demand:
     // array-map and full shader modules reuse the default hooks without

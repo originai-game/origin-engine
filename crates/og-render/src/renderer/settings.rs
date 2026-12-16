@@ -242,7 +242,6 @@ impl Renderer {
         self.rw.cache.physical_hook_pipelines.clear();
         self.rw.cache.hook_shadow_pipelines.clear();
         self.rw.cache.hook_prepass_pipelines.clear();
-        self.rw.cache.physical_shaders.clear();
         self.strips.clear_hooked();
         self.particles.gpu.clear_hooked();
         self.oit.clear_hooked();

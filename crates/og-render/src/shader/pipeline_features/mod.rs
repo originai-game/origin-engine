@@ -164,19 +164,69 @@ impl Features {
     /// [`Self::leave_out`] set false is not among them: it is out of every
     /// pipeline already.
     pub(crate) fn declared(source: &str) -> Features {
+        use og_gpu::shader_composer::lexer::{Token, TokenKind, WgslLexer};
         if !source.contains("override") {
             return Features::NONE;
         }
-        let filter_on = og_gpu::shader_composer::has_override(source, "OG_SHADOW_FILTER");
-        let name_list = NAMES.map(|(_, name)| name);
-        let mask = og_gpu::shader_composer::scan_bool_overrides(source, &name_list);
-        let mut features = Features::NONE.with(Self::FILTERS, filter_on);
-        for (idx, &(bit, _)) in NAMES.iter().enumerate() {
-            if (mask & (1u32 << idx)) != 0 {
-                features = features | bit;
+        let mut features = Features::NONE;
+        let mut win = [Token {
+            kind: TokenKind::Other,
+            start: 0,
+            end: 0,
+        }; 6];
+        let mut filled = 0usize;
+        for tok in WgslLexer::new(source) {
+            if matches!(tok.kind, TokenKind::Whitespace | TokenKind::Comment) {
+                continue;
+            }
+            if filled < 6 {
+                win[filled] = tok;
+                filled += 1;
+            } else {
+                win.rotate_left(1);
+                win[5] = tok;
+            }
+            if filled >= 3 {
+                let b = filled - 3;
+                if win[b].kind == TokenKind::Ident
+                    && win[b].text(source) == "override"
+                    && win[b + 1].kind == TokenKind::Ident
+                    && win[b + 1].text(source) == "OG_SHADOW_FILTER"
+                    && win[b + 2].text(source) == ":"
+                {
+                    features = features | Self::FILTERS;
+                }
+            }
+            if filled == 6
+                && win[0].kind == TokenKind::Ident
+                && win[0].text(source) == "override"
+                && win[1].kind == TokenKind::Ident
+                && win[2].text(source) == ":"
+                && win[3].kind == TokenKind::Ident
+                && win[3].text(source) == "bool"
+                && win[4].text(source) == "="
+                && win[5].kind == TokenKind::Ident
+                && win[5].text(source) == "true"
+            {
+                let name = win[1].text(source);
+                if let Some(&(bit, _)) = NAMES.iter().find(|&&(_, n)| n == name) {
+                    features = features | bit;
+                }
+                filled = 0;
             }
         }
         features
+    }
+
+    /// Names of boolean overrides disabled by `self`.
+    pub(crate) fn disabled_override_names(self) -> Vec<&'static str> {
+        if self == Features::NONE {
+            return Vec::new();
+        }
+        NAMES
+            .iter()
+            .filter_map(|&(bit, name)| self.contains(bit).then_some(name))
+            .collect()
     }
 }
 
@@ -265,12 +315,10 @@ impl Features {
     /// PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
     pub(crate) fn compose_lit(self, source: String, pcss: bool) -> String {
         use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
-        let mut disabled = Vec::with_capacity(NAMES.len());
-        for &(bit, name) in &NAMES {
-            if self.contains(bit) {
-                disabled.push(name);
-            }
+        if !pcss && self == Features::NONE {
+            return source;
         }
+        let disabled = self.disabled_override_names();
         let defines = ShaderDefines::NONE
             .with(
                 ShaderDefines::WEATHER_EXCLUDED,

@@ -845,6 +845,7 @@ impl Renderer {
                 default_normal,
                 stand_ins: [None, None, None],
                 pipeline_disk,
+                shader_modules: Default::default(),
             },
             timing: FrameTiming {
                 clock: None,

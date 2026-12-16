@@ -80,7 +80,11 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         );
         add(
             &format!("pbr array maps{planars}"),
-            crate::material::array_lit_source(&crate::lit_source_with(&hooks, planar), false),
+            crate::material::array_lit_source(
+                &crate::lit_source_with(&hooks, planar),
+                false,
+                crate::pipeline_features::Features::NONE,
+            ),
         );
     }
     add("physical", crate::physical_source(&hooks));
@@ -265,6 +269,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
             wgsl: crate::bindless::bindless_lit_source(
                 &crate::lit_source_with(&hooks, planar),
                 true,
+                crate::pipeline_features::Features::NONE,
             ),
             constants: vec![("ANALYTIC".to_string(), 1.0), ("DISCARD".to_string(), 0.0)],
             needs: crate::Caps::BINDLESS_TEXTURES | crate::Caps::VERTEX_STORAGE,
@@ -279,8 +284,31 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     ));
     out.push(ShaderSource::with_caps(
         "pbr array maps (pcss)",
-        crate::material::array_lit_source(&crate::lit_source_with(&hooks, false), true),
+        crate::material::array_lit_source(
+            &crate::lit_source_with(&hooks, false),
+            true,
+            crate::pipeline_features::Features::NONE,
+        ),
         crate::Caps::VERTEX_STORAGE,
+    ));
+    let every = crate::LitFeatures::NAMED
+        .iter()
+        .fold(crate::LitFeatures::NONE, |a, (f, _)| a | *f)
+        .features();
+    out.push(ShaderSource {
+        label: "pbr bindless (weather excluded)".into(),
+        wgsl: crate::bindless::bindless_lit_source(
+            &crate::lit_source_with(&hooks, false),
+            false,
+            every,
+        ),
+        constants: vec![("ANALYTIC".to_string(), 1.0), ("DISCARD".to_string(), 0.0)],
+        needs: crate::Caps::BINDLESS_TEXTURES | crate::Caps::VERTEX_STORAGE,
+    });
+    out.push(ShaderSource::with_caps(
+        "pbr array maps (weather excluded)",
+        crate::material::array_lit_source(&crate::lit_source_with(&hooks, false), false, every),
+        crate::Caps::NONE,
     ));
 }
 

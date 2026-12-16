@@ -70,7 +70,11 @@ fn module_with(
         declared: crate::pipeline_features::Features::declared(&source),
         value: OnceLock::new(),
         make: Mutex::new(Some(Box::new(move || {
-            make(&device, label, reachable::helpers(source))
+            let stripped = match reachable::helpers(&source) {
+                std::borrow::Cow::Borrowed(_) => source,
+                std::borrow::Cow::Owned(s) => s,
+            };
+            make(&device, label, stripped)
         }))),
     })
 }

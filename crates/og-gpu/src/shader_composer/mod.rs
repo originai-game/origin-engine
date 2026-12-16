@@ -32,14 +32,9 @@ pub struct ShaderDefines(u32);
 impl ShaderDefines {
     pub const NONE: Self = Self(0);
     pub const BINDLESS: Self = Self(1 << 0);
-    pub const MESHLET: Self = Self(1 << 1);
     pub const SUBGROUPS: Self = Self(1 << 2);
     pub const COMPAT_MODE: Self = Self(1 << 3);
     pub const WEATHER_EXCLUDED: Self = Self(1 << 4);
-    pub const OIT_LINKED_LIST: Self = Self(1 << 5);
-    pub const REACTIVE_TARGET: Self = Self(1 << 6);
-    pub const OBJECT_SPACE: Self = Self(1 << 7);
-    pub const SKINNED: Self = Self(1 << 8);
     pub const ARRAY_MAPS: Self = Self(1 << 9);
     pub const WASM_TARGET: Self = Self(1 << 10);
     pub const VERTEX_STORAGE: Self = Self(1 << 11);
@@ -68,14 +63,9 @@ impl ShaderDefines {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "BINDLESS" => Some(Self::BINDLESS),
-            "MESHLET" => Some(Self::MESHLET),
             "SUBGROUPS" => Some(Self::SUBGROUPS),
             "COMPAT_MODE" => Some(Self::COMPAT_MODE),
             "WEATHER_EXCLUDED" => Some(Self::WEATHER_EXCLUDED),
-            "OIT_LINKED_LIST" => Some(Self::OIT_LINKED_LIST),
-            "REACTIVE_TARGET" => Some(Self::REACTIVE_TARGET),
-            "OBJECT_SPACE" => Some(Self::OBJECT_SPACE),
-            "SKINNED" => Some(Self::SKINNED),
             "ARRAY_MAPS" => Some(Self::ARRAY_MAPS),
             "WASM_TARGET" => Some(Self::WASM_TARGET),
             "VERTEX_STORAGE" => Some(Self::VERTEX_STORAGE),

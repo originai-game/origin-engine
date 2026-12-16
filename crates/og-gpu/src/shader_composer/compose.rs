@@ -10,18 +10,22 @@
 
 use super::lexer::{lower_compat, rewrite_bool_overrides, rewrite_idents};
 use super::{ShaderComposeRequest, ShaderDefines};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 
 /// Error returned when a shader source has malformed or unsatisfied directives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComposeError {
+    pub file: Option<String>,
     pub line: usize,
     pub message: String,
 }
 
 impl ComposeError {
-    fn new(line: usize, message: impl Into<String>) -> Self {
+    fn new(file: Option<&str>, line: usize, message: impl Into<String>) -> Self {
         Self {
+            file: file.map(str::to_owned),
             line,
             message: message.into(),
         }
@@ -30,7 +34,10 @@ impl ComposeError {
 
 impl fmt::Display for ComposeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "shader_composer line {}: {}", self.line, self.message)
+        match &self.file {
+            Some(file) => write!(f, "shader_composer {file}:{}: {}", self.line, self.message),
+            None => write!(f, "shader_composer line {}: {}", self.line, self.message),
+        }
     }
 }
 
@@ -47,26 +54,43 @@ struct BranchFrame {
 
 /// Composes a WGSL shader source according to `req`.
 pub fn compose(req: &ShaderComposeRequest<'_>) -> Result<String, ComposeError> {
-    let mut out = String::with_capacity(req.source.len() + 256);
+    let extra: usize = req.hooks.iter().map(|(_, b)| b.len()).sum();
+    let mut out = String::with_capacity(req.source.len() + extra + 256);
     let mut include_stack: Vec<&str> = Vec::new();
-    expand_source(req.source, req, &mut include_stack, &mut out)?;
+    let mut included: HashSet<&str> = HashSet::new();
+    expand_source(
+        req.source,
+        None,
+        req,
+        &mut include_stack,
+        &mut included,
+        &mut out,
+    )?;
 
-    if !req.disabled_overrides.is_empty() {
-        out = rewrite_bool_overrides(&out, req.disabled_overrides);
+    if !req.disabled_overrides.is_empty()
+        && let Cow::Owned(rewritten) = rewrite_bool_overrides(&out, req.disabled_overrides)
+    {
+        out = rewritten;
     }
-    if !req.ident_rewrites.is_empty() {
-        out = rewrite_idents(&out, req.ident_rewrites);
+    if !req.ident_rewrites.is_empty()
+        && let Cow::Owned(rewritten) = rewrite_idents(&out, req.ident_rewrites)
+    {
+        out = rewritten;
     }
-    if req.defines.contains(ShaderDefines::COMPAT_MODE) {
-        out = lower_compat(&out);
+    if req.defines.contains(ShaderDefines::COMPAT_MODE)
+        && let Cow::Owned(lowered) = lower_compat(&out)
+    {
+        out = lowered;
     }
     Ok(out)
 }
 
 fn expand_source<'a>(
     src: &str,
+    file: Option<&'a str>,
     req: &ShaderComposeRequest<'a>,
     include_stack: &mut Vec<&'a str>,
+    included: &mut HashSet<&'a str>,
     out: &mut String,
 ) -> Result<(), ComposeError> {
     let mut stack: Vec<BranchFrame> = Vec::new();
@@ -79,7 +103,7 @@ fn expand_source<'a>(
             let directive = rest.trim();
             if let Some(expr) = strip_keyword(directive, "if") {
                 let cond = if active {
-                    eval_expr(expr, req.defines, line_no)?
+                    eval_expr(expr, req.defines, file, line_no)?
                 } else {
                     false
                 };
@@ -93,12 +117,16 @@ fn expand_source<'a>(
             } else if let Some(expr) = strip_keyword(directive, "elif") {
                 let frame = stack
                     .last_mut()
-                    .ok_or_else(|| ComposeError::new(line_no, "unexpected `//#elif`"))?;
+                    .ok_or_else(|| ComposeError::new(file, line_no, "unexpected `//#elif`"))?;
                 if frame.seen_else {
-                    return Err(ComposeError::new(line_no, "`//#elif` after `//#else`"));
+                    return Err(ComposeError::new(
+                        file,
+                        line_no,
+                        "`//#elif` after `//#else`",
+                    ));
                 }
                 if frame.parent_active && !frame.any_taken {
-                    let cond = eval_expr(expr, req.defines, line_no)?;
+                    let cond = eval_expr(expr, req.defines, file, line_no)?;
                     frame.branch_active = cond;
                     frame.any_taken = cond;
                 } else {
@@ -107,9 +135,9 @@ fn expand_source<'a>(
             } else if directive == "else" {
                 let frame = stack
                     .last_mut()
-                    .ok_or_else(|| ComposeError::new(line_no, "unexpected `//#else`"))?;
+                    .ok_or_else(|| ComposeError::new(file, line_no, "unexpected `//#else`"))?;
                 if frame.seen_else {
-                    return Err(ComposeError::new(line_no, "duplicate `//#else`"));
+                    return Err(ComposeError::new(file, line_no, "duplicate `//#else`"));
                 }
                 frame.seen_else = true;
                 frame.branch_active = frame.parent_active && !frame.any_taken;
@@ -117,7 +145,7 @@ fn expand_source<'a>(
             } else if directive == "endif" {
                 stack
                     .pop()
-                    .ok_or_else(|| ComposeError::new(line_no, "unexpected `//#endif`"))?;
+                    .ok_or_else(|| ComposeError::new(file, line_no, "unexpected `//#endif`"))?;
             } else if let Some(arg) = strip_keyword(directive, "include") {
                 if active {
                     let name = arg
@@ -125,6 +153,7 @@ fn expand_source<'a>(
                         .and_then(|s| s.strip_suffix('"'))
                         .ok_or_else(|| {
                             ComposeError::new(
+                                file,
                                 line_no,
                                 format!("invalid `//#include` syntax: `{arg}`"),
                             )
@@ -134,20 +163,23 @@ fn expand_source<'a>(
                         .iter()
                         .find(|&&(k, _)| k == name)
                         .ok_or_else(|| {
-                            ComposeError::new(line_no, format!("unknown include `{name}`"))
+                            ComposeError::new(file, line_no, format!("unknown include `{name}`"))
                         })?;
                     if include_stack.contains(&canonical) {
                         return Err(ComposeError::new(
+                            file,
                             line_no,
                             format!("cyclic `//#include \"{canonical}\"`"),
                         ));
                     }
-                    include_stack.push(canonical);
-                    expand_source(body, req, include_stack, out)?;
-                    if !body.ends_with('\n') {
-                        out.push('\n');
+                    if included.insert(canonical) {
+                        include_stack.push(canonical);
+                        expand_source(body, Some(canonical), req, include_stack, included, out)?;
+                        if !body.ends_with('\n') {
+                            out.push('\n');
+                        }
+                        include_stack.pop();
                     }
-                    include_stack.pop();
                 }
             } else if let Some(name) = strip_keyword(directive, "const") {
                 if active {
@@ -157,7 +189,7 @@ fn expand_source<'a>(
                         .find(|&&(k, _)| k == name)
                         .map(|&(_, v)| v)
                         .ok_or_else(|| {
-                            ComposeError::new(line_no, format!("missing const `{name}`"))
+                            ComposeError::new(file, line_no, format!("missing const `{name}`"))
                         })?;
                     val.emit_wgsl(name, out);
                 }
@@ -170,6 +202,7 @@ fn expand_source<'a>(
                 }
             } else {
                 return Err(ComposeError::new(
+                    file,
                     line_no,
                     format!("unknown directive `//# {directive}`"),
                 ));
@@ -184,6 +217,7 @@ fn expand_source<'a>(
 
     if let Some(unclosed) = stack.last() {
         return Err(ComposeError::new(
+            file,
             unclosed.opened_line,
             "unclosed `//#if` directive",
         ));
@@ -207,6 +241,7 @@ struct ExprParser<'a> {
     bytes: &'a [u8],
     pos: usize,
     defines: ShaderDefines,
+    file: Option<&'a str>,
     line: usize,
 }
 
@@ -252,7 +287,11 @@ impl<'a> ExprParser<'a> {
         if self.eat(b"(") {
             let v = self.parse_or()?;
             if !self.eat(b")") {
-                return Err(ComposeError::new(self.line, "expected `)` in `//#if`"));
+                return Err(ComposeError::new(
+                    self.file,
+                    self.line,
+                    "expected `)` in `//#if`",
+                ));
             }
             return Ok(v);
         }
@@ -265,30 +304,43 @@ impl<'a> ExprParser<'a> {
         }
         if start == self.pos {
             return Err(ComposeError::new(
+                self.file,
                 self.line,
                 "expected identifier in `//#if`",
             ));
         }
-        let ident = std::str::from_utf8(&self.bytes[start..self.pos])
-            .map_err(|_| ComposeError::new(self.line, "non-UTF-8 identifier in `//#if`"))?;
+        let ident = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| {
+            ComposeError::new(self.file, self.line, "non-UTF-8 identifier in `//#if`")
+        })?;
         let flag = ShaderDefines::from_name(ident).ok_or_else(|| {
-            ComposeError::new(self.line, format!("unknown shader define `{ident}`"))
+            ComposeError::new(
+                self.file,
+                self.line,
+                format!("unknown shader define `{ident}`"),
+            )
         })?;
         Ok(self.defines.contains(flag))
     }
 }
 
-fn eval_expr(expr: &str, defines: ShaderDefines, line: usize) -> Result<bool, ComposeError> {
+fn eval_expr(
+    expr: &str,
+    defines: ShaderDefines,
+    file: Option<&str>,
+    line: usize,
+) -> Result<bool, ComposeError> {
     let mut p = ExprParser {
         bytes: expr.as_bytes(),
         pos: 0,
         defines,
+        file,
         line,
     };
     let value = p.parse_or()?;
     p.skip_ws();
     if p.pos != p.bytes.len() {
         return Err(ComposeError::new(
+            file,
             line,
             format!("trailing tokens in `//#if` expression: `{expr}`"),
         ));
@@ -375,5 +427,46 @@ override OG_OFF: bool = false;
         assert!(rewritten.contains("override /* note */ OG_WEATHER : bool = false;"));
         assert!(rewritten.contains("override OG_GI: bool = true;"));
         assert!(rewritten.contains("// override OG_COMMENTED: bool = true;"));
+    }
+
+    #[test]
+    fn diamond_include_expands_once_and_errors_carry_file_name() {
+        let req = ShaderComposeRequest {
+            source: "//#include \"left.wgsl\"\n//#include \"right.wgsl\"\n",
+            includes: &[
+                ("common.wgsl", "const SHARED: u32 = 1u;\n"),
+                ("left.wgsl", "//#include \"common.wgsl\"\nfn left() {}\n"),
+                ("right.wgsl", "//#include \"common.wgsl\"\nfn right() {}\n"),
+            ],
+            ..ShaderComposeRequest::new("")
+        };
+        let out = compose(&req).unwrap();
+        assert_eq!(out.matches("const SHARED: u32 = 1u;").count(), 1);
+        assert!(out.contains("fn left() {}"));
+        assert!(out.contains("fn right() {}"));
+
+        let bad = ShaderComposeRequest {
+            source: "//#include \"bad.wgsl\"\n",
+            includes: &[("bad.wgsl", "\n//#if UNKNOWN_FLAG\n//#endif\n")],
+            ..ShaderComposeRequest::new("")
+        };
+        let err = compose(&bad).unwrap_err();
+        assert_eq!(err.file.as_deref(), Some("bad.wgsl"));
+        assert_eq!(err.line, 2);
+        assert!(err.to_string().contains("bad.wgsl:2"));
+    }
+
+    #[test]
+    fn rewriters_borrow_on_noop() {
+        let clean = "// dpdxFine in comment only\noverride OG_ON: bool = true;\nfn f() -> f32 { return 1.0; }\n";
+        assert!(matches!(lower_compat(clean), Cow::Borrowed(_)));
+        assert!(matches!(
+            rewrite_idents(clean, &[("missing", "other")]),
+            Cow::Borrowed(_)
+        ));
+        assert!(matches!(
+            rewrite_bool_overrides(clean, &["OG_OTHER"]),
+            Cow::Borrowed(_)
+        ));
     }
 }

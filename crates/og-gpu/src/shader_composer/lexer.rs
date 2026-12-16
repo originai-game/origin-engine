@@ -4,6 +4,7 @@
 //! (WGSL spec §3.3) so identifier replacement and `override` folding never
 //! mutate comments or partial identifier substrings.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,31 +163,36 @@ impl Iterator for WgslLexer<'_> {
 }
 
 /// Rewrites exact WGSL identifier tokens while leaving comments and partial
-/// substrings untouched.
-pub fn rewrite_idents(wgsl: &str, rewrites: &[(&str, &str)]) -> String {
+/// substrings untouched. Returns `Cow::Borrowed` when no token is rewritten.
+pub fn rewrite_idents<'a>(wgsl: &'a str, rewrites: &[(&str, &str)]) -> Cow<'a, str> {
     if rewrites.is_empty() || !rewrites.iter().any(|&(from, _)| wgsl.contains(from)) {
-        return wgsl.to_string();
+        return Cow::Borrowed(wgsl);
     }
-    let mut out = String::with_capacity(wgsl.len());
+    let mut out: Option<String> = None;
+    let mut cursor = 0usize;
     for tok in WgslLexer::new(wgsl) {
         if tok.kind == TokenKind::Ident {
             let text = tok.text(wgsl);
             if let Some(&(_, replacement)) = rewrites.iter().find(|&&(from, _)| from == text) {
-                out.push_str(replacement);
-                continue;
+                let buf = out.get_or_insert_with(|| String::with_capacity(wgsl.len()));
+                buf.push_str(&wgsl[cursor..tok.start]);
+                buf.push_str(replacement);
+                cursor = tok.end;
             }
         }
-        out.push_str(tok.text(wgsl));
     }
-    out
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&wgsl[cursor..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(wgsl),
+    }
 }
 
 /// WebGPU compatibility-mode derivative lowering: rewrites exact identifier
 /// tokens `dpdxFine` -> `dpdx`, `dpdyFine` -> `dpdy`, `fwidthFine` -> `fwidth`.
-pub fn lower_compat(wgsl: &str) -> String {
-    if !wgsl.contains("dpdxFine") && !wgsl.contains("dpdyFine") && !wgsl.contains("fwidthFine") {
-        return wgsl.to_string();
-    }
+pub fn lower_compat<'a>(wgsl: &'a str) -> Cow<'a, str> {
     const COMPAT_DERIVATIVES: [(&str, &str); 3] = [
         ("dpdxFine", "dpdx"),
         ("dpdyFine", "dpdy"),
@@ -287,9 +293,10 @@ pub fn has_override(wgsl: &str, name: &str) -> bool {
 
 /// Rewrites `override <NAME>: bool = true;` declarations whose `<NAME>` is in
 /// `disabled` to `false`, preserving all surrounding whitespace and comments.
-pub fn rewrite_bool_overrides(wgsl: &str, disabled: &[&str]) -> String {
+/// Returns `Cow::Borrowed` when no override is rewritten.
+pub fn rewrite_bool_overrides<'a>(wgsl: &'a str, disabled: &[&str]) -> Cow<'a, str> {
     if disabled.is_empty() || !wgsl.contains("override") {
-        return wgsl.to_string();
+        return Cow::Borrowed(wgsl);
     }
     let mut edits: Vec<Range<usize>> = Vec::new();
     let mut win = [Token {
@@ -321,7 +328,7 @@ pub fn rewrite_bool_overrides(wgsl: &str, disabled: &[&str]) -> String {
         }
     }
     if edits.is_empty() {
-        return wgsl.to_string();
+        return Cow::Borrowed(wgsl);
     }
     let mut out = String::with_capacity(wgsl.len() + edits.len());
     let mut cursor = 0;
@@ -331,5 +338,5 @@ pub fn rewrite_bool_overrides(wgsl: &str, disabled: &[&str]) -> String {
         cursor = span.end;
     }
     out.push_str(&wgsl[cursor..]);
-    out
+    Cow::Owned(out)
 }

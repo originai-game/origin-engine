@@ -247,9 +247,17 @@ impl Renderer {
                 .without
                 .features()
                 .compose_lit(lit, self.info.tier == Tier::Full);
-            let module = shader(&self.device, "pbr (material shader)", lit);
+            let module = self.shared.shader_modules.get_or_create(
+                &self.device,
+                "pbr (material shader)",
+                lit,
+            );
             self.rw.cache.shaders.push(module);
-            let module = shader(&self.device, "shadow (material shader)", shadow);
+            let module = self.shared.shader_modules.get_or_create(
+                &self.device,
+                "shadow (material shader)",
+                shadow,
+            );
             self.rw.cache.shadow_shaders.push(module);
         }
         // Only a display frame defers: a capture, a scripted or recorded
@@ -737,13 +745,11 @@ impl Renderer {
                         &self.shared.palette_layout,
                         &self.shared.shadow_bind_layout,
                     ],
-                    self.info
-                        .without
-                        .features()
-                        .leave_out(material::array_lit_source(
-                            &lit_source_with(&hooks::default_hooks(), self.planar_slot()),
-                            self.info.tier == Tier::Full,
-                        )),
+                    material::array_lit_source(
+                        &lit_source_with(&hooks::default_hooks(), self.planar_slot()),
+                        self.info.tier == Tier::Full,
+                        self.info.without.features(),
+                    ),
                     material::array_shadow_source(&shadow_source(&hooks::default_hooks())),
                 ));
             }
@@ -779,13 +785,15 @@ impl Renderer {
                     && !self.rw.cache.physical_shaders.contains_key(&sh.index())
                 {
                     let hooks = scene.shaders()[sh.index()].hooks_wgsl();
-                    let module = shader(
+                    let source = self
+                        .info
+                        .without
+                        .features()
+                        .compose_lit(physical_source(&hooks), self.info.tier == Tier::Full);
+                    let module = self.shared.shader_modules.get_or_create(
                         &self.device,
                         "physical (material shader)",
-                        self.info
-                            .without
-                            .features()
-                            .compose_lit(physical_source(&hooks), self.info.tier == Tier::Full),
+                        source,
                     );
                     self.rw.cache.physical_shaders.insert(sh.index(), module);
                 }
@@ -906,11 +914,10 @@ impl Renderer {
                         &self.device,
                         &self.shared.frame_layout,
                         &self.shared.fx_layout,
-                        self.info.without.features().leave_out(
-                            crate::bindless::bindless_lit_source(
-                                &lit_source_with(&hooks::default_hooks(), planar),
-                                self.info.tier == Tier::Full,
-                            ),
+                        crate::bindless::bindless_lit_source(
+                            &lit_source_with(&hooks::default_hooks(), planar),
+                            self.info.tier == Tier::Full,
+                            self.info.without.features(),
                         ),
                     )
                 });

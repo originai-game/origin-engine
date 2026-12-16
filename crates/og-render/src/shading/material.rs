@@ -315,7 +315,11 @@ const SHADOW_ARRAY_WGSL: &str = wgsl!("shadow_array.wgsl");
 /// to 2D arrays sampled at `map_layer` and `normal_layer`, adding flat `layer`
 /// to `VertexOut` and `PrepassOut`, and replacing the standard entry points
 /// with `pbr_array.wgsl`'s).
-pub(crate) fn array_lit_source(standard: &str, pcss: bool) -> String {
+pub(crate) fn array_lit_source(
+    standard: &str,
+    pcss: bool,
+    without: crate::pipeline_features::Features,
+) -> String {
     use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let mut hooks: Vec<(&'static str, &str)> = vec![
         (
@@ -343,13 +347,21 @@ pub(crate) fn array_lit_source(standard: &str, pcss: bool) -> String {
             "array_prepass_out",
             "  // The instance's texture-array layer plus one (0: the material's).\n  @location(7) @interpolate(flat, either) layer: u32,",
         ),
+        ("weather_surface_stub", crate::WEATHER_SURFACE_STUB),
     ];
     if pcss {
         hooks.extend_from_slice(crate::pipeline_features::SHADOW_PCSS_HOOKS);
     }
+    let disabled = without.disabled_override_names();
     let mut s = compose(&ShaderComposeRequest {
         source: standard,
-        defines: ShaderDefines::ARRAY_MAPS.with(ShaderDefines::SHADOW_PCSS, pcss),
+        defines: ShaderDefines::ARRAY_MAPS
+            .with(ShaderDefines::SHADOW_PCSS, pcss)
+            .with(
+                ShaderDefines::WEATHER_EXCLUDED,
+                without.contains(crate::pipeline_features::Features::WEATHER),
+            ),
+        disabled_overrides: &disabled,
         hooks: &hooks,
         ..ShaderComposeRequest::new(standard)
     })

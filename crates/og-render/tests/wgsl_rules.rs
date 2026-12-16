@@ -1255,6 +1255,11 @@ fn composer_matrix_passes_naga_validation() {
         }
         if s.label.contains("crowd") && s.label.contains("subgroup") {
             saw_crowd_subgroup = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
         }
         if s.label.contains("oit") && s.label.contains("list") {
             saw_oit_list = true;
