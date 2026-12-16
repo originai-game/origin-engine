@@ -89,7 +89,6 @@ use crate::terrain_tiles::{
     TerrainView, terrain_tiles_wanted,
 };
 use glam::{Mat4, Vec2, Vec3};
-use std::rc::Rc;
 
 use crate::ground::*;
 use std::sync::Arc;
@@ -245,8 +244,8 @@ pub(crate) struct TerrainDraw {
     pub corners_dirty_mask: u32,
     /// Whether this terrain has cut holes (selects hole-free early-Z vs cut pipelines).
     pub has_holes: bool,
-    /// Shared by all terrains.
-    pub passes: TerrainPasses,
+    /// Whether this terrain shares the prepass depth attachment (MRT + 1x).
+    pub shares_prepass_depth: bool,
     /// The features its lit passes draw with this frame (pipeline_features.rs).
     pub features: Features,
     pub levels: Vec<LevelDraw>,
@@ -521,21 +520,20 @@ pub(crate) struct TerrainPipelines<'a> {
 /// The lit, prepass and shadow pipelines of the terrain group layout and
 /// the same three for the terrain's stamps ([`TerrainStampDraw`]), which
 /// draw a mesh with the terrain's group and their own (group 2).
-#[derive(Clone)]
 pub(crate) struct TerrainPasses {
     pub mrt: bool,
     /// The lit and prepass pipelines for the frame's features
     /// (pipeline_features.rs), indexed `[holes][mirrored]`: `[0]` is hole-free
     /// (no `discard`, depth-only shadow, early-Z intact) and `[1]` is hole-cut
     /// (compiled lazily only when a terrain has holes).
-    pub lit: [[Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2]; 2],
-    pub prepass: [[Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2]; 2],
-    pub shadow: [Rc<Deferred<wgpu::RenderPipeline>>; 2],
-    pub stamp_lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
-    pub stamp_prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
-    pub stamp_shadow: Rc<Deferred<wgpu::RenderPipeline>>,
+    pub lit: [[Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2]; 2],
+    pub prepass: [[Variants<Deferred<wgpu::RenderPipeline>>; 2]; 2],
+    pub shadow: [Deferred<wgpu::RenderPipeline>; 2],
+    pub stamp_lit: [Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2],
+    pub stamp_prepass: [Variants<Deferred<wgpu::RenderPipeline>>; 2],
+    pub stamp_shadow: Deferred<wgpu::RenderPipeline>,
     /// The corner cache's writer (`terrain_corners.wgsl`).
-    pub corners: Rc<Deferred<wgpu::ComputePipeline>>,
+    pub corners: Deferred<wgpu::ComputePipeline>,
 }
 
 /// Which pass [`draw_levels`] draws: each terrain sets its own pipeline.

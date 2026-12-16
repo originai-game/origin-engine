@@ -371,11 +371,13 @@ impl Renderer {
             main_list.indirect,
         ));
         part!("prepass: terrain");
-        if let Some(indices) = terrain_indices {
+        if let Some(indices) = terrain_indices
+            && let Some(t) = self.world.terrain.get()
+        {
             let (n, _) = bundled!("prepass: terrain", |p| {
                 p.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
                 let prepass = terrain::TerrainPass::Prepass;
-                terrain::draw_levels(p, terrain_draws, indices, prepass, view_frustum)
+                terrain::draw_levels(p, terrain_draws, t.passes(), indices, prepass, view_frustum)
             });
             stats.prepass_draws += n;
         }

@@ -639,7 +639,9 @@ impl RenderScene {
         self.materials.len()
     }
 
-    pub(crate) fn id(&self) -> u64 {
+    /// Stable identity of this scene store (used by `Renderer` to recognize
+    /// retained GPU state across frames without re-uploading unchanged assets).
+    pub fn id(&self) -> u64 {
         self.id
     }
 

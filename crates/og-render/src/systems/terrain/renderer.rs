@@ -103,10 +103,18 @@ impl TerrainRenderer {
         crate::deferred::warm_one(&[
             p.lit[0][0].full(),
             p.prepass[0][0].full(),
-            &*p.shadow[0],
-            &*p.corners,
-            &*self.far.pipeline,
+            &p.shadow[0],
+            &p.corners,
+            &self.far.pipeline,
         ])
+    }
+
+    pub(crate) fn passes(&self) -> &TerrainPasses {
+        &self.passes
+    }
+
+    pub(crate) fn far_pipeline(&self) -> &Deferred<wgpu::ComputePipeline> {
+        &self.far.pipeline
     }
 
     /// The index buffer (bound by the passes that draw terrain).

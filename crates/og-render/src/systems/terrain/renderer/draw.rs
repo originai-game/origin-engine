@@ -5,9 +5,7 @@ use crate::gpu::bundle::Encode;
 
 /// The prepass attachments a camera drawing these terrains needs.
 pub(crate) fn depth_needs(draws: &[TerrainDraw]) -> crate::Caps {
-    if draws.first().is_some_and(|d| {
-        crate::post::shares_prepass_depth(d.passes.mrt, d.passes.lit[0][0].full().samples())
-    }) {
+    if draws.first().is_some_and(|d| d.shares_prepass_depth) {
         crate::Caps::MRT
     } else {
         crate::Caps::NONE
@@ -53,7 +51,12 @@ impl TerrainRenderer {
 /// fills each terrain's corner cache for this frame (`terrain_corners.wgsl`):
 /// every level's corners, before any pass draws them. Terrains whose inputs
 /// did not change since the last frame keep their cached corners.
-pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]) {
+pub(crate) fn encode_corners(
+    encoder: &mut crate::Encoder,
+    draws: &[TerrainDraw],
+    passes: &TerrainPasses,
+    far_pipeline: &Deferred<wgpu::ComputePipeline>,
+) {
     if !draws
         .iter()
         .any(|d| d.corners_dirty_mask != 0 || d.far_bake.is_some())
@@ -64,12 +67,12 @@ pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]
         label: Some("terrain corners"),
         timestamp_writes: None,
     });
-    encode_far(&mut pass, draws);
+    encode_far(&mut pass, draws, far_pipeline);
     for d in draws {
         if d.corners_dirty_mask == 0 {
             continue;
         }
-        pass.set_pipeline(d.passes.corners.wait());
+        pass.set_pipeline(passes.corners.wait());
         pass.set_bind_group(0, &d.corners_write, &[]);
         for (k, l) in d.levels.iter().enumerate() {
             if (d.corners_dirty_mask & (1u32 << k)) == 0 {
@@ -87,6 +90,7 @@ pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]
 pub(crate) fn draw_levels(
     pass: &mut impl Encode,
     draws: &[TerrainDraw],
+    passes: &TerrainPasses,
     indices: &wgpu::Buffer,
     which: TerrainPass,
     frustum: &crate::frame::Frustum,
@@ -101,9 +105,9 @@ pub(crate) fn draw_levels(
         let h = usize::from(d.has_holes);
         let m = usize::from(d.mirrored);
         let Some(pipeline) = (match which {
-            TerrainPass::Lit => d.passes.lit[h][m].get(d.features),
-            TerrainPass::Prepass => d.passes.prepass[h][m].get(d.features),
-            TerrainPass::Shadow => d.passes.shadow[h].get(),
+            TerrainPass::Lit => passes.lit[h][m].get(d.features),
+            TerrainPass::Prepass => passes.prepass[h][m].get(d.features),
+            TerrainPass::Shadow => passes.shadow[h].get(),
         }) else {
             continue;
         };
@@ -139,9 +143,9 @@ pub(crate) fn draw_levels(
             if bound != Some(st.mirrored) {
                 let m = usize::from(st.mirrored);
                 let Some(pipeline) = (match which {
-                    TerrainPass::Lit => d.passes.stamp_lit[m].get(d.features),
-                    TerrainPass::Prepass => d.passes.stamp_prepass[m].get(d.features),
-                    TerrainPass::Shadow => d.passes.stamp_shadow.get(),
+                    TerrainPass::Lit => passes.stamp_lit[m].get(d.features),
+                    TerrainPass::Prepass => passes.stamp_prepass[m].get(d.features),
+                    TerrainPass::Shadow => passes.stamp_shadow.get(),
                 }) else {
                     continue;
                 };

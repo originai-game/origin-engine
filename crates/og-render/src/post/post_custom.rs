@@ -75,6 +75,12 @@ struct PostUniform {
     camera_pos: [f32; 4],
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+type PendingError =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>> + Send>>;
+#[cfg(target_arch = "wasm32")]
+type PendingError = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>;
+
 /// A compiled pass, or why it is skipped.
 enum Compiled {
     Ready {
@@ -84,7 +90,7 @@ enum Compiled {
             std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 4]>>,
         >,
         /// Its error scope, while the device has not answered (the web).
-        pending: Option<std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>>,
+        pending: Option<PendingError>,
     },
     Failed(String),
 }
@@ -240,9 +246,7 @@ impl CustomPosts {
         let pending = match pending.as_mut().poll(&mut cx) {
             std::task::Poll::Ready(Some(e)) => return Compiled::Failed(e.to_string()),
             std::task::Poll::Ready(None) => None,
-            std::task::Poll::Pending => {
-                Some(pending as std::pin::Pin<Box<dyn std::future::Future<Output = _>>>)
-            }
+            std::task::Poll::Pending => Some(pending as PendingError),
         };
         let uniform = crate::traffic::create_buffer(
             device,

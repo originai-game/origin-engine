@@ -443,11 +443,14 @@ impl Renderer {
                     None,
                     None,
                 );
-                if let Some(indices) = terrain_indices {
+                if let Some(indices) = terrain_indices
+                    && let Some(t) = self.world.terrain.get()
+                {
                     pass.set_bind_group(3, self.world.terrain_fx.group(false), &[]);
                     stats.draw_calls += terrain::draw_levels(
                         &mut pass,
                         terrain_draws,
+                        t.passes(),
                         indices,
                         terrain::TerrainPass::Lit,
                         &frustum,

@@ -100,11 +100,15 @@ impl<'f> DrawCtx<'f> {
             }),
             ..Default::default()
         });
+        let Some(t) = r.world.terrain.get() else {
+            return false;
+        };
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(3, r.world.terrain_fx.group(false), &[]);
         *calls += terrain::draw_levels(
             &mut pass,
             self.terrain_draws,
+            t.passes(),
             indices,
             terrain::TerrainPass::Prepass,
             frustum,
@@ -632,11 +636,14 @@ impl<'f> DrawCtx<'f> {
             .map(|b| r.prepass_pipeline_of(b, true))
             .collect();
         draws += self.draw_skinned(&mut pass, &opaque, false, 1, 3, &pipelines, None, None);
-        if let Some(indices) = terrain_indices {
+        if let Some(indices) = terrain_indices
+            && let Some(t) = r.world.terrain.get()
+        {
             pass.set_bind_group(3, r.world.terrain_fx.group(false), &[]);
             draws += terrain::draw_levels(
                 &mut pass,
                 terrain_draws,
+                t.passes(),
                 indices,
                 terrain::TerrainPass::Prepass,
                 frustum,

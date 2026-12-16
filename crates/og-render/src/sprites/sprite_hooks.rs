@@ -13,6 +13,9 @@ struct Uniform {
 
 /// The device's answer on a pipeline's error scope, while it has not
 /// given it (the web answers on a later frame).
+#[cfg(not(target_arch = "wasm32"))]
+type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>> + Send>>;
+#[cfg(target_arch = "wasm32")]
 type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>;
 
 /// One shader's lazy pipelines: 3 shadow-filter buckets (Hard/Soft/Layered)

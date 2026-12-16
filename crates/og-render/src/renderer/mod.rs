@@ -10,7 +10,11 @@ mod config;
 pub(crate) mod history;
 mod init;
 pub(crate) mod phases;
+#[cfg(not(target_arch = "wasm32"))]
+mod pipelined;
 mod pipelines;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pipelined::{PipelinedRenderer, PipelinedTarget};
 pub(crate) use pipelines::{LitPipelines, PrepassState};
 mod presentation;
 pub(crate) mod readback;

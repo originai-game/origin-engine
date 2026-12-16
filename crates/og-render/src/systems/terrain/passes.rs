@@ -215,84 +215,83 @@ pub(super) fn terrain_passes(
         mrt,
         lit: [
             [false, true].map(|m| {
-                Rc::new(lit(
+                lit(
                     "terrain (solid)",
                     &lit_layout,
                     "vs",
                     ["fs_over", "fs_over"],
                     &[],
                     m,
-                ))
+                )
             }),
-            [false, true]
-                .map(|m| Rc::new(lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m))),
+            [false, true].map(|m| lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m)),
         ],
         prepass: [
             [false, true].map(|m| {
-                Rc::new(prepass(
+                prepass(
                     "terrain prepass (solid)",
                     &prepass_layout,
                     "vs",
                     "fs_prepass_solid",
                     &[],
                     m,
-                ))
+                )
             }),
             [false, true].map(|m| {
-                Rc::new(prepass(
+                prepass(
                     "terrain prepass",
                     &prepass_layout,
                     "vs",
                     "fs_prepass",
                     &[],
                     m,
-                ))
+                )
             }),
         ],
         shadow: [
-            Rc::new(shadow(
+            shadow(
                 "terrain shadow (solid)",
                 &shadow_layout,
                 "vs_shadow",
                 None,
                 &[],
-            )),
-            Rc::new(shadow(
+            ),
+            shadow(
                 "terrain shadow",
                 &shadow_layout,
                 "vs_shadow",
                 Some("fs_shadow"),
                 &[],
-            )),
+            ),
         ],
         stamp_lit: [false, true].map(|m| {
-            Rc::new(lit(
+            lit(
                 "terrain stamp",
                 &stamp_lit_layout,
                 "vs_stamp",
                 ["fs_stamp"; 2],
                 STAMP_BUFFERS,
                 m,
-            ))
+            )
         }),
         stamp_prepass: [false, true].map(|m| {
-            Rc::new(prepass(
+            prepass(
                 "terrain stamp prepass",
                 &stamp_prepass_layout,
                 "vs_stamp",
                 "fs_stamp_prepass",
                 STAMP_BUFFERS,
                 m,
-            ))
+            )
         }),
-        stamp_shadow: Rc::new(shadow(
+        stamp_shadow: shadow(
             "terrain stamp shadow",
             &stamp_shadow_layout,
             "vs_stamp_shadow",
             None,
             STAMP_BUFFERS,
-        )),
-        corners: Rc::new({
+        ),
+        corners: {
             let device = device.clone();
             Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
@@ -307,6 +306,6 @@ pub(super) fn terrain_passes(
                     },
                 )
             })
-        }),
+        },
     }
 }

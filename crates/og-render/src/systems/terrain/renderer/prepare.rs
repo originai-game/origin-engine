@@ -499,12 +499,11 @@ impl TerrainRenderer {
                 });
                 slot.group = Some((key, group));
             }
-            let passes = self.passes.clone();
             // Every pass draws its levels from the corner cache and the far
             // albedo the frame fills first: while their pipelines are not
             // ready the terrain is left out, so no pass draws from an
             // unfilled cache (gpu/deferred.rs).
-            let corners_ready = passes.corners.ready().is_some();
+            let corners_ready = self.passes.corners.ready().is_some();
             let far_ready = self.far.ready();
             if !corners_ready || !far_ready {
                 slot.corners_content = None;
@@ -622,7 +621,10 @@ impl TerrainRenderer {
                 corner_count,
                 corners_dirty_mask,
                 has_holes: lay.holes,
-                passes,
+                shares_prepass_depth: crate::post::shares_prepass_depth(
+                    self.passes.mrt,
+                    self.passes.lit[0][0].full().samples(),
+                ),
                 features: self.features,
                 levels: out,
                 cast_shadows: t.cast_shadows,

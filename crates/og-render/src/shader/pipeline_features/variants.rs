@@ -70,22 +70,65 @@ const NARROW_AFTER: u64 = 60;
 /// another mask.
 const EVICT_AFTER: u64 = 600;
 
-thread_local! {
-    /// The frames the renderers of this thread have begun
-    /// ([`begin_frame`]): what a variant's last use and a mask's run are
-    /// counted in.
-    static CLOCK: Shared<u64> = const { Shared::new(0) };
-    static IDLE: Shared<bool> = const { Shared::new(false) };
+#[cfg(not(target_arch = "wasm32"))]
+mod clock {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    static CLOCK: AtomicU64 = AtomicU64::new(0);
+    static IDLE: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn begin(idle: bool) {
+        CLOCK.fetch_add(1, Ordering::Relaxed);
+        IDLE.store(idle, Ordering::Relaxed);
+    }
+
+    pub(super) fn now() -> u64 {
+        CLOCK.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn is_idle() -> bool {
+        IDLE.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_idle(idle: bool) {
+        IDLE.store(idle, Ordering::Relaxed);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod clock {
+    use super::Shared;
+
+    thread_local! {
+        static CLOCK: Shared<u64> = const { Shared::new(0) };
+        static IDLE: Shared<bool> = const { Shared::new(false) };
+    }
+
+    pub(super) fn begin(idle: bool) {
+        CLOCK.with(|c| c.set(c.get() + 1));
+        IDLE.set(idle);
+    }
+
+    pub(super) fn now() -> u64 {
+        CLOCK.with(Shared::get)
+    }
+
+    pub(super) fn is_idle() -> bool {
+        IDLE.get()
+    }
+
+    pub(super) fn set_idle(idle: bool) {
+        IDLE.set(idle);
+    }
 }
 
 /// Counts a frame begun (`Renderer::render`).
 pub(crate) fn begin_frame(idle: bool) {
-    CLOCK.with(|c| c.set(c.get() + 1));
-    IDLE.set(idle);
+    clock::begin(idle);
 }
 
 fn now() -> u64 {
-    CLOCK.with(Shared::get)
+    clock::now()
 }
 
 /// A lean variant: the mask it was made for, its cell and the frame that
@@ -313,7 +356,7 @@ impl<C: Cell> Variants<C> {
             return self;
         }
         if shared.cover(wanted).is_some() {
-            if IDLE.get() && crate::deferred::compiler_idle() {
+            if clock::is_idle() && crate::deferred::compiler_idle() {
                 self.start(features);
             }
             return shared;
@@ -346,11 +389,11 @@ impl<C: Cell> Variants<C> {
                 // Warm at most one fallback per idle display frame, only for
                 // pipelines actually drawn with the deposit-free variant.
                 if !wanted.contains(Features::DEPOSITS)
-                    && IDLE.get()
+                    && clock::is_idle()
                     && !full.asked()
                     && crate::deferred::compiler_idle()
                 {
-                    IDLE.set(false);
+                    clock::set_idle(false);
                     full.start_at(Priority::Background);
                 }
                 return Some(v);

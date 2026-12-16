@@ -403,7 +403,7 @@ impl LineUniform {
 }
 
 /// A mesh's unique edges, shared by its instances.
-type Edges = std::rc::Rc<Vec<WireEdge>>;
+type Edges = std::sync::Arc<Vec<WireEdge>>;
 
 pub(crate) struct LineRenderer {
     /// The uniform's layout, for a secondary camera's group (`views.rs`).
@@ -703,7 +703,7 @@ impl LineRenderer {
                 let edges = match self.edges.get(&key) {
                     Some((r, e)) if *r == revision => e.clone(),
                     _ => {
-                        let e = std::rc::Rc::new(feature_edges(mesh, angle));
+                        let e = std::sync::Arc::new(feature_edges(mesh, angle));
                         self.edges.insert(key, (revision, e.clone()));
                         e
                     }

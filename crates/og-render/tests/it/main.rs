@@ -13,6 +13,9 @@ mod impostor;
 mod lighting_cache;
 #[path = "../meshlet.rs"]
 mod meshlet;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "../pipelined.rs"]
+mod pipelined;
 #[path = "../pixel.rs"]
 mod pixel;
 #[path = "../shader_loops.rs"]

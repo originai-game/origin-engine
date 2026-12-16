@@ -23,7 +23,7 @@ const MAX_MIPS: u32 = 16;
 pub(crate) struct FarBaker {
     out_layout: wgpu::BindGroupLayout,
     terrain_layout: wgpu::BindGroupLayout,
-    pub(super) pipeline: Rc<Deferred<wgpu::ComputePipeline>>,
+    pub(super) pipeline: Deferred<wgpu::ComputePipeline>,
 }
 
 /// One drawn terrain's far albedo over its data's slots.
@@ -45,7 +45,6 @@ pub(crate) struct FarAlbedo {
 
 /// What [`encode_far`] bakes for one terrain this frame.
 pub(crate) struct FarBake {
-    pipeline: Rc<Deferred<wgpu::ComputePipeline>>,
     out: Vec<(wgpu::BindGroup, u32)>,
     group: wgpu::BindGroup,
     jobs: u32,
@@ -102,7 +101,7 @@ impl FarBaker {
             immediate_size: 0,
         });
         let module = crate::deferred::module(device, "terrain far bake", terrain_far_bake_source());
-        let pipeline = Rc::new({
+        let pipeline = {
             let device = device.clone();
             Deferred::anywhere(move || {
                 crate::traffic::create_compute_pipeline(
@@ -117,7 +116,7 @@ impl FarBaker {
                     },
                 )
             })
-        });
+        };
         FarBaker {
             out_layout,
             terrain_layout,
@@ -281,7 +280,6 @@ impl FarBaker {
         }
         crate::traffic::write_buffer(queue, &far.params, 0, &params);
         Some(FarBake {
-            pipeline: self.pipeline.clone(),
             out: far
                 .out
                 .iter()
@@ -296,9 +294,13 @@ impl FarBaker {
 
 /// Bakes the far albedo of the slots each terrain's [`FarBake`] names,
 /// every mip, before any pass reads it (with the corner cache's pass).
-pub(crate) fn encode_far(pass: &mut wgpu::ComputePass<'_>, draws: &[TerrainDraw]) {
+pub(crate) fn encode_far(
+    pass: &mut wgpu::ComputePass<'_>,
+    draws: &[TerrainDraw],
+    pipeline: &Deferred<wgpu::ComputePipeline>,
+) {
     for b in draws.iter().filter_map(|d| d.far_bake.as_ref()) {
-        pass.set_pipeline(b.pipeline.wait());
+        pass.set_pipeline(pipeline.wait());
         pass.set_bind_group(1, &b.group, &[0]);
         for (mip, (group, side)) in b.out.iter().enumerate() {
             pass.set_bind_group(0, group, &[(mip as u64 * PARAMS_STRIDE) as u32]);

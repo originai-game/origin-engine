@@ -625,3 +625,10 @@ pub struct Renderer {
 
 /// Key for `RenderWorld::loaded`: `(materials, meshes, meshes_ready, fx, decals)`.
 pub(crate) type LoadedKey = (usize, usize, u64, bool, bool);
+
+#[cfg(not(target_arch = "wasm32"))]
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<Renderer>();
+    assert_send::<RenderScene>();
+};

@@ -485,13 +485,16 @@ impl Renderer {
                 main_list.indirect,
             ));
         }
-        if let Some(indices) = terrain_indices {
+        if let Some(indices) = terrain_indices
+            && let Some(t) = self.world.terrain.get()
+        {
             part!("main: terrain");
             let (n, tris) = bundled!("main: terrain", |d| {
                 d.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
                 terrain::draw_levels(
                     d,
                     terrain_draws,
+                    t.passes(),
                     indices,
                     terrain::TerrainPass::Lit,
                     view_frustum,

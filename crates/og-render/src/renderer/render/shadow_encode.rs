@@ -95,12 +95,14 @@ impl DrawCtx<'_> {
                 stats.draw_calls += n;
             }
             if let Some(indices) = terrain_indices
+                && let Some(t) = self.r.world.terrain.get()
                 && terrain_casters
                 && casting != Casting::Far
             {
                 let (n, _) = terrain::draw_levels(
                     pass,
                     terrain_draws,
+                    t.passes(),
                     indices,
                     terrain::TerrainPass::Shadow,
                     frustum,

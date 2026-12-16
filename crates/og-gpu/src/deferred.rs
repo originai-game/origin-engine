@@ -49,22 +49,26 @@ pub trait AnywhereOnce {}
 impl<T> AnywhereOnce for T {}
 
 #[cfg(not(target_arch = "wasm32"))]
-type MakeHere<T> = Box<dyn FnOnce() -> T>;
+type MakeHere<T> = Box<dyn FnOnce() -> T + Send>;
 #[cfg(not(target_arch = "wasm32"))]
 type MakeEntry<T> = MakeAnywhere<T>;
+#[cfg(not(target_arch = "wasm32"))]
+type SubmitFn<T> = Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T> + Send>;
 // On the web a value is made twice when its pipelines compile asynchronously
 // (pipeline_pool/web.rs `submit`), so its closure is kept, with its name.
 #[cfg(target_arch = "wasm32")]
 type MakeHere<T> = (std::rc::Rc<dyn Fn() -> T>, &'static str);
 #[cfg(target_arch = "wasm32")]
 type MakeEntry<T> = MakeHere<T>;
+#[cfg(target_arch = "wasm32")]
+type SubmitFn<T> = Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T>>;
 
 /// A closure that makes a deferred value: run once natively, and on the web
 /// once more when its pipelines compile asynchronously.
 #[cfg(not(target_arch = "wasm32"))]
-pub trait Maker<T>: FnOnce() -> T {}
+pub trait Maker<T>: FnOnce() -> T + Send {}
 #[cfg(not(target_arch = "wasm32"))]
-impl<T, F: FnOnce() -> T> Maker<T> for F {}
+impl<T, F: FnOnce() -> T + Send> Maker<T> for F {}
 #[cfg(target_arch = "wasm32")]
 pub trait Maker<T>: Fn() -> T {}
 #[cfg(target_arch = "wasm32")]
@@ -81,7 +85,7 @@ enum Make<T> {
     Ticket(PipelineTicket<T>),
     #[cfg(not(target_arch = "wasm32"))]
     Once(OnceTicket<T>),
-    Submit(Box<dyn FnOnce(Option<Priority>) -> SubmitResult<T>>),
+    Submit(SubmitFn<T>),
 }
 
 struct Frame {
@@ -616,6 +620,9 @@ pub struct Sampled<T> {
 pub const EXTRA_TARGET: u32 = 1 << 16;
 
 enum SampledMake<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    Here(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
+    #[cfg(target_arch = "wasm32")]
     Here(std::rc::Rc<dyn Fn(u32, usize) -> T>, &'static str),
     #[cfg(not(target_arch = "wasm32"))]
     Anywhere(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
@@ -626,13 +633,13 @@ enum SampledMake<T> {
 }
 
 impl<T: AnywhereOnce + 'static> Sampled<T> {
-    pub fn new<F: Fn(u32) -> T + 'static>(samples: u32, make: F) -> Sampled<T> {
+    pub fn new<F: Fn(u32) -> T + Anywhere + 'static>(samples: u32, make: F) -> Sampled<T> {
         let asker = std::any::type_name::<F>();
-        Sampled::with(
-            samples,
-            1,
-            SampledMake::Here(std::rc::Rc::new(move |s, _| make(s)), asker),
-        )
+        #[cfg(not(target_arch = "wasm32"))]
+        let here = SampledMake::Here(Arc::new(move |s, _| make(s)), asker);
+        #[cfg(target_arch = "wasm32")]
+        let here = SampledMake::Here(std::rc::Rc::new(move |s, _| make(s)), asker);
+        Sampled::with(samples, 1, here)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
