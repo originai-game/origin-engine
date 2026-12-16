@@ -12,14 +12,14 @@ mod stamps;
 
 pub(crate) use draw::*;
 pub(crate) use far::{FarAlbedo, FarBake, FarBaker, encode_far};
-pub(super) use pack::{LayerMaps, LayerPacker, MapsKey};
+pub(super) use pack::{KindKey, LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
 
 impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&mut self, samples: u32) {
         let passes = &self.passes;
-        for lit in passes.lit.iter().chain(&passes.stamp_lit) {
+        for lit in passes.lit.iter().flatten().chain(&passes.stamp_lit) {
             for variant in lit.each() {
                 variant.set_samples(samples);
             }
@@ -36,17 +36,21 @@ impl TerrainRenderer {
         use crate::deferred::Start;
         let passes = &self.passes;
         for (index, t) in scene.world.terrains.iter().enumerate() {
-            if !t.visible || scene.terrain_layout(t.terrain).is_none() {
+            if !t.visible {
                 continue;
             }
+            let Some(lay) = scene.terrain_layout(t.terrain) else {
+                continue;
+            };
+            let h = usize::from(lay.holes);
             let m = usize::from(crate::mirrors(&t.transform));
-            passes.lit[m].start(self.features);
+            passes.lit[h][m].start(self.features);
             if prepass {
-                passes.prepass[m].start(self.features);
+                passes.prepass[h][m].start(self.features);
             }
             passes.corners.start();
             if t.cast_shadows {
-                passes.shadow.start();
+                passes.shadow[h].start();
             }
             // TerrainDraw waits on the corner and far-bake kernels. The
             // first display can cull stamps from their CPU bounds already.
@@ -97,9 +101,9 @@ impl TerrainRenderer {
     pub(crate) fn warm(&self) -> bool {
         let p = &self.passes;
         crate::deferred::warm_one(&[
-            p.lit[0].full(),
-            p.prepass[0].full(),
-            &*p.shadow,
+            p.lit[0][0].full(),
+            p.prepass[0][0].full(),
+            &*p.shadow[0],
             &*p.corners,
             &*self.far.pipeline,
         ])

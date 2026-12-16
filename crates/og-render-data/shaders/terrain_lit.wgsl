@@ -272,12 +272,7 @@ fn terrain_prepass_out(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, n_geo: vec3<
   return o;
 }
 
-@fragment
-fn fs_prepass(in: TerrainOut) -> PrepassTargets {
-  // One resident-tile lookup for the hole and the maps, as fs.
-  let s = (in.local.xz - terrain_min()) / terrain_cell();
-  let first = resident_from(0u, s);
-  if (terrain_hole_from(first)) { discard; }
+fn ground_prepass(in: TerrainOut, s: vec2<f32>, first: Resident) -> PrepassTargets {
   let point = terrain_point_from(first, s, false);
   // Estimate near roughness from the layers, blending to the far
   // bake at the same distance as the lit pass.
@@ -293,4 +288,19 @@ fn fs_prepass(in: TerrainOut) -> PrepassTargets {
   let roughness = toksvig_roughness(layers.x, point.variance);
   let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);
   return terrain_prepass_out(in.clip.xy, in.world, n, point.normal, vec2<f32>(roughness, layers.y), in.cur_clip, in.prev_clip);
+}
+
+@fragment
+fn fs_prepass_solid(in: TerrainOut) -> PrepassTargets {
+  let s = (in.local.xz - terrain_min()) / terrain_cell();
+  return ground_prepass(in, s, resident_from(0u, s));
+}
+
+@fragment
+fn fs_prepass(in: TerrainOut) -> PrepassTargets {
+  // One resident-tile lookup for the hole and the maps, as fs.
+  let s = (in.local.xz - terrain_min()) / terrain_cell();
+  let first = resident_from(0u, s);
+  if (terrain_hole_from(first)) { discard; }
+  return ground_prepass(in, s, first);
 }

@@ -96,7 +96,10 @@ impl TerrainRenderer {
                 group: None,
                 maps: None,
                 corners: None,
-                corners_key: None,
+                corners_content: None,
+                corner_level_keys: [None; MAX_TERRAIN_LEVELS],
+                uniform_hash: None,
+                levels_hash: None,
                 far: None,
             });
         }
@@ -126,27 +129,49 @@ impl TerrainRenderer {
             } else {
                 &t.layers
             };
-            // The layers' maps, packed again when one changed.
+            // The layers' maps, packed again only for the kind (albedo or normal) that changed.
             let count = tlayers.len().min(MAX_TERRAIN_LAYERS);
+            let mut albedo_key: KindKey = [None; MAX_TERRAIN_LAYERS];
+            let mut normal_key: KindKey = [None; MAX_TERRAIN_LAYERS];
             let mut maps: MapsKey = [None; 2 * MAX_TERRAIN_LAYERS];
             for (i, l) in tlayers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
-                for (k, h) in [(i, l.albedo), (MAX_TERRAIN_LAYERS + i, l.normal)] {
-                    if let Some(h) = h {
-                        let Some((_, revision, _)) = textures(h) else {
-                            return Err(crate::RenderError::InvalidHandle(format!(
-                                "terrain layer {i} texture {}",
-                                h.index()
-                            )));
-                        };
-                        maps[k] = Some((h, revision));
-                    }
+                if let Some(h) = l.albedo {
+                    let Some((_, revision, _)) = textures(h) else {
+                        return Err(crate::RenderError::InvalidHandle(format!(
+                            "terrain layer {i} texture {}",
+                            h.index()
+                        )));
+                    };
+                    albedo_key[i] = Some((h, revision));
+                    maps[i] = Some((h, revision));
+                }
+                if let Some(h) = l.normal {
+                    let Some((_, revision, _)) = textures(h) else {
+                        return Err(crate::RenderError::InvalidHandle(format!(
+                            "terrain layer {i} texture {}",
+                            h.index()
+                        )));
+                    };
+                    normal_key[i] = Some((h, revision));
+                    maps[MAX_TERRAIN_LAYERS + i] = Some((h, revision));
                 }
             }
             let slot = &mut self.slots[ti];
-            if slot.maps.as_ref().is_none_or(|m| m.key != maps) {
-                slot.maps = Some(self.packer.pack(device, queue, mips, maps, |h| {
-                    textures(h).map(|(v, _, ra)| (v, ra))
-                }));
+            if slot
+                .maps
+                .as_ref()
+                .is_none_or(|m| !m.matches(&albedo_key, &normal_key))
+            {
+                let prev = slot.maps.as_ref();
+                slot.maps = Some(self.packer.pack(
+                    device,
+                    queue,
+                    mips,
+                    albedo_key,
+                    normal_key,
+                    prev,
+                    |h| textures(h).map(|(v, _, ra)| (v, ra)),
+                ));
             }
             let packed = slot.maps.as_ref().expect("packed above");
             let mut layers = [LayerGpu::default(); MAX_TERRAIN_LAYERS];
@@ -259,7 +284,12 @@ impl TerrainRenderer {
                 },
             };
             let slot = &mut self.slots[ti];
-            crate::traffic::write_buffer(queue, &slot.uniform, 0, bytemuck::bytes_of(&gpu));
+            let uniform_bytes = bytemuck::bytes_of(&gpu);
+            let uniform_hash = hash_bytes(&[uniform_bytes]);
+            if slot.uniform_hash != Some(uniform_hash) {
+                crate::traffic::write_buffer(queue, &slot.uniform, 0, uniform_bytes);
+                slot.uniform_hash = Some(uniform_hash);
+            }
 
             // The levels are laid out in the terrain's own space: the camera
             // brought into it, the far plane by the terrain's horizontal scale.
@@ -282,11 +312,16 @@ impl TerrainRenderer {
             let eye_y = model.inverse().transform_point3(camera).y;
             let morph_width = clipmap.morph_width;
             let corner_count = (n + 1) * (n + 1);
-            let mut level_bytes = vec![0u8; LEVEL_STRIDE as usize * list.len().max(1)];
+            let level_bytes_len = LEVEL_STRIDE as usize * list.len().max(1);
+            self.level_scratch.clear();
+            self.level_scratch.resize(level_bytes_len, 0);
             let mut out = Vec::with_capacity(list.len());
             // Each level's layout as its shadow sees it: not the camera's
             // continuous position, which moves its morph and relief alone.
             let mut layouts = Vec::with_capacity(list.len());
+            // Per-level base fingerprint of fields `terrain_corners.wgsl` reads
+            // (excluding `morph_start`, `morph_width`, and coarse offsets).
+            let mut corner_bases = [0u64; MAX_TERRAIN_LEVELS];
             let (hmin, hmax) = data.range;
             let resident = resident_boxes(data);
             for (k, l) in list.iter().enumerate() {
@@ -315,7 +350,7 @@ impl TerrainRenderer {
                     },
                 };
                 let at = k * LEVEL_STRIDE as usize;
-                level_bytes[at..at + std::mem::size_of::<LevelGpu>()]
+                self.level_scratch[at..at + std::mem::size_of::<LevelGpu>()]
                     .copy_from_slice(bytemuck::bytes_of(&g));
                 layouts.push(hash_bytes(&[
                     bytemuck::bytes_of(&g.center),
@@ -323,6 +358,10 @@ impl TerrainRenderer {
                     bytemuck::bytes_of(&g.corners),
                     bytemuck::bytes_of(&[g.camera[2]]),
                 ]));
+                corner_bases[k] = hash_bytes(&[
+                    bytemuck::bytes_of(&g.center),
+                    bytemuck::bytes_of(&[g.grid[0], g.corners[2], g.camera[2]]),
+                ]);
                 let ring = match l.hole {
                     None => &ranges.variants[0],
                     Some((ox, oz)) => &ranges.variants[1 + (ox + 2 * oz) as usize],
@@ -360,7 +399,11 @@ impl TerrainRenderer {
                     skirt: l.morph.then(|| ranges.skirt.clone()),
                 });
             }
-            crate::traffic::write_buffer(queue, &slot.levels, 0, &level_bytes);
+            let levels_hash = hash_bytes(&[&self.level_scratch]);
+            if slot.levels_hash != Some(levels_hash) {
+                crate::traffic::write_buffer(queue, &slot.levels, 0, &self.level_scratch);
+                slot.levels_hash = Some(levels_hash);
+            }
             // The corner cache: linear storage buffer on Tier::Full
             // (`Caps::VERTEX_STORAGE`), or a data texture on Compat.
             let needed = corner_count * list.len().max(1) as u32;
@@ -464,7 +507,8 @@ impl TerrainRenderer {
             let corners_ready = passes.corners.ready().is_some();
             let far_ready = self.far.ready();
             if !corners_ready || !far_ready {
-                slot.corners_key = None;
+                slot.corners_content = None;
+                slot.corner_level_keys = [None; MAX_TERRAIN_LEVELS];
                 continue;
             }
             // What the far albedo's blend reads beyond each tile: the
@@ -518,24 +562,45 @@ impl TerrainRenderer {
                 bytemuck::bytes_of(&gpu.water).hash(&mut h);
                 h.finish()
             };
-            // Without surface displacement (`displace[0] <= 0`), terrain_corners
-            // never reads continuous camera coordinates (`camera[0, 1, 3]`), so
-            // hash the snapped level layouts instead of raw `level_bytes`.
-            // With displacement active, keep full `level_bytes` because relief
-            // fade depends on continuous camera position and height.
-            let corner_levels: &[u8] = if gpu.displace[0] <= 0.0 {
-                bytemuck::cast_slice(&layouts)
-            } else {
-                &level_bytes
-            };
-            let corners_fp = hash_bytes(&[
-                bytemuck::bytes_of(&content),
-                corner_levels,
-                bytemuck::bytes_of(&[corner_count, needed]),
-            ]);
-            let corners_dirty =
-                corners_reallocated || group_changed || slot.corners_key != Some(corners_fp);
-            slot.corners_key = Some(corners_fp);
+            // Per-level corner-cache invalidation: `corner_bases[k]` excludes
+            // `morph_start`, and when surface displacement is active only levels
+            // whose used corners can fall within `reach` depend on continuous
+            // camera position/height.
+            let content_key = (content, corner_count, needed);
+            if corners_reallocated || group_changed || slot.corners_content != Some(content_key) {
+                slot.corners_content = Some(content_key);
+                slot.corner_level_keys = [None; MAX_TERRAIN_LEVELS];
+            }
+            let reach = gpu.displace[0];
+            let cam_pos = [cam.x, cam.y, eye_y];
+            let mut corners_dirty_mask = 0u32;
+            debug_assert!(list.len() <= MAX_TERRAIN_LEVELS);
+            for (k, l) in list.iter().enumerate() {
+                let in_reach = level_in_displacement_reach(
+                    reach,
+                    cam,
+                    unit,
+                    lay.size,
+                    k,
+                    l.step,
+                    k.checked_sub(1).map(|p| &list[p]),
+                );
+                let level_key = if in_reach {
+                    hash_bytes(&[
+                        bytemuck::bytes_of(&[corner_bases[k], 1u64]),
+                        bytemuck::bytes_of(&cam_pos),
+                    ])
+                } else {
+                    hash_bytes(&[bytemuck::bytes_of(&[corner_bases[k], 0u64])])
+                };
+                if slot.corner_level_keys[k] != Some(level_key) {
+                    slot.corner_level_keys[k] = Some(level_key);
+                    corners_dirty_mask |= 1u32 << k;
+                }
+            }
+            for k in list.len()..MAX_TERRAIN_LEVELS {
+                slot.corner_level_keys[k] = None;
+            }
             let shadow_parts = if t.cast_shadows {
                 out.iter()
                     .zip(&layouts)
@@ -557,7 +622,8 @@ impl TerrainRenderer {
                 corners: corners.clone(),
                 corners_write: corners_write.clone(),
                 corner_count,
-                corners_dirty,
+                corners_dirty_mask,
+                has_holes: lay.holes,
                 passes,
                 features: self.features,
                 levels: out,
@@ -774,4 +840,111 @@ mod tests {
         let h_disp = far_look_hash(&[l0], &params, &quality, &far, &model0, origin0, &maps);
         assert_ne!(h0, h_disp);
     }
+
+    #[test]
+    fn displacement_reach_excludes_coarse_levels_outside_reach() {
+        let size = Vec2::new(2048.0, 2048.0);
+        let cam = Vec2::new(1024.0, 1024.0);
+        let unit = 1.0;
+        let reach = 40.0;
+        let fine = crate::fields::ground::TerrainLevel {
+            center: [1024.0, 1024.0],
+            step: 1.0,
+            hole: None,
+            morph: true,
+            morph_start: 16.0,
+        };
+        let coarse_near = crate::fields::ground::TerrainLevel {
+            center: [1024.0, 1024.0],
+            step: 2.0,
+            hole: Some((0, 0)),
+            morph: true,
+            morph_start: 32.0,
+        };
+        let coarse_far = crate::fields::ground::TerrainLevel {
+            center: [1024.0, 1024.0],
+            step: 4.0,
+            hole: Some((0, 0)),
+            morph: true,
+            morph_start: 64.0,
+        };
+        let coarse_borderline = crate::fields::ground::TerrainLevel {
+            center: [1024.0, 1024.0],
+            step: 2.0,
+            hole: Some((0, 0)),
+            morph: true,
+            morph_start: 24.0,
+        };
+        assert!(level_in_displacement_reach(
+            reach, cam, unit, size, 0, fine.step, None
+        ));
+        assert!(level_in_displacement_reach(
+            reach,
+            cam,
+            unit,
+            size,
+            1,
+            coarse_near.step,
+            Some(&fine)
+        ));
+        // Previous level's morph_start * step = 32 * 2 = 64m, minus 4 * 4m = 48m >= 40m reach.
+        assert!(!level_in_displacement_reach(
+            reach,
+            cam,
+            unit,
+            size,
+            2,
+            coarse_far.step,
+            Some(&coarse_near)
+        ));
+        // Within 4 * step snap+coarse margin: 24 * 2 - 4 * 4 = 32m < 40m reach -> still in reach.
+        assert!(level_in_displacement_reach(
+            reach,
+            cam,
+            unit,
+            size,
+            2,
+            coarse_far.step,
+            Some(&coarse_borderline)
+        ));
+        // Displacement disabled: never in reach.
+        assert!(!level_in_displacement_reach(
+            0.0, cam, unit, size, 0, fine.step, None
+        ));
+    }
+}
+
+/// Whether any corner of clipmap level `k` that can be drawn (or read as a
+/// coarser morph target by level `k - 1`) may fall within `reach` metres of
+/// the camera for surface displacement fade.
+pub(super) fn level_in_displacement_reach(
+    reach: f32,
+    cam: Vec2,
+    unit: f32,
+    terrain_size: Vec2,
+    k: usize,
+    step: f64,
+    prev: Option<&crate::fields::ground::TerrainLevel>,
+) -> bool {
+    if reach <= 0.0 {
+        return false;
+    }
+    let cam_m = cam * unit;
+    let dx = (0.0f32 - cam_m.x).max(cam_m.x - terrain_size.x).max(0.0);
+    let dz = (0.0f32 - cam_m.y).max(cam_m.y - terrain_size.y).max(0.0);
+    if dx * dx + dz * dz >= reach * reach {
+        return false;
+    }
+    if k == 0 {
+        return true;
+    }
+    let Some(prev) = prev else {
+        return true;
+    };
+    if !prev.morph {
+        return true;
+    }
+    let min_hole_xz =
+        (prev.morph_start.max(0.0) * prev.step as f32 - 4.0 * step as f32).max(0.0) * unit;
+    min_hole_xz < reach
 }

@@ -6,7 +6,7 @@ use crate::gpu::bundle::Encode;
 /// The prepass attachments a camera drawing these terrains needs.
 pub(crate) fn depth_needs(draws: &[TerrainDraw]) -> crate::Caps {
     if draws.first().is_some_and(|d| {
-        crate::post::shares_prepass_depth(d.passes.mrt, d.passes.lit[0].full().samples())
+        crate::post::shares_prepass_depth(d.passes.mrt, d.passes.lit[0][0].full().samples())
     }) {
         crate::Caps::MRT
     } else {
@@ -56,7 +56,7 @@ impl TerrainRenderer {
 pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]) {
     if !draws
         .iter()
-        .any(|d| d.corners_dirty || d.far_bake.is_some())
+        .any(|d| d.corners_dirty_mask != 0 || d.far_bake.is_some())
     {
         return;
     }
@@ -66,12 +66,15 @@ pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]
     });
     encode_far(&mut pass, draws);
     for d in draws {
-        if !d.corners_dirty {
+        if d.corners_dirty_mask == 0 {
             continue;
         }
         pass.set_pipeline(d.passes.corners.wait());
         pass.set_bind_group(0, &d.corners_write, &[]);
-        for l in &d.levels {
+        for (k, l) in d.levels.iter().enumerate() {
+            if (d.corners_dirty_mask & (1u32 << k)) == 0 {
+                continue;
+            }
             pass.set_bind_group(1, &d.group, &[l.offset]);
             pass.dispatch_workgroups(d.corner_count.div_ceil(64), 1, 1);
         }
@@ -95,10 +98,12 @@ pub(crate) fn draw_levels(
             continue;
         }
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        let h = usize::from(d.has_holes);
+        let m = usize::from(d.mirrored);
         let Some(pipeline) = (match which {
-            TerrainPass::Lit => d.passes.lit[usize::from(d.mirrored)].get(d.features),
-            TerrainPass::Prepass => d.passes.prepass[usize::from(d.mirrored)].get(d.features),
-            TerrainPass::Shadow => d.passes.shadow.get(),
+            TerrainPass::Lit => d.passes.lit[h][m].get(d.features),
+            TerrainPass::Prepass => d.passes.prepass[h][m].get(d.features),
+            TerrainPass::Shadow => d.passes.shadow[h].get(),
         }) else {
             continue;
         };

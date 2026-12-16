@@ -36,7 +36,8 @@ struct GiParams {
 @group(1) @binding(2) var<uniform> gp: GiParams;
 
 const GI_MISS: f32 = 1.0e9;
-const GI_STACK: u32 = 36u;
+// Shared TLAS + BLAS traversal stack (`TLAS_MAX_DEPTH + BLAS_MAX_DEPTH = 20 + 20 = 40`).
+const GI_STACK: u32 = 40u;
 
 struct GiHit {
   t: f32,
@@ -98,49 +99,43 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
   let root = bitcast<u32>(gp.trace.x);
   let t_root = gi_box(root, o, inv, best.t);
   var sp = 0u;
-  if (t_root <= best.t) {
-    stack[0] = root;
-    stack_t[0] = t_root;
-    sp = 1u;
-  }
+  var n = root;
+  var has_n = t_root <= best.t;
   loop {
-    if (sp == 0u) { break; }
-    sp -= 1u;
-    if (stack_t[sp] > best.t) { continue; }
-    let n = stack[sp];
+    if (!has_n) {
+      loop {
+        if (sp == 0u) { break; }
+        sp -= 1u;
+        if (stack_t[sp] <= best.t) {
+          n = stack[sp];
+          has_n = true;
+          break;
+        }
+      }
+      if (!has_n) { break; }
+    }
     let link = bitcast<u32>(gi_bvh[n].w);
     let count = bitcast<u32>(gi_bvh[n + 1u].w);
     if (count == 0u) {
-      // Push only intersecting children, nearer last so it is popped first.
+      // Push-far-only, visit-near-immediately: caps stack at TLAS_MAX_DEPTH.
       let tl = gi_box(link, o, inv, best.t);
       let tr = gi_box(link + 2u, o, inv, best.t);
       let hit_l = tl <= best.t;
       let hit_r = tr <= best.t;
       if (hit_l && hit_r) {
         let l_near = tl <= tr;
-        if (sp + 2u <= GI_STACK) {
+        if (sp < GI_STACK) {
           stack[sp] = select(link, link + 2u, l_near);
           stack_t[sp] = select(tl, tr, l_near);
-          stack[sp + 1u] = select(link + 2u, link, l_near);
-          stack_t[sp + 1u] = select(tr, tl, l_near);
-          sp += 2u;
-        } else if (sp < GI_STACK) {
-          stack[sp] = select(link + 2u, link, l_near);
-          stack_t[sp] = select(tr, tl, l_near);
           sp += 1u;
         }
+        n = select(link + 2u, link, l_near);
       } else if (hit_l) {
-        if (sp < GI_STACK) {
-          stack[sp] = link;
-          stack_t[sp] = tl;
-          sp += 1u;
-        }
+        n = link;
       } else if (hit_r) {
-        if (sp < GI_STACK) {
-          stack[sp] = link + 2u;
-          stack_t[sp] = tr;
-          sp += 1u;
-        }
+        n = link + 2u;
+      } else {
+        has_n = false;
       }
       continue;
     }
@@ -157,16 +152,21 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
       let blas_root = bitcast<u32>(gi_bvh[rec + 3u].x);
       let t_blas = gi_box(blas_root, lo, linv, best.t);
       var ip = sp;
-      if (t_blas <= best.t && ip < GI_STACK) {
-        stack[ip] = blas_root;
-        stack_t[ip] = t_blas;
-        ip += 1u;
-      }
+      var m = blas_root;
+      var has_m = t_blas <= best.t;
       loop {
-        if (ip <= sp) { break; }
-        ip -= 1u;
-        if (stack_t[ip] > best.t) { continue; }
-        let m = stack[ip];
+        if (!has_m) {
+          loop {
+            if (ip <= sp) { break; }
+            ip -= 1u;
+            if (stack_t[ip] <= best.t) {
+              m = stack[ip];
+              has_m = true;
+              break;
+            }
+          }
+          if (!has_m) { break; }
+        }
         let l2 = bitcast<u32>(gi_bvh[m].w);
         let c2 = bitcast<u32>(gi_bvh[m + 1u].w);
         if (c2 == 0u) {
@@ -176,29 +176,18 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
           let hit_r = tr <= best.t;
           if (hit_l && hit_r) {
             let l_near = tl <= tr;
-            if (ip + 2u <= GI_STACK) {
+            if (ip < GI_STACK) {
               stack[ip] = select(l2, l2 + 2u, l_near);
               stack_t[ip] = select(tl, tr, l_near);
-              stack[ip + 1u] = select(l2 + 2u, l2, l_near);
-              stack_t[ip + 1u] = select(tr, tl, l_near);
-              ip += 2u;
-            } else if (ip < GI_STACK) {
-              stack[ip] = select(l2 + 2u, l2, l_near);
-              stack_t[ip] = select(tr, tl, l_near);
               ip += 1u;
             }
+            m = select(l2 + 2u, l2, l_near);
           } else if (hit_l) {
-            if (ip < GI_STACK) {
-              stack[ip] = l2;
-              stack_t[ip] = tl;
-              ip += 1u;
-            }
+            m = l2;
           } else if (hit_r) {
-            if (ip < GI_STACK) {
-              stack[ip] = l2 + 2u;
-              stack_t[ip] = tr;
-              ip += 1u;
-            }
+            m = l2 + 2u;
+          } else {
+            has_m = false;
           }
           continue;
         }
@@ -212,8 +201,10 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
             if (any_hit) { return best; }
           }
         }
+        has_m = false;
       }
     }
+    has_n = false;
   }
   return best;
 }

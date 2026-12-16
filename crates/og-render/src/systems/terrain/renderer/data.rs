@@ -265,27 +265,42 @@ impl TerrainRenderer {
     /// built again before it draws) and the bind groups of draw slots past
     /// the frame's terrains, which hold the last data they drew.
     pub(super) fn forget_undrawn(&mut self, scene: &crate::RenderScene) {
-        if self.scene == scene.id() {
-            let (_, revisions) = scene.terrain_sources();
-            let drawn: std::collections::BTreeSet<usize> = scene
-                .world
-                .terrains
-                .iter()
-                .map(|t| t.terrain.index())
-                .collect();
-            for (i, d) in self.datas.iter_mut().enumerate() {
-                let stale = d
-                    .as_ref()
-                    .is_some_and(|g| revisions.get(i).is_none_or(|&r| r != g.revision));
-                if stale && !drawn.contains(&i) {
-                    *d = None;
-                }
+        if self.scene != scene.id() {
+            self.scene = scene.id();
+            self.datas.clear();
+            for slot in &mut self.slots {
+                slot.group = None;
+                slot.maps = None;
+                slot.corners = None;
+                slot.corners_content = None;
+                slot.corner_level_keys = [None; MAX_TERRAIN_LEVELS];
+                slot.far = None;
+            }
+            return;
+        }
+        let (_, revisions) = scene.terrain_sources();
+        let drawn: std::collections::BTreeSet<usize> = scene
+            .world
+            .terrains
+            .iter()
+            .map(|t| t.terrain.index())
+            .collect();
+        for (i, d) in self.datas.iter_mut().enumerate() {
+            let stale = d
+                .as_ref()
+                .is_some_and(|g| revisions.get(i).is_none_or(|&r| r != g.revision));
+            if stale && !drawn.contains(&i) {
+                *d = None;
             }
         }
-        // A slot no terrain draws from frees its group and packed maps.
+        // A slot no terrain draws from frees its group, packed maps, corners and far albedo.
         for slot in self.slots.iter_mut().skip(scene.world.terrains.len()) {
             slot.group = None;
             slot.maps = None;
+            slot.corners = None;
+            slot.corners_content = None;
+            slot.corner_level_keys = [None; MAX_TERRAIN_LEVELS];
+            slot.far = None;
         }
     }
 
@@ -300,14 +315,7 @@ impl TerrainRenderer {
         scene: &crate::RenderScene,
         view: TerrainView,
     ) -> Result<(), crate::RenderError> {
-        if self.scene != scene.id() {
-            self.scene = scene.id();
-            self.datas.clear();
-            for s in &mut self.slots {
-                s.group = None;
-                s.maps = None;
-            }
-        }
+        debug_assert_eq!(self.scene, scene.id());
         self.uploads = 0;
         self.resident = 0;
         // The ticks the fades step this frame: those since the last frame

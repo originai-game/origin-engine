@@ -135,14 +135,22 @@ impl TerrainRenderer {
                 }],
             });
             self.stamp_slots = Some((n, buffer, group));
+            self.stamp_hash = None;
         }
         let (_, buffer, group) = self.stamp_slots.as_ref().expect("made above");
-        let mut bytes = vec![0u8; (need * STAMP_STRIDE) as usize];
+        let len = (need * STAMP_STRIDE) as usize;
+        self.stamp_scratch.clear();
+        self.stamp_scratch.resize(len, 0);
         for (i, g) in slots.iter().enumerate() {
             let at = i * STAMP_STRIDE as usize;
-            bytes[at..at + std::mem::size_of::<StampGpu>()].copy_from_slice(bytemuck::bytes_of(g));
+            self.stamp_scratch[at..at + std::mem::size_of::<StampGpu>()]
+                .copy_from_slice(bytemuck::bytes_of(g));
         }
-        crate::traffic::write_buffer(queue, buffer, 0, &bytes);
+        let hash = hash_bytes(&[&self.stamp_scratch]);
+        if self.stamp_hash != Some((len, hash)) {
+            crate::traffic::write_buffer(queue, buffer, 0, &self.stamp_scratch);
+            self.stamp_hash = Some((len, hash));
+        }
         for (k, d) in placed {
             draws[k].stamps.push(d);
             draws[k].stamp_group = Some(group.clone());

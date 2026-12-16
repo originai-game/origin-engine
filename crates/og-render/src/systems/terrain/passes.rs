@@ -213,25 +213,58 @@ pub(super) fn terrain_passes(
     };
     TerrainPasses {
         mrt,
-        lit: [false, true]
-            .map(|m| Rc::new(lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m))),
-        prepass: [false, true].map(|m| {
-            Rc::new(prepass(
-                "terrain prepass",
-                &prepass_layout,
-                "vs",
-                "fs_prepass",
+        lit: [
+            [false, true].map(|m| {
+                Rc::new(lit(
+                    "terrain (solid)",
+                    &lit_layout,
+                    "vs",
+                    ["fs_over", "fs_over"],
+                    &[],
+                    m,
+                ))
+            }),
+            [false, true]
+                .map(|m| Rc::new(lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m))),
+        ],
+        prepass: [
+            [false, true].map(|m| {
+                Rc::new(prepass(
+                    "terrain prepass (solid)",
+                    &prepass_layout,
+                    "vs",
+                    "fs_prepass_solid",
+                    &[],
+                    m,
+                ))
+            }),
+            [false, true].map(|m| {
+                Rc::new(prepass(
+                    "terrain prepass",
+                    &prepass_layout,
+                    "vs",
+                    "fs_prepass",
+                    &[],
+                    m,
+                ))
+            }),
+        ],
+        shadow: [
+            Rc::new(shadow(
+                "terrain shadow (solid)",
+                &shadow_layout,
+                "vs_shadow",
+                None,
                 &[],
-                m,
-            ))
-        }),
-        shadow: Rc::new(shadow(
-            "terrain shadow",
-            &shadow_layout,
-            "vs_shadow",
-            Some("fs_shadow"),
-            &[],
-        )),
+            )),
+            Rc::new(shadow(
+                "terrain shadow",
+                &shadow_layout,
+                "vs_shadow",
+                Some("fs_shadow"),
+                &[],
+            )),
+        ],
         stamp_lit: [false, true].map(|m| {
             Rc::new(lit(
                 "terrain stamp",

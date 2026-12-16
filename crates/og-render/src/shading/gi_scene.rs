@@ -40,8 +40,12 @@ pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
 pub(crate) const TERRAIN_SAMPLES: u32 = 129;
 /// The most instances the top level holds (the nearest the camera).
 pub(crate) const MAX_INSTANCES: usize = 16384;
-/// The deepest a tree goes (`gi_trace.wgsl`'s stacks hold 32).
-pub(crate) const MAX_DEPTH: usize = 30;
+/// Deepest TLAS / BLAS tree depths; `gi_trace.wgsl` shares one unified stack
+/// (`GI_STACK = 40u`) across both levels under push-far-only traversal, so
+/// worst-case occupancy is `TLAS_MAX_DEPTH + BLAS_MAX_DEPTH == 40` (zero overflow).
+pub(crate) const TLAS_MAX_DEPTH: usize = 20;
+pub(crate) const BLAS_MAX_DEPTH: usize = 20;
+const _: () = assert!(TLAS_MAX_DEPTH + BLAS_MAX_DEPTH == 40);
 /// The vec4 of an instance record.
 pub(crate) const INSTANCE_STRIDE: usize = 6;
 const LEAF_TRIANGLES: usize = 4;
@@ -100,7 +104,7 @@ struct Bvh {
 /// Builds a binned-SAH hierarchy (Wald, "On fast construction of SAH-based
 /// bounding volume hierarchies", 2007) over items with these bounds, with
 /// at most `leaf` items a leaf where the tree is not too deep.
-fn build(boxes: &[Aabb], leaf: usize) -> Bvh {
+fn build(boxes: &[Aabb], leaf: usize, max_depth: usize) -> Bvh {
     let mut bvh = Bvh {
         nodes: Vec::with_capacity(2 * boxes.len().max(1)),
         order: (0..boxes.len() as u32).collect(),
@@ -111,7 +115,17 @@ fn build(boxes: &[Aabb], leaf: usize) -> Bvh {
         link: 0,
         count: 0,
     });
-    split(&mut bvh, boxes, &centres, 0, 0, boxes.len(), 0, leaf);
+    split(
+        &mut bvh,
+        boxes,
+        &centres,
+        0,
+        0,
+        boxes.len(),
+        0,
+        leaf,
+        max_depth,
+    );
     bvh
 }
 
@@ -125,6 +139,7 @@ fn split(
     end: usize,
     depth: usize,
     leaf: usize,
+    max_depth: usize,
 ) {
     let mut bounds = Aabb::EMPTY;
     let mut spread = Aabb::EMPTY;
@@ -141,64 +156,78 @@ fn split(
             count: count.max(1) as u32,
         };
     };
-    if count <= leaf || depth >= MAX_DEPTH || extent.max_element() <= 0.0 {
+    if count <= leaf || depth >= max_depth || extent.max_element() <= 0.0 {
         make_leaf(bvh);
         return;
     }
-    // The cheapest of BINS - 1 planes on each axis.
-    let mut best = (f32::INFINITY, 0usize, 0usize);
-    for axis in 0..3 {
-        if extent[axis] <= 0.0 {
-            continue;
-        }
-        let scale = BINS as f32 / extent[axis];
-        let bin_of = |c: Vec3| (((c[axis] - spread.min[axis]) * scale) as usize).min(BINS - 1);
-        let mut bins = [(Aabb::EMPTY, 0usize); BINS];
-        for &i in &bvh.order[start..end] {
-            let b = &mut bins[bin_of(centres[i as usize])];
-            b.0.union(&boxes[i as usize]);
-            b.1 += 1;
-        }
-        let mut right = [(0.0f32, 0usize); BINS];
-        let (mut acc, mut n) = (Aabb::EMPTY, 0);
-        for k in (1..BINS).rev() {
-            acc.union(&bins[k].0);
-            n += bins[k].1;
-            right[k] = (acc.area(), n);
-        }
-        let (mut acc, mut n) = (Aabb::EMPTY, 0);
-        for k in 0..BINS - 1 {
-            acc.union(&bins[k].0);
-            n += bins[k].1;
-            let (ra, rn) = right[k + 1];
-            if n == 0 || rn == 0 {
-                continue;
-            }
-            let cost = acc.area() * n as f32 + ra * rn as f32;
-            if cost < best.0 {
-                best = (cost, axis, k);
-            }
-        }
-    }
-    let mid = if best.0.is_finite() {
-        let (axis, k) = (best.1, best.2);
-        let scale = BINS as f32 / extent[axis];
-        let order = &mut bvh.order[start..end];
-        let mut i = 0;
-        for j in 0..order.len() {
-            let c = centres[order[j] as usize];
-            if ((((c[axis] - spread.min[axis]) * scale) as usize).min(BINS - 1)) <= k {
-                order.swap(i, j);
-                i += 1;
-            }
-        }
-        start + i
-    } else {
-        // Every centre in one bin on every axis: halves by the median.
+    // Guarantee leaves reach `<= leaf` within `max_depth` even on adversarial
+    // geometric-outlier distributions by switching to a balanced median split
+    // once remaining depth equals the balanced height needed.
+    let remaining = max_depth - depth;
+    let need = (count.div_ceil(leaf).max(1) - 1)
+        .checked_ilog2()
+        .map_or(0, |k| k as usize + 1);
+    let mid = if need >= remaining {
         let axis = extent.max_position();
         bvh.order[start..end]
             .sort_by(|a, b| centres[*a as usize][axis].total_cmp(&centres[*b as usize][axis]));
         start + count / 2
+    } else {
+        // The cheapest of BINS - 1 planes on each axis.
+        let mut best = (f32::INFINITY, 0usize, 0usize);
+        for axis in 0..3 {
+            if extent[axis] <= 0.0 {
+                continue;
+            }
+            let scale = BINS as f32 / extent[axis];
+            let bin_of = |c: Vec3| (((c[axis] - spread.min[axis]) * scale) as usize).min(BINS - 1);
+            let mut bins = [(Aabb::EMPTY, 0usize); BINS];
+            for &i in &bvh.order[start..end] {
+                let b = &mut bins[bin_of(centres[i as usize])];
+                b.0.union(&boxes[i as usize]);
+                b.1 += 1;
+            }
+            let mut right = [(0.0f32, 0usize); BINS];
+            let (mut acc, mut n) = (Aabb::EMPTY, 0);
+            for k in (1..BINS).rev() {
+                acc.union(&bins[k].0);
+                n += bins[k].1;
+                right[k] = (acc.area(), n);
+            }
+            let (mut acc, mut n) = (Aabb::EMPTY, 0);
+            for k in 0..BINS - 1 {
+                acc.union(&bins[k].0);
+                n += bins[k].1;
+                let (ra, rn) = right[k + 1];
+                if n == 0 || rn == 0 {
+                    continue;
+                }
+                let cost = acc.area() * n as f32 + ra * rn as f32;
+                if cost < best.0 {
+                    best = (cost, axis, k);
+                }
+            }
+        }
+        if best.0.is_finite() {
+            let (axis, k) = (best.1, best.2);
+            let scale = BINS as f32 / extent[axis];
+            let order = &mut bvh.order[start..end];
+            let mut i = 0;
+            for j in 0..order.len() {
+                let c = centres[order[j] as usize];
+                if ((((c[axis] - spread.min[axis]) * scale) as usize).min(BINS - 1)) <= k {
+                    order.swap(i, j);
+                    i += 1;
+                }
+            }
+            start + i
+        } else {
+            // Every centre in one bin on every axis: halves by the median.
+            let axis = extent.max_position();
+            bvh.order[start..end]
+                .sort_by(|a, b| centres[*a as usize][axis].total_cmp(&centres[*b as usize][axis]));
+            start + count / 2
+        }
     };
     let mid = if mid == start || mid == end {
         start + count / 2
@@ -218,8 +247,28 @@ fn split(
         link: left as u32,
         count: 0,
     };
-    split(bvh, boxes, centres, left, start, mid, depth + 1, leaf);
-    split(bvh, boxes, centres, left + 1, mid, end, depth + 1, leaf);
+    split(
+        bvh,
+        boxes,
+        centres,
+        left,
+        start,
+        mid,
+        depth + 1,
+        leaf,
+        max_depth,
+    );
+    split(
+        bvh,
+        boxes,
+        centres,
+        left + 1,
+        mid,
+        end,
+        depth + 1,
+        leaf,
+        max_depth,
+    );
 }
 
 /// Appends `bvh`'s nodes as they stand at vec4 `at` of the buffer, a leaf
@@ -255,7 +304,7 @@ impl Level {
                 b
             })
             .collect();
-        let bvh = build(&boxes, LEAF_TRIANGLES);
+        let bvh = build(&boxes, LEAF_TRIANGLES, BLAS_MAX_DEPTH);
         let triangles = bvh.order.iter().map(|&i| triangles[i as usize]).collect();
         Level { bvh, triangles }
     }
@@ -597,7 +646,7 @@ impl GiScene {
             boxes.push(transformed(&root.bounds, &p.transform));
             keep.push(p);
         }
-        let top = build(&boxes, LEAF_INSTANCES);
+        let top = build(&boxes, LEAF_INSTANCES, TLAS_MAX_DEPTH);
         let at = self.words.len();
         let records = at + 2 * top.nodes.len();
         if keep.is_empty() {
@@ -820,5 +869,48 @@ mod tests {
             .map(|k| scene.words[records + k * INSTANCE_STRIDE + 3][0].to_bits())
             .collect();
         assert!(roots.contains(&(first.start as u32)) && roots.contains(&(last.start as u32)));
+    }
+
+    #[test]
+    fn adversarial_outliers_stay_within_gi_stack_budget_and_leaf_limit() {
+        fn tree_depth(bvh: &Bvh, idx: usize) -> usize {
+            let n = bvh.nodes[idx];
+            if n.count > 0 {
+                return 0;
+            }
+            let l = n.link as usize;
+            1 + tree_depth(bvh, l).max(tree_depth(bvh, l + 1))
+        }
+        let make_outliers = |n: usize| -> Vec<Aabb> {
+            (0..n)
+                .map(|i| {
+                    let v = 0.7_f32.powi((i / 3) as i32);
+                    let mut p = Vec3::ZERO;
+                    p[i % 3] = v;
+                    let eps = Vec3::splat(v * 0.01);
+                    Aabb {
+                        min: p - eps,
+                        max: p + eps,
+                    }
+                })
+                .collect()
+        };
+        let tlas = build(&make_outliers(100), LEAF_INSTANCES, TLAS_MAX_DEPTH);
+        let blas = build(&make_outliers(200), LEAF_TRIANGLES, BLAS_MAX_DEPTH);
+        let dt = tree_depth(&tlas, 0);
+        let db = tree_depth(&blas, 0);
+        assert!(dt <= TLAS_MAX_DEPTH, "tlas depth {dt} > {TLAS_MAX_DEPTH}");
+        assert!(db <= BLAS_MAX_DEPTH, "blas depth {db} > {BLAS_MAX_DEPTH}");
+        assert!(dt + db <= 40, "combined depth {} > GI_STACK 40", dt + db);
+        assert!(
+            tlas.nodes
+                .iter()
+                .all(|n| n.count as usize <= LEAF_INSTANCES)
+        );
+        assert!(
+            blas.nodes
+                .iter()
+                .all(|n| n.count as usize <= LEAF_TRIANGLES)
+        );
     }
 }

@@ -18,6 +18,8 @@ pub(crate) struct TerrainFx {
     unclustered: wgpu::Buffer,
     /// `trample_grid` in terrain_weather.wgsl (`Trample::grid`).
     trample: wgpu::Buffer,
+    last_unclustered: std::cell::Cell<Option<u64>>,
+    last_trample: std::cell::Cell<Option<[u32; 4]>>,
     groups: Option<[wgpu::BindGroup; 2]>,
 }
 
@@ -82,6 +84,8 @@ impl TerrainFx {
                 std::mem::size_of::<FxUniform>() as u64,
             ),
             trample: uniform("terrain trample grid", 16),
+            last_unclustered: std::cell::Cell::new(None),
+            last_trample: std::cell::Cell::new(None),
             groups: None,
         }
     }
@@ -90,11 +94,23 @@ impl TerrainFx {
     /// (its decal records, walked in order, and no screen AO), and the
     /// trample map's grid (`Trample::grid`).
     pub fn write(&self, queue: &wgpu::Queue, fx: &FxUniform, trample: [f32; 4]) {
+        use std::hash::{Hash, Hasher};
         let mut u = *fx;
         u.ao = [0.0; 4];
         crate::fx::unclustered(&mut u);
-        crate::traffic::write_buffer(queue, &self.unclustered, 0, bytemuck::bytes_of(&u));
-        crate::traffic::write_buffer(queue, &self.trample, 0, bytemuck::bytes_of(&trample));
+        let u_bytes = bytemuck::bytes_of(&u);
+        let mut h = std::hash::DefaultHasher::new();
+        u_bytes.hash(&mut h);
+        let u_hash = h.finish();
+        if self.last_unclustered.get() != Some(u_hash) {
+            crate::traffic::write_buffer(queue, &self.unclustered, 0, u_bytes);
+            self.last_unclustered.set(Some(u_hash));
+        }
+        let trample_bits: [u32; 4] = bytemuck::cast(trample);
+        if self.last_trample.get() != Some(trample_bits) {
+            crate::traffic::write_buffer(queue, &self.trample, 0, bytemuck::bytes_of(&trample));
+            self.last_trample.set(Some(trample_bits));
+        }
     }
 
     /// Makes the two groups: the main camera's (`b.fx` and `b.ao`), and

@@ -241,9 +241,10 @@ pub(crate) struct TerrainDraw {
     pub corners_write: wgpu::BindGroup,
     /// Corners per level: (ring + 1)².
     pub corner_count: u32,
-    /// Whether the corner cache needs to be recomputed this frame (skipped on
-    /// static frames when height/layer/clipmap inputs are unchanged).
-    pub corners_dirty: bool,
+    /// Per-level dirty bitmask (bit `k` set when level `k` needs `write_corners`).
+    pub corners_dirty_mask: u32,
+    /// Whether this terrain has cut holes (selects hole-free early-Z vs cut pipelines).
+    pub has_holes: bool,
     /// Shared by all terrains.
     pub passes: TerrainPasses,
     /// The features its lit passes draw with this frame (pipeline_features.rs).
@@ -411,8 +412,14 @@ struct Slot {
     /// Its corner cache (data texture or linear storage buffer) and its
     /// groups to read and write it (made again, larger, when outgrown).
     corners: Option<(CornersBacking, wgpu::BindGroup, wgpu::BindGroup)>,
-    /// Fingerprint of the last inputs written into `corners`.
-    corners_key: Option<u64>,
+    /// Shared content fingerprint `(content, corner_count, needed)` for `corners`.
+    corners_content: Option<(u64, u32, u32)>,
+    /// Per-level fingerprints of the last inputs written into `corners`.
+    corner_level_keys: [Option<u64>; MAX_TERRAIN_LEVELS],
+    /// Hash of the last `TerrainGpu` uploaded to `uniform`.
+    uniform_hash: Option<u64>,
+    /// Hash of the last level table uploaded to `levels`.
+    levels_hash: Option<u64>,
     /// Its far albedo over its data's slots.
     far: Option<FarAlbedo>,
 }
@@ -452,6 +459,11 @@ pub(crate) struct TerrainRenderer {
     datas: Vec<Option<GpuData>>,
     /// Reusable scratch buffer for rebuilding `GpuData::table_cpu`.
     table_scratch: Vec<f32>,
+    /// Reusable scratch buffer for packing `LevelGpu` tables.
+    level_scratch: Vec<u8>,
+    /// Reusable scratch buffer and last hash for `stamp_slots` upload dedup.
+    stamp_scratch: Vec<u8>,
+    stamp_hash: Option<(usize, u64)>,
     /// The tick the streamed tiles' fades last stepped at.
     fade_tick: Option<u64>,
     /// The fades a restore brought back, for tiles uploaded at the next sync.
@@ -513,13 +525,12 @@ pub(crate) struct TerrainPipelines<'a> {
 pub(crate) struct TerrainPasses {
     pub mrt: bool,
     /// The lit and prepass pipelines for the frame's features
-    /// (pipeline_features.rs), each twice: `[0]` for a terrain (or stamp)
-    /// as it is made, `[1]` for one its transform mirrors (a negative
-    /// determinant, [`crate::mirrors`]), which take clockwise as the
-    /// front. The shadows draw both faces and need no second.
-    pub lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
-    pub prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
-    pub shadow: Rc<Deferred<wgpu::RenderPipeline>>,
+    /// (pipeline_features.rs), indexed `[holes][mirrored]`: `[0]` is hole-free
+    /// (no `discard`, depth-only shadow, early-Z intact) and `[1]` is hole-cut
+    /// (compiled lazily only when a terrain has holes).
+    pub lit: [[Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2]; 2],
+    pub prepass: [[Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2]; 2],
+    pub shadow: [Rc<Deferred<wgpu::RenderPipeline>>; 2],
     pub stamp_lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
     pub stamp_prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
     pub stamp_shadow: Rc<Deferred<wgpu::RenderPipeline>>,
