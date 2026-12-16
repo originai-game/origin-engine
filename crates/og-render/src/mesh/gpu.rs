@@ -1,5 +1,6 @@
 //! GPU mesh records, vertex buffer layouts and tangent generation.
 
+use super::allocator::SlabId;
 use super::{compact, foliage};
 use glam::Vec3;
 use og_render_data::meshlet::MeshFoliage;
@@ -105,6 +106,12 @@ pub(crate) struct GpuMesh {
     /// Where in `vertices` the mesh is, `(byte_offset, bytes)`, when `vertices`
     /// is a shared pool (clustered or slabbed geometry). `None`: dedicated buffer.
     pub(crate) pooled: Option<(u64, u64)>,
+    /// Where in `indices` the mesh is, `(byte_offset, bytes)`, when `indices`
+    /// is a shared slab. `None`: dedicated buffer.
+    pub(crate) pooled_indices: Option<(u64, u64)>,
+    /// Live [`GeometrySlab`] holding vertices, positions, and indices together
+    /// (enables multi-draw indirect via `first_index` + `base_vertex`).
+    pub(crate) slab: Option<SlabId>,
     /// Whether `vertices` holds the mesh: false for a compact or deferred mesh
     /// no pipeline that reads [`Vertex`] has drawn yet.
     pub(crate) full: bool,
@@ -167,11 +174,34 @@ impl GpuMesh {
     pub(crate) fn position_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
         match &self.compact {
             Some((buffer, _)) if compact => buffer.slice(..),
-            _ => match self.pooled_positions {
-                Some((at, bytes)) => self.positions.slice(at..at + bytes),
-                None => self.positions.slice(..),
-            },
+            _ => {
+                debug_assert!(self.has_positions, "mesh positions stream was not uploaded");
+                match self.pooled_positions {
+                    Some((at, bytes)) => self.positions.slice(at..at + bytes),
+                    None => self.positions.slice(..),
+                }
+            }
         }
+    }
+
+    /// Index buffer slice for standard (non-MDI) draws.
+    pub(crate) fn index_slice(&self) -> wgpu::BufferSlice<'_> {
+        match self.pooled_indices {
+            Some((at, bytes)) => self.indices.slice(at..at + bytes),
+            None => self.indices.slice(..),
+        }
+    }
+
+    /// `(slab, first_index, base_vertex)` when this mesh is fully resident in
+    /// one [`GeometrySlab`] and eligible for coalesced `multi_draw_indexed_indirect`.
+    pub(crate) fn mdi_slot(&self) -> Option<(SlabId, u32, i32)> {
+        let slab = self.slab?;
+        let (v_at, _) = self.pooled?;
+        let (i_at, _) = self.pooled_indices?;
+        if !self.full || !self.has_positions || self.index_count == 0 || self.simulated {
+            return None;
+        }
+        Some((slab, (i_at / 4) as u32, (v_at / 64) as i32))
     }
 
     /// Its f32 vertices as a storage binding (the meshlet draws').

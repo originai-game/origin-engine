@@ -95,7 +95,15 @@ impl Renderer {
                         mesh_buffers: &|h| {
                             cache.meshes.get(h.index()).filter(|m| m.full).map(|m| {
                                 let base = m.pooled.map_or(0, |(at, _)| at / 64) as i32;
-                                (m.vertices.clone(), m.indices.clone(), m.index_count, base)
+                                let first_index =
+                                    m.pooled_indices.map_or(0, |(at, _)| (at / 4) as u32);
+                                (
+                                    m.vertices.clone(),
+                                    m.indices.clone(),
+                                    first_index,
+                                    m.index_count,
+                                    base,
+                                )
                             })
                         },
                     },

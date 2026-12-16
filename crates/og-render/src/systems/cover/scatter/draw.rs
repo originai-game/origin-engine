@@ -446,7 +446,7 @@ impl ScatterRenderer {
                                 pass.set_vertex_buffer(3, seeds);
                             }
                         }
-                        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
                     }
                     match culled {
                         Some((cull, at, set)) => {

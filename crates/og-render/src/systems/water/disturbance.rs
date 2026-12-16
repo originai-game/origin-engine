@@ -285,6 +285,7 @@ impl Disturbance {
             _ if super::prepare::clip_drawn(body) => Shape::Mesh {
                 vertices: quad.0.clone(),
                 indices: quad.1.clone(),
+                first_index: 0,
                 count: 6,
                 base: 0,
             },

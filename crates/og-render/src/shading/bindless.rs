@@ -121,7 +121,7 @@ pub(crate) fn bindless_lit_source(standard: &str, pcss: bool) -> String {
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum Pass {
-    Lit { effects: bool, pull: bool },
+    Lit { effects: bool },
     Prepass,
 }
 
@@ -132,7 +132,6 @@ pub(crate) struct BindlessTable {
     pipeline_layout: wgpu::PipelineLayout,
     module: crate::deferred::Module,
     pipelines: HashMap<(Faces, Pass), Variants<Deferred<wgpu::RenderPipeline>>>,
-    vertices: Option<wgpu::Buffer>,
     materials_buf: wgpu::Buffer,
     materials_upload: crate::gpu::buffers::RetainedUpload,
     materials_scratch: Vec<BindlessMaterialGpu>,
@@ -182,7 +181,6 @@ impl BindlessTable {
                     count: None,
                 },
                 storage_ro(3, wgpu::ShaderStages::VERTEX),
-                storage_ro(4, wgpu::ShaderStages::VERTEX),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -207,7 +205,6 @@ impl BindlessTable {
             pipeline_layout,
             module,
             pipelines: HashMap::new(),
-            vertices: None,
             materials_buf: make_buf(
                 "bindless materials",
                 std::mem::size_of::<BindlessMaterialGpu>() as u64,
@@ -259,11 +256,10 @@ impl BindlessTable {
         &self,
         faces: Faces,
         effects: bool,
-        pull: bool,
         features: Features,
     ) -> Option<&wgpu::RenderPipeline> {
         self.pipelines
-            .get(&(faces, Pass::Lit { effects, pull }))
+            .get(&(faces, Pass::Lit { effects }))
             .and_then(|v| v.poll(features))
     }
 
@@ -351,12 +347,7 @@ impl BindlessTable {
         default_normal: &wgpu::TextureView,
         textures: &[GpuTexture],
         sampler: &wgpu::Sampler,
-        vertices: Option<&wgpu::Buffer>,
     ) {
-        if self.vertices.as_ref() != vertices {
-            self.vertices = vertices.cloned();
-            self.dirty_group = true;
-        }
         if !self.dirty_group && self.bind_group.is_some() {
             return;
         }
@@ -368,36 +359,28 @@ impl BindlessTable {
             views.push(&t.view);
         }
         views.resize(cap, default_white);
-        self.bind_group = Some(
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("pbr bindless"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.materials_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureViewArray(&views),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: self.instance_mats_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: vertices
-                            .unwrap_or(&self.instance_mats_buf)
-                            .as_entire_binding(),
-                    },
-                ],
-            }),
-        );
+        self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pbr bindless"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.materials_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureViewArray(&views),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.instance_mats_buf.as_entire_binding(),
+                },
+            ],
+        }));
         self.dirty_group = false;
     }
 
@@ -412,7 +395,7 @@ impl BindlessTable {
         materials: &[crate::GpuMaterial],
         samples: u32,
         features: Features,
-        prepass: bool,
+        mdi_prepass: bool,
     ) {
         let declared = self.module.declared & !Features::EFFECTS;
         for b in batches {
@@ -428,17 +411,9 @@ impl BindlessTable {
                 continue;
             }
             let effects = b.effects;
-            let pooled = self.vertices.is_some();
             for pass in [
-                Some(Pass::Lit {
-                    effects,
-                    pull: false,
-                }),
-                pooled.then_some(Pass::Lit {
-                    effects,
-                    pull: true,
-                }),
-                (pooled && prepass).then_some(Pass::Prepass),
+                Some(Pass::Lit { effects }),
+                mdi_prepass.then_some(Pass::Prepass),
             ]
             .into_iter()
             .flatten()
@@ -458,7 +433,7 @@ impl BindlessTable {
                     let module = module.clone();
                     Deferred::anywhere(move || {
                         let mut constants = f.constants(declared);
-                        let Pass::Lit { effects, pull } = pass else {
+                        let Pass::Lit { effects } = pass else {
                             constants.push(("ANALYTIC", 1.0));
                             let mut desc = crate::prepass_pipeline_desc(
                                 (&layout, &layout),
@@ -470,17 +445,13 @@ impl BindlessTable {
                                 None,
                                 &constants,
                             );
-                            desc.vertex_entry = "vs_scene_prepass".into();
-                            desc.vertex_buffers[0] = None;
+                            desc.vertex_entry = "vs_bindless_prepass".into();
                             return desc.compile_sync(&device);
                         };
                         constants.push(("EFFECTS", effects as u32 as f64));
                         constants.push(("ANALYTIC", 1.0));
                         constants.push(("DISCARD", 0.0));
-                        let buffers = [
-                            (!pull).then_some(crate::VERTEX_LAYOUT),
-                            Some(crate::INSTANCE_LAYOUT),
-                        ];
+                        let buffers = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
                         crate::hdr_pipeline_facing(
                             &device,
                             &constants,
@@ -490,7 +461,7 @@ impl BindlessTable {
                                 label: "pbr bindless",
                                 layout: &layout,
                                 module: module.get(),
-                                vs: if pull { "vs_scene" } else { "vs_bindless" },
+                                vs: "vs_bindless",
                                 fs: "fs_bindless",
                                 buffers: &buffers,
                                 cull: faces.cull(),

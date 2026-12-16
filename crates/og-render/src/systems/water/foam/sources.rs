@@ -28,6 +28,7 @@ struct BodyDraw {
     group: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    first_index: u32,
     count: u32,
     base_vertex: i32,
     slot: u32,
@@ -384,6 +385,7 @@ impl Sources {
                     group,
                     vertices: m.vertices.clone(),
                     indices: m.indices.clone(),
+                    first_index: m.first_index,
                     count: m.count,
                     base_vertex: m.base_vertex,
                     slot: (i * levels) as u32,
@@ -449,7 +451,11 @@ impl Sources {
                         pass.set_bind_group(0, &b.group, &[offset]);
                         pass.set_vertex_buffer(0, b.vertices.slice(..));
                         pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..b.count, b.base_vertex, 0..1);
+                        pass.draw_indexed(
+                            b.first_index..b.first_index + b.count,
+                            b.base_vertex,
+                            0..1,
+                        );
                     }
                 }
                 if plan.impacts > 0

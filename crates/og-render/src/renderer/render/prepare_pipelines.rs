@@ -77,24 +77,6 @@ impl Renderer {
             // Before a pass waits for one (variants.rs `start_drawn`).
             v.start_drawn(self.frame_features);
         }
-        if self.gpu_culls()
-            && self.lit.bindless.is_some()
-            && !self.info.indirect_per_draw
-            && self
-                .info
-                .caps
-                .contains(Caps::MULTI_DRAW_INDIRECT_COUNT | Caps::INDIRECT_FIRST_INSTANCE)
-        {
-            meshlet_gpu::ScenePool::sync(
-                &mut self.cache.scene_pool,
-                &self.device,
-                &self.queue,
-                scene,
-                &mut self.cache.meshes,
-                batches,
-                &self.cache.materials,
-            );
-        }
         if let Some(bt) = &mut self.lit.bindless {
             bt.settle();
         }
@@ -175,6 +157,13 @@ impl Renderer {
                 .gpu_cull
                 .as_ref()
                 .is_some_and(|gc| gc.uses_first_instance());
+        let mdi_prepass = prepass
+            && self.mdi_slabs_enabled()
+            && self
+                .cache
+                .mesh_allocator
+                .as_ref()
+                .is_some_and(crate::MeshAllocator::has_slabs);
         if let Some(bt) = &mut self.lit.bindless {
             let instance_count = batches
                 .iter()
@@ -194,7 +183,6 @@ impl Renderer {
                 &self.default_normal,
                 &self.cache.textures,
                 &self.material_sampler,
-                self.cache.scene_pool.as_ref().map(|p| &p.vertices),
             );
             if bindless_active {
                 bt.ensure_pipelines(
@@ -203,7 +191,7 @@ impl Renderer {
                     &self.cache.materials,
                     self.samples,
                     self.frame_features,
-                    prepass,
+                    mdi_prepass,
                 );
             }
         }
@@ -286,5 +274,16 @@ impl Renderer {
             }
         }
         (face_fluid, face_depth, object_space)
+    }
+
+    /// Whether GPU-culled multi-draw indirect over [`MeshAllocator`] slabs is
+    /// supported on this device.
+    pub(super) fn mdi_slabs_enabled(&self) -> bool {
+        self.gpu_culls()
+            && !self.info.indirect_per_draw
+            && self
+                .info
+                .caps
+                .contains(Caps::MULTI_DRAW_INDIRECT_COUNT | Caps::INDIRECT_FIRST_INSTANCE)
     }
 }

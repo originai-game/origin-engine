@@ -130,11 +130,14 @@ impl<'a> Casters<'a> {
     /// Only position-only casters share bindings. Plan each list separately:
     /// the cached layer and its overlay share a cull pass but never a draw.
     fn pool_casters(&self, r: &Renderer, vis: &mut FrameVisibility, list: &mut DrawList) {
-        let (Some(pool), Some(g)) = (&r.cache.scene_pool, list.indirect) else {
+        if !r.mdi_slabs_enabled() {
+            return;
+        }
+        let Some(g) = list.indirect else {
             return;
         };
         let batches = self.seen.batches;
-        let first = |b: &Batch| {
+        let slot = |b: &Batch| {
             if b.compact
                 || b.foliage
                 || b.simulated
@@ -144,15 +147,15 @@ impl<'a> Casters<'a> {
             {
                 return None;
             }
-            pool.first_index(b.mesh, &r.cache.meshes[b.mesh])
+            r.cache.meshes[b.mesh].mdi_slot()
         };
         list.ranges.sort_by_key(|&(id, _, _)| {
             let b = &batches[id as usize];
-            first(b).map(|_| b.faces)
+            slot(b).map(|(slab, _, _)| (slab, b.faces))
         });
         for &(id, _, _) in &list.ranges {
-            if let Some(at) = first(&batches[id as usize]) {
-                vis.scene_draws.push((g, id, at));
+            if let Some((_, first, base)) = slot(&batches[id as usize]) {
+                vis.scene_draws.push((g, id, first, base));
             }
         }
     }

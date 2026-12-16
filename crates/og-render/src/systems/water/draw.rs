@@ -23,6 +23,7 @@ pub(crate) enum Shape {
     Mesh {
         vertices: wgpu::Buffer,
         indices: wgpu::Buffer,
+        first_index: u32,
         count: u32,
         base: i32,
     },
@@ -49,12 +50,13 @@ impl Shape {
             Shape::Mesh {
                 vertices,
                 indices,
+                first_index,
                 count,
                 base,
             } => {
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..*count, *base, 0..1);
+                pass.draw_indexed(*first_index..*first_index + *count, *base, 0..1);
                 1
             }
         }

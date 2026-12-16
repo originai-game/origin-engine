@@ -10,33 +10,8 @@ mod textures;
 pub(super) use materials::MaterialBindOutput;
 
 impl Renderer {
-    /// The f32 vertices of `mesh` on the GPU (its tangents generated where
-    /// it lacks them); a 16-byte placeholder for a mesh without vertices.
-    fn upload_vertices(&self, mesh: &MeshData) -> wgpu::Buffer {
-        let vertices = crate::vertices_with_tangents(mesh);
-        let bytes: &[u8] = bytemuck::cast_slice(&vertices);
-        // on the web written with writeBuffer straight from wasm
-        // memory (buffer_init): no 1.8 GB of short-lived ArrayBuffers in a
-        // 1072-cell boot.
-        crate::buffer_init(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("vertices"),
-                contents: if bytes.is_empty() { &[0u8; 16] } else { bytes },
-                // STORAGE: the meshlet path pulls them (meshlet.wgsl);
-                // COPY_SRC: a clustered mesh's are copied into its vertex
-                // pool, which then holds them alone (meshlet_gpu setup.rs).
-                usage: wgpu::BufferUsages::VERTEX
-                    | wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_DST
-                    | wgpu::BufferUsages::COPY_SRC,
-            },
-        )
-    }
-
     /// Tightly-packed 12-byte `[f32; 3]` position buffer for lean shadow and
-    /// occluder depth passes; 16-byte placeholder for an empty mesh.
+    /// occluder depth passes on meshlet-pooled fallback meshes.
     fn upload_positions(&self, mesh: &MeshData) -> wgpu::Buffer {
         let pos: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| v.position).collect();
         let bytes: &[u8] = bytemuck::cast_slice(&pos);
@@ -53,12 +28,18 @@ impl Renderer {
         )
     }
 
-    /// `mesh` on the GPU; `compact`: as [`VertexEncoding::Compact`], whose
-    /// f32 vertices wait for a pipeline that reads them; `pooled`: the
-    /// meshlet vertex pool holds its f32 vertices, written there from the
-    /// CPU ([`Renderer::pools_vertices`]), so it gets no buffer of its own.
-    pub(crate) fn upload_mesh(&self, mesh: &MeshData, compact: bool, pooled: bool) -> GpuMesh {
-        // Never create an empty buffer: an empty mesh keeps a 16-byte placeholder and draws nothing.
+    /// `mesh` on the GPU via [`MeshAllocator`]; `compact`: as
+    /// [`VertexEncoding::Compact`], whose f32 vertices wait for a pipeline
+    /// that reads them; `pooled`: the meshlet vertex pool holds its f32
+    /// vertices, written there from the CPU ([`Renderer::pools_vertices`]),
+    /// so it gets no vertex allocation in the geometry slabs.
+    pub(crate) fn upload_mesh(
+        &mut self,
+        mesh_idx: usize,
+        mesh: &MeshData,
+        compact: bool,
+        pooled: bool,
+    ) -> GpuMesh {
         let compact = compact
             .then(|| compact::encode(mesh))
             .flatten()
@@ -74,56 +55,76 @@ impl Renderer {
                 );
                 (buffer, dq)
             });
-        let full = compact.is_none() && !pooled;
-        let vertices = if full {
-            self.upload_vertices(mesh)
-        } else {
-            self.upload_vertices(&MeshData::default())
-        };
-        let positions = if full {
-            self.upload_positions(mesh)
-        } else {
-            self.upload_positions(&MeshData::default())
-        };
-        let indices = crate::buffer_init(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("indices"),
-                contents: if mesh.indices.is_empty() {
-                    &[0u8; 16]
-                } else {
-                    bytemuck::cast_slice(&mesh.indices)
-                },
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            },
-        );
         let bounds = mesh
             .bounds()
             .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
-        GpuMesh {
-            vertices,
-            positions,
-            pooled: None,
-            pooled_positions: None,
-            full,
-            has_positions: full,
-            compact,
-            indices,
-            index_count: if mesh.vertices.is_empty() {
-                0
-            } else {
-                mesh.indices.len() as u32
-            },
-            bounds,
-            revision: 0,
-            foliage: None,
-            simulated: false,
+        let full = compact.is_none() && !pooled;
+        let cache = &mut self.cache;
+        let alloc = cache
+            .mesh_allocator
+            .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+        if full {
+            let verts = crate::vertices_with_tangents(mesh);
+            let a = alloc.alloc_full(
+                &self.device,
+                &self.queue,
+                &mut cache.meshes,
+                mesh_idx,
+                &verts,
+                &mesh.indices,
+            );
+            GpuMesh {
+                vertices: a.vertices,
+                positions: a.positions,
+                pooled: a.pooled,
+                pooled_positions: a.pooled_positions,
+                pooled_indices: a.pooled_indices,
+                slab: a.slab,
+                full: a.full,
+                has_positions: a.has_positions,
+                compact: None,
+                indices: a.indices,
+                index_count: a.index_count,
+                bounds,
+                revision: 0,
+                foliage: None,
+                simulated: false,
+            }
+        } else {
+            let (indices, pooled_indices) = alloc.alloc_indices_only(
+                &self.device,
+                &self.queue,
+                &mut cache.meshes,
+                mesh_idx,
+                &mesh.indices,
+            );
+            GpuMesh {
+                vertices: alloc.empty_vertices(),
+                positions: alloc.empty_positions(),
+                pooled: None,
+                pooled_positions: None,
+                pooled_indices,
+                slab: None,
+                full: false,
+                has_positions: false,
+                compact,
+                indices,
+                index_count: if mesh.vertices.is_empty() {
+                    0
+                } else {
+                    mesh.indices.len() as u32
+                },
+                bounds,
+                revision: 0,
+                foliage: None,
+                simulated: false,
+            }
         }
     }
 
     pub(crate) fn upload_surface(
-        &self,
+        &mut self,
+        mesh_idx: usize,
         mesh: &MeshData,
         kind: SimulationSurface,
         level: u32,
@@ -136,7 +137,7 @@ impl Renderer {
             })
         else {
             return (
-                self.upload_mesh(&surface::fallback(mesh, kind), false, false),
+                self.upload_mesh(mesh_idx, &surface::fallback(mesh, kind), false, false),
                 None,
             );
         };
@@ -151,7 +152,11 @@ impl Renderer {
                 mapped_at_creation: false,
             },
         );
-        let positions = self.upload_positions(&MeshData::default());
+        let positions = self
+            .cache
+            .mesh_allocator
+            .get_or_insert_with(|| crate::MeshAllocator::new(&self.device))
+            .empty_positions();
         let indices: Vec<u32> = (0..count as u32).collect();
         let indices = crate::buffer_init(
             &self.device,
@@ -169,6 +174,8 @@ impl Renderer {
                 positions,
                 pooled: None,
                 pooled_positions: None,
+                pooled_indices: None,
+                slab: None,
                 indices,
                 index_count: count as u32,
                 full: true,
@@ -382,8 +389,10 @@ impl Renderer {
     }
 
     /// Uploads meshes the scene replaced since they were last uploaded: in
-    /// place when the sizes match, else as new buffers.
+    /// place when the existing slab slot fits, else freeing the old slot and
+    /// allocating fresh.
     pub(crate) fn refresh_meshes(&mut self, scene: &RenderScene) {
+        let mut any_freed = false;
         for (i, &revision) in scene.mesh_revisions().iter().enumerate() {
             let Some(gpu) = self.cache.meshes.get(i) else {
                 break;
@@ -403,7 +412,10 @@ impl Renderer {
                     gpu.bounds = surface::bounds(source);
                     gpu.revision = revision;
                 } else {
-                    let (mut fresh, surf) = self.upload_surface(source, kind, level);
+                    if let Some(alloc) = &mut self.cache.mesh_allocator {
+                        any_freed |= alloc.free(i);
+                    }
+                    let (mut fresh, surf) = self.upload_surface(i, source, kind, level);
                     fresh.revision = revision;
                     self.cache.meshes[i] = fresh;
                     self.cache.surfaces[i] = surf;
@@ -412,7 +424,10 @@ impl Renderer {
             }
             let pooled = self.pools_vertices(scene, i);
             if gpu.simulated {
-                let mut fresh = self.upload_mesh(source, false, pooled);
+                if let Some(alloc) = &mut self.cache.mesh_allocator {
+                    any_freed |= alloc.free(i);
+                }
+                let mut fresh = self.upload_mesh(i, source, false, pooled);
                 fresh.revision = revision;
                 self.cache.meshes[i] = fresh;
                 self.cache.surfaces[i] = None;
@@ -425,38 +440,58 @@ impl Renderer {
                 && scene.skins()[i].is_none()
                 && scene.morphs()[i].is_none();
             if compact || gpu.compact.is_some() {
-                let mut fresh = self.upload_mesh(source, compact, pooled);
+                if let Some(alloc) = &mut self.cache.mesh_allocator {
+                    any_freed |= alloc.free(i);
+                }
+                let mut fresh = self.upload_mesh(i, source, compact, pooled);
                 fresh.revision = revision;
                 self.cache.meshes[i] = fresh;
                 continue;
             }
-            let vertices = crate::vertices_with_tangents(source);
-            let vb: &[u8] = bytemuck::cast_slice(&vertices);
-            let positions: Vec<[f32; 3]> = vertices.iter().map(|v| v.position).collect();
-            let pb: &[u8] = bytemuck::cast_slice(&positions);
-            let ib: &[u8] = bytemuck::cast_slice(&source.indices);
-            // A pooled mesh is written where the pool holds it, for its
-            // draws and the meshlet passes at once.
-            let (at, held) = gpu.pooled.unwrap_or((0, gpu.vertices.size()));
-            let (pos_at, pos_held) = gpu.pooled_positions.unwrap_or((0, gpu.positions.size()));
-            if !vb.is_empty()
-                && vb.len() as u64 == held
-                && pb.len() as u64 == pos_held
-                && ib.len() as u64 == gpu.indices.size()
-            {
-                crate::traffic::write_buffer(&self.queue, &gpu.vertices, at, vb);
-                crate::traffic::write_buffer(&self.queue, &gpu.positions, pos_at, pb);
-                crate::traffic::write_buffer(&self.queue, &gpu.indices, 0, ib);
-                let bounds = source
-                    .bounds()
-                    .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
-                let gpu = &mut self.cache.meshes[i];
-                gpu.bounds = bounds;
-                gpu.revision = revision;
-            } else {
-                let mut fresh = self.upload_mesh(source, false, pooled);
-                fresh.revision = revision;
-                self.cache.meshes[i] = fresh;
+            if source.vertices.is_empty() && source.indices.is_empty() {
+                let alloc = self
+                    .cache
+                    .mesh_allocator
+                    .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+                any_freed |= alloc.free(i);
+                self.cache.meshes[i] = alloc.empty_mesh(revision);
+                continue;
+            }
+            if !pooled {
+                let vertices = crate::vertices_with_tangents(source);
+                let updated = {
+                    let cache = &mut self.cache;
+                    cache.mesh_allocator.as_mut().is_some_and(|alloc| {
+                        alloc.try_update_in_place(
+                            &self.queue,
+                            i,
+                            &mut cache.meshes[i],
+                            &vertices,
+                            &source.indices,
+                        )
+                    })
+                };
+                if updated {
+                    let bounds = source
+                        .bounds()
+                        .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
+                    let gpu = &mut self.cache.meshes[i];
+                    gpu.bounds = bounds;
+                    gpu.revision = revision;
+                    continue;
+                }
+            }
+            if let Some(alloc) = &mut self.cache.mesh_allocator {
+                any_freed |= alloc.free(i);
+            }
+            let mut fresh = self.upload_mesh(i, source, false, pooled);
+            fresh.revision = revision;
+            self.cache.meshes[i] = fresh;
+        }
+        if any_freed {
+            let cache = &mut self.cache;
+            if let Some(alloc) = &mut cache.mesh_allocator {
+                alloc.compact_if_fragmented(&self.device, &self.queue, &mut cache.meshes);
             }
         }
     }
@@ -465,16 +500,27 @@ impl Renderer {
     /// that reads [`Vertex`] or [`POSITION_LAYOUT`] (a material that is not
     /// plain, a scatter, a skinned instance); nothing for a mesh that has them.
     pub(crate) fn ensure_full(&mut self, scene: &RenderScene, mesh: usize) {
-        if self.cache.meshes.get(mesh).is_none_or(|m| m.full) {
+        if self
+            .cache
+            .meshes
+            .get(mesh)
+            .is_none_or(|m| m.full || m.index_count == 0)
+            || scene.meshes()[mesh].vertices.is_empty()
+        {
             return;
         }
-        let vertices = self.upload_vertices(&scene.meshes()[mesh]);
-        let positions = self.upload_positions(&scene.meshes()[mesh]);
-        let gpu = &mut self.cache.meshes[mesh];
-        gpu.vertices = vertices;
-        gpu.positions = positions;
-        gpu.full = true;
-        gpu.has_positions = true;
+        let verts = crate::vertices_with_tangents(&scene.meshes()[mesh]);
+        let cache = &mut self.cache;
+        let alloc = cache
+            .mesh_allocator
+            .get_or_insert_with(|| crate::MeshAllocator::new(&self.device));
+        alloc.alloc_vertices_for_existing(
+            &self.device,
+            &self.queue,
+            &mut cache.meshes,
+            mesh,
+            &verts,
+        );
     }
 
     /// Uploads the tightly-packed 12 B/vertex `positions` stream on demand for
@@ -485,7 +531,8 @@ impl Renderer {
             .cache
             .meshes
             .get(mesh)
-            .is_none_or(|m| m.has_positions || m.simulated)
+            .is_none_or(|m| m.has_positions || m.simulated || m.index_count == 0)
+            || scene.meshes()[mesh].vertices.is_empty()
         {
             return;
         }

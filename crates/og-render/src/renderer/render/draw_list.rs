@@ -2,6 +2,18 @@
 
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BoundVertex {
+    Mesh(usize, bool, bool),
+    Slab(crate::SlabId, bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BoundIndex {
+    Mesh(usize),
+    Slab(crate::SlabId),
+}
+
 /// What a list's draws last bound: a draw sets the material group, the
 /// mesh's vertices (slot 0) and its indices only when they change
 /// ([`Bound::set`]). The main passes' lists and the prepass share it.
@@ -9,27 +21,30 @@ use super::*;
 pub(super) struct Bound {
     /// (material, physical, array); `usize::MAX` the bindless table.
     pub(super) material: Option<(usize, bool, bool)>,
-    /// (mesh, compact, positions only).
-    pub(super) vertices: Option<(usize, bool, bool)>,
-    pub(super) indices: Option<usize>,
+    pub(super) vertices: Option<BoundVertex>,
+    pub(super) indices: Option<BoundIndex>,
 }
 
 impl Bound {
     /// A pooled run must be contiguous in both the list and the pass's
-    /// indirect table. Only lit pipelines specialize on material effects.
+    /// indirect table, and stay inside one [`crate::mesh::allocator::GeometrySlab`].
+    /// Only lit pipelines specialize on material effects.
     pub(super) fn scene_run(
         ranges: &[(u32, u32, u32)],
         batches: &[Batch],
+        meshes: &[GpuMesh],
         at: u64,
         offset: impl Fn(u32) -> Option<u64>,
         lit: bool,
     ) -> u32 {
         let first = &batches[ranges[0].0 as usize];
+        let first_slab = meshes[first.mesh].slab;
         let mut run = 1;
         for &(id, _, _) in &ranges[1..] {
             let next = &batches[id as usize];
             if next.faces != first.faces
                 || (lit && next.effects != first.effects)
+                || meshes[next.mesh].slab != first_slab
                 || offset(id) != Some(at + u64::from(run) * 20)
             {
                 break;
@@ -134,7 +149,7 @@ impl Renderer {
                 && self.cache.materials[batch.material].bindless_ok
                 && bt.bind_group().is_some()
                 && bt
-                    .pipeline(batch.faces, batch.effects, false, self.frame_features)
+                    .pipeline(batch.faces, batch.effects, self.frame_features)
                     .is_some()
         };
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
@@ -196,14 +211,9 @@ impl Renderer {
                     bindless_pipe_key = None;
                 } else if can_bindless(batch, physical, lightmapped)
                     && let Some(bt) = bindless
-                    && let Some(pipe) = bt.pipeline(
-                        batch.faces,
-                        batch.effects,
-                        pooled.is_some(),
-                        self.frame_features,
-                    )
+                    && let Some(pipe) = bt.pipeline(batch.faces, batch.effects, self.frame_features)
                 {
-                    let bkey = (batch.faces, batch.effects, pooled.is_some());
+                    let bkey = (batch.faces, batch.effects);
                     if bindless_pipe_key != Some(bkey) {
                         pass.set_pipeline(pipe);
                         bindless_pipe_key = Some(bkey);
@@ -312,15 +322,38 @@ impl Renderer {
                 }
             }
             submissions += 1;
+            let pooled = if lit && !used_bindless { None } else { pooled };
             if let Some(at) = pooled {
-                let pool = self.cache.scene_pool.as_ref().expect("planned scene draw");
-                if Bound::set(&mut bound.indices, usize::MAX) {
-                    pass.set_index_buffer(pool.indices.slice(..), wgpu::IndexFormat::Uint32);
+                let slab_id = self.cache.meshes[batch.mesh]
+                    .slab
+                    .expect("planned scene draw");
+                let slab = self
+                    .cache
+                    .mesh_allocator
+                    .as_ref()
+                    .expect("planned scene draw")
+                    .slab(slab_id);
+                if Bound::set(&mut bound.indices, BoundIndex::Slab(slab_id)) {
+                    pass.set_index_buffer(slab.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
                 }
-                if !lit && Bound::set(&mut bound.vertices, (usize::MAX, false, true)) {
-                    pass.set_vertex_buffer(0, pool.positions.slice(..));
+                if Bound::set(&mut bound.vertices, BoundVertex::Slab(slab_id, !lit)) {
+                    pass.set_vertex_buffer(
+                        0,
+                        if lit {
+                            slab.vertices.buffer.slice(..)
+                        } else {
+                            slab.positions.buffer.slice(..)
+                        },
+                    );
                 }
-                let run = Bound::scene_run(&list.ranges[idx..], batches, at, scene_offset, lit);
+                let run = Bound::scene_run(
+                    &list.ranges[idx..],
+                    batches,
+                    &self.cache.meshes,
+                    at,
+                    scene_offset,
+                    lit,
+                );
                 pass.multi_draw_indexed_indirect(
                     &culled_gpu.expect("planned scene draw").args,
                     at,
@@ -330,7 +363,10 @@ impl Renderer {
                 continue;
             }
             let mesh = &self.cache.meshes[batch.mesh];
-            if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, pos_only)) {
+            if Bound::set(
+                &mut bound.vertices,
+                BoundVertex::Mesh(batch.mesh, batch.compact, pos_only),
+            ) {
                 pass.set_vertex_buffer(
                     0,
                     if pos_only {
@@ -365,8 +401,8 @@ impl Renderer {
                 pass.set_vertex_buffer(2, uvs.slice(..));
                 vb2_bound = Some(batch.mesh);
             }
-            if Bound::set(&mut bound.indices, batch.mesh) {
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            if Bound::set(&mut bound.indices, BoundIndex::Mesh(batch.mesh)) {
+                pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
             }
             // Coalesce contiguous batches sharing pipeline, mesh, and
             // bindings (or any materials under bindless / pos-only shadow) into

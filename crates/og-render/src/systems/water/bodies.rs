@@ -55,7 +55,9 @@ impl WaterRenderer {
         look: &BodyLook,
         (planar, traced, level): (bool, bool, f32),
         foam: super::foam::FoamGpu,
-        mesh_buffers: &dyn Fn(crate::MeshHandle) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, i32)>,
+        mesh_buffers: &dyn Fn(
+            crate::MeshHandle,
+        ) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, u32, i32)>,
     ) -> Prepared {
         let heights = upload_heights(
             device,
@@ -91,9 +93,10 @@ impl WaterRenderer {
             WaterForm::Lake(l) => match &l.outline {
                 LakeOutline::Rect(_) => clip_shape(&waves),
                 LakeOutline::Mesh { mesh, .. } => {
-                    mesh_buffers(*mesh).map(|(v, idx, n, base)| Shape::Mesh {
+                    mesh_buffers(*mesh).map(|(v, idx, first_index, n, base)| Shape::Mesh {
                         vertices: v,
                         indices: idx,
+                        first_index,
                         count: n,
                         base,
                     })
@@ -106,6 +109,7 @@ impl WaterRenderer {
                 Shape::Mesh {
                     vertices: m.vertices.clone(),
                     indices: m.indices.clone(),
+                    first_index: 0,
                     count: m.count,
                     base: 0,
                 }

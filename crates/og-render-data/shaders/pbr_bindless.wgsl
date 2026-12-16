@@ -31,21 +31,9 @@ fn vs_bindless(v: VertexIn, i: InstanceIn, k: InstanceFxIn, @builtin(instance_in
   return bindless_vertex(v, i, k, inst);
 }
 
-@group(1) @binding(4) var<storage, read> scene_vertices: array<vec4f>;
-
-fn scene_vertex(index: u32) -> VertexIn {
-  let at = index * 4u;
-  return unpack_vertex(scene_vertices[at], scene_vertices[at + 1u], scene_vertices[at + 2u], scene_vertices[at + 3u]);
-}
-
 @vertex
-fn vs_scene(@builtin(vertex_index) index: u32, i: InstanceIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> VertexOut {
-  return bindless_vertex(scene_vertex(index), i, k, inst);
-}
-
-@vertex
-fn vs_scene_prepass(@builtin(vertex_index) index: u32, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> PrepassOut {
-  var p = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), scene_vertex(index));
+fn vs_bindless_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> PrepassOut {
+  var p = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), v);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
   p.mat_id = bindless_instance_materials[inst];
   return p;

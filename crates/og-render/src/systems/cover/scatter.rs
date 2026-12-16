@@ -643,7 +643,7 @@ enum MeshStream {
 /// and index count, and its foliage stream when it has foliage.
 pub(crate) struct ScatterMesh<'a> {
     pub vertices: wgpu::BufferSlice<'a>,
-    pub indices: &'a wgpu::Buffer,
+    pub indices: wgpu::BufferSlice<'a>,
     pub count: u32,
     pub foliage: Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>)>,
 }

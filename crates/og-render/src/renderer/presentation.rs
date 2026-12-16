@@ -274,9 +274,28 @@ impl Renderer {
         let (targets, textures): (Vec<&GpuTexture>, Vec<&GpuTexture>) =
             self.cache.textures.iter().partition(|t| t.target);
         let mesh_bytes = |m: &GpuMesh| {
-            m.pooled.map_or(m.vertices.size(), |_| 0)
-                + m.pooled_positions.map_or(m.positions.size(), |_| 0)
-                + m.indices.size()
+            m.pooled
+                .map_or_else(|| if m.full { m.vertices.size() } else { 0 }, |_| 0)
+                + m.pooled_positions.map_or_else(
+                    || {
+                        if m.has_positions {
+                            m.positions.size()
+                        } else {
+                            0
+                        }
+                    },
+                    |_| 0,
+                )
+                + m.pooled_indices.map_or_else(
+                    || {
+                        if m.index_count > 0 {
+                            m.indices.size()
+                        } else {
+                            0
+                        }
+                    },
+                    |_| 0,
+                )
                 + m.compact.as_ref().map_or(0, |(b, _)| b.size())
         };
         let meshes = self.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
@@ -287,9 +306,11 @@ impl Renderer {
                 .flatten()
                 .map(surface::SurfaceMesh::bytes)
                 .sum::<u64>()
-            + self.cache.scene_pool.as_ref().map_or(0, |p| {
-                p.vertices.size() + p.positions.size() + p.indices.size()
-            })
+            + self
+                .cache
+                .mesh_allocator
+                .as_ref()
+                .map_or(0, crate::MeshAllocator::bytes)
             + self
                 .cache
                 .garments

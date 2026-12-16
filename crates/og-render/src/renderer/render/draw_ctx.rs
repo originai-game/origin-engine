@@ -124,7 +124,7 @@ impl<'f> DrawCtx<'f> {
         let &DrawCtx { r, .. } = self;
         r.cache.meshes.get(m).map(|g| scatter::ScatterMesh {
             vertices: g.vertex_slice(false),
-            indices: &g.indices,
+            indices: g.index_slice(),
             count: g.index_count,
             foliage: g.foliage.as_ref().map(|f| {
                 let split = std::mem::size_of_val(&f.source.vertices[..]) as u64;
@@ -605,7 +605,7 @@ impl<'f> DrawCtx<'f> {
             if let Some(surface) = &r.cache.surfaces[batch.mesh] {
                 pass.set_vertex_buffer(3, surface.previous.slice(..));
             }
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
             match indirect {
                 Some((g, gc)) => {
                     let (args, at) = gc.draw_args(g, b);

@@ -958,7 +958,7 @@ impl ParticleRenderer {
         part: ParticlePart,
         oit_lookup: impl Fn(crate::oit::Source) -> Option<&'b wgpu::RenderPipeline>,
         texture_group: impl Fn(Option<crate::TextureHandle>) -> &'b wgpu::BindGroup,
-        mesh: impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
+        mesh: impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, wgpu::BufferSlice<'b>, u32)>,
     ) -> u32 {
         let mut draws = 0;
         let mut last_pipeline = None;
@@ -1019,7 +1019,7 @@ impl ParticleRenderer {
                 match s.mesh.map(&mesh) {
                     Some(Some((vertices, indices, count))) => {
                         pass.set_vertex_buffer(1, vertices);
-                        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
                         if count == c.index_count {
                             pass.set_vertex_buffer(
                                 0,
@@ -1081,7 +1081,7 @@ impl ParticleRenderer {
             match s.mesh.map(&mesh) {
                 Some(Some((vertices, indices, count))) => {
                     pass.set_vertex_buffer(1, vertices);
-                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
                     for (at, _, r) in ranges {
                         pass.set_vertex_buffer(0, buffer.slice(at..));
                         pass.draw_indexed(0..count, 0, r);

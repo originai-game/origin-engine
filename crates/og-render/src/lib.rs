@@ -78,6 +78,7 @@ use media::aerial;
 use media::atmosphere;
 use media::aurora;
 use media::clouds;
+pub(crate) use mesh::allocator::{MeshAllocator, SlabId};
 use mesh::compact;
 use mesh::crowd_card;
 pub(crate) use mesh::gpu::{

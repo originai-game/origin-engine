@@ -543,7 +543,7 @@ impl EffectMeshRenderer {
         mask: u32,
         part: ParticlePart,
         oit_lookup: &impl Fn(crate::oit::Source) -> Option<&'b wgpu::RenderPipeline>,
-        mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
+        mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, wgpu::BufferSlice<'b>, u32)>,
     ) -> u32 {
         if frame.batches.is_empty()
             || matches!(
@@ -599,7 +599,7 @@ impl EffectMeshRenderer {
             let (fx_group, offset) = effects.bind(Some(b.material));
             pass.set_bind_group(3, fx_group, &[offset]);
             pass.set_vertex_buffer(1, vertices);
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..index_count, 0, b.first..b.first + b.count);
             draws += 1;
         }
@@ -621,7 +621,7 @@ impl EffectMeshRenderer {
         group: &wgpu::BindGroup,
         white_sprite: &'b wgpu::BindGroup,
         effects: &crate::effect::EffectRenderer,
-        mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
+        mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, wgpu::BufferSlice<'b>, u32)>,
     ) -> u32 {
         let Some(b) = frame.batches.get(i as usize) else {
             return 0;
@@ -643,7 +643,7 @@ impl EffectMeshRenderer {
         pass.set_bind_group(3, fx_group, &[offset]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         pass.set_vertex_buffer(1, vertices);
-        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..index_count, 0, b.first..b.first + b.count);
         1
     }

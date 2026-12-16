@@ -80,11 +80,15 @@ impl WaterRenderer {
             .iter()
             .filter_map(|b| match &b.form {
                 WaterForm::Lake(l) => match &l.outline {
-                    LakeOutline::Mesh { mesh, .. } => (frame.mesh_buffers)(*mesh)
-                        .map(|(v, i, n, base)| (v, i, n, base, b.transform)),
+                    LakeOutline::Mesh { mesh, .. } => {
+                        (frame.mesh_buffers)(*mesh).map(|(v, i, first_index, n, base)| {
+                            (v, i, first_index, n, base, b.transform)
+                        })
+                    }
                     LakeOutline::Rect(size) => Some((
                         self.quad.0.clone(),
                         self.quad.1.clone(),
+                        0,
                         6,
                         0,
                         b.transform * Mat4::from_scale(Vec3::new(size.x, 1.0, size.y)),
@@ -99,6 +103,7 @@ impl WaterRenderer {
             .map(|r| FoamMesh {
                 vertices: &r.vertices,
                 indices: &r.indices,
+                first_index: 0,
                 count: r.count,
                 base_vertex: 0,
                 model: Mat4::IDENTITY,
@@ -107,16 +112,21 @@ impl WaterRenderer {
                 deepest: r.deepest,
             })
             .collect();
-        meshes.extend(lake_meshes.iter().map(|(v, i, n, base, model)| FoamMesh {
-            vertices: v,
-            indices: i,
-            count: *n,
-            base_vertex: *base,
-            model: *model,
-            flow: None,
-            top_speed: 0.0,
-            deepest: 0.0,
-        }));
+        meshes.extend(
+            lake_meshes
+                .iter()
+                .map(|(v, i, first_index, n, base, model)| FoamMesh {
+                    vertices: v,
+                    indices: i,
+                    first_index: *first_index,
+                    count: *n,
+                    base_vertex: *base,
+                    model: *model,
+                    flow: None,
+                    top_speed: 0.0,
+                    deepest: 0.0,
+                }),
+        );
         let wind = scene.atmosphere.wind.as_ref().map_or(Vec2::ZERO, |w| {
             Vec2::new(w.direction.x, w.direction.z).normalize_or_zero() * w.speed.max(0.0)
         });

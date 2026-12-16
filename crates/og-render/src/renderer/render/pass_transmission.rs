@@ -81,7 +81,7 @@ impl Renderer {
             );
             let mesh = &self.cache.meshes[batch.mesh];
             pass.set_vertex_buffer(0, mesh.vertex_slice(false));
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, first..first + count);
             stats.draw_calls += 1;
         }
@@ -126,7 +126,7 @@ impl Renderer {
                         .expect("skinned mesh")
                         .slice(..),
                 );
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
                 match indirect {
                     Some((g, gc)) => {
                         let (args, at) = gc.skinned_draw_args(g, k as u32);

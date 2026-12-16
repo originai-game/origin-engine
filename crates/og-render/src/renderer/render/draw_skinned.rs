@@ -114,7 +114,7 @@ impl Renderer {
                     .expect("a skinned mesh");
                 pass.set_vertex_buffer(0, mesh.vertex_slice(false));
                 pass.set_vertex_buffer(2, skin.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
                 mesh_bound = Some(batch.mesh);
             }
             match (batch.crowd, crowds) {

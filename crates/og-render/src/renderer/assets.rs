@@ -266,12 +266,13 @@ impl Renderer {
                 && scene.morphs()[index].is_none();
             let (mut gpu, surf) = match scene.mesh_surfaces[index] {
                 Some(kind) => self.upload_surface(
+                    index,
                     mesh,
                     kind,
                     surface::subdivisions(scene.objects.cloth_subdivisions),
                 ),
                 None => (
-                    self.upload_mesh(mesh, compact, self.pools_vertices(scene, index)),
+                    self.upload_mesh(index, mesh, compact, self.pools_vertices(scene, index)),
                     None,
                 ),
             };
@@ -1245,8 +1246,18 @@ fn mesh_upload_bytes(gpu: &GpuMesh) -> u64 {
     } else {
         0
     };
+    let indices = gpu.pooled_indices.map_or_else(
+        || {
+            if gpu.index_count > 0 {
+                gpu.indices.size()
+            } else {
+                0
+            }
+        },
+        |(_, bytes)| bytes,
+    );
     let compact = gpu.compact.as_ref().map_or(0, |(b, _)| b.size());
-    vertices + positions + compact + gpu.indices.size()
+    vertices + positions + compact + indices
 }
 
 /// The skin a mesh draws with: its own, all-zero weights for a morphed

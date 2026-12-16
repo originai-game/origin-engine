@@ -58,9 +58,9 @@ pub(crate) struct WaterFrame<'a> {
     pub motion: [Mat4; 2],
     /// The caustics' grid (frame group binding 10).
     pub caustic_grid: &'a wgpu::Buffer,
-    /// A mesh's vertex and index buffers, index count and first vertex.
+    /// A mesh's vertex and index buffers, first index, index count and first vertex.
     pub mesh_buffers:
-        &'a dyn Fn(crate::MeshHandle) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, i32)>,
+        &'a dyn Fn(crate::MeshHandle) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, u32, i32)>,
 }
 
 /// A reflection probe's face the bodies are drawn in: its texels along an

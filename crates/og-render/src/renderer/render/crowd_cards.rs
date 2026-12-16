@@ -126,7 +126,7 @@ impl Renderer {
                     let m = &meshes[mesh];
                     Some(BakePart {
                         vertices: m.vertex_slice(false),
-                        indices: &m.indices,
+                        indices: m.index_slice(),
                         skin: skins[mesh].as_ref()?,
                         index_count: m.index_count,
                         material: &materials[material].bind_group,

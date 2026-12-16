@@ -11,8 +11,8 @@ pub(super) struct FrameVisibility {
     camera_layers: u32,
     /// The GPU cull's passes, in registration order.
     pub cull_passes: Vec<cull_gpu::CullPass>,
-    /// Pooled draws in submission order: pass, batch and first index.
-    pub scene_draws: Vec<(u32, u32, u32)>,
+    /// Pooled slab draws in submission order: pass, batch, first index and base vertex.
+    pub scene_draws: Vec<(u32, u32, u32, i32)>,
     /// The meshlet dispatch's views: the camera's, then one per
     /// reflection, view, probe face and shadow pass that fits.
     pub meshlet_views: Vec<meshlet_gpu::MeshletView>,

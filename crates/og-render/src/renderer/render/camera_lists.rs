@@ -170,12 +170,20 @@ impl Renderer {
                 && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
                 && self.cache.materials[batch.material].bindless_ok
                 && bt
-                    .pipeline(batch.faces, batch.effects, false, self.frame_features)
+                    .pipeline(batch.faces, batch.effects, self.frame_features)
                     .is_some()
         };
-        sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless);
-        if let (Some(bt), Some(pool), Some(g)) =
-            (bindless, &self.cache.scene_pool, main_list.indirect)
+        let slab_of = |batch: &Batch| -> Option<crate::SlabId> {
+            if batch.foliage || batch.simulated {
+                return None;
+            }
+            self.cache.meshes[batch.mesh]
+                .mdi_slot()
+                .map(|(slab, _, _)| slab)
+        };
+        sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless, slab_of);
+        if self.mdi_slabs_enabled()
+            && let (Some(_bt), Some(g)) = (bindless, main_list.indirect)
         {
             for &(id, _, _) in &main_list.ranges {
                 let b = &batches[id as usize];
@@ -184,12 +192,9 @@ impl Renderer {
                 }
                 if !b.foliage
                     && !b.simulated
-                    && let Some(first) = pool.first_index(b.mesh, &self.cache.meshes[b.mesh])
-                    && bt
-                        .pipeline(b.faces, b.effects, true, self.frame_features)
-                        .is_some()
+                    && let Some((_, first, base)) = self.cache.meshes[b.mesh].mdi_slot()
                 {
-                    vis.scene_draws.push((g, id, first));
+                    vis.scene_draws.push((g, id, first, base));
                 }
             }
         }
@@ -261,6 +266,7 @@ pub(super) fn sort_opaque_ranges(
     ranges: &mut [(u32, u32, u32)],
     batches: &[Batch],
     mut is_bindless: impl FnMut(&Batch) -> bool,
+    slab_of: impl Fn(&Batch) -> Option<crate::SlabId>,
 ) {
     ranges.sort_unstable_by_key(|&(b, _, _)| {
         let batch = &batches[b as usize];
@@ -275,7 +281,7 @@ pub(super) fn sort_opaque_ranges(
                 false,
                 false,
                 false,
-                0usize,
+                slab_of(batch).map_or(usize::MAX, |s| s.0 as usize),
                 batch.mesh,
                 b,
             )
@@ -342,7 +348,7 @@ mod tests {
             stub_batch(1, 20),
         ];
         let mut ranges: Vec<(u32, u32, u32)> = (0..5).map(|b| (b, 0, 1)).collect();
-        sort_opaque_ranges(&mut ranges, &batches, |_| true);
+        sort_opaque_ranges(&mut ranges, &batches, |_| true, |_| Some(crate::SlabId(0)));
         let order: Vec<u32> = ranges.iter().map(|r| r.0).collect();
         assert_eq!(order, vec![0, 1, 2, 3, 4]);
     }

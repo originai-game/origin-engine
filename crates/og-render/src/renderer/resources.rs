@@ -135,7 +135,8 @@ pub(crate) struct SceneCache {
     pub(crate) meshes: Vec<GpuMesh>,
     /// GPU simulation surfaces (`systems/softbody/surface.rs`), parallel to `meshes`.
     pub(crate) surfaces: Vec<Option<crate::surface::SurfaceMesh>>,
-    pub(crate) scene_pool: Option<meshlet_gpu::ScenePool>,
+    /// Slab-based GPU mesh vertex/position/index allocator (`mesh/allocator.rs`).
+    pub(crate) mesh_allocator: Option<crate::MeshAllocator>,
     /// The lit shader with each of the scene's material shaders.
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
     /// The shadow shader with each of them.

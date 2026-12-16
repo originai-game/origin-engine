@@ -14,7 +14,7 @@ mod draw_skinned;
 use draw_skinned::DrawSkinnedInputs;
 
 mod draw_list;
-use draw_list::{Bound, DrawListInputs};
+use draw_list::{Bound, BoundIndex, BoundVertex, DrawListInputs};
 
 mod draw_sprites;
 

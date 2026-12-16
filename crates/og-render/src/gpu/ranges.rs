@@ -15,14 +15,12 @@ pub(crate) struct Ranges {
 impl Ranges {
     /// Total free elements strictly below [`Self::end`].
     #[inline]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn free_total(&self) -> u64 {
         self.free_total
     }
 
     /// Whether no ranges are currently allocated.
     #[inline]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn is_empty(&self) -> bool {
         self.end == 0
     }
@@ -132,7 +130,6 @@ impl Ranges {
 }
 
 /// Geometric growth clamped to `[needed, limit]` with floor `initial`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn grown_capacity(needed: u64, current: u64, initial: u64, limit: u64) -> u64 {
     if needed <= current {
         return current;
@@ -143,6 +140,122 @@ pub(crate) fn grown_capacity(needed: u64, current: u64, initial: u64, limit: u64
         .checked_next_power_of_two()
         .unwrap_or(limit)
         .clamp(needed, limit)
+}
+
+/// A single GPU buffer slab backed by [`Ranges`] that grows geometrically
+/// while preserving live data via an immediate GPU copy.
+pub(crate) struct GrowableSlab {
+    pub(crate) label: &'static str,
+    pub(crate) stride: u64,
+    pub(crate) initial_elems: u64,
+    pub(crate) max_elems: u64,
+    pub(crate) usage: wgpu::BufferUsages,
+    pub(crate) ranges: Ranges,
+    pub(crate) buffer: wgpu::Buffer,
+    pub(crate) capacity_elems: u64,
+    pub(crate) generation: u64,
+}
+
+impl GrowableSlab {
+    /// Creates an empty slab (16-byte placeholder until the first allocation).
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        label: &'static str,
+        stride: u64,
+        initial_elems: u64,
+        max_elems: u64,
+        usage: wgpu::BufferUsages,
+    ) -> Self {
+        let usage = usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let buffer = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 16,
+                usage,
+                mapped_at_creation: false,
+            },
+        );
+        Self {
+            label,
+            stride,
+            initial_elems,
+            max_elems,
+            usage,
+            ranges: Ranges::default(),
+            buffer,
+            capacity_elems: 0,
+            generation: 0,
+        }
+    }
+
+    /// Ensures the backing buffer holds at least `needed_elems`. When growing a
+    /// live buffer, copies `0..copy_old_end_elems` immediately via a dedicated
+    /// submit so prior `queue.write_buffer` writes land first and subsequent
+    /// writes (including into recycled holes) land strictly after the copy.
+    /// Returns `true` if the buffer was replaced.
+    pub(crate) fn ensure_capacity(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        needed_elems: u64,
+        copy_old_end_elems: u64,
+    ) -> bool {
+        if needed_elems <= self.capacity_elems {
+            return false;
+        }
+        let new_cap = grown_capacity(
+            needed_elems,
+            self.capacity_elems,
+            self.initial_elems,
+            self.max_elems,
+        );
+        let new_buf = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some(self.label),
+                size: (new_cap * self.stride).max(16),
+                usage: self.usage,
+                mapped_at_creation: false,
+            },
+        );
+        if copy_old_end_elems > 0 && self.capacity_elems > 0 {
+            let copy_bytes = copy_old_end_elems.min(self.capacity_elems) * self.stride;
+            if copy_bytes > 0 {
+                let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some(self.label),
+                });
+                encoder.copy_buffer_to_buffer(&self.buffer, 0, &new_buf, 0, copy_bytes);
+                queue.submit([encoder.finish()]);
+            }
+        }
+        self.buffer = new_buf;
+        self.capacity_elems = new_cap;
+        self.generation += 1;
+        true
+    }
+
+    /// Writes `bytes` at `elem_offset * stride`.
+    pub(crate) fn write_bytes(&self, queue: &wgpu::Queue, elem_offset: u64, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            crate::traffic::write_buffer(queue, &self.buffer, elem_offset * self.stride, bytes);
+        }
+    }
+
+    /// Replaces the backing buffer with a freshly allocated compacted buffer of
+    /// `new_cap` elements (caller copies live spans into `new_buf` before
+    /// calling this, or calls this after swapping).
+    pub(crate) fn replace_buffer(&mut self, new_buf: wgpu::Buffer, new_cap: u64) {
+        self.buffer = new_buf;
+        self.capacity_elems = new_cap;
+        self.generation += 1;
+    }
+
+    /// Allocated GPU bytes of this slab.
+    #[inline]
+    pub(crate) fn bytes(&self) -> u64 {
+        self.buffer.size()
+    }
 }
 
 #[cfg(test)]

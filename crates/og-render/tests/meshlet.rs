@@ -8,7 +8,7 @@ use og_render::{
 
 #[test]
 #[ignore = "requires GPU"]
-fn replacing_a_static_mesh_splits_the_indirect_run() {
+fn replacing_a_static_mesh_updates_slab_and_keeps_indirect_run() {
     use og_render::Caps;
     for indirect_per_draw in [false, true] {
         let mut r = Renderer::new_blocking(&RenderDesc {
@@ -51,12 +51,35 @@ fn replacing_a_static_mesh_splits_the_indirect_run() {
             |r: &mut Renderer, s: &RenderScene| r.render(s, &RenderTarget::Offscreen).unwrap();
         draw(&mut r, &scene);
         let before = draw(&mut r, &scene);
+        let before_pixels = r.read_offscreen().unwrap().pixels;
         scene.lighting.light.cast_shadows = true;
         let shadow = draw(&mut r, &scene);
         scene.lighting.light.cast_shadows = false;
         triangle.indices.reverse();
-        assert!(scene.set_mesh(meshes[4], triangle));
+        assert!(scene.set_mesh(meshes[4], triangle.clone()));
         let after = draw(&mut r, &scene);
+        let after_pixels = r.read_offscreen().unwrap().pixels;
+        // Replacing a mesh with a larger one (free + realloc inside the slab)
+        // must also keep the multi-draw indirect run coalesced.
+        let mut larger = MeshData::default();
+        for position in [
+            [-0.1, -0.1, 0.0],
+            [0.1, -0.1, 0.0],
+            [0.0, 0.1, 0.0],
+            [-0.1, 0.1, 0.0],
+            [0.1, 0.1, 0.0],
+            [0.0, -0.1, 0.0],
+        ] {
+            larger.vertices.push(Vertex {
+                position,
+                normal: [0.0, 0.0, 1.0],
+                ..Default::default()
+            });
+        }
+        larger.indices = vec![0, 1, 2, 3, 5, 4];
+        assert!(scene.set_mesh(meshes[4], larger));
+        let resized = draw(&mut r, &scene);
+        let resized_pixels = r.read_offscreen().unwrap().pixels;
         let pooled = !indirect_per_draw
             && r.info().caps.contains(
                 Caps::COMPUTE
@@ -72,11 +95,19 @@ fn replacing_a_static_mesh_splits_the_indirect_run() {
             shadow.draw_calls - before.draw_calls,
             if pooled { 1 } else { 10 }
         );
-        // Both camera passes split into a prefix, the replacement and a suffix.
-        assert_eq!(after.prepass_draws, if pooled { 3 } else { 10 });
-        assert_eq!(
-            after.draw_calls,
-            before.draw_calls + if pooled { 4 } else { 0 }
+        // Slab updates (both in-place and reallocated) stay coalesced in one indirect run.
+        assert_eq!(after.prepass_draws, if pooled { 1 } else { 10 });
+        assert_eq!(after.draw_calls, before.draw_calls);
+        assert_eq!(resized.prepass_draws, if pooled { 1 } else { 10 });
+        assert_eq!(resized.draw_calls, before.draw_calls);
+        // Reversed winding and larger replacement must visibly change GPU output.
+        assert_ne!(
+            before_pixels, after_pixels,
+            "in-place slab update must take effect on the GPU"
+        );
+        assert_ne!(
+            after_pixels, resized_pixels,
+            "reallocated slab update must take effect on the GPU"
         );
     }
 }

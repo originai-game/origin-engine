@@ -105,7 +105,7 @@ impl GpuCulling {
         meshes: &[GpuMesh],
         materials: &[GpuMaterial],
         passes: &[CullPass],
-        scene_draws: &[(u32, u32, u32)],
+        scene_draws: &[(u32, u32, u32, i32)],
         view_proj: Mat4,
         (width, height): (u32, u32),
         frame: u64,
@@ -188,7 +188,7 @@ impl GpuCulling {
         let tail = lookup as u64 + 5 * scene_draws.len() as u64;
         if scene_draws.len() > 1 && (args_words + tail) * 4 <= self.max_binding {
             self.scene_args.resize(lookup, 0);
-            for &(g, id, first_index) in scene_draws {
+            for &(g, id, first_index, base_vertex) in scene_draws {
                 let batch = &batches[id as usize];
                 let count_word = args_words as u32 + self.scene_args.len() as u32 + 1;
                 self.scene_args[(g * b + id) as usize] = count_word;
@@ -196,7 +196,7 @@ impl GpuCulling {
                     meshes[batch.mesh].index_count,
                     0,
                     first_index,
-                    0,
+                    base_vertex as u32,
                     batch.first,
                 ]);
             }
@@ -665,10 +665,7 @@ impl GpuCulling {
                         let mesh = &meshes[x.mesh];
                         if mesh_bound != Some((x.mesh, x.compact)) {
                             pass.set_vertex_buffer(0, mesh.position_slice(x.compact));
-                            pass.set_index_buffer(
-                                mesh.indices.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
+                            pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
                             mesh_bound = Some((x.mesh, x.compact));
                         }
                         if !self.first_instance {

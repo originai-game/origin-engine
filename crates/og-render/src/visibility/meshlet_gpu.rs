@@ -315,9 +315,7 @@ mod draw;
 mod encode;
 mod pipelines;
 mod plan;
-mod scene;
 mod setup;
-pub(crate) use scene::ScenePool;
 
 use draw::*;
 pub(crate) use plan::*;

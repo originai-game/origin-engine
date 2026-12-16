@@ -94,6 +94,7 @@ pub(crate) struct FoamSea<'a> {
 pub(crate) struct FoamMesh<'a> {
     pub vertices: &'a wgpu::Buffer,
     pub indices: &'a wgpu::Buffer,
+    pub first_index: u32,
     pub count: u32,
     pub base_vertex: i32,
     pub model: Mat4,

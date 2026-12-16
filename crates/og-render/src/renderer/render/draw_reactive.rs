@@ -141,7 +141,7 @@ impl Renderer {
                         .meshes
                         .get(m.index())
                         .filter(|g| g.full)
-                        .map(|g| (g.vertex_slice(false), &g.indices, g.index_count))
+                        .map(|g| (g.vertex_slice(false), g.index_slice(), g.index_count))
                 },
             );
         }

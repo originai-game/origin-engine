@@ -62,7 +62,7 @@ pub(crate) struct AtlasKey {
 /// One part of a bake: its mesh's buffers and its material's group.
 pub(crate) struct BakePart<'a> {
     pub vertices: wgpu::BufferSlice<'a>,
-    pub indices: &'a wgpu::Buffer,
+    pub indices: wgpu::BufferSlice<'a>,
     pub skin: &'a wgpu::Buffer,
     pub index_count: u32,
     pub material: &'a wgpu::BindGroup,
@@ -373,7 +373,7 @@ impl CrowdImpostors {
                 pass.set_bind_group(1, p.material, &[]);
                 pass.set_vertex_buffer(0, p.vertices);
                 pass.set_vertex_buffer(1, p.skin.slice(..));
-                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_index_buffer(p.indices, wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.index_count, 0, 0..views * frames);
             }
         }

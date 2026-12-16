@@ -241,12 +241,32 @@ impl Renderer {
                     if Bound::set(&mut bound.material, (usize::MAX, false, false)) {
                         p.set_bind_group(1, bt.bind_group().expect("planned scene draw"), &[]);
                     }
-                    if Bound::set(&mut bound.indices, usize::MAX) {
-                        let pool = self.cache.scene_pool.as_ref().expect("planned scene draw");
-                        p.set_index_buffer(pool.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    let slab_id = self.cache.meshes[batch.mesh]
+                        .slab
+                        .expect("planned scene draw");
+                    let slab = self
+                        .cache
+                        .mesh_allocator
+                        .as_ref()
+                        .expect("planned scene draw")
+                        .slab(slab_id);
+                    if Bound::set(&mut bound.vertices, BoundVertex::Slab(slab_id, false)) {
+                        p.set_vertex_buffer(0, slab.vertices.buffer.slice(..));
                     }
-                    let run =
-                        Bound::scene_run(ranges, batches, at, |id| gc.scene_offset(g, id), false);
+                    if Bound::set(&mut bound.indices, BoundIndex::Slab(slab_id)) {
+                        p.set_index_buffer(
+                            slab.indices.buffer.slice(..),
+                            wgpu::IndexFormat::Uint32,
+                        );
+                    }
+                    let run = Bound::scene_run(
+                        ranges,
+                        batches,
+                        &self.cache.meshes,
+                        at,
+                        |id| gc.scene_offset(g, id),
+                        false,
+                    );
                     p.multi_draw_indexed_indirect(&gc.args, at, run);
                     submissions += 1;
                     idx += run as usize;
@@ -275,7 +295,10 @@ impl Renderer {
                     p.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
                 }
                 let mesh = &self.cache.meshes[batch.mesh];
-                if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, false)) {
+                if Bound::set(
+                    &mut bound.vertices,
+                    BoundVertex::Mesh(batch.mesh, batch.compact, false),
+                ) {
                     p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
                     if let Some(surface) = &self.cache.surfaces[batch.mesh] {
                         p.set_vertex_buffer(3, surface.previous.slice(..));
@@ -287,8 +310,8 @@ impl Renderer {
                     p.set_vertex_buffer(1, instances.slice(start..end));
                     p.set_vertex_buffer(2, prev.slice(start..end));
                 }
-                if Bound::set(&mut bound.indices, batch.mesh) {
-                    p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if Bound::set(&mut bound.indices, BoundIndex::Mesh(batch.mesh)) {
+                    p.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
                 }
                 match (main_list.indirect, culled_gpu) {
                     (Some(g), Some(gc)) => {
@@ -454,7 +477,10 @@ impl Renderer {
                     p.set_bind_group(1, &self.cache.materials[batch.material].bind_group, &[]);
                 }
                 let mesh = &self.cache.meshes[batch.mesh];
-                if Bound::set(&mut bound.vertices, (batch.mesh, false, false)) {
+                if Bound::set(
+                    &mut bound.vertices,
+                    BoundVertex::Mesh(batch.mesh, false, false),
+                ) {
                     p.set_vertex_buffer(0, mesh.vertex_slice(false));
                 }
                 if !pass_wide {
@@ -462,8 +488,8 @@ impl Renderer {
                     let end = start + count as u64 * INSTANCE_STRIDE;
                     p.set_vertex_buffer(1, instances.slice(start..end));
                 }
-                if Bound::set(&mut bound.indices, batch.mesh) {
-                    p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if Bound::set(&mut bound.indices, BoundIndex::Mesh(batch.mesh)) {
+                    p.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
                 }
                 match (main_list.indirect, culled_gpu) {
                     (Some(g), Some(gc)) => {
