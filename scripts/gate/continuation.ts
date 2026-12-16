@@ -22,6 +22,13 @@ function command(...args: string[]): string {
   return execFileSync(args[0], args.slice(1), { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim();
 }
 function adapter(showcase: boolean): string[] | null {
+  if (process.platform === "darwin") {
+    if (!showcase || process.env.OG_RENDERER === "none" || (process.env.OG_GFX_BACKEND && process.env.OG_GFX_BACKEND !== "metal")) return null;
+    const displays = JSON.parse(command("system_profiler", "SPDisplaysDataType", "-json")).SPDisplaysDataType;
+    // Single integrated Apple GPU only. A switching Mac may choose a different adapter on resume.
+    if (displays?.length !== 1 || !displays[0].sppci_model?.startsWith("Apple M")) return null;
+    return ["metal", displays[0].sppci_model, command("sw_vers", "-buildVersion")];
+  }
   if (showcase && process.env.OG_RENDERER === "none") return ["none"];
   if (showcase && !existsSync("/dev/dri") && !existsSync("/dev/nvidia0") && !Bun.which("nvidia-smi")) {
     const dir = "/usr/share/vulkan/icd.d";
@@ -38,7 +45,7 @@ export function fingerprint(scope: string): string | null {
   const showcase = scope === "showcase";
   const defaultOgBin = env.OG_TARGET_DIR ? resolve(join(env.OG_TARGET_DIR, "debug/og")) : null;
   const customOgBin = Boolean(env.OG_BIN && (!defaultOgBin || resolve(env.OG_BIN) !== defaultOgBin));
-  if (process.platform !== "linux" || (!showcase && env.OG_RENDERER === "none") || customOgBin || ["OG_GFX_CAPTURE", "OG_ENGINE_PACKAGE", "OG_NATIVE_ADDON"].some(k => env[k])) return null;
+  if (!["linux", "darwin"].includes(process.platform) || (!showcase && env.OG_RENDERER === "none") || customOgBin || ["OG_GFX_CAPTURE", "OG_ENGINE_PACKAGE", "OG_NATIVE_ADDON"].some(k => env[k])) return null;
   const run = JSON.parse(readFileSync(join(env.GATE_LOGS!, "run.json"), "utf8"));
   if (run.skipped.length || !run.tree) return null;
   if (showcase) {
@@ -83,7 +90,9 @@ export function fingerprint(scope: string): string | null {
     const value = resolve(env[name] ?? "");
     if (dirname(value) === scratch && basename(value).startsWith("run.")) volatile.add(name);
   }
-  const inputs = [1, scope, run, process.cwd(), Object.fromEntries(Object.entries(env).filter(([k]) => !volatile.has(k))), runtime, gpu, products, readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()];
+  const boot = process.platform === "darwin" ? command("sysctl", "-n", "kern.bootsessionuuid") : readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  if (!boot) return null;
+  const inputs = [1, scope, run, process.cwd(), Object.fromEntries(Object.entries(env).filter(([k]) => !volatile.has(k))), runtime, gpu, products, boot];
   return createHash("sha256").update(receiptJson(inputs)).digest("hex");
 }
 function main(): number {
