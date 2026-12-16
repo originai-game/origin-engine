@@ -585,7 +585,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     impl AnimationEnvironment for SlopedGround {
         fn raycast(
             &self,
-            _ctx: &SystemContext<'_>,
+            ctx: &SystemContext<'_>,
             origin: Vec3,
             _direction: Vec3,
             _max_distance: f32,
@@ -597,6 +597,8 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
                     point: Vec3::new(origin.x, -0.15, origin.z),
                     normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
                 }))
+            } else if !ctx.is_alive(self.0) {
+                Ok(None)
             } else {
                 Ok(Some(SurfaceHit {
                     body: Some(self.0),
@@ -702,7 +704,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
             ..FootLock::default()
         },))
         .unwrap();
-    world
+    let right = world
         .spawn((FootLock {
             skeleton: e.to_bits(),
             foot: 7,
@@ -763,6 +765,11 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     let after = advance(&mut world);
     world.restore(&snapshot).unwrap();
     assert_eq!(advance(&mut world), after);
+    world.despawn(platform).unwrap();
+    for _ in 0..3 {
+        world.step().unwrap();
+        assert!(!world.get::<FootLock>(right).unwrap().locked);
+    }
 }
 
 #[test]

@@ -186,7 +186,11 @@ pub(super) fn prepare_foot_lock(
     // Release the previous correction, not a fixed world position. The
     // animated swing and root displacement continue from the first tick.
     let lock = match (old, pivot) {
-        _ if fl.weight <= 0. || (prev.body.is_some() && ground.is_none()) => Lock::Free,
+        _ if fl.weight <= 0.
+            || (fl.ground_reach > 0. && sh.environment.is_some() && ground.is_none()) =>
+        {
+            Lock::Free
+        }
         (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
             Lock::Free
         }
