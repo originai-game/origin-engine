@@ -9,6 +9,7 @@ mod buffers;
 mod config;
 pub(crate) mod history;
 mod init;
+pub(crate) mod phases;
 mod pipelines;
 pub(crate) use pipelines::{LitPipelines, PrepassState};
 mod presentation;

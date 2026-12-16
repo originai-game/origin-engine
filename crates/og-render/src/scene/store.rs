@@ -82,6 +82,7 @@ impl RenderScene {
             mesh_encodings: Vec::new(),
             mesh_clusters: Vec::new(),
             mesh_foliage: Vec::new(),
+            foliage_serial: 0,
             mesh_surfaces: Vec::new(),
             mesh_visual: Vec::new(),
             objects: SceneObjects {
@@ -250,6 +251,7 @@ impl RenderScene {
                 grass_pushers: Vec::new(),
             },
             texture_filters: Vec::new(),
+            texture_filter_serial: 0,
             texture_orientations: Vec::new(),
             texture_sizes: Default::default(),
             texture_normals: Vec::new(),

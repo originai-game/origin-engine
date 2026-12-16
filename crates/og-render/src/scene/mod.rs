@@ -56,6 +56,8 @@ pub struct RenderScene {
     mesh_clusters: Vec<Option<std::sync::Arc<crate::meshlet::MeshClusters>>>,
     /// Per mesh: its foliage deformation ([`RenderScene::set_mesh_foliage`]).
     mesh_foliage: Vec<Option<std::sync::Arc<crate::meshlet::MeshFoliage>>>,
+    /// Counts every change to `mesh_foliage`.
+    foliage_serial: u64,
     /// Coarse simulation surfaces; never clustered, skinned or compact.
     pub(crate) mesh_surfaces: Vec<Option<crate::SimulationSurface>>,
     /// Per simulation surface: the GPU visual body it is ([`RenderScene::set_visual_body`]).
@@ -160,6 +162,8 @@ pub struct RenderScene {
     pub atmosphere: SceneAtmosphere,
     /// How each texture is sampled by sprites, tiles and text (by texture index).
     texture_filters: Vec<TextureFilter>,
+    /// Monotonic counter bumped whenever any texture filter changes.
+    texture_filter_serial: u64,
     /// How each texture's texels turn upright (by texture index): its
     /// source's EXIF orientation, read by no pass yet.
     texture_orientations: Vec<og_draw::UiOrientation>,

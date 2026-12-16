@@ -66,7 +66,9 @@ impl RenderScene {
             self.drawable_serial += 1;
             self.mesh_encodings[i] = VertexEncoding::Full;
             self.mesh_clusters[i] = None;
-            self.mesh_foliage[i] = None;
+            if self.mesh_foliage[i].take().is_some() {
+                self.foliage_serial = self.foliage_serial.wrapping_add(1);
+            }
             self.mesh_surfaces[i] = None;
             self.mesh_visual[i] = None;
         } else {
@@ -101,7 +103,9 @@ impl RenderScene {
         self.mesh_revisions[i] += 1;
         self.drawable_serial += 1;
         self.mesh_clusters[i] = None;
-        self.mesh_foliage[i] = None;
+        if self.mesh_foliage[i].take().is_some() {
+            self.foliage_serial = self.foliage_serial.wrapping_add(1);
+        }
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
         self.mesh_slots.remove(i);
@@ -129,7 +133,9 @@ impl RenderScene {
         self.drawable_serial += 1;
         // Its clusters described the old indices, its foliage the old vertices.
         self.mesh_clusters[i] = None;
-        self.mesh_foliage[i] = None;
+        if self.mesh_foliage[i].take().is_some() {
+            self.foliage_serial = self.foliage_serial.wrapping_add(1);
+        }
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
         true
@@ -273,7 +279,12 @@ impl RenderScene {
             return false;
         }
         self.mesh_foliage[i] = foliage.map(std::sync::Arc::new);
+        self.foliage_serial = self.foliage_serial.wrapping_add(1);
         true
+    }
+
+    pub(crate) fn foliage_serial(&self) -> u64 {
+        self.foliage_serial
     }
 
     /// A mesh's foliage ([`RenderScene::set_mesh_foliage`]).

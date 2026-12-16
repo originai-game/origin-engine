@@ -35,13 +35,56 @@ impl Renderer {
             |material| materials[material].array.is_some(),
             |material| materials[material].wire_only,
         )?;
-        let batches = self
-            .instances
-            .sorted
-            .runs()
-            .iter()
-            .map(|r| Self::batch_of(&self.cache.materials, scene, r))
-            .collect();
+        let runs = self.instances.sorted.runs();
+        let key = crate::renderer::phases::BatchesKey {
+            scene_id: scene.id(),
+            structure_rev: sorted.revisions.structure,
+            asset_rev: self.cache.asset_rev,
+            material_serial: scene.material_serial(),
+            meshlet_serial: scene.meshlet_serial(),
+            foliage_serial: scene.foliage_serial(),
+            mesh_count: self.cache.meshes.len(),
+            material_count: self.cache.materials.len(),
+        };
+        let cached = &mut self.phases.batches;
+        if cached.key == Some(key)
+            && cached.style == Some(scene.look.stylise.material)
+            && cached.batches.len() == runs.len()
+        {
+            if cached.bounds_rev != sorted.revisions.bounds {
+                for (b, r) in cached.batches.iter_mut().zip(runs) {
+                    b.reach = r.reach;
+                }
+                cached.bounds_rev = sorted.revisions.bounds;
+            }
+        } else {
+            cached.batches.clear();
+            cached.batches.reserve(runs.len());
+            cached.transparent_runs.clear();
+            let mut summary = crate::renderer::phases::BatchSummary::default();
+            for (idx, r) in runs.iter().enumerate() {
+                let b = Self::batch_of(&self.cache.materials, scene, r);
+                let m = &self.cache.materials[b.material];
+                if b.transparent {
+                    cached.transparent_runs.push(idx as u32);
+                }
+                if !b.transparent && m.outline {
+                    summary.any_outline = true;
+                    summary.widest_outline = summary.widest_outline.max(m.outline_width);
+                }
+                summary.any_foliage |= b.foliage;
+                summary.any_shader |= b.shader.is_some();
+                summary.any_simulated |= b.simulated;
+                summary.any_occluder |= m.occluder;
+                cached.batches.push(b);
+            }
+            cached.summary = summary;
+            cached.key = Some(key);
+            cached.style = Some(scene.look.stylise.material);
+            cached.bounds_rev = sorted.revisions.bounds;
+            cached.revision = cached.revision.wrapping_add(1);
+        }
+        let batches = cached.batches.clone();
         Ok((batches, sorted))
     }
 
@@ -332,13 +375,17 @@ impl Renderer {
         let mut keyed: Vec<(f32, u32, usize, u32)> = Vec::new();
         let mut culled = 0;
         let drawn = |b: &Batch| b.transparent && b.layers & layers != 0;
-        for (b_index, b) in batches.iter().enumerate().filter(|(_, b)| drawn(b)) {
+        for &b_index in &self.phases.batches.transparent_runs {
+            let b = &batches[b_index as usize];
+            if !drawn(b) {
+                continue;
+            }
             for k in b.first as usize..(b.first + b.count) as usize {
                 let (c, r) = spheres[k];
                 let inside = frustum.intersects_sphere(c, r);
                 seen(k, inside);
                 if inside {
-                    keyed.push(((c - eye).dot(forward), submission[k], k, b_index as u32));
+                    keyed.push(((c - eye).dot(forward), submission[k], k, b_index));
                 } else {
                     culled += 1;
                 }
@@ -424,6 +471,28 @@ pub(crate) struct InstanceRecords {
     /// The sway revision `previous_sway` was written at
     /// ([`instances::InstanceRevisions::sway`]); `None` after a restore/reset.
     pub(crate) sway_rev: Option<u64>,
+    /// The structure revision `previous_sway` was written at; `None` after a restore/reset.
+    pub(crate) sway_structure_rev: Option<u64>,
+    /// Last seen revisions for sparse GPU previous-transform tracking.
+    pub(crate) last_transform_rev: u64,
+    pub(crate) last_sway_rev: u64,
+    pub(crate) last_structure_rev: u64,
+    /// Sorted slots patched into `GpuCulling::previous` on the previous frame
+    /// (need to settle back to current transforms on the next frame).
+    pub(crate) prev_dirty_slots: Vec<u32>,
+    /// `(scene_id, structure_rev, sorted)` of the last synced `GpuCulling::previous`.
+    pub(crate) prev_synced_key: Option<(u64, u64, usize)>,
+    /// `revisions.update` of the last synced `GpuCulling::previous`.
+    pub(crate) prev_synced_serial: Option<u64>,
+    /// Reusable scratch for sparse `Previous::Patch` slot pairs.
+    pub(crate) prev_patch_scratch: Vec<(u32, instances::GpuTransform)>,
+    /// Cached `meshlet` per-instance level table key and buffer.
+    pub(crate) meshlet_levels_key: Option<(u64, u64, u64, usize, usize)>,
+    pub(crate) meshlet_levels_scratch: Vec<u8>,
+    /// Changed sorted slots saved for incremental `previous_sway` update in `submit_frame`.
+    pub(crate) last_changed_scratch: Vec<u32>,
+    /// Whether `last_changed_scratch` came from `Some(changed)` on this frame.
+    pub(crate) last_changed_valid: bool,
     /// The frame made pipelines ahead of instances still hidden
     /// ([`Renderer::ensure_ahead`]): its stats say whether they compile.
     pub(crate) ahead: bool,

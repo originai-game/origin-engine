@@ -207,7 +207,7 @@ impl Renderer {
         let object_motion = previous_valid && (blur_motion || temporal);
         // Foliage's auxiliary record carries current sway as well as history,
         // including array materials whose current layer word is occupied.
-        let foliage_instances = batches.iter().any(|b| b.foliage);
+        let foliage_instances = self.phases.summary().any_foliage;
         let auxiliary_instances = object_motion || foliage_instances;
         // The shadow casters among them: every shadow pass takes each one
         // (on any layer) through its own view of the dispatch.

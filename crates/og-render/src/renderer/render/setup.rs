@@ -126,6 +126,14 @@ impl Renderer {
     pub(super) fn prepare_full_meshes(&mut self, scene: &RenderScene, batches: &[Batch]) {
         // The f32 vertices of compact meshes drawn without their compact
         // ones: by a material that is not plain, skinned or scattered.
+        let full_key = (
+            scene.id(),
+            self.instances.sorted.revisions().structure,
+            self.phases.batches.revision,
+            self.cache.asset_rev,
+            self.cache.meshes_ready,
+        );
+        let check_batches = self.phases.full_meshes_key != Some(full_key);
         let needs_full = |m: usize| {
             self.cache.meshes.get(m).is_some_and(|g| {
                 !g.full
@@ -135,9 +143,11 @@ impl Renderer {
             })
         };
         let mut full = Vec::new();
-        for b in batches.iter().filter(|b| !b.compact) {
-            if needs_full(b.mesh) {
-                full.push(b.mesh);
+        if check_batches {
+            for b in batches.iter().filter(|b| !b.compact) {
+                if needs_full(b.mesh) {
+                    full.push(b.mesh);
+                }
             }
         }
         for s in &scene.objects.skinned_instances {
@@ -169,20 +179,29 @@ impl Renderer {
         // Non-compact meshes drawn in standard batches (including pooled
         // meshlet meshes falling back to a non-meshlet shadow/occluder pass)
         // need the lean 12 B/vertex `positions` buffer on demand.
-        let mut pos_needed = Vec::new();
-        for b in batches.iter().filter(|b| !b.compact) {
-            if self.cache.meshes.get(b.mesh).is_some_and(|g| {
-                !g.has_positions
-                    && !g.simulated
-                    && g.revision != DEFERRED_REVISION
-                    && g.index_count > 0
-                    && !scene.meshes()[b.mesh].vertices.is_empty()
-            }) {
-                pos_needed.push(b.mesh);
+        if check_batches {
+            let mut pos_needed = Vec::new();
+            for b in batches.iter().filter(|b| !b.compact) {
+                if self.cache.meshes.get(b.mesh).is_some_and(|g| {
+                    !g.has_positions
+                        && !g.simulated
+                        && g.revision != DEFERRED_REVISION
+                        && g.index_count > 0
+                        && !scene.meshes()[b.mesh].vertices.is_empty()
+                }) {
+                    pos_needed.push(b.mesh);
+                }
             }
-        }
-        for mesh in pos_needed {
-            self.ensure_positions(scene, mesh);
+            for mesh in pos_needed {
+                self.ensure_positions(scene, mesh);
+            }
+            self.phases.full_meshes_key = Some((
+                scene.id(),
+                self.instances.sorted.revisions().structure,
+                self.phases.batches.revision,
+                self.cache.asset_rev,
+                self.cache.meshes_ready,
+            ));
         }
     }
 }

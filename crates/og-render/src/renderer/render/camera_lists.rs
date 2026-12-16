@@ -80,9 +80,7 @@ impl Renderer {
                 .gpu_cull
                 .as_ref()
                 .is_some_and(|gc| gc.primed())
-            && batches
-                .iter()
-                .any(|b| self.cache.materials[b.material].occluder);
+            && self.phases.summary().any_occluder;
         // The main camera's layers (views.rs).
         let mask = scene.frame.camera_layers;
         // The cull record's verdicts on the sorted instances: the CPU
@@ -100,22 +98,151 @@ impl Renderer {
                 *v = c;
             }
         };
-        let (mut main_list, mut culled) = if gpu_cull {
+        let bindless = self.lit.bindless.as_ref().filter(|bt| {
+            gpu_cull
+                && self
+                    .visibility
+                    .gpu_cull
+                    .as_ref()
+                    .is_some_and(|gc| gc.uses_first_instance())
+                && bt.bind_group().is_some()
+        });
+        let (main_list, mut culled) = if gpu_cull {
             let g = vis.gpu_pass(cull_gpu::PassKind::Main, view_frustum, None, None);
             if occlusion {
                 vis.gpu_pass(cull_gpu::PassKind::Occluders, view_frustum, None, None);
             }
-            let mut list = indirect_list(batches, cull_n, g, view_frustum, |b| {
-                !b.transparent && b.layers & mask != 0
-            });
             // The meshlet path draws its batches itself; the camera's
             // layers still decide (a batch off them draws nothing there).
             meshlet_taken.retain(|&b| batches[b as usize].layers & mask != 0);
-            list.ranges
-                .retain(|r| meshlet_taken.binary_search(&r.0).is_err());
-            (list, 0)
+            let meshlet_hash =
+                og_core::hash::hash_words(meshlet_taken.iter().map(|&b| u64::from(b)));
+            let slab_rev = self
+                .cache
+                .mesh_allocator
+                .as_ref()
+                .map_or(0, crate::MeshAllocator::revision);
+            let list_key = crate::renderer::phases::OpaqueListKey {
+                scene_id: scene.id(),
+                structure_rev: self.instances.sorted.revisions().structure,
+                batches_rev: self.phases.batches.revision,
+                asset_rev: self.cache.asset_rev,
+                slab_rev,
+                mask,
+                meshlet_hash,
+                bindless_ready: bindless.is_some(),
+                bindless_pipe_mask: bindless.map_or(0, |bt| bt.lit_ready_mask(self.frame_features)),
+                frame_features: self.frame_features,
+                lightmap_rev: self.lights.lightmaps.revision(),
+            };
+            if self.phases.opaque.list_key != Some(list_key) {
+                let can_bindless = |batch: &Batch| -> bool {
+                    let Some(bt) = bindless else {
+                        return false;
+                    };
+                    !batch.physical
+                        && !batch.blend
+                        && !batch.transmissive
+                        && !batch.array
+                        && !batch.compact
+                        && batch.shader.is_none()
+                        && !batch.dissolve
+                        && !batch.reveal
+                        && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
+                        && self.cache.materials[batch.material].bindless_ok
+                        && bt
+                            .pipeline(batch.faces, batch.effects, self.frame_features)
+                            .is_some()
+                };
+                let slab_of = |batch: &Batch| -> Option<crate::SlabId> {
+                    if batch.foliage || batch.simulated {
+                        return None;
+                    }
+                    self.cache.meshes[batch.mesh]
+                        .mdi_slot()
+                        .map(|(slab, _, _)| slab)
+                };
+                let mut all_opaque: Vec<(u32, u32, u32)> = batches
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, b)| {
+                        !b.transparent
+                            && b.layers & mask != 0
+                            && meshlet_taken.binary_search(&(i as u32)).is_err()
+                    })
+                    .map(|(i, b)| (i as u32, b.first, b.count))
+                    .collect();
+                sort_opaque_ranges(&mut all_opaque, batches, can_bindless, slab_of);
+                let bindless_count = all_opaque
+                    .iter()
+                    .take_while(|&&(id, _, _)| can_bindless(&batches[id as usize]))
+                    .count();
+                self.phases.opaque.sorted_opaque.clear();
+                self.phases
+                    .opaque
+                    .sorted_opaque
+                    .extend(all_opaque.iter().map(|&(id, _, _)| id));
+                self.phases.opaque.bindless_count = bindless_count;
+                self.phases.opaque.list_key = Some(list_key);
+                self.phases.opaque.opaque_gen = self.phases.opaque.opaque_gen.wrapping_add(1);
+                self.phases.opaque.frame_key = None;
+            }
+            let planes = cull_gpu::tested(view_frustum.planes());
+            let frustum_hash = og_core::hash::hash_words(
+                planes
+                    .iter()
+                    .flat_map(|p| p.to_array())
+                    .map(|f| u64::from(f.to_bits())),
+            );
+            let mdi_enabled = self.mdi_slabs_enabled() && bindless.is_some();
+            let frame_key = crate::renderer::phases::OpaqueFrameKey {
+                opaque_gen: self.phases.opaque.opaque_gen,
+                bounds_rev: self.instances.sorted.revisions().bounds,
+                cull_n,
+                pass_index: g,
+                frustum_hash,
+                mdi_enabled,
+            };
+            if self.phases.opaque.frame_key != Some(frame_key) {
+                let offset = (g + 1) * cull_n;
+                let bindless_count = self.phases.opaque.bindless_count;
+                self.phases.opaque.last_ranges.clear();
+                self.phases.opaque.last_scene_draws.clear();
+                for (pos, &id) in self.phases.opaque.sorted_opaque.iter().enumerate() {
+                    let b = &batches[id as usize];
+                    if !b.reaches(planes) {
+                        continue;
+                    }
+                    self.phases
+                        .opaque
+                        .last_ranges
+                        .push((id, offset + b.first, b.count));
+                    if mdi_enabled
+                        && pos < bindless_count
+                        && !b.foliage
+                        && !b.simulated
+                        && let Some((_, first, base)) = self.cache.meshes[b.mesh].mdi_slot()
+                    {
+                        self.phases
+                            .opaque
+                            .last_scene_draws
+                            .push((g, id, first, base));
+                    }
+                }
+                self.phases.opaque.frame_key = Some(frame_key);
+            }
+            vis.scene_draws
+                .extend_from_slice(&self.phases.opaque.last_scene_draws);
+            (
+                DrawList {
+                    ranges: self.phases.opaque.last_ranges.clone(),
+                    indirect: Some(g),
+                    ..DrawList::default()
+                },
+                0,
+            )
         } else {
-            let culled = self.cull(
+            let (mut list, culled) = self.cull(
                 batches,
                 spheres,
                 transforms,
@@ -139,69 +266,22 @@ impl Renderer {
                     );
                 }
             }
-            culled
-        };
-        // Sort opaque batches so consecutive draws minimize pipeline, bind
-        // group, and buffer switches. When GPU-culled bindless is active,
-        // group bindless-eligible batches by (faces, effects, mesh, b) — ignoring
-        // material — so same-mesh batches remain contiguous (nb == prev_b + 1)
-        // and coalesce into multi_draw_indexed_indirect with 1 VB/IB bind.
-        let bindless = self.lit.bindless.as_ref().filter(|bt| {
-            gpu_cull
-                && self
-                    .visibility
-                    .gpu_cull
-                    .as_ref()
-                    .is_some_and(|gc| gc.uses_first_instance())
-                && bt.bind_group().is_some()
-        });
-        let can_bindless = |batch: &Batch| -> bool {
-            let Some(bt) = bindless else {
-                return false;
+            let slab_of = |batch: &Batch| -> Option<crate::SlabId> {
+                if batch.foliage || batch.simulated {
+                    return None;
+                }
+                self.cache.meshes[batch.mesh]
+                    .mdi_slot()
+                    .map(|(slab, _, _)| slab)
             };
-            !batch.physical
-                && !batch.blend
-                && !batch.transmissive
-                && !batch.array
-                && !batch.compact
-                && batch.shader.is_none()
-                && !batch.dissolve
-                && !batch.reveal
-                && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
-                && self.cache.materials[batch.material].bindless_ok
-                && bt
-                    .pipeline(batch.faces, batch.effects, self.frame_features)
-                    .is_some()
+            sort_opaque_ranges(&mut list.ranges, batches, |_| false, slab_of);
+            (list, culled)
         };
-        let slab_of = |batch: &Batch| -> Option<crate::SlabId> {
-            if batch.foliage || batch.simulated {
-                return None;
+        for &b_index in &self.phases.batches.transparent_runs {
+            let b = &batches[b_index as usize];
+            if b.layers & mask != 0 {
+                continue;
             }
-            self.cache.meshes[batch.mesh]
-                .mdi_slot()
-                .map(|(slab, _, _)| slab)
-        };
-        sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless, slab_of);
-        if self.mdi_slabs_enabled()
-            && let (Some(_bt), Some(g)) = (bindless, main_list.indirect)
-        {
-            for &(id, _, _) in &main_list.ranges {
-                let b = &batches[id as usize];
-                if !can_bindless(b) {
-                    break;
-                }
-                if !b.foliage
-                    && !b.simulated
-                    && let Some((_, first, base)) = self.cache.meshes[b.mesh].mdi_slot()
-                {
-                    vis.scene_draws.push((g, id, first, base));
-                }
-            }
-        }
-        for b in batches
-            .iter()
-            .filter(|b| b.transparent && b.layers & mask == 0)
-        {
             for k in b.first as usize..(b.first + b.count) as usize {
                 verdict(k, Culled::Layer);
             }

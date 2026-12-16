@@ -122,6 +122,8 @@ pub(crate) struct Lightmaps {
         (Family, LitKey),
         crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
     >,
+    /// Monotonic revision bumped whenever `uvs` or `pages` changes.
+    revision: u64,
 }
 
 /// A lightmapped mesh on the GPU.
@@ -221,7 +223,12 @@ impl Lightmaps {
             pages: HashMap::new(),
             uvs: HashMap::new(),
             pipelines: HashMap::new(),
+            revision: 0,
         }
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     fn page_group(
@@ -295,20 +302,25 @@ impl Lightmaps {
     /// every scene a lightmapped mesh names (each set once), the meshes'
     /// uvs; what no mesh names any more is let go.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, baked: &BakedLighting) {
+        let before_uvs = self.uvs.len();
         self.uvs.retain(|mesh, m| {
             baked
                 .meshes
                 .get(mesh)
                 .is_some_and(|b| Arc::ptr_eq(&b.uvs, &m.uvs) && key(&b.pages) == m.pages)
         });
+        let mut changed = self.uvs.len() != before_uvs;
         let named: std::collections::HashSet<usize> =
             baked.meshes.values().map(|b| key(&b.pages)).collect();
+        let before_pages = self.pages.len();
         self.pages.retain(|k, _| named.contains(k));
+        changed |= self.pages.len() != before_pages;
         for (&mesh, b) in &baked.meshes {
             let pages = key(&b.pages);
             if !self.pages.contains_key(&pages) {
                 let group = Self::page_group(device, queue, &self.layout, &self.sampler, &b.pages);
                 self.pages.insert(pages, (b.pages.clone(), group));
+                changed = true;
             }
             if self.uvs.contains_key(&mesh) {
                 continue;
@@ -328,6 +340,10 @@ impl Lightmaps {
             );
             let uvs = b.uvs.clone();
             self.uvs.insert(mesh, MeshUvs { uvs, pages, buffer });
+            changed = true;
+        }
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
         }
     }
 

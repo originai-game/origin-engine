@@ -239,21 +239,31 @@ pub(crate) struct ShadowCache {
     /// The terrains' shadow parts as last seen ([`ShadowCache::terrain`]),
     /// sorted by their hash.
     terrain: Vec<(u64, Vec3, f32)>,
+    /// Last `(scene_id, structure_rev)` the incremental tracker was built at.
+    last_structure: Option<(u64, u64)>,
+    /// Last `sorted_revisions.update` seen by `split` (guards against skipped frames).
+    last_update_serial: Option<u64>,
+    last_batches: Vec<BatchInfo>,
+    last_split: Split,
+    batch_dynamic_counts: Vec<u32>,
+    /// Sorted slots `k` whose `instances[submission[k]].quiet < QUIET_FRAMES`.
+    unquiet: Vec<u32>,
+    unquiet_scratch: Vec<u32>,
+    merged_scratch: Vec<u32>,
+    touched_batches_scratch: Vec<usize>,
 }
+
+/// Key identifying the exact inputs to [`ShadowCache::split`] on a settled frame.
+pub(crate) type ShadowSplitKey = (u64, u64, u64, u64, u64, u64, bool);
 
 /// A split whose every drawn instance had stood still [`QUIET_FRAMES`]
 /// frames, so that standing still longer changes nothing of it, and what
-/// it was split from: a frame split from the same, bit for bit, is that
-/// split with nothing dirty. A still town of 94,865 instances read its
-/// tracking through the sort's order three times a frame (3 ms); this
-/// compares its inputs in order.
+/// it was split from.
 #[derive(Debug)]
 struct Settled {
+    key: Option<ShadowSplitKey>,
     submitted: usize,
     batches: Vec<BatchInfo>,
-    submission: Vec<u32>,
-    hashes: Vec<u64>,
-    spheres: Vec<(Vec3, f32)>,
     split: Split,
 }
 
@@ -303,6 +313,10 @@ pub(crate) struct InstanceHashes {
     materials: Vec<u64>,
     /// The update of the sorted instances the hashes are of.
     serial: Option<u64>,
+    /// Monotonic revision bumped whenever any hash changes or is rebuilt.
+    revision: u64,
+    /// True if the last `update` performed a full rebuild or mesh/material sweep.
+    full_rebuilt: bool,
 }
 
 /// Brings `kept` to `now`; per index whether it differed (a new index
@@ -323,6 +337,18 @@ fn moved(kept: &mut Vec<u64>, now: impl ExactSizeIterator<Item = u64>) -> Option
 }
 
 impl InstanceHashes {
+    pub(crate) fn hashes(&self) -> &[u64] {
+        &self.hashes
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn full_rebuilt(&self) -> bool {
+        self.full_rebuilt
+    }
+
     /// The hashes of `n` sorted instances, from `sorted`'s update (its
     /// `serial` and `changed`): `hash(k)` is the k-th one's with the mesh
     /// and material it read; `meshes` and `materials` give every mesh's
@@ -339,8 +365,12 @@ impl InstanceHashes {
         let material_moved = moved(&mut self.materials, materials);
         let follows = self.serial == Some(serial.wrapping_sub(1));
         self.serial = Some(serial);
+        let mut any_changed = false;
+        self.full_rebuilt = false;
         match changed.filter(|_| follows) {
             None => {
+                self.full_rebuilt = true;
+                any_changed = true;
                 self.hashes.clear();
                 self.read.clear();
                 for k in 0..n {
@@ -353,14 +383,23 @@ impl InstanceHashes {
                 if self.hashes.len() != n {
                     self.hashes.resize(n, 0);
                     self.read.resize(n, (0, 0));
+                    any_changed = true;
                 }
-                let mut put = |s: &mut Self, k: usize| (s.hashes[k], s.read[k]) = hash(k);
+                let mut put = |s: &mut Self, k: usize| {
+                    let (h, r) = hash(k);
+                    if s.hashes[k] != h || s.read[k] != r {
+                        s.hashes[k] = h;
+                        s.read[k] = r;
+                        any_changed = true;
+                    }
+                };
                 for &k in changed {
                     if (k as usize) < n {
                         put(self, k as usize);
                     }
                 }
                 if mesh_moved.is_some() || material_moved.is_some() {
+                    self.full_rebuilt = true;
                     let stale = |(m, t): (u32, u32)| {
                         mesh_moved.as_ref().is_some_and(|v| v[m as usize])
                             || material_moved.as_ref().is_some_and(|v| v[t as usize])
@@ -372,6 +411,9 @@ impl InstanceHashes {
                     }
                 }
             }
+        }
+        if any_changed {
+            self.revision = self.revision.wrapping_add(1);
         }
         &self.hashes
     }
@@ -409,8 +451,13 @@ impl ShadowCache {
     /// index in the scene's `submitted` instances, `hashes[k]` what its
     /// shadow is drawn from, `spheres[k]` its world sphere) and splits the
     /// batches into static and dynamic.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn split(
         &mut self,
+        key: ShadowSplitKey,
+        update_serial: u64,
+        hashes_full_rebuilt: bool,
+        sorted_changed: Option<&[u32]>,
         submitted: usize,
         batches: &[BatchInfo],
         submission: &[u32],
@@ -424,20 +471,178 @@ impl ShadowCache {
             self.layers.clear();
         }
         if let Some(s) = &self.settled
+            && s.key == Some(key)
             && s.submitted == submitted
             && s.batches == batches
-            && s.submission == submission
-            && s.hashes == hashes
-            && s.spheres.len() == spheres.len()
-            && s.spheres
-                .iter()
-                .zip(spheres)
-                .all(|(a, b)| same_sphere(Some(*a), Some(*b)))
         {
             self.any_static = s.split.any_static;
+            self.last_update_serial = Some(update_serial);
             return s.split.clone();
         }
         self.settled = None;
+        let structure_key = (key.0, key.1);
+        // Incremental unsettled path: O(|changed| + |unquiet|) when the batch
+        // layout and submission count did not change and no frame was skipped.
+        if self.last_structure == Some(structure_key)
+            && submitted == self.instances.len()
+            && !hashes_full_rebuilt
+            && self.last_batches == batches
+            && let Some(changed) = sorted_changed
+            && self.last_update_serial.is_some_and(|s| {
+                s.wrapping_add(1) == update_serial || (s == update_serial && changed.is_empty())
+            })
+        {
+            self.merged_scratch.clear();
+            let (mut a, mut b) = (0usize, 0usize);
+            while a < changed.len() || b < self.unquiet.len() {
+                let next = match (changed.get(a), self.unquiet.get(b)) {
+                    (Some(&x), Some(&y)) if x < y => {
+                        a += 1;
+                        x
+                    }
+                    (Some(&x), Some(&y)) if y < x => {
+                        b += 1;
+                        y
+                    }
+                    (Some(&x), Some(_)) => {
+                        a += 1;
+                        b += 1;
+                        x
+                    }
+                    (Some(&x), None) => {
+                        a += 1;
+                        x
+                    }
+                    (None, Some(&y)) => {
+                        b += 1;
+                        y
+                    }
+                    (None, None) => break,
+                };
+                let ku = next as usize;
+                if ku < submission.len() && submission[ku] != u32::MAX {
+                    self.merged_scratch.push(next);
+                }
+            }
+            self.unquiet_scratch.clear();
+            self.touched_batches_scratch.clear();
+            for &k_u32 in &self.merged_scratch {
+                let k = k_u32 as usize;
+                let bi = batches.partition_point(|b| b.first <= k_u32) - 1;
+                let batch = &batches[bi];
+                debug_assert!(k_u32 >= batch.first && k_u32 < batch.first + batch.count);
+                let i = submission[k] as usize;
+                let t = &mut self.instances[i];
+                let was_dyn = t.quiet < QUIET_FRAMES;
+                t.quiet = if !t.seen {
+                    QUIET_FRAMES
+                } else if t.hash != hashes[k] {
+                    0
+                } else {
+                    t.quiet.saturating_add(1).min(QUIET_FRAMES)
+                };
+                t.hash = hashes[k];
+                t.seen = true;
+                t.triangles = batch.triangles;
+                let is_dyn = t.quiet < QUIET_FRAMES;
+                if was_dyn != is_dyn {
+                    if is_dyn {
+                        self.batch_dynamic_counts[bi] += 1;
+                    } else {
+                        self.batch_dynamic_counts[bi] -= 1;
+                    }
+                    if !self.touched_batches_scratch.contains(&bi) {
+                        self.touched_batches_scratch.push(bi);
+                    }
+                }
+                if is_dyn {
+                    self.unquiet_scratch.push(k_u32);
+                } else if !self.last_split.dynamic[bi] && batch.cast {
+                    let now = Some(spheres[k]);
+                    if !same_sphere(now, t.cached) {
+                        self.dirty.extend(t.cached);
+                        self.dirty.extend(now);
+                        t.cached = now;
+                    }
+                }
+            }
+            let mut any_flipped = false;
+            for &bi in &self.touched_batches_scratch {
+                let batch = &batches[bi];
+                let now_dyn = batch.always_dynamic || self.batch_dynamic_counts[bi] > 0;
+                if now_dyn != self.last_split.dynamic[bi] {
+                    self.last_split.dynamic[bi] = now_dyn;
+                    any_flipped = true;
+                    let slots = batch.first as usize..(batch.first + batch.count) as usize;
+                    for k in slots {
+                        let t = &mut self.instances[submission[k] as usize];
+                        let now = (batch.cast && !now_dyn).then_some(spheres[k]);
+                        if !same_sphere(now, t.cached) {
+                            self.dirty.extend(t.cached);
+                            self.dirty.extend(now);
+                            t.cached = now;
+                        }
+                    }
+                }
+            }
+            if any_flipped {
+                self.last_split.any_static = batches
+                    .iter()
+                    .zip(&self.last_split.dynamic)
+                    .any(|(b, &dyn_b)| b.cast && !dyn_b && b.count > 0);
+            }
+            // Rebuild `moving` in batch order (exact parity with the full path).
+            let mut moving = Some(Vec::new());
+            let mut u_idx = 0usize;
+            for b in batches {
+                let end = b.first + b.count;
+                if !b.cast {
+                    while u_idx < self.unquiet_scratch.len() && self.unquiet_scratch[u_idx] < end {
+                        u_idx += 1;
+                    }
+                    continue;
+                }
+                if b.always_dynamic {
+                    while u_idx < self.unquiet_scratch.len() && self.unquiet_scratch[u_idx] < end {
+                        u_idx += 1;
+                    }
+                    for &sphere in &spheres[b.first as usize..end as usize] {
+                        match &mut moving {
+                            Some(m) if m.len() < MAX_TESTED_DYNAMIC => m.push(sphere),
+                            _ => {
+                                moving = None;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    while u_idx < self.unquiet_scratch.len() && self.unquiet_scratch[u_idx] < end {
+                        let k = self.unquiet_scratch[u_idx] as usize;
+                        u_idx += 1;
+                        match &mut moving {
+                            Some(m) if m.len() < MAX_TESTED_DYNAMIC => m.push(spheres[k]),
+                            _ => moving = None,
+                        }
+                    }
+                }
+                if moving.is_none() {
+                    break;
+                }
+            }
+            self.last_split.moving = moving;
+            std::mem::swap(&mut self.unquiet, &mut self.unquiet_scratch);
+            self.any_static = self.last_split.any_static;
+            self.last_update_serial = Some(update_serial);
+            if self.unquiet.is_empty() {
+                self.settled = Some(Settled {
+                    key: Some(key),
+                    submitted,
+                    batches: batches.to_vec(),
+                    split: self.last_split.clone(),
+                });
+            }
+            return self.last_split.clone();
+        }
         // Instances gone: their cached shadows go with them.
         for t in self.instances.iter().skip(submitted) {
             if let Some(s) = t.cached {
@@ -448,6 +653,7 @@ impl ShadowCache {
         self.instances.resize(submitted, Tracked::default());
         let mut drawn = vec![false; submitted];
         let mut settled = true;
+        self.unquiet.clear();
         for (k, &i) in submission.iter().enumerate() {
             if i == u32::MAX {
                 continue;
@@ -465,19 +671,26 @@ impl ShadowCache {
             };
             t.hash = hashes[k];
             t.seen = true;
-            settled &= t.quiet == QUIET_FRAMES;
+            if t.quiet < QUIET_FRAMES {
+                self.unquiet.push(k as u32);
+                settled = false;
+            }
         }
         let mut split = Split {
             dynamic: Vec::with_capacity(batches.len()),
             moving: Some(Vec::new()),
             ..Default::default()
         };
+        self.batch_dynamic_counts.clear();
+        self.batch_dynamic_counts.reserve(batches.len());
         for b in batches {
             let slots = b.first as usize..(b.first + b.count) as usize;
-            let dynamic = b.always_dynamic
-                || submission[slots.clone()]
-                    .iter()
-                    .any(|&i| self.instances[i as usize].quiet < QUIET_FRAMES);
+            let dyn_count = submission[slots.clone()]
+                .iter()
+                .filter(|&&i| self.instances[i as usize].quiet < QUIET_FRAMES)
+                .count() as u32;
+            self.batch_dynamic_counts.push(dyn_count);
+            let dynamic = b.always_dynamic || dyn_count > 0;
             split.dynamic.push(dynamic);
             split.any_static |= b.cast && !dynamic && b.count > 0;
             for k in slots {
@@ -510,13 +723,16 @@ impl ShadowCache {
             }
         }
         self.any_static = split.any_static;
+        self.last_structure = Some(structure_key);
+        self.last_update_serial = Some(update_serial);
+        self.last_batches.clear();
+        self.last_batches.extend_from_slice(batches);
+        self.last_split = split.clone();
         if settled {
             self.settled = Some(Settled {
+                key: Some(key),
                 submitted,
                 batches: batches.to_vec(),
-                submission: submission.to_vec(),
-                hashes: hashes.to_vec(),
-                spheres: spheres.to_vec(),
                 split: split.clone(),
             });
         }
@@ -705,4 +921,180 @@ fn worth_keeping(
         }
         triangles >= need
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incremental_shadow_split_matches_full_path_through_move_and_settle() {
+        let batches = vec![
+            BatchInfo {
+                first: 0,
+                count: 2,
+                cast: true,
+                triangles: 100,
+                always_dynamic: false,
+            },
+            BatchInfo {
+                first: 2,
+                count: 2,
+                cast: true,
+                triangles: 100,
+                always_dynamic: false,
+            },
+        ];
+        let submission = vec![0u32, 1, 2, 3];
+        let mut hashes = vec![10u64, 20, 30, 40];
+        let mut spheres = vec![
+            (Vec3::new(0.0, 0.0, 0.0), 1.0),
+            (Vec3::new(2.0, 0.0, 0.0), 1.0),
+            (Vec3::new(4.0, 0.0, 0.0), 1.0),
+            (Vec3::new(6.0, 0.0, 0.0), 1.0),
+        ];
+        let mut inc = ShadowCache::default();
+        let mut full = ShadowCache::default();
+
+        #[allow(clippy::too_many_arguments)]
+        fn step(
+            inc: &mut ShadowCache,
+            full: &mut ShadowCache,
+            frame_key: ShadowSplitKey,
+            update_serial: u64,
+            changed: Option<&[u32]>,
+            batches: &[BatchInfo],
+            submission: &[u32],
+            hashes: &[u64],
+            spheres: &[(Vec3, f32)],
+        ) -> Split {
+            let a = inc.split(
+                frame_key,
+                update_serial,
+                false,
+                changed,
+                4,
+                batches,
+                submission,
+                hashes,
+                spheres,
+            );
+            inc.submitted();
+            // Force full path on reference cache via `hashes_full_rebuilt = true` and `None`.
+            let b = full.split(
+                (
+                    frame_key.0,
+                    frame_key.1 + 999,
+                    frame_key.2,
+                    frame_key.3,
+                    frame_key.4,
+                    frame_key.5,
+                    frame_key.6,
+                ),
+                update_serial,
+                true,
+                None,
+                4,
+                batches,
+                submission,
+                hashes,
+                spheres,
+            );
+            full.submitted();
+            assert_eq!(a.dynamic, b.dynamic);
+            assert_eq!(a.any_static, b.any_static);
+            assert_eq!(a.moving, b.moving);
+            assert_eq!(inc.dirty, full.dirty);
+            a
+        }
+
+        // Frame 1: initial settle.
+        let s1 = step(
+            &mut inc,
+            &mut full,
+            (1, 1, 1, 1, 1, 1, false),
+            1,
+            None,
+            &batches,
+            &submission,
+            &hashes,
+            &spheres,
+        );
+        assert_eq!(s1.dynamic, vec![false, false]);
+        assert!(inc.settled.is_some());
+
+        // Frame 2: steady O(1) settled hit.
+        let s2 = step(
+            &mut inc,
+            &mut full,
+            (1, 1, 1, 1, 1, 1, false),
+            2,
+            Some(&[]),
+            &batches,
+            &submission,
+            &hashes,
+            &spheres,
+        );
+        assert_eq!(s2.dynamic, vec![false, false]);
+        assert!(inc.dirty.is_empty());
+
+        // Frame 3: slot 2 moves -> batch 1 becomes dynamic, batch 0 stays static.
+        hashes[2] = 31;
+        spheres[2] = (Vec3::new(5.0, 0.0, 0.0), 1.0);
+        let s3 = step(
+            &mut inc,
+            &mut full,
+            (1, 1, 2, 1, 2, 2, false),
+            3,
+            Some(&[2]),
+            &batches,
+            &submission,
+            &hashes,
+            &spheres,
+        );
+        assert_eq!(s3.dynamic, vec![false, true]);
+        assert_eq!(s3.moving.as_ref().unwrap().len(), 1);
+        assert!(inc.settled.is_none());
+
+        // Frames 4..4+QUIET_FRAMES: slot 2 stands still until it re-settles.
+        let mut serial = 3u64;
+        for f in 0..QUIET_FRAMES {
+            serial += 1;
+            let s = step(
+                &mut inc,
+                &mut full,
+                (1, 1, 2, 1, 2, 2, false),
+                serial,
+                Some(&[]),
+                &batches,
+                &submission,
+                &hashes,
+                &spheres,
+            );
+            if f + 1 < QUIET_FRAMES {
+                assert_eq!(s.dynamic, vec![false, true]);
+                assert!(inc.settled.is_none());
+            } else {
+                assert_eq!(s.dynamic, vec![false, false]);
+                assert!(inc.settled.is_some());
+            }
+        }
+
+        // Skipped serial (+2) after moving slot 0 falls back cleanly to the full path.
+        hashes[0] = 11;
+        spheres[0] = (Vec3::new(1.0, 0.0, 0.0), 1.0);
+        let s_skip = step(
+            &mut inc,
+            &mut full,
+            (1, 1, 3, 1, 3, 3, false),
+            serial + 2,
+            Some(&[]),
+            &batches,
+            &submission,
+            &hashes,
+            &spheres,
+        );
+        assert_eq!(s_skip.dynamic, vec![true, false]);
+        assert!(inc.settled.is_none());
+    }
 }

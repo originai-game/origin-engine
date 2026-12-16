@@ -243,15 +243,23 @@ impl Renderer {
             }
             self.loaded = (read, loaded, skinned);
         }
-        for i in 0..self.cache.textures.len() {
-            let f = scene.texture_filter(TextureHandle::from_index(i));
-            if self.cache.filters.len() <= i {
-                self.cache.filters.resize(i + 1, TextureFilter::Linear);
+        let filter_key = (
+            scene.id(),
+            scene.texture_filter_serial(),
+            self.cache.textures.len(),
+        );
+        if self.phases.texture_filter_key != Some(filter_key) {
+            for i in 0..self.cache.textures.len() {
+                let f = scene.texture_filter(TextureHandle::from_index(i));
+                if self.cache.filters.len() <= i {
+                    self.cache.filters.resize(i + 1, TextureFilter::Linear);
+                }
+                if self.cache.filters[i] != f {
+                    self.cache.filters[i] = f;
+                    self.cache.sprite_groups[i] = None;
+                }
             }
-            if self.cache.filters[i] != f {
-                self.cache.filters[i] = f;
-                self.cache.sprite_groups[i] = None;
-            }
+            self.phases.texture_filter_key = Some(filter_key);
         }
         self.particles.gpu.ensure_pipelines(
             &self.device,

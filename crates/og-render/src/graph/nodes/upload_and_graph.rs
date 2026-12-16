@@ -52,6 +52,7 @@ impl Renderer {
             objects_moved: prep.objects_moved,
             sorted_still: prep.sorted_still,
             sorted_revisions: prep.revisions.instances,
+            sorted_changed: prep.sorted_changed.as_deref(),
             prepass: fx.effects.prepass,
             skinned_gpu: cw.cull.skinned_gpu,
             skinned_batches: &prep.skinned_batches,

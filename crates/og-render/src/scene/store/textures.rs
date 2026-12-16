@@ -12,8 +12,15 @@ impl RenderScene {
         if self.texture_filters.len() <= i {
             self.texture_filters.resize(i + 1, TextureFilter::Linear);
         }
-        self.texture_filters[i] = filter;
+        if self.texture_filters[i] != filter {
+            self.texture_filters[i] = filter;
+            self.texture_filter_serial = self.texture_filter_serial.wrapping_add(1);
+        }
         true
+    }
+
+    pub(crate) fn texture_filter_serial(&self) -> u64 {
+        self.texture_filter_serial
     }
 
     /// Shades `texture` with the tangent-space normal map `normal` wherever
@@ -346,8 +353,11 @@ impl RenderScene {
         if reused {
             self.textures[i] = Texture::new(source);
             self.texture_revisions[i] += 1;
-            if let Some(f) = self.texture_filters.get_mut(i) {
+            if let Some(f) = self.texture_filters.get_mut(i)
+                && *f != TextureFilter::Linear
+            {
                 *f = TextureFilter::Linear;
+                self.texture_filter_serial = self.texture_filter_serial.wrapping_add(1);
             }
             if let Some(o) = self.texture_orientations.get_mut(i) {
                 *o = og_draw::UiOrientation::UPRIGHT;

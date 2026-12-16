@@ -501,6 +501,12 @@ pub(crate) enum Previous<'a> {
         transforms: &'a [crate::instances::GpuTransform],
         steady: bool,
     },
+    /// Patch only the ascending `(slot, transform)` pairs into region 0 when
+    /// its prefix is already known and unchanged outside `pairs`.
+    Patch {
+        pairs: &'a [(u32, crate::instances::GpuTransform)],
+        steady: bool,
+    },
 }
 
 pub(crate) struct GpuCulling {
@@ -538,8 +544,20 @@ pub(crate) struct GpuCulling {
     skinned_upload: crate::upload::DirtyUpload,
     /// The [`crate::instances::Sorted::content`] the static prefix of `instances` holds.
     uploaded_content: Option<u64>,
+    /// Update serial of the static prefix currently resident in `instances`.
+    uploaded_serial: Option<u64>,
     /// Reusable scratch buffer for skinned bounding-box transforms uploaded after static instances.
     skinned_boxes: Vec<crate::instances::GpuTransform>,
+    /// Reusable scratch for coalescing sparse `Previous::Patch` slot runs.
+    patch_scratch: Vec<crate::instances::GpuTransform>,
+    /// Reusable scratch combining static and skinned batches when `ns > 0`.
+    all_batches_scratch: Vec<Batch>,
+    /// Cached static-prefix `BatchGpu` table keyed on
+    /// `(scene_id, batches_rev, asset_rev, mesh_bounds_rev, static_batch_count)`.
+    static_batches_key: Option<(u64, u64, u64, u64, usize)>,
+    static_batch_table: Vec<BatchGpu>,
+    batch_table_scratch: Vec<BatchGpu>,
+    batches_uploaded_clean: bool,
     /// The previous transforms, laid out as `instances` (region 0 at the
     /// sorted slots, the camera pass's visible ones in its region): TAA's
     /// object motion for GPU-culled batches (the prepass and the meshlet
@@ -657,6 +675,24 @@ fn buffer(
 }
 
 impl GpuCulling {
+    /// Clears per-scene retained upload keys when switching to a different `RenderScene`.
+    pub(crate) fn reset_scene(&mut self) {
+        self.uploaded_serial = None;
+        self.uploaded_content = None;
+        self.static_batches_key = None;
+        self.batches_uploaded_clean = false;
+        self.previous_matches_content = None;
+    }
+
+    /// Whether `previous` region 0 is sized and known for sparse `Previous::Patch`.
+    pub(crate) fn previous_patch_ready(&self, passes: usize, total: usize, base: usize) -> bool {
+        let needed = (passes as u64 + 1) * total as u64 * INSTANCE_STRIDE;
+        self.previous.size() >= needed
+            && self
+                .previous_upload
+                .is_known(base * INSTANCE_STRIDE as usize)
+    }
+
     /// Whether `previous` region 0 already holds the steady transforms for
     /// `content` and has capacity for `passes` passes over `total` instances
     /// without reallocating.

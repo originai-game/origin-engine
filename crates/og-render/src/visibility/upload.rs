@@ -36,12 +36,23 @@ pub(crate) struct DirtyUpload {
     /// drawn again its copies come back at the same offsets, which the
     /// buffer still holds.
     known: Vec<bool>,
+    /// Contiguous prefix (in bytes) from offset 0 guaranteed up to date in
+    /// both `held` and the GPU buffer. Enables O(|slots|) sparse patching via
+    /// [`Self::write_slots`] and [`Self::patch_pairs`].
+    known_prefix: usize,
 }
 
 impl DirtyUpload {
     /// The buffer was replaced: every block is written again.
     pub fn invalidate(&mut self) {
         self.known.fill(false);
+        self.known_prefix = 0;
+    }
+
+    /// Whether `0..len` is guaranteed mirrored in `held` and on the GPU.
+    #[inline]
+    pub(crate) fn is_known(&self, len: usize) -> bool {
+        self.known_prefix >= len && self.held.len() >= len
     }
 
     /// Writes the blocks of `bytes` (the buffer's contents from its start)
@@ -63,6 +74,12 @@ impl DirtyUpload {
             crate::traffic::write_buffer(queue, buffer, start as u64, &bytes[start..end]);
             written += (end - start) as u64;
         }
+        self.known_prefix =
+            if drawn.len() == 1 && drawn[0].start == 0 && drawn[0].end >= bytes.len() {
+                bytes.len()
+            } else {
+                0
+            };
         written
     }
 
@@ -77,6 +94,110 @@ impl DirtyUpload {
         )
     }
 
+    /// Writes only the ascending `sorted_slots` (each `stride` bytes) when
+    /// `0..bytes.len()` is already known and the dirty set is sparse, falling
+    /// back to [`Self::write_all`] otherwise.
+    pub fn write_slots(
+        &mut self,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        bytes: &[u8],
+        stride: usize,
+        sorted_slots: &[u32],
+    ) -> u64 {
+        if !self.is_known(bytes.len())
+            || stride == 0
+            || sorted_slots.len() > 256
+            || sorted_slots.len() * 16 > (bytes.len() / stride).max(16)
+        {
+            return self.write_all(queue, buffer, bytes);
+        }
+        if sorted_slots.is_empty() {
+            return 0;
+        }
+        let mut written = 0u64;
+        let mut i = 0usize;
+        while i < sorted_slots.len() {
+            let start_slot = sorted_slots[i] as usize;
+            let Some(start) = start_slot.checked_mul(stride) else {
+                break;
+            };
+            if start + stride > bytes.len() {
+                break;
+            }
+            let mut end_slot = start_slot + 1;
+            i += 1;
+            while i < sorted_slots.len() {
+                let next = sorted_slots[i] as usize;
+                if next < end_slot {
+                    i += 1;
+                    continue;
+                }
+                if next == end_slot && (end_slot + 1) * stride <= bytes.len() {
+                    end_slot += 1;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            let end = end_slot * stride;
+            if self.held[start..end] != bytes[start..end] {
+                self.held[start..end].copy_from_slice(&bytes[start..end]);
+                crate::traffic::write_buffer(queue, buffer, start as u64, &bytes[start..end]);
+                written += (end - start) as u64;
+            }
+        }
+        written
+    }
+
+    /// Patches sparse ascending `(slot, value)` pairs directly into a buffer
+    /// whose prefix is already known, coalescing adjacent slots via `scratch`.
+    pub fn patch_pairs<T: bytemuck::Pod>(
+        &mut self,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        pairs: &[(u32, T)],
+        scratch: &mut Vec<T>,
+    ) -> u64 {
+        let stride = std::mem::size_of::<T>();
+        if stride == 0 || pairs.is_empty() {
+            return 0;
+        }
+        let mut written = 0u64;
+        let mut i = 0usize;
+        while i < pairs.len() {
+            let start_slot = pairs[i].0 as usize;
+            let Some(start) = start_slot.checked_mul(stride) else {
+                break;
+            };
+            if start + stride > self.held.len() {
+                break;
+            }
+            scratch.clear();
+            scratch.push(pairs[i].1);
+            let mut end_slot = start_slot + 1;
+            i += 1;
+            while i < pairs.len() {
+                let next = pairs[i].0 as usize;
+                if next == end_slot && (end_slot + 1) * stride <= self.held.len() {
+                    scratch.push(pairs[i].1);
+                    end_slot += 1;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            let end = end_slot * stride;
+            let bytes: &[u8] = bytemuck::cast_slice(scratch);
+            if self.held[start..end] != *bytes {
+                self.held[start..end].copy_from_slice(bytes);
+                crate::traffic::write_buffer(queue, buffer, start as u64, bytes);
+                written += (end - start) as u64;
+            }
+        }
+        written
+    }
+
     /// Marks every block at or after `byte_offset` unknown so subsequent
     /// static writes cannot skip bytes overwritten by a separate upload.
     pub(crate) fn invalidate_from(&mut self, byte_offset: usize) {
@@ -84,6 +205,7 @@ impl DirtyUpload {
         if first < self.known.len() {
             self.known[first..].fill(false);
         }
+        self.known_prefix = self.known_prefix.min(byte_offset);
     }
 
     /// The block runs [`DirtyUpload::write`] writes, taken as written:
@@ -119,5 +241,34 @@ impl DirtyUpload {
             }
         }
         runs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_prefix_tracks_whole_writes_and_exact_invalidate_from() {
+        let mut d = DirtyUpload::default();
+        let bytes = vec![1u8; BLOCK + 128];
+        let _ = d.runs(&bytes, std::slice::from_ref(&(0..bytes.len())));
+        d.known_prefix = bytes.len();
+        assert!(d.is_known(bytes.len()));
+
+        // Invalidating at the exact static-prefix boundary (mid-block) clears
+        // the trailing block's `known` bit for full-block diffs while keeping
+        // the exact static byte prefix known for sparse slot patches.
+        d.invalidate_from(bytes.len());
+        assert!(!d.known[1]);
+        assert!(d.is_known(bytes.len()));
+        assert!(!d.is_known(bytes.len() + 64));
+
+        d.invalidate_from(BLOCK);
+        assert!(d.is_known(BLOCK));
+        assert!(!d.is_known(BLOCK + 64));
+
+        d.invalidate();
+        assert!(!d.is_known(1));
     }
 }

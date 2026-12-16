@@ -222,6 +222,13 @@ impl Renderer {
             self.instances.previous_sway.clear();
             self.instances.sway_serial = None;
             self.instances.sway_rev = None;
+            self.instances.sway_structure_rev = None;
+            self.instances.prev_dirty_slots.clear();
+            self.instances.prev_synced_key = None;
+            self.instances.prev_synced_serial = None;
+            self.instances.meshlet_levels_key = None;
+            self.instances.last_changed_valid = false;
+            self.phases = Default::default();
             self.shadows.shadow_cache = Default::default();
             self.shadows.shadow_hashes = Default::default();
             self.probes.forget_layers();
@@ -240,6 +247,9 @@ impl Renderer {
             }
             if let Some(m) = &mut self.visibility.meshlet {
                 m.reset_scene();
+            }
+            if let Some(gc) = &mut self.visibility.gpu_cull {
+                gc.reset_scene();
             }
             MESHES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
             TEXTURES_DEFERRED.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -392,6 +402,7 @@ impl Renderer {
                     reserve_indices,
                 );
             }
+            let mut any_mesh_written = any_freed || !to_upload.is_empty();
             for &i in &to_upload {
                 let prev_rev = self.cache.meshes[i].revision;
                 let rev = revisions[i];
@@ -405,11 +416,16 @@ impl Renderer {
                 }
             }
             if any_freed {
+                any_mesh_written = true;
                 let cache = &mut self.cache;
                 if let Some(alloc) = cache.mesh_allocator.as_mut() {
                     let _ =
                         alloc.compact_if_fragmented(&self.device, &self.queue, &mut cache.meshes);
                 }
+            }
+            if any_mesh_written {
+                self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
+                self.cache.mesh_bounds_rev = self.cache.mesh_bounds_rev.wrapping_add(1);
             }
             MESHES_DEFERRED.store(
                 remaining_len.saturating_sub(to_upload.len()) as u32,
@@ -503,6 +519,7 @@ impl Renderer {
                 self.cache.ribbon_groups.push(None);
             }
             batch.flush(&self.queue);
+            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
             }
@@ -614,6 +631,7 @@ impl Renderer {
                 self.cache.ribbon_groups[index] = None;
             }
             batch.flush(&self.queue);
+            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
             self.lights.fx_groups = None;
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
@@ -871,14 +889,19 @@ impl Renderer {
         }
         pack_batch.flush(&self.queue);
         if !unchanged {
+            self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
             self.cache.material_serial = Some(serial);
-            self.cache.material_features = self
-                .cache
-                .materials
-                .iter()
-                .fold(crate::pipeline_features::Features::NONE, |f, m| {
-                    f | m.features
-                });
+            let mut features = crate::pipeline_features::Features::NONE;
+            let mut any_effects = false;
+            let mut any_wire = false;
+            for m in &self.cache.materials {
+                features = features | m.features;
+                any_effects |= m.effects;
+                any_wire |= m.wireframe.is_some();
+            }
+            self.cache.material_features = features;
+            self.cache.any_effects = any_effects;
+            self.cache.any_wire = any_wire;
             if self
                 .info
                 .caps

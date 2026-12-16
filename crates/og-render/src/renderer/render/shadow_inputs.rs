@@ -11,7 +11,7 @@ pub(super) struct PrepareShadowInputsInputs<'a> {
     pub batches: &'a [Batch],
     pub sorted: u32,
     pub submission: &'a [u32],
-    pub sorted_serial: u64,
+    pub sorted_revisions: instances::InstanceRevisions,
     pub sorted_changed: Option<&'a [u32]>,
     pub transforms: &'a [instances::GpuTransform],
     pub spheres: &'a [(Vec3, f32)],
@@ -39,7 +39,7 @@ impl Renderer {
             batches,
             sorted,
             submission,
-            sorted_serial,
+            sorted_revisions,
             sorted_changed,
             transforms,
             spheres,
@@ -56,23 +56,31 @@ impl Renderer {
             let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
             // Hashed again only where an instance or its mesh's or
             // material's revision changed (shadow_cache.rs `InstanceHashes`).
-            let hashes = self.shadows.shadow_hashes.update(
-                (sorted as usize).min(submission.len()),
-                (sorted_serial, sorted_changed),
-                meshes.iter().map(|m| m.revision),
-                materials.iter().map(|m| m.revision),
-                |k| {
-                    let sub = submission[k];
-                    if sub == u32::MAX {
-                        return (0, (0, 0));
-                    }
-                    let inst = &scene.objects.instances[sub as usize];
-                    let (mesh, material) = (inst.mesh.index(), inst.material.index());
-                    let revisions = [meshes[mesh].revision, materials[material].revision];
-                    let hash = shadow_cache::instance_hash(&transforms[k], inst, revisions);
-                    (hash, (mesh as u32, material as u32))
-                },
-            );
+            let hashes_serial = sorted_revisions.update;
+            let (hashes_rev, hashes_full_rebuilt) = {
+                let _ = self.shadows.shadow_hashes.update(
+                    (sorted as usize).min(submission.len()),
+                    (hashes_serial, sorted_changed),
+                    meshes.iter().map(|m| m.revision),
+                    materials.iter().map(|m| m.revision),
+                    |k| {
+                        let sub = submission[k];
+                        if sub == u32::MAX {
+                            return (0, (0, 0));
+                        }
+                        let inst = &scene.objects.instances[sub as usize];
+                        let (mesh, material) = (inst.mesh.index(), inst.material.index());
+                        let revisions = [meshes[mesh].revision, materials[material].revision];
+                        let hash = shadow_cache::instance_hash(&transforms[k], inst, revisions);
+                        (hash, (mesh as u32, material as u32))
+                    },
+                );
+                (
+                    self.shadows.shadow_hashes.revision(),
+                    self.shadows.shadow_hashes.full_rebuilt(),
+                )
+            };
+            let hashes = self.shadows.shadow_hashes.hashes();
             // A batch drawing debris that may still move is redrawn each
             // frame: the GPU moves it where the CPU cannot see.
             let debris_moving = crate::debris::moving(scene);
@@ -97,7 +105,20 @@ impl Renderer {
                         || moves(b),
                 })
                 .collect();
+            let split_key: shadow_cache::ShadowSplitKey = (
+                scene.id(),
+                sorted_revisions.structure,
+                sorted_revisions.transform,
+                sorted_revisions.sway,
+                sorted_revisions.bounds,
+                hashes_rev,
+                debris_moving,
+            );
             let split = self.shadows.shadow_cache.split(
+                split_key,
+                sorted_revisions.update,
+                hashes_full_rebuilt,
+                sorted_changed,
                 scene.objects.instances.len(),
                 &info,
                 &submission[..sorted as usize],

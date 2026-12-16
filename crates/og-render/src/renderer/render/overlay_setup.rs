@@ -63,7 +63,7 @@ impl Renderer {
     ) -> lines::LineFrame {
         // Lines, points and wireframes (lines.rs): made and uploaded now,
         // drawn in the main pass and over the finished frame.
-        let any_wire = self.cache.materials.iter().any(|m| m.wireframe.is_some());
+        let any_wire = self.cache.any_wire;
         let materials = &self.cache.materials;
         // The camera's eye (a point, or the direction towards an
         // orthographic one): an outlined wire leaves it the silhouette.

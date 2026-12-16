@@ -229,6 +229,25 @@ impl BindlessTable {
         }
     }
 
+    /// Bitmask of `(Faces, effects)` lit pipelines currently ready for `features`.
+    pub(crate) fn lit_ready_mask(&self, features: Features) -> u16 {
+        let mut mask = 0u16;
+        let sides = [crate::Side::Front, crate::Side::Back, crate::Side::Double];
+        let mut bit = 0u16;
+        for side in sides {
+            for mirrored in [false, true] {
+                for effects in [false, true] {
+                    let faces = Faces { side, mirrored };
+                    if self.pipeline(faces, effects, features).is_some() {
+                        mask |= 1u16 << bit;
+                    }
+                    bit += 1;
+                }
+            }
+        }
+        mask
+    }
+
     pub fn compiling(&self, features: Features) -> bool {
         self.pipelines.values().any(|v| v.compiling(features))
     }

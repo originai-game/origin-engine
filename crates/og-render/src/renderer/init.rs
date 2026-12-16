@@ -903,6 +903,7 @@ impl Renderer {
             glass,
             glass_targets: None,
             cache: SceneCache::default(),
+            phases: Default::default(),
             frame_index: 0,
             awaiting_display: cfg!(target_arch = "wasm32"),
             #[cfg(target_arch = "wasm32")]

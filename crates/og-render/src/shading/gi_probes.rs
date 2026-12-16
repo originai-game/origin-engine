@@ -288,8 +288,9 @@ fn rotation(frame: u64) -> Mat3 {
 
 /// The instances the GI traces: every opaque mesh instance that casts
 /// shadows, every terrain with its heights on the CPU and its stamps, the nearest
-/// [`crate::gi_scene::MAX_INSTANCES`] to `eye`.
-fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed> {
+/// [`crate::gi_scene::MAX_INSTANCES`] to `eye`. Returns `(placed, over_limit)`
+/// where `over_limit` is true when truncation by distance to `eye` occurred.
+fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Placed>, bool) {
     let mut out = Vec::with_capacity(scene.objects.instances.len() + scene.world.terrains.len());
     let mean = |gi: &mut GiScene, slot: u32| {
         crate::TextureHandle::from_slot(slot).map_or(Vec3::ONE, |t| {
@@ -420,12 +421,46 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed
             two_sided: false,
         });
     }
-    if out.len() > crate::gi_scene::MAX_INSTANCES {
+    let over_limit = out.len() > crate::gi_scene::MAX_INSTANCES;
+    if over_limit {
         let d = |p: &Placed| p.transform.w_axis.truncate().distance_squared(eye);
         out.sort_by(|a, b| d(a).total_cmp(&d(b)));
         out.truncate(crate::gi_scene::MAX_INSTANCES);
     }
-    out
+    (out, over_limit)
+}
+
+fn terrain_placed_hash(scene: &crate::RenderScene) -> u64 {
+    let mut words = Vec::with_capacity(
+        2 + scene.world.terrains.len() * 24 + scene.world.terrain_stamps.len() * 18,
+    );
+    words.push(scene.world.terrains.len() as u64);
+    for t in &scene.world.terrains {
+        words.push(u64::from(t.visible));
+        let idx = t.terrain.index();
+        words.push(idx as u64);
+        words.push(scene.terrain_revision(idx));
+        for f in t.transform.to_cols_array() {
+            words.push(u64::from(f.to_bits()));
+        }
+        words.push(t.layers.len() as u64);
+        for l in &t.layers {
+            for f in l.color.to_array() {
+                words.push(u64::from(f.to_bits()));
+            }
+            words.push(l.albedo.map_or(u64::MAX, |h| h.index() as u64));
+            words.push(u64::from(l.surface_only));
+        }
+    }
+    words.push(scene.world.terrain_stamps.len() as u64);
+    for st in &scene.world.terrain_stamps {
+        words.push(st.terrain as u64);
+        words.push(st.mesh.index() as u64);
+        for f in st.transform.to_cols_array() {
+            words.push(u64::from(f.to_bits()));
+        }
+    }
+    og_core::hash::hash_words(words)
 }
 
 /// `GiParams` (gi_trace.wgsl, gi_blend.wgsl), one per slice.
@@ -558,12 +593,17 @@ pub(crate) struct GiProbes {
     /// The checkpoint restores irradiance, not the scratch BVH. Compare
     /// the first frame after restore to the saved scene, not the scratch.
     restored: Option<Vec<Placed>>,
+    /// Key of the last `placed()` + BVH update:
+    /// `(scene_id, kept_list, instance_count, asset_rev, terrain_hash, over_limit, eye_bits)`.
+    last_placed_key: Option<PlacedKey>,
     params_bytes: Vec<u8>,
     trace_bind:
         std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer)>>,
     blend_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiBlendBindKey>>,
     frame_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiFrameBindKey>>,
 }
+
+type PlacedKey = (u64, u64, usize, u64, u64, bool, [u32; 3]);
 
 type GiFrameBindKey = (
     wgpu::Buffer,
@@ -805,6 +845,7 @@ impl GiProbes {
             slices: Vec::new(),
             convergence: Convergence::default(),
             restored: None,
+            last_placed_key: None,
             params_bytes: Vec::new(),
             trace_bind: Default::default(),
             blend_bind: Default::default(),
@@ -817,6 +858,7 @@ impl GiProbes {
     pub fn restart(&mut self) {
         self.trace_desc = None;
         self.restored = None;
+        self.last_placed_key = None;
     }
 
     /// Keep the estimator, visibility and rotation phase on ordinary edits.
@@ -845,6 +887,7 @@ impl GiProbes {
     /// Plan the field before the frame bindings are made. Only commit the
     /// slices once the light and shadow plans are known (`relight`).
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
+    #[allow(clippy::too_many_arguments)]
     #[inline(never)]
     pub fn prepare(
         &mut self,
@@ -854,6 +897,7 @@ impl GiProbes {
         trace: Trace,
         regions: &[IrradianceRegion],
         live_at: usize,
+        resource_key: (u64, u64),
     ) {
         // A time jump must not bounce yesterday's irradiance back into the
         // field and then freeze it in a room capture. Gradual changes still blend.
@@ -871,54 +915,91 @@ impl GiProbes {
         self.live_at = live_at;
         let eye = scene.frame.camera.position;
         let forward = (scene.frame.camera.target - eye).normalize_or_zero();
-        let placed = placed(scene, &mut self.scene, eye);
-        self.scene.update(&placed, |s| match s {
-            Source::Mesh(i, _) => scene
-                .mesh_handle(i)
-                .and_then(|h| scene.mesh(h))
-                .map(|m| {
-                    let p: Vec<Vec3> = m.vertices.iter().map(|v| Vec3::from(v.position)).collect();
-                    crate::gi_scene::mesh_triangles(
-                        &p,
-                        &m.indices,
-                        crate::gi_scene::MAX_BLAS_TRIANGLES,
-                    )
-                })
-                .unwrap_or_default(),
-            Source::Terrain(i, _) => scene
-                .world
-                .terrains
-                .iter()
-                .find(|t| t.terrain.index() == i)
-                .and_then(|t| scene.terrain(t.terrain))
-                .map(crate::gi_scene::terrain_triangles)
-                .unwrap_or_default(),
-        });
-        let words = &self.scene.words;
-        // A new buffer, or the bottom levels laid out again: all of it.
-        // Else the slots written since, and the top level after them.
-        if self.bvh.fit(device, (words.len() * 16) as u64) || self.scene.static_dirty {
-            crate::traffic::write_buffer(queue, self.bvh.get(), 0, bytemuck::cast_slice(words));
-        } else {
-            let tail = self.scene.static_len..words.len();
-            let top = self.scene.tlas_dirty.then_some(tail);
-            for span in self.scene.dirty_ranges.iter().cloned().chain(top) {
-                crate::traffic::write_buffer(
-                    queue,
-                    self.bvh.get(),
-                    (span.start * 16) as u64,
-                    bytemuck::cast_slice(&words[span]),
-                );
+        let eye_bits = eye.to_array().map(f32::to_bits);
+        let terrain_hash = terrain_placed_hash(scene);
+        let inst_n = scene.objects.instances.len();
+        let kept_inst = scene.objects.kept;
+        let steady_placed = self.restored.is_none()
+            && self.bvh.buffer.is_some()
+            && kept_inst.list != 0
+            && scene.objects.dirty_instances.is_empty()
+            && kept_inst.count >= inst_n
+            && self.last_placed_key.is_some_and(
+                |(prev_scene, prev_list, prev_n, prev_asset, prev_terrain, prev_over, prev_eye)| {
+                    (prev_scene, prev_n, prev_asset, prev_terrain)
+                        == (resource_key.0, inst_n, resource_key.1, terrain_hash)
+                        && (prev_list == kept_inst.list
+                            || (kept_inst.from != 0 && prev_list == kept_inst.from))
+                        && (!prev_over || prev_eye == eye_bits)
+                },
+            );
+        let moved = if steady_placed {
+            if let Some((_, list, _, _, _, _, _)) = self.last_placed_key.as_mut() {
+                *list = kept_inst.list;
             }
-        }
-        self.scene.dirty_ranges.clear();
-        self.scene.static_dirty = false;
+            self.scene.tlas_dirty = false;
+            false
+        } else {
+            let (placed, over_limit) = placed(scene, &mut self.scene, eye);
+            self.scene.update(&placed, |s| match s {
+                Source::Mesh(i, _) => scene
+                    .mesh_handle(i)
+                    .and_then(|h| scene.mesh(h))
+                    .map(|m| {
+                        let p: Vec<Vec3> =
+                            m.vertices.iter().map(|v| Vec3::from(v.position)).collect();
+                        crate::gi_scene::mesh_triangles(
+                            &p,
+                            &m.indices,
+                            crate::gi_scene::MAX_BLAS_TRIANGLES,
+                        )
+                    })
+                    .unwrap_or_default(),
+                Source::Terrain(i, _) => scene
+                    .world
+                    .terrains
+                    .iter()
+                    .find(|t| t.terrain.index() == i)
+                    .and_then(|t| scene.terrain(t.terrain))
+                    .map(crate::gi_scene::terrain_triangles)
+                    .unwrap_or_default(),
+            });
+            let words = &self.scene.words;
+            // A new buffer, or the bottom levels laid out again: all of it.
+            // Else the slots written since, and the top level after them.
+            if self.bvh.fit(device, (words.len() * 16) as u64) || self.scene.static_dirty {
+                crate::traffic::write_buffer(queue, self.bvh.get(), 0, bytemuck::cast_slice(words));
+            } else {
+                let tail = self.scene.static_len..words.len();
+                let top = self.scene.tlas_dirty.then_some(tail);
+                for span in self.scene.dirty_ranges.iter().cloned().chain(top) {
+                    crate::traffic::write_buffer(
+                        queue,
+                        self.bvh.get(),
+                        (span.start * 16) as u64,
+                        bytemuck::cast_slice(&words[span]),
+                    );
+                }
+            }
+            self.scene.dirty_ranges.clear();
+            self.scene.static_dirty = false;
+            self.last_placed_key = (kept_inst.list != 0).then_some((
+                resource_key.0,
+                kept_inst.list,
+                inst_n,
+                resource_key.1,
+                terrain_hash,
+                over_limit,
+                if over_limit { eye_bits } else { [0; 3] },
+            ));
+            let moved = self
+                .restored
+                .take()
+                .map_or(self.scene.tlas_dirty, |saved| saved != placed);
+            self.scene.tlas_dirty = false;
+            moved
+        };
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
-        let moved = self
-            .restored
-            .take()
-            .map_or(self.scene.tlas_dirty, |saved| saved != placed);
-        self.scene.tlas_dirty = false;
         if !kept || moved || self.entries != entries {
             self.wake();
         }

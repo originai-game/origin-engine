@@ -658,6 +658,8 @@ pub struct Renderer {
     glass: glass::GlassPasses,
     glass_targets: Option<glass::GlassTargets>,
     cache: SceneCache,
+    /// Retained render-phase caches (`phases.rs`).
+    phases: renderer::phases::RetainedPhases,
     /// Frames rendered so far.
     frame_index: u64,
     /// The web presenter retries incomplete frames before revealing the scene.

@@ -131,7 +131,17 @@ pub(crate) struct SceneCache {
     /// them: what a frame's lit variants need for its materials
     /// (`Features::of_material`).
     pub(crate) material_features: crate::pipeline_features::Features,
+    /// Pre-folded `materials.iter().any(|m| m.effects)`.
+    pub(crate) any_effects: bool,
+    /// Pre-folded `materials.iter().any(|m| m.wireframe.is_some())`.
+    pub(crate) any_wire: bool,
     pub(crate) scene_id: u64,
+    /// Monotonic revision bumped whenever any mesh, texture, or material
+    /// changes on the GPU.
+    pub(crate) asset_rev: u64,
+    /// Monotonic revision bumped whenever any mesh's `bounds`, `index_count`,
+    /// or `compact` changes (including foliage sway bounds).
+    pub(crate) mesh_bounds_rev: u64,
     /// Last validated `(kept.list, removal_serial, instances.len())` for
     /// incremental `stale_handle` checks.
     pub(crate) stale_checked: Option<(u64, u64, usize)>,
@@ -238,6 +248,7 @@ pub(crate) const PALETTE_BYTES: u64 =
 pub(crate) use crate::environment::EnvironmentKey;
 
 /// One (mesh, material) run of the sorted instances.
+#[derive(Clone)]
 pub(crate) struct Batch {
     pub(crate) mesh: usize,
     pub(crate) material: usize,

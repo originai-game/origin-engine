@@ -938,6 +938,12 @@ impl SortedInstances {
         &self.runs
     }
 
+    /// The submission index at sorted slot `k` (after [`Self::restore`]),
+    /// or `None` if out of bounds or a free slack slot.
+    pub fn submission_of(&self, k: usize) -> Option<u32> {
+        self.order.get(k).copied().filter(|&i| i != u32::MAX)
+    }
+
     /// Hidden instances whose pipelines are warmed ahead.
     pub fn ahead(&self) -> &[Ahead] {
         &self.ahead

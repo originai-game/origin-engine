@@ -213,13 +213,36 @@ impl Renderer {
             && (still || self.instances.sway_rev == Some(revisions.sway))
             && self.instances.previous_sway.len() == scene.objects.instances.len();
         if !kept {
-            self.instances.previous_sway.clear();
-            self.instances
-                .previous_sway
-                .extend(scene.objects.instances.iter().map(|i| i.sway));
+            let kept_inst = scene.objects.kept;
+            if self.instances.sway_serial == Some(revisions.update.wrapping_sub(1))
+                && self.instances.sway_structure_rev == Some(revisions.structure)
+                && self.instances.last_changed_valid
+                && self.instances.previous_sway.len() == scene.objects.instances.len()
+                && kept_inst.from != 0
+                && kept_inst.count >= scene.objects.instances.len()
+            {
+                for &k in &self.instances.last_changed_scratch {
+                    if let Some(sub) = self.instances.sorted.submission_of(k as usize)
+                        && let Some(inst) = scene.objects.instances.get(sub as usize)
+                    {
+                        self.instances.previous_sway[sub as usize] = inst.sway;
+                    }
+                }
+                for &i in &scene.objects.dirty_instances {
+                    if let Some(inst) = scene.objects.instances.get(i as usize) {
+                        self.instances.previous_sway[i as usize] = inst.sway;
+                    }
+                }
+            } else {
+                self.instances.previous_sway.clear();
+                self.instances
+                    .previous_sway
+                    .extend(scene.objects.instances.iter().map(|i| i.sway));
+            }
         }
         self.instances.sway_serial = Some(revisions.update);
         self.instances.sway_rev = Some(revisions.sway);
+        self.instances.sway_structure_rev = Some(revisions.structure);
         self.history.previous_wind = Some(crate::wind::WindSample::drawn(
             scene,
             self.history.previous_wind,

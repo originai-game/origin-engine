@@ -642,6 +642,13 @@ impl Renderer {
         self.instances.previous_sway.clear();
         self.instances.sway_serial = None;
         self.instances.sway_rev = None;
+        self.instances.sway_structure_rev = None;
+        self.instances.prev_dirty_slots.clear();
+        self.instances.prev_synced_key = None;
+        self.instances.prev_synced_serial = None;
+        self.instances.meshlet_levels_key = None;
+        self.instances.last_changed_valid = false;
+        self.phases.foliage_sway_key = None;
         self.history.previous_wind = None;
     }
 }

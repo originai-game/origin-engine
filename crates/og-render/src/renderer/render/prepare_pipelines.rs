@@ -62,7 +62,7 @@ impl Renderer {
         // with a variant already made while the new one compiles. The
         // frame has it with a material's own effects too (a capture has
         // every feature already).
-        let materials = self.cache.materials.iter().any(|m| m.effects);
+        let materials = self.cache.any_effects;
         self.frame_features = (self.frame_features).with(
             crate::pipeline_features::Features::EFFECTS,
             self.lit.plain_effects || materials,
@@ -146,11 +146,7 @@ impl Renderer {
         if let Some(f) = self.world.fluid3d.get_mut() {
             f.keep_faces(&self.device, &self.probes.target_sizes(), &fluid_faces);
         }
-        self.ensure_pipelines(
-            batches,
-            skinned_batches,
-            prepass || view_depth || face_depth,
-        );
+        let need_prepass = prepass || view_depth || face_depth;
         let bindless_active = self.gpu_culls()
             && self
                 .visibility
@@ -164,6 +160,28 @@ impl Renderer {
                 .mesh_allocator
                 .as_ref()
                 .is_some_and(crate::MeshAllocator::has_slabs);
+        let object_space = prepass && scene.look.stylise.in_object_space();
+        let pipe_key = crate::renderer::phases::PipelinesCheckKey {
+            scene_id: scene.id(),
+            structure_rev: self.instances.sorted.revisions().structure,
+            batches_rev: self.phases.batches.revision,
+            asset_rev: self.cache.asset_rev,
+            material_serial: scene.material_serial(),
+            samples: self.samples,
+            frame_features: self.frame_features,
+            bindless_active,
+            mdi_prepass,
+            need_prepass,
+            object_space,
+            lightmap_rev: self.lights.lightmaps.revision(),
+        };
+        let check_static_pipelines =
+            self.phases.pipelines_pending || self.phases.pipelines_key != Some(pipe_key);
+        if check_static_pipelines {
+            self.ensure_pipelines(batches, skinned_batches, need_prepass);
+        } else if !skinned_batches.is_empty() {
+            self.ensure_pipelines(&[], skinned_batches, need_prepass);
+        }
         if let Some(bt) = &mut self.lit.bindless {
             let instance_count = batches
                 .iter()
@@ -184,7 +202,7 @@ impl Renderer {
                 &self.cache.textures,
                 &self.material_sampler,
             );
-            if bindless_active {
+            if bindless_active && check_static_pipelines {
                 bt.ensure_pipelines(
                     &self.device,
                     batches,
@@ -196,7 +214,7 @@ impl Renderer {
             }
         }
         // The instances fading in whose first frame is still to come.
-        self.ensure_ahead(ahead, prepass || view_depth || face_depth);
+        self.ensure_ahead(ahead, need_prepass);
         // A view may draw a skinned batch the main camera culled or hides.
         for v in &*view_skinned {
             self.ensure_pipelines(&[], v, view_depth);
@@ -207,72 +225,86 @@ impl Renderer {
         // Lightmapped batches (lightmap.rs): their family's pipeline, and a
         // physical one's standard family too (passes without the physical
         // groups, views and probes, draw it standard).
-        for b in &*batches {
-            let physical = [b.physical, false];
-            for physical in &physical[..if b.physical { 2 } else { 1 }] {
-                let Some(family) = Self::lightmap_family(&self.lights.lightmaps, b, *physical)
-                else {
-                    continue;
-                };
-                use lightmap::Family;
-                // Without the planar reflection, where it takes a slot.
-                let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
-                let filter_only = crate::pipeline_features::Features::FILTERS;
-                let (groups, module, declared) = match family {
-                    Family::Standard | Family::Compact => (
-                        [&self.material_layout, lightmap_fx],
-                        self.lit.pbr_shader.get(),
-                        self.lit.pbr_shader.declared,
-                    ),
-                    Family::Shader(sh) => (
-                        [&self.material_layout, lightmap_fx],
-                        &self.cache.shaders[sh],
-                        filter_only,
-                    ),
-                    Family::Array => {
-                        let a = self.lit.array_maps.as_ref().expect("an array batch");
-                        ([&a.layout, lightmap_fx], &a.module, filter_only)
-                    }
-                    Family::Physical | Family::PhysicalShader(_) => {
-                        let p = self.lit.physical.as_ref().expect("a physical batch");
-                        let module = match family {
-                            Family::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
-                            _ => &p.module,
-                        };
-                        ([&p.material_layout, &p.fx_layout], module, filter_only)
-                    }
-                };
-                self.lights.lightmaps.ensure_pipeline(
-                    &self.device,
-                    family,
-                    groups,
-                    module,
-                    declared,
-                    (b.faces, b.blend, b.effects),
-                    self.samples,
-                    self.frame_features,
-                );
+        if check_static_pipelines {
+            for b in &*batches {
+                let physical = [b.physical, false];
+                for physical in &physical[..if b.physical { 2 } else { 1 }] {
+                    let Some(family) = Self::lightmap_family(&self.lights.lightmaps, b, *physical)
+                    else {
+                        continue;
+                    };
+                    use lightmap::Family;
+                    // Without the planar reflection, where it takes a slot.
+                    let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
+                    let filter_only = crate::pipeline_features::Features::FILTERS;
+                    let (groups, module, declared) = match family {
+                        Family::Standard | Family::Compact => (
+                            [&self.material_layout, lightmap_fx],
+                            self.lit.pbr_shader.get(),
+                            self.lit.pbr_shader.declared,
+                        ),
+                        Family::Shader(sh) => (
+                            [&self.material_layout, lightmap_fx],
+                            &self.cache.shaders[sh],
+                            filter_only,
+                        ),
+                        Family::Array => {
+                            let a = self.lit.array_maps.as_ref().expect("an array batch");
+                            ([&a.layout, lightmap_fx], &a.module, filter_only)
+                        }
+                        Family::Physical | Family::PhysicalShader(_) => {
+                            let p = self.lit.physical.as_ref().expect("a physical batch");
+                            let module = match family {
+                                Family::PhysicalShader(sh) => &self.cache.physical_shaders[&sh],
+                                _ => &p.module,
+                            };
+                            ([&p.material_layout, &p.fx_layout], module, filter_only)
+                        }
+                    };
+                    self.lights.lightmaps.ensure_pipeline(
+                        &self.device,
+                        family,
+                        groups,
+                        module,
+                        declared,
+                        (b.faces, b.blend, b.effects),
+                        self.samples,
+                        self.frame_features,
+                    );
+                }
             }
         }
         // A pattern in object space: the object pass after the prepass.
-        let object_space = prepass && scene.look.stylise.in_object_space();
         if object_space {
             let object = self.prepass.stylise_object.get_or_insert_with(|| {
                 stylise_object::ObjectPass::new(&self.device, self.info.without.features())
             });
-            let opaque = batches.iter().filter(|b| !b.transparent);
-            for (side, skinned) in opaque
-                .map(|b| (b.faces, false))
-                .chain(skinned_visible.iter().map(|b| (b.faces, true)))
-            {
+            if check_static_pipelines {
+                for b in batches.iter().filter(|b| !b.transparent) {
+                    object.ensure(
+                        &self.device,
+                        (&self.lit.pbr_layout, &self.lit.pbr_skinned_layout),
+                        b.faces,
+                        false,
+                    );
+                }
+            }
+            for b in skinned_visible.iter() {
                 object.ensure(
                     &self.device,
                     (&self.lit.pbr_layout, &self.lit.pbr_skinned_layout),
-                    side,
-                    skinned,
+                    b.faces,
+                    true,
                 );
             }
         }
+        self.phases.pipelines_key = Some(pipe_key);
+        self.phases.pipelines_pending = crate::deferred::frame_pipelines_pending() > 0
+            || self
+                .lit
+                .bindless
+                .as_ref()
+                .is_some_and(|bt| bt.compiling(self.frame_features));
         (face_fluid, face_depth, object_space)
     }
 

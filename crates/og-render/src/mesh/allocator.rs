@@ -148,6 +148,7 @@ pub(crate) struct MeshAllocator {
     slabs: Vec<Option<GeometrySlab>>,
     entries: Vec<Option<MeshEntry>>,
     positions_scratch: Vec<[f32; 3]>,
+    revision: u64,
 }
 
 impl MeshAllocator {
@@ -220,7 +221,12 @@ impl MeshAllocator {
             slabs: Vec::new(),
             entries: Vec::new(),
             positions_scratch: Vec::new(),
+            revision: 0,
         }
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Returns a placeholder [`GpuMesh`] backed by shared zero buffers (0 allocations).
@@ -591,6 +597,7 @@ impl MeshAllocator {
         let positions = slab.positions.buffer.clone();
         let index_buf = slab.indices.buffer.clone();
         slab.members.push(mesh_idx);
+        self.revision = self.revision.wrapping_add(1);
         self.entries[mesh_idx] = Some(MeshEntry {
             slab: slab_id,
             verts: Some(RangeAlloc {
@@ -604,6 +611,7 @@ impl MeshAllocator {
                 cap: i_cap,
             }),
         });
+        self.revision = self.revision.wrapping_add(1);
 
         FullAlloc {
             slab: Some(slab_id),
@@ -677,6 +685,7 @@ impl MeshAllocator {
             .write_bytes(queue, i_base, bytemuck::cast_slice(indices));
         let index_buf = slab.indices.buffer.clone();
         slab.members.push(mesh_idx);
+        self.revision = self.revision.wrapping_add(1);
         self.entries[mesh_idx] = Some(MeshEntry {
             slab: slab_id,
             verts: None,
@@ -760,6 +769,7 @@ impl MeshAllocator {
                     gpu.slab = entry.indices.map(|_| slab_id);
                     gpu.full = true;
                     gpu.has_positions = true;
+                    self.revision = self.revision.wrapping_add(1);
                     return;
                 }
             }
@@ -848,6 +858,7 @@ impl MeshAllocator {
         if slab.members.is_empty() {
             self.slabs[slot] = None;
         }
+        self.revision = self.revision.wrapping_add(1);
         true
     }
 
@@ -877,6 +888,7 @@ impl MeshAllocator {
                 }
             }
         }
+        self.revision = self.revision.wrapping_add(1);
         true
     }
 
@@ -1034,6 +1046,9 @@ impl MeshAllocator {
         }
         relocated.sort_unstable();
         relocated.dedup();
+        if !relocated.is_empty() {
+            self.revision = self.revision.wrapping_add(1);
+        }
         relocated
     }
 }

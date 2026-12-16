@@ -19,6 +19,7 @@ pub(super) struct GpuCullInputs<'a> {
     pub objects_moved: bool,
     pub sorted_still: bool,
     pub sorted_revisions: instances::InstanceRevisions,
+    pub sorted_changed: Option<&'a [u32]>,
     pub prepass: bool,
     pub skinned: Option<cull_gpu::SkinnedCull<'a>>,
     pub cam: &'a frame::CameraFrame,
@@ -48,6 +49,7 @@ impl Renderer {
             objects_moved,
             sorted_still,
             sorted_revisions,
+            sorted_changed,
             prepass,
             skinned,
             cam,
@@ -59,7 +61,11 @@ impl Renderer {
             == Some(sorted_revisions.update.wrapping_sub(1))
             && self.instances.sway_rev == Some(sorted_revisions.sway)
             && self.instances.previous_sway.len() == scene.objects.instances.len();
-        let steady = !objects_moved && sorted_still && sway_matches;
+        let transform_or_sway_moved = !sorted_still
+            && (sorted_revisions.transform != self.instances.last_transform_rev
+                || sorted_revisions.sway != self.instances.last_sway_rev
+                || sorted_revisions.structure != self.instances.last_structure_rev);
+        let steady = !objects_moved && !transform_or_sway_moved && sway_matches;
         let previous_sway = if self.instances.previous_sway.len() == scene.objects.instances.len() {
             self.instances.previous_sway.as_slice()
         } else {
@@ -85,61 +91,136 @@ impl Renderer {
         // below), compacted with the camera pass's and, for foliage,
         // every pass that reads its current sway.
         let total_instances = sorted as usize + skinned.as_ref().map_or(0, |s| s.len() as usize);
-        let prev_scratch = &mut self.instances.prev_scratch;
+        let kept_prev_valid = !previous_valid
+            || (scene.objects.kept.still
+                && scene.objects.kept.from != 0
+                && scene.objects.kept.count >= scene.objects.instances.len());
+        let prev_key = (scene.id(), sorted_revisions.structure, sorted as usize);
+        let can_patch_prev = auxiliary_instances
+            && sway_matches
+            && kept_prev_valid
+            && self.instances.prev_synced_key == Some(prev_key)
+            && gc.previous_patch_ready(vis.cull_passes.len(), total_instances, sorted as usize)
+            && sorted_changed.is_some_and(|c| {
+                c.len() + self.instances.prev_dirty_slots.len() <= 256
+                    && self.instances.prev_synced_serial.is_some_and(|s| {
+                        s.wrapping_add(1) == sorted_revisions.update
+                            || (s == sorted_revisions.update && c.is_empty())
+                    })
+            });
+        let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+        let prev_of = |k: usize| -> instances::GpuTransform {
+            let raw = origins[k];
+            if raw == u32::MAX {
+                return instances::GpuTransform::default();
+            }
+            let i = raw as usize;
+            let inst = &scene.objects.instances[i];
+            let now = &transforms[k];
+            let p = if previous_valid {
+                scene.objects.previous_transforms[i]
+            } else {
+                inst.transform
+            };
+            let mut t = if bytemuck::cast_ref::<Mat4, [u32; 16]>(&p)
+                == bytemuck::cast_ref::<Mat4, [u32; 16]>(&inst.transform)
+            {
+                instances::GpuTransform {
+                    columns: now.columns,
+                    ..Default::default()
+                }
+            } else {
+                let d = Self::dequant(meshes, materials, inst.mesh.index(), inst.material.index());
+                instances::gpu_transform(&d.map_or(p, |d| p * d))
+            };
+            let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
+            t.meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
+            t
+        };
         let previous_sorted = if !auxiliary_instances {
+            self.instances.prev_synced_key = None;
+            self.instances.prev_synced_serial = None;
+            self.instances.prev_dirty_slots.clear();
             cull_gpu::Previous::Absent
         } else if steady && gc.previous_still_valid(content, vis.cull_passes.len(), total_instances)
         {
+            self.instances.prev_dirty_slots.clear();
+            self.instances.prev_synced_key = Some(prev_key);
+            self.instances.prev_synced_serial = Some(sorted_revisions.update);
             cull_gpu::Previous::Same
+        } else if can_patch_prev {
+            let changed = sorted_changed.expect("checked above");
+            let prev_dirty = &mut self.instances.prev_dirty_slots;
+            let patch = &mut self.instances.prev_patch_scratch;
+            patch.clear();
+            let (mut a, mut b) = (0usize, 0usize);
+            while a < changed.len() || b < prev_dirty.len() {
+                let next = match (changed.get(a), prev_dirty.get(b)) {
+                    (Some(&x), Some(&y)) if x < y => {
+                        a += 1;
+                        x
+                    }
+                    (Some(&x), Some(&y)) if y < x => {
+                        b += 1;
+                        y
+                    }
+                    (Some(&x), Some(_)) => {
+                        a += 1;
+                        b += 1;
+                        x
+                    }
+                    (Some(&x), None) => {
+                        a += 1;
+                        x
+                    }
+                    (None, Some(&y)) => {
+                        b += 1;
+                        y
+                    }
+                    (None, None) => break,
+                };
+                if (next as usize) < sorted as usize {
+                    patch.push((next, prev_of(next as usize)));
+                }
+            }
+            prev_dirty.clear();
+            prev_dirty.extend_from_slice(changed);
+            self.instances.prev_synced_serial = Some(sorted_revisions.update);
+            cull_gpu::Previous::Patch {
+                pairs: patch.as_slice(),
+                steady,
+            }
         } else {
-            let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
+            let prev_scratch = &mut self.instances.prev_scratch;
             prev_scratch.clear();
-            prev_scratch.extend(
-                origins[..sorted as usize]
-                    .iter()
-                    .zip(&transforms[..sorted as usize])
-                    .map(|(&i, now)| {
-                        if i == u32::MAX {
-                            return instances::GpuTransform::default();
-                        }
-                        let i = i as usize;
-                        let inst = &scene.objects.instances[i];
-                        let p = if previous_valid {
-                            scene.objects.previous_transforms[i]
-                        } else {
-                            inst.transform
-                        };
-                        // One that did not move has the columns its run
-                        // gave it now (the same dequantisation; a third of
-                        // a 94,784-instance frame's upload was this
-                        // product, a still town's every instance).
-                        let mut t = if bytemuck::cast_ref::<Mat4, [u32; 16]>(&p)
-                            == bytemuck::cast_ref::<Mat4, [u32; 16]>(&inst.transform)
-                        {
-                            instances::GpuTransform {
-                                columns: now.columns,
-                                ..Default::default()
-                            }
-                        } else {
-                            let d = Self::dequant(
-                                meshes,
-                                materials,
-                                inst.mesh.index(),
-                                inst.material.index(),
-                            );
-                            instances::gpu_transform(&d.map_or(p, |d| p * d))
-                        };
-                        // Previous sway packed in meta_bits (`foliage_sway`).
-                        let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
-                        t.meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
-                        t
-                    }),
-            );
+            prev_scratch.extend((0..sorted as usize).map(prev_of));
+            self.instances.prev_dirty_slots.clear();
+            if steady {
+                self.instances.prev_synced_key = Some(prev_key);
+                self.instances.prev_synced_serial = Some(sorted_revisions.update);
+            } else if let Some(c) = sorted_changed
+                && c.len() <= 256
+                && kept_prev_valid
+                && sway_matches
+            {
+                self.instances.prev_synced_key = Some(prev_key);
+                self.instances.prev_synced_serial = Some(sorted_revisions.update);
+                self.instances.prev_dirty_slots.extend_from_slice(c);
+            } else {
+                self.instances.prev_synced_key = None;
+                self.instances.prev_synced_serial = None;
+            }
             cull_gpu::Previous::Data {
                 transforms: prev_scratch.as_slice(),
                 steady,
             }
         };
+        let batch_key = (
+            scene.id(),
+            self.phases.batches.revision,
+            self.cache.asset_rev,
+            self.cache.mesh_bounds_rev,
+        );
         let (commands, occluder_draws) = gc.encode(
             &self.device,
             &self.queue,
@@ -157,10 +238,16 @@ impl Renderer {
             lagged.unwrap_or_default(),
             copy_counts,
             content,
+            sorted_revisions.update,
+            sorted_changed,
+            batch_key,
             // A serial frame submits its passes one by one, before the
             // copies of the draws' args would run.
             super::settings::gpu_serial(self.frame_index),
         );
+        self.instances.last_transform_rev = sorted_revisions.transform;
+        self.instances.last_sway_rev = sorted_revisions.sway;
+        self.instances.last_structure_rev = sorted_revisions.structure;
         let mut commands = vec![commands];
         let dither = self.phase() as u32;
         // The clustered batches' culling, after GPU culling's (it
@@ -174,25 +261,57 @@ impl Renderer {
             } else {
                 &gc.instances
             };
-            // The levels callers picked, at the sorted slots.
-            let levels: Vec<u8> = if scene.objects.instance_levels.is_empty() {
-                Vec::new()
+            // The levels callers picked, at the sorted slots (cached across steady frames).
+            let levels: &[u8] = if scene.objects.instance_levels.is_empty() {
+                self.instances.meshlet_levels_key = None;
+                &[]
             } else {
-                origins[..sorted as usize]
-                    .iter()
-                    .map(|&i| {
-                        if i == u32::MAX {
-                            return u8::MAX;
-                        }
-                        let i = i as usize;
-                        scene
-                            .objects
-                            .instance_levels
-                            .get(i)
-                            .copied()
-                            .unwrap_or(u8::MAX)
-                    })
-                    .collect()
+                let kept = scene.objects.kept;
+                let n = scene.objects.instances.len();
+                let levels_len = scene.objects.instance_levels.len();
+                let reuse = kept.list != 0
+                    && scene.objects.dirty_instances.is_empty()
+                    && kept.count >= n
+                    && self.instances.meshlet_levels_scratch.len() == sorted as usize
+                    && self.instances.meshlet_levels_key.is_some_and(|k| {
+                        k.0 == scene.id()
+                            && k.1 == sorted_revisions.structure
+                            && (k.2 == kept.list || (kept.from != 0 && k.2 == kept.from))
+                            && k.3 == sorted as usize
+                            && k.4 == levels_len
+                    });
+                if reuse {
+                    self.instances.meshlet_levels_key = Some((
+                        scene.id(),
+                        sorted_revisions.structure,
+                        kept.list,
+                        sorted as usize,
+                        levels_len,
+                    ));
+                } else {
+                    self.instances.meshlet_levels_scratch.clear();
+                    self.instances.meshlet_levels_scratch.extend(
+                        origins[..sorted as usize].iter().map(|&i| {
+                            if i == u32::MAX {
+                                return u8::MAX;
+                            }
+                            scene
+                                .objects
+                                .instance_levels
+                                .get(i as usize)
+                                .copied()
+                                .unwrap_or(u8::MAX)
+                        }),
+                    );
+                    self.instances.meshlet_levels_key = (kept.list != 0).then_some((
+                        scene.id(),
+                        sorted_revisions.structure,
+                        kept.list,
+                        sorted as usize,
+                        levels_len,
+                    ));
+                }
+                self.instances.meshlet_levels_scratch.as_slice()
             };
             let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
             let lean = self.visibility.lean;
@@ -206,7 +325,7 @@ impl Renderer {
                 cam.jittered_view_proj,
                 (self.width, self.height),
                 previous,
-                &levels,
+                levels,
                 self.instances.sorted.revisions().structure,
                 {
                     let (w, f) = crate::foliage::foliage_winds(

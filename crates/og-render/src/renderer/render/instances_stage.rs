@@ -27,6 +27,7 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub objects_moved: bool,
     pub sorted_still: bool,
     pub sorted_revisions: instances::InstanceRevisions,
+    pub sorted_changed: Option<&'a [u32]>,
     pub prepass: bool,
     pub skinned_gpu: bool,
     pub skinned_batches: &'a [Batch],
@@ -71,6 +72,7 @@ impl Renderer {
             objects_moved,
             sorted_still,
             sorted_revisions,
+            sorted_changed,
             prepass,
             skinned_gpu,
             skinned_batches,
@@ -101,6 +103,7 @@ impl Renderer {
                 objects_moved,
                 sorted_still,
                 sorted_revisions,
+                sorted_changed,
                 prepass,
                 skinned: skinned_gpu.then_some(cull_gpu::SkinnedCull {
                     batches: &skinned_batches[..skinned_plain],
@@ -144,6 +147,11 @@ impl Renderer {
             (Vec::new(), None)
         };
         // The records a draw reads and the debris step (instance_uploads.rs).
+        self.instances.last_changed_scratch.clear();
+        self.instances.last_changed_valid = sorted_changed.is_some();
+        if let Some(c) = sorted_changed {
+            self.instances.last_changed_scratch.extend_from_slice(c);
+        }
         let (instance_upload_bytes, debris_commands) =
             self.upload_instance_records(InstanceUploadInputs {
                 scene,

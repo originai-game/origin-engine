@@ -157,7 +157,16 @@ impl Renderer {
                 if baked_changed {
                     g.wake();
                 }
-                g.prepare(&self.device, &self.queue, scene, trace, regions, live_at);
+                let resource_key = (scene.id(), self.cache.asset_rev);
+                g.prepare(
+                    &self.device,
+                    &self.queue,
+                    scene,
+                    trace,
+                    regions,
+                    live_at,
+                    resource_key,
+                );
             }
             None => {
                 if let Some(g) = &mut self.gi_probes {

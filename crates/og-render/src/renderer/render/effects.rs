@@ -168,12 +168,13 @@ impl Renderer {
             && !self.info.without.contains(LitFeatures::GI);
         // The style's outline also lines what no batch draws: the terrain
         // and scattered copies (lighting.wgsl outline_bytes).
+        let summary = self.phases.summary();
         let outline = has_3d_geometry
             && (post_fx.outline.is_some()
                 || scene.look.stylise.material.outline_width > 0.0
-                || batches
+                || summary.any_outline
+                || skinned_batches
                     .iter()
-                    .chain(skinned_batches)
                     .any(|b| !b.transparent && self.cache.materials[b.material].outline));
         // The widest line, for the jump flood's reach (post::jfa_first): the
         // post outline's, the style's and each drawn material's, a styled
@@ -184,12 +185,17 @@ impl Renderer {
         } else {
             1.0
         };
-        let material_widest = batches
+        let material_widest = skinned_batches
             .iter()
-            .chain(skinned_batches)
             .filter(|b| !b.transparent)
             .map(|b| self.cache.materials[b.material].outline_width)
-            .fold(style.outline_width.clamp(0.0, 31.0), f32::max);
+            .fold(
+                style
+                    .outline_width
+                    .clamp(0.0, 31.0)
+                    .max(summary.widest_outline),
+                f32::max,
+            );
         let outline_widest = if outline {
             (material_widest * grow)
                 .max(post_fx.outline.map_or(0.0, |o| o.width.max(0.0)))
@@ -244,8 +250,8 @@ impl Renderer {
         let wind_animated = scene.atmosphere.wind.is_some_and(|w| w.strength > 0.0)
             && (!scene.world.grass.is_empty()
                 || !scene.world.scatters.is_empty()
-                || batches.iter().any(|b| b.foliage));
-        let custom_displaced = batches.iter().any(|b| b.shader.is_some());
+                || summary.any_foliage);
+        let custom_displaced = summary.any_shader;
         let prepass = !custom_posts.is_empty()
             || ao_target
             || contact
@@ -290,7 +296,7 @@ impl Renderer {
             // too: cull_gpu.rs `previous`).
             || (taa_on
                 && (skinned_motion == Some(true)
-                    || batches.iter().any(|b| b.simulated)
+                    || summary.any_simulated
                     || !skinned.garments.is_empty()
                     || skinned.baked_moved
                     || instances_moved

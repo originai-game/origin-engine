@@ -204,27 +204,79 @@ impl Renderer {
             [crate::wind_field::NO_GRID; 2],
         )
         .0;
-        let mut sway = if scene_has_foliage {
-            vec![0.0f32; self.cache.meshes.len()]
-        } else {
-            Vec::new()
-        };
-        let previous = if self.instances.previous_sway.len() == scene.objects.instances.len() {
-            self.instances.previous_sway.as_slice()
-        } else {
-            &[]
-        };
-        // Only a scene with a foliage mesh walks its instances (a town of
-        // 94,784 buildings and no foliage walked them every frame).
+        let mut bounds_changed = false;
         if scene_has_foliage {
-            for (i, inst) in scene.objects.instances.iter().enumerate() {
-                if scene.mesh_foliage(inst.mesh).is_some() {
-                    sway[inst.mesh.index()] = sway[inst.mesh.index()]
-                        .max(inst.sway)
-                        .max(previous.get(i).copied().unwrap_or(inst.sway));
+            let n = scene.objects.instances.len();
+            let kept = scene.objects.kept;
+            let meshes_len = self.cache.meshes.len();
+            let foliage_serial = scene.foliage_serial();
+            let asset_rev = self.cache.asset_rev;
+            let can_reuse = kept.list != 0
+                && scene.objects.dirty_instances.is_empty()
+                && kept.count >= n
+                && self.instances.previous_sway.len() == n
+                && self.phases.foliage_sway.len() == meshes_len
+                && self.instances.sway_rev.is_some_and(|sway_rev| {
+                    self.phases.foliage_sway_key.is_some_and(|k| {
+                        k.0 == scene.id()
+                            && (k.1 == kept.list || (kept.from != 0 && k.1 == kept.from))
+                            && k.2 == scene.meshlet_serial()
+                            && k.3 == foliage_serial
+                            && k.4 == asset_rev
+                            && k.5 == self.cache.meshes_ready
+                            && k.6 == meshes_len
+                            && k.7 == sway_rev
+                    })
+                });
+            if can_reuse {
+                if let Some(sway_rev) = self.instances.sway_rev {
+                    self.phases.foliage_sway_key = Some((
+                        scene.id(),
+                        kept.list,
+                        scene.meshlet_serial(),
+                        foliage_serial,
+                        asset_rev,
+                        self.cache.meshes_ready,
+                        meshes_len,
+                        sway_rev,
+                    ));
                 }
+            } else {
+                self.phases.foliage_sway.clear();
+                self.phases.foliage_sway.resize(meshes_len, 0.0);
+                let previous = if self.instances.previous_sway.len() == n {
+                    self.instances.previous_sway.as_slice()
+                } else {
+                    &[]
+                };
+                for (i, inst) in scene.objects.instances.iter().enumerate() {
+                    if scene.mesh_foliage(inst.mesh).is_some() {
+                        let slot = &mut self.phases.foliage_sway[inst.mesh.index()];
+                        *slot = (*slot)
+                            .max(inst.sway)
+                            .max(previous.get(i).copied().unwrap_or(inst.sway));
+                    }
+                }
+                self.phases.foliage_sway_key = if kept.list != 0
+                    && self.instances.previous_sway.len() == n
+                    && let Some(sway_rev) = self.instances.sway_rev
+                {
+                    Some((
+                        scene.id(),
+                        kept.list,
+                        scene.meshlet_serial(),
+                        foliage_serial,
+                        asset_rev,
+                        self.cache.meshes_ready,
+                        meshes_len,
+                        sway_rev,
+                    ))
+                } else {
+                    None
+                };
             }
         }
+        let sway = &self.phases.foliage_sway;
         for (i, mesh) in self.cache.meshes.iter_mut().enumerate() {
             if mesh.revision == DEFERRED_REVISION {
                 continue;
@@ -235,6 +287,7 @@ impl Renderer {
                     mesh.bounds = scene.meshes()[i]
                         .bounds()
                         .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
+                    bounds_changed = true;
                 }
                 continue;
             };
@@ -280,9 +333,16 @@ impl Renderer {
                 })
                 .fold(0.0f32, f32::max)
                 * sway[i].max(1.0);
-            mesh.bounds = f
+            let new_bounds = f
                 .rest
                 .map(|(center, half)| (center, half + Vec3::splat(margin)));
+            if mesh.bounds != new_bounds {
+                mesh.bounds = new_bounds;
+                bounds_changed = true;
+            }
+        }
+        if bounds_changed {
+            self.cache.mesh_bounds_rev = self.cache.mesh_bounds_rev.wrapping_add(1);
         }
     }
 
@@ -524,6 +584,7 @@ impl Renderer {
             mesh,
             &verts,
         );
+        cache.asset_rev = cache.asset_rev.wrapping_add(1);
     }
 
     /// Uploads the tightly-packed 12 B/vertex `positions` stream on demand for
@@ -540,6 +601,7 @@ impl Renderer {
         let gpu = &mut self.cache.meshes[mesh];
         gpu.positions = positions;
         gpu.has_positions = true;
+        self.cache.asset_rev = self.cache.asset_rev.wrapping_add(1);
     }
 
     /// Whether mesh `i`'s f32 vertices live in the meshlet vertex pool

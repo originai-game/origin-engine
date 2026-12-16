@@ -112,14 +112,18 @@ impl GpuCulling {
         stats_given: GpuCounts,
         copy_counts: bool,
         content: u64,
+        update_serial: u64,
+        changed: Option<&[u32]>,
+        batch_key: (u64, u64, u64, u64),
         eager_copies: bool,
     ) -> (wgpu::CommandBuffer, u32) {
         // The skinned instances' boxes after the sorted instances, their
         // batches after the instances' (each `first` moved past them).
         let base = transforms.len() as u32;
         let ns = skinned.map_or(0, |s| s.len());
+        let static_batch_count = batches.len();
         self.skinned_boxes.clear();
-        let all_batches: Vec<Batch>;
+        let mut all_batches = std::mem::take(&mut self.all_batches_scratch);
         let batches = match skinned.filter(|_| ns > 0) {
             Some(s) => {
                 self.skinned_boxes.extend(
@@ -127,14 +131,13 @@ impl GpuCulling {
                         .iter()
                         .map(|&(lo, hi)| box_transform(lo, hi)),
                 );
-                all_batches = batches
-                    .iter()
-                    .map(|x| Batch { ..*x })
-                    .chain(s.batches.iter().map(|x| Batch {
-                        first: x.first + base,
-                        ..*x
-                    }))
-                    .collect();
+                all_batches.clear();
+                all_batches.reserve(batches.len() + s.batches.len());
+                all_batches.extend(batches.iter().map(|x| Batch { ..*x }));
+                all_batches.extend(s.batches.iter().map(|x| Batch {
+                    first: x.first + base,
+                    ..*x
+                }));
                 &all_batches[..]
             }
             None => batches,
@@ -279,6 +282,16 @@ impl GpuCulling {
                 self.previous_matches_content = steady.then_some(content);
                 written
             }
+            Previous::Patch { pairs, steady } => {
+                let written = self.previous_upload.patch_pairs(
+                    queue,
+                    &self.previous,
+                    pairs,
+                    &mut self.patch_scratch,
+                );
+                self.previous_matches_content = steady.then_some(content);
+                written
+            }
             Previous::Absent => {
                 // Not written this frame: what it holds is not known next time.
                 self.previous_upload.invalidate();
@@ -296,6 +309,7 @@ impl GpuCulling {
             Self::storage_usage(),
         ) {
             self.held.batches.invalidate();
+            self.batches_uploaded_clean = false;
         }
         let scan_bytes = self.scan_words(n, p) * 4;
         let scan_replaced = Self::grow(
@@ -376,14 +390,30 @@ impl GpuCulling {
         if instances_replaced {
             self.upload.invalidate();
             self.uploaded_content = None;
+            self.uploaded_serial = None;
         }
         // The static prefix is tracked independently from the skinned tail so
         // dynamic skinned characters never invalidate or copy static instances.
         let held = self.uploaded_content == Some(content);
         let static_bytes: &[u8] = bytemuck::cast_slice(transforms);
         let mut uploaded = previous_uploaded
-            + if held {
+            + if held
+                || (!instances_replaced
+                    && self.uploaded_serial == Some(update_serial)
+                    && self.upload.is_known(static_bytes.len()))
+            {
                 0
+            } else if !instances_replaced
+                && self.uploaded_serial == Some(update_serial.wrapping_sub(1))
+                && let Some(slots) = changed
+            {
+                self.upload.write_slots(
+                    queue,
+                    &self.instances,
+                    static_bytes,
+                    INSTANCE_STRIDE as usize,
+                    slots,
+                )
             } else {
                 self.upload.write(
                     queue,
@@ -393,6 +423,7 @@ impl GpuCulling {
                 )
             };
         self.uploaded_content = Some(content);
+        self.uploaded_serial = Some(update_serial);
         if ns > 0 {
             let base_bytes = u64::from(base) * INSTANCE_STRIDE;
             let skinned_bytes: &[u8] = bytemuck::cast_slice(&self.skinned_boxes);
@@ -401,41 +432,29 @@ impl GpuCulling {
             uploaded += skinned_bytes.len() as u64;
         }
         self.uploaded = uploaded;
-        let table: Vec<BatchGpu> = batches
-            .iter()
-            .enumerate()
-            .map(|(i, x)| {
+        let sb_key = (
+            batch_key.0,
+            batch_key.1,
+            batch_key.2,
+            batch_key.3,
+            static_batch_count,
+        );
+        let static_changed = self.static_batches_key != Some(sb_key);
+        if static_changed {
+            self.static_batch_table.clear();
+            self.static_batch_table.reserve(static_batch_count);
+            for x in &batches[..static_batch_count] {
                 let m = &materials[x.material];
-                if skinned_batch(i) {
-                    // Boxes: their instances' matrices take the unit box
-                    // to them. Never an occluder (not in its depth), never
-                    // transparent here (the CPU sorts no skinned instance:
-                    // each pass keeps those in view, blended or not).
-                    return BatchGpu {
-                        first: x.first,
-                        count: x.count,
-                        index_count: meshes[x.mesh].index_count,
-                        flags: SKINNED
-                            | (x.shader.is_none() as u32 * OCCLUDABLE)
-                            | (!x.cast as u32 * NO_CAST),
-                        bounds: [0.0, 0.0, 0.0, 3f32.sqrt()],
-                        extent: [1.0; 3],
-                        layers: x.layers,
-                    };
-                }
                 let (c, e) = meshes[x.mesh].bounds.unwrap_or_default();
-                // A compact batch's instance matrices take the unit box to
-                // the world (compact.rs): its bounds are the unit box's.
                 let (c, e, r) = match &meshes[x.mesh].compact {
                     Some((_, dq)) if x.compact => dq.unit_bounds(c, e),
                     _ => (c, e, e.length()),
                 };
-                BatchGpu {
+                self.static_batch_table.push(BatchGpu {
                     first: x.first,
                     count: x.count,
                     index_count: meshes[x.mesh].index_count,
                     flags: (x.transparent as u32 * TRANSPARENT)
-                        // A run fading in hides nothing behind it yet.
                         | ((m.occluder && !x.reveal) as u32 * OCCLUDER)
                         | (x.shader.is_none() as u32 * OCCLUDABLE)
                         | (x.foliage as u32 * FOLIAGE)
@@ -443,12 +462,44 @@ impl GpuCulling {
                     bounds: [c.x, c.y, c.z, r],
                     extent: [e.x, e.y, e.z],
                     layers: x.layers,
-                }
-            })
-            .collect();
-        self.held
-            .batches
-            .write_all(queue, &self.batches, bytemuck::cast_slice(&table));
+                });
+            }
+            self.static_batches_key = Some(sb_key);
+            self.batches_uploaded_clean = false;
+        }
+        if batches.len() == static_batch_count {
+            if !self.batches_uploaded_clean {
+                self.held.batches.write_all(
+                    queue,
+                    &self.batches,
+                    bytemuck::cast_slice(&self.static_batch_table),
+                );
+                self.batches_uploaded_clean = true;
+            }
+        } else {
+            self.batch_table_scratch.clear();
+            self.batch_table_scratch
+                .extend_from_slice(&self.static_batch_table);
+            for x in &batches[static_batch_count..] {
+                self.batch_table_scratch.push(BatchGpu {
+                    first: x.first,
+                    count: x.count,
+                    index_count: meshes[x.mesh].index_count,
+                    flags: SKINNED
+                        | (x.shader.is_none() as u32 * OCCLUDABLE)
+                        | (!x.cast as u32 * NO_CAST),
+                    bounds: [0.0, 0.0, 0.0, 3f32.sqrt()],
+                    extent: [1.0; 3],
+                    layers: x.layers,
+                });
+            }
+            self.held.batches.write_all(
+                queue,
+                &self.batches,
+                bytemuck::cast_slice(&self.batch_table_scratch),
+            );
+            self.batches_uploaded_clean = false;
+        }
         self.held.view.write_all(
             queue,
             &self.view,
@@ -778,6 +829,7 @@ impl GpuCulling {
         };
         self.copy = copy_counts;
         self.last = Some((layout, stats_given));
+        self.all_batches_scratch = all_batches;
         (encoder.finish(), occluder_draws)
     }
 }
