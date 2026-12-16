@@ -200,6 +200,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         .typed_rows::<record::GroundCover>(layout.as_ref())
         .unwrap_or_default()
     {
+        if !v.visible {
+            continue;
+        }
         // A set's copies, where it put them in the entity's frame; else
         // placed over the drawn terrain of the same data.
         let instances = crate::world::assets::index_of(v.instances as f64)

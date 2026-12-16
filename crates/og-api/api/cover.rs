@@ -5,6 +5,9 @@
 /// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax), within the canopy and the moisture it grows by (shadeMin to shadeMax, moistureMin to moistureMax) and clear of the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
 #[og::component]
 pub struct GroundCover {
+    /// Draw this cover independently of the ground. Hiding it keeps its instance set and colliders in place.
+    #[og::default(true)]
+    pub visible: bool,
     /// The terrain (og.terrain.load's TerrainInfo.data).
     pub data: TerrainData,
     /// The terrain layers it grows on, a bit each (1 the first layer, 2 the second, 5 the first and third). It grows by their presence: their summed weight's lead over the strongest other layer's, 0 from 0.45 behind to 1 from 0.25 ahead, so none grows where a trace of its layers underlies another. 0: every layer, `densityMap` and the other rules alone say where.

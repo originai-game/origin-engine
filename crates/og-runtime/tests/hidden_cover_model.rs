@@ -138,6 +138,16 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
         frames(1) > 0
     });
     assert!(resident, "the copies draw once their group is resident");
+    for visible in [false, true] {
+        og_world_set(
+            engine,
+            wood,
+            "og.GroundCover".into(),
+            &encode(json!({"visible": visible})),
+        )
+        .unwrap();
+        assert_eq!(frames(1) > 0, visible, "toggle without reloading the set");
+    }
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }
