@@ -168,13 +168,14 @@ pub(super) fn prepare_foot_lock(
             .map(Option::flatten)
     };
     let mut ground = cast(ray_at)?;
-    let changed = prev.body.is_some() && ground.and_then(|h| h.body) != prev.body;
+    // A static floor (None) owns its anchor just as a moving body does.
+    let changed = !matches!(old, Lock::Free) && ground.and_then(|h| h.body) != prev.body;
     let ray_at = if changed {
         points[pivot.unwrap_or(0)]
     } else {
         ray_at
     };
-    if changed {
+    if changed && matches!((old, pivot), (Lock::Held(..), Some(_))) {
         ground = cast(ray_at)?;
     }
     let ground = ground.filter(|h| {
@@ -195,6 +196,7 @@ pub(super) fn prepare_foot_lock(
             Lock::Free
         }
         (_, Some(i)) => Lock::Held(at, i),
+        (_, None) if changed => Lock::Free,
         (Lock::Held(anchor, i), None) if fl.release > 0. => {
             Lock::Releasing(anchor - previous[i], 0.)
         }

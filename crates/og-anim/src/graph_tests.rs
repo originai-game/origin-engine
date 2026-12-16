@@ -581,7 +581,7 @@ fn morph_index_lookup_resolves_names() {
 
 #[test]
 fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
-    struct SlopedGround(Entity);
+    struct SlopedGround(Option<Entity>);
     impl AnimationEnvironment for SlopedGround {
         fn raycast(
             &self,
@@ -597,11 +597,11 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
                     point: Vec3::new(origin.x, -0.15, origin.z),
                     normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
                 }))
-            } else if !ctx.is_alive(self.0) {
+            } else if self.0.is_some_and(|body| !ctx.is_alive(body)) {
                 Ok(None)
             } else {
                 Ok(Some(SurfaceHit {
-                    body: Some(self.0),
+                    body: self.0,
                     point: Vec3::new(origin.x, 0.0, origin.z),
                     normal: Vec3::Y,
                 }))
@@ -632,7 +632,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
 
     let (mut world, anim) = new_world();
     let platform = world.spawn((Transform::default(),)).unwrap();
-    anim.set_environment(SlopedGround(platform));
+    anim.set_environment(SlopedGround(None));
     let n = |name: &str, parent: u32, t: [f32; 3]| SkeletonNode {
         name: name.into(),
         parent,
@@ -738,7 +738,23 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     );
     // The heel is the pivot, not the offset mesh vertex used for clearance.
     let heel = -Vec3::Y * 0.13;
+    // When a platform replaces the floor, plant under the current pose,
+    // not at the anchor that belonged to the floor.
+    anim.set_environment(SlopedGround(Some(platform)));
+    let stride = Vec3::Z * 0.06;
+    world
+        .insert(
+            e,
+            Transform {
+                position: stride,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    world.step().unwrap();
+    let out = anim.output(e).unwrap();
     let initial = out.nodes[7].transform_point3(heel);
+    assert!(initial.z.abs() < 0.001, "stale floor anchor: {initial:?}");
     let moved = Transform {
         position: Vec3::new(0.05, 0., -0.02),
         quaternion: og_core::math::quat_from_axis_angle(Vec3::Y, 0.2),
@@ -755,8 +771,8 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
             moved
                 .matrix()
                 .inverse()
-                .transform_point3(sole)
-                .distance(initial)
+                .transform_point3(sole + stride)
+                .distance(initial + stride)
                 < 0.001,
             "{initial:?} -> {sole:?}"
         );
