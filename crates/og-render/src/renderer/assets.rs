@@ -1474,6 +1474,14 @@ fn estimate_mesh_upload_bytes(
     (full, 0, v, idx)
 }
 
+fn crowd_distance(crowd: &crate::Crowd, camera: Vec3) -> f32 {
+    crowd
+        .members
+        .iter()
+        .map(|m| m.transform.w_axis.truncate().distance_squared(camera))
+        .fold(f32::INFINITY, f32::min)
+}
+
 /// Minimum squared distance from the camera to any user of each mesh slot
 /// (smaller uploads first; `0.0` for scatter, lake meshes, and surfaces).
 fn mesh_priority_dist_sq(scene: &RenderScene) -> Vec<f32> {
@@ -1495,6 +1503,14 @@ fn mesh_priority_dist_sq(scene: &RenderScene) -> Vec<f32> {
             let d = inst.transform.w_axis.truncate().distance_squared(cam);
             if d.is_finite() {
                 dist[i] = dist[i].min(d);
+            }
+        }
+    }
+    for crowd in &scene.objects.crowds {
+        let d = crowd_distance(crowd, cam);
+        for mesh in crowd.parts.iter().flat_map(|p| &p.levels) {
+            if let Some(slot) = dist.get_mut(mesh.index()) {
+                *slot = slot.min(d);
             }
         }
     }
@@ -1544,6 +1560,16 @@ fn texture_priority(scene: &RenderScene) -> Vec<f32> {
             let d = inst.transform.w_axis.truncate().distance_squared(cam);
             if d.is_finite() {
                 mat_dist[mi] = mat_dist[mi].min(d);
+            }
+        }
+    }
+    for crowd in &scene.objects.crowds {
+        let d = crowd_distance(crowd, cam);
+        for part in &crowd.parts {
+            for material in std::iter::once(&part.material).chain(&part.level_materials) {
+                if let Some(slot) = mat_dist.get_mut(material.index()) {
+                    *slot = slot.min(d);
+                }
             }
         }
     }

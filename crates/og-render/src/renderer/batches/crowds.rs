@@ -20,6 +20,7 @@ impl Renderer {
             &scene.objects.baked_clips,
             &|m| {
                 Some(crate::crowd::MeshInfo {
+                    deferred: cache.meshes.get(m)?.revision == crate::DEFERRED_REVISION,
                     skinned: cache.skins.get(m)?.is_some(),
                     index_count: cache.meshes.get(m)?.index_count,
                     joints: cache.joint_boxes.get(m).map_or(&[][..], Vec::as_slice),

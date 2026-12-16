@@ -95,14 +95,22 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
     };
     crowd.members[0].pose.previous_clip = 1;
     crowd.members[0].pose.previous_frame = 1.75;
+    let pending = scene.add_mesh(scene.mesh(mesh).unwrap().clone());
+    let mut loading = crowd.clone();
+    loading.parts.push(CrowdPart {
+        levels: vec![pending],
+        material,
+        level_materials: vec![],
+    });
     let mut frame = CrowdFrame::default();
     super::build(
         &mut frame,
-        &[crowd.clone(), crowd],
+        &[loading, crowd.clone(), crowd],
         &scene.objects.baked_clips,
-        &|_| {
+        &|m| {
             Some(super::MeshInfo {
-                skinned: true,
+                deferred: m == pending.index(),
+                skinned: m != pending.index(),
                 index_count: 3,
                 joints: &[],
             })
@@ -113,6 +121,9 @@ fn shared_frames_keep_fractional_phase_and_unweighted_vertices() {
         1.,
     )
     .unwrap();
+    assert_eq!(frame.draws.len(), 2);
+    assert_eq!(frame.draws[0].crowd, 1);
+    assert_eq!(frame.members.len(), 64);
     frame.place_clips(&|id| [0, 4][id as usize]);
     let cut = super::record(&frame.members[0], &frame.clips, 0, 1);
     assert_eq!(cut.morph1, [1., 7., 0.75, -3.]);

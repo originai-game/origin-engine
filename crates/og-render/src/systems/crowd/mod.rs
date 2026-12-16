@@ -457,6 +457,7 @@ impl CrowdFrame {
 /// What `build` reads of the renderer's mesh cache, per mesh: whether it
 /// is skinned, its index count and its joints' bind boxes.
 pub(crate) struct MeshInfo<'a> {
+    pub deferred: bool,
     pub skinned: bool,
     pub index_count: u32,
     pub joints: &'a [JointBox],
@@ -499,7 +500,7 @@ pub(crate) fn build<'m>(
     }
     // A member without a look of its own (most) takes these bits.
     let no_look = crate::instances::fx_bits(&crate::InstanceFx::NONE);
-    for (ci, c) in crowds.iter().enumerate() {
+    'crowd: for (ci, c) in crowds.iter().enumerate() {
         // A crowd with nothing to draw has no row (its draws would be
         // written by its first member).
         if c.parts.is_empty() || c.members.is_empty() {
@@ -527,7 +528,14 @@ pub(crate) fn build<'m>(
                         "crowd {ci} part {pi}: no meshes"
                     )));
                 };
-                let info = mesh(m.index()).filter(|i| i.skinned).ok_or_else(|| {
+                let info = mesh(m.index());
+                if info.as_ref().is_some_and(|i| i.deferred) {
+                    // The upload budget admits geometry and its skin together.
+                    // Do not submit a partial outfit or leave dangling LOD draws.
+                    f.draws.truncate(draw_base as usize);
+                    continue 'crowd;
+                }
+                let info = info.filter(|i| i.skinned).ok_or_else(|| {
                     RenderError::InvalidHandle(format!(
                         "crowd {ci} part {pi}: mesh {} is not a skinned mesh",
                         m.index()
@@ -852,13 +860,9 @@ pub(crate) fn cpu_records(
         cards,
     } = &mut out;
     let mut card = 0u32;
-    let mut c_gpu = frame.crowds.iter();
-    for c in crowds
-        .iter()
-        .filter(|c| !c.parts.is_empty() && !c.members.is_empty())
-    {
-        let g = c_gpu.next().expect("a table row per crowd with parts");
+    for g in &frame.crowds {
         let [first, count, levels, draw_base] = g.members;
+        let c = &crowds[frame.draws[draw_base as usize].crowd as usize];
         let parts = g.info[0];
         let clip_base = g.info[3];
         let members = &frame.members[first as usize..(first + count) as usize];
