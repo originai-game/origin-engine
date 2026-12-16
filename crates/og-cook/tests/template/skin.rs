@@ -53,6 +53,15 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
     });
     std::fs::write(root.join("assets/mesh.bin"), bytes).unwrap();
     std::fs::write(root.join("assets/mesh.gltf"), source.to_string()).unwrap();
+    let inspected = og_cook::cook::asset::inspect(source.to_string().as_bytes(), &|uri| {
+        std::fs::read(root.join("assets").join(uri)).map_err(|e| e.to_string())
+    })
+    .unwrap();
+    let loss = &inspected["skinIssues"][0];
+    assert_eq!(loss["stage"], "fourWeights");
+    assert_eq!(loss["lod"], 1);
+    assert_eq!(loss["affectedVertices"], 3);
+    assert!((loss["discardedFraction"].as_f64().unwrap() - 0.1).abs() < 1e-6);
     std::fs::write(root.join("content/mesh.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/mesh.gltf'});").unwrap();
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());

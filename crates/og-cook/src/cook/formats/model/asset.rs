@@ -429,7 +429,7 @@ pub fn inspect(
                     primitive::level_error(&positions, &a, &b)
                 };
                 parts.push(json!({
-                    "mesh": mesh.index(), "primitive": full.index(), "triangles": n,
+                    "mesh": mesh.index(), "sourceMesh": mi, "primitive": full.index(), "triangles": n,
                     "error": error, "statedError": primitive::stated_error(&p)
                 }));
                 count += n;
@@ -441,6 +441,16 @@ pub fn inspect(
     let mut issues = Vec::new();
     let (mut skin, _) =
         skin_report::inspect(&src, &Default::default(), None, false, Some(&mut issues))?;
+    issues.extend(src.influence_losses);
+    for issue in &mut issues {
+        let mesh = issue["mesh"].as_u64().unwrap() as usize;
+        issue["lod"] = json!(
+            chains
+                .values()
+                .find_map(|chain| { chain.iter().position(|&i| i == mesh).map(|i| i + 1) })
+                .unwrap_or(0)
+        );
+    }
     skin.extend(src.skin_notes);
     notes.extend(skin.iter().filter(|n| n.starts_with("warning:")).cloned());
     Ok(json!({"lods": levels, "skin": skin, "skinIssues": issues, "warnings": notes}))

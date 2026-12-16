@@ -226,6 +226,7 @@ pub(super) fn combine_sets(src: &mut GltfSource) -> Result<(), String> {
             let mut raw = Vec::with_capacity(4 * streams.len());
             let mut reduced = 0;
             let mut worst = 0.0f64;
+            let mut worst_vertex = 0;
             for i in 0..count {
                 raw.clear();
                 for stream in &mut streams {
@@ -248,13 +249,22 @@ pub(super) fn combine_sets(src: &mut GltfSource) -> Result<(), String> {
                         .sum();
                     if lost > 0.0 {
                         reduced += 1;
-                        worst = worst.max(lost / raw.iter().map(|(_, w)| w).sum::<f64>());
+                        let fraction = lost / raw.iter().map(|(_, w)| w).sum::<f64>();
+                        if fraction > worst {
+                            worst = fraction;
+                            worst_vertex = i;
+                        }
                     }
                 }
                 joints.push(kept.bones.map(|j| j as u16));
                 weights.push(kept.weights.map(|w| w as f32));
             }
             if reduced > 0 {
+                src.influence_losses.push(serde_json::json!({
+                    "stage":"fourWeights", "kind":"influenceLoss", "mesh":mesh.index(),
+                    "primitive":prim.index(), "vertex":worst_vertex, "discardedFraction":worst,
+                    "affectedVertices":reduced, "vertices":count, "sets":streams.len(), "limit":4
+                }));
                 src.skin_notes.push(format!("warning: skin influences: {label}: kept the strongest four across {} sets on {reduced} of {count} vertices; maximum discarded weight {:.2}%; inspect weights in the source rig",streams.len(),100.0*worst));
             }
             repairs.insert((mesh.index(), prim.index()), (joints, weights));

@@ -166,6 +166,7 @@ pub struct GltfSource {
     pub warnings: Vec<String>,
     /// Import-time skin changes, reported even on incremental cooks.
     pub(crate) skin_notes: Vec<String>,
+    pub(crate) influence_losses: Vec<serde_json::Value>,
     /// Checked rig input used by weight relaxation, part of the model's stamp.
     pub(crate) skin_rig_hash: Option<u64>,
     /// How the art contract's face budget is shared over its primitives
@@ -859,6 +860,7 @@ pub(crate) fn load_with(
         flat_roughness,
         warnings,
         skin_notes: Vec::new(),
+        influence_losses: Vec::new(),
         skin_rig_hash: None,
         conform_plan: Default::default(),
         role: Default::default(),
