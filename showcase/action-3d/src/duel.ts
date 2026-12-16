@@ -115,7 +115,12 @@ export const Duel = defineSystem(
     for (const p of world.events(og.Parried)) {
       arena.parries += 1;
       og.time.hitStop(world, 6);
-      const clash = { x: p.point.x, y: Math.min(Math.max(p.point.y, 1.1), 1.65), z: p.point.z };
+      let clash = { x: p.point.x, y: 1.25, z: p.point.z };
+      if (knight !== null && foe !== null) {
+        const kp = must(world.get(knight, og.Transform)).position;
+        const fp = must(world.get(foe, og.Transform)).position;
+        clash = { x: (kp.x + fp.x) * 0.5, y: 1.25, z: (kp.z + fp.z) * 0.5 };
+      }
       must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/parry")), position: clash, scale: 1, seed: world.tick, priority: 3 }));
       sound(world, "hit-armor", 1);
       must(og.input.rumble(world, { high: 0.9, ms: 120 }));

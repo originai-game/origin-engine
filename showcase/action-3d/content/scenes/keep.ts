@@ -23,7 +23,6 @@ export default file.scene({
         ref("base/models/rubble"),
         ref("base/models/war-banner"),
         ref("base/textures/spark"),
-        ref("base/fx/parry"),
         ref("base/textures/flagstone-diff"),
         ref("base/textures/flagstone-arm"),
         ref("base/textures/flagstone-nor"),

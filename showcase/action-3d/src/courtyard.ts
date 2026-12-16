@@ -174,6 +174,7 @@ export function buildCourtyard(world: World): void {
     const plinth = must(world.spawn({ name: `column-plinth-${i}`, position: { x, y: 0.11, z } }));
     must(world.insert(plinth, og.Mesh, { geometry: plinthGeo, material: trimMat, castShadow: true, receiveShadow: true }));
     const col = must(world.instantiate(column, { name: `column-${i}`, position: { x, y: 0, z } }));
+    must(world.set(col, og.Model, { tint: { r: 0.36, g: 0.33, b: 0.31 } }));
     must(world.insert(col, og.Collider, { shape: "cylinder", radius: 0.65, height: 4.5, offset: { x: 0, y: 2.25, z: 0 }, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
   }
 
@@ -183,7 +184,7 @@ export function buildCourtyard(world: World): void {
   for (const [i, [x, z]] of BRAZIERS.entries()) {
     must(world.instantiate(brazier, { name: `brazier-${i}`, position: { x, y: 0, z } }));
     const flame = must(world.spawn({ name: `brazier-light-${i}`, position: { x, y: 1.52, z } }));
-    must(world.insert(flame, og.PointLight, { color: { r: 1, g: 0.56, b: 0.24 }, intensity: 16, distance: 14, radius: 0.25, castShadow: i < 2 }));
+    must(world.insert(flame, og.PointLight, { color: { r: 1, g: 0.56, b: 0.24 }, intensity: 12, distance: 14, radius: 0.25, castShadow: i < 2 }));
     must(world.insert(flame, og.Vfx, { asset: fire, scale: 0.55, seed: i + 1, startTick: world.tick, despawn: false }));
   }
 

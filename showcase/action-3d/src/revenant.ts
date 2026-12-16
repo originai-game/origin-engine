@@ -48,8 +48,8 @@ export function startRevenant(world: World): void {
   must(world.insert(e, Revenant, { telegraph: glow }));
   // A kinematic body the navmesh agent walks: the knight and the props collide with it.
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
-  must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.4, height: 1.45, offset: { x: 0, y: 1.1, z: 0 }, layers: LAYER_BODIES }));
-  must(world.insert(e, og.HurtVolume, { shape: "capsule", radius: 0.58, height: 1.55, offset: { x: 0, y: 1.12, z: 0 }, team: 2 }));
+  must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.38, height: 1.45, offset: { x: 0, y: 1.1, z: 0 }, layers: LAYER_BODIES }));
+  must(world.insert(e, og.HurtVolume, { shape: "capsule", radius: 0.55, height: 1.55, offset: { x: 0, y: 1.12, z: 0 }, team: 2 }));
   must(world.insert(e, og.Health, { value: REVENANT.health, max: REVENANT.health }));
   // Blows do not interrupt it; only a parry or its posture breaking does.
   must(world.insert(e, og.Hurt, { invulnerableTicks: 6, staggerTicks: 0, knockback: 2.2 }));
