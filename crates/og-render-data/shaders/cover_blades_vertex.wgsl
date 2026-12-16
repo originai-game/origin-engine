@@ -29,8 +29,10 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 //#hook grass_blades_read
 //#endif
 // Per drawn chunk: x its first blade in the pool, y and z its corner
-// (the terrain's space, f32 bits), w the field's pose capacity.
-@group(1) @binding(2) var<uniform> grass_records: array<vec4<u32>, 2048>;
+// (the terrain's space, f32 bits), w the field's pose capacity. Split into two
+// 16 KiB uniform bindings so vertex shading stays within WebGPU Compat's
+// 16,384-byte maxUniformBufferBindingSize without reducing MAX_CHUNKS (2048).
+@group(1) @binding(2) var<uniform> grass_records_lo: array<vec4<u32>, 1024>;
 // The simulated wind field's lean (wind_field.rs) and the trample map
 // (trample.rs).
 @group(1) @binding(3) var grass_wind_tex: texture_2d<f32>;
@@ -47,9 +49,21 @@ fn grass_listed(i: u32) -> u32 { return textureLoad(grass_list, data_at(i), 0).x
 //#hook grass_list_read
 //#endif
 // Per drawn chunk: where each level's blades start in its part of the list.
-@group(1) @binding(8) var<uniform> grass_starts: array<vec4<u32>, 2048>;
+@group(1) @binding(8) var<uniform> grass_starts_lo: array<vec4<u32>, 1024>;
 // The light grid (cover_blades_light.wgsl): four texels a cell.
 @group(1) @binding(9) var grass_light_tex: texture_2d<f32>;
+@group(1) @binding(10) var<uniform> grass_records_hi: array<vec4<u32>, 1024>;
+@group(1) @binding(11) var<uniform> grass_starts_hi: array<vec4<u32>, 1024>;
+
+fn grass_record(i: u32) -> vec4<u32> {
+  if (i < 1024u) { return grass_records_lo[i]; }
+  return grass_records_hi[i - 1024u];
+}
+
+fn grass_start(i: u32) -> vec4<u32> {
+  if (i < 1024u) { return grass_starts_lo[i]; }
+  return grass_starts_hi[i - 1024u];
+}
 
 // A card's texel at `uv` (GrassVertex.uv), for the fragment stages: its
 // tile read at the level the card is drawn at, half that level's texel
@@ -83,12 +97,12 @@ struct GrassRef {
 fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   var r: GrassRef;
   let chunk = vertex_index / (4u * GRASS_LOD_STRIDE);
-  let record = grass_records[chunk];
+  let record = grass_record(chunk);
   let level = (vertex_index / GRASS_LOD_STRIDE) % 4u;
   r.lod = min(level, 2u);
   r.local = vertex_index % GRASS_LOD_STRIDE;
   let corner = vec2<f32>(bitcast<f32>(record.y), bitcast<f32>(record.z));
-  let index = grass_starts[chunk][level] + instance_index;
+  let index = grass_start(chunk)[level] + instance_index;
 //#if !VERTEX_STORAGE
   let listed = grass_listed(index);
 //#else

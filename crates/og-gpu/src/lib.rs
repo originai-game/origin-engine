@@ -42,10 +42,11 @@ pub fn maybe_compat_wgsl<'a>(
     device: &wgpu::Device,
     wgsl: std::borrow::Cow<'a, str>,
 ) -> std::borrow::Cow<'a, str> {
-    if device.adapter_info().backend == wgpu::Backend::BrowserWebGpu
+    if cfg!(target_arch = "wasm32")
         && !device
             .features()
             .contains(wgpu::Features::CORE_FEATURES_AND_LIMITS)
+        && device.adapter_info().backend == wgpu::Backend::BrowserWebGpu
     {
         match shader_composer::lower_compat(&wgsl) {
             std::borrow::Cow::Borrowed(_) => wgsl,

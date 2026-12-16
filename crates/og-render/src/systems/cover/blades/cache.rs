@@ -209,6 +209,9 @@ fn build_draw_group(
     starts: &wgpu::Buffer,
     light: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
+    const _: () = assert!(MAX_CHUNKS == 2048);
+    let half = u64::from(MAX_CHUNKS / 2) * 16;
+    let half_size = std::num::NonZeroU64::new(half);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("grass"),
         layout,
@@ -223,7 +226,11 @@ fn build_draw_group(
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: records.as_entire_binding(),
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: records,
+                    offset: 0,
+                    size: half_size,
+                }),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
@@ -245,18 +252,34 @@ fn build_draw_group(
                 binding: 7,
                 resource: list.binding(),
             },
-            // The drawn chunks' words of it.
+            // The drawn chunks' words of it (low half: chunks 0..1024).
             wgpu::BindGroupEntry {
                 binding: 8,
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: starts,
                     offset: 0,
-                    size: std::num::NonZeroU64::new(u64::from(MAX_CHUNKS) * 16),
+                    size: half_size,
                 }),
             },
             wgpu::BindGroupEntry {
                 binding: 9,
                 resource: wgpu::BindingResource::TextureView(light),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: records,
+                    offset: half,
+                    size: half_size,
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: starts,
+                    offset: half,
+                    size: half_size,
+                }),
             },
         ],
     })
@@ -360,7 +383,7 @@ impl GrassRenderer {
         let draw_uniform = make("grass", std::mem::size_of::<DrawGpu>() as u64, uniform);
         // The job's header and the words it carries (og-cover `Job::bytes`).
         let job = make("grass job", job_bytes, storage);
-        let show_uniform = make("grass show", ShowGpu::BYTES, uniform);
+        let show_uniform = make("grass show", ShowGpu::BYTES, storage);
         // Two words a job (a slice's at most) and one a slice.
         let work = make("grass work", u64::from(slice_cap) * 3 * 16, storage);
         let scratch = make(
@@ -432,7 +455,13 @@ impl GrassRenderer {
             u64::from(MAX_CHUNKS + blades / SHOW_SLICE) * 16,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM,
         );
-        let records = make("grass records", u64::from(MAX_CHUNKS) * 16, uniform);
+        let records = make(
+            "grass records",
+            u64::from(MAX_CHUNKS) * 16,
+            wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::UNIFORM
+                | wgpu::BufferUsages::COPY_DST,
+        );
         let args = make(
             "grass args",
             u64::from(MAX_CHUNKS) * 4 * 20,

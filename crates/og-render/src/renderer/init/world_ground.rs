@@ -114,7 +114,8 @@ impl Renderer {
         };
         let limits = device.limits();
         let grass_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE)
-            && limits.max_storage_buffers_per_shader_stage >= 6
+            && limits.max_storage_buffers_per_shader_stage >= 8
+            && limits.max_storage_buffers_in_vertex_stage >= 2
             && limits
                 .max_storage_buffer_binding_size
                 .min(limits.max_buffer_size)

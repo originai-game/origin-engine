@@ -91,7 +91,7 @@ impl HalfResFx {
                             entry_point: Some("fs_downsample"),
                             compilation_options: Default::default(),
                             targets: &[Some(wgpu::ColorTargetState {
-                                format: wgpu::TextureFormat::Rg32Float,
+                                format: crate::post::LINDEPTH_FORMAT,
                                 blend: None,
                                 write_mask: wgpu::ColorWrites::ALL,
                             })],

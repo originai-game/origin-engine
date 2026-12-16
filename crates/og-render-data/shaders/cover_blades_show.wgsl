@@ -60,8 +60,8 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 //#hook grass_blades_read
 //#endif
 // cover_blades_vertex.wgsl's.
-@group(0) @binding(2) var<uniform> grass_records: array<vec4<u32>, 2048>;
-@group(0) @binding(3) var<uniform> show: GrassShow;
+@group(0) @binding(2) var<storage, read> grass_records: array<vec4<u32>, 2048>;
+@group(0) @binding(3) var<storage, read> show: GrassShow;
 // The chunks' rank tables (cover_blades_fill.wgsl).
 @group(0) @binding(4) var<storage, read> tally: array<u32>;
 // Per block a word: two bits a blade, the level that draws it.

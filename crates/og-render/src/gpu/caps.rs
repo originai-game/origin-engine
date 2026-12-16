@@ -350,11 +350,13 @@ impl Tier {
                     | Caps::RG32_STORAGE.0
                     | Caps::RG32_RENDERABLE.0,
             )),
+            // WebGPU Compatibility Mode drops rg32* STORAGE_BINDING (`RG32_STORAGE`),
+            // not single-sampled unblended Rg32Float RENDER_ATTACHMENT (`RG32_RENDERABLE`);
+            // adapter.rs still strips `RG32_RENDERABLE` if the adapter lacks it.
             Tier::Compat => Caps::FULL.without(Caps(
                 Caps::VERTEX_STORAGE.0
                     | Caps::INDEPENDENT_BLEND.0
                     | Caps::RG32_STORAGE.0
-                    | Caps::RG32_RENDERABLE.0
                     | full_only,
             )),
         }

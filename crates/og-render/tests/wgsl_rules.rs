@@ -866,6 +866,23 @@ mod compat {
     ) -> Vec<String> {
         let mut out = Vec::new();
         let compat_reachable = og_render::Tier::Compat.ceiling().contains(needs);
+        let mut layouter = naga::proc::Layouter::default();
+        if let Err(e) = layouter.update(module.to_ctx()) {
+            out.push(format!("layout: {e}"));
+        } else {
+            let max_ubo: u32 = if compat_reachable { 16_384 } else { 65_536 };
+            for (_, v) in module.global_variables.iter() {
+                if v.space == naga::AddressSpace::Uniform {
+                    let size = layouter[v.ty].size;
+                    if size > max_ubo {
+                        out.push(format!(
+                            "{}: uniform binding is {size} B (limit {max_ubo} B)",
+                            v.name.as_deref().unwrap_or("?")
+                        ));
+                    }
+                }
+            }
+        }
         let rg32 = needs.contains(og_render::Caps::RG32_STORAGE)
             || RG32_MODULES.iter().any(|m| label.starts_with(m));
         for (_, v) in module.global_variables.iter().filter(|_| !rg32) {

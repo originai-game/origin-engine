@@ -33,7 +33,7 @@ fn white_radiance(p: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> f32 {
 }
 
 @fragment
-fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
+fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let size = textureDimensions(meter_depth);
   let eye = frame.view_pos.xyz;
   let uv = frag.xy / vec2<f32>(8.0, 5.0);
@@ -45,13 +45,13 @@ fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
     // Negative marks a miss. Only the first texel needs to supply the
     // dome fallback: the reader uses it iff every surface sample misses.
     let sky = dot(atlas_read(ray, 0u, prefilter_lod(0.25)), LUMA) * frame.params.x;
-    if (any(frag.xy >= vec2<f32>(1.0))) { return vec2<f32>(-1.0, sky); }
+    if (any(frag.xy >= vec2<f32>(1.0))) { return vec4<f32>(-1.0, sky, 0.0, 1.0); }
     let sun = normalize(frame.light_dir.xyz);
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let gi = gi_gather(eye, up, up, true, -1.0);
     let dome = dot(0.5 * (ambient_light_from(up, gi) + ambient_light_from(-up, gi))
       + sun_radiance_at(eye) * (0.25 / PI * light_visibility(SUN_LIGHT, eye, sun, INTEGRATED)), LUMA);
-    return vec2<f32>(-max(finite_or(dome, 1.0), 1e-12), sky);
+    return vec4<f32>(-max(finite_or(dome, 1.0), 1e-12), sky, 0.0, 1.0);
   }
   if (HARDWARE_DEPTH) {
     let p = meter_world(px, size, d);
@@ -61,13 +61,15 @@ fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
     let normal = cross(dy, dx);
     let n = select(-ray, normalize(normal), dot(normal, normal) > 1e-16);
     let white = white_radiance(p, select(-n, n, dot(n, ray) < 0.0), vec2<f32>(px));
-    return vec2<f32>(select(-1.0, max(white, 0.0), finite(white)));
+    let v = select(-1.0, max(white, 0.0), finite(white));
+    return vec4<f32>(v, v, 0.0, 1.0);
   }
   let near = frame.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
   let start = near.xyz / near.w;
   let p = start + ray * ((d - dot(start - eye, frame.view_forward.xyz)) / dot(ray, frame.view_forward.xyz));
   let white = white_radiance(p, oct_decode(textureLoad(meter_normal, px, 0).xy), vec2<f32>(px));
-  return vec2<f32>(select(-1.0, max(white, 0.0), finite(white)));
+  let v = select(-1.0, max(white, 0.0), finite(white));
+  return vec4<f32>(v, v, 0.0, 1.0);
 }
 
 fn meter_world(px: vec2<i32>, size: vec2<u32>, z: f32) -> vec3<f32> {

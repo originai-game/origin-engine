@@ -226,8 +226,8 @@ impl GrassRenderer {
             entries: &[
                 entry(0, cs, buffer(uniform)),
                 entry(1, cs, show_pool),
-                entry(2, cs, buffer(uniform)),
-                entry(3, cs, buffer(uniform)),
+                entry(2, cs, buffer(ro)),
+                entry(3, cs, buffer(ro)),
                 entry(4, cs, buffer(ro)),
                 entry(5, cs, buffer(rw)),
                 entry(6, cs, buffer(rw)),
@@ -340,6 +340,8 @@ impl GrassRenderer {
                 list_read,
                 entry(8, vs, buffer(uniform)),
                 entry(9, fs, lean),
+                entry(10, vs, buffer(uniform)),
+                entry(11, vs, buffer(uniform)),
             ],
         });
         let pl = |label, layouts: &[&wgpu::BindGroupLayout]| {
