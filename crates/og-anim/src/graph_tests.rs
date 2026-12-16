@@ -741,7 +741,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     let initial = out.nodes[7].transform_point3(heel);
     let moved = Transform {
         position: Vec3::new(0.05, 0., -0.02),
-        quaternion: Quat::from_rotation_y(0.2),
+        quaternion: og_core::math::quat_from_axis_angle(Vec3::Y, 0.2),
         ..Default::default()
     };
     let snapshot = world.snapshot();
