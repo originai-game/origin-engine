@@ -2,16 +2,16 @@ import { file } from "@origingame/engine/author";
 
 export default file.particles({
   colorOverLife: [
-    [0, [1.0, 0.78, 0.88, 0]],
-    [0.15, [1.0, 0.72, 0.84, 0.95]],
-    [0.85, [0.98, 0.64, 0.78, 0.85]],
-    [1, [0.96, 0.58, 0.74, 0]],
+    [0, [1.0, 0.80, 0.90, 0]],
+    [0.15, [1.0, 0.74, 0.86, 0.95]],
+    [0.85, [0.98, 0.66, 0.80, 0.85]],
+    [1, [0.96, 0.60, 0.76, 0]],
   ],
-  drag: 1.2,
-  gravity: [0.35, -0.55, 0.15],
-  lifetime: [2.8, 4.6],
-  rate: 36,
-  shape: { kind: "sphere", radius: 6.0, surface: false },
+  drag: 1.15,
+  gravity: [0.32, -0.52, 0.16],
+  lifetime: [3.2, 5.2],
+  rate: 32,
+  shape: { kind: "sphere", radius: 7.5, surface: false },
   size: [0.08, 0.16],
   sizeOverLife: [
     [0, 0.7],
@@ -19,6 +19,6 @@ export default file.particles({
     [1, 0.6],
   ],
   softDistance: 0.15,
-  speed: [0.25, 0.7],
-  spread: 120,
+  speed: [0.22, 0.65],
+  spread: 130,
 });
