@@ -42,11 +42,23 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             None => (0, 0, Arc::from(Vec::new())),
         };
         ids.fluids.push(e);
+        let body = rgb(&v.color);
+        let peak = body.max_element();
+        let rim = if peak > 1e-4 {
+            Vec3::new(
+                (body.x / peak).max(0.0).powf(0.55),
+                (body.y / peak).max(0.0).powf(0.55),
+                (body.z / peak).max(0.0).powf(0.55),
+            ) * (peak * 1.25)
+        } else {
+            Vec3::splat(0.15)
+        };
         scene.sprite.metaballs.push(Metaballs {
             particles: Arc::from(particles),
             radius: v.radius * v.blob_scale,
             threshold: v.threshold,
-            color: rgb(&v.color).extend(v.opacity),
+            color: body.extend(v.opacity),
+            rim,
             layer: v.layer,
             z: h.world_of(e).transform_point3(Vec3::ZERO).z,
             group,

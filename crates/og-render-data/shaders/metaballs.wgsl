@@ -40,7 +40,7 @@ struct Fluid {
   colors: array<vec4<f32>, 4>,  // per channel, the linear rgba of its fluid's body
   rim: vec4<f32>,               // rgb: rim colour, w: rim width (field units)
   channel: vec4<f32>,           // the surface's channels
-  params: vec4<f32>,            // x: threshold, y: 1/w, z: 1/h, w: 1 for one fluid (colors[0])
+  params: vec4<f32>,            // x: threshold, y: 1/w, z: 1/h, w: flags (bit 0: single, bit 1: pixel art)
 };
 
 @group(1) @binding(0) var field: texture_2d<f32>;
@@ -57,18 +57,55 @@ fn vs_composite(@builtin(vertex_index) vi: u32) -> FullOut {
   return o;
 }
 
+fn field_sum(pos: vec2<i32>) -> f32 {
+  let raw = textureLoad(field, pos, 0) * fluid.channel;
+  return raw.x + raw.y + raw.z + raw.w;
+}
+
 @fragment
 fn fs_composite(in: FullOut) -> @location(0) vec4<f32> {
-  let raw = textureLoad(field, vec2<i32>(in.clip.xy), 0) * fluid.channel;
+  let ip = vec2<i32>(in.clip.xy);
+  let raw = textureLoad(field, ip, 0) * fluid.channel;
   let f = raw.x + raw.y + raw.z + raw.w;
   let th = fluid.params.x;
   let aa = max(fwidthFine(f), 1e-4);
+  let flags = u32(fluid.params.w + 0.25);
+  let single = (flags & 1u) != 0u;
+  let pixel_art = (flags & 2u) != 0u;
+  if (pixel_art) {
+    if (f < th) { discard; }
+    var body = fluid.colors[0];
+    if (!single) {
+      body = (fluid.colors[0] * raw.x + fluid.colors[1] * raw.y + fluid.colors[2] * raw.z
+        + fluid.colors[3] * raw.w) / max(f, 1e-6);
+    }
+    let lim = vec2<i32>(textureDimensions(field)) - vec2<i32>(1, 1);
+    let fl = field_sum(clamp(ip + vec2<i32>(-1, 0), vec2<i32>(0, 0), lim));
+    let fr = field_sum(clamp(ip + vec2<i32>(1, 0), vec2<i32>(0, 0), lim));
+    let fu = field_sum(clamp(ip + vec2<i32>(0, -1), vec2<i32>(0, 0), lim));
+    let fd = field_sum(clamp(ip + vec2<i32>(0, 1), vec2<i32>(0, 0), lim));
+    let is_edge = min(min(fl, fr), min(fu, fd)) < th;
+    let dlog = clamp(log2(f / max(th, 1e-4)) / 3.4, 0.0, 1.0);
+    var c: vec3<f32>;
+    if (is_edge) {
+      c = body.rgb * 0.28;
+    } else if (fluid.rim.w > 0.0 && f < th + fluid.rim.w * 1.6) {
+      c = fluid.rim.rgb;
+    } else if (dlog < 0.52) {
+      c = body.rgb * 1.05;
+    } else if (dlog < 0.80) {
+      c = body.rgb * 0.68;
+    } else {
+      c = body.rgb * 0.45;
+    }
+    return vec4<f32>(exposed(c), body.a);
+  }
   let alpha = smoothstep(th - aa, th + aa, f);
   if (alpha <= 0.0) { discard; }
   let depth = clamp((f - th) / max(th * 3.0, 1e-4), 0.0, 1.0);
   // One fluid: its colour; a group: its fluids' colours by their share.
   var body = fluid.colors[0];
-  if (fluid.params.w < 0.5) {
+  if (!single) {
     body = (fluid.colors[0] * raw.x + fluid.colors[1] * raw.y + fluid.colors[2] * raw.z
       + fluid.colors[3] * raw.w) / max(f, 1e-6);
   }

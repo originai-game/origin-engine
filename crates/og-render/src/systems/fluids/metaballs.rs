@@ -144,7 +144,7 @@ struct FluidGpu {
     rim: [f32; 4],
     /// The surface's channels (1 each).
     channel: [f32; 4],
-    /// x: threshold, y: 1/w, z: 1/h, w: 1 when one fluid (its colour is colors[0]).
+    /// x: threshold, y: 1/w, z: 1/h, w: flags bitmask (bit 0: single fluid, bit 1: pixel-art stepped shading).
     params: [f32; 4],
 }
 
@@ -332,6 +332,7 @@ impl MetaballRenderer {
         queue: &wgpu::Queue,
         fluids: &[Metaballs],
         screen: (u32, u32),
+        pixel_art: bool,
     ) -> usize {
         let surfaces = pack(fluids);
         let fields = surfaces.iter().map(|s| s.field + 1).max().unwrap_or(0);
@@ -380,6 +381,7 @@ impl MetaballRenderer {
                     colors[if single { 0 } else { s.first + lane }] = fluids[i].color.to_array();
                 }
             }
+            let flags = u32::from(single) | (u32::from(pixel_art) << 1);
             let gpu = FluidGpu {
                 colors,
                 rim: lead.rim.extend(lead.rim_width.max(0.0)).to_array(),
@@ -388,7 +390,7 @@ impl MetaballRenderer {
                     lead.threshold.max(1e-3),
                     1.0 / screen.0.max(1) as f32,
                     1.0 / screen.1.max(1) as f32,
-                    if single { 1.0 } else { 0.0 },
+                    flags as f32,
                 ],
             };
             crate::traffic::write_buffer(

@@ -161,6 +161,7 @@ impl Renderer {
             &self.queue,
             &scene.sprite.metaballs,
             (self.width, self.height),
+            scene.look.stylise.pixel.is_some_and(|p| p.height > 0),
         );
         layered.extend(
             metaballs::layers(&scene.sprite.metaballs)
