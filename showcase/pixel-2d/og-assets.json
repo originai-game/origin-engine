@@ -266,9 +266,11 @@
     },
     {
       "path": "assets/tiles/terrain.png",
-      "sha256": "f585b0f8c92434500adf8ef35c4454f06faa1d8d470edbb12ba81bb211b614ef",
-      "size": 8832,
-      "visibility": "public"
+      "sha256": "6cfd8ff28e99f2c55efcf34c1abacb3a058588242cc8879643c14da83efb9515",
+      "size": 10622,
+      "visibility": "public",
+      "source": "Emberwood Cavern terrain tileset with varied underground earth, root, stone, and subsoil fill variants (tiles 15, 38-43)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/ui/hero-portrait.png",
