@@ -331,6 +331,166 @@ pub(crate) struct RenderState {
     pub occlusion_fades_scratch: Vec<(u32, u8)>,
     /// Reusable scratch for `(entity, part)` instance keys during extraction.
     pub extract_keys: Vec<(u64, u32)>,
+    /// Empty swap-in `RenderScene` held while `self.scene` is owned by a
+    /// pipelined render worker, so `self.scene` keeps its retained `scene.id()`
+    /// across frames without allocation or identity reset.
+    pub spare_scene: Option<RenderScene>,
+    /// Metadata for a pipelined frame currently running on the render worker.
+    pub pending_frame: Option<PendingFrame>,
+    /// Completed bookkeeping from the most recently finished pipelined frame,
+    /// drained into `Engine::state` on the next `render()` / query.
+    pub last_completed: Option<CompletedFrame>,
+    /// Error returned by the most recently finished pipelined frame.
+    pub last_error: Option<String>,
+    /// Text-entry update deferred while a pipelined frame was in flight.
+    pub deferred_text_entry: Option<(Value, Option<String>)>,
+    /// Cursor shape update deferred while a pipelined frame was in flight.
+    pub deferred_cursor: Option<crate::host::ui_cursor::CursorShape>,
+}
+
+/// Metadata for a pipelined frame currently executing on the render worker.
+pub(crate) struct PendingFrame {
+    pub tick: u64,
+    pub interval_ms: Option<f64>,
+    pub began: f64,
+    pub t0: f64,
+    pub engine_id: u32,
+}
+
+/// Bookkeeping produced when a frame finishes rendering, applied to
+/// `Engine::state` on the main thread.
+pub(crate) struct CompletedFrame {
+    pub tick: u64,
+    pub interval_ms: Option<f64>,
+    pub began: f64,
+    pub finished_ms: f64,
+    pub t0: f64,
+    pub render_ms: f64,
+    pub passes: Vec<og_render::PassTiming>,
+    pub gpu: Vec<og_render::GpuFrame>,
+    pub frame: og_render::FrameStats,
+    pub notes: Vec<String>,
+    pub waiting_groups: std::collections::BTreeSet<String>,
+    pub warm_tick: bool,
+}
+
+/// Owns [`RenderState`] behind a `RefCell` and transparently joins any
+/// in-flight pipelined render before handing out a normal borrow.
+///
+/// Pure-metadata callers on the tick-to-tick overlap path use
+/// [`borrow_detached`](Self::borrow_detached) /
+/// [`borrow_mut_detached`](Self::borrow_mut_detached), which must never
+/// touch `scene` or GPU `backend` methods.
+pub(crate) struct RenderCell {
+    inner: std::cell::RefCell<RenderState>,
+    in_flight: std::cell::Cell<bool>,
+}
+
+impl RenderCell {
+    pub(crate) fn new(state: RenderState) -> Self {
+        Self {
+            inner: std::cell::RefCell::new(state),
+            in_flight: std::cell::Cell::new(false),
+        }
+    }
+
+    pub(crate) fn is_in_flight(&self) -> bool {
+        self.in_flight.get()
+    }
+
+    /// Marks a pipelined render as in flight after `start_render` returned
+    /// `Ok(None)` and `rs.scene` was swapped with `rs.spare_scene`.
+    pub(crate) fn mark_in_flight(&self) {
+        self.in_flight.set(true);
+    }
+
+    /// Waits for an in-flight pipelined render to finish, restoring `rs.scene`
+    /// and running post-render `RenderState` bookkeeping. Safe to call when
+    /// idle (no-op) and panic-safe (`in_flight` is cleared before borrowing).
+    pub(crate) fn flush(&self) {
+        if !self.in_flight.get() {
+            return;
+        }
+        self.in_flight.set(false);
+        self.inner.borrow_mut().finish_in_flight();
+    }
+
+    pub(crate) fn borrow(&self) -> std::cell::Ref<'_, RenderState> {
+        self.flush();
+        self.inner.borrow()
+    }
+
+    pub(crate) fn borrow_mut(&self) -> std::cell::RefMut<'_, RenderState> {
+        self.flush();
+        self.inner.borrow_mut()
+    }
+
+    pub(crate) fn try_borrow(
+        &self,
+    ) -> Result<std::cell::Ref<'_, RenderState>, std::cell::BorrowError> {
+        if self.in_flight.get() {
+            let mut rs = match self.inner.try_borrow_mut() {
+                Ok(rs) => rs,
+                Err(_) => {
+                    let r = self.inner.try_borrow();
+                    assert!(
+                        r.is_err(),
+                        "RenderCell::try_borrow called while a detached immutable borrow is active"
+                    );
+                    return r;
+                }
+            };
+            self.in_flight.set(false);
+            rs.finish_in_flight();
+        }
+        self.inner.try_borrow()
+    }
+
+    pub(crate) fn try_borrow_mut(
+        &self,
+    ) -> Result<std::cell::RefMut<'_, RenderState>, std::cell::BorrowMutError> {
+        if self.in_flight.get() {
+            let mut rs = self.inner.try_borrow_mut()?;
+            self.in_flight.set(false);
+            rs.finish_in_flight();
+            return Ok(rs);
+        }
+        self.inner.try_borrow_mut()
+    }
+
+    /// Borrows without flushing an in-flight pipelined render. Callers MUST NOT
+    /// inspect `scene` (temporarily swapped with `spare_scene`) or call GPU
+    /// methods on `backend`.
+    pub(crate) fn borrow_detached(&self) -> std::cell::Ref<'_, RenderState> {
+        self.inner.borrow()
+    }
+
+    /// Mutably borrows without flushing an in-flight pipelined render. Callers
+    /// MUST NOT inspect `scene` or call GPU methods on `backend`.
+    pub(crate) fn borrow_mut_detached(&self) -> std::cell::RefMut<'_, RenderState> {
+        self.inner.borrow_mut()
+    }
+
+    pub(crate) fn try_borrow_detached(
+        &self,
+    ) -> Result<std::cell::Ref<'_, RenderState>, std::cell::BorrowError> {
+        self.inner.try_borrow()
+    }
+
+    pub(crate) fn try_borrow_mut_detached(
+        &self,
+    ) -> Result<std::cell::RefMut<'_, RenderState>, std::cell::BorrowMutError> {
+        self.inner.try_borrow_mut()
+    }
+}
+
+impl Drop for RenderCell {
+    fn drop(&mut self) {
+        if self.in_flight.get() {
+            self.in_flight.set(false);
+            self.inner.get_mut().finish_in_flight();
+        }
+    }
 }
 
 impl RenderState {
@@ -431,6 +591,327 @@ impl RenderState {
             occlusion_fades: Vec::new(),
             occlusion_fades_scratch: Vec::new(),
             extract_keys: Vec::new(),
+            spare_scene: None,
+            pending_frame: None,
+            last_completed: None,
+            last_error: None,
+            deferred_text_entry: None,
+            deferred_cursor: None,
         }
+    }
+
+    /// Collects post-render timings, stats, probe bakes, cover limits, and
+    /// loading steps from `self.backend` after a frame finishes rendering.
+    pub(crate) fn apply_rendered_frame(&mut self, pending: PendingFrame) -> CompletedFrame {
+        let mut passes = Vec::new();
+        let mut gpu = Vec::new();
+        let mut frame = og_render::FrameStats::default();
+        #[cfg(not(feature = "publish"))]
+        let mut cull_asked = None;
+        if let Some(b) = self.backend.as_mut() {
+            self.probe_bakes
+                .captured(&**b, &self.scene, &mut self.notes);
+            #[cfg(not(feature = "publish"))]
+            {
+                cull_asked = b.cull_asked();
+            }
+            passes = b.pass_timings();
+            gpu = b.gpu_timings(false);
+            frame = b.frame_stats();
+            // The og.GroundCover the renderer's bounds left out of
+            // something: a warning and the entity's probe (`scatterIssue`).
+            for limit in b.cover_limits() {
+                let e = match limit.cover {
+                    og_render::CoverRef::Blades(i) => self.ids.grass.get(i).copied(),
+                    og_render::CoverRef::Copies(id) => Some(id),
+                };
+                let Some(e) = e else { continue };
+                self.notes
+                    .push(format!("og.GroundCover on entity {e}: {}", limit.what));
+                self.terrain.scatter_issues.entry(e).or_insert(limit.what);
+            }
+            self.display.surface_wait_ms = f64::from(frame.present_wait_us) / 1000.0;
+            // The decoded models' pairs were started by this frame, and
+            // stay asked for until a frame finds their pipelines made: a
+            // scene loaded ahead is prepared once the list is empty
+            // (world/assets/closure.rs `prepared`).
+            if !frame.compiling_ahead {
+                self.scene.objects.prepare.clear();
+            }
+            let stages = b.stage_timings();
+            crate::author::perf::stages(pending.engine_id, stages);
+            crate::author::trace::stages(pending.engine_id, pending.tick, stages);
+            // The fades held for pipelines this frame made ahead.
+            self.reveal.drawn(frame.compiling_ahead);
+            crate::author::perf::held(pending.engine_id, frame.compiling_ahead, self.reveal.held());
+            #[cfg(not(feature = "publish"))]
+            {
+                self.drawn_frame = Some(frame.frame);
+            }
+        }
+        // A frame whose cull record answers on a later call keeps the
+        // owners of its drawables until then (describe.rs).
+        #[cfg(not(feature = "publish"))]
+        if cull_asked.is_some_and(|f| Some(f) == self.drawn_frame) {
+            crate::author::describe::keep_drawn(self);
+        }
+        crate::present::loading::compile_step(self);
+        let notes = std::mem::take(&mut self.notes);
+        let waiting_groups = std::mem::take(&mut self.waiting_groups);
+        let warm_tick = std::mem::take(&mut self.warm_tick);
+        let finished_ms = crate::author::probe::now_ms();
+        CompletedFrame {
+            tick: pending.tick,
+            interval_ms: pending.interval_ms,
+            began: pending.began,
+            finished_ms,
+            t0: pending.t0,
+            render_ms: finished_ms - pending.t0,
+            passes,
+            gpu,
+            frame,
+            notes,
+            waiting_groups,
+            warm_tick,
+        }
+    }
+
+    /// Joins an in-flight pipelined render, restoring `self.scene` (preserving
+    /// its retained `scene.id()`), flushing deferred `text_entry`/`cursor`
+    /// updates, and recording `last_completed` or `last_error`.
+    pub(crate) fn finish_in_flight(&mut self) {
+        let pending = self.pending_frame.take();
+        let finished = self.backend.as_mut().map(|b| {
+            let (returned, res) = b.finish_render();
+            if let Some((target, copy)) = self.deferred_text_entry.take() {
+                b.text_entry(&target, copy.as_deref());
+            }
+            if let Some(shape) = self.deferred_cursor.take() {
+                b.cursor(&shape);
+            }
+            (returned, res)
+        });
+        if let Some((returned, res)) = finished {
+            self.spare_scene = Some(std::mem::replace(&mut self.scene, returned));
+            match res {
+                Ok(()) => {
+                    if let Some(pending) = pending {
+                        self.last_completed = Some(self.apply_rendered_frame(pending));
+                    }
+                }
+                Err(e) => {
+                    self.last_error = Some(e);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    struct MockPipelinedBackend {
+        in_flight_scene: Option<RenderScene>,
+        fail_next: bool,
+        finished_count: Arc<AtomicUsize>,
+        text_calls: Arc<AtomicUsize>,
+        cursor_calls: Arc<AtomicUsize>,
+        dropped_while_in_flight: Arc<AtomicBool>,
+        frame_counter: u64,
+    }
+
+    impl MockPipelinedBackend {
+        fn new(
+            finished_count: Arc<AtomicUsize>,
+            text_calls: Arc<AtomicUsize>,
+            cursor_calls: Arc<AtomicUsize>,
+            dropped_while_in_flight: Arc<AtomicBool>,
+        ) -> Self {
+            Self {
+                in_flight_scene: None,
+                fail_next: false,
+                finished_count,
+                text_calls,
+                cursor_calls,
+                dropped_while_in_flight,
+                frame_counter: 0,
+            }
+        }
+    }
+
+    impl Drop for MockPipelinedBackend {
+        fn drop(&mut self) {
+            if self.in_flight_scene.is_some() {
+                self.dropped_while_in_flight.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    impl RenderBackend for MockPipelinedBackend {
+        fn tier(&self) -> String {
+            "mock".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (64, 64)
+        }
+        fn render(&mut self, _scene: &RenderScene) -> Result<(), String> {
+            self.frame_counter += 1;
+            Ok(())
+        }
+        fn capture(
+            &mut self,
+            _scene: &RenderScene,
+            _width: u32,
+            _height: u32,
+        ) -> Option<og_render::RgbaImage> {
+            None
+        }
+        fn supports_pipelined(&self) -> bool {
+            true
+        }
+        fn start_render(
+            &mut self,
+            scene: RenderScene,
+        ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+            self.in_flight_scene = Some(scene);
+            Ok(None)
+        }
+        fn finish_render(&mut self) -> (RenderScene, Result<(), String>) {
+            let scene = self.in_flight_scene.take().expect("in-flight scene");
+            self.finished_count.fetch_add(1, Ordering::SeqCst);
+            if self.fail_next {
+                self.fail_next = false;
+                (scene, Err("mock worker failure".into()))
+            } else {
+                self.frame_counter += 1;
+                (scene, Ok(()))
+            }
+        }
+        fn frame_stats(&self) -> og_render::FrameStats {
+            og_render::FrameStats {
+                frame: self.frame_counter,
+                ..Default::default()
+            }
+        }
+        fn text_entry(&mut self, _target: &Value, _copy: Option<&str>) {
+            self.text_calls.fetch_add(1, Ordering::SeqCst);
+        }
+        fn cursor(&mut self, _shape: &crate::host::ui_cursor::CursorShape) {
+            self.cursor_calls.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn dispatch_in_flight(cell: &RenderCell, tick: u64) {
+        {
+            let mut rs = cell.borrow_mut();
+            let spare = rs.spare_scene.take().unwrap_or_else(RenderScene::new);
+            let scene = std::mem::replace(&mut rs.scene, spare);
+            let b = rs.backend.as_mut().expect("backend");
+            let started = b.start_render(scene).expect("start_render");
+            assert!(started.is_none());
+            rs.pending_frame = Some(PendingFrame {
+                tick,
+                interval_ms: Some(16.6),
+                began: 0.0,
+                t0: 1.0,
+                engine_id: 1,
+            });
+        }
+        cell.mark_in_flight();
+    }
+
+    #[test]
+    fn render_cell_detached_overlap_auto_flush_and_scene_id_preservation() {
+        let finished = Arc::new(AtomicUsize::new(0));
+        let text_calls = Arc::new(AtomicUsize::new(0));
+        let cursor_calls = Arc::new(AtomicUsize::new(0));
+        let dropped_in_flight = Arc::new(AtomicBool::new(false));
+
+        let mut rs = RenderState::new(Value::Null);
+        let original_id = rs.scene.id();
+        rs.backend = Some(Box::new(MockPipelinedBackend::new(
+            finished.clone(),
+            text_calls.clone(),
+            cursor_calls.clone(),
+            dropped_in_flight.clone(),
+        )));
+        let cell = RenderCell::new(rs);
+
+        dispatch_in_flight(&cell, 10);
+        assert!(cell.is_in_flight());
+        assert_eq!(finished.load(Ordering::SeqCst), 0);
+
+        // Detached borrows must not flush the worker.
+        {
+            let detached = cell.borrow_detached();
+            assert_eq!(detached.engine, 0);
+            assert_ne!(detached.scene.id(), original_id);
+        }
+        assert!(cell.is_in_flight());
+        assert_eq!(finished.load(Ordering::SeqCst), 0);
+
+        // Defer text_entry and cursor while in flight.
+        {
+            let mut detached = cell.borrow_mut_detached();
+            detached.deferred_text_entry = Some((Value::Null, Some("hi".into())));
+            detached.deferred_cursor = Some(crate::host::ui_cursor::CursorShape {
+                keyword: "pointer",
+                image: None,
+            });
+        }
+        assert!(cell.is_in_flight());
+        assert_eq!(text_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(cursor_calls.load(Ordering::SeqCst), 0);
+
+        // Normal borrow auto-flushes, restores original scene.id(), applies deferred UI,
+        // and records last_completed.
+        {
+            let rs = cell.borrow();
+            assert!(!cell.is_in_flight());
+            assert_eq!(finished.load(Ordering::SeqCst), 1);
+            assert_eq!(rs.scene.id(), original_id);
+            assert!(rs.spare_scene.is_some());
+            assert_eq!(text_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(cursor_calls.load(Ordering::SeqCst), 1);
+            let completed = rs.last_completed.as_ref().expect("last_completed");
+            assert_eq!(completed.tick, 10);
+            assert_eq!(completed.frame.frame, 1);
+            assert!(rs.last_error.is_none());
+        }
+
+        // Error path preserves scene.id(), recycles spare_scene, and records last_error.
+        {
+            let mut rs = cell.borrow_mut();
+            let mut failing = MockPipelinedBackend::new(
+                finished.clone(),
+                text_calls.clone(),
+                cursor_calls.clone(),
+                dropped_in_flight.clone(),
+            );
+            failing.fail_next = true;
+            rs.backend = Some(Box::new(failing));
+            rs.last_completed = None;
+        }
+        dispatch_in_flight(&cell, 11);
+        {
+            let rs = cell.borrow_mut();
+            assert!(!cell.is_in_flight());
+            assert_eq!(rs.scene.id(), original_id);
+            assert!(rs.spare_scene.is_some());
+            assert_eq!(rs.last_error.as_deref(), Some("mock worker failure"));
+            assert!(rs.last_completed.is_none());
+        }
+
+        // Drop drains an in-flight render before dropping the backend.
+        dispatch_in_flight(&cell, 12);
+        assert!(cell.is_in_flight());
+        drop(cell);
+        assert_eq!(finished.load(Ordering::SeqCst), 3);
+        assert!(!dropped_in_flight.load(Ordering::SeqCst));
     }
 }

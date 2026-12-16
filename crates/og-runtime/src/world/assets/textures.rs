@@ -532,6 +532,15 @@ impl Decoded {
 /// in the background. An unsupported old encoding is replaced by the
 /// placeholder (arrays not at all) until the replacement lands.
 pub(crate) fn retranscode(eng: &Engine) {
+    if eng.render.is_in_flight() {
+        let rs = eng.render.borrow_detached();
+        if rs.decoded.pending.is_empty()
+            && rs.decoded.arrays_pending.is_empty()
+            && rs.decoded.formats.is_some()
+        {
+            return;
+        }
+    }
     let formats = texture_formats(eng);
     let takes_upload = |u: &og_render::TextureUpload| {
         formats
@@ -882,7 +891,7 @@ fn load_new_texture_array(
 pub(crate) fn resolve_texture_arrays(eng: &Engine) {
     let pending: Vec<(usize, String)> = eng
         .render
-        .borrow()
+        .borrow_detached()
         .texture_arrays
         .iter()
         .enumerate()

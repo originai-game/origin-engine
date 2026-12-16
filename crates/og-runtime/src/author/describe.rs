@@ -10,14 +10,13 @@
 //! the UI, not the entity, so the entity's visible pixels, box, point and
 //! occlusion count the UI as something in front of it.
 
-use crate::present::extract::{RenderState, extract};
+use crate::present::extract::{RenderCell, RenderState, extract};
 use og_core::IdMap;
 use og_ecs::{Entity, World};
 use og_probe::{Pick, SceneView, Seen};
 #[cfg(not(feature = "publish"))]
 use og_probe::{SeenView, Shown};
 use serde_json::json;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The entity of each drawable extraction made, parallel to the scene's
@@ -149,7 +148,7 @@ pub(crate) fn keep_drawn(rs: &mut RenderState) {
 }
 
 pub(crate) struct RuntimeView {
-    pub render: Rc<RefCell<RenderState>>,
+    pub render: Rc<RenderCell>,
     #[cfg_attr(feature = "publish", allow(dead_code))]
     pub engine: u32,
 }

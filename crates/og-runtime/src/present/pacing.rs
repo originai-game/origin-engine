@@ -160,7 +160,7 @@ pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
         }
     };
     let (drawn, cap) = {
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.borrow_mut_detached();
         // Only a display's frames are capped: a script's or a recording's
         // are drawn as the host steps them.
         let cap = if rs.display.kind.displayed() {
@@ -184,7 +184,7 @@ pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
         },
     };
     if let Ok(eng) = engine(id) {
-        answer.next_ms = Some(eng.render.borrow().display.pacer.next_ms(cap));
+        answer.next_ms = Some(eng.render.borrow_detached().display.pacer.next_ms(cap));
     }
     answer
 }

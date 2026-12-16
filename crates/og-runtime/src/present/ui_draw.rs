@@ -100,7 +100,7 @@ pub(super) fn resolve_material(
 /// parameter declarations.
 pub(crate) struct MaterialProbe {
     pub engine: u32,
-    pub render: std::rc::Rc<std::cell::RefCell<crate::present::extract::RenderState>>,
+    pub render: std::rc::Rc<crate::present::extract::RenderCell>,
 }
 
 impl og_probe::UiTree for MaterialProbe {

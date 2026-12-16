@@ -51,7 +51,7 @@ pub use resources::{
 
 use crate::author::probe::{self as rprobe, NameOp};
 use crate::host::codec::{Layout, RecordKind};
-use crate::present::extract::RenderState;
+use crate::present::extract::{CompletedFrame, PendingFrame, RenderCell, RenderState};
 use crate::world::assets::{Assets, Fetch, Status};
 use og_api::host::DISPATCH_PLATFORM;
 use og_core::IdMap;

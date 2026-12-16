@@ -43,7 +43,7 @@ pub(crate) fn load_lut(eng: &crate::engine::Engine, path: &str) -> Result<usize,
 pub(crate) fn resolve_luts(eng: &crate::engine::Engine) {
     let pending: Vec<(usize, String)> = eng
         .render
-        .borrow()
+        .borrow_detached()
         .fx
         .luts
         .iter()

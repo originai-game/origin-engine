@@ -60,6 +60,30 @@ pub trait RenderBackend {
     }
     /// Draw one frame of the scene to the display target.
     fn render(&mut self, scene: &RenderScene) -> Result<(), String>;
+    /// Whether this backend can run `render` asynchronously on a worker thread
+    /// while the main thread advances the next tick (`start_render` / `finish_render`).
+    fn supports_pipelined(&self) -> bool {
+        false
+    }
+    /// Starts rendering `scene`. Returns `Ok(None)` when the render was
+    /// dispatched to a background worker (caller must later call
+    /// [`finish_render`](Self::finish_render) to reclaim `scene`), `Ok(Some(scene))`
+    /// when the render completed synchronously, or `Err((scene, msg))` on failure
+    /// (returning `scene` intact so its retained identity is never lost).
+    fn start_render(
+        &mut self,
+        scene: RenderScene,
+    ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+        match self.render(&scene) {
+            Ok(()) => Ok(Some(scene)),
+            Err(e) => Err((scene, e)),
+        }
+    }
+    /// Waits for an in-flight `start_render` to finish and returns `(scene, result)`.
+    /// Only called after `start_render` returned `Ok(None)`.
+    fn finish_render(&mut self) -> (RenderScene, Result<(), String>) {
+        unreachable!("finish_render called on a backend without an in-flight pipelined render")
+    }
     /// Acknowledges the current texture revision reached the GPU (not an
     /// upload-budget stand-in). Only then may its recoverable CPU copy go.
     fn texture_uploaded(&self, _scene: &RenderScene, _texture: og_render::TextureHandle) -> bool {

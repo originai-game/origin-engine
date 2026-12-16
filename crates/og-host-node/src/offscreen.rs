@@ -25,11 +25,32 @@ struct OffscreenBackend {
     /// one (`ORIGIN_FRAMES_SOCKET`, og-render's `shared_frames`).
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     frames: Option<og_render::shared_frames::FrameLink>,
+    /// Channel returning `frames` from the `"og-render"` worker after a
+    /// pipelined frame's `shared_frames` export finishes (or fails).
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    frames_back: Option<std::sync::mpsc::Receiver<og_render::shared_frames::FrameLink>>,
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     accessibility: (Option<u64>, og_runtime::ui_a11y_client::Tree),
     /// The cursor last handed to the window (its keyword and image id).
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     cursor: Option<(&'static str, u64)>,
+}
+
+/// Ensures `FrameLink` is always sent back to `OffscreenBackend` even when
+/// `PipelinedRenderer` skips `post` on a render error or unwind.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+struct ReturnFrames {
+    frames: Option<og_render::shared_frames::FrameLink>,
+    tx: std::sync::mpsc::SyncSender<og_render::shared_frames::FrameLink>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+impl Drop for ReturnFrames {
+    fn drop(&mut self) {
+        if let Some(frames) = self.frames.take() {
+            let _ = self.tx.send(frames);
+        }
+    }
 }
 
 impl OffscreenBackend {
@@ -142,6 +163,83 @@ impl RenderBackend for OffscreenBackend {
             }
         }
         Ok(())
+    }
+    fn supports_pipelined(&self) -> bool {
+        true
+    }
+    fn start_render(
+        &mut self,
+        scene: og_render::RenderScene,
+    ) -> Result<Option<og_render::RenderScene>, (og_render::RenderScene, String)> {
+        if let Err(e) = self.recreate() {
+            return Err((scene, e));
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        {
+            if let Some((w, h)) = self.frames.as_mut().and_then(|f| f.take_resize()) {
+                self.renderer.resize(w, h);
+            }
+            if let Some(frames) = self.frames.as_ref()
+                && (self.accessibility.0.is_some() || frames.accessibility_session().is_some())
+            {
+                return match self.render(&scene) {
+                    Ok(()) => Ok(Some(scene)),
+                    Err(e) => Err((scene, e)),
+                };
+            }
+            let post = self.frames.take().map(|frames| {
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                self.frames_back = Some(rx);
+                let mut guard = ReturnFrames {
+                    frames: Some(frames),
+                    tx,
+                };
+                Box::new(move |renderer: &mut og_render::Renderer| {
+                    if renderer.history().0 != 0
+                        && let Some(frames) = guard.frames.as_mut()
+                    {
+                        let _ = frames.present(renderer);
+                    }
+                }) as Box<dyn FnOnce(&mut og_render::Renderer) + Send>
+            });
+            self.renderer.pipelined_mut().start_render_with_post(
+                scene,
+                og_render::PipelinedTarget::Offscreen,
+                post,
+            );
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+        {
+            self.renderer
+                .pipelined_mut()
+                .start_render(scene, og_render::PipelinedTarget::Offscreen);
+        }
+        Ok(None)
+    }
+    fn finish_render(&mut self) -> (og_render::RenderScene, Result<(), String>) {
+        let (scene, res) = self
+            .renderer
+            .pipelined_mut()
+            .finish_render()
+            .expect("finish_render called with an in-flight pipelined render");
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+        if let Some(rx) = self.frames_back.take() {
+            self.frames = rx.recv().ok();
+            if let Some(frames) = self.frames.as_mut() {
+                let session = frames.accessibility_session();
+                if self.accessibility.0 != session {
+                    self.accessibility = (session, Default::default());
+                }
+            }
+        }
+        let outcome = match res {
+            Ok(s) => {
+                self.stats = s;
+                Ok(())
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        (scene, outcome)
     }
     fn set_clock(&mut self, clock: Option<fn() -> f64>) {
         self.renderer.set_clock(clock);
@@ -368,6 +466,8 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
                     capture_error: None,
                     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                     frames,
+                    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+                    frames_back: None,
                     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                     accessibility: Default::default(),
                     #[cfg(any(target_os = "macos", target_os = "linux", windows))]

@@ -261,7 +261,7 @@ pub(crate) struct Engine {
     /// og-probe over this engine's world: the command channel and current probe.
     pub probe: RefCell<og_probe::Probe>,
     /// The renderer side, shared with the probe's capture hook.
-    pub render: Rc<RefCell<RenderState>>,
+    pub render: Rc<RenderCell>,
     pub assets: RefCell<Assets>,
     /// The run's assertions (the probe's, shared): the game's og.assert
     /// calls reach it while a system runs, when the probe is busy.

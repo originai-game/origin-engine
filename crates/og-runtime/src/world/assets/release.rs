@@ -153,7 +153,15 @@ pub(crate) fn resolve_releases(eng: &Engine) {
     }
     // The released bundles' terrains nothing names any more (none to free
     // in an engine that loaded none: the 3D world's engine module).
-    if eng.render.borrow().terrain.loaded.iter().next().is_some() {
+    if eng
+        .render
+        .borrow_detached()
+        .terrain
+        .loaded
+        .iter()
+        .next()
+        .is_some()
+    {
         crate::bind::terrain::free_released(eng);
     }
 }

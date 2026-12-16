@@ -5,7 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use napi_derive::napi;
-use og_render::{RenderDesc, RenderError, Renderer};
+use og_render::{PipelinedRenderer, RenderDesc, RenderError, Renderer};
 use std::cell::{Cell, RefCell};
 use std::ops::{Deref, DerefMut};
 
@@ -32,7 +32,7 @@ pub fn resident(env: napi::Env, enabled: bool) -> napi::Result<()> {
     Ok(())
 }
 
-pub(crate) struct Lease(Option<Renderer>);
+pub(crate) struct Lease(Option<PipelinedRenderer>);
 
 impl Lease {
     pub(crate) fn new(desc: &RenderDesc) -> Result<Self, RenderError> {
@@ -44,13 +44,17 @@ impl Lease {
             Some(renderer) => renderer.restart_blocking(desc),
             None => Renderer::new_blocking(desc),
         }
-        .map(|renderer| Self(Some(renderer)))
+        .map(|renderer| Self(Some(PipelinedRenderer::new(renderer))))
+    }
+
+    pub(crate) fn pipelined_mut(&mut self) -> &mut PipelinedRenderer {
+        self.0.as_mut().expect("live renderer lease")
     }
 }
 
 impl From<Renderer> for Lease {
     fn from(renderer: Renderer) -> Self {
-        Self(Some(renderer))
+        Self(Some(PipelinedRenderer::new(renderer)))
     }
 }
 
@@ -58,20 +62,31 @@ impl Deref for Lease {
     type Target = Renderer;
 
     fn deref(&self) -> &Renderer {
-        self.0.as_ref().expect("live renderer lease")
+        self.0
+            .as_ref()
+            .expect("live renderer lease")
+            .as_ref()
+            .expect("renderer idle when borrowed")
     }
 }
 
 impl DerefMut for Lease {
     fn deref_mut(&mut self) -> &mut Renderer {
-        self.0.as_mut().expect("live renderer lease")
+        self.0
+            .as_mut()
+            .expect("live renderer lease")
+            .as_mut()
+            .expect("renderer idle when mutably borrowed")
     }
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        if ENABLED.try_with(Cell::get).unwrap_or(false) {
-            let _ = IDLE.try_with(|idle| *idle.borrow_mut() = self.0.take());
+        if let Some(pipelined) = self.0.take() {
+            let renderer = pipelined.into_inner();
+            if ENABLED.try_with(Cell::get).unwrap_or(false) {
+                let _ = IDLE.try_with(|idle| *idle.borrow_mut() = Some(renderer));
+            }
         }
     }
 }

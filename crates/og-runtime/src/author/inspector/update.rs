@@ -8,7 +8,7 @@ pub(crate) fn frame(eng: &Engine) {
     // Closed (as in every run that never opens it), it costs nothing.
     let open = eng
         .render
-        .try_borrow()
+        .try_borrow_detached()
         .is_ok_and(|rs| rs.inspector.as_ref().is_some_and(|i| i.open));
     if !open {
         return;

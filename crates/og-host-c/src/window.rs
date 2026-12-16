@@ -460,9 +460,62 @@ fn viewport(size: PhysicalSize<u32>, scale: f64) -> og_api::wire::Viewport {
     }
 }
 
+/// Wraps the window's renderer: pipelined off-main-thread on non-macOS native
+/// targets, synchronous on macOS where `wgpu-hal` 31.0.1's Metal surface
+/// acquisition (`metal/surface.rs:367-395`) reads `[NSWindow occlusionState]`
+/// off-main-thread without `MainThreadMarker` while holding `render_layer`.
+#[cfg(not(target_os = "macos"))]
+struct WindowRenderer(og_render::PipelinedRenderer);
+
+#[cfg(target_os = "macos")]
+struct WindowRenderer(Renderer);
+
+impl WindowRenderer {
+    fn new(renderer: Renderer) -> Self {
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self(og_render::PipelinedRenderer::new(renderer))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Self(renderer)
+        }
+    }
+}
+
+impl std::ops::Deref for WindowRenderer {
+    type Target = Renderer;
+
+    fn deref(&self) -> &Renderer {
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.0.as_ref().expect("window renderer idle when borrowed")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            &self.0
+        }
+    }
+}
+
+impl std::ops::DerefMut for WindowRenderer {
+    fn deref_mut(&mut self) -> &mut Renderer {
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.0
+                .as_mut()
+                .expect("window renderer idle when mutably borrowed")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            &mut self.0
+        }
+    }
+}
+
 /// The engine's renderer on the window's surface.
 struct WindowBackend {
-    renderer: Renderer,
+    renderer: WindowRenderer,
     /// What the surface was made with, for a new one after a loss.
     instance: og_render::wgpu::Instance,
     tier: String,
@@ -489,8 +542,9 @@ impl WindowBackend {
             .instance
             .create_surface(self.window.clone())
             .map_err(|e| format!("surface: {e}"))?;
-        self.renderer = pollster::block_on(successor.make(Some((&self.instance, surface))))
+        let next = pollster::block_on(successor.make(Some((&self.instance, surface))))
             .map_err(|e| format!("the GPU device was {why}, and a new one failed: {e}"))?;
+        self.renderer = WindowRenderer::new(next);
         self.losses += 1;
         Ok(())
     }
@@ -544,6 +598,44 @@ impl RenderBackend for WindowBackend {
             Err(e) => return Err(e.to_string()),
         }
         Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn supports_pipelined(&self) -> bool {
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn start_render(
+        &mut self,
+        scene: RenderScene,
+    ) -> Result<Option<RenderScene>, (RenderScene, String)> {
+        if let Err(e) = self.recreate() {
+            return Err((scene, e));
+        }
+        if let Some((w, h)) = RESIZE.take() {
+            self.renderer.resize(w, h);
+        }
+        self.window.pre_present_notify();
+        self.renderer
+            .0
+            .start_render(scene, og_render::PipelinedTarget::Surface);
+        Ok(None)
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn finish_render(&mut self) -> (RenderScene, Result<(), String>) {
+        let (scene, res) = self
+            .renderer
+            .0
+            .finish_render()
+            .expect("finish_render called with an in-flight pipelined render");
+        let outcome = match res {
+            Ok(s) => {
+                self.stats = s;
+                Ok(())
+            }
+            Err(RenderError::SurfaceOccluded) | Err(RenderError::DeviceLost(_)) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+        (scene, outcome)
     }
     fn cursor(&mut self, shape: &og_runtime::ui_cursor::CursorShape) {
         if self.cursor != Some(shape.id()) {
@@ -734,7 +826,7 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
     og_runtime::set_render_backend(
         engine,
         Some(Box::new(WindowBackend {
-            renderer,
+            renderer: WindowRenderer::new(renderer),
             instance,
             tier: tier.clone(),
             window: window.clone(),

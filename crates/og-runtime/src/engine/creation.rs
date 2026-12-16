@@ -127,7 +127,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         restored: None,
     };
     og_audio::publish_link(engine_id, a.mounted.audio.clone());
-    let render = Rc::new(RefCell::new(RenderState::new(a.game.render.clone())));
+    let render = Rc::new(RenderCell::new(RenderState::new(a.game.render.clone())));
     render.borrow_mut().engine = engine_id;
     render.borrow_mut().fx.realistic = profile != og_physics::PROFILE_2D;
     let engine = Rc::new(Engine {

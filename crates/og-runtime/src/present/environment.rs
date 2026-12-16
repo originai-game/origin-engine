@@ -92,18 +92,18 @@ pub(crate) fn sun(
 
 /// At a tick boundary: adds the pending maps whose pack is now resident.
 pub(crate) fn resolve(eng: &Engine) {
-    let pending: Vec<(usize, String)> = eng
-        .render
-        .borrow()
-        .env
-        .maps
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, h))| h.is_none())
-        // Cooked loads only: an uncooked map released is never re-added.
-        .filter(|(i, (id, _))| eng.render.borrow().env.by_path.get(id) == Some(i))
-        .map(|(i, (id, _))| (i, id.clone()))
-        .collect();
+    let pending: Vec<(usize, String)> = {
+        let rs = eng.render.borrow_detached();
+        rs.env
+            .maps
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, h))| h.is_none())
+            // Cooked loads only: an uncooked map released is never re-added.
+            .filter(|(i, (id, _))| rs.env.by_path.get(id) == Some(i))
+            .map(|(i, (id, _))| (i, id.clone()))
+            .collect()
+    };
     for (i, id) in pending {
         if let Ok(h) = add(eng, &id) {
             eng.render.borrow_mut().env.maps[i].1 = Some(h);

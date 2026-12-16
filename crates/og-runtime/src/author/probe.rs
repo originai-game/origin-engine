@@ -16,14 +16,13 @@
 #[cfg(not(feature = "publish"))]
 use crate::engine::{DECL, assemble};
 use crate::engine::{Engine, call, engine, extract_layouts, hooks, invalidate};
-use crate::present::extract::RenderState;
+use crate::present::extract::RenderCell;
 use og_api::host::{DISPATCH_COMMAND, DISPATCH_FACTS};
 use og_ecs::{Entity, World};
 use og_probe::{Capture, Frame, Probe};
 #[cfg(not(feature = "publish"))]
 use og_probe::{Rebuilt, Reloader};
 use serde_json::{Value, json};
-use std::cell::RefCell;
 use std::rc::Rc;
 
 #[cfg(not(feature = "publish"))]
@@ -60,7 +59,7 @@ impl og_probe::TableProbe for RuntimeTableProbe {
 /// The probe's renderer hook: the frame of the world as handed in, drawn
 /// offscreen through the host's backend.
 pub(crate) struct RuntimeCapture {
-    pub render: Rc<RefCell<RenderState>>,
+    pub render: Rc<RenderCell>,
     pub tier: String,
     /// The engine, for og.motion's step at the captured tick.
     pub engine: u32,

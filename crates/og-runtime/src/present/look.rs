@@ -216,7 +216,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
 /// whose streaming group is resident again after an unload let them go.
 pub(crate) fn resolve(eng: &Engine) {
     let palettes: Vec<(usize, String)> = {
-        let rs = eng.render.borrow();
+        let rs = eng.render.borrow_detached();
         let palettes = rs.fx.look.palettes.iter().enumerate();
         palettes
             .filter(|(_, (id, h))| h.is_none() && !id.is_empty())
@@ -224,7 +224,7 @@ pub(crate) fn resolve(eng: &Engine) {
             .collect()
     };
     let looks: Vec<(usize, String)> = {
-        let rs = eng.render.borrow();
+        let rs = eng.render.borrow_detached();
         let looks = rs.fx.look.looks.iter().enumerate();
         looks
             .filter(|(_, l)| !l.resident && !l.id.is_empty())

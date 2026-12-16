@@ -60,7 +60,7 @@ fn start_waiting(eng: &Engine) -> bool {
 /// taken on the way (a 1280x720 PNG is a fifth of a second in a dev build:
 /// a step time that counted it read as a stall on every screenshot tick).
 fn step_ms(eng: &Engine, t0: f64) -> f64 {
-    (rprobe::now_ms() - t0 - eng.render.borrow().capture_ms).max(0.0)
+    (rprobe::now_ms() - t0 - eng.render.borrow_detached().capture_ms).max(0.0)
 }
 
 /// Up to `steps` ticks through the probe (due command steps run on the
@@ -75,7 +75,7 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
     if eng.stepping.get() {
         return Err("advance was called from inside a system".into());
     }
-    eng.render.borrow_mut().capture_ms = 0.0;
+    eng.render.borrow_mut_detached().capture_ms = 0.0;
     let t0 = rprobe::now_ms();
     let mut left = steps;
     let tick = loop {
@@ -173,7 +173,7 @@ fn frame_here(
     // owed, so the world (and its sound, rendered up to its tick) waits for
     // the footage instead of running ahead of it.
     let held = eng.probe.borrow().paused();
-    let paused = held || eng.render.borrow().buffering();
+    let paused = held || eng.render.borrow_detached().buffering();
     let (mut due, before, tick_ms) = {
         let mut st = eng.state.borrow_mut();
         let tick_ms = 1000.0 / f64::from(st.rate);
@@ -207,7 +207,7 @@ fn frame_here(
         due = 0;
     }
     {
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.borrow_mut_detached();
         rs.capture_ms = 0.0;
     }
     crate::bind::net::frame_clock(id, Some(t0 as u64));
@@ -259,9 +259,9 @@ fn frame_here(
     // Drawn between the last two ticks by the accumulator's fraction
     // (RenderSettings.interpolate), or at the tick on a tick boundary.
     let after = eng.state.borrow().accumulator_ms;
-    let prev_interp = eng.render.borrow().interp.drawn.is_some();
+    let prev_interp = eng.render.borrow_detached().interp.drawn.is_some();
     let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due, prev_interp);
-    let capture_only = eng.render.borrow().display.capture_only;
+    let capture_only = eng.render.borrow_detached().display.capture_only;
     let rendered = match if capture_only {
         Ok(false)
     } else {
@@ -273,6 +273,9 @@ fn frame_here(
     // A frame that drew nothing (no renderer, capture-only) is a row of the
     // performance record too: its interval and work.
     if !rendered {
+        if !eng.render.is_in_flight() {
+            let _ = drain_completed_frame(eng);
+        }
         let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
         crate::author::perf::frame(
             id,
@@ -299,7 +302,7 @@ fn frame_here(
                 .reduce(|a, b| a + b);
             (st.gpu_frame_ms, resolve)
         };
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.borrow_mut_detached();
         if rendered {
             crate::present::display::after_frame(
                 &mut rs,
@@ -323,14 +326,16 @@ fn frame_here(
     };
     let (text, copy): (Value, Option<String>) = eng
         .render
-        .try_borrow_mut()
+        .try_borrow_mut_detached()
         .ok()
         .and_then(|mut rs| {
             let ui = rs.ui.as_mut()?;
             Some((ui.text_target(), ui.take_copy()))
         })
         .unwrap_or((Value::Null, None));
-    if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
+    if eng.render.is_in_flight() {
+        eng.render.borrow_mut_detached().deferred_text_entry = Some((text.clone(), copy.clone()));
+    } else if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
         b.text_entry(&text, copy.as_deref());
     }
     // `cursor`: the pointer's shape the UI resolved (og.ui.frameCursor, a
@@ -338,7 +343,9 @@ fn frame_here(
     // the frames where it changed: the first of its `url()` images that
     // loads (`{width, height, rgba: <base64>, hotspot: [x, y]}`), or null.
     let shape = crate::host::ui_cursor::shape(eng);
-    if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
+    if eng.render.is_in_flight() {
+        eng.render.borrow_mut_detached().deferred_cursor = Some(shape.clone());
+    } else if let Some(b) = eng.render.borrow_mut().backend.as_mut() {
         b.cursor(&shape);
     }
     let cursor = shape.keyword;
@@ -403,7 +410,12 @@ fn frame_here(
     // frame, or a scene a timeline or menu reveals is still being prepared, so the
     // clock holds (no tick runs) until it can: the web shell
     // tells its page (ShellOptions.onBuffering) to show it is loading.
-    if scene_waits || eng.render.try_borrow().is_ok_and(|rs| rs.buffering()) {
+    if scene_waits
+        || eng
+            .render
+            .try_borrow_detached()
+            .is_ok_and(|rs| rs.buffering())
+    {
         answer.buffering = Some(true);
     }
     if let Some(image) = cursor_image {
@@ -479,7 +491,13 @@ fn a11y_changed(eng: &Engine) -> Option<EngineA11yUpdate> {
     if !eng.state.borrow().a11y_mirror {
         return None;
     }
-    let update = eng.render.try_borrow_mut().ok()?.ui.as_mut()?.a11y()?;
+    let update = eng
+        .render
+        .try_borrow_mut_detached()
+        .ok()?
+        .ui
+        .as_mut()?
+        .a11y()?;
     // `a11y::web` owns the probe/web projection. Keep its explicit null
     // ranges, empty live setting, and ordered states/children in the ABI.
     Some(EngineA11yUpdate {
@@ -525,7 +543,7 @@ fn a11y_changed(eng: &Engine) -> Option<EngineA11yUpdate> {
 
 /// The haptic patterns the UI played since the last frame answer.
 fn haptics_played(eng: &Engine) -> Vec<Vec<[f32; 4]>> {
-    let Ok(mut rs) = eng.render.try_borrow_mut() else {
+    let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
         return Vec::new();
     };
     let Some(next) = rs.ui.as_mut() else {
@@ -577,6 +595,79 @@ pub(crate) fn extract_frame(
     Ok(())
 }
 
+/// Applies a finished frame's bookkeeping to `Engine::state`, perf/trace logs,
+/// and uploaded-texture release. Shared by synchronous and pipelined frames.
+fn finish_completed_frame(eng: &Engine, mut completed: CompletedFrame) {
+    {
+        let mut rs = eng.render.borrow_mut();
+        super::assets::release_uploaded_textures(eng, &mut rs);
+    }
+    crate::world::stream::warn_waiting(eng, completed.waiting_groups, &mut completed.notes);
+    if completed.warm_tick {
+        crate::present::loading::warm_tick(eng.id);
+    }
+    let mut st = eng.state.borrow_mut();
+    st.render_ms = completed.render_ms;
+    st.render_serial = crate::author::perf::sampled_serial(&completed.frame);
+    super::trace::frame(
+        eng.id,
+        completed.tick,
+        completed.t0,
+        st.render_ms,
+        &completed.passes,
+    );
+    super::trace::gpu_frames(eng.id, &completed.gpu);
+    crate::author::perf::frame(
+        eng.id,
+        completed.tick,
+        completed.interval_ms,
+        completed.finished_ms - completed.began,
+        st.render_ms,
+        &completed.passes,
+        &completed.gpu,
+        &completed.frame,
+    );
+    if let Some(newest) = completed.gpu.last() {
+        // Each timed pass's own time; one the GPU could not time is left
+        // out, not reported as 0. Passes that ran at once each count their
+        // whole time, so the frame's GPU time is its span.
+        st.gpu_ms = newest
+            .passes
+            .iter()
+            .filter_map(|p| Some((p.name.clone(), p.ms()?)))
+            .collect();
+        st.gpu_frame_ms = Some(newest.ms());
+    }
+    st.pass_ms = completed.passes;
+    st.frame = completed.frame;
+    for n in completed.notes {
+        if st.ui_warned.insert(n.clone()) {
+            st.log.push(json!({
+                "tick": completed.tick,
+                "warning": true,
+                "text": n,
+            }));
+        }
+    }
+}
+
+/// Drains any completed bookkeeping or worker error left by a flushed
+/// pipelined frame. Caller must ensure no frame is currently in flight (or
+/// call `eng.render.flush()` first).
+fn drain_completed_frame(eng: &Engine) -> Result<(), String> {
+    let (completed, err) = {
+        let mut rs = eng.render.borrow_mut();
+        (rs.last_completed.take(), rs.last_error.take())
+    };
+    if let Some(completed) = completed {
+        finish_completed_frame(eng, completed);
+    }
+    match err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
 /// Draws the frame, between the last two ticks at `alpha`
 /// (`super::interpolate`) or at the tick (`None`). For the performance
 /// record: `interval_ms` is the presenting host's time since its last drawn
@@ -587,9 +678,13 @@ fn render(
     interval_ms: Option<f64>,
     began: f64,
 ) -> Result<bool, String> {
+    // Joining any previous pipelined frame happens here via `borrow()` before
+    // we touch the renderer or extract the next frame.
     if eng.render.borrow().backend.is_none() {
+        drain_completed_frame(eng)?;
         return Ok(false);
     }
+    drain_completed_frame(eng)?;
     let t0 = rprobe::now_ms();
     // A lost device is replaced before the frame is extracted, and what the
     // new one takes in other encodings is decoded again for it first.
@@ -602,112 +697,69 @@ fn render(
     // The async stages' work due by this tick, as the frame's kind asks:
     // a recorded frame settles it, any other draws what is ready.
     crate::present::barrier::frame(eng);
-    let mut passes = Vec::new();
-    let mut gpu = Vec::new();
-    let mut frame = og_render::FrameStats::default();
-    let notes = {
-        // The drawables' owners are made again: until the frame is drawn
-        // they describe no frame's cull record.
-        #[cfg(not(feature = "publish"))]
-        {
-            eng.render.borrow_mut().drawn_frame = None;
-        }
-        extract_frame(eng, &*eng.world_ref()?, alpha, true)?;
+    // The drawables' owners are made again: until the frame is drawn
+    // they describe no frame's cull record.
+    #[cfg(not(feature = "publish"))]
+    {
+        eng.render.borrow_mut().drawn_frame = None;
+    }
+    extract_frame(eng, &*eng.world_ref()?, alpha, true)?;
+    let pending = PendingFrame {
+        tick,
+        interval_ms,
+        began,
+        t0,
+        engine_id: eng.id,
+    };
+    let completed = {
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
         rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
-        #[cfg(not(feature = "publish"))]
-        let mut cull_asked = None;
-        if let Some(b) = rs.backend.as_mut() {
-            b.set_clock(Some(rprobe::now_ms));
-            b.render(&rs.scene)?;
-            rs.probe_bakes.captured(&**b, &rs.scene, &mut rs.notes);
-            #[cfg(not(feature = "publish"))]
-            {
-                cull_asked = b.cull_asked();
+        let pipeline = interval_ms.is_some()
+            && !rs.display.capture_only
+            && !rs.warm_tick
+            && rs.display.kind == crate::FrameKind::Display
+            && rs.backend.as_ref().is_some_and(|b| b.supports_pipelined());
+        if pipeline {
+            let spare = rs
+                .spare_scene
+                .take()
+                .unwrap_or_else(og_render::RenderScene::new);
+            let scene = std::mem::replace(&mut rs.scene, spare);
+            let started = if let Some(b) = rs.backend.as_mut() {
+                b.set_clock(Some(rprobe::now_ms));
+                b.start_render(scene)
+            } else {
+                Ok(Some(scene))
+            };
+            match started {
+                Ok(None) => {
+                    rs.pending_frame = Some(pending);
+                    None
+                }
+                Ok(Some(returned)) => {
+                    rs.spare_scene = Some(std::mem::replace(&mut rs.scene, returned));
+                    Some(rs.apply_rendered_frame(pending))
+                }
+                Err((returned, e)) => {
+                    rs.spare_scene = Some(std::mem::replace(&mut rs.scene, returned));
+                    return Err(e);
+                }
             }
-            passes = b.pass_timings();
-            gpu = b.gpu_timings(false);
-            frame = b.frame_stats();
-            // The og.GroundCover the renderer's bounds left out of
-            // something: a warning and the entity's probe (`scatterIssue`).
-            for limit in b.cover_limits() {
-                let e = match limit.cover {
-                    og_render::CoverRef::Blades(i) => rs.ids.grass.get(i).copied(),
-                    og_render::CoverRef::Copies(id) => Some(id),
-                };
-                let Some(e) = e else { continue };
-                rs.notes
-                    .push(format!("og.GroundCover on entity {e}: {}", limit.what));
-                rs.terrain.scatter_issues.entry(e).or_insert(limit.what);
+        } else {
+            if let Some(b) = rs.backend.as_mut() {
+                b.set_clock(Some(rprobe::now_ms));
+                b.render(&rs.scene)?;
             }
-            rs.display.surface_wait_ms = f64::from(frame.present_wait_us) / 1000.0;
-            // The decoded models' pairs were started by this frame, and
-            // stay asked for until a frame finds their pipelines made: a
-            // scene loaded ahead is prepared once the list is empty
-            // (world/assets/closure.rs `prepared`).
-            if !frame.compiling_ahead {
-                rs.scene.objects.prepare.clear();
-            }
-            let stages = b.stage_timings();
-            crate::author::perf::stages(eng.id, stages);
-            super::trace::stages(eng.id, tick, stages);
-            // The fades held for pipelines this frame made ahead.
-            rs.reveal.drawn(frame.compiling_ahead);
-            crate::author::perf::held(eng.id, frame.compiling_ahead, rs.reveal.held());
-            #[cfg(not(feature = "publish"))]
-            {
-                rs.drawn_frame = Some(frame.frame);
-            }
+            Some(rs.apply_rendered_frame(pending))
         }
-        // A frame whose cull record answers on a later call keeps the
-        // owners of its drawables until then (describe.rs).
-        #[cfg(not(feature = "publish"))]
-        if cull_asked.is_some_and(|f| Some(f) == rs.drawn_frame) {
-            crate::author::describe::keep_drawn(rs);
-        }
-        crate::present::loading::compile_step(rs);
-        super::assets::release_uploaded_textures(eng, rs);
-        let mut notes = std::mem::take(&mut rs.notes);
-        let waiting = std::mem::take(&mut rs.waiting_groups);
-        crate::world::stream::warn_waiting(eng, waiting, &mut notes);
-        notes
     };
-    if std::mem::take(&mut eng.render.borrow_mut().warm_tick) {
-        crate::present::loading::warm_tick(eng.id);
-    }
-    let mut st = eng.state.borrow_mut();
-    st.render_ms = rprobe::now_ms() - t0;
-    st.render_serial = crate::author::perf::sampled_serial(&frame);
-    super::trace::frame(eng.id, tick, t0, st.render_ms, &passes);
-    super::trace::gpu_frames(eng.id, &gpu);
-    crate::author::perf::frame(
-        eng.id,
-        tick,
-        interval_ms,
-        rprobe::now_ms() - began,
-        st.render_ms,
-        &passes,
-        &gpu,
-        &frame,
-    );
-    if let Some(newest) = gpu.last() {
-        // Each timed pass's own time; one the GPU could not time is left
-        // out, not reported as 0. Passes that ran at once each count their
-        // whole time, so the frame's GPU time is its span.
-        st.gpu_ms = newest
-            .passes
-            .iter()
-            .filter_map(|p| Some((p.name.clone(), p.ms()?)))
-            .collect();
-        st.gpu_frame_ms = Some(newest.ms());
-    }
-    st.pass_ms = passes;
-    st.frame = frame;
-    for n in notes {
-        if st.ui_warned.insert(n.clone()) {
-            st.log
-                .push(json!({ "tick": tick, "warning": true, "text": n }));
+    match completed {
+        None => {
+            eng.render.mark_in_flight();
+        }
+        Some(completed) => {
+            finish_completed_frame(eng, completed);
         }
     }
     Ok(true)
@@ -758,6 +810,9 @@ pub fn take_outputs(id: u32) -> Vec<EngineCommandOutput> {
 pub fn take_log(id: u32) -> Vec<EngineLogLine> {
     match engine(id) {
         Ok(eng) => {
+            if !eng.render.is_in_flight() {
+                let _ = drain_completed_frame(&eng);
+            }
             let mut st = eng.state.borrow_mut();
             let mut log = std::mem::take(&mut st.log);
             for w in std::mem::take(&mut eng.assets.borrow_mut().warnings) {
