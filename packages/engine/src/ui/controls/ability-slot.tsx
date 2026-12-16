@@ -85,11 +85,13 @@ export function AbilitySlot(props: AbilitySlotProps) {
         <Show when={left() > 0}>
           <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />
           <View class="absolute inset-0 items-center justify-center">
-            <Text class="text-sm font-mono font-bold tabular-nums text-fg text-trim" hidden>{formatNumber(Math.ceil(left()))}</Text>
+            <Text class={`${props.compact ? "text-xs" : "text-sm"} font-mono font-bold tabular-nums text-fg text-trim`} hidden>{formatNumber(Math.ceil(left()))}</Text>
           </View>
         </Show>
         <Show when={(props.maxCharges ?? 0) > 1}>
-          <Text class="absolute bottom-0.5 end-1 text-xs font-mono font-bold tabular-nums text-fg" hidden>{formatNumber(props.charges ?? 0)}</Text>
+          <View class={`absolute ${props.compact ? "top-0.5 end-0.5 px-1" : "top-1 end-1 px-1.5 py-px"} rounded-xs bg-shade/85`}>
+            <Text class={`${props.compact ? "text-[10px]" : "text-xs"} leading-tight font-mono font-bold tabular-nums text-fg`} hidden>{formatNumber(props.charges ?? 0)}</Text>
+          </View>
         </Show>
       </View>
       <Show when={props.action || props.showName}>
