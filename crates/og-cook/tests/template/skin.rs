@@ -210,6 +210,28 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     assert_eq!(issue["skin"], 0);
     assert!(issue["triangle"].is_u64());
     assert!(issue["posedEdge"].as_f64().unwrap() > issue["threshold"].as_f64().unwrap());
+    let probes = report["skinQuantization"].as_array().unwrap();
+    assert!(!probes.is_empty());
+    assert!(probes.iter().all(|p| p["maxPositionError"] == 0.0));
+
+    // A 50:50 split lies halfway between two UNORM16 values. Only joint 1
+    // rotates in this probe, moving the vertex along a chord of the unit circle.
+    let mut split = bytes.clone();
+    let start = source["bufferViews"][2]["byteOffset"].as_u64().unwrap() as usize;
+    split[start..start + 8].copy_from_slice(bytemuck::cast_slice(&[0.5f32, 0.5]));
+    let split_report =
+        og_cook::cook::asset::inspect(source.to_string().as_bytes(), &|_| Ok(split.clone()))
+            .unwrap();
+    let probe = split_report["skinQuantization"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["pose"] == "joint1Forward")
+        .unwrap();
+    assert_eq!(probe["vertex"], 0);
+    assert_eq!(probe["lod"], 0);
+    let expected = 35f64.to_radians().sin() / 65535.0;
+    assert!((probe["maxPositionError"].as_f64().unwrap() - expected).abs() < 1e-7);
     assert!(
         report["warnings"]
             .as_array()

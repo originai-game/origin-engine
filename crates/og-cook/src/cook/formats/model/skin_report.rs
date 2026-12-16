@@ -332,12 +332,18 @@ fn replace_weights(src: &mut GltfSource, repairs: Repairs) -> Result<(), String>
     Ok(())
 }
 
+#[derive(Default)]
+pub(super) struct Diagnostics {
+    pub issues: Vec<serde_json::Value>,
+    pub quantization: Vec<serde_json::Value>,
+}
+
 pub(super) fn inspect(
     src: &GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
     repair: bool,
-    mut issues: Option<&mut Vec<serde_json::Value>>,
+    mut diagnostics: Option<&mut Diagnostics>,
 ) -> Result<(Vec<String>, Repairs), String> {
     if src.doc.skins().next().is_none() {
         return Ok((Vec::new(), BTreeMap::new()));
@@ -516,6 +522,13 @@ pub(super) fn inspect(
                     repairs.insert((mesh.index(), prim.index()), (js.clone(), ws.clone()));
                 }
             }
+            let packed = diagnostics.as_ref().map(|_| {
+                ws.iter()
+                    .map(|&w| {
+                        crate::cook::anim::quantize_weights(w).map(|q| f32::from(q) / 65535.0)
+                    })
+                    .collect::<Vec<_>>()
+            });
             for binding in bindings {
                 let Binding {
                     roots,
@@ -558,15 +571,31 @@ pub(super) fn inspect(
                     let name = &pose.name;
                     let edges = stretched(&positions, &indices, &js, &ws, pose);
                     let bad: Vec<_> = edges.iter().map(|e| e.0).collect();
-                    if let Some(rows) = issues.as_deref_mut() {
-                        rows.extend(edges.into_iter().map(|(triangle, bind, posed)| {
-                            serde_json::json!({
-                                "stage":"import", "kind":"stretch", "skin":binding.skin,
-                                "mesh":mesh.index(), "primitive":prim.index(), "pose":name,
-                                "triangle":triangle, "bindEdge":bind, "posedEdge":posed,
-                                "threshold":stretch_threshold(bind)
+                    if let (Some(report), Some(packed)) = (diagnostics.as_deref_mut(), &packed) {
+                        let (vertex, error) = positions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, &p)| {
+                                let before = deform(p, &js[i], &ws[i], pose);
+                                let after = deform(p, &js[i], &packed[i], pose);
+                                (i, before.distance(after))
                             })
+                            .max_by(|a, b| a.1.total_cmp(&b.1))
+                            .unwrap_or_default();
+                        report.quantization.push(serde_json::json!({
+                            "skin":binding.skin, "mesh":mesh.index(), "primitive":prim.index(),
+                            "pose":name, "vertex":vertex, "maxPositionError":error
                         }));
+                        report
+                            .issues
+                            .extend(edges.into_iter().map(|(triangle, bind, posed)| {
+                                serde_json::json!({
+                                    "stage":"import", "kind":"stretch", "skin":binding.skin,
+                                    "mesh":mesh.index(), "primitive":prim.index(), "pose":name,
+                                    "triangle":triangle, "bindEdge":bind, "posedEdge":posed,
+                                    "threshold":stretch_threshold(bind)
+                                })
+                            }));
                     }
                     let severity = if bad.is_empty() {
                         "skin diagnostics:"
@@ -592,6 +621,17 @@ fn stretch_threshold(bind: f32) -> f32 {
     (2.5 * bind).max(0.08)
 }
 
+fn deform(p: Vec3, js: &[u16; 4], ws: &[f32; 4], pose: &Pose) -> Vec3 {
+    let sum: f32 = ws.iter().sum();
+    if sum == 0.0 {
+        return pose.bind.transform_point3(p);
+    }
+    js.iter()
+        .zip(ws)
+        .map(|(&j, &w)| pose.palette[j as usize].transform_point3(p) * (w / sum))
+        .sum()
+}
+
 fn stretched(
     positions: &[Vec3],
     indices: &[u32],
@@ -607,16 +647,7 @@ fn stretched(
         .iter()
         .zip(js)
         .zip(ws)
-        .map(|((&p, js), ws)| {
-            let sum: f32 = ws.iter().sum();
-            if sum == 0.0 {
-                return pose.bind.transform_point3(p);
-            }
-            js.iter()
-                .zip(ws)
-                .map(|(&j, &w)| pose.palette[j as usize].transform_point3(p) * (w / sum))
-                .sum()
-        })
+        .map(|((&p, js), ws)| deform(p, js, ws, pose))
         .collect();
     indices
         .as_chunks::<3>()

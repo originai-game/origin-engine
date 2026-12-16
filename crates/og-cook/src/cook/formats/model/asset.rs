@@ -438,11 +438,20 @@ pub fn inspect(
         }
         levels.push(json!({"level":k,"triangles":count,"error":worst,"parts":parts}));
     }
-    let mut issues = Vec::new();
-    let (mut skin, _) =
-        skin_report::inspect(&src, &Default::default(), None, false, Some(&mut issues))?;
+    let mut diagnostics = skin_report::Diagnostics::default();
+    let (mut skin, _) = skin_report::inspect(
+        &src,
+        &Default::default(),
+        None,
+        false,
+        Some(&mut diagnostics),
+    )?;
+    let skin_report::Diagnostics {
+        mut issues,
+        mut quantization,
+    } = diagnostics;
     issues.extend(src.influence_losses);
-    for issue in &mut issues {
+    for issue in issues.iter_mut().chain(&mut quantization) {
         let mesh = issue["mesh"].as_u64().unwrap() as usize;
         issue["lod"] = json!(
             chains
@@ -453,7 +462,9 @@ pub fn inspect(
     }
     skin.extend(src.skin_notes);
     notes.extend(skin.iter().filter(|n| n.starts_with("warning:")).cloned());
-    Ok(json!({"lods": levels, "skin": skin, "skinIssues": issues, "warnings": notes}))
+    Ok(
+        json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization, "warnings": notes}),
+    )
 }
 
 #[cfg(test)]

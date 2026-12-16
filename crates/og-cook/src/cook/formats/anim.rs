@@ -856,7 +856,7 @@ impl Samples {
 
 /// Quantises weights to unorm16 summing to exactly 65535 (the remainder on
 /// the largest weight).
-fn quantize_weights(w: [f32; 4]) -> [u16; 4] {
+pub(in crate::cook) fn quantize_weights(w: [f32; 4]) -> [u16; 4] {
     let sum: f32 = w.iter().map(|x| x.max(0.0)).sum();
     if sum <= 0.0 {
         return [65535, 0, 0, 0];
