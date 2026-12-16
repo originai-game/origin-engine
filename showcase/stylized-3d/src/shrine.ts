@@ -1,8 +1,7 @@
-// Sakura Shrine: stylized 3D courtyard showcasing live NPR Look switching
-// (anime, cartoon, ink-comic, watercolor), deformable Cloth + WindMotor +
-// SoftBody physics, dash ribbons, Beam channeling, SpringBone +
-// SpringCollider, Equipment + ItemInstance, DoF + chromatic aberration, and
-// koto/shamisen shrine audio.
+// Sakura Shrine gameplay: camera-relative movement and dash up the terraced
+// mountain approach, BoneAttachment Spirit Blade slash & equip, Spirit Beam
+// purification channeling, 3 Spirit Lantern seals unlocking the Honden sanctum,
+// live NPR Look switching, and deterministic restart.
 import {
   defineEvent,
   defineResource,
@@ -13,18 +12,31 @@ import {
   str,
   u32,
   type Entity,
+  type Vector3,
   type World,
 } from "@origingame/engine";
+import { buildShrineGrounds, HONDEN_SEAL_POS, LAYER_BODIES, LAYER_WORLD, SEAL_LANTERNS } from "./grounds.ts";
+import { screens } from "./screens.ts";
 
-/** How many ticks a dash lasts. */
-export const DASH_TICKS = 28;
-// Stay left of the orb and stop before the raised dais. Four ticks to turn
-// and accelerate, then the same braking ramp at the other end.
-const DASH_X = -1.1, DASH_Z = -1.9;
-const RAMP = 4;
-const DASH_SPEED = Math.hypot(DASH_X, DASH_Z) * 60 / (DASH_TICKS - RAMP);
-// Median backward toe speed during Sprint_Loop's first support on this rig.
-const SPRINT_SPEED = 9.5;
+export const VIEW = "third-person-3d";
+
+/** Duration of a dash burst and its cooldown, in 60 Hz ticks. */
+export const DASH_TICKS = 24;
+export const DASH_COOLDOWN_TICKS = 38;
+export const SLASH_TICKS = 26;
+export const BEAM_DURATION_TICKS = 90;
+
+const MOVE_SPEED = 5.4;
+const DASH_SPEED = 11.4;
+const SPRINT_CLIP_SPEED = 9.5;
+const JOG_CLIP_SPEED = 4.6;
+const SLASH_CLEANSE_RANGE = 3.4;
+const BEAM_CLEANSE_RANGE = 10.5;
+const BEAM_CLEANSE_TICKS = 20;
+
+const START_POS: Vector3 = { x: 0, y: 0.06, z: 5.2 };
+const START_HEADING = Math.PI; // Facing -Z up the sando toward the Torii and Honden.
+
 export const LOOKS = ["anime", "cartoon", "ink-comic", "watercolor"] as const;
 export type LookName = (typeof LOOKS)[number];
 
@@ -33,17 +45,26 @@ export const ShrineState = defineResource("ShrineState", {
   lookChanges: u32(0),
   styleTicks: u32(0),
   bladeTicks: u32(0),
+  bannerTicks: u32(0),
   equipped: u32(1),
+  attackPower: f32(25),
+  facing: f32(START_HEADING),
   dashing: u32(0),
   dashTicks: u32(0),
-  returning: u32(0),
-  beamOn: u32(1),
-  tipX: f32(),
-  tipZ: f32(),
-  clothMotion: f32(0),
-  softCenterY: f32(0),
-  steadyTicks: u32(),
-  attackPower: f32(),
+  dashCooldown: u32(0),
+  dashDirX: f32(0),
+  dashDirZ: f32(-1),
+  slashTicks: u32(0),
+  beamOn: u32(0),
+  beamTicks: u32(0),
+  beamTarget: u32(99),
+  beamCharge: u32(0),
+  sealMask: u32(0),
+  cleansed: u32(0),
+  hondenOpen: u32(0),
+  cleared: u32(0),
+  elapsedTicks: u32(0),
+  bestTicks: u32(0),
 });
 
 export const ShrineAction = defineEvent("ShrineAction", {
@@ -68,164 +89,103 @@ function attackPower(world: World, heroine: Entity): number {
   return power;
 }
 
+function playSfx(world: World, soundId: string, volume = 0.75): void {
+  const sfx = must(og.load.sound(world, soundId));
+  const e = world.find(`sfx/${soundId}`) ?? must(world.spawn({ name: `sfx/${soundId}` }));
+  must(world.insert(e, og.AudioSource, { sound: sfx, bus: "sfx", loop: false, volume, playing: true }));
+}
+
 export function startShrine(world: World): void {
-  // Golden spring daylight with soft warm rim lighting.
-  const sun = must(world.spawn({
-    name: "sun",
-    quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.42, y: -0.62, z: -0.66 }),
-  }));
-  must(world.insert(sun, og.DirectionalLight, {
-    color: { r: 1.0, g: 0.94, b: 0.88 },
-    intensity: 2.35,
-    castShadow: true,
-    shadowDistance: 30,
-  }));
+  buildShrineGrounds(world);
 
-  // Mossy stone shrine courtyard terrace + central stone walkway + low perimeter wall + distant hills.
-  const grassMat = must(og.render.standardMaterial(world, { color: { r: 0.34, g: 0.56, b: 0.32 }, roughness: 0.88 }));
-  const ground = must(world.spawn({ name: "shrine-ground", position: { x: 0, y: -0.25, z: 0 } }));
-  must(world.insert(ground, og.Mesh, {
-    geometry: must(og.render.boxGeometry(world, { width: 120, height: 0.5, depth: 120 })),
-    material: grassMat,
-    receiveShadow: true,
-    castShadow: false,
-  }));
-  must(world.insert(ground, og.Collider, { shape: "box", size: { x: 120, y: 0.5, z: 120 } }));
-
-  // Low mossy stone shrine wall framing the back & sides so the courtyard feels grounded.
-  const wallMat = must(og.render.standardMaterial(world, { color: { r: 0.54, g: 0.55, b: 0.52 }, roughness: 0.88 }));
-  const wallCapMat = must(og.render.standardMaterial(world, { color: { r: 0.25, g: 0.28, b: 0.32 }, roughness: 0.72 }));
-  const walls: ReadonlyArray<readonly [string, number, number, number, number]> = [
-    ["wall-back", 0, -14.5, 32, 0.7],
-    ["wall-left", -15.5, -2.5, 0.7, 24],
-    ["wall-right", 15.5, -2.5, 0.7, 24],
-  ];
-  for (const [name, x, z, w, d] of walls) {
-    const wall = must(world.spawn({ name, position: { x, y: 0.75, z } }));
-    must(world.insert(wall, og.Mesh, {
-      geometry: must(og.render.boxGeometry(world, { width: w, height: 1.5, depth: d })),
-      material: wallMat,
-      receiveShadow: true,
-    }));
-    const cap = must(world.spawn({ name: `${name}-cap`, position: { x, y: 1.58, z } }));
-    must(world.insert(cap, og.Mesh, {
-      geometry: must(og.render.boxGeometry(world, { width: w + 0.25, height: 0.22, depth: d + 0.25 })),
-      material: wallCapMat,
-      receiveShadow: true,
-    }));
-  }
-
-  // Rolling distant spring mountain ridge beyond the shrine wall.
-  const hillMat = must(og.render.standardMaterial(world, { color: { r: 0.36, g: 0.48, b: 0.56 }, roughness: 0.94 }));
-  const hills: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [-22, -38, 18, 9, 14],
-    [0, -44, 24, 13, 16],
-    [24, -36, 19, 10, 14],
-  ];
-  for (let i = 0; i < hills.length; i++) {
-    const [x, z, sx, sy, sz] = hills[i]!;
-    const h = must(world.spawn({ name: `hill-${i}`, position: { x, y: sy * 0.2, z }, scale: { x: sx, y: sy, z: sz } }));
-    must(world.insert(h, og.Mesh, {
-      geometry: must(og.render.icosahedronGeometry(world, { radius: 1, detail: 2 })),
-      material: hillMat,
-      castShadow: false,
-      receiveShadow: false,
-    }));
-  }
-
-  const stoneMat = must(og.render.standardMaterial(world, { color: { r: 0.72, g: 0.7, b: 0.67 }, roughness: 0.82 }));
-  const walkway = must(world.spawn({ name: "shrine-walkway", position: { x: 0, y: 0.02, z: -1 } }));
-  must(world.insert(walkway, og.Mesh, {
-    geometry: must(og.render.boxGeometry(world, { width: 4.4, height: 0.08, depth: 20 })),
-    material: stoneMat,
-    receiveShadow: true,
-    castShadow: false,
-  }));
-
-  const daisMat = must(og.render.standardMaterial(world, { color: { r: 0.64, g: 0.62, b: 0.6 }, roughness: 0.78 }));
-  const dais = must(world.spawn({ name: "shrine-dais", position: { x: 0, y: 0.08, z: -5.2 } }));
-  must(world.insert(dais, og.Mesh, {
-    geometry: must(og.render.cylinderGeometry(world, { radiusTop: 3.4, radiusBottom: 3.8, height: 0.16, radialSegments: 24 })),
-    material: daisMat,
-    receiveShadow: true,
-    castShadow: false,
-  }));
-
-  // Commercial Meshy 7.1 crimson Torii gate framing the courtyard.
-  const torii = must(og.load.gltf(world, "base/models/torii"));
-  must(world.instantiate(torii, { name: "torii-gate", position: { x: 0, y: 0.06, z: -5.2 } }));
-
-  // Procedural weeping cherry blossom trees surrounding the shrine.
-  const sakura = must(og.load.gltf(world, "base/models/sakura-tree"));
-  const trees: ReadonlyArray<readonly [number, number, number, number]> = [
-    [-5.8, -5.6, 1.15, 0.3],
-    [5.8, -5.4, 1.1, 1.8],
-    [-6.6, 0.8, 1.0, 2.7],
-    [6.4, 1.4, 1.05, 4.1],
-    [-2.8, -10.5, 1.25, 0.9],
-    [3.2, -10.2, 1.2, 3.3],
-  ];
-  for (let i = 0; i < trees.length; i++) {
-    const [x, z, s, yaw] = trees[i]!;
-    must(world.instantiate(sakura, {
-      name: `sakura-${i}`,
-      position: { x, y: 0, z },
-      quaternion: og.transform.fromHeading(yaw),
-      scale: { x: s, y: s, z: s },
-    }));
-  }
-
-  // Traditional Toro stone lanterns flanking the walkway with warm point lights.
-  const lantern = must(og.load.gltf(world, "base/models/stone-lantern"));
-  const lanterns: ReadonlyArray<readonly [number, number]> = [
-    [-3.1, -2.2],
-    [3.1, -2.2],
-    [-3.1, 2.6],
-    [3.1, 2.6],
-  ];
-  for (let i = 0; i < lanterns.length; i++) {
-    const [x, z] = lanterns[i]!;
-    must(world.instantiate(lantern, { name: `lantern-${i}`, position: { x, y: 0, z } }));
-    const glow = must(world.spawn({ name: `lantern-light-${i}`, position: { x, y: 1.4, z } }));
-    must(world.insert(glow, og.PointLight, { color: { r: 1.0, g: 0.72, b: 0.36 }, intensity: 9, distance: 10 }));
-  }
-
-  // Rigged shrine heroine with a spring chain and a sash-height dash ribbon.
+  // Rigged shrine heroine with spring ribbon, sash dash trail, and BoneAttachment Spirit Blade.
   const heroineAnim = must(og.load.animation(world, "base/models/heroine"));
   const heroineModel = must(og.load.gltf(world, "base/models/heroine"));
   const heroine = must(world.instantiate(heroineModel, {
     name: "heroine",
-    position: { x: 0, y: 0.06, z: 0.5 },
-    quaternion: og.transform.fromHeading(0),
+    position: START_POS,
+    quaternion: og.transform.fromHeading(START_HEADING),
+  }));
+  must(world.insert(heroine, og.Collider, {
+    shape: "capsule",
+    radius: 0.32,
+    height: 1.0,
+    offset: { x: 0, y: 0.82, z: 0 },
+    layers: LAYER_BODIES,
+  }));
+  must(world.insert(heroine, og.CharacterController, {
+    mass: 65,
+    pushStrength: 350,
+    stepHeight: 0.32,
+    snapDistance: 0.38,
   }));
   must(world.insert(heroine, og.Skeleton, { asset: heroineAnim.skeleton, rootMotion: "off" }));
+
   const idle = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Idle_Loop", target: heroineAnim.skeleton }));
+  const jog = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Jog_Fwd_Loop", target: heroineAnim.skeleton }));
   const sprint = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Sprint_Loop", target: heroineAnim.skeleton }));
+  const slash = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Sword_Attack", target: heroineAnim.skeleton }));
+  const cast = must(og.anim.libraryClip(world, { id: "base/anim/quaternius-ual/ual1-in-place#Spell_Simple_Shoot", target: heroineAnim.skeleton }));
+
   const graph = must(og.anim.graph(world, {
-    clips: [idle, sprint], params: ["dash"],
+    clips: [idle, jog, sprint, slash, cast],
+    params: ["moving", "dash", "slash", "cast"],
     motions: {
       idle: { kind: "clip", clip: idle.name },
-      dash: { kind: "clip", clip: sprint.name, speed: DASH_SPEED / SPRINT_SPEED },
+      jog: { kind: "clip", clip: jog.name, speed: MOVE_SPEED / JOG_CLIP_SPEED },
+      dash: { kind: "clip", clip: sprint.name, speed: DASH_SPEED / SPRINT_CLIP_SPEED },
+      slash: { kind: "clip", clip: slash.name, speed: 1.25 },
+      cast: { kind: "clip", clip: cast.name, speed: 1.0 },
     },
-    layers: [{ name: "body", entry: "idle", states: [{ name: "idle", motion: "idle" }, { name: "dash", motion: "dash" }],
+    layers: [{
+      name: "body",
+      entry: "idle",
+      states: [
+        { name: "idle", motion: "idle" },
+        { name: "jog", motion: "jog" },
+        { name: "dash", motion: "dash" },
+        { name: "slash", motion: "slash" },
+        { name: "cast", motion: "cast" },
+      ],
       transitions: [
-        { from: "idle", to: "dash", conditions: [{ param: "dash", op: "eq", value: 1 }], fade: 0.07 },
-        { from: "dash", to: "idle", conditions: [{ param: "dash", op: "eq", value: 0 }], fade: 0.14 },
+        { from: "idle", to: "jog", conditions: [{ param: "moving", op: "eq", value: 1 }], fade: 0.1 },
+        { from: "jog", to: "idle", conditions: [{ param: "moving", op: "eq", value: 0 }], fade: 0.14 },
+        ...(["idle", "jog", "slash", "cast"] as const).map((from) => ({
+          from, to: "dash", conditions: [{ param: "dash", op: "eq" as const, value: 1 }], fade: 0.06,
+        })),
+        { from: "dash", to: "jog", conditions: [{ param: "dash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
+        { from: "dash", to: "idle", conditions: [{ param: "dash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.14 },
+        ...(["idle", "jog", "cast"] as const).map((from) => ({
+          from, to: "slash", conditions: [{ param: "slash", op: "eq" as const, value: 1 }], fade: 0.05,
+        })),
+        { from: "slash", to: "jog", conditions: [{ param: "slash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
+        { from: "slash", to: "idle", conditions: [{ param: "slash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.12 },
+        ...(["idle", "jog"] as const).map((from) => ({
+          from, to: "cast", conditions: [{ param: "cast", op: "eq" as const, value: 1 }], fade: 0.07,
+        })),
+        { from: "cast", to: "jog", conditions: [{ param: "cast", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
+        { from: "cast", to: "idle", conditions: [{ param: "cast", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.12 },
       ],
     }],
   }));
   must(world.insert(heroine, og.AnimationGraph, { asset: graph }));
+
   const sash = must(world.spawn({ name: "sash", parent: heroine, position: { x: 0, y: 0.9, z: 0 } }));
   must(world.insert(sash, og.Trail, {
-    lifetime: 0.26, widthStart: 0.28, widthEnd: 0.015, opacity: 0.75,
-    color: { r: 3, g: 0.65, b: 1.2 }, colorEnd: { r: 0.6, g: 0.06, b: 0.35 },
+    lifetime: 0.28,
+    widthStart: 0.28,
+    widthEnd: 0.015,
+    opacity: 0.78,
+    color: { r: 3.0, g: 0.65, b: 1.2 },
+    colorEnd: { r: 0.6, g: 0.06, b: 0.35 },
   }));
+
   must(world.insert(heroine, og.SpringCollider, {
     skeleton: heroine,
     joint: 2,
     shape: "sphere",
     offset: { x: 0, y: 0.1, z: 0 },
-    radius: 0.24,
+    radius: 0.22,
   }));
   const ribbonBone = must(world.spawn({ name: "heroine-spring", parent: heroine, position: { x: 0, y: 1.5, z: -0.1 } }));
   must(world.insert(ribbonBone, og.SpringBone, {
@@ -237,20 +197,17 @@ export function startShrine(world: World): void {
     wind: 0.35,
   }));
 
-  // RPG Attributes + Equipment + ItemInstance (celestial spirit blade slung at the obi sash).
+  // RPG Attributes + Equipment + ItemInstance (Spirit Blade held in RightHand via BoneAttachment).
   must(og.play.attrDefine(world, { entity: heroine, name: "attack", base: 10, min: 0, max: 200 }));
   const bladeModel = must(og.load.gltf(world, "base/models/spirit-blade"));
-  const blade = must(world.instantiate(bladeModel, {
-    name: "spirit-blade",
-    parent: heroine,
-    position: { x: -0.24, y: 0.96, z: 0.08 },
-    quaternion: og.transform.fromAxisAngle({ x: 0.7, y: 0.15, z: -0.7 }, 1.15),
+  const blade = must(world.instantiate(bladeModel, { name: "spirit-blade", parent: heroine }));
+  must(world.insert(blade, og.BoneAttachment, { bone: "RightHand", inheritScale: false }));
+  must(world.set(blade, og.Transform, {
+    position: { x: 0.02, y: 0.04, z: 0.03 },
+    quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, Math.PI * 0.5),
+    scale: { x: 0.92, y: 0.92, z: 0.92 },
   }));
-  must(world.insert(blade, og.Equipment, {
-    slot: "weapon",
-    attr: "attack",
-    bonus: 15,
-  }));
+  must(world.insert(blade, og.Equipment, { slot: "weapon", attr: "attack", bonus: 15 }));
   must(og.inventory.equip(world, heroine, blade));
   must(world.resource(ShrineState)).attackPower = attackPower(world, heroine);
   must(world.insert(blade, og.ItemInstance, {
@@ -260,91 +217,53 @@ export function startShrine(world: World): void {
     seed: 7,
   }));
 
-  // Deformable Cloth vermilion shrine pennant fluttering beside the Torii pillar, driven by WindMotor.
-  const clothMat = must(og.render.standardMaterial(world, {
-    color: { r: 0.84, g: 0.14, b: 0.22 },
-    roughness: 0.68,
-    side: "double",
-  }));
-  const banner = must(world.spawn({ name: "shrine-banner", position: { x: -2.05, y: 3.15, z: -4.95 } }));
-  must(world.insert(banner, og.Cloth, {
-    columns: 6,
-    rows: 13,
-    spacing: 0.11,
-    pins: 1,
-    stiffness: 80000,
-    bending: 0.02,
-    damping: 0.92,
-    drag: 0.2, // Wind has no effect with both aerodynamic coefficients at zero.
-    wind: { x: 2.2, y: 0.2, z: 0.8 },
-    gust: 0.8,
-    material: clothMat,
-  }));
-
-  const breeze = must(world.spawn({ name: "wind-motor", position: { x: -4.5, y: 2.6, z: -5.0 } }));
-  must(world.insert(breeze, og.WindMotor, { kind: "directional", radius: 12, strength: 8.5 }));
-
-  // Deformable SoftBody spirit orb bouncing on the stone terrace.
-  const orbMat = must(og.render.standardMaterial(world, {
-    color: { r: 0.78, g: 0.9, b: 1.0 },
-    emissive: { r: 0.35, g: 0.65, b: 1.0 },
-    emissiveIntensity: 1.2,
-    roughness: 0.18,
-  }));
-  const orb = must(world.spawn({ name: "spirit-orb", position: { x: 2.1, y: 1.65, z: -1.6 } }));
-  must(world.insert(orb, og.SoftBody, {
-    shape: "sphere",
-    radius: 0.42,
-    detail: 2,
-    pressure: 1.4,
-    stiffness: 65000,
-    volumeStiffness: 75000,
-    damping: 0.35,
-    material: orbMat,
-  }));
-
-  // Celestial spirit Beam arching between the two front lanterns through the Torii court.
-  const beam = must(world.spawn({
-    name: "spirit-beam",
-    position: { x: -3.1, y: 1.45, z: -2.2 },
-  }));
-  must(world.insert(beam, og.Beam, {
-    end: { x: 3.1, y: 1.45, z: -2.2 },
-    width: 0.085,
-    color: { r: 14, g: 2, b: 8 },
-    opacity: 0.85,
-    segments: 12,
-    jitter: 0.08,
+  // Channeled Spirit Beam (starts invisible at frame 0; projects from heroine on KeyB).
+  const castBeam = must(world.spawn({ name: "spirit-beam", position: { x: 0, y: 1.2, z: 5.0 } }));
+  must(world.insert(castBeam, og.Beam, {
+    end: { x: 0, y: 1.2, z: 0 },
+    width: 0.11,
+    color: { r: 15, g: 2.5, b: 8.5 },
+    opacity: 0,
+    segments: 14,
+    jitter: 0.07,
     seed: 19,
     look: "emissive",
   }));
 
-  // Drifting sakura blossom petals overhead.
-  const petals = must(og.load.emitter(world, "base/fx/petals"));
-  const canopyFx = must(world.spawn({ name: "sakura-petals", position: { x: 0, y: 4.8, z: -2.2 } }));
-  must(world.insert(canopyFx, og.ParticleSystem, { emitter: petals, seed: 31, startTick: 0, stopTick: 0 }));
-
-  // Commercial ElevenLabs shamisen/koto ambient theme.
+  // Ambient shamisen/koto soundtrack.
   const theme = must(og.load.sound(world, "base/sounds/shrine-theme"));
   const music = must(world.spawn({ name: "shrine-music" }));
-  must(world.insert(music, og.AudioSource, { sound: theme, bus: "music", loop: true, volume: 0.55, playing: true }));
+  must(world.insert(music, og.AudioSource, { sound: theme, bus: "music", loop: true, volume: 0.5, playing: true }));
 
-  // Framing camera aimed at the heroine beneath the crimson Torii and sakura canopy.
-  const focus = must(world.spawn({ name: "cam-focus", position: { x: 0, y: 1.45, z: -1.6 } }));
-  must(world.insert(focus, og.OrbitCamera, {
-    distance: 7.4,
-    polar: 1.42,
-    azimuth: 0.18,
-    minDistance: 4,
-    maxDistance: 14,
-    smoothTime: 0.12,
+  // Third-person camera rig attached to heroine, framing down the sando through the Torii to the Honden.
+  must(og.rig.defineInput(world, VIEW));
+  must(og.rig.attach(world, heroine, {
+    view: VIEW,
+    fov: 54,
+    distance: 6.4,
+    polar: 1.38,
+    azimuth: 0.22,
+    shoulder: { x: 0.55, y: 0.22 },
+    eyeHeight: 1.62,
+  }));
+  must(world.set(heroine, og.OrbitCamera, {
+    minDistance: 3.5,
+    maxDistance: 10.5,
+    minPolarAngle: 0.72,
+    maxPolarAngle: 1.62,
+    smoothTime: 0.1,
+    collide: true,
+    radius: 0.25,
+    recoverTime: 0.2,
+    collisionMask: LAYER_WORLD,
   }));
 
-  // Keyboard shortcuts for live play.
+  // Gameplay actions.
   must(og.input.defineAction(world, { name: "dash", label: "Dash", actionMap: "gameplay", bindings: [{ control: "Space" }] }));
-  must(og.input.defineAction(world, { name: "cycleLook", label: "Cycle Look", actionMap: "gameplay", bindings: [{ control: "KeyL" }] }));
+  must(og.input.defineAction(world, { name: "slash", label: "Spirit Slash", actionMap: "gameplay", bindings: [{ control: "KeyJ" }, { control: "KeyF" }, { control: "mouse.left" }] }));
   must(og.input.defineAction(world, { name: "toggleBlade", label: "Spirit Blade", actionMap: "gameplay", bindings: [{ control: "KeyE" }] }));
   must(og.input.defineAction(world, { name: "toggleBeam", label: "Spirit Beam", actionMap: "gameplay", bindings: [{ control: "KeyB" }] }));
+  must(og.input.defineAction(world, { name: "cycleLook", label: "Style", actionMap: "gameplay", bindings: [{ control: "KeyL" }] }));
 }
 
 function applyStyle(world: World, lookName: string): void {
@@ -354,21 +273,139 @@ function applyStyle(world: World, lookName: string): void {
   const st = must(world.resource(ShrineState));
   st.look = name;
   st.lookChanges += 1;
-  st.styleTicks = 72;
+  st.styleTicks = 78;
   og.assert.reachable("stylized look switched", { look: name });
+}
+
+function nearestUncleansed(pos: Vector3, sealMask: number, maxDist: number): number {
+  let best = -1;
+  let bestD = maxDist;
+  for (const s of SEAL_LANTERNS) {
+    if ((sealMask & (1 << s.index)) !== 0) continue;
+    const d = Math.hypot(s.x - pos.x, s.y - pos.y, s.z - pos.z);
+    if (d <= bestD) {
+      bestD = d;
+      best = s.index;
+    }
+  }
+  return best;
+}
+
+function cleanseLantern(world: World, idx: number, tick: number): void {
+  const st = must(world.resource(ShrineState));
+  const bit = 1 << idx;
+  if ((st.sealMask & bit) !== 0) return;
+  st.sealMask |= bit;
+  st.cleansed += 1;
+
+  // Switch lantern glow from corrupted violet to warm golden-sakura and raise its purification beam.
+  must(world.set(named(world, `seal-light-${idx}`), og.PointLight, {
+    color: { r: 1.0, g: 0.78, b: 0.42 },
+    intensity: 16,
+    distance: 13,
+  }));
+  must(world.set(named(world, `seal-wisp-${idx}`), og.ParticleSystem, { visible: false, stopTick: tick }));
+  must(world.set(named(world, `seal-burst-${idx}`), og.ParticleSystem, { visible: true, startTick: tick, stopTick: tick + 22 }));
+  must(world.set(named(world, `seal-tether-${idx}`), og.Beam, { opacity: 0.72 }));
+  playSfx(world, "base/sounds/cleanse-chime", 0.8);
+  og.assert.reachable("lantern cleansed", { index: idx, cleansed: st.cleansed });
+
+  if (st.cleansed === SEAL_LANTERNS.length && st.hondenOpen === 0) {
+    st.hondenOpen = 1;
+    st.bannerTicks = 150;
+    // Disperse the tether beams together with the shattered Honden Spirit Seal.
+    for (const s of SEAL_LANTERNS) {
+      must(world.set(named(world, `seal-tether-${s.index}`), og.Beam, { opacity: 0 }));
+    }
+    must(world.set(named(world, "honden-seal"), og.Mesh, { visible: false }));
+    must(world.set(named(world, "honden-burst"), og.ParticleSystem, { visible: true, startTick: tick, stopTick: tick + 34 }));
+    must(world.set(named(world, "honden-light"), og.PointLight, {
+      color: { r: 1.0, g: 0.85, b: 0.56 },
+      intensity: 28,
+      distance: 22,
+    }));
+    playSfx(world, "base/sounds/seal-open", 0.9);
+    og.assert.reachable("honden seal opened");
+  }
+}
+
+function resetShrineRun(world: World): void {
+  const st = must(world.resource(ShrineState));
+  const heroine = named(world, "heroine");
+  const blade = named(world, "spirit-blade");
+
+  must(world.set(heroine, og.Transform, {
+    position: START_POS,
+    quaternion: og.transform.fromHeading(START_HEADING),
+  }));
+  must(world.set(heroine, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
+  must(world.set(heroine, og.OrbitCamera, { azimuth: 0.22, polar: 1.38, distance: 6.4 }));
+
+  if (must(world.get(blade, og.Equipment)).equippedBy !== heroine) {
+    must(og.inventory.equip(world, heroine, blade));
+  }
+  must(world.set(blade, og.Model, { visible: true }));
+  must(world.set(named(world, "spirit-beam"), og.Beam, { opacity: 0 }));
+
+  for (const s of SEAL_LANTERNS) {
+    must(world.set(named(world, `seal-light-${s.index}`), og.PointLight, {
+      color: { r: 0.68, g: 0.26, b: 1.0 },
+      intensity: 13,
+      distance: 11,
+    }));
+    must(world.set(named(world, `seal-wisp-${s.index}`), og.ParticleSystem, { visible: true, startTick: world.tick, stopTick: 0 }));
+    must(world.set(named(world, `seal-burst-${s.index}`), og.ParticleSystem, { visible: false, stopTick: world.tick }));
+    must(world.set(named(world, `seal-tether-${s.index}`), og.Beam, { opacity: 0 }));
+  }
+
+  must(world.set(named(world, "honden-seal"), og.Mesh, { visible: true }));
+  must(world.set(named(world, "honden-burst"), og.ParticleSystem, { visible: false, stopTick: world.tick }));
+  must(world.set(named(world, "honden-light"), og.PointLight, {
+    color: { r: 1.0, g: 0.78, b: 0.44 },
+    intensity: 10,
+    distance: 16,
+  }));
+
+  st.equipped = 1;
+  st.attackPower = attackPower(world, heroine);
+  st.facing = START_HEADING;
+  st.dashing = 0;
+  st.dashTicks = 0;
+  st.dashCooldown = 0;
+  st.slashTicks = 0;
+  st.beamOn = 0;
+  st.beamTicks = 0;
+  st.beamTarget = 99;
+  st.beamCharge = 0;
+  st.sealMask = 0;
+  st.cleansed = 0;
+  st.hondenOpen = 0;
+  st.cleared = 0;
+  st.elapsedTicks = 0;
+  st.bannerTicks = 0;
+  st.bladeTicks = 0;
+  must(og.anim.setParams(world, heroine, { moving: false, dash: false, slash: false, cast: false }));
+  screens.request(world, "go", "playing");
 }
 
 export const ShrineDirector = defineSystem(
   "ShrineDirector",
   {
-    reads: [ShrineAction],
+    reads: [ShrineAction, og.Input, og.OrbitCamera],
     writes: [
       ShrineState,
+      screens.Request,
       og.Transform,
+      og.CharacterController,
+      og.OrbitCamera,
       og.AnimationGraph,
       og.Beam,
       og.Equipment,
       og.Model,
+      og.Mesh,
+      og.PointLight,
+      og.ParticleSystem,
+      og.AudioSource,
       og.MaterialStyle,
       og.Stylise,
       og.RenderSettings,
@@ -376,99 +413,208 @@ export const ShrineDirector = defineSystem(
       og.Sky,
       og.Fog,
       og.Environment,
+      og.PointerLock,
     ],
-    access: {
-      read: [og.Cloth, og.SoftBody],
-      resources: [og.Input],
-    },
   },
   (_q, time, world) => {
     const st = must(world.resource(ShrineState));
     if (st.look === "workshop") return;
     const heroine = named(world, "heroine");
     const blade = named(world, "spirit-blade");
-    const beam = named(world, "spirit-beam");
-    if (st.styleTicks) st.styleTicks--;
-    if (st.bladeTicks) st.bladeTicks--;
-    const equipped = st.equipped;
+    const castBeam = named(world, "spirit-beam");
 
-    function perform(action: string, value = "") {
+    // Gently rotate floating Honden spirit seal while active.
+    if (st.hondenOpen === 0) {
+      const seal = named(world, "honden-seal");
+      const bob = 0.14 * math.sin(time.tick * 0.045);
+      must(world.set(seal, og.Transform, {
+        position: { x: HONDEN_SEAL_POS.x, y: HONDEN_SEAL_POS.y + bob, z: HONDEN_SEAL_POS.z },
+        quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, time.tick * 0.025),
+      }));
+    }
+
+    if (st.styleTicks) st.styleTicks -= 1;
+    if (st.bladeTicks) st.bladeTicks -= 1;
+    if (st.bannerTicks) st.bannerTicks -= 1;
+    if (st.dashCooldown) st.dashCooldown -= 1;
+
+    const top = screens.top(world);
+    const playing = top === "playing" && time.scaledDt > 0;
+    og.rig.pointerLock(world, VIEW, false);
+
+    // Scenic camera framing on title vs active play.
+    const camDist = top === "title" ? 7.2 : 6.2;
+    const orbit = must(world.get(heroine, og.OrbitCamera));
+    if (Math.abs(orbit.distance - camDist) > 0.02 && (top === "title" || st.elapsedTicks < 20)) {
+      must(world.set(heroine, og.OrbitCamera, { distance: orbit.distance + (camDist - orbit.distance) * 0.14 }));
+    }
+
+    const equippedBefore = st.equipped;
+    const dir = playing ? og.rig.move(world, heroine, VIEW) : { x: 0, y: 0, z: 0 };
+    const steering = Math.hypot(dir.x, dir.z) > 0.15;
+
+    function setEquipped(on: boolean): void {
+      if (on === (must(world.get(blade, og.Equipment)).equippedBy === heroine)) return;
+      must(on ? og.inventory.equip(world, heroine, blade) : og.inventory.unequip(world, blade));
+      must(world.set(blade, og.Model, { visible: on }));
+      st.equipped = on ? 1 : 0;
+      st.attackPower = attackPower(world, heroine);
+      og.assert.reachable("spirit blade toggled", { equipped: st.equipped });
+    }
+
+    function perform(action: string, value = ""): void {
       if (action === "look") {
         applyStyle(world, value);
-      } else if (action === "dash" && !st.dashTicks) {
-        st.dashing = 1;
-        st.dashTicks = DASH_TICKS;
+      } else if (action === "restart") {
+        resetShrineRun(world);
       } else if (action === "equip") {
         const on = value === "on" || (value === "" && st.equipped === 0);
-        if (on === (must(world.get(blade, og.Equipment)).equippedBy === heroine)) return;
-        must(on ? og.inventory.equip(world, heroine, blade) : og.inventory.unequip(world, blade));
-        must(world.set(blade, og.Model, { visible: on }));
-        st.equipped = on ? 1 : 0;
-        st.attackPower = attackPower(world, heroine);
-        og.assert.reachable("spirit blade toggled", { equipped: st.equipped });
+        setEquipped(on);
+      } else if (action === "dash" && st.dashTicks === 0 && st.dashCooldown === 0 && playing) {
+        const heading = steering ? math.atan2(dir.x, dir.z) : st.facing;
+        st.facing = heading;
+        st.dashDirX = math.sin(heading);
+        st.dashDirZ = math.cos(heading);
+        st.dashing = 1;
+        st.dashTicks = DASH_TICKS;
+        st.dashCooldown = DASH_COOLDOWN_TICKS;
+        st.beamOn = 0;
+        st.beamTicks = 0;
+        must(world.set(castBeam, og.Beam, { opacity: 0 }));
+        playSfx(world, "base/sounds/dash-whoosh", 0.72);
+        og.assert.reachable("heroine dashes");
+      } else if (action === "slash" && st.slashTicks === 0 && playing) {
+        if (st.equipped === 0) setEquipped(true);
+        st.slashTicks = SLASH_TICKS;
+        st.beamOn = 0;
+        st.beamTicks = 0;
+        must(world.set(castBeam, og.Beam, { opacity: 0 }));
+        // Face nearest uncleansed lantern within slash reach for crisp game feel.
+        const pos = must(world.get(heroine, og.Transform)).position;
+        const targetIdx = nearestUncleansed(pos, st.sealMask, SLASH_CLEANSE_RANGE);
+        if (targetIdx >= 0) {
+          const s = SEAL_LANTERNS[targetIdx]!;
+          st.facing = math.atan2(s.x - pos.x, s.z - pos.z);
+        }
+        og.assert.reachable("heroine slashes");
       } else if (action === "beam") {
         const on = value === "on" || (value === "" && st.beamOn === 0);
         st.beamOn = on ? 1 : 0;
-        must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
+        st.beamTicks = on ? BEAM_DURATION_TICKS : 0;
+        st.beamCharge = 0;
+        st.beamTarget = 99;
+        if (!on) must(world.set(castBeam, og.Beam, { opacity: 0 }));
         og.assert.reachable("spirit beam toggled", { on: st.beamOn });
       }
     }
 
     for (const ev of world.events(ShrineAction)) perform(ev.action, ev.value);
-    if (og.input.isActionJustPressed(world, "cycleLook")) {
-      const idx = (LOOKS.indexOf(st.look as LookName) + 1) % LOOKS.length;
-      perform("look", LOOKS[idx]!);
+
+    if (playing) {
+      if (og.input.isActionJustPressed(world, "cycleLook")) {
+        const idx = (LOOKS.indexOf(st.look as LookName) + 1) % LOOKS.length;
+        perform("look", LOOKS[idx]!);
+      }
+      if (og.input.isActionJustPressed(world, "dash")) perform("dash");
+      if (og.input.isActionJustPressed(world, "slash")) perform("slash");
+      if (og.input.isActionJustPressed(world, "toggleBlade")) perform("equip");
+      if (og.input.isActionJustPressed(world, "toggleBeam")) perform("beam");
     }
-    if (og.input.isActionJustPressed(world, "dash")) perform("dash");
-    if (og.input.isActionJustPressed(world, "toggleBlade")) perform("equip");
-    if (og.input.isActionJustPressed(world, "toggleBeam")) perform("beam");
 
-    if (equipped !== st.equipped) st.bladeTicks = 120;
+    if (equippedBefore !== st.equipped) st.bladeTicks = 120;
 
-    // Alternate between the two marks without snapping back after a dash.
-    const rotation = must(world.get(heroine, og.Transform)).quaternion;
-    if (st.dashTicks > 0) {
-      if (st.dashTicks === DASH_TICKS) must(og.anim.setParams(world, heroine, { dash: true }));
-      st.dashTicks -= 1;
-      const tick = st.returning ? st.dashTicks : DASH_TICKS - st.dashTicks;
-      const near = Math.min(tick, DASH_TICKS - tick);
-      const travel = near < RAMP ? near * near / (2 * RAMP) : near - RAMP / 2;
-      const fraction = travel / (DASH_TICKS - RAMP);
-      const t = tick <= DASH_TICKS / 2 ? fraction : 1 - fraction;
-      const heading = math.atan2(DASH_X, DASH_Z) + (st.returning ? Math.PI : 0);
-      must(world.set(heroine, og.Transform, {
-        position: { x: DASH_X * t, y: 0.06, z: 0.5 + DASH_Z * t },
-        quaternion: og.anim.turn(rotation, heading, time.scaledDt, 40),
+    if (!playing) {
+      must(world.set(heroine, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
+      must(og.anim.setParams(world, heroine, {
+        moving: false,
+        dash: false,
+        slash: false,
+        cast: false,
       }));
-      og.assert.reachable("heroine dashes along the walkway");
-      if (st.dashTicks === 0) {
-        st.dashing = 0;
-        st.returning = 1 - st.returning;
-        must(og.anim.setParams(world, heroine, { dash: false }));
-      }
-    } else if (Math.abs(rotation.y) > 0.0001) {
-      must(world.set(heroine, og.Transform, { quaternion: og.anim.turn(rotation, 0, time.scaledDt, 16) }));
+      return;
     }
 
-    // Read the whole grid only four times a second. Compare with the first simulated tip.
-    if (time.tick > 0 && time.tick % 15 === 0) {
-      const points = must(og.physics.clothPoints(world, named(world, "shrine-banner")));
-      const tip = points[points.length - 1]!;
-      if (time.tick === 15) {
-        st.tipX = tip.x;
-        st.tipZ = tip.z;
+    if (st.cleared === 0) st.elapsedTicks += 1;
+
+    // Movement, dash, slash, and channeled Spirit Beam updates.
+    const tr = must(world.get(heroine, og.Transform));
+    const pos = tr.position;
+    let vx = 0;
+    let vz = 0;
+
+    if (st.dashTicks > 0) {
+      st.dashTicks -= 1;
+      const frac = st.dashTicks / DASH_TICKS;
+      const speed = DASH_SPEED * (0.55 + 0.45 * math.sin(frac * Math.PI));
+      vx = st.dashDirX * speed;
+      vz = st.dashDirZ * speed;
+      if (st.dashTicks === 0) st.dashing = 0;
+    } else if (st.slashTicks > 0) {
+      st.slashTicks -= 1;
+      if (st.slashTicks === SLASH_TICKS - 8) {
+        const idx = nearestUncleansed(pos, st.sealMask, SLASH_CLEANSE_RANGE);
+        if (idx >= 0) cleanseLantern(world, idx, time.tick);
       }
-      st.clothMotion = Math.max(st.clothMotion, Math.hypot(tip.x - st.tipX, tip.z - st.tipZ));
-      if (st.clothMotion > 0.05) og.assert.reachable("cloth banner flutters in wind");
+    } else if (st.beamOn === 1) {
+      st.beamTicks = Math.max(0, st.beamTicks - 1);
+      const targetIdx = nearestUncleansed(pos, st.sealMask, BEAM_CLEANSE_RANGE);
+      let end: Vector3;
+      if (targetIdx >= 0) {
+        const s = SEAL_LANTERNS[targetIdx]!;
+        st.facing = math.atan2(s.x - pos.x, s.z - pos.z);
+        end = { x: s.x, y: s.y + 1.45, z: s.z };
+        st.beamCharge = st.beamTarget === targetIdx ? st.beamCharge + 1 : 1;
+        st.beamTarget = targetIdx;
+        if (st.beamCharge >= BEAM_CLEANSE_TICKS) {
+          cleanseLantern(world, targetIdx, time.tick);
+          st.beamCharge = 0;
+          st.beamTarget = 99;
+        }
+      } else {
+        end = {
+          x: pos.x + math.sin(st.facing) * 7.2,
+          y: pos.y + 1.25,
+          z: pos.z + math.cos(st.facing) * 7.2,
+        };
+        st.beamTarget = 99;
+        st.beamCharge = 0;
+      }
+      const start: Vector3 = {
+        x: pos.x + math.sin(st.facing) * 0.42,
+        y: pos.y + 1.18,
+        z: pos.z + math.cos(st.facing) * 0.42,
+      };
+      must(world.set(castBeam, og.Transform, { position: start }));
+      must(world.set(castBeam, og.Beam, { end, opacity: 0.9 }));
+      if (st.beamTicks === 0) {
+        st.beamOn = 0;
+        must(world.set(castBeam, og.Beam, { opacity: 0 }));
+      }
+    } else if (steering) {
+      st.facing = math.atan2(dir.x, dir.z);
+      vx = dir.x * MOVE_SPEED;
+      vz = dir.z * MOVE_SPEED;
     }
-    // Require a quarter second at rest near the ground, not just a positive height in flight.
-    if (time.scaledDt > 0) {
-      const orb = must(world.get(named(world, "spirit-orb"), og.SoftBody));
-      const y = orb.center.y;
-      const steady = Math.abs(y - orb.radius) < 0.15 && Math.abs(y - st.softCenterY) < 0.002;
-      st.steadyTicks = steady ? Math.min(15, st.steadyTicks + 1) : 0;
-      st.softCenterY = y;
-      if (st.steadyTicks === 15) og.assert.reachable("soft body spirit orb settles");
+
+    must(world.set(heroine, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
+    must(world.set(heroine, og.Transform, {
+      quaternion: og.anim.turn(tr.quaternion, st.facing, time.scaledDt, st.dashing ? 36 : 18),
+    }));
+
+    must(og.anim.setParams(world, heroine, {
+      moving: steering && st.dashing === 0 && st.slashTicks === 0 && st.beamOn === 0,
+      dash: st.dashing === 1,
+      slash: st.slashTicks > 0,
+      cast: st.beamOn === 1,
+    }));
+
+    // Entering the unsealed Honden veranda completes the vertical slice.
+    if (st.hondenOpen === 1 && st.cleared === 0 && pos.z <= -16.8 && Math.abs(pos.x) <= 3.8 && pos.y >= 1.55) {
+      st.cleared = 1;
+      if (st.bestTicks === 0 || st.elapsedTicks < st.bestTicks) st.bestTicks = st.elapsedTicks;
+      must(world.set(heroine, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
+      og.assert.reachable("sanctum entered");
+      screens.request(world, "go", "cleared");
     }
   },
 );
@@ -480,25 +626,35 @@ export const shrineCommands = {
   dash: (world: World) => {
     og.input.intent(world, ShrineAction, { action: "dash", value: "" });
   },
+  slash: (world: World) => {
+    og.input.intent(world, ShrineAction, { action: "slash", value: "" });
+  },
   equip: (world: World, [mode = ""]: readonly string[]) => {
     og.input.intent(world, ShrineAction, { action: "equip", value: mode });
   },
   beam: (world: World, [mode = ""]: readonly string[]) => {
     og.input.intent(world, ShrineAction, { action: "beam", value: mode });
   },
+  restart: (world: World) => {
+    og.input.intent(world, ShrineAction, { action: "restart", value: "" });
+  },
 };
 
 export function shrineFacts(world: World) {
   const st = must(world.resource(ShrineState));
   const heroine = named(world, "heroine");
+  const pos = must(world.get(heroine, og.Transform)).position;
   return {
     look: st.look,
     lookChanges: st.lookChanges,
     equipped: must(world.get(named(world, "spirit-blade"), og.Equipment)).equippedBy === heroine ? 1 : 0,
     dashing: st.dashing,
     beamOn: st.beamOn,
-    clothMotion: Number(st.clothMotion.toFixed(3)),
-    softCenterY: Number(st.softCenterY.toFixed(3)),
+    cleansed: st.cleansed,
+    hondenOpen: st.hondenOpen,
+    cleared: st.cleared,
     attackPower: attackPower(world, heroine),
+    heroY: Number(pos.y.toFixed(2)),
+    heroZ: Number(pos.z.toFixed(2)),
   };
 }

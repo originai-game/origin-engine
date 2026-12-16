@@ -1,4 +1,6 @@
-// Sakura Shrine: stylized 3D NPR & deformable physics showcase.
+// Sakura Shrine: stylized 3D vertical slice with live NPR Look switching,
+// tiered mountain shrine exploration, Spirit Blade + Spirit Beam lantern
+// cleansing, and the preserved Quayside workshop capture mode.
 import { og } from "@origingame/engine";
 import { ShrineDirector, ShrineState, shrineCommands, shrineFacts, startShrine } from "./shrine.ts";
 import { mountUi, screens, startUi, uiFacts } from "./ui.tsx";
@@ -9,7 +11,7 @@ export default og.game({
   seed: 7,
   states: screens.states,
   resources: [ShrineState],
-  systems: [screens.router, WorkshopDirector, ShrineDirector, ...og.systems.cameras],
+  systems: [screens.router, WorkshopDirector, ShrineDirector, ...og.systems.rig],
   commands: { ...screens.commands, ...shrineCommands },
   start(world) {
     startShrine(world);
