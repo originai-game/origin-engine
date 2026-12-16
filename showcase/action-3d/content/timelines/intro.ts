@@ -6,15 +6,15 @@ import { file, ref } from "@origingame/engine/author";
 export default file.timeline({
   name: "Intro",
   duration: 5.5,
-  paths: { sweep: { kind: "catmullRom", points: [[0, 4.6, -9.5], [-4.5, 3.4, -4], [-3, 2.6, 3.5], [0.9, 2.3, 7.6]] } },
+  paths: { sweep: { kind: "catmullRom", points: [[0.4, 3.6, -8.8], [-4.8, 2.9, -3.6], [-3.2, 2.3, 3.6], [0.85, 2.1, 7.8]] } },
   tracks: [
     {
       kind: "camera",
       rail: "sweep",
       keys: [
-        { time: 0, value: { at: 0, target: [0, 1.6, -2], fov: 48 } },
-        { time: 3, ease: "power1.inOut", value: { at: 0.6, target: [0, 1.4, -1], fov: 50 } },
-        { time: 5.5, ease: "power2.out", value: { at: 1, target: [0, 1.4, 0.5], fov: 55 } },
+        { time: 0, value: { at: 0, target: [0, 1.8, -1.8], fov: 48 } },
+        { time: 3, ease: "power1.inOut", value: { at: 0.6, target: [0, 1.65, -2.5], fov: 50 } },
+        { time: 5.5, ease: "power2.out", value: { at: 1, target: [0, 1.65, -1.0], fov: 55 } },
       ],
     },
     {

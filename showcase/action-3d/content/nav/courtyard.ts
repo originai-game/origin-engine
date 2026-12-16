@@ -4,7 +4,7 @@ import { file } from "@origingame/engine/author";
 // walls, minus the corner columns and braziers (src/courtyard.ts places the
 // same solids; crates and barrels move, so the agent steers round them).
 export default file.navmesh({
-  agents: [{ radius: 0.45, height: 1.9, climb: 0.3, slope: 40 }],
+  agents: [{ radius: 0.45, height: 2.3, climb: 0.3, slope: 40 }],
   cellSize: 0.2,
   cellHeight: 0.05,
   tileSize: 48,

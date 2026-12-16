@@ -115,7 +115,8 @@ export const Duel = defineSystem(
     for (const p of world.events(og.Parried)) {
       arena.parries += 1;
       og.time.hitStop(world, 6);
-      burst(world, "impact", p.point, 1.2);
+      const clash = { x: p.point.x, y: Math.min(Math.max(p.point.y, 1.1), 1.65), z: p.point.z };
+      must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/parry")), position: clash, scale: 1, seed: world.tick, priority: 3 }));
       sound(world, "hit-armor", 1);
       must(og.input.rumble(world, { high: 0.9, ms: 120 }));
     }

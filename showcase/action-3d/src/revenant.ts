@@ -43,24 +43,24 @@ export function startRevenant(world: World): void {
   const brain = must(og.ai.load(world, "base/ai/revenant"));
   const at = og.nav.nearest(world, nav.mesh, { x: 0, y: 0, z: -2 }) ?? { x: 0, y: 0, z: -2 };
   const e = spawnBody(world, "revenant", "revenant-0", at, 0);
-  const glow = must(world.spawn({ name: "revenant-0/telegraph", parent: e, position: { x: 0, y: 1.65, z: 0.35 } }));
-  must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.18, b: 0.055 }, intensity: 0, distance: 2.5, radius: 0.45 }));
+  const glow = must(world.spawn({ name: "revenant-0/telegraph", parent: e, position: { x: 0, y: 2.05, z: 0.4 } }));
+  must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.18, b: 0.055 }, intensity: 0, distance: 2.8, radius: 0.45 }));
   must(world.insert(e, Revenant, { telegraph: glow }));
   // A kinematic body the navmesh agent walks: the knight and the props collide with it.
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
-  must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.38, height: 1.15, offset: { x: 0, y: 0.92, z: 0 }, layers: LAYER_BODIES }));
-  must(world.insert(e, og.HurtVolume, { shape: "capsule", radius: 0.55, height: 1.25, offset: { x: 0, y: 0.95, z: 0 }, team: 2 }));
+  must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.4, height: 1.45, offset: { x: 0, y: 1.1, z: 0 }, layers: LAYER_BODIES }));
+  must(world.insert(e, og.HurtVolume, { shape: "capsule", radius: 0.58, height: 1.55, offset: { x: 0, y: 1.12, z: 0 }, team: 2 }));
   must(world.insert(e, og.Health, { value: REVENANT.health, max: REVENANT.health }));
   // Blows do not interrupt it; only a parry or its posture breaking does.
   must(world.insert(e, og.Hurt, { invulnerableTicks: 6, staggerTicks: 0, knockback: 2.2 }));
   must(world.insert(e, og.Guard, { maxPoise: REVENANT.poise, poise: REVENANT.poise, poiseRegen: REVENANT.poiseRegen, poiseBreakTicks: REVENANT.staggerTicks }));
   must(world.insert(e, og.NavAgent, { nav: nav.mesh, speed: REVENANT.speed, acceleration: 9, radius: 0.45, stopDistance: 0.2, slowRadius: 0.8, faceMovement: true, turnSpeed: 5, repathTicks: 20 }));
-  must(world.insert(e, og.Perception, { sight: 18, fov: 150, eyeHeight: 1.6, team: 2, hearing: 10, memory: 6, occluderMask: LAYER_WORLD }));
+  must(world.insert(e, og.Perception, { sight: 18, fov: 150, eyeHeight: 1.95, team: 2, hearing: 10, memory: 6, occluderMask: LAYER_WORLD }));
   // It thinks once the duel starts and no cutscene holds it (RevenantBrain).
   must(world.insert(e, og.AiAgent, { behaviour: brain.behaviour, thinkEveryTicks: 2, active: false }));
   must(world.insert(e, og.TimeGroup, { group: GROUP }));
 
-  const axe = wield(world, e, "axe", "revenant-0/axe", { x: 0.02, y: 0.06, z: 0.38 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.62);
+  const axe = wield(world, e, "axe", "revenant-0/axe", { x: 0.02, y: 0.07, z: 0.46 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.78);
   must(world.insert(axe, og.HitVolume, { shape: "capsule", radius: 0.32, height: 1.25, offset: { x: 0, y: -0.2, z: 0 }, team: 2 }));
   const move = (name: string, data: typeof CLEAVE) => {
     const m = must(world.spawn({ name }));

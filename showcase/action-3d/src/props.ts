@@ -25,7 +25,15 @@ export function startProps(world: World): void {
     must(world.insert(e, og.Collider, { shape: "cylinder", radius: 0.32, height: 0.9, offset: { x: 0, y: 0.45, z: 0 }, layers: LAYER_PROPS, mask: LAYER_WORLD | LAYER_BODIES | LAYER_PROPS, friction: 0.7, surfaceTag: SURFACE_WOOD }));
   }
   const lantern = must(og.load.gltf(world, "base/models/lantern"));
+  const bracketMat = must(og.render.standardMaterial(world, { color: { r: 0.14, g: 0.13, b: 0.14 }, metalness: 0.85, roughness: 0.45 }));
+  const armGeo = must(og.render.boxGeometry(world, { width: 0.55, height: 0.07, depth: 0.07 }));
+  const plateGeo = must(og.render.boxGeometry(world, { width: 0.06, height: 0.36, depth: 0.16 }));
   for (const [i, [x, z]] of LANTERNS.entries()) {
+    const sign = x < 0 ? -1 : 1;
+    const arm = must(world.spawn({ name: `lantern-bracket-${i}`, position: { x: sign * 11.75, y: 2.38, z } }));
+    must(world.insert(arm, og.Mesh, { geometry: armGeo, material: bracketMat, castShadow: true, receiveShadow: true }));
+    const plate = must(world.spawn({ name: `lantern-plate-${i}`, position: { x: sign * 11.98, y: 2.3, z } }));
+    must(world.insert(plate, og.Mesh, { geometry: plateGeo, material: bracketMat, castShadow: true, receiveShadow: true }));
     // The chain: a rope from the bracket to the lantern's ring, which snaps under a hard blow.
     const e = must(world.instantiate(lantern, { name: `lantern-${i}`, position: { x, y: 1.4, z } }));
     must(world.insert(e, og.RigidBody, { kind: "dynamic", mass: 3, angularDamping: 1.5 }));

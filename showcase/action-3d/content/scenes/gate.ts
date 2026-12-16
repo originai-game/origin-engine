@@ -1,22 +1,30 @@
 import { file } from "@origingame/engine/author";
 
-// Beyond the Ash Gate: the cold light of the road past the keep, put in place
-// when the knight crosses the threshold (src/victory.ts).
+// Beyond the Ash Gate: the cold silver moonlight of the causeway leading
+// toward the inner citadel, put in place when the knight crosses the threshold
+// (src/victory.ts).
 export default file.scene({
   name: "Beyond the Ash Gate",
   entities: [
     {
       name: "gate-road-light",
       components: {
-        "og.Transform": { position: [0, 3, -14] },
-        "og.PointLight": { color: [0.55, 0.7, 1.0], intensity: 30, distance: 14, radius: 0.4 },
+        "og.Transform": { position: [0, 3.6, -15] },
+        "og.PointLight": { color: [0.58, 0.74, 1.0], intensity: 36, distance: 18, radius: 0.45 },
       },
     },
     {
       name: "gate-road-ember",
       components: {
-        "og.Transform": { position: [0, 1.2, -12] },
-        "og.PointLight": { color: [1.0, 0.45, 0.2], intensity: 8, distance: 6, radius: 0.2 },
+        "og.Transform": { position: [0, 1.4, -12.5] },
+        "og.PointLight": { color: [1.0, 0.5, 0.22], intensity: 12, distance: 8, radius: 0.25 },
+      },
+    },
+    {
+      name: "gate-road-citadel-beacon",
+      components: {
+        "og.Transform": { position: [0, 5.5, -24] },
+        "og.PointLight": { color: [1.0, 0.52, 0.2], intensity: 48, distance: 26, radius: 0.8 },
       },
     },
   ],

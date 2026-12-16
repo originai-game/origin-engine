@@ -23,8 +23,8 @@ export function startCamera(world: World): void {
   // Separate steel and bone against the torch-lit stone, even at melee range.
   const steel = must(world.spawn({ name: "knight/rim", parent: k, position: { x: 0.85, y: 2.2, z: -0.65 } }));
   must(world.insert(steel, og.PointLight, { color: { r: 0.45, g: 0.7, b: 1 }, intensity: 4, distance: 2.6, radius: 0.55, mobility: "movable" }));
-  const ember = must(world.spawn({ name: "revenant-0/rim", parent: foe, position: { x: 0.8, y: 2, z: 0.65 } }));
-  must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.6, radius: 0.55, mobility: "movable" }));
+  const ember = must(world.spawn({ name: "revenant-0/rim", parent: foe, position: { x: 0.8, y: 2.45, z: 0.65 } }));
+  must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.8, radius: 0.55, mobility: "movable" }));
   const play = must(world.spawn({ name: "cam/play" }));
   must(world.insert(play, og.VirtualCamera, { priority: 10, fov: 55, blendTime: 0.6 }));
   must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true, occludeRadius: 2.4, hideWithin: 0.6 }));
@@ -33,7 +33,7 @@ export function startCamera(world: World): void {
     priority: 20,
     enabled: false,
     follow: k,
-    followOffset: { x: 4.2, y: 3.25, z: 3.4 },
+    followOffset: { x: 4.2, y: 2.15, z: 3.6 },
     lookAt: k,
     fov: 46,
     blendTime: 0.35,
@@ -99,7 +99,7 @@ export const Cinematography = defineSystem(
       const weight = Math.min(0.4, 2.1 / Math.max(1, Math.hypot(b.x - a.x, b.z - a.z)));
       must(world.set(roarCam, og.VirtualCamera, {
         enabled: true,
-        lookOffset: { x: (b.x - a.x) * weight, y: 0.85, z: (b.z - a.z) * weight },
+        lookOffset: { x: (b.x - a.x) * weight, y: 1.35, z: (b.z - a.z) * weight },
       }));
     } else if (must(world.get(roarCam, og.VirtualCamera)).enabled) {
       must(world.set(roarCam, og.VirtualCamera, { enabled: false }));

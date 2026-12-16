@@ -65,7 +65,7 @@ export function mountUi(world: World) {
       const screen = useScreen(screens);
       return (
         <Show when={screen() === "playing"}>
-          <CombatHud />
+          <CombatHud onAgain={start} />
         </Show>
       );
     },

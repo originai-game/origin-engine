@@ -6,6 +6,7 @@
 // (og.motion), the gate's glow swells (og.tween), and walking into the gate's
 // threshold (a physics sensor) puts that scene in place.
 import { defineResource, defineSystem, f32, og, u32, type World } from "@origingame/engine";
+import { sound } from "./audio.ts";
 import { LAYER_BODIES } from "./courtyard.ts";
 import { Shots } from "./camera.ts";
 import { Arena } from "./duel.ts";
@@ -21,6 +22,7 @@ export const Victory = defineResource("Victory", {
   answered: u32(0),
   achievements: u32(0),
   gateLoaded: f32(0),
+  gateLift: f32(0),
   streaming: u32(0),
 });
 
@@ -41,7 +43,7 @@ export const VictoryLap = defineSystem(
   "VictoryLap",
   {
     reads: [Arena, Shots, Intro, og.SensorEntered, og.Contact, og.PlatformAnswered, og.SceneChanged, og.Health],
-    writes: [Victory, og.Collider, og.MotionAgent, og.PointLight],
+    writes: [Victory, og.Collider, og.MotionAgent, og.PointLight, og.Transform],
     after: ["Duel", "Cinematography"],
     state: "session",
     value: "playing",
@@ -89,12 +91,22 @@ export const VictoryLap = defineSystem(
         must(og.loading.done(world));
         v.stage = 2;
         must(world.set(world.find("gate-threshold")!, og.Collider, { enabled: true }));
+        const blocker = world.find("gate-portcullis-blocker");
+        if (blocker !== null) must(world.set(blocker, og.Collider, { enabled: false }));
+        sound(world, "hit-armor", 0.75);
         // The gate opens and the knight raises his sword.
         const cheer = og.motion.pose(world, k, { pose: "cheer", duration: 2.5 });
         og.assert.always(cheer.ok, "the knight's cheer is queued", { reason: cheer.ok ? "" : cheer.reason });
         og.assert.reachable("the knight cheers");
         must(og.tween.to(world, { entity: world.find("ash-gate-glow")!, component: og.PointLight, field: "intensity", from: 18, to: 60, duration: 1.2, ease: "power1.inOut", repeat: -1, yoyo: true }));
       }
+    }
+    if (v.stage >= 2 && v.gateLift < 1) {
+      v.gateLift = Math.min(1, v.gateLift + time.scaledDt / 1.8);
+      const t = v.gateLift;
+      const eased = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+      const portcullis = world.find("gate-portcullis");
+      if (portcullis !== null) must(world.set(portcullis, og.Transform, { position: { x: 0, y: eased * 3.6, z: -12.1 } }));
     }
     if (v.stage === 2) {
       const through = world.events(og.SensorEntered).some((s) => s.sensor === world.find("gate-threshold") && s.other === k);
