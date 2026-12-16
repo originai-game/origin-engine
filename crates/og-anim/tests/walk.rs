@@ -62,6 +62,67 @@ fn reversing_a_crossfade_keeps_the_current_weights_and_phases() {
     assert!((y - expected).abs() < 1e-5, "expected {expected}, got {y}");
 }
 
+#[test]
+fn repeated_interrupts_keep_markers_and_root_travel_at_reduced_pose_rates() {
+    let mut world = World::new(&Default::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    support::register(&anim);
+    let mut graph = support::graph_definition()
+        .build(&support::resolve)
+        .unwrap();
+    for transition in &mut graph.layers[0].transitions {
+        transition.interrupt = Interrupt::Any;
+    }
+    anim.add_graph(21, graph).unwrap();
+    let actors = [1, 5].map(|update_every| {
+        world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: support::SKELETON,
+                    update_every,
+                    root_motion: ROOT_MOTION_PLANAR,
+                    ..Default::default()
+                },
+                AnimationGraph::new(21),
+            ))
+            .unwrap()
+    });
+    let mut count = 0;
+    for tick in 0..180 {
+        for actor in actors {
+            let mut graph = world.get::<AnimationGraph>(actor).unwrap();
+            graph.set_param(
+                0,
+                if (18..24).contains(&(tick % 30)) {
+                    0.
+                } else {
+                    1.5
+                },
+            );
+            world.insert(actor, graph).unwrap();
+        }
+        world.step().unwrap();
+        let mut markers = [BTreeSet::new(), BTreeSet::new()];
+        for event in world.pending_events::<AnimationEvent>().unwrap() {
+            let index = usize::from(event.entity == actors[1].to_bits());
+            assert!(markers[index].insert((
+                event.clip,
+                event.name.as_str().to_owned(),
+                event.time.to_bits()
+            )));
+            count += 1;
+        }
+        assert_eq!(markers[0], markers[1]);
+        assert_eq!(
+            world.get::<Transform>(actors[0]).unwrap(),
+            world.get::<Transform>(actors[1]).unwrap()
+        );
+    }
+    assert!(count > 0);
+    assert!(world.get::<Transform>(actors[0]).unwrap().position.length() > 0.5);
+}
+
 struct Run {
     hashes: Vec<(u64, u64)>,
     snapshot_1800: Vec<u8>,

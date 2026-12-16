@@ -106,8 +106,25 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
         )
         .unwrap();
     }
-    assert!(og_engine_advance(engine, 35).ok);
+    assert!(og_engine_advance(engine, 12).ok);
+    let checkpoint = og_world_snapshot(engine, None).unwrap();
+    for _ in 0..23 {
+        assert!(og_engine_advance(engine, 1).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+    }
+    let rendered = drawn.borrow().clone();
+    let hash = || {
+        let wire::DumpResult::World(world) = og_engine_probe_dump(engine, None).unwrap() else {
+            panic!("expected a world dump");
+        };
+        world.hash
+    };
+    let end = hash();
+    og_world_restore(engine, checkpoint, None).unwrap();
+    assert!(og_engine_advance(engine, 23).ok);
     assert!(og_engine_frame(engine, 0.0).ok);
+    assert_eq!(hash(), end);
+    assert_eq!(*drawn.borrow(), rendered);
     let matrices = drawn.borrow();
     assert_eq!(matrices.len(), 1);
     let m = matrices[0];
