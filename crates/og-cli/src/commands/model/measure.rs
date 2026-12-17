@@ -360,21 +360,21 @@ fn clip_samples(mesh: &Mesh, clip: &str, intersections: bool) -> Result<Value, F
                 .into_iter()
                 .zip(&bind)
         {
-            let mut stretched = 0;
+            let mut stretched = Vec::new();
             let mut peak = 0.0;
             let mut worst = None;
             for (i, (&tri, &rest)) in solid.triangles.iter().zip(lengths).enumerate() {
                 let edge = longest(&solid, tri);
                 // Match the skin probes' 8 cm floor in the kernel's millimetres.
                 if edge > 80.0 && edge > 2.5 * rest {
-                    stretched += 1;
+                    stretched.push(i);
                 }
                 if rest > 0.0 && edge / rest > peak {
                     peak = edge / rest;
                     worst = Some(i);
                 }
             }
-            let mut part = json!({"name":name,"stretchedTriangles":stretched,"maxStretch":peak,"triangle":worst});
+            let mut part = json!({"name":name,"stretchedTriangles":stretched.len(),"stretchedTriangleIds":stretched,"maxStretch":peak,"triangle":worst});
             if intersections {
                 solid.canonicalize().map_err(failed)?;
                 part["self_intersections"] =

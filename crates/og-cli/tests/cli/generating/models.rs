@@ -83,6 +83,10 @@ fn inspect_model_counts_contacts_introduced_by_a_clip() {
         .last()
         .unwrap();
     assert_eq!(last["parts"][0]["stretchedTriangles"], 1);
+    assert_eq!(
+        last["parts"][0]["stretchedTriangleIds"],
+        serde_json::json!([1])
+    );
     assert_eq!(last["parts"][0]["triangle"], 1);
 }
 
