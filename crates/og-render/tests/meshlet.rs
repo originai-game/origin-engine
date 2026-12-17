@@ -328,7 +328,7 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
     scene.frame.camera.target = Vec3::ZERO;
     // Register `big` first to also verify distance prioritization puts closer `small` first.
     let big = scene.add_mesh(big_data);
-    let small = scene.add_mesh(small_data);
+    let small = scene.add_mesh(small_data.clone());
     let material = scene.add_material(Material::default());
     scene.add_instance(small, material, Mat4::IDENTITY);
     scene.add_instance(
@@ -354,12 +354,17 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
         !r.mesh_uploaded(&scene, big),
         "oversized distant mesh must defer behind display upload budget on frame 1"
     );
+    // A nearby procedural mesh changes on every tick while the first frame loads.
+    small_data.vertices[0].position[0] -= 0.1;
+    assert!(scene.set_mesh(small, small_data));
     r.render(&scene, &RenderTarget::Offscreen).unwrap();
-    assert!(r.mesh_uploaded(&scene, small));
     assert!(
         r.mesh_uploaded(&scene, big),
         "deferred mesh must upload via soft progress on frame 2"
     );
+    r.render(&scene, &RenderTarget::Offscreen).unwrap();
+    assert!(r.mesh_uploaded(&scene, small));
+    assert_eq!(og_render::meshes_deferred(), 0);
 
     scene.frame.display = false;
     let mut r2 = Renderer::new_blocking(&desc).unwrap();

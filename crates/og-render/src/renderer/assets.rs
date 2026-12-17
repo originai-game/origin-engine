@@ -316,6 +316,7 @@ impl Renderer {
 
         let mut morphs_moved = false;
         let mut estimated_meshlet_bytes = 0u64;
+        let mut deferred_meshes = 0;
         if !pending_meshes.is_empty() {
             let mut any_freed = false;
             let mut remaining = Vec::with_capacity(pending_meshes.len());
@@ -350,7 +351,15 @@ impl Renderer {
                     });
                 } else {
                     let prio = mesh_priority_dist_sq(scene);
-                    remaining.sort_by(|&a, &b| prio[a].total_cmp(&prio[b]).then_with(|| a.cmp(&b)));
+                    // Only the first upload may exceed the budget. A near mesh
+                    // revised every tick must not starve a missing large mesh.
+                    let resident = |i: usize| self.rw.cache.meshes[i].revision != DEFERRED_REVISION;
+                    remaining.sort_by(|&a, &b| {
+                        resident(a)
+                            .cmp(&resident(b))
+                            .then_with(|| prio[a].total_cmp(&prio[b]))
+                            .then_with(|| a.cmp(&b))
+                    });
                 }
             }
             let remaining_len = remaining.len();
@@ -427,11 +436,9 @@ impl Renderer {
                 self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
                 self.rw.cache.mesh_bounds_rev = self.rw.cache.mesh_bounds_rev.wrapping_add(1);
             }
-            MESHES_DEFERRED.store(
-                remaining_len.saturating_sub(to_upload.len()) as u32,
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            deferred_meshes = remaining_len - to_upload.len();
         }
+        MESHES_DEFERRED.store(deferred_meshes as u32, std::sync::atomic::Ordering::Relaxed);
         // Every morphed mesh's deltas sit after the previous one's, so a
         // change to one moves those after it.
         if morphs_moved {
