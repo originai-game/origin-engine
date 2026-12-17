@@ -43,6 +43,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/textures/ledger-pages.png",
+      "sha256": "1853c76da115759683317088c197ed4c6f6d0182aa39224fcffdfb24b78dac91",
+      "size": 632351,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/study-stone-floor.png",
       "sha256": "7845bceff2dc3dbe42e905a43e9f64d27e275a0741be737d0f7c92593748f3d1",
       "size": 583590,
