@@ -340,6 +340,11 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
         "Rig" => &["rig"],
         "GraphAsset" => &["animgraph"],
         "ClipAsset" | "SkeletonAsset" => &["model"],
+        // A model as drawn (og.Collider.mesh, og.Mesh.geometry), and a model
+        // or scene to place (og.Model.asset, og.StreamCell.scene): the
+        // runtime binds each as og.load does (world::assets::bindings).
+        "Geometry" => &["model"],
+        "Asset" => &["model", "scene"],
         "Behaviour" => &["behaviour"],
         "Navigation" => &["navmesh"],
         // Palette/LUT are loaded binary sources, not new author factory kinds.
@@ -352,14 +357,7 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
 fn runtime_handle(column: &str) -> bool {
     matches!(
         column,
-        "Geometry"
-            | "Material"
-            | "Asset"
-            | "RenderTarget"
-            | "Path"
-            | "Tween"
-            | "SharedState"
-            | "Simulation"
+        "Material" | "RenderTarget" | "Path" | "Tween" | "SharedState" | "Simulation"
     )
 }
 

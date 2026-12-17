@@ -147,6 +147,10 @@ pub(crate) struct RenderState {
     pub trimesh_bvhs: BTreeMap<u64, CachedTrimeshBvh>,
     /// Model parts by asset handle bits.
     pub models: IdMap<u64, Parts>,
+    /// A model's parts merged into one geometry, by asset handle bits: what a
+    /// content reference to a model of many parts names in a record
+    /// (`world::assets::bindings::model_geometry`).
+    pub merged_models: IdMap<u64, u64>,
     /// The models' levels of detail by asset handle bits (models with one
     /// level have none).
     pub model_lods: IdMap<u64, ModelLods>,
@@ -514,6 +518,7 @@ impl RenderState {
             convex_planes: BTreeMap::new(),
             trimesh_bvhs: BTreeMap::new(),
             models: IdMap::new(),
+            merged_models: IdMap::new(),
             model_lods: IdMap::new(),
             shared: Default::default(),
             lod_drawn: IdMap::new(),

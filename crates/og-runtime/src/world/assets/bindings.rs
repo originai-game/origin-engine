@@ -223,19 +223,11 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
                 other => return Err(format!("{path} is an {other}, not a glTF or scene")),
             }
         }
-        // A record's Geometry (og.Collider.mesh): a model's first geometry,
-        // registered with physics as the model loads.
+        // A record's Geometry (og.Collider.mesh, og.Mesh.geometry): the
+        // model as it is drawn, in its own space (model_geometry).
         "Geometry" => {
             let index = load_gltf(eng, &path)?;
-            let assets = eng.assets.borrow();
-            match &assets.entries[index].payload {
-                Payload::Gltf { geometries, .. } => json!(
-                    geometries
-                        .first()
-                        .ok_or_else(|| format!("{path} has no geometry"))?
-                ),
-                _ => return Err(format!("{path} is not a glTF")),
-            }
+            json!(model_geometry(eng, index, &path)?)
         }
         "TerrainData" => json!(bind::terrain::load(eng, &path)?.data),
         "InstanceSet" => json!(bind::terrain::instances::load(eng, &path)? as f64),
@@ -252,4 +244,71 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         "Lut" => Value::from(api::og_load_lut(engine, path)?),
         _ => return Err(format!("{column} is not a loadable content column")),
     })
+}
+
+/// The geometry a content reference to a model names in a record (a
+/// scene's `og.Collider { shape: "trimesh", mesh: ref(model) }`): the model
+/// as it is drawn, in its own space. A model of one primitive at its node's
+/// origin is that primitive's geometry, and so is one whose primitives the
+/// cook baked colliders for (`collider` on its import, a capsule chain):
+/// those collide primitive by primitive. Any other model, as a Blender
+/// export of many objects is, is every part merged into one geometry, each
+/// moved by its node's transform (a mirroring one with its triangles turned
+/// back), made once per model and registered with physics.
+fn model_geometry(eng: &Engine, index: usize, path: &str) -> Result<u64, String> {
+    let model = handle(index);
+    let first = match &eng.assets.borrow().entries[index].payload {
+        Payload::Gltf { geometries, .. } => *geometries
+            .first()
+            .ok_or_else(|| format!("{path} has no geometry"))?,
+        _ => return Err(format!("{path} is not a glTF")),
+    };
+    let mesh = {
+        let rs = eng.render.borrow();
+        if let Some(&merged) = rs.merged_models.get(&model) {
+            return Ok(merged);
+        }
+        let parts = rs
+            .models
+            .get(&model)
+            .ok_or_else(|| format!("{path} has no parts"))?;
+        let baked = eng.state.borrow().physics_baked.contains_key(&first);
+        if baked || (parts.len() == 1 && parts[0].2 == glam::Mat4::IDENTITY) {
+            return Ok(first);
+        }
+        let mut merged = og_render::MeshData::default();
+        for (part, _, transform) in parts {
+            let data = rs
+                .scene
+                .mesh(*part)
+                .ok_or_else(|| format!("{path}: a part's mesh has no vertices on the CPU"))?;
+            let normals = glam::Mat3::from_mat4(*transform).inverse().transpose();
+            let base = merged.vertices.len() as u32;
+            merged.vertices.extend(data.vertices.iter().map(|v| {
+                let mut v = *v;
+                v.position = transform.transform_point3(v.position.into()).into();
+                v.normal = (normals * glam::Vec3::from(v.normal))
+                    .normalize_or_zero()
+                    .into();
+                // Moved tangents are made again from the moved normals and uvs.
+                v.tangent = [0.0; 4];
+                v
+            }));
+            let flip = transform.determinant() < 0.0;
+            for t in data.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| base + i);
+                merged
+                    .indices
+                    .extend(if flip { [a, c, b] } else { [a, b, c] });
+            }
+        }
+        merged.generate_tangents();
+        merged
+    };
+    let geometry = api::add_geometry(eng.id, mesh, true)?;
+    eng.render
+        .borrow_mut()
+        .merged_models
+        .insert(model, geometry);
+    Ok(geometry)
 }
