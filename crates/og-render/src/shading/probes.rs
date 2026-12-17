@@ -774,7 +774,11 @@ impl Probes {
                 table.push((*p, layer));
             }
             let faces = match (p.mode, s.captured) {
-                _ if s.layer != Some(layer) => 0..6,
+                _ if s.layer != Some(layer) => {
+                    // A deferred capture cannot reuse the old layer's validity.
+                    s.captured = None;
+                    0..6
+                }
                 (_, None) => 0..6,
                 (ProbeMode::Baked, Some(_)) if stale && !refreshing => 0..6,
                 (ProbeMode::Baked, Some(_)) => 0..0,

@@ -451,7 +451,7 @@ impl Renderer {
         if retry {
             self.views.stale = true;
         }
-        if self.runs(FramePass::Probes) {
+        if frames.probes.complete.get() {
             for (&(slot_idx, i), faces) in prep.probe_frame.due.iter().zip(&prep.probe_frame.faces)
             {
                 let probe = prep.probe_frame.active[i].0;

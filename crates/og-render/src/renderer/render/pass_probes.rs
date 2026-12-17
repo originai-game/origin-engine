@@ -16,6 +16,7 @@ struct StaticDraws {
 }
 
 pub(super) struct ProbesPlan<'f> {
+    complete: &'f std::cell::Cell<bool>,
     pub(super) scene: &'f RenderScene,
     pub(super) probe_frame: &'f probes::ProbeFrame,
     pub(super) face_depth: bool,
@@ -48,6 +49,7 @@ pub(super) struct ProbesPlan<'f> {
 impl Renderer {
     pub(super) fn encode_probes(&self, plan: &ProbesPlan<'_>, cx: &mut EncodeCx<'_, '_>) {
         let &ProbesPlan {
+            complete,
             scene,
             probe_frame,
             face_depth,
@@ -87,6 +89,11 @@ impl Renderer {
             },
             Background::Sky | Background::Procedural => wgpu::Color::BLACK,
         };
+        // During play the main camera still has valid reflections. Startup
+        // and scripted preparation must instead wait for the whole scene.
+        let _staged = (!self.awaiting_display && !scene.frame.prepare_scripted)
+            .then(crate::deferred::Skipping::staged);
+        let skipped = crate::deferred::skipped_now();
         let sky = match scene.lighting.background() {
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
@@ -169,6 +176,7 @@ impl Renderer {
             let targets = face_depth.then(|| self.probes.targets_of(slot));
             let mut saved = s.backgrounds.lock().unwrap();
             for face in faces.clone() {
+                let before_face = crate::deferred::skipped_now();
                 let cam = &probe_faces[d][face];
                 let k = 6 * d + face;
                 let frustum = Frustum::from_view_proj(cam.view_proj);
@@ -599,10 +607,22 @@ impl Renderer {
                     true,
                     false,
                 );
+                if crate::deferred::skipped_now() != before_face && refresh {
+                    *cache = None;
+                }
             }
-            if faces.end < 6 {
+        }
+        // Never publish a partially drawn cube. Keep the previous atlas and
+        // retry the same face ranges once the requested pipelines are ready.
+        if crate::deferred::skipped_now() != skipped {
+            return;
+        }
+        complete.set(true);
+        for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
+            if probe_frame.faces[d].end < 6 {
                 continue;
             }
+            let s = &self.probes.slots[slot];
             // Its capture filtered into its layer of the reflection atlas.
             self.lights.ibl.record_probe_filter(
                 encoder,
@@ -620,6 +640,7 @@ pub(super) struct ProbesPass;
 /// uniforms.
 #[derive(Default)]
 pub(super) struct ProbesFrame {
+    pub complete: std::cell::Cell<bool>,
     backgrounds: Vec<StaticDraws>,
     pub lists: Vec<DrawList>,
     pub blended: Vec<DrawList>,
@@ -948,6 +969,7 @@ impl Pass for ProbesPass {
         drop(cache);
         let frame = &*frame;
         (!probe_frame.due.is_empty()).then(|| ProbesPlan {
+            complete: &frame.complete,
             meshlet_views: &frame.views,
             batches,
             scene,

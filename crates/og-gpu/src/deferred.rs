@@ -144,18 +144,32 @@ impl Drop for FramePolicy {
 }
 
 /// Marks a pass that redraws next frame and may skip still-compiling draws.
-pub struct Skipping(());
+pub struct Skipping(Option<u32>);
 
 impl Skipping {
     pub fn open() -> Skipping {
         frame(|f| f.skipping += 1);
-        Skipping(())
+        Skipping(None)
+    }
+
+    /// For a staged target that keeps its last complete image on a miss.
+    /// Its retry belongs to that target, not the parent display frame.
+    pub fn staged() -> Skipping {
+        frame(|f| {
+            f.skipping += 1;
+            Skipping(Some(f.skipped))
+        })
     }
 }
 
 impl Drop for Skipping {
     fn drop(&mut self) {
-        frame(|f| f.skipping -= 1);
+        frame(|f| {
+            f.skipping -= 1;
+            if let Some(previous) = self.0 {
+                f.skipped = previous;
+            }
+        });
     }
 }
 
@@ -783,4 +797,19 @@ impl<T: AnywhereOnce + 'static> Start for Sampled<T> {
     fn start(&self) {
         self.start_at(Priority::Frame);
     }
+}
+
+#[test]
+fn staged_retry_keeps_the_parent_frames_own_misses() {
+    let frame = FramePolicy::open(false);
+    skip();
+    {
+        let _target = Skipping::staged();
+        assert!(skips());
+        skip();
+        assert_eq!(skipped_now(), 2);
+    }
+    assert!(!skips());
+    drop(frame);
+    assert_eq!(frame_skipped(), 1);
 }
