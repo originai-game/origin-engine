@@ -4,7 +4,7 @@ import { defineSystem, og, type Entity, type World } from "@origingame/engine";
 const SHOTS = [
   { name: "shot-study", at: { x: 0.4, y: 2.1, z: 4.4 }, look: "oak-desk", offset: { x: 0, y: 1.1, z: 0 }, fov: 44, priority: 1 },
   { name: "shot-solen", at: { x: 0.55, y: 2.05, z: 1.25 }, look: "oak-desk", offset: { x: 0, y: 0.79, z: 0 }, fov: 32, priority: 0 },
-  { name: "shot-codex", at: { x: -0.1, y: 1.45, z: 0.55 }, look: "vault-reliquary", offset: { x: 0, y: 0.18, z: 0 }, fov: 26, priority: 0 },
+  { name: "shot-codex", at: { x: -0.22, y: 1.24, z: 0.34 }, look: "vault-reliquary", offset: { x: 0, y: 0.13, z: 0 }, fov: 26, priority: 0 },
 ] as const;
 
 /** Spawns the virtual cameras story lines name as their `shot`, and how the brain blends between them. */

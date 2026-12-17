@@ -82,11 +82,11 @@ export function cutsceneFacts(world: World) {
   const e = world.find("reliquary-cutscene");
   const tl = e === null ? null : world.get(e, og.Timeline);
   const info = tl && tl.ok ? og.timeline.info(world, tl.value.asset) : null;
-  // Where the middle of the reliquary (0.36 m tall) lands on the play surface, in CSS pixels.
+  // Where the middle of the reliquary (0.25 m tall) lands on the play surface, in CSS pixels.
   const camera = world.resource(og.Camera);
   const reliquary = world.find("vault-reliquary");
   const at = reliquary === null ? null : world.get(reliquary, og.Transform);
-  const seen = camera.ok && at && at.ok ? camera.value.worldToScreen({ x: at.value.position.x, y: at.value.position.y + 0.18, z: at.value.position.z }) : null;
+  const seen = camera.ok && at && at.ok ? camera.value.worldToScreen({ x: at.value.position.x, y: at.value.position.y + 0.125, z: at.value.position.z }) : null;
   return {
     reliquaryX: seen ? Math.round(seen.x) : -1,
     reliquaryY: seen ? Math.round(seen.y) : -1,

@@ -60,8 +60,8 @@ export function buildStudy(world: World): void {
     spawnMesh(world, "study-wall-right", sideWallGeo.value, wallMat.value, 4.6, 2.3, -0.5, false);
   }
 
-  // Central archivist's carved oak desk (pivot: bottom, height: 0.88m).
-  const desktopY = 0.88;
+  // Central archivist's carved oak desk (pivot: bottom, height: 0.88m; flat blotter at y = 0.772m).
+  const desktopY = 0.772;
   const deskAsset = og.load.gltf(world, "base/models/oak-desk");
   if (deskAsset.ok) {
     world.instantiate(deskAsset.value, {
@@ -71,31 +71,51 @@ export function buildStudy(world: World): void {
     });
   }
 
+  // Illuminated manuscript spread projected onto the open ledger's curved pages (kept strictly above the 0.772m blotter).
+  const ledgerTex = og.load.texture(world, "base/textures/ledger-pages");
+  const ledger = world.spawn({
+    name: "ledger-pages",
+    position: { x: 0, y: 0.854, z: -0.538 },
+    quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2),
+    scale: { x: 0.89, y: 0.45, z: 0.095 },
+  });
+  if (ledger.ok && ledgerTex.ok) {
+    world.insert(ledger.value, og.Decal, {
+      texture: ledgerTex.value,
+      color: { r: 1, g: 1, b: 1 },
+      opacity: 0.96,
+      roughness: 0.94,
+      metallic: 0.0,
+      wet: false,
+      angleFade: 55,
+    });
+  }
+
   // Antique brass banker desk lamp resting cleanly on the right desktop (pivot: bottom, height: 0.46m).
   const lampAsset = og.load.gltf(world, "base/models/brass-lamp");
   if (lampAsset.ok) {
     world.instantiate(lampAsset.value, {
       name: "desk-lamp",
-      position: { x: 0.62, y: desktopY, z: -0.62 },
+      position: { x: 0.69, y: desktopY, z: -0.60 },
     });
   }
-  const lampLight = world.spawn({ name: "desk-lamp-light", position: { x: 0.62, y: desktopY + 0.36, z: -0.52 } });
+  const lampLight = world.spawn({ name: "desk-lamp-light", position: { x: 0.66, y: desktopY + 0.34, z: -0.50 } });
   if (lampLight.ok) {
     world.insert(lampLight.value, og.PointLight, {
       color: { r: 1.0, g: 0.78, b: 0.44 },
-      intensity: 9.0,
+      intensity: 5.5,
       distance: 10.0,
-      radius: 0.18,
+      radius: 0.22,
       castShadow: true,
     });
   }
 
-  // Antique gilded reliquary resting cleanly on the left desktop (pivot: bottom, height: 0.36m).
+  // Antique gilded reliquary resting cleanly on the left desktop (pivot: bottom, height: 0.25m).
   const reliquaryAsset = og.load.gltf(world, "base/models/reliquary");
   if (reliquaryAsset.ok) {
     world.instantiate(reliquaryAsset.value, {
       name: "vault-reliquary",
-      position: { x: -0.58, y: desktopY, z: -0.58 },
+      position: { x: -0.71, y: desktopY, z: -0.58 },
       quaternion: og.transform.fromHeading(0.48),
     });
   }
@@ -105,7 +125,7 @@ export function buildStudy(world: World): void {
   if (studyFill.ok) {
     world.insert(studyFill.value, og.PointLight, {
       color: { r: 0.96, g: 0.82, b: 0.62 },
-      intensity: 11.0,
+      intensity: 10.0,
       distance: 14.0,
       radius: 0.4,
       castShadow: false,
@@ -128,8 +148,8 @@ export function buildStudy(world: World): void {
 export const PropMotion = defineResource("PropMotion", { finished: u32(0), dimmed: u32(0) });
 
 /** The fill light's intensity in the study and while the verdict is heard. */
-const FILL_LIT = 11;
-const FILL_DIMMED = 4;
+const FILL_LIT = 10;
+const FILL_DIMMED = 5.5;
 
 /**
  * Moves the study's props with the story: the brass lamp hops as each clue is filed, the

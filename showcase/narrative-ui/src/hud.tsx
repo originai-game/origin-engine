@@ -2,6 +2,7 @@ import { og } from "@origingame/engine";
 import { For, Show, Text, View, createEffect, createSignal, createToastQueue, t, untrack, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
 import { Button, ChoiceList, DialogueBox, InputGlyph, RadialMenu, SafeFrame, Toaster, TouchPause } from "@origingame/engine/ui/controls";
 import { Achievements } from "./achievements.ts";
+import { Cutscene } from "./cutscene.ts";
 import { Folio } from "./folio.tsx";
 import { CaseSave } from "./save.ts";
 import { Investigation } from "./state.ts";
@@ -19,6 +20,8 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
   const settingsOpen = useStore(ui.settingsOpen);
   const inv = useResource(Investigation);
   const flow = useRead(readFlowSnapshot);
+  const cutscene = useResource(Cutscene);
+  const inCutscene = () => (cutscene()?.started ?? 0) > (cutscene()?.ended ?? 0);
   const line = useRead(readLine);
   const bark = useRead(readBark);
   const caption = useRead((w) => og.timeline.captions(w)[0]);
@@ -126,9 +129,10 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
               </Button>
             )}
           </For>
-          <Show when={flow()?.windowOpen}>
+          <Show when={flow()?.windowOpen && !inCutscene()}>
             <ChoiceList
-              itemClass="font-serif"
+              class={compact() ? "" : "w-[38rem] ms-auto -mb-6"}
+              itemClass={compact() ? "font-serif" : "font-serif min-h-10 gap-x-3 ps-4 pe-5 py-1.5"}
               choices={flow()?.choices}
               actions={["choice1", "choice2"]}
               kindLabel={(kind) => (compact() || kind === "" ? undefined : t(`story.tag.${kind}`))}

@@ -6,10 +6,10 @@ export default file.look({
   RenderSettings: {
     sky: false,
     bloom: true,
-    bloomIntensity: 0.32,
-    bloomThreshold: 1.05,
+    bloomIntensity: 0.14,
+    bloomThreshold: 1.45,
     autoExposure: false,
-    exposure: 1.05,
+    exposure: 1.0,
     toneMapping: "agx",
     shadowFilter: "layered",
     contactShadows: true,
