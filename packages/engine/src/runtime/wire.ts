@@ -116,6 +116,10 @@ export class WireWriter {
   }
 }
 
+// Consecutive host replies repeat the same short field names. Retain only
+// decoded ASCII keys, never a view into a reply or its backing buffer.
+const fieldNames = new Array<string | undefined>(256);
+
 /** Bounds-checked primitives over a packet, including unaligned typed-array slices. */
 export class WireReader {
   readonly dv: DataView;
@@ -140,12 +144,19 @@ export class WireReader {
   i32(): number { return this.dv.getInt32(this.take(4), true); }
   f32(): number { return this.dv.getFloat32(this.take(4), true); }
   f64(): number { return this.dv.getFloat64(this.take(8), true); }
-  string(): string {
+  string(field = false): string {
     const n = this.u32();
     const at = this.take(n);
     if (n === 0) return "";
     if (n <= 64) {
       const p = this.packet;
+      const slot = (n * 31 + p[at]! * 17 + p[at + n - 1]!) & 255;
+      const cached = field ? fieldNames[slot] : undefined;
+      if (cached?.length === n) {
+        let i = 0;
+        while (i < n && cached.charCodeAt(i) === p[at + i]) i++;
+        if (i === n) return cached;
+      }
       let ascii = true;
       for (let i = at, end = at + n; i < end; i++) {
         if (p[i]! >= 0x80) { ascii = false; break; }
@@ -153,6 +164,7 @@ export class WireReader {
       if (ascii) {
         let s = "";
         for (let i = at, end = at + n; i < end; i++) s += String.fromCharCode(p[i]!);
+        if (field) fieldNames[slot] = s;
         return s;
       }
     }
