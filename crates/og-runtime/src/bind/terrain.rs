@@ -24,8 +24,8 @@
 use crate::engine::{Engine, engine};
 use crate::host::wire::{
     self, Color, TerrainBounds, TerrainBrush, TerrainCreateDesc, TerrainEdit, TerrainGrid,
-    TerrainGridDesc, TerrainInfo, TerrainLayerDesc, TerrainSample, TerrainSampleDesc,
-    TerrainStampDesc, ToJson, record,
+    TerrainGridDesc, TerrainInfo, TerrainLayerDesc, TerrainPointsDesc, TerrainSample,
+    TerrainSampleDesc, TerrainStampDesc, ToJson, record,
 };
 use crate::present::extract::{Hierarchy, RenderState};
 use crate::present::fx::{f, kept_rows};
@@ -894,11 +894,9 @@ pub fn og_terrain_create(
     Ok(value)
 }
 
-/// The point in the terrain's space (relative to its centre) of world `x`,
-/// `z` for a terrain of `size` placed by `m` (taken at the terrain's centre
-/// height, so along its up axis), and whether it is over the terrain.
-fn local(size: Vec2, m: Mat4, x: f32, z: f32) -> (Vec2, bool) {
-    let l = m.inverse().transform_point3(Vec3::new(x, m.w_axis.y, z));
+/// Project a world point at the terrain's centre height into local x,z.
+fn local(size: Vec2, inverse: Mat4, point: Vec3) -> (Vec2, bool) {
+    let l = inverse.transform_point3(point);
     let p = Vec2::new(l.x, l.z);
     let half = size * 0.5;
     (p, p.x.abs() <= half.x && p.y.abs() <= half.y)
@@ -936,7 +934,7 @@ pub(crate) fn ground_drop_shadows(rs: &mut RenderState) {
             .iter()
             .filter_map(|&(i, m)| {
                 let t = &loaded[i];
-                let (p, inside) = local(t.size(), m, x, z);
+                let (p, inside) = local(t.size(), m.inverse(), Vec3::new(x, m.w_axis.y, z));
                 inside.then(|| {
                     let h = t.with_heights(|s| s(p));
                     m.transform_point3(Vec3::new(p.x, h, p.y)).y
@@ -975,19 +973,20 @@ pub(crate) fn ground_drop_shadows(rs: &mut RenderState) {
 
 fn sample_surface<R>(
     world: u32,
-    d: &TerrainSampleDesc,
+    data: u64,
+    m: Mat4,
     read: impl FnOnce(&dyn Fn(f32, f32) -> Result<TerrainSample, String>) -> Result<R, String>,
 ) -> Result<R, String> {
     let eng = engine(world)?;
     replay_if_restored(&eng)?;
-    let i = index_of(&eng, d.data as f64)?;
+    let i = index_of(&eng, data as f64)?;
     let rs = eng.render.borrow();
     let t = &rs.terrain.loaded[i];
-    let m = placed(d.origin, d.quaternion, d.scale);
     let normal = Mat3::from_mat4(m).inverse().transpose();
+    let inverse = m.inverse();
     t.with_sampler(|s| {
         read(&|x, z| {
-            let (p, inside) = local(t.size(), m, x, z);
+            let (p, inside) = local(t.size(), inverse, Vec3::new(x, m.w_axis.y, z));
             let (h, n) = s(p);
             let n = (normal * n).normalize_or(Vec3::Y);
             let surface = m.transform_point3(Vec3::new(p.x, h, p.y));
@@ -1011,7 +1010,12 @@ fn sample_surface<R>(
 
 pub fn og_terrain_sample(world: u32, desc: Option<&[u8]>) -> Result<TerrainSample, String> {
     let d: TerrainSampleDesc = wire::decode(desc, "desc")?;
-    sample_surface(world, &d, |sample| sample(d.x, d.z))
+    sample_surface(
+        world,
+        d.data,
+        placed(d.origin, d.quaternion, d.scale),
+        |sample| sample(d.x, d.z),
+    )
 }
 
 pub fn og_terrain_sample_grid(world: u32, desc: Option<&[u8]>) -> Result<TerrainGrid, String> {
@@ -1020,22 +1024,58 @@ pub fn og_terrain_sample_grid(world: u32, desc: Option<&[u8]>) -> Result<Terrain
     if !(1..=1 << 20).contains(&count) || !d.spacing.is_finite() || d.spacing.min_element() <= 0.0 {
         return Err("sampleGrid needs 1 to 1048576 points and positive finite spacing".into());
     }
-    sample_surface(world, &d.first, |sample| {
+    let first = d.first;
+    let points = (0..d.rows).flat_map(|r| {
+        let z = first.z + r as f32 * d.spacing.y;
+        (0..d.columns).map(move |c| [first.x + c as f32 * d.spacing.x, z])
+    });
+    sample_points(
+        world,
+        first.data,
+        placed(first.origin, first.quaternion, first.scale),
+        count as usize,
+        points,
+    )
+}
+
+pub fn og_terrain_sample_points(world: u32, desc: Option<&[u8]>) -> Result<TerrainGrid, String> {
+    let d: TerrainPointsDesc = wire::decode(desc, "desc")?;
+    let (points, tail) = d.xz.as_chunks::<2>();
+    if !tail.is_empty()
+        || !(1..=1 << 20).contains(&points.len())
+        || !d.xz.iter().all(|v| v.is_finite())
+    {
+        return Err("samplePoints needs 1 to 1048576 finite x, z pairs".into());
+    }
+    sample_points(
+        world,
+        d.data,
+        placed(d.origin, d.quaternion, d.scale),
+        points.len(),
+        points.iter().copied(),
+    )
+}
+
+fn sample_points(
+    world: u32,
+    data: u64,
+    m: Mat4,
+    count: usize,
+    points: impl Iterator<Item = [f32; 2]>,
+) -> Result<TerrainGrid, String> {
+    sample_surface(world, data, m, |sample| {
         let mut grid = TerrainGrid {
-            heights: Vec::with_capacity(count as usize),
-            slopes: Vec::with_capacity(count as usize),
-            layers: Vec::with_capacity(count as usize),
-            solid: Vec::with_capacity(count as usize),
+            heights: Vec::with_capacity(count),
+            slopes: Vec::with_capacity(count),
+            layers: Vec::with_capacity(count),
+            solid: Vec::with_capacity(count),
         };
-        for r in 0..d.rows {
-            let z = d.first.z + r as f32 * d.spacing.y;
-            for c in 0..d.columns {
-                let hit = sample(d.first.x + c as f32 * d.spacing.x, z)?;
-                grid.heights.push(hit.height);
-                grid.slopes.push(hit.slope);
-                grid.layers.push(hit.layer as u8);
-                grid.solid.push(u8::from(hit.inside && !hit.hole));
-            }
+        for [x, z] in points {
+            let hit = sample(x, z)?;
+            grid.heights.push(hit.height);
+            grid.slopes.push(hit.slope);
+            grid.layers.push(hit.layer as u8);
+            grid.solid.push(u8::from(hit.inside && !hit.hole));
         }
         Ok(grid)
     })

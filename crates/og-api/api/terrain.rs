@@ -248,7 +248,23 @@ pub struct TerrainGridDesc {
     pub spacing: Vector2,
 }
 
-/// Parallel arrays in row-major order; each index corresponds to one og.terrain.sample.
+/// Arbitrary world points on a single placed terrain.
+#[og::desc]
+pub struct TerrainPointsDesc {
+    /// The terrain.
+    pub data: TerrainData,
+    /// World position of the terrain entity.
+    pub origin: Vector3,
+    /// World rotation of the terrain entity.
+    pub quaternion: Quaternion,
+    /// World scale of the terrain entity.
+    #[og::default(1, 1, 1)]
+    pub scale: Vector3,
+    /// Interleaved world x, z pairs in metres.
+    pub xz: Float32Array,
+}
+
+/// Parallel arrays in input order (row-major for sampleGrid); each index corresponds to one og.terrain.sample.
 pub struct TerrainGrid {
     /// Surface heights in metres, including the underlying surface at holes.
     pub heights: Float32Array,
@@ -552,6 +568,16 @@ pub fn sampleGrid(
     world: World,
     /// Where to sample.
     desc: TerrainGridDesc,
+) -> Result<TerrainGrid> {
+}
+
+/// Sample arbitrary points in one call, for example along a road. Reads the same edits and restores as og.terrain.sampleGrid.
+#[og::returns("Refused for an unknown terrain or unless given 1 to 1048576 finite x, z pairs.")]
+pub fn samplePoints(
+    /// The world.
+    world: World,
+    /// The placed terrain and world points.
+    desc: TerrainPointsDesc,
 ) -> Result<TerrainGrid> {
 }
 

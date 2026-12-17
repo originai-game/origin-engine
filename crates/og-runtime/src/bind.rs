@@ -164,13 +164,14 @@ pub mod exports {
         og_terrain_destroy, og_terrain_destroy_instances, og_terrain_edit, og_terrain_layer,
         og_terrain_load, og_terrain_nearest_road, og_terrain_nearest_site, og_terrain_plot_at,
         og_terrain_plots, og_terrain_portals, og_terrain_roads, og_terrain_sample,
-        og_terrain_sample_grid, og_terrain_set_holes, og_terrain_set_layer, og_terrain_sites,
-        og_terrain_stamp, og_terrain_unstamp, og_terrain_update_instances,
+        og_terrain_sample_grid, og_terrain_sample_points, og_terrain_set_holes,
+        og_terrain_set_layer, og_terrain_sites, og_terrain_stamp, og_terrain_unstamp,
+        og_terrain_update_instances,
     };
     pub use super::timeline::{
         og_load_timeline, og_path_create, og_path_destroy, og_path_find, og_path_length,
-        og_path_nearest, og_path_sample, og_timeline_captions, og_timeline_info, og_timeline_pause,
-        og_timeline_play, og_timeline_seek, og_timeline_stop,
+        og_path_nearest, og_path_sample, og_path_sample_many, og_timeline_captions,
+        og_timeline_info, og_timeline_pause, og_timeline_play, og_timeline_seek, og_timeline_stop,
     };
     pub use super::vfx::{og_load_vfx, og_vfx_info, og_vfx_select, og_vfx_spawn};
     pub use super::video::{

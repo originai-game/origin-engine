@@ -282,6 +282,18 @@ macro_rules! __og_host_bindings_animation {
             fn og_path_sample(&self, world: u32, path: f64, t: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_path_sample(world, path, t))
             }
+            fn og_path_sample_many(
+                &self,
+                world: u32,
+                path: f64,
+                parameters: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_path_sample_many(
+                    world,
+                    path,
+                    &parameters,
+                ))
+            }
             fn og_path_length(&self, world: u32, path: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_path_length(world, path))
             }

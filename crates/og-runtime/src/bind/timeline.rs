@@ -453,6 +453,31 @@ pub fn og_path_sample(
     })
 }
 
+pub fn og_path_sample_many(
+    world: u32,
+    path: f64,
+    parameters: &[u8],
+) -> Result<crate::host::wire::PathSamples, String> {
+    let ts: Vec<f32> = crate::host::wire::decode(Some(parameters), "parameters")?;
+    if !(1..=1 << 20).contains(&ts.len()) || !ts.iter().all(|v| v.is_finite()) {
+        return Err("sampleMany needs 1 to 1048576 finite parameters".into());
+    }
+    with_path(world, path, |p| {
+        let mut out = crate::host::wire::PathSamples {
+            positions: Vec::with_capacity(ts.len() * 3),
+            tangents: Vec::with_capacity(ts.len() * 3),
+            ups: Vec::with_capacity(ts.len() * 3),
+        };
+        for t in ts {
+            let s = p.sample(t);
+            out.positions.extend(s.position.to_array());
+            out.tangents.extend(s.tangent.to_array());
+            out.ups.extend(s.up.to_array());
+        }
+        out
+    })
+}
+
 pub fn og_path_length(world: u32, path: f64) -> Result<f32, String> {
     with_path(world, path, |p| p.length())
 }

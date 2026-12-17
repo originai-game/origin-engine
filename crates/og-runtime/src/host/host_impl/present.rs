@@ -562,6 +562,16 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_terrain_sample_points(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_sample_points(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
             fn og_terrain_bounds(
                 &self,
                 world: u32,

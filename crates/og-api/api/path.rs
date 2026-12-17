@@ -51,6 +51,16 @@ pub struct PathSample {
     pub up: Vector3,
 }
 
+/// Parallel xyz triples in parameter order, with the same frame as og.path.sample.
+pub struct PathSamples {
+    /// World positions in metres.
+    pub positions: Float32Array,
+    /// Unit directions of travel.
+    pub tangents: Float32Array,
+    /// Unit up vectors perpendicular to the tangents.
+    pub ups: Float32Array,
+}
+
 /// The point of a path nearest another point.
 pub struct PathNearest {
     /// Its arc-length parameter, 0 to 1.
@@ -138,6 +148,18 @@ pub fn sample(
     /// The parameter, 0 to 1.
     t: f32,
 ) -> Result<PathSample> {
+}
+
+/// Sample a path in one call for ribbons, roads or placement. Closed paths wrap and open paths clamp each parameter.
+#[og::returns("Refused for a dead path or unless given 1 to 1048576 finite parameters.")]
+pub fn sampleMany(
+    /// The world.
+    world: World,
+    /// The path.
+    path: Path,
+    /// Arc-length parameters, 0 to 1.
+    parameters: Float32Array,
+) -> Result<PathSamples> {
 }
 
 /// Its length along the curve.

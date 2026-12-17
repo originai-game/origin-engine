@@ -182,6 +182,15 @@ fn a_path_made_freed_and_made_again_holds_one() {
         |e, h| crate::og_path_destroy(e, h as f64),
         crate::bind::timeline::live_paths,
     );
+    let samples = || crate::og_path_sample_many(e, p as f64, &wire(json!([1.25, 0.25, -0.25])));
+    let batch = samples().unwrap();
+    for (i, t) in [1.25, 0.25, -0.25].into_iter().enumerate() {
+        let s = crate::og_path_sample(e, p as f64, t).unwrap();
+        let xyz = i * 3..i * 3 + 3;
+        assert_eq!(batch.positions[xyz.clone()], s.position.to_array());
+        assert_eq!(batch.tangents[xyz.clone()], s.tangent.to_array());
+        assert_eq!(batch.ups[xyz], s.up.to_array());
+    }
     let rider = spawn(
         e,
         &[
@@ -194,6 +203,7 @@ fn a_path_made_freed_and_made_again_holds_one() {
     og_world_despawn(e, rider).unwrap();
     crate::og_path_destroy(e, p as f64).unwrap();
     assert!(crate::og_path_length(e, p as f64).is_err());
+    assert!(samples().is_err());
     let _ = og_engine_destroy(e);
 }
 

@@ -100,6 +100,18 @@ fn a_hole_map_is_world_state_a_restore_replays() {
     .unwrap();
     assert_eq!(grid.solid, [0, 1, 0, 1, 1, 0]);
     assert_eq!(grid.heights, [2.0; 6]);
+    let points = |xz: &[f32]| {
+        og_terrain_sample_points(
+            world,
+            Some(&wire(json!({
+                "data": t.data, "origin": { "x": 10, "y": 2, "z": 0 }, "xz": xz
+            }))),
+        )
+    };
+    let hits = points(&[11., 3., 7., -3., 15., 3., 11., 3.]).unwrap();
+    assert_eq!(hits.solid, [1, 0, 0, 1]);
+    assert_eq!(hits.heights, [2.; 4]);
+    assert!(points(&[7., 3., 1.]).is_err());
     tick(world);
     assert!(hole(world, t.data, -3.0, -3.0));
     assert!(!hole(world, t.data, 3.0, 3.0));
