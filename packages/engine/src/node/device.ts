@@ -1,7 +1,7 @@
 // `og run --device`: the publish build played in a real browser, timed.
 //
 //   bun src/node/device.ts --dist <publish build> --project <root> --device <target> --out <dir>
-//       [--seconds N (default 5)] [--port P] [--headed] [--chrome <path>]
+//       [--seconds N (default 5)] [--inputs path] [--port P] [--headed] [--chrome <path>]
 //       [--cert <pem> --key <pem>] [--host <ip>] [--size WxH] [--json]
 //   bun src/node/device.ts --preflight --device <target> [options]   (og runs it before the build:
 //       the options and the target's tools only)
@@ -742,6 +742,15 @@ function lineStats(lines: readonly PerfLine[], name: string): Stats {
   return l ? { count: l.frames, mean: l.mean, p50: l.median, p95: l.p95, p99: l.p99, max: l.max } : { count: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
 }
 
+type DisplaySample = { tick: number; interval: number };
+
+/** Display timestamps cover the whole run, even after the detailed stage ring wraps. */
+export function displayStats(samples: readonly DisplaySample[]): Stats {
+  const times = samples.map(s => s.interval).sort((a, b) => a - b);
+  const at = (p: number) => times[Math.round((times.length - 1) * p)]!;
+  return { count: times.length, mean: times.reduce((a, b) => a + b, 0) / times.length, p50: at(.5), p95: at(.95), p99: at(.99), max: at(1) };
+}
+
 interface Measured {
   firstFrameMs: number;
   readyMs: number;
@@ -754,12 +763,28 @@ interface Measured {
   frames: number;
   ticks: number;
   interval: Stats;
+  stalls: DisplaySample[];
+  inputs: number;
   work: Stats;
   device: DeviceInfo;
   errors: string[];
 }
 
-async function measure(d: Driver, url: string, seconds: number): Promise<Measured> {
+type PlayerInput = { ms: number; event: object };
+
+function readInputs(file: string, seconds: number): PlayerInput[] {
+  const inputs = JSON.parse(readFileSync(file, "utf8"));
+  if (!Array.isArray(inputs) || !inputs.length) refuse("--inputs requires a nonempty JSON array of {ms,event}");
+  let previous = 0;
+  for (const input of inputs) {
+    if (!Number.isFinite(input?.ms) || input.ms < previous || input.ms >= seconds * 1000 || typeof input.event?.kind !== "string")
+      refuse("--inputs requires ordered {ms,event} within --seconds and a Probe input kind");
+    previous = input.ms;
+  }
+  return inputs;
+}
+
+async function measure(d: Driver, url: string, seconds: number, inputs: PlayerInput[]): Promise<Measured> {
   await d.open(url);
   const failed = async () => (await d.eval<string>(FAILED).catch(() => "")) || "";
   const probed = await until<boolean>(d, `typeof __runtime_probe__ === "object" && typeof __runtime_probe__.perf === "function" && (${mark("og:first-frame")}) > 0 || !!(${FAILED})`, 90_000);
@@ -785,13 +810,23 @@ async function measure(d: Driver, url: string, seconds: number): Promise<Measure
   await d.eval(`__runtime_probe__.perf("start")`);
   const t0 = await d.eval<number>("__runtime_probe__.tick()");
   const began = performance.now();
-  await sleep(seconds * 1000);
-  const t = await d.eval<{ json: { frames: number; adapter: string; lines: PerfLine[] } }>(`__runtime_probe__.perf("report")`);
-  const t1 = await d.eval<number>("__runtime_probe__.tick()");
+  // Publish builds accept player input, never the development command channel.
+  for (const { ms, event } of inputs) {
+    const wait = began + ms - performance.now();
+    if (wait > 0) await sleep(wait);
+    if (!await d.eval<boolean>(`__runtime_probe__.input(${JSON.stringify(event)})`)) refuse(`player input at ${ms} ms was rejected`);
+  }
+  const remaining = began + seconds * 1000 - performance.now();
+  if (remaining <= 0) refuse("input delivery exceeded --seconds; increase the measurement duration");
+  await sleep(remaining);
   const elapsed = (performance.now() - began) / 1000;
+  const t1 = await d.eval<number>("__runtime_probe__.tick()");
+  const t = await d.eval<{ json: { displayFrames: number; displaySamples: DisplaySample[]; adapter: string; lines: PerfLine[] } }>(`__runtime_probe__.perf("report")`);
   const after = await failed();
   if (after) refuse(`the page failed while playing: ${after}`);
-  if (t.json.frames === 0) refuse(`no frame played in ${seconds} s after the gate (the Worker's clock did not run)`);
+  const samples = t.json.displaySamples;
+  if (!samples?.length) refuse(`no display interval recorded in ${seconds} s after the gate`);
+  if (samples.length !== t.json.displayFrames) refuse(`display record truncated at ${samples.length} of ${t.json.displayFrames} samples; shorten --seconds`);
   const device = await d.eval<DeviceInfo>(DEVICE_INFO);
   return {
     firstFrameMs,
@@ -801,9 +836,11 @@ async function measure(d: Driver, url: string, seconds: number): Promise<Measure
     tier: hello.tier ?? "unknown",
     adapter: t.json.adapter,
     seconds: Math.round(elapsed * 100) / 100,
-    frames: t.json.frames,
+    frames: samples.length,
     ticks: t1 - t0,
-    interval: lineStats(t.json.lines, "frame interval"),
+    interval: displayStats(samples),
+    stalls: samples.filter(s => s.interval > 50),
+    inputs: inputs.length,
     work: lineStats(t.json.lines, "frame work"),
     device,
     errors: d.errors(),
@@ -832,13 +869,18 @@ function findingsOf(kind: string, m: Measured, served: Served): Finding[] {
       detail: `${m.firstFrameMs} ms from navigation to the first frame, over the ${budget} ms budget`,
       fix: "keep the first group small (stream the rest), load in `start`, and check the size table of og build --publish",
     });
-  if (m.interval.p95 > 20)
+  if (m.interval.p95 > 16.7)
     findings.push({
       measure: "frame time",
       where: m.tier,
       detail: `p95 display interval ${m.interval.p95} ms (p99 ${m.interval.p99}, max ${m.interval.max}): frames are missed`,
       fix: "fewer draws and particles, less per-tick TypeScript; og run --json names the step and render cost",
     });
+  if (m.stalls.length) findings.push({
+    measure: "stalls", where: m.tier,
+    detail: `${m.stalls.length} display intervals over 50 ms; first at tick ${m.stalls[0]!.tick}`,
+    fix: "replay the listed ticks with tracing enabled to identify first-use work or blocking waits",
+  });
   if (m.work.p95 > 16.7)
     findings.push({
       measure: "engine work",
@@ -884,6 +926,11 @@ function markdown(r: Report): string {
   for (const [name, s] of [["Display interval (ms)", m.interval], ["Engine work (ms)", m.work]] as const) L.push(`| ${name} | ${s.count} | ${s.mean} | ${s.p50} | ${s.p95} | ${s.p99} | ${s.max} |`);
   L.push("");
   L.push(`First frame ${m.firstFrameMs} ms on ${m.adapter}, ready ${m.readyMs} ms, play started ${m.startMs} ms after navigation; ${m.frames} frames and ${m.ticks} ticks in ${m.seconds} s (${r.fps} fps, ${r.ticksPerSecond} ticks/s).`, "");
+  if (m.stalls.length) {
+    L.push("## Display intervals over 50 ms", "", "| Tick | ms |", "|---:|---:|");
+    for (const s of m.stalls) L.push(`| ${s.tick} | ${s.interval.toFixed(2)} |`);
+    L.push("");
+  }
   L.push("## Served", "", "| Path | COOP | COEP | CORP |", "|---|---|---|---|");
   for (const [path, h] of Object.entries(r.served)) L.push(`| ${path} | ${h["cross-origin-opener-policy"] ?? "-"} | ${h["cross-origin-embedder-policy"] ?? "-"} | ${h["cross-origin-resource-policy"] ?? "-"} |`);
   L.push("");
@@ -922,7 +969,8 @@ async function main(): Promise<number> {
   if (!(kind in BUDGET_MS)) refuse(`--device ${target}: the targets are chrome, safari, android[:serial] and iphone[:udid] (or ios[:udid])`);
   const id = rest.join(":") || null;
   const seconds = Number(opt("--seconds") ?? 5);
-  if (!(seconds > 0)) refuse(`--seconds ${opt("--seconds")}: a positive number of seconds`);
+  if (!(seconds > 0 && Number.isFinite(seconds))) refuse(`--seconds ${opt("--seconds")}: a positive number of seconds`);
+  const inputs = flag("--inputs") ? readInputs(opt("--inputs")!, seconds) : [];
   const [w, h] = (opt("--size") ?? "1280x720").split("x").map(Number);
   if (!(w! > 0 && h! > 0)) refuse(`--size ${opt("--size")}: WxH, as 1280x720`);
   const cert = opt("--cert");
@@ -970,7 +1018,7 @@ async function main(): Promise<number> {
     }
     const opened = driver;
     onExit(() => opened.close());
-    const m = await measure(driver, url, seconds);
+    const m = await measure(driver, url, seconds, inputs);
     const findings = findingsOf(kind, m, served);
     const software = /\(software\)|swiftshader|llvmpipe|lavapipe/i.test(m.adapter);
     const uncheckedCount = software ? 1 : 0;

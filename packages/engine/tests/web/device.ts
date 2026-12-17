@@ -89,7 +89,9 @@ interface DeviceReport {
     adapter: string;
     frames: number;
     ticks: number;
+    inputs: number;
     interval: Stats;
+    stalls: { tick: number; interval: number }[];
     work: Stats;
     device: { userAgent: string; dpr: number; viewport: { width: number; height: number }; hardwareConcurrency: number | null; crossOriginIsolated: boolean; isSecureContext: boolean };
   };
@@ -104,7 +106,10 @@ for (const [name, extra, tiers] of [
 ] as const) {
   const dir = join(out, name);
   rmSync(dir, { recursive: true, force: true });
-  const r = run(["--out", dir, ...extra]);
+  mkdirSync(out, { recursive: true });
+  const inputs = join(out, "inputs.json");
+  writeFileSync(inputs, JSON.stringify(["down", "up"].map((action, i) => ({ ms: i * 100, event: { kind: "key", key: "KeyW", action } }))));
+  const r = run(["--out", dir, "--inputs", inputs, ...extra]);
   check(r.code === 0, `${name}: og run --device ${target} exits 0`, r.stderr.trim().split("\n").slice(-4));
   check(new RegExp(`^og run --device ${target}: \\S+ on [^,\\s]+/[^,\\s]+( \\(software\\))?, first frame \\d+ ms, frame p50 [\\d.]+ / p95 [\\d.]+ / p99 [\\d.]+ ms`, "m").test(r.stdout), `${name}: prints the summary line`, r.stdout);
   check(/serving .* at http:\/\/127\.0\.0\.1:\d+\/.*\(COOP\/COEP\)/.test(r.stderr), `${name}: prints the URLs it serves`, r.stderr.split("\n")[0]);
@@ -113,15 +118,17 @@ for (const [name, extra, tiers] of [
   if (!existsSync(json)) continue;
   const d = JSON.parse(readFileSync(json, "utf8")) as DeviceReport;
   const m = d.measured;
+  check(m.inputs === 2, `${name}: the publish build accepted both key events`, m.inputs);
   results[name] = { tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, work: m.work, fps: d.fps, findings: d.findings.map((f) => f.measure) };
   const tap = readProject(project)?.publish.gate !== "none";
   check(m.tapped === tap && m.firstFrameMs > 0 && m.readyMs > 0 && m.startMs >= (tap ? m.firstFrameMs : m.readyMs),
     `${name}: play starts after ${tap ? "the first frame and tap" : "ready without a tap"}`,
     { firstFrameMs: m.firstFrameMs, readyMs: m.readyMs, startMs: m.startMs, tapped: m.tapped });
   check((tiers as readonly string[]).includes(m.tier), `${name}: tier ${m.tier}`, tiers);
-  // Headless Chrome on Linux runs WebGPU on SwiftShader (device.ts webGpuSwitches): its times must say so.
-  check(/^[^/\s]+\/[^/\s]+( \(software\))?$/.test(m.adapter) && (!safari && process.platform === "linux" ? m.adapter.endsWith(" (software)") : true), `${name}: the times name their adapter (${m.adapter})`, m.adapter);
-  check(ordered(m.interval) && m.interval.count === Math.min(m.frames, 4096), `${name}: display interval p50 ≤ p95 ≤ p99 ≤ max, all > 0`, m.interval);
+  const software = process.env.OG_WEB_GPU !== "nvidia";
+  check(/^[^/\s]+\/[^/\s]+( \(software\))?$/.test(m.adapter) && (safari || process.platform !== "linux" || m.adapter.endsWith(" (software)") === software), `${name}: the times name their adapter (${m.adapter})`, m.adapter);
+  check(ordered(m.interval) && m.interval.count === m.frames, `${name}: display interval p50 ≤ p95 ≤ p99 ≤ max, all > 0`, m.interval);
+  check(m.stalls.every(s => s.interval > 50 && s.tick >= 0) && (m.interval.max > 50) === (m.stalls.length > 0), `${name}: stalls include the worst interval above 50 ms`, m.stalls);
   check(ordered(m.work), `${name}: engine work p50 ≤ p95 ≤ p99 ≤ max, all > 0`, m.work);
   check(m.ticks > 0 && d.fps > 0, `${name}: the game ticked while timed`, { ticks: m.ticks, fps: d.fps });
   const dev = m.device;

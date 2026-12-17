@@ -144,6 +144,9 @@ const EMPTY: Row = Row {
 
 struct Perf {
     rows: Vec<Row>,
+    // Keep three minutes at 144 Hz without extending the large per-pass ring.
+    display: Vec<(u64, f32)>,
+    display_frames: u64,
     #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
     isolate_passes: bool,
     /// The next row's slot, and rows written in all.
@@ -217,6 +220,8 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
                 engine,
                 Perf {
                     rows: vec![EMPTY; ROWS],
+                    display: Vec::new(),
+                    display_frames: 0,
                     #[cfg(not(any(target_arch = "wasm32", feature = "publish")))]
                     isolate_passes,
                     next: 0,
@@ -382,6 +387,12 @@ pub(crate) fn frame(
             }
             row.hitch = hitch(row.interval, &before[..n]);
             if row.interval.is_finite() {
+                if host_interval.is_some() {
+                    pf.display_frames += 1;
+                    if pf.display.len() < 32768 {
+                        pf.display.push((tick, row.interval));
+                    }
+                }
                 let b = &mut pf.binned;
                 b.interval[bin(row.interval)] += 1;
                 b.work[bin(row.work)] += 1;
@@ -669,6 +680,10 @@ pub fn report(
         text += &sites_text;
         let drawn = |f: fn(&Row) -> f32| r2(at(&sorted(rows.iter().map(|r| f(r))), 0.5));
         let json = Some(EnginePerfData {
+            display_frames: pf.display_frames as f64,
+            display_samples: pf.display.iter().map(|&(tick, interval)| og_api::wire::DisplaySample {
+                tick: tick as f64, interval: f64::from(interval),
+            }).collect(),
             frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, sites,
             draws: drawn(|r| r.draws as f32), triangles: drawn(|r| r.triangles as f32),
         });

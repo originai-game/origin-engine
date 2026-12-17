@@ -307,6 +307,10 @@ pub struct EnginePerfReport {
 
 /// Recorded performance statistics.
 pub struct EnginePerfData {
+    /// Display-paced frames since recording started, excluding serial profiling. No samples in an offscreen harness.
+    pub displayFrames: f64,
+    /// Ticks and intervals for the first 32768 display samples in order. Compare length to displayFrames before accepting a whole run.
+    pub displaySamples: List<DisplaySample>,
     /// Frames recorded.
     pub frames: u32,
     /// Ticks recorded.
@@ -357,6 +361,14 @@ pub struct EnginePerfCost {
     pub median: f64,
     /// Maximum milliseconds.
     pub max: f64,
+}
+
+/// One display-paced frame, excluding the first after a resume.
+pub struct DisplaySample {
+    /// World tick at the end of the frame.
+    pub tick: f64,
+    /// Milliseconds between drawn display timestamps, not CPU work or GPU pass duration.
+    pub interval: f64,
 }
 
 /// A recorded frame hitch.

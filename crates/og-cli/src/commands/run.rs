@@ -175,6 +175,9 @@ pub struct RunReq {
     /// Duration in seconds for `--device`.
     #[serde(default)]
     pub seconds: Option<f64>,
+    /// Timed player input JSON for `--device`: an array of `{ms,event}` with Probe input events, milliseconds from measurement start.
+    #[serde(default)]
+    pub inputs: Option<String>,
     /// Launch visible browser window for `--device`.
     #[serde(default)]
     pub headed: bool,
@@ -236,6 +239,10 @@ impl Action for RunAction {
         }
         if let Some(secs) = req.seconds {
             device_forward.extend(["--seconds".into(), secs.to_string()]);
+        }
+        if let Some(file) = &req.inputs {
+            let path = ctx.resolve_caller_path(file);
+            device_forward.extend(["--inputs".into(), path.display().to_string()]);
         }
         if let Some(host) = &req.host {
             device_forward.extend(["--host".into(), host.clone()]);
@@ -387,7 +394,7 @@ impl Action for RunAction {
         if let Some(target) = &req.device {
             if let Some(f) = native_flags.first() {
                 return Err(invalid(format!(
-                    "{f} is a native run's option; og run --device takes --seconds, --port, --out, --size, --headed, --chrome, --cert, --key, --host, --json and --require-checked"
+                    "{f} is a native run's option; og run --device takes --seconds, --inputs, --port, --out, --size, --headed, --chrome, --cert, --key, --host, --json and --require-checked"
                 )));
             }
             let d = crate::device::DeviceArgs {
