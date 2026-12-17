@@ -131,7 +131,14 @@ impl Renderer {
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
         #[cfg(target_arch = "wasm32")]
-        if blocked && (!self.awaiting_display || !self.reach.world) {
+        if blocked
+            && (!self.awaiting_display
+                || !self.reach.world
+                || self
+                    .upload_slices
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    >= 2)
+        {
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -157,6 +164,18 @@ impl Renderer {
         let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");
+
+        // Bound upload-only turns just like submitted frames. No callbacks
+        // on ordinary display frames or once the last slice is resident.
+        #[cfg(target_arch = "wasm32")]
+        if blocked && (crate::meshes_deferred() != 0 || crate::textures_deferred() != 0) {
+            use std::sync::atomic::Ordering;
+            let slices = self.upload_slices.clone();
+            slices.fetch_add(1, Ordering::Relaxed);
+            self.queue.on_submitted_work_done(move || {
+                slices.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
 
         // The first plan could not see batches whose meshes were deferred.
         // Rebuild once when the last upload lands, not on every slice.

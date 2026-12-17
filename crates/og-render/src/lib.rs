@@ -532,6 +532,9 @@ pub struct Renderer {
     /// normal display frames avoid per-frame `on_submitted_work_done` fences.
     #[cfg(target_arch = "wasm32")]
     track_submissions: bool,
+    /// Startup upload slices can run without a frame submission.
+    #[cfg(target_arch = "wasm32")]
+    upload_slices: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     samples: u32,
     /// Retained per-scene render world (`renderer/world.rs`).
     rw: Box<renderer::world::RenderWorld>,
