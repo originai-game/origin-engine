@@ -74,9 +74,9 @@ pub struct Fluid2D {
     pub color: Vec3,
     #[reflect(name = "customRim")]
     pub custom_rim: bool,
-    #[reflect(name = "rimColor")]
+    #[reflect(name = "rimColor", tunable)]
     pub rim_color: Vec3,
-    #[reflect(name = "rimWidth", min = 0, default = 0.35)]
+    #[reflect(name = "rimWidth", min = 0, default = 0.35, tunable)]
     pub rim_width: f32,
     #[reflect(variants = ["auto", "smooth", "pixel"])]
     pub shading: u32,

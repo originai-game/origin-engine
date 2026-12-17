@@ -539,10 +539,12 @@ pub struct Fluid2D {
     /// Override the rim colour derived from color with rimColor.
     pub customRim: bool,
     /// Linear edge colour when customRim is true.
+    #[og::tunable]
     pub rimColor: Color,
     /// Width in field units. Zero disables the rim and pixel outline.
     #[og::default(0.35)]
     #[og::min(0)]
+    #[og::tunable]
     pub rimWidth: f32,
     /// Surface style, shared by the first lane of a mixed group.
     pub shading: FluidShading,
