@@ -23,6 +23,17 @@ macro_rules! __og_host_bindings_simulation {
                     world, entity,
                 ))
             }
+            fn og_physics_fluid_overlaps(
+                &self,
+                world: u32,
+                entity: f64,
+                min: Self::Bytes,
+                max: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_fluid_overlaps(
+                    world, entity, &min, &max,
+                ))
+            }
             fn og_physics_fluid_particles(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_fluid_particles(
                     world, entity,
@@ -675,6 +686,16 @@ macro_rules! __og_host_bindings_simulation {
             ) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_set_flow_targets(
                     world, field, &targets,
+                ))
+            }
+            fn og_nav_flow_cost_at(
+                &self,
+                world: u32,
+                field: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_flow_cost_at(
+                    world, field, &point,
                 ))
             }
             fn og_nav_flow_at(&self, world: u32, field: f64, point: Self::Bytes) -> Self::Bytes {

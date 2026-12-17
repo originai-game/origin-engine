@@ -94,6 +94,20 @@ pub enum Simulation {
     visual,
 }
 
+/// Shading of a 2D fluid surface. A mixed group follows its first lane.
+pub enum FluidShading {
+    /// Follow the display's pixel-art setting.
+    auto,
+    /// Smooth depth and antialiased edges.
+    smooth,
+    /// Discrete colour bands.
+    pixel,
+}
+
+/// A FluidShading field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = FluidShading)]
+pub struct FluidShading;
+
 /// A Simulation field: the variant's index.
 #[og::column(array = Uint32Array, stride = 1, value = Simulation)]
 pub struct Simulation;
@@ -522,6 +536,16 @@ pub struct Fluid2D {
     /// The surface's colour.
     #[og::default(0.15, 0.45, 0.95)]
     pub color: Color,
+    /// Override the rim colour derived from color with rimColor.
+    pub customRim: bool,
+    /// Linear edge colour when customRim is true.
+    pub rimColor: Color,
+    /// Width in field units. Zero disables the rim and pixel outline.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    pub rimWidth: f32,
+    /// Surface style, shared by the first lane of a mixed group.
+    pub shading: FluidShading,
     /// The surface's opacity.
     #[og::default(0.9)]
     #[og::min(0)]

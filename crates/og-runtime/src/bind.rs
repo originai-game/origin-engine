@@ -97,7 +97,7 @@ pub mod exports {
     pub use super::nav::{
         og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve,
         og_nav_carve_colliders, og_nav_cell_at, og_nav_destroy, og_nav_find_path,
-        og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
+        og_nav_finish_link, og_nav_flow_at, og_nav_flow_cost_at, og_nav_flow_field, og_nav_grid,
         og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
         og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_rebuild_tile,
         og_nav_remove_tile, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
@@ -114,10 +114,11 @@ pub mod exports {
     pub use super::physics_ext::{
         og_physics_apply_force, og_physics_apply_impulse, og_physics_apply_ragdoll_impulse,
         og_physics_apply_torque, og_physics_apply_torque_impulse, og_physics_cloth_points,
-        og_physics_fluid_particles, og_physics_fluid3d_particles, og_physics_garment_points,
-        og_physics_ragdoll_pose, og_physics_ragdoll_rig_from_skeleton, og_physics_resize_character,
-        og_physics_rope_points, og_physics_set_ragdoll_rig, og_physics_soft_body_points,
-        og_physics_stats, og_physics_vehicle_wheels, og_physics_water, og_physics_water_height,
+        og_physics_fluid_overlaps, og_physics_fluid_particles, og_physics_fluid3d_particles,
+        og_physics_garment_points, og_physics_ragdoll_pose, og_physics_ragdoll_rig_from_skeleton,
+        og_physics_resize_character, og_physics_rope_points, og_physics_set_ragdoll_rig,
+        og_physics_soft_body_points, og_physics_stats, og_physics_vehicle_wheels, og_physics_water,
+        og_physics_water_height,
     };
     pub use super::play::{
         og_play_attr_add_modifier, og_play_attr_base, og_play_attr_current, og_play_attr_define,

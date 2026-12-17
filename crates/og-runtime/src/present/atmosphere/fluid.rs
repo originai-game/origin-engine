@@ -4,7 +4,7 @@
 
 use super::rgb;
 use super::soft::visual;
-use crate::host::wire::record;
+use crate::host::wire::{FluidShading, record};
 use crate::present::extract::{Hierarchy, RenderState};
 use crate::present::fx::{read_rows, read_rows_over};
 use glam::Vec3;
@@ -44,7 +44,9 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         ids.fluids.push(e);
         let body = rgb(&v.color);
         let peak = body.max_element();
-        let rim = if peak > 1e-4 {
+        let rim = if v.custom_rim {
+            rgb(&v.rim_color)
+        } else if peak > 1e-4 {
             Vec3::new(
                 (body.x / peak).max(0.0).powf(0.55),
                 (body.y / peak).max(0.0).powf(0.55),
@@ -59,12 +61,17 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             threshold: v.threshold,
             color: body.extend(v.opacity),
             rim,
+            rim_width: v.rim_width,
+            pixel_art: match v.shading {
+                FluidShading::Smooth => Some(false),
+                FluidShading::Pixel => Some(true),
+                FluidShading::Auto => None,
+            },
             layer: v.layer,
             z: h.world_of(e).transform_point3(Vec3::ZERO).z,
             group,
             lane,
             mix,
-            ..Metaballs::default()
         });
     }
     // 3D fluids as a screen-space surface. A fluid sharing a group colours

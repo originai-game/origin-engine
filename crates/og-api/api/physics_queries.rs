@@ -598,6 +598,20 @@ pub fn softBodyPoints(
 ) -> Result<SoftBodyPoints> {
 }
 
+/// Whether any particle centre is strictly inside a world-space XY rectangle after the last step. Stops at the first match without copying particles.
+#[og::returns("Refused for an invalid rectangle or a missing or unstepped Fluid2D.")]
+pub fn fluidOverlaps(
+    /// The world.
+    world: World,
+    /// The fluid's entity.
+    entity: Entity,
+    /// Lower bounds.
+    min: Vector2,
+    /// Upper bounds.
+    max: Vector2,
+) -> Result<bool> {
+}
+
 /// An og.Fluid2D's particle positions after the last step, in world space.
 #[og::returns("Refused for an entity without an og.Fluid2D.")]
 pub fn fluidParticles(

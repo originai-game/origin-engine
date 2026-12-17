@@ -87,7 +87,7 @@ fn fs_composite(in: FullOut) -> @location(0) vec4<f32> {
     let is_edge = min(min(fl, fr), min(fu, fd)) < th;
     let dlog = clamp(log2(f / max(th, 1e-4)) / 3.4, 0.0, 1.0);
     var c: vec3<f32>;
-    if (is_edge) {
+    if (fluid.rim.w > 0.0 && is_edge) {
       c = body.rgb * 0.28;
     } else if (fluid.rim.w > 0.0 && f < th + fluid.rim.w * 1.6) {
       c = fluid.rim.rgb;
@@ -110,7 +110,9 @@ fn fs_composite(in: FullOut) -> @location(0) vec4<f32> {
       + fluid.colors[3] * raw.w) / max(f, 1e-6);
   }
   var c = body.rgb * (1.15 - 0.4 * depth);
-  let rim = 1.0 - smoothstep(th, th + fluid.rim.w, f);
-  c = mix(c, fluid.rim.rgb, rim * 0.85);
+  if (fluid.rim.w > 0.0) {
+    let rim = 1.0 - smoothstep(th, th + fluid.rim.w, f);
+    c = mix(c, fluid.rim.rgb, rim * 0.85);
+  }
   return vec4<f32>(exposed(c), alpha * body.a);
 }

@@ -37,6 +37,8 @@ pub struct Metaballs {
     /// field units (0: none).
     pub rim: Vec3,
     pub rim_width: f32,
+    /// None follows the display; a mixed group follows its first lane.
+    pub pixel_art: Option<bool>,
     /// The sprite layer it is drawn in.
     pub layer: i32,
     /// World z of the particles.
@@ -62,6 +64,7 @@ impl Default for Metaballs {
             color: Vec4::new(0.12, 0.45, 0.85, 0.9),
             rim: Vec3::new(0.7, 0.92, 1.0),
             rim_width: 0.35,
+            pixel_art: None,
             layer: 0,
             z: 0.0,
             group: 0,
@@ -381,7 +384,7 @@ impl MetaballRenderer {
                     colors[if single { 0 } else { s.first + lane }] = fluids[i].color.to_array();
                 }
             }
-            let flags = u32::from(single) | (u32::from(pixel_art) << 1);
+            let flags = u32::from(single) | (u32::from(lead.pixel_art.unwrap_or(pixel_art)) << 1);
             let gpu = FluidGpu {
                 colors,
                 rim: lead.rim.extend(lead.rim_width.max(0.0)).to_array(),

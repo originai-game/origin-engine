@@ -72,6 +72,14 @@ pub struct Fluid2D {
     /// The surface's linear colour.
     #[reflect(default = [0.15, 0.45, 0.95])]
     pub color: Vec3,
+    #[reflect(name = "customRim")]
+    pub custom_rim: bool,
+    #[reflect(name = "rimColor")]
+    pub rim_color: Vec3,
+    #[reflect(name = "rimWidth", min = 0, default = 0.35)]
+    pub rim_width: f32,
+    #[reflect(variants = ["auto", "smooth", "pixel"])]
+    pub shading: u32,
     /// The surface's opacity.
     #[reflect(min = 0, max = 1, default = 0.9)]
     pub opacity: f32,
@@ -108,6 +116,10 @@ impl Default for Fluid2D {
             vorticity: 0.0,
             seed: 0,
             color: Vec3::new(0.15, 0.45, 0.95),
+            custom_rim: false,
+            rim_color: Vec3::ZERO,
+            rim_width: 0.35,
+            shading: 0,
             opacity: 0.9,
             blob_scale: 1.6,
             threshold: 0.45,

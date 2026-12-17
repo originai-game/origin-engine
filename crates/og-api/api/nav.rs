@@ -916,7 +916,19 @@ pub fn setFlowTargets(
 ) -> Result<Void> {
 }
 
-/// The direction a flow field gives at a point (unit length, or zero at a target or where nothing is reachable).
+/// Integration cost of the containing cell in grid cost units. Zero at a target, positive on a route, -1 for a blocked or unreachable cell. Unlike flowAt this does not blend neighbours.
+#[og::returns("Refused outside the grid or for an invalid flow field.")]
+pub fn flowCostAt(
+    /// The world.
+    world: World,
+    /// The flow field.
+    field: Navigation,
+    /// A world point.
+    point: Vector3,
+) -> Result<f64> {
+}
+
+/// The direction a flow field gives at a point, blended across nearby cells. Use flowCostAt for exact reachability.
 pub fn flowAt(
     /// The world.
     world: World,

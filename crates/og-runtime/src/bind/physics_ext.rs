@@ -217,6 +217,26 @@ pub fn og_physics_soft_body_points(
     )
 }
 
+pub fn og_physics_fluid_overlaps(
+    world: u32,
+    e: f64,
+    min: &[u8],
+    max: &[u8],
+) -> Result<bool, String> {
+    let min: glam::Vec2 = wire::decode(Some(min), "min")?;
+    let max: glam::Vec2 = wire::decode(Some(max), "max")?;
+    if !min.is_finite() || !max.is_finite() || !min.cmplt(max).all() {
+        return Err("fluidOverlaps needs finite min < max on both axes".into());
+    }
+    readout(
+        world,
+        e,
+        "og.Fluid2D",
+        |p, e| p.fluid_overlaps(e, min, max),
+        |hit| hit,
+    )
+}
+
 pub fn og_physics_fluid_particles(world: u32, e: f64) -> Result<Vec<glam::Vec2>, String> {
     readout(
         world,

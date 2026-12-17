@@ -357,6 +357,15 @@ impl PhysicsSystem {
         ))
     }
 
+    /// Particle centres strictly inside the given world-space rectangle.
+    pub fn fluid_overlaps(&self, entity: Entity, min: Vec2, max: Vec2) -> Option<bool> {
+        with_sim!(self.shared, |s| s.fluids.get(&entity.to_bits()).map(|f| {
+            f.positions
+                .iter()
+                .any(|p| p.cmpgt(min).all() && p.cmplt(max).all())
+        }))
+    }
+
     /// The particle positions of the og.Fluid2D on `entity` (xy).
     pub fn fluid_particles(&self, entity: Entity) -> Option<Vec<Vec2>> {
         with_sim!(self.shared, |s| s

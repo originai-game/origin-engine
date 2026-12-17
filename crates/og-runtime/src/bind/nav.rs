@@ -906,6 +906,21 @@ pub fn og_nav_set_flow_targets(world: u32, field: f64, targets: &[u8]) -> Result
     }
 }
 
+pub fn og_nav_flow_cost_at(world: u32, field: f64, point: &[u8]) -> Result<f64, String> {
+    let p = plane_of(world).to_plane(wire::decode(Some(point), "point")?);
+    let nav = navs(world)?;
+    let n = lock(&nav);
+    let Some(Nav::Flow { field, .. }) = n.get(handle(field)) else {
+        return Err(format!("{field} is not a flow field (og.nav.flowField)"));
+    };
+    let cell = (p - field.origin) / field.cell_size;
+    if !(0.0..field.width as f32).contains(&cell.x) || !(0.0..field.height as f32).contains(&cell.y)
+    {
+        return Err("point outside the flow field".into());
+    }
+    Ok(field.cost_at(p).map_or(-1., |cost| cost as f64))
+}
+
 pub fn og_nav_flow_at(world: u32, field: f64, point: &[u8]) -> glam::Vec3 {
     let p: Vec3 = wire::decode(Some(point), "point").unwrap_or_default();
     let plane = plane_of(world);

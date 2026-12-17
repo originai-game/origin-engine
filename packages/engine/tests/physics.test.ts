@@ -82,6 +82,35 @@ function world2d(world: World): void {
   world.insert(rock, og.Collider, { shape: "sphere", radius: 0.4 });
 }
 
+test("flow costs distinguish targets, disconnected cells, bounds and stale handles", () => {
+  const { world } = start(og.game({ start() {} }), formed("2d"));
+  const grid = must(og.nav.grid(world, { width: 4, height: 1, costs: [1, 1, 0, 1] }));
+  const point = (x: number) => ({ x, y: 0.5, z: 42 });
+  const field = must(og.nav.flowField(world, { grid, targets: [point(0.5)] }));
+  const cost = (x: number) => og.nav.flowCostAt(world, field, point(x));
+  expect(must(cost(0))).toBe(0);
+  expect(must(cost(1.5))).toBeGreaterThan(0);
+  expect(must(cost(2.5))).toBe(-1);
+  expect(must(cost(3.5))).toBe(-1);
+  expect(cost(4).ok).toBeFalse();
+  must(og.nav.destroy(world, field));
+  expect(cost(0).ok).toBeFalse();
+});
+
+test("a fluid rectangle tests particle centres without including the boundary", () => {
+  const engine = start(og.game({ start: world2d }), formed("2d"));
+  const w = engine.world;
+  const fluid = w.find("fluid")!;
+  const lo = { x: 5, y: -1 }, hi = { x: 11, y: 5 };
+  expect(og.physics.fluidOverlaps(w, fluid, lo, hi).ok).toBeFalse();
+  must(engine.advance(1));
+  const points = must(og.physics.fluidParticles(w, fluid));
+  const right = Math.max(...points.map(p => p.x));
+  expect(must(og.physics.fluidOverlaps(w, fluid, { ...lo, x: right }, hi))).toBeFalse();
+  expect(must(og.physics.fluidOverlaps(w, fluid, { ...lo, x: right - 0.001 }, hi))).toBeTrue();
+  expect(og.physics.fluidOverlaps(w, fluid, hi, lo).ok).toBeFalse();
+});
+
 const Jumps = defineResource("PhysicsJumps", { jumped: u32(), hold: u32() });
 /** Holds jump from tick 30 to 40 and counts the CharacterEvents of kind jumped. */
 const Jumper = defineSystem("PhysicsJumper", { reads: [og.CharacterEvent], writes: [Jumps, og.PlatformerController] }, (q, time, world) => {
