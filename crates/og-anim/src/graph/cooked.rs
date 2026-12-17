@@ -77,6 +77,11 @@ impl GraphSource {
                 w.str(&s.name);
                 w.length(s.motion);
                 w.f32(s.speed);
+                w.bool(s.duration.is_some());
+                if let Some(seconds) = s.duration {
+                    w.f32(seconds);
+                }
+                w.bool(s.gait);
                 w.u32(s.sync.map_or(u32::MAX, |p| p as u32));
             }
             w.length(l.mask.len());
@@ -187,11 +192,13 @@ impl GraphSource {
             let weight_param = optional(&mut r)?;
             let entry = r.u32()? as usize;
             let mut states = Vec::new();
-            for _ in 0..r.count(16)? {
+            for _ in 0..r.count(18)? {
                 states.push(State {
                     name: r.str()?.into(),
                     motion: r.u32()? as usize,
                     speed: r.f32()?,
+                    duration: if flag(&mut r)? { Some(r.f32()?) } else { None },
+                    gait: flag(&mut r)?,
                     sync: optional(&mut r)?,
                 });
             }

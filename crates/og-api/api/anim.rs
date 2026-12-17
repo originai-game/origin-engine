@@ -520,7 +520,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Foot locking: after blending and root motion, hold a low sole point under the ankle or ball that moves at most 0.3 m/s in world space. A foot can turn around its ball. On lift-off the correction fades over `release` without stopping the stride. With groundReach, the foot tilts to the slope and clears the surface even during a step. One entity per foot. World state (the `og.anim` state block).
+/// Foot locking: after blending and root motion, hold a low sole point under the ankle or ball that moves at most 0.3 m/s relative to its support. With ground projection this measures horizontal travel, allowing descent within groundReach and releasing on lifts above 0.6 m/s. A foot can turn around its ball. On lift-off the correction fades over `release` without stopping the stride. With groundReach, the foot tilts to the slope and clears the surface even during a step. One entity per foot. World state (the `og.anim` state block).
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
@@ -549,6 +549,12 @@ pub struct FootLock {
     #[og::unit(m)]
     #[og::tunable]
     pub maxDistance: f32,
+    /// Maximum sole drift relative to the supporting surface during a clip's contact phase. Fast lifts still release the foot.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxPlantSpeed: f32,
     /// Ground ray reach above and below the foot; zero disables grounding. Uses physics colliders, excluding the skeleton owner.
     #[og::min(0)]
     #[og::unit(m)]
@@ -938,6 +944,12 @@ pub struct GraphState {
     /// Nonnegative playback multiplier; omitted is one.
     #[og::optional]
     pub speed: f32,
+    /// Seconds per cycle before state and graph speed. Overrides clip lengths and clip speeds. Omit for natural timing. Exclusive with gait.
+    #[og::optional]
+    pub duration: f32,
+    /// Advance by the blended stride distance. Use a flat blend1d of distinct looping clip motions, strictly increasing nonnegative thresholds in m/s after clip speed, and actual horizontal travel speed as the parameter. Zero plays idle at its own rate.
+    #[og::optional]
+    pub gait: bool,
     /// Phase synchronization group; omitted means independent.
     #[og::optional]
     pub sync: String,

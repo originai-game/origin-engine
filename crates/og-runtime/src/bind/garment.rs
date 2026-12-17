@@ -37,6 +37,9 @@ pub(crate) struct Weld {
     /// Garment.mesh selects the first bound instance in scene order.
     node: usize,
     skin_index: u32,
+    /// Skinned rest positions in model metres. The palette still needs the
+    /// original accessor positions in rig.rest to pose each frame.
+    bind_rest: Vec<Vec3>,
     pub rig: GarmentRig,
     /// The model primitives of the mesh, ascending.
     pub prims: Vec<usize>,
@@ -104,6 +107,7 @@ pub(crate) fn weld(
         key: key_of(&info.id, mesh),
         node,
         skin_index: skin.deformation.node_skins[node],
+        bind_rest: Vec::new(),
         rig: GarmentRig::default(),
         prims: prims.clone(),
         point_of: Vec::new(),
@@ -172,6 +176,10 @@ pub(crate) fn weld(
     }
     rig.check().ok()?;
     w.rig = rig;
+    let mut palette = Vec::new();
+    skin.skeleton
+        .palette(w.skin_index, &skin.skeleton.rest_pose(), &mut palette);
+    w.bind_rest = pose(&w, &palette).0;
     w.draw = w
         .point_of
         .iter()
@@ -437,9 +445,6 @@ pub(crate) fn deformed(
     // SIMULATION_VISUAL: the renderer simulates it from this frame's
     // skinned pose (the tick's points are its targets), for looks only.
     let (points, targets, visual) = if garment.simulation == og_physics::SIMULATION_VISUAL {
-        let mut rest_palette = Vec::new();
-        let skeleton = &fx.skins[&fx.models[&asset].id].skeleton;
-        skeleton.palette(w.skin_index, &skeleton.rest_pose(), &mut rest_palette);
         let (posed, normals) = pose(w, palette);
         let turn = world.inverse().transpose();
         let targets: std::sync::Arc<Vec<Vec3>> =
@@ -447,7 +452,6 @@ pub(crate) fn deformed(
         let body = visual_body(
             &garment,
             w,
-            &pose(w, &rest_palette).0,
             world,
             normals
                 .iter()
@@ -514,7 +518,6 @@ pub(crate) fn deformed(
 fn visual_body(
     g: &Garment,
     w: &Weld,
-    bind_rest: &[Vec3],
     world: Mat4,
     normals: Vec<Vec3>,
     capsules: Vec<og_render::VisualCapsule>,
@@ -523,12 +526,11 @@ fn visual_body(
     dt: f32,
 ) -> og_render::VisualBody {
     let scale = world.to_scale_rotation_translation().0.abs().max_element();
-    let top = w.rig.rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
+    let top = w.bind_rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
     let pin = g.pin_top.max(0.0);
     let max = g.max_distance.max(0.0);
     let reach: Vec<f32> = w
-        .rig
-        .rest
+        .bind_rest
         .iter()
         .zip(&w.rig.freedom)
         .map(|(p, f)| {
@@ -543,7 +545,8 @@ fn visual_body(
         .filter(|&i| reach[i as usize] <= 0.0)
         .collect();
     // Rest lengths at the drawn scale: the bind shape placed in the world.
-    let rest = bind_rest
+    let rest = w
+        .bind_rest
         .iter()
         .map(|p| world.transform_point3(*p))
         .collect();

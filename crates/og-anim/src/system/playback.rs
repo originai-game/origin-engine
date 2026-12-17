@@ -125,16 +125,11 @@ pub(super) fn eval_graph(
             let st = &layer.states[state];
             leaves.clear();
             graph.leaves(st.motion, &params, 1.0, leaves);
-            let mut duration = 0.0f32;
-            for &(n, lw) in leaves.iter() {
-                if let Motion::Clip {
-                    clip, speed: cs, ..
-                } = graph.nodes[n].motion
-                {
-                    let c = pre.clip(clip).ok_or_else(|| missing(e, "clip", clip))?;
-                    duration += lw * c.duration / cs;
-                }
-            }
+            let duration = graph.period(st, &params, leaves, |clip| {
+                pre.clip(clip)
+                    .map(|c| c.duration)
+                    .ok_or_else(|| missing(e, "clip", clip))
+            })?;
             let (before, wraps) = match follow {
                 // A follower plays at its group leader's phase.
                 Some((b, a, k)) => {

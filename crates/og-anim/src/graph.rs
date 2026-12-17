@@ -129,6 +129,8 @@ pub struct State {
     pub name: String,
     pub motion: usize,
     pub speed: f32,
+    pub duration: Option<f32>,
+    pub gait: bool,
     /// Index into GraphAsset.sync_groups, in first-use order.
     pub sync: Option<usize>,
 }
@@ -192,6 +194,43 @@ pub struct GraphAsset {
 }
 
 impl GraphAsset {
+    /// Blending periods alone loses distance when the two strides differ in
+    /// length. Blend the distances per cycle, then divide by resolved speed.
+    pub(crate) fn period(
+        &self,
+        state: &State,
+        params: &[f32; MAX_GRAPH_PARAMS],
+        leaves: &[(usize, f32)],
+        mut seconds: impl FnMut(u64) -> Result<f32>,
+    ) -> Result<f32> {
+        if let Some(duration) = state.duration {
+            return Ok(duration);
+        }
+        let mut period = 0.;
+        let mut distance = 0.;
+        let mut travel = 0.;
+        for &(n, weight) in leaves {
+            let Motion::Clip { clip, speed, .. } = self.nodes[n].motion else {
+                continue;
+            };
+            let share = weight * seconds(clip)? / speed;
+            period += share;
+            if state.gait
+                && let Motion::Blend1D { param, children } = &self.nodes[state.motion].motion
+            {
+                travel = params[*param];
+                if let Some(&(threshold, _)) = children.iter().find(|&&(_, child)| child == n) {
+                    distance += threshold * share;
+                }
+            }
+        }
+        Ok(if distance > 0. && travel > 0. {
+            distance / travel
+        } else {
+            period
+        })
+    }
+
     pub fn param(&self, name: &str) -> Option<usize> {
         self.params.iter().position(|p| p == name)
     }

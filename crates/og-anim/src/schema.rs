@@ -551,7 +551,8 @@ impl Default for JointLimit {
 
 /// Foot locking: after root motion, hold a sole point under the ankle or
 /// ball if it is within 5 mm of the clip's lowest sole height across blends
-/// and travels at most 0.3 m/s in world space. A turn can pivot around the
+/// and travels at most 0.3 m/s relative to its support. With ground projection,
+/// measure horizontal travel and reject lifts above 0.6 m/s. A turn can pivot around the
 /// ball. On lift-off fade the correction over `release`. One entity per foot.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.FootLock")]
@@ -572,6 +573,9 @@ pub struct FootLock {
     /// Farther than this from where the animation puts the foot, the lock lets go (a leg cannot stretch).
     #[reflect(name = "maxDistance", unit = "m", min = 0, default = 0.5, tunable)]
     pub max_distance: f32,
+    /// Maximum support-relative sole drift during a clip's contact phase.
+    #[reflect(name = "maxPlantSpeed", unit = "m/s", min = 0, default = 0.3, tunable)]
+    pub max_plant_speed: f32,
     /// Ray reach above and below the animated foot; zero disables grounding.
     #[reflect(name = "groundReach", min = 0, unit = "m", tunable)]
     pub ground_reach: f32,
@@ -599,6 +603,7 @@ impl Default for FootLock {
             weight: 1.0,
             release: 0.15,
             max_distance: 0.5,
+            max_plant_speed: 0.3,
             ground_reach: 0.0,
             pelvis_drop: 0.0,
             ankle_height: 0.0,

@@ -79,9 +79,34 @@ impl GraphAsset {
                 if !node(s.motion)
                     || !s.speed.is_finite()
                     || s.speed < 0.0
+                    || s.duration
+                        .is_some_and(|d| !d.is_finite() || d <= 0. || s.gait)
                     || s.sync.is_some_and(|p| p >= self.sync_groups.len())
                 {
-                    return Err(invalid("invalid state motion, speed or sync group"));
+                    return Err(invalid(
+                        "invalid state motion, speed, duration or sync group; duration must be positive and excludes gait",
+                    ));
+                }
+                if s.gait {
+                    let Motion::Blend1D { children, .. } = &self.nodes[s.motion].motion else {
+                        return Err(invalid("gait requires a blend1d"));
+                    };
+                    let mut seen = std::collections::BTreeSet::new();
+                    if children.last().is_none_or(|c| c.0 <= 0.)
+                        || children.windows(2).any(|w| w[0].0 >= w[1].0)
+                        || children.iter().any(|&(v, n)| {
+                            v < 0.
+                                || !seen.insert(n)
+                                || !matches!(
+                                    self.nodes[n].motion,
+                                    Motion::Clip { looping: true, .. }
+                                )
+                        })
+                    {
+                        return Err(invalid(
+                            "gait requires distinct looping clips and increasing nonnegative speed thresholds",
+                        ));
+                    }
                 }
             }
             for t in &l.transitions {

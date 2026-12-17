@@ -6,6 +6,49 @@ use og_core::glam::{Mat4, Quat, Vec3};
 use og_ecs::transform::Parent;
 use og_ecs::{Entity, SystemContext, World, WorldDesc};
 
+#[test]
+fn cooked_graph_tracks_blended_distance_and_fixed_action_window() {
+    let mut definition: GraphDefinition = serde_json::from_value(serde_json::json!({
+        "params":["speed"],
+        "motions":{
+            "walk":{"kind":"clip","clip":"walk"},
+            "run":{"kind":"clip","clip":"run","speed":2},
+            "move":{"kind":"blend1d","param":"speed","children":[
+                {"motion":"walk","threshold":1}, {"motion":"run","threshold":5}
+            ]}
+        },
+        "layers":[{"name":"body","entry":"move","states":[
+            {"name":"move","motion":"move","gait":true},
+            {"name":"dodge","motion":"run","duration":0.4}
+        ],"transitions":[]}]
+    }))
+    .unwrap();
+    let sprite = SpriteGraph::new(&definition).unwrap();
+    let bytes = GraphSource {
+        asset: sprite.asset,
+        clips: sprite.clips,
+        bindings: vec![],
+        sprite: true,
+    }
+    .to_bytes();
+    let graph = GraphSource::from_bytes(&bytes).unwrap().asset;
+    let period = |i: usize, speed: f32| {
+        let mut leaves = Vec::new();
+        let state = &graph.layers[0].states[i];
+        let mut values = [0.; MAX_GRAPH_PARAMS];
+        values[0] = speed;
+        graph.leaves(state.motion, &values, 1., &mut leaves);
+        graph.period(state, &values, &leaves, |_| Ok(2.)).unwrap()
+    };
+    // Walk covers 2 m, run covers 5 m. At 3 m/s a cycle covers 3.5 m.
+    assert!((period(0, 3.) - 3.5 / 3.).abs() < 1e-6);
+    assert_eq!(period(0, 0.), 2.);
+    assert_eq!(period(0, 10.), 0.5);
+    assert_eq!(period(1, 3.), 0.4);
+    definition.layers[0].states[0].duration = Some(1.);
+    assert!(SpriteGraph::new(&definition).is_err());
+}
+
 fn new_world() -> (World, AnimationSystem) {
     let mut world = World::new(&WorldDesc::default()).unwrap();
     let anim = install(&mut world).unwrap();
@@ -376,12 +419,16 @@ fn named_params_32_slots_and_auto_consumed_triggers() {
                     name: "Idle".into(),
                     motion: 0,
                     speed: 1.0,
+                    duration: None,
+                    gait: false,
                     sync: None,
                 },
                 State {
                     name: "Attack".into(),
                     motion: 1,
                     speed: 1.0,
+                    duration: None,
+                    gait: false,
                     sync: None,
                 },
             ],
@@ -738,6 +785,31 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     );
     // The heel is the pivot, not the offset mesh vertex used for clearance.
     let heel = -Vec3::Y * 0.13;
+    // Descending a slope moves the root down faster than a planted sole
+    // drifts horizontally. A subsequent lift must still release the foot.
+    let standing = world.snapshot();
+    let mut lock = world.get::<FootLock>(right).unwrap();
+    lock.always_ground = false;
+    lock.max_plant_speed = 1.4;
+    world.insert(right, lock).unwrap();
+    for (x, height, locked) in [
+        (0.015, -0.025, true),
+        (0.015, -0.01, false),
+        (0.05, -0.01, false),
+    ] {
+        world
+            .insert(
+                e,
+                Transform {
+                    position: Vec3::new(x, height, 0.),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        world.step().unwrap();
+        assert_eq!(world.get::<FootLock>(right).unwrap().locked, locked);
+    }
+    world.restore(&standing).unwrap();
     // When a platform replaces the floor, plant under the current pose,
     // not at the anchor that belonged to the floor.
     anim.set_environment(SlopedGround(Some(platform)));
@@ -1006,12 +1078,16 @@ fn inertialize_transition_decays_c1_and_roundtrips_snapshot() {
                     name: "idle".into(),
                     motion: 0,
                     speed: 1.0,
+                    duration: None,
+                    gait: false,
                     sync: None,
                 },
                 State {
                     name: "swing".into(),
                     motion: 1,
                     speed: 1.0,
+                    duration: None,
+                    gait: false,
                     sync: None,
                 },
             ],

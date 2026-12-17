@@ -129,15 +129,14 @@ impl Machine {
                     let st = &layer.states[state];
                     let mut leaves = Vec::new();
                     g.leaves(st.motion, &params, 1.0, &mut leaves);
-                    let mut total = 0.0f32;
-                    for &(n, lw) in &leaves {
-                        if let Motion::Clip {
-                            clip, speed: cs, ..
-                        } = g.nodes[n].motion
-                        {
-                            total += lw * duration(clip).unwrap_or(0.0) / cs;
-                        }
-                    }
+                    let total = g
+                        .period(
+                            st,
+                            &params,
+                            &leaves,
+                            |clip| Ok(duration(clip).unwrap_or(0.)),
+                        )
+                        .expect("infallible sprite duration");
                     let (before, wraps) = match follow {
                         Some((b, a, k)) => {
                             *phase = a;
@@ -175,7 +174,13 @@ impl Machine {
                             after: *phase,
                             wraps,
                             looping,
-                            rate: speed * st.speed * cs,
+                            rate: speed
+                                * st.speed
+                                * if (st.duration.is_some() || st.gait) && total > 0. {
+                                    duration(clip).unwrap_or(0.) / total
+                                } else {
+                                    cs
+                                },
                             sync: st.sync,
                         });
                     }

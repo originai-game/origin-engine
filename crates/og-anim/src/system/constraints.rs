@@ -132,11 +132,22 @@ pub(super) fn prepare_foot_lock(
         Some((node, last)) if node == foot => (prev.lock, last, true),
         _ => (Lock::Free, points, false),
     };
-    // Five millimetres per 60 Hz tick is drift; faster travel is a step.
-    // Compare the same material point on both poses, never two minima.
-    let travel = [0, 1].map(|i| points[i].distance(previous[i]));
+    // Ground projection corrects vertical bob. Don't drop a planted pivot
+    // for that bob, but still reject a fast lift and travelling low strides.
+    let projected = fl.ground_reach > 0. && sh.environment.is_some();
+    let travel = [0, 1].map(|i| {
+        let delta = points[i] - previous[i];
+        if projected {
+            if delta.y < -fl.ground_reach || delta.y > dt * 0.6 {
+                return f32::INFINITY;
+            }
+            delta.with_y(0.).length()
+        } else {
+            delta.length()
+        }
+    });
     let contact = on.map(|weight| total > 0. && weight >= total * 0.5);
-    let support = |i: usize| tracked && contact[i] && travel[i] <= dt * 0.3;
+    let support = |i: usize| tracked && contact[i] && travel[i] <= dt * fl.max_plant_speed;
     let pivot = match old {
         Lock::Held(_, i) if support(i) || fl.always_ground => Some(i),
         _ if support(1) && (!support(0) || travel[1] < travel[0]) => Some(1),

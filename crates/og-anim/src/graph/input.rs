@@ -106,6 +106,11 @@ pub struct StateInput {
     pub motion: String,
     #[cfg_attr(feature = "source", schemars(range(min = 0)))]
     pub speed: Option<f32>,
+    /// Seconds per cycle, overriding clip length. Exclusive with gait.
+    pub duration: Option<f32>,
+    /// Advance a flat 1D blend by travel; thresholds are metres per second.
+    #[serde(default)]
+    pub gait: bool,
     pub sync: Option<String>,
 }
 
@@ -225,6 +230,8 @@ impl GraphDefinition {
                     name: s.name.clone(),
                     motion: index(&names, &s.motion, "motion")?,
                     speed: s.speed.unwrap_or(1.0),
+                    duration: s.duration,
+                    gait: s.gait,
                     sync,
                 });
             }
