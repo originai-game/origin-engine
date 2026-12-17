@@ -219,7 +219,7 @@ export const Knight = defineSystem(
       action = act(world, attack.move);
       if (attack.swing !== hero.lastSwing) {
         hero.lastSwing = attack.swing;
-        if (hero.started < 16) hero.moves += action << (2 * hero.started);
+        if (hero.started < 16) hero.moves += (action << (2 * hero.started)) >>> 0;
         hero.started += 1;
         if (steering) hero.facing = math.atan2(dir.x, dir.z);
         // A new swing turns to the nearest foe within reach.
