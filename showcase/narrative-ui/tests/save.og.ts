@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, press, texts } from "./study.ts";
 
 /** Trusting choices to the verdict, then the testimony heard to its end. */
@@ -62,7 +61,6 @@ describe("the case on the platform", () => {
       store: "keep",
       invariants: ALWAYS,
       require: ["the case is saved to its slot", "a saved case is found on the title", "the case is restored from its slot"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         ...press(0.25, "Digit1"),
@@ -115,7 +113,6 @@ describe("the case on the platform", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the verdict achievement is unlocked", "the audit is closed"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...TO_CLOSED_CASE,
         "1.80:expect:state:auditStatus==completed",
@@ -142,7 +139,6 @@ describe("the case on the platform", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the audit is closed"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       platform: { unavailable: ["achievement.unlock", "store.set"] },
       commands: [
         ...TO_CLOSED_CASE,

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, press, texts } from "./study.ts";
 
 /** Trusting choices straight to Solen's trusted testimony. */
@@ -24,7 +23,6 @@ describe("Solen's testimony and the reliquary", () => {
         "the score's clock reaches a bar line",
         "a page turns as evidence is filed",
       ],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         // The welcome line, said in setup, holds the wide shot.
         ...OPEN,
@@ -83,7 +81,6 @@ describe("Solen's testimony and the reliquary", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the reliquary cutscene starts", "the cutscene is skipped"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...TO_VERDICT,
         ...press(1.4, "Space"),

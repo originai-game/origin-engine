@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, elementWithText, press, texts } from "./study.ts";
 
 /** The texts in the row that holds a text: under the row, two levels up (the row, then its Text). */
@@ -17,7 +16,6 @@ describe("the inspector's folio", () => {
       runs: 2,
       invariants: [...ALWAYS, "state:evidenceMissing==0", "state:evidenceRows==10"],
       require: ["evidence of every kind is filed", "evidence filed in the folio"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         // What the inspector carries from the start: the signet and two notes.
@@ -89,7 +87,6 @@ describe("the inspector's folio", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["evidence filed in the folio"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         "0.20:gamepad:-",

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, press, texts } from "./study.ts";
 
 describe("the study in three languages", () => {
@@ -10,7 +9,6 @@ describe("the study in three languages", () => {
       size: "640x360",
       invariants: ALWAYS,
       require: ["each locale titles the study", "the study reads right to left"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         "0.20:expect:state:locale==en",

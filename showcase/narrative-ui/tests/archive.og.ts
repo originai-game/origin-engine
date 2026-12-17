@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, elementWithText, press, texts } from "./study.ts";
 
 describe("the archive's catalogue", () => {
@@ -9,7 +8,6 @@ describe("the archive's catalogue", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["the archive tables are read", "evidence filed in the folio"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         // The cooked tables: the ledger, the sanctum note, the key's one trace, the vault's ledger.

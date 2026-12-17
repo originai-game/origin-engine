@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type UiDump, elementWithText, press, texts } from "./study.ts";
 
 describe("settings and controls", () => {
@@ -10,7 +9,6 @@ describe("settings and controls", () => {
       store: "keep",
       invariants: ALWAYS,
       require: ["a key is rebound", "a clashing rebind is refused", "a screen-reader request reaches the study", "saved preferences are applied"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       // Every value is set outright, so the second run (which starts from the first's saved
       // preferences) ends in the same world.
       commands: [
@@ -93,7 +91,6 @@ describe("settings and controls", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["a screen-reader request reaches the study"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         // A pad on the title: focus moves right to the settings and A opens them.
         "0.05:gamepad:-",

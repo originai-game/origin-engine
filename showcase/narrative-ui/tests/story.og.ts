@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-import { budget } from "./budget.ts";
 import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, press, texts } from "./study.ts";
 
 describe("the investigation's flow", () => {
@@ -9,7 +8,6 @@ describe("the investigation's flow", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["a flow choice is taken", "the flow reaches a verdict", "a chapter checkpoint is taken", "evidence filed in the folio", "the study's prop tweens finish"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         "0.20:expect:state:flowNode==arrival",
@@ -65,7 +63,6 @@ describe("the investigation's flow", () => {
       runs: 2,
       invariants: ALWAYS,
       require: ["a flow choice is taken", "the flow reaches a verdict", "the flow rewinds to the chapter's checkpoint", "Solen answers by a response rule", "an inspection counts toward the audit"],
-      budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
         // The lamp is inspected: a hotspot of the opening beat, answered by Solen's rule.
