@@ -6,7 +6,7 @@
 // tracking the car. A hard knock shakes the view (og.camera.shake), the
 // `go` punches it.
 import { Path, defineResource, defineSystem, f64, og, u32, type Entity, type World } from "@origingame/engine";
-import { Course, along } from "./course.ts";
+import { Course, along, sampleLoop } from "./course.ts";
 import { Hazards } from "./hazards.ts";
 import { screens } from "./ui.tsx";
 import { must, named } from "./must.ts";
@@ -47,14 +47,16 @@ function spawnShots(world: World): void {
   const start = must(world.spawn({ name: "cam/start", position: { x: grid.position.x + grid.left.x * 9, y: grid.position.y + 2.5, z: grid.position.z + grid.left.z * 9 } }));
   must(world.insert(start, og.VirtualCamera, { priority: 10, lookAt: car, lookOffset: { x: 0, y: 0.42, z: 0 }, fov: 40, blendTime: 1.5 }));
   const line = along(world, 6);
-  const finish = must(world.spawn({ name: "cam/finish", position: { x: line.position.x - line.left.x * 10, y: line.position.y + 1.5, z: line.position.z - line.left.z * 10 } }));
-  must(world.insert(finish, og.VirtualCamera, { priority: 0, enabled: false, lookAt: car, fov: 35, blendTime: 0 }));
-  // The replay's rail: the racing line pushed out 14 m and lifted 6 m.
-  const points = [];
-  for (let i = 0; i < 24; i++) {
-    const at = along(world, (i / 24) * must(world.resource(Course)).length);
-    points.push({ x: at.position.x - at.left.x * 14, y: at.position.y + 6, z: at.position.z - at.left.z * 14 });
-  }
+  const finish = must(world.spawn({ name: "cam/finish", position: { x: line.position.x - line.left.x * 6, y: line.position.y + 2.1, z: line.position.z - line.left.z * 6 } }));
+  must(world.insert(finish, og.VirtualCamera, { priority: 0, enabled: false, lookAt: car, fov: 48, blendTime: 0 }));
+  // Follow the shoulder inside the tunnel bore and below the timing gantries.
+  const steps = 64;
+  const { positions, tangents } = sampleLoop(world, must(world.resource(Course)).line, steps);
+  const points = Array.from({ length: steps }, (_, i) => ({
+    x: positions[3 * i]! - tangents[3 * i + 2]! * 2.8,
+    y: positions[3 * i + 1]! + 1.7,
+    z: positions[3 * i + 2]! + tangents[3 * i]! * 2.8,
+  }));
   must(world.resource(Shots)).rail = must(og.path.create(world, { points, closed: true }));
 }
 
@@ -101,7 +103,7 @@ export const ShotDirector = defineSystem(
       const brain = must(world.resource(og.CameraBrain));
       brain.solo = named(world, "cam/finish");
       // The zoom runs on real ticks: the slow motion does not slow it.
-      must(og.tween.fromTo(world, { entity: brain.solo, component: og.VirtualCamera, field: "fov", from: 35, to: 18, duration: SLOW_SECONDS, ease: "power2.out", unscaled: true }));
+      must(og.tween.fromTo(world, { entity: brain.solo, component: og.VirtualCamera, field: "fov", from: 48, to: 36, duration: SLOW_SECONDS, ease: "power2.out", unscaled: true }));
       shots.slowSince = time.elapsed;
       og.assert.reachable("the finish is shown slowed by the line");
     }
@@ -110,7 +112,8 @@ export const ShotDirector = defineSystem(
       // The results: the rail round the course follows the car; the brain lets go of og.Camera.
       must(world.resource(og.CameraBrain)).solo = 0 as Entity;
       must(world.set(named(world, "cam/chase"), og.VirtualCamera, { enabled: false }));
-      must(world.insert(named(world, "car"), og.CameraRail, { path: shots.rail, smoothTime: 0.6 }));
+      must(world.resource(og.Camera)).fov = 48;
+      must(world.insert(named(world, "car"), og.CameraRail, { path: shots.rail, smoothTime: 0.45 }));
       og.assert.reachable("the results ride the rail");
     }
     // A crash ending under the finish shot must not return the race to full speed.

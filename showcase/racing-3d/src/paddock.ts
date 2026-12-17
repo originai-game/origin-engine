@@ -41,7 +41,8 @@ function featherSailGeometry(world: World, y0: number, y1: number, widthAt: (t: 
 export function dressRoad(world: World, circuit?: Entity): void {
   if (circuit) must(world.despawn(named(world, "practice")));
   const parent = circuit ?? must(world.spawn({ name: "practice" }));
-  const length = circuit ? must(world.resource(Course)).length : ROAD.z1 - ROAD.z0;
+  const course = circuit ? must(world.resource(Course)) : null;
+  const length = course ? course.length : ROAD.z1 - ROAD.z0;
   const edge = circuit ? 3.1 : 4.4;
   const at = (m: number) => circuit ? along(world, m) : {
     position: { x: START.x, z: ROAD.z0 + m }, left: { x: 1, z: 0 }, quaternion: og.transform.fromHeading(0),
@@ -58,10 +59,11 @@ export function dressRoad(world: World, circuit?: Entity): void {
   ];
   const paints = colours.map((color) => must(og.render.standardMaterial(world, { color, roughness: 0.65 })));
   const trussMat = must(og.render.standardMaterial(world, { color: { r: 0.34, g: 0.38, b: 0.43 }, metalness: 0.72, roughness: 0.34 }));
-  const batches = paints.map(() => [] as number[]);
+  const batches = paints.map(() => ({ metres: [] as number[], offsets: [] as number[] }));
   function stripe(ink: number, from: number, to: number, l: number, r: number) {
-    const vertices = batches[ink]!;
-    for (const p of [point(from, l), point(to, l), point(to, r), point(from, r)]) vertices.push(p.x, p.y + 0.034, p.z);
+    const batch = batches[ink]!;
+    batch.metres.push(from, to, to, from);
+    batch.offsets.push(l, l, r, r);
   }
   const count = 2 * Math.round(length / 4);
   for (let i = 0; i < count * 3; i++) {
@@ -82,14 +84,29 @@ export function dressRoad(world: World, circuit?: Entity): void {
     const x = i * size - edge;
     for (let j = -1; j <= 1; j++) stripe((i + j + 1) % 2 * 2, line + j * size, line + (j + 1) * size, x, x + size);
   }
-  batches.forEach((vertices, ink) => {
+  const data = must(world.get(named(world, "hills"), og.Terrain)).data;
+  batches.forEach(({ metres, offsets }, ink) => {
+    const line = course ? must(og.path.sampleMany(world, course.line, Float32Array.from(metres, m => ((m / length) % 1 + 1) % 1))) : null;
+    const xz = new Float32Array(metres.length * 2);
+    for (let i = 0; i < metres.length; i++) {
+      const offset = offsets[i]!;
+      xz[2 * i] = line ? line.positions[3 * i]! + line.tangents[3 * i + 2]! * offset : START.x + offset;
+      xz[2 * i + 1] = line ? line.positions[3 * i + 2]! - line.tangents[3 * i]! * offset : ROAD.z0 + metres[i]!;
+    }
+    const { heights } = must(og.terrain.samplePoints(world, { data, xz }));
+    const positions = new Float32Array(metres.length * 3);
+    for (let i = 0; i < metres.length; i++) {
+      positions[3 * i] = xz[2 * i]!;
+      positions[3 * i + 1] = heights[i]! + 0.034;
+      positions[3 * i + 2] = xz[2 * i + 1]!;
+    }
     const indices = [];
     const normals = [];
-    for (let i = 0; i < vertices.length / 3; i += 4) {
+    for (let i = 0; i < metres.length; i += 4) {
       indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
       normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
     }
-    const geometry = must(og.render.bufferGeometry(world, { positions: new Float32Array(vertices), normals: new Float32Array(normals), indices: new Uint32Array(indices) }));
+    const geometry = must(og.render.bufferGeometry(world, { positions, normals: new Float32Array(normals), indices: new Uint32Array(indices) }));
     must(world.insert(must(world.spawn({ parent })), og.Mesh, { geometry, material: paints[ink]!, receiveShadow: true }));
   });
 

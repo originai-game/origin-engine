@@ -26,6 +26,11 @@ export function along(world: World, metres: number): { position: Vector3; quater
   return { position: s.position, quaternion: og.transform.face(s.position, ahead), left: { x: s.tangent.z, y: 0, z: -s.tangent.x } };
 }
 
+/** Evenly spaced samples of a closed loop, without duplicating the seam. */
+export function sampleLoop(world: World, path: Path, steps: number) {
+  return must(og.path.sampleMany(world, path, Float32Array.from({ length: steps }, (_, i) => i / steps)));
+}
+
 /** How far along the line a point is, 0 to 1. */
 export function progressAt(world: World, point: Vector3): number {
   return must(og.path.nearest(world, must(world.resource(Course)).line, point)).t;
@@ -49,11 +54,15 @@ export function layCourse(world: World): Entity {
   must(world.set(hills, og.Collider, { mesh: geometry }));
   og.assert.always(must(og.terrain.sample(world, { data, x, z })).layer === ASPHALT, "the race paves the far bend");
   // The line on the ground, half a metre up.
-  const points: Vector3[] = [];
-  for (let i = 0; i < 64; i++) {
-    const p = must(og.path.sample(world, plan, i / 64)).position;
-    points.push({ x: p.x, y: groundAt(world, p.x, p.z) + 0.5, z: p.z });
+  const steps = 64;
+  const { positions } = sampleLoop(world, plan, steps);
+  const xz = new Float32Array(2 * steps);
+  for (let i = 0; i < steps; i++) {
+    xz[2 * i] = positions[3 * i]!;
+    xz[2 * i + 1] = positions[3 * i + 2]!;
   }
+  const { heights } = must(og.terrain.samplePoints(world, { data, xz }));
+  const points = Array.from(heights, (height, i) => ({ x: xz[2 * i]!, y: height + 0.5, z: xz[2 * i + 1]! }));
   course.line = must(og.path.create(world, { points, closed: true }));
   course.length = must(og.path.length(world, course.line));
   course.laid = 1;
@@ -201,9 +210,11 @@ export const DebugLine = defineSystem("DebugLine", { reads: [Course], access: { 
   const course = must(world.resource(Course));
   if (course.laid === 0 || course.drawn === 0) return;
   const steps = 96;
-  let last = must(og.path.sample(world, course.line, 0)).position;
+  const { positions } = sampleLoop(world, course.line, steps);
+  const point = (i: number) => ({ x: positions[3 * i]!, y: positions[3 * i + 1]!, z: positions[3 * i + 2]! });
+  let last = point(0);
   for (let i = 1; i <= steps; i++) {
-    const next = must(og.path.sample(world, course.line, (i % steps) / steps)).position;
+    const next = point(i % steps);
     og.debug.line(world, last, next, { color: { r: 0.2, g: 0.9, b: 1 } });
     last = next;
   }
