@@ -99,7 +99,11 @@ pub(crate) struct Aerial {
     fill: Option<crate::deferred::Deferred<wgpu::ComputePipeline>>,
     /// The apply pipeline (plain and reactive-attached twin) and the base sample
     /// count it is made for.
-    apply: Option<(u32, wgpu::RenderPipeline, Option<wgpu::RenderPipeline>)>,
+    apply: Option<(
+        u32,
+        super::volumetric::Apply,
+        Option<super::volumetric::Apply>,
+    )>,
     volume: Option<Volume>,
     /// The fill's group 0, made again when the clouds' shadow is.
     fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>,
@@ -260,10 +264,18 @@ impl Aerial {
                 bind_group_layouts: &[Some(frame_layout), Some(&self.apply_layout)],
                 immediate_size: 0,
             });
-            let plain = apply_pipeline(device, module, &layout, base_samples);
-            let marked = want_marked.then(|| {
-                apply_pipeline(device, module, &layout, 1 | crate::post::reactive::MARKED)
-            });
+            let make = |samples| {
+                super::volumetric::apply_pipeline(
+                    device,
+                    module,
+                    &layout,
+                    ("aerial apply", "vs_aerial", "fs_aerial"),
+                    &[],
+                    samples,
+                )
+            };
+            let plain = make(base_samples);
+            let marked = want_marked.then(|| make(1 | crate::post::reactive::MARKED));
             self.apply = Some((base_samples, plain, marked));
         }
         let size = [AIR_ACROSS, AIR_ACROSS, quality.air_slices()];
@@ -362,6 +374,9 @@ impl Aerial {
         } else {
             plain
         };
+        let Some(pipeline) = pipeline.ready() else {
+            return 0;
+        };
         let mut cache = self.apply_cache.borrow_mut();
         let group = cache.get_or_insert_with(depth.clone(), || {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -389,68 +404,4 @@ impl Aerial {
         pass.draw(0..3, 0..1);
         1
     }
-}
-
-/// The apply's pipeline: colour × what the air lets through + its light, in
-/// the main pass (its depth attachment, untested), at `samples`.
-fn apply_pipeline(
-    device: &wgpu::Device,
-    module: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    samples: u32,
-) -> wgpu::RenderPipeline {
-    let blend = Some(wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::SrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-    });
-    let (samples, reactive) = crate::post::reactive::split(samples, blend);
-    let targets = [
-        Some(wgpu::ColorTargetState {
-            format: crate::HDR_FORMAT,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        reactive.clone(),
-    ];
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some("aerial apply"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("vs_aerial"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: crate::DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some("fs_aerial"),
-                compilation_options: Default::default(),
-                targets: &targets[..1 + usize::from(reactive.is_some())],
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
 }

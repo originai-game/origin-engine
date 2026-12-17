@@ -205,6 +205,19 @@ impl Renderer {
         if wanted.is_empty() {
             return;
         }
+        // Placement stamps revisions. Don't make a pending copy look resident
+        // on the retry, and request every needed encoding in the same turn.
+        let pipelines = self
+            .lights
+            .decal_copies
+            .get_or_insert_with(|| DecalCopies::new(&self.device));
+        let mut ready = true;
+        for &(_, copy) in &copies {
+            ready &= pipelines.pipeline(copy).ready().is_some();
+        }
+        if !ready {
+            return;
+        }
         let atlas = self
             .lights
             .decal_atlas
@@ -222,16 +235,18 @@ impl Renderer {
                 copy,
             })
             .collect();
-        let copies = self
-            .lights
-            .decal_copies
-            .get_or_insert_with(|| DecalCopies::new(&self.device));
         let mut encoder = Encoder::untimed(self.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
                 label: Some("decal atlas"),
             },
         ));
-        atlas.copy(&self.device, copies, &mut self.mips, &blits, &mut encoder);
+        atlas.copy(
+            &self.device,
+            pipelines,
+            &mut self.mips,
+            &blits,
+            &mut encoder,
+        );
         self.queue.submit(Some(encoder.finish()));
     }
 }

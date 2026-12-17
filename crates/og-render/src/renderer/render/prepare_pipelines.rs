@@ -97,12 +97,6 @@ impl Renderer {
                 );
             }
         }
-        // The decal atlas's copies, made on this thread with the first
-        // decal: here, while the compile workers make the pipelines asked
-        // for above, not after a pass has waited for them.
-        if decals && self.lights.decal_copies.is_none() {
-            self.lights.decal_copies = Some(crate::decal_atlas::DecalCopies::new(&self.device));
-        }
         // The pipelines made at once when a frame first needs them (the
         // meshlet, bindless, lightmapped and transmission volume ones) take
         // it as each batch's flag.

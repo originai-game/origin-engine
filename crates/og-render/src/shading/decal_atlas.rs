@@ -141,16 +141,27 @@ fn pack(side: u32, sizes: &[[u32; 2]]) -> Option<(Shelves, Vec<[u32; 2]>)> {
 pub(crate) struct DecalCopies {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    color: wgpu::RenderPipeline,
-    normal: wgpu::RenderPipeline,
-    normal_srgb: wgpu::RenderPipeline,
-    normal_ra: wgpu::RenderPipeline,
+    color: CopyPipeline,
+    normal: CopyPipeline,
+    normal_srgb: CopyPipeline,
+    normal_ra: CopyPipeline,
 }
+
+type CopyPipeline = crate::deferred::Deferred<wgpu::RenderPipeline>;
 
 /// decal_atlas.wgsl (`crate::shaders` validates it).
 pub(crate) const DECAL_ATLAS_WGSL: &str = wgsl_library!("fullscreen.wgsl", "decal_atlas.wgsl");
 
 impl DecalCopies {
+    pub fn pipeline(&self, copy: Copy) -> &CopyPipeline {
+        match copy {
+            Copy::Color => &self.color,
+            Copy::Normal => &self.normal,
+            Copy::NormalSrgb => &self.normal_srgb,
+            Copy::NormalRa => &self.normal_ra,
+        }
+    }
+
     pub fn new(device: &wgpu::Device) -> DecalCopies {
         let shader = crate::gpu::shader_module(
             device,
@@ -195,33 +206,30 @@ impl DecalCopies {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let pipeline = |entry: &str| {
-            crate::traffic::create_render_pipeline(
+        let pipeline = |entry: &'static str| {
+            CopyPipeline::from_render_desc(
                 device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("decal atlas"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
+                crate::deferred::OwnedRenderPipelineDesc {
+                    label: "decal atlas".into(),
+                    layout: Some(pipeline_layout.clone()),
+                    vertex_module: shader.clone(),
+                    vertex_entry: "vs".into(),
+                    vertex_overrides: vec![],
+                    vertex_buffers: vec![],
                     primitive: Default::default(),
                     depth_stencil: None,
                     multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
+                    fragment: Some(crate::deferred::OwnedFragmentState {
+                        module: shader.clone(),
+                        entry_point: entry.into(),
+                        overrides: vec![],
+                        targets: vec![Some(wgpu::ColorTargetState {
                             format: FORMAT,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
                     multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
                 },
             )
         };
@@ -476,12 +484,7 @@ impl DecalAtlas {
             });
             for (cells, copy, group) in &draws {
                 let [x, y, w, h] = cells.map(|c| c * CELL);
-                pass.set_pipeline(match copy {
-                    Copy::Color => &copies.color,
-                    Copy::Normal => &copies.normal,
-                    Copy::NormalSrgb => &copies.normal_srgb,
-                    Copy::NormalRa => &copies.normal_ra,
-                });
+                pass.set_pipeline(copies.pipeline(*copy).wait());
                 pass.set_bind_group(0, group, &[]);
                 pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, w, h);

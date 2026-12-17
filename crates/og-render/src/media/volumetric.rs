@@ -361,8 +361,8 @@ struct Froxels {
     inject_pipeline: [wgpu::PipelineLayout; Inject::ALL],
     /// The inject pipeline of each [`Inject`], made on the first frame
     /// that fills it.
-    inject: [Option<wgpu::ComputePipeline>; Inject::ALL],
-    integrate: wgpu::ComputePipeline,
+    inject: [Option<Compute>; Inject::ALL],
+    integrate: Compute,
     /// The fog's volumes, made on the first frame that draws fog.
     fog: Option<FogVolumes>,
     /// The light grid (froxel_light.rs).
@@ -385,16 +385,20 @@ struct Froxels {
     sampler: wgpu::Sampler,
 }
 
-/// The apply pipeline (`froxel`: the grid's, else the raymarch's) of the
-/// medium whose `constants` ([`Medium::constants`]) it is made with.
-fn apply_pipeline(
+type Compute = crate::deferred::Deferred<wgpu::ComputePipeline>;
+pub(super) type Apply = crate::deferred::Deferred<wgpu::RenderPipeline>;
+
+/// Aerial perspective and fog both blend transmittance and scattered light
+/// directly into Main, keeping its depth and reactive attachments intact.
+pub(super) fn apply_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
-    froxel: bool,
-    constants: &[(&str, f64)],
+    (label, vs, fs): (&'static str, &'static str, &'static str),
+    constants: &[(&'static str, f64)],
     samples: u32,
-) -> wgpu::RenderPipeline {
+) -> Apply {
+    use crate::deferred::{OwnedFragmentState, OwnedRenderPipelineDesc, Start};
     // colour × transmittance + in-scattered light.
     let blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -418,17 +422,15 @@ fn apply_pipeline(
         }),
         reactive.clone(),
     ];
-    crate::traffic::create_render_pipeline(
+    let pipeline = Apply::from_render_desc(
         device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some("volumetric apply"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("vs_volumetric"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+        OwnedRenderPipelineDesc {
+            label: label.into(),
+            layout: Some(layout.clone()),
+            vertex_module: module.clone(),
+            vertex_entry: vs.into(),
+            vertex_buffers: vec![],
+            vertex_overrides: vec![],
             primitive: Default::default(),
             // Runs directly inside the open Main render pass (which binds
             // DEPTH_FORMAT) without ending and reopening the MSAA HDR pass.
@@ -443,19 +445,17 @@ fn apply_pipeline(
                 count: samples,
                 ..Default::default()
             },
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(if froxel { "fs_froxel" } else { "fs_raymarch" }),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants,
-                    ..Default::default()
-                },
-                targets: &targets[..1 + usize::from(reactive.is_some())],
+            fragment: Some(OwnedFragmentState {
+                module: module.clone(),
+                entry_point: fs.into(),
+                overrides: constants.iter().map(|&(k, v)| (k.into(), v)).collect(),
+                targets: targets[..1 + usize::from(reactive.is_some())].to_vec(),
             }),
             multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
         },
-    )
+    );
+    pipeline.start();
+    pipeline
 }
 
 /// A froxel compute pipeline at `entry_point` of the module.
@@ -463,22 +463,18 @@ fn compute_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
-    label: &str,
-    entry_point: &str,
-    constants: &[(&str, f64)],
-) -> wgpu::ComputePipeline {
-    crate::traffic::create_compute_pipeline(
+    label: &'static str,
+    entry_point: &'static str,
+    constants: &[(&'static str, f64)],
+) -> Compute {
+    Compute::from_compute_desc(
         device,
-        &wgpu::ComputePipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
-            module,
-            entry_point: Some(entry_point),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                constants,
-                ..Default::default()
-            },
-            cache: crate::pipeline_cache::of(device).as_ref(),
+        crate::deferred::OwnedComputePipelineDesc {
+            label: label.into(),
+            layout: Some(layout.clone()),
+            module: module.clone(),
+            entry_point: entry_point.into(),
+            overrides: constants.iter().map(|&(k, v)| (k.into(), v)).collect(),
         },
     )
 }
@@ -727,7 +723,7 @@ pub(crate) struct Volumetric {
     /// `[water as usize][marked as usize]` (`marked` binds reactive slot 1
     /// with `ColorWrites::EMPTY` so `MainTargetConfig::HdrWithReactive` stays
     /// open continuously across water + volumetric fog + overlays).
-    apply: [[Option<wgpu::RenderPipeline>; 2]; 2],
+    apply: [[Option<Apply>; 2]; 2],
     /// Sample count the `apply` pipelines were compiled for.
     apply_samples: u32,
     /// Last prepared froxel max distance (0 when inactive).
@@ -1047,12 +1043,17 @@ impl Volumetric {
         }
         if let Some(water) = medium {
             let slot = &mut self.apply[water as usize];
+            let entries = (
+                "volumetric apply",
+                "vs_volumetric",
+                if froxel { "fs_froxel" } else { "fs_raymarch" },
+            );
             if slot[0].is_none() {
                 slot[0] = Some(apply_pipeline(
                     device,
                     module,
                     layout,
-                    froxel,
+                    entries,
                     Medium::constants(water),
                     base_samples,
                 ));
@@ -1062,7 +1063,7 @@ impl Volumetric {
                     device,
                     module,
                     layout,
-                    froxel,
+                    entries,
                     Medium::constants(water),
                     1 | crate::post::reactive::MARKED,
                 ));
@@ -1110,6 +1111,22 @@ impl Volumetric {
         let inject = Inject::of(water, light && self.method == VolumetricMethod::Froxel);
         let grid = froxel_grid(size, quality);
         self.ensure(device, frame_layout, (water, inject), samples, grid);
+        // Queue both kernels before touching either temporal history. A light-only
+        // frame never needs the fog integration kernel.
+        if let (Some(f), Some(kind)) = (&mut self.froxels, inject) {
+            let inject_ready = f.inject[kind as usize]
+                .as_ref()
+                .expect("ensured")
+                .ready()
+                .is_some();
+            let integrate_ready = !kind.fog() || f.integrate.ready().is_some();
+            if !inject_ready || !integrate_ready {
+                f.now = None;
+                self.froxel_distance = 0.0;
+                self.light_reach = 0.0;
+                return;
+            }
+        }
         let distance = medium.map_or(FOG_REACH, Medium::reach);
         self.froxel_distance = if medium.is_some() { distance } else { 0.0 };
         self.light_reach = 0.0;
@@ -1255,7 +1272,7 @@ impl Volumetric {
             timestamp_writes: None,
         });
         pass.set_bind_group(0, frame_group, &[]);
-        pass.set_pipeline(inject_pipeline);
+        pass.set_pipeline(inject_pipeline.wait());
         let fog = f.fog.as_ref().filter(|_| inject.fog());
         match fog {
             Some(fog) => pass.set_bind_group(1, &fog.inject_group[f.phase], &[]),
@@ -1269,7 +1286,7 @@ impl Volumetric {
         let [x, y, slices] = f.grid;
         pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), slices);
         if let Some(fog) = fog {
-            pass.set_pipeline(&f.integrate);
+            pass.set_pipeline(f.integrate.wait());
             pass.set_bind_group(1, &fog.integrate_group[f.phase], &[]);
             pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), 1);
         }
@@ -1290,6 +1307,12 @@ impl Volumetric {
         marked: bool,
     ) {
         let Some(pipeline) = &self.apply[self.water as usize][usize::from(marked)] else {
+            return;
+        };
+        if self.froxel_distance == 0.0 {
+            return;
+        }
+        let Some(pipeline) = pipeline.ready() else {
             return;
         };
         let froxels = self
