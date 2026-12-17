@@ -42,6 +42,50 @@ use glam::{DVec2, Mat4, Vec2};
 /// Every texture of the field's and its sources'.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
+type Pipeline = crate::deferred::Deferred<wgpu::RenderPipeline>;
+
+fn raster<'a>(
+    device: &'a wgpu::Device,
+    layout: &'a wgpu::PipelineLayout,
+    module: &'a wgpu::ShaderModule,
+) -> impl Fn(
+    &'static str,
+    &'static str,
+    &'static str,
+    &[Option<wgpu::VertexBufferLayout<'_>>],
+    wgpu::TextureFormat,
+    Option<wgpu::BlendState>,
+) -> Pipeline
++ 'a {
+    move |label, vs, fs, buffers, format, blend| {
+        Pipeline::from_render_desc(
+            device,
+            crate::deferred::OwnedRenderPipelineDesc {
+                label: label.into(),
+                layout: Some(layout.clone()),
+                vertex_module: module.clone(),
+                vertex_entry: vs.into(),
+                vertex_buffers: buffers.iter().cloned().map(|v| v.map(Into::into)).collect(),
+                vertex_overrides: Vec::new(),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                fragment: Some(crate::deferred::OwnedFragmentState {
+                    module: module.clone(),
+                    entry_point: fs.into(),
+                    overrides: Vec::new(),
+                    targets: vec![Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+            },
+        )
+    }
+}
+
 /// How long the frame's wave field stands for the waves of a step before
 /// it (s): a step further back reads the sea's Gerstner waves alone (the
 /// field is the frame's, and its crests have moved on).
@@ -198,6 +242,25 @@ impl FoamSystem {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        quality: &WaterQuality,
+    ) -> bool {
+        let micro = self.micro.draw.ahead() & self.micro.halve.ahead();
+        let Some(sources) = &self.sources else {
+            return micro;
+        };
+        let sources = sources.ahead();
+        if !micro {
+            return false;
+        }
+        let field = self.field_for(device, queue, quality);
+        sources & field.step.ahead() & field.mips.ahead()
+    }
+
     /// Brings the field to the frame's tick (planning its steps, recorded
     /// by [`FoamSystem::encode`]) and gives what the bodies read.
     pub fn prepare(
@@ -217,7 +280,7 @@ impl FoamSystem {
             return self.still(device, queue, size, origin, frame.seconds, drift);
         }
         let levels = frame.quality.foam_levels.clamp(1, MAX_LEVELS as u32);
-        self.field_for(device, queue, levels, size);
+        self.field_for(device, queue, &frame.quality);
         let key = frame
             .sea
             .as_ref()
@@ -305,20 +368,27 @@ impl FoamSystem {
 
     /// The field of `levels` levels of `size`² texels, made (its
     /// micro-structure drawn, its history empty) if it is not.
-    fn field_for(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, levels: u32, size: u32) {
-        if self
+    fn field_for(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        quality: &WaterQuality,
+    ) -> &field::Field {
+        let levels = quality.foam_levels.clamp(1, MAX_LEVELS as u32);
+        let size = quality.foam_size.clamp(64, 1024).next_power_of_two();
+        if !self
             .field
             .as_ref()
             .is_some_and(|f| (f.levels, f.size) == (levels, size))
         {
-            return;
+            let made = field::Field::new(device, levels, size);
+            let [a, b] = made.textures();
+            self.micro.make(device, queue, a, levels, &[b]);
+            self.field = Some(made);
+            self.last = None;
+            self.state = 0;
         }
-        let made = field::Field::new(device, levels, size);
-        let [a, b] = made.textures();
-        self.micro.make(device, queue, a, levels, &[b]);
-        self.field = Some(made);
-        self.last = None;
-        self.state = 0;
+        self.field.as_ref().expect("field allocated above")
     }
 
     /// Without compute: the micro-structure alone, the foam of the moment.

@@ -53,44 +53,14 @@ fn storage_texture(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn pipeline(
-    device: &wgpu::Device,
-    label: &'static str,
-    layout: &wgpu::BindGroupLayout,
-    source: &str,
-    entry: &'static str,
-) -> wgpu::ComputePipeline {
-    let module = crate::gpu::shader_module(
-        device,
-        wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        },
-    );
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(layout)],
-        immediate_size: 0,
-    });
-    crate::traffic::create_compute_pipeline(
-        device,
-        &wgpu::ComputePipelineDescriptor {
-            label: Some(label),
-            layout: Some(&pl),
-            module: &module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
-}
+use crate::water::{Compute, compute_pipeline};
 
 /// The transform's pipelines for cascades of one size.
 pub(super) struct FftPasses {
     texels: u32,
-    rows: wgpu::ComputePipeline,
-    columns: wgpu::ComputePipeline,
-    mips: wgpu::ComputePipeline,
+    rows: Compute,
+    columns: Compute,
+    mips: Compute,
     rows_layout: wgpu::BindGroupLayout,
     columns_layout: wgpu::BindGroupLayout,
     mips_layout: wgpu::BindGroupLayout,
@@ -132,18 +102,39 @@ impl FftPasses {
                 storage_texture(1),
             ],
         });
-        let source = fft_source(texels);
+        let module = |label, source| {
+            crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(source),
+                },
+            )
+        };
+        let transform = module("water fft", fft_source(texels).into());
         FftPasses {
             texels,
-            rows: pipeline(device, "water fft rows", &rows_layout, &source, "rows"),
-            columns: pipeline(
+            rows: compute_pipeline(
+                device,
+                "water fft rows",
+                &rows_layout,
+                transform.clone(),
+                "rows",
+            ),
+            columns: compute_pipeline(
                 device,
                 "water fft columns",
                 &columns_layout,
-                &source,
+                transform,
                 "columns",
             ),
-            mips: pipeline(device, "water fft mips", &mips_layout, MIPS_WGSL, "halve"),
+            mips: compute_pipeline(
+                device,
+                "water fft mips",
+                &mips_layout,
+                module("water fft mips", MIPS_WGSL.into()),
+                "halve",
+            ),
             rows_layout,
             columns_layout,
             mips_layout,
@@ -152,6 +143,11 @@ impl FftPasses {
 
     pub fn texels(&self) -> u32 {
         self.texels
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(&self) -> bool {
+        self.rows.ahead() & self.columns.ahead() & self.mips.ahead()
     }
 }
 
@@ -290,14 +286,14 @@ impl FftField {
             timestamp_writes: None,
         });
         if self.cascades > 0 {
-            pass.set_pipeline(&passes.rows);
+            pass.set_pipeline(passes.rows.wait());
             pass.set_bind_group(0, &self.rows_group, &[]);
             pass.dispatch_workgroups(n, 1, self.cascades);
-            pass.set_pipeline(&passes.columns);
+            pass.set_pipeline(passes.columns.wait());
             pass.set_bind_group(0, &self.columns_group, &[]);
             pass.dispatch_workgroups(n, 1, self.cascades);
         }
-        pass.set_pipeline(&passes.mips);
+        pass.set_pipeline(passes.mips.wait());
         for (m, group) in self.mip_groups.iter().enumerate() {
             let size = (n >> (m + 1)).max(1);
             pass.set_bind_group(0, group, &[]);

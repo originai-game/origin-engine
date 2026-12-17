@@ -47,10 +47,10 @@ struct Plan {
 
 pub(super) struct Sources {
     layout: wgpu::BindGroupLayout,
-    body: wgpu::RenderPipeline,
-    impact: wgpu::RenderPipeline,
-    body_bounds: wgpu::RenderPipeline,
-    impact_bounds: wgpu::RenderPipeline,
+    body: super::Pipeline,
+    impact: super::Pipeline,
+    body_bounds: super::Pipeline,
+    impact_bounds: super::Pipeline,
     /// The flow map of a body without one.
     none: wgpu::TextureView,
     /// Current and white water, height bounds, levels and texels along a level's edge.
@@ -63,6 +63,14 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(&self) -> bool {
+        self.body.ahead()
+            & self.impact.ahead()
+            & self.body_bounds.ahead()
+            & self.impact_bounds.ahead()
+    }
+
     pub fn new(device: &wgpu::Device) -> Sources {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water foam sources"),
@@ -113,37 +121,7 @@ impl Sources {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
         };
-        let pipeline =
-            |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], format, blend| {
-                crate::traffic::create_render_pipeline(
-                    device,
-                    &wgpu::RenderPipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pl),
-                        vertex: wgpu::VertexState {
-                            module: &module,
-                            entry_point: Some(vs),
-                            compilation_options: Default::default(),
-                            buffers,
-                        },
-                        primitive: wgpu::PrimitiveState::default(),
-                        depth_stencil: None,
-                        multisample: wgpu::MultisampleState::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: &module,
-                            entry_point: Some(fs),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: crate::pipeline_cache::of(device).as_ref(),
-                    },
-                )
-            };
+        let pipeline = super::raster(device, &pl, &module);
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
@@ -445,7 +423,7 @@ impl Sources {
             for l in 0..plan.levels {
                 pass.set_viewport(0.0, l as f32 * size, size, size, 0.0, 1.0);
                 if !plan.bodies.is_empty() {
-                    pass.set_pipeline(body);
+                    pass.set_pipeline(body.wait());
                     for b in &plan.bodies {
                         let offset = (u64::from(b.slot + l) * STRIDE) as u32;
                         pass.set_bind_group(0, &b.group, &[offset]);
@@ -461,7 +439,7 @@ impl Sources {
                 if plan.impacts > 0
                     && let Some((instances, _)) = &self.instances
                 {
-                    pass.set_pipeline(impact);
+                    pass.set_pipeline(impact.wait());
                     let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
                     pass.set_bind_group(0, &plan.impact_group, &[offset]);
                     pass.set_vertex_buffer(0, instances.slice(..));

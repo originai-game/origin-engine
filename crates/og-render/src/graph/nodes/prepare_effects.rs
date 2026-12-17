@@ -238,6 +238,10 @@ impl Renderer {
         }
         if let Some(w) = self.world.water.get_mut() {
             w.start(scene_water, self.frame_features, effects.prepass);
+            #[cfg(target_arch = "wasm32")]
+            if !scene_water.is_empty() && !crate::deferred::waits() {
+                w.ahead(&self.device, &self.queue, scene);
+            }
         }
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);

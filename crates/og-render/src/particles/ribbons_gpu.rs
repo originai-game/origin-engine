@@ -242,30 +242,26 @@ impl GpuTrails {
         });
         let pipeline = {
             let (device, layout) = (device.clone(), layout.clone());
-            Deferred::new(move || {
-                crate::traffic::create_compute_pipeline(
-                    &device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("trails"),
-                        layout: Some(&device.create_pipeline_layout(
-                            &wgpu::PipelineLayoutDescriptor {
-                                label: Some("trails"),
-                                bind_group_layouts: &[Some(&layout)],
-                                immediate_size: 0,
-                            },
-                        )),
-                        module: &crate::gpu::shader_module(
-                            &device,
-                            wgpu::ShaderModuleDescriptor {
-                                label: Some("trails"),
-                                source: wgpu::ShaderSource::Wgsl(WGSL.into()),
-                            },
-                        ),
-                        entry_point: Some("advance"),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
+            Deferred::from_compute_desc_lazy(&device.clone(), move || {
+                crate::deferred::OwnedComputePipelineDesc {
+                    label: "trails".into(),
+                    layout: Some(
+                        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                            label: Some("trails"),
+                            bind_group_layouts: &[Some(&layout)],
+                            immediate_size: 0,
+                        }),
+                    ),
+                    module: crate::gpu::shader_module(
+                        &device,
+                        wgpu::ShaderModuleDescriptor {
+                            label: Some("trails"),
+                            source: wgpu::ShaderSource::Wgsl(WGSL.into()),
+                        },
+                    ),
+                    entry_point: "advance".into(),
+                    overrides: Vec::new(),
+                }
             })
         };
         let points = points_texture(device, 256);
@@ -630,6 +626,11 @@ impl GpuTrails {
             jobs: jobs.len() as u32,
         });
         Ok(out)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.pipeline.ahead()
     }
 
     /// Records the step [`GpuTrails::build`] planned, before any pass

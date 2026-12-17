@@ -328,6 +328,8 @@ impl Renderer {
         let incident_hardware = !prepass_likely;
         let incident_msaa = incident_hardware && self.samples > 1;
         let made = [
+            scene.effects.trails.is_empty()
+                || self.strips.gpu_trails.as_ref().is_none_or(|g| g.ahead()),
             !auto
                 || self
                     .post

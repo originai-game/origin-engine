@@ -49,7 +49,7 @@ type FillBindKey = (
 );
 
 pub(super) struct FillPass {
-    pipeline: wgpu::ComputePipeline,
+    pub(super) pipeline: crate::water::Compute,
     layout: wgpu::BindGroupLayout,
     uniform: Option<(wgpu::Buffer, usize)>,
     caches: Vec<crate::gpu::bind_cache::SingleBindCache<FillBindKey>>,
@@ -114,22 +114,8 @@ impl FillPass {
                 source: wgpu::ShaderSource::Wgsl(FILL_WGSL.into()),
             },
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("water clip fill"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = crate::traffic::create_compute_pipeline(
-            device,
-            &wgpu::ComputePipelineDescriptor {
-                label: Some("water clip fill"),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some("fill"),
-                compilation_options: Default::default(),
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
-        );
+        let pipeline =
+            crate::water::compute_pipeline(device, "water clip fill", &layout, module, "fill");
         FillPass {
             pipeline,
             layout,
@@ -232,7 +218,7 @@ impl FillPass {
             label: Some("water clip fill"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(self.pipeline.wait());
         for job in jobs {
             let groups = (job.cells + 1).div_ceil(8);
             pass.set_bind_group(0, &job.group, &[]);

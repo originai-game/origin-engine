@@ -180,6 +180,19 @@ impl WaveSystem {
         }
     }
 
+    fn ensure_passes(&mut self, device: &wgpu::Device, texels: u32) {
+        if self.compute && self.passes.as_ref().is_none_or(|p| p.texels() != texels) {
+            self.passes = Some(fft::FftPasses::new(device, texels));
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn ahead(&mut self, device: &wgpu::Device, texels: u32, clip: bool) -> bool {
+        self.ensure_passes(device, texels);
+        self.passes.as_ref().is_none_or(fft::FftPasses::ahead)
+            & (!clip || self.fill.as_ref().is_none_or(|f| f.pipeline.ahead()))
+    }
+
     /// The frame's fields (each visible sea's, one per distinct state, the
     /// nearest [`MAX_SEA_FIELDS`]; the inland field with a lake or a river)
     /// brought to its time, the clipmap's indices to its eye, and each
@@ -202,9 +215,7 @@ impl WaveSystem {
             self.fields.clear();
             self.shape = (texels, count);
         }
-        if self.compute && self.passes.as_ref().is_none_or(|p| p.texels() != texels) {
-            self.passes = Some(fft::FftPasses::new(device, texels));
-        }
+        self.ensure_passes(device, texels);
         let keys = self.keys(frame);
         let phase = (frame.seconds / spectrum::FOLD).rem_euclid(1.0);
         let slots: Vec<Option<usize>> = keys

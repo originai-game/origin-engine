@@ -149,6 +149,28 @@ impl WaterRenderer {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &crate::RenderScene,
+    ) -> bool {
+        let quality = WaterQuality::preset(scene.frame.quality.water);
+        let bodies = &scene.world.water;
+        let caustics = !self.caustic_grid_drawn(bodies, &quality)
+            || self
+                .caustics
+                .get_or_insert_with(|| CausticsPass::new(device))
+                .pipeline
+                .ahead();
+        caustics
+            & self
+                .waves
+                .ahead(device, quality.fft_size, bodies.iter().any(clip_drawn))
+            & self.foam.ahead(device, queue, &quality)
+    }
+
     /// Starts compiling the pipelines `bodies` draw with on worker threads
     /// (deferred.rs). `features`: the frame's (pipeline_features.rs).
     pub(crate) fn start(&self, bodies: &[WaterBody], features: Features, prepass: bool) {
@@ -237,6 +259,13 @@ impl WaterRenderer {
         frame: &WaterFrame<'_>,
     ) -> Vec<WaterDraw> {
         let scene = frame.scene;
+        // Don't advance simulation histories or submit a partially initialized
+        // field while the browser is still compiling its passes.
+        #[cfg(target_arch = "wasm32")]
+        if !crate::deferred::waits() && !self.ahead(device, queue, scene) {
+            crate::deferred::skip();
+            return Vec::new();
+        }
         let quality = WaterQuality::preset(scene.frame.quality.water);
         let camera = &scene.frame.camera;
         let eye = camera.position;

@@ -58,8 +58,8 @@ pub(super) struct Field {
     pub size: u32,
     states: [State; 2],
     layout: wgpu::BindGroupLayout,
-    step: wgpu::ComputePipeline,
-    mips: wgpu::ComputePipeline,
+    pub(super) step: crate::water::Compute,
+    pub(super) mips: crate::water::Compute,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     ring: Option<(wgpu::Buffer, usize)>,
@@ -95,11 +95,11 @@ fn storage() -> wgpu::BindingType {
 
 fn pipeline(
     device: &wgpu::Device,
-    label: &str,
+    label: &'static str,
     layout: &wgpu::BindGroupLayout,
     wgsl: &str,
-    entry: &str,
-) -> wgpu::ComputePipeline {
+    entry: &'static str,
+) -> crate::water::Compute {
     let module = crate::gpu::shader_module(
         device,
         wgpu::ShaderModuleDescriptor {
@@ -107,22 +107,7 @@ fn pipeline(
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         },
     );
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(label),
-        bind_group_layouts: &[Some(layout)],
-        immediate_size: 0,
-    });
-    crate::traffic::create_compute_pipeline(
-        device,
-        &wgpu::ComputePipelineDescriptor {
-            label: Some(label),
-            layout: Some(&pl),
-            module: &module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            cache: crate::pipeline_cache::of(device).as_ref(),
-        },
-    )
+    crate::water::compute_pipeline(device, label, layout, module, entry)
 }
 
 /// The field's texture of `layers` layers of `size`² texels, every mip;
@@ -406,7 +391,7 @@ impl Field {
             label: Some("water foam step"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.step);
+        pass.set_pipeline(self.step.wait());
         let groups = self.size.div_ceil(8);
         for i in 0..plan.steps {
             let from = (plan.from + i) % 2;
@@ -414,7 +399,7 @@ impl Field {
             pass.dispatch_workgroups(groups, groups, self.levels);
         }
         let last = (plan.from + plan.steps) % 2;
-        pass.set_pipeline(&self.mips);
+        pass.set_pipeline(self.mips.wait());
         for (m, group) in self.states[last].mips.iter().enumerate() {
             let side = (self.size >> (m + 1)).max(1);
             pass.set_bind_group(0, group, &[]);

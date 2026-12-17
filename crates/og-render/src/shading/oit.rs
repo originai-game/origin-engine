@@ -891,18 +891,17 @@ fn fs_resolve(@builtin(position) pos: vec4<f32>) -> Resolved {
 pub(crate) struct Resolver {
     pipelines: std::collections::HashMap<
         (u32, Option<u32>),
-        (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+        (
+            wgpu::BindGroupLayout,
+            crate::deferred::Deferred<wgpu::RenderPipeline>,
+        ),
     >,
 }
 
 impl Resolver {
     /// The resolve's layout and pipeline into the HDR target at `samples`.
-    pub fn ensure(
-        &mut self,
-        device: &wgpu::Device,
-        samples: u32,
-        list_limit: Option<u32>,
-    ) -> &(wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+    pub fn ensure(&mut self, device: &wgpu::Device, samples: u32, list_limit: Option<u32>) {
+        use crate::deferred::{Deferred, OwnedFragmentState, OwnedRenderPipelineDesc, Start};
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
         self.pipelines
             .entry((samples, list_limit))
@@ -954,17 +953,15 @@ impl Resolver {
                     immediate_size: 0,
                 });
                 let module = crate::shader(device, "oit resolve", resolve_source(msaa, list_limit));
-                let pipeline = crate::traffic::create_render_pipeline(
+                let pipeline = Deferred::from_render_desc(
                     device,
-                    &wgpu::RenderPipelineDescriptor {
-                        label: Some("oit resolve"),
-                        layout: Some(&pl),
-                        vertex: wgpu::VertexState {
-                            module: &module,
-                            entry_point: Some("vs"),
-                            compilation_options: Default::default(),
-                            buffers: &[],
-                        },
+                    OwnedRenderPipelineDesc {
+                        label: "oit resolve".into(),
+                        layout: Some(pl),
+                        vertex_module: module.clone(),
+                        vertex_entry: "vs".into(),
+                        vertex_overrides: Vec::new(),
+                        vertex_buffers: Vec::new(),
                         primitive: Default::default(),
                         // Weighted/Front resolve never binds `depth` as a sampled
                         // texture, so it draws directly inside `main (after oit)`
@@ -980,14 +977,14 @@ impl Resolver {
                             count: samples,
                             ..Default::default()
                         },
-                        fragment: Some(wgpu::FragmentState {
-                            module: &module,
-                            entry_point: Some("fs_resolve"),
-                            compilation_options: Default::default(),
+                        fragment: Some(OwnedFragmentState {
+                            module,
+                            entry_point: "fs_resolve".into(),
+                            overrides: Vec::new(),
                             // Premultiplied over the scene; the HDR alpha (the
                             // untonemapped sprites' cover) is left as it was.
                             // Marked: the coverage into the reactive target.
-                            targets: &[
+                            targets: [
                                 Some(wgpu::ColorTargetState {
                                     format: crate::HDR_FORMAT,
                                     blend: Some(wgpu::BlendState {
@@ -1009,14 +1006,16 @@ impl Resolver {
                                         wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN,
                                     )
                                 }),
-                            ][..1 + usize::from(marked)],
+                            ][..1 + usize::from(marked)]
+                                .to_vec(),
                         }),
                         multiview_mask: None,
-                        cache: crate::pipeline_cache::of(device).as_ref(),
                     },
                 );
                 (layout, pipeline)
             })
+            .1
+            .start();
     }
 
     /// The pipeline [`Resolver::ensure`] made.
@@ -1024,9 +1023,10 @@ impl Resolver {
         &self,
         samples: u32,
         list_limit: Option<u32>,
-    ) -> Option<&(wgpu::BindGroupLayout, wgpu::RenderPipeline)> {
+    ) -> Option<(&wgpu::BindGroupLayout, &wgpu::RenderPipeline)> {
         let list_limit = list_limit.map(|n| n.clamp(1, MAX_TRANSPARENCY_LAYERS));
-        self.pipelines.get(&(samples, list_limit))
+        let (layout, pipeline) = self.pipelines.get(&(samples, list_limit))?;
+        Some((layout, pipeline.get()?))
     }
 }
 

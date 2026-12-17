@@ -20,8 +20,8 @@ const STRIDE: u64 = 256;
 /// The passes that draw and halve the micro-structure.
 pub(super) struct Micro {
     layout: wgpu::BindGroupLayout,
-    draw: wgpu::RenderPipeline,
-    halve: wgpu::RenderPipeline,
+    pub(super) draw: super::Pipeline,
+    pub(super) halve: super::Pipeline,
     /// What the drawing passes bind as the mip above (they read none).
     none: wgpu::TextureView,
 }
@@ -67,38 +67,23 @@ impl Micro {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |label, fs| {
-            crate::traffic::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs_micro"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(fs),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: super::FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
-        };
-        let draw = pipeline("water foam micro", "fs_micro");
-        let halve = pipeline("water foam micro halve", "fs_halve");
+        let pipeline = super::raster(device, &pl, &module);
+        let draw = pipeline(
+            "water foam micro",
+            "vs_micro",
+            "fs_micro",
+            &[],
+            super::FORMAT,
+            None,
+        );
+        let halve = pipeline(
+            "water foam micro halve",
+            "vs_micro",
+            "fs_halve",
+            &[],
+            super::FORMAT,
+            None,
+        );
         let none = super::placeholder(device, wgpu::TextureViewDimension::D2Array);
         Micro {
             layout,
@@ -208,7 +193,11 @@ impl Micro {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(if m == 0 { &self.draw } else { &self.halve });
+                pass.set_pipeline(if m == 0 {
+                    self.draw.wait()
+                } else {
+                    self.halve.wait()
+                });
                 let slot = (m * LAYERS + l) as u64 * STRIDE;
                 pass.set_bind_group(0, &bind, &[slot as u32]);
                 pass.draw(0..3, 0..1);

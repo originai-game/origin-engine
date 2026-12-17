@@ -69,6 +69,32 @@ pub(crate) use two_d::water_2d_strips;
 pub(crate) use under_depth::UnderDepth;
 pub(crate) use underwater::{Underwater, underwater, waterline};
 
+type Compute = crate::deferred::Deferred<wgpu::ComputePipeline>;
+
+fn compute_pipeline(
+    device: &wgpu::Device,
+    label: &'static str,
+    layout: &wgpu::BindGroupLayout,
+    module: wgpu::ShaderModule,
+    entry: &'static str,
+) -> Compute {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    Compute::from_compute_desc(
+        device,
+        crate::deferred::OwnedComputePipelineDesc {
+            label: label.into(),
+            layout: Some(layout),
+            module,
+            entry_point: entry.into(),
+            overrides: Vec::new(),
+        },
+    )
+}
+
 /// The lit features the scene's water asks for (`pipeline_features.rs`):
 /// the wetness of the shores it laps (all but a river's) and the caustics
 /// under a body.

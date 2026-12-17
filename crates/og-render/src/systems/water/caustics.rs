@@ -137,7 +137,7 @@ struct CausticGpu {
 /// The pass that writes the followed body's curvature into the caustics'
 /// grid, a dispatch of [`CAUSTIC_RES`]² threads once a frame.
 pub(crate) struct CausticsPass {
-    pipeline: wgpu::ComputePipeline,
+    pub(super) pipeline: super::Compute,
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
@@ -189,22 +189,7 @@ impl CausticsPass {
                 source: wgpu::ShaderSource::Wgsl(CAUSTICS_WGSL.into()),
             },
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("water caustics"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = crate::traffic::create_compute_pipeline(
-            device,
-            &wgpu::ComputePipelineDescriptor {
-                label: Some("water caustics"),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
-        );
+        let pipeline = super::compute_pipeline(device, "water caustics", &layout, module, "main");
         let uniform = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -295,7 +280,7 @@ impl CausticsPass {
             label: Some("water caustics"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(self.pipeline.wait());
         pass.set_bind_group(0, group, &[]);
         pass.dispatch_workgroups(CAUSTIC_RES / 8, CAUSTIC_RES / 8, 1);
     }
