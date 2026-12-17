@@ -1,7 +1,7 @@
 //! Local Jacobi relaxation on position-welded adjacency. Ordered groups,
 //! neighbours and joint tie breaks make the same input produce the same weights.
 
-use super::{Pose, Vec3, stretched};
+use super::{Pose, Vec3, deform, longest, stretch_threshold, stretched};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn relax(
@@ -133,6 +133,13 @@ pub(super) fn relax(
                     *w /= sum;
                 }
             }
+            // Continue from what the four-slot vertex stream actually
+            // retained. A discarded fifth influence can otherwise keep
+            // resurfacing on alternating sides of a seam.
+            dense[g].fill(0.);
+            for (&j, &w) in js.iter().zip(&ws) {
+                dense[g][j as usize] += w;
+            }
             packed.insert(g, (js, ws));
         }
         for ((&g, js), ws) in weld.iter().zip(joints.iter_mut()).zip(weights.iter_mut()) {
@@ -159,4 +166,80 @@ pub(super) fn relax(
     }
     joints.copy_from_slice(&best.0);
     weights.copy_from_slice(&best.1);
+    if best_counts.iter().all(|&n| n == 0) {
+        return;
+    }
+    // A pleat joining two dense fans can stretch even when every vertex
+    // already equals its neighbours' mean. Project the strained edges in
+    // posed space, sharing the correction across all copies of a UV seam.
+    let mut members = vec![Vec::new(); groups.len()];
+    for (i, &g) in weld.iter().enumerate() {
+        members[g].push(i);
+    }
+    let triangles = indices.as_chunks::<3>().0;
+    let mut incident = vec![Vec::new(); groups.len()];
+    for (id, t) in triangles.iter().enumerate() {
+        for &i in t {
+            incident[weld[i as usize]].push(id);
+        }
+    }
+    let mut active: BTreeSet<_> = bad(joints, weights).into_iter().flatten().collect();
+    for _ in 0..48 {
+        let mut next = BTreeSet::new();
+        for id in active {
+            let tri = triangles[id].map(|i| i as usize);
+            for &pose in palettes {
+                let bind = tri.map(|i| pose.bind.transform_point3(positions[i]));
+                let limit = stretch_threshold(longest(&bind, &[0, 1, 2]));
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let (i, j) = (tri[a], tri[b]);
+                    let p = |v: usize| deform(positions[v], &joints[v], &weights[v], pose);
+                    let length = p(i).distance(p(j));
+                    if length <= limit {
+                        continue;
+                    }
+                    // Equal weights leave at most the bind edge under rigid
+                    // joint transforms. Interpolate towards that midpoint.
+                    let mix = (0.5 * (length - 0.92 * limit)
+                        / (length - bind[a].distance(bind[b])))
+                    .min(0.5);
+                    let pair = [(joints[i], weights[i]), (joints[j], weights[j])];
+                    for (side, v) in [i, j].into_iter().enumerate() {
+                        let mut row = BTreeMap::new();
+                        for (k, (js, ws)) in pair.iter().enumerate() {
+                            let scale = if k == side { 1. - mix } else { mix };
+                            for (&joint, &w) in js.iter().zip(ws) {
+                                *row.entry(joint).or_insert(0f32) += w * scale;
+                            }
+                        }
+                        let mut slots: Vec<_> = row.into_iter().collect();
+                        slots.sort_by(|a, b| b.1.total_cmp(&a.1));
+                        let sum: f32 = slots.iter().take(4).map(|x| x.1).sum();
+                        if sum == 0. {
+                            continue;
+                        }
+                        let g = weld[v];
+                        for &u in &members[g] {
+                            joints[u] = std::array::from_fn(|s| slots.get(s).map_or(0, |x| x.0));
+                            weights[u] =
+                                std::array::from_fn(|s| slots.get(s).map_or(0., |x| x.1 / sum));
+                        }
+                        next.extend(incident[g].iter().copied());
+                    }
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        active = next;
+    }
+    if bad(joints, weights)
+        .iter()
+        .zip(best_counts)
+        .any(|(ids, n)| ids.len() > n)
+    {
+        joints.copy_from_slice(&best.0);
+        weights.copy_from_slice(&best.1);
+    }
 }

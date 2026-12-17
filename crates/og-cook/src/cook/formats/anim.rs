@@ -618,6 +618,8 @@ fn read_channels(
     Ok(out)
 }
 
+pub(super) const STRESS_SAMPLES: usize = 17;
+
 /// Bounded samples for explicit weight repair. Use the importer's sampler so
 /// cubic rotations and stepped tracks match the clip that will be played.
 pub(super) fn stress_frames(
@@ -637,7 +639,7 @@ pub(super) fn stress_frames(
         if end == 0. {
             continue;
         }
-        for i in 0..=4 {
+        for i in 0..STRESS_SAMPLES {
             let mut pose = skeleton.rest_pose();
             for c in &channels {
                 if c.path == path::WEIGHTS {
@@ -649,7 +651,7 @@ pub(super) fn stress_frames(
                     &c.values,
                     c.lanes,
                     c.path == path::ROTATION,
-                    f64::from(end) * f64::from(i) / 4.,
+                    f64::from(end) * i as f64 / (STRESS_SAMPLES - 1) as f64,
                 );
                 let node = &mut pose[c.node as usize];
                 let xyz = Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);

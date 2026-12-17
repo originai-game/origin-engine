@@ -157,6 +157,11 @@ fn probes(
                     ("leftLowerLeg", 90.),
                 ],
             ),
+            ("leftHeelUp", &[("leftLowerLeg", 120.), ("leftFoot", 30.)]),
+            (
+                "rightHeelUp",
+                &[("rightLowerLeg", 120.), ("rightFoot", 30.)],
+            ),
             (
                 "tuck",
                 &[
@@ -580,23 +585,32 @@ pub(super) fn inspect(
                 let ordinary: Vec<_> = palettes
                     .iter()
                     .copied()
-                    .filter(|p| !matches!(p.name.as_str(), "leftLead" | "rightLead" | "tuck"))
+                    .filter(|p| {
+                        !matches!(
+                            p.name.as_str(),
+                            "leftLead" | "rightLead" | "leftHeelUp" | "rightHeelUp" | "tuck"
+                        )
+                    })
                     .collect();
                 let original = (js.clone(), ws.clone());
                 if ordinary.len() != palettes.len() {
                     relax::relax(&positions, &indices, &ordinary, &mut js, &mut ws);
                 }
-                // Retain the worst sampled pose per embedded clip for the
-                // iterative solve, not every frame of the entire library.
+                // Keep poses that expose distinct failures. A single worst
+                // frame misses the other side of a roll or alternating gait.
                 for binding in bindings {
-                    for clip in binding.samples.chunks(5) {
-                        if let Some((_, pose)) = clip
-                            .iter()
-                            .map(|p| (stretched(&positions, &indices, &js, &ws, p).len(), p))
-                            .filter(|(n, _)| *n > 0)
-                            .max_by_key(|(n, _)| *n)
-                        {
-                            palettes.push(pose);
+                    for clip in binding.samples.chunks(crate::cook::anim::STRESS_SAMPLES) {
+                        let mut covered = std::collections::BTreeSet::new();
+                        for pose in clip {
+                            let before = covered.len();
+                            covered.extend(
+                                stretched(&positions, &indices, &js, &ws, pose)
+                                    .into_iter()
+                                    .map(|t| t.0),
+                            );
+                            if covered.len() > before {
+                                palettes.push(pose);
+                            }
                         }
                     }
                 }
@@ -611,7 +625,7 @@ pub(super) fn inspect(
                     .iter()
                     .map(|p| stretched(&positions, &indices, &js, &ws, p).len())
                     .sum();
-                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses (limit 12 passes per stage)", mesh.index(), prim.index(), positions.len(), palettes.len()));
+                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses", mesh.index(), prim.index(), positions.len(), palettes.len()));
                 if changed > 0 {
                     repairs.insert((mesh.index(), prim.index()), (js.clone(), ws.clone()));
                 }

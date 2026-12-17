@@ -290,17 +290,23 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     assert_eq!(std::fs::read(assets.join("mesh.bin")).unwrap(), bytes);
 
     // The third island stays close to the rotation axis in every static
-    // probe. Only the embedded clip pulls one of its vertices away.
+    // probe. Its brief excursion between quarter-cycle samples must count.
     let mut animated = source.clone();
     let mut data = bytes.clone();
     animated["bufferViews"].as_array_mut().unwrap().push(json!({
-        "buffer":0,"byteOffset":data.len(),"byteLength":32
+        "buffer":0,"byteOffset":data.len(),"byteLength":64
     }));
-    data.extend_from_slice(bytemuck::cast_slice(&[0.0f32, 1., 0., 0., 0., 0., 0.4, 0.]));
+    data.extend_from_slice(bytemuck::cast_slice(&[0.0f32, 0.125, 0.25, 1.]));
+    data.extend_from_slice(bytemuck::cast_slice(&[
+        [0.0f32; 3],
+        [0., 0.4, 0.],
+        [0.; 3],
+        [0.; 3],
+    ]));
     animated["buffers"][0]["byteLength"] = json!(data.len());
     animated["accessors"].as_array_mut().unwrap().extend([
-        json!({"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}),
-        json!({"bufferView":3,"byteOffset":8,"componentType":5126,"count":2,"type":"VEC3"}),
+        json!({"bufferView":3,"componentType":5126,"count":4,"type":"SCALAR","min":[0],"max":[1]}),
+        json!({"bufferView":3,"byteOffset":16,"componentType":5126,"count":4,"type":"VEC3"}),
     ]);
     animated["animations"] = json!([{
         "samplers":[{"input":3,"output":4}],
