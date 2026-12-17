@@ -144,6 +144,47 @@ pub(super) fn simplify_geometry(
 
 /// Recharts a reduced mesh at its screen-space footprint. `full` is LOD0,
 /// never another reduced mesh; `reduced` references the same input vertices.
+/// `texture`'s image as transfer texels (sRGB codes as linear light when
+/// `srgb`) with their mips, decoded once per model ([`GltfSource`]'s
+/// `transfer_images`).
+fn decoded<'a>(
+    src: &'a GltfSource,
+    texture: &gltf::Texture,
+    srgb: bool,
+) -> Result<&'a Mips, String> {
+    let index = texture.source().index();
+    src.transfer_images[index][usize::from(srgb)]
+        .get_or_init(|| {
+            let Image {
+                width,
+                height,
+                rgba,
+            } = texture::decode(&src.images[index])?;
+            let texels = rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| {
+                    let rgb = [0, 1, 2].map(|k| {
+                        if srgb {
+                            og_core::color::srgb8_to_linear(p[k])
+                        } else {
+                            p[k] as f32 / 255.0
+                        }
+                    });
+                    [rgb[0], rgb[1], rgb[2], p[3] as f32 / 255.0]
+                })
+                .collect();
+            Ok(Mips::new(og_bake::Image {
+                width,
+                height,
+                texels,
+            }))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 pub(super) fn bake(
     src: &GltfSource,
     primitive: &gltf::Primitive,
@@ -169,7 +210,7 @@ pub(super) fn bake(
     let mut source_density = 0.0f64;
     for (slot, texture) in textures.iter().enumerate() {
         let Some(texture) = texture else { continue };
-        let image = texture::decode(&src.images[texture.source().index()])?;
+        let (width, height) = decoded(src, texture, slot == 0 || slot == 3)?.size();
         let mut world_area = 0.0f64;
         let mut pixel_area = 0.0f64;
         for triangle in full.as_chunks::<3>().0 {
@@ -181,10 +222,7 @@ pub(super) fn bake(
             let [a, b, c] = triangle.map(|i| {
                 let uv = vertices[i as usize].uv;
                 let uv = transforms.map_or(uv, |t| t[slot].apply(uv));
-                glam::DVec2::new(
-                    uv[0] as f64 * image.width as f64,
-                    uv[1] as f64 * image.height as f64,
-                )
+                glam::DVec2::new(uv[0] as f64 * width as f64, uv[1] as f64 * height as f64)
             });
             world_area += area;
             pixel_area += (b - a).perp_dot(c - a).abs();
@@ -298,31 +336,7 @@ pub(super) fn bake(
         let Some(texture) = texture else {
             return Ok(None);
         };
-        let Image {
-            width,
-            height,
-            rgba,
-        } = texture::decode(&src.images[texture.source().index()])?;
-        let texels = rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| {
-                let rgb = [0, 1, 2].map(|k| {
-                    if srgb {
-                        og_core::color::srgb8_to_linear(p[k])
-                    } else {
-                        p[k] as f32 / 255.0
-                    }
-                });
-                [rgb[0], rgb[1], rgb[2], p[3] as f32 / 255.0]
-            })
-            .collect();
-        images.push(Mips::new(og_bake::Image {
-            width,
-            height,
-            texels,
-        }));
+        images.push(decoded(src, &texture, srgb)?);
         Ok(Some(images.len() - 1))
     };
     let mut surface = Surface {
@@ -370,12 +384,11 @@ pub(super) fn bake(
         indices: full.to_vec(),
         ..Default::default()
     };
-    let refs: Vec<_> = images.iter().collect();
     let pages = og_bake::transfer::transfer(
         Source {
             meshes: &[source],
             surfaces: &[surface],
-            images: &refs,
+            images: &images,
         },
         Target {
             positions: &target_positions,

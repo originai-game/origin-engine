@@ -76,6 +76,11 @@ impl Mips {
         self.levels[0].width.max(self.levels[0].height)
     }
 
+    /// The full image's width and height, in texels.
+    pub fn size(&self) -> (u32, u32) {
+        (self.levels[0].width, self.levels[0].height)
+    }
+
     /// The image at `uv`, `level` levels down (0 the full image; between
     /// two levels, their blend), bilinear and repeating.
     pub fn sample(&self, uv: Vec2, level: f32) -> [f32; 4] {

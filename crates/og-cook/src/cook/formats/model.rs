@@ -182,6 +182,11 @@ pub struct GltfSource {
     pub(crate) segments: Option<(f64, usize)>,
     /// The model's impostor, baked by the first of its two atlases' outputs.
     pub(crate) impostor: std::sync::OnceLock<Result<Baked, String>>,
+    /// Per image, decoded as linear (`[0]`) or sRGB (`[1]`) texels with
+    /// their mips: what a reduced level's surface transfers from, made once
+    /// for every primitive and level (`lod_bake`).
+    pub(crate) transfer_images:
+        Vec<[std::sync::OnceLock<Result<og_bake::transfer::Mips, String>>; 2]>,
 }
 
 impl GltfSource {
@@ -847,6 +852,7 @@ pub(crate) fn load_with(
             }
         }
     }
+    let transfer_images = images.iter().map(|_| Default::default()).collect();
     let mut src = GltfSource {
         doc,
         json,
@@ -866,6 +872,7 @@ pub(crate) fn load_with(
         role: Default::default(),
         segments: None,
         impostor: Default::default(),
+        transfer_images,
     };
     skin_report::combine_sets(&mut src)?;
     Ok(src)

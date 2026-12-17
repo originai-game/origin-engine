@@ -706,6 +706,7 @@ pub(in crate::cook) fn repack(c: &Conform, src: &mut GltfSource) -> Result<(), S
     src.buffers.push(gltf::buffer::Data(bytes));
     for (i, bytes) in encoded {
         src.images[i] = bytes;
+        src.transfer_images[i] = Default::default();
     }
     src.warnings.push(format!(
         "conform: UV charts repacked to {}x{} with four-texel islands and two-texel gutters",
