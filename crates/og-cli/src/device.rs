@@ -101,13 +101,10 @@ pub fn run_typed(
     )
     .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
 
-    // The device plays the publish build.
+    // The device plays the publish files but never consumes the Brotli size report.
     let dist = p.work_dir().join("device");
-    let built = status(
-        crate::bundle::web_build(&p, &package, &settings, &dist, true)
-            .arg("--json")
-            .stdout(std::process::Stdio::null()),
-    );
+    let built =
+        status(crate::bundle::web_build(&p, &package, &settings, &dist, true).arg("--export-only"));
     match built {
         Ok(s) if s.success() => {}
         Ok(s) => {

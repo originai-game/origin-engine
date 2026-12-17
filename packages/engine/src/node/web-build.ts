@@ -834,6 +834,7 @@ if (import.meta.main) {
     process.stderr.write(`og build: ${b.reason}\n`);
     process.exit(1);
   }
+  if (argv.includes("--export-only")) process.exit(0);
   const sizes = await sizesOf(b.out, b.publish);
   buildTrace("sizes-complete", { files: sizes.files.length, ...sizes.total });
   if (argv.includes("--json")) process.stdout.write(JSON.stringify({ event: "build", ok: b.ok, out: b.out, publish: b.publish, ...sizes, probe: b.probe, manifest: b.manifest }) + "\n");
