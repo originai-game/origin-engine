@@ -723,6 +723,11 @@ fn render(
     let completed = {
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
+        if crate::author::perf::recording(eng.id)
+            && let Some(b) = rs.backend.as_mut()
+        {
+            b.count_frames();
+        }
         rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
         let pipeline = interval_ms.is_some()
             && !rs.display.capture_only

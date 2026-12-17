@@ -290,6 +290,9 @@ impl RenderBackend for OffscreenBackend {
     fn read_counts(&mut self) {
         self.renderer.finish_stats(&mut self.stats);
     }
+    fn count_frames(&mut self) {
+        self.renderer.request_culling_counts();
+    }
     fn frame_stats(&self) -> og_render::FrameStats {
         self.stats
     }
