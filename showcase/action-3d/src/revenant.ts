@@ -5,6 +5,7 @@
 // (og.Guard's poise) staggers it out of whatever it was doing, and a parried
 // revenant reels at a slower pace (its og.TimeGroup) until it recovers.
 import { bool, defineComponent, defineSystem, Entity, f32, math, og, quat, str, u32, type Vector3, type World } from "@origingame/engine";
+import { CLEAVE, OVERHEAD } from "../lib/moves.ts";
 import { spawnBody, wield } from "./bodies.ts";
 import { LAYER_BODIES, LAYER_WORLD } from "./courtyard.ts";
 import { Afflictions, rattle, VIGOUR } from "./afflictions.ts";
@@ -17,10 +18,6 @@ export const REVENANT = { health: 120, poise: 100, poiseRegen: 8, staggerTicks: 
 
 /** The revenant's time group (og.TimeGroup). */
 const GROUP = 1;
-
-/** The moves' frame data, fitted to the Attack and Heavy_Hammer_Swing clips at the graph's speeds. */
-const CLEAVE = { startup: 40, active: 14, recovery: 30, damage: 18, volumes: 1 };
-export const OVERHEAD = { startup: 60, active: 16, recovery: 22, damage: 26, volumes: 1 };
 
 /** What the behaviour's checks read (`Revenant.ready`, `Revenant.striking`) and the HUD shows. */
 export const Revenant = defineComponent("Revenant", {

@@ -7,6 +7,7 @@ import { file } from "@origingame/engine/author";
 export default file.import({
   kind: "model",
   source: "assets/characters/knight.glb",
+  relaxSkin: true,
   streamTextures: true,
   // A far level of a few hundred triangles: what the courtyard's far side draws, and the physics stand-in while the character streams.
   lods: [1, 0.5, 0.25, 0.04],

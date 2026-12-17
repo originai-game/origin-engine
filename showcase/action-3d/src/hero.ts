@@ -5,6 +5,7 @@
 // og.Stat) and refused while the knight is busy. A roll cuts a swing only in
 // its cancel window.
 import { bool, defineComponent, defineSystem, f32, math, og, u32, type Ability, type Entity, type World } from "@origingame/engine";
+import { MOVES, ROLL_TICKS } from "../lib/moves.ts";
 import { speed, VIGOUR } from "./afflictions.ts";
 import { sound } from "./audio.ts";
 import { spawnBody, wield } from "./bodies.ts";
@@ -24,17 +25,10 @@ export const HERO_TUNING = {
   rollSpeed: 7.8,
   rolls: 2,
   rollRechargeTicks: 60,
-  rollTicks: 34,
+  rollTicks: ROLL_TICKS,
   iframeTicks: 24,
   parryTicks: 18,
   comboWindow: 3.5,
-} as const;
-
-/** Frame data of the knight's combo (60 Hz ticks). */
-const MOVES = {
-  slash: { startup: 17, active: 11, recovery: 16, damage: 24, volumes: 1, cancelOpen: 30, cancelClose: 44 },
-  backslash: { startup: 21, active: 12, recovery: 18, damage: 30, volumes: 1, cancelOpen: 35, cancelClose: 51 },
-  heavy: { startup: 42, active: 11, recovery: 24, damage: 48, volumes: 1, cancelOpen: 58, cancelClose: 77 },
 } as const;
 
 /** The tag on the knight while a roll, a stagger or an uncancelable swing holds him: it blocks his abilities. */
@@ -133,7 +127,7 @@ export const Knight = defineSystem(
   "Knight",
   {
     reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant],
-    writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
+    writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.FootLock, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
     after: ["og.combat"],
     state: "session",
     value: "playing",
@@ -261,7 +255,11 @@ export const Knight = defineSystem(
 
     const rotation = og.anim.turn(t.quaternion, hero.facing, dt, action === Act.Move ? 16 : 27);
     must(world.set(k, og.Transform, { quaternion: rotation }));
-    const velocity = must(world.get(k, og.CharacterController)).velocity;
+    const { velocity, grounded } = must(world.get(k, og.CharacterController));
+    const weight = grounded && action === Act.Move ? 1 : 0;
+    for (const foot of ["knight/LeftFoot", "knight/RightFoot"]) {
+      must(world.set(world.find(foot)!, og.FootLock, { weight }));
+    }
     must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
     // Keep contact jitter below the graph's marker resolution.
     const previous = must(world.get(k, og.AnimationGraph)).params[0] ?? 0;

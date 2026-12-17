@@ -28,6 +28,7 @@ const CROWD_FROM = 6;
 /** Navigation cap and Run_02's authored planted-foot speed, in m/s (see content/anim/commando). */
 const RUN_PACE = 3.7;
 const RUN_STRIDE_SPEED = 4.66;
+const WALK_STRIDE_SPEED = 0.75;
 const PARTICLES_ARMED = 4294967295;
 const TRACER_SLOTS = 3;
 
@@ -97,8 +98,8 @@ export const OutpostState = defineResource("OutpostState", {
   enemyFireTimer: f32(0),
   shotsFired: u32(0),
   elapsedOps: f32(0),
-  // The crowd members' clips (og.load.animation's assets): standing and running.
   stanceClip: ClipAsset(),
+  walkClip: ClipAsset(),
   runClip: ClipAsset(),
 });
 
@@ -479,6 +480,7 @@ export function startOutpost(world: World): void {
   const commandoGraph = must(og.load.animgraph(world, "base/anim/commando"));
   const squad = must(world.resource(OutpostState));
   squad.stanceClip = clipOf("Combat_Stance");
+  squad.walkClip = clipOf("Walk_Fight_Forward");
   squad.runClip = clipOf("Run_02");
   for (let i = 0; i < SQUAD_COUNT; i++) {
     const unit = must(world.instantiate(commandoModel, {
@@ -502,6 +504,10 @@ export function startOutpost(world: World): void {
     } else {
       must(world.insert(unit, og.Skeleton, { asset: commandoAnim.skeleton, rootMotion: "off" }));
       must(world.insert(unit, og.AnimationGraph, { asset: commandoGraph }));
+      for (const bone of ["LeftFoot", "RightFoot"]) {
+        const foot = must(world.spawn({ name: `commando-${i}/${bone}`, parent: unit }));
+        must(world.insert(foot, og.FootLock, { skeleton: unit, bone, groundReach: 0.3, pelvisDrop: 0.08, maxDistance: 0.2, maxPlantSpeed: 1.4, release: 0.06 }));
+      }
       const rifle = must(world.instantiate(rifleModel, { name: `commando-${i}/rifle`, parent: unit }));
       must(world.insert(rifle, og.BoneAttachment, { bone: "RightHand", inheritScale: false }));
       must(world.set(rifle, og.Transform, {
@@ -941,11 +947,12 @@ export const OutpostDirector = defineSystem(
         // Keep the same stride through braking
         // and use separate start/stop thresholds so residual drift cannot chatter.
         const play = must(world.get(unit, og.CrowdAnimation));
-        const previous = play.clip === st.runClip ? play.speed * RUN_STRIDE_SPEED : 0;
+        const previous = play.clip === st.stanceClip ? 0 : play.speed * (play.clip === st.runClip ? RUN_STRIDE_SPEED : WALK_STRIDE_SPEED);
         const speed = og.anim.gaitSpeed(previous, v, time.scaledDt, 36, 1);
-        const running = speed > (play.clip === st.runClip ? 0.05 : 0.1);
-        const clip = running ? st.runClip : st.stanceClip;
-        const playback = running ? Math.fround(speed / RUN_STRIDE_SPEED) : 1;
+        const moving = speed > (play.clip === st.stanceClip ? 0.1 : 0.05);
+        const running = speed > (play.clip === st.runClip ? 1.2 : 1.6);
+        const clip = running ? st.runClip : moving ? st.walkClip : st.stanceClip;
+        const playback = moving ? Math.fround(speed / (running ? RUN_STRIDE_SPEED : WALK_STRIDE_SPEED)) : 1;
         if (play.clip !== clip || play.speed !== playback) {
           must(world.set(unit, og.CrowdAnimation, { clip, speed: playback }));
         }

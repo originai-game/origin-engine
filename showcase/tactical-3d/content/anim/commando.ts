@@ -23,5 +23,5 @@ export default file.animgraph({
       ],
     },
   },
-  layers: [{ name: "body", entry: "move", states: [{ name: "move", motion: "move" }], transitions: [] }],
+  layers: [{ name: "body", entry: "move", states: [{ name: "move", motion: "move", gait: true }], transitions: [] }],
 });

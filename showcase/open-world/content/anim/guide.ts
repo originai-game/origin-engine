@@ -34,7 +34,7 @@ export default file.animgraph({
   },
   layers: [{
     name: "body", entry: "ground",
-    states: ["ground", "takeoff", "jump", "land", "water"].map((motion) => ({ name: motion, motion })),
+    states: ["ground", "takeoff", "jump", "land", "water"].map((motion) => ({ name: motion, motion, gait: motion === "ground" })),
     transitions: [
       { to: "water", conditions: [{ param: "mode", op: "eq", value: 2 }], fade: 0.24 },
       { from: "ground", to: "jump", conditions: [{ param: "mode", op: "eq", value: 1 }, { param: "vertical", op: "le", value: 0 }], fade: 0.18 },

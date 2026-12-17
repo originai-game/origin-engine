@@ -1,4 +1,5 @@
 import { file, ref } from "@origingame/engine/author";
+import { CLEAVE, OVERHEAD, seconds } from "../../lib/moves.ts";
 
 const revenant = ref("base/models/revenant");
 const bind = (name: string, clip: string) => ({ name, source: revenant, clip });
@@ -28,8 +29,8 @@ export default file.animgraph({
         { motion: "walk", threshold: 2.4 },
       ],
     },
-    cleave: { kind: "clip", clip: "cleave", looping: false, speed: 1.15 },
-    overhead: { kind: "clip", clip: "overhead", looping: false, speed: 1.1 },
+    cleave: { kind: "clip", clip: "cleave", looping: false },
+    overhead: { kind: "clip", clip: "overhead", looping: false },
     flinch: { kind: "clip", clip: "flinch", looping: false, speed: 1.5 },
     stagger: { kind: "clip", clip: "stagger", looping: false, speed: 1.3 },
     scream: { kind: "clip", clip: "scream", looping: false, speed: 1.2 },
@@ -39,9 +40,9 @@ export default file.animgraph({
       name: "body",
       entry: "move",
       states: [
-        { name: "move", motion: "move" },
-        { name: "cleave", motion: "cleave" },
-        { name: "overhead", motion: "overhead" },
+        { name: "move", motion: "move", gait: true },
+        { name: "cleave", motion: "cleave", duration: seconds(CLEAVE) },
+        { name: "overhead", motion: "overhead", duration: seconds(OVERHEAD) },
         { name: "flinch", motion: "flinch" },
         { name: "stagger", motion: "stagger" },
         { name: "scream", motion: "scream" },

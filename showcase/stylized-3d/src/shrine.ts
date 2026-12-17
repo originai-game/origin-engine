@@ -29,7 +29,8 @@ export const BEAM_DURATION_TICKS = 90;
 const MOVE_SPEED = 5.4;
 const DASH_SPEED = 11.4;
 const SPRINT_CLIP_SPEED = 9.5;
-const JOG_CLIP_SPEED = 4.6;
+// Backward sole speed on the retargeted heroine during stance, in m/s.
+const JOG_CLIP_SPEED = 6.3;
 const SLASH_CLEANSE_RANGE = 3.4;
 const BEAM_CLEANSE_RANGE = 10.5;
 const BEAM_CLEANSE_TICKS = 20;
@@ -130,46 +131,39 @@ export function startShrine(world: World): void {
 
   const graph = must(og.anim.graph(world, {
     clips: [idle, jog, sprint, slash, cast],
-    params: ["moving", "dash", "slash", "cast"],
+    params: ["speed", "slash", "cast"],
     motions: {
       idle: { kind: "clip", clip: idle.name },
       jog: { kind: "clip", clip: jog.name, speed: MOVE_SPEED / JOG_CLIP_SPEED },
       dash: { kind: "clip", clip: sprint.name, speed: DASH_SPEED / SPRINT_CLIP_SPEED },
-      slash: { kind: "clip", clip: slash.name, speed: 1.25 },
-      cast: { kind: "clip", clip: cast.name, speed: 1.0 },
+      travel: { kind: "blend1d", param: "speed", children: [
+        { motion: "idle", threshold: 0 },
+        { motion: "jog", threshold: MOVE_SPEED },
+        { motion: "dash", threshold: DASH_SPEED },
+      ] },
+      slash: { kind: "clip", clip: slash.name, looping: false },
+      cast: { kind: "clip", clip: cast.name, looping: false },
     },
     layers: [{
       name: "body",
-      entry: "idle",
+      entry: "travel",
       states: [
-        { name: "idle", motion: "idle" },
-        { name: "jog", motion: "jog" },
-        { name: "dash", motion: "dash" },
-        { name: "slash", motion: "slash" },
+        { name: "travel", motion: "travel", gait: true },
+        { name: "slash", motion: "slash", duration: SLASH_TICKS / 60 },
         { name: "cast", motion: "cast" },
       ],
       transitions: [
-        { from: "idle", to: "jog", conditions: [{ param: "moving", op: "eq", value: 1 }], fade: 0.1 },
-        { from: "jog", to: "idle", conditions: [{ param: "moving", op: "eq", value: 0 }], fade: 0.14 },
-        ...(["idle", "jog", "slash", "cast"] as const).map((from) => ({
-          from, to: "dash", conditions: [{ param: "dash", op: "eq" as const, value: 1 }], fade: 0.06,
-        })),
-        { from: "dash", to: "jog", conditions: [{ param: "dash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
-        { from: "dash", to: "idle", conditions: [{ param: "dash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.14 },
-        ...(["idle", "jog", "cast"] as const).map((from) => ({
-          from, to: "slash", conditions: [{ param: "slash", op: "eq" as const, value: 1 }], fade: 0.05,
-        })),
-        { from: "slash", to: "jog", conditions: [{ param: "slash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
-        { from: "slash", to: "idle", conditions: [{ param: "slash", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.12 },
-        ...(["idle", "jog"] as const).map((from) => ({
-          from, to: "cast", conditions: [{ param: "cast", op: "eq" as const, value: 1 }], fade: 0.07,
-        })),
-        { from: "cast", to: "jog", conditions: [{ param: "cast", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 1 }], fade: 0.1 },
-        { from: "cast", to: "idle", conditions: [{ param: "cast", op: "eq", value: 0 }, { param: "moving", op: "eq", value: 0 }], fade: 0.12 },
+        { to: "slash", conditions: [{ param: "slash", op: "eq", value: 1 }], fade: 0.05 },
+        { to: "cast", conditions: [{ param: "cast", op: "eq", value: 1 }], fade: 0.07 },
+        { to: "travel", conditions: [{ param: "slash", op: "eq", value: 0 }, { param: "cast", op: "eq", value: 0 }], fade: 0.12 },
       ],
     }],
   }));
   must(world.insert(heroine, og.AnimationGraph, { asset: graph }));
+  for (const bone of ["LeftFoot", "RightFoot"]) {
+    const foot = must(world.spawn({ name: `heroine/${bone}`, parent: heroine }));
+    must(world.insert(foot, og.FootLock, { skeleton: heroine, bone, groundReach: 0.28, pelvisDrop: 0.08, release: 0.06, maxDistance: 0.22 }));
+  }
 
   const sash = must(world.spawn({ name: "sash", parent: heroine, position: { x: 0, y: 0.9, z: 0 } }));
   must(world.insert(sash, og.Trail, {
@@ -386,7 +380,7 @@ function resetShrineRun(world: World): void {
   st.elapsedTicks = 0;
   st.bannerTicks = 0;
   st.bladeTicks = 0;
-  must(og.anim.setParams(world, heroine, { moving: false, dash: false, slash: false, cast: false }));
+  must(og.anim.setParams(world, heroine, { speed: 0, slash: false, cast: false }));
   screens.request(world, "go", "playing");
 }
 
@@ -401,6 +395,7 @@ export const ShrineDirector = defineSystem(
       og.CharacterController,
       og.OrbitCamera,
       og.AnimationGraph,
+      og.FootLock,
       og.Beam,
       og.Equipment,
       og.Model,
@@ -528,8 +523,7 @@ export const ShrineDirector = defineSystem(
     if (!playing) {
       must(world.set(heroine, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
       must(og.anim.setParams(world, heroine, {
-        moving: false,
-        dash: false,
+        speed: 0,
         slash: false,
         cast: false,
       }));
@@ -603,11 +597,16 @@ export const ShrineDirector = defineSystem(
       quaternion: og.anim.turn(tr.quaternion, st.facing, time.scaledDt, st.dashing ? 36 : 18),
     }));
 
+    const controller = must(world.get(heroine, og.CharacterController));
+    const previous = must(world.get(heroine, og.AnimationGraph)).params[0] ?? 0;
+    const weight = controller.grounded && !st.dashing && !st.slashTicks ? 1 : 0;
+    for (const bone of ["LeftFoot", "RightFoot"]) {
+      must(world.set(named(world, `heroine/${bone}`), og.FootLock, { weight }));
+    }
     must(og.anim.setParams(world, heroine, {
-      moving: steering && st.dashing === 0 && st.slashTicks === 0 && st.beamOn === 0,
-      dash: st.dashing === 1,
-      slash: st.slashTicks > 0,
-      cast: st.beamOn === 1,
+      speed: og.anim.gaitSpeed(previous, controller.velocity, time.scaledDt, 90, 1),
+      slash: !st.dashing && st.slashTicks > 0,
+      cast: !st.dashing && !st.slashTicks && st.beamOn === 1,
     }));
 
     // Entering the unsealed Honden veranda completes the vertical slice.
