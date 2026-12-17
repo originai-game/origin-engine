@@ -114,15 +114,22 @@ impl ScatterRenderer {
             let set = if impostor {
                 self.card_shadows(device, false)
             } else {
-                Self::mesh_shadow_pipeline(
-                    device,
-                    &self.shadow_layout,
-                    shader.map_or(&self.shadow_module, |sh| &self.hooked[&sh].2),
-                    side,
-                    stream,
-                    opaque_shadow,
-                )
+                let module = shader
+                    .map_or(&self.shadow_module, |sh| &self.hooked[&sh].2)
+                    .clone();
+                let (device, layout) = (device.clone(), self.shadow_layout.clone());
+                Deferred::anywhere(move || {
+                    Self::mesh_shadow_pipeline(
+                        &device,
+                        &layout,
+                        &module,
+                        side,
+                        stream,
+                        opaque_shadow,
+                    )
+                })
             };
+            crate::deferred::Start::start(&set);
             self.shadow_pipelines.insert(key, set);
             return;
         }
@@ -282,18 +289,21 @@ impl ScatterRenderer {
     /// An impostor's (`impostor_shadow.wgsl`) or a crowd card's
     /// (`crowd_card_shadow.wgsl`) shadow pipeline: the card has no vertex
     /// buffer but the instances' (slot 0), both faces cast (shadow_atlas.rs).
-    pub(super) fn card_shadows(&self, device: &wgpu::Device, card: bool) -> wgpu::RenderPipeline {
+    pub(super) fn card_shadows(
+        &self,
+        device: &wgpu::Device,
+        card: bool,
+    ) -> Deferred<wgpu::RenderPipeline> {
         let (label, entry, buffers) = match card {
             true => ("crowd card", "crowd_card", CARD_BUFFERS),
             false => ("impostor", "impostor", IMPOSTOR_BUFFERS),
         };
-        card_shadow(
-            device,
-            (&self.shadow_layout, &self.shadow_module),
-            label,
-            entry,
-            buffers,
-        )
+        let (device, layout, module) = (
+            device.clone(),
+            self.shadow_layout.clone(),
+            self.shadow_module.clone(),
+        );
+        Deferred::anywhere(move || card_shadow(&device, (&layout, &module), label, entry, buffers))
     }
 }
 

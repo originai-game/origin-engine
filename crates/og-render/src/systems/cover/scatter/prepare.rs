@@ -1215,6 +1215,7 @@ impl ScatterRenderer {
         let key = (None, Side::Double, ScatterPass::Shadow as u8 + CARD_KIND);
         if !self.shadow_pipelines.contains_key(&key) {
             let set = self.card_shadows(device, true);
+            crate::deferred::Start::start(&set);
             self.shadow_pipelines.insert(key, set);
         }
         out

@@ -914,7 +914,7 @@ pub(crate) struct ScatterRenderer {
     /// renderer's `frame_features`: every one in a capture).
     pub features: Features,
     /// The shadow kinds' pipelines (single-pass R32Float, shadow_target.rs).
-    shadow_pipelines: HashMap<(Option<usize>, Side, u8), wgpu::RenderPipeline>,
+    shadow_pipelines: HashMap<(Option<usize>, Side, u8), Deferred<wgpu::RenderPipeline>>,
     uniform_layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     uniform_bytes: Vec<u8>,

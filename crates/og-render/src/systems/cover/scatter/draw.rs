@@ -302,7 +302,7 @@ impl ScatterRenderer {
         (keep, cards_too, cascade): (&dyn Fn(&ScatterBatch) -> bool, bool, Option<u32>),
     ) -> (u32, u32) {
         let pipeline = |key: &(Option<usize>, Side, u8)| match kind {
-            ScatterPass::Shadow => self.shadow_pipelines.get(key),
+            ScatterPass::Shadow => self.shadow_pipelines.get(key).and_then(Deferred::get),
             _ => self.pipelines.get(key).and_then(|v| v.get(self.features)),
         };
         // The main camera's prepass and lit pass draw the copies the GPU
