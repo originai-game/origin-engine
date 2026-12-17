@@ -199,9 +199,15 @@ impl DebugView {
     }
 
     /// `FrameUniform.light_color.w` floating-point code read by lit WGSL shaders.
+    /// 0 for [`Self::Lod`]: its draws shade as usual under their level's tint
+    /// (`FrameUniform.drawn.y`, meshlet.wgsl's look), which a lit shader's
+    /// unsupported-view checker would replace.
     #[inline]
     pub const fn lit_code(self) -> f32 {
-        self.shader_code() as f32
+        match self {
+            Self::Lod => 0.0,
+            _ => self.shader_code() as f32,
+        }
     }
 
     /// `FxPostUniform.cam.w`: AO pass override code (0 = term, 1 = depth ramp, 2 = raw AO).
@@ -232,6 +238,7 @@ mod tests {
         assert!(!DebugView::None.is_active());
         assert!(DebugView::Lod.is_lod());
         assert_eq!(DebugView::Lod.shader_code(), 22);
+        assert_eq!(DebugView::Lod.lit_code(), 0.0);
         assert_eq!(DebugView::Normals.shader_code(), 13);
         assert_eq!(DebugView::ClusterLights.shader_code(), 21);
         assert_eq!(DebugView::AoDepth.ao_code(), 1.0);
