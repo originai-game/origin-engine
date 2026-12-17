@@ -42,7 +42,7 @@ fn media_sun(p: vec3<f32>, dir: vec3<f32>, visibility: f32) -> vec3<f32> {
 fn media_ambient(p: vec3<f32>) -> vec3<f32> {
   let env = sky_mean() * frame.params.x;
   if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return env; }
-  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true, -1.0);
+  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
   return mix(env, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
 }
 

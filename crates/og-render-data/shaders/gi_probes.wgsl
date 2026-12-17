@@ -15,22 +15,17 @@ fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
 // Whether a pipeline has the field's gather (pipeline_features.rs).
 override OG_GI: bool = true;
 
-// The noise that picks one of two entries for a point in a fade band
-// (gi_gather's `dither`): a fixed value per centimetre of the world, turned
-// every frame under TAA (frame.shadow.w), which averages the frames; -1,
-// a blend, without TAA.
-fn gi_dither(p: vec3<f32>) -> f32 {
-  if (frame.shadow.w <= 0.5) { return -1.0; }
-  return lattice3(vec3<i32>(floor(p * 64.0)), u32(frame.shadow.w));
-}
-
 // The field's harmonics at a lit fragment's `p` for normal `n`: one
 // gather, which the diffuse light (gi_ambient_from) and the reflections'
-// stand-in for the sky (gi_reflected_sky) both read.
+// stand-in for the sky (gi_reflected_sky) both read. Across a fade band
+// the two entries blend. (Picking one per centimetre, turned every frame
+// for TAA to average, left a crawling speckle where the field is most of
+// the light, a night facade under 10% history: TAA's luma weights also
+// favour the darker pick, a fifth darker there.)
 fn gi_sample_at(p: vec3<f32>, n: vec3<f32>) -> GiSample {
   if (!OG_GI) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return gi_gather(p, n, toward_eye(p), true, gi_dither(p));
+  return gi_gather(p, n, toward_eye(p), true);
 }
 
 // `env` (already scaled by frame.params.x) with the field's `s` over it
