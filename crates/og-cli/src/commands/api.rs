@@ -284,6 +284,68 @@ fn extend_reference_entries(
     let behaviors = crate::ui_components::behaviors(root)?;
     let runtime_ui = crate::ui_components::runtime(root)?;
     let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
+    for (name, summary, id, fields) in [
+        (
+            "crowdAtlas",
+            "Inspect a CrowdAnimation member's eligibility for distant cards.",
+            "walker",
+            "tick, resolved settings (views, frames, size in pixels, elevation in degrees) or meshReason. Eligibility does not imply visibility or distance selection. `og probe memory` reports shared gpu.crowdAtlases and gpu.crowdWorkspace in bytes.",
+        ),
+        (
+            "rootMotion",
+            "Compare requested skeleton travel with the controller sweep.",
+            "player",
+            "tick, requested (model delta or null), controller (entity bits or null), physicsTick and controllerTravel (world metres, zero during hit stop, null without a step). Inspect the controller separately when it lives on another entity.",
+        ),
+        (
+            "footContact",
+            "Inspect a FootLock entity's heel and ball before IK, after solving and at presentation.",
+            "leftFoot",
+            "tick, skeleton (entity bits), support, space, preIk, pivot and anchor in support or world space. solvedModel is in model space. drawnWorld uses the last submitted pose at drawnTick. Each pair contains heel and ball XYZ in metres. Missing samples are null; these landmarks are not mesh minima.",
+        ),
+        (
+            "drawnPose",
+            "Identify the last submitted skeletal pose, not visibility.",
+            "player",
+            "source (anim or motion), tick, simulationTick and interpolation alpha (null for an unblended pose).",
+        ),
+        (
+            "skinIssue",
+            "Explain a rejected skin binding.",
+            "player",
+            "model, skin index, paletteJoints and reason. Absent when no binding issue was reported.",
+        ),
+        (
+            "busMeters",
+            "Inspect the audio link's bus levels.",
+            "",
+            "link.busMeters lists bus, name, peak and rms (linear), peakDb and rmsDb (dB), and clipping. The link can be null.",
+        ),
+    ] {
+        let method = "dump";
+        let (params, path) = if id.is_empty() {
+            (
+                serde_json::json!({"what":"audio"}),
+                "link.busMeters".to_string(),
+            )
+        } else {
+            (
+                serde_json::json!({"what":"entity","id":id}),
+                format!("render.{name}"),
+            )
+        };
+        let metadata =
+            serde_json::json!({"method":method,"params":params,"path":path,"readOnly":true});
+        extra.push(Entry {
+            name: name.into(), kind: "diagnostic".into(), module: "reference".into(), summary: summary.into(),
+            body: format!("### `{name}`\n\n{summary}\n\n`og probe {method} '{params}'` → `{path}`. {fields} Read-only; never drive simulation from presentation.\n\n```json\n{metadata}\n```"),
+        });
+    }
+    extra.push(Entry {
+        name: "bearingTo".into(), kind: "member".into(), module: "reference".into(),
+        summary: "Compass heading between ground points in radians.".into(),
+        body: "### `bearingTo(fromX, fromZ, toX, toZ)`\n\nImport alongside `Compass` from `@origingame/engine/ui/controls`. Clockwise from −Z: north is 0, east is π/2.".into(),
+    });
     extra.extend(crate::api_lookup::genres::entries(
         root,
         entries,
@@ -298,6 +360,13 @@ fn extend_reference_entries(
         ("ui", runtime_ui),
     ] {
         for (name, mut body) in items {
+            if name == "Switch" {
+                body.insert_str(0, if kind == "ui" {
+                    "Conditional UI branch. For the input toggle use `og api show Switch --kind control`.\n\n"
+                } else {
+                    "Input toggle. For conditional rendering use `og api show Switch --kind ui`.\n\n"
+                });
+            }
             if kind == "file" {
                 let shown: String = examples
                     .iter()
