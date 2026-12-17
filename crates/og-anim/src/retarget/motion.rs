@@ -1115,6 +1115,8 @@ impl PreparedRetarget {
             // On the ground the rigs stand on: each foot's height above it is
             // the rig's `footHeight`, else its rest pose's.
             let mut goals = [Vec3::ZERO; 2];
+            let mut swing = [0.; 2];
+            let mut floor = [0.; 2];
             for &l in &self.legs {
                 let side = (l == LEG[1]) as usize;
                 let sf = source_map.nodes[l + 2] as usize;
@@ -1138,6 +1140,7 @@ impl PreparedRetarget {
                     approach(&positions[..count], from.y, first_plant[side])
                 };
                 let mut goal = base + (at - from) * k;
+                floor[side] = base.y;
                 let toe = target_map.nodes[l + 3];
                 if toe != NONE && base.y > 0. {
                     let toe = toe as usize;
@@ -1149,6 +1152,7 @@ impl PreparedRetarget {
                         turn
                     };
                     let support = sole_height(base.y, ball, self.toe_tips[side], turn, bend);
+                    floor[side] = support;
                     // Transfer clearance, not the ankle lift needed to roll
                     // over a differently proportioned source shoe.
                     let source_toe = source_map.nodes[l + 3];
@@ -1166,11 +1170,23 @@ impl PreparedRetarget {
                         goal.y = goal.y.max(support);
                     }
                 }
-                goals[side] = goal;
+                // Only a supported foot should drive the pelvis. In flight the
+                // corrected FK already transfers both segment directions; a
+                // bind-relative ankle offset would straighten a bent knee.
+                let clearance = goal.y - floor[side];
+                let band = ((t_rest[th].translation.y - base.y).abs() * 0.1).max(PLANT_HEIGHT);
+                // Keep the first quarter of the band for toe roll and low steps.
+                let t = ((clearance / band - 0.25) / 0.75).clamp(0., 1.);
+                swing[side] = t * t * (3. - 2. * t);
+                goals[side] = goal.lerp(mt[ft].translation, swing[side]);
+                goals[side].y = goals[side].y.max(floor[side]);
             }
-            let goal = |l| goals[usize::from(l == LEG[1])];
             let mut drop = 0f32;
             for &l in &self.legs {
+                let side = usize::from(l == LEG[1]);
+                if swing[side] == 1. {
+                    continue;
+                }
                 let (up, lo, ft) = (
                     target_map.nodes[l] as usize,
                     target_map.nodes[l + 1] as usize,
@@ -1178,7 +1194,7 @@ impl PreparedRetarget {
                 );
                 let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
                 let reach = (b - a).length() + (c - b).length() - 1e-4;
-                let v = goal(l) - a;
+                let v = goals[side] - a;
                 if v.length() > reach {
                     // The hips at a + d·y reach the goal: |v - d·y| = reach.
                     let disc = v.y * v.y - (v.length_squared() - reach * reach);
@@ -1193,18 +1209,16 @@ impl PreparedRetarget {
             }
             for &l in &self.legs {
                 let chain = [l, l + 1, l + 2].map(|b| target_map.nodes[b] as usize);
+                let side = usize::from(l == LEG[1]);
+                let mut goal = goals[side];
+                goal.y = (goal.y + drop * swing[side]).max(floor[side]);
+                if swing[side] == 1. && mt[chain[2]].translation.y >= floor[side] {
+                    continue;
+                }
                 let source_leg =
                     [l, l + 1, l + 2].map(|b| ms[source_map.nodes[b] as usize].translation);
-                let hint = crate::ik::bend_hint(source_leg, goal(l) - mt[chain[0]].translation);
-                solve_leg(
-                    target,
-                    &mut pt,
-                    &mut mt,
-                    chain,
-                    goal(l),
-                    desired(l + 2),
-                    hint,
-                );
+                let hint = crate::ik::bend_hint(source_leg, goal - mt[chain[0]].translation);
+                solve_leg(target, &mut pt, &mut mt, chain, goal, desired(l + 2), hint);
             }
             // Twist bones: a linear share of the segment's twist, from none
             // relative to the segment's parent at its head to the next bone's at

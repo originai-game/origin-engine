@@ -170,14 +170,21 @@ pub(super) fn eval_graph(
                     Some(m) => (&m.0, &m.1),
                     None => (c, b),
                 };
+                // Shift both ends so markers, contact probes and root motion
+                // cross the same seam as the sampled pose.
+                let (mut start, mut end, mut crossings) = (before, *phase, wraps);
+                if st.gait {
+                    let offset = pre.gait_offset(st.motion, n);
+                    crossings += end.advance(offset) - start.advance(offset);
+                }
                 let leaf = phase_leaf(
                     clip,
                     c,
                     b,
                     looping,
-                    before,
-                    *phase,
-                    wraps,
+                    start,
+                    end,
+                    crossings,
                     lw * w * layer_weight * graph_weight,
                 );
                 dom.leaf(&leaf, lw * w, state as u32, li as u32, events);

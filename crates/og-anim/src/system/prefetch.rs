@@ -19,6 +19,30 @@ pub(super) struct BoundGraph {
     pub mirrors: IdMap<u64, std::result::Result<Mirrored, String>>,
     pub masks: Vec<Option<Arc<Vec<f32>>>>,
     pub references: BTreeMap<(u64, bool), Arc<Pose>>,
+    gait_offsets: BTreeMap<(usize, usize), f32>,
+}
+
+// The first harmonic of relative sole lift locates the left swing even
+// across a loop seam. Subtracting the feet cancels vertical root travel.
+fn swing_phase(left: &FootPlants, right: &FootPlants) -> Option<f32> {
+    use og_core::math::{atan2, sin_cos};
+    use std::f32::consts::TAU;
+    let count = left.heights.len().saturating_sub(1);
+    if count < 4 {
+        return None;
+    }
+    let difference = |i: usize| left.heights[i] - right.heights[i];
+    let mean = (0..count).map(difference).sum::<f32>() / count as f32;
+    let (mut x, mut y, mut energy) = (0., 0., 0.);
+    for i in 0..count {
+        let lift = difference(i) - mean;
+        let (sin, cos) = sin_cos(TAU * i as f32 / count as f32);
+        x += lift * cos;
+        y += lift * sin;
+        energy += lift * lift;
+    }
+    // Ignore stationary or multi-stride clips without a dominant cycle.
+    (energy > 1e-8 && x * x + y * y > 0.25 * count as f32 * energy).then(|| atan2(y, x) / TAU)
 }
 
 impl BoundGraph {
@@ -91,6 +115,34 @@ impl BoundGraph {
                 }
             }
         }
+        for state in ga.layers.iter().flat_map(|l| &l.states).filter(|s| s.gait) {
+            let Motion::Blend1D { children, .. } = &ga.nodes[state.motion].motion else {
+                continue;
+            };
+            let mut reference = None;
+            for &(speed, node) in children.iter().rev() {
+                if speed == 0. {
+                    continue;
+                }
+                let Motion::Clip { clip, mirror, .. } = ga.nodes[node].motion else {
+                    continue;
+                };
+                let detected;
+                let map = if let Some(rig) = sh.solved.get(&(skeleton_handle, clip)) {
+                    &rig.map
+                } else {
+                    detected = HumanoidMap::detect(asset);
+                    &detected
+                };
+                let plants = |name| sh.plants(skeleton_handle, (clip, mirror), map.node(name)?);
+                if let (Some(left), Some(right)) = (plants("leftFoot"), plants("rightFoot"))
+                    && let Some(phase) = swing_phase(&left, &right)
+                {
+                    let offset = phase - *reference.get_or_insert(phase);
+                    out.gait_offsets.insert((state.motion, node), offset);
+                }
+            }
+        }
         out
     }
 }
@@ -107,6 +159,14 @@ pub(super) struct Prefetched {
 }
 
 impl Prefetched {
+    pub(super) fn gait_offset(&self, motion: usize, node: usize) -> f32 {
+        self.graph
+            .as_ref()
+            .and_then(|g| g.gait_offsets.get(&(motion, node)))
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// Pre-resolves every cache entry `player` and `graph_asset` may need for
     /// `skeleton_handle` / `asset` / `mesh` on this tick.
     pub(super) fn gather(

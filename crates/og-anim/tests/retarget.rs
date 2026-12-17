@@ -212,6 +212,49 @@ fn wider_bind_stance_preserves_the_source_knee_plane() {
 }
 
 #[test]
+fn airborne_foot_preserves_flexion_without_pulling_down_the_support_hip() {
+    let source = skeleton();
+    let mut target = source.clone();
+    target.nodes[6].rest.translation.z = -0.14;
+    let map = HumanoidMap::detect(&source);
+    let swing = clip(
+        "swing",
+        1.,
+        &[],
+        vec![
+            (
+                4,
+                "thigh.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| quat_from_axis_angle(Vec3::X, 0.5).to_array().to_vec()),
+            ),
+            (
+                5,
+                "shin.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| quat_from_axis_angle(Vec3::X, 0.6).to_array().to_vec()),
+            ),
+        ],
+    );
+    let out = retarget(
+        &source,
+        &map,
+        &target,
+        &map,
+        &swing,
+        &RetargetOptions::default(),
+    )
+    .unwrap();
+    let pose = at(&target, &out.clip, 0.5);
+    let [hip, knee, ankle] = [4, 5, 6].map(|i| pose[i].translation);
+    assert!((hip.y - 1.).abs() < 0.001, "{hip:?}");
+    assert!(((knee - hip).angle_between(ankle - knee) - 0.6).abs() < 0.001);
+    assert!((pose[9].translation.y - 0.1).abs() < 0.001);
+}
+
+#[test]
 fn foot_ik_finishes_horizontal_travel_before_the_heel_lands() {
     let s = skeleton();
     let map = HumanoidMap::detect(&s);

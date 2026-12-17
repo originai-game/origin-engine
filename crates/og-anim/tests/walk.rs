@@ -23,6 +23,62 @@ use std::collections::BTreeSet;
 use support::walk::{WALKERS, build};
 
 #[test]
+fn gait_blends_the_same_swing_across_different_clip_origins() {
+    let mut world = World::new(&Default::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    support::register(&anim);
+    for (handle, name, offset) in [(support::WALK, "walk", 0.25), (support::RUN, "run", 0.)] {
+        let clip = support::clip(
+            name,
+            1.,
+            &[],
+            vec![(
+                6,
+                "foot.L",
+                ChannelPath::Translation,
+                3,
+                Box::new(move |t| {
+                    vec![
+                        0.,
+                        -0.35 + 0.1 * og_core::math::cos(std::f32::consts::TAU * (t - offset)),
+                        0.,
+                    ]
+                }),
+            )],
+        );
+        anim.add_clip(handle, clip).unwrap();
+    }
+    let mut graph = support::graph_definition()
+        .build(&support::resolve)
+        .unwrap();
+    graph.layers.truncate(1);
+    graph.layers[0].entry = 1;
+    graph.layers[0].states[1].gait = true;
+    anim.add_graph(21, graph).unwrap();
+    let mut player = AnimationGraph::new(21);
+    player.set_param(0, 2.75);
+    let entity = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: support::SKELETON,
+                ..Default::default()
+            },
+            player,
+        ))
+        .unwrap();
+    for tick in 1..=120 {
+        world.step().unwrap();
+        let y = anim.output(entity).unwrap().nodes[6].w_axis.y;
+        let expected = 0.2 + 0.1 * og_core::math::cos(std::f32::consts::TAU * tick as f32 / 60.);
+        assert!(
+            (y - expected).abs() < 0.001,
+            "tick {tick}: {y} vs {expected}"
+        );
+    }
+}
+
+#[test]
 fn reversing_a_crossfade_keeps_the_current_weights_and_phases() {
     let mut world = World::new(&Default::default()).unwrap();
     let anim = install(&mut world).unwrap();
