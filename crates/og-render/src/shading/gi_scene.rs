@@ -336,38 +336,45 @@ pub(crate) fn mesh_triangles(positions: &[Vec3], indices: &[u32], max: usize) ->
         let [a, b, c] = t.map(|i| positions.get(i as usize).copied());
         Some([a?, b?, c?])
     };
-    let all: Vec<[Vec3; 3]> = indices.as_chunks::<3>().0.iter().filter_map(tri).collect();
-    if all.len() <= max {
-        return all;
+    let faces = indices.as_chunks::<3>().0;
+    let valid = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < positions.len());
+    if faces.len() <= max || faces.iter().filter(valid).nth(max).is_none() {
+        return faces.iter().filter_map(tri).collect();
     }
     let mut bounds = Aabb::EMPTY;
     positions.iter().for_each(|&p| bounds.grow(p));
     let size = (bounds.max - bounds.min).max(Vec3::splat(1e-6));
     let mut cells = 64.0f32;
+    let mut keys = Vec::with_capacity(positions.len());
     loop {
         let cell = size.max_element() / cells;
-        let key = |p: Vec3| ((p - bounds.min) / cell).floor().as_ivec3();
-        // Each cell's vertices averaged.
-        let mut sums: HashMap<glam::IVec3, (Vec3, u32)> = HashMap::new();
-        for &p in positions {
-            let e = sums.entry(key(p)).or_insert((Vec3::ZERO, 0));
-            e.0 += p;
-            e.1 += 1;
-        }
-        let at = |p: Vec3| {
-            let (s, n) = sums[&key(p)];
-            s / n as f32
-        };
-        let out: Vec<[Vec3; 3]> = all
+        keys.clear();
+        keys.extend(
+            positions
+                .iter()
+                .map(|&p| ((p - bounds.min) / cell).floor().as_ivec3()),
+        );
+        // Reject an overfull grid before hashing vertices or averaging any cells.
+        let surviving = faces
             .iter()
-            .filter(|t| {
-                let k = t.map(key);
-                k[0] != k[1] && k[1] != k[2] && k[0] != k[2]
-            })
-            .map(|t| t.map(at))
-            .collect();
-        if out.len() <= max || cells <= 2.0 {
-            return out;
+            .filter(valid)
+            .map(|t| t.map(|i| keys[i as usize]))
+            .filter(|[a, b, c]| a != b && b != c && a != c);
+        if cells <= 2.0 || surviving.clone().nth(max).is_none() {
+            let mut sums = HashMap::new();
+            for (&key, &p) in keys.iter().zip(positions) {
+                let e = sums.entry(key).or_insert((Vec3::ZERO, 0u32));
+                e.0 += p;
+                e.1 += 1;
+            }
+            return surviving
+                .map(|t| {
+                    t.map(|key| {
+                        let (s, n) = sums[&key];
+                        s / n as f32
+                    })
+                })
+                .collect();
         }
         cells *= 0.7;
     }
