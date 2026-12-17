@@ -106,6 +106,10 @@ pub struct GpuMemory {
     pub render_targets: u64,
     /// The renderer's own buffers: instances, uniforms, light tables and grass caches.
     pub buffers: u64,
+    /// Subset of textures: live crowd atlases, including all mip levels.
+    pub crowd_atlases: u64,
+    /// Subset of render targets: shared crowd bake attachments.
+    pub crowd_workspace: u64,
 }
 
 impl GpuMemory {
@@ -389,6 +393,12 @@ impl Renderer {
             .get()
             .map(|g| g.memory())
             .unwrap_or_default();
+        let crowd = self
+            .world
+            .crowd_impostors
+            .as_ref()
+            .map(|c| c.memory())
+            .unwrap_or_default();
         let buffers = [
             &self.lights.frame_buffer,
             &self.lights.ltc,
@@ -409,9 +419,11 @@ impl Renderer {
         .map(wgpu::Buffer::size)
         .sum::<u64>()
             + self.oit.bytes()
-            + grass.buffers;
+            + grass.buffers
+            + crowd.buffers;
         GpuMemory {
             textures: textures.iter().map(|t| t.bytes).sum::<u64>()
+                + crowd.textures
                 + grass.textures
                 + self.asset_bytes()
                 + self.lights.ibl.bytes()
@@ -419,7 +431,9 @@ impl Renderer {
                 + self.lights.decal_atlas.as_ref().map_or(0, |a| a.bytes())
                 + self.world.terrain.get().map_or(0, |t| t.bytes()),
             meshes,
-            render_targets,
+            render_targets: render_targets + crowd.render_targets,
+            crowd_atlases: crowd.crowd_atlases,
+            crowd_workspace: crowd.crowd_workspace,
             buffers,
         }
     }

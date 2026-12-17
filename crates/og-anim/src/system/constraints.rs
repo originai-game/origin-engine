@@ -12,6 +12,7 @@ pub(super) struct PreparedFootLock {
     pub state: LockState,
     pub target: Option<Vec3>,
     pub foot_rot: Quat,
+    pub local_sole: Option<[Vec3; 2]>,
     pub pelvis: u32,
     pub pelvis_drop: f32,
 }
@@ -291,6 +292,8 @@ pub(super) fn prepare_foot_lock(
         state,
         target,
         foot_rot: unit(tilt * foot_model.rotation),
+        local_sole: (fl.weight > 0. && foot_model.scale.abs().min_element() > 1e-8)
+            .then(|| sole.map(|s| (foot_model.rotation.conjugate() * s) / foot_model.scale)),
         pelvis,
         pelvis_drop,
     })

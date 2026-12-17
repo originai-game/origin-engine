@@ -64,6 +64,7 @@ pub(crate) fn restore(shared: &mut Shared, snap: &dyn Any) -> bool {
     let Some(frame) = snap.downcast_ref::<PhysicsRollbackFrame>() else {
         return false;
     };
+    shared.travel.clear();
     #[cfg(feature = "dim3")]
     {
         shared.restored = None;

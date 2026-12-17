@@ -138,6 +138,8 @@ pub struct AnimOutput {
     pub palette: JointPalette,
     /// Posed model matrices in node order, shared by skinning and sockets.
     pub nodes: Vec<Mat4>,
+    /// Lock entity, foot node and heel/ball offsets in joint space. Derived, never saved.
+    soles: Vec<(u64, u32, [Vec3; 2])>,
     /// The mesh the weights are for ([`NONE`] without `og.Blendshapes`).
     pub mesh: u32,
     pub weights: [f32; BLENDSHAPES],
@@ -248,12 +250,21 @@ impl EntityState {
 }
 
 impl AnimOutput {
+    /// Evaluate the same sole landmarks on the solved or interpolated node matrices.
+    pub fn sole_points(&self, frame: Mat4) -> impl Iterator<Item = (u64, [Vec3; 2])> + '_ {
+        self.soles.iter().map(move |&(lock, node, local)| {
+            let m = frame * self.nodes[node as usize];
+            (lock, local.map(|p| m.transform_point3(p)))
+        })
+    }
+
     /// `self` made `src`, keeping its buffers.
     fn copy_from(&mut self, src: &AnimOutput) {
         let AnimOutput {
             skin,
             palette,
             nodes,
+            soles,
             mesh,
             weights,
             drawn,
@@ -264,6 +275,7 @@ impl AnimOutput {
         self.skin = *skin;
         self.palette.clone_from(palette);
         self.nodes.clone_from(nodes);
+        self.soles.clone_from(soles);
         self.mesh = *mesh;
         self.weights = *weights;
         self.drawn.clone_from(drawn);
@@ -277,6 +289,7 @@ impl AnimOutput {
             skin: 0,
             palette: Vec::new(),
             nodes: Vec::new(),
+            soles: Vec::new(),
             mesh: NONE,
             weights: [0.0; BLENDSHAPES],
             drawn: Vec::new(),
@@ -348,6 +361,8 @@ enum Lock {
 
 /// Last pre-IK sole samples and planted pivot, in support space (world if absent).
 pub struct FootContact {
+    pub skeleton: u64,
+    pub solved_model: Option<[Vec3; 2]>,
     pub body: Option<Entity>,
     pub points: [Vec3; 2],
     pub anchor: Option<Vec3>,
@@ -639,6 +654,7 @@ impl Shared {
                         skin: st.skin,
                         palette,
                         nodes,
+                        soles: Vec::new(),
                         mesh: st.mesh,
                         weights: st.weights,
                         drawn: skel.drawn(&st.visible),
@@ -1201,8 +1217,16 @@ impl AnimationSystem {
 
     /// Contact of a FootLock entity, including after a restore.
     pub fn foot_contact(&self, entity: Entity) -> Option<FootContact> {
-        let state = *lock(&self.shared).locks.get(&entity.to_bits())?;
+        let sh = lock(&self.shared);
+        let state = *sh.locks.get(&entity.to_bits())?;
         Some(FootContact {
+            skeleton: state.skeleton,
+            solved_model: sh
+                .outputs
+                .get(&state.skeleton)?
+                .sole_points(Mat4::IDENTITY)
+                .find(|(id, _)| *id == entity.to_bits())
+                .map(|(_, p)| p),
             body: state.body,
             points: state.sample?.1,
             anchor: match state.lock {
@@ -1862,6 +1886,9 @@ fn run(
     let mut locks: IdMap<u64, LockState> = IdMap::new();
     let mut held: Vec<(Entity, FootLock)> = Vec::with_capacity(foot_locks.len());
     let mut by_skel: BTreeMap<usize, Vec<PreparedFootLock>> = BTreeMap::new();
+    for w in &mut work {
+        w.output.soles.clear();
+    }
     for &f in &foot_locks {
         let mut fl: FootLock = ctx.get(f)?;
         fl.planted = false;
@@ -1910,6 +1937,9 @@ fn run(
         apply_pelvis_drop(w, pelvis, max_drop, &mut scratch);
         for p in preps {
             apply_foot_lock(w, &p, &limits, &mut scratch);
+            if let Some(local) = p.local_sole {
+                w.output.soles.push((p.entity.to_bits(), p.foot, local));
+            }
             held.push((p.entity, p.fl));
         }
     }

@@ -4,7 +4,7 @@ use super::*;
 
 /// A controller's component after its move.
 pub(crate) enum ControlOut {
-    Character(CharacterController),
+    Character(CharacterController, Vec3),
     /// Only a 2D world moves a platformer controller.
     #[cfg(feature = "dim2")]
     Platformer(PlatformerController),
@@ -75,7 +75,11 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
             ctx.send(c)?;
         }
         // A force acts over a step: none passes. Impulses wait for one.
-        lock(shared)
+        let mut state = lock(shared);
+        for travel in state.travel.values_mut() {
+            *travel = (ctx.time().tick, Vec3::ZERO);
+        }
+        state
             .pushes
             .retain(|p| matches!(p.kind, PushKind::Impulse | PushKind::TorqueImpulse));
         return Ok(());
@@ -161,7 +165,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     gather::write_back(ctx, ids, &scene, &out)?;
     for (e, c) in &out.controls {
         match c {
-            ControlOut::Character(c) => ctx.set(*e, *c)?,
+            ControlOut::Character(c, _) => ctx.set(*e, *c)?,
             #[cfg(feature = "dim2")]
             ControlOut::Platformer(p) => ctx.set(*e, *p)?,
         }
@@ -323,6 +327,16 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
         bodies = lock(s).world.bodies.len();
     }
     shared.steps += 1;
+    shared.travel.clear();
+    for (e, control) in &out.controls {
+        match control {
+            ControlOut::Character(_, delta) => {
+                shared.travel.insert(e.to_bits(), (tick, *delta));
+            }
+            #[cfg(feature = "dim2")]
+            ControlOut::Platformer(_) => {}
+        }
+    }
     shared.stats = PhysicsStats {
         tick,
         bodies: bodies as u32,

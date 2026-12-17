@@ -1141,7 +1141,7 @@ fn is_grounded_on(entity: u64, frame: u64, out: &StepOut) -> bool {
             continue;
         }
         return match ctrl {
-            crate::ControlOut::Character(c) => c.grounded && c.ground == frame,
+            crate::ControlOut::Character(c, _) => c.grounded && c.ground == frame,
             #[cfg(feature = "dim2")]
             crate::ControlOut::Platformer(p) => p.grounded && p.ground == frame,
         };

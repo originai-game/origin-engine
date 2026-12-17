@@ -1740,7 +1740,13 @@ pub struct GpuMemory {
     /// The renderer's own buffers: instances, uniforms, light tables.
     #[og::unit(bytes)]
     pub buffers: f64,
-    /// All four.
+    /// Resident crowd impostor atlases including mips, already in textures.
+    #[og::unit(bytes)]
+    pub crowdAtlases: f64,
+    /// Shared multisampled crowd bake workspace, already in renderTargets.
+    #[og::unit(bytes)]
+    pub crowdWorkspace: f64,
+    /// Textures, meshes, render targets and buffers, counted once.
     #[og::unit(bytes)]
     pub total: f64,
 }

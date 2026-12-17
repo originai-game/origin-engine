@@ -192,6 +192,7 @@ impl StateBlock for PhysicsState {
 
     fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
         let mut shared = lock(&self.0);
+        shared.travel.clear();
         // The restored colliders are as saved, whatever was registered before.
         #[cfg(feature = "dim3")]
         {

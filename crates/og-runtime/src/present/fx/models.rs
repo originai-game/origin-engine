@@ -108,6 +108,7 @@ pub(crate) fn skeletons(
     fx.pose_issues.clear();
     fx.pose_tick = world.time().tick;
     fx.drawn_poses.clear();
+    fx.drawn_soles.clear();
     fx.checked_skins.clear();
     fx.pose_sources.clear();
     let Some(layout) = layout else {
@@ -289,12 +290,15 @@ pub(crate) fn posed_model(
     // og.motion's generated pose, when it has one: between ticks, blended
     // from the tick before's like og-anim's. Also sync rigid child node
     // transforms (`out.nodes`) when present so rigid accessories follow.
+    let mut nodes_match = true;
     let (matrices, origin) = match motion.drawn(entity, alpha) {
         Some(m) if m.len() == out.palette.len() => {
             if let Some(nodes) = motion.drawn_nodes(entity, alpha)
                 && nodes.len() == out.nodes.len()
             {
                 out.nodes = nodes;
+            } else {
+                nodes_match = false;
             }
             (m, "motion")
         }
@@ -322,6 +326,9 @@ pub(crate) fn posed_model(
             }),
         );
         return false;
+    }
+    if nodes_match {
+        fx.drawn_soles.extend(out.sole_points(world_matrix));
     }
     fx.drawn_poses.insert(
         entity,
@@ -493,12 +500,13 @@ pub(crate) struct CrowdPlay {
     pub speed: f32,
     pub looping: bool,
     pub rate: f32,
-    impostor: Option<(Vec3, f32)>,
+    impostor: Option<(Vec3, f32, og_render::CrowdImpostor)>,
     fade: f32,
     tick_start: f64,
 }
 
 pub(crate) struct DrawnBaked {
+    pub(crate) atlas: Result<(u32, u32, u32, f32), &'static str>,
     clip: u32,
     frame: f32,
     transform: Mat4,
@@ -593,6 +601,8 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     let (skeleton, skin, clip) = (slot("skeleton"), slot("skin"), slot("clip"));
     let fade = slot("fade");
     let (center, radius) = (slot("impostorCenter"), slot("impostorRadius"));
+    let (views, frames) = (slot("impostorViews"), slot("impostorFrames"));
+    let (size, elevation) = (slot("impostorSize"), slot("impostorElevation"));
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
     let time = world.time();
@@ -612,8 +622,19 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     offset: num(&offset, 0.0) as f32,
                     speed: num(&speed, 1.0) as f32,
                     looping,
-                    impostor: (looping && radius > 0.0)
-                        .then(|| (col_vec3(&v, &center, Vec3::ZERO), radius)),
+                    impostor: (looping && radius > 0.0).then(|| {
+                        (
+                            col_vec3(&v, &center, Vec3::ZERO),
+                            radius,
+                            og_render::CrowdImpostor {
+                                clip: 0,
+                                views: num(&views, 16.) as u32,
+                                frames: num(&frames, 16.) as u32,
+                                size: num(&size, 64.) as u32,
+                                elevation: num(&elevation, 10.) as f32,
+                            },
+                        )
+                    }),
                     rate: num(&rate, 30.0) as f32,
                     fade: num(&fade, 0.0) as f32,
                     tick_start,
@@ -854,17 +875,6 @@ pub(crate) fn crowd_model(
     let (previous_clip, previous_frame, previous_transform) = previous
         .map(|p| (p.clip, p.frame, p.transform))
         .unwrap_or((clip, frame, world_matrix));
-    fx.baked_now.insert(
-        entity,
-        DrawnBaked {
-            clip,
-            frame,
-            transform: world_matrix,
-            clock,
-            transition: transition.map(|(from, _)| from),
-            skin: skin_key,
-        },
-    );
     let pose = og_render::BakedPose {
         clip,
         frame,
@@ -883,6 +893,7 @@ pub(crate) fn crowd_model(
             .flatten()
             .is_some()
     });
+    let mut atlas = Err("no skinned parts");
     if has_skinned {
         let mut member = og_render::CrowdMember::new(world_matrix, clip, frame);
         member.pose = pose;
@@ -906,11 +917,20 @@ pub(crate) fn crowd_model(
                         })
                 })
         });
+        atlas = match sphere {
+            _ if !crowd.looping => Err("non-looping clip"),
+            _ if crowd.impostor.is_none() => Err("impostorRadius is zero"),
+            None if parts.len() > og_render::MAX_SHADER_PARAMS => Err("too many parts"),
+            None => Err("unsupported material"),
+            Some(_) if transition.is_some() => Err("cross-fading"),
+            Some((_, _, settings)) => Ok(settings.resolved()),
+        };
         let at = scene.objects.crowds.iter().position(|c| {
             c.cast_shadows == look.cast
                 && c.mirrored() == mirrored
-                && c.impostor.map(|i| (i.clip, c.center, c.radius))
-                    == sphere.map(|(center, radius)| (clip, center, radius))
+                && c.impostor
+                    .map(|i| (i.clip, c.center, c.radius, i.resolved()))
+                    == sphere.map(|(center, radius, i)| (clip, center, radius, i.resolved()))
                 && crowd_parts_match(&c.parts, parts, info, meshes, skin_levels, lods)
         });
         let row = match at {
@@ -953,16 +973,13 @@ pub(crate) fn crowd_model(
                     ),
                     _ => (vec![0.0], Vec3::ZERO, 0.0),
                 };
-                let (center, radius) = sphere.unwrap_or((center, radius));
+                let (center, radius) = sphere.map_or((center, radius), |(c, r, _)| (c, r));
                 scene.objects.crowds.push(og_render::Crowd {
                     parts: skinned,
                     errors,
                     center,
                     radius,
-                    impostor: sphere.map(|_| og_render::CrowdImpostor {
-                        clip,
-                        ..Default::default()
-                    }),
+                    impostor: sphere.map(|(_, _, i)| og_render::CrowdImpostor { clip, ..i }),
                     cast_shadows: look.cast,
                     ..Default::default()
                 });
@@ -971,6 +988,18 @@ pub(crate) fn crowd_model(
         };
         row.members.push(member);
     }
+    fx.baked_now.insert(
+        entity,
+        DrawnBaked {
+            atlas,
+            clip,
+            frame,
+            transform: world_matrix,
+            clock,
+            transition: transition.map(|(from, _)| from),
+            skin: skin_key,
+        },
+    );
     for (k, &(mesh, material, local)) in parts.iter().enumerate() {
         let p = info.primitive(mesh);
         match meshes.get(p).copied().flatten() {
@@ -1051,6 +1080,7 @@ mod tests {
             tick_start: 12.0,
         };
         let mut drawn = DrawnBaked {
+            atlas: Err("impostorRadius is zero"),
             clip: 1,
             frame: 3.75,
             transform: Mat4::IDENTITY,

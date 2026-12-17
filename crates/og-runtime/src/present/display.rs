@@ -566,6 +566,8 @@ pub(crate) fn gpu(rs: &RenderState) -> Option<crate::host::wire::GpuMemory> {
         meshes: m.meshes as f64,
         render_targets: m.render_targets as f64,
         buffers: m.buffers as f64,
+        crowd_atlases: m.crowd_atlases as f64,
+        crowd_workspace: m.crowd_workspace as f64,
         total: m.total() as f64,
     })
 }

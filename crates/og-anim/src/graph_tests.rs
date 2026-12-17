@@ -767,6 +767,11 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         let foot = anim.output(e).unwrap().nodes[7];
         assert!(foot.transform_point3(shoe).y.abs() < 0.001);
         let sole = foot.transform_point3(heel);
+        let contact = anim.foot_contact(right).unwrap();
+        assert_eq!(contact.body, Some(platform));
+        // The animation samples the rig's 10 cm heel; mesh clearance adds 3 cm.
+        let nominal = foot.transform_point3(-Vec3::Y * 0.10);
+        assert!(contact.solved_model.unwrap()[0].distance(nominal) < 0.001);
         assert!(
             moved
                 .matrix()

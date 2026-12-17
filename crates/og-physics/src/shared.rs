@@ -160,6 +160,8 @@ pub(crate) struct Shared {
     pub garment_poses: IdMap<u64, GarmentPose>,
     /// What the last step cost ([`PhysicsSystem::stats`]; not world state).
     pub stats: PhysicsStats,
+    /// Last completed controller sweeps for diagnostics, never replay state.
+    pub travel: IdMap<u64, (u64, Vec3)>,
     /// The steps run so far ([`PhysicsSystem::steps`]; not world state).
     pub steps: u64,
     /// Forces and impulses waiting for the next step, in the order given

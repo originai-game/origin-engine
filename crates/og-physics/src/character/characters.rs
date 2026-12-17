@@ -320,7 +320,8 @@ pub(crate) fn characters(
                 speed: impact,
             });
         }
-        out.controls.push((b.entity, ControlOut::Character(c)));
+        out.controls
+            .push((b.entity, ControlOut::Character(c, moved.translation)));
         let limp = sim
             .ragdolls
             .get(&b.entity.to_bits())

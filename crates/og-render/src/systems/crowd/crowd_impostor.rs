@@ -92,6 +92,29 @@ pub(crate) struct CrowdImpostors {
 }
 
 impl CrowdImpostors {
+    pub(crate) fn memory(&self) -> crate::GpuMemory {
+        let crowd_atlases = self
+            .atlases
+            .values()
+            .flat_map(|a| [&a.albedo, &a.surface, &a.data])
+            .map(crate::view_bytes)
+            .sum();
+        let crowd_workspace = self
+            .msaa
+            .iter()
+            .flat_map(|(_, views)| views)
+            .map(crate::view_bytes)
+            .sum();
+        crate::GpuMemory {
+            textures: crowd_atlases,
+            render_targets: crowd_workspace,
+            buffers: self.uniform.size(),
+            crowd_atlases,
+            crowd_workspace,
+            ..Default::default()
+        }
+    }
+
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[inline(never)]
     pub fn new(

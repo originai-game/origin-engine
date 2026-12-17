@@ -174,15 +174,39 @@ impl Capture for RuntimeCapture {
         if let Some((source, alpha)) = rs.fx.drawn_poses.get(&entity.to_bits()) {
             out.insert("drawnPose".into(), json!({"tick":rs.fx.pose_tick,"source":source,"alpha":alpha,"simulationTick":world.time().tick}));
         }
-        if let Ok(s) = world.get::<og_anim::Skeleton>(entity) {
-            let travel = world
-                .get::<og_physics::CharacterController>(entity)
-                .ok()
-                .map(|c| (c.velocity * world.time().dt()).to_array());
-            out.insert("rootMotion".into(), json!({"tick":world.time().tick, "requested":s.root_delta.to_array(), "controllerTravel":travel}));
+        if let Some(baked) = rs.fx.drawn_baked.get(&entity.to_bits()) {
+            let settings = baked.atlas.ok().map(|(views, frames, size, elevation)| {
+                json!({
+                    "views": views, "frames": frames, "size": size, "elevation": elevation
+                })
+            });
+            out.insert(
+                "crowdAtlas".into(),
+                json!({
+                    "tick": rs.fx.pose_tick, "settings": settings, "meshReason": baked.atlas.err()
+                }),
+            );
+        }
+        let skeleton = world.get::<og_anim::Skeleton>(entity).ok();
+        let controller = world.get::<og_physics::CharacterController>(entity).is_ok();
+        if skeleton.is_some() || controller {
+            let travel = rs
+                .draw
+                .physics
+                .as_ref()
+                .filter(|_| controller)
+                .and_then(|p| p.controller_travel(entity));
+            out.insert("rootMotion".into(), json!({"tick":world.time().tick, "requested":skeleton.map(|s| s.root_delta.to_array()), "controller":controller.then(|| entity.to_bits()), "physicsTick":travel.map(|t| t.0), "controllerTravel":travel.map(|t| t.1.to_array())}));
         }
         if let Some(foot) = rs.fx.anim.as_ref().and_then(|a| a.foot_contact(entity)) {
-            out.insert("footContact".into(), json!({"support":foot.body.map(|e| e.to_bits()), "heel":foot.points[0].to_array(), "ball":foot.points[1].to_array(), "anchor":foot.anchor.map(|p| p.to_array()), "pivot":foot.anchor.map(|_| if foot.forefoot {"ball"} else {"heel"})}));
+            let pair = |[heel, ball]: [glam::Vec3; 2]| json!({"heel":heel.to_array(),"ball":ball.to_array()});
+            out.insert("footContact".into(), json!({
+                "lock":entity.to_bits(),"skeleton":foot.skeleton,"tick":world.time().tick,"support":foot.body.map(|e| e.to_bits()),
+                "space":if foot.body.is_some() {"support"} else {"world"},"preIk":pair(foot.points),
+                "anchor":foot.anchor.map(|p| p.to_array()), "pivot":foot.anchor.map(|_| if foot.forefoot {"ball"} else {"heel"}),
+                "solvedModel":foot.solved_model.map(pair),
+                "drawnWorld":rs.fx.drawn_soles.get(&entity.to_bits()).map(|&p| pair(p)),"drawnTick":rs.fx.pose_tick
+            }));
         }
         if let Some(issue) = rs.terrain.scatter_issues.get(&entity.to_bits()) {
             out.insert("scatterIssue".into(), json!(issue));

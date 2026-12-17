@@ -506,6 +506,11 @@ impl PhysicsSystem {
         lock(&self.shared).stats.clone()
     }
 
+    /// Physics tick and actual world displacement, including ride and collision response.
+    pub fn controller_travel(&self, entity: Entity) -> Option<(u64, Vec3)> {
+        lock(&self.shared).travel.get(&entity.to_bits()).copied()
+    }
+
     /// The bones of the og.Ragdoll on `entity` as the bodies hold them
     /// (rig order, world space; in 2D at their targets' z); `None` before
     /// its first step.

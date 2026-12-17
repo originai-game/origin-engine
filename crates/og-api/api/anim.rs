@@ -195,7 +195,7 @@ pub struct CrowdAnimation {
     #[og::min(1)]
     #[og::max(120)]
     pub rate: f32,
-    /// Opt into animated distant impostors with a positive model-space radius enclosing the whole walk cycle. Zero keeps mesh LODs. Looping clips share a 16-view × 16-frame atlas per model and clip, drawn when one atlas texel projects below a pixel. Fades, non-looping clips, models over eight parts and transparent, transmissive, dissolving or custom-shaded surfaces keep meshes.
+    /// Opt into animated distant impostors with a positive model-space radius enclosing the whole walk cycle. Zero keeps mesh LODs. Looping clips share an atlas per model, clip and bake settings, drawn when one atlas texel projects below a pixel. Fades, non-looping clips, models over eight parts and transparent, transmissive, dissolving or custom-shaded surfaces keep meshes.
     #[og::unit(m)]
     #[og::min(0)]
     pub impostorRadius: f32,
@@ -203,6 +203,26 @@ pub struct CrowdAnimation {
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub impostorCenter: Vector3,
+    /// Horizontal camera directions in the atlas.
+    #[og::default(16)]
+    #[og::min(4)]
+    #[og::max(32)]
+    pub impostorViews: u32,
+    /// Evenly spaced animation samples per loop, independent of rate.
+    #[og::default(16)]
+    #[og::min(2)]
+    #[og::max(32)]
+    pub impostorFrames: u32,
+    /// Pixels per tile side. Atlas area grows quadratically with this value.
+    #[og::default(64)]
+    #[og::min(16)]
+    #[og::max(256)]
+    pub impostorSize: u32,
+    /// Camera elevation above the horizon in degrees. Zero uses 10 degrees.
+    #[og::default(10)]
+    #[og::min(0)]
+    #[og::max(60)]
+    pub impostorElevation: f32,
 }
 
 /// Plays one clip on a skeleton. Alone it poses the skeleton from its rest pose; with an og.AnimationGraph it plays over the graph's result with `weight`. Changing `clip` cross-fades from the previous one over `fade`; a clip change starts the new clip at 0 (or at `time` if the game wrote it in the same tick).

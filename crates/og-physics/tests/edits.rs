@@ -778,6 +778,32 @@ fn footfalls_measure_progress_relative_to_the_conveyor() {
     assert!((w.get::<CharacterController>(actor).unwrap().step_phase - c.step_phase).abs() < 1e-3);
 }
 
+#[test]
+fn controller_travel_reports_the_completed_sweep_even_across_hit_stop() {
+    let (mut w, p) = world(Physics::default(), 60);
+    let actor = w
+        .spawn((
+            at(0., 3., 0.),
+            Collider::capsule(0.3, 0.8),
+            CharacterController::default(),
+        ))
+        .unwrap();
+    let before = w.snapshot();
+    for scale in [1., 0.3] {
+        w.set_time_scale(scale).unwrap();
+        let start = transform(&w, actor).position;
+        w.step().unwrap();
+        let delta = transform(&w, actor).position - start;
+        assert!(delta.y < 0.);
+        assert!(p.controller_travel(actor).unwrap().1.distance(delta) < 1e-6);
+    }
+    w.hit_stop(1).unwrap();
+    w.step().unwrap();
+    assert_eq!(p.controller_travel(actor).unwrap().1, Vec3::ZERO);
+    w.restore(&before).unwrap();
+    assert!(p.controller_travel(actor).is_none());
+}
+
 /// One public controller path in both profiles: land, crouch under a roof,
 /// restore, stand, jump at large world coordinates, then push a body with
 /// finite mass. This also guards sequential controller/sensor publication.
