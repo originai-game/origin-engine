@@ -1,6 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import type { Engine } from "../src/runtime.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
+import { installTranscoder } from "../src/web/boot.ts";
 import { callsOf } from "../src/web/worker/calls.ts";
 import { choose, currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
@@ -29,6 +30,47 @@ function device() {
 afterEach(() => {
   stopDevice();
   jest.useRealTimers();
+});
+
+test("a free Basis worker takes the oldest waiting texture even when the first job is still running", async () => {
+  const workers: Helper[] = [];
+  class Helper {
+    onmessage!: (event: { data: unknown }) => void;
+    jobs: number[] = [];
+    constructor() { workers.push(this); }
+    postMessage(job: { id: number }) { this.jobs.push(job.id); }
+    finish(id: number) {
+      this.onmessage({ data: { type: "og-basis", id, format: "rgba8", width: 1, height: 1, levels: new Uint8Array(4), mipLevels: 1, srgb: true } });
+    }
+  }
+  const globals = { Worker: Helper, location: { href: "https://game.invalid/worker.js" }, navigator: { hardwareConcurrency: 4 } };
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  try {
+    for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+    let send!: Parameters<Glue["og_web_set_transcoder"]>[0];
+    const received: string[] = [];
+    installTranscoder({
+      og_web_set_transcoder(fn) { send = fn; },
+      og_web_put_texture(key) { received.push(key); return encodeWire({ ok: true }); },
+      og_web_put_texture_encoded() { throw new Error("unexpected encoding"); },
+      og_web_retry_texture(key) { throw new Error(key); },
+      og_web_fail_texture(key) { throw new Error(key); },
+    }, undefined, new Uint8Array(1));
+    for (const key of ["large", "small", "next"]) send(key, new Uint8Array(4), "rgba8");
+    await Promise.resolve();
+    workers[1]!.finish(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(workers.map((w) => w.jobs)).toEqual([[0], [1, 2]]);
+    workers[1]!.finish(2);
+    workers[0]!.finish(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(received).toEqual(["small", "next", "large"]);
+  } finally {
+    for (const key of Object.keys(globals)) {
+      if (saved[key]) Object.defineProperty(globalThis, key, saved[key]!);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
 });
 
 test("Apple GPUs use the bounded compiler by default and respect explicit pipeline modes", () => {

@@ -38,6 +38,7 @@ import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
 import { loadWebHost } from "../host.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
 import { webGpuMissing } from "../webgpu.ts";
+import { chooseDecoder } from "../video.ts";
 import type { Gate } from "./gate.ts";
 import { choose, onDeviceAdapter, usePipelines } from "./device.ts";
 import type { FrameLoop } from "./loop.ts";
@@ -86,7 +87,10 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // Launch all 4 independent boot tracks concurrently in the same turn.
     const dag = await runParallelBootDag({
       // Track A: GPU adapter pre-warm (overlaps with WASM and bundle fetches).
-      trackGpu: () => data.canvas || data.offscreen ? webGpuMissing(!!data.lowPower) : Promise.resolve(null),
+      trackGpu: () => Promise.all([
+        data.canvas || data.offscreen ? webGpuMissing(!!data.lowPower) : Promise.resolve(null),
+        chooseDecoder(),
+      ]),
 
       // Track B: Microsecond SAB probe + stream-compile core WASM.
       trackWasm: async () => {
@@ -144,7 +148,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
           : Promise.resolve(null),
     });
 
-    if (dag.gpu) {
+    const [gpuMissing, decoder] = dag.gpu;
+    if (gpuMissing) {
       // Chrome can fail to open its first command buffer while the GPU process starts.
       // Confirm a failed early probe after the other boot tracks have settled.
       const reason = await webGpuMissing(!!data.lowPower);
@@ -173,7 +178,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
 
     // Wire browser-backed async helpers (zero sync XHR).
     installInflater(glue);
-    await installVideo(glue, data.av1, data.decoders?.av1);
+    installVideo(glue, decoder, data.av1, data.decoders?.av1);
     run.audioDecoder = data.decoders?.audio;
     installImageDecoder(glue);
     installTranscoder(glue, data.basis, dag.basis);

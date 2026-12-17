@@ -12,7 +12,7 @@ import type { WebGpuReport, WebPreparedTextures } from "../../types/internal.d.t
 import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, loadBasisTranscoder, transcodeKtx2 } from "./basis.ts";
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";
-import { FALLBACK_URL, VideoStreams, chooseDecoder } from "./video.ts";
+import { FALLBACK_URL, VideoStreams, type VideoDecoderChoice } from "./video.ts";
 import { currentDevice } from "./worker/device.ts";
 
 /** The trace's key for loads made before the engine exists (og-runtime's `BEFORE_ENGINE`). */
@@ -149,9 +149,8 @@ export interface Preloaded {
  * Worker fetches it through the shared loader and sends its bytes to the
  * decoder Worker (`worker`, av1/av1-worker.js beside a built page).
  */
-export async function installVideo(glue: WebExtras, av1: string | undefined, worker?: string): Promise<VideoStreams | null> {
+export function installVideo(glue: WebExtras, choice: VideoDecoderChoice, av1: string | undefined, worker?: string): VideoStreams | null {
   if (!glue.og_web_install_video) return null;
-  const choice = await chooseDecoder();
   const streams = new VideoStreams(choice, av1 ?? FALLBACK_URL, worker ?? null);
   const capabilities: VideoCapabilities = {
     streamed: choice.name !== "none",
@@ -448,47 +447,52 @@ export async function warmBasisTranscoder(basis: { js: string; wasm: string } | 
 function transcodeHelpers(basis: { js: string; wasm: string } | undefined, preloadedWasm?: Uint8Array): (ktx2: Uint8Array, target: string) => Promise<Helped> {
   const url = (globalThis as { location?: { href: string } }).location?.href;
   const most = Math.max(1, poolSize());
-  const lanes: { worker: Worker; last: Promise<unknown>; jobs: number; initialized: boolean }[] = [];
+  type Lane = { worker: Worker; initialized: boolean };
+  const idle: Lane[] = [];
+  const waiting: ((lane: Lane | null) => void)[] = [];
+  let started = 0;
   let binary: Promise<Uint8Array> | undefined = preloadedWasm ? Promise.resolve(preloadedWasm) : undefined;
   let off = !url || typeof Worker !== "function";
   let asked = 0;
-  return (ktx2, target) => {
-    if (off) return Promise.resolve({ bytes: ktx2 });
-    let lane = lanes.reduce<(typeof lanes)[number] | undefined>((least, l) => (least && least.jobs <= l.jobs ? least : l), undefined);
-    if (!lane || (lane.jobs > 0 && lanes.length < most)) {
+  const disable = () => {
+    off = true;
+    for (const lane of idle.splice(0)) lane.worker.terminate();
+    for (const resume of waiting.splice(0)) resume(null);
+  };
+  // Keep one FIFO: a large texture must not hold smaller jobs on its lane
+  // while another Worker is idle. Transfer bytes only after acquiring a lane.
+  return async (ktx2, target): Promise<Helped> => {
+    if (off) return { bytes: ktx2 };
+    let mine: Lane | null | undefined = idle.pop();
+    if (!mine && started < most) {
       try {
-        lane = { worker: new Worker(url!, { type: "module" }), last: Promise.resolve(null), jobs: 0, initialized: false };
+        mine = { worker: new Worker(url!, { type: "module" }), initialized: false };
+        started++;
       } catch {
-        off = true;
-        return Promise.resolve({ bytes: ktx2 });
+        disable();
+        return { bytes: ktx2 };
       }
-      lanes.push(lane);
     }
-    const mine = lane;
-    mine.jobs++;
-    const done = mine.last.then(async (): Promise<Helped> => {
+    mine ??= await new Promise<Lane | null>((resolve) => waiting.push(resolve));
+    if (!mine) return { bytes: ktx2 };
+    let answer: BasisAnswer | null = null;
+    try {
       // Fetch once on the engine Worker, under the same budget as assets,
       // even on pages without SAB; helper Workers receive bytes, not URLs.
-      let answer: BasisAnswer | null = null;
-      try {
-        binary ??= fetchResource(basis?.wasm ?? VENDORED.wasm).then(async (r) => new Uint8Array(await r.arrayBuffer()));
-        const init = mine.initialized ? undefined : { js: basis?.js ?? VENDORED.js, wasm: await binary };
-        if (!off) answer = await askWorker(mine.worker, asked++, { ktx2, target }, init, !mine.initialized);
-        mine.initialized = true;
-      } catch {
-        // The owning Worker reports the exhausted transport error if its
-        // fallback also fails, as for a helper that did not start.
-      }
-      mine.jobs--;
-      // One that did not load or broke: no Worker is asked again, and each stops once its jobs are answered.
-      if (!answer) off = true;
-      if (off && (!answer || mine.jobs === 0)) mine.worker.terminate();
-      if (answer && !answer.error) return { answer };
-      // An array a Worker was given whole is empty here: what is left is what the Worker handed back.
-      return { bytes: ktx2.byteLength > 0 ? ktx2 : (answer?.ktx2 ?? null) };
-    });
-    mine.last = done;
-    return done;
+      binary ??= fetchResource(basis?.wasm ?? VENDORED.wasm).then(async (r) => new Uint8Array(await r.arrayBuffer()));
+      const init = mine.initialized ? undefined : { js: basis?.js ?? VENDORED.js, wasm: await binary };
+      if (!off) answer = await askWorker(mine.worker, asked++, { ktx2, target }, init, !mine.initialized);
+      mine.initialized = true;
+    } catch {
+      // The owning Worker reports transport errors if its fallback also fails.
+    }
+    if (!answer) disable();
+    const resume = waiting.shift();
+    if (off) mine.worker.terminate();
+    else if (resume) resume(mine);
+    else idle.push(mine);
+    if (answer && !answer.error) return { answer };
+    return { bytes: ktx2.byteLength > 0 ? ktx2 : (answer?.ktx2 ?? null) };
   };
 }
 
