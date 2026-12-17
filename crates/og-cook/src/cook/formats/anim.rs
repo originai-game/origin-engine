@@ -618,6 +618,54 @@ fn read_channels(
     Ok(out)
 }
 
+/// Bounded samples for explicit weight repair. Use the importer's sampler so
+/// cubic rotations and stepped tracks match the clip that will be played.
+pub(super) fn stress_frames(
+    src: &GltfSource,
+    new_index: &[u32],
+    skeleton: &og_anim::SkeletonAsset,
+) -> Result<Vec<Vec<og_core::glam::Mat4>>, String> {
+    use og_core::glam::{Quat, Vec3};
+    let mut frames = Vec::new();
+    for anim in src.doc.animations() {
+        let channels = read_channels(src, &anim, new_index)?;
+        let end = channels
+            .iter()
+            .flat_map(|c| c.times.last())
+            .copied()
+            .fold(0., f32::max);
+        if end == 0. {
+            continue;
+        }
+        for i in 0..=4 {
+            let mut pose = skeleton.rest_pose();
+            for c in &channels {
+                if c.path == path::WEIGHTS {
+                    continue;
+                }
+                let v = evaluate(
+                    c.interpolation,
+                    &c.times,
+                    &c.values,
+                    c.lanes,
+                    c.path == path::ROTATION,
+                    f64::from(end) * f64::from(i) / 4.,
+                );
+                let node = &mut pose[c.node as usize];
+                let xyz = Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+                match c.path {
+                    path::TRANSLATION => node.translation = xyz,
+                    path::ROTATION => node.rotation = Quat::from_vec4(xyz.extend(v[3] as f32)),
+                    path::SCALE => node.scale = xyz,
+                    _ => unreachable!(),
+                }
+            }
+            frames.push(skeleton.model_matrices(&pose));
+        }
+    }
+    Ok(frames)
+}
+
 /// The engine's glTF extension for visibility tracks, on an animation:
 /// `"extensions": { "OG_animation_visibility": { "channels": [{ "sampler":
 /// <index into the animation's samplers>, "node": <node> }] } }`, each

@@ -10,7 +10,7 @@ pub(super) fn relax(
     palettes: &[&Pose],
     joints: &mut [[u16; 4]],
     weights: &mut [[f32; 4]],
-) -> usize {
+) {
     let bad = |js: &[[u16; 4]], ws: &[[f32; 4]]| -> Vec<Vec<usize>> {
         palettes
             .iter()
@@ -24,10 +24,9 @@ pub(super) fn relax(
     };
     let mut found = bad(joints, weights);
     if found.iter().all(Vec::is_empty) {
-        return 0;
+        return;
     }
-    let original = (joints.to_vec(), weights.to_vec());
-    let mut best = original.clone();
+    let mut best = (joints.to_vec(), weights.to_vec());
     let mut best_counts: Vec<_> = found.iter().map(Vec::len).collect();
     // Five decimal places matches the source-position seam weld used by the
     // authoring repair; do not weld by normals or UVs (those split seams).
@@ -160,10 +159,4 @@ pub(super) fn relax(
     }
     joints.copy_from_slice(&best.0);
     weights.copy_from_slice(&best.1);
-    joints
-        .iter()
-        .zip(weights.iter())
-        .zip(original.0.iter().zip(&original.1))
-        .filter(|((js, ws), (old_js, old_ws))| js != old_js || ws != old_ws)
-        .count()
 }

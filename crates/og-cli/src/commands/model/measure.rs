@@ -326,7 +326,7 @@ pub(super) fn project_of(input: &Path) -> Option<PathBuf> {
 
 /// Keep bind measurements separate: a clip can introduce contacts even on
 /// a closed mesh. Each part can have a different key schedule.
-fn clip_intersections(mesh: &Mesh, clip: &str) -> Result<Value, Failure> {
+fn clip_samples(mesh: &Mesh, clip: &str, intersections: bool) -> Result<Value, Failure> {
     let mut times: Vec<_> = mesh
         .imported
         .parts
@@ -340,13 +340,48 @@ fn clip_intersections(mesh: &Mesh, clip: &str) -> Result<Value, Failure> {
     }
     times.sort_by(f64::total_cmp);
     times.dedup();
+    let longest = |s: &og_shape::mesh::Solid, tri: [u32; 3]| {
+        let [a, b, c] = tri.map(|i| s.positions[i as usize]);
+        a.distance_squared(b)
+            .max(b.distance_squared(c))
+            .max(c.distance_squared(a))
+            .sqrt()
+    };
+    let bind: Vec<Vec<_>> = mesh
+        .placed()?
+        .iter()
+        .map(|(_, s)| s.triangles.iter().map(|&t| longest(s, t)).collect())
+        .collect();
     let mut frames = Vec::with_capacity(times.len());
     for time in times {
-        let parts = super::preview::with_scene(mesh, Some((clip, time)), &[], |scene| {
-            Ok(scene.parts.iter().map(|p| json!({
-                "name": p.name, "self_intersections": og_shape_tools::measure::intersection_count(p.solid)
-            })).collect::<Vec<_>>())
-        })?;
+        let mut parts = Vec::new();
+        for ((name, mut solid), lengths) in
+            super::preview::posed_parts(mesh, Some((clip, time)), &[])?
+                .into_iter()
+                .zip(&bind)
+        {
+            let mut stretched = 0;
+            let mut peak = 0.0;
+            let mut worst = None;
+            for (i, (&tri, &rest)) in solid.triangles.iter().zip(lengths).enumerate() {
+                let edge = longest(&solid, tri);
+                // Match the skin probes' 8 cm floor in the kernel's millimetres.
+                if edge > 80.0 && edge > 2.5 * rest {
+                    stretched += 1;
+                }
+                if rest > 0.0 && edge / rest > peak {
+                    peak = edge / rest;
+                    worst = Some(i);
+                }
+            }
+            let mut part = json!({"name":name,"stretchedTriangles":stretched,"maxStretch":peak,"triangle":worst});
+            if intersections {
+                solid.canonicalize().map_err(failed)?;
+                part["self_intersections"] =
+                    json!(og_shape_tools::measure::intersection_count(&solid));
+            }
+            parts.push(part);
+        }
         frames.push(json!({"time":time,"parts":parts}));
     }
     Ok(json!({"clip":clip,"frames":frames}))
@@ -406,7 +441,12 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         o.extend(fields);
     }
     if let Some(clip) = &req.clip {
-        v["clipIntersections"] = clip_intersections(&source, clip)?;
+        let key = if req.intersections {
+            "clipIntersections"
+        } else {
+            "clipDeformation"
+        };
+        v[key] = clip_samples(&source, clip, req.intersections)?;
     }
     if let (Value::Object(o), Value::Object(f)) = (&mut v, facts) {
         o.extend(f);

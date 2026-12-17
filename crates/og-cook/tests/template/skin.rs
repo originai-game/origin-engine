@@ -289,6 +289,30 @@ fn skin_relax_is_explicit_local_and_deterministic() {
     );
     assert_eq!(std::fs::read(assets.join("mesh.bin")).unwrap(), bytes);
 
+    // The third island stays close to the rotation axis in every static
+    // probe. Only the embedded clip pulls one of its vertices away.
+    let mut animated = source.clone();
+    let mut data = bytes.clone();
+    animated["bufferViews"].as_array_mut().unwrap().push(json!({
+        "buffer":0,"byteOffset":data.len(),"byteLength":32
+    }));
+    data.extend_from_slice(bytemuck::cast_slice(&[0.0f32, 1., 0., 0., 0., 0., 0.4, 0.]));
+    animated["buffers"][0]["byteLength"] = json!(data.len());
+    animated["accessors"].as_array_mut().unwrap().extend([
+        json!({"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}),
+        json!({"bufferView":3,"byteOffset":8,"componentType":5126,"count":2,"type":"VEC3"}),
+    ]);
+    animated["animations"] = json!([{
+        "samplers":[{"input":3,"output":4}],
+        "channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]
+    }]);
+    std::fs::write(assets.join("mesh.bin"), data).unwrap();
+    std::fs::write(assets.join("mesh.gltf"), animated.to_string()).unwrap();
+    let (_, animated_off, _) = cook("", 1);
+    assert_eq!(authored, animated_off);
+    let (_, animated_on, _) = cook("relaxSkin:true", 1);
+    assert!(animated_on[0].weights.iter().all(|w| w[0] < 1.));
+
     // The same mesh in quantised-accessor units, with dequantisation in its
     // inverse binds as gltfpack writes it. The tiny disconnected triangle is
     // below 8 cm in model space even though its accessor-space edges are huge.

@@ -19,6 +19,7 @@ struct Binding {
     parents: Vec<Option<usize>>,
     region: Vec<Option<usize>>,
     poses: Vec<Pose>,
+    samples: Vec<Pose>,
 }
 
 struct Pose {
@@ -111,7 +112,7 @@ fn probes(
     })
     .collect();
     if let Some(roots) = roots {
-        let poses: [(&str, &[(&str, f32)]); 3] = [
+        let poses: &[(&str, &[(&str, f32)])] = &[
             (
                 "rightArmForward",
                 &[
@@ -136,12 +137,41 @@ fn probes(
                     ("rightUpperLeg", 25.0),
                 ],
             ),
+            // The trailing knee folds behind a running character. A walk
+            // alone misses hems weighted to both shins and asymmetric rigs.
+            (
+                "leftLead",
+                &[
+                    ("leftUpperLeg", -65.),
+                    ("leftLowerLeg", 50.),
+                    ("rightUpperLeg", 25.),
+                    ("rightLowerLeg", 90.),
+                ],
+            ),
+            (
+                "rightLead",
+                &[
+                    ("rightUpperLeg", -65.),
+                    ("rightLowerLeg", 50.),
+                    ("leftUpperLeg", 25.),
+                    ("leftLowerLeg", 90.),
+                ],
+            ),
+            (
+                "tuck",
+                &[
+                    ("leftUpperLeg", -110.),
+                    ("leftLowerLeg", 120.),
+                    ("rightUpperLeg", -110.),
+                    ("rightLowerLeg", 120.),
+                ],
+            ),
         ];
         return (
             roots,
             poses
-                .into_iter()
-                .map(|(name, rotations)| Probe {
+                .iter()
+                .map(|&(name, rotations)| Probe {
                     name: name.into(),
                     rotations: rotations
                         .iter()
@@ -398,6 +428,11 @@ pub(super) fn inspect(
     }
     let mut repairs = BTreeMap::new();
     let mut bindings: BTreeMap<usize, Vec<Binding>> = BTreeMap::new();
+    let frames = if repair {
+        crate::cook::anim::stress_frames(src, &order.new_index, &skeleton)?
+    } else {
+        Vec::new()
+    };
     let binds = super::skin_binds(src);
     // A mesh can be instanced with different skins: diagnose each binding.
     let mut seen = std::collections::BTreeSet::new();
@@ -443,6 +478,22 @@ pub(super) fn inspect(
         for (&j, ib) in joints.iter().zip(&inverse) {
             pivots[j] = bind.transform_point3(ib.inverse().transform_point3(Vec3::ZERO));
         }
+        // A T-pose arm lies along X. Rotating about X only twists it, so
+        // derive its forward swing axis from the actual bind segment.
+        let mut axes = vec![Vec3::X; skeleton.nodes.len()];
+        for (start, end) in [
+            ("leftUpperArm", "leftLowerArm"),
+            ("leftLowerArm", "leftHand"),
+            ("rightUpperArm", "rightLowerArm"),
+            ("rightLowerArm", "rightHand"),
+        ] {
+            if let (Some(a), Some(b)) = (map.node(start), map.node(end)) {
+                let (a, b) = (a as usize, b as usize);
+                if joints.contains(&a) && joints.contains(&b) {
+                    axes[a] = Vec3::Z.cross(pivots[b] - pivots[a]).normalize_or(Vec3::X);
+                }
+            }
+        }
         let poses = poses
             .into_iter()
             .map(|pose| {
@@ -455,7 +506,7 @@ pub(super) fn inspect(
                         .map_or(0.0, |(_, a)| *a);
                     let pivot = pivots[i];
                     let local = Mat4::from_translation(pivot)
-                        * Mat4::from_rotation_x(angle.to_radians())
+                        * Mat4::from_axis_angle(axes[i], angle.to_radians())
                         * Mat4::from_translation(-pivot);
                     delta[i] = if n.parent == NONE {
                         local
@@ -476,6 +527,18 @@ pub(super) fn inspect(
             parents,
             region,
             poses,
+            samples: frames
+                .iter()
+                .map(|frame| Pose {
+                    name: String::new(),
+                    bind,
+                    palette: joints
+                        .iter()
+                        .zip(&inverse)
+                        .map(|(&j, ib)| frame[j] * *ib)
+                        .collect(),
+                })
+                .collect(),
         });
     }
     for mesh in src.doc.meshes() {
@@ -510,14 +573,45 @@ pub(super) fn inspect(
             {
                 return Err("skin vertex attributes or indices out of range".into());
             }
-            let palettes: Vec<_> = bindings.iter().flat_map(|b| &b.poses).collect();
             if repair {
-                let changed = relax::relax(&positions, &indices, &palettes, &mut js, &mut ws);
+                let mut palettes: Vec<_> = bindings.iter().flat_map(|b| &b.poses).collect();
+                // Solve ordinary reach before extreme poses. A single expanded
+                // neighbourhood can otherwise spoil the walk and reject every pass.
+                let ordinary: Vec<_> = palettes
+                    .iter()
+                    .copied()
+                    .filter(|p| !matches!(p.name.as_str(), "leftLead" | "rightLead" | "tuck"))
+                    .collect();
+                let original = (js.clone(), ws.clone());
+                if ordinary.len() != palettes.len() {
+                    relax::relax(&positions, &indices, &ordinary, &mut js, &mut ws);
+                }
+                // Retain the worst sampled pose per embedded clip for the
+                // iterative solve, not every frame of the entire library.
+                for binding in bindings {
+                    for clip in binding.samples.chunks(5) {
+                        if let Some((_, pose)) = clip
+                            .iter()
+                            .map(|p| (stretched(&positions, &indices, &js, &ws, p).len(), p))
+                            .filter(|(n, _)| *n > 0)
+                            .max_by_key(|(n, _)| *n)
+                        {
+                            palettes.push(pose);
+                        }
+                    }
+                }
+                relax::relax(&positions, &indices, &palettes, &mut js, &mut ws);
+                let changed = js
+                    .iter()
+                    .zip(&ws)
+                    .zip(original.0.iter().zip(&original.1))
+                    .filter(|(a, b)| a != b)
+                    .count();
                 let remaining: usize = palettes
                     .iter()
                     .map(|p| stretched(&positions, &indices, &js, &ws, p).len())
                     .sum();
-                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses (limit 12 passes)", mesh.index(), prim.index(), positions.len(), palettes.len()));
+                notes.push(format!("skin relax: mesh {} primitive {}: {changed} of {} vertices reweighted; {remaining} remaining stretched triangles across {} probe poses (limit 12 passes per stage)", mesh.index(), prim.index(), positions.len(), palettes.len()));
                 if changed > 0 {
                     repairs.insert((mesh.index(), prim.index()), (js.clone(), ws.clone()));
                 }

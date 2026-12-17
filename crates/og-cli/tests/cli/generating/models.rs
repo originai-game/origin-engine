@@ -25,7 +25,7 @@ fn inspect_model_counts_contacts_introduced_by_a_clip() {
     mesh.push_triangle([0, 1, 2], 0, &[]);
     mesh.push_triangle([3, 4, 5], 0, &[]);
     let mut deltas = vec![DVec3::ZERO; 6];
-    deltas[3] = -DVec3::Z * 200.;
+    deltas[3] = -DVec3::Z * 800.;
     mesh.morphs = Some(Morphs {
         targets: vec![Morph {
             name: "fold".into(),
@@ -67,6 +67,23 @@ fn inspect_model_counts_contacts_introduced_by_a_clip() {
     let last = frames.last().unwrap();
     assert_eq!(last["time"], 0.75);
     assert_eq!(last["parts"][0]["self_intersections"], 1);
+    let out = og()
+        .current_dir(&root)
+        .args(["inspect", "model", "fold.glb", "--clip", "Fold", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let report = terminal_json(&out);
+    let part = &report["clipDeformation"]["frames"][0]["parts"][0];
+    assert_eq!(part["maxStretch"], 1.0);
+    assert!(part.get("self_intersections").is_none());
+    let last = report["clipDeformation"]["frames"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(last["parts"][0]["stretchedTriangles"], 1);
+    assert_eq!(last["parts"][0]["triangle"], 1);
 }
 
 #[test]

@@ -109,16 +109,12 @@ pub fn camera(c: &ViewCamera) -> String {
     ])
 }
 
-/// Place and pose each imported part before inspection.
-pub fn with_scene<T>(
+/// Preserve source triangle order for deformation measurements before welding.
+pub(super) fn posed_parts(
     mesh: &Mesh,
     pose: Option<(&str, f64)>,
     morph: &[(String, f64)],
-    run: impl FnOnce(&Scene) -> Result<T, Failure>,
-) -> Result<T, Failure> {
-    // A file splits vertices at UV seams and hard normals; welded
-    // by exact position, a seam is no open edge (drawn as a line)
-    // and no crease (shaded flat).
+) -> Result<Vec<(String, og_shape::mesh::Solid)>, Failure> {
     let mut placed = mesh.placed()?;
     // Each target named must be one of some part's.
     for (name, _) in morph {
@@ -204,6 +200,17 @@ pub fn with_scene<T>(
             )));
         }
     }
+    Ok(placed)
+}
+
+pub fn with_scene<T>(
+    mesh: &Mesh,
+    pose: Option<(&str, f64)>,
+    morph: &[(String, f64)],
+    run: impl FnOnce(&Scene) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let mut placed = posed_parts(mesh, pose, morph)?;
+    // Weld seams before measuring contacts or drawing open edges.
     for (_, s) in &mut placed {
         s.canonicalize().map_err(failed)?;
     }
