@@ -992,16 +992,31 @@ pub(crate) fn cook(
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let src = source.gltf.as_ref().expect("imported model");
     let bytes = &source.bytes;
-    let root = &super::assets_root(source);
     if settings.libraries.is_empty() && settings.mirrors.is_empty() {
         return cook_with(src, bytes, mesh, settings, stamp, &[], Some(primitives));
     }
+    let (extra, notes) = additional_clips(source, mesh, settings, rigs)?;
+    let (blob, mut own_notes) =
+        cook_with(src, bytes, mesh, settings, stamp, &extra, Some(primitives))?;
+    own_notes.extend(notes);
+    Ok((blob, own_notes))
+}
+
+pub(crate) fn additional_clips(
+    source: &Source,
+    mesh: &MeshOptions,
+    settings: &AnimSettings,
+    rigs: &Rigs,
+) -> Result<(Vec<og_anim::ClipAsset>, Vec<String>), CookError> {
+    let src = source.gltf.as_ref().expect("imported model");
+    let bytes = &source.bytes;
+    let root = &super::assets_root(source);
     // Retargeting reads the clips as resampled, never as compressed.
     let exact = AnimSettings {
         compress: false,
         ..settings.clone()
     };
-    let (own_blob, _) = cook_with(src, bytes, mesh, &exact, stamp, &[], None)?;
+    let (own_blob, _) = cook_with(src, bytes, mesh, &exact, 0, &[], None)?;
     let own = og_anim::cooked::CookedAnimation::from_bytes("model#anim", &own_blob)
         .map_err(|e| CookError(e.to_string()))?;
     let mut extra: Vec<og_anim::ClipAsset> = Vec::new();
@@ -1092,10 +1107,7 @@ pub(crate) fn cook(
         notes.push(format!("clip '{from}' mirrored as '{name}'"));
         extra.push(m);
     }
-    let (blob, mut own_notes) =
-        cook_with(src, bytes, mesh, settings, stamp, &extra, Some(primitives))?;
-    own_notes.extend(notes);
-    Ok((blob, own_notes))
+    Ok((extra, notes))
 }
 
 /// The blob of a glTF with `extra` clips (already bound to its nodes)

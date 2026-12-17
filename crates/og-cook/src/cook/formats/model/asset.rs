@@ -299,7 +299,7 @@ pub fn process(
         ..Default::default()
     };
     match edit {
-        Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None)?,
+        Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, &[])?,
         Edit::SmoothNormals => opts.smooth_normals = true,
         Edit::Lods {
             mut ratios,
@@ -443,7 +443,7 @@ pub fn inspect(
         &src,
         &Default::default(),
         None,
-        false,
+        None,
         Some(&mut diagnostics),
     )?;
     let skin_report::Diagnostics {

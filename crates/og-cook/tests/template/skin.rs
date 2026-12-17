@@ -124,6 +124,76 @@ fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
     assert_eq!(animation.node_skins, plain.node_skins);
 }
 
+#[test]
+fn a_torn_cuff_loses_the_other_shin_but_a_healthy_island_keeps_its_blend() {
+    use og_cook::cook::asset::{self, Edit};
+    use serde_json::json;
+    let mut bytes = Vec::new();
+    let mut views = Vec::new();
+    let mut append = |data: &[u8]| {
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        bytes.extend_from_slice(data);
+    };
+    let points = [
+        [0.1f32, 0.2, 0.],
+        [0.12, 0.2, 0.],
+        [0.1, 0.22, 0.],
+        [0.11, 0.2, 0.1],
+        [0.13, 0.2, 0.1],
+        [0.11, 0.22, 0.1],
+    ];
+    append(bytemuck::cast_slice(&points));
+    append(&[2u8, 5, 0, 0].repeat(6));
+    let weights = [0.4f32, 0., 0., 0.1, 0.1, 0.1].map(|r| [1. - r, r, 0., 0.]);
+    append(bytemuck::cast_slice(&weights));
+    let inverse = [
+        (0., 1.),
+        (0.1, 1.),
+        (0.1, 0.6),
+        (0.1, 0.1),
+        (-0.1, 1.),
+        (-0.1, 0.6),
+        (-0.1, 0.1),
+        (0.2, 1.4),
+        (-0.2, 1.4),
+    ]
+    .map(|(x, y)| {
+        [
+            1f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., -x, -y, 0., 1.,
+        ]
+    });
+    append(bytemuck::cast_slice(&inverse));
+    let source = json!({
+        "asset":{"version":"2.0"},"buffers":[{"uri":"a.bin","byteLength":bytes.len()}],"bufferViews":views,
+        "accessors":[{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3","min":[0.1,0.2,0],"max":[0.13,0.22,0.1]},
+          {"bufferView":1,"componentType":5121,"count":6,"type":"VEC4"},
+          {"bufferView":2,"componentType":5126,"count":6,"type":"VEC4"},
+          {"bufferView":3,"componentType":5126,"count":9,"type":"MAT4"}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+        "nodes":[{"name":"Hips","children":[1,4,7,8]},
+          {"name":"LeftUpLeg","children":[2]},{"name":"LeftLeg","children":[3]},{"name":"LeftFoot"},
+          {"name":"RightUpLeg","children":[5]},{"name":"RightLeg","children":[6]},{"name":"RightFoot"},
+          {"name":"LeftArm"},{"name":"RightArm"},{"mesh":0,"skin":0}],
+        "skins":[{"joints":[0,1,2,3,4,5,6,7,8],"inverseBindMatrices":3}],"scenes":[{"nodes":[0,9]}],"scene":0
+    }).to_string();
+    let read = |_: &str| Ok(bytes.clone());
+    let report = asset::inspect(source.as_bytes(), &read).unwrap();
+    assert!(
+        report["skin"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str().unwrap().contains("4 cross-limb"))
+    );
+    let (fixed, _) = asset::process(source.as_bytes(), &read, Edit::RelaxSkin).unwrap();
+    let file = gltf::Gltf::from_slice(&fixed).unwrap();
+    let prim = file.meshes().next().unwrap().primitives().next().unwrap();
+    let reader = prim.reader(|_| file.blob.as_deref());
+    let result: Vec<_> = reader.read_weights(0).unwrap().into_f32().collect();
+    assert_eq!(&result[..3], &[[1., 0., 0., 0.]; 3]);
+    assert_eq!(&result[3..], &weights[3..]);
+}
+
 /// A discontinuous weight at a seam stretches two coincident triangles;
 /// a disconnected, healthy triangle must retain its authored weights.
 /// Exercise import through cooked animation data, not the relaxation helper.

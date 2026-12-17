@@ -1,8 +1,105 @@
 //! Local Jacobi relaxation on position-welded adjacency. Ordered groups,
 //! neighbours and joint tie breaks make the same input produce the same weights.
 
-use super::{Pose, Vec3, deform, longest, stretch_threshold, stretched};
+use super::{Pose, Vec3, deform, stretch_threshold, stretched};
 use std::collections::{BTreeMap, BTreeSet};
+
+// Trace each free hem along welded edges, not the model's X axis: a pleat
+// can cross the midline. Leave continuous skirts and healthy islands alone.
+pub(super) fn separate_cuffs(
+    positions: &[Vec3],
+    indices: &[u32],
+    binding: &super::Binding,
+    legs: [(usize, Vec3, Vec3); 2],
+    joints: &[[u16; 4]],
+    weights: &mut [[f32; 4]],
+) {
+    let [(_, l, a), (_, r, b)] = legs;
+    let shin = ((a - l) + (b - r)) * 0.5;
+    if shin.length_squared() < 1e-8 {
+        return;
+    }
+    let bind = binding.poses[0].bind;
+    let depth = |i: usize| {
+        (bind.transform_point3(positions[i]) - (l + r) * 0.5).dot(shin) / shin.length_squared()
+    };
+    let mut links = vec![Vec::new(); positions.len()];
+    let mut seam = BTreeMap::new();
+    for (i, &p) in positions.iter().enumerate() {
+        if depth(i) < 0.25 {
+            continue;
+        }
+        let key = bind
+            .transform_point3(p)
+            .to_array()
+            .map(|x| (f64::from(x) * 1e5).round() as i64);
+        if let Some(j) = seam.insert(key, i) {
+            links[i].push(j);
+            links[j].push(i);
+        }
+    }
+    for tri in indices.as_chunks::<3>().0 {
+        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+            let (i, j) = (tri[i] as usize, tri[j] as usize);
+            if depth(i) >= 0.25 && depth(j) >= 0.25 {
+                links[i].push(j);
+                links[j].push(i);
+            }
+        }
+    }
+    let mut seen = vec![false; positions.len()];
+    let damaged: BTreeSet<_> = binding
+        .poses
+        .iter()
+        .flat_map(|pose| stretched(positions, indices, joints, weights, pose))
+        .flat_map(|(t, _, _)| &indices[t * 3..t * 3 + 3])
+        .copied()
+        .collect();
+    for i in damaged {
+        let i = i as usize;
+        if seen[i] || links[i].is_empty() {
+            continue;
+        }
+        let mut island = vec![i];
+        seen[i] = true;
+        let mut at = 0;
+        let mut mass = [0.; 2];
+        while at < island.len() {
+            let v = island[at];
+            for (&j, &w) in joints[v].iter().zip(&weights[v]) {
+                if let Some(side) = legs
+                    .iter()
+                    .position(|leg| binding.region[j as usize] == Some(leg.0))
+                {
+                    mass[side] += w;
+                }
+            }
+            for &n in &links[v] {
+                if !std::mem::replace(&mut seen[n], true) {
+                    island.push(n);
+                }
+            }
+            at += 1;
+        }
+        let side = usize::from(mass[1] > mass[0]);
+        if mass[side] < 0.8 * island.len() as f32 {
+            continue;
+        }
+        for v in island {
+            let mut row = weights[v];
+            let fade = ((depth(v) - 0.25) * 4.).clamp(0., 1.);
+            for (&j, w) in joints[v].iter().zip(&mut row) {
+                if binding.region[j as usize] == Some(legs[1 - side].0) {
+                    *w *= 1. - fade;
+                }
+            }
+            let sum = row.iter().sum::<f32>();
+            if sum > 0. && row != weights[v] {
+                weights[v] = row.map(|w| w / sum);
+            }
+        }
+    }
+}
 
 pub(super) fn relax(
     positions: &[Vec3],
@@ -166,9 +263,6 @@ pub(super) fn relax(
     }
     joints.copy_from_slice(&best.0);
     weights.copy_from_slice(&best.1);
-    if best_counts.iter().all(|&n| n == 0) {
-        return;
-    }
     // A pleat joining two dense fans can stretch even when every vertex
     // already equals its neighbours' mean. Project the strained edges in
     // posed space, sharing the correction across all copies of a UV seam.
@@ -183,15 +277,23 @@ pub(super) fn relax(
             incident[weld[i as usize]].push(id);
         }
     }
-    let mut active: BTreeSet<_> = bad(joints, weights).into_iter().flatten().collect();
-    for _ in 0..48 {
+    let mut active: BTreeSet<_> = touched
+        .iter()
+        .flat_map(|&g| incident[g].iter().copied())
+        .collect();
+    for pass in 0..48 {
         let mut next = BTreeSet::new();
         for id in active {
             let tri = triangles[id].map(|i| i as usize);
             for &pose in palettes {
                 let bind = tri.map(|i| pose.bind.transform_point3(positions[i]));
-                let limit = stretch_threshold(longest(&bind, &[0, 1, 2]));
                 for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    // A broad triangle can hide strain on its short edge.
+                    // First reserve slack for poses between probes, then
+                    // release it so neighbouring tight edges can converge.
+                    let rest = bind[a].distance(bind[b]);
+                    let slack = (0.5 + pass as f32 / 64.).min(1.);
+                    let limit = rest + (stretch_threshold(rest) - rest) * slack;
                     let (i, j) = (tri[a], tri[b]);
                     let p = |v: usize| deform(positions[v], &joints[v], &weights[v], pose);
                     let length = p(i).distance(p(j));
@@ -200,9 +302,7 @@ pub(super) fn relax(
                     }
                     // Equal weights leave at most the bind edge under rigid
                     // joint transforms. Interpolate towards that midpoint.
-                    let mix = (0.5 * (length - 0.92 * limit)
-                        / (length - bind[a].distance(bind[b])))
-                    .min(0.5);
+                    let mix = (0.5 * (length - 0.92 * limit) / (length - rest)).min(0.5);
                     let pair = [(joints[i], weights[i]), (joints[j], weights[j])];
                     for (side, v) in [i, j].into_iter().enumerate() {
                         let mut row = BTreeMap::new();

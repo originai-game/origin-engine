@@ -16,7 +16,7 @@ type Repairs = BTreeMap<(usize, usize), Weights>;
 struct Binding {
     skin: usize,
     roots: Vec<usize>,
-    parents: Vec<Option<usize>>,
+    legs: Option<[(usize, Vec3, Vec3); 2]>,
     region: Vec<Option<usize>>,
     poses: Vec<Pose>,
     samples: Vec<Pose>,
@@ -31,6 +31,7 @@ struct Pose {
 struct Probe {
     name: String,
     rotations: Vec<(usize, f32)>,
+    lateral: bool,
 }
 
 fn topology(parents: &[Option<usize>]) -> (Vec<usize>, Vec<usize>) {
@@ -158,6 +159,16 @@ fn probes(
                 ],
             ),
             ("leftHeelUp", &[("leftLowerLeg", 120.), ("leftFoot", 30.)]),
+            // A folded shin moves back towards the pelvis. Opposed, nearly
+            // straight legs instead put the two cuffs furthest apart.
+            (
+                "leftSplit",
+                &[("leftUpperLeg", -65.), ("rightUpperLeg", 55.)],
+            ),
+            (
+                "rightSplit",
+                &[("rightUpperLeg", -65.), ("leftUpperLeg", 55.)],
+            ),
             (
                 "rightHeelUp",
                 &[("rightLowerLeg", 120.), ("rightFoot", 30.)],
@@ -172,19 +183,40 @@ fn probes(
                 ],
             ),
         ];
-        return (
-            roots,
-            poses
-                .iter()
-                .map(|&(name, rotations)| Probe {
-                    name: name.into(),
-                    rotations: rotations
-                        .iter()
-                        .filter_map(|(bone, angle)| map.node(bone).map(|j| (j as usize, *angle)))
-                        .collect(),
-                })
-                .collect(),
-        );
+        let mut probes: Vec<_> = poses
+            .iter()
+            .map(|&(name, rotations)| Probe {
+                name: name.into(),
+                lateral: false,
+                rotations: rotations
+                    .iter()
+                    .filter_map(|(bone, angle)| map.node(bone).map(|j| (j as usize, *angle)))
+                    .collect(),
+            })
+            .collect();
+        // The frontal plane loads the armpits and inner seams differently
+        // from a forward reach or stride.
+        for (name, rotations) in [
+            ("leftReach", [("leftUpperArm", -85.), ("leftLowerArm", 95.)]),
+            (
+                "rightReach",
+                [("rightUpperArm", 85.), ("rightLowerArm", -95.)],
+            ),
+            (
+                "wideStance",
+                [("leftUpperLeg", 45.), ("rightUpperLeg", -45.)],
+            ),
+        ] {
+            probes.push(Probe {
+                name: name.into(),
+                lateral: true,
+                rotations: rotations
+                    .into_iter()
+                    .filter_map(|(bone, angle)| map.node(bone).map(|j| (j as usize, angle)))
+                    .collect(),
+            });
+        }
+        return (roots, probes);
     }
     let (roots, branches) = topology(parents);
     (
@@ -193,6 +225,7 @@ fn probes(
             .into_iter()
             .map(|j| Probe {
                 name: format!("joint{j}Forward"),
+                lateral: false,
                 rotations: vec![(joints[j], -70.0)],
             })
             .collect(),
@@ -214,7 +247,7 @@ pub(in crate::cook) fn report(
     rigs: &Rigs,
     rig: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let (mut notes, _) = inspect(src, rigs, rig, false, None)?;
+    let (mut notes, _) = inspect(src, rigs, rig, None, None)?;
     notes.extend(src.skin_notes.iter().cloned());
     Ok(notes)
 }
@@ -312,6 +345,7 @@ pub(in crate::cook) fn repair(
     src: &mut GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
+    clips: &[og_anim::ClipAsset],
 ) -> Result<(), String> {
     if !src
         .doc
@@ -320,7 +354,7 @@ pub(in crate::cook) fn repair(
     {
         return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
     }
-    let (notes, repairs) = inspect(src, rigs, rig, true, None)?;
+    let (notes, repairs) = inspect(src, rigs, rig, Some(clips), None)?;
     src.skin_rig_hash = rig.and_then(|id| rigs.get(id).map(|rig| rig.hash));
     src.skin_notes
         .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
@@ -377,9 +411,10 @@ pub(super) fn inspect(
     src: &GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
-    repair: bool,
+    repair_clips: Option<&[og_anim::ClipAsset]>,
     mut diagnostics: Option<&mut Diagnostics>,
 ) -> Result<(Vec<String>, Repairs), String> {
+    let repair = repair_clips.is_some();
     if src.doc.skins().next().is_none() {
         return Ok((Vec::new(), BTreeMap::new()));
     }
@@ -433,8 +468,19 @@ pub(super) fn inspect(
     }
     let mut repairs = BTreeMap::new();
     let mut bindings: BTreeMap<usize, Vec<Binding>> = BTreeMap::new();
-    let frames = if repair {
-        crate::cook::anim::stress_frames(src, &order.new_index, &skeleton)?
+    let frames = if let Some(clips) = repair_clips {
+        use crate::cook::anim::STRESS_SAMPLES;
+        let mut frames = crate::cook::anim::stress_frames(src, &order.new_index, &skeleton)?;
+        for clip in clips {
+            let binding = og_anim::bind(&skeleton, clip);
+            let mut pose = og_anim::Pose::rest(&skeleton);
+            for i in 0..STRESS_SAMPLES {
+                let t = clip.duration * i as f32 / (STRESS_SAMPLES - 1) as f32;
+                og_anim::sample(&skeleton, clip, &binding, t, NONE, &mut pose);
+                frames.push(skeleton.model_matrices(&pose.nodes));
+            }
+        }
+        frames
     } else {
         Vec::new()
     };
@@ -510,8 +556,9 @@ pub(super) fn inspect(
                         .find(|(j, _)| *j == i)
                         .map_or(0.0, |(_, a)| *a);
                     let pivot = pivots[i];
+                    let axis = if pose.lateral { Vec3::Z } else { axes[i] };
                     let local = Mat4::from_translation(pivot)
-                        * Mat4::from_axis_angle(axes[i], angle.to_radians())
+                        * Mat4::from_axis_angle(axis, angle.to_radians())
                         * Mat4::from_translation(-pivot);
                     delta[i] = if n.parent == NONE {
                         local
@@ -526,10 +573,25 @@ pub(super) fn inspect(
                 }
             })
             .collect();
+        let lower = |knee, ankle| {
+            let k = map.node(knee)? as usize;
+            let a = map.node(ankle)? as usize;
+            let limb = region[joints.iter().position(|&j| j == k)?]?;
+            // Use the whole leg's axis: bent bind knees would otherwise
+            // slice through the front of a continuous garment.
+            let hip = pivots[joints[roots[limb]]];
+            let axis = (pivots[a] - hip).try_normalize()?;
+            let knee = hip + axis * (pivots[k] - hip).dot(axis);
+            joints.contains(&a).then_some((limb, knee, pivots[a]))
+        };
+        let legs = lower("leftLowerLeg", "leftFoot")
+            .zip(lower("rightLowerLeg", "rightFoot"))
+            .filter(|(left, right)| left.0 != right.0)
+            .map(|(left, right)| [left, right]);
         bindings.entry(mesh.index()).or_default().push(Binding {
             skin: skin.index(),
             roots,
-            parents,
+            legs,
             region,
             poses,
             samples: frames
@@ -588,11 +650,22 @@ pub(super) fn inspect(
                     .filter(|p| {
                         !matches!(
                             p.name.as_str(),
-                            "leftLead" | "rightLead" | "leftHeelUp" | "rightHeelUp" | "tuck"
+                            "leftLead"
+                                | "rightLead"
+                                | "leftHeelUp"
+                                | "rightHeelUp"
+                                | "leftSplit"
+                                | "rightSplit"
+                                | "tuck"
                         )
                     })
                     .collect();
                 let original = (js.clone(), ws.clone());
+                if let [binding] = bindings.as_slice()
+                    && let Some(legs) = binding.legs
+                {
+                    relax::separate_cuffs(&positions, &indices, binding, legs, &js, &mut ws);
+                }
                 if ordinary.len() != palettes.len() {
                     relax::relax(&positions, &indices, &ordinary, &mut js, &mut ws);
                 }
@@ -640,7 +713,6 @@ pub(super) fn inspect(
             for binding in bindings {
                 let Binding {
                     roots,
-                    parents,
                     region,
                     poses,
                     ..
@@ -655,16 +727,8 @@ pub(super) fn inspect(
                                 weights[r] += w;
                             }
                         }
-                        let dominant = weights
-                            .iter()
-                            .enumerate()
-                            .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)));
-                        dominant.is_some_and(|(d, &w)| {
-                            w > 0.0
-                                && weights.iter().enumerate().any(|(r, &w)| {
-                                    r != d && w > 0.02 && parents[roots[r]] != parents[roots[d]]
-                                })
-                        })
+                        // Sibling limbs normally share the pelvis or chest.
+                        weights.iter().filter(|&&w| w > 0.02).count() >= 2
                     })
                     .count();
                 let label = format!(

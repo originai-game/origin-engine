@@ -570,7 +570,14 @@ pub(crate) fn import(
     for (i, captured) in libraries {
         match captured {
             Ok(libraries) => {
-                let _ = sources[i].settings.libraries.set(libraries);
+                let source = &mut sources[i];
+                let _ = source.settings.libraries.set(libraries);
+                if source.gltf.is_some()
+                    && relax_enabled(source)
+                    && let Err(error) = relax_motion(source, rigs)
+                {
+                    source.error = Some(error);
+                }
             }
             Err(error) => sources[i].error = Some(error),
         }
@@ -579,6 +586,33 @@ pub(crate) fn import(
         reused_fractures,
         dependencies,
     }
+}
+
+fn relax_enabled(source: &Source) -> bool {
+    match &source.authored_model {
+        Some(model) => model.options().and_then(|o| o.relax_skin),
+        None => source.settings.model().and_then(|d| d.options.relax_skin),
+    }
+    .unwrap_or(false)
+}
+
+// Library clips and mirrors become available only after all models have
+// imported. Refine the probe solution before welding or computing LODs.
+fn relax_motion(source: &mut Source, rigs: &anim::Rigs) -> Result<(), String> {
+    let settings = anim_settings(source)?;
+    if settings.libraries.is_empty() && settings.mirrors.is_empty() {
+        return Ok(());
+    }
+    let (clips, _) = anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)
+        .map_err(|e| e.0)?;
+    let deps = anim::dependencies(&assets_root(source), &settings, rigs, source);
+    let g = source.gltf.as_mut().expect("imported model");
+    model::skin_report::repair(g, rigs, settings.rig.as_deref(), &clips)?;
+    let mut h = StableHasher::new();
+    h.write_str(&deps);
+    g.skin_rig_hash = Some(h.finish());
+    source.hash = source_hash(source);
+    Ok(())
 }
 
 /// A source's hash: its own bytes', a byte at a time, with its settings
@@ -843,16 +877,9 @@ fn import_source(
         match model::load_with(&s.bytes, &read) {
             Ok(mut g) => {
                 let relaxed = (|| {
-                    let enabled = if let Some(model) = &s.authored_model {
-                        model.options().and_then(|o| o.relax_skin).unwrap_or(false)
-                    } else {
-                        imported_model
-                            .and_then(|d| d.options.relax_skin)
-                            .unwrap_or(false)
-                    };
-                    if enabled {
+                    if relax_enabled(s) {
                         let settings = anim_settings(s)?;
-                        model::skin_report::repair(&mut g, rigs, settings.rig.as_deref())?;
+                        model::skin_report::repair(&mut g, rigs, settings.rig.as_deref(), &[])?;
                     }
                     Ok::<_, String>(())
                 })();

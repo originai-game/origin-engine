@@ -217,6 +217,22 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         }
         previous = Some(outputs);
     }
+    // A library-only change can alter the relaxed mesh before welding, even
+    // though the character file and its own import settings have not changed.
+    let library = "content/anims/humanoid-clips.ts";
+    let original = std::fs::read_to_string(root.join(library)).unwrap();
+    write(
+        library,
+        &original.replace("file.import({", "file.import({animation:{rate:17},"),
+    );
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let rebuilt = Bundle::open(&root.join("cooked")).unwrap();
+    assert_ne!(
+        previous.as_ref().unwrap()[1],
+        rebuilt.read("base/models/strider").unwrap().to_vec()
+    );
+    write(library, &original);
     write(
         "modules/cast/lib/feet.ts",
         "export const heights = [0.3125,0.4375];",
