@@ -129,6 +129,7 @@ impl RenderScene {
                 frame_dt_s: 0.0,
                 camera: Camera::default(),
                 camera_cut: false,
+                loading: false,
                 motion_camera: None,
                 camera_layers: 1,
                 sightlines: [[0.0; 4]; 3],

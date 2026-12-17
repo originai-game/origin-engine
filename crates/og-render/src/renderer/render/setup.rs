@@ -46,6 +46,8 @@ impl Renderer {
             if let Some(c) = &self.sky.sky_capture {
                 c.cancel_slice();
             }
+        } else if scene.frame.loading {
+            self.post.forget_exposure();
         }
         self.temporal.stylise_chain = Some(chain);
         let (grid, pixel) = self.pixel_grid(scene.look.stylise.pixel);
