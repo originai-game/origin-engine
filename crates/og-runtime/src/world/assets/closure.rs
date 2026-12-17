@@ -326,6 +326,7 @@ pub(crate) fn load(eng: &Engine, root: usize) -> Vec<String> {
                                 render.scene.objects.prepare_local_lights = true
                             }
                             "og.RectLight" => render.scene.objects.prepare_area_lights = true,
+                            "og.Trail" => render.scene.effects.prepare_trails = true,
                             _ => {}
                         }
                     }

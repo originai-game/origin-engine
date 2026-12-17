@@ -156,6 +156,12 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         rs.camera = camera;
         rs.settings = settings;
         rs.draw = draw;
+        rs.scene.effects.prepare_trails = engine
+            .state
+            .borrow()
+            .systems
+            .iter()
+            .any(|s| s.writes.iter().any(|name| name == "og.Trail"));
         rs.fx.anim = Some(a.anim.clone());
         rs.camera_presentation = a.feel.camera_presentation.clone();
         rs.feel.feel = Some((a.feel.clone(), a.feel_records.clone()));

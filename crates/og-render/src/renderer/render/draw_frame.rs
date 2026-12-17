@@ -278,7 +278,12 @@ impl Renderer {
                 let sky = &self.sky.sky_look_pipeline;
                 let clouds = &self.sky.clouds_low.sky;
                 let full = sky.variant_cell(2 + usize::from(scene.atmosphere.clouds.is_some()));
-                if sky.cell().asked() && !full.asked() {
+                if self.reach.trails
+                    && let Some(g) = &self.strips.gpu_trails
+                    && !g.pipeline.asked()
+                {
+                    g.pipeline.start_at(crate::deferred::Priority::Background);
+                } else if sky.cell().asked() && !full.asked() {
                     full.start_at(crate::deferred::Priority::Background);
                 } else if clouds.cell().asked() && !clouds.variant_cell(1).asked() {
                     clouds

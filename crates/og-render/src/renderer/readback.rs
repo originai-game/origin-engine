@@ -18,6 +18,7 @@ pub(crate) struct Reach {
     pub sprites: bool,
     pub lights_2d: bool,
     pub ribbons: bool,
+    pub trails: bool,
     pub particles: bool,
     pub water: bool,
     pub terrain: bool,
@@ -45,6 +46,7 @@ impl Reach {
                 || !s.sprite_meshes.is_empty(),
             lights_2d: !s.lights_2d.is_empty() || s.lighting_2d.is_some(),
             ribbons: !e.ribbons.is_empty() || !e.trails.is_empty() || !e.beams.is_empty(),
+            trails: e.prepare_trails || !e.trails.is_empty(),
             particles: !e.particles.is_empty() || !e.hosted_particles.is_empty(),
             water: !w.water.is_empty(),
             terrain: !w.terrains.is_empty(),
@@ -118,7 +120,13 @@ impl Renderer {
     pub fn warm(&mut self) -> bool {
         let r = self.reach;
         let world = r.world;
-        self.warm_full_lit()
+        (r.trails
+            && self
+                .strips
+                .gpu_trails
+                .as_ref()
+                .is_some_and(|g| deferred::warm_one(&[&g.pipeline])))
+            || self.warm_full_lit()
             || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
             || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
             || (world && self.warm_plain_lit())
@@ -152,10 +160,11 @@ impl Renderer {
             || (r.ribbons
                 && deferred::warm_one(&self.strips.ribbon_pipelines.each_ref().map(|p| p as _)))
             || (r.ribbons
-                && self.strips.gpu_trails.as_ref().is_some_and(|g| {
-                    deferred::warm_one(&[&g.pipeline])
-                        || deferred::warm_one(&g.pipelines.each_ref().map(|p| p as _))
-                }))
+                && self
+                    .strips
+                    .gpu_trails
+                    .as_ref()
+                    .is_some_and(|g| deferred::warm_one(&g.pipelines.each_ref().map(|p| p as _))))
             || (r.particles && self.particles.gpu.warm())
             || self.warm_loaded_effects()
             || (r.lights_2d

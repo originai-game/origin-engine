@@ -174,6 +174,9 @@ pub struct SceneEffects {
     pub hosted_particles: Vec<(u64, std::sync::Arc<crate::CpuParticles>)>,
     /// The same for `particles` (billboards and 2D sprite particles alike).
     pub particle_layers: Vec<u32>,
+    /// A preloaded scene or a system can spawn a trail. Compile its history
+    /// kernel in idle time without allocating history or drawing a trail.
+    pub prepare_trails: bool,
     pub trails: Vec<Trail>,
     /// Trails drawn in the sprite order at a layer (2D) instead of with the
     /// 3D scene: `(Trail::id, layer)`.

@@ -212,6 +212,7 @@ impl RenderScene {
                 particle_history: Default::default(),
                 hosted_particles: Vec::new(),
                 particle_layers: Vec::new(),
+                prepare_trails: false,
                 trails: Vec::new(),
                 trail_layers: Vec::new(),
                 ribbons: Vec::new(),
