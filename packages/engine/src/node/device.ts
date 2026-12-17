@@ -253,6 +253,7 @@ class Cdp implements Driver {
   #lost: string | null = null;
   readonly #errors: string[] = [];
   readonly #touch: boolean;
+  viewport?: { width: number; height: number };
   readonly #onClose: () => Promise<void>;
   #next = 1;
   #session: string | null = null;
@@ -342,6 +343,7 @@ class Cdp implements Driver {
     this.#session = sessionId;
     await this.send("Page.enable");
     await this.send("Runtime.enable");
+    if (this.viewport) await this.send("Emulation.setDeviceMetricsOverride", { ...this.viewport, deviceScaleFactor: 1, mobile: false });
     await this.send("Page.bringToFront");
     // Cold means cold on a browser that has seen this origin before (a phone's
     // Chrome, an earlier run on the same --port): its service worker, caches
@@ -507,6 +509,8 @@ async function launchChrome(width: number, height: number): Promise<Driver> {
   // DevTools may be ready before Linux Chrome finishes initializing its GPU.
   // Collect GPU info before the game requests its WebGPU adapter.
   if (process.platform === "linux") await driver.send("SystemInfo.getInfo");
+  // --window-size includes browser chrome. Only desktop runs own the viewport.
+  driver.viewport = { width, height };
   return driver;
 }
 
@@ -1019,6 +1023,8 @@ async function main(): Promise<number> {
     const opened = driver;
     onExit(() => opened.close());
     const m = await measure(driver, url, seconds, inputs);
+    if (kind === "chrome" && (m.device.viewport.width !== w || m.device.viewport.height !== h))
+      refuse(`Chrome viewport ${m.device.viewport.width}x${m.device.viewport.height} differs from requested ${w}x${h}`);
     const findings = findingsOf(kind, m, served);
     const software = /\(software\)|swiftshader|llvmpipe|lavapipe/i.test(m.adapter);
     const uncheckedCount = software ? 1 : 0;

@@ -132,6 +132,7 @@ for (const [name, extra, tiers] of [
   check(ordered(m.work), `${name}: engine work p50 ≤ p95 ≤ p99 ≤ max, all > 0`, m.work);
   check(m.ticks > 0 && d.fps > 0, `${name}: the game ticked while timed`, { ticks: m.ticks, fps: d.fps });
   const dev = m.device;
+  if (!safari) check(dev.viewport.width === 1280 && dev.viewport.height === 720, `${name}: the page gets the requested viewport`, dev.viewport);
   check((safari ? /Version\/[\d.]+ Safari\//.test(dev.userAgent) && !/Chrome\//.test(dev.userAgent) : /Chrome\//.test(dev.userAgent)) && dev.dpr > 0 && dev.viewport.width > 0 && dev.viewport.height > 0 && (dev.hardwareConcurrency ?? 0) > 0, `${name}: device info (user agent, DPR, viewport, cores)`, dev);
   check(dev.crossOriginIsolated && dev.isSecureContext, `${name}: the page is cross-origin isolated in a secure context`, dev);
   const page = d.served["/"] ?? {};
