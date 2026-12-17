@@ -15,7 +15,7 @@ import {
   type Vector3,
   type World,
 } from "@origingame/engine";
-import { buildShrineGrounds, HONDEN_SEAL_POS, LAYER_BODIES, LAYER_WORLD, SEAL_LANTERNS } from "./grounds.ts";
+import { buildShrineGrounds, HONDEN_SEAL_POS, LAYER_BODIES, LAYER_CANOPY, LAYER_WORLD, SEAL_LANTERNS } from "./grounds.ts";
 import { screens } from "./screens.ts";
 
 export const VIEW = "third-person-3d";
@@ -112,6 +112,7 @@ export function startShrine(world: World): void {
     height: 1.0,
     offset: { x: 0, y: 0.82, z: 0 },
     layers: LAYER_BODIES,
+    mask: LAYER_WORLD,
   }));
   must(world.insert(heroine, og.CharacterController, {
     mass: 65,
@@ -243,8 +244,8 @@ export function startShrine(world: World): void {
     distance: 6.4,
     polar: 1.38,
     azimuth: 0.22,
-    shoulder: { x: 0.55, y: 0.22 },
-    eyeHeight: 1.62,
+    shoulder: { x: 0.45, y: 0 },
+    eyeHeight: 1.15,
   }));
   must(world.set(heroine, og.OrbitCamera, {
     minDistance: 3.5,
@@ -255,7 +256,8 @@ export function startShrine(world: World): void {
     collide: true,
     radius: 0.25,
     recoverTime: 0.2,
-    collisionMask: LAYER_WORLD,
+    collisionMask: LAYER_WORLD | LAYER_CANOPY,
+    occludeFade: true,
   }));
 
   // Gameplay actions.

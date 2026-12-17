@@ -7,6 +7,7 @@ import { og, type Material, type Vector3, type World } from "@origingame/engine"
 
 export const LAYER_WORLD = 1;
 export const LAYER_BODIES = 2;
+export const LAYER_CANOPY = 4;
 
 export interface SealLantern {
   readonly index: number;
@@ -65,9 +66,9 @@ function spawnBox(
   return e;
 }
 
-function spawnBlocker(world: World, name: string, pos: Vector3, size: { x: number; y: number; z: number }) {
+function spawnBlocker(world: World, name: string, pos: Vector3, size: Vector3, layers = LAYER_WORLD) {
   const e = must(world.spawn({ name, position: pos }));
-  must(world.insert(e, og.Collider, { shape: "box", size, layers: LAYER_WORLD }));
+  must(world.insert(e, og.Collider, { shape: "box", size, layers }));
   return e;
 }
 
@@ -95,9 +96,9 @@ export function buildShrineGrounds(world: World): void {
     receiveShadow: false,
   }));
 
-  // Lower Sando courtyard grass terrace (top at y = 0, x in [-18, 18], z in [-8, +16]).
-  const lowerGrassMat = tiledMat(world, "base/textures/shrine-grass-diff", { x: 11, y: 7.5 }, 0.9);
-  spawnBox(world, "shrine-ground", { x: 0, y: -2.0, z: 4.0 }, { x: 36, y: 4.0, z: 24 }, lowerGrassMat, {
+  // The lower terrace meets the retaining wall on both sides of the stair ramp.
+  const lowerGrassMat = tiledMat(world, "base/textures/shrine-grass-diff", { x: 11, y: 8.4375 }, 0.9);
+  spawnBox(world, "shrine-ground", { x: 0, y: -2.0, z: 2.5 }, { x: 36, y: 4.0, z: 27 }, lowerGrassMat, {
     collide: true,
     castShadow: false,
     receiveShadow: true,
@@ -203,10 +204,10 @@ export function buildShrineGrounds(world: World): void {
   const lowWallStoneMat = tiledMat(world, "base/textures/shrine-wall-diff", { x: 8, y: 0.45 }, 0.88);
   for (const side of [-1, 1] as const) {
     const tag = side < 0 ? "west" : "east";
-    spawnBox(world, `garden-plinth-${tag}`, { x: side * 14.5, y: 0.21, z: 2.5 }, { x: 0.65, y: 0.42, z: 23.0 }, lowWallStoneMat);
-    spawnBox(world, `garden-plaster-${tag}`, { x: side * 14.5, y: 0.68, z: 2.5 }, { x: 0.46, y: 0.54, z: 23.0 }, plasterMat);
-    spawnBox(world, `garden-cap-${tag}`, { x: side * 14.5, y: 1.02, z: 2.5 }, { x: 0.76, y: 0.16, z: 23.2 }, capMat);
-    spawnBlocker(world, `bounds-${tag}`, { x: side * 14.5, y: 2.0, z: 2.5 }, { x: 0.8, y: 4.0, z: 23.5 });
+    spawnBox(world, `garden-plinth-${tag}`, { x: side * 14.5, y: 0.21, z: 1.5 }, { x: 0.65, y: 0.42, z: 25.0 }, lowWallStoneMat);
+    spawnBox(world, `garden-plaster-${tag}`, { x: side * 14.5, y: 0.68, z: 1.5 }, { x: 0.46, y: 0.54, z: 25.0 }, plasterMat);
+    spawnBox(world, `garden-cap-${tag}`, { x: side * 14.5, y: 1.02, z: 1.5 }, { x: 0.76, y: 0.16, z: 25.2 }, capMat);
+    spawnBlocker(world, `bounds-${tag}`, { x: side * 14.5, y: 2.0, z: 1.5 }, { x: 0.8, y: 4.0, z: 25.5 });
     for (let z = -7.5; z <= 12.5; z += 5.0) {
       spawnBox(world, `garden-post-${tag}-${z}`, { x: side * 14.5, y: 0.55, z }, { x: 0.58, y: 1.0, z: 0.24 }, cedarMat);
     }
@@ -425,6 +426,11 @@ export function buildShrineGrounds(world: World): void {
       quaternion: og.transform.fromHeading(yaw),
       scale: { x: s, y: s, z: s },
     }));
+    // The camera arm should slide under the canopy while the hero walks below it.
+    spawnBlocker(world, `trunk-${i}`, { x, y: y + 1.2 * s, z }, { x: 0.8 * s, y: 2.4 * s, z: 0.8 * s });
+    const crownBase = 2.1;
+    const crownHeight = 6.8 * s - crownBase;
+    spawnBlocker(world, `canopy-${i}`, { x, y: y + crownBase + crownHeight / 2, z }, { x: 8 * s, y: crownHeight, z: 8 * s }, LAYER_CANOPY);
   }
 
   // Natural mossy granite boulder clusters along walls, stair flanks, and shrine edges.
