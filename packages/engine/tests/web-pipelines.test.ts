@@ -288,8 +288,8 @@ test("the gate drains upload slices during compilation and stops drawing when th
   run.flushLog = () => {};
   let meshes = 2, settled = 0;
   run.glue = {
-    og_web_pipeline_stats: () => encodeWire({ requested: 1, settled }),
-    og_web_frame_skipped: () => 1 - settled,
+    og_web_pipeline_stats: () => encodeWire({ requested: 2, settled }),
+    og_web_frame_skipped: () => 2 - settled,
     og_web_meshes_deferred: () => meshes,
   } as unknown as Glue;
   const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
@@ -301,10 +301,16 @@ test("the gate drains upload slices during compilation and stops drawing when th
     jest.advanceTimersByTime(200);
     expect(draw).toHaveBeenCalledTimes(3);
     expect(run.firstFrame).toBe(false);
-    meshes = 0;
     settled = 1;
     jest.advanceTimersByTime(50);
     expect(draw).toHaveBeenCalledTimes(4);
+    jest.advanceTimersByTime(100);
+    expect(draw).toHaveBeenCalledTimes(4);
+    expect(run.firstFrame).toBe(false);
+    meshes = 0;
+    settled = 2;
+    jest.advanceTimersByTime(50);
+    expect(draw).toHaveBeenCalledTimes(5);
     expect(run.firstFrame).toBe(true);
   } finally {
     post.mockRestore();

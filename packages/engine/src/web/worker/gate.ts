@@ -162,21 +162,25 @@ export class Gate {
           waiting.frames++;
           // The pipelines ready of those requested (each count only goes up; the page's bar never
           // goes back): the splash's "Preparing graphics 41/96".
-          const bar = () => {
-            const { async: requested, settled: ready } = pipelineStats(run.glue);
+          const bar = ({ async: requested, settled: ready }: ReturnType<typeof pipelineStats>) => {
             const fraction = requested ? ready / requested : 0;
             self.postMessage({ type: "progress", value: onBar("present", fraction), fraction, stage: "present", count: [ready, requested] });
           };
-          bar();
+          const initial = pipelineStats(run.glue);
+          bar(initial);
           const poll = () => {
             waiting.again = 0;
             if (run.firstFrame || run.crashed || run.engine !== engine) return;
-            if (!advance && compiling(run.glue) > 0) {
-              bar();
+            const now = pipelineStats(run.glue);
+            // A backpressured slice can resume before the last unrelated
+            // pipeline settles. Retry once per observed batch of completions.
+            const resume = uploads > 0 && now.settled > initial.settled;
+            if (!advance && !resume && now.async > now.settled) {
+              bar(now);
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };
-          if (!waiting.again) waiting.again = setTimeout(poll, !advance && compiling(run.glue) > 0 ? 50 : 16);
+          if (!waiting.again) waiting.again = setTimeout(poll, !advance && initial.async > initial.settled ? 50 : 16);
           run.flushLog();
           return;
         }
