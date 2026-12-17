@@ -147,7 +147,16 @@ pub(super) fn prepare_foot_lock(
         }
     });
     let contact = on.map(|weight| total > 0. && weight >= total * 0.5);
-    let support = |i: usize| tracked && contact[i] && travel[i] <= dt * fl.max_plant_speed;
+    let support = |i: usize| {
+        // A small hysteresis keeps braking noise from flipping the pivot
+        // to the raised heel for one frame. Lift and contact still gate it.
+        let margin = if matches!(old, Lock::Held(_, j) if j == i) {
+            1.1
+        } else {
+            1.
+        };
+        tracked && contact[i] && travel[i] <= dt * fl.max_plant_speed * margin
+    };
     let pivot = match old {
         Lock::Held(_, i) if support(i) || fl.always_ground => Some(i),
         _ if support(1) && (!support(0) || travel[1] < travel[0]) => Some(1),

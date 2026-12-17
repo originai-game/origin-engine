@@ -37,6 +37,7 @@ describe("aegis outpost tactical 3D showcase", () => {
         "1.2:expect:state:rallyCount==1",
         "1.2:expect:ui:text:Perimeter",
         "1.4:ui:activate:#switch-view",
+        "1.55:dump_entity:commando-0/RightFoot:foot.json",
         "1.6:expect:state:cameraBlend>0",
         "1.6:expect:state:cameraBlend<1",
         "1.9:expect:state:cameraMode==fps",
@@ -54,6 +55,14 @@ describe("aegis outpost tactical 3D showcase", () => {
       ].join(";"),
     });
     expect(run.hashes[0], "deterministic replay hash").toBe(run.hashes[1]);
+    // The parade ground is stationary with an identity transform. Moving
+    // the agent after IK used to offset the drawn pivot by a full step.
+    const { footContact } = run.json<{ render: { footContact: {
+      pivot: "heel" | "ball"; anchor: number[]; drawnWorld: Record<"heel" | "ball", number[]>;
+    } } }>("foot.json").render;
+    expect(footContact.pivot).toBeTruthy();
+    const point = footContact.drawnWorld[footContact.pivot];
+    expect(Math.hypot(point[0]! - footContact.anchor[0]!, point[2]! - footContact.anchor[2]!)).toBeLessThan(0.001);
     const heard = run.wav("outpost.wav");
     expect(heard.rms, "arctic outpost ambient audio plays").toBeGreaterThan(0.003);
     expect(heard.peak, "audio does not clip").toBeLessThan(1);

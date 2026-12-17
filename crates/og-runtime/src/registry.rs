@@ -836,16 +836,16 @@ pub(crate) const MIDDLE: &[MountFn] = &[
     |w, a| video::install(w, a.mount, a.layouts),
     |w, a| crate::bind::weather::install(w, a.layouts),
     |w, a| crate::bind::season::install(w, a.layouts),
+    // Solve foot anchors and sockets against the agent's final root, not
+    // the position it occupied before this tick's navigation step.
+    |w, a| agents::mount_nav(w, a.mount, a.profile, a.physics),
 ];
 
 /// Mounted after og-anim and game feel's middle, before physics' back.
-pub(crate) const BACK: &[MountFn] = &[
-    |w, a| agents::mount_nav(w, a.mount, a.profile, a.physics),
-    |_, a| {
-        destruction::set_physics(&a.mount.modules.destruction, a.physics);
-        Ok(())
-    },
-];
+pub(crate) const BACK: &[MountFn] = &[|_, a| {
+    destruction::set_physics(&a.mount.modules.destruction, a.physics);
+    Ok(())
+}];
 
 /// Run as each tick starts, after a pending restore and the save's own
 /// hook, before the debug geometry and interpolation.
