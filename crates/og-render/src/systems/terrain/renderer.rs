@@ -44,7 +44,7 @@ impl TerrainRenderer {
             };
             let h = usize::from(lay.holes);
             let m = usize::from(crate::mirrors(&t.transform));
-            passes.lit[h][m].start(self.features);
+            passes.lit_for(lay.holes, m).start(self.features);
             if prepass {
                 passes.prepass[h][m].start(self.features);
             }

@@ -1,5 +1,21 @@
 use super::*;
 
+impl TerrainPasses {
+    pub(super) fn shares_depth(&self) -> bool {
+        crate::post::shares_prepass_depth(self.mrt, self.lit[0][0].full().samples())
+    }
+
+    // The prepass already cut the holes. Both lit variants then use fs_over
+    // with identical depth state, so request and draw through the same slot.
+    pub(super) fn lit_for(
+        &self,
+        holes: bool,
+        mirrored: usize,
+    ) -> &Variants<crate::deferred::Sampled<wgpu::RenderPipeline>> {
+        &self.lit[usize::from(holes && !self.shares_depth())][mirrored]
+    }
+}
+
 pub(super) const DEPTH_FORMATS: [wgpu::TextureFormat; 4] = [
     crate::post::GBUFFER_FORMAT,
     crate::post::LINDEPTH_FORMAT,

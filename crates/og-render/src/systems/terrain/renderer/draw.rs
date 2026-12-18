@@ -105,7 +105,7 @@ pub(crate) fn draw_levels(
         let h = usize::from(d.has_holes);
         let m = usize::from(d.mirrored);
         let Some(pipeline) = (match which {
-            TerrainPass::Lit => passes.lit[h][m].get(d.features),
+            TerrainPass::Lit => passes.lit_for(d.has_holes, m).get(d.features),
             TerrainPass::Prepass => passes.prepass[h][m].get(d.features),
             TerrainPass::Shadow => passes.shadow[h].get(),
         }) else {

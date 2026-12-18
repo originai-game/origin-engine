@@ -621,10 +621,7 @@ impl TerrainRenderer {
                 corner_count,
                 corners_dirty_mask,
                 has_holes: lay.holes,
-                shares_prepass_depth: crate::post::shares_prepass_depth(
-                    self.passes.mrt,
-                    self.passes.lit[0][0].full().samples(),
-                ),
+                shares_prepass_depth: self.passes.shares_depth(),
                 features: self.features,
                 levels: out,
                 cast_shadows: t.cast_shadows,
