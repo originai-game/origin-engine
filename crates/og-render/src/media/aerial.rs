@@ -274,7 +274,10 @@ impl Aerial {
                     samples,
                 )
             };
-            let plain = make(base_samples);
+            let plain = match self.apply.take() {
+                Some((samples, plain, _)) if samples == base_samples => plain,
+                _ => make(base_samples),
+            };
             let marked = want_marked.then(|| make(1 | crate::post::reactive::MARKED));
             self.apply = Some((base_samples, plain, marked));
         }
