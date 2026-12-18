@@ -412,6 +412,7 @@ pub fn og_web_pipeline_compiles() -> Vec<u8> {
         .map(|c| wire::WebPipelineCompile {
             label: c.label,
             asked: c.asked,
+            dispatched: c.dispatched,
             made: c.made,
             how: c.how.map(str::to_string),
         })

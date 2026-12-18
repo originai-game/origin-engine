@@ -33,6 +33,7 @@ pub struct PipelineStats {
 pub struct PipelineCompile {
     pub label: String,
     pub asked: f64,
+    pub dispatched: Option<f64>,
     pub made: Option<f64>,
     pub how: Option<&'static str>,
 }
@@ -263,27 +264,17 @@ fn schedule_drain() {
     // Defer to the microtask turn so synchronous `.wait()` calls in the same
     // frame turn can cancel queued jobs before `record()` dispatches to JS.
     wasm_bindgen_futures::spawn_local(async {
-        let max_in_flight = read_concurrency();
-        SCHEDULER.with(|s| {
-            s.borrow_mut().queue.set_max_in_flight(max_in_flight);
-        });
-        loop {
-            let next = SCHEDULER.with(|s| {
-                let mut sched = s.borrow_mut();
-                match sched.queue.pop_next() {
-                    Some((_id, prio, job)) => Some((prio, job)),
-                    None => {
-                        sched.drain_scheduled = false;
-                        None
-                    }
-                }
-            });
-            let Some((prio, job)) = next else {
-                break;
-            };
-            (job.run)(prio);
-        }
+        SCHEDULER.with(|s| s.borrow_mut().drain_scheduled = false);
+        dispatch_pending();
     });
+}
+
+/// Start bounded browser requests before a long upload turn. Leave any
+/// scheduled microtask in place to pick up jobs queued later in the turn.
+pub fn dispatch_pending() {
+    while let Some((_, priority, job)) = SCHEDULER.with(|s| s.borrow_mut().queue.pop_next()) {
+        (job.run)(priority);
+    }
 }
 
 fn finish_in_flight(priority: Priority) {
@@ -563,6 +554,7 @@ fn submit_with_dedup<P: 'static>(
         v.push(PipelineCompile {
             label,
             asked: now(),
+            dispatched: None,
             made: None,
             how: None,
         });
@@ -581,33 +573,40 @@ fn submit_with_dedup<P: 'static>(
     let replayed = make;
 
     let run = Box::new(move |dispatched_priority: Priority| {
-        wasm_bindgen_futures::spawn_local(async move {
-            let started = {
-                let Some(slot) = pending.upgrade() else {
-                    remove_async();
-                    let _ = fallback_async.borrow_mut().take();
-                    finish(&settled_async, idx, "cancelled");
-                    finish_in_flight(dispatched_priority);
-                    return;
-                };
-                if slot.try_get().is_some() {
-                    remove_async();
-                    let _ = fallback_async.borrow_mut().take();
-                    finish_in_flight(dispatched_priority);
-                    return;
-                }
-                slot.mark_compiling();
-                let (value, started) = record(&*replayed);
-                if started.length() == 0 {
-                    remove_async();
-                    let _ = fallback_async.borrow_mut().take();
-                    slot.resolve(Ok(value));
-                    finish(&settled_async, idx, "async");
-                    finish_in_flight(dispatched_priority);
-                    return;
-                }
-                started
+        let started = {
+            let Some(slot) = pending.upgrade() else {
+                remove_async();
+                let _ = fallback_async.borrow_mut().take();
+                finish(&settled_async, idx, "cancelled");
+                finish_in_flight(dispatched_priority);
+                return;
             };
+            if slot.try_get().is_some() {
+                remove_async();
+                let _ = fallback_async.borrow_mut().take();
+                finish_in_flight(dispatched_priority);
+                return;
+            }
+            slot.mark_compiling();
+            if let Some(idx) = idx {
+                COMPILES.with(|c| {
+                    if let Some(entry) = c.borrow_mut().get_mut(idx) {
+                        entry.dispatched = Some(now());
+                    }
+                });
+            }
+            let (value, started) = record(&*replayed);
+            if started.length() == 0 {
+                remove_async();
+                let _ = fallback_async.borrow_mut().take();
+                slot.resolve(Ok(value));
+                finish(&settled_async, idx, "async");
+                finish_in_flight(dispatched_priority);
+                return;
+            }
+            started
+        };
+        wasm_bindgen_futures::spawn_local(async move {
             let compiled =
                 wasm_bindgen_futures::JsFuture::from(js_sys::Promise::all(&started)).await;
             remove_async();

@@ -217,7 +217,8 @@ export class EngineTrace {
     for (const [id, c] of compiles.entries()) {
       if (c.made !== null && c.made < origin) continue;
       const event = { name: c.label, cat: "pipeline", pid: 1, tid: 7, id };
-      traceEvents.push({ ...event, ph: "b", ts: Math.round(Math.max(0, c.asked - origin) * 1000), args: { queuedBeforeTrace: c.asked < origin } });
+      const args = { queuedBeforeTrace: c.asked < origin, queueMs: c.dispatched === null ? null : c.dispatched - c.asked };
+      traceEvents.push({ ...event, ph: "b", ts: Math.round(Math.max(0, c.asked - origin) * 1000), args });
       if (c.made !== null) traceEvents.push({ ...event, ph: "e", ts: Math.round((c.made - origin) * 1000), args: { how: c.how } });
     }
     return { ...doc, traceEvents };

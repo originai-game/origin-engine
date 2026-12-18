@@ -73,9 +73,11 @@ test("a web trace separates preparation, scripted work and the two waits without
     const first = callsOf(run)["frame"]!(engine, [17]);
     compiling = false;
     await first;
-    const ticket = { label: "terrain", asked: 0, made: null, how: null };
+    const ticket = { label: "terrain", asked: 0, dispatched: null, made: null, how: null };
     const before = run.trace.document(engine, {}, [ticket])!;
-    const doc = run.trace.document(engine, {}, [{ ...ticket, made: performance.now(), how: "async" }])!;
+    const doc = run.trace.document(engine, {}, [{ ...ticket, asked: 1, dispatched: 4, made: performance.now(), how: "async" }])!;
+    expect(before.traceEvents.find((e) => e.cat === "pipeline")?.args).toMatchObject({ queueMs: null });
+    expect(doc.traceEvents.find((e) => e.cat === "pipeline")?.args).toMatchObject({ queueMs: 3 });
     expect(before.traceEvents.filter((e) => e.cat === "pipeline").map((e) => e.ph)).toEqual(["b"]);
     expect(doc.traceEvents.filter((e) => e.cat === "pipeline").map((e) => e.ph)).toEqual(["b", "e"]);
     expect(checkTrace(doc).errors).toEqual([]);

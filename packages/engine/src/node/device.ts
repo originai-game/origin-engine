@@ -958,9 +958,13 @@ function markdown(r: Report): string {
       const last = m.pipelines.filter(p => p.made !== null && p.made <= at && p.how === "async")
         .sort((a, b) => b.made! - a.made!).slice(0, 10);
       if (last.length) {
-        L.push("Last asynchronous completions before the first frame, in Worker ms. Time from request includes queueing; requests overlap.", "",
-          "| Pipeline | Requested | Completed | Elapsed |", "|---|---:|---:|---:|");
-        for (const p of last) L.push(`| ${p.label.replaceAll("|", "\\|")} | ${p.asked.toFixed(2)} | ${p.made!.toFixed(2)} | ${(p.made! - p.asked).toFixed(2)} |`);
+        L.push("Last asynchronous completions before the first frame, in Worker ms. Engine queue time ends at dispatch. Browser work and Worker callbacks overlap across requests.", "",
+          "| Pipeline | Requested | Engine queue | After dispatch | Completed |", "|---|---:|---:|---:|---:|");
+        for (const p of last) {
+          const queued = p.dispatched == null ? "-" : (p.dispatched - p.asked).toFixed(2);
+          const after = p.dispatched == null ? "-" : (p.made! - p.dispatched).toFixed(2);
+          L.push(`| ${p.label.replaceAll("|", "\\|")} | ${p.asked.toFixed(2)} | ${queued} | ${after} | ${p.made!.toFixed(2)} |`);
+        }
         L.push("");
       }
     }

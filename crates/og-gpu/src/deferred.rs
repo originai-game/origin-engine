@@ -8,8 +8,8 @@
 
 #[cfg(target_arch = "wasm32")]
 pub use crate::pipeline_pool::web::{
-    PipelineCompile, PipelineMode, PipelineStats, pipeline_compiles, pipeline_stats,
-    set_pipeline_mode, warming,
+    PipelineCompile, PipelineMode, PipelineStats, dispatch_pending, pipeline_compiles,
+    pipeline_stats, set_pipeline_mode, warming,
 };
 pub use crate::pipeline_pool::{
     OnceTicket, OwnedComputePipelineDesc, OwnedFragmentState, OwnedRenderPipelineDesc,

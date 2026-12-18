@@ -161,6 +161,12 @@ impl Renderer {
         }
         stages.end("wait for frame N-2");
         #[cfg(target_arch = "wasm32")]
+        if blocked && !self.planned_display {
+            // The browser cannot run the scheduler microtask until sync and
+            // the first batch plan return control to the Worker.
+            crate::deferred::dispatch_pending();
+        }
+        #[cfg(target_arch = "wasm32")]
         let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");

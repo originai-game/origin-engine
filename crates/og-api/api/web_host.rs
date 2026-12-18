@@ -43,6 +43,8 @@ pub struct WebPipelineCompile {
     pub label: String,
     /// Request time in milliseconds.
     pub asked: f64,
+    /// Time the engine dispatched the job to the browser bridge, or null if never dispatched.
+    pub dispatched: Option<f64>,
     /// Completion time in milliseconds, or null while compiling.
     pub made: Option<f64>,
     /// Completion path, or null while compiling.
