@@ -48,7 +48,7 @@ function encoder(out: string, size: string, fps: number) {
   };
 }
 
-export function recording(script: string, out: string) {
+export function recording(script: string, out: string, encode = true) {
   if (!script.includes("record")) return;
   const parsed = decodeWire<Result<CommandStep[]>>(boundHost()!.abi.og_commands_parse(script));
   if (!parsed.ok) throw new Error(parsed.reason);
@@ -71,7 +71,11 @@ export function recording(script: string, out: string) {
   let stopped = false;
   let ticks = 0;
   let frames = 0;
-  let video: ReturnType<typeof encoder> | undefined;
+  // Started with the run, so ffmpeg's launch is not inside a recorded frame's interval (none without `encode`).
+  const video = encode ? encoder(out, size, fps) : undefined;
+  // The time frames waited on the encoder: a headless run's frame interval includes it.
+  let waitMs = 0;
+  let waitMaxMs = 0;
   const registered = registerCommand("record", (_world: unknown, args: string[]) => {
     if (args[0] === "start") active = true;
     if (args[0] === "stop") stopped = true;
@@ -88,14 +92,20 @@ export function recording(script: string, out: string) {
       if (frames * rate >= ticks * fps) return;
       const image = read();
       if (image.width !== width || image.height !== height) throw new Error(`record: expected ${size}, got ${image.width}x${image.height}`);
-      video ??= encoder(out, size, fps);
+      if (!video) throw new Error("record: this run records nothing");
+      const started = performance.now();
       while (frames * rate < ticks * fps) {
         await video.write(image.rgba);
         frames++;
       }
+      const waited = performance.now() - started;
+      waitMs += waited;
+      waitMaxMs = Math.max(waitMaxMs, waited);
     },
+    /** The total and the longest time one frame waited on the encoder, in milliseconds. */
+    waited() { return { waitMs, waitMaxMs }; },
     async finish() {
-      if (!video || !stopped) throw new Error("record: expected at least one frame and record:stop before quit");
+      if (!video || !frames || !stopped) throw new Error("record: expected at least one frame and record:stop before quit");
       await video.finish(path);
     },
     dispose() { video?.dispose(); },

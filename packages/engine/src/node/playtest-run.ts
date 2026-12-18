@@ -242,7 +242,7 @@ if (import.meta.main) {
   const ok = code === 0 && tests > 0 && failures.length === 0;
 
   // What each runPlaytest call reported, and the frames run.frame left unchecked.
-  type RunLine = { kind: "run"; out: string; checks: number; frameChecks: number; unchecked: string[]; adapterErrors: string[]; captures: string[]; assertions: { violations: unknown[]; uncovered: unknown[]; required: unknown[]; defaults: unknown[] }; tick?: number; hash?: string; hashes?: string[]; tier?: string; renderer?: string; adapterError?: string | null; warnings?: string[]; netHashes?: string[]; lockstep?: unknown[]; timings?: unknown; budget?: unknown; restart?: unknown; failed?: boolean; recentEvents?: TestRecentEvent[] };
+  type RunLine = { kind: "run"; out: string; checks: number; frameChecks: number; unchecked: string[]; adapterErrors: string[]; captures: string[]; assertions: { violations: unknown[]; uncovered: unknown[]; required: unknown[]; defaults: unknown[] }; tick?: number; hash?: string; hashes?: string[]; tier?: string; renderer?: string; adapterError?: string | null; warnings?: string[]; netHashes?: string[]; lockstep?: unknown[]; timings?: unknown; runTimings?: Array<{ run: string; out: string; tier: string; build: string; timings: unknown }>; budget?: unknown; restart?: unknown; failed?: boolean; recentEvents?: TestRecentEvent[] };
   type Line = RunLine | { kind: "unchecked"; files: string[] };
   const lines = readFileSync(results, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Line);
   const runs = lines.filter((l): l is RunLine => l.kind === "run");
@@ -352,6 +352,8 @@ if (import.meta.main) {
     durationMs,
     assertions: assertionLog,
     runs: runs.length,
+    // Every process each runPlaytest call ran, in order, with its own timings: `timings` below is the first's.
+    runTimings: runs.flatMap((r) => r.runTimings ?? []),
     ...(first ? { tick: first.tick, hash: first.hash, hashes: first.hashes, tier: first.tier, renderer: first.renderer, adapterError: first.adapterError, warnings: first.warnings, timings: first.timings ?? null, ...(first.budget ? { budget: first.budget } : {}), ...(first.restart ? { restart: first.restart } : {}), ...(first.netHashes ? { netHashes: first.netHashes, lockstep: first.lockstep } : {}) } : {}),
   };
   if (resultFile) {

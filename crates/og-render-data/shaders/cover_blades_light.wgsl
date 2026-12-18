@@ -41,7 +41,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
   let up = vec3<f32>(0.0, 1.0, 0.0);
   let p = (grass.model * vec4<f32>(local.x, height, local.y, 1.0)).xyz + up * grass.light.w;
   let v = select(safe_normalize(grass.eye.xyz - p, up), -grass.forward.xyz, grass.eye.w > 0.5);
-  let s = gi_gather(p, up, v, true, -1.0);
+  let s = gi_gather(p, up, v, true);
   let to = vec2<i32>(vec2<u32>(id.x * 4u, id.y));
   textureStore(grass_light_out, to, s.r * s.w);
   textureStore(grass_light_out, to + vec2<i32>(1, 0), s.g * s.w);

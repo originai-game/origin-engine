@@ -700,6 +700,8 @@ pub(crate) fn insert_model(
         }
     }
     rs.models.insert(handle(index), parts.parts);
+    // A merged geometry of its old parts no longer draws it.
+    rs.merged_models.remove(&handle(index));
     // The models drawn from the parts it replaces are built again.
     rs.kept_models.forget();
     // Its top above its origin: how high og.Model.sway's wind reaches.

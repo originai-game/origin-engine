@@ -306,7 +306,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
-  let bounce = gi_gather(p, n, -d, true, -1.0);
+  let bounce = gi_gather(p, n, -d, true);
   let env = sky_irradiance(n) * frame.params.x;
   let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
   let reflected = albedo * (direct / PI + indirect) * gp.trace.z;

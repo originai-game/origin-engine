@@ -576,7 +576,16 @@ pub(crate) fn extract_frame(
     // the same (cached) frames and draws without them on an error.
     world.parent_frames_arc().map_err(err)?;
     let texel_paint = super::art::texel_paint(eng);
+    // Until the scene was whole once, a display frame meters its exposure
+    // afresh: adapting from the frames of a scene still fading in starts
+    // the player's view seconds away from its settled light.
+    let loading = display
+        && !eng.render.borrow().loaded
+        && !crate::present::loading::done(eng)
+        && crate::present::barrier::busy(eng);
     let mut rs = eng.render.borrow_mut();
+    rs.loaded |= display && !loading;
+    rs.scene.frame.loading = loading;
     rs.art.contract = super::art::contract(eng);
     rs.art.texel_paint = texel_paint;
     rs.interp.alpha = alpha;
@@ -714,6 +723,11 @@ fn render(
     let completed = {
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
+        if crate::author::perf::recording(eng.id)
+            && let Some(b) = rs.backend.as_mut()
+        {
+            b.count_frames();
+        }
         rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
         let pipeline = interval_ms.is_some()
             && !rs.display.capture_only

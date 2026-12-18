@@ -75,7 +75,19 @@ fn reflected_patches_validate_without_a_factory_and_generate_typescript() {
     );
     let model = schema_for_record("Model").unwrap();
     assert_eq!(model["properties"]["asset"]["x-og-handle-column"], "Asset");
-    assert!(model["properties"]["asset"].get("x-og-ref-kinds").is_none());
+    assert_eq!(
+        model["properties"]["asset"]["x-og-ref-kinds"],
+        json!(["model", "scene"])
+    );
+    let collider = schema_for_record("Collider").unwrap();
+    assert_eq!(
+        collider["properties"]["mesh"]["x-og-ref-kinds"],
+        json!(["model"])
+    );
+    assert_eq!(
+        collider["properties"]["mesh"]["required"],
+        json!(["$ogRef"])
+    );
     let text: Reflected<Interactor> =
         serde_json::from_value(json!({"action": "界".repeat(10)})).unwrap();
     assert_eq!(text.fields()["action"].as_str().unwrap().len(), 30);

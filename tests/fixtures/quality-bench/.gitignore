@@ -1,0 +1,4 @@
+# fetch-assets.py and make-frontage.py rebuild these from assets.lock.json; og builds the rest.
+/assets/
+/cooked/
+/og-out/

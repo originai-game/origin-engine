@@ -315,14 +315,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const game = await importGame(entry);
     hostPhase("game-import", importStart);
     const hashOnly = hostProcess.env.OG_PLAYTEST_HASH_ONLY === "1";
-    const video = recording(commands ?? "", out);
+    // A hash-only replay checks the script, records nothing and starts no encoder.
+    const video = recording(commands ?? "", out, !hashOnly);
     const clip = hashOnly ? undefined : video;
     if (video) {
+      cleanup.push(video.dispose);
       if (!render || realtime || captureOnly || port !== undefined || watchFile || room || shared || forks)
         fail("record requires a local fixed-step run with rendering, without forks");
       if (argv.includes("--size") && (size.width !== video.width || size.height !== video.height)) fail("record dimensions must match --size");
       size = { width: video.width, height: video.height };
-      cleanup.push(video.dispose);
     }
     // Loads made while the engine is created (its boot scene's) are traced too.
     const BEFORE_ENGINE = 0xffffffff;
@@ -637,6 +638,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const renderTimes: number[] = [];
     // Each rendered frame's step + render milliseconds (ProbeTimings.frameMs), the first five and the profiler's serial frames left out.
     const frameTimes: number[] = [];
+    // The renderer's GPU memory (the probe's memory.gpu), read every 60 frames after the first five and at the end: the run's peak total.
+    type GpuMemory = { textures: number; meshes: number; renderTargets: number; buffers: number; total: number };
+    const gpuMemoryNow = (): GpuMemory | null => (engine.probe.memory() as { gpu?: GpuMemory | null } | null)?.gpu ?? null;
+    let gpuMemoryPeak = 0;
     // --restart-at: the world of a fresh start, compared with the world after the restart's tick.
     type Kept = { name: string; entity?: string; start: unknown; now: unknown };
     type Restart = { tick: number; ok: boolean; hash: string; startHash: string; first: string | null; unchecked: string[]; kept: Kept[]; diff: unknown };
@@ -931,12 +936,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           return readFrame();
         });
         if (answer.rendered && listening !== undefined) control.onRendered?.(listening, tier);
-        if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, false);
+        // With isolated passes: one frame in thirty runs serial, so each pass's GPU cost is its own even where the
+        // GPU overlaps passes (Apple's do); those frames are left out of every frame figure.
+        if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true, true);
         if (asJson && framesSeen > 5) {
           if ((answer.ticks ?? 0) > 0) stepTimes.push(answer.stepMs ?? 0);
           // A profiler's serial frame (its passes timed alone) is not a real frame: the perf record leaves it out, and so do these.
           if (answer.rendered && !answer.serial) renderTimes.push(answer.renderMs ?? 0);
           if (answer.rendered && !answer.serial) frameTimes.push(((answer.ticks ?? 0) > 0 ? (answer.stepMs ?? 0) : 0) + (answer.renderMs ?? 0));
+          if (answer.rendered && framesSeen % 60 === 0) gpuMemoryPeak = Math.max(gpuMemoryPeak, gpuMemoryNow()?.total ?? 0);
         }
         sink.pump();
         if (listening !== undefined) extras.og_node_probe_serve(engine.id);
@@ -1127,19 +1135,74 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       intervalMedianMs: r3(line("frame interval").median),
       intervalP95Ms: r3(line("frame interval").p95),
       intervalMaxMs: r3(line("frame interval").max),
+      // With record: the time frames waited on the video encoder, which a headless run's frame interval includes
+      // (null without a recording).
+      recordWaitMs: clip ? r3(clip.waited().waitMs) : null,
+      recordWaitMaxMs: clip ? r3(clip.waited().waitMaxMs) : null,
     };
     // The frame and GPU pass timings a playtest's budget is held to: absent with the reason, never 0.
-    const gpuTimestamps = (decodeWire<{ gpuTimestamps?: boolean }>(boundHost()!.abi.og_render_capabilities(engine.id))).gpuTimestamps ?? false;
+    const caps = decodeWire<{ gpuTimestamps?: boolean; antialias?: string; without?: string[] }>(boundHost()!.abi.og_render_capabilities(engine.id));
+    const gpuTimestamps = caps.gpuTimestamps ?? false;
     const noRenderer = tier === "none" ? `no renderer${adapterError ? ` (${adapterError})` : " (OG_RENDERER=none)"}` : null;
-    const gpuLines = recorded.filter((l) => l.line.startsWith("gpu ") && !l.line.endsWith("(in flight)") && !["gpu frame", "gpu overlapped", "gpu idle"].includes(l.line));
+    // Each pass's cost alone on the GPU, from the record's serial frames (one in thirty): in a real frame a pass's
+    // time alone misses what it overlapped, which on Apple GPUs is most of it.
+    const costs = measured?.ok ? measured.value.json?.costs ?? [] : [];
+    const noFrame = noRenderer ?? (asJson ? "the run rendered no frame after its first five, which compile pipelines" : "timings are taken with --json");
+    const noTimestamps = noRenderer ?? (!gpuTimestamps ? "the device times no pass on the GPU (RenderCapabilities.gpuTimestamps false)" : null);
+    // A perf record line's percentiles; null when the record has no such line (it never had a value).
+    const pct = (name: string) => {
+      const l = recorded.find((r) => r.line === name);
+      return l ? { p50: l.median, p95: l.p95, max: l.max, frames: l.frames ?? 0 } : null;
+    };
+    // The CPU's share of a frame by stage, from the perf record: the ticks it simulated (`simulation`, the
+    // game's and the engine's systems within it), and the render's sync of the world, its build, its passes'
+    // encoding, its submit, and its wait for the GPU (frame N-2 to finish) before it could build.
+    const cpuLines = {
+      simulation: "cpu ticks",
+      physics: "cpu physics",
+      gameSystems: "cpu game systems",
+      engineSystems: "cpu engine systems",
+      ui: "cpu ui",
+      renderSync: "cpu render sync",
+      renderBuild: "cpu render build",
+      renderEncode: "cpu render encode",
+      renderSubmit: "cpu render submit",
+      waitForGpu: "cpu wait for gpu",
+      blockingGpuWaits: "cpu blocking gpu waits",
+    } as const;
+    // Without a renderer the render's stages never ran: null, never 0.
+    const simulationStage = (k: string) => ["simulation", "physics", "gameSystems", "engineSystems", "ui"].includes(k);
+    const cpuMs = recorded.length > 0 ? Object.fromEntries(Object.entries(cpuLines).map(([k, line]) => [k, noRenderer && !simulationStage(k) ? null : pct(line)])) : null;
+    const gpuFrameMs = gpuTimestamps ? pct("gpu frame") : null;
+    const drawCalls = frameTimes.length > 0 ? pct("draw calls") : null;
+    const triangles = frameTimes.length > 0 ? pct("triangles") : null;
+    const gpuMemoryEnd = tier === "none" ? null : gpuMemoryNow();
     const timings = {
       frameMs: frameTimes.length > 0 ? { p50: r3(percentile(frameTimes, 0.5)), p95: r3(percentile(frameTimes, 0.95)), frames: frameTimes.length } : null,
-      gpuPasses: gpuTimestamps && gpuLines.length > 0 ? gpuLines.map((l) => ({ name: l.line.slice(4), p50: l.median, p95: l.p95, frames: l.frames ?? 0 })) : null,
+      // p95 is the serial frames' slowest: there are few of them.
+      gpuPasses: gpuTimestamps && costs.length > 0 ? costs.map((c) => ({ name: c.pass, p50: c.median, p95: c.max })) : null,
+      // Of the real frame's GPU span, the time two or more passes ran at once and the time none did.
+      gpuOverlappedMs: gpuFrameMs ? pct("gpu overlapped") : null,
+      gpuIdleMs: gpuFrameMs ? pct("gpu idle") : null,
+      // The GPU's span of each frame, from its timestamps (`gpu frame`): never the CPU's frame time.
+      gpuFrameMs,
+      cpuMs,
+      drawCalls,
+      triangles,
+      // What the renderer holds on the GPU by its own count (textures, meshes, render targets, its buffers), in bytes:
+      // at the end, and the largest total read every 60 frames. Not the driver's figure for the process.
+      gpuMemory: gpuMemoryEnd ? { ...gpuMemoryEnd, peakTotal: Math.max(gpuMemoryPeak, gpuMemoryEnd.total) } : null,
       missing: {
-        ...(frameTimes.length > 0 ? {} : { frameMs: noRenderer ?? (asJson ? "the run rendered no frame after its first five, which compile pipelines" : "timings are taken with --json") }),
-        ...(gpuTimestamps && gpuLines.length > 0
-          ? {}
-          : { gpuPasses: noRenderer ?? (!gpuTimestamps ? "the device times no pass on the GPU (RenderCapabilities.gpuTimestamps false)" : "the GPU timed no pass after the run's first five frames") }),
+        ...(frameTimes.length > 0 ? {} : { frameMs: noFrame }),
+        ...(gpuTimestamps && costs.length > 0 ? {} : { gpuPasses: noTimestamps ?? "the run drew no serial frame after its first five (one in thirty is)" }),
+        ...(gpuFrameMs ? {} : { gpuFrameMs: noTimestamps ?? "the GPU timed no frame after the run's first five" }),
+        ...(!cpuMs
+          ? { cpuMs: asJson ? "the run recorded no frame after its first five" : "timings are taken with --json" }
+          : noRenderer
+            ? { cpuMs: `render stages: ${noRenderer}` }
+            : {}),
+        ...(drawCalls ? {} : { drawCalls: noFrame }),
+        ...(gpuMemoryEnd ? {} : { gpuMemory: noRenderer ?? "the renderer reported no GPU memory" }),
       },
     };
     // Each system's mean milliseconds a run over this run, slowest first.
@@ -1179,6 +1242,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       adapterError,
       // Whether the device timed each render pass on the GPU (RenderCapabilities.gpuTimestamps): the trace's gpu thread and ProbeTimings.gpuPasses.
       gpuTimestamps,
+      // The antialiasing the device resolved and the lit features the renderer was made without
+      // (RenderCapabilities.antialias, .without): what RenderOptions asked, as it took effect.
+      antialias: tier === "none" ? null : caps.antialias ?? null,
+      without: tier === "none" ? [] : caps.without ?? [],
       quit,
       unchecked,
       uncheckedCount: unchecked.length + expectations.unchecked,

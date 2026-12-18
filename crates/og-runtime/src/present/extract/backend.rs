@@ -131,6 +131,12 @@ pub trait RenderBackend {
     /// (blocking, between ticks); the web host asks for the next frame's,
     /// which a later call reads (null before).
     fn read_counts(&mut self) {}
+    /// Reads the next frame's GPU counts back without waiting
+    /// (og-render's `Renderer::request_culling_counts`): its
+    /// [`Self::frame_stats`] then carry the newest landed frame's
+    /// triangles and culls, a frame or two late. For the perf record,
+    /// which keeps every frame's and must not stall one.
+    fn count_frames(&mut self) {}
     /// Requests a one-shot 1,044-byte exposure histogram + pixel-health readback
     /// on the next rendered frame (Seam 5, dev builds only).
     #[cfg(not(feature = "publish"))]

@@ -155,12 +155,21 @@ pub(crate) fn reachable_sources(
             .filter(|id| keep.iter().any(|p| conform::matches(p, id)))
             .cloned(),
     );
-    roots.extend(
-        code.text
-            .iter()
-            .filter(|s| known.contains(crate::runtime::asset_id(s)))
-            .map(|s| crate::runtime::asset_id(s).to_owned()),
-    );
+    for s in &code.text {
+        let id = crate::runtime::asset_id(s);
+        if known.contains(id) {
+            roots.insert(id.to_owned());
+        } else if let Some((model, _)) = id.split_once('#') {
+            // A library clip (`<model>#<clip>`, og.anim.libraryClip) names a
+            // clip inside its model's animation, as the asset index reads it.
+            let animation = crate::runtime::anim_id(model);
+            roots.extend(
+                [model.to_owned(), animation]
+                    .into_iter()
+                    .filter(|id| known.contains(id)),
+            );
+        }
+    }
     roots.extend(code.ids.iter().cloned());
     for prefix in &code.prefixes {
         roots.extend(

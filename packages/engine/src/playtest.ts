@@ -103,17 +103,72 @@ export interface PlaytestPercentiles {
   readonly frames: number;
 }
 
+/** A perf record line's median, 95th percentile and largest value, over the frames that had it. */
+export interface PlaytestSpread extends PlaytestPercentiles {
+  readonly max: number;
+}
+
+/**
+ * The CPU's milliseconds a frame by stage (the perf record's `cpu` lines). `simulation` is the
+ * ticks the frame ran (`physics`, `gameSystems`, `engineSystems` and `ui` are within it); the
+ * render's `renderSync` (the world copied to the renderer), `renderBuild`, `renderEncode` and
+ * `renderSubmit`, and `waitForGpu`, its wait for frame N-2 to finish before it could build, are
+ * the render's; `blockingGpuWaits` is every blocking wait for the GPU the frame made, that wait
+ * included (readbacks and buffer maps besides). A render stage is null without a renderer.
+ */
+export interface PlaytestCpuStages {
+  readonly simulation: PlaytestSpread | null;
+  readonly physics: PlaytestSpread | null;
+  readonly gameSystems: PlaytestSpread | null;
+  readonly engineSystems: PlaytestSpread | null;
+  readonly ui: PlaytestSpread | null;
+  readonly renderSync: PlaytestSpread | null;
+  readonly renderBuild: PlaytestSpread | null;
+  readonly renderEncode: PlaytestSpread | null;
+  readonly renderSubmit: PlaytestSpread | null;
+  readonly waitForGpu: PlaytestSpread | null;
+  readonly blockingGpuWaits: PlaytestSpread | null;
+}
+
+/** The renderer's own count of what it holds on the GPU, in bytes: at the run's end, and the largest total seen. Not the driver's figure for the process. */
+export interface PlaytestGpuMemory {
+  readonly textures: number;
+  readonly meshes: number;
+  readonly renderTargets: number;
+  readonly buffers: number;
+  readonly total: number;
+  readonly peakTotal: number;
+}
+
 /**
  * A run's timings (`og run --json`'s `timings`), the first five frames left out (they compile
  * pipelines). `frameMs` is each rendered frame's step + render on the CPU (ProbeTimings.frameMs),
- * but the profiler's serial frames (one in thirty, its passes timed alone);
- * `gpuPasses` each render pass's time alone on the GPU. Either is null without a renderer, or
- * without GPU timestamps for the passes, and `missing` says why: never 0.
+ * but the profiler's serial frames (one in thirty, its passes timed alone): the CPU's frame, never
+ * the GPU's. `gpuFrameMs` is the GPU's span of the frame from its timestamps; `gpuPasses` each
+ * render pass's cost alone on the GPU, from the serial frames (p95: their slowest), and
+ * `gpuOverlappedMs` and `gpuIdleMs` the real frame's time with passes running at once and with none. `cpuMs` splits the CPU's frame by stage; `drawCalls` and
+ * `triangles` are what each frame drew; `gpuMemory` what the renderer holds. Each is null when the
+ * run could not measure it (no renderer, no GPU timestamps, no frame after the first five), and
+ * `missing` says why: never 0.
  */
 export interface PlaytestTimings {
   readonly frameMs: PlaytestPercentiles | null;
-  readonly gpuPasses: ReadonlyArray<PlaytestPercentiles & { readonly name: string }> | null;
-  readonly missing: { readonly frameMs?: string; readonly gpuPasses?: string };
+  readonly gpuPasses: ReadonlyArray<{ readonly name: string; readonly p50: number; readonly p95: number }> | null;
+  readonly gpuFrameMs: PlaytestSpread | null;
+  readonly gpuOverlappedMs: PlaytestSpread | null;
+  readonly gpuIdleMs: PlaytestSpread | null;
+  readonly cpuMs: PlaytestCpuStages | null;
+  readonly drawCalls: PlaytestSpread | null;
+  readonly triangles: PlaytestSpread | null;
+  readonly gpuMemory: PlaytestGpuMemory | null;
+  readonly missing: {
+    readonly frameMs?: string;
+    readonly gpuPasses?: string;
+    readonly gpuFrameMs?: string;
+    readonly cpuMs?: string;
+    readonly drawCalls?: string;
+    readonly gpuMemory?: string;
+  };
 }
 
 /** A ceiling in milliseconds on a timing's median, its 95th percentile or both. */

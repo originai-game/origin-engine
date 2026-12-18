@@ -186,6 +186,11 @@ pub fn og_loading_done(world: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the game called og.loading.done.
+pub(crate) fn done(eng: &Engine) -> bool {
+    eng.modules.loading.0.borrow().done
+}
+
 /// `og.loading.idle`.
 pub fn og_loading_idle(world: u32) -> bool {
     engine(world).is_ok_and(|eng| idle(&eng))

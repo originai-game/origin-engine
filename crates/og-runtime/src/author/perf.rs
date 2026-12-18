@@ -209,6 +209,13 @@ fn on() -> bool {
     PERF.with(|p| !p.borrow().is_empty())
 }
 
+/// Whether `engine` keeps a record now: its frames then read their GPU
+/// counts back (`RenderBackend::count_frames`), so the record's triangles
+/// are the GPU cull's, not the CPU's share alone.
+pub(crate) fn recording(engine: u32) -> bool {
+    PERF.with(|p| p.borrow().contains_key(&engine))
+}
+
 /// Turns an engine's record on (a fresh ring) or off.
 pub fn set(engine: u32, on: bool, isolate_passes: bool) {
     #[cfg(any(target_arch = "wasm32", feature = "publish"))]
@@ -540,6 +547,8 @@ pub fn report(
         lines.push(("readbacks".into(), Box::new(|r: &Row| r.traffic.readbacks as f32)));
         lines.push(("blocking gpu waits".into(), Box::new(|r: &Row| r.traffic.waits as f32)));
         lines.push(("pipelines made".into(), Box::new(|r: &Row| r.traffic.pipelines as f32)));
+        lines.push(("draw calls".into(), Box::new(|r: &Row| r.draws as f32)));
+        lines.push(("triangles".into(), Box::new(|r: &Row| r.triangles as f32)));
         lines.push(("fades held".into(), Box::new(|r: &Row| r.held as f32)));
         lines.push((
             "frames compiling ahead".into(),
@@ -565,22 +574,22 @@ pub fn report(
         let frame_median = medians[0].max(1e-6);
         for ((name, f), &median) in lines.iter().zip(&medians) {
             let v = sorted(rows.iter().map(|r| f(r)));
-            let gpu_pass = name.starts_with("gpu ")
-                && !name.ends_with(" (in flight)")
-                && !matches!(name.as_str(), "gpu frame" | "gpu overlapped" | "gpu idle");
-            if v.is_empty() || (!gpu_pass && median < 0.05 && at(&v, 1.0) < 1.0) {
+            if v.is_empty() {
                 continue;
             }
             let budget = budgets.get(name).copied();
             let over = budget.is_some_and(|b| median > b);
             let (p95, max) = (at(&v, 0.95), at(&v, 1.0));
             let mean = v.iter().map(|&x| f64::from(x)).sum::<f64>() / v.len() as f64;
+            // Every measured line is in the JSON, a near-zero one too (a
+            // playtest's timings read the submit and the sync from it); the
+            // text leaves out what stayed under 0.05 ms and never reached 1.
             out_lines.push(EnginePerfLine {
                 line: name.clone(), mean: r2(mean), median: r2(median), p95: r2(p95),
                 p99: r2(at(&v, 0.99)), max: r2(max), frames: v.len() as u32,
                 share: r2(median / frame_median), budget, over,
             });
-            if gpu_pass && median < 0.05 && max < 1.0 && budget.is_none() {
+            if median < 0.05 && max < 1.0 && budget.is_none() {
                 continue;
             }
             text += &format!(

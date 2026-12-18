@@ -63,7 +63,20 @@ type Summary = {
   timings?: PlaytestTimings;
   restart?: PlaytestRestart;
 };
-const NO_TIMINGS: PlaytestTimings = { frameMs: null, gpuPasses: null, missing: { frameMs: "the run reported no timings", gpuPasses: "the run reported no timings" } };
+/** Timings that could not be measured, each for the one reason. */
+const unmeasured = (why: string): PlaytestTimings => ({
+  frameMs: null,
+  gpuPasses: null,
+  gpuFrameMs: null,
+  gpuOverlappedMs: null,
+  gpuIdleMs: null,
+  cpuMs: null,
+  drawCalls: null,
+  triangles: null,
+  gpuMemory: null,
+  missing: { frameMs: why, gpuPasses: why, gpuFrameMs: why, cpuMs: why, drawCalls: why, gpuMemory: why },
+});
+const NO_TIMINGS = unmeasured("the run reported no timings");
 const EMPTY_ASSERTIONS: PlaytestAssertions = { violations: [], uncovered: [], sites: [], defaults: { fields: 0, ticks: 0, values: 0, totalMs: 0, meanUs: 0, maxUs: 0 } };
 
 /** The desc's own errors, before anything runs. */
@@ -140,6 +153,9 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   // Every screenshot or frame expectation without a renderer, by the file it would have written.
   const unchecked: string[] = [];
   const adapterErrors = new Set<string>();
+  // Every process's timings, in the order each ended: the script's run, its replays (`runs`), its `then`
+  // steps and a room's peers, each named as its failures are, with the directory its files are in.
+  const runTimings: Array<{ run: string; out: string; tier: string; build: string; timings: PlaytestTimings }> = [];
   const assertionLog: { violations: unknown[]; uncovered: unknown[]; required: Array<{ name: string; fired: boolean }>; defaults: unknown[] } = { violations: [], uncovered: [], required: [], defaults: [] };
   const captures = new Set<string>();
 
@@ -217,7 +233,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     if (desc.restart?.keep?.length && !room) c.push("--restart-keep", desc.restart.keep.join(","));
     return c;
   };
-  const summarise = (exitCode: number, stdout: string, stderr: string, what: string, replay = false): Summary | null => {
+  const summarise = (exitCode: number, stdout: string, stderr: string, what: string, dir: string, replay = false): Summary | null => {
     let summary: Summary | null = null;
     try {
       summary = JSON.parse(stdout.trim().split("\n").pop() ?? "");
@@ -230,6 +246,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
       failures.push(`${what} failed (exit ${exitCode}): ${stderr.trim() || stdout.trim()}`);
       return null;
     }
+    runTimings.push({ run: what, out: dir, tier: summary.tier, build: summary.build ?? "dev", timings: summary.timings ?? NO_TIMINGS });
     if (!replay && summary.adapterError && !adapterErrors.has(summary.adapterError)) {
       adapterErrors.add(summary.adapterError);
       const expected = env.OG_RENDERER?.trim().toLowerCase() === "none";
@@ -276,7 +293,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     const play = async () => {
       const p = Bun.spawn(c, { env: replay ? { ...env, OG_RENDERER: "none", OG_PLAYTEST_HASH_ONLY: "1" } : env, stdout: "pipe", stderr: "pipe" });
       const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-      return summarise(code, stdout, stderr, what, replay);
+      return summarise(code, stdout, stderr, what, c[c.indexOf("--out") + 1]!, replay);
     };
     return replay ? play() : withGpu(play);
   };
@@ -324,7 +341,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
       if (!fired) failures.push(`${what}: required ${sites[0]?.kind ?? "assertion"} '${want}' never fired: ${why}`);
     }
   };
-  const record = (extra: Record<string, unknown>) => report({ kind: "run", out, checks, frameChecks, unchecked, adapterErrors: [...adapterErrors], captures: [...captures], assertions: assertionLog, failures, ...extra });
+  const record = (extra: Record<string, unknown>) => report({ kind: "run", out, checks, frameChecks, unchecked, adapterErrors: [...adapterErrors], captures: [...captures], assertions: assertionLog, failures, runTimings, ...extra });
   const refuse = (extra: Record<string, unknown> = {}): never => {
     record({ ...extra, failed: true });
     throw new Error(`the playtest's run failed:\n- ${failures.join("\n- ")}\n(its files: ${out})`);
@@ -359,7 +376,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
           mkdirSync(dir, { recursive: true });
           const p = Bun.spawn(command(scripts(i), dir, at, { url, ticks: room.ticks, place: i }), { env: roomEnv, stdout: "pipe", stderr: "pipe" });
           const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-          return summarise(code, stdout, stderr, `${what} (peer ${i})`);
+          return summarise(code, stdout, stderr, `${what} (peer ${i})`, dir);
         }),
       ));
       if (results.some((r) => r === null)) refuse();
@@ -372,7 +389,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   } else summary = await spawn(command(desc.commands, out, clock), "og run");
   if (!summary) return refuse();
   for (const s of [summary, ...peerSummaries]) reports.push(s.assertions ?? EMPTY_ASSERTIONS);
-  const softwareTimings: PlaytestTimings = { frameMs: null, gpuPasses: null, missing: { frameMs: "software adapter (vulkan-cpu)", gpuPasses: "software adapter (vulkan-cpu)" } };
+  const softwareTimings = unmeasured("software adapter (vulkan-cpu)");
   // A development build's CPU work is unoptimised: its frame time is not the game's. What the GPU timed still is.
   const measured = summary.timings ?? NO_TIMINGS;
   const devTimings: PlaytestTimings = { ...measured, frameMs: null, missing: { ...measured.missing, frameMs: measured.missing.frameMs ?? "a development build of the engine (unoptimised)" } };

@@ -45,9 +45,11 @@ pub fn linear_to_srgb_f64(c: f64) -> f64 {
     }
 }
 
-/// An 8-bit sRGB channel as linear light.
+/// An 8-bit sRGB channel as linear light: [`srgb_to_linear`] of `b / 255`,
+/// computed once per code (texture decodes convert millions of texels).
 pub fn srgb8_to_linear(b: u8) -> f32 {
-    srgb_to_linear(f32::from(b) / 255.0)
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0)))[usize::from(b)]
 }
 
 /// A linear channel as the 8-bit sRGB code an sRGB target stores: clamped

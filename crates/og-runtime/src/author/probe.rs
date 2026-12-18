@@ -284,11 +284,12 @@ impl Capture for RuntimeCapture {
 /// On a host that presents to a display (the web canvas, the desktop
 /// window), stepping display frames, it is the frame the player sees next,
 /// with its history and the display's render scale (a TAA ghost or an
-/// automatic quality blur shows in it). Everywhere else it is a reference,
-/// a function of the scene alone, so it reproduces run to run: a host that
-/// presents nothing (`og run`, `og test`, the engine's tests), and one
-/// stepping frames for a script (`FrameKind` other than display, or
-/// capture-only).
+/// automatic quality blur shows in it). So is a recorded run's
+/// (`FrameKind::Recorded`): the next of the frames its video holds. Everywhere
+/// else it is a reference, a function of the scene alone, so it reproduces
+/// run to run: a host that presents nothing (`og run`, `og test`, the
+/// engine's tests), and one stepping frames for a script (`FrameKind::Scripted`,
+/// or capture-only).
 fn shoot(
     id: u32,
     world: &World,
@@ -339,10 +340,15 @@ fn shoot_here(
     if !eng.with_world_ref(world, || crate::present::barrier::settle(eng)) {
         return None;
     }
+    // A recorded run's frames are its output: they settle every stage and
+    // step by the tick, so they reproduce run to run, and its capture is the
+    // next of them (its exposure and history as the video shows them), not a
+    // reference that warms its own history for dozens of frames.
     let reference = {
         let rs = eng.render.borrow();
         let presents = rs.backend.as_ref().is_some_and(|b| b.presents());
-        !presents || !rs.display.kind.displayed() || rs.display.capture_only
+        rs.display.kind != crate::FrameKind::Recorded
+            && (!presents || !rs.display.kind.displayed() || rs.display.capture_only)
     };
     // The drawables' owners are made again, as a frame makes them: the
     // frame drawn last keeps its own for its cull record (describe.rs).

@@ -144,28 +144,14 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
 // The field's harmonics at `p` for `n` seen along `v`: a region holding p,
 // else the finest cascade holding it, each fading into what lies under it
 // (the next entry; past the last, the caller's own light) over its outer
-// cells. One entry a point: across a fade band `dither` (0 to 1, a
-// pixel's noise that turns every frame under TAA) takes the entry or
-// leaves the point to what lies under it, so the frames average the fade;
-// a negative `dither` blends the two there instead.
-fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool, dither: f32) -> GiSample {
+// cells, where the two blend.
+fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
   let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
-  var d = dither;
   for (var c = 0u; c < entries; c++) {
     let e = gi_entry(c, c < regions, p, n, v);
     if (e.edge <= 0.0) { continue; }
-    if (d >= 0.0) {
-      // Left to what lies under it: the noise rescaled to the share left.
-      if (d >= e.edge) {
-        d = (d - e.edge) / (1.0 - e.edge);
-        continue;
-      }
-      let s = gi_cascade(e, p, n, visibility);
-      if (s.w <= 0.0) { continue; }
-      return GiSample(s.r, s.g, s.b, 1.0);
-    }
     let s = gi_cascade(e, p, n, visibility);
     if (s.w <= 0.0) { continue; }
     // Under what the entries before it took (front to back).
