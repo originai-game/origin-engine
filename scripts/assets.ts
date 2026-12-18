@@ -9,9 +9,13 @@
 // <OG_ASSETS_URL>/api/engine-assets/sha256/<sha256>. The tool keeps a marked
 // block in the same directory's .gitignore listing the pinned paths.
 //
-//   bun scripts/assets.ts ensure [dir...]                    install every pin under dir (default: the repository), from the cache, the mirror, then the store
+//   bun scripts/assets.ts ensure [--force] [dir...]          install every pin under dir (default: the repository), from the cache, the mirror, then the store;
+//                                                            a file that is neither its pin nor a version this machine pinned or installed before is a
+//                                                            local change: it is kept and reported, and replaced only with --force
 //   bun scripts/assets.ts verify [dir...]                    ask the store that every pin is present at its size (no download)
 //   bun scripts/assets.ts pin <dir> [--private] <path...>    pin files of dir as they are now, in dir/og-assets.json (created if missing)
+//   bun scripts/assets.ts unpin <dir> <path...>              drop pins of dir and delete each file that is still its pin (the cache keeps its bytes);
+//                                                            a file changed since its pin is kept and reported
 //   bun scripts/assets.ts push [dir...]                      upload every pinned file the store lacks; refuses a file that is not its pin
 //   bun scripts/assets.ts status [dir...]                    list pinned files that are missing or modified
 //   bun scripts/assets.ts on-demand <dir> <subdir> <copy>    for a packed copy of dir/subdir: remove the pins marked `"delivery": "on-demand"`
@@ -250,11 +254,18 @@ function finish(problems: string[], done: string): void {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === "ensure") {
-  const all = located(manifests(rest));
+  const force = rest.includes("--force");
+  const all = located(manifests(rest.filter((a) => a !== "--force")));
   const problems: string[] = [];
   let fetched = 0;
   await each(all, async ({ pin, path }) => {
     if (matches(path, pin)) return;
+    // A file left by an earlier pin is in the cache, which keeps every version pinned or
+    // installed here; any other bytes are work nobody pinned, and replacing them loses it.
+    if (!force && existsSync(path) && statSync(path).isFile() && !existsSync(join(CACHE, address(sha256(readFileSync(path)))))) {
+      problems.push(`${shown(path)}: changed and not pinned; pin it (bun scripts/assets.ts pin <dir> <path>) or restore its pin (ensure --force)`);
+      return;
+    }
     try {
       install(path, await obtain(pin), pin.sha256);
       fetched++;
@@ -293,6 +304,25 @@ if (command === "ensure") {
   manifest.write();
   saveStatCache();
   console.log(`assets: pinned ${paths.length} files in ${shown(manifest.file)}; push them before committing it`);
+} else if (command === "unpin" && rest.length >= 2) {
+  const [dir, ...paths] = rest;
+  const manifest = new Manifest(dir!);
+  const kept: string[] = [];
+  for (const path of paths) {
+    const name = normalize(path);
+    const pin = manifest.pins.find((p) => p.path === name);
+    if (!pin) fail(`${shown(manifest.file)} does not pin ${path}`);
+    const file = manifest.at(name);
+    // The bytes of a pin stay in the cache; any other bytes exist only here.
+    if (existsSync(file)) {
+      if (matches(file, pin, false)) rmSync(file);
+      else kept.push(shown(file));
+    }
+    manifest.pins = manifest.pins.filter((p) => p !== pin);
+  }
+  manifest.write();
+  saveStatCache();
+  console.log(`assets: unpinned ${paths.length} files in ${shown(manifest.file)}${kept.length ? `; kept, changed since its pin and now untracked: ${kept.join(", ")}` : ""}`);
 } else if (command === "push") {
   if (!KEY) fail("set OG_ASSETS_KEY or OG_PLATFORM_DEVELOPMENT_KEY to push (a platform key the store lets write)");
   const all = located(manifests(rest));
@@ -329,5 +359,5 @@ if (command === "ensure") {
     !existsSync(path) ? [`${shown(path)}: missing (bun scripts/assets.ts ensure)`] : matches(path, pin) ? [] : [`${shown(path)}: modified (pin it again, or ensure to restore it)`]);
   finish(problems, "every pinned file is its pin");
 } else {
-  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
+  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | unpin <dir> <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
 }
