@@ -55,7 +55,12 @@ describe("Sakura Shrine vertical slice", () => {
         "2.50:beam:on",
         "2.68:expect:state:beamOn==1",
         "2.68:screenshot:beam.png",
+        "2.80:get:spirit-beam:incoming.json",
+        "2.85:get:seal-tether-1:outgoing.json",
         "3.15:expect:state:cleansed==2",
+        "3.15:expect:state:beamOn==0",
+        "3.15:expect:entity:spirit-beam:og.Beam.opacity==0",
+        "3.15:expect:entity:seal-tether-1:og.Beam.opacity>0",
         "3.20:beam:off",
 
         // 4. Center at foot of Torii and climb the grand stone staircase with real KeyW.
@@ -92,6 +97,10 @@ describe("Sakura Shrine vertical slice", () => {
 
     expect(run.quit, "slice reached quit").toBe(true);
     expect(run.hashes[0], "deterministic replay hash").toBe(run.hashes[1]);
+    const incoming = run.json<{ value: { components: { "og.Beam": { end: number[] } } } }>("incoming.json");
+    const outgoing = run.json<{ value: { components: { "og.Transform": { position: number[] } } } }>("outgoing.json");
+    expect(incoming.value.components["og.Beam"].end, "light changes hands at the lantern crown")
+      .toEqual(outgoing.value.components["og.Transform"].position);
     const shots = ["title.png", "approach.png", "dash.png", "beam.png", "unsealed.png", "cleared.png"];
     run.frame(shots, () => {
       for (const file of shots) {

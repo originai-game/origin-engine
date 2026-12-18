@@ -25,6 +25,10 @@ export const SEAL_LANTERNS: readonly SealLantern[] = [
 
 export const HONDEN_SEAL_POS: Vector3 = { x: 0, y: 4.35, z: -17.2 };
 
+export function sealFocus(s: SealLantern): Vector3 {
+  return { x: s.x, y: s.y + 1.5, z: s.z };
+}
+
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
   return r.value;
@@ -345,14 +349,15 @@ export function buildShrineGrounds(world: World): void {
     const col = must(world.spawn({ name: `seal-col-${s.index}`, position: { x: s.x, y: s.y + 0.95, z: s.z } }));
     must(world.insert(col, og.Collider, { shape: "cylinder", radius: 0.42, height: 1.9, layers: LAYER_WORLD }));
 
-    const light = must(world.spawn({ name: `seal-light-${s.index}`, position: { x: s.x, y: s.y + 1.45, z: s.z } }));
+    const focus = sealFocus(s);
+    const light = must(world.spawn({ name: `seal-light-${s.index}`, position: focus }));
     must(world.insert(light, og.PointLight, {
       color: { r: 0.68, g: 0.26, b: 1.0 },
       intensity: 13,
       distance: 11,
     }));
 
-    const wisp = must(world.spawn({ name: `seal-wisp-${s.index}`, position: { x: s.x, y: s.y + 1.5, z: s.z } }));
+    const wisp = must(world.spawn({ name: `seal-wisp-${s.index}`, position: focus }));
     must(world.insert(wisp, og.ParticleSystem, {
       emitter: corruptWisp,
       seed: 41 + s.index * 17,
@@ -361,7 +366,7 @@ export function buildShrineGrounds(world: World): void {
       visible: true,
     }));
 
-    const burst = must(world.spawn({ name: `seal-burst-${s.index}`, position: { x: s.x, y: s.y + 1.5, z: s.z } }));
+    const burst = must(world.spawn({ name: `seal-burst-${s.index}`, position: focus }));
     must(world.insert(burst, og.ParticleSystem, {
       emitter: cleanseBurst,
       seed: 71 + s.index * 13,
@@ -371,7 +376,7 @@ export function buildShrineGrounds(world: World): void {
     }));
 
     // Overhead purification tether from lantern crown to Honden Spirit Seal (hidden until cleansed).
-    const tether = must(world.spawn({ name: `seal-tether-${s.index}`, position: { x: s.x, y: s.y + 1.75, z: s.z } }));
+    const tether = must(world.spawn({ name: `seal-tether-${s.index}`, position: focus }));
     must(world.insert(tether, og.Beam, {
       end: HONDEN_SEAL_POS,
       width: 0.065,
@@ -403,7 +408,7 @@ export function buildShrineGrounds(world: World): void {
   }
 
   // Lush gnarled sakura cherry blossom grove framing approach, Torii, stairs, and Honden.
-  const sakura = must(og.load.gltf(world, "base/models/sakura-hero"));
+  const sakura = must(og.load.gltf(world, "base/models/sakura-bloom"));
   const trees: ReadonlyArray<readonly [number, number, number, number, number]> = [
     [-7.6, 0, -4.4, 1.15, 0.3],
     [7.8, 0, -4.2, 1.12, 2.1],

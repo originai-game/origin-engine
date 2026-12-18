@@ -15,7 +15,7 @@ import {
   type Vector3,
   type World,
 } from "@origingame/engine";
-import { buildShrineGrounds, HONDEN_SEAL_POS, LAYER_BODIES, LAYER_CANOPY, LAYER_WORLD, SEAL_LANTERNS } from "./grounds.ts";
+import { buildShrineGrounds, HONDEN_SEAL_POS, LAYER_BODIES, LAYER_CANOPY, LAYER_WORLD, SEAL_LANTERNS, sealFocus } from "./grounds.ts";
 import { screens } from "./screens.ts";
 
 export const VIEW = "third-person-3d";
@@ -212,15 +212,15 @@ export function startShrine(world: World): void {
     seed: 7,
   }));
 
-  // Channeled Spirit Beam (starts invisible at frame 0; projects from heroine on KeyB).
-  const castBeam = must(world.spawn({ name: "spirit-beam", position: { x: 0, y: 1.2, z: 5.0 } }));
+  // The blade's imported +Y axis runs from the grip to its tip.
+  const castBeam = must(world.spawn({ name: "spirit-beam", parent: blade }));
   must(world.insert(castBeam, og.Beam, {
     end: { x: 0, y: 1.2, z: 0 },
-    width: 0.11,
-    color: { r: 15, g: 2.5, b: 8.5 },
+    width: 0.035,
+    color: { r: 3, g: 11, b: 6 },
     opacity: 0,
     segments: 14,
-    jitter: 0.07,
+    jitter: 0.012,
     seed: 19,
     look: "emissive",
   }));
@@ -273,13 +273,19 @@ function applyStyle(world: World, lookName: string): void {
   og.assert.reachable("stylized look switched", { look: name });
 }
 
-function nearestUncleansed(pos: Vector3, sealMask: number, maxDist: number): number {
+function nearestUncleansed(world: World, pos: Vector3, sealMask: number, maxDist: number): number {
   let best = -1;
   let bestD = maxDist;
   for (const s of SEAL_LANTERNS) {
     if ((sealMask & (1 << s.index)) !== 0) continue;
     const d = Math.hypot(s.x - pos.x, s.y - pos.y, s.z - pos.z);
     if (d <= bestD) {
+      const direction = { x: s.x - pos.x, y: sealFocus(s).y - (pos.y + 1.18), z: s.z - pos.z };
+      const hit = must(og.physics.castRay(world, {
+        origin: { x: pos.x, y: pos.y + 1.18, z: pos.z }, direction,
+        maxDistance: Math.hypot(direction.x, direction.y, direction.z), filter: { mask: LAYER_WORLD },
+      }));
+      if (hit?.entity !== named(world, `seal-col-${s.index}`)) continue;
       bestD = d;
       best = s.index;
     }
@@ -488,7 +494,7 @@ export const ShrineDirector = defineSystem(
         must(world.set(castBeam, og.Beam, { opacity: 0 }));
         // Face nearest uncleansed lantern within slash reach for crisp game feel.
         const pos = must(world.get(heroine, og.Transform)).position;
-        const targetIdx = nearestUncleansed(pos, st.sealMask, SLASH_CLEANSE_RANGE);
+        const targetIdx = nearestUncleansed(world, pos, st.sealMask, SLASH_CLEANSE_RANGE);
         if (targetIdx >= 0) {
           const s = SEAL_LANTERNS[targetIdx]!;
           st.facing = math.atan2(s.x - pos.x, s.z - pos.z);
@@ -548,21 +554,23 @@ export const ShrineDirector = defineSystem(
     } else if (st.slashTicks > 0) {
       st.slashTicks -= 1;
       if (st.slashTicks === SLASH_TICKS - 8) {
-        const idx = nearestUncleansed(pos, st.sealMask, SLASH_CLEANSE_RANGE);
+        const idx = nearestUncleansed(world, pos, st.sealMask, SLASH_CLEANSE_RANGE);
         if (idx >= 0) cleanseLantern(world, idx, time.tick);
       }
     } else if (st.beamOn === 1) {
       st.beamTicks = Math.max(0, st.beamTicks - 1);
-      const targetIdx = nearestUncleansed(pos, st.sealMask, BEAM_CLEANSE_RANGE);
+      const targetIdx = nearestUncleansed(world, pos, st.sealMask, BEAM_CLEANSE_RANGE);
       let end: Vector3;
       if (targetIdx >= 0) {
         const s = SEAL_LANTERNS[targetIdx]!;
         st.facing = math.atan2(s.x - pos.x, s.z - pos.z);
-        end = { x: s.x, y: s.y + 1.45, z: s.z };
+        end = sealFocus(s);
         st.beamCharge = st.beamTarget === targetIdx ? st.beamCharge + 1 : 1;
         st.beamTarget = targetIdx;
         if (st.beamCharge >= BEAM_CLEANSE_TICKS) {
           cleanseLantern(world, targetIdx, time.tick);
+          // Hand the light over to the tether instead of firing past the cleared lantern.
+          st.beamTicks = 0;
           st.beamCharge = 0;
           st.beamTarget = 99;
         }
@@ -575,12 +583,7 @@ export const ShrineDirector = defineSystem(
         st.beamTarget = 99;
         st.beamCharge = 0;
       }
-      const start: Vector3 = {
-        x: pos.x + math.sin(st.facing) * 0.42,
-        y: pos.y + 1.18,
-        z: pos.z + math.cos(st.facing) * 0.42,
-      };
-      must(world.set(castBeam, og.Transform, { position: start }));
+      must(world.set(castBeam, og.Transform, { position: { x: 0, y: st.equipped ? 1.08 : 0, z: 0 } }));
       must(world.set(castBeam, og.Beam, { end, opacity: 0.9 }));
       if (st.beamTicks === 0) {
         st.beamOn = 0;

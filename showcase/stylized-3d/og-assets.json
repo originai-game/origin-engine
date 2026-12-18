@@ -111,6 +111,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/sakura-bloom.glb",
+      "sha256": "d4a80413c3ee508ead51eef6293ae62f364dccc6e9420b06a7e18921098b9a62",
+      "size": 3490264,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/sakura-hero.glb",
       "sha256": "21e4d021cbef20fa7e04707a65d6033d2733e9220a5c833d6b29df4293e4b7e1",
       "size": 20050496,
@@ -126,8 +132,8 @@
     },
     {
       "path": "assets/models/stone-lantern.glb",
-      "sha256": "64a9f68e152b175e24e3594d9ed8bbab2519cdf18f655c19e4c298f0aa2b17a4",
-      "size": 41668,
+      "sha256": "877cdf1f0b992b56e461d79d539aff1fb489ecf0e2cfa6ec63a85d5374a96471",
+      "size": 7836348,
       "visibility": "public"
     },
     {
