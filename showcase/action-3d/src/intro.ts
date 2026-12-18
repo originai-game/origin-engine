@@ -2,7 +2,7 @@
 // plays, the knight and the revenant are held; its `wake` marker, its end or
 // a skip lets them go. Its captions reach the HUD through the Intro resource.
 import { bool, defineResource, defineSystem, og, str, type World } from "@origingame/engine";
-import { HELD } from "./hero.ts";
+import { HELD } from "./bodies.ts";
 import { must } from "./must.ts";
 
 export const Intro = defineResource("Intro", { started: bool(false), done: bool(false), speaker: str(32), caption: str(128) });

@@ -8,7 +8,7 @@ import { bool, defineComponent, defineSystem, f32, math, og, u32, type Ability, 
 import { MOVES, ROLL_TICKS } from "../lib/moves.ts";
 import { speed, VIGOUR } from "./afflictions.ts";
 import { sound } from "./audio.ts";
-import { spawnBody, wield } from "./bodies.ts";
+import { HELD, spawnBody, wield } from "./bodies.ts";
 import { LAYER_BODIES, LAYER_PROPS, LAYER_WORLD } from "./courtyard.ts";
 import { must } from "./must.ts";
 import { Revenant } from "./revenant.ts";
@@ -33,8 +33,6 @@ export const HERO_TUNING = {
 
 /** The tag on the knight while a roll, a stagger or an uncancelable swing holds him: it blocks his abilities. */
 const BUSY = "State.Busy";
-/** The tag on a fighter a cutscene holds still. */
-export const HELD = "State.Held";
 
 /** The knight's own state, read by the HUD. */
 export const Hero = defineComponent("Hero", {
@@ -58,6 +56,10 @@ export const Hero = defineComponent("Hero", {
 });
 
 /** The graph's `action` values (content/anim/knight.ts). */
+/** How fast the guard layer's weight rises and falls, per tick. */
+const GUARD_UP = 1 / 3;
+const GUARD_DOWN = 1 / 8;
+
 const enum Act { Move, Slash, Backslash, Heavy, Roll, Flinch, Guard }
 
 function defineInputs(world: World): void {
@@ -85,6 +87,8 @@ export function startHero(world: World): void {
   // The sword strikes hurt volumes, and the courtyard's stone, crates and barrels besides.
   const sword = wield(world, k, "sword", "knight/sword", { x: -0.02, y: 0.08, z: 0.42 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.56);
   must(world.insert(sword, og.HitVolume, { shape: "capsule", radius: 0.3, height: 1.4, offset: { x: 0, y: -0.25, z: 0 }, team: 1, owner: k, colliders: LAYER_WORLD | LAYER_PROPS }));
+  // He guards with the blade: a parried or blocked blow is met on it.
+  must(world.set(k, og.Guard, { volume: sword }));
 
   const move = (name: string, data: (typeof MOVES)[keyof typeof MOVES], links: Entity[] = []) => {
     const m = must(world.spawn({ name }));
@@ -262,10 +266,15 @@ export const Knight = defineSystem(
     }
     must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
     // Keep contact jitter below the graph's marker resolution.
-    const previous = must(world.get(k, og.AnimationGraph)).params[0] ?? 0;
+    const params = must(world.get(k, og.AnimationGraph)).params;
+    const previous = params[0] ?? 0;
     const pace = action === Act.Move ? Math.round(og.anim.gaitSpeed(previous, velocity, dt, 60, 1) * 20) / 20 : 0;
+    // The sword comes up in three ticks and goes down in eight.
+    const raised = params[2] ?? 0;
+    const lift = raised + Math.max(-GUARD_DOWN, Math.min(GUARD_UP, (hero.guarding ? 1 : 0) - raised));
+    if (lift === 1) og.assert.reachable("the sword comes up to guard");
     // Walking with his guard up is its own gait.
-    must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action }));
+    must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action, guard: lift }));
 
     const post = must(world.resource(og.PostEffects));
     if (hero.hurtFlash > 0) {

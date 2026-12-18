@@ -5,6 +5,9 @@ import { og, type Animation, type Entity, type Quaternion, type Vector3, type Wo
 import { LAYER_RAGDOLLS, LAYER_WORLD } from "./courtyard.ts";
 import { must } from "./must.ts";
 
+/** The tag on a fighter a cutscene holds still. */
+export const HELD = "State.Held";
+
 const RAGDOLL_JOINTS = ["Hips", "Spine01", "Spine", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg"];
 
 function jointIndex(anim: Animation, name: string): number {

@@ -67,13 +67,13 @@ describe("the duel in the courtyard", () => {
     const run = await runPlaytest({
       runs: 2,
       invariants: ALWAYS,
-      require: ["the revenant roars", "the camera cuts to the roar", "the revenant strikes", "a parry staggers the revenant", "the shield arm comes up"],
+      require: ["the revenant roars", "the camera cuts to the roar", "the revenant strikes", "a parry staggers the revenant", "the sword comes up to guard"],
       commands: [
         ...OPEN,
         // Its first cleave falls at about 4.35 s: the guard goes up just before it.
         "4.20:key_down:KeyF",
         "4.55:expect:state:heroGuarding==1",
-        "4.55:expect:state:shieldArm==1",
+        "4.55:expect:state:guardUp==1",
         "4.55:expect:state:foeState==stagger",
         "4.55:expect:state:foePace==0.45",
         "4.55:expect:state:heroHp==150",

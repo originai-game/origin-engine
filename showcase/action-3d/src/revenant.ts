@@ -6,11 +6,10 @@
 // revenant reels at a slower pace (its og.TimeGroup) until it recovers.
 import { bool, defineComponent, defineSystem, Entity, f32, math, og, quat, str, u32, type Vector3, type World } from "@origingame/engine";
 import { CLEAVE, OVERHEAD } from "../lib/moves.ts";
-import { spawnBody, wield } from "./bodies.ts";
+import { HELD, spawnBody, wield } from "./bodies.ts";
 import { LAYER_BODIES, LAYER_WORLD } from "./courtyard.ts";
 import { Afflictions, rattle, VIGOUR } from "./afflictions.ts";
 import { sound } from "./audio.ts";
-import { HELD } from "./hero.ts";
 import { must } from "./must.ts";
 
 /** Its tuning; `cooldown` is seconds of its own time between attacks, `reel` its pace while a parry staggers it. */

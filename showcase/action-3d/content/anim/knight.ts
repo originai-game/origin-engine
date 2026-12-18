@@ -9,6 +9,8 @@ const bind = (name: string, clip: string) => ({ name, source: knight, clip });
 // slash, 4 roll, 5 flinch, 6 the guarded walk). Each strike's clip speed puts
 // the blade's pass across the front inside the move's active window
 // (lib/moves.ts); the move ends, or a combo cuts it, before the clip does.
+// The guard is a layer over the spine and arms, weighted by `guard`: the sword
+// comes up across the head in 0.1 s (the parry), then settles before the chest.
 export default file.animgraph({
   bindings: [
     bind("stance", "Combat_Stance"),
@@ -19,8 +21,10 @@ export default file.animgraph({
     bind("charged", "Charged_Slash"),
     bind("roll", "Roll_Dodge"),
     bind("flinch", "Hit_Reaction"),
+    bind("parry", "Sword_Parry"),
+    bind("hold", "Sword_Guard"),
   ],
-  params: ["speed", "action"],
+  params: ["speed", "action", "guard"],
   motions: {
     stance: { kind: "clip", clip: "stance" },
     // Mean of the two planted toes' median backward speeds within 3 cm of contact.
@@ -44,6 +48,8 @@ export default file.animgraph({
     roll: { kind: "clip", clip: "roll", looping: false },
     flinch: { kind: "clip", clip: "flinch", looping: false, speed: 1.4 },
     guard: { kind: "clip", clip: "walk", speed: 1.8 / 0.94 },
+    parry: { kind: "clip", clip: "parry", looping: false },
+    hold: { kind: "clip", clip: "hold" },
   },
   layers: [
     {
@@ -67,6 +73,22 @@ export default file.animgraph({
         { to: "roll", conditions: [{ param: "action", op: "eq", value: 4 }], fade: 0.06 },
         { to: "flinch", conditions: [{ param: "action", op: "eq", value: 5 }], fade: 0.05 },
         { to: "move", conditions: [{ param: "action", op: "eq", value: 0 }], fade: 0.22 },
+      ],
+    },
+    {
+      name: "guard",
+      weightParam: "guard",
+      mask: { Spine: 1 },
+      entry: "rest",
+      states: [
+        { name: "rest", motion: "stance" },
+        { name: "parry", motion: "parry" },
+        { name: "hold", motion: "hold" },
+      ],
+      transitions: [
+        { from: "rest", to: "parry", conditions: [{ param: "guard", op: "gt", value: 0 }], fade: 0 },
+        { from: "parry", to: "hold", exit: 0.95, fade: 0.05 },
+        { to: "rest", conditions: [{ param: "guard", op: "le", value: 0 }], fade: 0 },
       ],
     },
   ],
