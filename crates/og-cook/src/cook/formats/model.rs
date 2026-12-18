@@ -1129,7 +1129,6 @@ fn plan_model<'a>(
         }
     };
     let mut ids = Vec::new();
-    let grouped = group_of.contains_key(&s.rel);
     for (i, u) in g.textures.iter().enumerate() {
         // Keep each silhouette independently, including externally grown
         // shoot atlases whose grid differs from the built-in plant's.
@@ -1164,19 +1163,25 @@ fn plan_model<'a>(
         // One cooked texture per image and use: its kind, and
         // whether it streams its levels (a model's
         // `stream_textures` splits it into a tail and a chain).
-        // A model's own unless an art contract makes it depend
-        // on the model (a density is per metre of the model) or
-        // it is in a streaming group's pack.
-        let shared = !grouped && texture_desc.is_empty();
+        // Shared by the models naming it, among a streaming
+        // group's own in its pack (an atlas a kit's models each
+        // embed is packed, counted and loaded once). A model's
+        // own only where an art contract makes it depend on the
+        // model (a density is per metre of the model).
+        let shared = texture_desc.is_empty();
         let spread = u.spread.map(|sp| sp.key(&g.images));
         let id = if shared {
-            crate::runtime::gltf_texture_id(
+            let id = crate::runtime::gltf_texture_id(
                 u64::from_le_bytes(image_hash),
                 u.kind,
                 stream_textures,
                 u.cutout,
                 spread,
-            )
+            );
+            match group_of.get(&s.rel) {
+                Some(group) => crate::runtime::stream_texture_id(group, &id),
+                None => id,
+            }
         } else {
             format!("{}#tex{i}", s.rel)
         };

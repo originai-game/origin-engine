@@ -178,8 +178,9 @@ enum Slot {
         /// Per material, the proxy's handle and material (as drawn: a
         /// physical material has no glTF shape).
         materials: Vec<(MaterialHandle, StandardMaterial)>,
-        /// The full model's textures, made each time it loads and removed
-        /// when it unloads.
+        /// The full model's textures while it is upgraded: its group's
+        /// (`Streams::model_textures`), made each time the group loads and
+        /// removed when it unloads.
         textures: Vec<TextureHandle>,
     },
     Texture {
@@ -290,6 +291,7 @@ pub(crate) fn forget_bundle(eng: &Engine, bundle: usize) {
         .collect();
     for name in &names {
         s.slots.remove(name);
+        s.model_textures.remove(name);
         s.pending_upgrades.remove(name);
         s.queued_textures.remove(name);
         s.scenes.remove(name);
@@ -394,6 +396,10 @@ pub(crate) struct Streams {
     groups: Vec<Group>,
     /// Per group name, its loaded assets and whether each is upgraded.
     slots: BTreeMap<String, Vec<(Slot, bool)>>,
+    /// Per group name, its models' textures in place by id: the group's
+    /// models that name one (an atlas a kit's models each embed, which the
+    /// cook packs once) draw from the same copy.
+    model_textures: BTreeMap<String, BTreeMap<String, TextureHandle>>,
     /// Per group name, decoded (or background-decoding) upgrade plans cached
     /// across ticks while textures finish transcoding, so models are never
     /// decoded more than once per load.

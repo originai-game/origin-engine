@@ -7,7 +7,9 @@ enum Full {
     Model {
         meshes: Vec<MeshData>,
         model: Box<og_bundle::runtime::CookedModel>,
-        textures: Vec<TextureSource>,
+        /// Per texture of the model, its source, or none for one its group
+        /// already has in place (`Streams::model_textures`).
+        textures: Vec<Option<TextureSource>>,
     },
     Texture(TextureSource, bool, og_render::UiOrientation),
     /// The cooked sound: whole, or the head of one cooked in chunks.
@@ -78,30 +80,50 @@ fn cooked_texture(
 
 /// A slot's prepared textures, or none while one of them is being
 /// prepared (no ready one is consumed for a slot that cannot take them
-/// all). `uses`: how many of this upgrade's slots still want each
-/// texture; only a texture's last user takes it without a copy.
+/// all).
 fn take_textures(
     eng: &Engine,
-    textures: &[og_bundle::runtime::CookedTexture],
-    uses: &mut BTreeMap<String, usize>,
+    textures: &[&og_bundle::runtime::CookedTexture],
     formats: Option<&og_render::TextureFormats>,
 ) -> Result<Option<Vec<TextureSource>>, String> {
-    let wanted: Vec<_> = textures
-        .iter()
-        .map(|t| (t, uses.get(&t.id).is_some_and(|&n| n > 1)))
-        .collect();
+    let wanted: Vec<_> = textures.iter().map(|t| (*t, false)).collect();
     match super::assets::take_textures(eng, &wanted, formats) {
-        super::assets::Fetch::Ready(sources) => {
-            for t in textures {
-                if let Some(n) = uses.get_mut(&t.id) {
-                    *n = n.saturating_sub(1);
-                }
-            }
-            Ok(Some(sources))
-        }
+        super::assets::Fetch::Ready(sources) => Ok(Some(sources)),
         super::assets::Fetch::Pending => Ok(None),
         super::assets::Fetch::Failed(e) => Err(e),
     }
+}
+
+/// A model's prepared textures, each under its index: none for one in
+/// `placed` (its group has it in place, or a model before this one in the
+/// same upgrade takes it), which the taken ones join. None at all while one
+/// of them is being prepared.
+fn take_model_textures(
+    eng: &Engine,
+    textures: &[og_bundle::runtime::CookedTexture],
+    placed: &mut BTreeSet<String>,
+    formats: Option<&og_render::TextureFormats>,
+) -> Result<Option<Vec<Option<TextureSource>>>, String> {
+    let mut first = BTreeSet::new();
+    let wanted: Vec<_> = textures
+        .iter()
+        .filter(|t| !placed.contains(&t.id) && first.insert(t.id.as_str()))
+        .collect();
+    let Some(sources) = take_textures(eng, &wanted, formats)? else {
+        return Ok(None);
+    };
+    let mut sources = sources.into_iter();
+    Ok(Some(
+        textures
+            .iter()
+            .map(|t| {
+                placed
+                    .insert(t.id.clone())
+                    .then(|| sources.next())
+                    .flatten()
+            })
+            .collect(),
+    ))
 }
 
 /// Puts a resident group's assets in place of their stand-ins. `Ok(false)`:
@@ -109,7 +131,7 @@ fn take_textures(
 /// stand-in, and the others are put in place.
 pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
     let formats = super::assets::texture_formats(eng);
-    let (fulls, mut uses, waiting) = {
+    let (fulls, waiting) = {
         let mut a = eng.assets.borrow_mut();
         let a = &mut *a;
         let Some(i) = a.stream.find(group).map(|i| a.stream.groups[i].bundle) else {
@@ -251,19 +273,14 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
             }
             return Ok(false);
         }
-        let mut uses: BTreeMap<String, usize> = BTreeMap::new();
-        for plan in &cached {
-            let wanted: &[og_bundle::runtime::CookedTexture] = match plan {
-                PendingSlot::Model { textures, .. } => textures,
-                PendingSlot::Texture { texture, .. } => std::slice::from_ref(texture),
-                PendingSlot::Sound { .. } => &[],
-                #[cfg(not(target_arch = "wasm32"))]
-                PendingSlot::DecodingModel { .. } => &[],
-            };
-            for t in wanted {
-                *uses.entry(t.id.clone()).or_default() += 1;
-            }
-        }
+        // The model textures the group has in place, and those this
+        // upgrade's models take: each is taken and put in place once.
+        let mut placed: BTreeSet<String> = s
+            .model_textures
+            .get(group)
+            .into_iter()
+            .flat_map(|t| t.keys().cloned())
+            .collect();
         let mut out = Vec::new();
         let mut still_pending = Vec::new();
         let mut waiting = false;
@@ -272,7 +289,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
             match plan {
                 PendingSlot::Model {
                     model, textures, ..
-                } => match take_textures(eng, &textures, &mut uses, formats.as_ref())? {
+                } => match take_model_textures(eng, &textures, &mut placed, formats.as_ref())? {
                     Some(tex_sources) => out.push((
                         k,
                         Full::Model {
@@ -293,8 +310,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                 PendingSlot::Texture { texture, .. } => {
                     let pixel = texture.is_pixel_art();
                     let orientation = og_render::UiOrientation::from_exif(texture.orientation);
-                    let one = std::slice::from_ref(&texture);
-                    match take_textures(eng, one, &mut uses, formats.as_ref())? {
+                    match take_textures(eng, &[&texture], formats.as_ref())? {
                         Some(mut d) => {
                             out.push((k, Full::Texture(d.remove(0), pixel, orientation)))
                         }
@@ -318,7 +334,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
         if !still_pending.is_empty() {
             s.pending_upgrades.insert(group.to_string(), still_pending);
         }
-        (out, uses, waiting)
+        (out, waiting)
     };
     let link = og_audio::link(eng.id);
     let mut a = eng.assets.borrow_mut();
@@ -332,9 +348,11 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
     // its chunks (the playheads ask for them from now on), after the loop.
     let mut chunked: Vec<CookedSound> = Vec::new();
     let mut prepared = Vec::new();
-    let Some(slots) = a.stream.slots.get_mut(group) else {
+    let streams = &mut a.stream;
+    let Some(slots) = streams.slots.get_mut(group) else {
         return Ok(true);
     };
+    let group_textures = streams.model_textures.entry(group.to_string()).or_default();
     for (k, full) in fulls {
         let (slot, up) = &mut slots[k];
         match (slot, full) {
@@ -351,18 +369,26 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                     textures: data,
                 },
             ) => {
-                for (i, d) in data.into_iter().enumerate() {
-                    match textures.get(i) {
-                        Some(&h) => {
-                            replace_texture(&mut rs.scene, h, d);
+                textures.clear();
+                for (t, d) in model.textures.iter().zip(data) {
+                    let h = match (group_textures.get(&t.id), d) {
+                        (Some(&h), _) => h,
+                        (None, Some(d)) => {
+                            let h = rs.scene.add_texture_source(d);
+                            group_textures.insert(t.id.clone(), h);
+                            rs.decoded.ids.insert(h, t.id.clone());
+                            rs.decoded.bundles.insert(h, owner);
+                            prepared.push(t.id.clone());
+                            h
                         }
-                        None => textures.push(rs.scene.add_texture_source(d)),
-                    }
-                }
-                for (h, t) in textures.iter().zip(&model.textures) {
-                    rs.decoded.ids.insert(*h, t.id.clone());
-                    rs.decoded.bundles.insert(*h, owner);
-                    prepared.push(t.id.clone());
+                        (None, None) => {
+                            return Err(format!(
+                                "{}: streaming group '{group}' has no texture {} in place",
+                                model.id, t.id
+                            ));
+                        }
+                    };
+                    textures.push(h);
                 }
                 for (((h, stand_in), m), prim) in
                     meshes.iter_mut().zip(full).zip(&mut model.primitives)
@@ -460,9 +486,6 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
     }
     drop(rs);
     drop(a);
-    // A slot still waiting keeps what is prepared for it.
-    uses.retain(|_, n| *n > 0);
-    prepared.retain(|id| !uses.contains_key(id));
     super::assets::forget_prepared(eng, &prepared);
     Ok(!waiting)
 }
@@ -571,12 +594,9 @@ fn put_stand_ins_back(eng: &Engine, group: &str) {
                 for (h, m) in materials.iter() {
                     rs.scene.set_standard_material(*h, *m);
                 }
-                // The full model's own textures go (its materials are the
-                // proxy's again, untextured): the renderer frees them and
-                // the next load fills the same slots under new generations.
-                for h in textures.drain(..) {
-                    rs.scene.remove_texture(h);
-                }
+                // Its materials are the proxy's again, untextured; the
+                // group's textures go below.
+                textures.clear();
             }
             Slot::Texture { handle, .. } => {
                 rs.scene.set_texture(*handle, placeholder());
@@ -588,6 +608,17 @@ fn put_stand_ins_back(eng: &Engine, group: &str) {
             }
         }
         *up = false;
+    }
+    // The full models' textures go: the renderer frees them and the next
+    // load adds them again.
+    for h in a
+        .stream
+        .model_textures
+        .remove(group)
+        .into_iter()
+        .flat_map(BTreeMap::into_values)
+    {
+        rs.scene.remove_texture(h);
     }
 }
 

@@ -72,6 +72,8 @@ mod scene_preload_in_system;
 mod scope_restore;
 #[path = "../stream_requests.rs"]
 mod stream_requests;
+#[path = "../stream_shared_textures.rs"]
+mod stream_shared_textures;
 #[path = "../system_queries.rs"]
 mod system_queries;
 #[path = "../terrain_layers.rs"]

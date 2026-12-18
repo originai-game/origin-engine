@@ -63,6 +63,18 @@ pub fn gltf_texture_id(
     format!("{SHARED_TEXTURES}{image_hash:016x}-{kind}{stream}{cut}{spread}#tex")
 }
 
+/// [`gltf_texture_id`]'s texture in streaming group `group`'s pack: the
+/// pack holds it once, counted once in the group's memory, and the group's
+/// models that name it draw from one copy while the group is resident.
+pub fn stream_texture_id(group: &str, shared: &str) -> String {
+    format!(
+        "{STREAM_TEXTURES}{group}/{}",
+        shared.strip_prefix(SHARED_TEXTURES).unwrap_or(shared)
+    )
+}
+
+const STREAM_TEXTURES: &str = "_stream/";
+
 /// Whether `id` names a texture [`gltf_texture_id`] made: the same bytes
 /// for every model naming it.
 pub fn is_shared_texture(id: &str) -> bool {
