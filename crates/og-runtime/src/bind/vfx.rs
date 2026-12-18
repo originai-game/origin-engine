@@ -671,6 +671,12 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("hue") {
             v["hue"] = json!(d.hue);
         }
+        if given("volume") {
+            v["volume"] = json!(d.volume);
+        }
+        if given("shake") {
+            v["shake"] = json!(d.shake);
+        }
         if given("params") {
             v["params"] = json!(d.params);
         }
@@ -738,6 +744,8 @@ struct VfxSlots {
     stop_tick: Slot,
     scale: Slot,
     pause_on_hit_stop: Slot,
+    volume: Slot,
+    shake: Slot,
     tint: Slot,
     hue: Slot,
     params: Slot,
@@ -829,6 +837,8 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         stop_tick: Slot::of(&vfx_l, "stopTick"),
         scale: Slot::of(&vfx_l, "scale"),
         pause_on_hit_stop: Slot::of(&vfx_l, "pauseOnHitStop"),
+        volume: Slot::of(&vfx_l, "volume"),
+        shake: Slot::of(&vfx_l, "shake"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -875,10 +885,9 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         sprite: spawned(world, "og.Sprite")?,
         flipbook: (fb_id, fb_l, fb_s),
     };
-    let camera_presentation = crate::engine::engine(mount.id)
-        .ok()
-        .and_then(|e| e.state.borrow().feel.clone())
-        .map(|f| f.camera_presentation);
+    // The engine's own, from its modules: this runs while the engine is being created (a game
+    // that names og.Vfx or og.VfxEvent) as well as on first use, before any state can be read.
+    let camera_presentation = mount.modules.camera.clone();
     let registry = mount.modules.vfx.0.clone();
     let mut writes: Vec<String> = [
         COMPONENT,
@@ -912,7 +921,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
                 .collect(),
             ..Default::default()
         },
-        move |ctx| system(ctx, &registry, camera_presentation.as_deref(), &r),
+        move |ctx| system(ctx, &registry, &camera_presentation, &r),
     )?;
     // og.destruction plays an og.Destructible's breakVfx and hitVfx.
     if world.systems().contains(&crate::bind::destruction::SYSTEM) {
@@ -1138,7 +1147,7 @@ fn patch_flipbook(
 fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
-    camera_presentation: Option<&Mutex<crate::present::feel::CameraPresentation>>,
+    camera_presentation: &Mutex<crate::present::feel::CameraPresentation>,
     r: &Records,
 ) -> og_core::Result<()> {
     let mut rows = Vec::new();
@@ -1308,8 +1317,11 @@ fn system(
                     ctx.send_bytes(r.event.0, &b)?;
                 }
                 VfxCue::Shake { trauma } => {
-                    if let Some(cp) = camera_presentation {
-                        lock(cp).push_op(crate::present::feel::CameraOp::Shake(trauma));
+                    let trauma =
+                        (trauma * row.num(&vfx_s.shake).map_or(1.0, |x| x as f32)).min(1.0);
+                    if trauma > 0.0 {
+                        lock(camera_presentation)
+                            .push_op(crate::present::feel::CameraOp::Shake(trauma));
                     }
                 }
                 VfxCue::Sound {
@@ -1324,7 +1336,12 @@ fn system(
                         continue;
                     };
                     let born = k as f64 / f64::from(rate);
-                    let volume = volume * fx.amount(element, &values);
+                    let volume = volume
+                        * fx.amount(element, &values)
+                        * row.num(&vfx_s.volume).map_or(1.0, |x| x as f32);
+                    if volume <= 0.0 {
+                        continue;
+                    }
                     let src = json!({
                         "sound": sound, "volume": volume, "playbackRate": playback_rate,
                         "playing": true, "spatial": true,

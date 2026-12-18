@@ -27,6 +27,9 @@ use std::collections::BTreeMap;
 /// Each module's state on one engine.
 #[derive(Default)]
 pub(crate) struct Modules {
+    /// The engine's presentation-only camera state (shake, punch, kick): the feel systems' and
+    /// what every module that shakes the camera pushes to, from the moment it is installed.
+    pub camera: crate::present::camera_presentation::SharedCameraPresentation,
     pub water: water::ModuleState,
     pub destruction: destruction::ModuleState,
     pub destruction2d: destruction2d::ModuleState,

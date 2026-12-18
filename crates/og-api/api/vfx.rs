@@ -33,7 +33,7 @@ pub struct Vfx {
     #[og::default(1)]
     #[og::min(0)]
     pub scale: f32,
-    /// Multiplies the colour of everything it draws (linear; above 1 brightens).
+    /// Multiplies the colour of everything it draws, its glows and lights included (linear; above 1 brightens). An effect is authored for daylight: in a scene lit at night magnitudes, a tint near 0.001 brings it to the scene's exposure.
     #[og::default(1, 1, 1)]
     pub tint: Color,
     /// The share of its emitters' particles that are born (0 to 1): 0.5 draws half the sparks and smoke of the same effect, each emitter thinned by its own pick, so a smaller fire or a distant one costs less.
@@ -44,6 +44,14 @@ pub struct Vfx {
     /// Turns the hue of everything it draws, about the grey axis after its tint: the same fire blue for ice (about 3.1) or green for poison; white, grey and black stay. Trails', beams' and decals' textures keep their colours.
     #[og::unit(rad)]
     pub hue: f32,
+    /// Multiplies its sound elements' volume; 0 starts none of them. A pack's gunshot under a weapon that has its own sound, or eight of one effect at once.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub volume: f32,
+    /// Multiplies its shake elements' trauma; 0 shakes no camera. A blast seen from a command view, or far from the player.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub shake: f32,
     /// Its values of the effect's `param` lines, in the order declared (og.vfx.info's params); past the list's length a param's default. Elements read them with `when` and `amount` (file:vfx): one file, a critical hit or a weaker cast.
     pub params: List<f32, 4>,
     /// Despawn the entity, with what it holds, when the effect ends (og.VfxEnded). Off by default, so an og.Vfx added to a character, a weapon or a prop leaves it be; og.vfx.spawn's entity is the effect's own and sets it.
@@ -192,6 +200,14 @@ pub struct VfxSpawnDesc {
     /// Its hue turn (og.Vfx.hue).
     #[og::unit(rad)]
     pub hue: f32,
+    /// Its sounds' volume multiplier (og.Vfx.volume); 0 plays it silent.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub volume: f32,
+    /// Its camera shakes' multiplier (og.Vfx.shake); 0 shakes nothing.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub shake: f32,
     /// Up to four values by position or name. Omitted names use file defaults. In TypeScript, `solo` and `mute` select `when` switches by name (og.vfx.info's switches); mute wins.
     pub params: List<f32>,
     /// Its seed (og.Vfx.seed); 0 takes one from the new entity's id, so each instance differs and a replay repeats it.

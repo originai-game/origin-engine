@@ -721,7 +721,8 @@ pub(crate) fn assemble(
         })
         .map(|l| l.schema.clone())
         .collect();
-    let feel = super::feel::install_front(&mut world, &custom_components)?;
+    let feel =
+        super::feel::install_front(&mut world, &custom_components, mount.modules.camera.clone())?;
     for m in crate::registry::MIDDLE {
         m(&mut world, &modules)?;
     }

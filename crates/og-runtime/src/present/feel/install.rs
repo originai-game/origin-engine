@@ -4,7 +4,13 @@ use super::*;
 
 /// Installs tweens, flipbooks and 2D skeletons (after the game's systems,
 /// which set their clips and IK targets, before og.anim).
-pub(crate) fn install_front(world: &mut World, components: &[String]) -> Result<Feel, String> {
+pub(crate) fn install_front(
+    world: &mut World,
+    components: &[String],
+    camera_presentation: SharedCameraPresentation,
+) -> Result<Feel, String> {
+    // A reloaded world starts with a still camera.
+    *lock(&camera_presentation) = CameraPresentation::default();
     let tweens = og_tween::install(world, components).map_err(err)?;
     let flipbooks = og_anim::install_flipbook(world).map_err(err)?;
     let skeletons = og_anim::install_skeleton2d(world).map_err(err)?;
@@ -15,7 +21,7 @@ pub(crate) fn install_front(world: &mut World, components: &[String]) -> Result<
         rig_textures: Arc::new(Mutex::new(IdMap::new())),
         tiles: Arc::new(Mutex::new(TileShared::default())),
         shared: Arc::new(Mutex::new(FeelShared::default())),
-        camera_presentation: CameraPresentation::shared(),
+        camera_presentation,
         sheet_textures: Arc::new(Mutex::new(IdMap::new())),
     })
 }

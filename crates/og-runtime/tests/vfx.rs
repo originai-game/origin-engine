@@ -1048,6 +1048,96 @@ fn an_end_event_fires_without_leaving_a_frozen_flipbook() {
     }
 }
 
+/// The largest camera shake offset of the frames drawn since it was last cleared.
+struct Shakes(Rc<RefCell<f32>>);
+
+impl RenderBackend for Shakes {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let mut peak = self.0.borrow_mut();
+        *peak = peak.max(scene.frame.shake.offset.length());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// og.Vfx.volume and og.Vfx.shake scale an effect's sound and camera-shake elements, 0 starts
+/// neither, and the effect's events are sent all the same.
+///
+/// Ways it could fail: the multiplier stored but not applied (a pack's gunshot under a weapon
+/// that has its own sound), a silent sound still spawned as a zero-volume source, a muted
+/// effect's shake still queued, a muted effect losing its events with its sound, or an effect's
+/// shake never reaching the camera of a game that names og.VfxEvent when it is created.
+#[test]
+fn volume_and_shake_scale_an_effects_sound_and_camera_shake() {
+    let seen = Seen::default();
+    let engine = watched(&seen, &Drawn::default());
+    let peak = Rc::new(RefCell::new(0.0f32));
+    set_render_backend(engine, Some(Box::new(Shakes(peak.clone())))).unwrap();
+
+    // The volumes of the sources `loud` (one sound of volume 0.8, 0.1 s in) starts in 0.2 s.
+    let loud = og_load_vfx(engine, "base/fx/loud".into()).unwrap();
+    let sources = |desc: Value| -> Vec<f64> {
+        let e = og_vfx_spawn(engine, Some(&wire(desc))).unwrap() as f64;
+        let mut heard = Vec::new();
+        for _ in 0..12 {
+            ticks(engine, 1);
+            for child in og_runtime::og_world_children(engine, e) {
+                if let Ok(WireValue::Object(source)) =
+                    og_runtime::og_world_get(engine, child as f64, "og.AudioSource".into())
+                    && let WireValue::Number(volume) = source["volume"]
+                    && heard.is_empty()
+                {
+                    heard.push(volume);
+                }
+            }
+        }
+        heard
+    };
+    let authored = sources(json!({ "asset": loud }));
+    assert!(
+        matches!(authored[..], [v] if (v - 0.8).abs() < 1e-6),
+        "{authored:?}"
+    );
+    let half = sources(json!({ "asset": loud, "volume": 0.5 }));
+    assert!(
+        matches!(half[..], [v] if (v - 0.4).abs() < 1e-6),
+        "{half:?}"
+    );
+    assert_eq!(
+        sources(json!({ "asset": loud, "volume": 0 })),
+        Vec::<f64>::new()
+    );
+
+    // `hit` shakes with trauma 0.2 at its impact, 0.1 s in; two seconds settle the camera.
+    // A shake moves the frame of a game that has a camera.
+    og_runtime::og_engine_write_resource(engine, "og.Camera".into(), &wire(json!({ "fov": 50.0 })))
+        .unwrap();
+    let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
+    let shaken = |desc: Value| -> f32 {
+        ticks(engine, 120);
+        *peak.borrow_mut() = 0.0;
+        seen.borrow_mut().clear();
+        og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+        ticks(engine, 14);
+        *peak.borrow()
+    };
+    let full = shaken(json!({ "asset": hit }));
+    assert!(full > 0.0, "the authored shake moves the camera");
+    let half = shaken(json!({ "asset": hit, "shake": 0.5 }));
+    assert!(half > 0.0 && half < full, "half {half}, full {full}");
+    assert_eq!(shaken(json!({ "asset": hit, "shake": 0 })), 0.0);
+    let names: Vec<String> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(names, ["impact"], "a muted shake keeps the effect's events");
+}
+
 #[test]
 fn an_effect_sends_its_own_events_and_ends_each_part_alone() {
     let (seen, drawn) = (Seen::default(), Drawn::default());
