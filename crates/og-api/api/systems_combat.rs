@@ -226,6 +226,8 @@ pub struct Guard {
     #[og::unit(ticks)]
     #[og::tunable]
     pub poiseBreakTicks: u32,
+    /// The og.HitVolume or og.HurtVolume entity it guards with (the blade, the shield). With one, a hit volume's guarded strike is reported where the two meet: og.Parried.point and a blocked hit's og.Damaged.point are the point of this volume's shape (a capsule about its axis, a sphere about its centre, a box's centre) nearest the striking volume's, as both stand when og.systems.combat resolves the hit. 0, a volume that is gone, or scripted damage (og.combat.damage) leaves the point where the strike met the body.
+    pub volume: Entity,
 }
 
 /// A combatant's guard parried an incoming strike during its parry window.
@@ -235,7 +237,7 @@ pub struct Parried {
     pub target: Entity,
     /// The parried attacker.
     pub attacker: Entity,
-    /// World contact point.
+    /// Where the strike was met: on og.Guard.volume when the guard has one, else where it met the body.
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub point: Vector3,
@@ -266,7 +268,7 @@ pub struct Damaged {
     pub amount: f32,
     /// What the target has left.
     pub health: f32,
-    /// Where they met (og.HitEvent.point or CombatDamageDesc.point).
+    /// Where they met (og.HitEvent.point or CombatDamageDesc.point); on og.Guard.volume for a blocked hit of a guard that has one.
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub point: Vector3,

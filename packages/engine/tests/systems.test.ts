@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { og, defineResource, defineSystem, u32 } from "@origingame/engine";
+import { og, defineResource, defineSystem, f32, u32 } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
@@ -579,6 +579,64 @@ test("Wave 3: HitVolume zones/multipliers, Guard parry/poise, and Hurt auto-knoc
   expect(engine.advance(1).ok).toBeTrue();
   expect(must(w.resource(Tally)).parried).toBe(1);
   expect(must(w.resource(Tally)).poiseBroken).toBe(1);
+  engine.destroy();
+});
+
+test("a guarded strike is reported where it meets og.Guard.volume", () => {
+  const Met = defineResource("GuardVolumeMet", { parries: u32(), px: f32(), py: f32(), pz: f32(), blocks: u32(), bx: f32(), by: f32(), bz: f32() });
+  const Watch = defineSystem("WatchGuardVolume", { reads: [og.Parried, og.Damaged], writes: [Met], after: ["og.combat"] }, (_q, _t, world) => {
+    const m = must(world.resource(Met));
+    for (const p of world.events(og.Parried)) Object.assign(m, { parries: m.parries + 1, px: p.point.x, py: p.point.y, pz: p.point.z });
+    for (const d of world.events(og.Damaged)) Object.assign(m, { blocks: m.blocks + 1, bx: d.point.x, by: d.point.y, bz: d.point.z });
+  });
+  const engine = start(
+    og.game({
+      resources: [Met],
+      systems: [...og.systems.combat, Watch],
+      start(world: World) {
+        const knight = must(world.spawn({ name: "knight", position: { x: 5, y: 0, z: -2 } }));
+        must(world.insert(knight, og.Health, { value: 100, max: 100 }));
+        must(world.insert(knight, og.Hurt, {}));
+        const body = must(world.spawn({ parent: knight, position: { x: 0, y: 1, z: 0 } }));
+        must(world.insert(body, og.HurtVolume, { owner: knight, team: 2, shape: "sphere", radius: 0.5 }));
+        // A blade held level across the front: a capsule along x, 1.5 m up and 0.6 m out.
+        const blade = must(world.spawn({ name: "blade", parent: knight, position: { x: 0, y: 1.5, z: 0.6 } }));
+        must(world.insert(blade, og.HitVolume, { shape: "capsule", radius: 0.1, height: 1, quaternion: { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 }, team: 2, owner: knight }));
+        must(world.insert(knight, og.Guard, { parryTicks: 6, damageScale: 0.5, volume: blade }));
+        for (const [name, x, y, z] of [["first", 5.2, 1.3, -1.5], ["second", 4.7, 0.9, -1.3]] as const) {
+          const bolt = must(world.spawn({ name, position: { x, y, z } }));
+          must(world.insert(bolt, og.HitVolume, { shape: "sphere", radius: 0.3, team: 1 }));
+          must(world.insert(bolt, og.Projectile, { damage: 20, pierce: 1 }));
+        }
+      },
+    }),
+  );
+  const w = engine.world;
+  const knight = w.find("knight") as Entity;
+
+  // The guard goes up; a bolt meets the body inside the parry window.
+  must(w.set(knight, og.Guard, { blocking: true }));
+  expect(engine.advance(1).ok).toBeTrue();
+  must(w.set(w.find("first") as Entity, og.HitVolume, { active: true }));
+  expect(engine.advance(3).ok).toBeTrue();
+  const parried = must(w.resource(Met));
+  expect(parried.parries).toBe(1);
+  // The blade's axis is nearest the bolt at (5.2, 1.5, -1.4); its surface is 0.1 m from there towards the bolt's centre.
+  expect(parried.px).toBeCloseTo(5.2, 4);
+  expect(parried.py).toBeCloseTo(1.5 - 0.1 * (0.2 / Math.hypot(0.2, 0.1)), 4);
+  expect(parried.pz).toBeCloseTo(-1.4 - 0.1 * (0.1 / Math.hypot(0.2, 0.1)), 4);
+
+  // Past the window the guard only blocks: the hit's point is on the blade too.
+  expect(engine.advance(6).ok).toBeTrue();
+  must(w.set(w.find("second") as Entity, og.HitVolume, { active: true }));
+  expect(engine.advance(3).ok).toBeTrue();
+  const blocked = must(w.resource(Met));
+  expect(blocked.parries).toBe(1);
+  expect(blocked.blocks).toBe(1);
+  expect(must(w.get(knight, og.Health)).value).toBeCloseTo(90, 3);
+  expect(blocked.bx).toBeCloseTo(4.7, 4);
+  expect(blocked.by).toBeCloseTo(1.5 - 0.1 * (0.6 / Math.hypot(0.6, 0.1)), 4);
+  expect(blocked.bz).toBeCloseTo(-1.4 + 0.1 * (0.1 / Math.hypot(0.6, 0.1)), 4);
   engine.destroy();
 });
 

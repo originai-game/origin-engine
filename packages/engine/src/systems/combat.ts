@@ -2,7 +2,8 @@
 // tick by tick, takes og.AttackLink entities on buffered presses
 // (og.input.consume) inside their windows, and drives its og.HitVolume
 // entities; last tick's og.HitEvent scales damage by its hit-zone `multiplier`,
-// checks og.Guard parry/block/poise, subtracts from og.Health, applies
+// checks og.Guard parry/block/poise (a guarded strike is reported where it
+// meets og.Guard.volume), subtracts from og.Health, applies
 // og.Hurt knockback onto CharacterController / PlatformerController / Velocity,
 // and emits og.Damaged, og.Died, og.Parried, and og.PoiseBroken.
 // Attackers and guards are enumerated via `og.play.entitiesWith` (no 1024 cap).
@@ -21,6 +22,7 @@ const Health = T.Health!;
 const Hurt = T.Hurt!;
 const Guard = T.Guard!;
 const HitVolume = T.HitVolume!;
+const HurtVolume = T.HurtVolume!;
 const HitEvent = T.HitEvent!;
 const Damaged = T.Damaged!;
 const Died = T.Died!;
@@ -90,6 +92,14 @@ interface GuardValue {
   maxPoise: number;
   poiseRegen: number;
   poiseBreakTicks: number;
+  volume: Entity;
+}
+interface ShapeValue {
+  shape: string;
+  radius: number;
+  height: number;
+  offset: V3;
+  quaternion: V3 & { w: number };
 }
 interface HitValue {
   volume: Entity;
@@ -197,7 +207,67 @@ function applyKnockbackVelocity(world: World, target: Entity, kb: V3): void {
   }
 }
 
-/** Shared damage resolution under og.Health, og.Hurt and og.Guard. */
+/** A volume's shape in the world: a capsule's axis (any other shape's centre) from `a` to `b`, and its radius (a box's is 0). */
+function axis(world: World, e: Entity): { a: V3; b: V3; r: number } | null {
+  const m = calls.transform.matrixWorld(world as unknown as W, e) as Got<{ elements: readonly number[] }>;
+  if (!m.ok) return null;
+  const el = m.value.elements;
+  const at = (x: number, y: number, z: number): V3 => ({
+    x: el[0]! * x + el[4]! * y + el[8]! * z + el[12]!,
+    y: el[1]! * x + el[5]! * y + el[9]! * z + el[13]!,
+    z: el[2]! * x + el[6]! * y + el[10]! * z + el[14]!,
+  });
+  const v = get<ShapeValue>(world, e, HitVolume) ?? get<ShapeValue>(world, e, HurtVolume);
+  if (!v) return { a: at(0, 0, 0), b: at(0, 0, 0), r: 0 };
+  const { offset: o, quaternion: q } = v;
+  const half = v.shape === "capsule" ? v.height / 2 : 0;
+  // The shape's +Y; a zero quaternion is no rotation.
+  const unset = q.x === 0 && q.y === 0 && q.z === 0 && q.w === 0;
+  const dx = unset ? 0 : 2 * (q.x * q.y - q.w * q.z) * half;
+  const dy = unset ? half : (1 - 2 * (q.x * q.x + q.z * q.z)) * half;
+  const dz = unset ? 0 : 2 * (q.y * q.z + q.w * q.x) * half;
+  const scale = Math.sqrt(el[0]! * el[0]! + el[1]! * el[1]! + el[2]! * el[2]!);
+  return { a: at(o.x + dx, o.y + dy, o.z + dz), b: at(o.x - dx, o.y - dy, o.z - dz), r: v.shape === "box" ? 0 : v.radius * scale };
+}
+
+/** Where a guard volume meets a striking one: the point of the guard's shape nearest the striker's axis; null when either is gone. */
+function meeting(world: World, guard: Entity, striker: Entity): V3 | null {
+  const g = axis(world, guard);
+  const k = axis(world, striker);
+  if (!g || !k) return null;
+  const sub = (p: V3, q: V3): V3 => ({ x: p.x - q.x, y: p.y - q.y, z: p.z - q.z });
+  const dot = (p: V3, q: V3) => p.x * q.x + p.y * q.y + p.z * q.z;
+  const unit = (t: number) => Math.max(0, Math.min(1, t));
+  // The nearest points of two segments: s along the guard's, t along the striker's.
+  const d1 = sub(g.b, g.a);
+  const d2 = sub(k.b, k.a);
+  const r = sub(g.a, k.a);
+  const a = dot(d1, d1);
+  const e = dot(d2, d2);
+  const c = dot(d1, r);
+  const f = dot(d2, r);
+  let s = 0;
+  let t = 0;
+  if (a > 0 && e > 0) {
+    const b = dot(d1, d2);
+    const den = a * e - b * b;
+    s = den > 0 ? unit((b * f - c * e) / den) : 0;
+    t = (b * s + f) / e;
+    if (t < 0 || t > 1) {
+      t = unit(t);
+      s = unit((b * t - c) / a);
+    }
+  } else if (a > 0) s = unit(-c / a);
+  else if (e > 0) t = unit(f / e);
+  const on = { x: g.a.x + d1.x * s, y: g.a.y + d1.y * s, z: g.a.z + d1.z * s };
+  const to = sub({ x: k.a.x + d2.x * t, y: k.a.y + d2.y * t, z: k.a.z + d2.z * t }, on);
+  const far = Math.sqrt(dot(to, to));
+  if (far === 0) return on;
+  const out = Math.min(g.r, far) / far;
+  return { x: on.x + to.x * out, y: on.y + to.y * out, z: on.z + to.z * out };
+}
+
+/** Shared damage resolution under og.Health, og.Hurt and og.Guard; `striker` is the hit volume that struck (0 for scripted damage). */
 function applyDamage(
   world: World,
   tick: number,
@@ -206,10 +276,11 @@ function applyDamage(
   source: Entity,
   move: Entity,
   swing: number,
-  point: V3,
+  met: V3,
   normal: V3,
   zone: number,
   bypassInvulnerability: boolean,
+  striker: Entity,
 ): Done<boolean> {
   if (!Number.isFinite(amount) || amount < 0) {
     return { ok: false, reason: `og.combat: damage amount must be finite and >= 0, got ${amount}` };
@@ -223,8 +294,10 @@ function applyDamage(
   let effectiveAmount = amount;
   let poiseBroken = false;
   let poiseBreakTicks = 0;
+  let point = met;
   const guard = get<GuardValue>(world, target, Guard);
   if (guard && guard.blocking && !bypassInvulnerability) {
+    if (guard.volume && striker) point = meeting(world, guard.volume, striker) ?? met;
     if (guard.parryLeftTicks > 0) {
       const ep = tryEmit(world, Parried, { target, attacker: source, point });
       if (!ep.ok) return ep;
@@ -309,6 +382,7 @@ export function damage(world: World, desc?: DamageInput): Done<boolean> {
     desc?.normal ?? ZERO3,
     desc?.zone ?? 0,
     desc?.bypassInvulnerability === true,
+    0 as Entity,
   );
 }
 
@@ -336,7 +410,7 @@ export function heal(world: World, desc?: HealInput): Done<number> {
 /** A hit's damage taken from its target, scaled by hit-zone multiplier. */
 function strike(world: World, tick: number, hit: HitValue, baseAmount: number, source: Entity, move: Entity): boolean {
   const mult = Number.isFinite(hit.multiplier) && hit.multiplier > 0 ? hit.multiplier : 1;
-  const r = applyDamage(world, tick, hit.target, baseAmount * mult, source, move, hit.swing, hit.point, hit.normal, hit.zone ?? 0, false);
+  const r = applyDamage(world, tick, hit.target, baseAmount * mult, source, move, hit.swing, hit.point, hit.normal, hit.zone ?? 0, false, hit.volume);
   if (!r.ok) throw new Error(r.reason);
   return r.value;
 }
@@ -475,7 +549,7 @@ function play(world: World, e: Entity, tick: number, moving: boolean): void {
 export const combatStep = defineSystem(
   "og.combat",
   {
-    reads: [AttackMove, AttackLink, HitEvent],
+    reads: [AttackMove, AttackLink, HitEvent, Transform, HurtVolume],
     writes: [
       Attack,
       Health,
