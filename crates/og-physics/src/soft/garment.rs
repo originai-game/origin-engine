@@ -189,7 +189,7 @@ impl GarmentState {
             key: (key, garment.pin_top.to_bits()),
             points: pose.targets.clone(),
             velocities: vec![Vec3::ZERO; rig.rest.len()],
-            inv_mass: xpbd::masses(&rig.rest, &rig.triangles),
+            inv_mass: og_core::math::inverse_vertex_areas(&rig.rest, &rig.triangles),
             targets: pose.targets.clone(),
             capsules: pose.capsules.clone(),
             reach,

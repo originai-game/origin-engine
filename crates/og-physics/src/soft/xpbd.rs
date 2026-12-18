@@ -126,22 +126,6 @@ pub(crate) fn link(
     correction / h
 }
 
-pub(crate) fn masses(points: &[Vec3], triangles: &[[u32; 3]]) -> Vec<f32> {
-    let mut mass = vec![0.0; points.len()];
-    for &[a, b, c] in triangles {
-        let area = (points[b as usize] - points[a as usize])
-            .cross(points[c as usize] - points[a as usize])
-            .length()
-            / 6.0;
-        for i in [a, b, c] {
-            mass[i as usize] += area;
-        }
-    }
-    mass.into_iter()
-        .map(|m| if m > 0.0 { 1.0 / m } else { 0.0 })
-        .collect()
-}
-
 /// Quadratic aerodynamic force resolved along drag and lift directions.
 pub(crate) fn aero(relative: Vec3, normal: Vec3, drag: f32, lift: f32) -> Vec3 {
     let speed = relative.length();
@@ -523,7 +507,7 @@ impl ClothState {
                 }
             }
         }
-        let inv_mass = masses(&points, &triangles);
+        let inv_mass = og_core::math::inverse_vertex_areas(&points, &triangles);
         let bends = bends(&points, &triangles);
         let mut tethers = Vec::new();
         let pins: Vec<usize> = (0..points.len())

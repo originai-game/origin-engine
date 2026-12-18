@@ -380,7 +380,7 @@ impl SoftState {
         Ok(SoftState {
             key: SoftKey::of(soft, mesh_revision),
             velocities: vec![Vec3::ZERO; points.len()],
-            inv_mass: crate::xpbd::masses(&rest, &triangles),
+            inv_mass: og_core::math::inverse_vertex_areas(&rest, &triangles),
             points,
             rest,
             pinned,

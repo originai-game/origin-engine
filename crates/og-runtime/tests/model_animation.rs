@@ -631,13 +631,21 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     assert_eq!(frame(0.).points.len(), 4);
     insert(
         "og.Garment",
-        json!({"mesh":0,"simulation":"visual","sleepDistance":100.,"pinTop":0,"proxySpacing":0.5}),
+        json!({"mesh":0,"simulation":"visual","sleepDistance":100.,"pinTop":0,"proxySpacing":0.5,
+            "substeps":2,"iterations":7,"density":0.,"stiffness":350.}),
     );
     for (x, active) in [(0., true), (200., false), (0., true)] {
         insert("og.Transform", json!({"position":{"x":x,"y":0.,"z":0.}}));
         assert!(og_engine_advance(engine, 1).ok);
         assert!(og_engine_frame(engine, 0.).ok);
         assert_eq!(drawn.borrow().is_some(), active);
+        if let Some(draw) = drawn.borrow().as_ref() {
+            let body = draw.visual.as_ref().unwrap();
+            assert_eq!(body.substeps, 2);
+            assert_eq!(body.garment.as_ref().unwrap().iterations, 7);
+            assert_eq!(body.density, 0.0);
+            assert_eq!(body.stiffness, 350.0);
+        }
         assert_eq!(og_physics_garment_points(engine, e).unwrap().len(), 3);
     }
     assert!(og_engine_destroy(engine));

@@ -93,7 +93,7 @@ pub struct VisualBody {
     pub friction: f32,
     /// The distance points keep from the body's other points (0: none).
     pub thickness: f32,
-    /// How stiff its edges are (1 rigid), and its bending (0 none).
+    /// Garments use physical stiffness (0 disables); surfaces use 0..1.
     pub stiffness: f32,
     pub bending: f32,
     /// The volume kept as a share of the rest volume, and how firmly (a
@@ -120,6 +120,7 @@ pub struct VisualCapsule {
 /// its targets (the backstop's direction), and optional skeleton capsules.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisualGarment {
+    pub iterations: u32,
     pub teleport_distance: f32,
     pub rest: Arc<Vec<Vec3>>,
     pub normals: Arc<Vec<Vec3>>,
@@ -412,7 +413,9 @@ mod h {
     pub const WATERS: usize = 74;
     pub const WATER_COUNT: usize = 75;
     pub const OWNER: usize = 76;
-    pub const LEN: usize = 77;
+    pub const ITERATIONS: usize = 77;
+    pub const LAMBDAS: usize = 78;
+    pub const LEN: usize = 79;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -474,7 +477,11 @@ impl Topology {
         for e in &coloured {
             w.extend([e.a, e.b, e.rest.to_bits(), e.hold as u32]);
         }
-        let mut inv = vec![1.0f32; n];
+        let mut inv = if kind == 3 {
+            og_core::math::inverse_vertex_areas(rest, triangles)
+        } else {
+            vec![1.0f32; n]
+        };
         for &p in body.pinned.iter() {
             if let Some(m) = inv.get_mut(p as usize) {
                 *m = 0.0;
@@ -552,6 +559,11 @@ impl Topology {
         };
         w[h::CELLS] = cells;
         w[h::NEIGHBOURS] = NEIGHBOURS;
+        w[h::LAMBDAS] = if cells == 0 {
+            0
+        } else {
+            2 * cells + n as u32 * (2 + NEIGHBOURS)
+        };
         Topology {
             words: w,
             points: n as u32,
@@ -605,11 +617,13 @@ impl Topology {
     /// The grid buffer's words: counts, starts, the sorted points, each
     /// point's neighbour count and its neighbours.
     fn grid_words(&self) -> u64 {
-        if self.cells == 0 {
-            4
+        // The last three words identify a frozen peer grid during contact.
+        let scratch = if self.key.kind == 3 {
+            self.key.edges.len() as u64 + 3
         } else {
-            u64::from(2 * self.cells + self.points * (2 + NEIGHBOURS))
-        }
+            0
+        };
+        (u64::from(self.words[h::LAMBDAS]) + scratch).max(4)
     }
 }
 
@@ -624,9 +638,19 @@ pub(crate) fn frame_header(
     world: Mat4,
 ) {
     let sub = body.substeps.clamp(1, 128);
-    let keep = body.keep.clamp(0.0, 1.0).powf(1.0 / sub as f32);
+    let keep = body.keep.clamp(0.0, 1.0);
+    let keep = if let Some(g) = &body.garment {
+        words[h::ITERATIONS] = g.iterations.clamp(1, 64);
+        keep
+    } else {
+        words[h::ITERATIONS] = 1;
+        keep.powf(1.0 / sub as f32)
+    };
     let f = |w: &mut [u32], at: usize, v: f32| w[at] = v.to_bits();
     let alpha = |s: f32| {
+        if body.garment.is_some() {
+            return if s > 0.0 { s.recip() } else { -1.0 };
+        }
         let s = s.clamp(0.0, 1.0);
         if s >= 1.0 {
             0.0
@@ -659,7 +683,7 @@ pub(crate) fn frame_header(
     f(
         words,
         h::ALPHA_BEND,
-        if body.bending > 0.0 {
+        if body.bending > 0.0 || body.garment.is_some() {
             alpha(body.bending)
         } else {
             f32::MAX
@@ -671,7 +695,7 @@ pub(crate) fn frame_header(
     f(words, h::BACKSTOP, body.backstop.max(0.0));
     f(words, h::DRAG, body.drag.max(0.0));
     f(words, h::LIFT, body.lift.max(0.0));
-    f(words, h::DENSITY, body.density.max(1e-4));
+    f(words, h::DENSITY, body.density.max(0.0));
     f(words, h::BACKSTOP_RADIUS, body.backstop_radius.max(0.0));
     words[h::CAPSULES] = 0;
     words[h::CAPSULE_COUNT] = 0;

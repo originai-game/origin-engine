@@ -424,6 +424,24 @@ pub fn damping_keep(damping: f32, dt: f32) -> f32 {
     1.0 / (1.0 + damping.max(0.0) * dt.max(0.0))
 }
 
+/// Inverse area at unit density. Each triangle contributes a third of
+/// its area to each corner. Isolated points have no movable mass.
+pub fn inverse_vertex_areas(points: &[Vec3], triangles: &[[u32; 3]]) -> Vec<f32> {
+    let mut mass = vec![0.0; points.len()];
+    for &[a, b, c] in triangles {
+        let area = (points[b as usize] - points[a as usize])
+            .cross(points[c as usize] - points[a as usize])
+            .length()
+            / 6.0;
+        for i in [a, b, c] {
+            mass[i as usize] += area;
+        }
+    }
+    mass.into_iter()
+        .map(|m| if m > 0.0 { 1.0 / m } else { 0.0 })
+        .collect()
+}
+
 /// Cubic Hermite smoothstep on `[0, 1]`, clamped outside `[0, 1]`.
 #[inline]
 pub fn smoothstep01(t: f32) -> f32 {

@@ -75,6 +75,8 @@ const CAPSULE_COUNT: u32 = 73u;
 const WATERS: u32 = 74u;
 const WATER_COUNT: u32 = 75u;
 const OWNER: u32 = 76u;
+const ITERATIONS: u32 = 77u;
+const LAMBDAS: u32 = 78u;
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -154,7 +156,12 @@ fn planar(p: vec3<f32>) -> vec3<f32> {
     return p;
 }
 
-fn inv_mass(i: u32) -> f32 { return word(body[INV_MASS] + i); }
+fn inv_mass(i: u32) -> f32 {
+    let w = word(body[INV_MASS] + i);
+    if body[KIND] != GARMENT { return w; }
+    if word(DENSITY_W) <= 0.0 { return 0.0; }
+    return w / word(DENSITY_W);
+}
 
 // ---- wind ---------------------------------------------------------------
 // The air moves along `wind` at its magnitude in metres a second, gusting
@@ -405,7 +412,7 @@ fn self_collide(lid: u32) {
 
 // ---- constraints ------------------------------------------------------------
 
-fn distance_constraints(lid: u32, h2: f32) {
+fn distance_constraints(lid: u32, h2: f32, iteration: u32) {
     let colours = body[COLOURS];
     let table = body[COLOUR_TABLE];
     for (var c = 0u; c < colours; c++) {
@@ -419,6 +426,7 @@ fn distance_constraints(lid: u32, h2: f32) {
             var slot = ALPHA_STRETCH;
             if body[at + 3u] == 1u { slot = ALPHA_SHEAR; } else if body[at + 3u] == 2u { slot = ALPHA_BEND; }
             let alpha = word(slot) / h2;
+            if alpha < 0.0 { continue; }
             let wa = inv_mass(a);
             let wb = inv_mass(b);
             let w = wa + wb;
@@ -428,7 +436,14 @@ fn distance_constraints(lid: u32, h2: f32) {
             let d = pb - pa;
             let len = length(d);
             if len <= 1e-9 { continue; }
-            let lambda = (len - rest) / (w + alpha);
+            // XPBD multipliers accumulate across projections, never across time steps.
+            let index = body[LAMBDAS] + (at - (table + colours * 2u)) / 4u;
+            var prior = 0.0;
+            if iteration > 0u { prior = bitcast<f32>(atomicLoad(&grid[index])); }
+            let lambda = (len - rest - alpha * prior) / (w + alpha);
+            if iteration + 1u < body[ITERATIONS] {
+                atomicStore(&grid[index], bitcast<u32>(prior + lambda));
+            }
             let n = d / len;
             state[at_pos(a)] = vec4<f32>(pa + n * (lambda * wa), 0.0);
             state[at_pos(b)] = vec4<f32>(pb - n * (lambda * wb), 0.0);
@@ -614,7 +629,7 @@ fn garment_limits(lid: u32, t0: f32, t: f32) {
         let target_p = mix(state[at_old(i)].xyz, state[at_new(i)].xyz, t);
         let limit = word(reach + i);
         var p = state[at_pos(i)].xyz;
-        if limit <= 0.0 {
+        if inv_mass(i) <= 0.0 {
             p = target_p;
         } else {
             let d = p - target_p;
@@ -765,15 +780,18 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
                 state[at_pos(i)] = vec4<f32>(planar(p + v), 0.0);
             }
             sync();
-            distance_constraints(lid, h2);
-            volume(lid, h2);
-            if kind == GARMENT {
-                garment_limits(lid, f32(s * sub + k) / total, t);
-            } else {
-                tethers(lid, t);
+            for (var iter = 0u; iter < body[ITERATIONS]; iter++) {
+                distance_constraints(lid, h2, iter);
+                if kind == GARMENT {
+                    if iter + 1u == body[ITERATIONS] && word(THICKNESS) > 0.0 { self_collide(lid); }
+                    garment_limits(lid, f32(s * sub + k) / total, t);
+                } else {
+                    volume(lid, h2);
+                    tethers(lid, t);
+                    if word(THICKNESS) > 0.0 { self_collide(lid); }
+                }
+                collide(lid);
             }
-            if word(THICKNESS) > 0.0 { self_collide(lid); }
-            collide(lid);
         }
     }
     // Freeze contact positions before either side of a pair is corrected.
