@@ -170,7 +170,7 @@ fn or_null<T: Into<Value>>(value: Option<T>) -> Value {
 fn viewpoints(raw: &[Value]) -> Result<Vec<crate::Viewpoint>, RpcError> {
     let bad = || {
         RpcError::invalid(format!(
-            "views must be 1 to {} of {{ position, target, up?, fov?, height?, near?, far? }}, vectors [x, y, z]",
+            "views must be 1 to {} of {{ position, target, up?, fov?, height?, near?, far?, hideUi?: boolean }}, vectors [x, y, z]",
             crate::MAX_CAPTURE_VIEWS
         ))
     };
@@ -217,6 +217,10 @@ fn viewpoints(raw: &[Value]) -> Result<Vec<crate::Viewpoint>, RpcError> {
                 height: optional(v, "height")?,
                 near: optional(v, "near")?,
                 far: optional(v, "far")?,
+                hide_ui: match v.get("hideUi") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or_else(bad)?,
+                },
             })
         })
         .collect()

@@ -450,6 +450,9 @@ pub struct Viewpoint {
     /// The far plane; null keeps og.Camera's.
     #[og::optional]
     pub far: Option<f32>,
+    /// Omit screen-space overlays and UI for this view only. World-space content stays visible.
+    #[og::optional]
+    pub hideUi: bool,
 }
 
 /// One viewpoint's frame of captureViews.

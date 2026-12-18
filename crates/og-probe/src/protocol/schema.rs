@@ -186,7 +186,7 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
         #[cfg(not(feature = "publish"))]
         "capture_views" => typed_params::<CaptureViewsParams>(
             "capture_views",
-            "Capture multiple named viewpoints in one call.",
+            "Capture viewpoints at one tick. Set hideUi: true on a view to omit screen-space UI and overlays.",
         ),
         #[cfg(not(feature = "publish"))]
         "sweep" => typed_params::<SweepParams>(

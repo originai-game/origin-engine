@@ -152,6 +152,8 @@ pub struct Viewpoint {
     /// Near and far planes; `None` keeps og.Camera's.
     pub near: Option<f32>,
     pub far: Option<f32>,
+    /// Exclude screen-space layers from this capture only.
+    pub hide_ui: bool,
 }
 
 /// A frame as RGBA8 rows, top row first ([`Capture::frame`]).

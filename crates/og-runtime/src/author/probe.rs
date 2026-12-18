@@ -387,7 +387,16 @@ fn shoot_here(
     let t0 = now_ms();
     #[cfg(not(feature = "publish"))]
     let before = rs.backend.as_ref()?.frame_stats().frame;
-    let image = rs.backend.as_mut()?.capture(&rs.scene, width, height);
+    let backend = rs.backend.as_mut()?;
+    let hidden = view.filter(|v| v.hide_ui).map(|_| {
+        let ui = &mut rs.scene.ui;
+        (ui.overlay.take(), std::mem::take(&mut ui.paint))
+    });
+    let image = backend.capture(&rs.scene, width, height);
+    if let Some((overlay, paint)) = hidden {
+        rs.scene.ui.overlay = overlay;
+        rs.scene.ui.paint = paint;
+    }
     // A capture that drew a frame is the frame drawn last: its cull record
     // is of the owners just extracted (dump_drawn at a screenshot's tick).
     #[cfg(not(feature = "publish"))]
