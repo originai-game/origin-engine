@@ -24,6 +24,25 @@ afterAll(() => {
 });
 delete process.env.OG_ENGINE_MINISIGN_KEY;
 
+test("the size gate measures exactly the player module archived without debug names", () => {
+  const dir = scratch("og-wasm-symbols-");
+  const script = join(import.meta.dir, "../packages/engine/scripts/wasm-symbols.ts");
+  const dist = join(dir, "dist");
+  const symbols = join(dir, "symbols");
+  const file = "web-publish/host.wasm";
+  mkdirSync(join(dist, "web-publish"), { recursive: true });
+  const header = [0, 97, 115, 109, 1, 0, 0, 0];
+  const other = [0, 3, 1, 120, 42];
+  const named = Buffer.from([...header, 0, 5, 4, 110, 97, 109, 101, ...other]);
+  const player = join(dir, "player.wasm");
+  writeFileSync(join(dist, file), named);
+  execFileSync("bun", [script, "--strip", join(dist, file), player]);
+  execFileSync("bun", [script, dist, symbols]);
+  expect(readFileSync(join(symbols, file))).toEqual(named);
+  expect(readFileSync(player)).toEqual(Buffer.from([...header, ...other]));
+  expect(readFileSync(join(dist, file))).toEqual(readFileSync(player));
+});
+
 describe("vfx archives", () => {
   test("the shipped catalog checksums describe the installed effect sources and textures", () => {
     const packs = join(import.meta.dir, "../packages/vfx-packs");

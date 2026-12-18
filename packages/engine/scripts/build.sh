@@ -191,7 +191,10 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
   cp "$gate_wasm/profile" "$here/dist/web/build-profile"
   [ "$variants" != dev ] || exit 0
   cp "$gate_wasm/bindgen/og_host_web-publish/"* "$here/dist/web-publish/"
-  cp "$gate_modules/og_host_web-publish.wasm" "$here/dist/web-publish/origin-engine_bg.wasm"
+  # pack.sh archives the named originals before stripping them for release.
+  if [ "${OG_RELEASE:-}" != 1 ]; then
+    cp "$gate_modules/og_host_web-publish.wasm" "$here/dist/web-publish/origin-engine_bg.wasm"
+  fi
   # The gate builds the lanes variant whenever scripts/wasm-crates.txt
   # marks og-host-web `lanes`; without it every publish build here would
   # quietly ship single-threaded, so a missing one stops the build.
@@ -201,7 +204,9 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
     if [ -f "$gate_modules/og_host_web-$1.wasm" ]; then
       cp "$gate_wasm/bindgen/og_host_web-$1/origin-engine-lanes.js" "$here/dist/$2/"
       cp -R "$gate_wasm/bindgen/og_host_web-$1/snippets" "$here/dist/$2/"
-      cp "$gate_modules/og_host_web-$1.wasm" "$here/dist/$2/origin-engine-lanes_bg.wasm"
+      module="$gate_modules/og_host_web-$1.wasm"
+      if [ "${OG_RELEASE:-}" = 1 ]; then module="$gate_wasm/bindgen/og_host_web-$1/origin-engine-lanes_bg.wasm"; fi
+      cp "$module" "$here/dist/$2/origin-engine-lanes_bg.wasm"
       # The pool Workers start the glue with its single-object init (scripts/rayon-worker.sh).
       sh "$here/scripts/rayon-worker.sh" "$here/dist/$2"
     elif [ -n "$lanes_expected" ]; then

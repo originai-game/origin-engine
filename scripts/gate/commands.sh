@@ -231,7 +231,11 @@ wasm_bindgen_one() {
   rm -rf "$dir"
   wasm_product bindgen "$name" "$raw" "$dir" \
     wasm-bindgen --target web --out-dir "$dir" --out-name "$out" "$raw" || return 1
-  cp "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm"
+  # Keep the named bindgen output for symbolication; measure and run the player bytes.
+  case "$name" in
+    *-publish|*-lanes) bun "$OG_ROOT/packages/engine/scripts/wasm-symbols.ts" --strip "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm" ;;
+    *) cp "$dir/${out}_bg.wasm" "$OG_WASM_OUT/dev/$name.wasm" ;;
+  esac
 }
 
 step_wasm_bindgen() {

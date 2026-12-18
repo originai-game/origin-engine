@@ -67,6 +67,12 @@ export function splitSymbols(dist: string, symbols: string): void {
 }
 
 if (import.meta.main) {
+  if (process.argv[2] === "--strip") {
+    const [, , , input, output] = process.argv;
+    if (!input || !output) throw new Error("usage: bun wasm-symbols.ts --strip <input> <output>");
+    writeFileSync(output, withoutNames(readFileSync(input)));
+    process.exit(0);
+  }
   const [dist, symbols] = process.argv.slice(2);
   if (!dist || !symbols) throw new Error("usage: bun wasm-symbols.ts <dist> <symbols>");
   splitSymbols(dist, symbols);

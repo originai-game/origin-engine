@@ -62,9 +62,10 @@ fi
 bound="$work/bindgen/${name}_bg.wasm"
 warn_budget="$(og_budget wasm_core_brotli_warn_bytes)"
 hard_budget="$(og_budget wasm_core_brotli_hard_bytes)"
-br="$(brotli -q 11 -c "$bound" | wc -c | tr -d ' ')"
-printf '%s: %s B raw, %s B after bindgen, %s B brotli -q 11 (%s of wasm_core_brotli_hard_bytes, %s B; warn %s B)\n\n' \
-  "$(basename "$module")" "$(og_bytes "$module")" "$(og_bytes "$bound")" "$br" \
+bun "$OG_ROOT/packages/engine/scripts/wasm-symbols.ts" --strip "$bound" "$work/player.wasm"
+br="$(brotli -q 11 -c "$work/player.wasm" | wc -c | tr -d ' ')"
+printf '%s: %s B raw, %s B player, %s B brotli -q 11 (%s of wasm_core_brotli_hard_bytes, %s B; warn %s B)\n\n' \
+  "$(basename "$module")" "$(og_bytes "$module")" "$(og_bytes "$work/player.wasm")" "$br" \
   "$(awk -v b="$br" -v t="$hard_budget" 'BEGIN { printf "%.1f %%", 100 * b / t }')" "$hard_budget" "$warn_budget"
 bun "$here/wasm-size-report.ts" -n "$top" "$bound"
 if [ "$br" -gt "$hard_budget" ]; then
