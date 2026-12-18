@@ -160,15 +160,16 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
         // Deep enough that the legs and hips, not the skin's cone, hold the
         // windward side.
         backstop: 0.3,
-        substeps: 24,
-        keep: 0.985,
+        substeps: 4,
+        keep: 0.985_f32.powf(0.25),
         wind: Vec3::new(4.5, 0.0, 1.2),
         gust: 0.7,
         radius: 0.015,
         friction: 0.3,
-        stiffness: 1.0,
+        stiffness: 100_000.0,
         bending: 0.06,
         garment: Some(VisualGarment {
+            iterations: 6,
             teleport_distance: 0.,
             rest: Arc::new(rest.clone()),
             normals: Arc::new(normals),
