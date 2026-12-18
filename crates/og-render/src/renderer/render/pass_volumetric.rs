@@ -17,13 +17,14 @@ impl Pass for VolumetricPass {
     type Frame = bool;
     /// The frame's medium, whether its effects read the light grid (above
     /// water: `FrameEffects::froxel_light`), the scene, the previous
-    /// view-projection, and perspective flag.
+    /// view-projection, perspective flag and apply target samples.
     type PlanIn<'a> = (
         Option<&'a crate::volumetric::Medium>,
         bool,
         &'a RenderScene,
         Mat4,
         bool,
+        u32,
     );
     type UploadIn<'a> = ();
     type BindIn<'f> = ();
@@ -39,7 +40,7 @@ impl Pass for VolumetricPass {
     /// and whether the froxel pass runs.
     fn plan(
         r: &mut Renderer,
-        (medium, light, scene, prev_view_proj, perspective): Self::PlanIn<'_>,
+        (medium, light, scene, prev_view_proj, perspective, samples): Self::PlanIn<'_>,
     ) -> bool {
         let light = light
             && perspective
@@ -69,7 +70,7 @@ impl Pass for VolumetricPass {
             (medium, light),
             (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
             (r.width, r.height),
-            r.marking.samples(r.samples),
+            samples,
             r.temporal.frame_index,
             &scene.frame.quality,
             prev_view_proj,

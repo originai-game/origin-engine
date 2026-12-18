@@ -305,13 +305,7 @@ impl Renderer {
             },
         );
 
-        let water_visible = !scene_water.is_empty()
-            && (prep.underwater.is_some()
-                || !prep.probe_frame.due.is_empty()
-                || scene_water.iter().any(|w| {
-                    let (lo, hi) = water::bounds(w);
-                    prep.view_frustum.intersects_box(lo, hi)
-                }));
+        let water_visible = prep.water_visible;
         let visible_water: &[crate::WaterBody] = if water_visible { scene_water } else { &[] };
 
         let passes = self.plan_pass_list(PassListInputs {

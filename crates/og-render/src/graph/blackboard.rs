@@ -49,6 +49,7 @@ pub(super) struct ScenePrepBoard {
     pub smaa_t2x: bool,
     pub volumetric_fog: Option<crate::volumetric::Medium>,
     pub underwater: Option<water::Underwater>,
+    pub water_visible: bool,
     pub reflections: Vec<camera::PlanarReflection>,
     pub view_plans: Vec<views::ViewPlan>,
     pub view_skinned: Vec<Vec<Batch>>,

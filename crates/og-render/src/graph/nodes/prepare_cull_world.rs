@@ -15,7 +15,6 @@ impl Renderer {
         plans: &mut FramePlans<'f>,
         stages: &mut Stages,
     ) -> Result<CullWorldBoard, RenderError> {
-        let scene_water: &[crate::WaterBody] = &scene.world.water;
         let previous_valid = (fx.effects.instances_moved || prep.batches.iter().any(|b| b.foliage))
             && !scene.objects.previous_transforms.is_empty()
             && scene.objects.previous_transforms.len() == scene.objects.instances.len();
@@ -90,7 +89,7 @@ impl Renderer {
             oit_frame: fx.oit.oit_frame,
             oit_candidates: fx.oit.oit_candidates,
         });
-        let water_blur = !scene_water.is_empty()
+        let water_blur = prep.water_visible
             && water::WaterQuality::preset(scene.frame.quality.water).refraction_blur;
         let transmission = self.prepare_transmission(
             &prep.batches,
@@ -184,6 +183,10 @@ impl Renderer {
             reflections: &prep.reflections,
         });
         let perspective = !matches!(prep.camera.projection, Projection::Orthographic { .. });
+        // Only a split can attach the reactive target before fog. Glass alone
+        // splits after aerial perspective, unlike water (pass_main.rs).
+        let water_copy = prep.water_visible || fx.effects.fluids_3d;
+        let marked_samples = self.marking.samples(self.samples);
         frames.volumetric = VolumetricPass::plan(
             self,
             (
@@ -192,6 +195,11 @@ impl Renderer {
                 scene,
                 world_frame.prev_view_proj,
                 perspective,
+                if water_copy || transmission {
+                    marked_samples
+                } else {
+                    self.samples
+                },
             ),
         );
         plans.volumetric = VolumetricPass::bind(self, &mut frames.volumetric, ());
@@ -201,6 +209,11 @@ impl Renderer {
                 scene,
                 perspective && prep.underwater.is_none(),
                 fx.effects.prepass,
+                if water_copy {
+                    marked_samples
+                } else {
+                    self.samples
+                },
             ),
         );
         plans.aerial = AerialPass::bind(self, &mut frames.aerial, ());

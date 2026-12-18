@@ -17,8 +17,8 @@ impl Pass for AerialPass {
     /// Whether the pass runs.
     type Frame = bool;
     /// The frame's scene, whether its camera is a perspective one above
-    /// water, and whether the frame draws the prepass.
-    type PlanIn<'a> = (&'a RenderScene, bool, bool);
+    /// water, whether the frame draws the prepass, and apply target samples.
+    type PlanIn<'a> = (&'a RenderScene, bool, bool, u32);
     type UploadIn<'a> = ();
     type BindIn<'f> = ();
     type Plan<'f> = ();
@@ -29,11 +29,10 @@ impl Pass for AerialPass {
 
     /// Runs where the view has the air and the frame its prepass; makes the
     /// volume and its pipelines for the frame's quality and samples.
-    fn plan(r: &mut Renderer, (scene, open_air, prepass): Self::PlanIn<'_>) -> bool {
+    fn plan(r: &mut Renderer, (scene, open_air, prepass, samples): Self::PlanIn<'_>) -> bool {
         if !(crate::aerial::wanted(scene) && open_air && prepass && r.runs(FramePass::Aerial)) {
             return false;
         }
-        let samples = r.marking.samples(r.samples);
         r.aerial.prepare(
             &r.device,
             &r.shared.frame_layout,

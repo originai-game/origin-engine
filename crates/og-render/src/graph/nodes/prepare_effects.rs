@@ -236,10 +236,12 @@ impl Renderer {
         if self.awaiting_display && prep.temporal && self.temporal.history.taa_history.is_none() {
             self.post.start(true);
         }
-        if let Some(w) = self.world.water.get_mut() {
+        if prep.water_visible
+            && let Some(w) = self.world.water.get_mut()
+        {
             w.start(scene_water, self.frame_features, effects.prepass);
             #[cfg(target_arch = "wasm32")]
-            if !scene_water.is_empty() && !crate::deferred::waits() {
+            if !crate::deferred::waits() {
                 w.ahead(&self.device, &self.queue, scene);
             }
         }

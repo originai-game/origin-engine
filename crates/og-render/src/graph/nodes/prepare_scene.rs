@@ -139,6 +139,14 @@ impl Renderer {
             &view_frustum,
             &aspect,
         );
+        // Decide before pipeline warmup and refraction allocation, not just at draw time.
+        let water_visible = !scene_water.is_empty()
+            && (underwater.is_some()
+                || !probe_frame.due.is_empty()
+                || scene_water.iter().any(|w| {
+                    let (lo, hi) = water::bounds(w);
+                    view_frustum.intersects_box(lo, hi)
+                }));
         let batches::CrowdPlan {
             frame: crowd_frame,
             batches: crowd_batches,
@@ -301,6 +309,7 @@ impl Renderer {
                 smaa_t2x,
                 volumetric_fog,
                 underwater,
+                water_visible,
                 reflections,
                 view_plans,
                 view_skinned,

@@ -17,6 +17,27 @@ fn small() -> RenderDesc {
     }
 }
 
+#[test]
+#[ignore = "requires GPU"]
+fn offscreen_water_does_not_split_the_main_pass_for_refraction() {
+    let mut scene = registry::build("water-default").unwrap().scene;
+    scene.frame.quality.water = og_render::QualityPreset::High;
+    let mut renderer = Renderer::new_blocking(&small()).unwrap();
+    let mut splits = |scene: &RenderScene| {
+        renderer
+            .render_capture(scene, &RenderTarget::Offscreen)
+            .unwrap()
+            .main_pass_splits
+    };
+    let visible = splits(&scene);
+    scene.world.water[0].transform = glam::Mat4::from_translation(glam::Vec3::X * 10000.0);
+    let hidden = splits(&scene);
+    scene.world.water.clear();
+    let dry = splits(&scene);
+    assert!(visible > dry);
+    assert_eq!(hidden, dry);
+}
+
 /// Renders `frames` frames (calling `update(scene, frame)` before each) and
 /// returns the last one.
 fn run(
