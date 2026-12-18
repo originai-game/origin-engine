@@ -12,8 +12,10 @@
 //! fracture chunks all turn together and no index the file holds moves.
 //! The axes read as `og process place --front/--up` reads them.
 
+use crate::cook::source_schemas::world::import::EmissiveScale;
 use og_shape_tools::Axis;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// The node the turn is held in.
 pub const NODE: &str = "og:orient";
@@ -124,18 +126,86 @@ fn wrap_scene_roots(
     pack_glb_chunks(&json, bin, bytes.starts_with(b"glTF"))
 }
 
-/// Drop emission before any atlas, LOD or fracture bake reads the source.
-/// Keep all indices stable: other materials may share the same image.
-pub fn without_emission(bytes: &[u8]) -> Result<Vec<u8>, String> {
+/// Scale emission before any atlas, LOD or fracture bake reads the source: every material by
+/// one number, or the named ones each by its own. A scale of 0 drops the material's emission
+/// and its map. Keep all indices stable: other materials may share the same image.
+pub fn scale_emission(bytes: &[u8], scale: &EmissiveScale) -> Result<Vec<u8>, String> {
     let (text, bin) = super::plain::chunks(bytes)?;
     let mut doc: Value = serde_json::from_slice(text).map_err(|e| format!("glTF: {e}"))?;
+    let valid = |k: f32| {
+        (k.is_finite() && k >= 0.0)
+            .then_some(k)
+            .ok_or_else(|| format!("emissiveScale {k} must be a finite number, 0 or more"))
+    };
+    let mut named = match scale {
+        EmissiveScale::All(k) => {
+            valid(*k)?;
+            None
+        }
+        EmissiveScale::ByMaterial(by) => Some(
+            by.iter()
+                .map(|(name, k)| valid(*k).map(|k| (name.as_str(), (k, false))))
+                .collect::<Result<BTreeMap<_, _>, _>>()?,
+        ),
+    };
+    let mut names = Vec::new();
+    let mut strengthened = false;
     if let Some(materials) = doc.get_mut("materials").and_then(Value::as_array_mut) {
         for m in materials.iter_mut().filter_map(Value::as_object_mut) {
-            m.remove("emissiveFactor");
-            m.remove("emissiveTexture");
-            if let Some(ext) = m.get_mut("extensions").and_then(Value::as_object_mut) {
-                ext.remove("KHR_materials_emissive_strength");
+            let name = m.get("name").and_then(Value::as_str).unwrap_or_default();
+            names.push(name.to_owned());
+            let k = match (&mut named, scale) {
+                (Some(named), _) => match named.get_mut(name) {
+                    Some((k, used)) => {
+                        *used = true;
+                        *k
+                    }
+                    None => continue,
+                },
+                (None, EmissiveScale::All(k)) => *k,
+                (None, EmissiveScale::ByMaterial(_)) => unreachable!(),
+            };
+            if k == 0.0 {
+                m.remove("emissiveFactor");
+                m.remove("emissiveTexture");
+                if let Some(ext) = m.get_mut("extensions").and_then(Value::as_object_mut) {
+                    ext.remove("KHR_materials_emissive_strength");
+                }
+            } else if k != 1.0 && m.contains_key("emissiveFactor") {
+                let ext = m
+                    .entry("extensions")
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .ok_or("glTF: material extensions must be an object")?;
+                let strength = ext
+                    .get("KHR_materials_emissive_strength")
+                    .and_then(|e| e.get("emissiveStrength"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1.0);
+                ext.insert(
+                    "KHR_materials_emissive_strength".into(),
+                    json!({ "emissiveStrength": strength * f64::from(k) }),
+                );
+                strengthened = true;
             }
+        }
+    }
+    if let Some((name, _)) = named.iter().flatten().find(|(_, (_, used))| !used) {
+        return Err(format!(
+            "emissiveScale names material `{name}`; the model has {}",
+            names.join(", ")
+        ));
+    }
+    if strengthened {
+        let used = doc
+            .as_object_mut()
+            .ok_or("glTF: the document must be an object")?
+            .entry("extensionsUsed")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or("glTF: extensionsUsed must be an array")?;
+        if !used.iter().any(|e| e == "KHR_materials_emissive_strength") {
+            used.push(json!("KHR_materials_emissive_strength"));
         }
     }
     pack_glb_chunks(&doc, bin, bytes.starts_with(b"glTF"))
@@ -390,7 +460,7 @@ mod tests {
             "extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":2},"KHR_materials_unlit":{}}
         }], "textures":[{"source":0}]});
         let glb = pack_glb_chunks(&source, Some(vec![1, 2, 3, 4]), true).unwrap();
-        let result = without_emission(&glb).unwrap();
+        let result = scale_emission(&glb, &EmissiveScale::All(0.0)).unwrap();
         let (text, bin) = super::super::plain::chunks(&result).unwrap();
         let doc: Value = serde_json::from_slice(text).unwrap();
         assert_eq!(
@@ -402,6 +472,45 @@ mod tests {
         );
         assert_eq!(doc["textures"], source["textures"]);
         assert_eq!(bin.unwrap(), [1, 2, 3, 4]);
+    }
+
+    /// A named material's emission is scaled through its strength (already 2 here), the others
+    /// keep theirs, and a name the model lacks is refused with the names it has.
+    ///
+    /// Ways it could fail: the scale replacing the source's strength instead of multiplying
+    /// it, an unnamed material scaled too, or a typo in a name passing as a no-op.
+    #[test]
+    fn a_named_material_scales_its_own_emission_only() {
+        let source = json!({"materials":[
+            {"name":"lamp","emissiveFactor":[1,0.5,0],
+             "extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":2}}},
+            {"name":"glass","emissiveFactor":[1,1,1]},
+            {"name":"wall"}
+        ]});
+        let glb = pack_glb_chunks(&source, None, true).unwrap();
+        let by = |pairs: &[(&str, f32)]| {
+            EmissiveScale::ByMaterial(pairs.iter().map(|(n, k)| (n.to_string(), *k)).collect())
+        };
+        let result = scale_emission(&glb, &by(&[("lamp", 0.25), ("wall", 0.5)])).unwrap();
+        let (text, _) = super::super::plain::chunks(&result).unwrap();
+        let doc: Value = serde_json::from_slice(text).unwrap();
+        assert_eq!(
+            doc["materials"][0]["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"],
+            0.5
+        );
+        assert_eq!(doc["materials"][0]["emissiveFactor"], json!([1, 0.5, 0]));
+        assert_eq!(doc["materials"][1], source["materials"][1]);
+        assert_eq!(doc["materials"][2], source["materials"][2]);
+        assert_eq!(
+            doc["extensionsUsed"],
+            json!(["KHR_materials_emissive_strength"])
+        );
+        let refused = scale_emission(&glb, &by(&[("lamps", 0.25)])).unwrap_err();
+        assert!(
+            refused.contains("`lamps`") && refused.contains("lamp, glass, wall"),
+            "{refused}"
+        );
+        assert!(scale_emission(&glb, &EmissiveScale::All(-1.0)).is_err());
     }
 
     fn make_shifted_box_glb() -> Vec<u8> {

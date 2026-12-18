@@ -774,8 +774,8 @@ fn import_source(
     // to +Z and +Y before pivot/height normalization, fracture cut, and load
     // (`model/orient.rs`).
     if s.kind == &crate::cook::model::MODEL {
-        if imported_model.is_some_and(|d| d.import_emissive == Some(false)) {
-            match model::orient::without_emission(&s.bytes) {
+        if let Some(scale) = imported_model.and_then(|d| d.emissive_scale.as_ref()) {
+            match model::orient::scale_emission(&s.bytes, scale) {
                 Ok(bytes) => s.bytes = bytes,
                 Err(e) => {
                     s.error = Some(e);

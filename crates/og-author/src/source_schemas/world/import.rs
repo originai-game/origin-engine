@@ -61,8 +61,8 @@ input!(Model {
     /// Target model height in metres (uniform scale after orientation).
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
     height: Option<f32>,
-    /// Keep the source materials' self-illumination (default true). Set false for non-luminous models with stray glow from a compressed emissive map, especially under night exposure.
-    import_emissive: Option<bool>,
+    /// Multiplies the source materials' self-illumination: one number for every material, or a number per material name (the rest keep theirs). A model is authored for daylight; a scene exposed for night wants its lamps and windows near 1e-4. 0 removes a material's emission and its map (a non-luminous model with stray glow from a compressed emissive map).
+    emissive_scale: Option<EmissiveScale>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m/voxel"))]
     vox_scale: Option<f32>,
     vox_origin: Option<VoxOrigin>,
@@ -72,6 +72,14 @@ input!(Model {
     vox_clips: Vec<VoxClip>,
     conform: Option<Conform>,
 });
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum EmissiveScale {
+    All(f32),
+    ByMaterial(BTreeMap<String, f32>),
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
