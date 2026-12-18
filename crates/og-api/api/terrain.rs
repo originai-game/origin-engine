@@ -269,6 +269,7 @@ pub struct TerrainGrid {
     /// Surface heights in metres, including the underlying surface at holes.
     pub heights: Float32Array,
     /// Slopes in degrees.
+    #[og::unit(deg)]
     pub slopes: Float32Array,
     /// Dominant layer indices.
     pub layers: Uint8Array,
