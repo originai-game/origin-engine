@@ -447,6 +447,7 @@ impl Renderer {
             Some(fx_group),
         ));
         stats.draw_calls += submissions;
+        stats.instance_draws += submissions;
         // The clustered batches (meshlet_gpu.rs), each one draw of its
         // visible clusters.
         if let Some(m) = self
@@ -457,7 +458,7 @@ impl Renderer {
             .filter(|m| !m.frame.is_empty())
         {
             part!("main: meshlets");
-            stats.draw_calls += bundled!("main: meshlets", |d| {
+            let n = bundled!("main: meshlets", |d| {
                 let n = m.draw(
                     d,
                     batches,
@@ -471,10 +472,12 @@ impl Renderer {
                     &self.rw.cache.materials[b.material].bind_group
                 })
             });
+            stats.draw_calls += n;
+            stats.meshlet_draws += n;
         }
         if !skinned_visible.is_empty() {
             part!("main: skinned");
-            stats.draw_calls += bundled!("main: skinned", |d| ctx.draw_skinned(
+            let n = bundled!("main: skinned", |d| ctx.draw_skinned(
                 d,
                 skinned_visible,
                 false,
@@ -484,6 +487,8 @@ impl Renderer {
                 physical_fx,
                 main_list.indirect,
             ));
+            stats.draw_calls += n;
+            stats.skinned_draws += n;
         }
         if let Some(indices) = terrain_indices
             && let Some(t) = self.world.terrain.get()
@@ -541,7 +546,7 @@ impl Renderer {
             && let Some(x) = self.world.grass.get()
         {
             part!("main: grass");
-            stats.draw_calls += bundled!("main: grass", |d| x.draw(
+            let n = bundled!("main: grass", |d| x.draw(
                 d,
                 if shared_depth {
                     blades::GrassPass::LitOver
@@ -552,6 +557,8 @@ impl Renderer {
                 Some(fx_group),
                 f32::INFINITY,
             ));
+            stats.draw_calls += n;
+            stats.grass_draws += n;
         }
         // What follows draws on the pass's groups 0 and 2, which a bundle
         // leaves unbound.

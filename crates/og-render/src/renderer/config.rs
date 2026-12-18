@@ -841,6 +841,13 @@ pub struct FrameStats {
     pub scatter_draws: u32,
     pub scatter_copies: u32,
     pub scatter_built: u32,
+    /// The main pass's other opaque draws (also in `draw_calls`): the
+    /// instanced batches, the clustered batches with their resolves, the
+    /// skinned batches and the grass.
+    pub instance_draws: u32,
+    pub meshlet_draws: u32,
+    pub skinned_draws: u32,
+    pub grass_draws: u32,
     /// The placement budget left resident cover for a later frame.
     pub placement_pending: bool,
     /// Bytes of instance transforms (and, with object motion, their previous
