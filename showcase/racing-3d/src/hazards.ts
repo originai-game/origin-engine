@@ -39,8 +39,6 @@ export const Cone = defineComponent("Cone", { hit: bool(false) });
  * the gate's post and panel) stand at the top level, as the cars do: they roam free.
  */
 export function layHazards(world: World, root: Entity): void {
-  const box = must(og.render.boxGeometry(world, {}));
-
   // The barrier: across the run-off 55 m straight on from the grid, where a car that misses the first bend goes.
   const grid = along(world, must(world.resource(Course)).length - 9);
   const ahead = { x: -grid.left.z, z: grid.left.x };
@@ -54,36 +52,33 @@ export function layHazards(world: World, root: Entity): void {
   const road = must(og.path.nearest(world, must(world.resource(Course)).line, barrierAt)).distance;
   og.assert.always(road > 6, "the barrier stands clear of the road");
 
-  // The cones: five on the inside of the hairpin.
-  const orange = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.35, b: 0.05 }, roughness: 0.6 }));
-  const cone = must(og.render.coneGeometry(world, { radius: 0.25, height: 0.7, radialSegments: 12 }));
+  // The cones: five on the inside of the hairpin, each standing on its foot.
+  const cone = must(og.load.gltf(world, "base/models/traffic-cone"));
   for (let i = 0; i < 5; i++) {
     const at = along(world, CONES_AT + i * 2.5);
     const x = at.position.x + at.left.x * 3.2;
     const z = at.position.z + at.left.z * 3.2;
-    const c = must(world.spawn({ name: `cone-${i}`, position: { x, y: groundAt(world, x, z) + 0.36, z } }));
-    must(world.insert(c, og.Mesh, { geometry: cone, material: orange, castShadow: true }));
+    const c = must(world.instantiate(cone, { name: `cone-${i}`, position: { x, y: groundAt(world, x, z) + 0.01, z } }));
     must(world.insert(c, og.RigidBody, { kind: "dynamic", mass: 3 }));
-    must(world.insert(c, og.Collider, { shape: "cylinder", radius: 0.22, height: 0.7, friction: 0.6 }));
+    must(world.insert(c, og.Collider, { shape: "cylinder", radius: 0.22, height: 0.7, offset: { x: 0, y: 0.35, z: 0 }, friction: 0.6 }));
     must(world.insert(c, Cone, {}));
   }
 
   // The gate: a post fixed beside the road and a 5 m panel hinged on it, swinging over the outside verge.
+  // The panel's origin is the foot of its hinge end; it reaches 5 m along its own -X.
   const g = along(world, GATE_AT);
   const px = g.position.x - g.left.x * 8;
   const pz = g.position.z - g.left.z * 8;
   const py = groundAt(world, px, pz);
-  const post = must(world.spawn({ name: "gate/post", position: { x: px, y: py + 0.8, z: pz }, scale: { x: 0.25, y: 1.6, z: 0.25 } }));
-  must(world.insert(post, og.Mesh, { geometry: box, material: must(og.render.standardMaterial(world, { color: { r: 0.35, g: 0.25, b: 0.15 }, roughness: 0.9 })) }));
+  const post = must(world.instantiate(must(og.load.gltf(world, "base/models/gate-post")), { name: "gate/post", position: { x: px, y: py, z: pz } }));
   must(world.insert(post, og.RigidBody, { kind: "fixed" }));
-  must(world.insert(post, og.Collider, { shape: "box", size: { x: 0.25, y: 1.6, z: 0.25 } }));
-  const panel = must(world.spawn({ name: "gate/panel", position: { x: px - g.left.x * 2.6, y: py + 0.9, z: pz - g.left.z * 2.6 }, quaternion: g.quaternion, scale: { x: 5, y: 1, z: 0.08 } }));
-  must(world.insert(panel, og.Mesh, { geometry: box, material: must(og.render.standardMaterial(world, { color: { r: 0.78, g: 0.74, b: 0.66 }, roughness: 0.8 })), castShadow: true }));
+  must(world.insert(post, og.Collider, { shape: "box", size: { x: 0.25, y: 1.6, z: 0.25 }, offset: { x: 0, y: 0.8, z: 0 } }));
+  const panel = must(world.instantiate(must(og.load.gltf(world, "base/models/gate-panel")), { name: "gate/panel", position: { x: px - g.left.x * 0.15, y: py + 0.4, z: pz - g.left.z * 0.15 }, quaternion: g.quaternion }));
   must(world.insert(panel, og.RigidBody, { kind: "dynamic", mass: 40, angularDamping: 1 }));
-  must(world.insert(panel, og.Collider, { shape: "box", size: { x: 1, y: 1, z: 1 } }));
+  must(world.insert(panel, og.Collider, { shape: "box", size: { x: 5, y: 1, z: 0.08 }, offset: { x: -2.5, y: 0.5, z: 0 } }));
   const hinge = must(world.spawn({ name: "gate/hinge", parent: root }));
   must(world.insert(hinge, og.Joint, {
-    kind: "revolute", body: post, other: panel, anchor: { x: 0, y: 0.1, z: 0 }, otherAnchor: { x: 2.6, y: 0, z: 0 }, axis: { x: 0, y: 1, z: 0 },
+    kind: "revolute", body: post, other: panel, anchor: { x: 0, y: 0.9, z: 0 }, otherAnchor: { x: 0.15, y: 0.5, z: 0 }, axis: { x: 0, y: 1, z: 0 },
     limits: true, min: -1.7, max: 1.7, motor: "position", motorTarget: 0, motorStiffness: 30, motorDamping: 8,
   }));
 

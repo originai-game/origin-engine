@@ -27,6 +27,8 @@ describe("the garage", () => {
         "1.0:screenshot:garage.png",
         "1.2:ui:activate:#pick-rally",
         "1.4:expect:state:garageCar==rally",
+        "1.4:expect:entity:car/body:og.Transform.position.y<-0.369",
+        "1.4:expect:entity:car/body:og.Transform.position.y>-0.371",
         "1.4:dump_ui:selection.json",
         "1.5:ui:activate:#garage-back",
         "2.0:expect:state:garage==0",

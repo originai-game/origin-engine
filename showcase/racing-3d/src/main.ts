@@ -21,7 +21,7 @@ import { Laps, Race, RaceDirector, raceCommands, raceFacts, startRace } from "./
 import { RecordKeeper, Records, recordsFacts, startRecords } from "./records.ts";
 import { Checkpoint, Checkpoints, sessionCommands, sessionFacts, startSession } from "./session.ts";
 import { startTuning } from "./tuning.ts";
-import { SkidMarks, Smoke, Tyres, startTyres, tyreFacts } from "./tyres.ts";
+import { TyreContacts, Tyres, startTyres, tyreFacts } from "./tyres.ts";
 import { MenuActions, gameCommands, mountUi, screens, startUi, uiFacts } from "./ui.tsx";
 
 /** Each feature's start, in build order: what a later one stands on comes first; the session's fresh save is last. */
@@ -34,7 +34,7 @@ export default og.game({
   seed: 1,
   states: screens.states,
   resources: [Drive, Tyres, Course, Race, Records, Checkpoint, Shots, Hazards, Garage, Controls],
-  systems: [screens.router, MenuActions, ControlKeeper, GarageKeeper, RaceDirector, Laps, Checkpoints, RecordKeeper, ShotDirector, Hazard, RaceSound, Pilots, Driver, Speedo, Ground, WheelPoses, Smoke, SkidMarks, EngineNote, Headlights, DebugLine, HudFeed, ...og.systems.cameras],
+  systems: [screens.router, MenuActions, ControlKeeper, GarageKeeper, RaceDirector, Laps, Checkpoints, RecordKeeper, ShotDirector, Hazard, RaceSound, Pilots, Driver, Speedo, Ground, WheelPoses, TyreContacts, EngineNote, Headlights, DebugLine, HudFeed, ...og.systems.cameras],
   commands: { ...gameCommands, ...raceCommands, ...pilotCommands, ...sessionCommands, ...courseCommands, ...garageCommands },
   start(world) {
     for (const start of starts) start(world);

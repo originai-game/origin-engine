@@ -45,6 +45,15 @@ export function carModelAsset(id: string): string {
   return CAR_MODELS[id] ?? CAR_MODELS.roadster!;
 }
 
+/** Bottom-pivot models sit one tyre radius below the uncompressed axle. */
+export function bodyOffset(t: ReturnType<typeof tuning>): number {
+  return -t.mountHeight - t.suspensionRest - t.wheelRadius;
+}
+
+export function chassisSize(t: ReturnType<typeof tuning>) {
+  return { x: t.track + 0.2, y: 0.7, z: t.wheelBase + 1.6 };
+}
+
 /** A car's paint from its row. */
 export function paintOf(world: World, id: string): Material {
   return must(og.render.standardMaterial(world, { color: tuning(world, id).paint, metalness: 0.35, roughness: 0.25 }));
@@ -52,7 +61,10 @@ export function paintOf(world: World, id: string): Material {
 
 /** Retune a car that is in place, `body` its model entity: its mass, og.Vehicle and 3D model from the row; a manual gearbox in first. */
 export function tune(world: World, car: Entity, body: Entity, id: string): void {
-  must(world.set(car, og.RigidBody, { mass: tuning(world, id).mass }));
+  const t = tuning(world, id);
+  must(world.set(car, og.RigidBody, { mass: t.mass }));
+  must(world.set(car, og.Collider, { size: chassisSize(t) }));
+  must(world.set(body, og.Transform, { position: { x: 0, y: bodyOffset(t), z: 0 } }));
   const vehicle = vehicleOf(world, id);
   must(world.set(car, og.Vehicle, vehicle.model === "drivetrain" && vehicle.automatic === false ? { ...vehicle, gear: 1 } : vehicle));
   must(world.set(body, og.Model, { asset: must(og.load.gltf(world, carModelAsset(id))) }));

@@ -103,6 +103,42 @@
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/models/track/barrier.glb",
+      "sha256": "490c5c062dd0aae57c7df919315e396d1e01e6df76c01a3172ed91d4c89d6192",
+      "size": 1378700,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/track/check.glb",
+      "sha256": "f726a2de68e1de5fddf5be22ae46913a0f98564fd90fc63e3e03b4417c0c6e3d",
+      "size": 1616404,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/track/cone.glb",
+      "sha256": "3515c322dbeaf67c7a895f7dbe756b55bf318ce00646d72538e3c3833a03fef5",
+      "size": 803952,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/track/finish.glb",
+      "sha256": "a603e1457e0ffd069b5d1c971049c3506c5f7cb17c27d1e37af246ea3abcaa21",
+      "size": 2104328,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/track/panel.glb",
+      "sha256": "9e40b2a031a5e2448422801eb183b24d31a80ddc9b9ce4e75adbe982bab9b210",
+      "size": 530528,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/track/post.glb",
+      "sha256": "b796e78626d1c6550c71ca0ebc7aec4f59b704565a9da99171c74523e8ba37a3",
+      "size": 365212,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/turntable.glb",
       "sha256": "95a4c150ec46d2b63b3ca72b44c7ebbe8d2f37b85a5c6783e728546af59b5535",
       "size": 595208,

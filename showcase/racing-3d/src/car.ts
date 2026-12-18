@@ -8,7 +8,7 @@ import { defineComponent, defineResource, defineSystem, f32, og, quat, type Enti
 import { START } from "../lib/circuit.ts";
 import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
-import { carModelAsset, tuning, vehicleOf } from "./tuning.ts";
+import { bodyOffset, carModelAsset, chassisSize, tuning, vehicleOf } from "./tuning.ts";
 
 /** The run as the HUD, the tyres and the playtest read it. */
 export const Drive = defineResource("Drive", { kmh: f32(), slip: f32(), lowest: f32(99) });
@@ -30,14 +30,14 @@ export function spawnCar(world: World, name: string, id: string, at: Vector3, qu
   must(world.insert(car, og.RigidBody, { kind: "dynamic", mass: t.mass, angularDamping: 0.4, ccd: true }));
   // Include the body above the axles so a pitching nose cannot ride over
   // the other car. Keep the underside clear of the ramp out of the ford.
-  must(world.insert(car, og.Collider, { shape: "box", size: { x: t.track + 0.2, y: 0.7, z: t.wheelBase + 1.6 }, offset: { x: 0, y: 0.27, z: 0 }, friction: 0.05 }));
+  must(world.insert(car, og.Collider, { shape: "box", size: chassisSize(t), offset: { x: 0, y: 0.27, z: 0 }, friction: 0.05 }));
   must(world.insert(car, og.Velocity, {}));
   must(world.insert(car, og.Vehicle, vehicleOf(world, id)));
   const model = must(og.load.gltf(world, carModelAsset(id)));
   // Vehicle measures mountHeight down from the chassis; explicit wheel
   // mounts and the imported bottom pivot use local +Y up.
   const mountY = -t.mountHeight;
-  const bodyY = mountY - t.suspensionRest - t.wheelRadius;
+  const bodyY = bodyOffset(t);
   must(world.instantiate(model, { name: `${name}/body`, parent: car, position: { x: 0, y: bodyY, z: 0 } }));
   for (const [spot, side, end] of CORNERS) {
     const mount = { x: (side * t.track) / 2, y: mountY, z: (end * t.wheelBase) / 2 };

@@ -18,6 +18,12 @@ og-out/
 /assets/models/tire-barrier.glb
 /assets/models/tire-rack.glb
 /assets/models/tool-cabinet.glb
+/assets/models/track/barrier.glb
+/assets/models/track/check.glb
+/assets/models/track/cone.glb
+/assets/models/track/finish.glb
+/assets/models/track/panel.glb
+/assets/models/track/post.glb
 /assets/models/turntable.glb
 /assets/textures/asphalt-nor.png
 /assets/textures/concrete-diff.png

@@ -70,7 +70,6 @@ export function layCourse(world: World): Entity {
 
   const box = must(og.render.boxGeometry(world, {}));
   const post = must(og.render.standardMaterial(world, { color: { r: 0.08, g: 0.11, b: 0.15 }, metalness: 0.65, roughness: 0.38 }));
-  const truss = must(og.render.standardMaterial(world, { color: { r: 0.34, g: 0.38, b: 0.43 }, metalness: 0.72, roughness: 0.34 }));
   const finish = must(og.render.standardMaterial(world, { color: { r: 0.95, g: 0.95, b: 0.95 }, emissive: { r: 0.6, g: 0.6, b: 0.6 } }));
   const check = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.6, b: 0.1 }, emissive: { r: 0.8, g: 0.4, b: 0.05 } }));
   // The racing line floats above the centre of the road. Sink supports into
@@ -83,49 +82,18 @@ export function layCourse(world: World): Entity {
     }
     return bottom;
   }
-  const strutRotPos = og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, 0.68);
-  const strutRotNeg = og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -0.68);
+  // The start and finish under its gantry, the checkpoints under lighter arches: each spans the
+  // 16 m road with its feet on the lower of the two verges.
+  const gantry = must(og.load.gltf(world, "base/models/finish-gantry"));
+  const checkpoint = must(og.load.gltf(world, "base/models/checkpoint-arch"));
   for (let i = 0; i < GATES; i++) {
     const at = along(world, (i / GATES) * course.length);
     const gate = must(world.spawn({ name: `gate-${i}`, parent: root, position: { x: at.position.x, y: at.position.y + 2, z: at.position.z }, quaternion: at.quaternion }));
     must(world.insert(gate, og.RigidBody, { kind: "fixed" }));
     must(world.insert(gate, og.Collider, { shape: "box", size: { x: 16, y: 6, z: 1.5 }, sensor: true }));
     must(world.insert(gate, Gate, { index: i }));
-    for (const side of [-1, 1]) {
-      const bottom = footing(at, side * 8, 0) - 2;
-      const h = 3.6 - bottom;
-      const cy = (3.6 + bottom) / 2;
-      // Twin steel truss columns with cross-bracing per side.
-      const p = must(world.spawn({ name: `gate-${i}/post-${side < 0 ? "l" : "r"}`, parent: gate, position: { x: side * 8, y: cy, z: -0.26 }, scale: { x: 0.16, y: h, z: 0.16 } }));
-      must(world.insert(p, og.Mesh, { geometry: box, material: truss, castShadow: true }));
-      const p2 = must(world.spawn({ parent: gate, position: { x: side * 8, y: cy, z: 0.26 }, scale: { x: 0.16, y: h, z: 0.16 } }));
-      must(world.insert(p2, og.Mesh, { geometry: box, material: truss, castShadow: true }));
-      const plinth = must(world.spawn({ parent: gate, position: { x: side * 8, y: bottom + 0.5, z: 0 }, scale: { x: 0.44, y: 1.0, z: 0.88 } }));
-      must(world.insert(plinth, og.Mesh, { geometry: box, material: post, castShadow: true }));
-      for (let k = 0; k < 4; k++) {
-        const y = bottom + 1.1 + k * 0.72;
-        if (y > 2.7) break;
-        const brace = must(world.spawn({ parent: gate, position: { x: side * 8, y, z: 0 }, quaternion: k % 2 === 0 ? strutRotPos : strutRotNeg, scale: { x: 0.08, y: 0.08, z: 0.76 } }));
-        must(world.insert(brace, og.Mesh, { geometry: box, material: truss, castShadow: true }));
-      }
-    }
-    const banner = must(world.spawn({ name: `gate-${i}/banner`, parent: gate, position: { x: 0, y: 3.2, z: 0 }, scale: { x: 16.3, y: 0.96, z: 0.48 } }));
-    must(world.insert(banner, og.Mesh, { geometry: box, material: post, castShadow: true }));
-    // Upper galvanized steel truss chord spanning above the timing board.
-    const topChord = must(world.spawn({ parent: gate, position: { x: 0, y: 3.85, z: 0 }, scale: { x: 16.5, y: 0.12, z: 0.56 } }));
-    must(world.insert(topChord, og.Mesh, { geometry: box, material: truss, castShadow: true }));
-    for (let x = -7.2; x <= 7.2; x += 1.6) {
-      const vStrut = must(world.spawn({ parent: gate, position: { x, y: 3.74, z: 0 }, scale: { x: 0.09, y: 0.34, z: 0.48 } }));
-      must(world.insert(vStrut, og.Mesh, { geometry: box, material: truss, castShadow: true }));
-    }
-    for (const side of [-1, 1]) {
-      const rim = must(world.spawn({ parent: gate, position: { x: 0, y: 3.2 + side * 0.48, z: 0 }, scale: { x: 16.4, y: 0.09, z: 0.54 } }));
-      must(world.insert(rim, og.Mesh, { geometry: box, material: check }));
-      for (let j = 0; j < 6; j++) {
-        const tile = must(world.spawn({ parent: gate, position: { x: side * (7.7 - j * 0.42), y: 2.99 + (j % 2) * 0.42, z: 0 }, scale: { x: 0.42, y: 0.42, z: 0.56 } }));
-        must(world.insert(tile, og.Mesh, { geometry: box, material: finish }));
-      }
-    }
+    const feet = Math.min(footing(at, -8, 0), footing(at, 8, 0));
+    must(world.instantiate(i === 0 ? gantry : checkpoint, { name: `gate-${i}/frame`, parent: root, position: { x: at.position.x, y: at.position.y + feet, z: at.position.z }, quaternion: at.quaternion }));
   }
   // A continuous vaulted lining around the scene's echo. The inside of the
   // arch is also the collision surface, including the shoulders of the bore.

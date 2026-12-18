@@ -93,7 +93,7 @@ export const GarageKeeper = defineSystem(
     queries: { vegetation: { all: [og.GroundCover] } },
     reads: [GarageRequest, og.SceneChanged],
     writes: [Garage, og.CameraBrain],
-    access: { write: [og.GroundCover, og.Terrain, og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
+    access: { write: [og.GroundCover, og.Terrain, og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Collider, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
   },
   (q, _t, world) => {
     function outdoors(visible: boolean) {
@@ -110,7 +110,10 @@ export const GarageKeeper = defineSystem(
         prepareGarage(world);
       } else if (req.action === "pick" && g.phase === 3) {
         g.car = req.car;
-        tune(world, car, named(world, "car/body"), req.car);
+        const body = named(world, "car/body");
+        const deck = must(world.get(car, og.Transform)).position.y + must(world.get(body, og.Transform)).position.y;
+        tune(world, car, body, req.car);
+        park(world, car, TURNTABLE.x, TURNTABLE.z, deck - must(world.get(body, og.Transform)).position.y);
         fillBays(world, g.car);
         og.assert.reachable("a car is picked in the garage", { car: req.car });
       } else if (req.action === "leave" && g.phase === 3) {

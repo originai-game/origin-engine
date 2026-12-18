@@ -71,6 +71,8 @@ type MenuStores = ReturnType<typeof stores>;
 export function startUi(world: World): void {
   og.ui.configure(world, {
     font: must(og.load.font(world, "base/fonts/InstrumentSans-Regular")),
+    // The built-in pages' headings wear the paddock's face, not the theme's serif.
+    titleFont: must(og.load.font(world, "base/fonts/InstrumentSans-Regular")),
     monoFont: must(og.load.font(world, "base/fonts/PTMono-Regular")),
     // The paddock's skin: ivory inks on warm charcoal, for the HUD and every built-in control alike.
     theme: {
