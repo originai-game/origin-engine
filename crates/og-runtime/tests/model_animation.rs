@@ -517,30 +517,30 @@ fn turning_triangle(root: &std::path::Path) {
         "import {file} from '@origingame/engine/author';export default file.particles({shape:{kind:'mesh',mesh:'box'},rate:120,speed:[0,0],events:['birth']});").unwrap();
 }
 
+struct GarmentDraw(Rc<RefCell<Option<og_render::GarmentDeformation>>>);
+impl RenderBackend for GarmentDraw {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        *self.0.borrow_mut() = scene
+            .objects
+            .deformed_vertices
+            .iter()
+            .find_map(|v| v.garment.clone());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
 #[test]
 fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     use og_cook::cook::asset::{self, Edit};
     use og_core::glam::Vec3;
-    struct Draw(Rc<RefCell<Option<og_render::GarmentDeformation>>>);
-    impl RenderBackend for Draw {
-        fn tier(&self) -> String {
-            "none".into()
-        }
-        fn size(&self) -> (u32, u32) {
-            (320, 180)
-        }
-        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
-            *self.0.borrow_mut() = scene
-                .objects
-                .deformed_vertices
-                .iter()
-                .find_map(|v| v.garment.clone());
-            Ok(())
-        }
-        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
-            None
-        }
-    }
     let root = super::temp::TempDir::new("garment-proxy");
     turning_triangle(&root);
     let assets = root.join("assets");
@@ -594,7 +594,7 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     let game = og_game_game(Some(&encode(json!({"seed":5}))));
     let engine = og_engine_create(game, &encode(json!({"root":&*root}))).unwrap();
     let drawn = Rc::new(RefCell::new(None));
-    set_render_backend(engine, Some(Box::new(Draw(drawn.clone())))).unwrap();
+    set_render_backend(engine, Some(Box::new(GarmentDraw(drawn.clone())))).unwrap();
     let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
     let anim = og_load_animation(engine, "base/body".into()).unwrap();
     let e = og_world_spawn(engine, None).unwrap() as f64;
@@ -1096,6 +1096,7 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
             ("og.Model", json!({"asset": model})),
             ("og.Skeleton", json!({"asset": animation.skeleton})),
             ("og.Blendshapes", json!({"w0":0.5})),
+            ("og.Garment", json!({"mesh":0,"simulation":"visual"})),
             ("og.ParticleSystem", json!({"emitter":emitter})),
             ("og.ParticleSurface", json!({"source":0})),
             (
@@ -1153,6 +1154,18 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         wire::StreamState::Resident
     ));
     assert_eq!(drawn.get(), 1, "not drawn once its group landed");
+    let cloth = Rc::new(RefCell::new(None));
+    set_render_backend(early, Some(Box::new(GarmentDraw(cloth.clone())))).unwrap();
+    assert!(og_engine_frame(early, 0.).ok);
+    assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
+    og_stream_release(early, "cast".into()).unwrap();
+    assert!(og_engine_advance(early, 2).ok);
+    assert!(og_engine_frame(early, 0.).ok);
+    assert!(cloth.borrow().is_none());
+    og_stream_request(early, "cast".into()).unwrap();
+    assert!(og_engine_advance(early, 20).ok);
+    assert!(og_engine_frame(early, 0.).ok);
+    assert!(cloth.borrow().as_ref().unwrap().visual.is_some());
     assert!(og_engine_destroy(early));
 
     let late = start(Rc::default());

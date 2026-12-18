@@ -87,6 +87,15 @@ fn ensure_skinned_meshes<'a>(
 /// swapped (a streaming group's model made resident or sent back to its
 /// stand-in), and the next posed draw copies the meshes in place now.
 pub(crate) fn forget_skinned(scene: &mut og_render::RenderScene, fx: &mut FxState, id: &str) {
+    fx.garments.welds.retain(|(asset, ..), weld| {
+        if fx.models.get(asset).is_some_and(|m| m.id == id) {
+            for &mesh in weld.zero.iter().flatten() {
+                scene.remove_mesh(mesh);
+            }
+            return false;
+        }
+        true
+    });
     let Some(skin) = fx.skins.get_mut(id) else {
         return;
     };

@@ -231,7 +231,7 @@ pub struct Cloth {
     pub simulation: Simulation,
 }
 
-/// A skinned small-step XPBD garment with explicit velocities, area-lumped masses, dihedral bending and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. pinTop and vertex red times alpha control freedom. teleportDistance resets large pose jumps. Solid contacts exchange momentum with dynamic bodies. World state, 3D only; blendshapes are not applied.
+/// A skinned small-step XPBD garment with area-lumped masses and relative-air drag and lift. Scaled maxDistance bounds each point about its skinned target; backstopRadius enables a spherical backstop behind it. bodyRadius enables skeleton capsules. pinTop and vertex red times alpha control freedom. teleportDistance resets large pose jumps. Gameplay garments load at boot and exchange momentum with dynamic bodies. A streamed visual garment runs only while resident and has no tick points. 3D only; blendshapes are not applied.
 #[og::component]
 pub struct Garment {
     /// The glTF mesh of the entity's model that is the garment (its primitives together), as og.Blendshapes.mesh.
@@ -294,7 +294,7 @@ pub struct Garment {
     #[og::min(0)]
     #[og::tunable]
     pub stiffness: f32,
-    /// Physical XPBD dihedral stiffness (0: off).
+    /// XPBD bending stiffness (0: off). Gameplay solves dihedral angles; visual approximates bending with distances across shared edges.
     #[og::default(0.1)]
     #[og::min(0)]
     #[og::tunable]

@@ -300,26 +300,29 @@ pub(crate) fn schedule(
                     let Some(mut out) = anim.output(e) else {
                         continue;
                     };
-                    // A streamed model's meshes are its proxy until its group
-                    // is resident: a rig welded from them would start at a
-                    // download's tick. Refused at every tick instead.
-                    if let Some(id) = rs.fx.models.get(&asset).map(|i| i.id.clone())
-                        && let Ok(assets) = eng.assets.try_borrow()
-                        && let Some(group) = assets.group_of(&id)
-                    {
-                        rs.notes.push(format!(
-                            "og.Garment on entity {}: {id} is in streaming group \"{group}\"; a garment's model loads with the boot bundle, not in a group",
-                            e.to_bits()
-                        ));
-                        continue;
+                    // Download timing may start a visual solve, never a physics rig.
+                    let Some(model) = rs.fx.models.get(&asset) else { continue };
+                    let Ok(assets) = eng.assets.try_borrow() else { continue };
+                    let group = assets.group_of(&model.id);
+                    if let Some(group) = &group {
+                        if g.simulation != og_physics::SIMULATION_VISUAL {
+                            rs.notes.push(format!(
+                                "og.Garment on entity {}: {} is in streaming group \"{group}\"; use visual simulation or load the gameplay model at boot",
+                                e.to_bits(), model.id
+                            ));
+                            continue;
+                        }
+                        if !assets.stream.resident(group) { continue; }
                     }
+                    let streamed = group.is_some();
+                    drop(assets);
                     let Some(w) = welded(&mut rs.fx, &rs.scene, asset, &g) else {
                         continue;
                     };
                     let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
                     let rig_asset = anim.skeleton(skeleton.asset).expect("posed skeleton");
                     super::anim::select_skin(&mut out, &rig_asset, w.skin_index);
-                    if physics.garment_rig_key(e) != Some(w.key) {
+                    if !streamed && physics.garment_rig_key(e) != Some(w.key) {
                         let mut rig = w.rig.clone();
                         // Vertex positions precede the bind palette's model
                         // transform; constraints must measure the skinned rest
@@ -343,7 +346,6 @@ pub(crate) fn schedule(
                         },
                     );
                     let world = Mat4::from_scale_rotation_translation(s, r, p);
-                    let (points, normals) = pose(w, &out.palette);
                     let mut capsules = Vec::new();
                     if g.body_radius > 0.0 {
                         let skeleton = &rig_asset;
@@ -381,18 +383,18 @@ pub(crate) fn schedule(
                             radius_b: c.radius_b,
                         })
                         .collect();
-                    physics.set_garment_pose(
-                        e,
-                        GarmentPose {
-                            targets: points.iter().map(|x| world.transform_point3(*x)).collect(),
-                            normals: normals
-                                .iter()
-                                .map(|n| (r * *n).normalize_or_zero())
-                                .collect(),
-                            scale: s.abs().max_element(),
-                            capsules,
-                        },
-                    );
+                    if !streamed {
+                        let (points, normals) = pose(w, &out.palette);
+                        physics.set_garment_pose(
+                            e,
+                            GarmentPose {
+                                targets: points.iter().map(|x| world.transform_point3(*x)).collect(),
+                                normals: normals.iter().map(|n| (r * *n).normalize_or_zero()).collect(),
+                                scale: s.abs().max_element(),
+                                capsules,
+                            },
+                        );
+                    }
                     rs.fx
                         .garments
                         .posed
