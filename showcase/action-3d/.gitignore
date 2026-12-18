@@ -60,6 +60,11 @@ node_modules/
 /assets/props/axe.glb
 /assets/props/barrel.glb
 /assets/props/brazier.glb
+/assets/props/castle/gate.glb
+/assets/props/castle/pilaster.glb
+/assets/props/castle/tower.glb
+/assets/props/castle/wall-half.glb
+/assets/props/castle/wall.glb
 /assets/props/column.glb
 /assets/props/crate/textures/wooden_crate_01_arm_1k.jpg
 /assets/props/crate/textures/wooden_crate_01_diff_1k.jpg

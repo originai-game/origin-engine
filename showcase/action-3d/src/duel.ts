@@ -101,7 +101,6 @@ export const Duel = defineSystem(
       arena.impacts += 1;
       og.assert.always(arena.impacts <= arena.cracks, "each crack lands once");
       og.assert.reachable("a heavy blow cracks the flagstones");
-      sound(world, "hit-heavy", 1);
       must(og.input.rumble(world, { low: 0.5, high: 0.5, ms: 160 }));
     }
     for (const hit of world.events(og.HitEvent)) {
@@ -114,15 +113,9 @@ export const Duel = defineSystem(
     }
     for (const p of world.events(og.Parried)) {
       arena.parries += 1;
+      og.assert.reachable("the guard deflects a hit", { x: p.point.x, y: p.point.y, z: p.point.z });
       og.time.hitStop(world, 6);
-      let clash = { x: p.point.x, y: 1.25, z: p.point.z };
-      if (knight !== null && foe !== null) {
-        const kp = must(world.get(knight, og.Transform)).position;
-        const fp = must(world.get(foe, og.Transform)).position;
-        clash = { x: (kp.x + fp.x) * 0.5, y: 1.25, z: (kp.z + fp.z) * 0.5 };
-      }
-      must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/parry")), position: clash, scale: 1, seed: world.tick, priority: 3 }));
-      sound(world, "hit-armor", 1);
+      must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/parry")), position: p.point, scale: 1, seed: world.tick, priority: 3 }));
       must(og.input.rumble(world, { high: 0.9, ms: 120 }));
     }
     for (const _ of world.events(og.PoiseBroken)) arena.postureBreaks += 1;

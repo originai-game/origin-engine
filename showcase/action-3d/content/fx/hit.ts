@@ -11,6 +11,7 @@ export default file.vfx({
   ],
   "params": [],
   "elements": [
+    { at: 0.05, node: { kind: "sound", asset: ref("base/sounds/hit-heavy"), volume: 1, pitch: [0.95, 1.02] } },
     {
       "at": 0,
       "life": 0.20000000298023224,

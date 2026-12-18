@@ -337,9 +337,39 @@
       "visibility": "public"
     },
     {
+      "path": "assets/props/castle/gate.glb",
+      "sha256": "fdb95a1c07f016df39914ce2a9999f916dfc3ce255981dfec034de0f632f8ef1",
+      "size": 21262448,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/castle/pilaster.glb",
+      "sha256": "a75cb7407a5bd0848a54d3feb1f122e22c4c7b51cf700df55171cdf3d68b811e",
+      "size": 20661956,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/castle/tower.glb",
+      "sha256": "8f32301dc905267eb9ee3c0770515b7b0ce1e520b17cec1433bd98c54dd39237",
+      "size": 22542200,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/castle/wall-half.glb",
+      "sha256": "1186265af92fce88ad533a50857cdea476345ca760e3ee4e9066ed6f138fc733",
+      "size": 21044740,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/castle/wall.glb",
+      "sha256": "de00fab73d843a2538395e4565877fd3e6bb08d571d8532108d2ac35b623fb54",
+      "size": 21458792,
+      "visibility": "public"
+    },
+    {
       "path": "assets/props/column.glb",
-      "sha256": "5080b1d4bf25fcc92024e853c24228dc628fc59671816534124bacc15ff3676d",
-      "size": 339884,
+      "sha256": "d2e7653d5da93870b3553bf3f9eb88ded67d1c1a709c47b9e7022b66f4ad9920",
+      "size": 21981296,
       "visibility": "public"
     },
     {

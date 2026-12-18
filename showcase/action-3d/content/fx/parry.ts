@@ -8,6 +8,7 @@ export default file.vfx({
   events: [],
   params: [],
   elements: [
+    { at: 0, node: { kind: "sound", asset: ref("base/sounds/hit-armor"), volume: 1, pitch: [0.97, 1.03] } },
     {
       at: 0,
       life: 0,

@@ -3,7 +3,7 @@
 // Ash Gate with a rising iron portcullis, and a causeway leading toward
 // towering silhouetted gothic citadel spires under an ash-dusk sky.
 // content/nav/courtyard.ts bakes the arena solids into the revenant's navmesh.
-import { og, type Vector3, type World } from "@origingame/engine";
+import { og, type Entity, type Vector3, type World } from "@origingame/engine";
 import { must } from "./must.ts";
 
 /** Collision layers. */
@@ -56,19 +56,6 @@ export function buildCourtyard(world: World): void {
   must(world.insert(floor, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: 26, height: 0.5, depth: 26 })), material: floorMat, receiveShadow: true, castShadow: false }));
   must(world.insert(floor, og.Collider, { shape: "box", size: { x: 26, y: 0.5, z: 26 }, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
 
-  const wallMat = must(og.render.standardMaterial(world, {
-    map: must(og.load.texture(world, "base/textures/castle-stone-diff")),
-    normalMap: must(og.load.texture(world, "base/textures/castle-stone-nor")),
-    normalScale: { x: 1.35, y: 1.35 },
-    mapRepeat: { x: 8, y: 2 },
-    normalMapRepeat: { x: 8, y: 2 },
-    roughness: 0.9,
-    color: { r: 0.72, g: 0.68, b: 0.64 },
-    grime: 1,
-    grimeColor: { r: 0.05, g: 0.045, b: 0.04 },
-    grimeHeight: 1.2,
-    stains: 0.6,
-  }));
   const trimMat = must(og.render.standardMaterial(world, {
     ...stoneMaps(world, "stone-brick", { x: 2, y: 1 }),
     color: { r: 0.56, g: 0.52, b: 0.49 },
@@ -84,7 +71,31 @@ export function buildCourtyard(world: World): void {
     roughness: 0.42,
   }));
 
-  // North wall split around the open Ash Gate (x in [-1.9, +1.9]); east/west/south keep their exact inner faces.
+  // The keep's stone kit (walls, gate, towers, pilasters and columns share one ashlar atlas),
+  // darkened to the soot of the ash dusk.
+  const SOOT = { r: 0.5, g: 0.47, b: 0.45 };
+  const kit = (asset: string, name: string, x: number, z: number, heading: number): Entity => {
+    const e = must(world.instantiate(must(og.load.gltf(world, asset)), { name, position: { x, y: 0, z }, quaternion: og.transform.fromHeading(heading) }));
+    must(world.set(e, og.Model, { tint: SOOT }));
+    return e;
+  };
+
+  // Four walls of 26 m, each drawn as kit segments facing the yard. The north wall holds the open
+  // Ash Gate (clear 3.8 m, x in [-1.9, +1.9]) with a half segment and a whole one on either side.
+  const SEGMENT = 6.5;
+  for (const [side, heading] of [["south", Math.PI], ["west", Math.PI / 2], ["east", -Math.PI / 2]] as const) {
+    for (let i = 0; i < 4; i++) {
+      const along = (i - 1.5) * SEGMENT;
+      const [x, z] = side === "south" ? [along, 12.6] : side === "west" ? [-12.6, along] : [12.6, along];
+      kit("base/models/castle-wall", `wall-${side}/segment-${i}`, x, z, heading);
+    }
+  }
+  kit("base/models/castle-gate", "wall-north/gate", 0, -12.6, 0);
+  for (const side of [-1, 1]) {
+    kit("base/models/castle-wall-half", `wall-north/half-${side < 0 ? "west" : "east"}`, side * 4.875, -12.6, 0);
+    kit("base/models/castle-wall", `wall-north/segment-${side < 0 ? "west" : "east"}`, side * 9.75, -12.6, 0);
+  }
+  // What the walls stop: one box a side, the north in two around the gate.
   const walls: readonly { name: string; pos: Vector3; size: Vector3 }[] = [
     { name: "wall-north-west", pos: { x: -7.45, y: 2.25, z: -12.6 }, size: { x: 11.1, y: 4.5, z: 1.2 } },
     { name: "wall-north-east", pos: { x: 7.45, y: 2.25, z: -12.6 }, size: { x: 11.1, y: 4.5, z: 1.2 } },
@@ -94,87 +105,25 @@ export function buildCourtyard(world: World): void {
   ];
   for (const w of walls) {
     const e = must(world.spawn({ name: w.name, position: w.pos }));
-    must(world.insert(e, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: w.size.x, height: w.size.y, depth: w.size.z })), material: wallMat, castShadow: true, receiveShadow: true }));
     must(world.insert(e, og.Collider, { shape: "box", size: w.size, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
   }
 
-  // Gatehouse lintel bridging the top of the Ash Gate arch.
-  const lintel = must(world.spawn({ name: "gate-lintel", position: { x: 0, y: 5.15, z: -12.55 } }));
-  must(world.insert(lintel, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: 5.8, height: 1.1, depth: 1.45 })), material: trimMat, castShadow: true, receiveShadow: true }));
-
-  // Base curbs and parapet cornices grounding the keep walls.
-  const strips: readonly { pos: Vector3; size: Vector3 }[] = [
-    { pos: { x: -7.45, y: 0.2, z: -12.15 }, size: { x: 10.6, y: 0.4, z: 0.55 } },
-    { pos: { x: 7.45, y: 0.2, z: -12.15 }, size: { x: 10.6, y: 0.4, z: 0.55 } },
-    { pos: { x: 0, y: 0.2, z: 12.15 }, size: { x: 24.4, y: 0.4, z: 0.55 } },
-    { pos: { x: -12.15, y: 0.2, z: 0 }, size: { x: 0.55, y: 0.4, z: 24.4 } },
-    { pos: { x: 12.15, y: 0.2, z: 0 }, size: { x: 0.55, y: 0.4, z: 24.4 } },
-    { pos: { x: -7.45, y: 4.38, z: -12.55 }, size: { x: 11.2, y: 0.32, z: 1.55 } },
-    { pos: { x: 7.45, y: 4.38, z: -12.55 }, size: { x: 11.2, y: 0.32, z: 1.55 } },
-    { pos: { x: 0, y: 4.38, z: 12.55 }, size: { x: 26.2, y: 0.32, z: 1.55 } },
-    { pos: { x: -12.55, y: 4.38, z: 0 }, size: { x: 1.55, y: 0.32, z: 26.2 } },
-    { pos: { x: 12.55, y: 4.38, z: 0 }, size: { x: 1.55, y: 0.32, z: 26.2 } },
-  ];
-  for (const [i, s] of strips.entries()) {
-    const e = must(world.spawn({ name: `wall-trim-${i}`, position: s.pos }));
-    must(world.insert(e, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: s.size.x, height: s.size.y, depth: s.size.z })), material: trimMat, castShadow: true, receiveShadow: true }));
-  }
-
-  // Stone pilasters adding architectural rhythm along the walls (clear of banners, lanterns and east-wall swing test).
-  const pilasterGeo = must(og.render.boxGeometry(world, { width: 1.05, height: 5.0, depth: 0.72 }));
-  const pilasterCapGeo = must(og.render.boxGeometry(world, { width: 1.28, height: 0.34, depth: 0.92 }));
+  // Pilasters along the walls (clear of banners, lanterns and the east-wall swing test), each facing the yard.
   const pilasters: readonly (readonly [number, number, number])[] = [
     [-7.6, -12.02, 0], [7.6, -12.02, 0],
-    [-6.0, 12.02, 0], [0, 12.02, 0], [6.0, 12.02, 0],
+    [-6.0, 12.02, Math.PI], [0, 12.02, Math.PI], [6.0, 12.02, Math.PI],
     [-12.02, -7.2, Math.PI / 2], [-12.02, 1.8, Math.PI / 2], [-12.02, 7.2, Math.PI / 2],
-    [12.02, -7.2, Math.PI / 2], [12.02, 1.8, Math.PI / 2], [12.02, 7.2, Math.PI / 2],
+    [12.02, -7.2, -Math.PI / 2], [12.02, 1.8, -Math.PI / 2], [12.02, 7.2, -Math.PI / 2],
   ];
-  for (const [i, [x, z, heading]] of pilasters.entries()) {
-    const q = og.transform.fromHeading(heading);
-    const p = must(world.spawn({ name: `pilaster-${i}`, position: { x, y: 2.5, z }, quaternion: q }));
-    must(world.insert(p, og.Mesh, { geometry: pilasterGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-    const cap = must(world.spawn({ name: `pilaster-cap-${i}`, position: { x, y: 5.08, z }, quaternion: q }));
-    must(world.insert(cap, og.Mesh, { geometry: pilasterCapGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-  }
+  for (const [i, [x, z, heading]] of pilasters.entries()) kit("base/models/castle-pilaster", `pilaster-${i}`, x, z, heading);
 
-  // Four corner bastion towers crowning the fortress perimeter.
-  const bastionGeo = must(og.render.boxGeometry(world, { width: 3.4, height: 8.5, depth: 3.4 }));
-  const bastionCapGeo = must(og.render.boxGeometry(world, { width: 3.7, height: 0.45, depth: 3.7 }));
-  const merlonGeo = must(og.render.boxGeometry(world, { width: 1.2, height: 0.85, depth: 1.2 }));
-  const bastions: readonly (readonly [number, number])[] = [[-12.9, -12.9], [12.9, -12.9], [-12.9, 12.9], [12.9, 12.9]];
-  for (const [i, [x, z]] of bastions.entries()) {
-    const b = must(world.spawn({ name: `bastion-${i}`, position: { x, y: 4.25, z } }));
-    must(world.insert(b, og.Mesh, { geometry: bastionGeo, material: wallMat, castShadow: true, receiveShadow: true }));
-    const cap = must(world.spawn({ name: `bastion-cap-${i}`, position: { x, y: 8.6, z } }));
-    must(world.insert(cap, og.Mesh, { geometry: bastionCapGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-    for (const [mi, [ox, oz]] of [[-1.15, -1.15], [1.15, -1.15], [-1.15, 1.15], [1.15, 1.15]].entries()) {
-      const m = must(world.spawn({ name: `bastion-merlon-${i}-${mi}`, position: { x: x + ox, y: 9.15, z: z + oz } }));
-      must(world.insert(m, og.Mesh, { geometry: merlonGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-    }
-  }
+  // Four corner towers over the wall ends.
+  const bastions: readonly (readonly [number, number, number])[] = [[-12.9, -12.9, 0], [12.9, -12.9, 0], [-12.9, 12.9, Math.PI], [12.9, 12.9, Math.PI]];
+  for (const [i, [x, z, heading]] of bastions.entries()) kit("base/models/castle-tower", `bastion-${i}`, x, z, heading);
 
-  // Fortress battlements crowning the four keep walls.
-  let merlonIdx = 0;
-  for (let d = -10.5; d <= 10.5; d += 3.0) {
-    for (const [x, z] of [[d, -12.6], [d, 12.6], [-12.6, d], [12.6, d]] as const) {
-      if (z < -12 && Math.abs(x) < 3.2) continue;
-      const m = must(world.spawn({ name: `merlon-${merlonIdx++}`, position: { x, y: 4.9, z } }));
-      must(world.insert(m, og.Mesh, { geometry: merlonGeo, material: wallMat, castShadow: true, receiveShadow: true }));
-    }
-  }
-  for (const [i, x] of [-2.2, 0, 2.2].entries()) {
-    const m = must(world.spawn({ name: `gate-merlon-${i}`, position: { x, y: 6.05, z: -12.55 } }));
-    must(world.insert(m, og.Mesh, { geometry: merlonGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-  }
-
-  // Corner stone columns grounded on square plinths.
-  const column = must(og.load.gltf(world, "base/models/column"));
-  const plinthGeo = must(og.render.boxGeometry(world, { width: 1.45, height: 0.22, depth: 1.45 }));
+  // Corner stone columns, 4.8 m on their own bases.
   for (const [i, [x, z]] of COLUMNS.entries()) {
-    const plinth = must(world.spawn({ name: `column-plinth-${i}`, position: { x, y: 0.11, z } }));
-    must(world.insert(plinth, og.Mesh, { geometry: plinthGeo, material: trimMat, castShadow: true, receiveShadow: true }));
-    const col = must(world.instantiate(column, { name: `column-${i}`, position: { x, y: 0, z } }));
-    must(world.set(col, og.Model, { tint: { r: 0.36, g: 0.33, b: 0.31 } }));
+    const col = kit("base/models/column", `column-${i}`, x, z, 0);
     must(world.insert(col, og.Collider, { shape: "cylinder", radius: 0.65, height: 4.5, offset: { x: 0, y: 2.25, z: 0 }, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
   }
 
