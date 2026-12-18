@@ -9,6 +9,7 @@ import { boundHost, type CursorImage, type Engine } from "../../runtime.ts";
 import type { WebPipelineCompile } from "../../../types/internal.d.ts";
 import { decodeWire } from "../../runtime/wire.ts";
 import { Trace, unixMs, type TraceDocument } from "../../trace.ts";
+import type { BootTrackId, TrackTiming } from "../dag-boot.ts";
 import { currentDevice, GPU_STALL_MS, type PipelineChoice, type PipelineStats } from "./device.ts";
 import { readFrames, writeFrame, type RpcRings } from "../rpc-ring.ts";
 
@@ -17,15 +18,17 @@ type Post = (message: Record<string, unknown>) => void;
 
 /**
  * Where the boot went, ms on the Worker's clock: each phase's duration, in
- * order (`wasm`: the engine module fetched and instantiated, the lanes
- * pool started; `bundle`: the first group fetched; `create`: the engine and
+ * order (`parallel`: concurrent startup and host setup, with overlapping
+ * `tracks` relative to the DAG start; `bundle`: install the staged first group;
+ * `create`: the engine and
  * the game's declarations; `attach`: the renderer created on the canvas;
  * `transcode`: the Basis textures; `prime`: the tick behind the gate;
  * `settle`: the ticks that applied the platform's answers behind the gate;
  * `present`: the first frame rendered, its pipelines compiled), and `at`,
  * the Worker's time at the first frame from its own start.
  */
-export type BootPhases = Partial<Record<"wasm" | "bundle" | "create" | "attach" | "transcode" | "prime" | "settle" | "present", number>> & {
+export type BootPhases = Partial<Record<"parallel" | "bundle" | "create" | "attach" | "transcode" | "prime" | "settle" | "present", number>> & {
+  tracks?: Readonly<Record<BootTrackId, TrackTiming>>;
   at?: number;
   /** Fork s60: the render pipelines made each way (device.ts `pipelineStats`), at the first frame and again when the warm-up ends or play stops it, with the mode chosen and why (`auto`'s pick). */
   pipelines?: PipelineStats & Partial<PipelineChoice>;
@@ -42,7 +45,7 @@ export class BootClock {
   }
 
   /** Phase `name` ends now (a phase entered twice adds up). */
-  phase(name: Exclude<keyof BootPhases, "at" | "pipelines">): void {
+  phase(name: Exclude<keyof BootPhases, "at" | "pipelines" | "tracks">): void {
     const now = performance.now();
     this.phases[name] = Math.round((this.phases[name] ?? 0) + now - this.#at);
     this.#at = now;

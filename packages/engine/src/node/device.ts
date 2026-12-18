@@ -936,11 +936,18 @@ function markdown(r: Report): string {
   L.push("");
   L.push(`First frame ${m.firstFrameMs} ms on ${m.adapter}, ready ${m.readyMs} ms, play started ${m.startMs} ms after navigation; ${m.frames} frames and ${m.ticks} ticks in ${m.seconds} s (${r.fps} fps, ${r.ticksPerSecond} ticks/s).`, "");
   if (m.boot) {
-    const { at, pipelines, ...phases } = m.boot;
+    const { at, pipelines, tracks, ...phases } = m.boot;
     L.push("## Worker startup", "", "| Phase | ms |", "|---|---:|");
     for (const [phase, ms] of Object.entries(phases)) L.push(`| ${phase} | ${ms.toFixed(2)} |`);
     L.push("");
     if (at !== undefined) L.push(`First frame ${at.toFixed(2)} ms from worker start.`, "");
+    if (tracks) {
+      L.push("Concurrent tracks within the parallel phase (times overlap):", "", "| Track | Start (ms) | End (ms) | Duration (ms) |", "|---|---:|---:|---:|");
+      for (const t of Object.values(tracks).sort((a, b) => a.startedMs - b.startedMs)) {
+        L.push(`| ${t.track} | ${t.startedMs.toFixed(2)} | ${t.finishedMs.toFixed(2)} | ${t.durationMs.toFixed(2)} |`);
+      }
+      L.push("");
+    }
     if (pipelines) L.push(`Render pipelines: ${pipelines.async} asynchronous, ${pipelines.sync} synchronous, ${pipelines.waited} waited.`, "");
   }
   if (m.stalls.length) {

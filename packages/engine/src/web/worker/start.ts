@@ -174,7 +174,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       (_engine, stage, fraction, label) => gate.report(stage, fraction, label),
       () => gate.idle(),
     );
-    run.boot.phase("wasm");
+    run.boot.phases.tracks = dag.timings;
+    run.boot.phase("parallel");
 
     // Wire browser-backed async helpers (zero sync XHR).
     installInflater(glue);
