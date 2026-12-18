@@ -288,7 +288,8 @@ test("the gate drains upload slices during compilation and stops drawing when th
   run.flushLog = () => {};
   let meshes = 2, settled = 0;
   run.glue = {
-    og_web_pipeline_stats: () => encodeWire({ requested: 2, settled }),
+    // A third, speculative pipeline remains pending throughout startup.
+    og_web_pipeline_stats: () => encodeWire({ requested: 3, settled, framePending: 2 - settled }),
     og_web_frame_skipped: () => 2 - settled,
     og_web_meshes_deferred: () => meshes,
   } as unknown as Glue;
@@ -308,9 +309,34 @@ test("the gate drains upload slices during compilation and stops drawing when th
     expect(draw).toHaveBeenCalledTimes(4);
     expect(run.firstFrame).toBe(false);
     meshes = 0;
+    jest.advanceTimersByTime(50);
+    expect(run.firstFrame).toBe(false);
     settled = 2;
     jest.advanceTimersByTime(50);
     expect(draw).toHaveBeenCalledTimes(5);
+    expect(run.firstFrame).toBe(true);
+  } finally {
+    post.mockRestore();
+  }
+});
+
+test("the first frame does not wait for a speculative pipeline after uploads finish", () => {
+  jest.useFakeTimers();
+  const run = new Run(() => {});
+  run.engine = { frame: () => ({ ok: true, rendered: true }), takeRoom: () => [], takeShared: () => [] } as unknown as Engine;
+  run.rendering = true;
+  run.flushLog = () => {};
+  let framePending = 1;
+  run.glue = {
+    og_web_pipeline_stats: () => encodeWire({ requested: 2, settled: 1 - framePending, framePending }),
+    og_web_frame_skipped: () => framePending,
+  } as unknown as Glue;
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  try {
+    new Gate(run).present();
+    expect(run.firstFrame).toBe(false);
+    framePending = 0;
+    jest.advanceTimersByTime(50);
     expect(run.firstFrame).toBe(true);
   } finally {
     post.mockRestore();

@@ -27,6 +27,8 @@ pub struct WebPipelineStats {
     pub requested: u32,
     /// Asynchronous requests completed or refused.
     pub settled: u32,
+    /// Queued or in-flight requests needed by the frame, excluding speculative work.
+    pub framePending: u32,
     /// Pipelines made synchronously at entry creation.
     pub sync: u32,
     /// Asynchronous requests completed synchronously at a waiting use.

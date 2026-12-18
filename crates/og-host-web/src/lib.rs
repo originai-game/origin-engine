@@ -394,6 +394,7 @@ pub fn og_web_pipeline_stats() -> Vec<u8> {
     wire::encode_value(&wire::WebPipelineStats {
         requested: s.requested,
         settled: s.settled,
+        frame_pending: og_render::frame_pipelines_pending(),
         sync: s.sync,
         waited: s.waited,
         asks: s.asks,

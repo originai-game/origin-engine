@@ -239,13 +239,15 @@ export interface PipelineStats {
   asks: number;
   /** Of `async`, those compiled or refused (`async - settled` compile now). */
   settled: number;
+  /** Queued or in flight at frame priority, excluding speculative requests. */
+  framePending: number;
 }
 
 /** The counts so far, with the mode chosen and why (once `usePipelines` ran). */
 export function pipelineStats(glue: Glue | null | undefined): PipelineStats & Partial<PipelineChoice> {
   const raw = glue?.og_web_pipeline_stats?.();
-  const s = raw ? decodeWire<WebPipelineStats>(raw) : { requested: 0, settled: 0, sync: 0, waited: 0, asks: 0 };
-  return { async: s.requested, settled: s.settled, sync: s.sync, waited: s.waited, asks: s.asks, ...(chosen ?? {}) };
+  const s = raw ? decodeWire<WebPipelineStats>(raw) : { requested: 0, settled: 0, framePending: 0, sync: 0, waited: 0, asks: 0 };
+  return { async: s.requested, settled: s.settled, framePending: s.framePending, sync: s.sync, waited: s.waited, asks: s.asks, ...(chosen ?? {}) };
 }
 
 /** Pipelines asked for asynchronously and not compiled yet. */

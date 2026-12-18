@@ -175,12 +175,12 @@ export class Gate {
             // A backpressured slice can resume before the last unrelated
             // pipeline settles. Retry once per observed batch of completions.
             const resume = uploads > 0 && now.settled > initial.settled;
-            if (!advance && !resume && now.async > now.settled) {
+            if (!advance && !resume && now.framePending > 0) {
               bar(now);
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };
-          if (!waiting.again) waiting.again = setTimeout(poll, !advance && initial.async > initial.settled ? 50 : 16);
+          if (!waiting.again) waiting.again = setTimeout(poll, !advance && initial.framePending > 0 ? 50 : 16);
           run.flushLog();
           return;
         }
