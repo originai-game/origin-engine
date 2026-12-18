@@ -26,6 +26,7 @@ export const Explorer = defineComponent("Explorer", {
   maxStamina: f32(EXPLORER_TUNING.maxStamina),
   sprinting: bool(false),
   gliding: bool(false),
+  glideArmed: bool(false),
   swimming: bool(false),
   swimBlend: f32(0),
   dryTargetY: f32(0),
@@ -181,10 +182,17 @@ export const ExplorerTraversal = defineSystem(
         if (cc.grounded || ex.swimming) {
           ex.airTicks = 0;
           ex.gliding = false;
+          ex.glideArmed = !ex.swimming && jumpPressed;
         } else {
           ex.airTicks += 1;
-          if ((jumpPressed || (jumpHeld && ex.airTicks > 10 && cc.velocity.y < 1.5)) && ex.stamina > 6) ex.gliding = true;
-          if (!jumpHeld && ex.airTicks > 14 && ex.gliding && jumpPressed) ex.gliding = false;
+          // Holding the launch opens at the apex. Each subsequent press toggles once.
+          if (jumpPressed) {
+            ex.gliding = !ex.gliding && ex.stamina > 6;
+            ex.glideArmed = false;
+          } else if (ex.glideArmed && jumpHeld && ex.airTicks > 10 && cc.velocity.y < 1.5) {
+            ex.gliding = ex.stamina > 6;
+            ex.glideArmed = false;
+          }
         }
 
         if (ex.swimming) {

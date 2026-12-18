@@ -54,8 +54,20 @@ describe("crossing the island", () => {
         "3.0:dump_drawn:glide-drawn.json",
         "3.05:key_up:Space",
         "3.15:dump_ui:hud.json",
-        // R steps fair, cloudy, rain, fog, storm, then the island's own gale.
-        ...[3.3, 3.4, 3.5, 3.6, 3.7].flatMap((t) => [`${t}:key_down:KeyR`, `${t + 0.04}:key_up:KeyR`]),
+        "3.15:expect:state:gliding==1",
+        "3.2:key_down:Space",
+        "3.3:key_down:KeyR",
+        "3.33:expect:state:gliding==0",
+        "3.33:expect:state:grounded==0",
+        "3.34:key_up:KeyR",
+        "3.35:key_up:Space",
+        "3.4:key_down:Space",
+        "3.4:key_down:KeyR",
+        "3.44:key_up:KeyR",
+        "3.45:expect:state:gliding==1",
+        "3.5:key_up:Space",
+        // Continue from rain through fog, storm and the island's own gale.
+        ...[3.5, 3.6, 3.7].flatMap((t) => [`${t}:key_down:KeyR`, `${t + 0.04}:key_up:KeyR`]),
         "3.8:expect:state:weatherKind==gale",
         "3.8:expect:state:galeDrawn==1",
         // The gale is heard: the wind's band has risen over an octave with its speed, and the rain falls.
