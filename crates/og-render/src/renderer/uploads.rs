@@ -394,6 +394,7 @@ impl Renderer {
             bodies.push((i, rest));
         }
         // Visual garments: within their reach of this frame's skinned pose.
+        let mut seen = std::collections::HashSet::new();
         let garments: Vec<_> = scene
             .objects
             .deformed_vertices
@@ -401,9 +402,12 @@ impl Renderer {
             .filter_map(|d| d.garment.as_ref())
             .filter_map(|g| {
                 let body = g.visual.as_ref()?;
+                if !seen.insert(g.key.0) {
+                    return None;
+                }
                 let reach = body.reach.iter().fold(0.0f32, |m, &r| m.max(r));
                 let margin = reach + body.radius.max(0.0) + body.backstop.max(0.0);
-                Some((g.key, crate::visual_sim::grown_bounds(&g.targets, margin)))
+                Some((g.key.0, crate::visual_sim::grown_bounds(&g.targets, margin)))
             })
             .collect();
         pipelines.garment_lists.clear();

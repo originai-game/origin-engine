@@ -794,20 +794,6 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
             }
         }
     }
-    // Freeze contact positions before either side of a pair is corrected.
-    // The neighbour lists and delta scratch are dead until the next solve.
-    if kind == GARMENT && word(THICKNESS)>0.0 {
-        index_points(lid, word(THICKNESS)*1.5);
-        if lid==0u {
-            let end=arrayLength(&grid);
-            atomicStore(&grid[end-3u],body[OWNER]);
-            atomicStore(&grid[end-2u],body[CELLS]);
-            atomicStore(&grid[end-1u],body[THICKNESS]);
-        }
-        for (var i=lid; i<n; i+=WG) {
-            state[at_delta(i)]=vec4<f32>(state[at_pos(i)].xyz,inv_mass(i));
-        }
-    }
     // Garments retain model-space displacements so an interpolated frame
     // can reuse this tick's solve without dragging anchors off the skin.
     for (var i = lid; i < n; i += WG) {
@@ -821,6 +807,21 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
 }
 
 fn row(at: u32) -> vec4<f32> { return vec4<f32>(word(at), word(at + 1u), word(at + 2u), word(at + 3u)); }
+
+// Only overlapping garments need a second index of their solved positions.
+@compute @workgroup_size(WG)
+fn freeze_contacts(@builtin(local_invocation_index) lid: u32) {
+    index_points(lid, word(THICKNESS) * 1.5);
+    if lid == 0u {
+        let end = arrayLength(&grid);
+        atomicStore(&grid[end-3u], body[OWNER]);
+        atomicStore(&grid[end-2u], body[CELLS]);
+        atomicStore(&grid[end-1u], body[THICKNESS]);
+    }
+    for (var i = lid; i < body[N]; i += WG) {
+        state[at_delta(i)] = vec4<f32>(state[at_pos(i)].xyz, inv_mass(i));
+    }
+}
 
 // In this pass bindings 1 and 3 are the other garment's state and grid.
 // Read its frozen contacts, never its live positions, for both directions.

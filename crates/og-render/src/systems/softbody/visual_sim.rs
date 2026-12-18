@@ -716,12 +716,13 @@ pub(crate) struct VisualPipelines {
     layout: wgpu::BindGroupLayout,
     surface: Deferred<wgpu::ComputePipeline>,
     garment: Deferred<wgpu::ComputePipeline>,
+    freeze: Deferred<wgpu::ComputePipeline>,
     separate: Deferred<wgpu::ComputePipeline>,
     colliders: wgpu::Buffer,
     /// Bumped when `colliders` is made again (its bind groups with it).
     generation: u64,
     /// This frame's collider list of each visual garment, by its key.
-    pub(crate) garment_lists: std::collections::HashMap<(u64, usize), u32>,
+    pub(crate) garment_lists: std::collections::HashMap<u64, u32>,
 }
 
 /// One body's buffers and the clock of its simulation.
@@ -801,6 +802,7 @@ impl VisualPipelines {
         VisualPipelines {
             surface: pipeline("visual body", surface_source(), "solve"),
             garment: pipeline("visual garment", garment_source(), "solve"),
+            freeze: pipeline("garment contact grid", garment_source(), "freeze_contacts"),
             separate: pipeline("garment contact", garment_source(), "separate"),
             colliders: Self::collider_buffer(device, 4096),
             generation: 0,
@@ -1113,6 +1115,16 @@ impl VisualPipelines {
             layout: &self.layout,
             entries: &entries,
         })
+    }
+
+    pub(crate) fn freeze_contacts(&self, encoder: &mut crate::Encoder, mesh: &VisualMesh) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("garment contact grid"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(self.freeze.wait());
+        pass.set_bind_group(0, &mesh.group.as_ref().expect("prepared garment").1, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
     }
 
     pub(crate) fn separate(
