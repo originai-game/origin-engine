@@ -367,6 +367,12 @@ pub struct IkChain {
     /// twoBone (analytic, with a pole) or fabrik (iterative, any length).
     #[reflect(variants = ["twoBone", "fabrik"])]
     pub solver: u32,
+    /// In model space, offset target and nonzero pole from this posed bone's position without inheriting its rotation or scale.
+    #[reflect(name = "originBone")]
+    pub origin_bone: Str64,
+    /// Point the model-space frame's horizontal +X from its origin towards this bone.
+    #[reflect(name = "axisBone")]
+    pub axis_bone: Str64,
     /// Where the tip should be, in `space` (true world space for `world`, including all `og.Parent` transforms).
     #[reflect(unit = "m")]
     pub target: Vec3,
@@ -406,6 +412,8 @@ impl Default for IkChain {
             bone: Str64::default(),
             bones: 2,
             solver: IK_TWO_BONE,
+            origin_bone: Str64::default(),
+            axis_bone: Str64::default(),
             target: Vec3::ZERO,
             pole: Vec3::ZERO,
             space: IK_WORLD,

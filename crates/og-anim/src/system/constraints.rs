@@ -827,12 +827,29 @@ pub(super) fn solve(
             chain.tip
         )));
     };
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    let origin = if chain.space == IK_MODEL && !chain.origin_bone.as_str().is_empty() {
+        let node = resolve_bone(w, &chain.origin_bone, 0, "og.IkChain.originBone")?;
+        scratch.chain_model(&w.asset, &w.pose.nodes, &[node]);
+        scratch.model[node as usize].translation
+    } else {
+        Vec3::ZERO
+    };
+    let mut basis = Quat::IDENTITY;
+    if chain.space == IK_MODEL && !chain.axis_bone.as_str().is_empty() {
+        let node = resolve_bone(w, &chain.axis_bone, 0, "og.IkChain.axisBone")?;
+        scratch.chain_model(&w.asset, &w.pose.nodes, &[node]);
+        let axis = scratch.model[node as usize].translation - origin;
+        if axis.x * axis.x + axis.z * axis.z > 1e-12 {
+            let yaw = og_core::math::atan2(-axis.z, axis.x);
+            basis = og_core::math::quat_from_axis_angle(Vec3::Y, yaw);
+        }
+    }
     let frame = w.world_matrix();
-    let to_model = |p: Vec3| model_point(chain.space, frame, p);
+    let to_model = |p: Vec3| basis * model_point(chain.space, frame, p) + origin;
     let target = to_model(chain.target);
     let weight = chain.weight.clamp(0.0, 1.0);
     let lim = chain_limits(w, &nodes, limits);
-    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     let result = if chain.solver == IK_TWO_BONE {
         let pole = (chain.pole != Vec3::ZERO).then(|| to_model(chain.pole));
         ik::two_bone_with_scratch(
@@ -871,7 +888,7 @@ pub(super) fn solve(
             };
             unit(fr.conjugate() * target_rot)
         } else {
-            target_rot
+            basis * target_rot
         };
         let parent = w.asset.nodes[tip as usize].parent;
         let parent_rot = if parent == NONE {

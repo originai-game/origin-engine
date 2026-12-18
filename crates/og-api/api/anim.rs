@@ -378,6 +378,10 @@ pub struct IkChain {
     pub bones: u32,
     /// twoBone (analytic, with a pole) or fabrik (iterative, any length).
     pub solver: IkSolver,
+    /// In model space, measure target and nonzero pole from this posed bone's position without inheriting rotation or scale. Empty uses the model origin; ignored in world space.
+    pub originBone: str<64>,
+    /// In model space, turn +X towards this posed bone from the origin, keeping +Y upright. Target, pole and targetQuaternion turn together. Use the same pair of shoulders on both hands to hold a prop through a torso turn. Empty or vertically aligned keeps model axes. Ignored in world space.
+    pub axisBone: str<64>,
     /// Where the tip should be, in `space` (true world space for `world`, including all `og.Parent` transforms).
     #[og::unit(m)]
     #[og::worldspace(hook)]

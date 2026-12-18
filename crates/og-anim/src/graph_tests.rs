@@ -913,6 +913,87 @@ fn node_constraints_drive_both_sockets_and_skin_after_ik() {
 }
 
 #[test]
+fn ik_chain_origin_moves_the_target_without_turning_or_scaling_the_offset() {
+    let (mut world, anim) = new_world();
+    let mut rig = make_chain_skeleton(0.5);
+    let shoulder = Vec3::new(-0.3, 1.35, 0.2);
+    rig.nodes[0].rest.translation = shoulder;
+    rig.nodes[0].rest.rotation = og_core::math::quat_from_axis_angle(Vec3::Y, 0.8);
+    anim.add_skeleton(1, rig).unwrap();
+    let actor = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Skeleton::default()
+            },
+        ))
+        .unwrap();
+    let offset = Vec3::new(0.25, -0.3, 0.45);
+    world
+        .spawn((IkChain {
+            skeleton: actor.to_bits(),
+            tip: 2,
+            origin_bone: Str64::new("Root").unwrap(),
+            space: IK_MODEL,
+            target: offset,
+            pole: Vec3::X,
+            ..IkChain::default()
+        },))
+        .unwrap();
+    world.step().unwrap();
+    let tip = anim.output(actor).unwrap().nodes[2].w_axis.truncate();
+    assert!(tip.distance(shoulder + offset) < 1e-4, "{tip:?}");
+}
+
+#[test]
+fn ik_axis_turns_the_grip_and_wrist_together_without_tilting_or_scaling() {
+    let (mut world, anim) = new_world();
+    let mut rig = make_chain_skeleton(0.5);
+    let origin = Vec3::new(-0.3, 1.35, 0.2);
+    rig.nodes[0].rest.translation = origin;
+    rig.nodes.push(SkeletonNode {
+        name: "Across".into(),
+        parent: NONE,
+        rest: Trs::new(origin + Vec3::new(0.0, 0.1, 0.4), Quat::IDENTITY, Vec3::ONE),
+        mesh: NONE,
+    });
+    anim.add_skeleton(1, rig).unwrap();
+    let actor = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    world
+        .spawn((IkChain {
+            skeleton: actor.to_bits(),
+            tip: 2,
+            space: IK_MODEL,
+            origin_bone: Str64::new("Root").unwrap(),
+            axis_bone: Str64::new("Across").unwrap(),
+            target: Vec3::new(0.25, -0.3, 0.45),
+            pole: Vec3::X,
+            target_rotation: Quat::IDENTITY,
+            rotation_weight: 1.0,
+            ..Default::default()
+        },))
+        .unwrap();
+    world.step().unwrap();
+    let hand = anim.output(actor).unwrap().nodes[2];
+    assert!(
+        hand.w_axis
+            .truncate()
+            .distance(origin + Vec3::new(-0.45, -0.3, 0.25))
+            < 1e-4
+    );
+    assert!(hand.x_axis.truncate().distance(Vec3::Z * 0.5) < 1e-4);
+}
+
+#[test]
 fn ik_chain_rotates_tip_to_target_rotation() {
     let (mut world, anim) = new_world();
     anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();
