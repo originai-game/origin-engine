@@ -15,9 +15,16 @@ export default file.look({
     // The full moon high over the camera's left shoulder: the night's light on the snow.
     moonDirection: [-0.45, 0.7, 0.55],
   },
-  // Clear polar air: the river's mist is its own og.FogVolume.
+  // Ground haze under the falling snow: thin enough to keep the aurora and the ridge line, enough
+  // low down that the far tree line recedes. The river's mist is its own og.FogVolume.
   Fog: {
-    enabled: false,
+    enabled: true,
+    density: 0.0002,
+    start: 0,
+    heightDensity: 0.002,
+    height: 2,
+    falloff: 0.35,
+    sky: 0.25,
   },
   // Vivid curtains over the bunker, towards -Z, where both cameras look.
   Aurora: {
@@ -36,6 +43,9 @@ export default file.look({
   },
   PostEffects: {
     aoIntensity: 1.15,
+    // The iced pad mirrors the bunker's windows and the coolant tank.
+    ssr: true,
+    filmGrain: 0.012,
     vignetteIntensity: 0.22,
     temperature: -0.08,
     saturation: 0.08,

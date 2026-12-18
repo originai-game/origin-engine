@@ -1,0 +1,38 @@
+{
+  "heightmap": "reine.png",
+  "columns": 1025,
+  "rows": 1023,
+  "size": [
+    1540.058,
+    1536.402
+  ],
+  "height": [
+    -0.065,
+    210.957
+  ],
+  "spacing": [
+    1.504,
+    1.503
+  ],
+  "horizontal": 0.25,
+  "vertical": 0.25,
+  "bbox": [
+    12.9311,
+    67.957,
+    13.0783,
+    68.0121
+  ],
+  "zoom": 14,
+  "tiles": 64,
+  "source": {
+    "name": "Terrain Tiles (Mapzen/Tilezen, Registry of Open Data on AWS)",
+    "url": "https://registry.opendata.aws/terrain-tiles/",
+    "tiles": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+    "accessed": "2026-12-18",
+    "citation": "Terrain Tiles was accessed on 2026-12-18 from https://registry.opendata.aws/terrain-tiles."
+  },
+  "attribution": {
+    "text": "* Mapzen\n* ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and\n  funded under National Science Foundation awards 1043681, 1559691, and 1542736;\n* Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017;\n* Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM)\n  Österreich;\n* Canada terrain data contains information licensed under the Open Government\n  Licence – Canada;\n* Europe terrain data produced using Copernicus data and information funded by the\n  European Union - EU-DEM layers;\n* Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration\n* Mexico terrain data source: INEGI, Continental relief, 2016;\n* New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New\n  Zealand and the New Zealand Government (All rights reserved);\n* Norway terrain data © Kartverket;\n* United Kingdom terrain data © Environment Agency copyright and/or database right\n  2015. All rights reserved;\n* United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data\n  courtesy of the U.S. Geological Survey.",
+    "url": "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+  }
+}

@@ -66,6 +66,11 @@ function Hud(props: { world: World }) {
   const st = useResource(OutpostState);
   const ask = (action: string, value = "") => og.input.intent(world, OutpostAction, { action, value });
   const fps = () => st()?.cameraMode === "fps";
+  const brain = useResource(og.CameraBrain);
+  const panCamera = world.find("pan-vcam");
+  const fpsCamera = world.find("fps-vcam");
+  const linked = () => brain()?.blend === 1 && brain()?.live === (fps() ? fpsCamera : panCamera);
+  const viewLabel = () => linked() ? t(fps() ? "hud.fps" : "hud.pan") : t("hud.switching");
   const next = () => st()?.formation === "wedge" ? "perimeter" : "wedge";
   const point = () => st()?.pointUnit ?? 0;
   const units = squad.map(n => world.find(`commando-${n - 1}`));
@@ -122,15 +127,15 @@ function Hud(props: { world: World }) {
         <Text class="font-bold text-sm text-fg text-shadow-lg">{pointLabel()}</Text>
         <Text class={`font-mono text-xs tracking-[0.06em] uppercase ${phase() === "contact" ? "text-[#ff858d]" : "text-accent"}`}>{objectiveText()}</Text>
       </View>
-      <Show when={st()?.orderTicks}>
+      <Show when={st()?.orderTicks && (st()?.order !== "cam" || linked())}>
         <View class="absolute inset-x-0 top-6 items-center">
           <Text class={`${kicker} bg-shade/90 px-5 py-2 border-x-2 border-accent`}>{confirmation()}</Text>
         </View>
       </Show>
-      <Pressable id="switch-view" tabIndex={-1} label={t("hud.camera")} valueText={fps() ? t("hud.fps") : t("hud.pan")} onPress={() => ask("cam", fps() ? "pan" : "fps")}
+      <Pressable id="switch-view" tabIndex={-1} label={t("hud.camera")} valueText={viewLabel()} onPress={() => ask("cam", fps() ? "pan" : "fps")}
         class="absolute top-5 end-5 flex-row items-center gap-x-3 bg-shade/85 hover:bg-layer-1 px-4 py-2">
         <View class="flex-col items-end">
-          <Text class={kicker}>{fps() ? t("hud.fps") : t("hud.pan")}</Text>
+          <Text class={kicker}>{viewLabel()}</Text>
           <Text class="text-xs text-fg">{t("hud.camera")}</Text>
         </View>
         <InputGlyph action="toggleCam" shortcut variant="badge" />

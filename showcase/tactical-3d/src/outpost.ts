@@ -16,7 +16,9 @@ import {
   quat,
   str,
   u32,
+  vec3,
   type Entity,
+  type Vector3,
   type World,
 } from "@origingame/engine";
 import { screens } from "./screens.ts";
@@ -30,7 +32,12 @@ const RUN_PACE = 3.7;
 const RUN_STRIDE_SPEED = 4.66;
 const WALK_STRIDE_SPEED = 0.75;
 const PARTICLES_ARMED = 4294967295;
-const TRACER_SLOTS = 3;
+const TRACER_LIFETIME = 0.085;
+/** The effect pack is authored for daylight: this brings its flames, glow and light to the night's magnitudes. The rifles have their own sound and the command view must not shake, so each spawn also sets volume and shake to 0. */
+const FX_NIGHT = { r: 0.0015, g: 0.0015, b: 0.0015 };
+const TRACERS = ["squad-tracer", "enemy-tracer"] as const;
+// The radar stands east of the station, clear of its coolant wing; the relay beacon crowns it.
+const RADAR = { x: 13.2, y: 0, z: -11.5 };
 
 const ROLE_TINTS = [
   { r: 1.08, g: 1.12, b: 1.18 }, // 0: Assault slate
@@ -46,13 +53,13 @@ const ROLE_TINTS = [
 const DRONE_HOMES: ReadonlyArray<readonly [number, number, number, number]> = [
   [-5.8, 2.9, 10.6, 0.0],
   [5.6, 3.2, 10.2, 2.1],
-  [-8.5, 4.2, -1.2, 4.2],
+  [-9.5, 1.65, 2.2, 4.2],
 ];
 
 const BARRIERS: ReadonlyArray<readonly [number, number, number]> = [
   [-4.4, 7.35, 0.12],
   [4.4, 7.35, -0.12],
-  [-7.2, 2.2, Math.PI * 0.5],
+  [-6.1, 2.2, Math.PI * 0.5],
   [7.2, 2.8, -Math.PI * 0.5],
   [-3.2, -2.5, 0.18],
   [3.2, -2.5, -0.18],
@@ -97,6 +104,9 @@ export const OutpostState = defineResource("OutpostState", {
   fireTimer: f32(0),
   enemyFireTimer: f32(0),
   shotsFired: u32(0),
+  suppressedUnit: u32(0),
+  suppression: f32(0),
+  intercepted: u32(0),
   elapsedOps: f32(0),
   stanceClip: ClipAsset(),
   walkClip: ClipAsset(),
@@ -130,7 +140,7 @@ export function startOutpost(world: World): void {
   // Optical lens flare from the outpost floodlight & radar beacon.
   Object.assign(must(world.resource(og.LensFlare)), {
     enabled: true,
-    intensity: 0.035,
+    intensity: 0.006,
     ghosts: 3,
     ghostSpacing: 0.3,
     haloRadius: 0.3,
@@ -139,6 +149,9 @@ export function startOutpost(world: World): void {
     sun: 0.4,
     lights: 0.35,
   });
+
+  // A light snowfall under a nearly open sky: the flakes take the lamps' light and the aurora stays.
+  Object.assign(must(world.resource(og.Weather)), { kind: "snow", intensity: 0.45, cover: 0.04, change: 0 });
 
   // The look holds the clock at midnight (og.DayNight) and draws the aurora; this is the sun and
   // moon's light on the land, for its shadows' reach.
@@ -153,29 +166,49 @@ export function startOutpost(world: World): void {
   // Night magnitudes: one unit of light is 28 571 cd/m² (og.DirectionalLight.intensity 1 is the
   // sun), a full moon lights the snow to about 2e-6, so every local light, emissive, beam and
   // line colour here is 1e-5 to 1e-2 and auto exposure does the rest.
-  // Two searchlight masts on the pad's south corners grounding the crossed plaza floodlights.
+  // Two searchlight masts on the pad's south corners, each turned to the pad. A mast's lens is
+  // 4.258 m up and 0.218 m ahead of its axis and looks 25 degrees below its heading
+  // (content/models/searchlight-mast.ts); its flood starts 5 cm out along that line, clear of
+  // the lamp head.
   const mastModel = must(og.load.gltf(world, "base/models/searchlight-mast"));
   for (const [i, x] of [-10.8, 10.8].entries()) {
+    const heading = Math.atan2(-x * 1.22, 2.0 - 9.0);
     must(world.instantiate(mastModel, {
       name: `searchlight-mast-${i}`,
       position: { x, y: 0, z: 9.0 },
-      quaternion: og.transform.fromHeading(i === 0 ? 0.78 : -0.78),
+      quaternion: og.transform.fromHeading(heading),
     }));
-    const at = { x, y: 4.9, z: 9.0 };
+    const along = (d: number) => {
+      const ahead = 0.218 + 0.9063 * d;
+      return { x: x + ahead * Math.sin(heading), y: 4.258 - 0.4226 * d, z: 9.0 + ahead * Math.cos(heading) };
+    };
     const flood = must(world.spawn({
       name: `plaza-flood-${i}`,
-      position: at,
-      quaternion: og.transform.lookAt(at, { x: -x * 0.22, y: 0.8, z: 2.0 }),
+      position: along(0.05),
+      quaternion: og.transform.lookAt(along(0.05), along(1)),
     }));
     must(world.insert(flood, og.SpotLight, {
       color: i ? { r: 0.21, g: 0.52, b: 1 } : { r: 0.68, g: 0.9, b: 1 },
-      intensity: i ? 0.018 : 0.045,
+      intensity: i ? 0.008 : 0.012,
       distance: 34,
       angle: 0.62,
       penumbra: 0.6,
-      castShadow: i === 0,
+      castShadow: true,
     }));
   }
+
+  // Two warm work lamps under the bunker's eave throw the squad's shadows across the pad, and a
+  // thin haze over the plaza shows every lamp's cone.
+  for (const [i, x] of [-1.53, 1.53].entries()) {
+    const at = { x, y: 3.4, z: -4.3 };
+    const lamp = must(world.spawn({ name: `eave-lamp-${i}`, position: at, quaternion: og.transform.lookAt(at, { x: x * 2.4, y: 0, z: 4.5 }) }));
+    must(world.insert(lamp, og.SpotLight, {
+      color: { r: 1, g: 0.62, b: 0.3 }, intensity: 0.006, distance: 22, angle: 0.72, penumbra: 0.7, radius: 0.08, castShadow: true,
+    }));
+  }
+  const haze = must(world.spawn({ name: "plaza-haze", position: { x: 0, y: 3.2, z: 1 }, scale: { x: 30, y: 6.4, z: 26 } }));
+  must(world.insert(haze, og.Volume, { fade: 3 }));
+  must(world.insert(haze, og.FogVolume, { color: { r: 0.82, g: 0.9, b: 1 }, density: 0.003, scattering: 0.9 }));
 
   const fill = must(world.spawn({ position: { x: 0, y: 5, z: 2.5 } }));
   must(world.insert(fill, og.PointLight, { color: { r: 0.52, g: 0.77, b: 1 }, intensity: 0.007, distance: 12 }));
@@ -196,7 +229,7 @@ export function startOutpost(world: World): void {
     map: must(og.load.texture(world, "base/textures/deck-diff")),
     mapRepeat: { x: 6, y: 5 },
     color: { r: 0.68, g: 0.74, b: 0.80 },
-    roughness: 0.52,
+    roughness: 0.3,
     metalness: 0.24,
   }));
   const pad = must(world.spawn({ name: "landing-pad", position: { x: 0, y: 0.03, z: 2.0 } }));
@@ -230,48 +263,46 @@ export function startOutpost(world: World): void {
     visible: true,
   }));
 
-  // Procedural fortified command bunker with PersistentId + parallax watch-room windows + triplanar hull plating.
+  // Frostline 07 command station. Its panes look into lit watch rooms.
   const bunkerModel = must(og.load.gltf(world, "base/models/bunker"));
-  const bunkerMats = must(og.load.gltfInfo(world, bunkerModel)).materials;
-  const plateShader = must(og.load.shader(world, "base/shaders/bunker-plate"));
-  if (bunkerMats[0] !== undefined) must(og.render.setMaterialShader(world, bunkerMats[0], plateShader));
-  if (bunkerMats[1] !== undefined) must(og.render.setMaterialShader(world, bunkerMats[1], must(og.load.shader(world, "base/shaders/watch-room"))));
-  if (bunkerMats[3] !== undefined) must(og.render.setMaterialShader(world, bunkerMats[3], plateShader));
+  const bunkerInfo = must(og.load.gltfInfo(world, bunkerModel));
+  const glass = bunkerInfo.materials[bunkerInfo.materialNames.indexOf("window-glow")]!;
+  must(og.render.setMaterialShader(world, glass, must(og.load.shader(world, "base/shaders/watch-room"))));
   const bunker = must(world.instantiate(bunkerModel, { name: "command-bunker", position: { x: 0, y: 0, z: -8.5 } }));
   must(world.insert(bunker, og.PersistentId, { hi: 0xae91, lo: 1001 }));
-  must(world.insert(bunker, og.Collider, { shape: "box", size: { x: 10.2, y: 3.6, z: 7.6 } }));
+  must(world.insert(bunker, og.Collider, { shape: "box", size: { x: 10.2, y: 3.6, z: 7.6 }, offset: { x: 0, y: 1.8, z: 0 } }));
 
-  // Tall lattice communications & parabolic radar tower silhouetted against the aurora.
+  // Kestrel 07 coastal radar east of the station, its dish turned to the fjord.
   const radarModel = must(og.load.gltf(world, "base/models/radar-tower"));
   must(world.instantiate(radarModel, {
     name: "radar-tower",
-    position: { x: 12.0, y: 0, z: -10.0 },
-    quaternion: og.transform.fromHeading(-0.4),
+    position: RADAR,
+    quaternion: og.transform.fromHeading(0.5),
   }));
 
-  // Parked armored 6x6 arctic scout rover on the west snow apron with subtle warm headlights.
+  // The patrol's 4x4 parked on the west snow apron, its nose to the pad, with subtle warm headlights.
   const roverModel = must(og.load.gltf(world, "base/models/arctic-rover"));
   must(world.instantiate(roverModel, {
     name: "arctic-rover",
     position: { x: -11.9, y: 0, z: 2.2 },
-    quaternion: og.transform.fromHeading(0.65 + Math.PI * 0.5),
+    quaternion: og.transform.fromHeading(0.65),
   }));
   const roverLamp = must(world.spawn({ name: "rover-headlight", position: { x: -10.1, y: 1.15, z: 3.8 } }));
   must(world.insert(roverLamp, og.PointLight, { color: { r: 1.0, g: 0.82, b: 0.55 }, intensity: 0.0018, distance: 9 }));
 
-  // Weathered arctic shipping containers & supply crate clusters framing the flanks.
+  // Three 20-foot containers (6.06 m along their own X, 2.44 m across) walling the flanks: two in
+  // a row east of the pad, one beyond the rover to the west.
   const crateModel = must(og.load.gltf(world, "base/models/shipping-crate"));
-  const crates: ReadonlyArray<readonly [number, number, number, number]> = [
-    [12.6, -1.8, 1.0, -0.25],
-    [13.2, 4.4, 0.72, 0.45],
-    [-12.6, -5.8, 0.9, 0.18],
+  const crates: ReadonlyArray<readonly [number, number, number]> = [
+    [13.7, 1.6, 1.52],
+    [13.5, -5.4, 1.63],
+    [-15.3, 5.6, 1.42],
   ];
   for (let i = 0; i < crates.length; i++) {
-    const [x, z, s, h] = crates[i]!;
+    const [x, z, h] = crates[i]!;
     must(world.instantiate(crateModel, {
       name: `shipping-crate-${i}`,
       position: { x, y: 0, z },
-      scale: { x: s, y: s, z: s },
       quaternion: og.transform.fromHeading(h),
     }));
   }
@@ -286,7 +317,7 @@ export function startOutpost(world: World): void {
       position: { x, y: 0.07, z },
       quaternion: og.transform.fromHeading(h),
     }));
-    must(world.insert(b, og.Collider, { shape: "box", size: { x: 2.2, y: 1.05, z: 0.7 } }));
+    must(world.insert(b, og.Collider, { shape: "box", size: { x: 2.2, y: 1.05, z: 0.7 }, offset: { x: 0, y: 0.525, z: 0 } }));
     coverColliders.push(b);
   }
 
@@ -303,7 +334,7 @@ export function startOutpost(world: World): void {
   }));
 
   // Relay beacon light crowning the radar tower (boosts bright cyan on beacon activation).
-  const beaconLight = must(world.spawn({ name: "beacon-light", position: { x: 12.0, y: 9.6, z: -10.0 } }));
+  const beaconLight = must(world.spawn({ name: "beacon-light", position: { x: RADAR.x, y: 9.6, z: RADAR.z } }));
   must(world.insert(beaconLight, og.PointLight, { color: { r: 0.25, g: 0.85, b: 1.0 }, intensity: 0.006, distance: 28 }));
 
   for (const x of [-9, 9]) {
@@ -316,7 +347,8 @@ export function startOutpost(world: World): void {
   must(world.insert(giRegion, og.Volume, {}));
   must(world.insert(giRegion, og.IrradianceRegion, { spacing: 4.0, update: "live", intensity: 1.15 }));
 
-  // Planar surveillance Mirror panel mounted beside the bunker bay.
+  // A field display on its stand at the pad's west edge, turned to the squad: a planar mirror
+  // under the radar's contact plot, in the stand's 2.4 x 1.8 m opening.
   const mirrorRt = must(og.render.renderTarget(world, { width: 512, height: 512 }));
   const mirrorMat = must(og.render.standardMaterial(world, {
     color: { r: 0.92, g: 0.96, b: 1.0 },
@@ -326,10 +358,16 @@ export function startOutpost(world: World): void {
     roughness: 0.06,
     metalness: 0.88,
   }));
-  const display = { x: -6.8, y: 2.1, z: -4.4 };
-  const mirror = must(world.spawn({ name: "optic-mirror", position: display }));
+  const display = { x: -10.4, y: 1.75, z: -2.0 };
+  const displayTurn = og.transform.fromHeading(0.8);
+  must(world.instantiate(must(og.load.gltf(world, "base/models/field-display")), {
+    name: "field-display",
+    position: { x: display.x, y: 0, z: display.z },
+    quaternion: displayTurn,
+  }));
+  const mirror = must(world.spawn({ name: "optic-mirror", position: display, quaternion: displayTurn }));
   must(world.insert(mirror, og.Mesh, {
-    geometry: must(og.render.planeGeometry(world, { width: 3.2, height: 2.4 })),
+    geometry: must(og.render.planeGeometry(world, { width: 2.4, height: 1.8 })),
     material: mirrorMat,
     castShadow: false,
   }));
@@ -341,25 +379,35 @@ export function startOutpost(world: World): void {
     active: true,
   }));
 
-  // Snow-dusted Arctic conifers framing the tactical perimeter (nudged clear of rover, crates, radar tower).
-  const pine = must(og.load.gltf(world, "base/models/arctic-pine"));
-  const wood = must(og.load.gltfInfo(world, pine)).parts[0]!.geometry;
+  // Spruce round the perimeter, clear of the rover, the crates, the station's wings and the radar.
+  const stand = (["tall", "mid", "sapling", "dead"] as const).map((kind) => {
+    const model = must(og.load.gltf(world, `base/models/boreal-${kind}`));
+    return { model, wood: must(og.load.gltfInfo(world, model)).parts[0]!.geometry };
+  });
+  const [TALL, MID, SAPLING, DEAD] = [0, 1, 2, 3];
   const trees: Entity[] = [];
-  const pines: ReadonlyArray<readonly [number, number, number]> = [
-    [-14, -12, 1.15],
-    [-17, -4, 1.0],
-    [-18.2, 6.2, 1.2],
-    [14.8, -11.5, 1.1],
-    [17, -2, 1.25],
-    [15.5, 7, 1.05],
-    [-9, -18, 1.3],
-    [9, -17, 1.2],
-    [-10, -8, 0.8], [-12, -15, 1.7], [-15.5, -1.2, 0.85], [-17.5, 2.5, 1.35],
-    [13.8, -14.2, 0.95], [15, -17, 1.7], [16.8, 1.8, 0.9], [19, 5, 1.5],
+  const pines: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-14, -12, MID, 1.1],
+    [-17, -4, TALL, 0.9],
+    [-18.2, 6.2, MID, 1.15],
+    [20.5, -15, TALL, 0.95],
+    [17, -2, MID, 1.2],
+    [16.5, 7.5, MID, 1.0],
+    [-9, -18, TALL, 1.1],
+    [9, -17.5, TALL, 1.0],
+    [-12.8, -3.2, SAPLING, 1.1],
+    [-12, -15.5, TALL, 1.1],
+    [-15.5, -1.2, SAPLING, 1.2],
+    [-17.5, 2.5, DEAD, 1.0],
+    [22, -10.5, MID, 0.9],
+    [19, -18.5, TALL, 1.15],
+    [16.8, 1.8, SAPLING, 1.0],
+    [20, 4.5, TALL, 1.05],
   ];
   for (let i = 0; i < pines.length; i++) {
-    const [x, z, s] = pines[i]!;
-    const tree = must(world.instantiate(pine, {
+    const [x, z, kind, s] = pines[i]!;
+    const { model, wood } = stand[kind]!;
+    const tree = must(world.instantiate(model, {
       name: `pine-${i}`, position: { x, y: 0, z }, scale: { x: s, y: s, z: s },
       quaternion: og.transform.fromHeading(i * 2.4),
     }));
@@ -441,11 +489,11 @@ export function startOutpost(world: World): void {
   const radarPts: number[] = [];
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * Math.PI * 2;
-    const r = i % 3 === 0 ? 0.52 : 0.94;
+    const r = i % 3 === 0 ? 0.42 : 0.76;
     radarPts.push(Math.cos(a) * r, Math.sin(a) * r, 0.05);
   }
   const radarGeo = must(og.render.bufferGeometry(world, { positions: new Float32Array(radarPts) }));
-  const radarCloud = must(world.spawn({ name: "radar-points", position: display }));
+  const radarCloud = must(world.spawn({ name: "radar-points", position: display, quaternion: displayTurn }));
   must(world.insert(radarCloud, og.Points, {
     geometry: radarGeo,
     color: { r: 0.00003, g: 0.00009, b: 0.00007 },
@@ -468,10 +516,7 @@ export function startOutpost(world: World): void {
   const commandoModel = must(og.load.gltf(world, "base/models/commando"));
   const commandoAnim = must(og.load.animation(world, "base/models/commando"));
   const rifleModel = must(og.load.gltf(world, "base/models/tactical-rifle"));
-  const rifleGrip = quat.multiply(
-    og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, -Math.PI * 0.5),
-    og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, -0.18),
-  );
+  const pose = riflePose(-0.09);
   const clipOf = (name: string) => {
     const clip = og.anim.clip(commandoAnim, name);
     if (!clip) throw new Error(`the commando has no ${name} clip`);
@@ -510,11 +555,15 @@ export function startOutpost(world: World): void {
       }
       const rifle = must(world.instantiate(rifleModel, { name: `commando-${i}/rifle`, parent: unit }));
       must(world.insert(rifle, og.BoneAttachment, { bone: "RightHand", inheritScale: false }));
-      must(world.set(rifle, og.Transform, {
-        position: { x: 0.04, y: 0.04, z: 0.16 },
-        quaternion: rifleGrip,
-        scale: { x: 1, y: 1, z: 1 },
-      }));
+      must(world.set(rifle, og.Transform, pose.attachment));
+      for (const { bone, target, targetQuaternion, side } of pose.hands) {
+        const hand = must(world.spawn({ name: `commando-${i}/${bone}`, parent: unit, bare: true }));
+        must(world.insert(hand, og.IkChain, {
+          skeleton: unit, bone, space: "model", originBone: "RightArm", axisBone: "LeftArm", solver: "twoBone",
+          target, targetQuaternion, rotationWeight: 1,
+          pole: { x: 0.2 + side * 0.42, y: -0.5, z: 0.03 },
+        }));
+      }
     }
     must(world.insert(unit, og.NavAgent, {
       nav: nav.mesh,
@@ -558,36 +607,23 @@ export function startOutpost(world: World): void {
   }
 
   // Pre-spawned night-magnitude tracer beams (squad cyan + hostile crimson) and skyward relay beam.
-  for (let i = 0; i < TRACER_SLOTS; i++) {
-    const beam = must(world.spawn({ name: `tracer-${i}`, position: { x: 0, y: 1.35, z: 2.0 } }));
+  for (const name of TRACERS) {
+    const beam = must(world.spawn({ name, position: { x: 0, y: 1.35, z: 2.0 } }));
     must(world.insert(beam, og.Beam, {
       end: { x: 0, y: 2.5, z: 8.0 },
-      width: 0.11,
-      color: { r: 0.0012, g: 0.0068, b: 0.0085 },
+      width: 0.024,
+      color: name === "squad-tracer" ? { r: 0.0005, g: 0.003, b: 0.004 } : { r: 0.005, g: 0.0006, b: 0.0004 },
       opacity: 0,
-      segments: 8,
-      jitter: 0.025,
-      seed: 101 + i * 7,
+      segments: 1,
+      jitter: 0,
       look: "emissive",
     }));
     must(world.insert(beam, TracerFade, { ttl: 0 }));
   }
-  const enemyBeam = must(world.spawn({ name: "enemy-tracer", position: { x: 0, y: 3.0, z: 10.0 } }));
-  must(world.insert(enemyBeam, og.Beam, {
-    end: { x: 0, y: 1.2, z: 2.0 },
-    width: 0.12,
-    color: { r: 0.0085, g: 0.0008, b: 0.0006 },
-    opacity: 0,
-    segments: 8,
-    jitter: 0.03,
-    seed: 211,
-    look: "emissive",
-  }));
-  must(world.insert(enemyBeam, TracerFade, { ttl: 0 }));
 
-  const relayBeam = must(world.spawn({ name: "relay-beam", position: { x: 12.0, y: 6.4, z: -10.0 } }));
+  const relayBeam = must(world.spawn({ name: "relay-beam", position: { x: RADAR.x, y: 6.4, z: RADAR.z } }));
   must(world.insert(relayBeam, og.Beam, {
-    end: { x: 12.0, y: 48.0, z: -10.0 },
+    end: { x: RADAR.x, y: 48.0, z: RADAR.z },
     width: 0.55,
     color: { r: 0.0008, g: 0.0048, b: 0.0064 },
     opacity: 0,
@@ -648,6 +684,8 @@ export function startOutpost(world: World): void {
     }));
   }
 
+  for (const fx of ["muzzle", "impact"]) must(og.load.vfx(world, `base/vfx/cinematic-realism/${fx}`));
+
   must(og.input.defineAction(world, { name: "toggleCam", label: "Switch View", actionMap: "gameplay", bindings: [{ control: "KeyV" }] }));
   must(og.input.defineAction(world, { name: "rallySquad", label: "Rally Squad", actionMap: "gameplay", bindings: [{ control: "KeyR" }] }));
   must(og.input.defineAction(world, { name: "toggleVortex", label: "Coolant Vortex", actionMap: "gameplay", bindings: [{ control: "KeyF" }] }));
@@ -689,6 +727,81 @@ function triggerSfx(world: World, name: string): void {
   must(world.set(named(world, name), og.AudioSource, { playing: true }));
 }
 
+function obstruction(world: World, origin: Vector3, target: Vector3) {
+  const direction = vec3.sub(target, origin);
+  return must(og.physics.castRay(world, { origin, direction, maxDistance: vec3.length(direction) }));
+}
+
+// Rotate both grips around the stock, never around either wrist.
+function riflePose(elevation: number) {
+  const yaw = og.transform.fromHeading;
+  const pitch = (angle: number) => og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, angle);
+  const base = quat.multiply(yaw(0.78), quat.multiply(pitch(0.09), yaw(Math.PI / 2)));
+  const rotation = quat.multiply(yaw(0.78), quat.multiply(pitch(-elevation), yaw(Math.PI / 2)));
+  const turn = quat.multiply(rotation, quat.invert(base));
+  const stock = { x: 0.415, y: 0.04, z: 0.011 };
+  const pocket = { x: 0.045, y: -0.025, z: 0.082 };
+  const grip = { x: 0.064, y: -0.07, z: 0.011 };
+  const support = { x: -0.13, y: 0, z: 0.011 };
+  const right = quat.multiply(yaw(0.78), pitch(Math.PI / 2));
+  const left = quat.multiply(yaw(-0.87), pitch(1.36));
+  const reach = { x: 0, y: 0.075, z: 0 };
+  const quaternion = quat.multiply(quat.invert(right), base);
+  const attachment = { position: vec3.sub(reach, vec3.applyQuaternion(grip, quaternion)), quaternion };
+  const hands = ([["RightHand", grip, right, -1], ["LeftHand", support, left, 1]] as const).map(([bone, point, wrist, side]) => {
+    const contact = vec3.add(pocket, vec3.applyQuaternion(vec3.sub(point, stock), rotation));
+    const targetQuaternion = quat.multiply(turn, wrist);
+    return { bone, side, targetQuaternion, target: vec3.sub(contact, vec3.applyQuaternion(reach, targetQuaternion)) };
+  });
+  return { attachment, hands };
+}
+
+function trackDrones(world: World, first: number, suppressed: number, drones: number[], dt: number) {
+  let shot;
+  for (let offset = 0; offset < CROWD_FROM; offset++) {
+    const shooter = (first + offset) % CROWD_FROM;
+    const unit = named(world, `commando-${shooter}`);
+    const rifle = named(world, `commando-${shooter}/rifle`);
+    const muzzle = must(og.transform.localToWorld(world, rifle, { x: -0.41, y: 0.053, z: 0.011 }));
+    const rear = must(og.transform.localToWorld(world, rifle, { x: 0.415, y: 0.053, z: 0.011 }));
+    const axis = vec3.normalize(vec3.sub(muzzle, rear));
+    let tracking = false;
+    for (const targetIdx of drones) {
+      const drone = named(world, `drone-${targetIdx}`);
+      const dronePos = must(world.get(drone, og.Transform)).position;
+      const end = { x: dronePos.x, y: dronePos.y + 0.45, z: dronePos.z };
+      if (obstruction(world, muzzle, end)) continue;
+      tracking = true;
+      const direction = vec3.normalize(vec3.sub(end, rear));
+      const angle = Math.atan2(axis.z * direction.x - axis.x * direction.z, axis.x * direction.x + axis.z * direction.z);
+      const heading = og.transform.heading(must(world.get(unit, og.Transform)).quaternion);
+      const step = must(world.get(unit, og.NavAgent)).turnSpeed * dt;
+      must(world.set(unit, og.Transform, { quaternion: og.transform.fromHeading(heading + Math.max(-step, Math.min(step, angle))) }));
+      const elevation = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+      for (const { bone, target, targetQuaternion } of riflePose(elevation).hands) {
+        must(world.set(named(world, `commando-${shooter}/${bone}`), og.IkChain, { target, targetQuaternion }));
+      }
+      // Gate on the completed pose, not the requested turn that animation has yet to solve.
+      if (!shot && suppressed !== shooter + 1 && vec3.dot(axis, vec3.normalize(vec3.sub(end, muzzle))) >= Math.cos(Math.PI / 60)) {
+        shot = { muzzle, end, targetIdx, drone, dronePos };
+      }
+      break;
+    }
+    must(world.set(unit, og.NavAgent, { faceMovement: !tracking }));
+  }
+  return shot;
+}
+
+function lowerRifles(world: World) {
+  const pose = riflePose(-0.09);
+  for (let i = 0; i < CROWD_FROM; i++) {
+    must(world.set(named(world, `commando-${i}`), og.NavAgent, { faceMovement: true }));
+    for (const { bone, target, targetQuaternion } of pose.hands) {
+      must(world.set(named(world, `commando-${i}/${bone}`), og.IkChain, { target, targetQuaternion }));
+    }
+  }
+}
+
 function resetMission(world: World): void {
   const st = must(world.resource(OutpostState));
   st.phase = "contact";
@@ -699,6 +812,9 @@ function resetMission(world: World): void {
   st.fireTimer = 0;
   st.enemyFireTimer = 0;
   st.shotsFired = 0;
+  st.suppressedUnit = 0;
+  st.suppression = 0;
+  st.intercepted = 0;
   st.elapsedOps = 0;
   st.pointUnit = 0;
   st.rallyCount = 0;
@@ -713,17 +829,15 @@ function resetMission(world: World): void {
     must(world.set(named(world, `drone-light-${i}`), og.PointLight, { intensity: 0.0014 }));
     must(world.set(named(world, `drone-burst-${i}`), og.ParticleSystem, { visible: false, startTick: PARTICLES_ARMED, stopTick: PARTICLES_ARMED }));
   }
-  for (let i = 0; i < TRACER_SLOTS; i++) {
-    const b = named(world, `tracer-${i}`);
+  for (const name of TRACERS) {
+    const b = named(world, name);
     must(world.set(b, og.Beam, { opacity: 0 }));
     must(world.set(b, TracerFade, { ttl: 0 }));
   }
-  const eb = named(world, "enemy-tracer");
-  must(world.set(eb, og.Beam, { opacity: 0 }));
-  must(world.set(eb, TracerFade, { ttl: 0 }));
   must(world.set(named(world, "relay-beam"), og.Beam, { opacity: 0 }));
   must(world.set(named(world, "beacon-light"), og.PointLight, { intensity: 0.006 }));
   setCameraMode(world, "pan");
+  lowerRifles(world);
   issueRally(world, "perimeter");
   st.rallyCount = 0;
   screens.request(world, "go", "playing");
@@ -742,10 +856,12 @@ export const OutpostDirector = defineSystem(
       og.PanCamera,
       og.FirstPersonCamera,
       og.NavAgent,
+      og.IkChain,
       og.ForceField,
       og.CrowdAnimation,
       og.AnimationGraph,
       og.Beam,
+      og.Vfx,
       og.ParticleSystem,
       og.PointLight,
       og.Model,
@@ -753,7 +869,7 @@ export const OutpostDirector = defineSystem(
       og.Transform,
     ],
     access: {
-      read: [og.Fluid3D],
+      read: [og.Fluid3D, og.Collider, og.BoneAttachment, og.Parent, og.Skeleton, og.MatrixWorld],
       resources: [og.Input, og.WorldOrigin],
     },
   },
@@ -831,21 +947,14 @@ export const OutpostDirector = defineSystem(
     }
 
     // Fade active tracer beams deterministically.
-    for (let i = 0; i < TRACER_SLOTS; i++) {
-      const b = named(world, `tracer-${i}`);
+    for (const name of TRACERS) {
+      const b = named(world, name);
       const fade = must(world.get(b, TracerFade));
       if (fade.ttl > 0) {
         const next = Math.max(0, fade.ttl - time.scaledDt);
         must(world.set(b, TracerFade, { ttl: next }));
-        must(world.set(b, og.Beam, { opacity: next > 0 ? Math.min(0.95, next / 0.08) : 0 }));
+        must(world.set(b, og.Beam, { opacity: 0.95 * next / TRACER_LIFETIME }));
       }
-    }
-    const eb = named(world, "enemy-tracer");
-    const eFade = must(world.get(eb, TracerFade));
-    if (eFade.ttl > 0) {
-      const next = Math.max(0, eFade.ttl - time.scaledDt);
-      must(world.set(eb, TracerFade, { ttl: next }));
-      must(world.set(eb, og.Beam, { opacity: next > 0 ? Math.min(0.95, next / 0.08) : 0 }));
     }
 
     // Deterministic patrol hover for live hostile drones.
@@ -865,23 +974,24 @@ export const OutpostDirector = defineSystem(
       }));
     }
 
-    // Squad firefight against hostile drones once weapons-free is engaged.
+    st.suppression = Math.max(0, st.suppression - time.scaledDt);
+    if (st.suppression === 0) st.suppressedUnit = 0;
+    if (engaged && !st.engaged) lowerRifles(world);
     if (st.engaged === 1 && liveDrones.length > 0) {
       st.fireTimer += time.scaledDt;
-      if (st.fireTimer >= 0.26) {
-        st.fireTimer -= 0.26;
-        const targetIdx = liveDrones[0]!;
-        const shooterIdx = st.shotsFired % CROWD_FROM;
-        const slot = st.shotsFired % TRACER_SLOTS;
+      const shot = trackDrones(world, st.shotsFired, st.suppressedUnit, liveDrones, time.scaledDt);
+      if (shot && st.fireTimer >= 0.26) {
+        st.fireTimer = Math.min(time.scaledDt, st.fireTimer - 0.26);
+        const { muzzle, end, targetIdx, drone, dronePos } = shot;
         st.shotsFired += 1;
-        const shooterPos = must(world.get(named(world, `commando-${shooterIdx}`), og.Transform)).position;
-        const drone = named(world, `drone-${targetIdx}`);
-        const dronePos = must(world.get(drone, og.Transform)).position;
-        const beam = named(world, `tracer-${slot}`);
-        must(world.set(beam, og.Transform, { position: { x: shooterPos.x, y: shooterPos.y + 1.35, z: shooterPos.z } }));
-        must(world.set(beam, og.Beam, { end: { x: dronePos.x, y: dronePos.y + 0.45, z: dronePos.z }, opacity: 0.95 }));
-        must(world.set(beam, TracerFade, { ttl: 0.24 }));
+        const beam = named(world, "squad-tracer");
+        must(world.set(beam, og.Transform, { position: muzzle }));
+        must(world.set(beam, og.Beam, { end, opacity: 0.95 }));
+        must(world.set(beam, TracerFade, { ttl: TRACER_LIFETIME }));
         triggerSfx(world, "sfx-rifle");
+        const aim = og.transform.lookAt(muzzle, end);
+        must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/vfx/cinematic-realism/muzzle")), position: muzzle, quaternion: aim, tint: FX_NIGHT, volume: 0, shake: 0, priority: 2 }));
+        must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/vfx/cinematic-realism/impact")), position: end, quaternion: og.transform.lookAt(end, muzzle), tint: FX_NIGHT, mute: ["mark"], volume: 0, shake: 0, priority: 1 }));
 
         const h = must(world.get(drone, Hostile));
         const nextHp = h.hp > 0 ? h.hp - 1 : 0;
@@ -894,11 +1004,13 @@ export const OutpostDirector = defineSystem(
           must(world.set(burst, og.ParticleSystem, { visible: true, startTick: time.tick, stopTick: time.tick + 28 }));
           triggerSfx(world, "sfx-drone");
           st.dronesLeft = Math.max(0, st.dronesLeft - 1);
+          liveDrones.splice(liveDrones.indexOf(targetIdx), 1);
           st.droneMask = st.droneMask & ~(1 << targetIdx);
           og.assert.reachable("hostile drone neutralized", { drone: targetIdx, remaining: st.dronesLeft });
           if (st.dronesLeft === 0 && st.phase === "contact") {
             st.phase = "beacon";
             st.engaged = 0;
+            lowerRifles(world);
             og.assert.reachable("all hostiles neutralized");
           }
         } else {
@@ -911,11 +1023,23 @@ export const OutpostDirector = defineSystem(
         st.enemyFireTimer -= 0.56;
         const attackerIdx = liveDrones[liveDrones.length - 1]!;
         const dronePos = must(world.get(named(world, `drone-${attackerIdx}`), og.Transform)).position;
-        const victimIdx = (st.shotsFired + 2) % SQUAD_COUNT;
-        const victimPos = must(world.get(named(world, `commando-${victimIdx}`), og.Transform)).position;
-        must(world.set(eb, og.Transform, { position: { x: dronePos.x, y: dronePos.y + 0.3, z: dronePos.z } }));
-        must(world.set(eb, og.Beam, { end: { x: victimPos.x, y: victimPos.y + 1.15, z: victimPos.z }, opacity: 0.92 }));
-        must(world.set(eb, TracerFade, { ttl: 0.24 }));
+        const positions = Array.from({ length: SQUAD_COUNT }, (_, i) => must(world.get(named(world, `commando-${i}`), og.Transform)).position);
+        const victimIdx = positions.reduce((best, pos, i) => vec3.distance(pos, dronePos) < vec3.distance(positions[best]!, dronePos) ? i : best, 0);
+        const victimPos = positions[victimIdx]!;
+        const origin = { x: dronePos.x, y: dronePos.y + 0.3, z: dronePos.z };
+        const target = { x: victimPos.x, y: victimPos.y + 0.78, z: victimPos.z };
+        const cover = obstruction(world, origin, target);
+        if (cover) {
+          st.intercepted++;
+          og.assert.reachable("cover intercepts drone fire");
+        } else {
+          st.suppressedUnit = victimIdx + 1;
+          st.suppression = 0.7;
+        }
+        const eb = named(world, "enemy-tracer");
+        must(world.set(eb, og.Transform, { position: origin }));
+        must(world.set(eb, og.Beam, { end: cover?.point ?? target, opacity: 0.95 }));
+        must(world.set(eb, TracerFade, { ttl: TRACER_LIFETIME }));
       }
     }
 
@@ -1014,6 +1138,9 @@ export function outpostFacts(world: World) {
     phase: st.phase,
     engaged: st.engaged,
     dronesLeft: st.dronesLeft,
+    shotsFired: st.shotsFired,
+    intercepted: st.intercepted,
+    suppressedUnit: st.suppressedUnit,
     beaconProgress: Number(st.beaconProgress.toFixed(2)),
   };
 }

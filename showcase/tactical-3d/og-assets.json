@@ -49,23 +49,41 @@
       "visibility": "public"
     },
     {
-      "path": "assets/models/arctic-pine.glb",
-      "sha256": "b9f3b5cf8b05d1638b7f14903a13cc23911632ddf8d4fb6485b40ee3a0ddb20a",
-      "size": 34073304,
-      "visibility": "public"
-    },
-    {
       "path": "assets/models/arctic-rover.glb",
-      "sha256": "41b188c92a5ed723e47c172705b97a90c9c8d2bf243052362235af5097de0e2a",
-      "size": 20377536,
+      "sha256": "3f72bea94e6e847612af76473dff626f959013eb064ea23fb4ab6453da368fba",
+      "size": 15336232,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/models/boreal-dead.glb",
+      "sha256": "21064bfaeb3d018a40c8e8a4bbc67bd7b6765c85c837c1e44a72129a17e6fdcf",
+      "size": 13336824,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/boreal-mid.glb",
+      "sha256": "69520f4d050a1ee41311280968f44a1803563e2f0eac074509f4e933694426e1",
+      "size": 29395636,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/boreal-sapling.glb",
+      "sha256": "5a980980085589854adca33f3a3328d4a6b0ba46864b8cf7c452059ce7001113",
+      "size": 16735448,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/boreal-tall.glb",
+      "sha256": "3bf04769def03f058dc142ad1cf13509525f35f0cb2e923ed090b720da4d940a",
+      "size": 33785676,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/bunker.glb",
-      "sha256": "02c4170e9abb87083d7212ab5288eb0247ac619d43f18a3f3731ea31062a628b",
-      "size": 470300,
+      "sha256": "174a930808259586d90e8bd86cfc59293725ae2245613bd759cf56ce55cfb447",
+      "size": 18359656,
       "visibility": "public"
     },
     {
@@ -83,33 +101,39 @@
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/models/field-display.glb",
+      "sha256": "ac61e99d1811caf30c676d1090fe5586deb440fd41e6389f8a54f41a03229b32",
+      "size": 10284840,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/radar-tower.glb",
-      "sha256": "a41a9031686f85939ac4cb48e7d2e6859c484f83fafb00694e582db1370af48f",
-      "size": 21617448,
+      "sha256": "479d704087c011debbcb7ab3919eed638a17f71981a9803540d9e23e08ac166d",
+      "size": 9177148,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
       "licence": "CC0-1.0"
     },
     {
       "path": "assets/models/searchlight-mast.glb",
-      "sha256": "46df57b7eb33a6a669be101aaf5d5e8512387427a7b749a1b93ca849532ac9db",
-      "size": 19071376,
+      "sha256": "10bbe2f9488cbeb820c151ec792a9c4bb49977d1cd92000a318b57f321d41565",
+      "size": 16631924,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
       "licence": "CC0-1.0"
     },
     {
       "path": "assets/models/shipping-crate.glb",
-      "sha256": "d8074d0dafbf6acfc97ef31e8728fb8e3edf94cedb970650325a878a0d51ec71",
-      "size": 16017952,
+      "sha256": "17c9cd0e9089f6afd5a861e085aafae7890e78550366a75cc47676014165d4a7",
+      "size": 6600816,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
       "licence": "CC0-1.0"
     },
     {
       "path": "assets/models/tactical-barrier.glb",
-      "sha256": "0a08b151a34021b967ade6fcd3879b4239d8d9625656fe508664b46cb24d48ed",
-      "size": 16569332,
+      "sha256": "bc1e3c976f1c8e93050ed8ee93cdac6db96134f62e53f71e141247e9b79d8805",
+      "size": 15158648,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
       "licence": "CC0-1.0"
@@ -123,6 +147,12 @@
       "licence": "CC0-1.0"
     },
     {
+      "path": "assets/terrain/reine.png",
+      "sha256": "5968b334ae3c54a160894d5749eabfcc07e3c71d8896e4a1263fa80e5f5e1714",
+      "size": 1148898,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/deck-diff.png",
       "sha256": "cde0c61e239cdb050716d89ccc6624ebcd65356197fea2c75b06c3f4e997d50e",
       "size": 2223933,
@@ -131,20 +161,40 @@
       "licence": "CC0-1.0"
     },
     {
-      "path": "assets/textures/permafrost-diff.png",
-      "sha256": "22144b11ed6446753e37c694818c4a4d134192de2432892c474c9067426bc617",
-      "size": 2843864,
-      "visibility": "public",
-      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "path": "assets/textures/gneiss-albedo.png",
+      "sha256": "b982b5bd29a27fcbe21fd5286d00737aa6cfa3fd6d1b9b4f0fb2dde028adfca3",
+      "size": 8579073,
+      "visibility": "public"
     },
     {
-      "path": "assets/textures/snow-diff.png",
-      "sha256": "0429f1c2f7ccc10cdaa0d815a119a3b29d4eb12453ce7688267c4d2ce56fcc45",
-      "size": 1730954,
-      "visibility": "public",
-      "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "path": "assets/textures/gneiss-normal.png",
+      "sha256": "70812c0006d3d042d6e790466656500152c5b2e5bf210c4fd3e6466122469aa7",
+      "size": 10857366,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/scree-albedo.png",
+      "sha256": "6f87b22bd5d3acdd280a7e40c6821c4acf8c5f05e1b7c0ec86de9f20152683ef",
+      "size": 8963420,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/scree-normal.png",
+      "sha256": "09337bf75d6fd395211a4e6cb28b10e2038e29298f8e47594c99d2c2cb84e15d",
+      "size": 11619203,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/windslab-albedo.png",
+      "sha256": "14f38eb51b8f442834ff47ce48ea08ef962a2d7abbc5de1631993461874d3beb",
+      "size": 8334480,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/windslab-normal.png",
+      "sha256": "61b788a6d4b66775715982cf1539054b8fc7408941769386e3f7dd992b1cf24d",
+      "size": 9956182,
+      "visibility": "public"
     },
     {
       "path": "assets/ui/icon-coolant.png",
@@ -156,6 +206,24 @@
       "path": "assets/ui/icon-rally.png",
       "sha256": "c810f8becfd8f69268bfef044b4730c561e982ea43cf1900f272ae1a35a629a7",
       "size": 34933,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/dent-normal.png",
+      "sha256": "038cd2eff5957fb403777b73299f7cc011d15d378e7114611ac0de036a5183ad",
+      "size": 8297,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/dent.png",
+      "sha256": "9f19e71af39491b83c0a985d1e323e9a056920af4efc0cfb7b53cdb3003a3479",
+      "size": 24796,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/dust.png",
+      "sha256": "2c4283a7e381e1ac458c9a5d5beefdc3033bc2fde8b8241bc741bdf36397d4f9",
+      "size": 713735,
       "visibility": "public"
     }
   ]

@@ -1,10 +1,5 @@
 import { file } from "@origingame/engine/author";
 
-export default file.import({
-  kind: "model",
-  source: "assets/models/tactical-barrier.glb",
-  pivot: "bottom",
-  height: 1.05,
-  streamTextures: true,
-  lods: [1, 0.5, 0.2],
-});
+// A concrete barrier under sandbags, 2.2 x 1.05 x 0.7 m in its own metres, origin at the centre of
+// its base.
+export default file.import({ kind: "model", source: "assets/models/tactical-barrier.glb", streamTextures: true });

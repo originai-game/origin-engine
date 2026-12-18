@@ -12,6 +12,7 @@ export default file.strings({
     "menu.paused": "Command Paused",
     "menu.resume": "Resume Ops",
     "hud.camera": "Switch view",
+    "hud.switching": "Switching…",
     "hud.squad": "Select a tag to lead",
     "hud.point": "Point unit  0{unit}",
     "hud.rallies": "Orders issued: {count}",
