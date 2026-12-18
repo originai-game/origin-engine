@@ -185,6 +185,12 @@ fn decoded<'a>(
         .map_err(Clone::clone)
 }
 
+/// `reduced`'s own surface, transferred from `full`: `None` when there is
+/// nothing to transfer, so the level keeps the source's UVs and material.
+/// That is a source without textures reduced by less than `step`, the cooked
+/// positions' quantisation step: coplanar faces merged, whose UVs the cook
+/// cannot know the use of (a material shader, a texture set at run time).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bake(
     src: &GltfSource,
     primitive: &gltf::Primitive,
@@ -192,8 +198,9 @@ pub(super) fn bake(
     full: &[u32],
     reduced: &[u32],
     error: f32,
+    step: f32,
     reuse_tangents: bool,
-) -> Result<BakedLevel, String> {
+) -> Result<Option<BakedLevel>, String> {
     let positions: Vec<_> = vertices.iter().map(|v| Vec3::from(v.p)).collect();
     let normals: Vec<_> = vertices.iter().map(|v| Vec3::from(v.n)).collect();
     let material = primitive.material();
@@ -239,10 +246,10 @@ pub(super) fn bake(
     } else {
         0.0
     };
-    let texel = (error / og_render_data::lod::LOD_PIXEL_ERROR).max(source_texel);
-    if texel <= 0.0 {
-        return Err("LOD surface has neither geometric error nor source texel density".into());
+    if source_texel == 0.0 && error <= step {
+        return Ok(None);
     }
+    let texel = (error / og_render_data::lod::LOD_PIXEL_ERROR).max(source_texel);
     let mut input_sources = Vec::new();
     let mut input_map = std::collections::BTreeMap::new();
     let indices = reduced
@@ -405,11 +412,11 @@ pub(super) fn bake(
             texel,
         },
     );
-    Ok(BakedLevel {
+    Ok(Some(BakedLevel {
         vertices: output,
         sources,
         indices,
         pages,
         texel,
-    })
+    }))
 }

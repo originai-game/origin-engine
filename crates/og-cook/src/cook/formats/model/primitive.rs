@@ -1345,77 +1345,80 @@ pub(super) fn prepare(
                     if footprint && measured > scale.max_element() * opts.lod_max_error {
                         break;
                     }
-                    let baked = super::lod_bake::bake(
+                    if let Some(baked) = super::lod_bake::bake(
                         src,
                         prim,
                         vertices,
                         &lod0,
                         &reduced,
                         measured,
+                        scale.max_element() / 65535.0,
                         want_tangents,
-                    )?;
-                    let old_lo = uvlo;
-                    let old_scale = uvscale;
-                    if !want_tangents {
-                        for a in 0..2 {
-                            uvlo[a] = uvlo[a].min(0.0);
-                            uvhi[a] = uvhi[a].max(1.0);
-                            uvscale[a] = uvhi[a] - uvlo[a];
-                        }
-                    }
-                    if uvlo != old_lo || uvscale != old_scale {
-                        for vertex in &mut q {
+                    )? {
+                        let old_lo = uvlo;
+                        let old_scale = uvscale;
+                        if !want_tangents {
                             for a in 0..2 {
-                                let u = old_lo[a] + vertex.uv[a] as f32 / 65535.0 * old_scale[a];
-                                vertex.uv[a] = unorm16(u, uvlo[a], uvscale[a]);
+                                uvlo[a] = uvlo[a].min(0.0);
+                                uvhi[a] = uvhi[a].max(1.0);
+                                uvscale[a] = uvhi[a] - uvlo[a];
                             }
                         }
-                    }
-                    let first = q.len() as u32;
-                    for (v, &source) in baked.vertices.iter().zip(&baked.sources) {
-                        let mut vertex = q[source as usize];
-                        vertex.uv = [0, 1].map(|a| {
-                            if want_tangents {
-                                unorm16(v.uv[a], 0.0, 1.0)
-                            } else {
-                                unorm16(v.uv[a], uvlo[a], uvscale[a])
+                        if uvlo != old_lo || uvscale != old_scale {
+                            for vertex in &mut q {
+                                for a in 0..2 {
+                                    let u =
+                                        old_lo[a] + vertex.uv[a] as f32 / 65535.0 * old_scale[a];
+                                    vertex.uv[a] = unorm16(u, uvlo[a], uvscale[a]);
+                                }
                             }
-                        });
-                        vertex.c = [255; 4];
-                        vertex.n = oct_encode(Vec3::from(v.n));
-                        let tangent = oct_encode(Vec3::new(v.t[0], v.t[1], v.t[2]));
-                        vertex.t = [
-                            tangent[0],
-                            tangent[1],
-                            if v.t[3] < 0.0 { -32767 } else { 32767 },
-                            0,
-                        ];
-                        q.push(vertex);
-                        uv_sources.push(want_tangents.then_some(source));
-                        sources.push(sources[source as usize]);
+                        }
+                        let first = q.len() as u32;
+                        for (v, &source) in baked.vertices.iter().zip(&baked.sources) {
+                            let mut vertex = q[source as usize];
+                            vertex.uv = [0, 1].map(|a| {
+                                if want_tangents {
+                                    unorm16(v.uv[a], 0.0, 1.0)
+                                } else {
+                                    unorm16(v.uv[a], uvlo[a], uvscale[a])
+                                }
+                            });
+                            vertex.c = [255; 4];
+                            vertex.n = oct_encode(Vec3::from(v.n));
+                            let tangent = oct_encode(Vec3::new(v.t[0], v.t[1], v.t[2]));
+                            vertex.t = [
+                                tangent[0],
+                                tangent[1],
+                                if v.t[3] < 0.0 { -32767 } else { 32767 },
+                                0,
+                            ];
+                            q.push(vertex);
+                            uv_sources.push(want_tangents.then_some(source));
+                            sources.push(sources[source as usize]);
+                        }
+                        simplified = baked.indices.iter().map(|&i| first + i).collect();
+                        if asset.is_some() {
+                            authored.insert(
+                                levels.len(),
+                                asset::Level {
+                                    sources: baked
+                                        .sources
+                                        .iter()
+                                        .map(|&i| sources[i as usize])
+                                        .collect(),
+                                    indices: baked.indices,
+                                    vertices: baked.vertices,
+                                    tangents: true,
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                        texture_errors.insert(levels.len(), baked.texel);
+                        baked_levels.push((levels.len(), baked.pages));
+                        attributes |= attr::UV | attr::TANGENT;
+                        error = measured;
+                        refacet = false;
                     }
-                    simplified = baked.indices.iter().map(|&i| first + i).collect();
-                    if asset.is_some() {
-                        authored.insert(
-                            levels.len(),
-                            asset::Level {
-                                sources: baked
-                                    .sources
-                                    .iter()
-                                    .map(|&i| sources[i as usize])
-                                    .collect(),
-                                indices: baked.indices,
-                                vertices: baked.vertices,
-                                tangents: true,
-                                ..Default::default()
-                            },
-                        );
-                    }
-                    texture_errors.insert(levels.len(), baked.texel);
-                    baked_levels.push((levels.len(), baked.pages));
-                    attributes |= attr::UV | attr::TANGENT;
-                    error = measured;
-                    refacet = false;
                 }
             }
             // A streaming proxy draws untextured: its UV seams bind nothing,
