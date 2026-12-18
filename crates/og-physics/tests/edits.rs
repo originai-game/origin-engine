@@ -160,11 +160,21 @@ fn vehicles_drive_edit_teleport_and_restore_in_both_profiles() {
                 .any(|w| w.angular_velocity > 1.0)
         );
         let mut wheel = w.get::<VehicleWheel>(children[0]).unwrap();
+        wheel.steer = 0.5;
         wheel.radius += 0.02;
         wheel.suspension_rest += 0.01;
         wheel.grip = 0.8;
         w.insert(children[0], wheel).unwrap();
+        let mut turning = w.get::<Vehicle>(car).unwrap();
+        turning.steer = 0.8;
+        turning.max_steer = 0.5;
+        turning.ackermann = 0.0;
+        turning.steering_fade = 0.0;
+        w.insert(car, turning).unwrap();
         w.step().unwrap();
+        let hub = p.vehicle_wheels(car).unwrap()[0];
+        let expected = if flat { 0.0 } else { -0.2 };
+        assert!((hub.steering - expected).abs() < 1e-6);
         assert!(
             p.vehicle_wheels(car).unwrap()[0].angular_velocity > 1.0,
             "geometry/grip edits must preserve wheel speed"

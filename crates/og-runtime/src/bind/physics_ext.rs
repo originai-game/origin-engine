@@ -272,6 +272,7 @@ pub fn og_physics_vehicle_wheels(
                 .map(|w| WheelPose {
                     position: w.position,
                     quaternion: w.quaternion,
+                    steering: w.steering,
                     contact: w.contact,
                     slip: w.slip,
                     side_speed: w.side_speed,

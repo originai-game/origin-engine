@@ -47,6 +47,8 @@ pub struct RagdollRig {
 pub struct WheelPose {
     pub position: Vec3,
     pub quaternion: Quat,
+    /// Yaw in the chassis frame, excluding axle spin (radians).
+    pub steering: f32,
     /// Whether it touches the ground.
     pub contact: bool,
     /// Regularised combined slip: zero gripping, towards one sliding.

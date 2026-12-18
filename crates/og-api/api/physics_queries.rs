@@ -441,6 +441,9 @@ pub struct WheelPose {
     pub position: Vector3,
     /// Its rotation (steering and spin) in world space.
     pub quaternion: Quaternion,
+    /// Actual yaw about chassis-local +Y without wheel spin, for hubs and brake calipers. Zero in 2D.
+    #[og::unit(rad)]
+    pub steering: f32,
     /// Whether it touches the ground.
     pub contact: bool,
     /// Regularised combined slip in either profile: zero gripping, towards one sliding; zero airborne.
@@ -632,7 +635,7 @@ pub fn fluid3dParticles(
 ) -> Result<List<Vector3>> {
 }
 
-/// An og.Vehicle's wheels after the last step (front left, front right, rear left, rear right; or its og.VehicleWheel children in entity order), for drawing wheel models.
+/// An og.Vehicle's wheels after the last step. Implicit wheels run front to rear, +X then −X on each axle in 3D. Explicit og.VehicleWheel children are in entity order.
 #[og::returns("Refused for an entity without a vehicle.")]
 pub fn vehicleWheels(
     /// The world.

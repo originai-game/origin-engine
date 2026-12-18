@@ -683,6 +683,7 @@ pub(crate) fn wheels(sim: &Sim, entity: u64) -> Option<Vec<WheelPose>> {
                     * quat_from_axis_angle(Vec3::Y, w.steering)
                     * quat_from_axis_angle(Vec3::X, w.spin_angle))
                 .normalize(),
+                steering: w.steering,
                 contact: w.ground.is_some(),
                 slip: w.slip,
                 side_speed: w.side_speed,

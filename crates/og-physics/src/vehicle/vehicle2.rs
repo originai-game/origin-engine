@@ -473,6 +473,7 @@ fn wheels_for(world: &rp::PhysicsWorld, state: &VehicleState) -> Vec<WheelPose> 
             WheelPose {
                 position,
                 quaternion: unrot(*rb.rotation()),
+                steering: 0.0,
                 contact: load > 0.0,
                 slip: if load > 0.0 { slip / (1.0 + slip) } else { 0.0 },
                 side_speed: 0.0,
