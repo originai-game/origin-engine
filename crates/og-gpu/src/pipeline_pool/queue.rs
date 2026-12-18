@@ -72,10 +72,8 @@ impl<T> PriorityQueue<T> {
         moved
     }
 
-    /// Promotes a queued item to the front of the `Frame` queue.
-    /// Returns `Some(true)` if it moved out of `held` (becoming newly active),
-    /// `Some(false)` if it moved from `background` or `frame`, or `None` if
-    /// not found in any queue.
+    /// Returns whether a newly promoted job was held. Repeated frame
+    /// requests must not reorder peers each time the play gate retries.
     pub(crate) fn promote(&mut self, id: u64) -> Option<bool> {
         if let Some(i) = self.held.iter().position(|(j, _)| *j == id) {
             let item = self.held.remove(i).1;
@@ -84,11 +82,6 @@ impl<T> PriorityQueue<T> {
         }
         if let Some(i) = self.background.iter().position(|(j, _)| *j == id) {
             let item = self.background.remove(i)?.1;
-            self.frame.push_front((id, item));
-            return Some(false);
-        }
-        if let Some(i) = self.frame.iter().position(|(j, _)| *j == id) {
-            let item = self.frame.remove(i)?.1;
             self.frame.push_front((id, item));
             return Some(false);
         }
@@ -217,6 +210,8 @@ mod tests {
         assert_eq!(q.cancel(h2), Some((false, "h2")));
         // Promoting a held item moves it to the front of frame and reports was_held = true.
         assert_eq!(q.promote(h1), Some(true));
+        // Rechecking a frame dependency cannot jump ahead of the promoted job.
+        assert_eq!(q.promote(f1), None);
         assert_eq!(q.frame_pending(), 2);
         assert_eq!(q.pop_next(), Some((h1, Priority::Frame, "h1")));
 
