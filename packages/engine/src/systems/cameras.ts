@@ -130,7 +130,10 @@ function deliver(world: World, vcam: Entity, eye: V3, target: V3, owner: string)
   cam.quaternion = quaternion;
 }
 
-/** Spring-arm sphere sweep from `origin` towards `desiredEye`, pulling in immediately and recovering over `recoverTime`. */
+/**
+ * Spring-arm sphere sweep from `origin` towards `desiredEye`, pulling in immediately and recovering over `recoverTime`.
+ * What only grazes the sweep (the straight line to the eye is clear and the eye's sphere touches nothing) does not pull.
+ */
 function resolveSpringArm(
   world: World,
   origin: V3,
@@ -202,6 +205,25 @@ function resolveSpringArm(
       if (wCast.ok && wCast.value && wCast.value.distance < clear) {
         clear = clamp(wCast.value.distance, 0, dist);
       }
+    }
+  }
+  // A post or a doorway's edge within `radius` of the arm touches the sweep without
+  // hiding the pivot from the eye or reaching where the eye stands: the arm keeps its length.
+  if (radius > 0 && clear < dist) {
+    const sight = calls.physics.castRay(world as unknown as W, {
+      origin,
+      direction: dir,
+      maxDistance: dist,
+      solid: true,
+      filter: { mask, includeSensors: false, exclude },
+    }) as Got<ShapeCastHit | null>;
+    if (sight.ok && !sight.value) {
+      const around = calls.physics.overlap(world as unknown as W, {
+        shape: { shape: "sphere", radius },
+        position: desiredEye,
+        filter: { mask, includeSensors: false, exclude },
+      }) as Got<readonly Entity[]>;
+      if (around.ok && around.value.length === 0) clear = dist;
     }
   }
   const want = dist - clear;

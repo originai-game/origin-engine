@@ -176,8 +176,8 @@ export function attach(world: World, hero: Entity, desc: RigDesc): Done {
     camera.orthographic = false;
     camera.fov = desc.fov ?? 52;
     let distance = desc.distance;
+    const collider = get<{ height: number; radius: number }>(world, hero, Collider);
     if (distance === undefined) {
-      const collider = get<{ height: number; radius: number }>(world, hero, Collider);
       if (!collider.ok) return { ok: false, reason: `og.rig.attach: third-person-3d frames the hero's og.Collider when no distance is given: ${collider.reason}` };
       // The capsule fills 30% of the view's height, whatever the hero's size.
       distance = (collider.value.height + 2 * collider.value.radius) / (2 * math.tan(camera.fov * Math.PI / 360) * 0.3);
@@ -199,6 +199,8 @@ export function attach(world: World, hero: Entity, desc: RigDesc): Done {
       radius: 0.25,
       recoverTime: 0.22,
       collisionMask: 1,
+      // A wall behind the hero pulls the eye in to the pivot: the hero hides before it fills the view.
+      hideWithin: (collider.ok ? collider.value.radius : 0.35) + 0.45,
       enabled: true,
     });
   } else {

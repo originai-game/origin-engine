@@ -78,7 +78,7 @@ pub struct OrbitCamera {
     #[og::unit(radps)]
     #[og::tunable]
     pub autoRotateSpeed: f32,
-    /// Keep a sphere of `radius` clear of solid colliders between the entity's pivot and the camera eye: pulls in immediately and eases back over `recoverTime`.
+    /// Keep a sphere of `radius` clear of solid colliders between the entity's pivot and the camera eye: pulls in immediately and eases back over `recoverTime`. A collider that only grazes the sweep (a post, a doorway's edge) while the straight line to the eye is clear and the eye's own sphere touches nothing does not pull.
     pub collide: bool,
     /// The sphere radius spring-arm collision keeps clear.
     #[og::default(0.2)]
@@ -155,7 +155,7 @@ pub struct FollowCamera {
     #[og::unit(s)]
     #[og::tunable]
     pub smoothTime: f32,
-    /// Keep a sphere of `radius` clear of solid colliders between the look point and the camera eye: pulls in immediately and eases back over `recoverTime`.
+    /// Keep a sphere of `radius` clear of solid colliders between the look point and the camera eye: pulls in immediately and eases back over `recoverTime`. A collider that only grazes the sweep while the straight line to the eye is clear and the eye's own sphere touches nothing does not pull.
     pub collide: bool,
     /// The sphere radius spring-arm collision keeps clear.
     #[og::default(0.2)]

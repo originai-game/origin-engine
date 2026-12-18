@@ -126,7 +126,7 @@ pub fn info(
 ) -> RigInfo {
 }
 
-/// Play a hero from a view: set og.Camera's projection (orthographic and height for 2D, fov for 3D), put the view's controller on the hero (og.Follow2D, og.FollowCamera, og.OrbitCamera or og.FirstPersonCamera, the 3D ones turned by `rig.look`). Call it in GameDesc.start once the hero and its og.Collider are spawned; list og.systems.rig in GameDesc.systems.
+/// Play a hero from a view: set og.Camera's projection (orthographic and height for 2D, fov for 3D), put the view's controller on the hero (og.Follow2D, og.FollowCamera, og.OrbitCamera or og.FirstPersonCamera, the 3D ones turned by `rig.look`). third-person-3d keeps the camera clear of walls (og.OrbitCamera.collide) and hides the hero while the eye is pulled in to within its collider's radius plus 0.45 m of the pivot (og.OrbitCamera.hideWithin; set it after attaching to change it, 0 to keep the hero drawn). Call it in GameDesc.start once the hero and its og.Collider are spawned; list og.systems.rig in GameDesc.systems.
 #[og::aliases(
     "attach camera, player camera, setup camera, third person setup, first person setup, top down camera setup"
 )]
