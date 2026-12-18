@@ -4,7 +4,7 @@ import { gpuTest } from "./support/gpu.ts";
 // submit them, screen-space sprites and text land in the overlay over the
 // finished frame, and the effects games declare from TypeScript reach the
 // renderer (each compared with the same scene without the effect).
-import { beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { og, defineSystem } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { loadNativeHost, native } from "../src/node/index.ts";
@@ -19,9 +19,16 @@ beforeAll(() => {
 const W = 160;
 const H = 90;
 
+const renderers = new Set<Engine>();
+afterEach(() => {
+  for (const engine of renderers) engine.destroy();
+  renderers.clear();
+});
+
 function start(game: unknown): Engine {
   const r = createEngine(game as GameToken);
   if (!r.ok) throw new Error(r.reason);
+  renderers.add(r.value);
   const attached = decodeWire<{ ok: boolean; reason?: string }>(native().og_node_attach_offscreen(r.value.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   return r.value;
@@ -86,7 +93,10 @@ function frameOf(game: unknown, ticks = 1): Image {
   const engine = start(game);
   const stepped = engine.advance(ticks);
   if (!stepped.ok) throw new Error(stepped.reason);
-  return capture(engine);
+  const image = capture(engine);
+  engine.destroy();
+  renderers.delete(engine);
+  return image;
 }
 
 const lum = (p: number[]) => 0.2126 * p[0]! + 0.7152 * p[1]! + 0.0722 * p[2]!;
@@ -147,5 +157,5 @@ gpuTest("trails, beams and ribbons draw strips", () => {
   });
   const ribbon = frameOf(og.game({ systems: [Ribbon], start: dark }));
   expect(changed(ribbon, plain)).toBeGreaterThan(200);
-  expect(og.render.ribbon(start(og.game({})).world, { points: [] }).ok).toBeFalse();
+  expect(og.render.ribbon(comet.world, { points: [] }).ok).toBeFalse();
 });

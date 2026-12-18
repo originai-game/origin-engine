@@ -62,6 +62,8 @@ path = "junit.xml"
 filter = 'package(og-cover) | package(og-anim)'
 threads-required = 1
 
+# Loading-screen progress depends on driver compilation, not just VRAM.
+# Let render_compile use the exclusive fallback instead of sharing with draws.
 [[profile.gpu.overrides]]
-filter = 'package(og-render) | package(og-runtime) | package(og-tests)'
+filter = 'package(og-render) | (package(og-runtime) & !test(/^render_compile::/)) | package(og-tests)'
 threads-required = 2
