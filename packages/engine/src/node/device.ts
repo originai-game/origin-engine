@@ -45,6 +45,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { networkInterfaces, tmpdir } from "node:os";
+import type { BootPhases } from "../web/worker/state.ts";
 
 declare module "node:fs" {
   export function mkdtempSync(prefix: string): string;
@@ -756,6 +757,7 @@ export function displayStats(samples: readonly DisplaySample[]): Stats {
 }
 
 interface Measured {
+  boot: BootPhases | null;
   firstFrameMs: number;
   readyMs: number;
   startMs: number;
@@ -797,6 +799,8 @@ async function measure(d: Driver, url: string, seconds: number, inputs: PlayerIn
   if (!probed) refuse(`no first frame in 90 s at ${url}${d.errors().length ? `: ${d.errors()[0]}` : ""}`);
   const firstFrameMs = Math.round(await d.eval<number>(mark("og:first-frame")));
   const readyMs = Math.round(await d.eval<number>(mark("og:ready")));
+  // Snapshot before the play gate: warm-up can replace the pipeline counts.
+  const boot = await d.eval<BootPhases | null>("__runtime_probe__.boot ?? null");
   const hello = await d.eval<{ tier?: string }>("__runtime_probe__.hello()");
   // The play gate: a real tap passes it (a project with `gate: none` has started already).
   const gated = await until<string>(d, `(${mark("og:start")}) > 0 ? "started" : (document.getElementById("og-gate") && !document.getElementById("og-gate").hidden ? "gate" : "")`, 30_000);
@@ -833,6 +837,7 @@ async function measure(d: Driver, url: string, seconds: number, inputs: PlayerIn
   if (samples.length !== t.json.displayFrames) refuse(`display record truncated at ${samples.length} of ${t.json.displayFrames} samples; shorten --seconds`);
   const device = await d.eval<DeviceInfo>(DEVICE_INFO);
   return {
+    boot,
     firstFrameMs,
     readyMs,
     startMs,
@@ -930,6 +935,14 @@ function markdown(r: Report): string {
   for (const [name, s] of [["Display interval (ms)", m.interval], ["Engine work (ms)", m.work]] as const) L.push(`| ${name} | ${s.count} | ${s.mean} | ${s.p50} | ${s.p95} | ${s.p99} | ${s.max} |`);
   L.push("");
   L.push(`First frame ${m.firstFrameMs} ms on ${m.adapter}, ready ${m.readyMs} ms, play started ${m.startMs} ms after navigation; ${m.frames} frames and ${m.ticks} ticks in ${m.seconds} s (${r.fps} fps, ${r.ticksPerSecond} ticks/s).`, "");
+  if (m.boot) {
+    const { at, pipelines, ...phases } = m.boot;
+    L.push("## Worker startup", "", "| Phase | ms |", "|---|---:|");
+    for (const [phase, ms] of Object.entries(phases)) L.push(`| ${phase} | ${ms.toFixed(2)} |`);
+    L.push("");
+    if (at !== undefined) L.push(`First frame ${at.toFixed(2)} ms from worker start.`, "");
+    if (pipelines) L.push(`Render pipelines: ${pipelines.async} asynchronous, ${pipelines.sync} synchronous, ${pipelines.waited} waited.`, "");
+  }
   if (m.stalls.length) {
     L.push("## Display intervals over 50 ms", "", "| Tick | ms |", "|---:|---:|");
     for (const s of m.stalls) L.push(`| ${s.tick} | ${s.interval.toFixed(2)} |`);

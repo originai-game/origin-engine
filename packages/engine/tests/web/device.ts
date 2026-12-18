@@ -81,6 +81,7 @@ interface DeviceReport {
   findings: Array<{ measure: string; detail: string; fix: string }>;
   fps: number;
   measured: {
+    boot: { at?: number; present?: number } | null;
     firstFrameMs: number;
     readyMs: number;
     startMs: number;
@@ -118,6 +119,8 @@ for (const [name, extra, tiers] of [
   if (!existsSync(json)) continue;
   const d = JSON.parse(readFileSync(json, "utf8")) as DeviceReport;
   const m = d.measured;
+  check(m.boot?.at !== undefined && m.boot.at > 0 && m.boot.present !== undefined && m.boot.present >= 0,
+    `${name}: the worker recorded its first frame and presentation phase`, m.boot);
   check(m.inputs === 2, `${name}: the publish build accepted both key events`, m.inputs);
   results[name] = { tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, work: m.work, fps: d.fps, findings: d.findings.map((f) => f.measure) };
   const tap = readProject(project)?.publish.gate !== "none";
