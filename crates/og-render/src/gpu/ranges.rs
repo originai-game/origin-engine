@@ -129,17 +129,32 @@ impl Ranges {
     }
 }
 
-/// Geometric growth clamped to `[needed, limit]` with floor `initial`.
+/// Past this many elements a buffer grows by a quarter, not to the next
+/// power of two: doubling leaves up to half of a large buffer unused (a
+/// 300 MB vertex pool would hold 512 MB).
+const FINE_GROWTH_ELEMS: u64 = 1 << 20;
+
+/// Geometric growth clamped to `[needed, limit]` with floor `initial`: to
+/// the next power of two up to [`FINE_GROWTH_ELEMS`], then a quarter over
+/// `needed` in steps of 65 536 elements.
 pub(crate) fn grown_capacity(needed: u64, current: u64, initial: u64, limit: u64) -> u64 {
     if needed <= current {
         return current;
     }
-    needed
+    let doubled = needed
         .max(current.saturating_mul(2))
         .max(initial)
         .checked_next_power_of_two()
-        .unwrap_or(limit)
-        .clamp(needed, limit)
+        .unwrap_or(limit);
+    let capacity = if needed > FINE_GROWTH_ELEMS {
+        needed
+            .saturating_add(needed / 4)
+            .checked_next_multiple_of(1 << 16)
+            .map_or(doubled, |fine| fine.min(doubled))
+    } else {
+        doubled
+    };
+    capacity.clamp(needed, limit)
 }
 
 /// A single GPU buffer slab backed by [`Ranges`] that grows geometrically
@@ -344,5 +359,12 @@ mod tests {
         assert_eq!(grown_capacity(600, 64, 64, 1024), 1024);
         assert_eq!(grown_capacity(900, 512, 64, 950), 950);
         assert_eq!(grown_capacity(50, 64, 64, 1024), 64);
+        // Past a million elements: a quarter over what is needed, not double.
+        assert_eq!(grown_capacity(5 << 20, 4 << 20, 64, u64::MAX), 100 << 16);
+        assert_eq!(
+            grown_capacity((1 << 20) + 1, 1 << 20, 64, u64::MAX),
+            21 << 16
+        );
+        assert_eq!(grown_capacity(5 << 20, 4 << 20, 64, 5 << 20), 5 << 20);
     }
 }
