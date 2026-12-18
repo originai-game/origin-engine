@@ -159,6 +159,10 @@ mod tests {
                 area,
                 "crates/og-render-data/src/texture.rs"
             ));
+            assert_eq!(
+                dag::cook_input(area, "crates/og-api/api/ui_core.rs"),
+                !matches!(*area, "blob" | "texture" | "video")
+            );
             assert!(dag::cook_input(area, "crates/og-net/src/http.rs"));
             assert!(!dag::cook_input(area, "crates/og-net/src/lockstep.rs"));
         }

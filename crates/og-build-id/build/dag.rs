@@ -69,6 +69,15 @@ pub fn cook_input(area: &str, path: &str) -> bool {
         // The Rust layouts stay shared. og-bake's own shaders stay in lighting.
         return matches!(area, "shader" | "effect");
     }
+    if path.starts_with("crates/og-api/") {
+        // The IDL shapes scene, data and procedural inputs (og-author's desc
+        // schemas, procedural sounds, the UI's types). A texture or a video
+        // is decoded and encoded without it, and the areas that read it
+        // carry it in their own identity, so the container's, which is in
+        // every stamp, leaves it out: an API comment does not encode every
+        // texture again.
+        return !matches!(area, "blob" | "texture" | "video");
+    }
     if let Some(module) = path.strip_prefix("crates/og-net/src/") {
         // Pinned assets use HTTP, never the room or lockstep implementations.
         return matches!(module, "lib.rs" | "http.rs") || module.starts_with("http/");
