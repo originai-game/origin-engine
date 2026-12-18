@@ -70,19 +70,19 @@ describe("the duel in the courtyard", () => {
       require: ["the revenant roars", "the camera cuts to the roar", "the revenant strikes", "a parry staggers the revenant", "the shield arm comes up"],
       commands: [
         ...OPEN,
-        // Its second strike lands at about 7.2 s: the guard goes up just before it.
-        "6.95:key_down:KeyF",
-        "7.30:expect:state:heroGuarding==1",
-        "7.30:expect:state:shieldArm==1",
-        "7.30:expect:state:foeState==stagger",
-        "7.30:expect:state:foePace==0.45",
-        "7.30:expect:state:heroHp==150",
-        "7.30:get:Arena:parried.json",
-        "7.30:dump_drawn:parry.json",
-        "7.30:screenshot:parry.png",
-        "7.40:key_up:KeyF",
-        "8.60:expect:state:foePace==1",
-        "8.70:quit",
+        // Its first cleave falls at about 4.35 s: the guard goes up just before it.
+        "4.20:key_down:KeyF",
+        "4.55:expect:state:heroGuarding==1",
+        "4.55:expect:state:shieldArm==1",
+        "4.55:expect:state:foeState==stagger",
+        "4.55:expect:state:foePace==0.45",
+        "4.55:expect:state:heroHp==150",
+        "4.55:get:Arena:parried.json",
+        "4.55:dump_drawn:parry.json",
+        "4.55:screenshot:parry.png",
+        "4.65:key_up:KeyF",
+        "5.85:expect:state:foePace==1",
+        "5.95:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);

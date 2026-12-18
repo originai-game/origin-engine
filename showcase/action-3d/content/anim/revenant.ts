@@ -1,5 +1,4 @@
 import { file, ref } from "@origingame/engine/author";
-import { CLEAVE, OVERHEAD, seconds } from "../../lib/moves.ts";
 
 const revenant = ref("base/models/revenant");
 const bind = (name: string, clip: string) => ({ name, source: revenant, clip });
@@ -29,8 +28,10 @@ export default file.animgraph({
         { motion: "walk", threshold: 2.4 },
       ],
     },
-    cleave: { kind: "clip", clip: "cleave", looping: false },
-    overhead: { kind: "clip", clip: "overhead", looping: false },
+    // The axe falls at 1.00-1.11 s of Attack and swings through at 1.43-1.65 s of Heavy_Hammer_Swing:
+    // these speeds start each fall as its move's startup (lib/moves.ts) ends.
+    cleave: { kind: "clip", clip: "cleave", looping: false, speed: 1.5 },
+    overhead: { kind: "clip", clip: "overhead", looping: false, speed: 1.43 },
     flinch: { kind: "clip", clip: "flinch", looping: false, speed: 1.5 },
     stagger: { kind: "clip", clip: "stagger", looping: false, speed: 1.3 },
     scream: { kind: "clip", clip: "scream", looping: false, speed: 1.2 },
@@ -41,8 +42,8 @@ export default file.animgraph({
       entry: "move",
       states: [
         { name: "move", motion: "move", gait: true },
-        { name: "cleave", motion: "cleave", duration: seconds(CLEAVE) },
-        { name: "overhead", motion: "overhead", duration: seconds(OVERHEAD) },
+        { name: "cleave", motion: "cleave" },
+        { name: "overhead", motion: "overhead" },
         { name: "flinch", motion: "flinch" },
         { name: "stagger", motion: "stagger" },
         { name: "scream", motion: "scream" },

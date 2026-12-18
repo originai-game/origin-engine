@@ -1,13 +1,14 @@
 import { file, ref } from "@origingame/engine/author";
-import { MOVES, ROLL_TICKS, seconds } from "../../lib/moves.ts";
+import { ROLL_TICKS } from "../../lib/moves.ts";
 
 const knight = ref("base/models/knight");
 const bind = (name: string, clip: string) => ({ name, source: knight, clip });
 
 // The knight's body: locomotion blended by ground speed (m/s), and the moves
 // the game plays by `action` (0 locomotion, 1 slash, 2 backslash, 3 charged
-// slash, 4 roll, 5 flinch, 6 the guarded walk). Durations follow the 60 Hz
-// move windows; a combo can still interrupt recovery.
+// slash, 4 roll, 5 flinch, 6 the guarded walk). Each strike's clip speed puts
+// the blade's pass across the front inside the move's active window
+// (lib/moves.ts); the move ends, or a combo cuts it, before the clip does.
 export default file.animgraph({
   bindings: [
     bind("stance", "Combat_Stance"),
@@ -36,9 +37,10 @@ export default file.animgraph({
         { motion: "fullRun", threshold: 5 },
       ],
     },
-    slash: { kind: "clip", clip: "slash", looping: false },
-    backslash: { kind: "clip", clip: "backslash", looping: false },
-    charged: { kind: "clip", clip: "charged", looping: false },
+    // The blade crosses the front at 0.51-0.65 s, 0.67-0.85 s and 1.13-1.25 s of the source clips.
+    slash: { kind: "clip", clip: "slash", looping: false, speed: 1.45 },
+    backslash: { kind: "clip", clip: "backslash", looping: false, speed: 1.6 },
+    charged: { kind: "clip", clip: "charged", looping: false, speed: 1.5 },
     roll: { kind: "clip", clip: "roll", looping: false },
     flinch: { kind: "clip", clip: "flinch", looping: false, speed: 1.4 },
     guard: { kind: "clip", clip: "walk", speed: 1.8 / 0.94 },
@@ -49,9 +51,9 @@ export default file.animgraph({
       entry: "move",
       states: [
         { name: "move", motion: "move", sync: "stride", gait: true },
-        { name: "slash", motion: "slash", duration: seconds(MOVES.slash) },
-        { name: "backslash", motion: "backslash", duration: seconds(MOVES.backslash) },
-        { name: "charged", motion: "charged", duration: seconds(MOVES.heavy) },
+        { name: "slash", motion: "slash" },
+        { name: "backslash", motion: "backslash" },
+        { name: "charged", motion: "charged" },
         { name: "roll", motion: "roll", duration: ROLL_TICKS / 60 },
         { name: "flinch", motion: "flinch" },
         { name: "guard", motion: "guard", sync: "stride" },

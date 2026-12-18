@@ -196,7 +196,8 @@ export function overheadLanding(world: World): Vector3 | null {
   const foe = world.find("revenant-0");
   if (foe === null) return null;
   const attack = must(world.get(foe, og.Attack));
-  if (attack.move !== world.find("move/overhead") || attack.phase !== "active" || attack.tick !== OVERHEAD.startup) return null;
+  // The swing's last active tick, once: a hit stop holds the move's tick but passes no time.
+  if (attack.move !== world.find("move/overhead") || attack.tick !== OVERHEAD.startup + OVERHEAD.active - 1 || og.time.groupDt(world, foe) === 0) return null;
   return must(world.get(foe, og.Transform)).position;
 }
 
