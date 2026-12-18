@@ -8,6 +8,8 @@ node_modules/
 /assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
 /assets/fonts/latin/NotoSans-Latin.ttf
 /assets/fonts/latin/en.hyph
+/assets/models/bookshelf-scriptorium.glb
+/assets/models/bookshelf-vault.glb
 /assets/models/bookshelf.glb
 /assets/models/brass-lamp.glb
 /assets/models/oak-desk.glb

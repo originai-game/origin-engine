@@ -132,15 +132,15 @@ export function buildStudy(world: World): void {
     });
   }
 
-  // Three tall antique carved library bookcases lining the rear oak wall (pivot: bottom, height: 3.1m).
-  const shelfAsset = og.load.gltf(world, "base/models/bookshelf");
-  if (shelfAsset.ok) {
-    for (const [idx, sx] of [-2.45, 0.0, 2.45].entries()) {
-      world.instantiate(shelfAsset.value, {
-        name: `bookshelf-${idx}`,
-        position: { x: sx, y: 0, z: -2.95 },
-      });
-    }
+  // Three tall antique carved library bookcases lining the rear oak wall, each its own arrangement
+  // of books (pivot: bottom, height: 3.1m).
+  const shelves = [
+    [-2.45, og.load.gltf(world, "base/models/bookshelf-vault")],
+    [0.0, og.load.gltf(world, "base/models/bookshelf")],
+    [2.45, og.load.gltf(world, "base/models/bookshelf-scriptorium")],
+  ] as const;
+  for (const [idx, [sx, shelfAsset]] of shelves.entries()) {
+    if (shelfAsset.ok) world.instantiate(shelfAsset.value, { name: `bookshelf-${idx}`, position: { x: sx, y: 0, z: -2.95 } });
   }
 }
 

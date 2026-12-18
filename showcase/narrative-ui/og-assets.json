@@ -19,6 +19,18 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/bookshelf-scriptorium.glb",
+      "sha256": "63e0279d3dbd4dd8a8e0f42e048887a72c64a48a6edf43897206db1c50c83f90",
+      "size": 3406472,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/bookshelf-vault.glb",
+      "sha256": "3ca727918ff07cb9b7aadb4512f43fd31140ac5af856267c3585aa6ca9629fbb",
+      "size": 3397120,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/bookshelf.glb",
       "sha256": "c3bad2be7834488a0d0110072175fb5b6e8f497442530bf1071cff49d805ea4a",
       "size": 12078960,

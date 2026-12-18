@@ -1,4 +1,4 @@
-import { defineResource, defineSystem, og, u32, type World } from "@origingame/engine";
+import { defineResource, defineSystem, og, u32, type SfxLayerDesc, type World } from "@origingame/engine";
 import { StudyRequest } from "./state.ts";
 import { Testimony, readLine } from "./testimony.ts";
 
@@ -20,7 +20,20 @@ export type StudyBus = (typeof BUSES)[number];
 export function startSound(world: World): void {
   const clock = world.spawn({ name: "score-clock" });
   if (!clock.ok) throw new Error(clock.reason);
-  world.insert(clock.value, og.Music, { bpm: 72, beatsPerBar: 3, start: 0 });
+  const bpm = 72;
+  const beat = 60 / bpm;
+  const layers: SfxLayerDesc[] = [];
+  // A descending bass under a delayed, unresolved bell response in each bar.
+  for (const [bar, [bass, bell]] of ([[110, 329.63], [98, 293.66], [87.31, 261.63], [82.41, 207.65]] as const).entries()) {
+    const delay = bar * 3 * beat;
+    layers.push({ wave: "triangle", freq: bass, delay, attack: 0.32, sustain: 1.28, decay: 0.9, lowpass: 460, gain: 0.23 });
+    layers.push({ wave: "sine", freq: bell, delay: delay + beat, attack: 0.012, decay: 1.55, gain: 0.12 });
+    layers.push({ wave: "sine", freq: bell * 2.01, delay: delay + beat, attack: 0.005, decay: 0.42, gain: 0.035 });
+  }
+  const score = og.audio.createSynthSound(world, { layers, seed: 72 });
+  if (!score.ok) throw new Error(score.reason);
+  world.insert(clock.value, og.AudioSource, { sound: score.value, bus: "music", loop: true, loopEnd: 12 * beat, volume: 0.45 });
+  world.insert(clock.value, og.Music, { bpm, beatsPerBar: 3, start: 0 });
 
   const fx = world.spawn({ name: "music-bus-fx" });
   if (!fx.ok) throw new Error(fx.reason);
