@@ -118,8 +118,10 @@ pub struct GltfInfo {
     pub geometries: List<Geometry>,
     /// Placed primitives in the default scene, in draw order.
     pub parts: List<GltfPart>,
-    /// Its materials, in glTF order, then the default material.
+    /// Its materials, in the order its parts first use them (a material no part uses is not here).
     pub materials: List<Material>,
+    /// Each of `materials`' name in the source model, by the same index; empty for one without a name. Pick a material by what the modeller called it, not by its place: `info.materials[info.materialNames.indexOf("window-glow")]`.
+    pub materialNames: List<String>,
     /// Its material variants' names (KHR_materials_variants), in glTF order: og.Model.variant draws an instance with one, by its index here. Empty for a model without variants.
     pub variants: List<String>,
     /// How many punctual lights (KHR_lights_punctual) its default scene has: world.instantiate and a scene's `model` line spawn each as a child entity of the model's, with an og.PointLight, og.SpotLight or og.DirectionalLight at its node's place, converted from glTF's units.

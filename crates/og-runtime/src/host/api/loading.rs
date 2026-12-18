@@ -416,6 +416,7 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
                 scenes,
                 geometries,
                 materials,
+                material_names,
                 variants,
                 lights,
                 shape,
@@ -446,7 +447,7 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
                 Ok(wire::GltfInfo {
                     variants: variants.clone(),
                     lights: lights.len() as u32,
-                    shape: shape.map(|s| wire::ModelShape {
+                    shape: shape.as_deref().map(|s| wire::ModelShape {
                         forward: glam::Vec3::new(s.forward_x, s.forward_y, s.forward_z),
                         up: glam::Vec3::new(s.up_x, s.up_y, s.up_z),
                         centre: glam::Vec3::new(s.centre_x, s.centre_y, s.centre_z),
@@ -457,6 +458,7 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
                     geometries: geometries.clone(),
                     parts,
                     materials: materials.clone(),
+                    material_names: material_names.clone(),
                     animations: clip_names(&a, &e.path, e.bundle)?,
                 })
             }

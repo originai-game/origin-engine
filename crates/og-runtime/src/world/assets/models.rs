@@ -627,6 +627,7 @@ pub(crate) fn insert_model(
     });
     let mut geometries = Vec::new();
     let mut materials = Vec::new();
+    let mut material_names = Vec::new();
     // The colliders the cook baked (`collider true`), by Geometry handle.
     let mut baked: Vec<(u64, Vec<u8>)> = Vec::new();
     for &(mesh, material, _) in &parts.parts {
@@ -652,6 +653,15 @@ pub(crate) fn insert_model(
         }
         if !materials.contains(&handle(m)) {
             materials.push(handle(m));
+            material_names.push(
+                // By its glTF index; the default material has none and no name.
+                parts
+                    .materials
+                    .iter()
+                    .position(|h| *h == material)
+                    .and_then(|i| model.materials.get(i))
+                    .map_or_else(String::new, |m| m.name.clone()),
+            );
         }
     }
     let mut assets = eng.assets.borrow_mut();
@@ -660,9 +670,10 @@ pub(crate) fn insert_model(
         surfaces: Default::default(),
         geometries: geometries.clone(),
         materials,
+        material_names,
         variants: model.variants.clone(),
         lights: model_lights(&model),
-        shape: model.shape,
+        shape: model.shape.map(Box::new),
     };
     let index = match into {
         Some(i) => {

@@ -92,12 +92,15 @@ pub(crate) enum Payload {
         surfaces: crate::bind::particles::SurfaceCache,
         geometries: Vec<u64>,
         materials: Vec<u64>,
+        /// Each of `materials`' glTF name, empty for one without (og.load.gltfInfo's
+        /// `materialNames`).
+        material_names: Vec<String>,
         /// `KHR_materials_variants`' names (og.Model.variant indexes them).
         variants: Vec<String>,
         /// `KHR_lights_punctual`: what each instance spawns ([`spawn_lights`]).
         lights: Vec<ModelLight>,
         /// The cook's shape facts (og.load.gltfInfo's `shape`).
-        shape: Option<og_bundle::format::ShapeRow>,
+        shape: Option<Box<og_bundle::format::ShapeRow>>,
     },
     /// An uncooked load not yet in place (crate::world::uncooked).
     Uncooked,
