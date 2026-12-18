@@ -716,6 +716,8 @@ pub(crate) struct VisualMesh {
     /// a garment's skin normals.
     targets: Vec<[f32; 4]>,
     normals: Vec<[f32; 4]>,
+    /// Per-frame rows after the resident topology.
+    tail: Vec<u32>,
     capsules: Arc<Vec<VisualCapsule>>,
     /// This frame's plan, written by `prepare`.
     plan: Plan,
@@ -815,22 +817,22 @@ impl VisualPipelines {
         lists
     }
 
-    pub(crate) fn mesh(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        topology: Topology,
-    ) -> VisualMesh {
-        let n = u64::from(topology.points.max(1));
-        let body = crate::buffer_init(
+    fn body_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
+        crate::traffic::create_buffer(
             device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
+            &wgpu::BufferDescriptor {
                 label: Some("visual body"),
-                contents: bytemuck::cast_slice(&topology.words),
+                size: bytes.next_power_of_two(),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
             },
-        );
+        )
+    }
+
+    pub(crate) fn mesh(&self, device: &wgpu::Device, topology: Topology) -> VisualMesh {
+        let n = u64::from(topology.points.max(1));
+        // Even an empty force list has a vec4 count row.
+        let body = Self::body_buffer(device, topology.words.len() as u64 * 4 + 16);
         let state = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -861,6 +863,7 @@ impl VisualPipelines {
             shifted: false,
             targets: Vec::new(),
             normals: Vec::new(),
+            tail: Vec::new(),
             capsules: Arc::default(),
             plan: plan(None, 0),
             bounds: (Vec3::ZERO, Vec3::ZERO),
@@ -918,50 +921,45 @@ impl VisualPipelines {
         if p.steps == 0 && !p.reset && !mesh.shifted && mesh.group.is_some() {
             return;
         }
-        for target in &mut mesh.targets {
-            for k in 0..3 {
-                target[k] += shift[k];
+        let stride = targets.len() as u64 * 16;
+        for (rows, values, offset, delta) in [
+            (&mut mesh.targets, targets, 2 * stride, shift),
+            (&mut mesh.normals, normals, 5 * stride, Vec3::ZERO),
+        ] {
+            if values.is_empty() {
+                continue;
             }
-        }
-        let now: Vec<[f32; 4]> = targets.iter().map(|t| t.extend(0.0).to_array()).collect();
-        if p.reset || mesh.targets.len() != now.len() {
-            mesh.targets.clone_from(&now);
-        }
-        let n = now.len() as u64;
-        let mut both = std::mem::take(&mut mesh.targets);
-        both.extend_from_slice(&now);
-        crate::traffic::write_buffer(queue, &mesh.state, 2 * n * 16, bytemuck::cast_slice(&both));
-        mesh.targets = now;
-        if !normals.is_empty() {
-            let now: Vec<[f32; 4]> = normals.iter().map(|v| v.extend(0.0).to_array()).collect();
-            if p.reset || mesh.normals.len() != now.len() {
-                mesh.normals.clone_from(&now);
+            let now = values.iter().map(|v| v.extend(0.0).to_array());
+            if p.reset || rows.len() != values.len() {
+                rows.clear();
+                rows.extend(now.clone());
+            } else if delta != Vec3::ZERO {
+                for row in &mut *rows {
+                    *row = (Vec3::from_slice(row) + delta).extend(0.0).to_array();
+                }
             }
-            let mut both = std::mem::take(&mut mesh.normals);
-            both.extend_from_slice(&now);
-            crate::traffic::write_buffer(
-                queue,
-                &mesh.state,
-                5 * n * 16,
-                bytemuck::cast_slice(&both),
-            );
-            mesh.normals = now;
+            rows.extend(now);
+            crate::traffic::write_buffer(queue, &mesh.state, offset, bytemuck::cast_slice(rows));
+            rows.drain(..values.len());
         }
-        let mut header = mesh.topology.words.clone();
-        frame_header(&mut header, body, p, dt, list, world);
+        let tail_at = mesh.topology.words.len();
+        let header = &mut mesh.topology.words[..h::LEN];
+        let tail = &mut mesh.tail;
+        tail.clear();
+        frame_header(header, body, p, dt, list, world);
         header[h::OWNER] = mesh.owner;
         for k in 0..3 {
             header[h::SHIFT + k] = shift[k].to_bits();
         }
-        header[h::FORCES] = header.len() as u32;
-        header.extend(
+        header[h::FORCES] = tail_at as u32;
+        tail.extend(
             crate::particles_gpu::pack_fields(forces)
                 .iter()
                 .flatten()
                 .map(|v| v.to_bits()),
         );
         if let Some(garment) = &body.garment {
-            header[h::CAPSULES] = header.len() as u32;
+            header[h::CAPSULES] = (tail_at + tail.len()) as u32;
             header[h::CAPSULE_COUNT] = garment.capsules.len() as u32;
             for (i, &c) in garment.capsules.iter().enumerate() {
                 let old = if p.reset || mesh.capsules.len() != garment.capsules.len() {
@@ -979,14 +977,14 @@ impl VisualPipelines {
                         cap.a.extend(cap.radius_a.max(0.)),
                         cap.b.extend(cap.radius_b.max(0.)),
                     ] {
-                        header.extend(v.to_array().map(f32::to_bits));
+                        tail.extend(v.to_array().map(f32::to_bits));
                     }
                 }
             }
             mesh.capsules = garment.capsules.clone();
         }
         if !waters.is_empty() {
-            let waters_at = header.len() as u32;
+            let waters_at = (tail_at + tail.len()) as u32;
             let mut count = 0u32;
             for w in waters {
                 if w.depth <= 0.0 {
@@ -1025,7 +1023,7 @@ impl VisualPipelines {
                         (c.x, r.course.mean_y(), c.y, h.x, h.y)
                     }
                 };
-                header.extend(
+                tail.extend(
                     [cx, sy, cz, w.depth, hx, hz, 0.0, 0.0]
                         .into_iter()
                         .map(f32::to_bits),
@@ -1037,19 +1035,27 @@ impl VisualPipelines {
                 header[h::WATER_COUNT] = count;
             }
         }
-        if header.len() as u64 * 4 > mesh.body.size() {
-            mesh.body = crate::traffic::create_buffer(
-                device,
-                &wgpu::BufferDescriptor {
-                    label: Some("visual body"),
-                    size: (header.len() as u64 * 4).next_power_of_two(),
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                },
-            );
+        let bytes = (tail_at + tail.len()) as u64 * 4;
+        if bytes > mesh.body.size() {
+            mesh.body = Self::body_buffer(device, bytes);
             mesh.group = None;
         }
-        crate::traffic::write_buffer(queue, &mesh.body, 0, bytemuck::cast_slice(&header));
+        if mesh.group.is_none() {
+            crate::traffic::write_buffer(
+                queue,
+                &mesh.body,
+                0,
+                bytemuck::cast_slice(&mesh.topology.words),
+            );
+        } else {
+            crate::traffic::write_buffer(queue, &mesh.body, 0, bytemuck::cast_slice(header));
+        }
+        crate::traffic::write_buffer(
+            queue,
+            &mesh.body,
+            tail_at as u64 * 4,
+            bytemuck::cast_slice(tail),
+        );
         if mesh
             .group
             .as_ref()

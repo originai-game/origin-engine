@@ -356,7 +356,7 @@ fn simulate(
         .is_none_or(|v| !v.topology.matches(None, body, &shapes.rest, triangles))
     {
         let topology = Topology::build(None, body, &shapes.rest, triangles);
-        mesh.visual = Some(pipelines.mesh(device, queue, topology));
+        mesh.visual = Some(pipelines.mesh(device, topology));
     }
     let dt = if scene.frame.tick_rate > 0.0 {
         1.0 / scene.frame.tick_rate

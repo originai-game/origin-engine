@@ -385,7 +385,7 @@ impl Renderer {
                 .is_none_or(|v| !v.topology.matches(kind, body, &rest, &triangles))
             {
                 let topology = crate::visual_sim::Topology::build(kind, body, &rest, &triangles);
-                surface.visual = Some(pipelines.mesh(device, queue, topology));
+                surface.visual = Some(pipelines.mesh(device, topology));
             }
             let v = surface.visual.as_mut().expect("made above");
             v.bounds = crate::visual_sim::grown_bounds(&rest, v.topology.margin);

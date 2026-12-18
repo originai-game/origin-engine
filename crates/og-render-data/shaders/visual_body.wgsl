@@ -723,7 +723,8 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
     let h2 = max(h * h, 1e-12);
     let keep = word(KEEP);
     let gravity = vec(GRAVITY);
-    let windy = (kind == CLOTH || kind == GARMENT) && body[TRIANGLE_COUNT] > 0u;
+    let windy = (kind == CLOTH || kind == GARMENT) && body[TRIANGLE_COUNT] > 0u
+        && (word(DRAG_W) > 0.0 || word(LIFT_W) > 0.0);
     for (var s = 0u; s < steps; s++) {
         let tick = body[TICK] + s;
         if word(THICKNESS) > 0.0 { build_neighbours(lid); }
