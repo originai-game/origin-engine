@@ -200,7 +200,7 @@ impl Pipelines {
                 let sim = mesh.visual.as_ref().expect("simulated");
                 v.encode(encoder, sim, true);
                 if g.visual.as_ref().is_some_and(|b| b.thickness > 0.) {
-                    contacts.push((g.key, sim.bounds));
+                    contacts.push((g.key, sim.bounds, sim.plan.steps > 0));
                 }
             }
             let params = [
@@ -223,16 +223,19 @@ impl Pipelines {
             );
         }
         // Sweep the bounds once. Freeze both sides before any corrections.
-        if let Some(v) = visual {
-            contacts.sort_by(|(_, (a, _)), (_, (b, _))| a.x.total_cmp(&b.x));
+        if let Some(v) = visual
+            && contacts.iter().any(|c| c.2)
+        {
+            contacts.sort_by(|(_, (a, _), _), (_, (b, _), _)| a.x.total_cmp(&b.x));
             let mut pairs = Vec::new();
             let mut frozen = std::collections::HashSet::new();
-            for (i, &(key, (lo, hi))) in contacts.iter().enumerate() {
-                for &(peer, (other_lo, other_hi)) in &contacts[i + 1..] {
+            for (i, &(key, (lo, hi), step)) in contacts.iter().enumerate() {
+                for &(peer, (other_lo, other_hi), peer_step) in &contacts[i + 1..] {
                     if other_lo.x > hi.x {
                         break;
                     }
-                    if lo.cmpgt(other_hi).any() || hi.cmplt(other_lo).any() {
+                    if (!step && !peer_step) || lo.cmpgt(other_hi).any() || hi.cmplt(other_lo).any()
+                    {
                         continue;
                     }
                     for id in [key, peer] {
@@ -240,7 +243,12 @@ impl Pipelines {
                             v.freeze_contacts(encoder, cache[&id].visual.as_ref().unwrap());
                         }
                     }
-                    pairs.extend([(key, peer), (peer, key)]);
+                    if step {
+                        pairs.push((key, peer));
+                    }
+                    if peer_step {
+                        pairs.push((peer, key));
+                    }
                 }
             }
             pairs.sort_unstable();

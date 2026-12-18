@@ -77,6 +77,7 @@ const WATER_COUNT: u32 = 75u;
 const OWNER: u32 = 76u;
 const ITERATIONS: u32 = 77u;
 const LAMBDAS: u32 = 78u;
+const STEP_RATIO: u32 = 79u;
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -716,6 +717,11 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
     let kind = body[KIND];
     if body[RESET] == 0u {
         for (var i = lid; i < n; i += WG) {
+            // Convert the stored displacement once, before wind reads velocity.
+            if word(STEP_RATIO) != 1.0 {
+                let delta = state[at_pos(i)] - state[at_prev(i)];
+                state[at_prev(i)] = state[at_pos(i)] - delta * word(STEP_RATIO);
+            }
             state[at_pos(i)] += vec4<f32>(vec(SHIFT), 0.0);
             state[at_prev(i)] += vec4<f32>(vec(SHIFT), 0.0);
         }

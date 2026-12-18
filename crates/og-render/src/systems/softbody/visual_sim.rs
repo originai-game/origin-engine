@@ -415,7 +415,8 @@ mod h {
     pub const OWNER: usize = 76;
     pub const ITERATIONS: usize = 77;
     pub const LAMBDAS: usize = 78;
-    pub const LEN: usize = 79;
+    pub const STEP_RATIO: usize = 79;
+    pub const LEN: usize = 80;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -660,9 +661,22 @@ pub(crate) fn frame_header(
     };
     words[h::STEPS] = plan.steps;
     words[h::RESET] = u32::from(plan.reset);
-    words[h::SUB] = sub;
+    // Verlet stores displacement over the last integrated substep. An
+    // origin-only update must not replace that interval with the next one.
+    if plan.steps > 0 {
+        let previous = f32::from_bits(words[h::DT]) / words[h::SUB].max(1) as f32;
+        let ratio = if previous > 0.0 && !plan.reset {
+            (dt / sub as f32) / previous
+        } else {
+            1.0
+        };
+        f(words, h::STEP_RATIO, ratio);
+        words[h::SUB] = sub;
+        f(words, h::DT, dt);
+    } else {
+        f(words, h::STEP_RATIO, 1.0);
+    }
     words[h::TICK] = plan.first as u32;
-    f(words, h::DT, dt);
     f(words, h::KEEP, keep);
     for k in 0..3 {
         f(words, h::GRAVITY + k, body.gravity[k]);
@@ -745,7 +759,7 @@ pub(crate) struct VisualMesh {
     tail: Vec<u32>,
     capsules: Arc<Vec<VisualCapsule>>,
     /// This frame's plan, written by `prepare`.
-    plan: Plan,
+    pub(super) plan: Plan,
     /// World bounds (min, max) of where it may be drawn this frame.
     pub(crate) bounds: (Vec3, Vec3),
 }
@@ -1135,9 +1149,7 @@ impl VisualPipelines {
         peer: &VisualMesh,
         output: &wgpu::Buffer,
     ) {
-        if mesh.plan.steps == 0 {
-            return;
-        }
+        debug_assert!(mesh.plan.steps > 0);
         let group = self.group(device, mesh, output, &peer.state, &peer.grid);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("garment contact"),

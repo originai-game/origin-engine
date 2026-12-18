@@ -35,14 +35,17 @@ fn visual_garment_preserves_compliance_across_iterations() {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         })
     };
+    // Stiffness, mass, iterations, old and new substeps per 0.1 s tick.
     let cases = [
-        (0., 1., 6),
-        (1., 1., 6),
-        (100., 1., 1),
-        (100., 1., 6),
-        (10000., 1., 6),
-        (100., 2., 6),
-        (100., 0., 6),
+        (0., 1., 6, 1, 1),
+        (1., 1., 6, 1, 1),
+        (100., 1., 1, 1, 1),
+        (100., 1., 6, 1, 1),
+        (10000., 1., 6, 1, 1),
+        (100., 2., 6, 1, 1),
+        (100., 0., 6, 1, 1),
+        (0., 1., 6, 1, 4),
+        (0., 1., 6, 4, 1),
     ];
     let results = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -51,10 +54,10 @@ fn visual_garment_preserves_compliance_across_iterations() {
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    for (index, &(k, density, iterations)) in cases.iter().enumerate() {
+    for (index, &(k, density, iterations, old, sub)) in cases.iter().enumerate() {
         // visual_body.wgsl header, then one colour, its edge, inverse masses and reach.
         let mut body = [0u32; 112];
-        body[..7].copy_from_slice(&[2, 3, 0, 0, 1, 0, 1]);
+        body[..7].copy_from_slice(&[2, 3, 0, 0, 1, 0, sub]);
         body[8] = 0.1f32.to_bits();
         body[9] = 1f32.to_bits();
         body[22] = if k > 0. { 1f32 / k } else { -1. }.to_bits();
@@ -63,12 +66,17 @@ fn visual_garment_preserves_compliance_across_iterations() {
         body[67] = 92;
         body[70] = f32::to_bits(density);
         body[77] = iterations;
+        body[79] = (old as f32 / sub as f32).to_bits();
         body[80..86].copy_from_slice(&[82, 1, 0, 1, 1f32.to_bits(), 0]);
         body[87] = 1f32.to_bits();
         body[89] = 2f32.to_bits();
         let mut state = [0u32; 56];
         for row in state.as_chunks_mut::<8>().0.iter_mut().take(4) {
             row[4] = 2f32.to_bits();
+        }
+        if old != sub {
+            // Free flight at 2 m/s, encoded as the previous substep's displacement.
+            state[12] = (2.0 - 0.2 / old as f32).to_bits();
         }
         let buffers = [
             storage(&body),
@@ -96,15 +104,19 @@ fn visual_garment_preserves_compliance_across_iterations() {
     results.slice(..).map_async(wgpu::MapMode::Read, |_| {});
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let data = results.slice(..).get_mapped_range().unwrap();
-    for (&x, (k, mass, iterations)) in bytemuck::cast_slice::<_, f32>(&data).iter().zip(cases) {
-        let expected = if mass == 0. {
+    for (&x, (k, mass, iterations, old, sub)) in
+        bytemuck::cast_slice::<_, f32>(&data).iter().zip(cases)
+    {
+        let expected = if old != sub {
+            2.2
+        } else if mass == 0. {
             2.
         } else {
             1. + mass / (mass + 0.01 * k)
         };
         assert!(
             (x - expected).abs() < 1e-5,
-            "{k} N/m, {mass} kg, {iterations} iterations: {x} != {expected}"
+            "{k} N/m, {mass} kg, {iterations} iterations, {old} -> {sub} substeps: {x} != {expected}"
         );
     }
 }
