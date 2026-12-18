@@ -45,6 +45,11 @@ pub enum StreamTrigger {
     Cell,
 }
 
+/// The memory the streaming groups may take until the game sets its own
+/// (og.stream.setBudget): 256 MiB. A group that alone needs more does not
+/// load, so the cook warns of one ([`ManifestStream::memory`]).
+pub const DEFAULT_STREAM_BUDGET: u64 = 256 << 20;
+
 /// One streaming group as the manifest records it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManifestStream {

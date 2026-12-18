@@ -640,11 +640,12 @@ fn cook_locked(
     laps.lap("assemble");
     let mut written = write(&cx, new_outputs, &mut reports, &old)?;
     laps.lap("write");
-    pack(&cx, &old, &groups, &mut written, &mut reports)?;
+    let stream_warnings = pack(&cx, &old, &groups, &mut written, &mut reports)?;
     laps.lap("pack");
     let (removed, warnings, before_code) = finish(&cx, &old, written, &mut reports, &log, threads)?;
     laps.lap("finish");
     let mut warnings = warnings;
+    warnings.extend(stream_warnings);
     warnings.extend(diagnose_models(&cx, &mut reports, threads));
     let (conformed, mut warnings) = diagnose(
         &cx,

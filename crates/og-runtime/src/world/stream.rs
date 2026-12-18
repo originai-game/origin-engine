@@ -91,8 +91,8 @@ use std::sync::{Arc, Mutex};
 /// The system's name in the schedule (before the game's systems).
 pub const STREAM_SYSTEM: &str = "og.stream";
 
-/// The memory budget until og.stream.setBudget: 256 MiB.
-pub const DEFAULT_BUDGET: u64 = 256 << 20;
+/// The memory budget until og.stream.setBudget.
+pub const DEFAULT_BUDGET: u64 = og_bundle::runtime::DEFAULT_STREAM_BUDGET;
 
 /// The events `dump_stream` keeps.
 const MAX_LOG: usize = 256;

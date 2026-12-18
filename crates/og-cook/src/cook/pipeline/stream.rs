@@ -163,6 +163,42 @@ pub(crate) fn pack(files: &[(String, Vec<u8>)], stamp: u64) -> Vec<u8> {
     w.finish()
 }
 
+/// What a cooked texture takes once loaded as `(rgba8, compressed)`: as
+/// [`memory_of`] counts it, and on a device that takes block-compressed
+/// textures (BC, ASTC or ETC2, as every GPU the engine draws on does): at
+/// most a byte a texel over its cooked levels. A lossless cook, pixel art, a
+/// distance field or a size not in whole 4x4 blocks is RGBA8 there too. The
+/// runtime admits a group by what the device takes (og-runtime's
+/// `pack_memory`), so that is what a group is checked against.
+pub(crate) fn texture_memory(bytes: &[u8]) -> Option<(u64, u64)> {
+    let words = og_blob::AlignedBytes::from_slice(bytes);
+    let blob = og_blob::Blob::parse(words.as_slice(), "og.Texture").ok()?;
+    let meta = blob
+        .table::<format::TextureMeta>("meta", format::row_hash::<format::TextureMeta>())
+        .ok()?;
+    let m = meta.first()?;
+    let (w, h) = (u64::from(m.width), u64::from(m.height));
+    let rgba8 = w * h * 4 * 4 / 3;
+    let blocks = m.codec != format::codec::RGBA8
+        && m.width.is_multiple_of(4)
+        && m.height.is_multiple_of(4)
+        && matches!(
+            m.kind,
+            format::kind::COLOR
+                | format::kind::NORMAL
+                | format::kind::SINGLE
+                | format::kind::LINEAR
+        );
+    let compressed = if blocks {
+        (0..m.levels)
+            .map(|l| ((w >> l).max(1).div_ceil(4)) * ((h >> l).max(1).div_ceil(4)) * 16)
+            .sum()
+    } else {
+        rgba8
+    };
+    Some((rgba8, compressed))
+}
+
 /// The memory a cooked output takes once loaded: a texture's RGBA8 with
 /// mips, a model's vertices (48 bytes each) and indices, a sound's
 /// decoded samples (or its QOA when it streams), else its bytes.

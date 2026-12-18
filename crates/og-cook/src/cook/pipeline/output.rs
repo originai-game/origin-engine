@@ -530,14 +530,17 @@ pub(crate) fn write(
     Ok(Written { manifest, keep })
 }
 
-// Each group's outputs, packed into one file the runtime fetches.
+// Each group's outputs, packed into one file the runtime fetches. Returns a
+// warning for each group that alone takes more than the default budget on a
+// device with compressed textures: it does not load until the game raises
+// the budget, which only a run shows.
 pub(crate) fn pack(
     cx: &Cx,
     old: &Manifest,
     groups: &BTreeMap<String, stream::GroupDecl>,
     written: &mut Written,
     reports: &mut [AssetReport],
-) -> Result<(), CookError> {
+) -> Result<Vec<String>, CookError> {
     let cooked_dir = cx.cooked_dir;
     let Written { manifest, keep } = written;
     for (name, g) in groups {
@@ -637,7 +640,35 @@ pub(crate) fn pack(
         }
         manifest.streams.push(entry);
     }
-    Ok(())
+    // The manifest's memory counts textures as RGBA8, the most a device can
+    // take; a group within the budget by that count needs no second look.
+    let budget = crate::runtime::DEFAULT_STREAM_BUDGET;
+    let mut warnings = Vec::new();
+    for s in manifest.streams.iter().filter(|s| s.memory > budget) {
+        let mut needs = s.memory;
+        for o in manifest
+            .outputs()
+            .filter(|o| o.group.as_deref() == Some(&s.name) && o.ty == "og.Texture")
+        {
+            let path = cooked_dir.join(&o.file);
+            let bytes =
+                std::fs::read(&path).map_err(|e| CookError(format!("{}: {e}", path.display())))?;
+            if let Some((rgba8, compressed)) = stream::texture_memory(&bytes) {
+                needs = needs.saturating_sub(rgba8) + compressed;
+            }
+        }
+        if needs > budget {
+            warnings.push(format!(
+                "assets/{}: stream group '{}' takes {} MiB once loaded ({} MiB on a device without compressed textures), more than the default budget of {} MiB: it fails to load unless the game raises the budget first (og.stream.setBudget), or the group is split or its textures made smaller",
+                s.scene,
+                s.name,
+                needs.div_ceil(1 << 20),
+                s.memory.div_ceil(1 << 20),
+                budget >> 20
+            ));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Writes the manifest, the motion model, the asset index, the publish plan,
