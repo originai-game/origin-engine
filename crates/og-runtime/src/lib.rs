@@ -194,11 +194,11 @@ pub fn ui_text_family(engine: u32, css: &str) -> Option<String> {
     c.family_name(face).map(str::to_owned)
 }
 
-/// The CSS family lists of engine `engine`'s text roles (sans, display,
-/// mono, rounded), as og.ui.configure, its style pack and its locale left
-/// them: what `font-sans`, `font-display`, `font-mono` and `font-rounded`
-/// give a text.
-pub fn ui_font_roles(engine: u32) -> [String; 4] {
+/// The CSS family lists of engine `engine`'s text roles
+/// ([`og_ui::resolver::FONT_ROLES`]), as og.ui.configure, its style pack and
+/// its locale left them: what `font-sans`, `font-display`, `font-mono`,
+/// `font-rounded` and `font-title` give a text.
+pub fn ui_font_roles(engine: u32) -> [String; og_ui::resolver::FONT_ROLES.len()] {
     present::faces::roles(engine)
 }
 

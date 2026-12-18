@@ -36,6 +36,7 @@ fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::
             "displayFont" => desc.display_font = defaults.display_font,
             "monoFont" => desc.mono_font = defaults.mono_font,
             "roundedFont" => desc.rounded_font = defaults.rounded_font,
+            "titleFont" => desc.title_font = defaults.title_font,
             "fallbackFonts" => desc.fallback_fonts.clear(),
             "contrast" => desc.contrast = defaults.contrast,
             "reducedMotion" => desc.reduced_motion = defaults.reduced_motion,
@@ -197,6 +198,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
         && u.display_font.is_none()
         && u.mono_font.is_none()
         && u.rounded_font.is_none()
+        && u.title_font.is_none()
         && u.fallback_fonts.is_empty();
     let default_available = og_ui::pack::DEFAULT_FONT_ASSETS.iter().any(|f| {
         eng.assets

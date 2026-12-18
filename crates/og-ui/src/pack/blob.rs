@@ -196,14 +196,15 @@ impl CompiledTheme {
             .extend(over.stroke.iter().map(|(k, v)| (k.clone(), *v)));
     }
 
-    /// Returns a clone with `fontFamily.{sans,display,mono,rounded}` overridden
-    /// by non-empty role names (matching `resolver::with_fonts`).
-    pub fn with_font_roles(&self, roles: &[String; 4]) -> CompiledTheme {
+    /// Returns a clone with each text role's `fontFamily`
+    /// ([`crate::resolver::FONT_ROLES`]) overridden by its non-empty role name
+    /// (matching `resolver::with_fonts`).
+    pub fn with_font_roles(
+        &self,
+        roles: &[String; crate::resolver::FONT_ROLES.len()],
+    ) -> CompiledTheme {
         let mut out = self.clone();
-        for (key, name) in ["sans", "display", "mono", "rounded"]
-            .into_iter()
-            .zip(roles)
-        {
+        for (key, name) in crate::resolver::FONT_ROLES.into_iter().zip(roles) {
             if !name.is_empty() {
                 out.font_family.insert(key.to_owned(), name.clone());
             }

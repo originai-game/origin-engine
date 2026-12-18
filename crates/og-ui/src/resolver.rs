@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// The text roles, as a theme's `fontFamily` names them.
-pub const FONT_ROLES: [&str; 4] = ["sans", "display", "mono", "rounded"];
+pub const FONT_ROLES: [&str; 5] = ["sans", "display", "mono", "rounded", "title"];
 
 /// What a resolver is made for.
 pub struct ResolverDesc<'a> {
@@ -24,7 +24,7 @@ pub struct ResolverDesc<'a> {
     pub pack: Pack,
     /// Each text role's CSS family list ([`FONT_ROLES`]), where the host
     /// configured fonts; all empty keeps the theme's.
-    pub font_roles: [String; 4],
+    pub font_roles: [String; FONT_ROLES.len()],
     /// The surface's `prefers-contrast: more`.
     pub high_contrast: bool,
     pub touch: bool,
@@ -86,9 +86,9 @@ fn sync_thresholds(dst: &RefCell<Vec<f32>>, src: &[f32]) {
 }
 
 /// `theme` (a pack's, as JSON) with its text roles' `fontFamily` lists
-/// replaced by `roles`: what `font-sans`, `font-display`, `font-mono` and
-/// `font-rounded` give a text. All empty keeps the theme's.
-pub fn themed(theme: String, roles: &[String; 4]) -> String {
+/// replaced by `roles`: what `font-sans`, `font-display`, `font-mono`,
+/// `font-rounded` and `font-title` give a text. All empty keeps the theme's.
+pub fn themed(theme: String, roles: &[String; FONT_ROLES.len()]) -> String {
     if roles.iter().all(String::is_empty) {
         return theme;
     }

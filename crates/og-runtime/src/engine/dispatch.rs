@@ -168,7 +168,7 @@ pub(crate) struct State {
     /// The text roles' CSS family lists (sans, display, mono, rounded),
     /// as `present::faces::configure` left them: the theme fonts the UI's
     /// class resolver reads.
-    pub ui_font_roles: [String; 4],
+    pub ui_font_roles: [String; og_ui::resolver::FONT_ROLES.len()],
     pub step_ms: f64,
     pub render_ms: f64,
     /// The last render was a profiler's serial frame (`EngineFrameAnswer.serial`).

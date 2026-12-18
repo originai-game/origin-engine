@@ -93,6 +93,8 @@ pub struct UiDesc {
     pub monoFont: Option<Font>,
     /// The rounded font (levels and scores); null uses the display font, then the body font.
     pub roundedFont: Option<Font>,
+    /// The title font (`font-title`: a MenuPage's heading, a title screen's name); null uses the theme's title family, a serif. A game whose headings are its body or display face names that font here, and every built-in heading follows.
+    pub titleFont: Option<Font>,
     /// Fonts for other scripts (Hebrew, Devanagari, a CJK face, each fetched the first time its script shows), tried in order after the locale's (og.i18n) for text the role's font cannot draw: each run of a mixed text takes the first font that has it.
     pub fallbackFonts: List<Font>,
     /// Standard or high contrast. The page's prefers-contrast: more takes high contrast too (Viewport.highContrast).

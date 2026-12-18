@@ -7,7 +7,7 @@
 //! family lists ([`Faces::configure`]): the theme's `fontFamily`, with the
 //! family of a font the game gave a role first. The same lists are the
 //! theme fonts the class resolver hands NSH (`font-sans`, `font-display`,
-//! `font-mono`, `font-rounded`) and fontique's generic families. A
+//! `font-mono`, `font-rounded`, `font-title`) and fontique's generic families. A
 //! character no family of a text's list draws comes from the fallback
 //! list: the game's `fallbackFonts`, its role fonts, the pack's files, the
 //! default face, then the locale's and the font packs a frame loaded (the
@@ -17,15 +17,17 @@
 use crate::engine::Engine;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
 use og_ui::pack::Layer;
+use og_ui::resolver::FONT_ROLES;
 use std::collections::BTreeMap;
 
 /// The text roles, as a theme's `fontFamily` names them and as UiDesc
-/// gives each a font.
-const ROLES: [(&str, &str); 4] = [
+/// gives each a font, in [`og_ui::resolver::FONT_ROLES`]' order.
+const ROLES: [(&str, &str); FONT_ROLES.len()] = [
     ("sans", "font"),
     ("display", "displayFont"),
     ("mono", "monoFont"),
     ("rounded", "roundedFont"),
+    ("title", "titleFont"),
 ];
 
 /// The faces TSX text is laid out from.
@@ -72,6 +74,7 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
             "displayFont" => desc.display_font,
             "monoFont" => desc.mono_font,
             "roundedFont" => desc.rounded_font,
+            "titleFont" => desc.title_font,
             _ => None,
         }
         .and_then(|h| crate::world::assets::index_of(h as f64))
@@ -92,7 +95,7 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
         let id = i.and_then(|i| faces.face(eng, i));
         push(&mut fallback, id);
     }
-    let mut roles: [String; 4] = Default::default();
+    let mut roles: [String; FONT_ROLES.len()] = Default::default();
     for (k, (key, field)) in ROLES.into_iter().enumerate() {
         let mut list: Vec<String> = Vec::new();
         if let Some(id) = font_of(field).and_then(|i| faces.face(eng, i)) {
@@ -115,7 +118,7 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
         push(&mut fallback, id);
     }
     let locale = crate::bind::i18n::language(eng.id);
-    let [sans, display, mono, rounded] = roles.clone();
+    let [sans, display, mono, rounded, _title] = roles.clone();
     let key = ([sans, display, mono, rounded, serif], fallback, locale);
     // Setting either lays every text out again: only when it changed, or
     // a file the lists name was registered since.
@@ -137,7 +140,7 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
 }
 
 /// The role lists the resolver's theme was made with, for its cache key.
-pub(crate) fn roles(engine: u32) -> [String; 4] {
+pub(crate) fn roles(engine: u32) -> [String; FONT_ROLES.len()] {
     crate::engine::engine(engine)
         .map(|eng| eng.state.borrow().ui_font_roles.clone())
         .unwrap_or_default()

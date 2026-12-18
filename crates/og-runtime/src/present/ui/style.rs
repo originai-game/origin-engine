@@ -316,7 +316,7 @@ pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u3
 /// exact window (if read), RTL direction, touch mode, reduced-motion preference,
 /// and the game's theme values.
 pub(super) type Resolved = (
-    [String; 4],
+    [String; og_ui::resolver::FONT_ROLES.len()],
     bool,
     SizeClass,
     Option<[f32; 2]>,
