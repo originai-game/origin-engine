@@ -131,7 +131,13 @@ pub enum ApplyOp {
     /// Install a VFX, animation, font, or materials extension pack atomically.
     InstallPack {
         kind: PackKind,
+        /// A pack's name (bundled, in this checkout, or of this engine's release) or its directory.
         pack: String,
+        /// Kind `vfx`: install only these effects (`muzzle`, as `og api list --kind vfx` names them
+        /// after the pack) with the emitters, textures and sounds they reference, instead of the
+        /// whole pack. A later install with other effects adds them to the ones installed.
+        #[serde(default)]
+        effects: Vec<String>,
         #[serde(default)]
         force: bool,
         #[serde(default, rename = "anyEngine")]
@@ -813,10 +819,18 @@ pub fn execute_apply(
             ApplyOp::InstallPack {
                 kind,
                 pack,
+                effects,
                 force,
                 any_engine,
             } => {
-                install_pack(ctx, root, &mut plan, kind, &pack, force, any_engine)
+                let install = PackInstall {
+                    kind,
+                    pack: &pack,
+                    effects: &effects,
+                    force,
+                    any_engine,
+                };
+                install_pack(ctx, root, &mut plan, install)
                     .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
             }
             ApplyOp::SyncStrings {
@@ -1045,24 +1059,41 @@ fn stage_gltf_deps(
     Ok(())
 }
 
+/// An [`ApplyOp::InstallPack`]'s fields.
+struct PackInstall<'a> {
+    kind: PackKind,
+    pack: &'a str,
+    effects: &'a [String],
+    force: bool,
+    any_engine: bool,
+}
+
 fn install_pack(
     ctx: &ProjectCtx,
     root: &Path,
     plan: &mut Plan,
-    kind: PackKind,
-    pack: &str,
-    force: bool,
-    any_engine: bool,
+    PackInstall {
+        kind,
+        pack,
+        effects,
+        force,
+        any_engine,
+    }: PackInstall<'_>,
 ) -> Result<(), String> {
     let kind_str = kind.as_str();
+    if !effects.is_empty() && !matches!(kind, PackKind::Vfx) {
+        return Err(format!(
+            "effects selects from a vfx pack, not a {kind_str} pack"
+        ));
+    }
     let local_path = ctx.resolve_caller_path(pack);
     let mut extension = if local_path.join("extension.json").is_file() {
         Some(crate::ui::extensions::read(&local_path, false)?)
     } else {
         crate::ui::extensions::discover(root)?
             .into_iter()
-            // Installed metadata no longer contains content/. Replace from the original pack.
-            .filter(|e| !force || !e.installed)
+            // Installed metadata no longer contains content/. Replace or extend from the original pack.
+            .filter(|e| !(force || !effects.is_empty()) || !e.installed)
             .find(|e| e.manifest.kind == kind_str && e.manifest.name == pack)
     };
     let _download = if extension.is_none()
@@ -1098,13 +1129,41 @@ fn install_pack(
             "{pack} requires engine {minimum}; set anyEngine=true to override this requirement"
         ));
     }
+    // A selection adds to the effects already installed: files the game has as the pack gives
+    // them stay, new ones are written, and one the game changed is refused without force.
+    let installed_assets = format!("assets/vfx/{}/assets.json", extension.manifest.name);
+    let extends = !effects.is_empty()
+        && !force
+        && transaction::editable_path(root, &installed_assets)?.is_file();
+    let only = if effects.is_empty() {
+        None
+    } else {
+        let mut wanted = effects.to_vec();
+        if extends {
+            let installed = root.join(&installed_assets);
+            let installed = installed.parent().expect("a pack directory");
+            wanted.extend(
+                crate::ui::extensions::pack_assets(installed)?
+                    .effects
+                    .iter()
+                    .filter_map(|e| e["path"].as_str())
+                    .filter_map(|p| p.strip_prefix("content/")?.strip_suffix(".ts"))
+                    .map(str::to_owned),
+            );
+        }
+        Some(crate::ui::extensions::vfx_selection(&extension, &wanted)?)
+    };
     let stage = Staging::new(root, false)?;
-    let installed = crate::ui::extensions::install(&extension, &stage.0)?;
+    let installed = crate::ui::extensions::install(&extension, &stage.0, only.as_ref())?;
     let assets = stage.0.join("assets");
     let pack_rel = installed.strip_prefix(&assets).map_err(|e| e.to_string())?;
+    if extends {
+        let listing = fs::read(stage.0.join(&installed_assets)).map_err(|e| e.to_string())?;
+        transaction::put(plan, root, &installed_assets, Some(listing), true)?;
+    }
     for parent in ["assets", "content", "sources"] {
         let relative = Path::new(parent).join(pack_rel);
-        if stage.0.join(&relative).is_dir() {
+        if stage.0.join(&relative).is_dir() && !extends {
             let file = relative.to_string_lossy().replace('\\', "/");
             let target = transaction::editable_path(root, &file)?;
             if target.try_exists().map_err(|e| e.to_string())? && !force {
@@ -1183,7 +1242,7 @@ impl Action for ApplyAction {
 
     const NAME: &'static str = "apply";
     const CLI_PATH: &'static str = "apply";
-    const SUMMARY: &'static str = "Execute one or more authoring mutations (write, patchTable, patchScene, patchLiteral, importAsset, syncStrings, move, remove) in one checked transaction";
+    const SUMMARY: &'static str = "Execute one or more authoring mutations (write, patchTable, patchScene, patchLiteral, pinScatter, importAsset, installPack, syncStrings, move, remove) in one checked transaction";
     const SCOPE: Scope = Scope::Author;
 
     fn run(&self, ctx: &ProjectCtx, req: ApplyReq) -> Result<ActionOutput<ApplyResp>, OgCliError> {

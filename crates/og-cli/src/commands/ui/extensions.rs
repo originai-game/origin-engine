@@ -1,5 +1,6 @@
 //! Directory extensions; discovery never evaluates an extension's code.
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -211,6 +212,12 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     let mut roots = Vec::new();
     if let Some(package) = crate::project::engine_package(Some(project)) {
         roots.push((package.join("extensions"), false));
+        // A checkout keeps its downloadable packs beside the engine package, so their names
+        // install there as they do from a release; a release ships them apart (`fetch_pack`).
+        if let Some(packages) = package.parent() {
+            roots.push((packages.join("vfx-packs"), false));
+            roots.push((packages.join("anim-packs"), false));
+        }
     }
     if let Some(fonts) = og_cook::cook::look::fonts_dir() {
         roots.push((fonts.to_path_buf(), false));
@@ -247,7 +254,97 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     Ok(extensions)
 }
 
-pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, String> {
+/// The files of a vfx pack that `effects` need: each effect's declaration (named by its path
+/// under `content/` without `.ts`, with or without the pack's `base/vfx/<pack>/` prefix), every
+/// declaration of the pack those reference (emitters, textures, sounds, other effects), the files
+/// they import, and the pack's top-level files. Never evaluates the pack's code: a reference is
+/// the quoted `base/vfx/<pack>/...` or `assets/vfx/<pack>/...` path a declaration states.
+pub(crate) fn vfx_selection(
+    extension: &Extension,
+    effects: &[String],
+) -> Result<BTreeSet<PathBuf>, String> {
+    let dir = &extension.directory;
+    let pack = &extension.manifest.name;
+    let declared = format!("base/vfx/{pack}/");
+    let imported = format!("assets/vfx/{pack}/");
+    let known: BTreeSet<String> = pack_assets(dir)?
+        .effects
+        .iter()
+        .filter_map(|e| e["path"].as_str())
+        .filter_map(|p| p.strip_prefix("content/")?.strip_suffix(".ts"))
+        .map(str::to_owned)
+        .collect();
+    let mut selected = BTreeSet::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_file() {
+            selected.insert(PathBuf::from(entry.file_name()));
+        }
+    }
+    let mut queue = Vec::new();
+    for effect in effects {
+        let name = effect.strip_prefix(&declared).unwrap_or(effect);
+        if !known.contains(name) {
+            return Err(format!(
+                "{pack} has no effect `{name}`; it has {}",
+                known.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        queue.push(PathBuf::from(format!("content/{name}.ts")));
+    }
+    while let Some(file) = queue.pop() {
+        if !file.components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err(format!("{pack}: {} leaves the pack", file.display()));
+        }
+        if !dir.join(&file).is_file() {
+            return Err(format!(
+                "{pack}: {} is missing from the pack",
+                file.display()
+            ));
+        }
+        if !selected.insert(file.clone()) || file.extension().is_none_or(|e| e != "ts") {
+            continue;
+        }
+        let text = std::fs::read_to_string(dir.join(&file))
+            .map_err(|e| format!("{pack}: {}: {e}", file.display()))?;
+        for (prefix, declaration) in [(&declared, true), (&imported, false)] {
+            for (at, _) in text.match_indices(prefix.as_str()) {
+                let rest = &text[at + prefix.len()..];
+                let Some(end) = rest.find(['"', '\'', '`']) else {
+                    continue;
+                };
+                queue.push(PathBuf::from(if declaration {
+                    format!("content/{}.ts", &rest[..end])
+                } else {
+                    rest[..end].to_owned()
+                }));
+            }
+        }
+    }
+    Ok(selected)
+}
+
+/// A vfx pack's `assets.json`: every installed file with its provenance, and its effects.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct PackAssets {
+    engine: serde_json::Value,
+    files: Vec<serde_json::Value>,
+    pub(crate) effects: Vec<serde_json::Value>,
+}
+
+pub(crate) fn pack_assets(directory: &Path) -> Result<PackAssets, String> {
+    let path = directory.join("assets.json");
+    serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Installs `extension` into `project`; with `only`, those of its files (`vfx_selection`), its
+/// `assets.json` listing no more than them.
+pub(crate) fn install(
+    extension: &Extension,
+    project: &Path,
+    only: Option<&BTreeSet<PathBuf>>,
+) -> Result<PathBuf, String> {
     if !project.join("og-project.json").is_file() {
         return Err(format!("{}: no og-project.json", project.display()));
     }
@@ -286,7 +383,22 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
     let all: Vec<PathBuf> = files(&extension.directory)?
         .into_iter()
         .filter(|f| installs(&extension.manifest.kind, f))
+        .filter(|f| only.is_none_or(|only| only.contains(f)))
         .collect();
+    // A pack whose listed files are not all there (a checkout without its pinned textures)
+    // would install effects that cook to nothing.
+    if extension.manifest.kind == "vfx" && extension.directory.join("assets.json").is_file() {
+        for listed in &pack_assets(&extension.directory)?.files {
+            let path = PathBuf::from(listed["path"].as_str().unwrap_or_default());
+            if only.is_none_or(|only| only.contains(&path)) && !all.contains(&path) {
+                return Err(format!(
+                    "{}: {} is missing from the pack; nothing written",
+                    extension.manifest.name,
+                    path.display()
+                ));
+            }
+        }
+    }
     std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
     // Stage next to the destination: a failed copy cannot leave an installed half-pack.
     let staging = target.with_file_name(format!(
@@ -328,6 +440,20 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
             let dest = staging.join(part).join(local);
             std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
             std::fs::copy(extension.directory.join(file), dest).map_err(|e| e.to_string())?;
+        }
+        if let Some(only) = only {
+            let mut assets = pack_assets(&extension.directory)?;
+            let kept = |v: &serde_json::Value| {
+                v["path"]
+                    .as_str()
+                    .is_some_and(|p| only.contains(Path::new(p)))
+            };
+            assets.files.retain(kept);
+            assets.effects.retain(kept);
+            let mut text = serde_json::to_string_pretty(&assets).map_err(|e| e.to_string())?;
+            text.push('\n');
+            std::fs::write(staging.join("metadata/assets.json"), text)
+                .map_err(|e| e.to_string())?;
         }
         for (name, path) in &destinations {
             std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;

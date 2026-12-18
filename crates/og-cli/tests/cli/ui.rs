@@ -117,6 +117,124 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
     );
 }
 
+/// A checkout's downloadable pack installs by name, and `effects` installs one effect with what
+/// it references instead of the whole pack; a later selection adds to the first, and `--ops`
+/// takes its operations as one JSON array.
+///
+/// Ways it could fail: the name looked for in the release only (a development build has
+/// none), the whole pack's hundreds of files installed for one muzzle flash, a referenced
+/// emitter, texture or sound left behind so the effect cooks to nothing, the second selection
+/// refused or dropping the first, or the array taken as a single operation.
+#[test]
+fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
+    let dir = TempDir::new("og-vfx-selection");
+    let write = |file: &str, text: &str| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("src/main.ts", "");
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'effects',id:'effects',entry:'src/main.ts'});",
+    );
+    let install = |effect: &str| {
+        let ops = serde_json::json!([{
+            "op": "installPack", "kind": "vfx", "pack": "cinematic-realism", "effects": [effect]
+        }]);
+        og().args([
+            "apply",
+            "--ops",
+            &ops.to_string(),
+            "--cook=false",
+            "--json",
+            "--project",
+        ])
+        .arg(&dir)
+        .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+        .output()
+        .unwrap()
+    };
+    let installed = || {
+        let mut files = Vec::new();
+        for root in [
+            "assets/vfx/cinematic-realism",
+            "content/vfx/cinematic-realism",
+        ] {
+            let mut stack = vec![dir.join(root)];
+            while let Some(d) = stack.pop() {
+                for entry in std::fs::read_dir(d).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else {
+                        let rel = path.strip_prefix(&*dir).unwrap();
+                        files.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        files.sort();
+        files
+    };
+    let listed = || {
+        let assets: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.join("assets/vfx/cinematic-realism/assets.json")).unwrap(),
+        )
+        .unwrap();
+        let paths = |key: &str| -> Vec<String> {
+            assets[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["path"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        (paths("files"), paths("effects"))
+    };
+
+    let out = install("muzle");
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("no effect `muzle`") && text(&out).contains("muzzle"));
+    assert!(!dir.join("assets/vfx").exists());
+
+    let out = install("muzzle");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        installed(),
+        [
+            "assets/vfx/cinematic-realism/assets.json",
+            "assets/vfx/cinematic-realism/extension.json",
+            "assets/vfx/cinematic-realism/textures/dust.png",
+            "content/vfx/cinematic-realism/audio/shot.ts",
+            "content/vfx/cinematic-realism/emitters/gunsmoke.ts",
+            "content/vfx/cinematic-realism/emitters/muzzle-petals.ts",
+            "content/vfx/cinematic-realism/emitters/muzzle.ts",
+            "content/vfx/cinematic-realism/muzzle.ts",
+            "content/vfx/cinematic-realism/textures/dust.ts",
+        ]
+    );
+    let (files, effects) = listed();
+    assert_eq!(effects, ["content/muzzle.ts"]);
+    assert!(files.iter().all(|f| {
+        dir.join("assets/vfx/cinematic-realism").join(f).is_file()
+            || dir
+                .join("content/vfx/cinematic-realism")
+                .join(f.trim_start_matches("content/"))
+                .is_file()
+    }));
+
+    let out = install("impact");
+    assert!(out.status.success(), "{}", text(&out));
+    let (_, effects) = listed();
+    assert_eq!(effects, ["content/impact.ts", "content/muzzle.ts"]);
+    let files = installed();
+    assert!(files.contains(&"content/vfx/cinematic-realism/muzzle.ts".to_owned()));
+    assert!(files.contains(&"content/vfx/cinematic-realism/impact.ts".to_owned()));
+    assert!(files.len() < 40, "{} files for two effects", files.len());
+}
+
 /// Font installation owns two roots atomically, with declarations outside
 /// binary assets and no rewrite of the distributed source or its references.
 #[test]

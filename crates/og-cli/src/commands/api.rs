@@ -441,7 +441,7 @@ fn extend_reference_entries(
                 .unwrap_or_default();
             let eff_name = format!("base/vfx/{name}/{path}");
             let eff_desc = format!(
-                "{title}: {category} effect in the {name} pack ({keywords}). Install via `og apply` (`installPack` kind `vfx`, pack `{name}`), then preview with `og preview vfx {eff_name} --no-cost`."
+                "{title}: {category} effect in the {name} pack ({keywords}). Install it with what it references via `og apply` (`installPack` kind `vfx`, pack `{name}`, effects [`{path}`]; without effects, the whole pack), then preview with `og preview vfx {eff_name} --no-cost`."
             );
             extra.push(Entry {
                 name: eff_name.clone(),

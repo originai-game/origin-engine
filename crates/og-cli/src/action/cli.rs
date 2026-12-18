@@ -286,14 +286,26 @@ fn parse_typed_cli_args(
                     };
                     if schema_has_type(&schema, prop, "array") {
                         let item_schema = array_items_schema(&schema, prop);
-                        let coerced = match item_schema {
-                            Some(item) => coerce_schema_value(&schema, name_part, val_str, item)?,
-                            None => Value::String(val_str.to_owned()),
+                        // The flag repeats, one item each; a JSON array gives them all at once
+                        // (`--ops '[{...},{...}]'`), unless the items are arrays themselves.
+                        let whole = val_str
+                            .starts_with('[')
+                            .then(|| serde_json::from_str::<Vec<Value>>(val_str).ok())
+                            .flatten()
+                            .filter(|_| {
+                                item_schema.is_none_or(|i| !schema_has_type(&schema, i, "array"))
+                            });
+                        let items = match (whole, item_schema) {
+                            (Some(items), _) => items,
+                            (None, Some(item)) => {
+                                vec![coerce_schema_value(&schema, name_part, val_str, item)?]
+                            }
+                            (None, None) => vec![Value::String(val_str.to_owned())],
                         };
                         match map.get_mut(&key) {
-                            Some(Value::Array(arr)) => arr.push(coerced),
+                            Some(Value::Array(arr)) => arr.extend(items),
                             _ => {
-                                map.insert(key, Value::Array(vec![coerced]));
+                                map.insert(key, Value::Array(items));
                             }
                         }
                     } else {
