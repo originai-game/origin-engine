@@ -55,6 +55,12 @@ fn adjacency(t: &GarmentTopology) -> Vec<u32> {
     for &(point, sign) in &t.vertices {
         data.extend([point, sign.to_bits()]);
     }
+    if let Some(proxy) = &t.proxy {
+        for &(ids, weights) in &proxy.bindings {
+            data.extend(ids);
+            data.extend(weights.map(f32::to_bits));
+        }
+    }
     data
 }
 
@@ -146,16 +152,13 @@ impl Pipelines {
                     .is_some_and(|g| &g.key == key)
             })
         });
+        let mut contacts = Vec::new();
         for &(d, first) in draws {
             let g = scene.objects.deformed_vertices[d as usize]
                 .garment
                 .as_ref()
                 .expect("garment draw");
-            let expected_rows = REST_FROM
-                + REST_ROWS * g.topology.rest.len()
-                + g.palette.len() * 4
-                + g.points.len()
-                + g.targets.len();
+            let expected_rows = REST_FROM + REST_ROWS * g.topology.rest.len() + tail_rows(g);
             let expected_bytes = expected_rows as u64 * 16;
             let needs_build = cache.get(&g.key).is_none_or(|mesh| {
                 !Arc::ptr_eq(&mesh.topology, &g.topology) || mesh.input.size() != expected_bytes
@@ -185,6 +188,64 @@ impl Pipelines {
             // A visual garment's points are its solver's, from this frame's
             // skinned pose (its targets); the scatter then draws them.
             let solver = visual.filter(|v| simulate(device, queue, v, mesh, g, scene).is_some());
+            if let Some(v) = solver {
+                let sim = mesh.visual.as_ref().expect("simulated");
+                v.encode(encoder, sim, true);
+                if g.visual.as_ref().is_some_and(|b| b.thickness > 0.) {
+                    contacts.push((g.key, sim.bounds));
+                }
+            }
+            let params = [
+                g.points.len() as f32,
+                if solver.is_some() {
+                    1.
+                } else if g.visual.is_some() {
+                    -1.
+                } else {
+                    0.
+                },
+                f32::from(g.topology.proxy.is_some()),
+                g.blend,
+            ];
+            crate::traffic::write_buffer(
+                queue,
+                &mesh.input,
+                10 * 16,
+                bytemuck::cast_slice(&params),
+            );
+        }
+        // Primitives of one garment already share the complete welded topology.
+        // Solve against one representative of each other garment, before drawing.
+        if let Some(v) = visual {
+            contacts.sort_unstable_by_key(|c| c.0);
+            for &(key, (lo, hi)) in &contacts {
+                let mesh = &cache[&key];
+                let mut last = None;
+                for &(peer, (other_lo, other_hi)) in &contacts {
+                    if key.0 == peer.0
+                        || last == Some(peer.0)
+                        || lo.cmpgt(other_hi).any()
+                        || hi.cmplt(other_lo).any()
+                    {
+                        continue;
+                    }
+                    last = Some(peer.0);
+                    v.separate(
+                        device,
+                        encoder,
+                        mesh.visual.as_ref().unwrap(),
+                        cache[&peer].visual.as_ref().unwrap(),
+                        &mesh.points,
+                    );
+                }
+            }
+        }
+        for &(d, _) in draws {
+            let g = scene.objects.deformed_vertices[d as usize]
+                .garment
+                .as_ref()
+                .expect("garment draw");
+            let mesh = cache.get_mut(&g.key).expect("prepared garment");
             let group = mesh.group.get_or_insert_with(output.clone(), || {
                 let mut entries: Vec<_> = [&mesh.input, &mesh.adjacency, &mesh.points]
                     .into_iter()
@@ -214,10 +275,7 @@ impl Pipelines {
                 let groups = (count as u32).div_ceil(64);
                 pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
             };
-            match solver {
-                Some(v) => v.encode(encoder, mesh.visual.as_ref().expect("simulated"), true),
-                None => dispatch(encoder, self.pose.wait(), g.topology.rest.len()),
-            }
+            dispatch(encoder, self.pose.wait(), g.topology.rest.len());
             dispatch(encoder, self.scatter.wait(), g.topology.vertices.len());
             mesh.initialized = true;
         }
@@ -252,7 +310,9 @@ impl Pipelines {
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("garment points and history"),
-                    size: (g.topology.rest.len() + g.topology.vertices.len()) as u64 * 16,
+                    size: (g.points.len() + g.topology.rest.len() + g.topology.vertices.len())
+                        as u64
+                        * 16,
                     usage: wgpu::BufferUsages::STORAGE,
                     mapped_at_creation: false,
                 },
@@ -280,12 +340,16 @@ fn simulate(
         return None;
     };
     let shapes = body.garment.as_ref()?;
-    let n = g.topology.rest.len();
+    let n = g.points.len();
     let list = *pipelines.garment_lists.get(&g.key)?;
     if shapes.rest.len() != n || shapes.normals.len() != n || g.targets.len() != n {
         return None;
     }
-    let triangles = &g.topology.triangles;
+    let triangles = g
+        .topology
+        .proxy
+        .as_ref()
+        .map_or(&g.topology.triangles, |p| &p.triangles);
     if mesh
         .visual
         .as_ref()
@@ -300,10 +364,16 @@ fn simulate(
         1.0 / 60.0
     };
     let Mesh { visual, points, .. } = mesh;
+    let sim = visual.as_mut().expect("made above");
+    sim.owner = g.key.0 as u32;
+    if body.thickness > 0. {
+        let margin = body.reach.iter().copied().fold(0f32, f32::max) + body.thickness;
+        sim.bounds = crate::visual_sim::grown_bounds(&g.targets, margin);
+    }
     pipelines.prepare(
         device,
         queue,
-        visual.as_mut().expect("made above"),
+        sim,
         body,
         &g.targets,
         &shapes.normals,
@@ -321,7 +391,7 @@ fn simulate(
 
 /// The input row where the rest pose starts (after the header and the
 /// world transform and its inverse), and its rows per vertex.
-const REST_FROM: usize = 10;
+const REST_FROM: usize = 11;
 const REST_ROWS: usize = 4;
 
 fn input_head(
@@ -354,28 +424,34 @@ fn input_head(
         wi[1],
         wi[2],
         wi[3],
+        [0.; 4],
     ]
 }
 
+fn tail_rows(g: &GarmentDeformation) -> usize {
+    g.palette.len() * 4
+        + if g.visual.is_some() {
+            0
+        } else {
+            g.points.len() + g.targets.len()
+        }
+}
+
 fn input_tail(g: &GarmentDeformation) -> Vec<[f32; 4]> {
-    let mut rows = Vec::with_capacity(g.palette.len() * 4 + g.points.len() + g.targets.len());
+    let mut rows = Vec::with_capacity(tail_rows(g));
     for m in g.palette.iter() {
         rows.extend(m.to_cols_array_2d());
     }
-    rows.extend(g.points.iter().map(|p| p.extend(0.).to_array()));
-    rows.extend(g.targets.iter().map(|p| p.extend(0.).to_array()));
+    if g.visual.is_none() {
+        rows.extend(g.points.iter().map(|p| p.extend(0.).to_array()));
+        rows.extend(g.targets.iter().map(|p| p.extend(0.).to_array()));
+    }
     rows
 }
 
 fn inputs(g: &GarmentDeformation, first: u32, previous: Option<u32>, reset: bool) -> Vec<[f32; 4]> {
     let t = &g.topology;
-    let mut rows = Vec::with_capacity(
-        REST_FROM
-            + REST_ROWS * t.rest.len()
-            + g.palette.len() * 4
-            + g.points.len()
-            + g.targets.len(),
-    );
+    let mut rows = Vec::with_capacity(REST_FROM + REST_ROWS * t.rest.len() + tail_rows(g));
     rows.extend_from_slice(&input_head(g, first, previous, reset));
     debug_assert_eq!(rows.len(), REST_FROM);
     for ((p, n), (j, w)) in t.rest.iter().zip(&t.normals).zip(&t.skin) {

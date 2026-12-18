@@ -120,6 +120,7 @@ pub struct VisualCapsule {
 /// its targets (the backstop's direction), and optional skeleton capsules.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisualGarment {
+    pub teleport_distance: f32,
     pub rest: Arc<Vec<Vec3>>,
     pub normals: Arc<Vec<Vec3>>,
     pub capsules: Arc<Vec<VisualCapsule>>,
@@ -410,7 +411,8 @@ mod h {
     pub const CAPSULE_COUNT: usize = 73;
     pub const WATERS: usize = 74;
     pub const WATER_COUNT: usize = 75;
-    pub const LEN: usize = 76;
+    pub const OWNER: usize = 76;
+    pub const LEN: usize = 77;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -585,7 +587,10 @@ impl Topology {
             && k.points == rest.len()
             && k.triangles == triangles
             && k.pinned == body.pinned
-            && k.reach == body.reach
+            // A rotating model's extracted scale can vary by a few ulps.
+            // Rebuilding on that noise discards the cloth's live velocities.
+            && k.reach.len() == body.reach.len()
+            && k.reach.iter().zip(body.reach.iter()).all(|(&a,&b)| (a-b).abs() <= 8. * f32::EPSILON * a.max(b))
             && k.thickness == (body.thickness > 0.0)
             && k.edges.iter().all(|&(a, b, r)| {
                 let (a, b) = (rest[a as usize], rest[b as usize]);
@@ -687,6 +692,7 @@ pub(crate) struct VisualPipelines {
     layout: wgpu::BindGroupLayout,
     surface: Deferred<wgpu::ComputePipeline>,
     garment: Deferred<wgpu::ComputePipeline>,
+    separate: Deferred<wgpu::ComputePipeline>,
     colliders: wgpu::Buffer,
     /// Bumped when `colliders` is made again (its bind groups with it).
     generation: u64,
@@ -697,6 +703,7 @@ pub(crate) struct VisualPipelines {
 /// One body's buffers and the clock of its simulation.
 pub(crate) struct VisualMesh {
     pub(crate) topology: Topology,
+    pub(crate) owner: u32,
     body: wgpu::Buffer,
     state: wgpu::Buffer,
     grid: wgpu::Buffer,
@@ -709,6 +716,7 @@ pub(crate) struct VisualMesh {
     /// a garment's skin normals.
     targets: Vec<[f32; 4]>,
     normals: Vec<[f32; 4]>,
+    capsules: Arc<Vec<VisualCapsule>>,
     /// This frame's plan, written by `prepare`.
     plan: Plan,
     /// World bounds (min, max) of where it may be drawn this frame.
@@ -735,7 +743,7 @@ impl VisualPipelines {
             label: Some("visual body"),
             entries: &entries,
         });
-        let pipeline = |label: &'static str, source: String| {
+        let pipeline = |label: &'static str, source: String, entry: &'static str| {
             let device = device.clone();
             let layout = layout.clone();
             Deferred::new(move || {
@@ -757,7 +765,7 @@ impl VisualPipelines {
                                 source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
                             },
                         ),
-                        entry_point: Some("solve"),
+                        entry_point: Some(entry),
                         compilation_options: Default::default(),
                         cache: crate::pipeline_cache::of(&device).as_ref(),
                     },
@@ -765,8 +773,9 @@ impl VisualPipelines {
             })
         };
         VisualPipelines {
-            surface: pipeline("visual body", surface_source()),
-            garment: pipeline("visual garment", garment_source()),
+            surface: pipeline("visual body", surface_source(), "solve"),
+            garment: pipeline("visual garment", garment_source(), "solve"),
+            separate: pipeline("garment contact", garment_source(), "separate"),
             colliders: Self::collider_buffer(device, 4096),
             generation: 0,
             garment_lists: Default::default(),
@@ -842,6 +851,7 @@ impl VisualPipelines {
         );
         VisualMesh {
             topology,
+            owner: 0,
             body,
             state,
             grid,
@@ -851,6 +861,7 @@ impl VisualPipelines {
             shifted: false,
             targets: Vec::new(),
             normals: Vec::new(),
+            capsules: Arc::default(),
             plan: plan(None, 0),
             bounds: (Vec3::ZERO, Vec3::ZERO),
         }
@@ -878,10 +889,28 @@ impl VisualPipelines {
         waters: &[crate::WaterBody],
         output: &wgpu::Buffer,
     ) {
-        let p = plan(mesh.last, tick);
+        let shift = mesh.origin - origin;
+        let jumped = body.garment.as_ref().is_some_and(|g| {
+            g.teleport_distance > 0.
+                && mesh.targets.iter().zip(targets).any(|(old, now)| {
+                    (Vec3::from_slice(old) + shift).distance_squared(*now)
+                        > g.teleport_distance * g.teleport_distance
+                })
+        });
+        let scheduled = plan(mesh.last, tick);
+        // A worn garment already has a posed starting shape, including on
+        // wake. A full second of stationary preroll stalls the first frame.
+        let p = if jumped || (scheduled.reset && body.garment.is_some()) {
+            Plan {
+                reset: true,
+                steps: 1,
+                first: tick,
+            }
+        } else {
+            scheduled
+        };
         mesh.plan = p;
         mesh.last = Some(tick);
-        let shift = mesh.origin - origin;
         mesh.origin = origin;
         mesh.shifted = shift != Vec3::ZERO;
         // `encode` is a no-op when no tick steps and the origin did not shift,
@@ -920,6 +949,7 @@ impl VisualPipelines {
         }
         let mut header = mesh.topology.words.clone();
         frame_header(&mut header, body, p, dt, list, world);
+        header[h::OWNER] = mesh.owner;
         for k in 0..3 {
             header[h::SHIFT + k] = shift[k].to_bits();
         }
@@ -930,27 +960,30 @@ impl VisualPipelines {
                 .flatten()
                 .map(|v| v.to_bits()),
         );
-        if let Some(garment) = &body.garment
-            && !garment.capsules.is_empty()
-        {
+        if let Some(garment) = &body.garment {
             header[h::CAPSULES] = header.len() as u32;
             header[h::CAPSULE_COUNT] = garment.capsules.len() as u32;
-            for c in garment.capsules.iter() {
-                header.extend(
-                    [
-                        c.a.x,
-                        c.a.y,
-                        c.a.z,
-                        c.radius_a.max(0.0),
-                        c.b.x,
-                        c.b.y,
-                        c.b.z,
-                        c.radius_b.max(0.0),
-                    ]
-                    .into_iter()
-                    .map(f32::to_bits),
-                );
+            for (i, &c) in garment.capsules.iter().enumerate() {
+                let old = if p.reset || mesh.capsules.len() != garment.capsules.len() {
+                    c
+                } else {
+                    let prev = mesh.capsules[i];
+                    VisualCapsule {
+                        a: prev.a + shift,
+                        b: prev.b + shift,
+                        ..prev
+                    }
+                };
+                for cap in [old, c] {
+                    for v in [
+                        cap.a.extend(cap.radius_a.max(0.)),
+                        cap.b.extend(cap.radius_b.max(0.)),
+                    ] {
+                        header.extend(v.to_array().map(f32::to_bits));
+                    }
+                }
             }
+            mesh.capsules = garment.capsules.clone();
         }
         if !waters.is_empty() {
             let waters_at = header.len() as u32;
@@ -1022,7 +1055,10 @@ impl VisualPipelines {
             .as_ref()
             .is_none_or(|(g, _)| *g != self.generation)
         {
-            mesh.group = Some((self.generation, self.group(device, mesh, output)));
+            mesh.group = Some((
+                self.generation,
+                self.group(device, mesh, output, &self.colliders, &mesh.grid),
+            ));
         }
     }
 
@@ -1031,8 +1067,10 @@ impl VisualPipelines {
         device: &wgpu::Device,
         mesh: &VisualMesh,
         output: &wgpu::Buffer,
+        colliders: &wgpu::Buffer,
+        grid: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
-        let entries: Vec<_> = [&mesh.body, &self.colliders, &mesh.state, &mesh.grid, output]
+        let entries: Vec<_> = [&mesh.body, colliders, &mesh.state, grid, output]
             .into_iter()
             .enumerate()
             .map(|(i, b)| wgpu::BindGroupEntry {
@@ -1045,6 +1083,27 @@ impl VisualPipelines {
             layout: &self.layout,
             entries: &entries,
         })
+    }
+
+    pub(crate) fn separate(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        mesh: &VisualMesh,
+        peer: &VisualMesh,
+        output: &wgpu::Buffer,
+    ) {
+        if mesh.plan.steps == 0 {
+            return;
+        }
+        let group = self.group(device, mesh, output, &peer.state, &peer.grid);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("garment contact"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(self.separate.wait());
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(mesh.topology.points.div_ceil(128), 1, 1);
     }
 
     /// Records `mesh`'s frame (nothing when it steps no tick).

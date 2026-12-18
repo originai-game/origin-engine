@@ -74,6 +74,7 @@ const CAPSULES: u32 = 72u;
 const CAPSULE_COUNT: u32 = 73u;
 const WATERS: u32 = 74u;
 const WATER_COUNT: u32 = 75u;
+const OWNER: u32 = 76u;
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -261,24 +262,20 @@ fn cell_of(p: vec3<f32>, reach: f32) -> vec3<i32> {
     return vec3<i32>(floor(p / reach));
 }
 
-fn hash_cell(c: vec3<i32>) -> u32 {
+fn hash_cell(c: vec3<i32>, cells: u32) -> u32 {
     let h = (u32(c.x) * 73856093u) ^ (u32(c.y) * 19349663u) ^ (u32(c.z) * 83492791u);
-    return h & (body[CELLS] - 1u);
+    return h & (cells - 1u);
 }
 
-fn build_neighbours(lid: u32) {
+fn index_points(lid: u32, reach: f32) {
     let n = body[N];
     let cells = body[CELLS];
-    let k_max = body[NEIGHBOURS];
-    let thickness = word(THICKNESS);
-    let reach = thickness * 1.5;
     let starts = cells;
     let sorted = 2u * cells;
-    let lists = 2u * cells + n;
     for (var c = lid; c < cells; c += WG) { atomicStore(&grid[c], 0u); }
     sync();
     for (var i = lid; i < n; i += WG) {
-        let h = hash_cell(cell_of(state[at_pos(i)].xyz, reach));
+        let h = hash_cell(cell_of(state[at_pos(i)].xyz, reach), cells);
         atomicAdd(&grid[h], 1u);
     }
     sync();
@@ -306,7 +303,7 @@ fn build_neighbours(lid: u32) {
     }
     sync();
     for (var i = lid; i < n; i += WG) {
-        let h = hash_cell(cell_of(state[at_pos(i)].xyz, reach));
+        let h = hash_cell(cell_of(state[at_pos(i)].xyz, reach), cells);
         let slot = atomicAdd(&grid[h], 1u);
         atomicStore(&grid[sorted + slot], i);
     }
@@ -327,6 +324,18 @@ fn build_neighbours(lid: u32) {
         }
     }
     sync();
+}
+
+fn build_neighbours(lid: u32) {
+    let n = body[N];
+    let cells = body[CELLS];
+    let k_max = body[NEIGHBOURS];
+    let thickness = word(THICKNESS);
+    let reach = thickness * 1.5;
+    let starts = cells;
+    let sorted = 2u * cells;
+    let lists = sorted + n;
+    index_points(lid, reach);
     for (var i = lid; i < n; i += WG) {
         let p = state[at_pos(i)].xyz;
         let rest = state[at_new(i)].xyz;
@@ -337,7 +346,7 @@ fn build_neighbours(lid: u32) {
         for (var dz = -1; dz <= 1; dz++) {
             for (var dy = -1; dy <= 1; dy++) {
                 for (var dx = -1; dx <= 1; dx++) {
-                    let h = hash_cell(base + vec3<i32>(dx, dy, dz));
+                    let h = hash_cell(base + vec3<i32>(dx, dy, dz), cells);
                     var twice = false;
                     for (var s = 0u; s < found; s++) { if seen[s] == h { twice = true; } }
                     if twice { continue; }
@@ -543,9 +552,8 @@ fn volume(lid: u32, h2: f32) {
     sync();
 }
 
-// Tapered skeleton capsule push-out (matches og-physics GarmentCapsule::contact).
-fn push_tapered_capsule(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, ra: f32, rb: f32, pad: f32) -> vec3<f32> {
-    if max(ra, rb) <= 0.0 { return p; }
+struct Contact { normal: vec3<f32>, gap: f32, along: f32 }
+fn capsule_surface(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, ra: f32, rb: f32, pad: f32) -> Contact {
     let axis = b - a;
     let length_ab = length(axis);
     let along = select(vec3<f32>(0.0, 1.0, 0.0), axis / length_ab, length_ab > 1e-9);
@@ -563,16 +571,38 @@ fn push_tapered_capsule(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, ra: f32, rb: f
     let radius = ra + dr * t + pad;
     let delta = p - center;
     let len = length(delta);
-    if len >= radius { return p; }
     let fallback = unit(cross(along, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(along.x) < abs(along.y))));
     let n = select(fallback, delta / len, len > 1e-9);
-    return center + n * radius;
+    return Contact(n, len-radius, t);
+}
+
+fn sweep_capsule(start: vec3<f32>, p: vec3<f32>, a0: vec4<f32>, b0: vec4<f32>, a: vec4<f32>, b: vec4<f32>, pad: f32) -> vec3<f32> {
+    let r = max(max(a.w,b.w),max(a0.w,b0.w));
+    let lo = min(min(a.xyz,b.xyz),min(a0.xyz,b0.xyz)) - (r+pad);
+    let hi = max(max(a.xyz,b.xyz),max(a0.xyz,b0.xyz)) + (r+pad);
+    if r<=0.0 || any(max(start,p)<lo) || any(min(start,p)>hi) { return p; }
+    let travel = p-start;
+    let speed = max(length(a.xyz-a0.xyz-travel)+abs(a.w-a0.w),length(b.xyz-b0.xyz-travel)+abs(b.w-b0.w));
+    var t = 0.0;
+    for (var k=0u; k<16u && speed>1e-6 && t<1.0; k++) {
+        let x=mix(a0,a,t); let y=mix(b0,b,t);
+        let h=capsule_surface(mix(start,p,t),x.xyz,y.xyz,x.w,y.w,pad);
+        if h.gap<=1e-6 {
+            let end=mix(a,b,h.along);
+            let depth=end.w+pad-dot(p-end.xyz,h.normal);
+            if depth>0.0 { return p+h.normal*depth; }
+            break;
+        }
+        t+=h.gap/speed;
+    }
+    let h=capsule_surface(p,a.xyz,b.xyz,a.w,b.w,pad);
+    return p-h.normal*min(0.0,h.gap);
 }
 
 // Garment: each point within its reach of its skinned target, outside its
 // backstop (spherical when BACKSTOP_RADIUS > 0, else planar), and outside
 // tapered skeleton body capsules.
-fn garment_limits(lid: u32, t: f32) {
+fn garment_limits(lid: u32, t0: f32, t: f32) {
     let n = body[N];
     let reach = body[REACH];
     let backstop = word(BACKSTOP);
@@ -604,12 +634,10 @@ fn garment_limits(lid: u32, t: f32) {
                 if behind < 0.0 { p -= nrm * behind; }
             }
             for (var c = 0u; c < cap_count; c++) {
-                let at = cap_base + c * 8u;
-                let ca = vec3<f32>(word(at), word(at + 1u), word(at + 2u));
-                let ra = word(at + 3u);
-                let cb = vec3<f32>(word(at + 4u), word(at + 5u), word(at + 6u));
-                let rb = word(at + 7u);
-                p = push_tapered_capsule(p, ca, cb, ra, rb, pad);
+                let at = cap_base + c * 16u;
+                let a0 = row(at); let b0 = row(at+4u);
+                let a = row(at+8u); let b = row(at+12u);
+                p = sweep_capsule(state[at_prev(i)].xyz,p,mix(a0,a,t0),mix(b0,b,t0),mix(a0,a,t),mix(b0,b,t),pad);
             }
         }
         state[at_pos(i)] = vec4<f32>(p, 0.0);
@@ -739,7 +767,7 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
             distance_constraints(lid, h2);
             volume(lid, h2);
             if kind == GARMENT {
-                garment_limits(lid, t);
+                garment_limits(lid, f32(s * sub + k) / total, t);
             } else {
                 tethers(lid, t);
             }
@@ -747,11 +775,26 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
             collide(lid);
         }
     }
-    // The drawn points: world positions (a garment's in its model's space).
+    // Freeze contact positions before either side of a pair is corrected.
+    // The neighbour lists and delta scratch are dead until the next solve.
+    if kind == GARMENT && word(THICKNESS)>0.0 {
+        index_points(lid, word(THICKNESS)*1.5);
+        if lid==0u {
+            let end=arrayLength(&grid);
+            atomicStore(&grid[end-3u],body[OWNER]);
+            atomicStore(&grid[end-2u],body[CELLS]);
+            atomicStore(&grid[end-1u],body[THICKNESS]);
+        }
+        for (var i=lid; i<n; i+=WG) {
+            state[at_delta(i)]=vec4<f32>(state[at_pos(i)].xyz,inv_mass(i));
+        }
+    }
+    // Garments retain model-space displacements so an interpolated frame
+    // can reuse this tick's solve without dragging anchors off the skin.
     for (var i = lid; i < n; i += WG) {
         var p = state[at_pos(i)].xyz;
         if kind == GARMENT {
-            let p4 = vec4<f32>(p, 1.0);
+            let p4 = vec4<f32>(p - state[at_new(i)].xyz, 0.0);
             p = vec3<f32>(dot(row(MODEL), p4), dot(row(MODEL + 4u), p4), dot(row(MODEL + 8u), p4));
         }
         emit(i, p);
@@ -759,3 +802,45 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
 }
 
 fn row(at: u32) -> vec4<f32> { return vec4<f32>(word(at), word(at + 1u), word(at + 2u), word(at + 3u)); }
+
+// In this pass bindings 1 and 3 are the other garment's state and grid.
+// Read its frozen contacts, never its live positions, for both directions.
+@compute @workgroup_size(128)
+fn separate(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= body[N] || inv_mass(i) <= 0.0 { return; }
+    let end = arrayLength(&grid);
+    let cells = atomicLoad(&grid[end-2u]);
+    let thickness = bitcast<f32>(atomicLoad(&grid[end-1u]));
+    let gap = (word(THICKNESS)+thickness)*0.5;
+    let width = thickness*1.5;
+    let p = state[at_delta(i)];
+    let count = arrayLength(&colliders)/7u;
+    let base = cell_of(p.xyz,width);
+    // For very different spacings a full scan is cheaper than searching
+    // an unbounded number of cells. Filter hash aliases by exact cell.
+    let scan = gap>width;
+    var offset = vec3<f32>(0);
+    for (var k=0u; k<select(27u,1u,scan); k++) {
+        let cell = base+vec3<i32>(i32(k%3u)-1,i32(k/3u%3u)-1,i32(k/9u)-1);
+        let hash = hash_cell(cell,cells);
+        let lo = select(atomicLoad(&grid[cells+hash]),0u,scan);
+        let hi = select(atomicLoad(&grid[hash]),count,scan);
+        for (var a=lo; a<hi; a++) {
+            let j = atomicLoad(&grid[2u*cells+a]);
+            let q = colliders[4u*count+j];
+            if !scan && any(cell_of(q.xyz,width)!=cell) { continue; }
+            let delta = p.xyz-q.xyz;
+            let dist = length(delta);
+            if dist<gap {
+                let side = select(-1.0,1.0,body[OWNER]<atomicLoad(&grid[end-3u]));
+                let normal = select(vec3<f32>(0,0,side),delta/max(dist,1e-9),dist>1e-9);
+                offset += normal*((gap-dist)*p.w/(p.w+q.w));
+            }
+        }
+    }
+    let next = state[at_pos(i)].xyz + offset;
+    state[at_pos(i)] = vec4<f32>(next,0);
+    let d = vec4<f32>(next-state[at_new(i)].xyz,0);
+    emit(i,vec3<f32>(dot(row(MODEL),d),dot(row(MODEL+4u),d),dot(row(MODEL+8u),d)));
+}

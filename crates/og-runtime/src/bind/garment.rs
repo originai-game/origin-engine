@@ -25,6 +25,21 @@ use og_physics::{
 use og_render::{MeshHandle, RenderScene, SkinData};
 use std::collections::BTreeMap;
 
+mod proxy;
+
+fn weld_key(asset: u64, g: &Garment) -> (u64, u32, u32, u32) {
+    (
+        asset,
+        g.mesh,
+        g.proxy_spacing.to_bits(),
+        if g.proxy_spacing > 0. {
+            g.pin_top.to_bits()
+        } else {
+            0
+        },
+    )
+}
+
 /// The name of the garment pose system.
 pub(crate) const SYSTEM: &str = "og.garments";
 
@@ -62,7 +77,7 @@ pub(crate) struct Weld {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Garments {
     /// Welds by (model asset handle bits, glTF mesh).
-    pub welds: BTreeMap<(u64, u32), Weld>,
+    pub welds: BTreeMap<(u64, u32, u32, u32), Weld>,
     /// Each entity's garment (model asset, mesh, component, world capsules),
     /// as the last tick posed it.
     pub posed: BTreeMap<u64, (u64, u32, Garment, Vec<og_render::VisualCapsule>)>,
@@ -186,6 +201,7 @@ pub(crate) fn weld(
         .zip(&w.side)
         .map(|(of, side)| {
             std::sync::Arc::new(og_render::GarmentTopology {
+                proxy: None,
                 rest: w.rig.rest.clone(),
                 normals: w.normal.clone(),
                 skin: w.skin.clone(),
@@ -297,20 +313,18 @@ pub(crate) fn schedule(
                         ));
                         continue;
                     }
-                    let Some(w) = welded(&mut rs.fx, &rs.scene, asset, g.mesh) else {
+                    let Some(w) = welded(&mut rs.fx, &rs.scene, asset, &g) else {
                         continue;
                     };
                     let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
                     let rig_asset = anim.skeleton(skeleton.asset).expect("posed skeleton");
                     super::anim::select_skin(&mut out, &rig_asset, w.skin_index);
                     if physics.garment_rig_key(e) != Some(w.key) {
-                        let mut palette = Vec::new();
-                        rig_asset.palette(out.skin, &rig_asset.rest_pose(), &mut palette);
                         let mut rig = w.rig.clone();
                         // Vertex positions precede the bind palette's model
                         // transform; constraints must measure the skinned rest
                         // shape, not fight that transform on the first tick.
-                        rig.rest = pose(w, &palette).0;
+                        rig.rest.clone_from(&w.bind_rest);
                         physics.set_garment_rig(e, w.key, rig)?;
                     }
                     let t = ctx.get::<Transform>(e)?;
@@ -392,14 +406,24 @@ pub(crate) fn schedule(
 }
 
 /// The weld of a model's mesh, made once its model and skin are loaded.
-fn welded<'a>(fx: &'a mut FxState, scene: &RenderScene, asset: u64, mesh: u32) -> Option<&'a Weld> {
-    if !fx.garments.welds.contains_key(&(asset, mesh)) {
+fn welded<'a>(
+    fx: &'a mut FxState,
+    scene: &RenderScene,
+    asset: u64,
+    g: &Garment,
+) -> Option<&'a Weld> {
+    let key = weld_key(asset, g);
+    if let std::collections::btree_map::Entry::Vacant(entry) = fx.garments.welds.entry(key) {
         let info = fx.models.get(&asset)?;
         let skin = fx.skins.get(&info.id)?;
-        let w = weld(scene, info, skin, mesh)?;
-        fx.garments.welds.insert((asset, mesh), w);
+        let mut w = weld(scene, info, skin, g.mesh)?;
+        if g.proxy_spacing > 0. {
+            proxy::build(&mut w, g.proxy_spacing, g.pin_top);
+            w.key ^= (u64::from(key.2) << 32) | u64::from(key.3);
+        }
+        entry.insert(w);
     }
-    fx.garments.welds.get(&(asset, mesh))
+    fx.garments.welds.get(&key)
 }
 
 /// The drawing of `entity`'s garment, when it has one and physics has its
@@ -418,16 +442,28 @@ pub(crate) fn deformed(
     palettes: &[u32],
 ) -> BTreeMap<(usize, usize), (MeshHandle, og_render::DeformedVertices)> {
     let mut out = BTreeMap::new();
-    let Some((posed, mesh, garment, capsules)) = fx.garments.posed.get(&entity).cloned() else {
+    let Some((posed, _, garment, capsules)) = fx.garments.posed.get(&entity).cloned() else {
         return out;
     };
     if posed != asset {
         return out;
     }
+    let mut blend = 1.;
+    if garment.simulation == og_physics::SIMULATION_VISUAL && garment.sleep_distance > 0. {
+        let distance = scene
+            .frame
+            .camera
+            .position
+            .distance(world.w_axis.truncate());
+        blend = (2. * (1. - distance / garment.sleep_distance)).clamp(0., 1.);
+        if blend == 0. {
+            return out;
+        }
+    }
     let Some(meshes) = fx.models.get(&asset).map(|i| i.meshes.clone()) else {
         return out;
     };
-    let Some(w) = fx.garments.welds.get_mut(&(asset, mesh)) else {
+    let Some(w) = fx.garments.welds.get_mut(&weld_key(asset, &garment)) else {
         return out;
     };
     let index = palettes
@@ -435,13 +471,6 @@ pub(crate) fn deformed(
         .copied()
         .unwrap_or(primary);
     let palette = &scene.objects.joint_palettes[index as usize].matrices;
-    let Some(sim) = physics.and_then(|p| p.garment_points(Entity::from_bits(entity))) else {
-        return out;
-    };
-    let n = w.rig.rest.len();
-    if sim.points.len() != n || sim.targets.len() != n {
-        return out;
-    }
     // SIMULATION_VISUAL: the renderer simulates it from this frame's
     // skinned pose (the tick's points are its targets), for looks only.
     let (points, targets, visual) = if garment.simulation == og_physics::SIMULATION_VISUAL {
@@ -466,9 +495,16 @@ pub(crate) fn deformed(
         );
         (targets.clone(), targets, Some(std::sync::Arc::new(body)))
     } else {
+        let Some(sim) = physics.and_then(|p| p.garment_points(Entity::from_bits(entity))) else {
+            return out;
+        };
+        let n = w.rig.rest.len();
+        if sim.points.len() != n || sim.targets.len() != n {
+            return out;
+        }
         (
-            std::sync::Arc::new(sim.points.to_vec()),
-            std::sync::Arc::new(sim.targets.to_vec()),
+            std::sync::Arc::new(sim.points),
+            std::sync::Arc::new(sim.targets),
             None,
         )
     };
@@ -494,6 +530,7 @@ pub(crate) fn deformed(
         };
         let vertices = og_render::DeformedVertices {
             garment: Some(og_render::GarmentDeformation {
+                blend,
                 key: (entity, p),
                 topology: w.draw[k].clone(),
                 palette: palette.clone(),
@@ -527,8 +564,12 @@ fn visual_body(
 ) -> og_render::VisualBody {
     let scale = world.to_scale_rotation_translation().0.abs().max_element();
     let top = w.bind_rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
-    let pin = g.pin_top.max(0.0);
-    let max = g.max_distance.max(0.0);
+    let pin = if w.draw[0].proxy.is_some() {
+        0.
+    } else {
+        g.pin_top.max(0.0)
+    };
+    let max = g.max_distance.max(0.0) * scale;
     let reach: Vec<f32> = w
         .bind_rest
         .iter()
@@ -563,11 +604,13 @@ fn visual_body(
         drag: g.drag,
         lift: g.lift,
         density: g.density.max(1e-4),
-        radius: g.radius,
+        radius: g.radius * scale,
+        thickness: g.thickness * scale,
         friction: g.friction,
         stiffness: g.stiffness,
         bending: g.bending,
         garment: Some(og_render::VisualGarment {
+            teleport_distance: g.teleport_distance * scale,
             rest: std::sync::Arc::new(rest),
             normals: std::sync::Arc::new(normals),
             capsules: std::sync::Arc::new(capsules),

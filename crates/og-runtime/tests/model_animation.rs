@@ -518,6 +518,264 @@ fn turning_triangle(root: &std::path::Path) {
 }
 
 #[test]
+fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
+    use og_cook::cook::asset::{self, Edit};
+    use og_core::glam::Vec3;
+    struct Draw(Rc<RefCell<Option<og_render::GarmentDeformation>>>);
+    impl RenderBackend for Draw {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            *self.0.borrow_mut() = scene
+                .objects
+                .deformed_vertices
+                .iter()
+                .find_map(|v| v.garment.clone());
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+            None
+        }
+    }
+    let root = super::temp::TempDir::new("garment-proxy");
+    turning_triangle(&root);
+    let assets = root.join("assets");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(assets.join("body.gltf")).unwrap()).unwrap();
+    // A fourth vertex inside the triangle lies in the first corner's cell.
+    let mut bytes = std::fs::read(assets.join("body.bin")).unwrap();
+    for (view, extra) in [
+        (0, vec![0.125f32, 0.25, 0.]),
+        (1, vec![0.; 2]),
+        (2, vec![1., 0., 0., 0.]),
+        (5, vec![0., 0., 4.]),
+    ] {
+        let start = doc["bufferViews"][view]["byteOffset"].as_u64().unwrap() as usize;
+        let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+        doc["bufferViews"][view]["byteOffset"] = json!(bytes.len());
+        doc["bufferViews"][view]["byteLength"] = json!(len + 4 * extra.len());
+        doc["accessors"][view]["count"] = json!(4);
+        bytes.extend_from_within(start..start + len);
+        bytes.extend(extra.into_iter().flat_map(f32::to_le_bytes));
+    }
+    doc["bufferViews"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":18}));
+    bytes.extend(
+        [0u16, 1, 3, 1, 2, 3, 2, 0, 3]
+            .into_iter()
+            .flat_map(u16::to_le_bytes),
+    );
+    doc["accessors"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"bufferView":6,"componentType":5123,"count":9,"type":"SCALAR"}));
+    doc["meshes"][0]["primitives"][0]["indices"] = json!(6);
+    doc["buffers"][0]["byteLength"] = json!(bytes.len());
+    let paint = json!({"mesh":0,"primitive":0,"freedom":{"0":1,"3":1}});
+    let (glb, _) = asset::process(
+        &serde_json::to_vec(&doc).unwrap(),
+        &|_| Ok(bytes.clone()),
+        Edit::Garment(serde_json::from_value(paint).unwrap()),
+    )
+    .unwrap();
+    std::fs::write(assets.join("cloth.glb"), glb).unwrap();
+    std::fs::write(root.join("content/body.ts"),"import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/cloth.glb'});").unwrap();
+    let report = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":&*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(None));
+    set_render_backend(engine, Some(Box::new(Draw(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let e = og_world_spawn(engine, None).unwrap() as f64;
+    let insert = |name: &str, v| og_world_insert(engine, e, name.into(), Some(&encode(v))).unwrap();
+    insert("og.Model", json!({"asset":model}));
+    insert("og.Skeleton", json!({"asset":anim.skeleton}));
+    let frame = |spacing: f32| {
+        insert(
+            "og.Garment",
+            json!({"mesh":0,"pinTop":0,"proxySpacing":spacing,"stiffness":0,"bending":0}),
+        );
+        assert!(og_engine_advance(engine, 4).ok);
+        assert!(og_engine_frame(engine, 0.).ok);
+        drawn.borrow_mut().take().unwrap()
+    };
+    assert_eq!(frame(0.).points.len(), 4);
+    let draw = frame(0.5);
+    assert_eq!(draw.points.len(), 3);
+    let vertices = draw.evaluate();
+    let at = |p: Vec3| {
+        let index = draw
+            .topology
+            .vertices
+            .iter()
+            .position(|&(i, _)| draw.topology.rest[i as usize].abs_diff_eq(p, 1e-4))
+            .unwrap_or_else(|| panic!("missing {p:?} in {:?}", draw.topology.rest));
+        vertices.positions[index] - draw.topology.rest[draw.topology.vertices[index].0 as usize]
+    };
+    assert_eq!(at(Vec3::X), Vec3::ZERO);
+    assert_eq!(at(Vec3::Y), Vec3::ZERO);
+    let drop = at(Vec3::ZERO).y;
+    assert!(drop < -0.001);
+    assert!((at(Vec3::new(0.125, 0.25, 0.)).y - 0.625 * drop).abs() < 1e-5);
+    assert_eq!(frame(0.).points.len(), 4);
+    insert(
+        "og.Garment",
+        json!({"mesh":0,"simulation":"visual","sleepDistance":100.,"pinTop":0,"proxySpacing":0.5}),
+    );
+    for (x, active) in [(0., true), (200., false), (0., true)] {
+        insert("og.Transform", json!({"position":{"x":x,"y":0.,"z":0.}}));
+        assert!(og_engine_advance(engine, 1).ok);
+        assert!(og_engine_frame(engine, 0.).ok);
+        assert_eq!(drawn.borrow().is_some(), active);
+        assert_eq!(og_physics_garment_points(engine, e).unwrap().len(), 3);
+    }
+    assert!(og_engine_destroy(engine));
+}
+
+#[test]
+fn garment_binding_never_evicts_an_active_body_joint() {
+    use og_cook::cook::asset::{self, Edit};
+    let root = super::temp::TempDir::new("garment-slots");
+    turning_triangle(&root);
+    let assets = root.join("assets");
+    let mut doc: Value =
+        serde_json::from_slice(&std::fs::read(assets.join("body.gltf")).unwrap()).unwrap();
+    doc["nodes"][0]["children"] = json!([2, 3, 4]);
+    doc["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .extend([json!({}), json!({}), json!({})]);
+    doc["skins"][0]["joints"] = json!([0, 2, 3, 4]);
+    let mut bytes = std::fs::read(assets.join("body.bin")).unwrap();
+    for (view, data) in [
+        (
+            1,
+            [0u16, 1, 2, 3]
+                .into_iter()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        ),
+        (
+            2,
+            [0.25f32; 4]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect(),
+        ),
+    ] {
+        let offset = doc["bufferViews"][view]["byteOffset"].as_u64().unwrap() as usize;
+        bytes[offset..offset + data.len()].copy_from_slice(&data);
+    }
+    let bind = |doc: &Value, fraction: f32| {
+        let rig = json!({"mesh":0,"primitive":0,"bones":[
+            {"name":"hem","parent":"bone","head":[0,0,0],"tail":[1,0,0],"weights":{"0":fraction}}
+        ]});
+        asset::process(
+            &serde_json::to_vec(doc).unwrap(),
+            &|_| Ok(bytes.clone()),
+            Edit::Garment(serde_json::from_value(rig).unwrap()),
+        )
+    };
+    assert!(bind(&doc, 0.5).unwrap_err().contains("four joints"));
+    bind(&doc, 1.).unwrap();
+    let attrs = &mut doc["meshes"][0]["primitives"][0]["attributes"];
+    attrs["JOINTS_1"] = json!(1);
+    attrs["WEIGHTS_1"] = json!(2);
+    assert!(
+        bind(&doc, 1.)
+            .unwrap_err()
+            .contains("single four-influence")
+    );
+}
+
+#[test]
+fn garment_chain_follows_the_clip_and_swings_without_moving_the_body() {
+    use og_anim::cooked::BundleAnim;
+    use og_cook::cook::asset::{self, Edit};
+    use og_core::glam::Vec3;
+    let root = super::temp::TempDir::new("garment-chain");
+    turning_triangle(&root);
+    let assets = root.join("assets");
+    let source = std::fs::read(assets.join("body.gltf")).unwrap();
+    let read = |uri: &str| std::fs::read(assets.join(uri)).map_err(|e| e.to_string());
+    let mut rig = json!({"mesh":0,"primitive":0,"bones":[
+        {"name":"cuff","parent":"bone","head":[0.25,0,0],"tail":[0.5,0,0],"weights":{"1":1,"2":0.25}},
+        {"name":"hem","parent":"cuff","head":[0.5,0,0],"tail":[1,0,0],"weights":{"1":1}}
+    ]});
+    let bind = |spec| {
+        asset::process(
+            &source,
+            &read,
+            Edit::Garment(serde_json::from_value(spec).unwrap()),
+        )
+    };
+    let (glb, _) = bind(rig.clone()).unwrap();
+    rig["bones"][1]["weights"] = json!({"0":1});
+    assert!(bind(rig).unwrap_err().contains("no influence"));
+    std::fs::write(assets.join("bound.glb"), glb).unwrap();
+    std::fs::write(root.join("content/body.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/bound.glb'});").unwrap();
+    let report = og_cook::cook_project(&root, &Default::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let anim = bundle.load_animation("base/body").unwrap();
+    let s = &anim.skeleton;
+    let clip = anim.clip("turn").unwrap();
+    let mut pose = og_anim::Pose::rest(s);
+    og_anim::sample(
+        s,
+        clip,
+        &og_anim::bind(s, clip),
+        1.,
+        og_anim::NONE,
+        &mut pose,
+    );
+    let mut palette = Vec::new();
+    s.palette(0, &pose.nodes, &mut palette);
+    assert_eq!(palette.len(), 3);
+    assert!(palette.iter().all(|m| m.abs_diff_eq(palette[0], 1e-5)));
+    let stream = &anim.skin_streams[0];
+    assert!(stream.joints.iter().any(|j| j[0] == 2));
+    assert!(
+        stream
+            .joints
+            .iter()
+            .zip(&stream.weights)
+            .any(|(j, w)| j[0] == 0 && j[1] == 1 && (w[1] - 0.25).abs() < 0.00002)
+    );
+    let hem = s.node("hem").unwrap();
+    assert_eq!(s.nodes[hem as usize].parent, s.node("cuff").unwrap());
+    assert!(
+        s.nodes
+            .iter()
+            .any(|n| n.parent == hem && n.rest.translation == Vec3::X * 0.5)
+    );
+    pose.nodes[hem as usize].rotation =
+        og_core::math::quat_from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_2);
+    s.palette(0, &pose.nodes, &mut palette);
+    assert!(
+        palette[0]
+            .transform_point3(Vec3::X)
+            .abs_diff_eq(-Vec3::Z, 1e-5)
+    );
+    assert!(
+        palette[2]
+            .transform_point3(Vec3::X)
+            .abs_diff_eq(Vec3::new(0., 0.5, -0.5), 1e-5)
+    );
+}
+
+#[test]
 fn incompatible_palette_and_unknown_crowd_clip_draw_the_static_model() {
     let root = super::temp::TempDir::new("invalid-palette");
     turning_triangle(&root);

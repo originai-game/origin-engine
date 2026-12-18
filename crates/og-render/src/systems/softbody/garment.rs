@@ -5,9 +5,17 @@ use crate::DeformedVertices;
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
 
+/// Simulation triangles and one barycentric displacement stencil per welded draw point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GarmentProxy {
+    pub triangles: Vec<[u32; 3]>,
+    pub bindings: Vec<([u32; 3], [f32; 3])>,
+}
+
 /// Immutable, welded drawing topology, in the model's authoring space.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GarmentTopology {
+    pub proxy: Option<Arc<GarmentProxy>>,
     pub rest: Vec<Vec3>,
     pub normals: Vec<Vec3>,
     pub skin: Vec<([u16; 4], [f32; 4])>,
@@ -19,6 +27,7 @@ pub struct GarmentTopology {
 /// A frame's garment presentation, including procedural motion's palette.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GarmentDeformation {
+    pub blend: f32,
     pub key: (u64, usize),
     pub topology: Arc<GarmentTopology>,
     pub palette: Arc<Vec<Mat4>>,
@@ -39,12 +48,13 @@ impl GarmentDeformation {
     pub fn evaluate(&self) -> DeformedVertices {
         let t = &self.topology;
         let inverse = self.world.inverse();
+        let mut authored = Vec::with_capacity(t.rest.len());
         let points: Vec<_> = t
             .rest
             .iter()
             .zip(&t.skin)
-            .zip(self.points.iter().zip(self.targets.iter()))
-            .map(|((r, (joints, weights)), (point, target))| {
+            .enumerate()
+            .map(|(i, (r, (joints, weights)))| {
                 let total: f32 = weights.iter().sum();
                 let mut m = Mat4::IDENTITY;
                 if total >= 1e-6 && !self.palette.is_empty() {
@@ -53,7 +63,18 @@ impl GarmentDeformation {
                         m += self.palette[(*j as usize).min(self.palette.len() - 1)] * (w / total);
                     }
                 }
-                m.transform_point3(*r) + inverse.transform_vector3(*point - *target)
+                authored.push(m.transform_vector3(t.normals[i]));
+                let delta = |k: usize| self.points[k] - self.targets[k];
+                let offset = if let Some(proxy) = &t.proxy {
+                    let (ids, weights) = proxy.bindings[i];
+                    ids.into_iter()
+                        .zip(weights)
+                        .map(|(k, w)| delta(k as usize) * w)
+                        .sum()
+                } else {
+                    delta(i)
+                };
+                m.transform_point3(*r) + inverse.transform_vector3(offset) * self.blend
             })
             .collect();
         let mut normals = vec![Vec3::ZERO; points.len()];
@@ -70,8 +91,14 @@ impl GarmentDeformation {
                     };
             }
         }
-        for (n, rest) in normals.iter_mut().zip(&t.normals) {
-            *n = n.try_normalize().unwrap_or(*rest);
+        for (i, n) in normals.iter_mut().enumerate() {
+            let fixed = t.proxy.as_ref().is_some_and(|p| p.bindings[i].1 == [0.; 3]);
+            let blend = if fixed { 0. } else { self.blend };
+            let face = n.try_normalize().unwrap_or(t.normals[i]);
+            *n = authored[i]
+                .lerp(face, blend)
+                .try_normalize()
+                .unwrap_or(face);
         }
         DeformedVertices {
             positions: t

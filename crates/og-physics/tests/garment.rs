@@ -66,6 +66,108 @@ fn world(settings: Physics) -> (World, PhysicsSystem) {
     (w, p)
 }
 
+#[test]
+fn moving_capsule_crosses_a_free_vertex_between_ticks() {
+    let (mut w, p) = world(Physics::default());
+    let e = w
+        .spawn((Garment {
+            pin_top: 0.,
+            gravity_scale: 0.,
+            max_distance: 1.,
+            radius: 0.,
+            substeps: 1,
+            ..Default::default()
+        },))
+        .unwrap();
+    let rest = vec![Vec3::ZERO, Vec3::X, Vec3::Y];
+    p.set_garment_rig(
+        e,
+        1,
+        GarmentRig {
+            rest: rest.clone(),
+            triangles: vec![[0, 1, 2]],
+            freedom: vec![1., 0., 0.],
+        },
+    )
+    .unwrap();
+    for z in [-0.2, 0.2] {
+        p.set_garment_pose(
+            e,
+            GarmentPose {
+                targets: rest.clone(),
+                normals: vec![Vec3::Z; 3],
+                scale: 1.,
+                capsules: vec![GarmentCapsule {
+                    a: Vec3::new(0., -0.5, z),
+                    b: Vec3::new(0., 0.5, z),
+                    radius_a: 0.05,
+                    radius_b: 0.05,
+                }],
+            },
+        );
+        w.step().unwrap();
+    }
+    let points = p.garment_points(e).unwrap().points;
+    assert!((points[0].z - 0.25).abs() < 1e-5);
+    assert_eq!(points[1..], rest[1..]);
+}
+
+#[test]
+fn garment_contact_separates_panels_without_moving_pins() {
+    let run = |split: bool, thickness: f32| {
+        let (mut w, p) = world(Physics::default());
+        let points = [
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::new(0.25, 0.25, 0.002),
+            Vec3::new(0.5, 0.25, 0.002),
+            Vec3::new(0.25, 0.5, 0.002),
+        ];
+        let mut entities = Vec::new();
+        for (index, part) in points.chunks(if split { 3 } else { 6 }).enumerate() {
+            let e = w
+                .spawn((Garment {
+                    gravity_scale: 0.,
+                    pin_top: 0.,
+                    thickness,
+                    ..Default::default()
+                },))
+                .unwrap();
+            let rig = GarmentRig {
+                rest: part.to_vec(),
+                triangles: (0..part.len() as u32)
+                    .step_by(3)
+                    .map(|i| [i, i + 1, i + 2])
+                    .collect(),
+                freedom: part.iter().map(|v| f32::from(v.z > 0.)).collect(),
+            };
+            p.set_garment_rig(e, index as u64 + 1, rig).unwrap();
+            p.set_garment_pose(
+                e,
+                GarmentPose {
+                    targets: part.to_vec(),
+                    normals: vec![Vec3::Z; part.len()],
+                    scale: 1.,
+                    capsules: vec![],
+                },
+            );
+            entities.push(e);
+        }
+        w.step().unwrap();
+        let result: Vec<_> = entities
+            .iter()
+            .flat_map(|&e| p.garment_points(e).unwrap().points)
+            .collect();
+        assert_eq!(result[..3], points[..3]);
+        result[3].z
+    };
+    for split in [false, true] {
+        assert!((run(split, 0.) - 0.002).abs() < 1e-6);
+        assert!((run(split, 0.02) - 0.02).abs() < 1e-5);
+    }
+}
+
 /// Steps `ticks` ticks from the world's tick, handing in each one's pose.
 fn walk(w: &mut World, p: &PhysicsSystem, e: Entity, rest: &[Vec3], at: Vec3, ticks: u64) {
     for _ in 0..ticks {

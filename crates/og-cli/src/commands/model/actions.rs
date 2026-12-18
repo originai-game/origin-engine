@@ -460,6 +460,40 @@ impl Action for SmoothNormalsAction {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GarmentReq {
+    pub input: String,
+    /// JSON: mesh, primitive, freedom (source vertex index to 0..1, omitted vertices pinned, preview:true for red/blue) and/or bones in parent-first order. Each bone has name, parent joint name, head and tail XYZ in POSITION space, and weights mapping source vertex indices to fractions of the parent's current weight. A fraction below 1 needs a free joint slot.
+    pub rig: String,
+    pub out: String,
+}
+
+pub struct GarmentAction;
+impl Action for GarmentAction {
+    type Req = GarmentReq;
+    type Resp = Value;
+    const NAME: &'static str = "process.garment";
+    const CLI_PATH: &'static str = "process garment";
+    const SUMMARY: &'static str = "Paint og.Garment cloth freedom or bind og.SpringBone chains before LODs. Example: og process garment source.glb --rig cuffs.json --out rigged.glb";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = ProcessDecimateAction::POSITIONALS;
+    fn run(&self, ctx: &ProjectCtx, req: GarmentReq) -> Result<ActionOutput<Value>, OgCliError> {
+        use super::source::{Files, Local};
+        super::execute(ctx, &[], || {
+            let bytes = Local.read(&ctx.resolve_caller_path(&req.rig))?;
+            let rig = serde_json::from_slice(&bytes)
+                .map_err(|e| super::Failure::Usage(format!("{}: {e}", req.rig)))?;
+            super::source::edit(
+                &Local,
+                &ctx.resolve_caller_path(&req.input),
+                &ctx.resolve_caller_path(&req.out),
+                og_cook::cook::asset::Edit::Garment(rig),
+            )
+        })
+    }
+}
+
 pub struct RelaxSkinAction;
 impl Action for RelaxSkinAction {
     type Req = EditModelReq;

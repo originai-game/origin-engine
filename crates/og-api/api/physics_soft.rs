@@ -236,6 +236,18 @@ pub struct Cloth {
 pub struct Garment {
     /// The glTF mesh of the entity's model that is the garment (its primitives together), as og.Blendshapes.mesh.
     pub mesh: u32,
+    /// Proxy cell width in bind metres. Positive values simulate connected patches of free vertices and their pinned borders, preserving the full drawing mesh. Zero simulates all welded points.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub proxySpacing: f32,
+    /// Contact thickness within this mesh and between enabled garments of the same simulation mode (visual: nearby particles; gameplay: vertex-face and edge-edge). Zero disables garment contact. Keep below the proxy edge spacing.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub thickness: f32,
+    /// Visual simulation only: fade to skin from half this camera distance and sleep at this distance. Zero keeps simulating.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub sleepDistance: f32,
     /// How far a point may stray from where the skinned pose puts it.
     #[og::default(0.2)]
     #[og::min(0)]

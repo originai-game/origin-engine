@@ -131,6 +131,12 @@ impl Default for SoftBody {
 pub struct Garment {
     /// The glTF mesh of the entity's model that is the garment.
     pub mesh: u32,
+    #[reflect(name = "proxySpacing", min = 0, unit = "m")]
+    pub proxy_spacing: f32,
+    #[reflect(min = 0, unit = "m")]
+    pub thickness: f32,
+    #[reflect(name = "sleepDistance", min = 0, unit = "m")]
+    pub sleep_distance: f32,
     /// How far a point may stray from where its skin puts it.
     #[reflect(name = "maxDistance", min = 0, unit = "m", default = 0.2, tunable)]
     pub max_distance: f32,
@@ -197,6 +203,9 @@ impl Default for Garment {
     fn default() -> Self {
         Garment {
             mesh: 0,
+            proxy_spacing: 0.0,
+            thickness: 0.0,
+            sleep_distance: 0.0,
             max_distance: 0.2,
             pin_top: 0.04,
             backstop: 0.0,

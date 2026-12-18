@@ -240,7 +240,7 @@ pub(crate) fn soft(
     sim.ext.garments.retain(|e, _| live.contains(e));
     let poses = std::mem::take(&mut shared.garment_poses);
     if !flat2 {
-        let mut garments: IdMap<u64, (&Garment, &crate::GarmentPose)> = IdMap::new();
+        let mut garments = IdMap::new();
         for (e, garment) in &scene.garments {
             let key = e.to_bits();
             let (Some((rig_key, rig)), Some(pose)) =
@@ -277,7 +277,7 @@ pub(crate) fn soft(
                     .expect("built above")
                     .hold(pose);
             } else {
-                garments.insert(key, (garment, pose));
+                garments.insert(key, (garment, pose, rig.triangles.as_slice()));
             }
         }
         let mut jobs: Vec<_> = sim
@@ -288,18 +288,19 @@ pub(crate) fn soft(
             .collect();
         let work = jobs
             .iter()
-            .map(|(s, (g, _))| {
+            .map(|(s, (g, _, _))| {
                 s.points.len()
                     * g.iterations.clamp(1, 64) as usize
                     * g.substeps.clamp(1, 16) as usize
             })
             .sum();
         soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
-            let (garment, pose) = job.1;
+            let (garment, pose, triangles) = job.1;
             let state = &mut *job.0;
             let near = Near::new(colliders);
-            state.step(garment, pose, dt, tick, gravity, &near);
+            state.step(garment, pose, dt, triangles, gravity, &near);
         });
+        crate::garment::separate(&mut jobs, dt);
     }
     laps.lap(Phase::Soft);
     // Fluids: each alone, or with the others of its group (the first four

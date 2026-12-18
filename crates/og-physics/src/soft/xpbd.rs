@@ -454,8 +454,7 @@ struct ContactPair(usize, usize);
 pub(crate) struct SelfCollideScratch {
     v_cells: Vec<([i32; 3], usize)>,
     vt_candidates: Vec<ContactPair>,
-    e_cells: Vec<([i32; 3], usize)>,
-    e_min: Vec<[i32; 3]>,
+    edge_bounds: Vec<(Vec3, Vec3, usize)>,
     ee_candidates: Vec<ContactPair>,
 }
 
@@ -715,6 +714,7 @@ impl ClothState {
                     edges,
                     &scratch.w,
                     cloth.thickness,
+                    None,
                     &mut scratch.collide,
                 );
             }
@@ -743,15 +743,14 @@ fn closest(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, [f32; 3]) {
     (q, [1.0 - u - v, u, v])
 }
 
-/// Vertex/triangle and edge/edge contacts using flat sorted cell arrays
-/// (zero per-cell `BTreeMap`/`Vec` allocations, identical deterministic
-/// contact ordering to the sorted `BTreeSet` formulation).
+/// Vertex cells and swept edge bounds feed the same deterministic pair order.
 pub(crate) fn self_collide_with_scratch(
     points: &mut [Vec3],
     triangles: &[[u32; 3]],
     edges: &[(usize, usize, f32)],
     w: &[f32],
     thickness: f32,
+    between: Option<usize>,
     scratch: &mut SelfCollideScratch,
 ) {
     let cell = |p: Vec3| {
@@ -805,6 +804,9 @@ pub(crate) fn self_collide_with_scratch(
     scratch.vt_candidates.sort_unstable();
     for &ContactPair(i, t) in &scratch.vt_candidates {
         let ids = triangles[t].map(|i| i as usize);
+        if between.is_some_and(|split| (i < split) == (ids[0] < split)) {
+            continue;
+        }
         let [a, b, c] = ids.map(|j| points[j]);
         let (q, bary) = closest(points[i], a, b, c);
         let d = points[i] - q;
@@ -830,57 +832,49 @@ pub(crate) fn self_collide_with_scratch(
             points[ids[k]] -= correction * (w[ids[k]] * bary[k]);
         }
     }
-    // At least an edge long: every expanded edge box occupies at most
-    // four cells per axis, even when an unconstrained sheet stretches.
-    let size = edges.iter().fold(thickness, |size, &(a, b, _)| {
-        size.max((points[a] - points[b]).length())
-    });
-    let cell = |p: Vec3| {
-        p.to_array()
-            .map(|x| (x / size).floor().clamp(-1e8, 1e8) as i32)
-    };
-    scratch.e_cells.clear();
-    scratch.e_min.clear();
+    // One stretched edge must not coarsen the grid for the entire garment.
+    let bounds = &mut scratch.edge_bounds;
+    bounds.clear();
+    let mut min = Vec3::INFINITY;
+    let mut max = Vec3::NEG_INFINITY;
     for (i, &(a, b, _)) in edges.iter().enumerate() {
-        let lo = cell(points[a].min(points[b]) - Vec3::splat(thickness));
-        let hi = cell(points[a].max(points[b]) + Vec3::splat(thickness));
-        scratch.e_min.push(lo);
-        for x in lo[0]..=hi[0] {
-            for y in lo[1]..=hi[1] {
-                for z in lo[2]..=hi[2] {
-                    scratch.e_cells.push(([x, y, z], i));
-                }
-            }
-        }
+        let lo = points[a].min(points[b]);
+        let hi = points[a].max(points[b]);
+        min = min.min(lo);
+        max = max.max(hi);
+        bounds.push((lo, hi, i));
     }
-    scratch.e_cells.sort_unstable();
+    let span = max - min;
+    let axis = if span.x >= span.y && span.x >= span.z {
+        0
+    } else if span.y >= span.z {
+        1
+    } else {
+        2
+    };
+    bounds.sort_unstable_by(|a, b| a.0[axis].total_cmp(&b.0[axis]));
     scratch.ee_candidates.clear();
-    let mut run_start = 0;
-    while run_start < scratch.e_cells.len() {
-        let key = scratch.e_cells[run_start].0;
-        let mut run_end = run_start + 1;
-        while run_end < scratch.e_cells.len() && scratch.e_cells[run_end].0 == key {
-            run_end += 1;
-        }
-        for p in run_start..run_end {
-            let i = scratch.e_cells[p].1;
-            let (a, b, _) = edges[i];
-            for q in (p + 1)..run_end {
-                let j = scratch.e_cells[q].1;
-                let (c, d, _) = edges[j];
-                // Emit only in the first shared cell of the two boxes.
-                if a != c
-                    && a != d
-                    && b != c
-                    && b != d
-                    && (0..3)
-                        .all(|axis| key[axis] == scratch.e_min[i][axis].max(scratch.e_min[j][axis]))
-                {
-                    scratch.ee_candidates.push(ContactPair(i, j));
-                }
+    for (k, &(lo, hi, i)) in bounds.iter().enumerate() {
+        let (a, b, _) = edges[i];
+        let upper = hi + Vec3::splat(thickness);
+        let lower = lo - Vec3::splat(thickness);
+        for &(other_lo, other_hi, j) in &bounds[k + 1..] {
+            if other_lo[axis] > upper[axis] {
+                break;
+            }
+            if other_lo.cmpgt(upper).any() || other_hi.cmplt(lower).any() {
+                continue;
+            }
+            let (c, d, _) = edges[j];
+            if a != c
+                && a != d
+                && b != c
+                && b != d
+                && !between.is_some_and(|split| (a < split) == (c < split))
+            {
+                scratch.ee_candidates.push(ContactPair(i.min(j), i.max(j)));
             }
         }
-        run_start = run_end;
     }
     scratch.ee_candidates.sort_unstable();
     for &ContactPair(i, j) in &scratch.ee_candidates {

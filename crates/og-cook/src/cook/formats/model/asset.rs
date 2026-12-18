@@ -6,7 +6,11 @@ use og_bake::transfer::Pages;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod garment;
+pub use garment::GarmentRig;
+
 pub enum Edit {
+    Garment(GarmentRig),
     RelaxSkin,
     SmoothNormals,
     Lods {
@@ -293,12 +297,19 @@ pub fn process(
     read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     edit: Edit,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let mut src = super::load_with(bytes, read)?;
+    // Paint against the authored slots, before runtime influence reduction.
+    let mut src = if matches!(edit, Edit::Garment(_)) {
+        super::load_source(bytes, read)?
+    } else {
+        super::load_with(bytes, read)?
+    };
     let mut opts = MeshOptions {
         lod_levels: 1,
         ..Default::default()
     };
+    let mut garment = None;
     match edit {
+        Edit::Garment(rig) => garment = Some(rig),
         Edit::RelaxSkin => skin_report::repair(&mut src, &Default::default(), None, &[])?,
         Edit::SmoothNormals => opts.smooth_normals = true,
         Edit::Lods {
@@ -350,6 +361,9 @@ pub fn process(
     };
     if opts.smooth_normals || opts.lods.is_some() {
         geometry(&src, &mut out, &opts)?;
+    }
+    if let Some(rig) = garment {
+        src.skin_notes.extend(garment::bind(&src, &mut out, rig)?);
     }
     for img in src.doc.images() {
         if let gltf::image::Source::Uri { uri, mime_type } = img.source()

@@ -627,6 +627,15 @@ pub(crate) fn load_with(
     bytes: &[u8],
     read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<GltfSource, String> {
+    let mut src = load_source(bytes, read)?;
+    skin_report::combine_sets(&mut src)?;
+    Ok(src)
+}
+
+fn load_source(
+    bytes: &[u8],
+    read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<GltfSource, String> {
     let plain::Plain {
         json,
         buffers,
@@ -847,7 +856,7 @@ pub(crate) fn load_with(
             }
         }
     }
-    let mut src = GltfSource {
+    Ok(GltfSource {
         doc,
         json,
         buffers,
@@ -866,9 +875,7 @@ pub(crate) fn load_with(
         role: Default::default(),
         segments: None,
         impostor: Default::default(),
-    };
-    skin_report::combine_sets(&mut src)?;
-    Ok(src)
+    })
 }
 
 /// `MSFT_lod`: per mesh, the meshes of its coarser levels in order, from

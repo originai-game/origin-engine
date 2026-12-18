@@ -229,6 +229,16 @@ og process decimate smooth.glb --lod-ratios 0.5,0.2 --out model.glb
 og inspect model model.glb
 ```
 
+For clothing on a skinned character, run `og process garment source.glb --rig cuffs.json --out rigged.glb` before LOD generation. Paint by source primitive vertex index (include UV seam copies). For simulated fabric without extra bones use `{"mesh":0,"primitive":0,"freedom":{"17":1,"18":0.5}}`. Omitted vertices of that primitive are fixed. Paint every primitive on the simulated mesh. Freedom replaces opaque vertex alpha so red × alpha equals the requested value; use white vertex colours or stay below red. Add `"preview":true` for a separate diagnostic GLB (blue pinned, red free). On the character insert `og.Garment` with `mesh:0, pinTop:0, proxySpacing:0.04, thickness:0.003, simulation:"visual", sleepDistance:25`. Use gameplay for world-state contacts. Proxy spacing is in metres; keep it smaller than the narrowest moving panel. Use `og.physics.garmentPoints` to inspect the simulation points, not the original mesh.
+
+For spring chains instead, example `cuffs.json`:
+
+```json
+{"mesh":0,"primitive":0,"bones":[{"name":"Cuff","parent":"LeftLeg","head":[0.1,0.45,0],"tail":[0.1,0.2,0],"weights":{"17":1,"18":0.5}}]}
+```
+
+Use bind POSITION coordinates. Each fraction transfers that share of the parent's current influence. Full transfer reuses its slot; partial transfer needs an empty slot. For another segment use `Cuff` as parent and start at its tail. On a separate entity insert `og.SpringBone` with `skeleton` set to the character entity, `bone` set to the last garment joint and `bones` set to the garment chain length only. The GLB supplies the rest tail. Use `og.SpringCollider` for body contact.
+
 Relaxation uses the detected rig. Smoothing crosses UV seams within each primitive. Decimate from a source without MSFT_lod. GLB output keeps LOD0, skins, clips and materials. Use up to seven decreasing fractions of LOD0 (optional leading 1), or `--ratio 0.5 --lods 2` for half and quarter. Targets may stall under `--max-error` (fraction of mesh extent, default 0.05); dense opaque meshes can gain a final distance level. Import the GLB without lods, smoothNormals or relaxSkin.
 
 `lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses. For external motion, declare `animation.libraries` with `relaxSkin: true` at import so the solver sees the retargeted poses. Export the model and use `og inspect model FILE --clip NAME`: `stretchedTriangleIds` lists each frame's failing triangles per part; `triangle` is the largest stretch ratio even on a tiny edge."#));

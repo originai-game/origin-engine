@@ -141,6 +141,7 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
     }
     let n = vertices.len();
     let topology = Arc::new(GarmentTopology {
+        proxy: None,
         rest: rest.clone(),
         normals: normals.clone(),
         skin: vec![([0; 4], [1.0, 0.0, 0.0, 0.0]); rest.len()],
@@ -168,6 +169,7 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
         stiffness: 1.0,
         bending: 0.06,
         garment: Some(VisualGarment {
+            teleport_distance: 0.,
             rest: Arc::new(rest.clone()),
             normals: Arc::new(normals),
             capsules: Arc::new(Vec::new()),
@@ -189,6 +191,7 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
     let points = Arc::new(rest);
     scene.objects.deformed_vertices.push(DeformedVertices {
         garment: Some(GarmentDeformation {
+            blend: 1.,
             key: (1, 0),
             topology,
             palette: Arc::new(vec![Mat4::IDENTITY]),
