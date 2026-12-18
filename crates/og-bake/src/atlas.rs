@@ -361,14 +361,67 @@ pub fn unwrap_with_options(
     if meshes.is_empty() {
         return Ok(Atlas::default());
     }
+    let texels = surface_texels(meshes, settings.texels_per_unit);
+    let page = (settings.max_size.max(64) as f64).powi(2);
+    if texels > page * MAX_PAGES {
+        return Err(format!(
+            "atlas: the surface covers {:.0} pages of {} texels a side at {} texels per unit",
+            (texels / page).ceil(),
+            settings.max_size.max(64),
+            settings.texels_per_unit,
+        ));
+    }
     if settings.single_page {
         return generate(meshes, settings, settings.max_size.max(64));
     }
-    let first = generate(meshes, settings, 0)?;
-    if first.width <= settings.max_size && first.height <= settings.max_size && first.pages <= 1 {
-        return Ok(first);
+    // Without a page size xatlas sizes each chart's bitmap by the density
+    // alone, in 32 bits: only a surface that can fit the page goes that way.
+    if texels <= page {
+        let first = generate(meshes, settings, 0)?;
+        if first.width <= settings.max_size && first.height <= settings.max_size && first.pages <= 1
+        {
+            return Ok(first);
+        }
     }
     generate(meshes, settings, settings.max_size)
+}
+
+/// The most pages a surface may cover at its density. xatlas keeps a bitmap
+/// for every page, and a density far past this is a caller's error, not a
+/// lightmap.
+const MAX_PAGES: f64 = 1024.0;
+
+/// The texels the meshes' triangles cover at `texels_per_unit`; 0 when
+/// xatlas chooses the density to fit the page itself.
+fn surface_texels(meshes: &[UnwrapMesh], texels_per_unit: f32) -> f64 {
+    if texels_per_unit.is_nan() || texels_per_unit <= 0.0 {
+        return 0.0;
+    }
+    let mut area = 0.0f64;
+    for m in meshes {
+        for t in m.indices.as_chunks::<3>().0 {
+            let Some([a, b, c]) = [t[0], t[1], t[2]]
+                .map(|i| m.positions.get(i as usize))
+                .map(|p| p.map(|p| p.map(f64::from)))
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .and_then(|v| <[[f64; 3]; 3]>::try_from(v).ok())
+            else {
+                continue;
+            };
+            let (u, v) = (
+                [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+            );
+            let n = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            area += 0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        }
+    }
+    area * (texels_per_unit as f64).powi(2)
 }
 
 fn generate(
@@ -534,6 +587,28 @@ mod tests {
             normals,
             indices,
         }
+    }
+
+    #[test]
+    fn a_density_no_page_can_hold_is_refused() {
+        let pane = UnwrapMesh {
+            positions: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+            normals: Vec::new(),
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        let settings = PackSettings {
+            texels_per_unit: 4.0e6,
+            max_size: 4096,
+            padding: 0,
+            chart_iterations: 1,
+        };
+        let refused = unwrap(std::slice::from_ref(&pane), &settings).unwrap_err();
+        assert!(refused.contains("texels per unit"), "{refused}");
     }
 
     #[test]
