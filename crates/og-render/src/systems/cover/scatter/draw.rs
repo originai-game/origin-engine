@@ -66,12 +66,15 @@ impl ScatterRenderer {
                 p.start(self.features);
             }
         };
-        if impostors || batches.iter().any(|b| b.impostor.is_some()) {
+        let scatter_cards = batches
+            .iter()
+            .any(|b| !b.chunks.is_empty() && b.impostor.is_some());
+        if impostors || scatter_cards {
             start((None, Side::Double, IMPOSTOR_KIND));
             // A split cull draws the back cards over the front depth. Its
             // count arrives only after the first chunks have been placed.
             if shared
-                && batches.iter().any(|b| b.impostor.is_some())
+                && scatter_cards
                 && let Some(p) = self.pipelines.get(&(
                     None,
                     Side::Double,
@@ -81,7 +84,7 @@ impl ScatterRenderer {
                 p.start(self.features);
             }
         }
-        for batch in batches {
+        for batch in batches.iter().filter(|b| !b.chunks.is_empty()) {
             start(batch.pipeline_key(ScatterPass::Lit));
         }
     }
@@ -352,15 +355,22 @@ impl ScatterRenderer {
                     && camera
                     && prepass_depth
                     && let Some(g) = card_depth
-                    && let Some(p) = pipeline(&(None, Side::Double, key + EQUAL_KIND))
+                    && let Some(twin) = self.pipelines.get(&(None, Side::Double, key + EQUAL_KIND))
                 {
-                    return Some((p, g));
+                    // A pending depth-aware card may reuse a ready secondary
+                    // pipeline, but must not enqueue another compile just to wait.
+                    return twin.get(self.features).map(|p| (p, g)).or_else(|| {
+                        self.pipelines
+                            .get(&(None, Side::Double, key))?
+                            .poll(self.features)
+                            .map(|p| (p, &self.group))
+                    });
                 }
                 pipeline(&(None, Side::Double, key)).map(|p| (p, &self.group))
             })
         };
         for b in &all.scatters {
-            if (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
+            if b.chunks.is_empty() || (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
                 continue;
             }
             let equal = kind == ScatterPass::Lit && camera && prepass_depth;

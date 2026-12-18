@@ -226,10 +226,10 @@ impl ScatterRenderer {
             _ => d.declared,
         };
         Variants::new(declared, move |features: Features| {
-            let (device, layout, d) = (device.clone(), layout.clone(), d.clone());
+            let (layout, d) = (layout.clone(), d.clone());
             let constants = features.constants(declared);
-            Deferred::anywhere(move || {
-                lit_pipeline(&device, &layout, &d, (pass, over), samples, &constants)
+            Deferred::from_render_desc_lazy(&device, move || {
+                lit_pipeline_desc(&layout, &d, (pass, over), samples, &constants)
             })
         })
     }
@@ -398,14 +398,13 @@ pub(super) struct LitDesc {
 /// target at `samples`, the prepass's into the G-buffer); `over`: the lit
 /// pass's over the prepass's depth, which it tests with that function and
 /// leaves as it is ([`EQUAL_KIND`]).
-fn lit_pipeline(
-    device: &wgpu::Device,
+fn lit_pipeline_desc(
     layout: &wgpu::PipelineLayout,
     d: &LitDesc,
     (pass, over): (ScatterPass, Option<wgpu::CompareFunction>),
     samples: u32,
     constants: &[(&str, f64)],
-) -> wgpu::RenderPipeline {
+) -> crate::deferred::OwnedRenderPipelineDesc {
     if pass == ScatterPass::Lit {
         let mut desc = crate::hdr_pipeline_desc(
             constants,
@@ -428,7 +427,8 @@ fn lit_pipeline(
             },
         );
         desc.primitive.topology = d.topology;
-        return desc.compile_sync(device);
+        desc.label = format!("{} {}/{}", d.label, d.vs, d.fs).into();
+        return desc;
     }
     let target = |format| {
         Some(wgpu::ColorTargetState {
@@ -437,57 +437,53 @@ fn lit_pipeline(
             write_mask: wgpu::ColorWrites::ALL,
         })
     };
-    let options = || wgpu::PipelineCompilationOptions {
-        constants,
-        ..Default::default()
-    };
     let fs = format!("{}_prepass", d.fs);
-    let mut vertex_constants = constants.to_vec();
+    let overrides: Vec<_> = constants
+        .iter()
+        .map(|&(k, v)| (k.to_owned().into(), v))
+        .collect();
+    let mut vertex_overrides = overrides.clone();
     if d.fs == "fs" {
-        vertex_constants.push(("SCATTER_PREPASS", 1.0));
+        vertex_overrides.push(("SCATTER_PREPASS".into(), 1.0));
     }
-    crate::traffic::create_render_pipeline(
-        device,
-        &wgpu::RenderPipelineDescriptor {
-            label: Some(d.label),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &d.module,
-                entry_point: Some(d.vs),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &vertex_constants,
-                    ..Default::default()
-                },
-                buffers: d.buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: d.topology,
-                cull_mode: d.cull,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: crate::DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &d.module,
-                entry_point: Some(&fs),
-                compilation_options: options(),
-                targets: &[
-                    target(crate::post::GBUFFER_FORMAT),
-                    target(crate::post::LINDEPTH_FORMAT),
-                    target(crate::post::OUTLINE_FORMAT),
-                    target(crate::post::MOTION_DEPTH_FORMAT),
-                ],
-            }),
-            multiview_mask: None,
-            cache: crate::pipeline_cache::of(device).as_ref(),
+    crate::deferred::OwnedRenderPipelineDesc {
+        label: format!("{} {}/{}", d.label, d.vs, fs).into(),
+        layout: Some(layout.clone()),
+        vertex_module: d.module.clone(),
+        vertex_entry: d.vs.into(),
+        vertex_buffers: d
+            .buffers
+            .iter()
+            .cloned()
+            .map(|b| b.map(Into::into))
+            .collect(),
+        vertex_overrides,
+        primitive: wgpu::PrimitiveState {
+            topology: d.topology,
+            cull_mode: d.cull,
+            ..Default::default()
         },
-    )
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: crate::DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(crate::deferred::OwnedFragmentState {
+            module: d.module.clone(),
+            entry_point: fs.into(),
+            overrides,
+            targets: vec![
+                target(crate::post::GBUFFER_FORMAT),
+                target(crate::post::LINDEPTH_FORMAT),
+                target(crate::post::OUTLINE_FORMAT),
+                target(crate::post::MOTION_DEPTH_FORMAT),
+            ],
+        }),
+        multiview_mask: None,
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -506,14 +502,8 @@ mod tests {
     ) -> Result<(), String> {
         let v_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let i_scope = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let _p = lit_pipeline(
-            device,
-            layout,
-            desc,
-            (ScatterPass::Lit, over),
-            samples,
-            constants,
-        );
+        let _p = lit_pipeline_desc(layout, desc, (ScatterPass::Lit, over), samples, constants)
+            .compile_sync(device);
         let i_err = i_scope.pop().await;
         let v_err = v_scope.pop().await;
         match i_err.or(v_err) {
