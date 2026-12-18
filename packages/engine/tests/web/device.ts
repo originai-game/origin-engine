@@ -82,6 +82,7 @@ interface DeviceReport {
   fps: number;
   measured: {
     boot: { at?: number; present?: number; parallel?: number; tracks?: Record<string, { finishedMs: number }> } | null;
+    pipelines: { label: string; asked: number; made: number | null }[];
     firstFrameMs: number;
     readyMs: number;
     startMs: number;
@@ -124,6 +125,8 @@ for (const [name, extra, tiers] of [
   check(["wasm", "gpu", "bundle", "basis"].every(id =>
     (m.boot?.tracks?.[id]?.finishedMs ?? Infinity) <= (m.boot?.parallel ?? -1) + 0.5),
     `${name}: all four boot tracks finished inside the rounded parallel phase`, m.boot);
+  check(Array.isArray(m.pipelines) && m.pipelines.every(p => typeof p.label === "string" && p.asked >= 0 && (p.made === null || p.made >= p.asked)),
+    `${name}: pipeline completions follow their requests on the worker clock`, m.pipelines?.length);
   check(m.inputs === 2, `${name}: the publish build accepted both key events`, m.inputs);
   results[name] = { tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, work: m.work, fps: d.fps, findings: d.findings.map((f) => f.measure) };
   const tap = readProject(project)?.publish.gate !== "none";

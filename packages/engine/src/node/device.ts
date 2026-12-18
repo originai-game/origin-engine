@@ -46,6 +46,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { basename, join, resolve } from "node:path";
 import { networkInterfaces, tmpdir } from "node:os";
 import type { BootPhases } from "../web/worker/state.ts";
+import type { WebPipelineCompile } from "../../types/internal.d.ts";
 
 declare module "node:fs" {
   export function mkdtempSync(prefix: string): string;
@@ -758,6 +759,7 @@ export function displayStats(samples: readonly DisplaySample[]): Stats {
 
 interface Measured {
   boot: BootPhases | null;
+  pipelines: WebPipelineCompile[];
   firstFrameMs: number;
   readyMs: number;
   startMs: number;
@@ -829,7 +831,7 @@ async function measure(d: Driver, url: string, seconds: number, inputs: PlayerIn
   await sleep(remaining);
   const elapsed = (performance.now() - began) / 1000;
   const t1 = await d.eval<number>("__runtime_probe__.tick()");
-  const t = await d.eval<{ json: { displayFrames: number; displaySamples: DisplaySample[]; adapter: string; lines: PerfLine[] } }>(`__runtime_probe__.perf("report")`);
+  const t = await d.eval<{ json: { displayFrames: number; displaySamples: DisplaySample[]; adapter: string; lines: PerfLine[]; pipelines: WebPipelineCompile[] } }>(`__runtime_probe__.perf("report")`);
   const after = await failed();
   if (after) refuse(`the page failed while playing: ${after}`);
   const samples = t.json.displaySamples;
@@ -838,6 +840,7 @@ async function measure(d: Driver, url: string, seconds: number, inputs: PlayerIn
   const device = await d.eval<DeviceInfo>(DEVICE_INFO);
   return {
     boot,
+    pipelines: t.json.pipelines,
     firstFrameMs,
     readyMs,
     startMs,
@@ -876,7 +879,9 @@ function findingsOf(kind: string, m: Measured, served: Served): Finding[] {
       measure: "first frame",
       where: "boot",
       detail: `${m.firstFrameMs} ms from navigation to the first frame, over the ${budget} ms budget`,
-      fix: "keep the first group small (stream the rest), load in `start`, and check the size table of og build --publish",
+      fix: (m.boot?.present ?? 0) > m.firstFrameMs / 2
+        ? "first presentation accounts for most of startup; inspect the pipeline timeline and deferred uploads before changing the first group"
+        : "keep the first group small (stream the rest), load in `start`, and check the size table of og build --publish",
     });
   if (m.interval.p95 > 16.7)
     findings.push({
@@ -949,6 +954,16 @@ function markdown(r: Report): string {
       L.push("");
     }
     if (pipelines) L.push(`Render pipelines: ${pipelines.async} asynchronous, ${pipelines.sync} synchronous, ${pipelines.waited} waited.`, "");
+    if (at !== undefined) {
+      const last = m.pipelines.filter(p => p.made !== null && p.made <= at && p.how === "async")
+        .sort((a, b) => b.made! - a.made!).slice(0, 10);
+      if (last.length) {
+        L.push("Last asynchronous completions before the first frame, in Worker ms. Time from request includes queueing; requests overlap.", "",
+          "| Pipeline | Requested | Completed | Elapsed |", "|---|---:|---:|---:|");
+        for (const p of last) L.push(`| ${p.label.replaceAll("|", "\\|")} | ${p.asked.toFixed(2)} | ${p.made!.toFixed(2)} | ${(p.made! - p.asked).toFixed(2)} |`);
+        L.push("");
+      }
+    }
   }
   if (m.stalls.length) {
     L.push("## Display intervals over 50 ms", "", "| Tick | ms |", "|---:|---:|");
