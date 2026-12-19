@@ -304,6 +304,7 @@ pub fn defaultBundle(
 
 /// Load a cooked glTF (.gltf or .glb), as three.js GLTFLoader.load: its meshes, materials and textures join the renderer once.
 /// A MagicaVoxel `.vox` cooks to a glTF and loads here too, its frames as clips og.AnimationPlayer plays; its import settings size and place it.
+/// A material the model marks `doubleSided` draws both faces, the back lit with its normal flipped, wherever a back can be seen: an alpha-masked or blended material, or one on a mesh with an open edge (a card, a fence, a roof sheet, a cloak). A closed opaque shell draws its front alone, which looks the same. A leaf, lit through from behind, is a material with KHR_materials_diffuse_transmission.
 #[og::aliases("load a 3D model, model loader, GLTFLoader, glb, gltf model, import a mesh")]
 #[og::returns(
     "The handle, or why it was refused (an uncooked path, a cook stamp mismatch, no open bundle)."

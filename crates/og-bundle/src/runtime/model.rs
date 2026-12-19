@@ -260,6 +260,45 @@ pub struct CookedMesh {
     pub primitives: std::ops::Range<usize>,
 }
 
+/// Whether a triangle list is an open surface: an edge, its ends matched by
+/// position, that one triangle alone uses (a card, a sheet, a shell with a
+/// hole), so the back of the surface can be seen. A triangle without area
+/// has no edges. Vertices split for a seam or a crease share their
+/// position, so a closed shell stays closed.
+pub fn open_surface(positions: &[[f32; 3]], indices: &[u32]) -> bool {
+    use std::collections::HashMap;
+    let mut ids: HashMap<[u32; 3], u32> = HashMap::new();
+    let mut id = |i: u32| -> Option<u32> {
+        // -0 and 0 are one place.
+        let key = positions.get(i as usize)?.map(|v| (v + 0.0).to_bits());
+        let next = ids.len() as u32;
+        Some(*ids.entry(key).or_insert(next))
+    };
+    let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in indices.as_chunks::<3>().0 {
+        let (Some(a), Some(b), Some(c)) = (id(t[0]), id(t[1]), id(t[2])) else {
+            continue;
+        };
+        if a == b || b == c || c == a {
+            continue;
+        }
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            *edges.entry((u.min(v), u.max(v))).or_default() += 1;
+        }
+    }
+    edges.values().any(|&n| n == 1)
+}
+
+/// Whether a glTF material marked `doubleSided` draws both faces: where a
+/// back can be seen, through the surface (`opaque` false: alpha mask or
+/// blend) or round its edge (`open`: one of its primitives is an
+/// [`open_surface`]). A closed opaque shell shows no back from outside, so
+/// it draws its front alone, the same picture for half the triangles
+/// rasterised: most exporters mark every material double-sided.
+pub fn both_faces(double_sided: bool, opaque: bool, open: bool) -> bool {
+    double_sided && (!opaque || open)
+}
+
 /// A material with its textures as indices into [`CookedModel::textures`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct CookedMaterial {
@@ -272,6 +311,8 @@ pub struct CookedMaterial {
     pub emissive: [f32; 3],
     pub alpha_mode: u32,
     pub alpha_cutoff: f32,
+    /// Draws both faces, the back shaded with the normal flipped: glTF's
+    /// `doubleSided` where a back can be seen ([`both_faces`]).
     pub double_sided: bool,
     pub base_color_texture: Option<usize>,
     pub metallic_roughness_texture: Option<usize>,
@@ -305,12 +346,13 @@ impl CookedMaterial {
     }
 
     /// Whether it draws as a standard material rather than in its glTF
-    /// shape: physical extensions, unlit, a leaf, or a texture transform
-    /// to carry.
+    /// shape: physical extensions, unlit, a leaf, both faces, or a texture
+    /// transform to carry.
     pub fn needs_standard(&self) -> bool {
         self.physical.present != 0
             || self.unlit
             || self.leaf()
+            || self.double_sided
             || self.grime > 0.0
             || self.stains > 0.0
             || self.stochastic > 0.0
@@ -1235,10 +1277,9 @@ impl CookedModel {
         }
     }
 
-    /// Material `index` with its physical extensions and a leaf's
-    /// translucency and both faces (a double-sided
-    /// material that is no leaf draws its front, as its glTF shape
-    /// does), as a standard material: what
+    /// Material `index` with its physical extensions, a leaf's
+    /// translucency and both faces where it draws them
+    /// ([`CookedMaterial::double_sided`]), as a standard material: what
     /// [`CookedModel::add_to`] adds for a material that has any (and the
     /// same as [`CookedModel::material`] for one without).
     pub fn standard_material(&self, index: usize, textures: &[TextureHandle]) -> StandardMaterial {
@@ -1246,7 +1287,7 @@ impl CookedModel {
         let c = &self.materials[index];
         c.physical.map(|i| textures.get(i).copied()).apply(&mut m);
         m.unlit = c.unlit as u32;
-        if c.double_sided && c.leaf() {
+        if c.double_sided {
             m.side = og_render_data::Side::Double as u32;
         }
         m.foliage = c.translucency;
@@ -1784,5 +1825,44 @@ impl GeometryCache {
 
     pub fn unique_mesh_count(&self) -> usize {
         self.meshes.len()
+    }
+}
+
+#[cfg(test)]
+mod face_tests {
+    use super::{both_faces, open_surface};
+
+    const TETRA: [[f32; 3]; 4] = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    const FACES: [u32; 12] = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3];
+
+    #[test]
+    fn a_closed_shell_is_no_open_surface_even_with_its_vertices_split() {
+        assert!(!open_surface(&TETRA, &FACES));
+        // Every face with its own three vertices, as a flat-shaded export.
+        let split: Vec<[f32; 3]> = FACES.iter().map(|&i| TETRA[i as usize]).collect();
+        let indices: Vec<u32> = (0..12).collect();
+        assert!(!open_surface(&split, &indices));
+    }
+
+    #[test]
+    fn a_card_and_a_shell_with_a_face_missing_are_open() {
+        let card = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
+        assert!(open_surface(&card, &[0, 1, 2, 0, 2, 3]));
+        assert!(open_surface(&TETRA, &FACES[..9]));
+        // A triangle without area adds no edge.
+        assert!(!open_surface(
+            &TETRA,
+            &[FACES.as_slice(), &[0, 0, 1]].concat()
+        ));
+    }
+
+    #[test]
+    fn double_sided_draws_both_faces_only_where_a_back_shows() {
+        // A closed opaque shell: its front alone.
+        assert!(!both_faces(true, true, false));
+        // A sheet, and a shell seen through.
+        assert!(both_faces(true, true, true));
+        assert!(both_faces(true, false, false));
+        assert!(!both_faces(false, false, true));
     }
 }

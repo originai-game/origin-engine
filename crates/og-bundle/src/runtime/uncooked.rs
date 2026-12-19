@@ -842,7 +842,22 @@ impl UncookedGltf {
 
     /// The model, from every primitive [`Self::primitive`] converted, in
     /// order.
-    pub fn finish(self, primitives: Vec<CookedPrimitive>) -> CookedModel {
+    pub fn finish(mut self, primitives: Vec<CookedPrimitive>) -> CookedModel {
+        // glTF's `doubleSided` where a back can be seen, as the cook keeps it.
+        for (i, m) in self.materials.iter_mut().enumerate() {
+            let open = || {
+                primitives.iter().filter(|p| p.material == i).any(|p| {
+                    let positions: Vec<[f32; 3]> = p.vertices.iter().map(|v| v.position).collect();
+                    let full = p
+                        .lods
+                        .first()
+                        .map_or(0..p.indices.len(), |l| l.first..l.first + l.count);
+                    open_surface(&positions, &p.indices[full])
+                })
+            };
+            m.double_sided =
+                m.double_sided && both_faces(true, m.alpha_mode == format::alpha::OPAQUE, open());
+        }
         let mut model = CookedModel {
             id: self.id,
             primitives,

@@ -68,6 +68,33 @@ fn set_uv(row: &mut MaterialRow, t: &[og_render_data::UvTransform; 5]) {
     ) = f(&t[4]);
 }
 
+/// Per material, whether a primitive that draws with it is an open surface
+/// (`og_bundle`'s `open_surface`): where its `doubleSided` shows a back. A
+/// primitive that is no triangle list counts as open.
+fn open_materials(src: &GltfSource) -> Vec<bool> {
+    let mut open = vec![false; src.doc.materials().len()];
+    for prim in src.doc.meshes().flat_map(|m| m.primitives()) {
+        let Some(i) = prim.material().index().filter(|&i| !open[i]) else {
+            continue;
+        };
+        if prim.mode() != gltf::mesh::Mode::Triangles {
+            open[i] = true;
+            continue;
+        }
+        let reader = prim.reader(|b| Some(&src.buffers[b.index()].0[..]));
+        let Some(positions) = reader.read_positions() else {
+            continue;
+        };
+        let positions: Vec<[f32; 3]> = positions.collect();
+        let indices: Vec<u32> = match reader.read_indices() {
+            Some(i) => i.into_u32().collect(),
+            None => (0..positions.len() as u32).collect(),
+        };
+        open[i] = og_bundle::runtime::open_surface(&positions, &indices);
+    }
+    open
+}
+
 /// What a model cook reports besides the blob.
 pub struct ModelNotes {
     pub notes: Vec<String>,
@@ -134,6 +161,7 @@ pub fn cook(
         .conform
         .as_ref()
         .is_some_and(|c| c.bakes() && c.applies(src));
+    let open = open_materials(src);
     let mut materials = Vec::new();
     let mut unlit = 0;
     for m in doc.materials() {
@@ -243,7 +271,11 @@ pub fn cook(
                 gltf::material::AlphaMode::Blend => alpha::BLEND,
             },
             alpha_cutoff: m.alpha_cutoff().unwrap_or(0.5),
-            double_sided: m.double_sided() as u32,
+            double_sided: og_bundle::runtime::both_faces(
+                m.double_sided(),
+                m.alpha_mode() == gltf::material::AlphaMode::Opaque,
+                m.index().is_some_and(|i| open[i]),
+            ) as u32,
             base_color_texture: tex_of(
                 pbr.base_color_texture()
                     .map(|t| t.texture())
