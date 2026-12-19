@@ -106,6 +106,16 @@ function blocked(world: World, ability: Entity, a: AbilityValue): string | null 
   if (a.blockTag && calls.play.tagHas(world as unknown as W, owner, a.blockTag)) {
     return `its owner carries blocking tag "${a.blockTag}"`;
   }
+  // One body casts one thing: an ability with a cast time waits while its owner casts or channels another.
+  if (a.castTicks > 0) {
+    for (const other of listEntities(world, "og.Ability")) {
+      if (other === ability) continue;
+      const o = get<AbilityValue>(world, other, Ability);
+      if (o && (o.castingTicks > 0 || o.channelingTicks > 0) && ownerOf(world, other, o) === owner) {
+        return `its owner is casting the ability ${other}`;
+      }
+    }
+  }
   return null;
 }
 

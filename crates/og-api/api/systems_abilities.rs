@@ -69,7 +69,7 @@ pub struct Ability {
     #[og::min(0)]
     #[og::tunable]
     pub cost: f32,
-    /// Optional cast/wind-up ticks before og.AbilityUsed fires (0 = instant).
+    /// Optional cast/wind-up ticks before og.AbilityUsed fires (0 = instant). An owner casts one ability at a time: while one of its abilities casts or channels, another with a cast time cannot be used, and its press waits in the action's buffer.
     #[og::min(0)]
     #[og::unit(ticks)]
     #[og::tunable]

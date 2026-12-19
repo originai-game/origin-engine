@@ -615,6 +615,36 @@ test("Wave 3: Ability castTicks, channelTicks, requireTag/blockTag, and interrup
   engine.destroy();
 });
 
+test("an owner casts one ability at a time; an instant one is not held", () => {
+  const engine = start(
+    og.game({
+      systems: [...og.systems.abilities],
+      start(world: World) {
+        const hero = must(world.spawn({ name: "hero" }));
+        const other = must(world.spawn({ name: "other" }));
+        for (const [name, owner, castTicks] of [["fire", hero, 4], ["frost", hero, 4], ["dash", hero, 0], ["theirs", other, 4]] as const) {
+          const a = must(world.spawn({ name, parent: owner }));
+          must(world.insert(a, og.Ability, { maxCharges: 1, charges: 1, castTicks }));
+        }
+      },
+    }),
+  );
+  const w = engine.world;
+  const ability = (name: string) => w.find(name) as Entity;
+  expect(og.abilities.use(w, ability("fire")).ok).toBeTrue();
+  // The same hands are busy: the second spell is refused, by name.
+  expect(og.abilities.ready(w, ability("frost"))).toBeFalse();
+  const refused = og.abilities.use(w, ability("frost"));
+  expect(refused.ok ? "" : refused.reason).toContain("its owner is casting");
+  // Neither an ability without a cast time nor another owner's is held.
+  expect(og.abilities.use(w, ability("dash")).ok).toBeTrue();
+  expect(og.abilities.use(w, ability("theirs")).ok).toBeTrue();
+  expect(engine.advance(4).ok).toBeTrue();
+  expect(must(w.get(ability("fire"), og.Ability)).charges).toBe(0);
+  expect(og.abilities.use(w, ability("frost")).ok).toBeTrue();
+  engine.destroy();
+});
+
 test("Wave 3: HitVolume zones/multipliers, Guard parry/poise, and Hurt auto-knockback", () => {
   const Tally = defineResource("Wave3CombatTally", {
     damagedAmount: u32(),
@@ -677,6 +707,8 @@ test("Wave 3: HitVolume zones/multipliers, Guard parry/poise, and Hurt auto-knoc
 
   // og.combat pushes the target with og.Damaged.knockback the tick after the hit, whoever dealt it.
   must(og.combat.damage(w, { target: dummy, amount: 10, normal: { x: 1, y: 0, z: 0 } }));
+  expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(0, 3);
+  expect(engine.advance(1).ok).toBeTrue();
   expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(-5, 3);
 
   // Guard rising edge opens 4-tick parry window -> perfect parry deals 0 damage and staggers attacker.
@@ -707,8 +739,6 @@ test("a guarded strike is reported where it meets og.Guard.volume", () => {
   });
   const engine = start(
     og.game({
-  expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(0, 3);
-  expect(engine.advance(1).ok).toBeTrue();
       resources: [Met],
       systems: [...og.systems.combat, Watch],
       start(world: World) {
