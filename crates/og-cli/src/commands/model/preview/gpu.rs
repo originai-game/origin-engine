@@ -52,6 +52,21 @@ fn gltf(v: DVec3) -> Vec3 {
     Vec3::new(v.x as f32, v.z as f32, -v.y as f32)
 }
 
+/// Where a view's key light is: above and over the viewer's left shoulder,
+/// whichever side of the subject the camera stands on, so the back is lit
+/// as the front is. Straight from above or below the picture's up is the
+/// far side.
+fn key_light(position: Vec3, target: Vec3, up: Vec3) -> Vec3 {
+    let back = (position - target).normalize_or_zero();
+    let flat = Vec3::new(back.x, 0., back.z);
+    let (back, up) = if flat.length() > 0.1 {
+        (flat.normalize(), Vec3::Y)
+    } else {
+        (back, (up - back * up.dot(back)).normalize_or_zero())
+    };
+    -0.6 * up.cross(back) + up + 0.65 * back
+}
+
 impl Studio {
     pub(in crate::commands::model) fn named(
         &mut self,
@@ -145,7 +160,6 @@ impl Studio {
             scene.lighting.environment_map = Some(EnvironmentMap::new(map));
         }
         scene.lighting.environment.background = Background::Color(Vec3::splat(0.55));
-        scene.lighting.light.direction_to_light = Vec3::new(-0.6, 1., 0.65);
         scene.look.post.ssr = None;
         scene.look.post.gi = None;
         if d.unlit {
@@ -182,6 +196,7 @@ impl Studio {
             let position = gltf(c.position) * 0.001;
             let target = gltf(c.target) * 0.001;
             let distance = position.distance(target);
+            scene.lighting.light.direction_to_light = key_light(position, target, gltf(c.up));
             scene.frame.camera = Camera {
                 position,
                 target,
