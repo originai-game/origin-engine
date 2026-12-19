@@ -42,6 +42,50 @@ pub fn snake(name: &str) -> String {
     out
 }
 
+/// Every og.<module> function that lists writes, by its TypeScript path
+/// (`og.combat.damage`), with the records by the names games and the runtime
+/// use (`og.Health`), in declaration order: the one table behind its
+/// documentation, `og check` and the runtime's refusal at the call.
+pub fn call_writes(ix: &Index<'_>) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for module in &ix.api.modules {
+        for item in &module.items {
+            let Item::Fn(f) = item else { continue };
+            if f.writes.is_empty() {
+                continue;
+            }
+            let path = format!("og.{}.{}", module.name, f.name);
+            let names = f.writes.iter().map(|name| schema_name(name));
+            // Overloads share one runtime function and so one list.
+            match out.iter_mut().find(|(p, _)| *p == path) {
+                Some((_, listed)) => {
+                    for name in names {
+                        if !listed.contains(&name) {
+                            listed.push(name);
+                        }
+                    }
+                }
+                None => out.push((path, names.collect())),
+            }
+        }
+    }
+    out
+}
+
+/// What a function's documentation says of the writes it lists.
+pub fn writes_sentence(f: &Function) -> Option<String> {
+    let names: Vec<String> = f.writes.iter().map(|name| schema_name(name)).collect();
+    let (last, rest) = names.split_last()?;
+    let list = if rest.is_empty() {
+        last.clone()
+    } else {
+        format!("{} and {last}", rest.join(", "))
+    };
+    Some(format!(
+        "A system that calls it lists {list} in its writes; from a system that does not, the call is refused."
+    ))
+}
+
 /// A callable the runtime binds: a module function, an interface member or a
 /// resource method.
 pub struct Binding<'a> {

@@ -798,6 +798,7 @@ impl Loader {
             publish: None,
             host: true,
             custom: false,
+            writes: Vec::new(),
             line,
         };
         for attr in attrs {
@@ -825,6 +826,10 @@ impl Loader {
                 },
                 "host" => match attr.parse_args::<SingleBool>() {
                     Ok(SingleBool(b)) => func.host = b,
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "writes" if !is_callback => match attr.parse_args::<IdentList>() {
+                    Ok(IdentList(names)) => func.writes.extend(names),
                     Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
                 },
                 "custom" => {

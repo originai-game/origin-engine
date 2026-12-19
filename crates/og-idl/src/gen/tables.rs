@@ -181,7 +181,9 @@ pub fn bindings_ts(ix: &Index<'_>) -> String {
          export const EVENTS: readonly BindingEventSpec[] = {};\n\
          export const RESULT_SYMBOLS: ReadonlySet<string> = new Set({});\n\
          export const PROBE_PARAMS: ReadonlyMap<string, readonly BindingProbeParam[]> = new Map({});\n\
-         export const DEV_CALLS: readonly BindingDevCall[] = {};\n",
+         export const DEV_CALLS: readonly BindingDevCall[] = {};\n\
+         /** The og.<module> functions whose callers list writes: `[module, function, records]`. */\n\
+         export const CALL_WRITES: readonly (readonly [string, string, readonly string[]])[] = {};\n",
         Json::Arr(columns).compact(),
         Json::Arr(components).compact(),
         Json::Arr(resources).compact(),
@@ -189,6 +191,20 @@ pub fn bindings_ts(ix: &Index<'_>) -> String {
         Json::Arr(result_symbols).compact(),
         Json::Arr(probe_params).compact(),
         Json::Arr(dev_calls).compact(),
+        Json::Arr(
+            super::call_writes(ix)
+                .into_iter()
+                .map(|(path, names)| {
+                    let mut parts = path.splitn(3, '.').skip(1);
+                    Json::Arr(vec![
+                        Json::str(parts.next().unwrap_or_default().to_string()),
+                        Json::str(parts.next().unwrap_or_default().to_string()),
+                        strings(names.iter().map(String::as_str)),
+                    ])
+                })
+                .collect(),
+        )
+        .compact(),
     )
 }
 

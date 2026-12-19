@@ -235,6 +235,31 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        // An og function that lists writes (the IDL's `writes`): the runtime
+        // refuses the call from a system that lacks any of them.
+        if let Some(path) = static_dotted_ident(&call.callee)
+            && let Some((_, writes)) = og_api::consts::CALL_WRITES
+                .iter()
+                .find(|(listed, _)| *listed == path)
+        {
+            let missing: Vec<&str> = writes
+                .iter()
+                .copied()
+                .filter(|name| {
+                    !self.declared.write_comps.contains(*name)
+                        && !self.declared.write_res.contains(*name)
+                })
+                .collect();
+            if !missing.is_empty() {
+                let sys = &self.declared.system_name;
+                let missing = missing.join(", ");
+                self.emit(
+                    call.span.start,
+                    format!("system '{sys}' calls {path} without {missing} among its writes"),
+                    format!("Add {missing} to the writes of system '{sys}'"),
+                );
+            }
+        }
         match call.callee.get_inner_expression() {
             Expression::StaticMemberExpression(m) => {
                 if let Expression::Identifier(obj) = m.object.get_inner_expression() {

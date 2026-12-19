@@ -263,6 +263,9 @@ fn callable_body(ix: &Index<'_>, f: &Function, path: &str, level: &str) -> Strin
     let mut out = String::new();
     let _ = writeln!(out, "{level} `{path}`\n");
     paragraphs(&mut out, &f.doc);
+    if let Some(sentence) = super::writes_sentence(f) {
+        let _ = writeln!(out, "{sentence}\n");
+    }
     also_known_as(&mut out, &f.aliases);
     let _ = writeln!(out, "```ts\n{path}{}\n```\n", ts::signature(ix, f));
     params_table(&mut out, ix, &f.params, &f.generics);

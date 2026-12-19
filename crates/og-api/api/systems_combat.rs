@@ -324,9 +324,10 @@ pub struct HealDesc {
     pub revive: bool,
 }
 
-/// Apply damage to a target's og.Health under og.Hurt (i-frames, stagger, knockback), emitting og.Damaged and once og.Died. Systems calling this list og.Health, og.Hurt, og.Damaged and og.Died in writes.
+/// Apply damage to a target's og.Health under og.Hurt (i-frames, stagger, knockback) and og.Guard (a block spends poise, a parry answers with og.Parried and can stagger the source, spent poise with og.PoiseBroken), emitting og.Damaged and once og.Died.
 #[og::aliases("deal damage, hurt entity, apply damage, hitscan damage, hazard damage")]
 #[og::host(false)]
+#[og::writes(Health, Hurt, Guard, Damaged, Parried, PoiseBroken, Died)]
 #[og::returns("True when damage was taken; false when amount is 0, dead, missing og.Health or invulnerable.")]
 pub fn damage(
     /// The world.
@@ -336,9 +337,10 @@ pub fn damage(
 ) -> Result<bool> {
 }
 
-/// Restore health to a target's og.Health, clamped to og.Health.max when max > 0. Systems calling this list og.Health in writes.
+/// Restore health to a target's og.Health, clamped to og.Health.max when max > 0.
 #[og::aliases("heal entity, restore health, revive")]
 #[og::host(false)]
+#[og::writes(Health)]
 #[og::returns("Health actually restored (0 when dead without revive, missing og.Health, or already at max).")]
 pub fn heal(
     /// The world.

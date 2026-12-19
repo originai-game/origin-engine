@@ -198,9 +198,10 @@ pub fn ready(
 ) -> bool {
 }
 
-/// Use an ability now: a charge, its lock and its cost, then og.AbilityUsed. A system that calls this lists og.Ability, og.Stat and og.AbilityUsed in its writes.
+/// Use an ability now: a charge, its lock and its cost, then og.AbilityUsed.
 #[og::aliases("cast, activate ability, trigger skill")]
 #[og::host(false)]
+#[og::writes(Ability, Stat, AbilityUsed)]
 #[og::returns(
     "Refused, changing nothing, without a charge, while locked or when its pool holds less than its cost, naming which."
 )]

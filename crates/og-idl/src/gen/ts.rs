@@ -727,7 +727,9 @@ impl<'a> Gen<'a, '_> {
         if !f.returns_doc.is_empty() {
             tags.push(format!("@returns {}", f.returns_doc.join(" ")));
         }
-        self.jsdoc(&indent, &f.doc, &tags);
+        let mut doc = f.doc.clone();
+        doc.extend(super::writes_sentence(f));
+        self.jsdoc(&indent, &doc, &tags);
         let generics = if f.generics.is_empty() {
             String::new()
         } else {

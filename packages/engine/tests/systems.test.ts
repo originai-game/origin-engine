@@ -28,6 +28,35 @@ function start(game: unknown): Engine {
   return must(createEngine(game as GameToken));
 }
 
+test("a system that calls og.combat.damage without the writes it lists is refused at the call", () => {
+  // The target has no og.Guard and no og.Hurt: this call would touch og.Health and og.Damaged alone.
+  const outcome = (name: string, writes: NonNullable<Parameters<typeof defineSystem>[1]["writes"]>): string => {
+    const Strike = defineSystem(name, { writes }, (_q, _t, world) => {
+      must(og.combat.damage(world, { target: world.find("target") as Entity, amount: 1 }));
+    });
+    const engine = start(
+      og.game({
+        systems: [...og.systems.combat, Strike],
+        start(world: World) {
+          must(world.insert(must(world.spawn({ name: "target" })), og.Health, { value: 10, max: 10 }));
+        },
+      }),
+    );
+    try {
+      const r = engine.advance(1);
+      return r.ok ? `health ${must(engine.world.get(engine.world.find("target") as Entity, og.Health)).value}` : r.reason;
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      engine.destroy();
+    }
+  };
+  expect(outcome("StrikeShort", [og.Health, og.Hurt, og.Damaged, og.Died])).toMatch(
+    /system 'StrikeShort' calls og\.combat\.damage without og\.Guard, og\.Parried, og\.PoiseBroken among its writes/,
+  );
+  expect(outcome("StrikeWhole", [og.Health, og.Hurt, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died])).toBe("health 9");
+});
+
 test("og.combat.damage and og.combat.heal honor Health.max, Hurt i-frames, bypass and revive", () => {
   const Tally = defineResource("CombatHelperTally", { damaged: u32(), died: u32() });
   const Watch = defineSystem("WatchCombat", { reads: [og.Damaged, og.Died], writes: [Tally], after: ["og.combat"] }, (_q, _t, world) => {

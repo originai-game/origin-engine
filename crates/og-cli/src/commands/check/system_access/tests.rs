@@ -112,3 +112,35 @@ export const bad = defineSystem("bad", {}, () => {
     );
     assert!(findings.iter().all(|f| f.code == DETERMINISM_CODE));
 }
+
+/// An og function that lists writes (`#[og::writes]`) holds its caller to all of them.
+#[test]
+fn a_call_that_lists_writes_holds_its_caller_to_them() {
+    let src = r#"
+import { defineSystem, og } from "@origingame/engine";
+
+export const Burn = defineSystem(
+  "Burn",
+  { writes: [og.Health, og.Hurt, og.Damaged, og.Died] },
+  (_q, _time, world) => {
+    must(og.combat.damage(world, { target: world.find("foe")!, amount: 1 }));
+  },
+);
+
+export const Mend = defineSystem(
+  "Mend",
+  { writes: [og.Health] },
+  (_q, _time, world) => {
+    must(og.combat.heal(world, { target: world.find("foe")!, amount: 1 }));
+  },
+);
+"#;
+    let findings = check_source(Path::new("src/burn.ts"), src);
+    let msgs = messages(&findings);
+    assert_eq!(
+        msgs,
+        [
+            "system 'Burn' calls og.combat.damage without og.Guard, og.Parried, og.PoiseBroken among its writes"
+        ],
+    );
+}

@@ -295,6 +295,11 @@ pub struct Function {
     /// forwarded to its symbol (a callback table, a cache, an access check),
     /// so the generated runtime member calls `src/runtime/custom.ts` instead.
     pub custom: bool,
+    /// `writes(Health, Damaged)`: the components, resources and events a
+    /// system that calls it lists in its writes, whichever of them one call
+    /// touches. Its documentation, `og check` (OG9120) and the runtime's
+    /// refusal at the call all read this one list.
+    pub writes: Vec<String>,
     pub line: usize,
 }
 

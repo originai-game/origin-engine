@@ -58,6 +58,16 @@ pub fn consts_rs(ix: &Index<'_>) -> String {
             let _ = writeln!(out, "pub const {}: {ty} = {value};", c.name);
         }
     }
+    let _ = writeln!(
+        out,
+        "\n/// The og.<module> functions whose callers list writes (`#[og::writes]`): the path a game calls and the records a system that calls it lists in its writes. `og check` reads it (OG9120); the TypeScript side's is bindings.ts's CALL_WRITES."
+    );
+    let _ = writeln!(out, "pub const CALL_WRITES: &[(&str, &[&str])] = &[");
+    for (path, names) in super::call_writes(ix) {
+        let names: Vec<String> = names.iter().map(|n| format!("{n:?}")).collect();
+        let _ = writeln!(out, "    ({path:?}, &[{}]),", names.join(", "));
+    }
+    let _ = writeln!(out, "];");
     out
 }
 

@@ -343,3 +343,24 @@ export function checkAccess(access: "read" | "write", name: string): boolean {
     hint: `Add ${name} to the system's ${list} or access declaration.`,
   });
 }
+
+/**
+ * A call of an og function that lists writes (the IDL's `writes`, CALL_WRITES)
+ * from a system that lacks some of them. The whole list is asked for at the
+ * call, whichever of them this call would touch, so a missing declaration
+ * fails the first call and not the first hit a guard happens to block. A
+ * publish build leaves it to the engine, which refuses the write itself.
+ */
+export function checkCallWrites(call: string, writes: readonly string[]): void {
+  const s = rt.running?.system;
+  if (!s || rt.publishBuild === true) return;
+  const missing = writes.filter((name) => !s.writes.has(name));
+  if (missing.length === 0) return;
+  throw new OgError({
+    code: "ACCESS_DENIED",
+    message: `system '${s.name}' calls ${call} without ${missing.join(", ")} among its writes: a system that calls it lists ${writes.join(", ")}`,
+    component: missing[0]!,
+    system: s.name,
+    hint: `Add ${missing.join(", ")} to the system's writes.`,
+  });
+}

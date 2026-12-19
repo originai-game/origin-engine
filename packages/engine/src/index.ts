@@ -6,6 +6,8 @@
 import type * as Api from "@origingame/engine";
 import { BUILTINS, calls, clip, environmentSunRotation, top, ui } from "./runtime.ts";
 import { resetWorld, runAsset, runAssets, saveRecords } from "./runtime/world.ts";
+import { checkCallWrites } from "./runtime/views.ts";
+import { CALL_WRITES } from "./generated/bindings.ts";
 import { fitText } from "./runtime/record-bytes.ts";
 import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
@@ -48,7 +50,24 @@ const graph = runAsset(calls.anim.graph, calls.anim.destroyGraph);
 const sound = runAsset(calls.audio.createSynthSound, calls.audio.destroySound);
 const grid = runAsset(calls.nav.gridFromTilemap, calls.nav.destroy);
 
-export const og: typeof Api.og = Object.freeze({
+/** og's namespaces, each function that lists writes (the IDL's `writes`) refusing at the call a system that lacks them. */
+function listingWrites<T extends object>(namespaces: T): T {
+  const out = { ...namespaces } as Record<string, Record<string, (...args: unknown[]) => unknown>>;
+  for (const [module, name, writes] of CALL_WRITES) {
+    const ns = out[module]!;
+    const call = ns[name]!;
+    out[module] = Object.freeze({
+      ...ns,
+      [name]: (...args: unknown[]) => {
+        checkCallWrites(`og.${module}.${name}`, writes);
+        return call(...args);
+      },
+    });
+  }
+  return out as T;
+}
+
+export const og: typeof Api.og = Object.freeze(listingWrites({
   ...BUILTINS,
   ...calls,
   resetWorld,
@@ -72,4 +91,4 @@ export const og: typeof Api.og = Object.freeze({
   abilities: abilitiesModule satisfies typeof Api.og.abilities,
   rig: rigModule satisfies typeof Api.og.rig,
   systems: Object.freeze({ ...systems }),
-}) as unknown as typeof Api.og;
+})) as unknown as typeof Api.og;
