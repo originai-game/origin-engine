@@ -1,42 +1,74 @@
 //! Copies from a cooked instance set ([`ScatterInstances`]): its instances
-//! of one kind, bucketed once into square chunks of [`INSTANCE_CHUNK`]
-//! metres of the set's frame, each chunk's transforms built on the CPU
-//! when it first comes within the distance and drawn as the placed ones.
+//! of one kind, bucketed once into square chunks of the set's frame, each
+//! chunk's transforms built on the CPU when it first comes within the
+//! distance and drawn as the placed ones.
+//!
+//! A kind's chunks are sized by how densely it stands, as a placed
+//! scatter's are by its rule's grid (cover/place.rs `CHUNK_CELLS`): the
+//! cull runs a workgroup a chunk and the frame plans, lists and draws by
+//! chunk, so a wood in chunks of a couple of dozen trees costs the frame
+//! its chunks, not its trees (a 2.4 km forest of 120,000 trees in 32 m
+//! chunks: 18,000 chunks of its parts, 4,900 draws).
 
 use super::*;
 use og_render_data::instances::InstanceSet;
 use std::collections::BTreeMap;
 
-/// A chunk's side in the set's frame, in metres.
+/// A chunk's least side in the set's frame, in metres.
 const INSTANCE_CHUNK: f32 = 32.0;
+/// A chunk's side at most: its bounds still tell the view, the distance
+/// and the cascades apart.
+const INSTANCE_CHUNK_MOST: f32 = 128.0;
+/// The copies a kind's chunks hold on average at most: half a workgroup's,
+/// so few chunks pass it (one that does is drawn as several runs).
+const INSTANCE_CHUNK_FILL: usize = crate::scatter_cull::MAX_CHUNK_COPIES as usize / 2;
 
-/// A set's instances of one kind by chunk, and the range of their scale.
+/// A set's instances of one kind by chunk, the chunks' side and the range
+/// of the instances' scale.
 pub(super) struct Buckets {
     scale: [f32; 2],
+    side: f32,
     chunks: Vec<((i32, i32), Vec<u32>)>,
 }
 
-fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
+/// `members` of `set` by the chunk of `side` metres each stands in.
+fn cells(set: &InstanceSet, members: &[u32], side: f32) -> BTreeMap<(i32, i32), Vec<u32>> {
     let mut chunks: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
+    for &k in members {
+        let [x, _, z] = set.instances[k as usize].position;
+        let cell = ((x / side).floor() as i32, (z / side).floor() as i32);
+        chunks.entry(cell).or_default().push(k);
+    }
+    chunks
+}
+
+fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
+    let mut members = Vec::new();
     let mut scale = [f32::MAX, 0.0f32];
     for (k, i) in set.instances.iter().enumerate() {
         if i.kind != kind {
             continue;
         }
-        let [x, _, z] = i.position;
-        let cell = (
-            (x / INSTANCE_CHUNK).floor() as i32,
-            (z / INSTANCE_CHUNK).floor() as i32,
-        );
-        chunks.entry(cell).or_default().push(k as u32);
+        members.push(k as u32);
         let s = i.scale().abs().max_element();
         scale = [scale[0].min(s), scale[1].max(s)];
     }
-    if chunks.is_empty() {
+    if members.is_empty() {
         scale = [0.0, 0.0];
     }
+    // The widest side whose chunks hold the fill on average: halved from
+    // the most while they hold more.
+    let mut side = INSTANCE_CHUNK_MOST;
+    let chunks = loop {
+        let chunks = cells(set, &members, side);
+        if side <= INSTANCE_CHUNK || members.len() <= chunks.len() * INSTANCE_CHUNK_FILL {
+            break chunks;
+        }
+        side *= 0.5;
+    };
     Buckets {
         scale,
+        side,
         chunks: chunks.into_iter().collect(),
     }
 }
@@ -94,8 +126,8 @@ impl ScatterRenderer {
                 .map(move |run| (cell, run))
         });
         for (cell, members) in runs {
-            let a = Vec2::new(cell.0 as f32, cell.1 as f32) * INSTANCE_CHUNK;
-            let b = a + INSTANCE_CHUNK;
+            let a = Vec2::new(cell.0 as f32, cell.1 as f32) * buckets.side;
+            let b = a + buckets.side;
             if (eye.clamp(a, b) - eye).length() > reach {
                 continue;
             }
@@ -156,5 +188,50 @@ impl ScatterRenderer {
             keys.push(key);
         }
         (keys, s, at, model)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Quat;
+    use og_render_data::instances::Instance;
+
+    /// A square of `side` metres with a copy of `kind` every `step`.
+    fn grid(side: f32, step: f32, kind: u16) -> Vec<Instance> {
+        let n = (side / step) as u32;
+        (0..n * n)
+            .map(|k| {
+                let at = Vec3::new((k % n) as f32 * step, 0.0, (k / n) as f32 * step);
+                Instance::new(at, Quat::IDENTITY, Vec3::ONE, kind, 0)
+            })
+            .collect()
+    }
+
+    /// A kind's chunks are sized by how densely it stands: a wood's hold
+    /// hundreds of trees each, not the couple of dozen of the least side;
+    /// a kind too dense for the widest side takes a narrower one; and
+    /// every copy stands in one chunk.
+    #[test]
+    fn chunks_are_sized_by_density() {
+        let mut instances = grid(512.0, 6.5, 0);
+        instances.extend(grid(512.0, 1.0, 1));
+        let set = InstanceSet {
+            origin: [0.0; 3],
+            instances,
+        };
+        let wood = bucket(&set, 0);
+        assert_eq!(wood.side, INSTANCE_CHUNK_MOST);
+        let copies: usize = wood.chunks.iter().map(|c| c.1.len()).sum();
+        assert_eq!(copies, 78 * 78);
+        assert!(copies / wood.chunks.len() > 300, "{}", wood.chunks.len());
+
+        let dense = bucket(&set, 1);
+        assert_eq!(dense.side, INSTANCE_CHUNK);
+        let mut seen: Vec<u32> = dense.chunks.iter().flat_map(|c| c.1.clone()).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 512 * 512);
+        assert!(seen.iter().all(|&k| set.instances[k as usize].kind == 1));
     }
 }
