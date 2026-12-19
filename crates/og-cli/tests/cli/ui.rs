@@ -124,7 +124,8 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
 /// Ways it could fail: the name looked for in the release only (a development build has
 /// none), the whole pack's hundreds of files installed for one muzzle flash, a referenced
 /// emitter, texture or sound left behind so the effect cooks to nothing, the second selection
-/// refused or dropping the first, or the array taken as a single operation.
+/// refused or dropping the first, an effect the game deleted returning with a later selection,
+/// or the array taken as a single operation.
 #[test]
 fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
     let dir = TempDir::new("og-vfx-selection");
@@ -233,6 +234,14 @@ fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
     assert!(files.contains(&"content/vfx/cinematic-realism/muzzle.ts".to_owned()));
     assert!(files.contains(&"content/vfx/cinematic-realism/impact.ts".to_owned()));
     assert!(files.len() < 40, "{} files for two effects", files.len());
+
+    // An effect the game removed stays removed when another is installed.
+    std::fs::remove_file(dir.join("content/vfx/cinematic-realism/muzzle.ts")).unwrap();
+    let out = install("dust");
+    assert!(out.status.success(), "{}", text(&out));
+    let (_, effects) = listed();
+    assert_eq!(effects, ["content/dust.ts", "content/impact.ts"]);
+    assert!(!dir.join("content/vfx/cinematic-realism/muzzle.ts").exists());
 }
 
 /// Font installation owns two roots atomically, with declarations outside

@@ -1130,7 +1130,9 @@ fn install_pack(
         ));
     }
     // A selection adds to the effects already installed: files the game has as the pack gives
-    // them stay, new ones are written, and one the game changed is refused without force.
+    // them stay, new ones are written, and one the game changed is refused without force. An
+    // effect the listing names whose file the game has since removed is not installed: it does
+    // not come back with another's install.
     let installed_assets = format!("assets/vfx/{}/assets.json", extension.manifest.name);
     let extends = !effects.is_empty()
         && !force
@@ -1148,6 +1150,12 @@ fn install_pack(
                     .iter()
                     .filter_map(|e| e["path"].as_str())
                     .filter_map(|p| p.strip_prefix("content/")?.strip_suffix(".ts"))
+                    .filter(|name| {
+                        root.join("content/vfx")
+                            .join(&extension.manifest.name)
+                            .join(format!("{name}.ts"))
+                            .is_file()
+                    })
                     .map(str::to_owned),
             );
         }
