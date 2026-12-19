@@ -4,7 +4,7 @@
 
 use crate::PanicReport;
 use std::mem::MaybeUninit;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// Polling slice while waiting for a relayed task so a recorded panic wakes the
@@ -12,18 +12,26 @@ use std::time::Duration;
 const WAIT_SLICE: Duration = Duration::from_millis(50);
 
 struct RawTask {
-    run: unsafe fn(*mut ()),
+    epoch: u64,
+    run: unsafe fn(*mut (), &Shared, u64, MutexGuard<'_, Slot>),
     data: *mut (),
 }
 
-// SAFETY: `RelayMailbox::dispatch` only submits stack pointers to `(F, MaybeUninit<R>)`
-// where `F: Send` and `R: Send`, and blocks until the task completes (or the caller
-// aborts on panic in WASM).
+// SAFETY: `RelayMailbox::dispatch` only submits stack pointers to `Payload<F, R>`
+// where `F: Send` and `R: Send`, and every dereference of `data` happens while
+// holding `Shared::slot` with `waiting_epoch == Some(epoch)` so the caller's stack
+// frame is guaranteed live.
 unsafe impl Send for RawTask {}
 
 struct Slot {
     task: Option<RawTask>,
-    done: bool,
+    /// Epoch whose caller is still blocked inside `dispatch`.
+    /// Cleared on normal completion or early panic-abandonment so the worker
+    /// never writes back to a popped caller stack frame.
+    waiting_epoch: Option<u64>,
+    /// Epoch whose result has been written into `payload.out`.
+    done_epoch: Option<u64>,
+    next_epoch: u64,
     closed: bool,
 }
 
@@ -45,7 +53,9 @@ impl RelayMailbox {
         let shared = Arc::new(Shared {
             slot: Mutex::new(Slot {
                 task: None,
-                done: false,
+                waiting_epoch: None,
+                done_epoch: None,
+                next_epoch: 0,
                 closed: false,
             }),
             worker_bell: Condvar::new(),
@@ -54,25 +64,20 @@ impl RelayMailbox {
         let worker_shared = Arc::clone(&shared);
         spawn(Box::new(move || {
             loop {
-                let task = {
-                    let mut guard = worker_shared.slot.lock().unwrap_or_else(|e| e.into_inner());
-                    while guard.task.is_none() && !guard.closed {
-                        guard = worker_shared
-                            .worker_bell
-                            .wait(guard)
-                            .unwrap_or_else(|e| e.into_inner());
-                    }
-                    if guard.closed && guard.task.is_none() {
-                        break;
-                    }
-                    guard.task.take()
-                };
-                if let Some(t) = task {
-                    // SAFETY: caller stays blocked until `done = true` is signaled below.
-                    unsafe { (t.run)(t.data) };
-                    let mut guard = worker_shared.slot.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.done = true;
-                    worker_shared.caller_bell.notify_all();
+                let mut guard = worker_shared.slot.lock().unwrap_or_else(|e| e.into_inner());
+                while guard.task.is_none() && !guard.closed {
+                    guard = worker_shared
+                        .worker_bell
+                        .wait(guard)
+                        .unwrap_or_else(|e| e.into_inner());
+                }
+                if guard.closed && guard.task.is_none() {
+                    break;
+                }
+                if let Some(t) = guard.task.take() {
+                    // SAFETY: `guard` is held until `trampoline` extracts `f` (or observes
+                    // abandonment), and re-acquired before writing `payload.out`.
+                    unsafe { (t.run)(t.data, &worker_shared, t.epoch, guard) };
                 }
             }
         }));
@@ -89,9 +94,10 @@ impl RelayMailbox {
     /// waits until either `f` completes or `check_panic` reports a panic.
     ///
     /// # Safety
-    /// On the `Err(PanicReport)` path, `f` may still be running on another thread
-    /// if the process does not abort immediately; callers using non-`'static`
-    /// captures must abort on panic (as in WASM `panic = "abort"`).
+    /// On the `Err(PanicReport)` path, `f` itself may still be running on the
+    /// relay worker after `dispatch` returns (the mailbox itself will not touch
+    /// its stack slot after abandonment), so callers whose `f` borrows
+    /// non-`'static` stack data must abort on panic (as in WASM `panic = "abort"`).
     pub unsafe fn dispatch<R: Send, F: FnOnce() -> R + Send>(
         &self,
         f: F,
@@ -102,35 +108,71 @@ impl RelayMailbox {
             out: MaybeUninit<R>,
         }
 
-        unsafe fn trampoline<F: FnOnce() -> R, R>(ptr: *mut ()) {
-            // SAFETY: `ptr` points to the caller's live `Payload<F, R>`.
-            let payload = unsafe { &mut *ptr.cast::<Payload<F, R>>() };
-            let f = payload.f.take().expect("relay task runs once");
-            payload.out.write(f());
+        unsafe fn trampoline<F: FnOnce() -> R, R>(
+            ptr: *mut (),
+            shared: &Shared,
+            my_epoch: u64,
+            guard: MutexGuard<'_, Slot>,
+        ) {
+            if guard.waiting_epoch != Some(my_epoch) {
+                return;
+            }
+            // SAFETY: `guard` is held and `waiting_epoch == Some(my_epoch)`, so the
+            // caller is blocked in `dispatch` and `ptr` points to its live `Payload`.
+            let f = unsafe {
+                let f_slot = std::ptr::addr_of_mut!((*ptr.cast::<Payload<F, R>>()).f);
+                (*f_slot).take()
+            }
+            .expect("relay task runs once");
+            drop(guard);
+
+            let result = f();
+
+            let mut guard = shared.slot.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.waiting_epoch == Some(my_epoch) {
+                // SAFETY: `guard` is held and `waiting_epoch == Some(my_epoch)`, so
+                // `ptr` is still live on the caller's stack and unaliased.
+                unsafe {
+                    let out_slot = std::ptr::addr_of_mut!((*ptr.cast::<Payload<F, R>>()).out);
+                    out_slot.write(MaybeUninit::new(result));
+                }
+                guard.done_epoch = Some(my_epoch);
+                shared.caller_bell.notify_all();
+            }
         }
 
         let mut payload = Payload::<F, R> {
             f: Some(f),
             out: MaybeUninit::uninit(),
         };
-        let raw = RawTask {
-            run: trampoline::<F, R>,
-            data: (&mut payload as *mut Payload<F, R>).cast::<()>(),
-        };
+        let data = std::ptr::addr_of_mut!(payload).cast::<()>();
 
         let mut guard = self.shared.slot.lock().unwrap_or_else(|e| e.into_inner());
-        guard.done = false;
-        guard.task = Some(raw);
+        guard.next_epoch = guard.next_epoch.wrapping_add(1);
+        let my_epoch = guard.next_epoch;
+        guard.waiting_epoch = Some(my_epoch);
+        guard.done_epoch = None;
+        guard.task = Some(RawTask {
+            epoch: my_epoch,
+            run: trampoline::<F, R>,
+            data,
+        });
         self.shared.worker_bell.notify_one();
 
         loop {
-            if guard.done {
-                guard.done = false;
+            if guard.done_epoch == Some(my_epoch) {
+                guard.waiting_epoch = None;
+                guard.done_epoch = None;
                 drop(guard);
-                // SAFETY: trampoline initialized `payload.out` before signaling `done`.
+                // SAFETY: trampoline initialized `payload.out` before signaling `done_epoch`.
                 return Ok(unsafe { payload.out.assume_init() });
             }
             if let Some(report) = check_panic() {
+                if guard.task.as_ref().is_some_and(|t| t.epoch == my_epoch) {
+                    guard.task = None;
+                }
+                guard.waiting_epoch = None;
+                drop(guard);
                 return Err(report);
             }
             guard = match self.shared.caller_bell.wait_timeout(guard, WAIT_SLICE) {
