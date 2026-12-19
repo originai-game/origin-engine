@@ -12,6 +12,7 @@ import { HELD, spawnBody, wield } from "./bodies.ts";
 import { LAYER_BODIES, LAYER_PROPS, LAYER_WORLD } from "./courtyard.ts";
 import { must } from "./must.ts";
 import { Revenant } from "./revenant.ts";
+import { Signs } from "./signs.ts";
 
 export const VIEW = "third-person-3d";
 
@@ -132,7 +133,7 @@ function act(world: World, move: Entity): Act {
 export const Knight = defineSystem(
   "Knight",
   {
-    reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant],
+    reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant, Signs],
     writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.FootLock, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
     after: ["og.combat"],
     state: "session",
@@ -160,9 +161,9 @@ export const Knight = defineSystem(
       if (d.target !== k) continue;
       hero.hurtFlash = 0.32;
       sound(world, "player-hurt", 0.9);
-    }
       // A blow breaks his roll and his combo; a burn's bite does neither.
       if (!d.overTime) Object.assign(hero, { rollTicks: 0, combo: 0, comboTimer: 0 });
+    }
 
     const dir = og.rig.move(world, k, VIEW);
     const steering = math.sqrt(dir.x * dir.x + dir.z * dir.z) > 0.15;
@@ -278,7 +279,11 @@ export const Knight = defineSystem(
     const lift = raised + Math.max(-GUARD_DOWN, Math.min(GUARD_UP, (hero.guarding ? 1 : 0) - raised));
     if (lift === 1) og.assert.reachable("the sword comes up to guard");
     // Walking with his guard up is its own gait.
-    must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action, guard: lift }));
+    // The free hand takes a sign's gesture as quickly, and gives it back as slowly.
+    const gesture = must(world.resource(Signs)).gesture;
+    const signed = params[4] ?? 0;
+    const signWeight = signed + Math.max(-GUARD_DOWN, Math.min(GUARD_UP, (gesture > 0 ? 1 : 0) - signed));
+    must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action, guard: lift, sign: gesture, signWeight }));
 
     const post = must(world.resource(og.PostEffects));
     if (hero.hurtFlash > 0) {

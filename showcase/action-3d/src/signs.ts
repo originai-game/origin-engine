@@ -2,8 +2,11 @@
 // recharge. Igni throws a cone of fire that burns the revenant; Aard a blast
 // that staggers it and hurls the courtyard's props; Quen a shield that takes
 // one blow whole and bursts; Yrden a circle that slows the revenant inside
-// it and strikes it with lightning.
+// it and strikes it with lightning. A sign is drawn before it is loosed
+// (og.Ability.castTicks): the knight's free hand comes up, and a blow or a
+// swing of his own in that time breaks it off unspent.
 import { defineResource, defineSystem, f32, og, u32, vec3, type Entity, type World } from "@origingame/engine";
+import { SIGN_CAST_TICKS, SIGN_LOOSE_TICKS } from "../lib/moves.ts";
 import { ignite } from "./afflictions.ts";
 import { LAYER_PROPS } from "./courtyard.ts";
 import { must } from "./must.ts";
@@ -36,7 +39,7 @@ export function startSigns(world: World): void {
   for (const [name, label, key] of CASTS) {
     must(og.input.defineAction(world, { name, label, actionMap: "gameplay", bufferTicks: 6, bindings: [{ control: key }] }));
     const a = must(world.spawn({ name: `knight/${name}`, parent: k, bare: true }));
-    must(world.insert(a, og.Ability, { owner: k, action: name, maxCharges: 1, charges: 1, rechargeTicks: SIGNS[name].rechargeTicks, blockTag: "State" }));
+    must(world.insert(a, og.Ability, { owner: k, action: name, maxCharges: 1, charges: 1, rechargeTicks: SIGNS[name].rechargeTicks, castTicks: SIGN_CAST_TICKS, interruptible: true, blockTag: "State" }));
   }
   // Where Yrden's lightning lands.
   must(world.spawn({ name: "revenant-0/heart", parent: world.find("revenant-0")!, position: { x: 0, y: 1.3, z: 0 } }));
@@ -68,6 +71,13 @@ export const SignCasting = defineSystem(
     const hand = { x: at.position.x + ahead.x * 0.55, y: at.position.y + 1.25, z: at.position.z + ahead.z * 0.55 };
     const strike = (target: Entity, amount: number) =>
       must(og.combat.damage(world, { target, amount, source: k, point: must(world.get(target, og.Transform)).position, normal: { x: -ahead.x, y: 0, z: -ahead.z } }));
+
+    // The gesture: up while a sign is drawn, the thrust and the hand coming down once it is loosed.
+    const drawing = CASTS.some(([name]) => must(world.get(world.find(`knight/${name}`)!, og.Ability)).castingTicks > 0);
+    const loosed = [...world.events(og.AbilityUsed)].some((used) => CASTS.some(([name]) => used.ability === world.find(`knight/${name}`)));
+    if (loosed) s.looseTicks = SIGN_LOOSE_TICKS;
+    else if (time.scaledDt > 0 && s.looseTicks > 0) s.looseTicks -= 1;
+    s.gesture = drawing ? 1 : s.looseTicks > 0 ? 2 : 0;
 
     for (const used of world.events(og.AbilityUsed)) {
       if (used.ability === world.find("knight/igni")) {

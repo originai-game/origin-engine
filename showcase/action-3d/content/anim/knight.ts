@@ -1,5 +1,5 @@
 import { file, ref } from "@origingame/engine/author";
-import { ROLL_TICKS } from "../../lib/moves.ts";
+import { ROLL_TICKS, SIGN_CAST_TICKS } from "../../lib/moves.ts";
 
 const knight = ref("base/models/knight");
 const bind = (name: string, clip: string) => ({ name, source: knight, clip });
@@ -11,6 +11,9 @@ const bind = (name: string, clip: string) => ({ name, source: knight, clip });
 // (lib/moves.ts); the move ends, or a combo cuts it, before the clip does.
 // The guard is a layer over the spine and arms, weighted by `guard`: the sword
 // comes up across the head in 0.1 s (the parry), then settles before the chest.
+// A sign is a layer over the left arm, weighted by `signWeight`: the hand
+// gathers at his side while the sign is drawn (`sign` 1, lib/moves.ts SIGN_CAST_TICKS),
+// thrusts as it is loosed (`sign` 2) and comes down.
 export default file.animgraph({
   bindings: [
     bind("stance", "Combat_Stance"),
@@ -23,8 +26,11 @@ export default file.animgraph({
     bind("flinch", "Hit_Reaction"),
     bind("parry", "Sword_Parry"),
     bind("hold", "Sword_Guard"),
+    bind("signRaise", "Spell_Simple_Enter"),
+    bind("signCast", "Spell_Simple_Shoot"),
+    bind("signLower", "Spell_Simple_Exit"),
   ],
-  params: ["speed", "action", "guard"],
+  params: ["speed", "action", "guard", "sign", "signWeight"],
   motions: {
     stance: { kind: "clip", clip: "stance" },
     // Mean of the two planted toes' median backward speeds within 3 cm of contact.
@@ -50,6 +56,10 @@ export default file.animgraph({
     guard: { kind: "clip", clip: "walk", speed: 1.8 / 0.94 },
     parry: { kind: "clip", clip: "parry", looping: false },
     hold: { kind: "clip", clip: "hold" },
+    // The 0.53 s gesture is drawn in the sign's cast time.
+    signRaise: { kind: "clip", clip: "signRaise", looping: false, speed: 0.533 / (SIGN_CAST_TICKS / 60) },
+    signCast: { kind: "clip", clip: "signCast", looping: false },
+    signLower: { kind: "clip", clip: "signLower", looping: false },
   },
   layers: [
     {
@@ -89,6 +99,27 @@ export default file.animgraph({
         { from: "rest", to: "parry", conditions: [{ param: "guard", op: "gt", value: 0 }], fade: 0 },
         { from: "parry", to: "hold", exit: 0.95, fade: 0.05 },
         { to: "rest", conditions: [{ param: "guard", op: "le", value: 0 }], fade: 0 },
+      ],
+    },
+    {
+      name: "sign",
+      weightParam: "signWeight",
+      // The free arm alone: the body keeps its stance and the sword its line.
+      mask: { LeftShoulder: 1 },
+      entry: "rest",
+      states: [
+        { name: "rest", motion: "stance" },
+        { name: "raise", motion: "signRaise" },
+        { name: "cast", motion: "signCast" },
+        { name: "lower", motion: "signLower" },
+      ],
+      transitions: [
+        { from: "raise", to: "cast", conditions: [{ param: "sign", op: "eq", value: 2 }], fade: 0.04 },
+        // Broken off before it was loosed.
+        { from: "raise", to: "rest", conditions: [{ param: "sign", op: "eq", value: 0 }], fade: 0.1 },
+        ...["rest", "cast", "lower"].map((from) => ({ from, to: "raise", conditions: [{ param: "sign", op: "eq" as const, value: 1 }], fade: 0.05 })),
+        { from: "cast", to: "lower", exit: 0.9, fade: 0.08 },
+        { from: "lower", to: "rest", exit: 0.9, fade: 0.1 },
       ],
     },
   ],

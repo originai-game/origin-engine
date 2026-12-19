@@ -1,6 +1,14 @@
 {
   "files": [
     {
+      "path": "assets/anim/quaternius-ual/UAL1_Standard.glb",
+      "sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+      "size": 7618436,
+      "visibility": "public",
+      "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
+      "licence": "Quaternius, CC0 1.0 Universal"
+    },
+    {
       "path": "assets/audio/body-fall.mp3",
       "sha256": "89f7e3932bcbc006c05dee414c6187baf4eca3d119584dda9dd2ef6d29872772",
       "size": 20105,

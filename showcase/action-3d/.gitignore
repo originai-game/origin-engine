@@ -5,6 +5,7 @@ og-out/
 node_modules/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/anim/quaternius-ual/UAL1_Standard.glb
 /assets/audio/body-fall.mp3
 /assets/audio/crate-break.mp3
 /assets/audio/fire-loop.mp3
