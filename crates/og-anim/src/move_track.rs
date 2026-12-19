@@ -14,7 +14,7 @@ use crate::asset::{ClipAsset, NONE, SkeletonAsset, bind};
 use crate::pose::{Pose, sample};
 use crate::retarget::{HumanoidMap, PLANT_HEIGHT};
 use crate::xform::Trs;
-use og_core::glam::Vec3;
+use og_core::glam::{Quat, Vec3};
 use og_core::math::acos;
 
 /// Ticks per second a move is tracked at: the simulation's.
@@ -69,6 +69,10 @@ impl MoveProbe {
 /// One tick of a move.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MoveTick {
+    /// Where the weapon's node is and how it is turned: what hangs from
+    /// that node, an effect as much as the weapon, stands so.
+    pub hand: Vec3,
+    pub hand_rotation: Quat,
     pub blade_root: Vec3,
     pub blade_tip: Vec3,
     /// Unit, the way the edge faces.
@@ -176,6 +180,8 @@ pub fn track_move(skeleton: &SkeletonAsset, clip: &ClipAsset, probe: &MoveProbe)
         let m = skeleton.model_space(&pose.nodes);
         let mut tick = MoveTick::default();
         if let Some(hand) = at(&m, probe.hand) {
+            tick.hand = hand.translation;
+            tick.hand_rotation = hand.rotation;
             tick.blade_root = hand.transform_point(probe.blade[0]);
             tick.blade_tip = hand.transform_point(probe.blade[1]);
             tick.edge = (hand.rotation * probe.edge).normalize_or_zero();

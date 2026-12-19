@@ -278,6 +278,8 @@ fn report(
         .map(|(i, t)| {
             let mut row = json!({
                 "tick": i,
+                "hand": t.hand.to_array(),
+                "handRotation": t.hand_rotation.to_array(),
                 "tip": t.blade_tip.to_array(),
                 "tipSpeed": t.tip_speed,
                 "feet": t.feet.map(|p| p.to_array()),
@@ -432,6 +434,6 @@ fn human(v: &Value) -> String {
     for note in v["notes"].as_array().into_iter().flatten() {
         let _ = writeln!(out, "  note: {}", note.as_str().unwrap_or(""));
     }
-    out.push_str("  --json adds perTick: tip, tipSpeed, thrust, turn, edge, edgeOff, offHand, feet, planted, root, wrist\n");
+    out.push_str("  --json adds perTick: hand, handRotation, tip, tipSpeed, thrust, turn, edge, edgeOff, offHand, feet, planted, root, wrist\n");
     out
 }

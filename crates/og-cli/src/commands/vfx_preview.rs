@@ -134,7 +134,7 @@ pub struct PreviewVfxReq {
     /// Release each file.vfx after this many positive seconds (nearest 60 Hz tick, minimum one). Shows sustain outro and fading trails.
     #[serde(default)]
     pub release: Option<f64>,
-    /// JSON file: one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn. Zero axis faces the camera.
+    /// JSON file: `og inspect move --json` (the effect rides the weapon's node tick by tick, turned as it is, its second socket the blade's tip: what og.vfx.spawn on that bone with trailTarget and beamTarget at the tip shows in game), one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn, which move the effect without turning it. Zero axis faces the camera.
     #[serde(default)]
     pub motion: Option<String>,
     /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length: trails sweep to it and beams end at it (og.Vfx.trailTarget and beamTarget).
@@ -256,6 +256,23 @@ fn hud_unit(req: &PreviewVfxReq) -> Result<Option<f32>, String> {
     Ok(Some(unit))
 }
 
+/// One preview tick of `--motion`: where the effect is, its axis or the
+/// offset to its second socket, and how it is turned (x, y, z, w).
+type MotionPose = [f32; 10];
+
+fn unturned([x, y, z, ax, ay, az]: [f32; 6]) -> MotionPose {
+    [x, y, z, ax, ay, az, 0.0, 0.0, 0.0, 1.0]
+}
+
+/// A tick of `og inspect move --json`'s `perTick`.
+#[derive(serde::Deserialize)]
+struct MoveRow {
+    hand: [f32; 3],
+    #[serde(rename = "handRotation")]
+    hand_rotation: [f32; 4],
+    tip: [f32; 3],
+}
+
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Motion {
@@ -266,20 +283,33 @@ enum Motion {
         rate: f64,
         sockets: bool,
     },
+    Move {
+        #[serde(rename = "perTick")]
+        per_tick: Vec<MoveRow>,
+    },
 }
 
-fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
+/// The poses of `--motion` and whether their axis is a second socket. A
+/// move's are its weapon node's, turned as that node is, with the blade's
+/// tip the second socket: where `og.vfx.spawn` on that bone puts an effect.
+fn preview_motion(bytes: &[u8]) -> Result<(Vec<MotionPose>, bool), String> {
     let input: Motion = serde_json::from_slice(bytes).map_err(|e| {
-        format!("expected a vfx.sweeps entry or 60 Hz [x,y,z,axisX,axisY,axisZ] samples: {e}")
+        format!("expected og inspect move --json, a vfx.sweeps entry or 60 Hz [x,y,z,axisX,axisY,axisZ] samples: {e}")
     })?;
-    let poses = match &input {
-        Motion::Samples(v) | Motion::Sweep { motion: v, .. } => v,
-    };
-    if poses.len() < 2 || !poses.iter().flatten().all(|v| v.is_finite()) {
-        return Err("need at least two finite poses".into());
-    }
-    match input {
-        Motion::Samples(v) => Ok((v, false)),
+    let (poses, sockets): (Vec<MotionPose>, bool) = match input {
+        Motion::Samples(v) => (v.into_iter().map(unturned).collect(), false),
+        Motion::Move { per_tick } => (
+            per_tick
+                .iter()
+                .map(|r| {
+                    let [x, y, z] = r.hand;
+                    let [qx, qy, qz, qw] = r.hand_rotation;
+                    let [tx, ty, tz] = r.tip;
+                    [x, y, z, tx - x, ty - y, tz - z, qx, qy, qz, qw]
+                })
+                .collect(),
+            true,
+        ),
         Motion::Sweep {
             motion,
             ticks,
@@ -289,6 +319,9 @@ fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
             if ticks.len() != motion.len() || ticks.windows(2).any(|w| w[0] >= w[1]) || rate <= 0.0
             {
                 return Err("need one increasing tick per pose and a positive rate".into());
+            }
+            if motion.len() < 2 {
+                return Err("need at least two finite poses".into());
             }
             let end = (*ticks.last().unwrap() as f64 * TICK / rate).ceil();
             if end > 60_000.0 {
@@ -302,15 +335,19 @@ fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
                         .clamp(1, ticks.len() - 1);
                     let f = ((at - ticks[i - 1] as f64) / (ticks[i] - ticks[i - 1]) as f64)
                         .clamp(0.0, 1.0);
-                    std::array::from_fn(|k| {
+                    unturned(std::array::from_fn(|k| {
                         (f64::from(motion[i - 1][k]) * (1.0 - f) + f64::from(motion[i][k]) * f)
                             as f32
-                    })
+                    }))
                 })
                 .collect();
-            Ok((samples, sockets))
+            (samples, sockets)
         }
+    };
+    if poses.len() < 2 || !poses.iter().flatten().all(|v| v.is_finite()) {
+        return Err("need at least two finite poses".into());
     }
+    Ok((poses, sockets))
 }
 
 fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
@@ -504,7 +541,7 @@ struct Args {
     params_file: Option<PathBuf>,
     seed: Option<u32>,
     release_ticks: Option<u32>,
-    motion: Vec<[f32; 6]>,
+    motion: Vec<MotionPose>,
     sockets: bool,
     project: String,
     out: Option<String>,
@@ -2280,10 +2317,27 @@ mod tests {
         assert!(sockets);
         assert_eq!(poses.len(), 7);
         assert_eq!(poses[2], poses[0]);
-        assert_eq!(poses[4], [2.0, 0.0, 0.0, 0.0, 1.5, 0.0]);
+        assert_eq!(poses[4], unturned([2.0, 0.0, 0.0, 0.0, 1.5, 0.0]));
         assert_eq!(poses[6][0], 4.0);
         sweep["ticks"] = json!([1, 1]);
         assert!(preview_motion(sweep.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn a_move_rides_its_weapon_node_with_the_tip_as_second_socket() {
+        let inspected = json!({"clip":"Thrust","perTick":[
+            {"hand":[1,2,3],"handRotation":[0.5,0,0,0.5],"tip":[1,2,5],"tipSpeed":0},
+            {"hand":[1,2,4],"handRotation":[0,0,0,1],"tip":[1,3,4],"tipSpeed":60}
+        ]});
+        let (poses, sockets) = preview_motion(inspected.to_string().as_bytes()).unwrap();
+        assert!(sockets);
+        assert_eq!(
+            poses,
+            [
+                [1.0, 2.0, 3.0, 0.0, 0.0, 2.0, 0.5, 0.0, 0.0, 0.5],
+                [1.0, 2.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+            ]
+        );
     }
 
     #[test]

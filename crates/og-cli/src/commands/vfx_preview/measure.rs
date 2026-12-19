@@ -130,7 +130,7 @@ pub(super) fn bounds(
     bundle: &Path,
     effects: &[Effect],
     timing: &[Timing],
-    motion: &[[f32; 6]],
+    motion: &[super::MotionPose],
 ) -> Result<Vec<Option<Measured>>, String> {
     let mut out: Vec<Option<Measured>> = vec![None; effects.len()];
     // Keep the same background when remeasuring a raised effect's depth.
