@@ -94,7 +94,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' calls world.{method}(..., {comp}) without declaring read access"),
-                        format!("Add {comp} to access.read (or queries.<q>.all) of system '{sys}'"),
+                        format!("Add {comp} to the reads of system '{sys}'"),
                     );
                 }
             }
@@ -106,20 +106,46 @@ impl<'a, 's> BodyChecker<'a, 's> {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' calls world.{method}(..., {comp}) without declaring write access"),
-                        format!("Add {comp} to access.write (or queries.<q>.write) of system '{sys}'"),
+                        format!("Add {comp} to the writes of system '{sys}'"),
                     );
                 }
             }
             "resource" => {
                 if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
                     && let Some(res) = self.static_schema(arg)
+                    // Every system may read the clock.
+                    && res != "og.Time"
                     && !self.declared.read_res.contains(&res)
                     && !self.declared.write_res.contains(&res)
                 {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' reads resource {res} via world.resource({res}) without declaring access"),
-                        format!("Add {res} to access.resources of system '{sys}'"),
+                        format!("Add {res} to the reads of system '{sys}' (its writes if it changes it)"),
+                    );
+                }
+            }
+            "events" | "removed" => {
+                if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
+                    && let Some(name) = self.static_schema(arg)
+                    && !self.declared.read_comps.contains(&name)
+                {
+                    self.emit(
+                        call.span.start,
+                        format!("system '{sys}' calls world.{method}({name}) without declaring read access"),
+                        format!("Add {name} to the reads of system '{sys}'"),
+                    );
+                }
+            }
+            "emit" => {
+                if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
+                    && let Some(name) = self.static_schema(arg)
+                    && !self.declared.write_comps.contains(&name)
+                {
+                    self.emit(
+                        call.span.start,
+                        format!("system '{sys}' calls world.emit({name}, ...) without declaring write access"),
+                        format!("Add {name} to the writes of system '{sys}'"),
                     );
                 }
             }
@@ -131,7 +157,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' writes resource {res} via world.{method} without declaring write access"),
-                        format!("Add {res} to access.resourcesWrite of system '{sys}'"),
+                        format!("Add {res} to the writes of system '{sys}'"),
                     );
                 }
             }
@@ -168,7 +194,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
             self.emit(
                 offset,
                 format!("system '{sys}' mutates resource {res} without declaring write access"),
-                format!("Add {res} to access.resourcesWrite of system '{sys}'"),
+                format!("Add {res} to the writes of system '{sys}'"),
             );
         }
     }

@@ -1,80 +1,78 @@
 use super::*;
 use std::path::Path;
 
-#[test]
-fn detects_undeclared_component_resource_and_commands_access() {
-    let src = r#"
-const EXTRA_WRITES = [og.Velocity] as const;
-
-function applyDamage(world: any, e: any) {
-  world.set(e, og.Health, { hp: 0 });
+fn messages(findings: &[AccessFinding]) -> Vec<&str> {
+    findings.iter().map(|f| f.message.as_str()).collect()
 }
 
-export const Combat = og.defineSystem({
-  name: "combat",
-  queries: {
-    hero: { all: [Knight, og.Transform], write: [og.Transform] },
+/// What a game writes: `defineSystem(name, desc, run)`, its reads and writes naming components,
+/// resources and events alike, its calls wrapped in a `must`.
+#[test]
+fn a_system_is_held_to_the_reads_and_writes_it_declares() {
+    let src = r#"
+import { defineSystem, og, type Entity, type World } from "@origingame/engine";
+const MOVING = [og.Velocity] as const;
+
+function stagger(world: World, e: Entity, ticks: number): void {
+  must(world.set(e, og.Hurt, { staggeredUntil: world.tick + ticks }));
+}
+
+export const Brain = defineSystem(
+  "Brain",
+  { reads: [og.Parried, og.Hurt, Knight], writes: [og.Transform, ...MOVING, Fight], after: ["og.combat"] },
+  (_q, time, world) => {
+    const e = world.find("foe")!;
+    must(world.get(e, og.Transform));
+    must(world.set(e, og.Velocity, { linear: { x: 0, y: 0, z: 0 } }));
+    must(world.get(e, Armor));
+    for (const p of world.events(og.Parried)) stagger(world, p.attacker, 30);
+    for (const d of world.events(og.Damaged)) void d;
+    world.emit(og.Died, { entity: e });
+    must(world.resource(Fight)).combo = 2;
+    must(world.resource(Score));
+    void world.resource(og.Time).tick;
   },
-  access: {
-    write: [...EXTRA_WRITES],
-    resources: [Fight],
-  },
-  commands: false,
-  run({ world, commands, e }) {
-    world.get(e, og.Transform);
-    world.set(e, og.Velocity, { v: [0, 0, 0] });
-    world.get(e, Armor);
-    applyDamage(world, e);
-    const f = world.resource(Fight);
-    f.combo = 2;
-    world.resource(Score);
-    commands.spawn();
-  },
-});
+);
 "#;
-    let findings = check_source(Path::new("src/combat.ts"), src);
-    let msgs: Vec<&str> = findings.iter().map(|f| f.message.as_str()).collect();
+    let findings = check_source(Path::new("src/brain.ts"), src);
+    let msgs = messages(&findings);
+    for (what, part) in [
+        ("an undeclared component read", "world.get(..., Armor)"),
+        (
+            "a helper's write to a component only read",
+            "world.set(..., og.Hurt)",
+        ),
+        ("an undeclared event read", "world.events(og.Damaged)"),
+        ("an undeclared event sent", "world.emit(og.Died"),
+        ("an undeclared resource read", "resource Score"),
+    ] {
+        assert!(
+            msgs.iter().any(|m| m.contains(part)),
+            "missed {what}: {msgs:?}"
+        );
+    }
+    assert_eq!(findings.len(), 5, "only those five: {msgs:?}");
     assert!(
-        msgs.iter().any(|m| m.contains("Armor")),
-        "missing Armor read: {msgs:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("og.Health")),
-        "missing 2-hop helper og.Health write: {msgs:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("mutates resource Fight")),
-        "missing Fight resourcesWrite: {msgs:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("Score")),
-        "missing Score resource read: {msgs:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m.contains("commands.spawn")),
-        "missing commands:false violation: {msgs:?}"
-    );
-    assert!(
-        !msgs
+        findings
             .iter()
-            .any(|m| m.contains("og.Transform") || m.contains("og.Velocity")),
-        "unexpected false positive: {msgs:?}"
+            .all(|f| f.system == "Brain" && f.code == CODE)
     );
 }
 
 #[test]
-fn conservative_skips_dynamic_component_parameters() {
+fn what_cannot_be_read_here_is_not_flagged() {
     let src = r#"
+import { SHARED } from "./shared.ts";
 function readDynamic(world: any, e: any, comp: any) {
   return world.get(e, comp);
 }
-export const Clean = og.defineSystem({
-  name: "clean",
-  access: { read: [og.Transform] },
-  run({ world, e }) {
-    world.get(e, og.Transform);
-    readDynamic(world, e, dynamicVar);
-  },
+export const Clean = defineSystem("Clean", { reads: [og.Transform] }, (_q, _time, world) => {
+  world.get(e, og.Transform);
+  readDynamic(world, e, dynamicVar);
+});
+// Part of its reads is another module's list: it may well declare og.Health there.
+export const Shared = defineSystem("Shared", { reads: [...SHARED] }, (_q, _time, world) => {
+  world.get(e, og.Health);
 });
 "#;
     let findings = check_source(Path::new("src/clean.ts"), src);
@@ -82,19 +80,28 @@ export const Clean = og.defineSystem({
 }
 
 #[test]
-fn detects_nondeterministic_rng_and_wall_clock_in_define_system() {
+fn commands_are_refused_where_the_system_declares_none() {
+    let src = r#"
+export const Quiet = defineSystem("Quiet", { commands: false }, (_q, _time, world, commands) => {
+  commands.spawn();
+});
+"#;
+    let findings = check_source(Path::new("src/quiet.ts"), src);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].message.contains("commands.spawn"));
+}
+
+#[test]
+fn a_system_that_reads_the_host_clock_or_its_own_dice_is_flagged() {
     let src = r#"
 import { defineSystem, og } from "@origingame/engine";
 const outside = Math.random() + Date.now() + performance.now();
-export const bad = defineSystem({
-  name: "bad",
-  run() {
-    const a = Math.random();
-    const b = Date.now();
-    const c = performance.now();
-    const d = new Date();
-    void (a + b + c + d.getTime() + outside);
-  },
+export const bad = defineSystem("bad", {}, () => {
+  const a = Math.random();
+  const b = Date.now();
+  const c = performance.now();
+  const d = new Date();
+  void (a + b + c + d.getTime() + outside);
 });
 "#;
     let findings = check_source(Path::new("src/nondet.ts"), src);

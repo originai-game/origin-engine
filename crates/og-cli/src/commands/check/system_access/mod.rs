@@ -1,11 +1,10 @@
 //! `OG9120`: conservative static checker for undeclared `defineSystem` component,
-//! resource, and `commands` accesses.
+//! resource, event and `commands` accesses.
 //!
-//! Scans each `defineSystem({ ... })` / `og.defineSystem({ ... })` object literal
-//! with `oxc_parser`, expands module-scope `const X = [...] as const` arrays, and
-//! walks the `run` body plus up to 2 direct same-file helper function hops.
-//! Dynamic expressions are never flagged (zero false positives) and source code
-//! is never rewritten.
+//! Reads each `defineSystem(name, desc, run)` with `oxc_parser`, expands module-scope
+//! `const X = [...] as const` arrays, and walks the `run` body plus up to 2 direct same-file
+//! helper function hops. Dynamic expressions are never flagged, a description this cannot read
+//! whole flags nothing, and source code is never rewritten.
 
 mod body;
 #[cfg(test)]
@@ -255,42 +254,42 @@ impl<'a> Visit<'a> for SystemFinder<'a, '_> {
 }
 
 impl<'a> SystemFinder<'a, '_> {
+    /// `defineSystem(name, desc, run)`: the system's name, what it declares and its body.
     fn inspect_define_system(&mut self, call: &CallExpression<'a>) {
-        let Some(Expression::ObjectExpression(desc)) = call
-            .arguments
-            .first()
-            .and_then(|a| a.as_expression())
-            .map(Expression::get_inner_expression)
+        let arg = |i: usize| {
+            call.arguments
+                .get(i)
+                .and_then(|a| a.as_expression())
+                .map(Expression::get_inner_expression)
+        };
+        let (Some(Expression::StringLiteral(name)), Some(Expression::ObjectExpression(desc))) =
+            (arg(0), arg(1))
         else {
+            return;
+        };
+        let Some(run_fn) = arg(2) else {
             return;
         };
 
         let mut declared = DeclaredAccess {
-            system_name: "<anonymous>".into(),
+            system_name: name.value.as_str().unwrap_or("<anonymous>").to_string(),
             commands_allowed: true,
             ..Default::default()
         };
-        let mut run_expr: Option<&Expression<'a>> = None;
 
         for prop in &desc.properties {
             let ObjectPropertyKind::ObjectProperty(p) = prop else {
-                continue;
+                // A spread description declares what this cannot read: nothing is flagged.
+                return;
             };
             let Some(key_name) = p.key.static_name() else {
-                continue;
+                return;
             };
             let Some(key) = key_name.as_str() else {
-                continue;
+                return;
             };
             let val = p.value.get_inner_expression();
             match key {
-                "name" => {
-                    if let Expression::StringLiteral(s) = val
-                        && let Some(text) = s.value.as_str()
-                    {
-                        declared.system_name = text.to_string();
-                    }
-                }
                 "commands" => {
                     if let Expression::BooleanLiteral(b) = val {
                         declared.commands_allowed = b.value;
@@ -306,17 +305,20 @@ impl<'a> SystemFinder<'a, '_> {
                         collect_access_obj(aobj, self.const_arrays, &mut declared);
                     }
                 }
-                "reads" => {
-                    let mut list = Vec::new();
-                    collect_expr_ident_list(val, self.const_arrays, &mut list);
+                // Components, resources and events alike.
+                "reads" | "changed" | "added" | "removed" | "without" => {
+                    let Some(list) = static_list(val, self.const_arrays) else {
+                        return;
+                    };
                     for item in list {
                         declared.read_comps.insert(item.clone());
                         declared.read_res.insert(item);
                     }
                 }
                 "writes" => {
-                    let mut list = Vec::new();
-                    collect_expr_ident_list(val, self.const_arrays, &mut list);
+                    let Some(list) = static_list(val, self.const_arrays) else {
+                        return;
+                    };
                     for item in list {
                         declared.read_comps.insert(item.clone());
                         declared.write_comps.insert(item.clone());
@@ -324,22 +326,9 @@ impl<'a> SystemFinder<'a, '_> {
                         declared.write_res.insert(item);
                     }
                 }
-                "run" => run_expr = Some(val),
                 _ => {}
             }
         }
-
-        if run_expr.is_none() {
-            run_expr = call
-                .arguments
-                .get(1)
-                .and_then(|a| a.as_expression())
-                .map(Expression::get_inner_expression);
-        }
-
-        let Some(run_fn) = run_expr else {
-            return;
-        };
 
         let mut visited_helpers = BTreeSet::new();
         match run_fn {
@@ -463,6 +452,32 @@ fn collect_access_obj(
             _ => {}
         }
     }
+}
+
+/// The names in a `reads` or `writes` list, or `None` when part of it is not written out here
+/// (a call, a list from another module): the system then declares more than this can see.
+fn static_list(
+    expr: &Expression<'_>,
+    const_arrays: &BTreeMap<String, Vec<String>>,
+) -> Option<Vec<String>> {
+    fn whole(expr: &Expression<'_>, const_arrays: &BTreeMap<String, Vec<String>>) -> bool {
+        match expr.get_inner_expression() {
+            Expression::ArrayExpression(arr) => arr.elements.iter().all(|el| match el {
+                ArrayExpressionElement::SpreadElement(spread) => {
+                    whole(&spread.argument, const_arrays)
+                }
+                _ => el.as_expression().and_then(static_dotted_ident).is_some(),
+            }),
+            Expression::Identifier(id) => const_arrays.contains_key(id.name.as_str()),
+            _ => false,
+        }
+    }
+    if !whole(expr, const_arrays) {
+        return None;
+    }
+    let mut out = Vec::new();
+    collect_expr_ident_list(expr, const_arrays, &mut out);
+    Some(out)
 }
 
 fn collect_expr_ident_list(
