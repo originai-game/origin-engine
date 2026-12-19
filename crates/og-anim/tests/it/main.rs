@@ -1,3 +1,4 @@
+mod move_track;
 #[path = "../retarget.rs"]
 mod retarget;
 mod sampling;

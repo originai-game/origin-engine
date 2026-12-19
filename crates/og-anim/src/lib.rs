@@ -13,6 +13,7 @@
 //! | [`Samples`], [`QuantizedKeys`] | a channel's frames in memory: f32, one constant sample, or the cooked quantised keys sampled where they lie (with [`unpack_quat`], [`dequantize`], [`nlerp4`], the decoding arithmetic the cook measures against) |
 //! | [`HumanoidMap`], [`RigAsset`], [`retarget`] | humanoid bone maps (detected from Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names, or a checked TS rig declaration) and clips rewritten from one rig to another (rest correction, bone lengths, scaled root travel, foot IK) |
 //! | [`Rig2dAsset`], [`Skeleton2D`], [`Skeleton2DEvent`], [`IkTarget2D`], [`install_skeleton2d`] | 2D skeletal animation: native bones, slots, attachments, constraints and clips, played by `og.skeleton2d` and drawn as triangles; authored through checked TS `file.rig2d` |
+//! | [`track_move`], [`MoveProbe`], [`MoveTrack`], [`MoveFacts`] | a clip tracked at each 60 Hz tick: a held weapon's blade and edge, the other hand's grip, the feet, the root's travel, and the facts read off them (the speed peak and its window, turn per tick, foot slip, elbow flips) |
 //! | [`cooked`] | the cooked assets: [`cooked::BundleAnim`] (the animation, flipbook and rig loaders of og-bundle's `Bundle`), [`cooked::CookedAnimation`] and the sample codec |
 //! | [`AnimationSystem`] | asset registration, the final pose, the per-entity [`AnimOutput`] (joint palette, blendshape weights) and [`PaletteSink`], the renderer contract |
 //!
@@ -37,6 +38,7 @@ mod ik;
 mod machine;
 #[cfg(feature = "motion")]
 pub mod motion;
+mod move_track;
 mod named_params;
 mod node_constraints;
 mod pose;
@@ -67,6 +69,10 @@ pub use graph2d::SpriteGraph;
 pub use ik::{
     IkResult, chain as ik_chain, fabrik, fabrik_with_scratch, look_at, look_at_with_scratch,
     two_bone, two_bone_with_scratch,
+};
+pub use move_track::{
+    ArmFacts, FootFacts, MOVE_RATE, MoveFacts, MoveProbe, MoveTick, MoveTrack, STILL_PART,
+    track_move,
 };
 pub use named_params::{
     BoneRef, ParamTable, ParamValue, apply_named_params, layer_state_name, orthonormalize_basis,
