@@ -408,7 +408,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     });
     // Every problem left, and what to run next: each issue's option, or,
     // with none, the fit and texture steps.
-    let mut found = super::issues::issues(
+    let mut found = og_cook::cook::model_issues::issues(
         &serde_json::from_str(&m.to_json()).map_err(failed)?,
         prop.get("look"),
     );

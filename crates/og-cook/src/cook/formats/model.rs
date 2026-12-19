@@ -16,6 +16,7 @@ pub mod asset;
 mod blob;
 pub(crate) mod ext;
 mod impostor;
+pub mod issues;
 mod leaf_surface;
 mod lod_bake;
 pub mod mesh_ops;

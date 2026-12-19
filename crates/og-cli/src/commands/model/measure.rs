@@ -455,7 +455,10 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         }
     }
     // Every problem at once, each with what addresses it.
-    let found = super::issues::issues(&super::issues::totals(&v), v.get("look"));
+    let found = og_cook::cook::model_issues::issues(
+        &og_cook::cook::model_issues::totals(&v),
+        v.get("look"),
+    );
     v["issues"] = Value::Array(found);
     Ok(v.to_string())
 }
