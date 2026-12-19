@@ -21,7 +21,7 @@ describe("combat", () => {
       commands: script([
         ...OPEN,
         ...combo(1.6),
-        ...combo(4.0),
+        ...combo(4.3), // after the flinch the revenant's first cleave leaves (it lands at tick 233)
         "6.40:expect:state:moves==3705", // 1 | 2 << 2 | 3 << 4 | 1 << 6 | 2 << 8 | 3 << 10
         // The first combo closes the distance and only its heavy reaches (48); the second lands 24, 30 and the killing 48.
         "6.40:expect:state:foeBlows==4",

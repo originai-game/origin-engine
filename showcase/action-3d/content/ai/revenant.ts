@@ -23,7 +23,7 @@ export default file.behaviour({
       },
       {
         name: "hunt",
-        body: { kind: "action", name: "close in", action: { kind: "chase", key: "target", reach: 1.15 } },
+        body: { kind: "action", name: "close in", action: { kind: "chase", key: "target", reach: 1.45 } },
         transitions: [
           { to: "strike", checks: [{ operand: "targetDistance", op: "below", value: 1.6 }, { operand: "Revenant.ready", op: "truthy" }] },
           { to: "hurl", checks: [{ operand: "targetDistance", op: "above", value: 6.5 }, { operand: "sees", op: "truthy" }, { operand: "Revenant.ready", op: "truthy" }] },
