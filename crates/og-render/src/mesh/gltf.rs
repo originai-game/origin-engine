@@ -234,7 +234,8 @@ pub fn load_glb(bytes: &[u8]) -> Result<GltfModel, RenderError> {
                 gltf::material::AlphaMode::Mask => AlphaMode::Mask {
                     cutoff: m.alpha_cutoff().unwrap_or(0.5),
                 },
-                _ => AlphaMode::Opaque,
+                gltf::material::AlphaMode::Blend => AlphaMode::Blend,
+                gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
             },
         });
     }

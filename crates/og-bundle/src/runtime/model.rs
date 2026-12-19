@@ -1267,12 +1267,12 @@ impl CookedModel {
             normal_scale: m.normal_scale,
             emissive: m.emissive,
             emissive_texture: tex(m.emissive_texture),
-            alpha_mode: if m.alpha_mode == alpha::MASK {
-                AlphaMode::Mask {
+            alpha_mode: match m.alpha_mode {
+                alpha::MASK => AlphaMode::Mask {
                     cutoff: m.alpha_cutoff,
-                }
-            } else {
-                AlphaMode::Opaque
+                },
+                alpha::BLEND => AlphaMode::Blend,
+                _ => AlphaMode::Opaque,
             },
         }
     }
@@ -1864,5 +1864,34 @@ mod face_tests {
         assert!(both_faces(true, true, true));
         assert!(both_faces(true, false, false));
         assert!(!both_faces(false, false, true));
+    }
+}
+
+#[cfg(test)]
+mod alpha_tests {
+    use super::super::uncooked::UncookedGltf;
+    use og_render_data::scene::AlphaMode;
+
+    #[test]
+    fn a_gltf_material_draws_in_the_alpha_mode_it_names() {
+        let gltf = br#"{"asset":{"version":"2.0"},"materials":[
+            {"name":"paint"},
+            {"name":"mesh","alphaMode":"MASK","alphaCutoff":0.3},
+            {"name":"glass","alphaMode":"BLEND",
+             "pbrMetallicRoughness":{"baseColorFactor":[0.1,0.2,0.3,0.24]}}]}"#;
+        let model = UncookedGltf::read("m", gltf).unwrap().finish(Vec::new());
+        let named = |name: &str| {
+            let i = model.materials.iter().position(|m| m.name == name).unwrap();
+            (model.material(i, &[]), model.standard_material(i, &[]))
+        };
+        let (paint, _) = named("paint");
+        assert_eq!(paint.alpha_mode, AlphaMode::Opaque);
+        let (mesh, _) = named("mesh");
+        assert_eq!(mesh.alpha_mode, AlphaMode::Mask { cutoff: 0.3 });
+        // Blended at its base colour's alpha, not a painted-over pane.
+        let (glass, standard) = named("glass");
+        assert_eq!(glass.alpha_mode, AlphaMode::Blend);
+        assert_eq!(standard.transparent, 1);
+        assert_eq!(standard.opacity, 0.24);
     }
 }
