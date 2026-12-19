@@ -2,7 +2,13 @@
 // asset store, addressed by their SHA-256. A
 // directory that owns pinned files keeps an `og-assets.json` beside them:
 //
-//   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "delivery"?: "on-demand", "source"?, "licence"? }] }
+//   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "delivery"?: "on-demand",
+//                 "source"?, "licence"?, "attribution"?, "title"?, "tags"?: string[] }] }
+//
+// `source` says where the bytes came from, `licence` is an SPDX id stated by
+// the repository or the pinning commit (never guessed), `attribution` the
+// credit the licence asks for. A public pin with a licence, a source and a
+// title is an entry of the platform's Origin Assets catalogue.
 //
 // `path` is relative to the manifest's directory and stays inside it. The
 // manifest names no location: every pin is read from
@@ -21,6 +27,21 @@
 //   bun scripts/assets.ts on-demand <dir> <subdir> <copy>    for a packed copy of dir/subdir: remove the pins marked `"delivery": "on-demand"`
 //                                                            and list them in copy/on-demand.json ({ files: [{ path, bytes, sha256, url }] }),
 //                                                            from which og's cook installs one in the shared cache when a game first uses it
+//   bun scripts/assets.ts catalog [--out file] [dir...]      write the catalogue's entries ({ assets: [entry] }, sorted by key) to file or stdout
+//   bun scripts/assets.ts register [--dry-run] [dir...]      check that the store holds every entry's object publicly at its size and that its
+//                                                            manifest is committed, then POST each entry to <OG_ASSETS_URL>/api/origin-assets
+//
+// A catalogue entry is the request body of that POST:
+//
+//   { key, source: "engine", visibility: "public", title, kind, tags,
+//     version: { store: "engine-assets", sha256, size, name, license, attribution?, provenance, revision } }
+//
+// One entry per address. Its key is "engine/" and the repository path of its
+// first pin (templates and packages, which an installed engine ships, before
+// the rest), lowercased with every other character than [a-z0-9._/-] made
+// "-": pinning new bytes at a path makes a new version of the same key.
+// `kind` comes from the extension, `revision` is the last commit of the
+// manifest, and `provenance` is the pin's source.
 //
 // Every machine shares one cache, $ORIGIN_ENGINE_CACHE/blobs/sha256/<ab>/<hex>
 // (default ~/.cache/origin-engine), so a verified cache works offline.
@@ -33,7 +54,10 @@ import { homedir } from "node:os";
 import { isAbsolute, join, normalize, relative, resolve } from "node:path";
 
 type Visibility = "public" | "private";
-interface Pin { path: string; sha256: string; size: number; visibility: Visibility; delivery?: "on-demand"; source?: string; licence?: string }
+interface Pin {
+  path: string; sha256: string; size: number; visibility: Visibility; delivery?: "on-demand";
+  source?: string; licence?: string; attribution?: string; title?: string; tags?: string[];
+}
 
 const MANIFEST = "og-assets.json";
 const STORE = (process.env.OG_ASSETS_URL ?? "https://origingame.ai").replace(/\/+$/, "");
@@ -78,6 +102,10 @@ class Manifest {
       }
       // An installed engine reads it from the store without credentials.
       if (pin.delivery !== undefined && (pin.delivery !== "on-demand" || pin.visibility !== "public")) fail(`${shown(this.file)}: delivery is "on-demand" on a public pin: ${JSON.stringify(pin)}`);
+      if ((["source", "licence", "attribution", "title"] as const).some((k) => pin[k] !== undefined && (typeof pin[k] !== "string" || !pin[k].trim()))
+        || (pin.tags !== undefined && (!Array.isArray(pin.tags) || pin.tags.length > 16 || pin.tags.some((t) => typeof t !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(t))))) {
+        fail(`${shown(this.file)}: source, licence, attribution and title are text, and tags at most 16 lowercase words: ${JSON.stringify(pin)}`);
+      }
       this.at(pin.path);
     }
     this.pins = read.files as Pin[];
@@ -252,6 +280,73 @@ function finish(problems: string[], done: string): void {
   console.log(`assets: ${done}`);
 }
 
+interface Entry {
+  key: string; source: "engine"; visibility: "public"; title: string; kind: string; tags: string[];
+  version: { store: "engine-assets"; sha256: string; size: number; name: string; license: string; attribution?: string; provenance: string; revision?: string };
+}
+const KINDS: [RegExp, string][] = [
+  [/\.(png|jpe?g|webp|gif|svg|ktx2|bmp|tga)$/, "image"], [/\.(glb|gltf|vrm|fbx|obj)$/, "3d"], [/\.(ogg|mp3|wav|flac|qoa|m4a)$/, "audio"],
+  [/\.(hdr|exr)$/, "hdr"], [/\.(ttf|otf|woff2?)$/, "font"], [/\.(mp4|mov|webm)$/, "video"], [/\.(json|bin|safetensors|npz|hex|txt)$/, "data"],
+];
+const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: REPO }).stdout.toString().trim();
+
+/** The catalogue's entries for the public pins of `list` that have a licence, a source and a title, one per address. */
+function catalogue(list: Manifest[]): Entry[] {
+  const roots = (path: string) => (/^(templates|packages)\//.test(path) ? 0 : 1);
+  const candidates = located(list)
+    .filter(({ pin }) => pin.visibility === "public" && pin.licence && pin.source && pin.title)
+    .map((l) => ({ ...l, repoPath: relative(REPO, l.path) }))
+    .map((l) => (l.repoPath.startsWith("..") ? fail(`${shown(l.path)} is outside the repository: its key would leave engine/`) : l))
+    .sort((a, b) => roots(a.repoPath) - roots(b.repoPath) || (a.repoPath < b.repoPath ? -1 : a.repoPath > b.repoPath ? 1 : 0));
+  // The catalogue takes names and keys of [A-Za-z0-9._-] (keys lowercase, with "/").
+  const tidy = (s: string) => s.replace(/[^A-Za-z0-9._/-]+/g, "-").replace(/-+(?=[./]|$)/g, "");
+  const revisions = new Map<string, string>();
+  const byAddress = new Map<string, Entry>();
+  for (const { manifest, pin, repoPath } of candidates) {
+    if (byAddress.has(pin.sha256)) continue;
+    if (!revisions.has(manifest.file)) revisions.set(manifest.file, git("log", "-1", "--format=%H", "--", manifest.file));
+    const name = tidy(repoPath.slice(repoPath.lastIndexOf("/") + 1));
+    byAddress.set(pin.sha256, {
+      key: `engine/${tidy(repoPath).toLowerCase()}`,
+      source: "engine",
+      visibility: "public",
+      title: pin.title!,
+      kind: KINDS.find(([test]) => test.test(name.toLowerCase()))?.[1] ?? "other",
+      tags: pin.tags ?? [],
+      version: {
+        store: "engine-assets", sha256: pin.sha256, size: pin.size, name, license: pin.licence!,
+        ...(pin.attribution ? { attribution: pin.attribution } : {}), provenance: pin.source!,
+        ...(revisions.get(manifest.file) ? { revision: revisions.get(manifest.file) } : {}),
+      },
+    });
+  }
+  const entries = [...byAddress.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+  const keys = new Set<string>();
+  for (const e of entries) {
+    if (keys.has(e.key)) fail(`two catalogue entries share the key ${e.key}: rename one of their files`);
+    keys.add(e.key);
+    // The catalogue's limits (Portal's OriginAssetRegistration), checked here so an index is registrable.
+    const v = e.version;
+    if (!/^[a-z0-9](?:[a-z0-9._-]|\/(?![/.]))*$/.test(e.key) || e.key.length > 200 || !/^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.[A-Za-z0-9]{1,8}$/.test(v.name)
+      || v.name.length > 128 || e.title.length > 200 || v.provenance.length > 500 || (v.attribution?.length ?? 0) > 500
+      || !/^[A-Za-z0-9][A-Za-z0-9.+-]{1,63}$/.test(v.license) || v.size < 1) {
+      fail(`${e.key} breaks the catalogue's limits (name of [A-Za-z0-9._-] with an extension, title up to 200, source and attribution up to 500 characters, an SPDX licence, at least one byte): ${JSON.stringify(e)}`);
+    }
+  }
+  return entries;
+}
+
+/** What keeps the other public pins out of the catalogue, for a summary on stderr. */
+function leftOut(list: Manifest[]): string {
+  const counts = new Map<string, number>();
+  for (const { pin } of located(list)) {
+    if (pin.visibility !== "public") continue;
+    const missing = (["licence", "source", "title"] as const).filter((k) => !pin[k]);
+    if (missing.length) counts.set(`no ${missing.join(", ")}`, (counts.get(`no ${missing.join(", ")}`) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([why, n]) => `${n} ${why}`).join("; ");
+}
+
 const [command, ...rest] = process.argv.slice(2);
 if (command === "ensure") {
   const force = rest.includes("--force");
@@ -354,10 +449,51 @@ if (command === "ensure") {
   for (const file of files) rmSync(join(resolve(copy), normalize(file.path)), { force: true });
   writeFileSync(join(resolve(copy), "on-demand.json"), `${JSON.stringify({ files }, null, 2)}\n`);
   console.log(`assets: ${files.length} files of ${shown(join(resolve(dir), subdir))} are installed on demand`);
+} else if (command === "catalog") {
+  const at = rest.indexOf("--out");
+  const out = at >= 0 ? rest[at + 1] ?? fail("--out names a file") : undefined;
+  const list = manifests(rest.filter((_, i) => at < 0 || (i !== at && i !== at + 1)));
+  const entries = catalogue(list);
+  const json = `${JSON.stringify({ assets: entries }, null, 2)}\n`;
+  if (out) writeFileSync(out, json);
+  else process.stdout.write(json);
+  console.error(`assets: ${entries.length} catalogue entries${out ? ` in ${shown(out)}` : ""}; public pins left out: ${leftOut(list) || "none"}`);
+} else if (command === "register") {
+  const dry = rest.includes("--dry-run");
+  const list = manifests(rest.filter((a) => a !== "--dry-run"));
+  const entries = catalogue(list);
+  const files = new Set(located(list).filter(({ pin }) => entries.some((e) => e.version.sha256 === pin.sha256)).map(({ manifest }) => manifest.file));
+  // An entry's revision names the commit that holds its manifest as it is.
+  const dirty = [...files].filter((file) => git("status", "--porcelain", "--", file) !== "");
+  if (dirty.length) fail(`commit ${dirty.map(shown).join(", ")} before registering its pins`);
+  const stored = await present(entries.map((e) => e.version.sha256));
+  const problems = entries.flatMap(({ key, version }) => {
+    const at = stored.get(version.sha256);
+    if (!at) return [`${key}: the store has no ${version.sha256} (bun scripts/assets.ts push)`];
+    if (at.size !== version.size) return [`${key}: the store holds ${at.size} bytes, the pin ${version.size}`];
+    return at.visibility === "public" ? [] : [`${key}: the store holds ${version.sha256} as private`];
+  });
+  if (problems.length) finish(problems, "");
+  if (dry) {
+    finish([], `${entries.length} catalogue entries ready to register at ${STORE}/api/origin-assets (dry run)`);
+  } else {
+    if (!KEY) fail("set OG_ASSETS_KEY or OG_PLATFORM_DEVELOPMENT_KEY to register (a platform key the catalogue lets write)");
+    let created = 0;
+    await each(entries, async (entry) => {
+      const response = await fetch(`${STORE}/api/origin-assets`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
+        body: JSON.stringify(entry),
+      }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }) as const);
+      if (response.status === 201) created++;
+      else if (response.status !== 200) problems.push(`${entry.key}: the catalogue answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    });
+    finish(problems, `${entries.length} catalogue entries registered (${created} new assets or versions)`);
+  }
 } else if (command === "status") {
   const problems = located(manifests(rest)).flatMap(({ pin, path }) =>
     !existsSync(path) ? [`${shown(path)}: missing (bun scripts/assets.ts ensure)`] : matches(path, pin) ? [] : [`${shown(path)}: modified (pin it again, or ensure to restore it)`]);
   finish(problems, "every pinned file is its pin");
 } else {
-  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | unpin <dir> <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
+  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | unpin <dir> <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy> | catalog [--out file] [dir...] | register [--dry-run] [dir...]");
 }
