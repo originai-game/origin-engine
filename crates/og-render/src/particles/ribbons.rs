@@ -761,6 +761,10 @@ fn released_trail_stays_where_it_ended_until_the_points_expire() {
     assert_eq!(frame(3, 10.0, false), 0);
 }
 
+/// The fewest spans along a beam drawn with an effect material: where its
+/// curves over the life (at most 8 keys) are sampled.
+const EFFECT_BEAM_POINTS: u32 = 16;
+
 /// The ribbons' and beams' strips of a frame at `tick` (a beam's jitter
 /// changes every tick, its texture scrolls with the tick's time).
 pub(crate) fn fixed_strips(
@@ -794,7 +798,7 @@ pub(crate) fn fixed_strips(
         let side = dir.cross(helper).normalize();
         let up = dir.cross(side);
         let seed = hash_seed(b.seed) ^ (tick as u32).wrapping_mul(0x85eb_ca6b);
-        let points = (0..=segments)
+        let joints: Vec<Vec3> = (0..=segments)
             .map(|i| {
                 let f = i as f32 / segments as f32;
                 let mut p = b.start + axis * f;
@@ -805,12 +809,29 @@ pub(crate) fn fixed_strips(
                         * b.jitter
                         * env;
                 }
-                RibbonPoint {
-                    axis: Vec3::ZERO,
-                    position: p,
-                    width: b.width,
-                    color: b.color,
-                }
+                p
+            })
+            .collect();
+        // An effect material's driven values are evaluated at the strip's
+        // points and interpolated between them: the two ends of a straight
+        // beam miss every key of a curve over its life. A beam drawn with
+        // one is cut finer along its segments; its shape stays its joints'.
+        let cuts = match b.effect {
+            Some(_) => EFFECT_BEAM_POINTS.div_ceil(segments),
+            None => 1,
+        };
+        let points = joints
+            .windows(2)
+            .enumerate()
+            .flat_map(|(i, w)| {
+                let (from, to) = (w[0], w[1]);
+                (u32::from(i > 0)..=cuts).map(move |k| from.lerp(to, k as f32 / cuts as f32))
+            })
+            .map(|position| RibbonPoint {
+                axis: Vec3::ZERO,
+                position,
+                width: b.width,
+                color: b.color,
             })
             .collect();
         strips.push(Strip {
@@ -827,6 +848,43 @@ pub(crate) fn fixed_strips(
         });
     }
     strips
+}
+
+/// A curve over a beam's life has keys between its ends (an alpha of 0 at
+/// both): a straight beam with an effect material has points there to draw
+/// them, and one without stays its two ends.
+#[test]
+fn a_beam_with_an_effect_material_has_points_along_it() {
+    let beam = |effect| Beam {
+        start: Vec3::ZERO,
+        end: Vec3::new(0.0, 0.0, 2.0),
+        effect,
+        ..Default::default()
+    };
+    let points = |b: Beam| fixed_strips(&[], &[b], &[], 0, 60.0)[0].points.clone();
+    assert_eq!(points(beam(None)).len(), 2);
+    let cut = points(beam(Some(crate::EffectMaterialHandle(0))));
+    assert_eq!(cut.len(), EFFECT_BEAM_POINTS as usize + 1);
+    for (i, p) in cut.iter().enumerate() {
+        let z = 2.0 * i as f32 / EFFECT_BEAM_POINTS as f32;
+        assert!(
+            p.position.distance(Vec3::new(0.0, 0.0, z)) < 1e-6,
+            "{i}: {p:?}"
+        );
+    }
+    // Lightning keeps its joints: three segments, each cut, bend only there.
+    let jagged = points(Beam {
+        segments: 3,
+        jitter: 0.4,
+        ..beam(Some(crate::EffectMaterialHandle(0)))
+    });
+    let cuts = EFFECT_BEAM_POINTS.div_ceil(3) as usize;
+    assert_eq!(jagged.len(), 3 * cuts + 1);
+    let mid = jagged[cuts / 2].position;
+    let on_chord = jagged[0]
+        .position
+        .lerp(jagged[cuts].position, (cuts / 2) as f32 / cuts as f32);
+    assert!(mid.distance(on_chord) < 1e-5);
 }
 
 /// A trail's random bits from its id (24 bits: they ride a float in the
