@@ -1002,6 +1002,25 @@ pub(crate) fn cook(
     Ok((blob, own_notes))
 }
 
+/// A source's skeleton and clips as the cook resamples them, uncompressed
+/// and without its libraries: what `og inspect model` measures.
+pub(crate) fn resampled(
+    src: &GltfSource,
+    bytes: &[u8],
+) -> Result<og_anim::cooked::CookedAnimation, CookError> {
+    let (blob, _) = cook_with(
+        src,
+        bytes,
+        &MeshOptions::default(),
+        &AnimSettings::default(),
+        0,
+        &[],
+        None,
+    )?;
+    og_anim::cooked::CookedAnimation::from_bytes("model#anim", &blob)
+        .map_err(|e| CookError(e.to_string()))
+}
+
 pub(crate) fn additional_clips(
     source: &Source,
     mesh: &MeshOptions,

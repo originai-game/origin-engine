@@ -452,6 +452,11 @@ pub fn inspect(
         }
         levels.push(json!({"level":k,"triangles":count,"error":worst,"parts":parts}));
     }
+    let motion = if src.doc.skins().next().is_some() && src.doc.animations().next().is_some() {
+        Some(travel(&src, bytes)?)
+    } else {
+        None
+    };
     let mut diagnostics = skin_report::Diagnostics::default();
     let (mut skin, _) = skin_report::inspect(
         &src,
@@ -476,9 +481,71 @@ pub fn inspect(
     }
     skin.extend(src.skin_notes);
     notes.extend(skin.iter().filter(|n| n.starts_with("warning:")).cloned());
-    Ok(
-        json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization, "warnings": notes}),
-    )
+    let mut report = json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization});
+    if let Some((root, clips, note)) = motion {
+        report["rootJoint"] = json!(root);
+        report["clips"] = json!(clips);
+        notes.extend(note);
+    }
+    report["warnings"] = json!(notes);
+    Ok(report)
+}
+
+/// The root joint (the first skin's first joint, `og.Skeleton.rootJoint`
+/// 0) and what each clip does with it and the feet under it, in the
+/// model's units: the root's farthest and final travel along the ground,
+/// and how far each planted foot drifts as the clip travels (`slip`) and
+/// with the root held in place as `rootMotion: "off"` holds it
+/// (`slipInPlace`), by `og_anim::track_move`.
+fn travel(src: &GltfSource, bytes: &[u8]) -> Result<(String, Vec<Value>, Option<String>), String> {
+    let anim = crate::cook::anim::resampled(src, bytes).map_err(|e| e.0)?;
+    let s = &anim.skeleton;
+    let Some(root) = s.joint_node(0, 0) else {
+        return Ok((String::new(), Vec::new(), None));
+    };
+    let name = |n: u32| s.nodes[n as usize].name.as_str();
+    let map = og_anim::HumanoidMap::detect(s);
+    let mut probe = og_anim::MoveProbe::humanoid(&map, og_anim::NONE, root);
+    probe.blade = [og_core::glam::Vec3::ZERO; 2];
+    // The clip whose planted feet slide farthest once the root is held.
+    let mut worst: Option<(f32, f32, &str, &str)> = None;
+    let mut sliding = 0;
+    let mut clips = Vec::new();
+    for clip in &anim.clips {
+        let f = og_anim::track_move(s, clip, &probe).facts();
+        let mut slides = false;
+        let feet: Vec<Value> = (0..2)
+            .filter(|&k| probe.feet[k] != og_anim::NONE)
+            .map(|k| {
+                let foot = f.feet[k];
+                // 5 mm, the height a plant is found within.
+                if foot.slip_in_place > foot.slip + og_anim::PLANT_HEIGHT {
+                    slides = true;
+                    if worst.is_none_or(|w| foot.slip_in_place > w.0) {
+                        worst = Some((foot.slip_in_place, foot.slip, &clip.name, name(probe.feet[k])));
+                    }
+                }
+                json!({"name": name(probe.feet[k]), "planted": foot.planted, "slip": foot.slip, "slipInPlace": foot.slip_in_place})
+            })
+            .collect();
+        sliding += usize::from(slides);
+        clips.push(json!({
+            "name": clip.name,
+            "ticks": f.ticks,
+            "rootTravel": {"peak": f.root_peak, "net": f.root_net},
+            "feet": feet,
+        }));
+    }
+    let note = worst.map(|(held, travelling, clip, foot)| {
+        format!(
+            "warning: root joint '{}' carries the legs: held in place by rootMotion \"off\", planted feet slide in {sliding} of {} clips, farthest '{foot}' in '{clip}' ({:.3} against {:.3} as the clip travels, model units). A root joint above the hips, or rootMotion \"planar\", keeps them planted",
+            name(root),
+            anim.clips.len(),
+            held,
+            travelling
+        )
+    });
+    Ok((name(root).to_string(), clips, note))
 }
 
 #[cfg(test)]
