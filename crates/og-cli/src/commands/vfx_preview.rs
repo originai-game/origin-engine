@@ -137,7 +137,7 @@ pub struct PreviewVfxReq {
     /// JSON file: one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn. Zero axis faces the camera.
     #[serde(default)]
     pub motion: Option<String>,
-    /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length (og.Vfx.trailTarget).
+    /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length: trails sweep to it and beams end at it (og.Vfx.trailTarget and beamTarget).
     #[serde(default)]
     pub sockets: bool,
     /// Output directory for JSON records and contact sheets.
