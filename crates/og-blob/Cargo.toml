@@ -22,3 +22,6 @@ proptest = { workspace = true }
 [[test]]
 name = "proptest_parse"
 path = "tests/proptest_parse.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

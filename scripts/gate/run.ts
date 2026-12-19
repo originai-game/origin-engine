@@ -17,13 +17,14 @@ export const NEEDS: Record<string, string[]> = {
   fixtures: ["native-ready"], showcase: ["native-ready"], looks: ["native-ready"],
   browser: ["web-ready", "engine-typecheck"], "web-reference": ["web-ready"],
   safari: ["wasm-bindgen", "rust-build"], "check-conformance": [], "shape-wasm32": ["preflight"],
+  miri: [], kani: [],
 };
 export const QUICK = ["clippy", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
 export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
-export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-build", "shape-wasm32"]);
+export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-build", "shape-wasm32", "miri", "kani"]);
 // Bun's hrtime starts at process launch. An epoch origin plus a monotonic
 // offset lets the scheduler compare markers written by separate Bun processes.
 const monotonic = () => (performance.timeOrigin + performance.now()) / 1000;

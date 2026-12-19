@@ -557,3 +557,30 @@ fn dot<const N: usize>(rows: [&[[f32; 2]]; N], windows: [&[[f32; 4]]; N]) -> [[f
         acc
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dot_matches_scalar_reference() {
+        let r0 = [[0.5f32, -0.25], [1.0, 2.0]];
+        let r1 = [[0.25f32, 0.75], [-0.5, 0.125]];
+        let w0 = [[1.0f32, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]];
+        let w1 = [[-1.0f32, 0.5, 2.0, -3.0], [4.0, -2.0, 1.0, 0.5]];
+        let rows = [&r0[..], &r1[..]];
+        let windows = [&w0[..], &w1[..]];
+        let out = dot(rows, windows);
+        let mut expected = [[0.0f32; 4]; 2];
+        for t in 0..2 {
+            for k in 0..2 {
+                let (r, x) = (rows[k][t], windows[k][t]);
+                let w = [r[0], r[0], r[1], r[1]];
+                for m in 0..4 {
+                    expected[k][m] += w[m] * x[m];
+                }
+            }
+        }
+        assert_eq!(out, expected);
+    }
+}

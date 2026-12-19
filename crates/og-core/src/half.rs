@@ -66,3 +66,38 @@ pub fn f16_to_f32(bits: u16) -> f32 {
     };
     f32::from_bits(value)
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn f32_to_f16_never_panics_and_preserves_sign_and_nan() {
+        let bits: u32 = kani::any();
+        let x = f32::from_bits(bits);
+        let h = f32_to_f16(x);
+        // Sign bit is always preserved.
+        assert_eq!((h >> 15) as u32, bits >> 31);
+        // NaN maps to quiet NaN in binary16.
+        if x.is_nan() {
+            assert_eq!(h & 0x7c00, 0x7c00);
+            assert_ne!(h & 0x03ff, 0);
+        }
+    }
+
+    #[kani::proof]
+    fn f16_roundtrips_through_f32_for_all_16_bit_patterns() {
+        let bits: u16 = kani::any();
+        let f = f16_to_f32(bits);
+        let back = f32_to_f16(f);
+        let is_nan = (bits & 0x7c00) == 0x7c00 && (bits & 0x03ff) != 0;
+        if is_nan {
+            assert!(f.is_nan());
+            assert_eq!(back & 0x7c00, 0x7c00);
+            assert_ne!(back & 0x03ff, 0);
+            assert_eq!(back & 0x8000, bits & 0x8000);
+        } else {
+            assert_eq!(back, bits);
+        }
+    }
+}

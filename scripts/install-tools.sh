@@ -24,12 +24,15 @@
 #   wasmtime          the wasm32-wasip1 test runner of the shape-wasm32 step,
 #                     pinned by WASMTIME_VERSION and each release archive's
 #                     sha256
+#   kani-verifier     the Rust bounded model checker of the kani step, pinned
+#                     by KANI_VERSION (--verify)
 #
 # Profiles:
 #   --dev       minimal daily loop (mold, bun, tsrs, cargo-nextest)
 #   --web       --dev + wasm-bindgen, rustfilt
 #   --release   all tools including release packing and conformance (default)
 #   --offline-art [--from DIR]  optional art producers, never part of the gate
+#   --verify    formal verification tools (kani-verifier + cargo kani setup)
 #
 # Each tool is skipped when the right version is already on PATH. Linux x86_64
 # and aarch64 download release binaries into OG_TOOLS_BIN (default
@@ -41,11 +44,13 @@ set -eu -o pipefail
 
 PROFILE=release
 art_dir=''
+need_verify=0
 for arg in "$@"; do
   case "$arg" in
     --dev) PROFILE=dev ;;
     --web) PROFILE=web ;;
     --release|--all) PROFILE=release ;;
+    --verify) need_verify=1 ;;
     --offline-art)
       PROFILE=offline-art
       if [ "$#" = 3 ] && [ "$1" = --offline-art ] && [ "$2" = --from ] && [ -n "$3" ]; then
@@ -56,7 +61,7 @@ for arg in "$@"; do
       fi
       break ;;
     -h|--help)
-      og_say "usage: scripts/install-tools.sh [--dev | --web | --release]"
+      og_say "usage: scripts/install-tools.sh [--dev | --web | --release] [--verify]"
       og_say "       scripts/install-tools.sh --offline-art [--from DIR]"
       og_say 'Install offline art tools into OG_TOOLS_BIN (default ~/.local/bin).'
       og_say 'Use --from DIR to install existing host binaries without building.'
@@ -82,6 +87,7 @@ CARGO_ZIGBUILD_SHA256=6b69963040818ca1ef573d8135a95aa902e17cf7f873c32c6426642dad
 CARGO_SWEEP_VERSION="${CARGO_SWEEP_VERSION:-0.8.0}"
 CARGO_NEXTEST_VERSION="${CARGO_NEXTEST_VERSION:-0.9.148}"
 WASMTIME_VERSION="${WASMTIME_VERSION:-51.0.0}"
+KANI_VERSION="${KANI_VERSION:-0.68.0}"
 BIN="${OG_TOOLS_BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
 
@@ -347,3 +353,15 @@ for exe in "$tmp/wrap/bin/og-repro-rustc" "$tmp/wrap/bin/og-repro-rustc.exe"; do
 done
 command -v og-repro-rustc >/dev/null || { og_err "og-repro-rustc: $BIN is not on PATH"; exit 1; }
 fi # need_release
+
+# kani-verifier (--verify): Rust bounded model checker for the `kani` gate step.
+if [ "$need_verify" = 1 ]; then
+  if command -v cargo-kani >/dev/null && cargo kani --version 2>/dev/null | grep -q "Kani Rust Verifier $KANI_VERSION"; then
+    og_say "kani-verifier $KANI_VERSION: present"
+  else
+    og_say "kani-verifier $KANI_VERSION: installing (cargo install --locked + setup)"
+    cargo install --locked --version "$KANI_VERSION" kani-verifier
+    cargo kani setup
+    cargo kani --version
+  fi
+fi

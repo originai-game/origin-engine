@@ -24,3 +24,6 @@ path = "tests/it/main.rs"
 [[test]]
 name = "proptest_snapshot"
 path = "tests/proptest_snapshot.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

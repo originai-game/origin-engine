@@ -808,3 +808,15 @@ step_shape_wasm32() {
   CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime \
     cargo test --locked --release --target wasm32-wasip1 -p og-shape --test tests determinism
 }
+
+# Miri UB & leak verification over pure-Rust core crates (single source in scripts/verify.sh).
+step_miri() {
+  skip_unchanged miri "miri" "$(bun scripts/gate/inputs.ts crates og-core og-lanes og-blob og-ecs og-audio og-runtime)" && return "$SKIP"
+  "$OG_ROOT/scripts/verify.sh" miri
+}
+
+# Kani bounded model checking proofs over core contracts (single source in scripts/verify.sh).
+step_kani() {
+  skip_unchanged kani "kani" "$(bun scripts/gate/inputs.ts crates og-core og-blob og-lanes og-ecs)" && return "$SKIP"
+  "$OG_ROOT/scripts/verify.sh" kani
+}

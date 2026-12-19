@@ -730,3 +730,107 @@ mod tests {
         ));
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[allow(dead_code)]
+    fn stub_format(_args: std::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    #[kani::proof]
+    fn align_up_is_multiple_and_monotone_for_valid_alignments() {
+        let shift: u32 = kani::any();
+        kani::assume(shift <= 12); // alignments 1..=4096 (MAX_ALIGN)
+        let align = 1u64 << shift;
+        let v: u64 = kani::any();
+        kani::assume(v <= u64::MAX - (align - 1));
+        let aligned = align_up(v, align);
+        assert!(aligned >= v);
+        assert!(aligned - v < align);
+        assert_eq!(aligned % align, 0);
+    }
+
+    #[kani::proof]
+    fn blob_check_enforces_type_hash_and_stamp() {
+        let blob = Blob {
+            bytes: &[],
+            path: String::new(),
+            header: Header {
+                type_hash: kani::any(),
+                flags: 0,
+                cook_stamp: kani::any(),
+                file_size: 0,
+                max_align: 1,
+            },
+            sections: Vec::new(),
+        };
+        let expect = Expect {
+            type_hash: kani::any(),
+            stamp: if kani::any() { Some(kani::any()) } else { None },
+        };
+        match blob.check(&expect) {
+            Ok(()) => {
+                assert_eq!(blob.header().type_hash, expect.type_hash);
+                if let Some(s) = expect.stamp {
+                    assert_eq!(blob.header().cook_stamp, s);
+                }
+            }
+            Err(BlobError::TypeMismatch { .. }) => {
+                assert_ne!(blob.header().type_hash, expect.type_hash);
+            }
+            Err(BlobError::StampMismatch { .. }) => {
+                assert_eq!(blob.header().type_hash, expect.type_hash);
+                assert!(expect.stamp.is_some_and(|s| blob.header().cook_stamp != s));
+            }
+            Err(_) => unreachable!("Blob::check only returns TypeMismatch or StampMismatch"),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    #[kani::stub(std::fmt::format, stub_format)]
+    fn blob_refs_never_panic_on_arbitrary_u32_ranges() {
+        let raw_bytes: [u8; 3] = [b'a', b'b', b'c'];
+        let blob = Blob {
+            bytes: &raw_bytes,
+            path: String::new(),
+            header: Header {
+                type_hash: 1,
+                flags: 0,
+                cook_stamp: 2,
+                file_size: 3,
+                max_align: 1,
+            },
+            sections: vec![Section {
+                name: "s",
+                offset: 0,
+                size: 3,
+                type_hash: 0,
+                stride: 0,
+                align: 1,
+            }],
+        };
+
+        let offset: u32 = kani::any();
+        let len: u32 = kani::any();
+        let sr = StrRef::new(offset, len);
+        if let Ok(s) = blob.str_from("s", sr) {
+            assert_eq!(s.len(), len as usize);
+        }
+
+        let opt = OptStrRef { offset, len };
+        if let Ok(maybe) = blob.opt_str_from("s", opt) {
+            assert_eq!(maybe.is_none(), opt.is_none());
+        }
+
+        let rows = [10u32, 20, 30];
+        let slice_ref = SliceRef::new(offset, len);
+        if let Ok(sub) = blob.slice_of("r", &rows, slice_ref) {
+            assert!(sub.len() <= rows.len());
+            assert_eq!(sub.len(), len as usize);
+        }
+    }
+}
