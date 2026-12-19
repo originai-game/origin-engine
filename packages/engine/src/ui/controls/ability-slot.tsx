@@ -19,7 +19,7 @@ export interface AbilitySlotProps {
   cooldown?: number | undefined;
   /** The whole length of that wait in seconds: `cooldown` over it is the share the slot shades. */
   cooldownMax?: number | undefined;
-  /** The charges it has, drawn in the corner when `maxCharges` is over 1. */
+  /** The charges it has, drawn on the socket's end edge, at its foot, when `maxCharges` is over 1. */
   charges?: number | undefined;
   /** The charges it holds at most. */
   maxCharges?: number | undefined;
@@ -80,16 +80,19 @@ export function AbilitySlot(props: AbilitySlotProps) {
       data-unaffordable={props.unaffordable === true}
       class={`flex-col items-center flex-none ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.compact ? "gap-y-0.5" : "gap-y-1"} ${props.class ?? ""}`}
     >
-      <View class={`relative ${props.compact ? "size-10" : "size-ability"} overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
-        <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />
-        <Show when={left() > 0}>
-          <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />
-          <View class="absolute inset-0 items-center justify-center">
-            <Text class={`${props.compact ? "text-xs" : "text-sm"} font-mono font-bold tabular-nums text-fg text-trim`} hidden>{formatNumber(Math.ceil(left()))}</Text>
-          </View>
-        </Show>
+      <View class="relative">
+        <View class={`relative ${props.compact ? "size-10" : "size-ability"} overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
+          <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />
+          <Show when={left() > 0}>
+            <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />
+            <View class="absolute inset-0 items-center justify-center">
+              <Text class={`${props.compact ? "text-xs" : "text-sm"} font-mono font-bold tabular-nums text-fg text-trim`} hidden>{formatNumber(Math.ceil(left()))}</Text>
+            </View>
+          </Show>
+        </View>
+        {/* On the socket's end edge, outside its clip, and clear of the glyph under it: the seconds left keep the middle to themselves. */}
         <Show when={(props.maxCharges ?? 0) > 1}>
-          <View class={`absolute ${props.compact ? "top-0.5 end-0.5 px-1" : "top-1 end-1 px-1.5 py-px"} rounded-xs bg-shade/85`}>
+          <View class={`absolute bottom-0 -end-1 ${props.compact ? "px-1" : "px-1.5 py-px"} rounded-xs bg-shade/85`}>
             <Text class={`${props.compact ? "text-[10px]" : "text-xs"} leading-tight font-mono font-bold tabular-nums text-fg`} hidden>{formatNumber(props.charges ?? 0)}</Text>
           </View>
         </Show>
