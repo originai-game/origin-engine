@@ -145,9 +145,13 @@ pub fn cook(
         if baked {
             b = [1.0, 1.0, 1.0, b[3]];
         }
-        let p = og_render_data::gltf::physical_extensions(doc, &m, |t, k| {
+        let mut p = og_render_data::gltf::physical_extensions(doc, &m, |t, k| {
             tex_of(Some(t), texture_kind(k), None)
         });
+        let surface = og_bundle::runtime::SurfaceExtras::read(
+            &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogMaterial"],
+        );
+        surface.fold_thickness(&mut p);
         let t = |x: Option<u32>| x.unwrap_or(NONE);
         let variation = &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogVariation"];
         let number = |k: &str| variation[k].as_f64().unwrap_or(0.0) as f32;
@@ -195,6 +199,13 @@ pub fn cook(
             grime_height: number("grimeHeight").max(0.0),
             stains: number("stains").clamp(0.0, 1.0),
             stochastic: number("stochastic").clamp(0.0, 1.0),
+            subsurface: surface.subsurface,
+            subsurface_r: surface.subsurface_radius[0],
+            subsurface_g: surface.subsurface_radius[1],
+            subsurface_b: surface.subsurface_radius[2],
+            hair: surface.hair,
+            iris_radius: surface.iris_radius,
+            iris_depth: surface.iris_depth,
             physical: p.present,
             clearcoat: p.clearcoat,
             clearcoat_roughness: p.clearcoat_roughness,

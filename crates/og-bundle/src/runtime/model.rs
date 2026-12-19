@@ -296,6 +296,8 @@ pub struct CookedMaterial {
     pub grime_height: f32,
     pub stains: f32,
     pub stochastic: f32,
+    /// Skin, hair and eyes (`extras.ogMaterial`).
+    pub surface: SurfaceExtras,
 }
 
 impl CookedMaterial {
@@ -305,10 +307,13 @@ impl CookedMaterial {
     }
 
     /// Whether it draws as a standard material rather than in its glTF
-    /// shape: physical extensions, unlit, a leaf, or a texture transform
-    /// to carry.
+    /// shape: physical extensions, unlit, a leaf, skin, hair, an eye, or a
+    /// texture transform to carry.
     pub fn needs_standard(&self) -> bool {
         self.physical.present != 0
+            || self.surface.subsurface > 0.0
+            || self.surface.hair > 0.0
+            || self.surface.iris_radius > 0.0
             || self.unlit
             || self.leaf()
             || self.grime > 0.0
@@ -943,6 +948,14 @@ impl CookedModel {
                 grime_height: m.grime_height,
                 stains: m.stains,
                 stochastic: m.stochastic,
+                surface: SurfaceExtras {
+                    subsurface: m.subsurface,
+                    subsurface_radius: [m.subsurface_r, m.subsurface_g, m.subsurface_b],
+                    hair: m.hair,
+                    iris_radius: m.iris_radius,
+                    iris_depth: m.iris_depth,
+                    thickness: None,
+                },
                 season: og_render_data::foliage::LeafSeason {
                     season: m.season,
                     autumn_color: [m.autumn_r, m.autumn_g, m.autumn_b],
@@ -1255,6 +1268,7 @@ impl CookedModel {
         m.grimeHeight = c.grime_height;
         m.stains = c.stains;
         m.stochastic = c.stochastic;
+        c.surface.apply(&mut m);
         m.set_uv_transforms(c.uv_transforms);
         m
     }
