@@ -742,7 +742,12 @@ mod tests {
         .unwrap();
         let err = PreviewModelAction.run(&ctx, preview).unwrap_err();
         assert_eq!(err.code, "CLI_INVALID_ARGS");
-        assert_eq!(err.message, "unknown option --height");
+        assert!(
+            err.message
+                .starts_with("--height does not go with named --views"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]

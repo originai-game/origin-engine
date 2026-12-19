@@ -529,7 +529,9 @@ pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
             (req.axes, "--axes"),
         ] {
             if set {
-                return Err(Failure::Usage(format!("unknown option {flag}")));
+                return Err(Failure::Usage(format!(
+                    "{flag} does not go with named --views, which write one square cut-out per view (--width pixels a side, --unlit) into the directory --out: give --views a count to use {flag}"
+                )));
             }
         }
         let source = load()?;
