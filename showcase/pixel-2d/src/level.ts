@@ -126,8 +126,8 @@ export function startLevel(world: World): void {
 export const LevelTiles = defineSystem(
   "LevelTiles",
   {
-    writes: [Plank, LevelLog, FxCue, og.Damaged, og.Died],
-    access: { read: [og.Tilemap, og.Transform], write: [og.PlatformerController, og.Health, og.Hurt] },
+    writes: [Plank, LevelLog, FxCue, og.Damaged, og.Parried, og.PoiseBroken, og.Died],
+    access: { read: [og.Tilemap, og.Transform], write: [og.PlatformerController, og.Health, og.Hurt, og.Guard] },
     state: "session",
     value: "playing",
   },

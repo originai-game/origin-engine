@@ -44,8 +44,8 @@ export const SlimeLife = defineSystem(
   "SlimeLife",
   {
     reads: [Slime, og.HitEvent, og.Died, og.TweenCompleted],
-    writes: [og.PathFollower, og.HitVolume, og.Sprite, og.Flipbook, Foes, FxCue, og.Damaged, og.Died],
-    access: { read: [Runner, og.Transform], write: [og.Health, og.Hurt, og.HurtVolume, og.PlatformerController] },
+    writes: [og.PathFollower, og.HitVolume, og.Sprite, og.Flipbook, Foes, FxCue, og.Damaged, og.Parried, og.PoiseBroken, og.Died],
+    access: { read: [Runner, og.Transform], write: [og.Health, og.Hurt, og.Guard, og.HurtVolume, og.PlatformerController] },
     state: "session",
     value: "playing",
   },

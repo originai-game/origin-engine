@@ -27,7 +27,7 @@ export function startLava(world: World): void {
 /** A runner in the lava is burnt and thrown up. */
 export const LavaBurns = defineSystem(
   "LavaBurns",
-  { reads: [Runner, og.Transform], writes: [Lava, FxCue, og.Damaged, og.Died], access: { read: [og.Fluid2D], write: [og.PlatformerController, og.Health, og.Hurt] }, state: "session", value: "playing" },
+  { reads: [Runner, og.Transform], writes: [Lava, FxCue, og.Damaged, og.Parried, og.PoiseBroken, og.Died], access: { read: [og.Fluid2D], write: [og.PlatformerController, og.Health, og.Hurt, og.Guard] }, state: "session", value: "playing" },
   (q, _t, world) => {
     const pool = world.find("lava");
     if (pool === null) return;

@@ -70,8 +70,8 @@ export const GuardianLife = defineSystem(
   "GuardianLife",
   {
     reads: [og.Skeleton2DEvent, og.HitEvent, og.Died, og.Toggle],
-    writes: [Guardian, og.Skeleton2D, og.Light2D, og.Tilemap, FxCue, og.Damaged, og.Died],
-    access: { read: [Runner, og.Transform], write: [og.Health, og.Hurt, og.HurtVolume, og.PlatformerController] },
+    writes: [Guardian, og.Skeleton2D, og.Light2D, og.Tilemap, FxCue, og.Damaged, og.Parried, og.PoiseBroken, og.Died],
+    access: { read: [Runner, og.Transform], write: [og.Health, og.Hurt, og.Guard, og.HurtVolume, og.PlatformerController] },
     state: "session",
     value: "playing",
   },

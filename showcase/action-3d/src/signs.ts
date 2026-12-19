@@ -55,7 +55,7 @@ export const SignCasting = defineSystem(
   "SignCasting",
   {
     reads: [og.AbilityUsed, og.HitEvent, og.Ability, og.NavAgent],
-    writes: [Signs, og.Status, og.Parent, og.Vfx, og.Transform, og.Hurt, og.Health, og.Damaged, og.Died, og.RigidBody, og.Velocity, Revenant, og.AiAgent, og.PointLight, og.Modifier],
+    writes: [Signs, og.Status, og.Parent, og.Vfx, og.Transform, og.Hurt, og.Health, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died, og.RigidBody, og.Velocity, Revenant, og.AiAgent, og.PointLight, og.Modifier],
     after: ["og.combat"], state: "session", value: "playing",
   },
   (_q, time, world) => {
