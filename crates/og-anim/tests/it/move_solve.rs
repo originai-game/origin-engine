@@ -1,7 +1,8 @@
 //! What the move solve promises the move cook: the weapon's node stands on
 //! its goal, the other hand on its grip and the feet where they are asked
 //! to, a goal out of reach is missed by what is left, and the clip of the
-//! solved poses plays back what was asked.
+//! solved poses plays back what was asked. A solved limb's twist bone takes
+//! its share of the limb's twist unless the move keys it.
 
 use crate::support::skeleton;
 use og_anim::*;
@@ -44,6 +45,7 @@ fn rig(off: Option<(Vec3, Quat)>) -> MoveRig {
         main: (LEFT_ARM, SOCKET),
         off: off.map(|(grip, turned)| (RIGHT_ARM, RIGHT_ARM[2], grip, turned)),
         legs: [Some(LEFT_LEG), Some(RIGHT_LEG)],
+        twists: MoveTwists::default(),
     }
 }
 
@@ -124,6 +126,62 @@ fn planted_feet_stay_as_the_hips_drop_and_shift() {
         );
     }
     assert!(miss.feet[0] < 1e-4 && miss.feet[1] < 1e-4, "{miss:?}");
+}
+
+/// The left hand rolls 0.8 rad about its forearm. A twist bone half way
+/// along the forearm takes half of that; a keyed one is left as posed, and
+/// so is one on a limb the tick does not solve.
+#[test]
+fn a_twist_bone_takes_its_share_of_a_solved_limbs_twist() {
+    let mut s = fighter();
+    let mut twist = |name: &str, parent: u32, t: [f32; 3]| {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(Vec3::from(t), Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        });
+        s.nodes.len() as u32 - 1
+    };
+    let forearm = twist("forearm_twist.L", LEFT_ARM[1], [0.15, 0.0, 0.0]);
+    let shin = twist("shin_twist.R", RIGHT_LEG[1], [0.0, -0.2, 0.0]);
+    let twists = MoveTwists::humanoid(&s, &HumanoidMap::detect(&s));
+    let mut nodes: Vec<u32> = twists.nodes().collect();
+    nodes.sort();
+    assert_eq!(nodes, [forearm, shin]);
+    let hand_rig = |twists: &MoveTwists| MoveRig {
+        main: (LEFT_ARM, LEFT_ARM[2]),
+        twists: twists.clone(),
+        ..rig(None)
+    };
+    // The elbow bends to reach; the arm's solve does not depend on how the
+    // hand is turned, so the forearm's frame is read off a first solve.
+    let at = Vec3::new(0.6, 1.45, 0.25);
+    let mut pose = s.rest_pose();
+    solve_move_tick(&s, &hand_rig(&twists), &mut pose, &goal(at, Quat::IDENTITY));
+    let lower = s.model_space(&pose)[LEFT_ARM[1] as usize].rotation;
+    let rolled = goal(at, lower * quat_from_axis_angle(Vec3::X, 0.8));
+    let posed = quat_from_axis_angle(Vec3::Z, 0.3);
+
+    let mut pose = s.rest_pose();
+    pose[shin as usize].rotation = posed;
+    let miss = solve_move_tick(&s, &hand_rig(&twists), &mut pose, &rolled);
+    assert!(miss.weapon < 1e-4, "{miss:?}");
+    let model = s.model_space(&pose);
+    same_turn(model[LEFT_ARM[1] as usize].rotation, lower);
+    same_turn(
+        model[forearm as usize].rotation,
+        lower * quat_from_axis_angle(Vec3::X, 0.4),
+    );
+    // The right leg has no goal: its twist bone stays as the pose has it.
+    same_turn(pose[shin as usize].rotation, posed);
+
+    let mut keyed = twists.clone();
+    keyed.keep(forearm);
+    let mut pose = s.rest_pose();
+    pose[forearm as usize].rotation = posed;
+    solve_move_tick(&s, &hand_rig(&keyed), &mut pose, &rolled);
+    same_turn(pose[forearm as usize].rotation, posed);
 }
 
 /// The weapon follows a curve that is not symmetric in time or space; the

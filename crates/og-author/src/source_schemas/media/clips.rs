@@ -118,7 +118,8 @@ pub struct Move {
     pub off_hand: Option<MoveOffHand>,
     pub feet: Option<MoveFeet>,
     /// Local keys under the solve: the root's travel, the hips, the spine,
-    /// fingers. Keys on a solved arm or leg are replaced by the solve.
+    /// fingers. Keys on a solved arm or leg are replaced by the solve. A
+    /// solved limb's twist bones follow it; rotation keys on one hold it.
     #[serde(default)]
     pub body: Vec<MoveChannel>,
     /// Markers of the clip, raised as og.AnimationEvent on their tick.

@@ -2,7 +2,8 @@
 //! of each model that names it (`animation.moves`) into a clip of that
 //! model. Its tracks are read by the sampler glTF channels are, at
 //! `tick / 60` seconds, a `smooth` track as the cubic spline [`smooth`]
-//! makes of its keys; `og_anim::solve_move_tick` turns the limbs.
+//! makes of its keys; `og_anim::solve_move_tick` turns the limbs and the
+//! twist bones the move does not key.
 use super::*;
 use crate::cook::source_schemas::media::clips as input;
 use og_anim::{MOVE_RATE, MoveGoal, MoveMiss, MoveRig, Trs};
@@ -298,13 +299,18 @@ impl Move {
             Some((name, at, turned, _)) => Some((node(name)?, *at, *turned)),
             None => None,
         };
-        let rig = MoveRig::humanoid(skeleton, map, node(weapon)?, off)?;
+        let mut rig = MoveRig::humanoid(skeleton, map, node(weapon)?, off)?;
         let off_pole = self.off.as_ref().and_then(|o| o.3.as_ref());
         let body: Vec<(usize, bool, &Track)> = self
             .body
             .iter()
             .map(|(name, turns, keys)| Ok((node(name)? as usize, *turns, keys)))
             .collect::<Result<_, String>>()?;
+        for &(n, turns, _) in &body {
+            if turns {
+                rig.twists.keep(n as u32);
+            }
+        }
         for side in 0..2 {
             if self.feet[side].is_some() && rig.legs[side].is_none() {
                 return Err(format!(

@@ -6,12 +6,14 @@
 //!
 //! Model space, the skeleton's units. Only the two limbs' joints turn, so
 //! bone lengths are kept; a goal out of a limb's reach is missed and the
-//! distance left is in [`MoveMiss`], for the pose under it to close.
+//! distance left is in [`MoveMiss`], for the pose under it to close. The
+//! twist bones of a solved limb then take their share of its twist, as a
+//! retargeted clip's and an unkeyed twist bone's at run time do.
 
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset};
 use crate::ik::two_bone;
 use crate::move_track::MOVE_RATE;
-use crate::retarget::HumanoidMap;
+use crate::retarget::{HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::samples::Samples;
 use crate::xform::{Trs, unit};
 use og_core::glam::{Quat, Vec3};
@@ -31,6 +33,37 @@ pub struct MoveRig {
     pub off: Option<(Limb, u32, Vec3, Quat)>,
     /// The left and right leg.
     pub legs: [Option<Limb>; 2],
+    /// The twist bones that follow the solved limbs.
+    pub twists: MoveTwists,
+}
+
+/// The twist bones of a skeleton's arms and legs and the rest they twist
+/// from. The default has none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MoveTwists {
+    bones: Vec<TwistBone>,
+    /// The rest pose in model space.
+    rest: Vec<Trs>,
+}
+
+impl MoveTwists {
+    /// The twist bones [`HumanoidMap`] leaves unmapped on the arm and leg
+    /// segments of `skeleton`.
+    pub fn humanoid(skeleton: &SkeletonAsset, map: &HumanoidMap) -> MoveTwists {
+        let rest = skeleton.model_space(&skeleton.rest_pose());
+        let bones = twist_bones(skeleton, map, &rest);
+        MoveTwists { bones, rest }
+    }
+
+    /// The twist bones' nodes.
+    pub fn nodes(&self) -> impl Iterator<Item = u32> + '_ {
+        self.bones.iter().map(|t| t.node as u32)
+    }
+
+    /// Leaves `node` as each tick's pose has it: its turn is keyed.
+    pub fn keep(&mut self, node: u32) {
+        self.bones.retain(|t| t.node != node as usize);
+    }
 }
 
 /// One tick's goals.
@@ -114,6 +147,7 @@ impl MoveRig {
             main: (main, weapon),
             off,
             legs: [leg("left"), leg("right")],
+            twists: MoveTwists::humanoid(skeleton, map),
         })
     }
 }
@@ -162,19 +196,44 @@ pub fn solve_move_tick(
     let mut miss = MoveMiss::default();
     let (limb, node) = rig.main;
     miss.weapon = place(skeleton, pose, limb, node, goal.weapon, goal.poles[0]);
+    let mut solved = vec![limb];
     if let Some((limb, node, grip, turned)) = rig.off {
         let (at, rotation) = goal.weapon;
         let held = (at + rotation * grip, unit(rotation * turned));
         miss.off = place(skeleton, pose, limb, node, held, goal.poles[1]);
+        solved.push(limb);
     }
     for side in 0..2 {
         if let (Some(limb), Some(at)) = (rig.legs[side], goal.feet[side]) {
             let foot = limb[2];
             let rotation = skeleton.model_space(pose)[foot as usize].rotation;
             miss.feet[side] = place(skeleton, pose, limb, foot, (at, rotation), None);
+            solved.push(limb);
         }
     }
+    follow(skeleton, &rig.twists, &solved, pose);
     miss
+}
+
+/// Turns the twist bones of the `solved` limbs to their share of each
+/// segment's twist. What a twist bone carries keeps its model rotation.
+fn follow(skeleton: &SkeletonAsset, twists: &MoveTwists, solved: &[Limb], pose: &mut [Trs]) {
+    let driven: Vec<&TwistBone> = twists
+        .bones
+        .iter()
+        .filter(|t| solved.iter().any(|l| l[..2].contains(&(t.a as u32))))
+        .collect();
+    if driven.is_empty() {
+        return;
+    }
+    // Nodes are in topological order.
+    let mut below = vec![false; skeleton.nodes.len()];
+    for n in 0..below.len() {
+        let p = skeleton.nodes[n].parent;
+        below[n] = p != NONE && (below[p as usize] || driven.iter().any(|t| t.node == p as usize));
+    }
+    let model = skeleton.model_space(pose);
+    share_twist(skeleton, &driven, &twists.rest, &model, pose, |n| below[n]);
 }
 
 /// A run of local poses, one per tick from tick 0, as a clip at
