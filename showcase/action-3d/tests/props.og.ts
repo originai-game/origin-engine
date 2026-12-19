@@ -33,8 +33,10 @@ describe("the courtyard's props", () => {
         "0.60:teleport:revenant-0:8,0.05,8",
         "0.60:set:revenant-0.Revenant.dead=true",
         "0.60:set:revenant-0.Revenant.actionTicks=0",
-        ...stand(0.6, -10.5, -4.5, -QUARTER),
-        ...combo(1.0),
+        // A heavy from 1.5 m: its lunge ends short of the lantern, so the blade meets it hanging free (tick 108).
+        ...stand(0.6, -10.2, -4.5, -QUARTER),
+        "1.00:key_down:KeyK",
+        "1.08:key_up:KeyK",
         "2.80:expect:state:chainsSnapped==1",
         "2.80:expect:state:thuds>=1",
         ...stand(3.0, -9.2, -9.8, -QUARTER),

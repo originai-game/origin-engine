@@ -100,9 +100,11 @@ export function startHero(world: World): void {
     must(world.insert(l, og.AttackLink, { action, to, open, close }));
     return l;
   };
+  // A link opens once its move has struck: an earlier press waits in the action's buffer, so a hasty one never skips a blow.
+  const struck = (m: (typeof MOVES)[keyof typeof MOVES]) => m.startup + m.active;
   const heavy = move("move/heavy", MOVES.heavy);
-  const backslash = move("move/backslash", MOVES.backslash, [link("link/back-heavy", "attack", heavy, 12, 42), link("link/back-heavy2", "heavy", heavy, 12, 42)]);
-  const slash = move("move/slash", MOVES.slash, [link("link/slash-back", "attack", backslash, 10, 36), link("link/slash-heavy", "heavy", heavy, 10, 36)]);
+  const backslash = move("move/backslash", MOVES.backslash, [link("link/back-heavy", "attack", heavy, struck(MOVES.backslash), 42), link("link/back-heavy2", "heavy", heavy, struck(MOVES.backslash), 42)]);
+  const slash = move("move/slash", MOVES.slash, [link("link/slash-back", "attack", backslash, struck(MOVES.slash), 36), link("link/slash-heavy", "heavy", heavy, struck(MOVES.slash), 36)]);
   must(world.insert(k, og.Attack, { starters: [link("link/start-slash", "attack", slash, 0, 0), link("link/start-heavy", "heavy", heavy, 0, 0)], volumes: [sword] }));
 
   // Stamina pays for the roll and the guard.
