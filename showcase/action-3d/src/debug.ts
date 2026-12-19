@@ -2,6 +2,7 @@
 // overlays drawn once a developer turns og.debug on (`debug:on`; `debug:nav`
 // draws its path): the revenant's sight cone and its state of mind.
 import { defineSystem, math, og, type CommandDesc, type CommandHandler, type Entity, type World } from "@origingame/engine";
+import { HELD } from "./bodies.ts";
 import { retry } from "./checkpoint.ts";
 import { must } from "./must.ts";
 
@@ -18,11 +19,17 @@ export const debugCommands: Record<string, CommandHandler> = {
     must(og.combat.damage(world, { target: e, amount: hp.value, source: world.find("knight") ?? (0 as Entity), bypassInvulnerability: true }));
   },
   retry: (world) => retry(world),
+  hold: (world, [who = "revenant-0"]) => {
+    const e = world.find(who);
+    if (e === null) throw new Error(`no entity named ${who}`);
+    must(og.play.tagAdd(world, e, HELD));
+  },
 };
 
 export const debugHelp: Record<string, CommandDesc> = {
   kill: { usage: "[entity]", doc: "Deal an entity (the revenant by default) its remaining health, from the knight." },
   retry: { usage: "", doc: "Rise again at the duel's checkpoint." },
+  hold: { usage: "[entity]", doc: "Hold a fighter still as a cutscene does (the revenant by default): it neither thinks nor acts, for a script about the other one." },
 };
 
 const AMBER = { r: 1, g: 0.7, b: 0.2 };

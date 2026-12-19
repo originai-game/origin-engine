@@ -16,6 +16,8 @@ describe("abilities and statuses", () => {
       require: ["both rolls spent", "the knight kindles his blade"],
       commands: script([
         ...OPEN,
+        // The revenant stays out of it: a cinder it hurled would set him burning again.
+        "0.40:hold",
         "0.40:expect:state:rollCharges==2",
         "0.40:expect:state:embers==50",
         // Sidestepping while he rolls, clear of the revenant and the south wall.

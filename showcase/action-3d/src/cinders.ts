@@ -70,7 +70,7 @@ export const CinderHurls = defineSystem(
     for (const tick of world.events(og.StatusTicked)) {
       if (tick.kind !== "burning") continue;
       const source = tick.target === k ? foe : k;
-      must(og.combat.damage(world, { target: tick.target, amount: CINDER.burn * tick.stacks, source, point: must(world.get(tick.target, og.Transform)).position, bypassInvulnerability: true }));
+      must(og.combat.damage(world, { target: tick.target, amount: CINDER.burn * tick.stacks, source, point: must(world.get(tick.target, og.Transform)).position, overTime: true }));
       cinders.burns += 1;
       og.assert.reachable(tick.target === k ? "the knight burns" : "the revenant burns");
     }

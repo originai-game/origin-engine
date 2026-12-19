@@ -49,8 +49,8 @@ export function startRevenant(world: World): void {
   must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.38, height: 1.45, offset: { x: 0, y: 1.1, z: 0 }, layers: LAYER_BODIES }));
   must(world.insert(e, og.HurtVolume, { shape: "capsule", radius: 0.55, height: 1.55, offset: { x: 0, y: 1.12, z: 0 }, team: 2 }));
   must(world.insert(e, og.Health, { value: REVENANT.health, max: REVENANT.health }));
-  // Blows do not interrupt it; only a parry or its posture breaking does.
-  must(world.insert(e, og.Hurt, { invulnerableTicks: 6, staggerTicks: 0, knockback: 2.2 }));
+  // Blows neither interrupt nor move it (their knockback is the camera's kick, src/camera.ts); only a parry or its posture breaking staggers it, and Aard throws it back.
+  must(world.insert(e, og.Hurt, { invulnerableTicks: 6, staggerTicks: 0, knockback: 2.2, applyKnockback: false }));
   must(world.insert(e, og.Guard, { maxPoise: REVENANT.poise, poise: REVENANT.poise, poiseRegen: REVENANT.poiseRegen, poiseBreakTicks: REVENANT.staggerTicks }));
   must(world.insert(e, og.NavAgent, { nav: nav.mesh, speed: REVENANT.speed, acceleration: 9, radius: 0.45, stopDistance: 0.2, slowRadius: 0.8, faceMovement: true, turnSpeed: 5, repathTicks: 20 }));
   must(world.insert(e, og.Perception, { sight: 18, fov: 150, eyeHeight: 1.95, team: 2, hearing: 10, memory: 6, occluderMask: LAYER_WORLD }));
@@ -191,7 +191,8 @@ export const RevenantBrain = defineSystem(
     const busy = staggered || r.striking || r.action === Act.Scream || r.action === Act.Stagger;
     r.ready = r.cooldown === 0 && !staggered;
     r.phase = staggered ? "stagger" : (og.ai.describe(world, e)?.state ?? r.phase);
-    must(world.set(e, og.NavAgent, { drive: !busy }));
+    // Staggered, og.nav holds it (og.combat, by og.Hurt.staggeredUntil) and still slides it with what throws it back; a strike or a scream plants it.
+    must(world.set(e, og.NavAgent, { drive: !(r.striking || r.action === Act.Scream) }));
     must(world.set(e, Revenant, r));
     const v = must(world.get(e, og.NavAgent)).velocity;
     const previous = must(world.get(e, og.AnimationGraph)).params[0] ?? 0;

@@ -158,9 +158,11 @@ export const Knight = defineSystem(
     for (const d of world.events(og.Damaged)) {
       if (d.source === k) Object.assign(hero, { combo: hero.combo + 1, comboTimer: HERO_TUNING.comboWindow });
       if (d.target !== k) continue;
-      Object.assign(hero, { rollTicks: 0, combo: 0, comboTimer: 0, hurtFlash: 0.32 });
+      hero.hurtFlash = 0.32;
       sound(world, "player-hurt", 0.9);
     }
+      // A blow breaks his roll and his combo; a burn's bite does neither.
+      if (!d.overTime) Object.assign(hero, { rollTicks: 0, combo: 0, comboTimer: 0 });
 
     const dir = og.rig.move(world, k, VIEW);
     const steering = math.sqrt(dir.x * dir.x + dir.z * dir.z) > 0.15;

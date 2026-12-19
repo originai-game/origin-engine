@@ -11,7 +11,7 @@ import { Revenant, stagger } from "./revenant.ts";
 
 export const SIGNS = {
   igni: { rechargeTicks: 300, range: 5.5, cone: 0.45, damage: 22 },
-  aard: { rechargeTicks: 240, range: 6, cone: 0.6, damage: 6, staggerTicks: 70, shove: 9, shoveTicks: 30, throwSpeed: 9, lift: 3.5 },
+  aard: { rechargeTicks: 240, range: 6, cone: 0.6, damage: 6, staggerTicks: 70, shove: 6.5, throwSpeed: 9, lift: 3.5 },
   quen: { rechargeTicks: 600, ticks: 480, burstRange: 3.5, burstStagger: 50, graceTicks: 20 },
   yrden: { rechargeTicks: 720, ticks: 420, radius: 2.6, pace: 0.45, zapTicks: 45, zapDamage: 5 },
 } as const;
@@ -25,7 +25,8 @@ export const Signs = defineResource("Signs", {
   igni: u32(0), aard: u32(0), quen: u32(0), yrden: u32(0),
   burned: u32(0), blasted: u32(0), thrown: u32(0), quenBroken: u32(0),
   yrdenUntil: u32(0), yrdenX: f32(0), yrdenZ: f32(0), zaps: u32(0), nextZap: u32(0),
-  shoveTicks: u32(0), shoveX: f32(0), shoveZ: f32(0),
+  /** The hand's gesture (the knight's graph plays it): 1 while a sign is drawn, 2 for `looseTicks` after one is loosed. */
+  gesture: u32(0), looseTicks: u32(0),
 });
 
 const CASTS = [["igni", "Igni", "Digit1"], ["aard", "Aard", "Digit2"], ["quen", "Quen", "Digit3"], ["yrden", "Yrden", "Digit4"]] as const;
@@ -54,8 +55,8 @@ function foeAhead(world: World, k: Entity, range: number, cone: number): Entity 
 export const SignCasting = defineSystem(
   "SignCasting",
   {
-    reads: [og.AbilityUsed, og.HitEvent, og.Ability, og.NavAgent],
-    writes: [Signs, og.Status, og.Parent, og.Vfx, og.Transform, og.Hurt, og.Health, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died, og.RigidBody, og.Velocity, Revenant, og.AiAgent, og.PointLight, og.Modifier],
+    reads: [og.AbilityUsed, og.HitEvent, og.Ability],
+    writes: [Signs, og.Status, og.Parent, og.Vfx, og.Transform, og.Hurt, og.Health, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died, og.RigidBody, og.Velocity, Revenant, og.AiAgent, og.PointLight, og.Modifier, og.NavAgent],
     after: ["og.combat"], state: "session", value: "playing",
   },
   (_q, time, world) => {
@@ -88,7 +89,8 @@ export const SignCasting = defineSystem(
         if (blasted !== null) {
           strike(blasted, SIGNS.aard.damage);
           stagger(world, blasted, SIGNS.aard.staggerTicks);
-          Object.assign(s, { shoveTicks: SIGNS.aard.shoveTicks, shoveX: ahead.x, shoveZ: ahead.z });
+          // Thrown back down the blast: og.nav slides it along the navmesh, braking as it goes.
+          must(world.set(blasted, og.NavAgent, { pushVelocity: { x: ahead.x * SIGNS.aard.shove, y: 0, z: ahead.z * SIGNS.aard.shove } }));
           s.blasted += 1;
           og.assert.reachable("aard staggers the revenant");
         }
@@ -116,15 +118,6 @@ export const SignCasting = defineSystem(
         const circle = must(world.spawn({ name: "yrden", position: { x: at.position.x, y: at.position.y + 0.02, z: at.position.z } }));
         must(world.insert(circle, og.Vfx, { asset: fx(world, "yrden"), seed: world.tick, startTick: world.tick, despawn: false }));
       }
-    }
-
-    // Aard's shove: the revenant slides back down the blast, held to the navmesh, while its stagger leaves its motion to the game.
-    if (s.shoveTicks > 0 && foe !== null) {
-      const speed = SIGNS.aard.shove * (s.shoveTicks / SIGNS.aard.shoveTicks);
-      const p = must(world.get(foe, og.Transform)).position;
-      const want = { x: p.x + s.shoveX * speed * time.scaledDt, y: p.y, z: p.z + s.shoveZ * speed * time.scaledDt };
-      must(world.set(foe, og.Transform, { position: og.nav.nearest(world, must(world.get(foe, og.NavAgent)).nav, want) ?? p }));
-      s.shoveTicks -= 1;
     }
 
     // Quen holds: no blow reaches the knight, and the first that lands on the shell breaks it.
