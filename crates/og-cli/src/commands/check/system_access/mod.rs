@@ -2,9 +2,11 @@
 //! resource, event and `commands` accesses.
 //!
 //! Reads each `defineSystem(name, desc, run)` with `oxc_parser`, expands module-scope
-//! `const X = [...] as const` arrays, and walks the `run` body plus up to 2 direct same-file
-//! helper function hops. Dynamic expressions are never flagged, a description this cannot read
-//! whole flags nothing, and source code is never rewritten.
+//! `const X = [...] as const` arrays, and walks the `run` body plus up to 2 hops of the helper
+//! functions it calls, in its own file or imported from another file of the project. A name a
+//! helper of another file writes is read as the system's file names it. Dynamic expressions
+//! are never flagged, a description this cannot read whole flags nothing, and source code is
+//! never rewritten.
 
 mod body;
 #[cfg(test)]
@@ -15,7 +17,7 @@ use body::BodyChecker;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     ArrayExpressionElement, BindingPattern, CallExpression, Expression, FunctionBody,
-    ObjectExpression, ObjectPropertyKind, Statement,
+    ImportDeclarationSpecifier, ObjectExpression, ObjectPropertyKind, Statement,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -28,7 +30,7 @@ pub const CODE: u32 = 9120;
 /// Diagnostic code for non-deterministic host RNG / wall-clock calls inside `defineSystem`.
 pub const DETERMINISM_CODE: u32 = 9121;
 
-/// Maximum direct helper-function call depth walked inside the same module.
+/// Maximum helper-function call depth walked from a system's body.
 pub(super) const MAX_HELPER_HOPS: usize = 2;
 
 /// One static `OG9120` / `OG9121` violation with 1-based `(line, col)` and fix guidance.
@@ -44,62 +46,163 @@ pub struct AccessFinding {
 
 /// Checks pre-read `.ts`/`.tsx` source files and pushes `OG9120` diagnostics onto `report`.
 pub fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut Report) {
-    for (path, src) in files {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !(name.ends_with(".ts") || name.ends_with(".tsx"))
-            || name.ends_with(".og.ts")
-            || name.ends_with(".test.ts")
-            || name.ends_with(".d.ts")
-        {
-            continue;
-        }
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        for f in check_source(path, src) {
-            let full_msg = format!("{} (fix: {})", f.message, f.fix);
-            report.raw.push_str(&format!(
-                "{rel}({},{}): error OG{}: {full_msg}\n",
-                f.line, f.col, f.code
-            ));
-            report.diagnostics.push(Diagnostic {
-                file: Some(rel.clone()),
-                line: Some(f.line),
-                col: Some(f.col),
-                code: f.code,
-                message: full_msg,
-            });
-        }
+    let sources: Vec<(&Path, &str)> = files
+        .iter()
+        .filter(|(path, _)| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| {
+                    (name.ends_with(".ts") || name.ends_with(".tsx"))
+                        && !name.ends_with(".og.ts")
+                        && !name.ends_with(".test.ts")
+                        && !name.ends_with(".d.ts")
+                })
+        })
+        .map(|(path, src)| (path.as_path(), src.as_str()))
+        .collect();
+    for (file, f) in check_sources(root, &sources) {
+        let rel = display(root, sources[file].0);
+        let full_msg = format!("{} (fix: {})", f.message, f.fix);
+        report.raw.push_str(&format!(
+            "{rel}({},{}): error OG{}: {full_msg}\n",
+            f.line, f.col, f.code
+        ));
+        report.diagnostics.push(Diagnostic {
+            file: Some(rel),
+            line: Some(f.line),
+            col: Some(f.col),
+            code: f.code,
+            message: full_msg,
+        });
     }
 }
 
-/// Checks a single TypeScript/TSX source string and returns all `OG9120` findings.
-pub fn check_source(path: &Path, source: &str) -> Vec<AccessFinding> {
-    let allocator = Allocator::default();
-    let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
-    let parsed = Parser::new(&allocator, source, source_type).parse();
-    if parsed.diagnostics.has_errors() {
-        return Vec::new();
-    }
+fn display(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
 
-    let mut const_arrays: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut helpers: BTreeMap<String, HelperFn<'_>> = BTreeMap::new();
-    for stmt in &parsed.program.body {
-        collect_top_level(stmt, &mut const_arrays, &mut helpers);
+/// A path without `.` and `..` segments, as an import specifier is resolved against a file.
+fn normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
     }
+    out
+}
 
-    let mut finder = SystemFinder {
-        source,
-        const_arrays: &const_arrays,
-        helpers: &helpers,
-        findings: Vec::new(),
-    };
-    finder.visit_program(&parsed.program);
-    finder.findings
+/// Checks the files of one project together, following a system's calls into the helpers it
+/// imports from another of them. Each finding comes with the index of the file it is in.
+pub fn check_sources(root: &Path, files: &[(&Path, &str)]) -> Vec<(usize, AccessFinding)> {
+    let allocators: Vec<Allocator> = files.iter().map(|_| Allocator::default()).collect();
+    let parsed: Vec<_> = files
+        .iter()
+        .zip(&allocators)
+        .map(|((path, source), allocator)| {
+            let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
+            let parsed = Parser::new(allocator, source, source_type).parse();
+            (!parsed.diagnostics.has_errors()).then_some(parsed)
+        })
+        .collect();
+    let paths: Vec<PathBuf> = files.iter().map(|(path, _)| normal(path)).collect();
+    let modules: Vec<Module<'_>> = files
+        .iter()
+        .zip(&parsed)
+        .enumerate()
+        .map(|(at, ((path, source), parsed))| {
+            let mut module = Module {
+                rel: display(root, path),
+                source,
+                const_arrays: BTreeMap::new(),
+                helpers: BTreeMap::new(),
+                imports: BTreeMap::new(),
+                declared: BTreeSet::new(),
+            };
+            let Some(parsed) = parsed else { return module };
+            for stmt in &parsed.program.body {
+                collect_top_level(stmt, &mut module);
+                let Statement::ImportDeclaration(import) = stmt else {
+                    continue;
+                };
+                // Only a file of this project, named relative to the importing one.
+                let Some(from) = import
+                    .source
+                    .value
+                    .as_str()
+                    .filter(|spec| spec.starts_with('.'))
+                    .and_then(|spec| {
+                        let target =
+                            normal(&paths[at].parent().unwrap_or(Path::new("")).join(spec));
+                        ["", ".ts", ".tsx"].iter().find_map(|ext| {
+                            let candidate = PathBuf::from(format!("{}{ext}", target.display()));
+                            paths.iter().position(|p| *p == candidate)
+                        })
+                    })
+                else {
+                    continue;
+                };
+                for spec in import.specifiers.iter().flatten() {
+                    if let ImportDeclarationSpecifier::ImportSpecifier(s) = spec {
+                        module.imports.insert(
+                            s.local.name.to_string(),
+                            (from, s.imported.name().to_string()),
+                        );
+                    }
+                }
+            }
+            module
+        })
+        .collect();
+
+    let mut findings = Vec::new();
+    for (at, parsed) in parsed.iter().enumerate() {
+        let Some(parsed) = parsed else { continue };
+        let mut finder = SystemFinder {
+            modules: &modules,
+            module: at,
+            findings: &mut findings,
+        };
+        finder.visit_program(&parsed.program);
+    }
+    findings
+}
+
+/// One parsed file: what a system's calls and the names they write are followed through.
+pub(super) struct Module<'a> {
+    /// Its path as diagnostics show it.
+    pub(super) rel: String,
+    pub(super) source: &'a str,
+    pub(super) const_arrays: BTreeMap<String, Vec<String>>,
+    pub(super) helpers: BTreeMap<String, HelperFn<'a>>,
+    /// What it imports from other files of the project: its name for it, then that file and
+    /// the name it is exported under.
+    pub(super) imports: BTreeMap<String, (usize, String)>,
+    /// The names it declares at its top level.
+    pub(super) declared: BTreeSet<String>,
+}
+
+/// Where a name written in a module is declared: the module, and its name there. A re-export
+/// is not followed, and a name that is neither imported from the project nor declared at the
+/// module's top level (a parameter, a local, a package's export) has none.
+pub(super) fn origin(modules: &[Module<'_>], module: usize, name: &str) -> Option<(usize, String)> {
+    let here = &modules[module];
+    if let Some((from, original)) = here.imports.get(name) {
+        return modules[*from]
+            .declared
+            .contains(original)
+            .then(|| (*from, original.clone()));
+    }
+    here.declared
+        .contains(name)
+        .then(|| (module, name.to_string()))
 }
 
 pub(super) enum HelperFn<'a> {
@@ -117,53 +220,38 @@ pub(super) struct DeclaredAccess {
     pub(super) commands_allowed: bool,
 }
 
-fn collect_top_level<'a>(
-    stmt: &'a Statement<'a>,
-    const_arrays: &mut BTreeMap<String, Vec<String>>,
-    helpers: &mut BTreeMap<String, HelperFn<'a>>,
-) {
+fn collect_top_level<'a>(stmt: &'a Statement<'a>, module: &mut Module<'a>) {
     match stmt {
-        Statement::ExportDeclaration(exp) => {
-            collect_decl(&exp.declaration, const_arrays, helpers);
-        }
-        Statement::FunctionDeclaration(f) => {
-            if let (Some(id), Some(body)) = (&f.id, &f.body) {
-                let params = param_names(&f.params);
-                helpers.insert(id.name.to_string(), HelperFn::Block(body, params));
-            }
-        }
-        Statement::VariableDeclaration(var) => {
-            collect_var_decl(var, const_arrays, helpers);
-        }
+        Statement::ExportDeclaration(exp) => collect_decl(&exp.declaration, module),
+        Statement::FunctionDeclaration(f) => collect_function(f, module),
+        Statement::VariableDeclaration(var) => collect_var_decl(var, module),
         _ => {}
     }
 }
 
-fn collect_decl<'a>(
-    decl: &'a oxc_ast::ast::Declaration<'a>,
-    const_arrays: &mut BTreeMap<String, Vec<String>>,
-    helpers: &mut BTreeMap<String, HelperFn<'a>>,
-) {
+fn collect_function<'a>(f: &'a oxc_ast::ast::Function<'a>, module: &mut Module<'a>) {
+    let Some(id) = &f.id else { return };
+    module.declared.insert(id.name.to_string());
+    if let Some(body) = &f.body {
+        let params = param_names(&f.params);
+        module
+            .helpers
+            .insert(id.name.to_string(), HelperFn::Block(body, params));
+    }
+}
+
+fn collect_decl<'a>(decl: &'a oxc_ast::ast::Declaration<'a>, module: &mut Module<'a>) {
     match decl {
-        oxc_ast::ast::Declaration::FunctionDeclaration(f) => {
-            if let (Some(id), Some(body)) = (&f.id, &f.body) {
-                let params = param_names(&f.params);
-                helpers.insert(id.name.to_string(), HelperFn::Block(body, params));
-            }
-        }
-        oxc_ast::ast::Declaration::VariableDeclaration(var) => {
-            collect_var_decl(var, const_arrays, helpers);
-        }
+        oxc_ast::ast::Declaration::FunctionDeclaration(f) => collect_function(f, module),
+        oxc_ast::ast::Declaration::VariableDeclaration(var) => collect_var_decl(var, module),
         _ => {}
     }
 }
 
-fn collect_var_decl<'a>(
-    var: &'a oxc_ast::ast::VariableDeclaration<'a>,
-    const_arrays: &mut BTreeMap<String, Vec<String>>,
-    helpers: &mut BTreeMap<String, HelperFn<'a>>,
-) {
+fn collect_var_decl<'a>(var: &'a oxc_ast::ast::VariableDeclaration<'a>, module: &mut Module<'a>) {
     for d in &var.declarations {
+        collect_binding_idents(&d.id, &mut module.declared);
+        let (const_arrays, helpers) = (&mut module.const_arrays, &mut module.helpers);
         let BindingPattern::BindingIdentifier(id) = &d.id else {
             continue;
         };
@@ -238,10 +326,10 @@ fn collect_binding_idents(pat: &BindingPattern<'_>, out: &mut BTreeSet<String>) 
 }
 
 struct SystemFinder<'a, 's> {
-    source: &'s str,
-    const_arrays: &'s BTreeMap<String, Vec<String>>,
-    helpers: &'s BTreeMap<String, HelperFn<'a>>,
-    findings: Vec<AccessFinding>,
+    modules: &'s [Module<'a>],
+    /// The file being read.
+    module: usize,
+    findings: &'s mut Vec<(usize, AccessFinding)>,
 }
 
 impl<'a> Visit<'a> for SystemFinder<'a, '_> {
@@ -271,6 +359,7 @@ impl<'a> SystemFinder<'a, '_> {
             return;
         };
 
+        let const_arrays = &self.modules[self.module].const_arrays;
         let mut declared = DeclaredAccess {
             system_name: name.value.as_str().unwrap_or("<anonymous>").to_string(),
             commands_allowed: true,
@@ -297,17 +386,17 @@ impl<'a> SystemFinder<'a, '_> {
                 }
                 "queries" => {
                     if let Expression::ObjectExpression(qobj) = val {
-                        collect_queries(qobj, self.const_arrays, &mut declared);
+                        collect_queries(qobj, const_arrays, &mut declared);
                     }
                 }
                 "access" => {
                     if let Expression::ObjectExpression(aobj) = val {
-                        collect_access_obj(aobj, self.const_arrays, &mut declared);
+                        collect_access_obj(aobj, const_arrays, &mut declared);
                     }
                 }
                 // Components, resources and events alike.
                 "reads" | "changed" | "added" | "removed" | "without" => {
-                    let Some(list) = static_list(val, self.const_arrays) else {
+                    let Some(list) = static_list(val, const_arrays) else {
                         return;
                     };
                     for item in list {
@@ -316,7 +405,7 @@ impl<'a> SystemFinder<'a, '_> {
                     }
                 }
                 "writes" => {
-                    let Some(list) = static_list(val, self.const_arrays) else {
+                    let Some(list) = static_list(val, const_arrays) else {
                         return;
                     };
                     for item in list {
@@ -336,13 +425,14 @@ impl<'a> SystemFinder<'a, '_> {
                 if let Some(body) = &f.body {
                     let params = param_names(&f.params);
                     let mut checker = BodyChecker::new(
-                        self.source,
+                        self.modules,
+                        self.module,
+                        self.module,
                         &declared,
-                        self.helpers,
                         params,
                         0,
                         &mut visited_helpers,
-                        &mut self.findings,
+                        self.findings,
                     );
                     checker.visit_function_body(body);
                 }
@@ -350,13 +440,14 @@ impl<'a> SystemFinder<'a, '_> {
             Expression::ArrowFunctionExpression(arrow) => {
                 let params = param_names(&arrow.params);
                 let mut checker = BodyChecker::new(
-                    self.source,
+                    self.modules,
+                    self.module,
+                    self.module,
                     &declared,
-                    self.helpers,
                     params,
                     0,
                     &mut visited_helpers,
-                    &mut self.findings,
+                    self.findings,
                 );
                 checker.visit_arrow_function_body(&arrow.body);
             }

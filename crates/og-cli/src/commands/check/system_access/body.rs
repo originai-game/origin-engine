@@ -1,8 +1,8 @@
-//! AST body walker for `OG9120` (`defineSystem` `run` body + 2-hop same-file helpers).
+//! AST body walker for `OG9120` (`defineSystem` `run` body + 2 hops of helpers).
 
 use super::{
-    AccessFinding, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, line_col,
-    static_dotted_ident,
+    AccessFinding, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, Module,
+    line_col, origin, static_dotted_ident,
 };
 use oxc_ast::ast::{
     AssignmentExpression, AssignmentTarget, BindingPattern, CallExpression, Expression,
@@ -12,31 +12,37 @@ use oxc_ast_visit::{Visit, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct BodyChecker<'a, 's> {
-    source: &'s str,
+    modules: &'s [Module<'a>],
+    /// The file the system is defined in: its names are the declared ones.
+    home: usize,
+    /// The file the body being walked is in: the system's own or a helper's.
+    module: usize,
     declared: &'s DeclaredAccess,
-    helpers: &'s BTreeMap<String, HelperFn<'a>>,
     dynamic_locals: BTreeSet<String>,
     /// Local variables bound to `world.resource(R)` so subsequent mutations flag missing `resourcesWrite`.
     resource_vars: BTreeMap<String, String>,
     depth: usize,
-    visited_helpers: &'s mut BTreeSet<String>,
-    findings: &'s mut Vec<AccessFinding>,
+    visited_helpers: &'s mut BTreeSet<(usize, String)>,
+    findings: &'s mut Vec<(usize, AccessFinding)>,
 }
 
 impl<'a, 's> BodyChecker<'a, 's> {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        source: &'s str,
+        modules: &'s [Module<'a>],
+        home: usize,
+        module: usize,
         declared: &'s DeclaredAccess,
-        helpers: &'s BTreeMap<String, HelperFn<'a>>,
         dynamic_locals: BTreeSet<String>,
         depth: usize,
-        visited_helpers: &'s mut BTreeSet<String>,
-        findings: &'s mut Vec<AccessFinding>,
+        visited_helpers: &'s mut BTreeSet<(usize, String)>,
+        findings: &'s mut Vec<(usize, AccessFinding)>,
     ) -> Self {
         Self {
-            source,
+            modules,
+            home,
+            module,
             declared,
-            helpers,
             dynamic_locals,
             resource_vars: BTreeMap::new(),
             depth,
@@ -49,23 +55,35 @@ impl<'a, 's> BodyChecker<'a, 's> {
         self.emit_code(CODE, offset, message, fix);
     }
 
-    fn emit_code(&mut self, code: u32, offset: u32, message: String, fix: String) {
-        let (line, col) = line_col(self.source, offset as usize);
-        if self
-            .findings
-            .iter()
-            .any(|f| f.code == code && f.line == line && f.col == col && f.message == message)
-        {
+    fn emit_code(&mut self, code: u32, offset: u32, mut message: String, fix: String) {
+        let (line, col) = line_col(self.modules[self.module].source, offset as usize);
+        if self.module != self.home {
+            // Written in a helper's file, fixed where the system is declared.
+            message = format!(
+                "{message} (the system is in {})",
+                self.modules[self.home].rel
+            );
+        }
+        if self.findings.iter().any(|(file, f)| {
+            *file == self.module
+                && f.code == code
+                && f.line == line
+                && f.col == col
+                && f.message == message
+        }) {
             return;
         }
-        self.findings.push(AccessFinding {
-            code,
-            line,
-            col,
-            system: self.declared.system_name.clone(),
-            message,
-            fix,
-        });
+        self.findings.push((
+            self.module,
+            AccessFinding {
+                code,
+                line,
+                col,
+                system: self.declared.system_name.clone(),
+                message,
+                fix,
+            },
+        ));
     }
 
     fn static_schema(&self, expr: &Expression<'_>) -> Option<String> {
@@ -79,7 +97,26 @@ impl<'a, 's> BodyChecker<'a, 's> {
         if !leaf.starts_with(|c: char| c.is_ascii_uppercase()) {
             return None;
         }
-        Some(path)
+        if self.module == self.home || path.starts_with("og.") {
+            return Some(path);
+        }
+        // A helper of another file names a game's own record its way: read it as the
+        // system's file names the same declaration, which is how the system declares it. A
+        // name whose declaration cannot be found is not checked.
+        if path.contains('.') {
+            return None;
+        }
+        let declaration = origin(self.modules, self.module, &path)?;
+        let home = &self.modules[self.home];
+        Some(
+            home.imports
+                .keys()
+                .chain(&home.declared)
+                .find(|name| origin(self.modules, self.home, name).as_ref() == Some(&declaration))
+                .cloned()
+                // The system's file does not have it in scope, so cannot have declared it.
+                .unwrap_or(declaration.1),
+        )
     }
 
     fn check_world_call(&mut self, call: &CallExpression<'a>, method: &str) {
@@ -290,38 +327,34 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
                 }
             }
             Expression::Identifier(id) if self.depth < MAX_HELPER_HOPS => {
-                let name = id.name.as_str();
-                if !self.visited_helpers.contains(name)
-                    && let Some(helper) = self.helpers.get(name)
+                // A helper of this file, or one imported from another file of the project.
+                let here = &self.modules[self.module];
+                let target = if here.helpers.contains_key(id.name.as_str()) {
+                    Some((self.module, id.name.to_string()))
+                } else {
+                    here.imports.get(id.name.as_str()).cloned()
+                };
+                if let Some((module, name)) = target
+                    && !self.visited_helpers.contains(&(module, name.clone()))
+                    && let Some(helper) = self.modules[module].helpers.get(&name)
                 {
-                    self.visited_helpers.insert(name.to_string());
+                    self.visited_helpers.insert((module, name.clone()));
+                    let (HelperFn::Block(_, params) | HelperFn::Expr(_, params)) = helper;
+                    let mut sub = BodyChecker::new(
+                        self.modules,
+                        self.home,
+                        module,
+                        self.declared,
+                        params.clone(),
+                        self.depth + 1,
+                        self.visited_helpers,
+                        self.findings,
+                    );
                     match helper {
-                        HelperFn::Block(body, params) => {
-                            let mut sub = BodyChecker::new(
-                                self.source,
-                                self.declared,
-                                self.helpers,
-                                params.clone(),
-                                self.depth + 1,
-                                self.visited_helpers,
-                                self.findings,
-                            );
-                            sub.visit_function_body(body);
-                        }
-                        HelperFn::Expr(expr, params) => {
-                            let mut sub = BodyChecker::new(
-                                self.source,
-                                self.declared,
-                                self.helpers,
-                                params.clone(),
-                                self.depth + 1,
-                                self.visited_helpers,
-                                self.findings,
-                            );
-                            sub.visit_expression(expr);
-                        }
+                        HelperFn::Block(body, _) => sub.visit_function_body(body),
+                        HelperFn::Expr(expr, _) => sub.visit_expression(expr),
                     }
-                    self.visited_helpers.remove(name);
+                    self.visited_helpers.remove(&(module, name));
                 }
             }
             _ => {}

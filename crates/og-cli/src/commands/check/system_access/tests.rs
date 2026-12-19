@@ -5,6 +5,13 @@ fn messages(findings: &[AccessFinding]) -> Vec<&str> {
     findings.iter().map(|f| f.message.as_str()).collect()
 }
 
+fn check_source(path: &Path, source: &str) -> Vec<AccessFinding> {
+    check_sources(Path::new(""), &[(path, source)])
+        .into_iter()
+        .map(|(_, finding)| finding)
+        .collect()
+}
+
 /// What a game writes: `defineSystem(name, desc, run)`, its reads and writes naming components,
 /// resources and events alike, its calls wrapped in a `must`.
 #[test]
@@ -141,6 +148,65 @@ export const Mend = defineSystem(
         msgs,
         [
             "system 'Burn' calls og.combat.damage without og.Guard, og.Parried, og.PoiseBroken among its writes"
+        ],
+    );
+}
+
+/// A helper imported from another file of the project is walked as one of the system's own
+/// is, its names read as the system's file names them.
+#[test]
+fn a_helper_of_another_file_is_held_to_the_calling_system() {
+    let runner = r#"
+import { defineComponent, og, type Entity, type World } from "@origingame/engine";
+export const Runner = defineComponent("Runner", {});
+
+export function hurtRunner(world: World, runner: Entity): boolean {
+  must(world.set(runner, Runner, {}));
+  return must(og.combat.damage(world, { target: runner, amount: 1 }));
+}
+"#;
+    let lava = r#"
+import { defineSystem, og } from "@origingame/engine";
+import { hurtRunner, Runner as Hero } from "./runner.ts";
+
+export const LavaBurns = defineSystem(
+  "LavaBurns",
+  { reads: [Hero], writes: [og.Health, og.Hurt, og.Damaged, og.Died] },
+  (_q, _time, world) => {
+    hurtRunner(world, world.find("runner")!);
+  },
+);
+
+export const Careful = defineSystem(
+  "Careful",
+  { writes: [Hero, og.Health, og.Hurt, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died] },
+  (_q, _time, world) => {
+    hurtRunner(world, world.find("runner")!);
+  },
+);
+"#;
+    let findings = check_sources(
+        Path::new("game"),
+        &[
+            (Path::new("game/src/lava.ts"), lava),
+            (Path::new("game/src/runner.ts"), runner),
+        ],
+    );
+    let found: Vec<(usize, &str)> = findings
+        .iter()
+        .map(|(file, f)| (*file, f.message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                1,
+                "system 'LavaBurns' calls world.set(..., Hero) without declaring write access (the system is in src/lava.ts)"
+            ),
+            (
+                1,
+                "system 'LavaBurns' calls og.combat.damage without og.Guard, og.Parried, og.PoiseBroken among its writes (the system is in src/lava.ts)"
+            ),
         ],
     );
 }
