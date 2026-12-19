@@ -601,3 +601,31 @@ impl<'de, K: IdKey + serde::Deserialize<'de>, V: serde::Deserialize<'de>> serde:
         d.deserialize_map(Visit(PhantomData))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iter_mut_double_ended_and_swap_remove_preserve_key_order_without_aliasing() {
+        let mut map = IdMap::new();
+        for (k, v) in [(30u32, 3), (10, 1), (40, 4), (20, 2)] {
+            map.insert(k, v);
+        }
+        // Hold simultaneous mutable references from both ends of `IterMut`.
+        let mut it = map.iter_mut();
+        let (k_lo, v_lo) = it.next().unwrap();
+        let (k_hi, v_hi) = it.next_back().unwrap();
+        assert_eq!((*k_lo, *k_hi), (10, 40));
+        *v_lo += 100;
+        *v_hi += 400;
+
+        assert_eq!(map.remove(&20), Some(2));
+        map.retain(|k, v| {
+            *v += 1;
+            *k != 30
+        });
+        let pairs: Vec<(u32, i32)> = map.iter().map(|(&k, &v)| (k, v)).collect();
+        assert_eq!(pairs, vec![(10, 102), (40, 405)]);
+    }
+}

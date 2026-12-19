@@ -186,3 +186,63 @@ mod tests {
         assert_eq!(bs.row_hashes[0], 40);
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn bit_iter_yields_exact_ascending_set_bits() {
+        let byte: u8 = kani::any();
+        let shift: u32 = kani::any();
+        kani::assume(shift <= 56);
+        let word = u64::from(byte) << shift;
+        let mut iter = BitIter(word);
+        let mut count = 0u32;
+        let mut prev: Option<usize> = None;
+        let mut rebuilt = 0u64;
+        while let Some(bit) = iter.next() {
+            assert!(bit < 64);
+            if let Some(p) = prev {
+                assert!(bit > p);
+            }
+            prev = Some(bit);
+            rebuilt |= 1u64 << bit;
+            count += 1;
+        }
+        assert_eq!(count, word.count_ones());
+        assert_eq!(rebuilt, word);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn dirty_bitset_swap_remove_across_64_row_word_boundary() {
+        // 65 rows span two u64 words: word 0 covers 0..64, word 1 covers row 64.
+        let mut bs = DirtyBitset::new(vec![0u64; 65], vec![0]);
+        let row: usize = kani::any();
+        kani::assume(row < 65);
+        let row_dirty: bool = kani::any();
+        let last_dirty: bool = kani::any();
+        let other_dirty: bool = kani::any();
+
+        // Set arbitrary dirty state on `row`, `last` (64), and a neighbor in word 0.
+        let witness = if row == 0 { 1 } else { 0 };
+        bs.set_dirty_bit(witness, other_dirty);
+        bs.set_dirty_bit(row, row_dirty);
+        bs.set_dirty_bit(64, last_dirty);
+        let expected_last_dirty = bs.is_dirty(64);
+        let expected_witness_dirty = bs.is_dirty(witness);
+
+        bs.swap_remove_row(row);
+
+        assert_eq!(bs.len(), 64);
+        assert_eq!(bs.words.len(), 1);
+        if row != 64 {
+            assert_eq!(bs.is_dirty(row), expected_last_dirty);
+        }
+        if witness != row {
+            assert_eq!(bs.is_dirty(witness), expected_witness_dirty);
+        }
+    }
+}

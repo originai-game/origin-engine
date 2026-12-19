@@ -175,3 +175,59 @@ mod tests {
         assert_eq!(s.why(), "");
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn pool_state_pack_fast_roundtrips_for_all_thread_counts() {
+        let threads: u32 = kani::any();
+        let pool_kind: u8 = kani::any();
+        kani::assume(pool_kind < 3);
+        let pool = match pool_kind {
+            0 => "native",
+            1 => "web-workers",
+            _ => "other",
+        };
+        let state = PoolState::Ready { threads, pool };
+        if let Some(word) = pack_fast(state) {
+            let unpacked = match word >> 24 {
+                TAG_UNINIT => PoolState::Uninitialized,
+                TAG_READY_NATIVE => PoolState::Ready {
+                    threads: word & 0x00FF_FFFF,
+                    pool: "native",
+                },
+                TAG_READY_WEB => PoolState::Ready {
+                    threads: word & 0x00FF_FFFF,
+                    pool: "web-workers",
+                },
+                _ => unreachable!("pack_fast never emits slow tag"),
+            };
+            assert_eq!(unpacked, state);
+            assert!(threads <= 0x00FF_FFFF);
+        } else {
+            assert!(threads > 0x00FF_FFFF || pool == "other");
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn pool_state_ready_and_diagnostic_invariants_hold() {
+        let tag: u8 = kani::any();
+        kani::assume(tag < 3);
+        let threads: u32 = kani::any();
+        let state = match tag {
+            0 => PoolState::Uninitialized,
+            1 => PoolState::Ready {
+                threads,
+                pool: "native",
+            },
+            _ => PoolState::Disabled { reason: "disabled" },
+        };
+        assert_eq!(state.is_ready(), state.threads() > 1);
+        assert_eq!(state.is_ready(), state.why().is_empty());
+        assert!(state.threads() >= 1);
+    }
+}

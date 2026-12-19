@@ -374,3 +374,87 @@ impl<T> Pool<T> {
         })
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[allow(dead_code)]
+    fn stub_format(_args: std::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    #[kani::proof]
+    fn raw_handle_bits_roundtrip() {
+        let index: u32 = kani::any();
+        let generation: u32 = kani::any();
+        let h = RawHandle::new(index, generation);
+        assert_eq!(RawHandle::from_bits(h.to_bits()), h);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    #[kani::stub(std::fmt::format, stub_format)]
+    fn handle_allocator_from_parts_never_panics_and_enforces_invariants() {
+        let slots = [
+            SlotState {
+                generation: kani::any(),
+                alive: kani::any(),
+            },
+            SlotState {
+                generation: kani::any(),
+                alive: kani::any(),
+            },
+        ];
+        let free = [kani::any::<u32>()];
+
+        if let Ok(alloc) = HandleAllocator::from_parts(&slots, &free) {
+            // Every accepted slot has generation in 1..=RETIRED_GENERATION,
+            // and no live slot is retired.
+            for (i, s) in slots.iter().enumerate() {
+                assert!(s.generation >= 1 && s.generation <= RETIRED_GENERATION);
+                if s.alive {
+                    assert!(s.generation < RETIRED_GENERATION);
+                    let h = alloc.live_at(i as u32).unwrap();
+                    assert!(alloc.is_alive(h));
+                    assert_ne!(h.to_bits(), 0);
+                    assert!(h.to_bits() <= (1u64 << 53) - 1);
+                } else {
+                    assert!(alloc.live_at(i as u32).is_none());
+                }
+            }
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    #[kani::stub(std::fmt::format, stub_format)]
+    fn handle_allocator_free_retires_at_max_generation_without_aliasing() {
+        const JS_MAX_SAFE_INT: u64 = (1u64 << 53) - 1;
+        let gen0: u32 = kani::any();
+        kani::assume((1..RETIRED_GENERATION).contains(&gen0));
+        let slots = [SlotState {
+            generation: gen0,
+            alive: true,
+        }];
+        let mut alloc = HandleAllocator::from_parts(&slots, &[]).expect("valid single live slot");
+        let h1 = alloc.live_at(0).expect("slot 0 is live");
+        assert!(h1.to_bits() <= JS_MAX_SAFE_INT);
+        assert!(alloc.free(h1).is_ok());
+        assert!(!alloc.is_alive(h1));
+        assert!(alloc.free(h1).is_err());
+
+        let h2 = alloc.alloc();
+        assert_ne!(h2, h1);
+        assert!(h2.to_bits() != 0 && h2.to_bits() <= JS_MAX_SAFE_INT);
+        if gen0 == MAX_GENERATION {
+            // Slot 0 must be retired, so h2 allocates a fresh slot 1.
+            assert_eq!(h2.index(), 1);
+            assert_eq!(h2.generation(), 1);
+        } else {
+            // Slot 0 is reused with incremented generation.
+            assert_eq!(h2.index(), 0);
+            assert_eq!(h2.generation(), gen0 + 1);
+        }
+    }
+}
