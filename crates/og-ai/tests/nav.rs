@@ -155,6 +155,108 @@ fn an_agent_comes_to_rest_its_standoff_short_of_the_target() {
     }
 }
 
+#[test]
+fn a_pushed_agent_slides_past_its_speed_and_a_held_one_does_not_steer() {
+    use og_ai::nav::system::Transform;
+    let mut w = world_with(Arc::new(Mutex::new(Navs::default())), Plane::Xz);
+    let e = w
+        .spawn((
+            Transform::default(),
+            NavAgent {
+                target: Vec3::new(40.0, 0.0, 0.0),
+                seeking: true,
+                speed: 3.0,
+                acceleration: 20.0,
+                face_movement: true,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    for _ in 0..40 {
+        w.step().unwrap();
+    }
+    let before = w.get::<Transform>(e).unwrap();
+    let agent = w.get::<NavAgent>(e).unwrap();
+    assert!((agent.velocity.x - 3.0).abs() < 1e-3, "at its speed");
+    // Knocked back at three times its speed and held for 40 ticks.
+    let tick = w.time().tick as u32;
+    w.insert(
+        e,
+        NavAgent {
+            push_velocity: Vec3::new(-9.0, 0.0, 0.0),
+            held_until: tick + 40,
+            ..agent
+        },
+    )
+    .unwrap();
+    for _ in 0..39 {
+        w.step().unwrap();
+    }
+    let slid = w.get::<Transform>(e).unwrap();
+    let agent = w.get::<NavAgent>(e).unwrap();
+    // The push brakes over 9² / (2 · 20) ≈ 2.0 m while its own 3 m/s brakes
+    // over 0.2 m forwards: capped at its speed it would not slide 0.3 m, and
+    // steering on it would be 2 m ahead by now.
+    let dx = slid.position.x - before.position.x;
+    assert!(dx < -1.5 && dx > -2.1, "it slid {dx}");
+    assert_eq!(agent.push_velocity, Vec3::ZERO);
+    assert_eq!(agent.velocity, Vec3::ZERO);
+    assert_eq!(
+        slid.quaternion, before.quaternion,
+        "it does not turn to its slide"
+    );
+    // The hold over, it walks on.
+    for _ in 0..30 {
+        w.step().unwrap();
+    }
+    assert!(w.get::<Transform>(e).unwrap().position.x > slid.position.x + 0.5);
+    // A game that drives it itself is not pushed.
+    let agent = w.get::<NavAgent>(e).unwrap();
+    w.insert(
+        e,
+        NavAgent {
+            push_velocity: Vec3::new(-9.0, 0.0, 0.0),
+            drive: false,
+            ..agent
+        },
+    )
+    .unwrap();
+    let at = w.get::<Transform>(e).unwrap().position;
+    w.step().unwrap();
+    assert_eq!(w.get::<Transform>(e).unwrap().position, at);
+    assert_eq!(w.get::<NavAgent>(e).unwrap().push_velocity, Vec3::ZERO);
+}
+
+#[test]
+fn a_push_keeps_its_agent_on_the_navmesh() {
+    use og_ai::nav::system::Transform;
+    let mut navs = Navs::default();
+    let nav = navs.insert(Nav::Mesh(Box::new(flat_navmesh_with_doorway(1.0, 0.4))));
+    let mut w = world_with(Arc::new(Mutex::new(navs)), Plane::Xz);
+    let e = w
+        .spawn((
+            Transform {
+                position: Vec3::new(-4.0, 0.0, 3.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav,
+                radius: 0.4,
+                acceleration: 20.0,
+                // Free, 12 m/s would carry it 3.6 m: 1.6 m past the surface's edge at x = -6.
+                push_velocity: Vec3::new(-12.0, 0.0, 0.0),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    for _ in 0..60 {
+        w.step().unwrap();
+    }
+    let x = w.get::<Transform>(e).unwrap().position.x;
+    assert!((-6.0..-5.0).contains(&x), "it stopped at the edge, at {x}");
+    assert_eq!(w.get::<NavAgent>(e).unwrap().push_velocity, Vec3::ZERO);
+}
+
 /// 200 agents on a 256 × 256 grid with scattered walls, to opposite corners.
 fn crowd(seed_agents: u32) -> (World, Vec<og_ecs::Entity>) {
     let mut navs = Navs::default();

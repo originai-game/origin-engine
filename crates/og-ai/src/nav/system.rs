@@ -13,6 +13,11 @@
 //! surface on a navmesh). The time is the scaled tick, so a hit stop holds
 //! agents with everything else.
 //!
+//! A knock-back is `pushVelocity`: the agent is moved by it besides its own
+//! velocity, `speed` not capping it, and it brakes to zero by
+//! `acceleration`. Until `heldUntil` (a stagger) an agent plans on but
+//! seeks nothing.
+//!
 //! The paths and the registry's edits (grid cells, obstacles, flow targets)
 //! are the `og.nav` state block: snapshots restore them, the world hash
 //! covers them.
@@ -239,12 +244,18 @@ pub struct NavAgent {
     /// How fast it turns when facing its movement.
     #[reflect(name = "turnSpeed", min = 0, max = 100, default = 10, unit = "radps")]
     pub turn_speed: f32,
-    /// Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a knock-back, a stun).
+    /// Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a lunge, a cutscene) and drops pushVelocity.
     #[reflect(default = 1)]
     pub drive: bool,
+    /// A velocity it is carried with besides its own (a knock-back, a blast): og.nav moves it by this too, along the navmesh, braking it to zero by `acceleration`. `speed` does not cap it. og.combat sets it at a hit (og.Hurt.applyKnockback).
+    #[reflect(name = "pushVelocity", unit = "mps")]
+    pub push_velocity: Vec3,
+    /// The first tick it steers again: until then it plans but seeks nothing, braking to rest (a stagger, a stun). og.combat keeps it at og.Hurt.staggeredUntil while its entity is staggered.
+    #[reflect(name = "heldUntil", min = 0)]
+    pub held_until: u32,
     /// NAV_IDLE, NAV_MOVING, NAV_ARRIVED, NAV_UNREACHABLE or NAV_PARTIAL (written by og.nav).
     pub status: u32,
-    /// Its velocity (written by og.nav).
+    /// Its own velocity, without pushVelocity (written by og.nav).
     pub velocity: Vec3,
     /// The path corner it heads for (written by og.nav).
     pub waypoint: Vec3,
@@ -282,6 +293,8 @@ impl Default for NavAgent {
             turn_before_moving: false,
             turn_speed: 10.0,
             drive: true,
+            push_velocity: Vec3::ZERO,
+            held_until: 0,
             status: STATUS_IDLE,
             velocity: Vec3::ZERO,
             waypoint: Vec3::ZERO,

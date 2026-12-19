@@ -630,8 +630,14 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let dt = ctx.group_dt(groups.as_ref(), e, scaled);
         let key = e.to_bits();
         let p2 = plane.to_plane(pos);
-        // A body's actual velocity (physics, or the game, may have changed it).
-        let mut v2 = plane.to_plane(vel.map_or(agent.velocity, |v| v.linear));
+        // What carries it besides its own velocity (og.NavAgent.pushVelocity).
+        let mut push = plane.to_plane(agent.push_velocity);
+        // A body's actual velocity (physics, or the game, may have changed it);
+        // a pushed body's carries the push, so its own is what was written.
+        let mut v2 = plane.to_plane(match vel {
+            Some(v) if push == Vec2::ZERO => v.linear,
+            _ => agent.velocity,
+        });
         let mut desired = Vec2::ZERO;
         let mut new_pos = pos;
         // The nav data's frame: a point of it plus `k` is in the world's.
@@ -642,6 +648,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         // Part way across a link: the crossing goes on unless cancelled/interrupted
         // (and nothing else moves it; the game moves it for a `game` crossing).
         if let Some(mut tr) = ps.traverse {
+            // A crossing is not pushed off its link.
+            agent.push_velocity = Vec3::ZERO;
             let link_closed = !tr.game
                 && matches!(
                     nav,
@@ -1047,9 +1055,15 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             ps.stuck_ticks = 0;
             ps.last_progress_pos = pos;
             agent.velocity = vel.map_or(Vec3::ZERO, |v| v.linear);
+            agent.push_velocity = Vec3::ZERO;
             agent.status = status;
             ctx.set(e, agent)?;
             continue;
+        }
+        // Held (a stagger, a stun): it plans on, seeks nothing and brakes.
+        let held = tick < agent.held_until as u64;
+        if held {
+            desired = Vec2::ZERO;
         }
         // Keep polygon reference fresh for physics-driven (`og.Velocity`) agents
         // so `walls_near` always sees walls around the body's live position.
@@ -1122,11 +1136,11 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         match vel {
             Some(mut v) => {
                 let keep = plane.height(v.linear);
-                v.linear = plane.to_world(v2, keep);
+                v.linear = plane.to_world(v2 + push, keep);
                 ctx.set(e, v)?;
             }
             None => {
-                let step = p2 + v2 * dt;
+                let step = p2 + (v2 + push) * dt;
                 new_pos = plane.to_world(step, height);
                 // An agent at rest is left where it stands; one that moves is
                 // walked along the surface from the polygon it stands on.
@@ -1140,9 +1154,17 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                         let (np, at) = m.move_along(poly as PolyRef, pos - k, new_pos - k);
                         let at = og_core::math::offset(at, k);
                         ps.poly = np;
-                        // The motion the surface allowed is the velocity.
+                        // The motion the surface allowed is the velocity; of a
+                        // pushed agent's, what is beyond its own is the push
+                        // that remains (a wall takes the part into it).
                         let moved = plane.to_plane(at) - p2;
-                        v2 = if dt > 0.0 { moved / dt } else { v2 };
+                        if dt > 0.0 {
+                            if push == Vec2::ZERO {
+                                v2 = moved / dt;
+                            } else {
+                                push = (moved / dt - v2).clamp_length_max(push.length());
+                            }
+                        }
                         new_pos = at;
                     }
                 }
@@ -1150,7 +1172,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
         // Persist progress/stuck tracking for deadlock recovery & Seam 5 diagnostics.
         let check_pos = if vel.is_some() { pos } else { new_pos };
-        if agent.seeking && matches!(status, STATUS_MOVING | STATUS_PARTIAL) {
+        if agent.seeking && !held && matches!(status, STATUS_MOVING | STATUS_PARTIAL) {
             if ps.stuck_ticks == 0 && ps.last_progress_pos == Vec3::ZERO {
                 ps.last_progress_pos = check_pos;
             }
@@ -1168,6 +1190,13 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             ps.last_progress_pos = check_pos;
         }
         agent.velocity = plane.to_world(v2, 0.0);
+        // The push brakes to rest as the agent's own velocity changes.
+        push = steer::accelerate(push, Vec2::ZERO, agent.acceleration, dt, f32::MAX);
+        agent.push_velocity = if push.length_squared() < 1e-6 {
+            Vec3::ZERO
+        } else {
+            plane.to_world(push, 0.0)
+        };
         agent.status = status;
         let changed_pos = new_pos != t.position;
         t.position = new_pos;

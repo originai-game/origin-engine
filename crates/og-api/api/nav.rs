@@ -119,13 +119,19 @@ pub struct NavAgent {
     #[og::max(100)]
     #[og::unit(radps)]
     pub turnSpeed: f32,
-    /// Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a knock-back, a stun).
+    /// Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a lunge, a cutscene) and drops pushVelocity.
     #[og::default(true)]
     pub drive: bool,
+    /// A velocity it is carried with besides its own (a knock-back, a blast): og.nav moves it by this too, along the navmesh, braking it to zero by `acceleration`. `speed` does not cap it. og.combat sets it at a hit (og.Hurt.applyKnockback).
+    #[og::unit(mps)]
+    pub pushVelocity: Vector3,
+    /// The first tick it steers again: until then it plans but seeks nothing, braking to rest (a stagger, a stun). og.combat keeps it at og.Hurt.staggeredUntil while its entity is staggered.
+    #[og::min(0)]
+    pub heldUntil: u32,
     /// NAV_IDLE, NAV_MOVING, NAV_ARRIVED, NAV_UNREACHABLE or NAV_PARTIAL (written by og.nav).
     #[og::readonly]
     pub status: u32,
-    /// Its velocity (written by og.nav).
+    /// Its own velocity, without pushVelocity (written by og.nav).
     #[og::unit(mps)]
     #[og::readonly]
     pub velocity: Vector3,
