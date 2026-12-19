@@ -109,6 +109,8 @@ pub(crate) fn debug_coverage(view: &str) -> serde_json::Value {
         "iblDiffuse" | "iblSpecular" | "direct" => {
             &["standard lit", "terrain", "grass", "decals on standard"]
         }
+        "normals" => &["standard lit", "physical", "terrain"],
+        "clay" => &["standard lit", "terrain"],
         _ => &[],
     };
     serde_json::json!({

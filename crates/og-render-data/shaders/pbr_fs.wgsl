@@ -320,7 +320,12 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let dissolve_edge = dissolve.rgb;
   // Blended materials keep their alpha; opaque ones write 1 (alpha-to-coverage ones their coverage).
   let alpha = select(select(1.0, coverage, a2c), base.a, (mode & 4u) != 0u);
-  if (frame.light_color.w > 6.5) { return debug_unsupported(in.clip.xy); }
+  // Debug: the views past the lights' that this shader draws on lit
+  // surfaces (DebugView::Normals 13, Clay 23).
+  let debug_normals = frame.light_color.w > 12.5 && frame.light_color.w < 13.5;
+  let debug_clay = frame.light_color.w > 22.5 && frame.light_color.w < 23.5;
+  let debug_past = debug_normals || debug_clay;
+  if (frame.light_color.w > 6.5 && (!debug_past || (mode & 2u) != 0u)) { return debug_unsupported(in.clip.xy); }
   if ((mode & 2u) != 0u) {
     // Unlit (MeshBasicMaterial): the colour plus the emissive term.
     var emissive_in = material.emissive.rgb;
@@ -384,6 +389,12 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     decal_emissive = d.emissive;
     decal_normal = d.normal;
     decal_coverage = d.coverage;
+  }
+  // Debug (DebugView::Clay): one pale matte material in place of this one.
+  if (debug_clay) {
+    s.albedo = vec3<f32>(0.5);
+    s.metallic = 0.0;
+    s.roughness = 0.8;
   }
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   if (material.flags.x > 0.5) {
@@ -706,6 +717,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   }
   color = look_flash(color, in.look);
 
+  if (debug_normals) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
+  if (debug_clay) { return vec4<f32>(shaded.direct + shaded.diffuse, 1.0); }
   if (frame.light_color.w > 2.5) {
     return vec4<f32>(shaded_debug(shaded, s.albedo, u32(frame.light_color.w + 0.5)), 1.0);
   }

@@ -99,7 +99,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   let point = terrain_point_from(first, s, terrain.displace.x > 0.0);
   // Nested, so a pipeline without the views folds the branch away whole.
   if (OG_DEBUG) {
-    if (frame.light_color.w > 6.5) {
+    if (frame.light_color.w > 6.5 && frame.light_color.w < 11.5) {
       return vec4<f32>(terrain_debug(in.clip.xy, in.world, in.local, point), 1.0);
     }
   }
@@ -174,6 +174,18 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
     dpx, dpy, transpose(terrain.normal) * dpx, transpose(terrain.normal) * dpy);
   s = made.s;
   n = made.n;
+  // Debug: the normal the lights read (DebugView::Normals 13), one pale
+  // matte material in place of the ground's (Clay 23); the views between
+  // and past them are not the ground's.
+  let debug_clay = frame.light_color.w > 22.5 && frame.light_color.w < 23.5;
+  if (frame.light_color.w > 12.5 && frame.light_color.w < 13.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
+  if (frame.light_color.w > 11.5 && !debug_clay) { return debug_unsupported(clip); }
+  if (debug_clay) {
+    s.albedo = vec3<f32>(0.5);
+    s.metallic = 0.0;
+    s.roughness = 0.8;
+    s.f0 = vec3<f32>(0.04);
+  }
   if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) {
     // Debug (DebugView::AmbientOcclusion): the screen occlusion here.
     let ao = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0, 0.0).r;
@@ -247,6 +259,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
+  if (debug_clay) { return vec4<f32>(lit.direct + lit.diffuse, 1.0); }
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
   if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, 1.0); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);

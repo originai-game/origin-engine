@@ -1136,6 +1136,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   color = look_flash(color, in.look);
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(s.albedo, 1.0); }
+  // Debug (DebugView::Normals): the normal the lights read.
+  if (frame.light_color.w > 12.5 && frame.light_color.w < 13.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
   if (frame.light_color.w > 3.5) { return debug_unsupported(in.clip.xy); }
   if (frame.light_color.w > 1.5) {
     let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
