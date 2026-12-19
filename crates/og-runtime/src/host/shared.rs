@@ -17,8 +17,24 @@ use std::cell::Cell;
 // The buffer's size in bytes is the canonical 256 KiB data-plane layout (`og_api::shared_layout::SHARED_BYTES`).
 pub use og_api::shared_layout::SHARED_BYTES;
 
+/// Owns a thread-local fallback buffer allocated by [`address`] and frees it
+/// on thread exit without moving a `Box` after deriving raw pointers to it.
+struct OwnedBuffer(Cell<*mut [u64]>);
+
+impl Drop for OwnedBuffer {
+    fn drop(&mut self) {
+        let raw = self.0.get();
+        if !raw.is_null() {
+            // SAFETY: `raw` came from `Box::into_raw` in `address` and this thread
+            // is exiting so no further `with()` calls can observe it.
+            unsafe { drop(Box::from_raw(raw)) };
+        }
+    }
+}
+
 thread_local! {
     static SHARED: Cell<*mut u8> = const { Cell::new(std::ptr::null_mut()) };
+    static OWNED: OwnedBuffer = const { OwnedBuffer(Cell::new(std::ptr::slice_from_raw_parts_mut(std::ptr::null_mut(), 0))) };
 }
 
 /// Installs the buffer both sides use from now on and stamps `FrameHeader::initialized()`.
@@ -43,10 +59,18 @@ pub unsafe fn install(ptr: *mut u8) {
 pub fn address() -> *mut u8 {
     SHARED.with(|s| {
         if s.get().is_null() {
-            let own = vec![0u64; SHARED_BYTES / 8].into_boxed_slice();
-            let ptr: *mut u8 = Box::leak(own).as_mut_ptr().cast();
+            let ptr: *mut u8 = OWNED.with(|o| {
+                let existing = o.0.get();
+                if !existing.is_null() {
+                    existing.cast()
+                } else {
+                    let raw = Box::into_raw(vec![0u64; SHARED_BYTES / 8].into_boxed_slice());
+                    o.0.set(raw);
+                    raw.cast()
+                }
+            });
             let header = og_api::shared_layout::FrameHeader::initialized();
-            // SAFETY: freshly allocated `SHARED_BYTES` buffer.
+            // SAFETY: freshly allocated or reused `SHARED_BYTES` buffer.
             unsafe {
                 std::ptr::write_unaligned(ptr.cast::<og_api::shared_layout::FrameHeader>(), header)
             };
