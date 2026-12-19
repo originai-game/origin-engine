@@ -404,6 +404,8 @@ export const ShrineDirector = defineSystem(
       og.FootLock,
       og.Beam,
       og.Equipment,
+      og.Parent,
+      og.BoneAttachment,
       og.Model,
       og.Mesh,
       og.PointLight,

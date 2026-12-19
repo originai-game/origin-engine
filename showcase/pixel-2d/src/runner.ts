@@ -149,7 +149,7 @@ export const RunnerControl = defineSystem(
   {
     reads: [og.Health, og.CharacterEvent, og.FlipbookEvent],
     writes: [Runner, og.Transform, og.PlatformerController, og.Sprite, og.AnimationGraph, RunnerDown, FxCue, og.AbilityUsed],
-    access: { read: [og.PlayerInput], write: [og.HitVolume, og.Ability, og.Stat] },
+    access: { read: [og.PlayerInput, og.Parent], write: [og.HitVolume, og.Ability, og.Stat] },
     state: "session",
     value: "playing",
   },

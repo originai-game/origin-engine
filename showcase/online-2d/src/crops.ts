@@ -121,7 +121,7 @@ function work(world: World, seat: number): void {
 /** Each seat's work presses, on the tick every peer applies them. */
 export const Work = defineSystem(
   "Work",
-  { reads: [og.Input, og.Gamepad], writes: [Field, og.AbilityUsed], access: { resources: [og.Lockstep], read: [Farmer, og.PlayerInput], write: [Crop, og.Tilemap, og.Ability, og.Stat, og.Container, og.ItemStack, og.Sprite, og.Flipbook, og.Transform] } },
+  { reads: [og.Input, og.Gamepad], writes: [Field, og.AbilityUsed], access: { resources: [og.Lockstep], read: [Farmer, og.PlayerInput, og.Parent], write: [Crop, og.Tilemap, og.Ability, og.Stat, og.Container, og.ItemStack, og.Sprite, og.Flipbook, og.Transform] } },
   (_q, _t, world) => {
     for (const o of seatOrders(world, VERB.work)) work(world, o.player);
   },

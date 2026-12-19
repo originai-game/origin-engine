@@ -41,7 +41,7 @@ function placeOf(world: World, e: Entity): Place | null {
 /** A farmer that joined looks about the yard; each seat's use acts on what it faces. */
 export const UseYard = defineSystem(
   "UseYard",
-  { reads: [og.Input, og.Gamepad], writes: [Yard], access: { resources: [og.Lockstep], read: [Farmer, og.PlayerInput, og.Transform], write: [og.Interactor, og.Ability, og.Container, og.ItemStack] } },
+  { reads: [og.Input, og.Gamepad], writes: [Yard], access: { resources: [og.Lockstep], read: [Farmer, og.PlayerInput, og.Transform], write: [og.Interactor, og.Ability, og.Container, og.ItemStack, og.ItemInstance] } },
   (_q, _t, world) => {
     for (let seat = 0; seat < SEATS; seat++) {
       const f = farmerOf(world, seat);

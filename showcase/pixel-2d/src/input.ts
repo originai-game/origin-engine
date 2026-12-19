@@ -37,7 +37,7 @@ export const JumpLog = defineResource("CavernJumpLog", { presses: u32(), taken: 
 /** This peer's controls, packed for its seat: a press is taken only when its runner can act on it. */
 export const SubmitInput = defineSystem(
   "SubmitInput",
-  { reads: [Runner, og.PlatformerController], writes: [JumpLog], access: { read: [og.Ability], resources: [og.Lockstep] }, state: "session", value: "playing" },
+  { reads: [Runner, og.PlatformerController], writes: [JumpLog], access: { read: [og.Ability, og.Stat, og.Parent], resources: [og.Lockstep] }, state: "session", value: "playing" },
   (q, time, world) => {
     const lock = must(world.resource(og.Lockstep));
     const seat = lock.localPlayer;

@@ -147,7 +147,7 @@ export const chestCommands = {
  */
 export const ChestKeeping = defineSystem(
   "ChestKeeping",
-  { reads: [og.Interacted, Satchel, og.Parent], writes: [Chest, og.Container, og.ItemStack], after: ["og.interact", "og.inventory", "RelicLedger"] },
+  { reads: [og.Interacted, Satchel, og.Parent], writes: [Chest, og.Container, og.ItemStack, og.ItemInstance], after: ["og.interact", "og.inventory", "RelicLedger"] },
   (_q, _time, world) => {
     const at = chestAndSatchel(world);
     const satchel = world.resource(Satchel);

@@ -18,7 +18,7 @@ export const Cinders = defineResource("Cinders", { hurled: u32(0), landed: u32(0
 export const CinderHurls = defineSystem(
   "CinderHurls",
   {
-    reads: [og.AiActionStarted, og.CastHit, og.StatusTicked],
+    reads: [og.AiActionStarted, og.CastHit, og.StatusTicked, og.Stat],
     writes: [Cinders, Revenant, og.Cast, og.Status, og.Modifier, og.Parent, og.Transform, og.Health, og.Hurt, og.Guard, og.Damaged, og.Died, og.PoiseBroken, og.Parried],
     after: ["RevenantBrain"],
     state: "session",
