@@ -16,11 +16,20 @@ const ACTION_SLOTS = [
   { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", ability: "knight/parry" },
 ] as const;
 
+/** The knight's four signs, each socket reading its recharge from its og.Ability. */
+const SIGN_SLOTS = [
+  { action: "igni", icon: "base/ui/icon-igni", labelKey: "arena.sign.igni", ability: "knight/igni" },
+  { action: "aard", icon: "base/ui/icon-aard", labelKey: "arena.sign.aard", ability: "knight/aard" },
+  { action: "quen", icon: "base/ui/icon-quen", labelKey: "arena.sign.quen", ability: "knight/quen" },
+  { action: "yrden", icon: "base/ui/icon-yrden", labelKey: "arena.sign.yrden", ability: "knight/yrden" },
+] as const;
+
 const STATUS_ICONS: Record<string, string> = {
   burning: "base/ui/icon-heavy",
   rattled: "base/ui/icon-dodge",
   ward: "base/ui/icon-parry",
   kindled: "base/ui/icon-slash",
+  quen: "base/ui/icon-quen",
 };
 
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
@@ -49,6 +58,12 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const slots = useRead((world) =>
     ACTION_SLOTS.map((slot) => {
       const ability = slot.ability === "" ? null : world.find(slot.ability);
+      return ability === null ? null : og.abilities.view(world, ability);
+    }),
+  );
+  const signs = useRead((world) =>
+    SIGN_SLOTS.map((slot) => {
+      const ability = world.find(slot.ability);
       return ability === null ? null : og.abilities.view(world, ability);
     }),
   );
@@ -198,6 +213,13 @@ export function CombatHud(props: { onAgain?: () => void }) {
           ))}
         </View>
 
+        {/* The four signs, bottom centre */}
+        <View class="absolute bottom-6 inset-x-0 flex-row items-end justify-center gap-x-2.5">
+          {SIGN_SLOTS.map((slot, i) => (
+            <AbilitySlot {...(signs()?.[i] ?? {})} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} compact slotClass="rounded-full border-violet-300/40" />
+          ))}
+        </View>
+
         {/* The flask's draughts and the knives in hand */}
         <View class="absolute bottom-24 end-6 flex-row items-center gap-x-4">
           {(
@@ -224,6 +246,11 @@ export function CombatHud(props: { onAgain?: () => void }) {
         <TouchLayout move="rig.move" look="rig.look">
           <View class="flex-row gap-x-2">
             <TouchButton action="kindle" label={t("arena.hint.kindle")} />
+            {SIGN_SLOTS.map((slot, i) => (
+              <TouchButton action={slot.action} label={t(slot.labelKey)}>
+                <AbilitySlot {...(signs()?.[i] ?? {})} action="" compact icon={slot.icon} name={t(slot.labelKey)} slotClass="rounded-full" />
+              </TouchButton>
+            ))}
             <TouchButton action="lock" label={t("arena.hint.lock")} />
           </View>
           <View class="flex-row gap-x-2">

@@ -525,6 +525,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/icon-aard.png",
+      "sha256": "063ccebeb182502ee71bd20868195181ca88ad5ceffdd90b9f36920cd59dd8d8",
+      "size": 41093,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/icon-dodge.png",
       "sha256": "d68a04c0eba9ba6a0df5b4fa692d7d1054aadb693ff0fec0d8c8630817f2f86d",
       "size": 40342,
@@ -537,15 +543,33 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/icon-igni.png",
+      "sha256": "c611fb1482742b7506bbafcaa94295bdd8596c947f5fd561d6bf4c121511ffb5",
+      "size": 37940,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/icon-parry.png",
       "sha256": "dfc4344811d937b28c6091b58fba62de236c749d58bd1ea4080e3271aefb3a38",
       "size": 39824,
       "visibility": "public"
     },
     {
+      "path": "assets/ui/icon-quen.png",
+      "sha256": "61516089d10ff1e0a22364651ec3ffa52ea1473c44590d2cb307c7724733f455",
+      "size": 38447,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/icon-slash.png",
       "sha256": "252c4036ef923362d07a5f027a4ce2e623aac83f3ef2435df6c682122baf8db2",
       "size": 37081,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-yrden.png",
+      "sha256": "fd186039adce9856a86ab2842704a179a4d70f5ab839cb91d61766163eb49ade",
+      "size": 39870,
       "visibility": "public"
     },
     {
@@ -585,6 +609,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/vfx/cinematic-realism/textures/embers.png",
+      "sha256": "5d971cad0e59c9c36a921909a6adff15382a256155f8a145cbbfc9428149a1b5",
+      "size": 88905,
+      "visibility": "public"
+    },
+    {
       "path": "assets/vfx/cinematic-realism/textures/flames.png",
       "sha256": "e977974dfd80a93c5dd7b7609ac8fc1af8390776ca020a52aca748c6dbeb8848",
       "size": 318933,
@@ -600,6 +630,30 @@
       "path": "assets/vfx/cinematic-realism/textures/gouge.png",
       "sha256": "bb1d1044aad118e15817e321666716861edf6b863221e2f6e3bd4493a3fc41c9",
       "size": 48679,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/scorch-normal.png",
+      "sha256": "87d94a99338203833c51fff03d8160756df590134f831eea527bf7d733227646",
+      "size": 163232,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/scorch.png",
+      "sha256": "79a659846671ce10b11691a0ecf4544b43335fb5c9358becdc626d7cd21c6094",
+      "size": 213010,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/sigil.png",
+      "sha256": "1c02245724d61a352321dbdbf5dd1a2ff3abbc61717bbffb9f0d40c4f05afe4f",
+      "size": 74555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/cinematic-realism/textures/streak.png",
+      "sha256": "fad40ac3418ff8f08211e8adf06e63aececc670b71eaa12525dacb3f604dbaa2",
+      "size": 809,
       "visibility": "public"
     },
     {

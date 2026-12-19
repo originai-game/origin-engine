@@ -17,6 +17,8 @@ export const REVENANT = { health: 120, poise: 100, poiseRegen: 8, staggerTicks: 
 
 /** The revenant's time group (og.TimeGroup). */
 const GROUP = 1;
+/** Its pace while a snare (Yrden's status) holds it. */
+const SNARE_PACE = 0.45;
 
 /** What the behaviour's checks read (`Revenant.ready`, `Revenant.striking`) and the HUD shows. */
 export const Revenant = defineComponent("Revenant", {
@@ -77,7 +79,12 @@ function telegraph(world: World, light: Entity, startup: number): void {
   ]));
 }
 
-function stagger(world: World, e: Entity, r: { telegraph: Entity }, ticks: number): void {
+/** Stagger the revenant out of whatever it is doing for `ticks`: its og.Attack plays nothing until they pass (og.Hurt.staggeredUntil). */
+export function stagger(world: World, e: Entity, ticks: number): void {
+  const r = must(world.get(e, Revenant));
+  if (r.dead) return;
+  const until = Math.max(must(world.get(e, og.Hurt)).staggeredUntil, world.tick + ticks);
+  must(world.set(e, og.Hurt, { staggeredUntil: until }));
   og.ai.finish(world, e, false);
   og.tween.cancelEntity(world, r.telegraph);
   must(world.set(r.telegraph, og.PointLight, { intensity: 0 }));
@@ -88,8 +95,8 @@ function stagger(world: World, e: Entity, r: { telegraph: Entity }, ticks: numbe
 export const RevenantBrain = defineSystem(
   "RevenantBrain",
   {
-    reads: [og.AiActionStarted, og.Parried, og.PoiseBroken, og.Died, og.Damaged, og.Perception, og.Hurt, og.AttackMove, og.TimeGroup],
-    writes: [Revenant, og.NavAgent, og.AiAgent, og.Transform, og.Attack, og.AnimationGraph, og.Collider, og.PointLight, og.HurtVolume, og.TimeGroups, Afflictions, og.Status, og.Modifier, og.Parent],
+    reads: [og.AiActionStarted, og.Parried, og.PoiseBroken, og.Died, og.Damaged, og.Perception, og.AttackMove, og.TimeGroup],
+    writes: [Revenant, og.NavAgent, og.AiAgent, og.Transform, og.Attack, og.AnimationGraph, og.Collider, og.PointLight, og.Hurt, og.HurtVolume, og.TimeGroups, Afflictions, og.Status, og.Modifier, og.Parent],
     after: ["og.combat"],
     state: "session",
     value: "playing",
@@ -118,13 +125,13 @@ export const RevenantBrain = defineSystem(
     }
     for (const p of world.events(og.Parried)) {
       if (p.attacker !== e) continue;
-      stagger(world, e, must(world.get(e, Revenant)), must(world.get(e, og.Hurt)).staggeredUntil - time.tick);
+      stagger(world, e, must(world.get(e, og.Hurt)).staggeredUntil - time.tick);
       must(og.time.setGroupScale(world, GROUP, REVENANT.reel));
       og.assert.reachable("a parry staggers the revenant");
     }
     for (const b of world.events(og.PoiseBroken)) {
       if (b.entity !== e) continue;
-      stagger(world, e, must(world.get(e, Revenant)), REVENANT.staggerTicks);
+      stagger(world, e, REVENANT.staggerTicks);
       og.assert.reachable("the revenant's posture breaks");
     }
     for (const d of world.events(og.Damaged)) {
@@ -151,7 +158,9 @@ export const RevenantBrain = defineSystem(
     const staggered = time.tick < must(world.get(e, og.Hurt)).staggeredUntil;
     if (r.actionTicks > 0) r.actionTicks -= 1;
     else if (r.action === Act.Flinch || r.action === Act.Stagger || r.action === Act.Scream) r.action = Act.Move;
-    if (!staggered && pace(world) !== 1) must(og.time.setGroupScale(world, GROUP, 1));
+    // Out of a stagger it moves at its own pace, or at Yrden's while the circle holds it.
+    const own = og.abilities.statuses(world, e).some((st) => st.kind === "snared") ? SNARE_PACE : 1;
+    if (!staggered && pace(world) !== own) must(og.time.setGroupScale(world, GROUP, own));
     r.cooldown = Math.max(0, r.cooldown - og.time.groupDt(world, e));
 
     if (attack.move !== 0) {

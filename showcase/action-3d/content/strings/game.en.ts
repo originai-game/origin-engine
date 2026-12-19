@@ -46,6 +46,7 @@ export default file.strings({
     "arena.status.rattled": "Rattled",
     "arena.status.ward": "Warded",
     "arena.status.kindled": "Kindled",
+    "arena.status.quen": "Quen",
     "arena.phase.search": "Searching",
     "arena.health": "Health",
     "arena.stamina": "Stamina",
@@ -71,5 +72,9 @@ export default file.strings({
     "arena.hint.skip": "Skip",
     "arena.hint.kindle": "Kindle",
     "arena.hint.lock": "Lock",
+    "arena.sign.igni": "Igni",
+    "arena.sign.aard": "Aard",
+    "arena.sign.quen": "Quen",
+    "arena.sign.yrden": "Yrden",
   },
 });

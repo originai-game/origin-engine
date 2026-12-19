@@ -46,6 +46,7 @@ export default file.strings({
     "arena.status.rattled": "震慑",
     "arena.status.ward": "守护",
     "arena.status.kindled": "燃刃",
+    "arena.status.quen": "昆恩",
     "arena.phase.search": "搜寻",
     "arena.health": "生命",
     "arena.stamina": "耐力",
@@ -71,5 +72,9 @@ export default file.strings({
     "arena.hint.skip": "跳过",
     "arena.hint.kindle": "引燃",
     "arena.hint.lock": "锁定",
+    "arena.sign.igni": "伊格尼",
+    "arena.sign.aard": "阿尔德",
+    "arena.sign.quen": "昆恩",
+    "arena.sign.yrden": "亚登",
   },
 });

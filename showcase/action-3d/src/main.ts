@@ -13,6 +13,7 @@ import { Draughts, Flask, flaskFacts, startFlask } from "./flask.ts";
 import { Knight, heroFacts, startHero } from "./hero.ts";
 import { Intro, IntroShot, introFacts, startIntro } from "./intro.ts";
 import { Kindle, Kindling, kindleFacts, startKindle } from "./kindle.ts";
+import { SignCasting, Signs, signFacts, startSigns } from "./signs.ts";
 import { KnifeThrows, Knives, knifeFacts, startKnives } from "./knives.ts";
 import { PropPhysics, Props, propFacts, startProps } from "./props.ts";
 import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
@@ -23,7 +24,7 @@ import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({
   states: screens.states,
-  resources: [Arena, Afflictions, Kindling, Crates, Draughts, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
+  resources: [Arena, Afflictions, Kindling, Signs, Crates, Draughts, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
   systems: [
     screens.router,
     NewGameStarter,
@@ -38,6 +39,7 @@ export default og.game({
     Flask,
     KnifeThrows,
     Kindle,
+    SignCasting,
     CrateBreaking,
     PropPhysics,
     Duel,
@@ -59,6 +61,7 @@ export default og.game({
     startAfflictions(world);
     startKindle(world);
     startRevenant(world);
+    startSigns(world);
     startCrates(world);
     startProps(world);
     startFlask(world);
@@ -79,6 +82,7 @@ export default og.game({
     ...heroFacts(world),
     ...afflictionFacts(world),
     ...kindleFacts(world),
+    ...signFacts(world),
     ...revenantFacts(world),
     ...duelFacts(world),
     ...flaskFacts(world),
