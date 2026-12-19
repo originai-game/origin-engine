@@ -30,6 +30,7 @@ pub(super) mod live_preview;
 pub(super) mod materials;
 pub(super) mod mcp;
 pub(super) mod model;
+pub(super) mod move_inspect;
 pub(super) mod prefab;
 pub(super) mod probe;
 pub(super) mod render;

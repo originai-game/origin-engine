@@ -303,6 +303,8 @@ static INSPECT_PREFAB_ACTION: TypedAction<prefab::InspectPrefabAction> =
     TypedAction::new(prefab::InspectPrefabAction);
 static INSPECT_VFX_ACTION: TypedAction<vfx_inspect::InspectVfxAction> =
     TypedAction::new(vfx_inspect::InspectVfxAction);
+static INSPECT_MOVE_ACTION: TypedAction<move_inspect::InspectMoveAction> =
+    TypedAction::new(move_inspect::InspectMoveAction);
 static INSPECT_FLOW_ACTION: TypedAction<flow::InspectFlowAction> =
     TypedAction::new(flow::InspectFlowAction);
 static INSPECT_I18N_ACTION: TypedAction<i18n::InspectI18nAction> =
@@ -421,6 +423,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &INSPECT_ASSETS_ACTION,
         &INSPECT_PREFAB_ACTION,
         &INSPECT_VFX_ACTION,
+        &INSPECT_MOVE_ACTION,
         &INSPECT_FLOW_ACTION,
         &INSPECT_I18N_ACTION,
         &INSPECT_UI_ACTION,

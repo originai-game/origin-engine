@@ -242,6 +242,21 @@ Use bind POSITION coordinates. Each fraction transfers that share of the parent'
 Relaxation uses the detected rig. Smoothing crosses UV seams within each primitive. Decimate from a source without MSFT_lod. GLB output keeps LOD0, skins, clips and materials. Use up to seven decreasing fractions of LOD0 (optional leading 1), or `--ratio 0.5 --lods 2` for half and quarter. Targets may stall under `--max-error` (fraction of mesh extent, default 0.05); dense opaque meshes can gain a final distance level. Import the GLB without lods, smoothNormals or relaxSkin.
 
 `lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses. For external motion, declare `animation.libraries` with `relaxSkin: true` at import so the solver sees the retargeted poses. Export the model and use `og inspect model FILE --clip NAME`: `stretchedTriangleIds` lists each frame's failing triangles per part; `triangle` is the largest stretch ratio even on a tiny edge."#));
+    out.push(entry("commands", "move-inspection", r#"Measure an attack clip before wiring it to og.AttackMove windows. `og inspect move` tracks a cooked model's clip at each 60 Hz tick, as the game plays it.
+
+Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing
+
+```sh
+og inspect move models/knight --clip GS_Heavy_Chop --weapon assets/models/greatsword.glb --hand socket_weapon_r --off-hand socket_grip_l
+og inspect move models/knight --clip Kick --hand RightFoot
+og inspect model assets/models/knight.glb
+```
+
+The weapon GLB names where it cuts: nodes `blade_root` and `blade_tip`, optionally `grip_off` (where the other hand holds) and `blade_edge` (a point off the blade on its cutting side; otherwise `--edge +z`). Its origin sits on `--hand`, as an entity under `og.BoneAttachment` does. Without `--weapon` the hand node itself is tracked.
+
+Metres and degrees, model space. `window` is the run of ticks around the tip's speed peak above half of it: the ticks a swing can own as og.AttackMove active. `thrust` is the same for speed along the blade, point first: a thrust's window, where `window` may land on the recovery. `windowEdgeOff` is 0 with the edge leading, 180 with the back, 90 flat. `turn.change` is the largest jump in degrees per tick between neighbouring ticks. `still` lists holds between the first and last moving tick. `offHand.peak` is how far the other hand leaves `grip_off`. Each foot has `slip` as the clip travels and `slipInPlace` with the root held as `rootMotion: "off"` holds it; `notes` says when they differ. `arms` counts elbow flips and gives the largest angle between the lower arm and the hand's line to the middle finger. `root` is the travel of `--root` (default: the first skin's first joint, `og.Skeleton.rootJoint` 0). `--json` adds `perTick`.
+
+`og inspect model` lists `rootJoint` and, per clip, `rootTravel` and the same foot slips, and warns when a root joint that carries the legs makes planted feet slide under `rootMotion: "off"`."#));
     out.push(data_entry("commands", "commands", "Built-in --commands actions. Times are seconds; separate steps with semicolons. Game-registered actions are listed by the running game's help action.", &commands())?);
     out.push(data_entry(
         "creation",

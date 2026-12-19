@@ -103,7 +103,7 @@ fn normalize_id(raw: &str) -> String {
     og_cook::runtime::asset_id(stripped).to_string()
 }
 
-fn resolve_asset_id(bundle: &Bundle, raw: &str) -> Result<String, String> {
+pub(crate) fn resolve_asset_id(bundle: &Bundle, raw: &str) -> Result<String, String> {
     let norm = normalize_id(raw);
     if bundle.read(&norm).is_ok() {
         return Ok(norm);
