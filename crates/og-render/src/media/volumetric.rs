@@ -1089,7 +1089,10 @@ impl Volumetric {
     /// fills the light grid (froxel_light.rs: on the froxel grid, never
     /// under water; out to [`FOG_REACH`] without a medium); `size`: the HDR
     /// target's. Another froxel grid at `size` and `quality`
-    /// ([`froxel_grid`]) makes its volumes again.
+    /// ([`froxel_grid`]) makes its volumes again. `frame` is the frame
+    /// drawn, which says whether a history is the frame before's; `turn`
+    /// turns the froxels' jitter ([`crate::Renderer::phase`]: a capture's
+    /// starts at 0 whatever was drawn before it).
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -1100,7 +1103,7 @@ impl Volumetric {
         (local, eye): (&[FogVolume], Vec3),
         size: (u32, u32),
         samples: u32,
-        frame: u64,
+        (frame, turn): (u64, u64),
         quality: &crate::RenderQuality,
         prev_view_proj: glam::Mat4,
         temporal_ok: bool,
@@ -1196,7 +1199,7 @@ impl Volumetric {
                 grid[0] as f32,
                 grid[1] as f32,
                 grid[2] as f32,
-                (frame % 64) as f32,
+                (turn % 64) as f32,
             ],
             local: [near.len() as u32, 0, 0, 0],
             prev_view_proj: prev_view_proj.to_cols_array_2d(),

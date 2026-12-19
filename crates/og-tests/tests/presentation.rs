@@ -127,6 +127,8 @@ fn recovery_uploads_in_slices_before_presenting_and_new_streams_cannot_starve_it
 
 /// Reference lighting starts from the captured scene, not the last shot's
 /// probes, and neither a capture nor a checkpoint changes display history.
+/// The room holds fog: its froxels' jitter turns from the capture's first
+/// frame, not from the frames drawn before it.
 #[test]
 #[ignore = "requires GPU"]
 fn gi_reference_captures_are_pure_and_preserve_display_history() {
@@ -134,6 +136,10 @@ fn gi_reference_captures_are_pure_and_preserve_display_history() {
     og_tests::contract::room::room_probes(&mut scene);
     scene.look.post.ssr = Some(Default::default());
     scene.look.post.ao = Some(Default::default());
+    scene.atmosphere.fog = Some(og_render::Fog {
+        density: 0.05,
+        ..Default::default()
+    });
     let desc = og_render::RenderDesc {
         width: 320,
         height: 180,
