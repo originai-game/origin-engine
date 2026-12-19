@@ -1070,8 +1070,8 @@ pub(crate) fn diagnose(
         }
     }
     // A text model past the project's triangle or vertex budget, morph
-    // targets past what a mesh weighs: cooked, and said.
-    let said = ["over budget: ", "morph targets: "];
+    // targets past what a mesh weighs, a move left out of reach: cooked, and said.
+    let said = ["over budget: ", "morph targets: ", "move "];
     for r in reports.iter().filter(|r| r.kind == "model") {
         for n in r.notes.iter() {
             let warned = n.strip_prefix("warning: ");

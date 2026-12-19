@@ -95,6 +95,139 @@ pub enum Hand {
     Right,
 }
 
+/// A move authored from where its weapon goes. A model names it in its
+/// import settings (`animation.moves`); the cook solves it on that model's
+/// skeleton and adds the clip `name` to the model. Ticks are 60 Hz, as the
+/// simulation's and `og inspect move`'s are; positions are metres in model
+/// space, the origin on the ground between the feet.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Move {
+    /// The clip this adds to a model that names the move.
+    #[schemars(length(min = 1))]
+    pub name: String,
+    /// The last tick: the clip lasts ticks / 60 s.
+    #[schemars(range(min = 1, max = 3600))]
+    pub ticks: u32,
+    /// A clip of the model whose first pose every tick starts from, so its
+    /// elbows and knees say which way the limbs bend. Omitted: the rest pose.
+    #[schemars(length(min = 1))]
+    pub stance: Option<String>,
+    pub weapon: MoveWeapon,
+    pub off_hand: Option<MoveOffHand>,
+    pub feet: Option<MoveFeet>,
+    /// Local keys under the solve: the root's travel, the hips, the spine,
+    /// fingers. Keys on a solved arm or leg are replaced by the solve.
+    #[serde(default)]
+    pub body: Vec<MoveChannel>,
+    /// Markers of the clip, raised as og.AnimationEvent on their tick.
+    #[serde(default)]
+    pub cues: Vec<MoveCue>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveWeapon {
+    /// The node the weapon hangs from: a hand, or a node a hand carries.
+    #[schemars(length(min = 1))]
+    pub node: String,
+    /// Where that node is: x, y, z.
+    pub position: MoveTrack,
+    /// How it is turned: an xyzw quaternion.
+    pub rotation: MoveTrack,
+    /// A point the arm's elbow bends towards. Omitted: the bend plane the
+    /// stance poses the arm in.
+    pub pole: Option<MoveTrack>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveOffHand {
+    /// The other hand, or a node it carries.
+    #[schemars(length(min = 1))]
+    pub node: String,
+    /// The point of the weapon's frame it holds.
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub at: [f32; 3],
+    /// How it is turned in the weapon's frame, xyzw. Omitted: as the weapon.
+    pub rotation: Option<[f32; 4]>,
+    pub pole: Option<MoveTrack>,
+}
+
+/// Where each foot's joint stands. A foot left out keeps its leg as posed.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveFeet {
+    pub left: Option<MoveTrack>,
+    pub right: Option<MoveTrack>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveTrack {
+    /// Omitted: linear, rotations along the shortest arc.
+    pub interpolation: Option<MoveInterpolation>,
+    /// Strictly increasing ticks. The first key holds before it, the last after.
+    #[schemars(length(min = 1))]
+    pub keys: Vec<MoveKey>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveKey {
+    pub tick: u32,
+    /// Three or four numbers. Cubic spline keys contain in-tangent, value,
+    /// out-tangent (per second).
+    #[schemars(length(min = 3))]
+    pub values: Vec<f32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveChannel {
+    #[schemars(length(min = 1))]
+    pub node: String,
+    pub path: MovePath,
+    pub interpolation: Option<MoveInterpolation>,
+    #[schemars(length(min = 1))]
+    pub keys: Vec<MoveKey>,
+}
+
+/// As a glTF sampler's.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase")]
+pub enum MoveInterpolation {
+    Step,
+    Linear,
+    CubicSpline,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum MovePath {
+    Translation,
+    Rotation,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveCue {
+    pub tick: u32,
+    /// At most 64 bytes of UTF-8.
+    #[schemars(length(min = 1, max = 64))]
+    pub name: String,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -314,4 +447,4 @@ pub enum FlipMode {
     PingPong,
 }
 
-schema!(Video, MotionAction, Rig, Flipbook);
+schema!(Video, MotionAction, Move, Rig, Flipbook);

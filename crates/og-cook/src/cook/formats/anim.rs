@@ -27,7 +27,9 @@ use std::path::Path;
 
 mod authored;
 mod constraints;
+mod moves;
 pub use authored::AuthoredClip;
+pub(crate) use moves::{Move, PreparedMove};
 
 /// Per-vertex deltas of one morph target.
 type Deltas = Vec<[f32; 3]>;
@@ -40,7 +42,12 @@ pub(crate) struct PreparedRig {
     pub(crate) diagnostic: String,
 }
 
-pub(crate) type Rigs = std::collections::BTreeMap<String, PreparedRig>;
+/// What models' animation settings name besides models, by content ID.
+#[derive(Default)]
+pub(crate) struct Rigs {
+    pub(crate) maps: std::collections::BTreeMap<String, PreparedRig>,
+    pub(crate) moves: std::collections::BTreeMap<String, PreparedMove>,
+}
 
 pub(crate) struct Library {
     pub bytes: Vec<u8>,
@@ -197,6 +204,9 @@ pub struct AnimSettings {
     pub mirrors: Vec<(String, String)>,
     /// Explicit local keys, resampled alongside the model's own glTF clips.
     pub clips: Vec<AuthoredClip>,
+    /// `file.move` content IDs, each solved on this model's skeleton and
+    /// written after the libraries' clips, before the mirrors.
+    pub moves: Vec<String>,
     /// Quantised keys with keyframe reduction (`crate::anim_codec`)
     /// instead of f32 samples.
     pub compress: bool,
@@ -221,6 +231,7 @@ impl Default for AnimSettings {
             foot_ik_by_clip: Default::default(),
             mirrors: Vec::new(),
             clips: Vec::new(),
+            moves: Vec::new(),
             compress: false,
             tolerance: DEFAULT_TOLERANCE,
         }
@@ -240,6 +251,7 @@ impl AnimSettings {
         a.foot_ik_by_clip.clone_from(&d.foot_ik_by_clip);
         a.rig = d.rig.as_ref().map(|r| r.id.clone());
         a.libraries = d.libraries.iter().map(|r| r.id.clone()).collect();
+        a.moves = d.moves.iter().map(|r| r.id.clone()).collect();
         if a.libraries.is_empty() && !a.foot_ik_by_clip.is_empty() {
             return Err("footIkByClip requires animation libraries".into());
         }
@@ -265,6 +277,11 @@ impl AnimSettings {
             a.clips.push(AuthoredClip::from_input(c)?);
         }
         Ok(a)
+    }
+
+    /// Whether clips come from beyond the model's own file and keys.
+    pub(crate) fn adds_clips(&self) -> bool {
+        !(self.libraries.is_empty() && self.mirrors.is_empty() && self.moves.is_empty())
     }
 
     pub fn describe(&self) -> String {
@@ -295,6 +312,9 @@ impl AnimSettings {
         if !self.clips.is_empty() {
             s.push_str(&format!(" authored-keys {:?}", self.clips));
         }
+        for m in &self.moves {
+            s.push_str(&format!(" move {m:?}"));
+        }
         s
     }
 }
@@ -321,11 +341,21 @@ pub(crate) fn dependencies(
         }
         deps.push(format!("{l}=missing"));
     }
-    deps.extend(maps.iter().map(|id| match rigs.get(id) {
+    deps.extend(maps.iter().map(|id| match rigs.maps.get(id) {
         Some(rig) => format!("{id}={:016x}", rig.hash),
         None => format!("{id}=missing"),
     }));
+    deps.extend(settings.moves.iter().map(|id| match rigs.moves.get(id) {
+        Some(m) => format!("{id}={:016x}", m.hash),
+        None => format!("{id}=missing"),
+    }));
     deps.join("\n")
+}
+
+fn prepared_move<'a>(rigs: &'a Rigs, id: &str) -> Result<&'a PreparedMove, String> {
+    rigs.moves
+        .get(id)
+        .ok_or_else(|| format!("unknown move content ID '{id}'"))
 }
 
 /// Map a skeleton with a captured checked declaration, else detect its names.
@@ -340,6 +370,7 @@ pub(crate) fn humanoid(
             .map_err(|e| e.reason().to_string()),
         Some(r) => {
             let rig = rigs
+                .maps
                 .get(r)
                 .ok_or_else(|| format!("unknown rig content ID '{r}'"))?;
             rig.asset
@@ -937,6 +968,7 @@ pub(crate) fn clip_names(
     settings: &AnimSettings,
     root: &Path,
     captured: Option<&std::collections::BTreeMap<String, Library>>,
+    rigs: &Rigs,
 ) -> Result<Vec<String>, String> {
     let mut names: Vec<_> = src.doc.animations().map(|a| clip_name(&a)).collect();
     for c in &settings.clips {
@@ -952,15 +984,24 @@ pub(crate) fn clip_names(
                 "library '{lib}': an animation library cannot name libraries of its own"
             ));
         }
+        // A library gives the clips of its own file, as its retargeting reads them.
         let own = AnimSettings {
             mirrors: Vec::new(),
+            moves: Vec::new(),
             ..lib_settings
         };
-        for name in clip_names(&model, &own, root, captured)? {
+        for name in clip_names(&model, &own, root, captured, rigs)? {
             if !names.contains(&name) {
                 names.push(name);
             }
         }
+    }
+    for id in &settings.moves {
+        let name = &prepared_move(rigs, id)?.decl.name;
+        if names.contains(name) {
+            return Err(format!("move '{id}': a clip is already called '{name}'"));
+        }
+        names.push(name.clone());
     }
     for (source, name) in &settings.mirrors {
         if !names.contains(source) {
@@ -992,7 +1033,7 @@ pub(crate) fn cook(
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let src = source.gltf.as_ref().expect("imported model");
     let bytes = &source.bytes;
-    if settings.libraries.is_empty() && settings.mirrors.is_empty() {
+    if !settings.adds_clips() {
         return cook_with(src, bytes, mesh, settings, stamp, &[], Some(primitives));
     }
     let (extra, notes) = additional_clips(source, mesh, settings, rigs)?;
@@ -1041,7 +1082,7 @@ pub(crate) fn additional_clips(
     let mut extra: Vec<og_anim::ClipAsset> = Vec::new();
     let mut solved = std::collections::BTreeSet::new();
     let mut notes = Vec::new();
-    let target_map = if settings.libraries.is_empty() {
+    let target_map = if settings.libraries.is_empty() && settings.moves.is_empty() {
         None
     } else {
         Some(humanoid(rigs, settings.rig.as_deref(), &own.skeleton).map_err(CookError)?)
@@ -1105,6 +1146,34 @@ pub(crate) fn additional_clips(
                 "footIkByClip: '{clip}' is not a retargeted library clip"
             )));
         }
+    }
+    for id in &settings.moves {
+        let map = target_map.as_ref().expect("a move has a target map");
+        let m = prepared_move(rigs, id).map_err(CookError)?;
+        let fail = |e: String| CookError(format!("{}move '{id}': {e}", m.diagnostic));
+        let name = &m.decl.name;
+        if own.clip(name).is_some() || extra.iter().any(|c| c.name == *name) {
+            return Err(fail(format!("a clip is already called '{name}'")));
+        }
+        let (clip, missed) = m
+            .decl
+            .solve(&own.skeleton, map, &|stance| {
+                own.clip(stance)
+                    .or_else(|| extra.iter().find(|c| c.name == stance))
+            })
+            .map_err(fail)?;
+        notes.push(if missed.is_empty() {
+            format!(
+                "move '{id}': clip '{name}' solved ({} ticks, every goal reached)",
+                m.decl.ticks()
+            )
+        } else {
+            format!(
+                "warning: move '{id}': clip '{name}' is out of reach by {}; the pose under the solve does not bring the limb to its goal",
+                missed.join(", ")
+            )
+        });
+        extra.push(clip);
     }
     for (from, name) in &settings.mirrors {
         let fail = |e: String| CookError(format!("mirror '{from}': {e}"));
@@ -1636,7 +1705,7 @@ fn plan_rig<'a>(
         s.rel.clone(),
         format::Rig::NAME,
         st,
-        Box::new(RigJob(&cx.rigs[&s.rel].asset)),
+        Box::new(RigJob(&cx.rigs.maps[&s.rel].asset)),
     ));
 }
 
@@ -1720,5 +1789,23 @@ impl Job for MotionActionJob<'_> {
     }
 }
 
+/// A move has no output of its own: each model that names it cooks its clip.
+pub(crate) static MOVE: KindDef = KindDef {
+    name: "move",
+    extensions: &[],
+    by_content: true,
+    streams: false,
+    plan: plan_move,
+};
+
+fn plan_move<'a>(
+    _cx: &Cx<'a>,
+    _state: &mut PlanState,
+    _s: &'a Source,
+    _hash: [u8; 8],
+    _outs: &mut Vec<Out<'a>>,
+) {
+}
+
 /// The kinds this module cooks.
-pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOTION_ACTION];
+pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOTION_ACTION, &MOVE];

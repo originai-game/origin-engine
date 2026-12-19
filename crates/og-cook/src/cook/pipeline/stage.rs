@@ -609,7 +609,7 @@ fn relax_enabled(source: &Source) -> bool {
 // imported. Refine the probe solution before welding or computing LODs.
 fn relax_motion(source: &mut Source, rigs: &anim::Rigs) -> Result<(), String> {
     let settings = anim_settings(source)?;
-    if settings.libraries.is_empty() && settings.mirrors.is_empty() {
+    if !settings.adds_clips() {
         return Ok(());
     }
     let (clips, _) = anim::additional_clips(source, &MeshOptions::default(), &settings, rigs)

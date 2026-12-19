@@ -13,6 +13,10 @@ input!(Animation {
     #[serde(default)]
     #[schemars(extend("x-og-ref-kinds" = ["model"]))]
     libraries: Vec<ContentRef>,
+    /// Moves solved on this model's skeleton, each adding the clip it names.
+    #[serde(default)]
+    #[schemars(extend("x-og-ref-kinds" = ["move"]))]
+    moves: Vec<ContentRef>,
     foot_ik: Option<bool>,
     /// Override footIk by retargeted library clip name. Use false for swimming or suspended poses whose feet can pass below the origin.
     #[serde(default)]

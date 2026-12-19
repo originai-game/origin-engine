@@ -70,8 +70,13 @@ fn plan<'a>(
                 )
             })?;
             let settings = anim_settings(source)?;
-            let names =
-                anim::clip_names(g, &settings, cx.assets_dir, source.settings.libraries.get())?;
+            let names = anim::clip_names(
+                g,
+                &settings,
+                cx.assets_dir,
+                source.settings.libraries.get(),
+                cx.rigs,
+            )?;
             if !names.contains(&b.clip) {
                 return Err(format!(
                     "bind '{}': '{}' has no clip '{}'; available: {}",

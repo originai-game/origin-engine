@@ -1132,6 +1132,8 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
                 "meshIssues"
             } else if n.starts_with("warning: morph targets:") {
                 "morphTargets"
+            } else if n.starts_with("warning: move ") {
+                "moveReach"
             } else if n.starts_with("model diagnostics unavailable:") {
                 "modelDiagnosticsUnavailable"
             } else {

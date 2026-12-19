@@ -55,15 +55,14 @@ pub struct MoveMiss {
 }
 
 impl MoveRig {
-    /// The arms and legs of a humanoid map. `weapon` and `off` are nodes
-    /// under a hand each; the other hand holds `grip` of the weapon's
-    /// frame, turned against the weapon as `stance` poses the two.
+    /// The arms and legs of a humanoid map. `weapon` and `off`'s node are
+    /// under a hand each; the other hand's node holds a point of the
+    /// weapon's frame, turned against that frame as given.
     pub fn humanoid(
         skeleton: &SkeletonAsset,
         map: &HumanoidMap,
         weapon: u32,
-        off: Option<(u32, Vec3)>,
-        stance: &[Trs],
+        off: Option<(u32, Vec3, Quat)>,
     ) -> Result<MoveRig, String> {
         let limb = |side: &str, bones: [&str; 3]| -> Result<Limb, String> {
             let mut out = [NONE; 3];
@@ -101,17 +100,13 @@ impl MoveRig {
             ))
         };
         let main = arm(weapon)?;
-        let model = skeleton.model_space(stance);
         let off = off
-            .map(|(node, grip)| {
+            .map(|(node, grip, turned)| {
                 let other = arm(node)?;
                 if other == main {
                     return Err("both hands' nodes are under the same hand".to_string());
                 }
-                let turned = unit(
-                    model[weapon as usize].rotation.conjugate() * model[node as usize].rotation,
-                );
-                Ok((other, node, grip, turned))
+                Ok((other, node, grip, unit(turned)))
             })
             .transpose()?;
         let leg = |side: &str| limb(side, ["UpperLeg", "LowerLeg", "Foot"]).ok();

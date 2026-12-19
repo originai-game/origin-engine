@@ -28,6 +28,7 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("strings", &strings::STRINGS),
     ("font-extension", &font_pack::FONT_PACK),
     ("rig", &anim::RIG),
+    ("move", &anim::MOVE),
     ("lightmap", &lightmap::LIGHTMAP),
     ("tileset", &tilemap::TILESET),
     ("tilemap", &tilemap::TILEMAP),
@@ -181,7 +182,7 @@ pub(crate) fn prepare(
     Ok((prepared, rigs, bindings))
 }
 
-/// Rig maps are inputs of model preparation, which runs before terrain and
+/// Rig maps and moves are inputs of model preparation, which runs before terrain and
 /// navigation can consume imported meshes. Retain their checked content for
 /// the graph so the author entry is never evaluated again during this cook.
 pub(crate) fn rigs(
@@ -191,7 +192,7 @@ pub(crate) fn rigs(
 ) -> Result<(BTreeMap<String, source_content::Content>, anim::Rigs), CookError> {
     let mut evaluator = source_content::Evaluator::default();
     let mut content = BTreeMap::new();
-    let mut rigs = anim::Rigs::new();
+    let mut rigs = anim::Rigs::default();
     for entry in index.entries.values().filter(|e| e.factory == "rig") {
         let checked = evaluator
             .evaluate(root, project, entry, &BTreeMap::new(), None)
@@ -223,10 +224,28 @@ pub(crate) fn rigs(
         asset
             .validate()
             .map_err(|e| CookError(format!("{at}{}", e.reason())))?;
-        rigs.insert(
+        rigs.maps.insert(
             entry.id.clone(),
             anim::PreparedRig {
                 asset,
+                hash: hash_bytes(checked.data().as_bytes()),
+                diagnostic: at.to_string(),
+            },
+        );
+        content.insert(entry.id.clone(), checked);
+    }
+    for entry in index.entries.values().filter(|e| e.factory == "move") {
+        let checked = evaluator
+            .evaluate(root, project, entry, &BTreeMap::new(), None)
+            .map_err(|e| CookError(e.to_string()))?;
+        let at = source_content::diagnostic(checked.source(), &entry.file, "", "");
+        let input: crate::cook::source_schemas::media::clips::Move =
+            checked.data().decode_file_value().map_err(CookError)?;
+        let decl = anim::Move::from_input(&input).map_err(|e| CookError(format!("{at}{e}")))?;
+        rigs.moves.insert(
+            entry.id.clone(),
+            anim::PreparedMove {
+                decl,
                 hash: hash_bytes(checked.data().as_bytes()),
                 diagnostic: at.to_string(),
             },

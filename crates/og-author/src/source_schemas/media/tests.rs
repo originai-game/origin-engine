@@ -89,6 +89,11 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
             json!({"code":"fn material(m: MaterialInput, p: Params) -> vec4<f32> { return m.color; }","params":[{"kind":"vec4","name":"tint","default":[0.2,0.4,0.8,1]}]}),
             json!({"code":"","params":[{"kind":"matrix","name":"tint"}]}),
         ),
+        (
+            "move",
+            json!({"name":"Cut","ticks":40,"stance":"Guard","weapon":{"node":"socket_weapon_r","position":{"keys":[{"tick":0,"values":[0.1,1.2,0.3]},{"tick":40,"values":[0.0,0.9,0.5]}]},"rotation":{"interpolation":"step","keys":[{"tick":0,"values":[0,0,0,1]}]},"pole":{"keys":[{"tick":0,"values":[-0.6,1.0,-0.4]}]}},"offHand":{"node":"socket_grip_l","at":[0,-0.115,0],"rotation":[0,0,0,1]},"feet":{"left":{"keys":[{"tick":0,"values":[0.15,0.08,0]}]}},"body":[{"node":"Hips","path":"translation","interpolation":"cubicSpline","keys":[{"tick":0,"values":[0,0,0,0,0.95,0,0,0,0]}]}],"cues":[{"tick":20,"name":"whoosh"}]}),
+            json!({"name":"Cut","ticks":40,"weapon":{"node":"socket_weapon_r","position":{"keys":[{"tick":0,"values":[0.1,1.2,0.3]}]}}}),
+        ),
     ];
     assert_eq!(cases.len(), super::KINDS.len());
     let dir = TempDir::new("media-source-contract");

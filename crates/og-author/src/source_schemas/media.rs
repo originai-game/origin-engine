@@ -81,6 +81,10 @@ pub(super) const KINDS: &[Kind] = &[
         name: "ui-material",
         schema: || shader::UiMaterial::schema(),
     },
+    Kind {
+        name: "move",
+        schema: || clips::Move::schema(),
+    },
 ];
 
 macro_rules! schema {

@@ -244,7 +244,7 @@ Relaxation uses the detected rig. Smoothing crosses UV seams within each primiti
 `lods` counts triangles once per mesh and reports the largest bidirectional corner-to-surface distance against LOD0 in mesh-local units. `parts` separates primitive errors from `statedError` used for selection (including leaf coverage and texture footprint). `skin` reports bind-joint stress poses. For external motion, declare `animation.libraries` with `relaxSkin: true` at import so the solver sees the retargeted poses. Export the model and use `og inspect model FILE --clip NAME`: `stretchedTriangleIds` lists each frame's failing triangles per part; `triangle` is the largest stretch ratio even on a tiny edge."#));
     out.push(entry("commands", "move-inspection", r#"Measure an attack clip before wiring it to og.AttackMove windows. `og inspect move` tracks a cooked model's clip at each 60 Hz tick, as the game plays it.
 
-Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing
+Also known as: attack animation facts, strike window, swing speed, foot slide, hit frame, weapon trail timing, author an attack, file.move, weapon path to animation, IK bake
 
 ```sh
 og inspect move models/knight --clip GS_Heavy_Chop --weapon assets/models/greatsword.glb --hand socket_weapon_r --off-hand socket_grip_l
@@ -255,6 +255,32 @@ og inspect model assets/models/knight.glb
 The weapon GLB names where it cuts: nodes `blade_root` and `blade_tip`, optionally `grip_off` (where the other hand holds) and `blade_edge` (a point off the blade on its cutting side; otherwise `--edge +z`). Its origin sits on `--hand`, as an entity under `og.BoneAttachment` does. Without `--weapon` the hand node itself is tracked.
 
 Metres and degrees, model space. `window` is the run of ticks around the tip's speed peak above half of it: the ticks a swing can own as og.AttackMove active. `thrust` is the same for speed along the blade, point first: a thrust's window, where `window` may land on the recovery. `windowEdgeOff` is 0 with the edge leading, 180 with the back, 90 flat. `turn.change` is the largest jump in degrees per tick between neighbouring ticks. `still` lists holds between the first and last moving tick. `offHand.peak` is how far the other hand leaves `grip_off`. Each foot has `slip` as the clip travels and `slipInPlace` with the root held as `rootMotion: "off"` holds it; `notes` says when they differ. `arms` counts elbow flips and gives the largest angle between the lower arm and the hand's line to the middle finger. `root` is the travel of `--root` (default: the first skin's first joint, `og.Skeleton.rootJoint` 0). `--json` adds `perTick`, with the weapon node's `hand` position and `handRotation` at each tick; `og preview vfx <id> --motion <that file>` plays an effect on it.
+
+Author a move with `file.move`: where the weapon's node is and how it is turned at each tick, where the other hand holds the weapon, where the feet stand, and the keys under them (the root's travel, hips, spine). A model names its moves in `animation.moves`; its cook solves each on that model's skeleton into the clip `name`, so one move serves a body and its armoured variant. `stance` is a clip of the model whose first pose every tick starts from; a `pole` is a point an elbow bends towards. The cook's note says what was left out of reach, and `og inspect move` measures the clip as any other. `cues` are the clip's markers, raised as og.AnimationEvent on their tick.
+
+```ts
+// content/moves/heavy-chop.ts
+import { file } from '@origingame/engine/author';
+export default file.move({
+  name: 'GS_Heavy_Chop', ticks: 66, stance: 'GS_Guard',
+  weapon: {
+    node: 'socket_weapon_r',
+    position: { keys: [{ tick: 0, values: [0.03, 1.15, 0.42] }, { tick: 27, values: [-0.11, 1.83, 0.22] }, { tick: 33, values: [0.02, 0.92, 0.6] }] },
+    rotation: { keys: [{ tick: 0, values: [0.26, 0, 0, 0.97] }, { tick: 27, values: [-0.5, 0, 0, 0.87] }, { tick: 33, values: [0.79, 0, 0, 0.61] }] },
+    pole: { keys: [{ tick: 0, values: [-0.6, 1.0, -0.3] }] },
+  },
+  offHand: { node: 'socket_grip_l', at: [0, -0.115, 0] },
+  feet: { left: { keys: [{ tick: 0, values: [0.16, 0.09, 0.12] }] }, right: { keys: [{ tick: 0, values: [-0.16, 0.09, -0.14] }] } },
+  body: [{ node: 'Hips', path: 'translation', keys: [{ tick: 0, values: [0, 0.94, 0] }, { tick: 33, values: [0, 0.9, 0.06] }] }],
+  cues: [{ tick: 27, name: 'whoosh' }],
+});
+```
+
+```ts
+// content/models/knight.ts
+import { file, ref } from '@origingame/engine/author';
+export default file.import({ kind: 'model', source: 'assets/models/knight.glb', animation: { moves: [ref('base/moves/heavy-chop')] } });
+```
 
 `og inspect model` lists `rootJoint` and, per clip, `rootTravel` and the same foot slips, and warns when a root joint that carries the legs makes planted feet slide under `rootMotion: "off"`."#));
     out.push(data_entry("commands", "commands", "Built-in --commands actions. Times are seconds; separate steps with semicolons. Game-registered actions are listed by the running game's help action.", &commands())?);

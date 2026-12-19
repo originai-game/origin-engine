@@ -355,7 +355,7 @@ pub(in crate::cook) fn repair(
         return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
     }
     let (notes, repairs) = inspect(src, rigs, rig, Some(clips), None)?;
-    src.skin_rig_hash = rig.and_then(|id| rigs.get(id).map(|rig| rig.hash));
+    src.skin_rig_hash = rig.and_then(|id| rigs.maps.get(id).map(|rig| rig.hash));
     src.skin_notes
         .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
     replace_weights(src, repairs)
@@ -451,7 +451,7 @@ pub(super) fn inspect(
             .filter(|(_, name)| !name.is_empty())
             .collect();
         let mut draft = serde_json::json!({"bones": bones});
-        if let Some(rig) = rig.and_then(|id| rigs.get(id)) {
+        if let Some(rig) = rig.and_then(|id| rigs.maps.get(id)) {
             if let Some(scheme) = &rig.asset.scheme {
                 draft["scheme"] = serde_json::json!(scheme);
             }
