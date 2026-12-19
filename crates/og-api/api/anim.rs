@@ -303,7 +303,7 @@ pub struct AnimationGraph {
     pub stateTime: f32,
 }
 
-/// Morph-target weights of the skeleton entity's mesh, in the order of the glTF mesh's targets, up to 64 targets (w0...w7, then `influences`). With `source` clips the playing clips' weight channels write them; with `component` game code does. Under TAA a morphing mesh has motion vectors from its previous weights, so a talking face does not ghost.
+/// Morph-target weights of the skeleton entity's mesh, in the order of the glTF mesh's targets, up to 128 targets (w0...w7, then `influences`). With `source` clips the playing clips' weight channels write them; with `component` game code does. Under TAA a morphing mesh has motion vectors from its previous weights, so a talking face does not ghost.
 #[og::aliases(
     "morph targets, shape keys, facial expression, face expression, smile, blend shapes, three.js morphTargetInfluences"
 )]
@@ -354,8 +354,8 @@ pub struct Blendshapes {
     #[og::max(2)]
     #[og::tunable]
     pub w7: f32,
-    /// Weights of targets 8 to 63, as three.js morphTargetInfluences past the first eight (w0...w7): influences[k] drives target 8 + k; past the list's length 0. A face rig's 52 ARKit shapes fit. Clips write it with `source` clips, as they write w0...w7.
-    pub influences: List<f32, 56>,
+    /// Weights of targets 8 to 127, as three.js morphTargetInfluences past the first eight (w0...w7): influences[k] drives target 8 + k; past the list's length 0. A face rig's 52 ARKit shapes fit. Clips write it with `source` clips, as they write w0...w7.
+    pub influences: List<f32, 120>,
 }
 
 /// An inverse-kinematics constraint on a skeleton, applied after its clips and graph: the chain of `bones` bones ending at joint `tip` turns so the tip reaches `target`. Put it on its own entity (a skeleton can have many chains); chains apply in query order.

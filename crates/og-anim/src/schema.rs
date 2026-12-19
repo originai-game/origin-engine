@@ -259,7 +259,7 @@ impl AnimationGraph {
 
 /// The number of blendshape weights (`Blendshapes.w0` … `w7`, then
 /// `influences`): og-render's `MAX_MORPH_TARGETS`.
-pub const BLENDSHAPES: usize = 64;
+pub const BLENDSHAPES: usize = 128;
 
 /// The weights `Blendshapes` names one by one (`w0` … `w7`); the rest are
 /// `influences`.
@@ -302,7 +302,7 @@ pub struct Blendshapes {
     /// Weight of target 7.
     #[reflect(min = -1, max = 2, tunable)]
     pub w7: f32,
-    /// Weights of targets 8 to 63, as three.js morphTargetInfluences past
+    /// Weights of targets 8 to 127, as three.js morphTargetInfluences past
     /// the first eight (w0…w7): influences[k] drives target 8 + k; past the
     /// list's length 0.
     pub influences: og_core::List<f32, { BLENDSHAPES - NAMED_BLENDSHAPES }>,

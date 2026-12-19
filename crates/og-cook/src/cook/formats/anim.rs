@@ -1381,6 +1381,8 @@ fn cook_with(
     let mut morphs = Vec::new();
     let mut targets = Vec::new();
     let mut morph_data: Vec<u8> = Vec::new();
+    // The meshes already told that og.Blendshapes does not reach their last targets.
+    let mut over_weighted = std::collections::BTreeSet::new();
     for (index, source) in primitives.unwrap_or_default().iter().enumerate() {
         let index = index as u32;
         let pi = source.primitive;
@@ -1481,6 +1483,19 @@ fn cook_with(
                 data_size: enc.len() as u32,
             });
             skin_data.extend_from_slice(&enc);
+        }
+        let weighed = og_anim::BLENDSHAPES;
+        if morph.len() > weighed && over_weighted.insert(m.index()) {
+            let named = target_names
+                .get(weighed..)
+                .map(|n| n.join(", "))
+                .filter(|n| !n.is_empty())
+                .map_or(String::new(), |n| format!(" ({n})"));
+            notes.push(format!(
+                "warning: morph targets: {what}: {} morph targets; og.Blendshapes weighs the first {weighed}, so targets {weighed} to {}{named} never move. Keep at most {weighed} on a mesh: merge or drop the rest, or split the mesh",
+                morph.len(),
+                morph.len() - 1
+            ));
         }
         if !morph.is_empty() {
             let normals = morph.iter().any(|t| t.1.is_some());

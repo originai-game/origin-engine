@@ -1130,6 +1130,8 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
                 "skinInfluences"
             } else if n.starts_with("warning: mesh:") {
                 "meshIssues"
+            } else if n.starts_with("warning: morph targets:") {
+                "morphTargets"
             } else if n.starts_with("model diagnostics unavailable:") {
                 "modelDiagnosticsUnavailable"
             } else {

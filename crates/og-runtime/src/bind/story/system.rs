@@ -294,7 +294,7 @@ pub(super) fn shot(
 /// current line holds its expression (the line's, else the speaker's own) as
 /// a morph target of that name on the speaker's cast entity: weight 1 in its
 /// og.Blendshapes (game-written ones, of its og.Skeleton's rig, any of its
-/// 64 targets) while the line shows, 0 again when it moves on; Story.faces keeps what
+/// 128 targets) while the line shows, 0 again when it moves on; Story.faces keeps what
 /// is held, so a restored story lets go of it. And it turns the speaker's
 /// og.LookAt to whom it speaks to: the cast entity that spoke before it,
 /// else the first other one, at its world position.
@@ -379,7 +379,7 @@ pub(super) fn stage_actors(
             if target < 8 {
                 field.insert(format!("w{target}"), json!(weight));
             } else {
-                // Targets 8 to 63 are the list's: as long as its last one set.
+                // Targets 8 to 127 are the list's: as long as its last one set.
                 let mut list = bl.decode(&bytes)["influences"]
                     .as_array()
                     .cloned()

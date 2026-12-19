@@ -108,7 +108,7 @@ impl From<Vec<Mat4>> for JointPalette {
 
 /// The most blendshape (morph) targets a mesh can have (og-anim's
 /// `BLENDSHAPES`): a face rig's 52 ARKit shapes and more.
-pub const MAX_MORPH_TARGETS: usize = 64;
+pub const MAX_MORPH_TARGETS: usize = 128;
 
 /// Blendshape targets of a mesh: per target, per vertex, the position (and
 /// optionally normal) delta added at the target's weight before skinning
