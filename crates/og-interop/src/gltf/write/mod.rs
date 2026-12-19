@@ -152,6 +152,22 @@ pub(crate) fn material_json(
             Json::Obj(vec![("iridescenceFactor", unit(m.iridescence))]),
         ));
     }
+    if let Some(ior) = m.ior.filter(|x| *x != 1.5) {
+        extensions.push((
+            "KHR_materials_ior",
+            Json::Obj(vec![("ior", Json::Num(ior.max(1.0)))]),
+        ));
+    }
+    if m.specular.is_some() || m.specular_color.is_some() {
+        let mut body = Vec::new();
+        if let Some(x) = m.specular {
+            body.push(("specularFactor", unit(x)));
+        }
+        if let Some(c) = m.specular_color {
+            body.push(("specularColorFactor", nums(&c.map(|c| c.clamp(0.0, 1.0)))));
+        }
+        extensions.push(("KHR_materials_specular", Json::Obj(body)));
+    }
     let used: Vec<&'static str> = extensions.iter().map(|e| e.0).collect();
     if !extensions.is_empty() {
         fields.push(("extensions", Json::Obj(extensions)));

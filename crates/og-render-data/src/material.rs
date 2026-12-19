@@ -835,7 +835,7 @@ impl From<Material> for StandardMaterial {
 
 /// glTF's physical material extensions on one material, in glTF's terms
 /// (`KHR_materials_clearcoat`, `_sheen`, `_transmission`, `_volume`,
-/// `_ior`, `_iridescence`, `_anisotropy`), with textures as `T`: a scene's
+/// `_ior`, `_specular`, `_iridescence`, `_anisotropy`), with textures as `T`: a scene's
 /// [`TextureHandle`], or a model's texture index before it has a scene.
 /// `present` says which extensions the material has
 /// ([`PhysicalExtensions::CLEARCOAT`] and on); the others' fields are
@@ -863,6 +863,9 @@ pub struct PhysicalExtensions<T> {
     pub attenuation_distance: f32,
     pub attenuation_color: [f32; 3],
     pub ior: f32,
+    /// `KHR_materials_specular`'s factors (its textures are not read).
+    pub specular: f32,
+    pub specular_color: [f32; 3],
     pub iridescence: f32,
     pub iridescence_texture: Option<T>,
     pub iridescence_ior: f32,
@@ -899,6 +902,8 @@ impl<T> Default for PhysicalExtensions<T> {
             attenuation_distance: 0.0,
             attenuation_color: [1.0; 3],
             ior: 1.5,
+            specular: 1.0,
+            specular_color: [1.0; 3],
             iridescence: 0.0,
             iridescence_texture: None,
             iridescence_ior: 1.3,
@@ -920,6 +925,7 @@ impl<T> PhysicalExtensions<T> {
     pub const IOR: u32 = 16;
     pub const IRIDESCENCE: u32 = 32;
     pub const ANISOTROPY: u32 = 64;
+    pub const SPECULAR: u32 = 128;
 }
 
 impl<T: Copy> PhysicalExtensions<T> {
@@ -945,6 +951,8 @@ impl<T: Copy> PhysicalExtensions<T> {
             attenuation_distance: self.attenuation_distance,
             attenuation_color: self.attenuation_color,
             ior: self.ior,
+            specular: self.specular,
+            specular_color: self.specular_color,
             iridescence: self.iridescence,
             iridescence_texture: t(self.iridescence_texture),
             iridescence_ior: self.iridescence_ior,
@@ -990,6 +998,10 @@ impl PhysicalExtensions<TextureHandle> {
         }
         if has(Self::IOR) {
             m.ior = self.ior;
+        }
+        if has(Self::SPECULAR) {
+            m.specularIntensity = self.specular;
+            m.specularColor = Vec3::from(self.specular_color);
         }
         if has(Self::IRIDESCENCE) {
             m.iridescence = self.iridescence;

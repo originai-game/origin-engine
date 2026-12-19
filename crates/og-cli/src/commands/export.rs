@@ -354,6 +354,11 @@ pub fn to_glb(
         phys(P::VOLUME, "KHR_materials_volume", volume);
         phys(P::IOR, "KHR_materials_ior", json!({ "ior": p.ior }));
         phys(
+            P::SPECULAR,
+            "KHR_materials_specular",
+            json!({ "specularFactor": p.specular, "specularColorFactor": p.specular_color }),
+        );
+        phys(
             P::IRIDESCENCE,
             "KHR_materials_iridescence",
             json!({

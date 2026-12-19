@@ -581,6 +581,9 @@ row!(
         attenuation_distance: f32,
         attenuation_r: f32, attenuation_g: f32, attenuation_b: f32,
         ior: f32,
+        /// `KHR_materials_specular`'s factor and colour factor.
+        specular: f32,
+        specular_r: f32, specular_g: f32, specular_b: f32,
         iridescence: f32,
         iridescence_ior: f32,
         iridescence_min: f32,

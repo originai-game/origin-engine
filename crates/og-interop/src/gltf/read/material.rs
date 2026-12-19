@@ -62,6 +62,7 @@ impl Doc<'_> {
         let cutoff = m.get("alphaCutoff").num().filter(|x| x.is_finite());
         let mut tex =
             |info: &Value, what: &str| self.texture(name, info, what, images, bytes, skipped);
+        let specular = ext.get("KHR_materials_specular");
         let material = Material {
             name: match mi {
                 Some(mi) => m
@@ -106,9 +107,26 @@ impl Doc<'_> {
             sheen_roughness: factor("KHR_materials_sheen", "sheenRoughnessFactor", 0.0),
             transmission: factor("KHR_materials_transmission", "transmissionFactor", 0.0),
             iridescence: factor("KHR_materials_iridescence", "iridescenceFactor", 0.0),
+            ior: ext
+                .get("KHR_materials_ior")
+                .get("ior")
+                .num()
+                .filter(|x| x.is_finite() && *x >= 1.0),
+            specular: specular
+                .get("specularFactor")
+                .num()
+                .filter(|x| x.is_finite())
+                .map(|x| x.clamp(0.0, 1.0)),
+            specular_color: specular
+                .get("specularColorFactor")
+                .nums()
+                .filter(|v| v.len() == 3 && v.iter().all(|x| x.is_finite()))
+                .map(|v| [v[0], v[1], v[2]].map(|c| c.clamp(0.0, 1.0))),
         };
         // The factors of these are read; a map inside one is not.
-        const READ: [&str; 5] = [
+        const READ: [&str; 7] = [
+            "KHR_materials_ior",
+            "KHR_materials_specular",
             "KHR_materials_emissive_strength",
             "KHR_materials_clearcoat",
             "KHR_materials_sheen",

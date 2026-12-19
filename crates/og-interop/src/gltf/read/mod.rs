@@ -23,7 +23,9 @@ pub(crate) use buffers::*;
 pub(crate) use codec::{Value, draco, jsonread, meshopt};
 pub(crate) use skin::*;
 
-pub(crate) const SUPPORTED_EXTENSIONS: [&str; 13] = [
+pub(crate) const SUPPORTED_EXTENSIONS: [&str; 15] = [
+    "KHR_materials_ior",
+    "KHR_materials_specular",
     "KHR_materials_clearcoat",
     "KHR_materials_sheen",
     "KHR_materials_transmission",
@@ -477,4 +479,46 @@ fn primitives_keep_their_own_material_and_uvs() {
     assert_eq!(oak.transform, linen.transform);
     assert!(oak.solid.uvs.is_none());
     assert_eq!(linen.solid.uvs.as_ref().unwrap().len(), 1);
+}
+
+/// A model that goes through `process` is read here and written back: a dielectric's index of
+/// refraction and `KHR_materials_specular`'s factors (an eye, hair) survive both.
+#[test]
+fn ior_and_specular_factors_survive_a_read_and_a_write() {
+    let document = serde_json::json!({
+        "asset": {"version":"2.0"},
+        "extensionsUsed":["KHR_materials_ior","KHR_materials_specular"],
+        "nodes":[{"name":"eye", "mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}, "material":0}]}],
+        "materials":[{"name":"cornea","extensions":{
+            "KHR_materials_ior":{"ior":1.38},
+            "KHR_materials_specular":{"specularFactor":0.35,"specularColorFactor":[1,0.75,0.5]}
+        }}],
+        "buffers":[{"uri":"mesh.bin", "byteLength":36}],
+        "bufferViews":[{"buffer":0, "byteLength":36}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}
+        ]
+    });
+    let mesh = import_gltf(document.to_string().as_bytes(), &|_| {
+        Ok([0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect())
+    })
+    .unwrap();
+    assert_eq!(mesh.skipped, Vec::<String>::new());
+    let material = &mesh.parts[0].material;
+    assert_eq!(material.ior, Some(1.38));
+    assert_eq!(material.specular, Some(0.35));
+    assert_eq!(material.specular_color, Some([1.0, 0.75, 0.5]));
+    let (json, used) = crate::gltf::write::material_json(material, "eye", [None; 5]).unwrap();
+    assert!(used.contains(&"KHR_materials_ior") && used.contains(&"KHR_materials_specular"));
+    let mut text = String::new();
+    json.write(&mut text);
+    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        written["extensions"],
+        document["materials"][0]["extensions"]
+    );
 }

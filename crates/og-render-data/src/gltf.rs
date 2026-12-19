@@ -12,8 +12,8 @@ pub enum TextureKind {
 }
 
 /// The material's physical extensions (`KHR_materials_clearcoat`,
-/// `_sheen`, `_transmission`, `_volume`, `_ior`, `_iridescence`,
-/// `_anisotropy`), each texture as `texture` makes it from the glTF
+/// `_sheen`, `_transmission`, `_volume`, `_ior`, `_specular`,
+/// `_iridescence`, `_anisotropy`), each texture as `texture` makes it from the glTF
 /// texture and what it holds. `present` is 0 for a material with none.
 pub fn physical_extensions<T>(
     doc: &gltf::Document,
@@ -79,6 +79,12 @@ pub fn physical_extensions<T>(
     if let Some(v) = m.extension_value("KHR_materials_ior") {
         e.present |= Ext::<T>::IOR;
         e.ior = num(v, "ior", 1.5);
+    }
+    // The factors; `specularTexture` and `specularColorTexture` are not read.
+    if let Some(v) = m.extension_value("KHR_materials_specular") {
+        e.present |= Ext::<T>::SPECULAR;
+        e.specular = num(v, "specularFactor", 1.0).clamp(0.0, 1.0);
+        e.specular_color = rgb(v, "specularColorFactor", [1.0; 3]).map(|c| c.clamp(0.0, 1.0));
     }
     if let Some(v) = m.extension_value("KHR_materials_iridescence") {
         e.present |= Ext::<T>::IRIDESCENCE;

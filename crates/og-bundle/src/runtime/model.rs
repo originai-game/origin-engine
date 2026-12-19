@@ -969,6 +969,8 @@ impl CookedModel {
                     attenuation_distance: m.attenuation_distance,
                     attenuation_color: [m.attenuation_r, m.attenuation_g, m.attenuation_b],
                     ior: m.ior,
+                    specular: m.specular,
+                    specular_color: [m.specular_r, m.specular_g, m.specular_b],
                     iridescence: m.iridescence,
                     iridescence_texture: tex(m.iridescence_texture)?,
                     iridescence_ior: m.iridescence_ior,

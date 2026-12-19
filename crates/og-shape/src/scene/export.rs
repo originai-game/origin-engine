@@ -104,6 +104,17 @@ pub struct Material {
     /// A thin film's colours over the reflection, 0 none to 1
     /// (`KHR_materials_iridescence`'s factor; three.js `iridescence`).
     pub iridescence: f64,
+    /// The index of refraction, 1 and up (`KHR_materials_ior`; three.js
+    /// `ior`); `None` is glTF's 1.5.
+    pub ior: Option<f64>,
+    /// Scales a dielectric's specular reflection, 0 to 1
+    /// (`KHR_materials_specular`'s factor; three.js `specularIntensity`);
+    /// `None` is 1.
+    pub specular: Option<f64>,
+    /// Tints a dielectric's specular reflection, linear, components in
+    /// 0..=1 (`KHR_materials_specular`'s colour factor; three.js
+    /// `specularColor`); `None` is white.
+    pub specular_color: Option<[f64; 3]>,
 }
 
 /// The kinds of map a [`Material`] carries, in the order reports list
