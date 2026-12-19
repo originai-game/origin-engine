@@ -1069,14 +1069,15 @@ pub(crate) fn diagnose(
             }
         }
     }
-    // A text model past the project's triangle or vertex budget: cooked, and said.
+    // A text model past the project's triangle or vertex budget, morph
+    // targets past what a mesh weighs: cooked, and said.
+    let said = ["over budget: ", "morph targets: "];
     for r in reports.iter().filter(|r| r.kind == "model") {
-        for n in r
-            .notes
-            .iter()
-            .filter(|n| n.starts_with("warning: over budget: "))
-        {
-            warnings.push(format!("assets/{}: {n}", r.source));
+        for n in r.notes.iter() {
+            let warned = n.strip_prefix("warning: ");
+            if warned.is_some_and(|w| said.iter().any(|what| w.starts_with(what))) {
+                warnings.push(format!("assets/{}: {n}", r.source));
+            }
         }
     }
     // A scene's warnings: a prefab override whose target is gone (dropped;
