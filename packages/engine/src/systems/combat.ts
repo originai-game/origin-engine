@@ -33,6 +33,7 @@ const Transform = T.Transform!;
 const CharacterController = T.CharacterController!;
 const PlatformerController = T.PlatformerController!;
 const Velocity = T.Velocity!;
+const NavAgent = T.NavAgent!;
 const Time = T.Time!;
 
 type W = { readonly id: number };
@@ -139,6 +140,7 @@ interface DamageInput {
   readonly normal?: V3;
   readonly zone?: number;
   readonly bypassInvulnerability?: boolean;
+  readonly overTime?: boolean;
 }
 interface HealInput {
   readonly target?: Entity;
@@ -183,6 +185,16 @@ function phaseOf(m: MoveValue | null, t: number): Phase {
   return t < m.startup + m.active ? "active" : "recovery";
 }
 
+/** The knockback of the hits og.Damaged reported last tick, onto each target whose og.Hurt applies it: its controller's addVelocity, else the pushVelocity of the og.NavAgent og.nav drives, else its og.Velocity. */
+function pushKnockedBack(world: World): void {
+  for (const hit of world.events(Damaged as never) as unknown as readonly { target: Entity; knockback: V3 }[]) {
+    const kb = hit.knockback;
+    if (kb.x === 0 && kb.y === 0 && kb.z === 0) continue;
+    if (get<HurtValue>(world, hit.target, Hurt)?.applyKnockback === false) continue;
+    applyKnockbackVelocity(world, hit.target, kb);
+  }
+}
+
 function applyKnockbackVelocity(world: World, target: Entity, kb: V3): void {
   if (kb.x === 0 && kb.y === 0 && kb.z === 0) return;
   const cc = get<{ addVelocity: V3 }>(world, target, CharacterController);
@@ -199,11 +211,28 @@ function applyKnockbackVelocity(world: World, target: Entity, kb: V3): void {
     });
     return;
   }
+  const agent = get<{ drive: boolean; pushVelocity: V3 }>(world, target, NavAgent);
+  if (agent?.drive) {
+    trySet(world, target, NavAgent, {
+      pushVelocity: { x: agent.pushVelocity.x + kb.x, y: agent.pushVelocity.y + kb.y, z: agent.pushVelocity.z + kb.z },
+    });
+    return;
+  }
   const vel = get<{ linear: V3 }>(world, target, Velocity);
   if (vel) {
     trySet(world, target, Velocity, {
       linear: { x: vel.linear.x + kb.x, y: vel.linear.y + kb.y, z: vel.linear.z + kb.z },
     });
+  }
+}
+
+/** A staggered entity's og.NavAgent steers nothing until its stagger ends, whoever staggered it: a hit, a parry, or a game's write of og.Hurt.staggeredUntil. */
+function holdStaggered(world: World, tick: number): void {
+  for (const e of listEntities(world, "og.Hurt")) {
+    const until = get<HurtValue>(world, e, Hurt)?.staggeredUntil ?? 0;
+    if (until <= tick) continue;
+    const agent = get<{ heldUntil: number }>(world, e, NavAgent);
+    if (agent && agent.heldUntil < until) trySet(world, e, NavAgent, { heldUntil: until });
   }
 }
 
@@ -281,6 +310,7 @@ function applyDamage(
   zone: number,
   bypassInvulnerability: boolean,
   striker: Entity,
+  overTime = false,
 ): Done<boolean> {
   if (!Number.isFinite(amount) || amount < 0) {
     return { ok: false, reason: `og.combat: damage amount must be finite and >= 0, got ${amount}` };
@@ -288,7 +318,9 @@ function applyDamage(
   if (!target || amount === 0) return { ok: true, value: false };
   const health = get<HealthValue>(world, target, Health);
   if (!health || health.dead) return { ok: true, value: false };
-  const hurt = get<HurtValue>(world, target, Hurt);
+  // Damage over time is no blow: nothing guards against it, and it leaves no i-frames, stagger or knockback.
+  if (overTime) bypassInvulnerability = true;
+  const hurt = overTime ? null : get<HurtValue>(world, target, Hurt);
   if (hurt && !bypassInvulnerability && tick < hurt.invulnerableUntil) return { ok: true, value: false };
 
   let effectiveAmount = amount;
@@ -347,13 +379,11 @@ function applyDamage(
       if (!us.ok) return us;
     }
     if (hurt.knockback > 0) {
+      // og.combat pushes the target with it the tick after (pushKnockedBack): the caller declares no mover.
       knockback = { x: -normal.x * hurt.knockback, y: -normal.y * hurt.knockback, z: -normal.z * hurt.knockback };
-      if (hurt.applyKnockback !== false) {
-        applyKnockbackVelocity(world, target, knockback);
-      }
     }
   }
-  const ed = tryEmit(world, Damaged, { target, source, move, swing, amount: effectiveAmount, health: left, point, knockback, zone });
+  const ed = tryEmit(world, Damaged, { target, source, move, swing, amount: effectiveAmount, health: left, point, knockback, zone, overTime });
   if (!ed.ok) return ed;
   if (poiseBroken) {
     const eb = tryEmit(world, PoiseBroken, { entity: target, source });
@@ -383,6 +413,7 @@ export function damage(world: World, desc?: DamageInput): Done<boolean> {
     desc?.zone ?? 0,
     desc?.bypassInvulnerability === true,
     0 as Entity,
+    desc?.overTime === true,
   );
 }
 
@@ -560,6 +591,7 @@ export const combatStep = defineSystem(
       CharacterController,
       PlatformerController,
       Velocity,
+      NavAgent,
       Damaged,
       Died,
       Parried,
@@ -567,6 +599,8 @@ export const combatStep = defineSystem(
     ],
   },
   (_q: unknown, time: { tick: number; scaledDt: number }, world: World) => {
+    pushKnockedBack(world);
+    holdStaggered(world, time.tick);
     stepGuards(world, time.scaledDt);
     resolveHits(world, time.tick);
     const moving = time.scaledDt > 0;

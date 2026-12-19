@@ -137,6 +137,56 @@ test("og.combat.damage and og.combat.heal honor Health.max, Hurt i-frames, bypas
   engine.destroy();
 });
 
+test("damage over time is no blow, and og.combat pushes and holds the og.NavAgent of what a blow staggers", () => {
+  const Seen = defineResource("OverTimeSeen", { blows: u32(), bites: u32() });
+  const Watch = defineSystem("WatchOverTime", { reads: [og.Damaged], writes: [Seen], after: ["og.combat"] }, (_q, _t, world) => {
+    const seen = must(world.resource(Seen));
+    for (const d of world.events(og.Damaged)) d.overTime ? (seen.bites += 1) : (seen.blows += 1);
+  });
+  const engine = start(
+    og.game({
+      resources: [Seen],
+      systems: [...og.systems.combat, Watch],
+      start(world: World) {
+        const foe = must(world.spawn({ name: "foe" }));
+        must(world.insert(foe, og.Health, { value: 100, max: 100 }));
+        must(world.insert(foe, og.Hurt, { invulnerableTicks: 10, staggerTicks: 20, knockback: 4 }));
+        must(world.insert(foe, og.NavAgent, {}));
+      },
+    }),
+  );
+  const w = engine.world;
+  const foe = w.find("foe") as Entity;
+  const from = { x: 1, y: 0, z: 0 };
+
+  // A burn's bite takes health and leaves the target as it was: no i-frames, no stagger, no push.
+  expect(must(og.combat.damage(w, { target: foe, amount: 5, normal: from, overTime: true }))).toBeTrue();
+  expect(must(w.get(foe, og.Hurt))).toMatchObject({ invulnerableUntil: 0, staggeredUntil: 0 });
+  expect(engine.advance(2).ok).toBeTrue();
+  expect(must(w.get(foe, og.NavAgent))).toMatchObject({ pushVelocity: { x: 0, y: 0, z: 0 }, heldUntil: 0 });
+  expect(must(w.resource(Seen))).toMatchObject({ bites: 1, blows: 0 });
+
+  // So a blow right after it lands, and a bite inside the blow's i-frames lands too.
+  expect(must(og.combat.damage(w, { target: foe, amount: 10, normal: from }))).toBeTrue();
+  const until = must(w.get(foe, og.Hurt)).staggeredUntil;
+  expect(until).toBe(w.tick + 20);
+  expect(must(og.combat.damage(w, { target: foe, amount: 5, overTime: true }))).toBeTrue();
+  expect(must(w.get(foe, og.Health)).value).toBeCloseTo(80, 4);
+
+  // The blow's knockback goes to the agent og.nav drives, which is held for the stagger.
+  expect(engine.advance(1).ok).toBeTrue();
+  const agent = must(w.get(foe, og.NavAgent));
+  expect(agent.pushVelocity.x).toBeLessThan(-3);
+  expect(agent.heldUntil).toBe(until);
+
+  // A game that staggers it itself is held as well.
+  must(w.set(foe, og.Hurt, { staggeredUntil: w.tick + 50 }));
+  const longer = w.tick + 50;
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(must(w.get(foe, og.NavAgent)).heldUntil).toBe(longer);
+  engine.destroy();
+});
+
 test("og.projectiles integrates velocity/gravity/lifetime and stopOnCollider despawns on walls", () => {
   const engine = start(
     og.game({
@@ -625,7 +675,7 @@ test("Wave 3: HitVolume zones/multipliers, Guard parry/poise, and Hurt auto-knoc
   expect(must(w.get(dummy, og.Health)).value).toBeCloseTo(50, 3);
   expect(must(w.resource(Tally)).damagedZone).toBe(1);
 
-  // Automatic knockback applies onto Velocity.linear when normal != 0.
+  // og.combat pushes the target with og.Damaged.knockback the tick after the hit, whoever dealt it.
   must(og.combat.damage(w, { target: dummy, amount: 10, normal: { x: 1, y: 0, z: 0 } }));
   expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(-5, 3);
 
@@ -657,6 +707,8 @@ test("a guarded strike is reported where it meets og.Guard.volume", () => {
   });
   const engine = start(
     og.game({
+  expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(0, 3);
+  expect(engine.advance(1).ok).toBeTrue();
       resources: [Met],
       systems: [...og.systems.combat, Watch],
       start(world: World) {

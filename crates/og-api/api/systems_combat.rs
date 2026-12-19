@@ -171,7 +171,7 @@ pub struct Hurt {
     #[og::min(0)]
     #[og::tunable]
     pub staggerTicks: u32,
-    /// The first tick its og.Attack plays again: written at a hit.
+    /// The first tick its og.Attack plays again: written at a hit or a parry, and by a game that staggers it otherwise. og.combat holds its og.NavAgent until then too (og.NavAgent.heldUntil).
     #[og::min(0)]
     pub staggeredUntil: u32,
     /// The speed og.Damaged.knockback carries, away from the striking volume; 0 is none.
@@ -179,7 +179,7 @@ pub struct Hurt {
     #[og::unit(mps)]
     #[og::tunable]
     pub knockback: f32,
-    /// Automatically apply knockback to og.CharacterController.addVelocity / og.PlatformerController.addVelocity / og.Velocity.linear when present (default true).
+    /// og.combat pushes it with og.Damaged.knockback the tick after the hit: onto its og.CharacterController.addVelocity, else its og.PlatformerController.addVelocity, else its og.NavAgent.pushVelocity while og.nav drives it, else its og.Velocity.linear (default true). False leaves the push to the game, which reads og.Damaged.knockback.
     #[og::default(true)]
     pub applyKnockback: bool,
 }
@@ -277,6 +277,8 @@ pub struct Damaged {
     pub knockback: Vector3,
     /// Hit-zone identifier from og.HitEvent.zone (0 for default/body).
     pub zone: u32,
+    /// Damage over time (CombatDamageDesc.overTime), not a blow: what flinches, flashes or shakes at a hit can leave it be.
+    pub overTime: bool,
 }
 
 /// A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
@@ -308,8 +310,10 @@ pub struct CombatDamageDesc {
     pub point: Vector3,
     /// Normal from target towards impact (og.Hurt.knockback pushes opposite it); zero applies no knockback.
     pub normal: Vector3,
-    /// Ignore og.Hurt.invulnerableUntil when true.
+    /// A strike nothing stops: it ignores og.Hurt.invulnerableUntil and og.Guard. It still staggers, pushes and leaves i-frames as a blow does.
     pub bypassInvulnerability: bool,
+    /// Damage over time (a burn's bite, a poison's tick, standing in a hazard) rather than a blow: it takes health past og.Guard and og.Hurt's i-frames, and leaves no i-frames, stagger or knockback behind, so what burns can still act and still be struck. og.Damaged.overTime reports it.
+    pub overTime: bool,
 }
 
 /// Parameters for og.combat.heal.
