@@ -4,37 +4,87 @@
       "path": "assets/audio/engine-loop.mp3",
       "sha256": "a2fd4f46e8bb358a6055a05b21c52ad824931f7def8447687f6009f03e6546c1",
       "size": 97009,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Car engine loop",
+      "tags": [
+        "sfx",
+        "engine",
+        "car",
+        "loop"
+      ]
     },
     {
       "path": "assets/audio/tire-skid.mp3",
       "sha256": "784f3013be4532bae1e8a456eac527b551586c49271cf95074e53aac5e6f8513",
       "size": 48944,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Tyre skid",
+      "tags": [
+        "sfx",
+        "tyre",
+        "skid",
+        "car"
+      ]
     },
     {
       "path": "assets/fonts/InstrumentSans-Regular.ttf",
       "sha256": "a22cb26e48fd79bcb01bf2fc92d36785474dce36d9c544ab0a8868c2657c4a87",
       "size": 68028,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Instrument Sans (github.com/Instrument/instrument-sans), unmodified; a copy of templates/styles/shared/InstrumentSans-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)",
+      "title": "Instrument Sans Regular",
+      "tags": [
+        "font",
+        "sans-serif",
+        "ui"
+      ]
     },
     {
       "path": "assets/fonts/PTMono-Regular.ttf",
       "sha256": "db7134f3be63a56f9648aa775cc8980dfd2a28d4eed38cfbf46b118b098eb270",
       "size": 157120,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "PT Mono (ParaType), unmodified; a copy of templates/styles/shared/PTMono-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright © 2010 ParaType Inc., ParaType Ltd. All rights reserved.",
+      "title": "PT Mono Regular",
+      "tags": [
+        "font",
+        "monospace",
+        "ui"
+      ]
     },
     {
       "path": "assets/models/alpine-pine.glb",
       "sha256": "e9172e1f8e8952743d0ecd5507a248c35e0bbf0a4545562a37eaf71c317d83bc",
       "size": 44317388,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): Swiss Stone Pine, seed 31, 7 m, exported by scripts/procthreetree.ts",
+      "title": "Swiss stone pine",
+      "tags": [
+        "tree",
+        "conifer",
+        "pine",
+        "vegetation",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/alpine-spruce.glb",
       "sha256": "2670c3fb0e77f9fa977dc84669ebe5fcd235f132db24d089fb9001f23fe457f4",
       "size": 30346044,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): Norway Spruce, seed 3, 13 m, exported by scripts/procthreetree.ts",
+      "title": "Norway spruce",
+      "tags": [
+        "tree",
+        "conifer",
+        "spruce",
+        "vegetation",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/chevron-sign.glb",
@@ -42,13 +92,27 @@
       "size": 8400212,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Chevron corner sign",
+      "tags": [
+        "prop",
+        "sign",
+        "motorsport",
+        "trackside"
+      ]
     },
     {
       "path": "assets/models/coupe-car.glb",
       "sha256": "f2a03c8d715dc942892c2052a7d0c976dde1c9e7211f4f1213fac091ceda9916",
       "size": 2158272,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Coupe car",
+      "tags": [
+        "vehicle",
+        "car",
+        "coupe",
+        "racing"
+      ]
     },
     {
       "path": "assets/models/grandstand.glb",
@@ -56,13 +120,28 @@
       "size": 15579132,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Grandstand",
+      "tags": [
+        "building",
+        "grandstand",
+        "motorsport",
+        "trackside"
+      ]
     },
     {
       "path": "assets/models/gt-roadster.glb",
       "sha256": "f0612d3053811b40ce17a91e17cf7d15610451da67e7be677b52a303850e0eba",
       "size": 1757752,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Blender GLB with three levels of detail, imported in commit 9ce7be6558 'feat(racing-3d): import the Blender GT roadster with three levels of detail'",
+      "title": "GT roadster car",
+      "tags": [
+        "vehicle",
+        "car",
+        "roadster",
+        "racing"
+      ]
     },
     {
       "path": "assets/models/guardrail.glb",
@@ -70,13 +149,27 @@
       "size": 10485212,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Steel guardrail",
+      "tags": [
+        "prop",
+        "guardrail",
+        "barrier",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/rally-car.glb",
       "sha256": "8bbbd80f34411370b941fb0c4f864fb71f89cd967b94db53c2dff67360b23f5c",
       "size": 2652708,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Rally car",
+      "tags": [
+        "vehicle",
+        "car",
+        "rally",
+        "racing"
+      ]
     },
     {
       "path": "assets/models/tire-barrier.glb",
@@ -84,7 +177,14 @@
       "size": 11088352,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tyre barrier",
+      "tags": [
+        "prop",
+        "barrier",
+        "tyres",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/tire-rack.glb",
@@ -92,7 +192,14 @@
       "size": 10871772,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tyre rack",
+      "tags": [
+        "prop",
+        "tyres",
+        "garage",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/tool-cabinet.glb",
@@ -100,55 +207,120 @@
       "size": 7998332,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tool cabinet",
+      "tags": [
+        "prop",
+        "tools",
+        "garage",
+        "workshop"
+      ]
     },
     {
       "path": "assets/models/track/barrier.glb",
       "sha256": "490c5c062dd0aae57c7df919315e396d1e01e6df76c01a3172ed91d4c89d6192",
       "size": 1378700,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Timber run-off barrier",
+      "tags": [
+        "prop",
+        "barrier",
+        "wood",
+        "motorsport",
+        "destructible"
+      ]
     },
     {
       "path": "assets/models/track/check.glb",
       "sha256": "f726a2de68e1de5fddf5be22ae46913a0f98564fd90fc63e3e03b4417c0c6e3d",
       "size": 1616404,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Checkpoint arch",
+      "tags": [
+        "prop",
+        "checkpoint",
+        "arch",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/track/cone.glb",
       "sha256": "3515c322dbeaf67c7a895f7dbe756b55bf318ce00646d72538e3c3833a03fef5",
       "size": 803952,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Traffic cone",
+      "tags": [
+        "prop",
+        "cone",
+        "traffic",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/track/finish.glb",
       "sha256": "a603e1457e0ffd069b5d1c971049c3506c5f7cb17c27d1e37af246ea3abcaa21",
       "size": 2104328,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Finish line gantry",
+      "tags": [
+        "prop",
+        "gantry",
+        "finish-line",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/track/panel.glb",
       "sha256": "9e40b2a031a5e2448422801eb183b24d31a80ddc9b9ce4e75adbe982bab9b210",
       "size": 530528,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Hinged gate panel",
+      "tags": [
+        "prop",
+        "gate",
+        "barrier",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/track/post.glb",
       "sha256": "b796e78626d1c6550c71ca0ebc7aec4f59b704565a9da99171c74523e8ba37a3",
       "size": 365212,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Gate post",
+      "tags": [
+        "prop",
+        "gate",
+        "post",
+        "motorsport"
+      ]
     },
     {
       "path": "assets/models/turntable.glb",
       "sha256": "95a4c150ec46d2b63b3ca72b44c7ebbe8d2f37b85a5c6783e728546af59b5535",
       "size": 595208,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Blender GLB imported in commit 5e6acfeb9f 'Import seven static scene props from Blender instead of constructing them in game content'",
+      "title": "Garage turntable",
+      "tags": [
+        "prop",
+        "turntable",
+        "garage",
+        "showroom"
+      ]
     },
     {
       "path": "assets/textures/asphalt-nor.png",
       "sha256": "d027521e0521e76fa7457ce3919a5ad2bc21b379ebeb8262cd60698fff395528",
       "size": 1820181,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Asphalt normal map",
+      "tags": [
+        "texture",
+        "asphalt",
+        "road",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/concrete-diff.png",
@@ -156,7 +328,14 @@
       "size": 1956449,
       "visibility": "public",
       "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Concrete colour map",
+      "tags": [
+        "texture",
+        "concrete",
+        "ground",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/garage-floor-diff.png",
@@ -164,43 +343,100 @@
       "size": 1897084,
       "visibility": "public",
       "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Garage floor colour map",
+      "tags": [
+        "texture",
+        "concrete",
+        "floor",
+        "garage",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/grass-diff.jpg",
       "sha256": "608154591fad2717a229b01cac0b2264c042657b81ad7b05a25e1bd720677d13",
       "size": 446618,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Grass colour map",
+      "tags": [
+        "texture",
+        "grass",
+        "terrain",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/grass-nor.png",
       "sha256": "6018eb26a34f328c9e3147fdfa4edfe7e8c3982657fc985a885e309e44f4f292",
       "size": 2693875,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Grass normal map",
+      "tags": [
+        "texture",
+        "grass",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/gravel-diff.jpg",
       "sha256": "07bd87b5b0ab4a8287037f5c45cf09f1304885f40d3ffa4995c10c13c5c499c2",
       "size": 190587,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Gravel colour map",
+      "tags": [
+        "texture",
+        "gravel",
+        "terrain",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/gravel-nor.png",
       "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
       "size": 1942165,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Gravel normal map",
+      "tags": [
+        "texture",
+        "gravel",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/rock_face_03_grey_1k.jpg",
       "sha256": "f8d1789bb735784817cfef8f70b9278cd667a395664847cbb6f133e5ca6087a8",
       "size": 268076,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven 'Rock Face 03' (rock_face_03_diff_2k.jpg) from the platform catalogue (release catalog-20261107-kenney-particles-v1), resized to 1024 with ImageMagick; colour regraded from rust to lichen grey before the resize",
+      "licence": "CC0-1.0",
+      "title": "Grey rock face colour map",
+      "tags": [
+        "texture",
+        "rock",
+        "cliff",
+        "terrain",
+        "pbr",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/rock_face_03_nor_gl_1k.jpg",
       "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
       "size": 657054,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven 'Rock Face 03' (rock_face_03_nor_gl_2k.jpg) from the platform catalogue (release catalog-20261107-kenney-particles-v1), resized to 1024 with ImageMagick",
+      "licence": "CC0-1.0",
+      "title": "Rock face normal map",
+      "tags": [
+        "texture",
+        "rock",
+        "cliff",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/tarmac-diff.png",
@@ -208,7 +444,14 @@
       "size": 3062066,
       "visibility": "public",
       "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tarmac colour map",
+      "tags": [
+        "texture",
+        "asphalt",
+        "road",
+        "albedo"
+      ]
     }
   ]
 }

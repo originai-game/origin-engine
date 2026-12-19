@@ -4,117 +4,209 @@
       "path": "extensions/realistic-starter/textures/dirt.png",
       "sha256": "232ded677f1fdba0585fcd8c0971936c50d69dcf65d47765928cffb783fdb85f",
       "size": 280833,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Dirt particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "dirt",
+        "sheet",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/fire.png",
       "sha256": "b0fde238e03d5d407588713f7c28555b6ad3e2352d5117834626681622d888ff",
       "size": 114197,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Fire particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "fire",
+        "sheet",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/flame.png",
       "sha256": "d4890fd59cdcc93e11be41b0a9a1987b686577243ecd46b24c2938ff565b565e",
       "size": 117394,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Flame particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "flame",
+        "sheet",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/muzzle.png",
       "sha256": "1ff07057dc1f6ac5cb05ddc3dd4ad6adaec5ba81a5b5183c0979f5b56e528e4f",
       "size": 144063,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Muzzle flash particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "muzzle-flash",
+        "gunfire",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/ring.png",
       "sha256": "513ee482c5602e7a738eb61dc170461a9f75bf0e5f339a95a80dc2df8c859513",
       "size": 38480,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Ring particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "ring",
+        "shockwave",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/scorch.png",
       "sha256": "ce46d67d70f0d0ac8653dcf9e360fcba0c7aa7bcb5b1ba84db0819e3a0dc17c6",
       "size": 35839,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Scorch particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "scorch",
+        "decal",
+        "vfx"
+      ]
     },
     {
       "path": "extensions/realistic-starter/textures/smoke.png",
       "sha256": "396d44615ff1257213f63b9133334e317533341aefb0087019abec1d9aa0fcdc",
       "size": 174645,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Kenney Particle Pack (https://kenney.nl/assets/particle-pack) images converted to greyscale with alpha and packed into a sheet by Origin Engine (realistic-starter extension)",
+      "licence": "CC0-1.0",
+      "attribution": "Kenney (www.kenney.nl), Particle Pack",
+      "title": "Smoke particle sheet",
+      "tags": [
+        "texture",
+        "particle",
+        "smoke",
+        "sheet",
+        "vfx"
+      ]
     },
     {
       "path": "motion/model.safetensors",
       "sha256": "ee488c6d72e6e1b547ed583847c24cb4b81ea5563f1359699a3536331216e6fe",
       "size": 35353890,
       "visibility": "public",
-      "source": "og-motion-train 29e4538, weights/geo8 (the retrain from run3: geo run epoch 8, dec1) through scripts/export_engine.py; upright Idle_02 frames 22–25 and the jump at Regular_Jump frame 24 from library_full.npz, idle raw and FK lean checked below 5 degrees",
-      "licence": "Licensed by NVIDIA Corporation under the NVIDIA Open Model Agreement."
+      "source": "og-motion-train 29e4538, weights/geo8 (the retrain from run3: geo run epoch 8, dec1) through scripts/export_engine.py; upright Idle_02 frames 22–25 and the jump at Regular_Jump frame 24 from library_full.npz, idle raw and FK lean checked below 5 degrees. Licensed by NVIDIA Corporation under the NVIDIA Open Model Agreement.",
+      "licence": "LicenseRef-NVIDIA-Open-Model-Agreement",
+      "attribution": "NVIDIA Corporation"
     },
     {
       "path": "shell/brand/icon-192.png",
       "sha256": "7109e4663c59e266b0653e027d8e50183ecad6c6cdf59ac0b236ef4eb3b231e3",
       "size": 7992,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Origin Engine shell brand icon, 192 px (pinned in ac1cdea852 'the engine package's binaries move to the asset store')"
     },
     {
       "path": "shell/brand/icon-512.png",
       "sha256": "3544aca00b9f2ac4776fde41e343e607ff264dbe80333cf81235264a3d285b4c",
       "size": 23824,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Origin Engine shell brand icon, 512 px (pinned in ac1cdea852 'the engine package's binaries move to the asset store')"
     },
     {
       "path": "tests/fixtures/forest/assets/models/palm.glb",
       "sha256": "e2e1b02f37a1211f36df0a2a94a4a0685ad6a15548ec7e0977daa2ecf9b099c8",
       "size": 9416,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Impostor test fixture added in a428241073 'octahedral impostors (R6 batch 3)'; how it was made is not recorded"
     },
     {
       "path": "tests/fixtures/fused/assets/clips/film.mp4",
       "sha256": "6cb5ae8fb39529185b223134831924d359276d0be8413444fa5388e8ca46250b",
       "size": 66860,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Footage clip of the fused-flow acceptance fixture (pinned in ec098da2ae 'og.flow acceptance: a fused flow from footage through 3D and 2D play'); how it was made is not recorded"
     },
     {
       "path": "tests/fixtures/lane-panic/assets/models/walker.glb",
       "sha256": "e068aeca18b491e54b48ae8c264d208a414f9de455a571340bf55ef0c3d2face",
       "size": 34296,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by crates/og-anim/tools/make_rig.ts (Origin Engine authors)",
+      "licence": "CC0-1.0"
     },
     {
       "path": "tests/fixtures/qoa/frames.qoa",
       "sha256": "c194313e3e19927ba77d78fddbb74712ce3749738c4243ddcca2a02f8034c461",
       "size": 9728,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "QOA audio decode fixture added in bb2267ef17 'hosts: decode beside the tick…'; how it was made is not recorded"
     },
     {
       "path": "tests/fixtures/story/assets/vo/guard_halt.wav",
       "sha256": "2a8bb66fead248d56eb263762f4c3097934021a855a07f31c4d2393f575c36fb",
       "size": 27118,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Voice-over test line 'Halt! Who goes there?' (packages/engine/tests/fixtures/story/sources/story/guard.yarn:6), added in e64f3d2799 'og.story: barks, voice-over…'; how it was made is not recorded"
     },
     {
       "path": "tests/fixtures/terrain/assets/textures/grass.png",
       "sha256": "ab259a74d3a7d0d40503fadbded126a2bd6573e906ddaec53d77f8a78e7e1552",
       "size": 97,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "97-byte grass layer texture of the terrain test fixture, added in 5be9281110 'The og.terrain module…'"
     },
     {
       "path": "tests/fixtures/video/assets/clips/count.mp4",
       "sha256": "61708036926cffb47e76a633fdc3a0dc3d9b110592b908a2f076a7b62cd84cf2",
       "size": 74243,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Counting video test clip added in 55696f480a 'video in: og.load.video…'; how it was made is not recorded"
     },
     {
       "path": "tests/fixtures/video/assets/clips/keyed.mov",
       "sha256": "280448749e65f4a2b9003501fa8969899430998225c48ab68b6f1d0afe742638",
       "size": 84248,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Keyed video test stream (white, alpha ramp, AV1 with packed matte) added in 0a42f4a2c7 'web: keyed footage through copyExternalImageToTexture and the fold'"
     },
     {
       "path": "vendor/basis/basis_transcoder.wasm",
       "sha256": "f593e2722eb16014a3959e1a7a41ac09419bb4bd23e09e34c5c4f9e6c2b94c25",
       "size": 519781,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Binomial LLC's Basis Universal transcoder (https://github.com/BinomialLLC/basis_universal) webgl/transcoder at tag v1_50_0_2, built by packages/engine/scripts/basis-transcoder.sh with Emscripten 7.0.0",
+      "licence": "Apache-2.0",
+      "attribution": "Copyright © 2016–2026 Binomial LLC. \"Basis Universal\" is a trademark of Binomial LLC."
     }
   ]
 }

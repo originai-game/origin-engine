@@ -4,7 +4,15 @@
       "path": "assets/anims/soldier-clips.glb",
       "sha256": "3d3933de1b7cd9ec356ea2155c620c2e6a1dcd9068f294bd62c52b30181f6a56",
       "size": 4792732,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "action-3d's knight (same sha256 first pinned in commit 239fdb0c57 as showcase/action-3d assets/characters/knight.glb): concept art and Meshy image-to-3D through the Origin platform, skinned to the original skeleton and clips",
+      "title": "Soldier locomotion clips",
+      "tags": [
+        "animation",
+        "humanoid",
+        "rigged",
+        "locomotion"
+      ]
     },
     {
       "path": "assets/audio/beacon-lock.mp3",
@@ -12,7 +20,14 @@
       "size": 33061,
       "visibility": "public",
       "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Beacon lock-on beep",
+      "tags": [
+        "sfx",
+        "beep",
+        "sci-fi",
+        "ui"
+      ]
     },
     {
       "path": "assets/audio/drone-destroy.mp3",
@@ -20,13 +35,27 @@
       "size": 20105,
       "visibility": "public",
       "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Drone destruction",
+      "tags": [
+        "sfx",
+        "explosion",
+        "drone",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/audio/outpost-ambient.mp3",
       "sha256": "8a4248205cb46a3d57621d3d2ecc674e76ce420b09c6bb4c01c6ff4586d7a3f5",
       "size": 481004,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Arctic outpost ambience",
+      "tags": [
+        "ambience",
+        "wind",
+        "arctic",
+        "loop"
+      ]
     },
     {
       "path": "assets/audio/pulse-rifle.mp3",
@@ -34,19 +63,44 @@
       "size": 8820,
       "visibility": "public",
       "source": "Origin MCP generate_sfx (eleven_text_to_sound_v3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Pulse rifle shot",
+      "tags": [
+        "sfx",
+        "gunshot",
+        "weapon",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/fonts/InstrumentSans-Regular.ttf",
       "sha256": "a22cb26e48fd79bcb01bf2fc92d36785474dce36d9c544ab0a8868c2657c4a87",
       "size": 68028,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Instrument Sans (github.com/Instrument/instrument-sans), unmodified; a copy of templates/styles/shared/InstrumentSans-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)",
+      "title": "Instrument Sans Regular",
+      "tags": [
+        "font",
+        "sans-serif",
+        "ui"
+      ]
     },
     {
       "path": "assets/fonts/PTMono-Regular.ttf",
       "sha256": "db7134f3be63a56f9648aa775cc8980dfd2a28d4eed38cfbf46b118b098eb270",
       "size": 157120,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "PT Mono (ParaType), unmodified; a copy of templates/styles/shared/PTMono-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright © 2010 ParaType Inc., ParaType Ltd. All rights reserved.",
+      "title": "PT Mono Regular",
+      "tags": [
+        "font",
+        "monospace",
+        "ui"
+      ]
     },
     {
       "path": "assets/models/arctic-rover.glb",
@@ -54,43 +108,101 @@
       "size": 15336232,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Arctic rover",
+      "tags": [
+        "vehicle",
+        "rover",
+        "military",
+        "arctic"
+      ]
     },
     {
       "path": "assets/models/boreal-dead.glb",
       "sha256": "21064bfaeb3d018a40c8e8a4bbc67bd7b6765c85c837c1e44a72129a17e6fdcf",
       "size": 13336824,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): broken Scots Pine with its last dry needles, seed 23, 7 m, exported by scripts/procthreetree.ts",
+      "title": "Dead Scots pine",
+      "tags": [
+        "tree",
+        "conifer",
+        "dead",
+        "vegetation",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/boreal-mid.glb",
       "sha256": "69520f4d050a1ee41311280968f44a1803563e2f0eac074509f4e933694426e1",
       "size": 29395636,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): Norway Spruce, seed 42, 6.5 m, exported by scripts/procthreetree.ts",
+      "title": "Snowy Norway spruce",
+      "tags": [
+        "tree",
+        "conifer",
+        "spruce",
+        "snow",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/boreal-sapling.glb",
       "sha256": "5a980980085589854adca33f3a3328d4a6b0ba46864b8cf7c452059ce7001113",
       "size": 16735448,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): juvenile Blue Spruce, seed 71, 3 m, exported by scripts/procthreetree.ts",
+      "title": "Blue spruce sapling",
+      "tags": [
+        "tree",
+        "conifer",
+        "spruce",
+        "sapling",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/boreal-tall.glb",
       "sha256": "3bf04769def03f058dc142ad1cf13509525f35f0cb2e923ed090b720da4d940a",
       "size": 33785676,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "ProcThreeTree (SamG-Coder/ProcThreeTree 621cec1bae31a1019d4b7c4ce9482cd0019d2f0e): Blue Spruce, seed 13, 10 m, snow on the boughs' upper sides, exported by scripts/procthreetree.ts",
+      "title": "Tall snowy blue spruce",
+      "tags": [
+        "tree",
+        "conifer",
+        "spruce",
+        "snow",
+        "procedural"
+      ]
     },
     {
       "path": "assets/models/bunker.glb",
       "sha256": "174a930808259586d90e8bd86cfc59293725ae2245613bd759cf56ce55cfb447",
       "size": 18359656,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Arctic command bunker",
+      "tags": [
+        "building",
+        "bunker",
+        "military",
+        "arctic",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/models/commando.glb",
       "sha256": "a4f815983fd78365a499d1e8b4c6bed8e91ca34f325302aa4e6c72b7e109a15c",
       "size": 2577280,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Commando soldier",
+      "tags": [
+        "character",
+        "soldier",
+        "rigged",
+        "military"
+      ]
     },
     {
       "path": "assets/models/enemy-drone.glb",
@@ -98,13 +210,27 @@
       "size": 18636828,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Enemy drone",
+      "tags": [
+        "vehicle",
+        "drone",
+        "enemy",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/models/field-display.glb",
       "sha256": "ac61e99d1811caf30c676d1090fe5586deb440fd41e6389f8a54f41a03229b32",
       "size": 10284840,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Field display stand",
+      "tags": [
+        "prop",
+        "screen",
+        "military",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/models/radar-tower.glb",
@@ -112,7 +238,14 @@
       "size": 9177148,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Coastal radar tower",
+      "tags": [
+        "building",
+        "radar",
+        "military",
+        "arctic"
+      ]
     },
     {
       "path": "assets/models/searchlight-mast.glb",
@@ -120,7 +253,14 @@
       "size": 16631924,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Searchlight mast",
+      "tags": [
+        "prop",
+        "searchlight",
+        "light",
+        "military"
+      ]
     },
     {
       "path": "assets/models/shipping-crate.glb",
@@ -128,7 +268,14 @@
       "size": 6600816,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "20-foot shipping container",
+      "tags": [
+        "prop",
+        "container",
+        "cargo",
+        "military"
+      ]
     },
     {
       "path": "assets/models/tactical-barrier.glb",
@@ -136,7 +283,14 @@
       "size": 15158648,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Sandbagged concrete barrier",
+      "tags": [
+        "prop",
+        "barrier",
+        "cover",
+        "military"
+      ]
     },
     {
       "path": "assets/models/tactical-rifle.glb",
@@ -144,13 +298,30 @@
       "size": 15630212,
       "visibility": "public",
       "source": "Origin MCP generate_3d (meshy-6 + remesh)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tactical rifle",
+      "tags": [
+        "prop",
+        "weapon",
+        "rifle",
+        "sci-fi"
+      ]
     },
     {
       "path": "assets/terrain/reine.png",
       "sha256": "5968b334ae3c54a160894d5749eabfcc07e3c71d8896e4a1263fa80e5f5e1714",
       "size": 1148898,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Terrain Tiles (Mapzen/Tilezen, Registry of Open Data on AWS), https://registry.opendata.aws/terrain-tiles/, accessed 2026-12-18, by scripts/terrain-dem.ts (the command is in content/terrain/fjord.ts)",
+      "attribution": "Terrain Tiles (Mapzen/Tilezen): Mapzen and the elevation data providers listed in the sidecar JSON's attribution text (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)",
+      "title": "Reinefjorden heightmap",
+      "tags": [
+        "heightmap",
+        "terrain",
+        "fjord",
+        "real-world",
+        "dem"
+      ]
     },
     {
       "path": "assets/textures/deck-diff.png",
@@ -158,73 +329,173 @@
       "size": 2223933,
       "visibility": "public",
       "source": "Origin MCP generate_image (gemini-nano-banana-3)",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Steel deck plate colour map",
+      "tags": [
+        "texture",
+        "metal",
+        "deck",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/gneiss-albedo.png",
       "sha256": "b982b5bd29a27fcbe21fd5286d00737aa6cfa3fd6d1b9b4f0fb2dde028adfca3",
       "size": 8579073,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Gneiss rock albedo with height",
+      "tags": [
+        "texture",
+        "rock",
+        "terrain",
+        "albedo",
+        "heightmap"
+      ]
     },
     {
       "path": "assets/textures/gneiss-normal.png",
       "sha256": "70812c0006d3d042d6e790466656500152c5b2e5bf210c4fd3e6466122469aa7",
       "size": 10857366,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Gneiss rock normal map",
+      "tags": [
+        "texture",
+        "rock",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/scree-albedo.png",
       "sha256": "6f87b22bd5d3acdd280a7e40c6821c4acf8c5f05e1b7c0ec86de9f20152683ef",
       "size": 8963420,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Scree albedo with height",
+      "tags": [
+        "texture",
+        "scree",
+        "terrain",
+        "albedo",
+        "heightmap"
+      ]
     },
     {
       "path": "assets/textures/scree-normal.png",
       "sha256": "09337bf75d6fd395211a4e6cb28b10e2038e29298f8e47594c99d2c2cb84e15d",
       "size": 11619203,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Scree normal map",
+      "tags": [
+        "texture",
+        "scree",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/windslab-albedo.png",
       "sha256": "14f38eb51b8f442834ff47ce48ea08ef962a2d7abbc5de1631993461874d3beb",
       "size": 8334480,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Wind-slab snow albedo with height",
+      "tags": [
+        "texture",
+        "snow",
+        "terrain",
+        "albedo",
+        "heightmap"
+      ]
     },
     {
       "path": "assets/textures/windslab-normal.png",
       "sha256": "61b788a6d4b66775715982cf1539054b8fc7408941769386e3f7dd992b1cf24d",
       "size": 9956182,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Wind-slab snow normal map",
+      "tags": [
+        "texture",
+        "snow",
+        "terrain",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/ui/icon-coolant.png",
       "sha256": "3c9a9ebb6594f1a0e3f1c4a2f39137dba3ac28714a7ec54e0c02ad3202ac25f5",
       "size": 40774,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated icon (commit 5980b584e7 'feat(tactical-3d): the HUD is readouts, view tabs and order slots': 'AbilitySlots with generated icons')",
+      "title": "Coolant order icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "military"
+      ]
     },
     {
       "path": "assets/ui/icon-rally.png",
       "sha256": "c810f8becfd8f69268bfef044b4730c561e982ea43cf1900f272ae1a35a629a7",
       "size": 34933,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated icon (commit 5980b584e7 'feat(tactical-3d): the HUD is readouts, view tabs and order slots': 'AbilitySlots with generated icons')",
+      "title": "Rally order icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "military"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dent-normal.png",
       "sha256": "038cd2eff5957fb403777b73299f7cc011d15d378e7114611ac0de036a5183ad",
       "size": 8297,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); part of the cinematic-realism VFX pack (packages/vfx-packs)",
+      "licence": "MIT",
+      "attribution": "Origin Engine",
+      "title": "Bullet dent normal map",
+      "tags": [
+        "texture",
+        "decal",
+        "impact",
+        "vfx",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dent.png",
       "sha256": "9f19e71af39491b83c0a985d1e323e9a056920af4efc0cfb7b53cdb3003a3479",
       "size": 24796,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); part of the cinematic-realism VFX pack (packages/vfx-packs)",
+      "licence": "MIT",
+      "attribution": "Origin Engine",
+      "title": "Bullet dent decal",
+      "tags": [
+        "texture",
+        "decal",
+        "impact",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dust.png",
       "sha256": "2c4283a7e381e1ac458c9a5d5beefdc3033bc2fde8b8241bc741bdf36397d4f9",
       "size": 713735,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Unity Labs VFX DiscSmoke01_16x4.tga (https://unity3d.com/files/labs/downloads/vfx/assets01/DiscSmoke01/DiscSmoke01-flipbooks.zip, archive sha256 e749a28e…), resized 2048x1024 to 1024x512 with a per-cell elliptical alpha feather",
+      "licence": "CC0-1.0",
+      "attribution": "Thomas Iché / Unity Labs Paris",
+      "title": "Disc smoke flipbook",
+      "tags": [
+        "texture",
+        "flipbook",
+        "smoke",
+        "dust",
+        "vfx"
+      ]
     }
   ]
 }

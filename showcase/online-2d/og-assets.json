@@ -6,7 +6,14 @@
       "size": 10337,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-barn-v2), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Barn",
+      "tags": [
+        "building",
+        "barn",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/buildings/farmhouse.png",
@@ -14,7 +21,14 @@
       "size": 11875,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-farmhouse-v2), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Farmhouse",
+      "tags": [
+        "building",
+        "house",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/buildings/pond.png",
@@ -22,7 +36,15 @@
       "size": 10218,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-pond-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Pond",
+      "tags": [
+        "landmark",
+        "pond",
+        "water",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/buildings/stall.png",
@@ -30,7 +52,14 @@
       "size": 4573,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-stall-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Market stall",
+      "tags": [
+        "building",
+        "stall",
+        "market",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/farmer/farmer_p2_walk.gif",
@@ -38,13 +67,30 @@
       "size": 10010,
       "visibility": "public",
       "source": "Derived from assets/farmer/farmer_walk.gif 8-frame pixel grid for seat 1 co-op farmer",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Farmer walk cycle (player 2)",
+      "tags": [
+        "sprite",
+        "character",
+        "farmer",
+        "animated",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/farmer/farmer_walk.gif",
       "sha256": "021bd79c10ac4e296475a85df99d97f62dfaa672851acefca86a22f29340520e",
       "size": 237024,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated 8-frame walk GIF (512x512, magenta ground, an art pixel about 11 of its pixels); first committed in 7a1a1e5a8f 'test(fixtures): side-scroller and top-down 2D fixtures' as tests/fixtures/top-down/assets/farmer/farmer_walk.gif",
+      "title": "Farmer walk cycle",
+      "tags": [
+        "sprite",
+        "character",
+        "farmer",
+        "animated",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/farmer/merchant_walk.gif",
@@ -52,7 +98,15 @@
       "size": 9619,
       "visibility": "public",
       "source": "Derived from assets/farmer/farmer_walk.gif 8-frame pixel grid for village seed merchant",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Seed merchant walk cycle",
+      "tags": [
+        "sprite",
+        "character",
+        "merchant",
+        "animated",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/barrel.png",
@@ -60,7 +114,14 @@
       "size": 782,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Barrel",
+      "tags": [
+        "prop",
+        "barrel",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/bush_a.png",
@@ -68,7 +129,14 @@
       "size": 1459,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Bush A",
+      "tags": [
+        "prop",
+        "plant",
+        "bush",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/bush_b.png",
@@ -76,7 +144,14 @@
       "size": 1466,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Bush B",
+      "tags": [
+        "prop",
+        "plant",
+        "bush",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/cauliflower.png",
@@ -84,7 +159,14 @@
       "size": 886,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Cauliflower crop",
+      "tags": [
+        "crop",
+        "vegetable",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/chest.png",
@@ -92,7 +174,14 @@
       "size": 1012,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Wooden chest",
+      "tags": [
+        "prop",
+        "chest",
+        "storage",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/crate.png",
@@ -100,7 +189,14 @@
       "size": 928,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Wooden crate",
+      "tags": [
+        "prop",
+        "crate",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/fence_h.png",
@@ -108,7 +204,14 @@
       "size": 261,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Horizontal fence",
+      "tags": [
+        "prop",
+        "fence",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/fence_post.png",
@@ -116,7 +219,14 @@
       "size": 173,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Fence post",
+      "tags": [
+        "prop",
+        "fence",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/flowers_a.png",
@@ -124,7 +234,14 @@
       "size": 243,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Flowers A",
+      "tags": [
+        "prop",
+        "flowers",
+        "plant",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/flowers_b.png",
@@ -132,7 +249,14 @@
       "size": 248,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Flowers B",
+      "tags": [
+        "prop",
+        "flowers",
+        "plant",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/flowers_c.png",
@@ -140,7 +264,14 @@
       "size": 238,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Flowers C",
+      "tags": [
+        "prop",
+        "flowers",
+        "plant",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/hay.png",
@@ -148,7 +279,14 @@
       "size": 1072,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Hay bale",
+      "tags": [
+        "prop",
+        "hay",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/lamp.png",
@@ -156,7 +294,14 @@
       "size": 822,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Lamp",
+      "tags": [
+        "prop",
+        "lamp",
+        "light",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/mailbox.png",
@@ -164,7 +309,13 @@
       "size": 637,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Mailbox",
+      "tags": [
+        "prop",
+        "mailbox",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/parsnip_0.png",
@@ -172,7 +323,14 @@
       "size": 188,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Parsnip seedling",
+      "tags": [
+        "crop",
+        "vegetable",
+        "growth-stage",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/parsnip_1.png",
@@ -180,7 +338,14 @@
       "size": 256,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Parsnip sprout",
+      "tags": [
+        "crop",
+        "vegetable",
+        "growth-stage",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/parsnip_2.png",
@@ -188,7 +353,14 @@
       "size": 619,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Parsnip, ripe",
+      "tags": [
+        "crop",
+        "vegetable",
+        "growth-stage",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/pumpkin.png",
@@ -196,7 +368,14 @@
       "size": 823,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Pumpkin crop",
+      "tags": [
+        "crop",
+        "vegetable",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/rock.png",
@@ -204,7 +383,13 @@
       "size": 262,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Rock",
+      "tags": [
+        "prop",
+        "rock",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/scarecrow.png",
@@ -212,7 +397,14 @@
       "size": 1466,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Scarecrow",
+      "tags": [
+        "prop",
+        "scarecrow",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/sign.png",
@@ -220,7 +412,14 @@
       "size": 577,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Wooden sign",
+      "tags": [
+        "prop",
+        "sign",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/stump.png",
@@ -228,7 +427,14 @@
       "size": 273,
       "visibility": "public",
       "source": "Procedural 16 px/tile pixel-art prop authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tree stump",
+      "tags": [
+        "prop",
+        "stump",
+        "wood",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/sunflower.png",
@@ -236,7 +442,14 @@
       "size": 1243,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Sunflower",
+      "tags": [
+        "crop",
+        "flower",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/tomato.png",
@@ -244,7 +457,14 @@
       "size": 806,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Tomato crop",
+      "tags": [
+        "crop",
+        "vegetable",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/well.png",
@@ -252,7 +472,14 @@
       "size": 2599,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-yard-props-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Stone well",
+      "tags": [
+        "prop",
+        "well",
+        "water",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/wheat_a.png",
@@ -260,7 +487,14 @@
       "size": 994,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Wheat A",
+      "tags": [
+        "crop",
+        "wheat",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/props/wheat_b.png",
@@ -268,7 +502,14 @@
       "size": 967,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-crops-sheet-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Wheat B",
+      "tags": [
+        "crop",
+        "wheat",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/tiles/farm.png",
@@ -276,7 +517,14 @@
       "size": 3492,
       "visibility": "public",
       "source": "Procedural 16x16 Stardew-palette tileset and edge overlays authored for Duskacre Co-op",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Farm tileset",
+      "tags": [
+        "tileset",
+        "terrain",
+        "farm",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/trees/pine.png",
@@ -284,7 +532,14 @@
       "size": 3005,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-trees-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Pine tree",
+      "tags": [
+        "tree",
+        "pine",
+        "nature",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/trees/tree.png",
@@ -292,13 +547,28 @@
       "size": 4362,
       "visibility": "public",
       "source": "OriginGame MCP gemini-nano-banana-3 (online2d-trees-v1), grid-snapped 16 px/tile",
-      "licence": "CC0-1.0"
+      "licence": "CC0-1.0",
+      "title": "Leafy tree",
+      "tags": [
+        "tree",
+        "nature",
+        "pixel-art"
+      ]
     },
     {
       "path": "assets/ui/dusk.png",
       "sha256": "507ac168cbc3171d97d1657632fdfcfc671f9edfa39fb9175fd26dd4c5c7cc3b",
       "size": 1125456,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Duskacre Co-op menu artwork, pinned in commit 5056da827e 'showcase(online-2d): frame the bilingual menu with pinned dusk artwork'",
+      "title": "Farm at dusk menu artwork",
+      "tags": [
+        "ui",
+        "key-art",
+        "menu",
+        "farm",
+        "pixel-art"
+      ]
     }
   ]
 }

@@ -4,103 +4,241 @@
       "path": "assets/audio/body-fall.mp3",
       "sha256": "89f7e3932bcbc006c05dee414c6187baf4eca3d119584dda9dd2ef6d29872772",
       "size": 20105,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Body fall thud",
+      "tags": [
+        "sfx",
+        "impact",
+        "body",
+        "combat"
+      ]
     },
     {
       "path": "assets/audio/crate-break.mp3",
       "sha256": "f76f35733dc69e62b6fe614c97d0954025a904fcf979644e2fd203e3274bb22a",
       "size": 20105,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Wooden crate break",
+      "tags": [
+        "sfx",
+        "destruction",
+        "wood",
+        "crate"
+      ]
     },
     {
       "path": "assets/audio/fire-loop.mp3",
       "sha256": "10c11007141328eed30b684db6169e6440bbe9c83b1adaf227a413d9f3bc804f",
       "size": 129192,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Fire crackle loop",
+      "tags": [
+        "sfx",
+        "ambience",
+        "fire",
+        "loop"
+      ]
     },
     {
       "path": "assets/audio/footstep.mp3",
       "sha256": "9110e54cf990e3208228c4cb7828900f0753afdd19be6aacbcd6359b641a7097",
       "size": 8820,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Footstep",
+      "tags": [
+        "sfx",
+        "footstep",
+        "movement"
+      ]
     },
     {
       "path": "assets/audio/hit-armor.mp3",
       "sha256": "95191f6efb0ed849258ba5b50a3101cdff2fcd0340f19f75bbe3ef3de86391b4",
       "size": 13835,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Blade hit on armour",
+      "tags": [
+        "sfx",
+        "hit",
+        "armour",
+        "metal",
+        "combat"
+      ]
     },
     {
       "path": "assets/audio/hit-flesh.mp3",
       "sha256": "07eef6d9348e53aefdae05c3240251b1ebec203a841db6300ad44c100ae2abf9",
       "size": 13835,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Blade hit on flesh",
+      "tags": [
+        "sfx",
+        "hit",
+        "flesh",
+        "combat"
+      ]
     },
     {
       "path": "assets/audio/hit-heavy.mp3",
       "sha256": "86ce4a84d7dc7e6e31e28c1c31bb5911d3fc43e68faee516574e26c3c5bdccef",
       "size": 20105,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Heavy hit impact",
+      "tags": [
+        "sfx",
+        "hit",
+        "heavy",
+        "combat"
+      ]
     },
     {
       "path": "assets/audio/music-combat.mp3",
       "sha256": "8010a9a3bf135cccb7a4b3d1d86c5c36cd740ad57ed1dfab563938aefdcd6415",
       "size": 2304620,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Dark fantasy combat music",
+      "tags": [
+        "music",
+        "combat",
+        "dark-fantasy",
+        "medieval"
+      ]
     },
     {
       "path": "assets/audio/player-hurt.mp3",
       "sha256": "57aa426c1bc0b8593d46dd7e6d14a3eefd2b3a3b0bf2d6de1174058afaad94ec",
       "size": 13835,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Knight hurt grunt",
+      "tags": [
+        "sfx",
+        "voice",
+        "hurt",
+        "combat"
+      ]
     },
     {
       "path": "assets/audio/revenant-death.mp3",
       "sha256": "ed782e888d452efae34617992972697058ac6ac17f0d1bb45efdd2f7be81db84",
       "size": 33061,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Undead death cry",
+      "tags": [
+        "sfx",
+        "creature",
+        "undead",
+        "death"
+      ]
     },
     {
       "path": "assets/audio/revenant-growl.mp3",
       "sha256": "a38a4bfb88b82fde1f58937506761836d224bb772dd8b2f0eea60222d59f53e4",
       "size": 26792,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Undead growl",
+      "tags": [
+        "sfx",
+        "creature",
+        "undead",
+        "growl"
+      ]
     },
     {
       "path": "assets/audio/revenant-scream.mp3",
       "sha256": "5c16c8af562156af502cd60eb2d9b899a69016924b42326f6ea4a43648a4ad55",
       "size": 40585,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Undead scream",
+      "tags": [
+        "sfx",
+        "creature",
+        "undead",
+        "scream"
+      ]
     },
     {
       "path": "assets/audio/roll.mp3",
       "sha256": "3fe002767c4e809e6cb0fb02140f518f9657f0ec530840d3188aad5df982c86d",
       "size": 13835,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Armoured dodge roll",
+      "tags": [
+        "sfx",
+        "movement",
+        "dodge",
+        "roll"
+      ]
     },
     {
       "path": "assets/audio/swing-heavy.mp3",
       "sha256": "0734bf8910abc9244083f4a0015bcafebe1011f961fd7e6d484a697124b7eb81",
       "size": 15089,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Heavy weapon swing",
+      "tags": [
+        "sfx",
+        "swing",
+        "whoosh",
+        "melee"
+      ]
     },
     {
       "path": "assets/audio/swing-light.mp3",
       "sha256": "48dea15081a904bc1360197ea90baea96fac6bcdb41f065b64dc5d14b5381fad",
       "size": 10492,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Light sword swing",
+      "tags": [
+        "sfx",
+        "swing",
+        "whoosh",
+        "melee"
+      ]
     },
     {
       "path": "assets/audio/wind-loop.mp3",
       "sha256": "90722a88d1a3f059a7f4cb7ce9e8f6239a7249532253aab212d503a193d2809a",
       "size": 193140,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through the Origin platform for the action-3d showcase (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/audio/*.mp3 | Generated through the Origin platform | Origin platform terms')",
+      "title": "Wind ambience loop",
+      "tags": [
+        "sfx",
+        "ambience",
+        "wind",
+        "loop"
+      ]
     },
     {
       "path": "assets/characters/knight.glb",
       "sha256": "c2f5db7caeaa1fe2ec4d9ad80f79df0ac35828362976c5d49c7a96c8a2673d8c",
       "size": 4835248,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Concept art generated through the Origin platform, then modelled, textured and rigged with Meshy image-to-3D through the Origin platform; skinned to the original knight's skeleton and clips (commit 239fdb0c57), parry and guard clips added in f69fbda24a",
+      "title": "Armoured knight (rigged, animated)",
+      "tags": [
+        "character",
+        "knight",
+        "rigged",
+        "animated",
+        "medieval",
+        "realistic"
+      ]
     },
     {
       "path": "assets/characters/revenant.glb",
@@ -108,205 +246,273 @@
       "size": 15288636,
       "visibility": "public",
       "source": "origingame-mcp/gemini-nano-banana-3+meshy-6-rig-animate",
-      "licence": "generated"
+      "title": "Revenant undead warrior (rigged, animated)",
+      "tags": [
+        "character",
+        "undead",
+        "revenant",
+        "rigged",
+        "animated",
+        "dark-fantasy"
+      ]
     },
     {
       "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
       "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
       "size": 2434928,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "google/fonts ofl/notosanssc/NotoSansSC[wght].ttf at Regular (wght 400), no hinting, made by templates/fonts/make-packs.ts; same sha256 as the templates' chinese-simplified font pack",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright The Noto Project Authors; CJK glyphs Copyright 2014-2021 Adobe, with Reserved Font Name 'Source'",
+      "title": "Noto Sans SC Regular",
+      "tags": [
+        "font",
+        "sans-serif",
+        "chinese",
+        "cjk",
+        "ui"
+      ]
     },
     {
       "path": "assets/fonts/chinese-simplified/OFL-notosanssc.txt",
       "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
       "size": 4388,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "SIL Open Font License 1.1 text shipped with Noto Sans SC (templates' chinese-simplified font pack)"
     },
     {
       "path": "assets/fonts/latin/LICENSE-hypher.txt",
       "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
       "size": 1036,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "hypher's licence text (MIT or Apache-2.0), shipped with the latin font pack's .hyph files"
     },
     {
       "path": "assets/fonts/latin/NotoSans-Latin.ttf",
       "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
       "size": 125928,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "google/fonts ofl/notosans/NotoSans[wdth,wght].ttf at Regular (wght 400, wdth 100), subset to 1,040 Latin characters, no hinting, made by templates/fonts/make-packs.ts (the templates' latin font pack)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright The Noto Project Authors",
+      "title": "Noto Sans Latin Regular",
+      "tags": [
+        "font",
+        "sans-serif",
+        "latin",
+        "ui"
+      ]
     },
     {
       "path": "assets/fonts/latin/OFL-notosans.txt",
       "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
       "size": 4396,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "SIL Open Font License 1.1 text shipped with Noto Sans (templates' latin font pack)"
     },
     {
       "path": "assets/fonts/latin/af.hyph",
       "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
       "size": 61243,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (af): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/ca.hyph",
       "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
       "size": 1727,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (ca): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/cs.hyph",
       "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
       "size": 40726,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (cs): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/da.hyph",
       "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
       "size": 5759,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (da): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/de.hyph",
       "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
       "size": 206263,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (de): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/en.hyph",
       "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
       "size": 26947,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (en): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/es.hyph",
       "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
       "size": 13649,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (es): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/et.hyph",
       "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
       "size": 18774,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (et): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/fi.hyph",
       "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
       "size": 636,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (fi): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/fr.hyph",
       "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
       "size": 6988,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (fr): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/gl.hyph",
       "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
       "size": 7344,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (gl): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/hr.hyph",
       "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
       "size": 1990,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (hr): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/hu.hyph",
       "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
       "size": 353883,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (hu): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/is.hyph",
       "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
       "size": 21074,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (is): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/it.hyph",
       "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
       "size": 1555,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (it): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/la.hyph",
       "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
       "size": 1003,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (la): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/lt.hyph",
       "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
       "size": 6565,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (lt): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/nl.hyph",
       "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
       "size": 64293,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (nl): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/no.hyph",
       "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
       "size": 156375,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (no): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/pl.hyph",
       "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
       "size": 15530,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (pl): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/pt.hyph",
       "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
       "size": 1065,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (pt): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/sk.hyph",
       "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
       "size": 13069,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (sk): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/sl.hyph",
       "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
       "size": 5598,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (sl): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/sq.hyph",
       "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
       "size": 1407,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (sq): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/sv.hyph",
       "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
       "size": 23595,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (sv): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/tk.hyph",
       "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
       "size": 1386,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (tk): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/fonts/latin/tr.hyph",
       "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
       "size": 526,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Hyphenation dictionary (tr): hyph-utf8 TeX patterns compiled by hypher 0.1.8, from the templates' latin font pack"
     },
     {
       "path": "assets/models/gothic-arch.glb",
       "sha256": "ca57f38b137d1290cecaff32689b21cfbb4ed95a10de34e4b2044bb865962ea9",
       "size": 2263984,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 21498eb7ed 'dress action-3d's keep in castle stone and battlements' (an earlier version first pinned in 2e5803eaae as assets/props/gothic-arch.glb); how it was made is not recorded",
+      "title": "Gothic stone arch",
+      "tags": [
+        "architecture",
+        "arch",
+        "gothic",
+        "stone",
+        "medieval"
+      ]
     },
     {
       "path": "assets/models/keep-spire.glb",
@@ -314,13 +520,28 @@
       "size": 14414396,
       "visibility": "public",
       "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
-      "licence": "generated"
+      "title": "Gothic keep spire",
+      "tags": [
+        "architecture",
+        "tower",
+        "spire",
+        "gothic",
+        "castle"
+      ]
     },
     {
       "path": "assets/props/axe.glb",
       "sha256": "b3b815e6c9df6b07ec6b5eef0dde7b389c658de497e941d576b2750b3cda066e",
       "size": 387940,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated with Meshy through the Origin platform (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/props/{sword,axe,brazier,column}.glb | Generated with Meshy through the Origin platform | Origin platform terms')",
+      "title": "Battle axe",
+      "tags": [
+        "prop",
+        "weapon",
+        "axe",
+        "medieval"
+      ]
     },
     {
       "path": "assets/props/barrel.glb",
@@ -328,109 +549,198 @@
       "size": 11506832,
       "visibility": "public",
       "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
-      "licence": "generated"
+      "title": "Steel barrel",
+      "tags": [
+        "prop",
+        "barrel",
+        "steel",
+        "container"
+      ]
     },
     {
       "path": "assets/props/brazier.glb",
       "sha256": "0a40f9b899889c120234e44e49289d78c6c55ba98a4b5ce544641380317d4168",
       "size": 393036,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated with Meshy through the Origin platform (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/props/{sword,axe,brazier,column}.glb | Generated with Meshy through the Origin platform | Origin platform terms')",
+      "title": "Brazier",
+      "tags": [
+        "prop",
+        "brazier",
+        "fire",
+        "light",
+        "medieval"
+      ]
     },
     {
       "path": "assets/props/castle/gate.glb",
       "sha256": "fdb95a1c07f016df39914ce2a9999f916dfc3ce255981dfec034de0f632f8ef1",
       "size": 21262448,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded",
+      "title": "Castle gate",
+      "tags": [
+        "architecture",
+        "castle",
+        "gate",
+        "stone",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/castle/pilaster.glb",
       "sha256": "a75cb7407a5bd0848a54d3feb1f122e22c4c7b51cf700df55171cdf3d68b811e",
       "size": 20661956,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded",
+      "title": "Castle wall pilaster",
+      "tags": [
+        "architecture",
+        "castle",
+        "pilaster",
+        "stone",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/castle/tower.glb",
       "sha256": "8f32301dc905267eb9ee3c0770515b7b0ce1e520b17cec1433bd98c54dd39237",
       "size": 22542200,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded",
+      "title": "Castle corner tower",
+      "tags": [
+        "architecture",
+        "castle",
+        "tower",
+        "stone",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/castle/wall-half.glb",
       "sha256": "1186265af92fce88ad533a50857cdea476345ca760e3ee4e9066ed6f138fc733",
       "size": 21044740,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded",
+      "title": "Castle wall, half segment",
+      "tags": [
+        "architecture",
+        "castle",
+        "wall",
+        "stone",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/castle/wall.glb",
       "sha256": "de00fab73d843a2538395e4565877fd3e6bb08d571d8532108d2ac35b623fb54",
       "size": 21458792,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded",
+      "title": "Castle wall segment",
+      "tags": [
+        "architecture",
+        "castle",
+        "wall",
+        "stone",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/column.glb",
       "sha256": "d2e7653d5da93870b3553bf3f9eb88ded67d1c1a709c47b9e7022b66f4ad9920",
       "size": 21981296,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Castle stone kit piece, sharing one ashlar atlas; pinned in 5be8e96df9 'build the keep from the castle stone kit'. Where or how the kit was made is not recorded (it replaced the earlier Meshy column, sha256 5080b1d4…)",
+      "title": "Stone column",
+      "tags": [
+        "architecture",
+        "column",
+        "stone",
+        "castle",
+        "modular"
+      ]
     },
     {
       "path": "assets/props/crate/textures/wooden_crate_01_arm_1k.jpg",
       "sha256": "352460ee351df1ad2ad649157718b2687aabb880ee17fcb1de949943fc659b27",
       "size": 75542,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven wooden_crate_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/crate/textures/wooden_crate_01_diff_1k.jpg",
       "sha256": "8f8990a66b83f74aaa92e40cb1250d1c2a15c0a5bbffc8e429149d53830b0e67",
       "size": 66733,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven wooden_crate_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/crate/textures/wooden_crate_01_nor_gl_1k.jpg",
       "sha256": "e1ebc8f298a33ebeaaf5251048b2d89da820ecde96c81239280d39f7923fb1d9",
       "size": 45518,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven wooden_crate_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/crate/wooden_crate_01.bin",
       "sha256": "85f381f8035f7a6f2f3b848640894c6d3333b261946dd8a338c0fe19e0bea21e",
       "size": 189408,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven wooden_crate_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/crate/wooden_crate_01_1k.gltf",
       "sha256": "fd9c6073acfc671e12b64666053f2805ae33aff5d3dbbcfe5c97c08c06644927",
       "size": 5612,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven wooden_crate_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lantern/Lantern_01.bin",
       "sha256": "cb0c7eaaea361546201ba1c4324581ac7147c221851657b6e23d2f854beabe49",
       "size": 864852,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven Lantern_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lantern/Lantern_01_1k.gltf",
       "sha256": "d3f8d7a7afec96d55d3b7f20c3e329c909d19d37047902a826bc157f77c27819",
       "size": 4866,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven Lantern_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lantern/textures/Lantern_01_brass_arm_1k.jpg",
       "sha256": "c8b364b0036b2611a6eaa4f9d72533b7c4653a62fa535912ce6bbbefa3c2d0df",
       "size": 80404,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven Lantern_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lantern/textures/Lantern_01_brass_diff_1k.jpg",
       "sha256": "650e0b4e8d28b376501d49725ff8a35d5bf375fbd1960c862f7acbb2f522a883",
       "size": 53030,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven Lantern_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/lantern/textures/Lantern_01_brass_nor_gl_1k.jpg",
       "sha256": "f0d7f762afc615e27d671e9f4ea6c29b424e55880e3b0fe3e6f5671047dffcf5",
       "size": 53657,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven Lantern_01 (1k glTF), https://polyhaven.com",
+      "licence": "CC0-1.0"
     },
     {
       "path": "assets/props/rubble.glb",
@@ -438,229 +748,596 @@
       "size": 13780572,
       "visibility": "public",
       "source": "origingame-mcp/gemini-nano-banana-3+meshy-6",
-      "licence": "generated"
+      "title": "Stone rubble pile",
+      "tags": [
+        "prop",
+        "rubble",
+        "stone",
+        "debris",
+        "ruins"
+      ]
     },
     {
       "path": "assets/props/sword.glb",
       "sha256": "dd56b87c3eb6c37256c92fffff948dc2a3293c0602a85e5a05f5bee8f8774a9c",
       "size": 291608,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated with Meshy through the Origin platform (pinned in d19fc9b32b; showcase/action-3d/README.md at d19fc9b32b (and as revised in 239fdb0c57), Assets table: 'assets/props/{sword,axe,brazier,column}.glb | Generated with Meshy through the Origin platform | Origin platform terms')",
+      "title": "Longsword",
+      "tags": [
+        "prop",
+        "weapon",
+        "sword",
+        "medieval"
+      ]
     },
     {
       "path": "assets/props/war-banner.glb",
       "sha256": "0372bccfadb0915edd9110b5901aa96a28a136e3cc66cf93d99317714b2b6bcf",
       "size": 8130052,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "War banner",
+      "tags": [
+        "prop",
+        "banner",
+        "flag",
+        "medieval"
+      ]
     },
     {
       "path": "assets/textures/atlas.png",
       "sha256": "5618c4daa45fc2071dacf76d302e4bf100fde7f68efc2be1c4e909625fc651dc",
       "size": 46280,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by tests/fixtures/vfx-hit/textures.py (Pillow, procedural value noise; added in c4555ee9c5), moved into action-3d with the vfx-hit fixture in c03922dcbe",
+      "title": "Scorch and sigil decal atlas",
+      "tags": [
+        "texture",
+        "decal",
+        "atlas",
+        "scorch",
+        "sigil",
+        "vfx"
+      ]
     },
     {
       "path": "assets/textures/castle-stone-diff.jpg",
       "sha256": "fc600d78ca599afa2f87b7f343f7ad553b524fdf3d43baeea8abbe7ace7f87ca",
       "size": 351618,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "A generated castle-stone albedo (commit 21498eb7ed 'dress action-3d's keep in castle stone': 'The walls take a generated castle-stone albedo and normal map'); the generator is not named. The same file is showcase/open-world's village-stone-diff.jpg",
+      "title": "Castle stone albedo",
+      "tags": [
+        "texture",
+        "stone",
+        "castle",
+        "wall",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/castle-stone-nor.png",
       "sha256": "9692f2975ed4d6095f00601321c8e4b7557e7398df9f85f9d7e2c8eadc7b7cae",
       "size": 2875744,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "A generated castle-stone normal map (commit 21498eb7ed); the generator is not named. The same file is showcase/open-world's village-stone-nor.png",
+      "title": "Castle stone normal map",
+      "tags": [
+        "texture",
+        "stone",
+        "castle",
+        "normal-map",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/flagstone/arm.jpg",
       "sha256": "66674e9eac9ac60e2124890f63fde95b967f9e1c6f5ee3b07df77cdb9e024457",
       "size": 645382,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven monastery_stone_floor (https://polyhaven.com)",
+      "licence": "CC0-1.0",
+      "title": "Monastery stone floor ARM map",
+      "tags": [
+        "texture",
+        "stone",
+        "floor",
+        "flagstone",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/flagstone/diff.jpg",
       "sha256": "8e52ec982469ce9da312cefe3126c1dff05b7150234971bc6dff6e31c3c584ae",
       "size": 766525,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven monastery_stone_floor (https://polyhaven.com)",
+      "licence": "CC0-1.0",
+      "title": "Monastery stone floor albedo",
+      "tags": [
+        "texture",
+        "stone",
+        "floor",
+        "flagstone",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/flagstone/nor.jpg",
       "sha256": "f2f1c3e8d52c1e3a49ef59695743872f2adaa57bc0d3f64b129ce988966162c1",
       "size": 1063115,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven monastery_stone_floor (https://polyhaven.com)",
+      "licence": "CC0-1.0",
+      "title": "Monastery stone floor normal map",
+      "tags": [
+        "texture",
+        "stone",
+        "floor",
+        "normal-map",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/noise.png",
       "sha256": "81bea79e962ee8451a04b0fc170e078533d89ad6ad1e038bb99b7b7362492691",
       "size": 7558,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by tests/fixtures/vfx-hit/textures.py (Pillow, procedural value noise; added in c4555ee9c5), moved into action-3d with the vfx-hit fixture in c03922dcbe",
+      "title": "Value noise texture",
+      "tags": [
+        "texture",
+        "noise",
+        "vfx",
+        "procedural"
+      ]
     },
     {
       "path": "assets/textures/puff.png",
       "sha256": "35d745364de4ecf2915d2f514d463707e14a82b3b11285b5926d4891ee5d0a31",
       "size": 1623,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by tests/fixtures/vfx-hit/textures.py (Pillow, procedural value noise; added in c4555ee9c5), moved into action-3d with the vfx-hit fixture in c03922dcbe",
+      "title": "Soft puff particle",
+      "tags": [
+        "texture",
+        "particle",
+        "smoke",
+        "vfx"
+      ]
     },
     {
       "path": "assets/textures/spark.png",
       "sha256": "bbdb0455ec79bfe41bd15ae8df6fd9ad75867d3b2486e52f5053026e0029fa58",
       "size": 1148,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by tests/fixtures/vfx-hit/textures.py (Pillow, procedural value noise; added in c4555ee9c5), moved into action-3d with the vfx-hit fixture in c03922dcbe; the same file is tests/fixtures/vfx-release/spark-pack/spark.png",
+      "title": "Spark particle",
+      "tags": [
+        "texture",
+        "particle",
+        "spark",
+        "glow",
+        "vfx"
+      ]
     },
     {
       "path": "assets/textures/stone-brick/arm.jpg",
       "sha256": "13d6b03b149e033d8c3cd07b4af1192977f76a5346983bea809ae7db36a6612f",
       "size": 444952,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven stone-brick texture set (https://polyhaven.com); the specific Poly Haven asset name is not recorded",
+      "licence": "CC0-1.0",
+      "title": "Stone brick ARM map",
+      "tags": [
+        "texture",
+        "stone",
+        "brick",
+        "wall",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/stone-brick/diff.jpg",
       "sha256": "6f97159d797fc182c689a4b78f58a09f12e78da89b0da3a6fc997226665ac7af",
       "size": 339650,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven stone-brick texture set (https://polyhaven.com); the specific Poly Haven asset name is not recorded",
+      "licence": "CC0-1.0",
+      "title": "Stone brick albedo",
+      "tags": [
+        "texture",
+        "stone",
+        "brick",
+        "wall",
+        "pbr"
+      ]
     },
     {
       "path": "assets/textures/stone-brick/nor.jpg",
       "sha256": "abbe21b776a34c3cc815ba219406ceaebc52d0f645fbae50265ef237c0756151",
       "size": 1038103,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven stone-brick texture set (https://polyhaven.com); the specific Poly Haven asset name is not recorded",
+      "licence": "CC0-1.0",
+      "title": "Stone brick normal map",
+      "tags": [
+        "texture",
+        "stone",
+        "brick",
+        "normal-map",
+        "pbr"
+      ]
     },
     {
       "path": "assets/ui/icon-aard.png",
       "sha256": "063ccebeb182502ee71bd20868195181ca88ad5ceffdd90b9f36920cd59dd8d8",
       "size": 41093,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through Origin MCP (commit 24b91b1b85 'the knight casts four signs': 'icons generated through Origin MCP')",
+      "title": "Aard force sign icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "magic",
+        "fantasy"
+      ]
     },
     {
       "path": "assets/ui/icon-dodge.png",
       "sha256": "d68a04c0eba9ba6a0df5b4fa692d7d1054aadb693ff0fec0d8c8630817f2f86d",
       "size": 40342,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Dodge ability icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "dodge",
+        "combat"
+      ]
     },
     {
       "path": "assets/ui/icon-heavy.png",
       "sha256": "a7d5c2c0648e76b75baf53a1d6493cdcfea3608a9cab1feb0592099377003773",
       "size": 38105,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Heavy attack icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "attack",
+        "combat"
+      ]
     },
     {
       "path": "assets/ui/icon-igni.png",
       "sha256": "c611fb1482742b7506bbafcaa94295bdd8596c947f5fd561d6bf4c121511ffb5",
       "size": 37940,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through Origin MCP (commit 24b91b1b85 'the knight casts four signs': 'icons generated through Origin MCP')",
+      "title": "Igni fire sign icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "magic",
+        "fire"
+      ]
     },
     {
       "path": "assets/ui/icon-parry.png",
       "sha256": "dfc4344811d937b28c6091b58fba62de236c749d58bd1ea4080e3271aefb3a38",
       "size": 39824,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Parry ability icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "parry",
+        "combat"
+      ]
     },
     {
       "path": "assets/ui/icon-quen.png",
       "sha256": "61516089d10ff1e0a22364651ec3ffa52ea1473c44590d2cb307c7724733f455",
       "size": 38447,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through Origin MCP (commit 24b91b1b85 'the knight casts four signs': 'icons generated through Origin MCP')",
+      "title": "Quen shield sign icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "magic",
+        "shield"
+      ]
     },
     {
       "path": "assets/ui/icon-slash.png",
       "sha256": "252c4036ef923362d07a5f027a4ce2e623aac83f3ef2435df6c682122baf8db2",
       "size": 37081,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Slash attack icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "attack",
+        "combat"
+      ]
     },
     {
       "path": "assets/ui/icon-yrden.png",
       "sha256": "fd186039adce9856a86ab2842704a179a4d70f5ab839cb91d61766163eb49ade",
       "size": 39870,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated through Origin MCP (commit 24b91b1b85 'the knight casts four signs': 'icons generated through Origin MCP')",
+      "title": "Yrden trap sign icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "magic",
+        "fantasy"
+      ]
     },
     {
       "path": "assets/ui/key-art.png",
       "sha256": "29281e11a5a24c2fd7138019002d3b9538ac8a0e775c99f11f749b578e4f0435",
       "size": 1914288,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Ashfall Keep key art",
+      "tags": [
+        "key-art",
+        "illustration",
+        "dark-fantasy",
+        "knight"
+      ]
     },
     {
       "path": "assets/ui/knight-portrait.png",
       "sha256": "c7f0c2ee3d3663a9fe05814c6fd01a90e8ce2c9b77ac8bc5438153dd9cd71794",
       "size": 139975,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Knight portrait",
+      "tags": [
+        "ui",
+        "portrait",
+        "knight",
+        "character",
+        "medieval"
+      ]
     },
     {
       "path": "assets/ui/revenant-portrait.png",
       "sha256": "fff7a086823fc004dc22a7001633b7628a72920d5602ec74631e3932674d7743",
       "size": 137180,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Pinned in 2e5803eaae 'rebuild all 4 showcases … with grounded 3D/2D assets' (no message body); how it was made is not recorded",
+      "title": "Revenant portrait",
+      "tags": [
+        "ui",
+        "portrait",
+        "undead",
+        "character",
+        "dark-fantasy"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dent-normal.png",
       "sha256": "038cd2eff5957fb403777b73299f7cc011d15d378e7114611ac0de036a5183ad",
       "size": 8297,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Dent decal normal map",
+      "tags": [
+        "texture",
+        "decal",
+        "normal-map",
+        "impact",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dent.png",
       "sha256": "9f19e71af39491b83c0a985d1e323e9a056920af4efc0cfb7b53cdb3003a3479",
       "size": 24796,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Dent decal",
+      "tags": [
+        "texture",
+        "decal",
+        "impact",
+        "metal",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/dust.png",
       "sha256": "2c4283a7e381e1ac458c9a5d5beefdc3033bc2fde8b8241bc741bdf36397d4f9",
       "size": 713735,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Unity Labs VFX DiscSmoke01 flipbook (https://unity3d.com/files/labs/downloads/vfx/assets01/DiscSmoke01/DiscSmoke01-flipbooks.zip, DiscSmoke01_16x4.tga), resized 2048x1024 to 1024x512 with a per-cell alpha feather",
+      "licence": "CC0-1.0",
+      "attribution": "Thomas Iché / Unity Labs Paris",
+      "title": "Disc smoke flipbook (16x4)",
+      "tags": [
+        "texture",
+        "flipbook",
+        "smoke",
+        "dust",
+        "vfx",
+        "realistic"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/embers.png",
       "sha256": "5d971cad0e59c9c36a921909a6adff15382a256155f8a145cbbfc9428149a1b5",
       "size": 88905,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Embers particle texture",
+      "tags": [
+        "texture",
+        "particle",
+        "embers",
+        "fire",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/flames.png",
       "sha256": "e977974dfd80a93c5dd7b7609ac8fc1af8390776ca020a52aca748c6dbeb8848",
       "size": 318933,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Flames particle texture",
+      "tags": [
+        "texture",
+        "particle",
+        "fire",
+        "flames",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/gouge-normal.png",
       "sha256": "7d18b3ac057a6e2a8a269bb7726f16427d3b7eb00ab4f607d640e8db10b4725c",
       "size": 15782,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Gouge decal normal map",
+      "tags": [
+        "texture",
+        "decal",
+        "normal-map",
+        "impact",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/gouge.png",
       "sha256": "bb1d1044aad118e15817e321666716861edf6b863221e2f6e3bd4493a3fc41c9",
       "size": 48679,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Gouge decal",
+      "tags": [
+        "texture",
+        "decal",
+        "impact",
+        "slash",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/scorch-normal.png",
       "sha256": "87d94a99338203833c51fff03d8160756df590134f831eea527bf7d733227646",
       "size": 163232,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Scorch mark decal normal map",
+      "tags": [
+        "texture",
+        "decal",
+        "normal-map",
+        "fire",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/scorch.png",
       "sha256": "79a659846671ce10b11691a0ecf4544b43335fb5c9358becdc626d7cd21c6094",
       "size": 213010,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Scorch mark decal",
+      "tags": [
+        "texture",
+        "decal",
+        "scorch",
+        "fire",
+        "explosion",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/sigil.png",
       "sha256": "1c02245724d61a352321dbdbf5dd1a2ff3abbc61717bbffb9f0d40c4f05afe4f",
       "size": 74555,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Magic sigil decal",
+      "tags": [
+        "texture",
+        "decal",
+        "magic",
+        "sigil",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/streak.png",
       "sha256": "fad40ac3418ff8f08211e8adf06e63aececc670b71eaa12525dacb3f604dbaa2",
       "size": 809,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Streak particle texture",
+      "tags": [
+        "texture",
+        "particle",
+        "streak",
+        "spark",
+        "vfx"
+      ]
     },
     {
       "path": "assets/vfx/cinematic-realism/textures/taper.png",
       "sha256": "19965237439411e91d4e4ebb6f7314b0a563423c53fabd869b39f6b7080e6b88",
       "size": 152,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated by scripts/vfx-marks.py (numpy value noise; no external source); Origin Engine cinematic-realism effect pack",
+      "licence": "MIT",
+      "attribution": "Origin Engine (Copyright (c) 2026 OriginGame)",
+      "title": "Taper gradient texture",
+      "tags": [
+        "texture",
+        "gradient",
+        "trail",
+        "vfx"
+      ]
     }
   ]
 }

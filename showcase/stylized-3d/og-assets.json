@@ -6,201 +6,411 @@
       "size": 7618436,
       "visibility": "public",
       "source": "https://github.com/WaviestSun/atelier-packs/releases/download/characters-1/Universal-Animation-Library-Standard.zip",
-      "licence": "Quaternius, CC0 1.0 Universal"
+      "licence": "CC0-1.0",
+      "attribution": "Quaternius",
+      "title": "Universal Animation Library: standard clips",
+      "tags": [
+        "animation",
+        "humanoid",
+        "rig",
+        "locomotion",
+        "quaternius"
+      ]
     },
     {
       "path": "assets/audio/cleanse-chime.mp3",
       "sha256": "5ee528b0602910e1f16efef2eae3d390aaa08b4c1a2a893aece9bdf281a1dda5",
       "size": 33061,
       "visibility": "public",
-      "source": "OriginGame MCP (eleven_text_to_sound_v3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (eleven_text_to_sound_v3). Generated for Origin Engine showcase (public)",
+      "title": "Cleansing chime",
+      "tags": [
+        "sfx",
+        "chime",
+        "magic",
+        "bell"
+      ]
     },
     {
       "path": "assets/audio/dash-whoosh.mp3",
       "sha256": "e377fca24878fe8b7ecd87d20103971bb0d8cb22e455421409a782a1f0589cd6",
       "size": 17179,
       "visibility": "public",
-      "source": "OriginGame MCP (eleven_text_to_sound_v3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (eleven_text_to_sound_v3). Generated for Origin Engine showcase (public)",
+      "title": "Dash whoosh",
+      "tags": [
+        "sfx",
+        "whoosh",
+        "movement",
+        "dash"
+      ]
     },
     {
       "path": "assets/audio/seal-open.mp3",
       "sha256": "1933faa619d6b524a9538967af0b3ac51d6ebc8efaccb8ea1403415d0a9e6ff6",
       "size": 48944,
       "visibility": "public",
-      "source": "OriginGame MCP (eleven_text_to_sound_v3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (eleven_text_to_sound_v3). Generated for Origin Engine showcase (public)",
+      "title": "Seal opening",
+      "tags": [
+        "sfx",
+        "magic",
+        "unlock",
+        "shrine"
+      ]
     },
     {
       "path": "assets/audio/shrine-theme.mp3",
       "sha256": "e7061eba8540ba2fb3fd0d8bd026f8ea86e3adcd316f698b83f85c595183ff3d",
       "size": 481004,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Shrine theme",
+      "tags": [
+        "music",
+        "japanese",
+        "ambient",
+        "loop"
+      ]
     },
     {
       "path": "assets/fonts/InstrumentSans-Regular.ttf",
       "sha256": "a22cb26e48fd79bcb01bf2fc92d36785474dce36d9c544ab0a8868c2657c4a87",
       "size": 68028,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Instrument Sans (github.com/Instrument/instrument-sans), unmodified; a copy of templates/styles/shared/InstrumentSans-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)",
+      "title": "Instrument Sans Regular",
+      "tags": [
+        "font",
+        "sans-serif",
+        "ui"
+      ]
     },
     {
       "path": "assets/fonts/PTMono-Regular.ttf",
       "sha256": "db7134f3be63a56f9648aa775cc8980dfd2a28d4eed38cfbf46b118b098eb270",
       "size": 157120,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "PT Mono (ParaType), unmodified; a copy of templates/styles/shared/PTMono-Regular.ttf (same sha256)",
+      "licence": "OFL-1.1",
+      "attribution": "Copyright © 2010 ParaType Inc., ParaType Ltd. All rights reserved.",
+      "title": "PT Mono Regular",
+      "tags": [
+        "font",
+        "monospace",
+        "ui"
+      ]
     },
     {
       "path": "assets/models/chozuya.glb",
       "sha256": "38a36efb87a69cc29ba3986da22aec57b06f63b9586bcd2ff72e02db3650ce1a",
       "size": 12928764,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Chozuya water basin pavilion",
+      "tags": [
+        "building",
+        "shrine",
+        "japanese",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/ema-rack.glb",
       "sha256": "f1c27bb8bc302c8035c321ba119f3327f409a9b9899c2235afb50b1b139afc2c",
       "size": 11366224,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Ema prayer plaque rack",
+      "tags": [
+        "prop",
+        "shrine",
+        "japanese",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/heroine.glb",
       "sha256": "ddd5b0d0cc553dcac976011478589d51fe8990bf98356b0ef85ef0bce003dc0d",
       "size": 3190140,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Toon heroine character",
+      "tags": [
+        "character",
+        "humanoid",
+        "rigged",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/honden.glb",
       "sha256": "180d5e178eb010ad5ca8caea8d7aeee55adc73df116c1c2e380de9f5cd12711b",
       "size": 15172864,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Honden shrine hall",
+      "tags": [
+        "building",
+        "shrine",
+        "japanese",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/kitsune-statue.glb",
       "sha256": "33aa5b2823bd314f1f39f3a326a9b6e45459d5cbff44c85c0b0cfbddebcf7e19",
       "size": 11161504,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Kitsune fox statue",
+      "tags": [
+        "prop",
+        "statue",
+        "japanese",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/moss-rock.glb",
       "sha256": "265d7112cc6598041e357f5bdc24221daf0807c36f631f910679ffe4dea2c6b1",
       "size": 10740908,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Mossy rock",
+      "tags": [
+        "prop",
+        "rock",
+        "moss",
+        "nature",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/mountain-peak.glb",
       "sha256": "6293365fb8ebfeb5cebb78b81be4b5e9300e85daefd5fec74626fe054689fd6c",
       "size": 12614908,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Mountain peak",
+      "tags": [
+        "environment",
+        "mountain",
+        "backdrop",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/pendulum.glb",
       "sha256": "5e142fc0d6b5d37bf013df419ceb2618e0c495451779a07ce5960613d36fddea",
       "size": 118376,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Blender GLB imported in commit 5e6acfeb9f 'Import seven static scene props from Blender instead of constructing them in game content'",
+      "title": "Pendulum",
+      "tags": [
+        "prop",
+        "pendulum",
+        "physics",
+        "workshop"
+      ]
     },
     {
       "path": "assets/models/sakura-bloom.glb",
       "sha256": "d4a80413c3ee508ead51eef6293ae62f364dccc6e9420b06a7e18921098b9a62",
       "size": 3490264,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Blossoming sakura tree",
+      "tags": [
+        "tree",
+        "sakura",
+        "cherry-blossom",
+        "japanese",
+        "vegetation"
+      ]
     },
     {
       "path": "assets/models/sakura-hero.glb",
       "sha256": "21e4d021cbef20fa7e04707a65d6033d2733e9220a5c833d6b29df4293e4b7e1",
       "size": 20050496,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3 + meshy-6). Generated for Origin Engine showcase (public)",
+      "title": "Sakura hero tree",
+      "tags": [
+        "tree",
+        "sakura",
+        "cherry-blossom",
+        "japanese",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/spirit-blade.glb",
       "sha256": "7783a9348864e2043b310d464d779659cc44a036be3378dc7e21011430aac441",
       "size": 48928,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Blender GLB imported in commit 5e6acfeb9f 'Import seven static scene props from Blender instead of constructing them in game content'",
+      "title": "Spirit blade sword",
+      "tags": [
+        "prop",
+        "weapon",
+        "sword",
+        "stylized"
+      ]
     },
     {
       "path": "assets/models/stone-lantern.glb",
       "sha256": "877cdf1f0b992b56e461d79d539aff1fb489ecf0e2cfa6ec63a85d5374a96471",
       "size": 7836348,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Japanese stone lantern",
+      "tags": [
+        "prop",
+        "lantern",
+        "stone",
+        "japanese"
+      ]
     },
     {
       "path": "assets/models/torii.glb",
       "sha256": "f0e274b8261f25c6af84058f19db6ff8661458aed98c687553a5f9d929afe0e8",
       "size": 1055268,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Torii gate",
+      "tags": [
+        "building",
+        "gate",
+        "japanese",
+        "shrine"
+      ]
     },
     {
       "path": "assets/textures/planks.color.jpg",
       "sha256": "cda21deda7c1a6ba6cc037c79b021051954d5f8668a84156ad55e59a48607188",
       "size": 295083,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven 'Brown Planks 03' from the platform catalogue (group grp_5f733073766da2cdff), copied from crates/og-tests assets/kit/ground/planks.color.jpg",
+      "licence": "CC0-1.0",
+      "title": "Brown planks colour map",
+      "tags": [
+        "texture",
+        "wood",
+        "planks",
+        "pbr",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/planks.normal.jpg",
       "sha256": "780ab62f98a63b0732c9c7234cf4595ff035d182b3b115ee1d460b65db1cc257",
       "size": 211817,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Poly Haven 'Brown Planks 03' from the platform catalogue (group grp_5f733073766da2cdff), copied from crates/og-tests assets/kit/ground/planks.normal.jpg",
+      "licence": "CC0-1.0",
+      "title": "Brown planks normal map",
+      "tags": [
+        "texture",
+        "wood",
+        "planks",
+        "pbr",
+        "normal-map"
+      ]
     },
     {
       "path": "assets/textures/shrine-flagstone-diff.png",
       "sha256": "32eaf531385547881e195c83fba9bfdace7bef23265c36b74bd1397206534a08",
       "size": 2033320,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3). Generated for Origin Engine showcase (public)",
+      "title": "Shrine flagstone colour map",
+      "tags": [
+        "texture",
+        "flagstone",
+        "stone",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/shrine-grass-diff.png",
       "sha256": "5956f03b616fc8ef8ef953821b26f3fb5b56575ee374d518d09b9ec8013ad0b0",
       "size": 1930209,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3). Generated for Origin Engine showcase (public)",
+      "title": "Shrine grass colour map",
+      "tags": [
+        "texture",
+        "grass",
+        "ground",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/shrine-wall-diff.png",
       "sha256": "4aba5da844539e619b27b6c7225be1288ba043fa48dbd9bcd5eada671a6d7b1f",
       "size": 2262444,
       "visibility": "public",
-      "source": "OriginGame MCP (gemini-nano-banana-3)",
-      "licence": "Generated for Origin Engine showcase (public)"
+      "source": "OriginGame MCP (gemini-nano-banana-3). Generated for Origin Engine showcase (public)",
+      "title": "Shrine wall colour map",
+      "tags": [
+        "texture",
+        "wall",
+        "plaster",
+        "albedo"
+      ]
     },
     {
       "path": "assets/textures/village-plaster-diff.jpg",
       "sha256": "90b08e7b2829f0ba9dca38d61d54691667be6f64ceff2e593d5a22e013fbc07f",
       "size": 225916,
-      "visibility": "public"
+      "visibility": "public",
+      "title": "Lime plaster colour map",
+      "tags": [
+        "texture",
+        "plaster",
+        "wall",
+        "albedo"
+      ]
     },
     {
       "path": "assets/ui/icon-beam.png",
       "sha256": "0e8d5c097f3fb4760ddf1717feecf1ac87174d291ab3c91a16efbc356b3b3249",
       "size": 24565,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated icon (commit 0e447d096a 'feat(stylized-3d): the HUD is a readout, look tabs and ability slots': 'AbilitySlots with generated icons')",
+      "title": "Beam ability icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "magic"
+      ]
     },
     {
       "path": "assets/ui/icon-blade.png",
       "sha256": "a8c186187b479b7c615fea2cbb29e203ae6aeffd94fc4aa4ef63050a6805eb5a",
       "size": 23004,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated icon (commit 0e447d096a 'feat(stylized-3d): the HUD is a readout, look tabs and ability slots': 'AbilitySlots with generated icons')",
+      "title": "Blade ability icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "sword"
+      ]
     },
     {
       "path": "assets/ui/icon-dash.png",
       "sha256": "82f09729289c33d5447cecc3ba8cc50f4a9cec55f701d58ace569b54c0aa2b4f",
       "size": 28046,
-      "visibility": "public"
+      "visibility": "public",
+      "source": "Generated icon (commit 0e447d096a 'feat(stylized-3d): the HUD is a readout, look tabs and ability slots': 'AbilitySlots with generated icons')",
+      "title": "Dash ability icon",
+      "tags": [
+        "ui",
+        "icon",
+        "ability",
+        "movement"
+      ]
     }
   ]
 }
