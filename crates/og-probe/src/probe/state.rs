@@ -249,9 +249,13 @@ impl Schedule {
         }
         let shot = self.shot.take().expect("waiting");
         match frame {
+            #[cfg(not(feature = "publish"))]
             Some(frame) => super::actions::emit_shot(
                 host, out, shot.at, shot.tick, shot.path, "final", frame, shot.state,
             ),
+            // A published game takes no `screenshot`: no shot waits there.
+            #[cfg(feature = "publish")]
+            Some(_) => {}
             None => out.note(
                 shot.tick,
                 true,
