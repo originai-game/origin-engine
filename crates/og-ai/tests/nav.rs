@@ -126,6 +126,26 @@ fn rest(w: &mut World, e: og_ecs::Entity, target: Vec3) -> f32 {
 }
 
 #[test]
+fn a_grid_agent_arrives_at_its_target_not_at_the_target_cell() {
+    // The cell is 1 m wide; a re-plan from inside it must still walk the rest.
+    let (mut w, e, target) = walker(Plane::Xy, 0.2, 0.0);
+    let agent = w.get::<NavAgent>(e).unwrap();
+    w.insert(
+        e,
+        NavAgent {
+            repath_ticks: 1,
+            ..agent
+        },
+    )
+    .unwrap();
+    let d = rest(&mut w, e, target);
+    assert!(
+        d <= 0.2,
+        "it stopped {d} from a target it reaches within 0.2"
+    );
+}
+
+#[test]
 fn an_agent_comes_to_rest_its_standoff_short_of_the_target() {
     for plane in [Plane::Xy, Plane::Xz] {
         let (mut w, e, target) = walker(plane, 0.2, 3.0);

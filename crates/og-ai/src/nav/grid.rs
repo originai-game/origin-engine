@@ -718,6 +718,10 @@ impl Grid {
         if pts.is_empty() {
             return pts;
         }
+        // Within one cell the path is still the walk from `from` to `to`.
+        if pts.len() == 1 {
+            return vec![from, to];
+        }
         pts[0] = from;
         let last = pts.len() - 1;
         pts[last] = to;
@@ -730,9 +734,7 @@ impl Grid {
                 out.push(b);
             }
         }
-        if pts.len() > 1 {
-            out.push(pts[last]);
-        }
+        out.push(pts[last]);
         if !smooth || out.len() <= 2 {
             return out;
         }
