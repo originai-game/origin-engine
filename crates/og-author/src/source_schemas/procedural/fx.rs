@@ -247,7 +247,7 @@ impl EffectInput {
                 *target = value(v)?;
             }
         }
-        m.look = self.look.as_ref().map(FxLookInput::native);
+        m.look = self.look.as_ref().map(EffectLookInput::native);
         m.double_sided = self.double_sided.unwrap_or(false);
         if let Some(shader) = &self.shader {
             if let Some((handle, params)) = (links.shader)(&shader.id)? {
@@ -762,7 +762,7 @@ impl VfxInput {
                         color: resolve_color(color)?,
                         look: look
                             .as_ref()
-                            .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
+                            .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
                         face_camera: face_camera.unwrap_or(false),
                     }
                 }
@@ -789,7 +789,7 @@ impl VfxInput {
                         .transpose()?,
                     look: look
                         .as_ref()
-                        .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
+                        .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
                     orbit: orbit.unwrap_or([0.0; 2]),
                     rise: rise.unwrap_or(0.0),
                 },
@@ -814,7 +814,7 @@ impl VfxInput {
                         color: resolve_color(color)?,
                         look: look
                             .as_ref()
-                            .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
+                            .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
                         segments: segments.unwrap_or(1),
                         jitter: jitter.unwrap_or(0.0),
                     }

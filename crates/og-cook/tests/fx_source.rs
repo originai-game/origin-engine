@@ -520,6 +520,52 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
     );
 }
 
+/// Lit pieces and distortion are looks particles draw. An effect material and a visual
+/// effect's mesh, trail and beam refuse them where they are written, not at cook.
+#[test]
+fn looks_only_particles_draw_are_refused_on_effect_materials_and_vfx_elements() {
+    let effect =
+        |look: &serde_json::Value| EffectInput::schema().decode(json!({"look":look})).is_ok();
+    let particles = |look: &serde_json::Value| {
+        ParticlesInput::schema()
+            .decode(json!({"look":look}))
+            .is_ok()
+    };
+    let vfx = |kind: &str, look: &serde_json::Value| {
+        let mut node = json!({"kind":kind,"look":look});
+        if kind == "mesh" {
+            node["shape"] = json!({"kind":"sphere"});
+            node["effect"] = json!({"$ogRef":"north/effect"});
+        }
+        VfxInput::schema()
+            .decode(json!({"duration":1,"elements":[{"node":node}]}))
+            .is_ok()
+    };
+    for look in [
+        json!({"kind":"emissive"}),
+        json!({"kind":"medium"}),
+        json!({"kind":"multiply"}),
+        json!({"kind":"subtract"}),
+    ] {
+        assert!(effect(&look) && particles(&look), "{look}");
+        assert!(
+            ["mesh", "trail", "beam"].iter().all(|k| vfx(k, &look)),
+            "{look}"
+        );
+    }
+    for look in [
+        json!({"kind":"surface"}),
+        json!({"kind":"distortion","strength":0.05}),
+    ] {
+        assert!(particles(&look), "{look}");
+        assert!(!effect(&look), "{look}");
+        assert!(
+            !["mesh", "trail", "beam"].iter().any(|k| vfx(k, &look)),
+            "{look}"
+        );
+    }
+}
+
 #[test]
 fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
     use og_bundle::runtime::Bundle;

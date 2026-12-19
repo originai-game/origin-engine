@@ -656,6 +656,56 @@ pub enum FxLookInput {
     Subtract,
 }
 
+/// How an effect material, and a visual effect's mesh, trail or beam, draws
+/// (og_render_data::FxLook). Pieces lit as surfaces (`surface`) and
+/// `distortion` are particles' looks: write those on an emitter
+/// (file.particles `look`; one grown billboard makes a shock front).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum EffectLookInput {
+    /// Light it gives off: its colour times its coverage is added;
+    /// `opacity` (0 to 1, default 0: a pure glow) of its coverage hides
+    /// what lies behind. `exposureWeight` 1 (default) exposes it with the
+    /// scene; towards 0 its colour reaches the screen as authored.
+    Emissive {
+        #[schemars(range(min = 0, max = 1))]
+        opacity: Option<f32>,
+        #[serde(rename = "exposureWeight")]
+        #[schemars(range(min = 0, max = 1))]
+        exposure_weight: Option<f32>,
+    },
+    /// A medium lit by the scene: its colour is the albedo, its coverage
+    /// hides what lies behind; it scatters the sun forwards by `phase`
+    /// (Henyey-Greenstein's g, default 0.55).
+    Medium {
+        #[schemars(range(min = -0.99, max = 0.99))]
+        phase: Option<f32>,
+    },
+    /// What lies behind multiplied by its colour.
+    Multiply,
+    /// Its colour taken away from what lies behind.
+    Subtract,
+}
+
+impl EffectLookInput {
+    pub fn native(&self) -> og_render_data::FxLook {
+        match *self {
+            EffectLookInput::Emissive {
+                opacity,
+                exposure_weight,
+            } => FxLookInput::Emissive {
+                opacity,
+                exposure_weight,
+            },
+            EffectLookInput::Medium { phase } => FxLookInput::Medium { phase },
+            EffectLookInput::Multiply => FxLookInput::Multiply,
+            EffectLookInput::Subtract => FxLookInput::Subtract,
+        }
+        .native()
+    }
+}
+
 impl FxLookInput {
     pub fn native(&self) -> og_render_data::FxLook {
         use og_render_data::FxLook;
@@ -859,7 +909,7 @@ input! {
         offset_v: Option<EffectValue>,
         #[schemars(length(max = 8))]
         custom: Option<Vec<EffectValue>>,
-        look: Option<FxLookInput>,
+        look: Option<EffectLookInput>,
         double_sided: Option<bool>,
         #[schemars(extend("x-og-ref-kinds" = ["shader"]))]
         shader: Option<ContentRef>,
@@ -1249,7 +1299,7 @@ pub enum VfxNode {
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
         color: Option<ColorInput>,
-        look: Option<FxLookInput>,
+        look: Option<EffectLookInput>,
         face_camera: Option<bool>,
         stretch: Option<String>,
     },
@@ -1264,7 +1314,7 @@ pub enum VfxNode {
         /// Optional colour at the trail's tail.
         tail_color: Option<ColorInput>,
         /// How the trail draws when its effect material names no look.
-        look: Option<FxLookInput>,
+        look: Option<EffectLookInput>,
         /// Radius in metres and turns per second about local Y.
         orbit: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m/s"))]
@@ -1278,7 +1328,7 @@ pub enum VfxNode {
         width: Option<f32>,
         color: Option<ColorInput>,
         /// How the beam draws when its effect material names no look.
-        look: Option<FxLookInput>,
+        look: Option<EffectLookInput>,
         #[schemars(range(min = 1, max = 256))]
         segments: Option<u32>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]

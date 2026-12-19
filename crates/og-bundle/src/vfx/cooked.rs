@@ -34,12 +34,21 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
     use VfxKind as K;
     // Only billboard particles are drawn into the pass that bends the scene; a mesh, trail or
     // beam given the look would draw as a plain translucent surface.
-    if let K::Mesh { look, .. } | K::Trail { look, .. } | K::Beam { look, .. } = kind
-        && matches!(look, FxLook::Distortion { .. })
-    {
-        return Some(
-            "a distortion look, which billboard particles draw and this does not: bend the air with an emitter whose particles have the look (one grown particle makes a shock front)",
-        );
+    if let K::Mesh { look, .. } | K::Trail { look, .. } | K::Beam { look, .. } = kind {
+        match look {
+            FxLook::Distortion { .. } => {
+                return Some(
+                    "a distortion look, which billboard particles draw and this does not: bend the air with an emitter whose particles have the look (one grown particle makes a shock front)",
+                );
+            }
+            // Lit pieces are mesh particles'; here the look would draw as a medium.
+            FxLook::Surface { .. } => {
+                return Some(
+                    "a surface look, which mesh particles draw and this does not: throw lit pieces with an emitter whose particles render a mesh with the look, or write medium",
+                );
+            }
+            _ => {}
+        }
     }
     match kind {
         K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
@@ -383,5 +392,7 @@ mod tests {
             refused.contains("element 0 (mesh)") && refused.contains("distortion look"),
             "{refused}"
         );
+        let refused = shell(FxLook::SURFACE).validate().unwrap_err();
+        assert!(refused.contains("surface look"), "{refused}");
     }
 }
