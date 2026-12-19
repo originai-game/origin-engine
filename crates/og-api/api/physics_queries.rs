@@ -531,7 +531,7 @@ pub struct RagdollBoneDesc {
     pub twistMax: f32,
 }
 
-/// The bones of a ragdoll, parents first, for og.physics.setRagdollRig; og.physics.ragdollRigFromSkeleton makes one from a model's skeleton.
+/// The bones of a ragdoll, parents first, for og.physics.setRagdollRig; og.physics.ragdollRigFromSkeleton makes one from a model's skeleton, og.physics.ragdollRigFromHumanoid a standard one from a humanoid's.
 #[og::desc]
 pub struct RagdollRigDesc {
     /// Skin whose joint indices the bones use. Match og.Skeleton.skin.
@@ -663,6 +663,34 @@ pub fn ragdollRigFromSkeleton(
     bones: List<u32>,
     /// Which skin owns the selected joints.
     desc: RagdollSkinDesc,
+) -> Result<RagdollRigDesc> {
+}
+
+/// A humanoid skeleton and its mass, for og.physics.ragdollRigFromHumanoid.
+#[og::desc]
+pub struct HumanoidRagdollDesc {
+    /// The skeleton (og.load.animation's `skeleton`).
+    pub skeleton: SkeletonAsset,
+    /// Skin whose joints the bones stand for. Match og.Skeleton.skin.
+    pub skin: u32,
+    /// A humanoid map from og.load.rig. Defaults as og.anim.humanoid's: the model's animation.rig, then automatic detection.
+    pub rig: Rig,
+    /// The whole body's mass, shared out by each part's anatomical share (head 8%, chest 22%, spine 14%, pelvis 14%, each thigh 10%, shin 4.7%, foot 1.5%, upper arm 2.8%, forearm 1.6%, hand 0.6%).
+    #[og::default(70)]
+    #[og::min(0)]
+    #[og::unit(kg)]
+    pub mass: f32,
+}
+
+/// Build a standard humanoid ragdoll from the humanoid bones og.anim.humanoid finds (any recognised scheme, a rig or rest-pose inference): pelvis, spine, chest, head (pivoting at the neck), upper and lower arms, hands, thighs, shins and feet. Knees and elbows are hinges; hips, shoulders, spine, neck, wrists and ankles swing and twist, each within anatomical limits; each bone takes its share of `mass`. Edit it like ragdollRigFromSkeleton's before setRagdollRig.
+#[og::returns(
+    "Refused for a skeleton that is not loaded, a rig that does not map, a humanoid without hips, a spine or chest bone, a neck or head, or any arm or leg bone, or a bone that is not a joint of the skin."
+)]
+pub fn ragdollRigFromHumanoid(
+    /// The world.
+    world: World,
+    /// The skeleton, skin, rig and mass.
+    desc: HumanoidRagdollDesc,
 ) -> Result<RagdollRigDesc> {
 }
 

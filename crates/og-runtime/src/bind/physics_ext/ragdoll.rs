@@ -193,6 +193,230 @@ pub(crate) fn rig_from_skeleton(
     })
 }
 
+/// A part of the standard humanoid ragdoll: the humanoid bones it may
+/// stand for (the first mapped), its share of the body's mass (Dempster's
+/// segments as Winter tabulates them, the trunk in three), its collider and
+/// its joint's limits in radians: a hinge's bend range, or a cone's swing
+/// and twist range.
+struct Part {
+    roles: &'static [&'static str],
+    share: f32,
+    shape: wire::RagdollBoneShape,
+    hinge: bool,
+    swing: f32,
+    twist: (f32, f32),
+}
+
+const fn part(
+    roles: &'static [&'static str],
+    share: f32,
+    shape: wire::RagdollBoneShape,
+    hinge: bool,
+    swing: f32,
+    twist: (f32, f32),
+) -> Part {
+    Part {
+        roles,
+        share,
+        shape,
+        hinge,
+        swing,
+        twist,
+    }
+}
+
+/// The parts, parents before children; an arm's and a leg's for each side.
+fn humanoid_parts() -> Vec<Part> {
+    use wire::RagdollBoneShape::{Box, Capsule, Sphere};
+    let mut parts = vec![
+        part(&["hips"], 0.142, Capsule, false, 0.0, (0.0, 0.0)),
+        part(
+            &["spine", "chest"],
+            0.139,
+            Capsule,
+            false,
+            0.35,
+            (-0.3, 0.3),
+        ),
+        part(
+            &["upperChest", "chest"],
+            0.216,
+            Capsule,
+            false,
+            0.35,
+            (-0.3, 0.3),
+        ),
+        part(&["neck", "head"], 0.081, Sphere, false, 0.7, (-1.0, 1.0)),
+    ];
+    for side in [0, 1] {
+        let pick =
+            |l: &'static [&'static str], r: &'static [&'static str]| if side == 0 { l } else { r };
+        parts.extend([
+            part(
+                pick(&["leftUpperArm"], &["rightUpperArm"]),
+                0.028,
+                Capsule,
+                false,
+                1.4,
+                (-1.0, 1.0),
+            ),
+            part(
+                pick(&["leftLowerArm"], &["rightLowerArm"]),
+                0.016,
+                Capsule,
+                true,
+                0.0,
+                (-0.05, 2.5),
+            ),
+            part(
+                pick(&["leftHand"], &["rightHand"]),
+                0.006,
+                Capsule,
+                false,
+                1.1,
+                (-0.3, 0.3),
+            ),
+            part(
+                pick(&["leftUpperLeg"], &["rightUpperLeg"]),
+                0.1,
+                Capsule,
+                false,
+                1.3,
+                (-0.5, 0.5),
+            ),
+            part(
+                pick(&["leftLowerLeg"], &["rightLowerLeg"]),
+                0.0465,
+                Capsule,
+                true,
+                0.0,
+                (-0.05, 2.5),
+            ),
+            part(
+                pick(&["leftFoot"], &["rightFoot"]),
+                0.0145,
+                Box,
+                false,
+                0.6,
+                (-0.3, 0.3),
+            ),
+        ]);
+    }
+    parts
+}
+
+/// The standard humanoid ragdoll of `s`'s skin `index`, from its humanoid
+/// `map`, weighing `mass` kg: [`rig_from_skeleton`]'s bones over the parts'
+/// joints, then each part's mass, collider and limits. The head pivots at
+/// the neck and reaches past the head joint; a hand reaches past its middle
+/// finger and a foot to past its toes. Knees bend the shin backwards and
+/// elbows the forearm forwards, about the axis across the body. A missing
+/// hand, foot or chest gives its mass to the part it hangs from.
+pub(crate) fn rig_from_humanoid(
+    s: &og_anim::SkeletonAsset,
+    map: &og_anim::HumanoidMap,
+    index: u32,
+    mass: f32,
+) -> Result<RagdollRigDesc, String> {
+    let skin = s
+        .skins
+        .get(index as usize)
+        .ok_or_else(|| format!("the skeleton has no skin {index}"))?;
+    let parts = humanoid_parts();
+    let mut chosen: Vec<Option<u32>> = Vec::with_capacity(parts.len());
+    for p in &parts {
+        let node = p
+            .roles
+            .iter()
+            .find_map(|r| map.node(r))
+            .filter(|n| !chosen.contains(&Some(*n)));
+        chosen.push(node);
+    }
+    let missing: Vec<String> = parts
+        .iter()
+        .zip(&chosen)
+        .enumerate()
+        // Optional: the chest (index 2), hands and feet.
+        .filter(|(i, (_, n))| n.is_none() && *i != 2 && (*i < 4 || !matches!((i - 4) % 6, 2 | 5)))
+        .map(|(_, (p, _))| p.roles.join(" or "))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "the humanoid has no {} (og.anim.humanoid lists what it found)",
+            missing.join(", ")
+        ));
+    }
+    // A missing part's mass goes to the part it hangs from.
+    let mut shares: Vec<f32> = parts.iter().map(|p| p.share).collect();
+    for i in (0..parts.len()).rev() {
+        if chosen[i].is_none() {
+            let to = if i == 2 { 1 } else { i - 1 };
+            shares[to] += shares[i];
+        }
+    }
+    let mut joints = Vec::new();
+    for (p, n) in parts.iter().zip(&chosen) {
+        let Some(n) = *n else { continue };
+        let j = skin.joints.iter().position(|&k| k == n).ok_or_else(|| {
+            format!(
+                "{} '{}' is not a joint of skin {index}",
+                p.roles[0], s.nodes[n as usize].name
+            )
+        })?;
+        joints.push(j as u32);
+    }
+    let mut rig = rig_from_skeleton(s, &joints, index)?;
+    let model = s.model_matrices(&s.rest_pose());
+    let at = |role: &str| map.node(role).map(|n| model[n as usize].w_axis.truncate());
+    let (Some(hips), Some(left), Some(right)) =
+        (at("hips"), at("leftUpperLeg"), at("rightUpperLeg"))
+    else {
+        unreachable!("checked parts");
+    };
+    let top = at("head").or(at("neck")).unwrap_or(hips + Vec3::Y);
+    let forward = (left - right).cross(top - hips).normalize_or(Vec3::Z);
+    for b in &mut rig.bones {
+        let node = skin.joints[b.joint as usize];
+        let i = chosen
+            .iter()
+            .position(|&n| n == Some(node))
+            .expect("a part's bone");
+        let p = &parts[i];
+        b.mass = shares[i] * mass;
+        b.shape = p.shape;
+        b.swing = p.swing;
+        (b.twist_min, b.twist_max) = p.twist;
+        let reach = |to: Option<Vec3>, scale: f32, b: &mut RagdollBoneDesc| {
+            if let Some(to) = to
+                && to.distance(b.position) > 1e-4
+            {
+                let d = to - b.position;
+                b.length = d.length() * scale;
+                b.axis = (b.quaternion.conjugate() * d).normalize();
+            }
+        };
+        let side = if i >= 10 { "right" } else { "left" };
+        match (i, (i.max(4) - 4) % 6) {
+            (3, _) if Some(node) != map.node("head") => reach(at("head"), 3.0, b),
+            (4.., 2) => reach(at(&format!("{side}MiddleProximal")), 2.0, b),
+            (4.., 5) => reach(at(&format!("{side}Toes")), 1.25, b),
+            _ => {}
+        }
+        if p.hinge {
+            let along = b.quaternion * b.axis;
+            // Elbows fold the forearm forwards, knees the shin backwards.
+            let across = if (i - 4) % 6 == 1 {
+                along.cross(forward)
+            } else {
+                forward.cross(along)
+            };
+            b.joint_kind = wire::RagdollJointKind::Hinge;
+            b.hinge_axis = (b.quaternion.conjugate() * across).normalize_or(Vec3::X);
+        }
+    }
+    Ok(rig)
+}
+
 /// The system that hands each og.Ragdoll the animation's pose of this
 /// tick (after og.anim, before og.physics): every bone of a rig made from a
 /// skeleton (`ragdollRigFromSkeleton`) follows its joint, in world space, so
@@ -329,6 +553,24 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
         rig.skeleton = skeleton as u64;
         Ok(rig)
     })()
+}
+
+pub fn og_physics_ragdoll_rig_from_humanoid(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<RagdollRigDesc, String> {
+    let eng = engine(world)?;
+    let d: wire::HumanoidRagdollDesc = wire::decode(desc, "desc")?;
+    let sys = eng
+        .state
+        .borrow()
+        .anim
+        .clone()
+        .ok_or("this engine has no animation")?;
+    let (s, map) = crate::bind::anim::humanoid_of(&eng, &sys, d.skeleton, d.rig, "skeleton")?;
+    let mut rig = rig_from_humanoid(&s, &map, d.skin, d.mass)?;
+    rig.skeleton = d.skeleton;
+    Ok(rig)
 }
 
 pub fn og_physics_apply_ragdoll_impulse(
@@ -534,4 +776,174 @@ pub(crate) fn blend_ragdoll(
             );
     }
     blended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_anim::{HumanoidMap, NONE, SkeletonAsset, SkeletonNode, Skin, Trs};
+
+    /// The body joints of an MHR skeleton (its names, a T-pose of its own,
+    /// facing +Z with `l_` on +X); `drop` leaves joints out.
+    fn mhr_body(drop: &[&str]) -> SkeletonAsset {
+        let mut joints: Vec<(&str, &str, [f32; 3])> = vec![
+            ("body_world", "", [0., 0., 0.]),
+            ("root", "body_world", [0., 0.92, 0.]),
+            ("c_spine0", "root", [0., 0.95, -0.02]),
+            ("c_spine1", "c_spine0", [0., 1.06, -0.02]),
+            ("c_spine2", "c_spine1", [0., 1.17, -0.02]),
+            ("c_spine3", "c_spine2", [0., 1.35, 0.]),
+            ("c_neck", "c_spine3", [0., 1.48, 0.]),
+            ("c_head", "c_neck", [0., 1.58, 0.]),
+        ];
+        let names: Vec<(String, String, [f32; 3])> = [("l", 1.0f32), ("r", -1.0)]
+            .into_iter()
+            .flat_map(|(s, x)| {
+                [
+                    ("clavicle", "c_spine3", [0.03, 1.44, 0.03]),
+                    ("uparm", "clavicle", [0.18, 1.44, 0.]),
+                    ("lowarm", "uparm", [0.45, 1.44, 0.]),
+                    ("wrist_twist", "lowarm", [0.71, 1.44, 0.]),
+                    ("wrist", "wrist_twist", [0.71, 1.44, 0.]),
+                    ("middle1", "wrist", [0.8, 1.44, 0.005]),
+                    ("upleg", "root", [0.09, 0.9, 0.]),
+                    ("lowleg", "upleg", [0.09, 0.48, 0.]),
+                    ("foot", "lowleg", [0.09, 0.07, 0.]),
+                    ("talocrural", "foot", [0.09, 0.07, 0.]),
+                    ("ball", "talocrural", [0.09, 0.02, 0.12]),
+                ]
+                .map(|(n, p, [a, b, c])| {
+                    let parent = if p == "root" || p.starts_with("c_") {
+                        p.to_string()
+                    } else {
+                        format!("{s}_{p}")
+                    };
+                    (format!("{s}_{n}"), parent, [a * x, b, c])
+                })
+            })
+            .collect();
+        joints.extend(names.iter().map(|(n, p, at)| (n.as_str(), p.as_str(), *at)));
+        joints.retain(|j| !drop.contains(&j.0));
+        let at = |name: &str| joints.iter().position(|j| j.0 == name);
+        let nodes = joints
+            .iter()
+            .map(|(name, parent, p)| {
+                let (parent, origin) =
+                    at(parent).map_or((NONE, Vec3::ZERO), |i| (i as u32, Vec3::from(joints[i].2)));
+                SkeletonNode {
+                    name: name.to_string(),
+                    parent,
+                    rest: Trs::new(Vec3::from(*p) - origin, Quat::IDENTITY, Vec3::ONE),
+                    mesh: NONE,
+                }
+            })
+            .collect();
+        let mut s = SkeletonAsset {
+            nodes,
+            ..Default::default()
+        };
+        let joints: Vec<u32> = (0..s.nodes.len() as u32).collect();
+        let model = s.model_matrices(&s.rest_pose());
+        let inverse_bind = joints
+            .iter()
+            .map(|&j| model[j as usize].inverse())
+            .collect();
+        s.skins.push(Skin {
+            name: "body".into(),
+            joints,
+            inverse_bind,
+        });
+        s
+    }
+
+    #[test]
+    fn a_humanoid_ragdoll_has_the_standard_bodies_hinges_and_shares() {
+        let s = mhr_body(&[]);
+        let rig = rig_from_humanoid(&s, &HumanoidMap::detect(&s), 0, 70.0).unwrap();
+        let name = |b: &RagdollBoneDesc| {
+            s.nodes[s.skins[0].joints[b.joint as usize] as usize]
+                .name
+                .as_str()
+        };
+        let bone = |n: &str| rig.bones.iter().find(|b| name(b) == n).unwrap();
+        let parent = |n: &str| name(&rig.bones[bone(n).parent as usize]);
+        let mut names: Vec<&str> = rig.bones.iter().map(name).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "c_neck",
+                "c_spine1",
+                "c_spine3",
+                "l_lowarm",
+                "l_lowleg",
+                "l_talocrural",
+                "l_uparm",
+                "l_upleg",
+                "l_wrist",
+                "r_lowarm",
+                "r_lowleg",
+                "r_talocrural",
+                "r_uparm",
+                "r_upleg",
+                "r_wrist",
+                "root"
+            ]
+        );
+        for (child, of) in [
+            ("c_spine1", "root"),
+            ("c_spine3", "c_spine1"),
+            ("c_neck", "c_spine3"),
+            ("l_uparm", "c_spine3"),
+            ("r_wrist", "r_lowarm"),
+            ("l_upleg", "root"),
+            ("l_talocrural", "l_lowleg"),
+        ] {
+            assert_eq!(parent(child), of, "{child}");
+        }
+        let total: f32 = rig.bones.iter().map(|b| b.mass).sum();
+        assert!((total - 70.0).abs() < 1e-3, "{total}");
+        assert!((bone("l_upleg").mass - 7.0).abs() < 1e-4);
+        let mut hinged: Vec<&str> = rig
+            .bones
+            .iter()
+            .filter(|b| b.joint_kind == wire::RagdollJointKind::Hinge)
+            .map(name)
+            .collect();
+        hinged.sort();
+        assert_eq!(hinged, ["l_lowarm", "l_lowleg", "r_lowarm", "r_lowleg"]);
+        // Bending (positive about the hinge axis, as og-physics limits it)
+        // folds the shin back and the forearm forwards.
+        let bent_tip = |n: &str| {
+            let b = bone(n);
+            let axis = b.quaternion * b.hinge_axis;
+            og_core::math::quat_from_axis_angle(axis, 1.0) * (b.quaternion * b.axis)
+        };
+        for side in ["l", "r"] {
+            assert!(bent_tip(&format!("{side}_lowleg")).z < -0.5);
+            assert!(bent_tip(&format!("{side}_lowarm")).z > 0.5);
+            let b = bone(&format!("{side}_lowleg"));
+            assert_eq!((b.twist_min, b.twist_max), (-0.05, 2.5));
+        }
+        // The head reaches past its joint; a foot to past its toes.
+        let head = bone("c_neck");
+        assert!((head.length - 0.3).abs() < 1e-4 && (head.quaternion * head.axis).y > 0.99);
+        let foot = bone("l_talocrural");
+        assert!((foot.quaternion * foot.axis).z > 0.9 && foot.shape == wire::RagdollBoneShape::Box);
+    }
+
+    #[test]
+    fn a_humanoid_without_legs_is_refused_and_one_without_hands_keeps_their_mass() {
+        let s = mhr_body(&["l_upleg", "l_lowleg", "l_foot", "l_talocrural", "l_ball"]);
+        let e = rig_from_humanoid(&s, &HumanoidMap::detect(&s), 0, 70.0).unwrap_err();
+        assert!(
+            e.contains("leftUpperLeg") && e.contains("leftLowerLeg"),
+            "{e}"
+        );
+        let s = mhr_body(&["l_wrist", "l_middle1"]);
+        let rig = rig_from_humanoid(&s, &HumanoidMap::detect(&s), 0, 70.0).unwrap();
+        assert_eq!(rig.bones.len(), 15);
+        let total: f32 = rig.bones.iter().map(|b| b.mass).sum();
+        assert!((total - 70.0).abs() < 1e-3, "{total}");
+    }
 }

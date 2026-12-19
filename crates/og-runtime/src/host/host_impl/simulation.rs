@@ -122,6 +122,16 @@ macro_rules! __og_host_bindings_simulation {
                     world, entity, &torque,
                 ))
             }
+            fn og_physics_ragdoll_rig_from_humanoid(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_ragdoll_rig_from_humanoid(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
             fn og_physics_ragdoll_rig_from_skeleton(
                 &self,
                 world: u32,

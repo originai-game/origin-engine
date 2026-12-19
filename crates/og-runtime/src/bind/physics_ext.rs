@@ -3,7 +3,7 @@
 //! `applyTorqueImpulse`), the readouts of the last step (`og.physics.ropePoints`, `clothPoints`,
 //! `fluidParticles`, `waterHeight`, `vehicleWheels`, `ragdollPose`), what
 //! the last step cost (`stats`), the ragdoll rig (`setRagdollRig`,
-//! `ragdollRigFromSkeleton`), and drawing a
+//! `ragdollRigFromSkeleton`, `ragdollRigFromHumanoid`), and drawing a
 //! ragdoll: a model posed by og-anim whose entity has a rig made from its
 //! skeleton is drawn with its joints blended towards the bones' bodies by
 //! og.Ragdoll.blend. Rigs are assets, like meshes: kept by the engine and
@@ -27,8 +27,8 @@ pub(crate) use ragdoll::{
     KeptRig, blend_ragdoll, draw_ragdolls, schedule_ragdoll_targets, simulated_nodes,
 };
 pub use ragdoll::{
-    og_physics_apply_ragdoll_impulse, og_physics_ragdoll_rig_from_skeleton,
-    og_physics_set_ragdoll_rig,
+    og_physics_apply_ragdoll_impulse, og_physics_ragdoll_rig_from_humanoid,
+    og_physics_ragdoll_rig_from_skeleton, og_physics_set_ragdoll_rig,
 };
 
 fn physics(eng: &Engine) -> Result<PhysicsSystem, String> {
