@@ -88,7 +88,7 @@ export const JournalKeeper = defineSystem(
   "JournalKeeper",
   {
     reads: [og.PlatformAnswered, og.WorldRestored, og.PickedUp, og.ItemStack, Wayshrine, Relic],
-    writes: [Journal, Keeping, Expedition, Grotto, Satchel, Shrine, og.PointLight, og.Transform, og.Decal, og.Interactable, og.Container, og.ItemStack],
+    writes: [Journal, Keeping, Expedition, Grotto, Satchel, Shrine, og.PointLight, og.Transform, og.Decal, og.ParticleSystem, og.Interactable, og.Container, og.ItemStack],
     after: ["RelicLedger"],
   },
   (_q, _time, world) => {
