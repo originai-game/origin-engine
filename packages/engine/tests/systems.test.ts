@@ -57,6 +57,43 @@ test("a system that calls og.combat.damage without the writes it lists is refuse
   expect(outcome("StrikeWhole", [og.Health, og.Hurt, og.Guard, og.Damaged, og.Parried, og.PoiseBroken, og.Died])).toBe("health 9");
 });
 
+test("a system is refused a component it did not declare, and an og function the reads it lists, by name", () => {
+  const outcome = (name: string, desc: Parameters<typeof defineSystem>[1], run: (world: World, bag: Entity) => unknown): string => {
+    let answer: unknown;
+    const Probe = defineSystem(name, desc, (_q, _t, world) => {
+      answer = run(world, world.find("bag") as Entity);
+    });
+    const engine = start(
+      og.game({
+        systems: [...og.systems.inventory, Probe],
+        start(world: World) {
+          must(world.insert(must(world.spawn({ name: "bag" })), og.Container, { slots: 2 }));
+        },
+      }),
+    );
+    try {
+      const r = engine.advance(1);
+      return r.ok ? `answered ${JSON.stringify(answer)}` : r.reason;
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      engine.destroy();
+    }
+  };
+  // The refusal is never read as a bag without slots.
+  expect(outcome("CountBlind", {}, (world, bag) => og.inventory.slots(world, bag).length)).toMatch(
+    /system 'CountBlind' calls og\.inventory\.slots without og\.Container, og\.ItemStack among its reads/,
+  );
+  expect(outcome("CountSeeing", { reads: [og.Container, og.ItemStack] }, (world, bag) => og.inventory.slots(world, bag).length)).toBe("answered 2");
+  expect(outcome("GetBlind", {}, (world, bag) => world.get(bag, og.Container).ok)).toMatch(
+    /system 'GetBlind' did not declare read access to 'og\.Container' \(read refused\): add it to the system's reads or writes/,
+  );
+  expect(outcome("SetReading", { reads: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toMatch(
+    /system 'SetReading' did not declare write access to 'og\.Container' \(write refused\): add it to the system's writes/,
+  );
+  expect(outcome("SetWriting", { writes: [og.Container] }, (world, bag) => world.set(bag, og.Container, { slots: 3 }).ok)).toBe("answered true");
+});
+
 test("og.combat.damage and og.combat.heal honor Health.max, Hurt i-frames, bypass and revive", () => {
   const Tally = defineResource("CombatHelperTally", { damaged: u32(), died: u32() });
   const Watch = defineSystem("WatchCombat", { reads: [og.Damaged, og.Died], writes: [Tally], after: ["og.combat"] }, (_q, _t, world) => {

@@ -8,7 +8,7 @@ import { message } from "./engine.ts";
 import { abi } from "./host.ts";
 import { plain } from "./record-bytes.ts";
 import { jsonResource, recordHandle, recordOf, refresh } from "./resources.ts";
-import { classifyRefusal, type Result } from "./result.ts";
+import { OgError, classifyRefusal, type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, checkAccess } from "./views.ts";
 import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
@@ -121,6 +121,28 @@ function siteOf(world: World): string | null {
   return (typeof __OG_PUBLISH__ !== "undefined" && __OG_PUBLISH__) || rt.publishBuild === true ? null : spawnSite(engineRoots.get(world.id) ?? rt.creatingRoot);
 }
 
+/**
+ * The engine's refusal of a component the running system did not declare:
+ * outside a publish build it throws with the system and the component, as an
+ * undeclared resource or event does (checkAccess), and fails the tick. No
+ * caller then reads the refusal as an entity without the component. A
+ * publish build answers the refusal.
+ */
+function declared<T>(component: { readonly name: string }, answer: Result<T>): Result<T> {
+  const running = rt.running;
+  if (answer.ok || !running || rt.publishBuild === true) return answer;
+  const access = /did not declare (read|write) access/.exec(answer.reason)?.[1];
+  if (!access) return answer;
+  const list = access === "write" ? "writes" : "reads or writes";
+  throw new OgError({
+    code: "ACCESS_DENIED",
+    message: `${answer.reason} (${access} refused): add it to the system's ${list}`,
+    component: component.name,
+    system: running.system.name,
+    hint: `Add ${component.name} to the system's ${list}.`,
+  });
+}
+
 /** A borrow conflict's refusal with the game's line that made the call. */
 function sited<T>(world: World, answer: Result<T>): Result<T> {
   if (answer.ok || classifyRefusal(answer.reason).code !== "VIEW_BORROW_CONFLICT") return answer;
@@ -144,8 +166,9 @@ export const worldCustom: Custom["World"] = {
     return structural(decodeWire(abi().og_world_spawn(world.id, encodeWireOpt(desc))));
   },
   despawn: (world, entity) => structural(decodeWire(abi().og_world_despawn(world.id, entity))),
-  insert: (world, entity, component, value) => structural(decodeWire(abi().og_world_insert(world.id, entity, component.name, encodeWireOpt(value)))),
-  remove: (world, entity, component) => structural(decodeWire(abi().og_world_remove(world.id, entity, component.name))),
+  insert: (world, entity, component, value) =>
+    structural(declared(component, decodeWire<Result<void>>(abi().og_world_insert(world.id, entity, component.name, encodeWireOpt(value))))),
+  remove: (world, entity, component) => structural(declared(component, decodeWire<Result<void>>(abi().og_world_remove(world.id, entity, component.name)))),
   get(world, entity, component) {
     const c = typeof entity === "number" ? componentRecord(world.id, component.name) : null;
     if (c) {
@@ -161,7 +184,7 @@ export const worldCustom: Custom["World"] = {
       }
     }
     // Refused, or a value only the host codec reads: the engine says which, as it always has.
-    return sited(world, decodeWire(abi().og_world_get(world.id, entity, component.name)));
+    return declared(component, sited(world, decodeWire(abi().og_world_get(world.id, entity, component.name))));
   },
   set(world, entity, component, value) {
     // GameDesc.ui's refusal of a write names og_world_set.
@@ -175,7 +198,7 @@ export const worldCustom: Custom["World"] = {
         if (epoch !== 0) forgetComponents();
       }
     }
-    return structural(sited<void>(world, decodeWire(abi().og_world_set(world.id, entity, component.name, encodeWire(value ?? {})))));
+    return structural(declared(component, sited<void>(world, decodeWire(abi().og_world_set(world.id, entity, component.name, encodeWire(value ?? {}))))));
   },
   resource(world, resource) {
     if (resource.name !== "og.Time") checkAccess("read", resource.name);

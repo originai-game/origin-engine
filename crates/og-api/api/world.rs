@@ -318,7 +318,7 @@ pub trait World {
         /// The component token.
         component: C,
     ) -> bool;
-    /// Add a component to an entity, or overwrite it when present. A structural change. Every field is checked against its reflected min/max before the component is changed; an out-of-range value returns an error, never a clamped value.
+    /// Add a component to an entity, or overwrite it when present. A structural change. Every field is checked against its reflected min/max before the component is changed; an out-of-range value returns an error, never a clamped value. Inside a system the component must be among its writes (undeclared: thrown, or in a publish build refused).
     #[og::custom]
     #[og::returns(
         "Refused for a dead entity, an unregistered component or a field outside its reflected range."
@@ -332,7 +332,7 @@ pub trait World {
         #[og::optional]
         value: Partial<Value<C>>,
     ) -> Result<Void>;
-    /// Remove a component from an entity. A structural change.
+    /// Remove a component from an entity. A structural change. Inside a system the component must be among its writes (undeclared: thrown, or in a publish build refused).
     #[og::custom]
     #[og::returns("Refused for a dead entity or a component it does not have.")]
     fn remove<C: AnyComponent>(
@@ -341,7 +341,7 @@ pub trait World {
         /// The component token.
         component: C,
     ) -> Result<Void>;
-    /// Copy one entity's component value. For bulk work use a system's typed views.
+    /// Copy one entity's component value. For bulk work use a system's typed views. Inside a system the component must be among its reads or writes (undeclared: thrown, or in a publish build refused), so a refusal is never mistaken for an entity without it.
     #[og::custom]
     fn get<C: AnyComponent>(
         /// The entity.
@@ -349,7 +349,7 @@ pub trait World {
         /// The component token.
         component: C,
     ) -> Result<Value<C>>;
-    /// Write some fields of one entity's component.
+    /// Write some fields of one entity's component. Inside a system the component must be among its writes (undeclared: thrown, or in a publish build refused).
     #[og::custom]
     #[og::returns("Refused for a dead entity or a component it does not have.")]
     fn set<C: AnyComponent>(
