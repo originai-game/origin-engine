@@ -212,6 +212,9 @@ pub struct NavAgent {
         tunable
     )]
     pub slow_radius: f32,
+    /// Comes to rest this far short of the target, a chaser's reach or a ranged attacker's distance (0 goes all the way); stopDistance and slowRadius then measure from there. A behaviour's movement actions write it: chase its reach, the others 0.
+    #[reflect(min = 0, max = 1000, unit = "m", tunable)]
+    pub standoff: f32,
     /// Re-plans this often while seeking (0: only when the target moves).
     #[reflect(
         name = "repathTicks",
@@ -271,6 +274,7 @@ impl Default for NavAgent {
             radius: 0.4,
             stop_distance: 0.1,
             slow_radius: 1.0,
+            standoff: 0.0,
             repath_ticks: 30,
             repath_distance: 0.5,
             smooth: true,

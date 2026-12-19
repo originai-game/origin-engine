@@ -943,6 +943,7 @@ fn run(
                 Some(t) => {
                     a.target = t;
                     a.seeking = true;
+                    a.standoff = fx.motion.standoff;
                     if let Some(s) = fx.motion.speed {
                         a.speed = s;
                     }

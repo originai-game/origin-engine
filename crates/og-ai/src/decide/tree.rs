@@ -96,6 +96,8 @@ pub fn running_actions(b: &Behaviour, mem: &AgentMem) -> Vec<(u32, String)> {
 pub struct Motion {
     pub target: Option<Vec3>,
     pub speed: Option<f32>,
+    /// How far short of the target the agent comes to rest.
+    pub standoff: f32,
 }
 
 /// What a think can see of the world.
@@ -216,6 +218,10 @@ impl Walker<'_, '_> {
     }
 
     fn go(&mut self, t: Vec3, speed: &Option<Speed>, mem: &AgentMem) {
+        self.go_short(t, speed, mem, 0.0);
+    }
+
+    fn go_short(&mut self, t: Vec3, speed: &Option<Speed>, mem: &AgentMem, standoff: f32) {
         let speed = match speed {
             None => mem.base_speed,
             Some(Speed::Fixed(v)) => *v,
@@ -226,6 +232,7 @@ impl Walker<'_, '_> {
         self.fx.motion = Motion {
             target: Some(t),
             speed: Some(speed),
+            standoff,
         };
     }
 
@@ -482,7 +489,10 @@ impl Walker<'_, '_> {
                 if s.plane.to_plane(pos).distance(s.plane.to_plane(t)) <= *reach {
                     return Status::Success;
                 }
-                self.go(t, speed, mem);
+                // The path slows to a rest a hair inside reach, so this action
+                // ends the approach (above), never the path short of it.
+                let standoff = (*reach - s.stop_distance - 0.01).max(0.0);
+                self.go_short(t, speed, mem, standoff);
                 Status::Running
             }
             Action::Flee {

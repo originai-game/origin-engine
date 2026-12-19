@@ -114,7 +114,7 @@ pub enum Action {
         point: Vec3,
         speed: Option<Speed>,
     },
-    /// After a blackboard entity key's position (default `target`); succeeds within reach.
+    /// After a blackboard entity key's position (default `target`), slowing to a rest at reach; succeeds within reach.
     Chase {
         key: String,
         speed: Option<Speed>,

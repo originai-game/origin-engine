@@ -160,6 +160,51 @@ fn scene(behaviour: &str, wall: bool) -> Scene {
     }
 }
 
+const HOUND: &str = r#"
+{"name":"hound","keys":{},"routes":{},
+ "root":{"kind":"tree","node":{"kind":"action","action":{"kind":"chase","key":"target","speed":3,"reach":2}}}}
+"#;
+
+#[test]
+fn a_chase_comes_to_rest_at_its_reach() {
+    let mut s = scene(HOUND, false);
+    let hero = Vec3::new(7.0, 2.0, 0.0);
+    s.world
+        .insert(
+            s.hero,
+            Transform {
+                position: hero,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    // Slow to brake: stopping only once in reach would slide 0.75 m past it.
+    let agent = s.world.get::<NavAgent>(s.guard).unwrap();
+    s.world
+        .insert(
+            s.guard,
+            NavAgent {
+                acceleration: 6.0,
+                ..agent
+            },
+        )
+        .unwrap();
+    for _ in 0..600 {
+        s.world.step().unwrap();
+    }
+    let d = s
+        .world
+        .get::<Transform>(s.guard)
+        .unwrap()
+        .position
+        .distance(hero);
+    assert!(d > 1.9 && d <= 2.0, "a chase of reach 2 rests at {d}");
+    assert_eq!(
+        s.world.get::<NavAgent>(s.guard).unwrap().velocity,
+        Vec3::ZERO
+    );
+}
+
 #[test]
 fn two_runs_and_a_restored_snapshot_decide_the_same() {
     let run = |snap_at: Option<u32>| {

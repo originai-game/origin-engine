@@ -89,6 +89,52 @@ fn agents_turn_before_running_backwards_on_either_plane() {
     }
 }
 
+/// One agent on an open 20 × 10 grid, walking 14 cells along a row to `target`.
+fn walker(plane: Plane, stop_distance: f32, standoff: f32) -> (World, og_ecs::Entity, Vec3) {
+    let mut navs = Navs::default();
+    let nav = navs.insert(Nav::Grid(Grid::new(20, 10, 1.0, Vec2::ZERO)));
+    let mut w = world_with(Arc::new(Mutex::new(navs)), plane);
+    let target = plane.to_world(Vec2::new(16.5, 5.5), 0.0);
+    let e = w
+        .spawn((
+            og_ai::nav::system::Transform {
+                position: plane.to_world(Vec2::new(2.5, 5.5), 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav,
+                target,
+                seeking: true,
+                speed: 3.0,
+                stop_distance,
+                standoff,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    (w, e, target)
+}
+
+/// Where the walker stands once it has arrived, as a distance from its target.
+fn rest(w: &mut World, e: og_ecs::Entity, target: Vec3) -> f32 {
+    for _ in 0..600 {
+        w.step().unwrap();
+    }
+    assert_eq!(w.get::<NavAgent>(e).unwrap().status, STATUS_ARRIVED);
+    let p = w.get::<og_ai::nav::system::Transform>(e).unwrap().position;
+    p.distance(target)
+}
+
+#[test]
+fn an_agent_comes_to_rest_its_standoff_short_of_the_target() {
+    for plane in [Plane::Xy, Plane::Xz] {
+        let (mut w, e, target) = walker(plane, 0.2, 3.0);
+        // It stops inside stopDistance of the standoff, never past it.
+        let d = rest(&mut w, e, target);
+        assert!(d > 3.0 && d <= 3.2, "a 3 m standoff rests at {d}");
+    }
+}
+
 /// 200 agents on a 256 × 256 grid with scattered walls, to opposite corners.
 fn crowd(seed_agents: u32) -> (World, Vec<og_ecs::Entity>) {
     let mut navs = Navs::default();

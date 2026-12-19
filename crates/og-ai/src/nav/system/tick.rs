@@ -906,16 +906,23 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                                 .distance(plane.to_plane(ps.corners[k + 1]));
                         }
                         agent.remaining = remaining;
-                        if (ps.next as usize) == last
-                            && goal.distance(p2) <= agent.stop_distance.max(1e-3)
-                        {
+                        // How far it still goes on the last leg: to the path's end,
+                        // or to `standoff` short of the target, whichever is nearer
+                        // (a partial path ends before the target does).
+                        let left = if agent.standoff > 0.0 {
+                            let short = plane.to_plane(agent.target).distance(p2) - agent.standoff;
+                            goal.distance(p2).min(short.max(0.0))
+                        } else {
+                            goal.distance(p2)
+                        };
+                        if (ps.next as usize) == last && left <= agent.stop_distance.max(1e-3) {
                             if status == STATUS_MOVING {
                                 status = STATUS_ARRIVED;
                             }
                         } else if (ps.next as usize) == last {
                             desired = steer::arrive(
                                 p2,
-                                w2,
+                                p2 + (w2 - p2).normalize_or_zero() * left,
                                 agent.speed,
                                 agent.slow_radius,
                                 agent.stop_distance,
