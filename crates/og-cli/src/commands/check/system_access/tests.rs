@@ -152,6 +152,48 @@ export const Mend = defineSystem(
     );
 }
 
+/// An og function that lists reads (`#[og::reads]`) holds its caller to them, among its reads
+/// or its writes.
+#[test]
+fn a_call_that_lists_reads_holds_its_caller_to_them() {
+    let src = r#"
+import { defineSystem, og } from "@origingame/engine";
+
+export const Tally = defineSystem(
+  "Tally",
+  { reads: [og.Container] },
+  (_q, _time, world) => {
+    og.inventory.count(world, world.find("bag")!, herb);
+  },
+);
+
+export const Stock = defineSystem(
+  "Stock",
+  { reads: [og.Container], writes: [og.ItemStack] },
+  (_q, _time, world) => {
+    og.inventory.count(world, world.find("bag")!, herb);
+  },
+);
+
+export const Spend = defineSystem(
+  "Spend",
+  { reads: [og.ItemStack] },
+  (_q, _time, world) => {
+    must(og.inventory.remove(world, world.find("bag")!, herb, 1));
+  },
+);
+"#;
+    let findings = check_source(Path::new("src/bag.ts"), src);
+    assert_eq!(
+        messages(&findings),
+        [
+            "system 'Tally' calls og.inventory.count without og.ItemStack among its reads",
+            "system 'Spend' calls og.inventory.remove without og.Container among its reads",
+            "system 'Spend' calls og.inventory.remove without og.ItemStack among its writes",
+        ],
+    );
+}
+
 /// A helper imported from another file of the project is walked as one of the system's own
 /// is, its names read as the system's file names them.
 #[test]

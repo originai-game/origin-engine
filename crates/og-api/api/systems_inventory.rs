@@ -129,9 +129,10 @@ pub struct CraftDesc {
     pub outputs: List<ItemCount>,
 }
 
-/// A container's slots in slot order (og.ItemStack entities, empty ones too): what a backpack screen lists. A system that calls this or another og.inventory function lists og.Container and og.ItemStack in its writes.
+/// A container's slots in slot order (og.ItemStack entities, empty ones too): what a backpack screen lists.
 #[og::host(false)]
 #[og::returns("Empty for an entity without og.Container, or before its slots are placed.")]
+#[og::reads(Container, ItemStack)]
 pub fn slots(
     /// The world.
     world: World,
@@ -142,6 +143,7 @@ pub fn slots(
 
 /// How many of a row a container holds, over all its stacks.
 #[og::host(false)]
+#[og::reads(Container, ItemStack)]
 pub fn count(
     /// The world.
     world: World,
@@ -154,6 +156,7 @@ pub fn count(
 
 /// Whether `count` of a row fit in a container now: onto its stacks of that row up to the row's stack limit, then into its empty slots.
 #[og::host(false)]
+#[og::reads(Container, ItemStack)]
 pub fn canFit(
     /// The world.
     world: World,
@@ -172,6 +175,8 @@ pub fn canFit(
 #[og::returns(
     "Refused, changing nothing, when they do not fit, for a row no loaded table has, or inside a system for a container whose slots are not placed yet (the tick it appeared), naming why."
 )]
+#[og::reads(Container)]
+#[og::writes(ItemStack)]
 pub fn add(
     /// The world.
     world: World,
@@ -188,6 +193,8 @@ pub fn add(
 #[og::aliases("consume item, take item, spend item")]
 #[og::host(false)]
 #[og::returns("Refused, changing nothing, when the container holds fewer.")]
+#[og::reads(Container)]
+#[og::writes(ItemStack)]
 pub fn remove(
     /// The world.
     world: World,
@@ -204,6 +211,8 @@ pub fn remove(
 #[og::aliases("transfer item, move to chest, drag item, deposit, withdraw")]
 #[og::host(false)]
 #[og::returns("Refused, changing nothing, for more than the slot holds or when they do not fit.")]
+#[og::reads(Container)]
+#[og::writes(ItemStack, ItemInstance)]
 pub fn r#move(
     /// The world.
     world: World,
@@ -222,6 +231,8 @@ pub fn r#move(
 #[og::returns(
     "The slot they went to; refused, changing nothing, with no empty slot or a count out of range."
 )]
+#[og::reads(Container)]
+#[og::writes(ItemStack)]
 pub fn split(
     /// The world.
     world: World,
@@ -238,6 +249,8 @@ pub fn split(
 #[og::returns(
     "How many moved (0 when the other slot is full or holds another row); refused for an entity that is not a slot."
 )]
+#[og::reads(Container)]
+#[og::writes(ItemStack, ItemInstance)]
 pub fn merge(
     /// The world.
     world: World,
@@ -252,6 +265,8 @@ pub fn merge(
 #[og::aliases("craft item, recipe, combine items, cook, smelt, forge")]
 #[og::host(false)]
 #[og::returns("Refused, naming the first input short or the output that does not fit.")]
+#[og::reads(Container)]
+#[og::writes(ItemStack)]
 pub fn craft(
     /// The world.
     world: World,
@@ -266,8 +281,9 @@ pub fn craft(
 #[og::aliases("loot table, drop table, random loot, gacha, chest loot, weighted drop")]
 #[og::host(false)]
 #[og::returns("One per draw that picked an entry, in draw order.")]
+#[og::writes(Rng)]
 pub fn roll(
-    /// The world; a system that calls this lists og.Rng in its writes.
+    /// The world.
     world: World,
     /// The entries and how many draws.
     desc: RollDesc,
@@ -276,6 +292,7 @@ pub fn roll(
 
 /// Equip `item` (carrying og.Equipment) onto `owner`: applies its og.play attribute bonus (using `item` as modifier source) and optionally parents/attaches it to `bone`.
 #[og::host(false)]
+#[og::writes(Equipment, Parent, BoneAttachment)]
 pub fn equip(
     /// The world.
     world: World,
@@ -288,6 +305,7 @@ pub fn equip(
 
 /// Unequip `item` (carrying og.Equipment): removes its og.play attribute modifier from its owner and clears `equippedBy`.
 #[og::host(false)]
+#[og::writes(Equipment, Parent, BoneAttachment)]
 pub fn unequip(
     /// The world.
     world: World,

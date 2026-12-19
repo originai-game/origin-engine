@@ -33,6 +33,11 @@ enum FieldSite {
     Record(RecordKind),
 }
 
+/// Whether a function lists the records its callers declare (`reads`, `writes`).
+fn lists_access(f: &Function) -> bool {
+    !f.reads.is_empty() || !f.writes.is_empty()
+}
+
 fn pascal(s: &str) -> bool {
     let mut c = s.chars();
     matches!(c.next(), Some(ch) if ch.is_ascii_uppercase())
@@ -222,11 +227,11 @@ impl<'a> Validator<'a, '_> {
                             );
                         }
                         self.function(f, &format!("fn `{}.{}`", module.name, f.name));
-                        if !f.writes.is_empty() && (f.host || module.place != Place::Namespace) {
+                        if lists_access(f) && (f.host || module.place != Place::Namespace) {
                             self.error(
                                 f.line,
                                 format!(
-                                    "fn `{}.{}` lists writes: only a `host false` fn of an og.<module> namespace does (the host refuses its own calls)",
+                                    "fn `{}.{}` lists reads or writes: only a `host false` fn of an og.<module> namespace does (the host refuses its own calls)",
                                     module.name, f.name
                                 ),
                             );
@@ -369,19 +374,25 @@ impl<'a> Validator<'a, '_> {
         }
         self.params(&f.params, &f.generics, what);
         self.ty(&f.returns, &f.generics, f.line);
+        // One list a record: what it writes it need not list as read.
         let mut listed = BTreeSet::new();
-        for name in &f.writes {
-            if !matches!(
-                self.ix.types.get(name.as_str()),
-                Some((_, TypeDecl::Record(_)))
-            ) {
-                self.error(
-                    f.line,
-                    format!("{what} writes `{name}`, which is no component, resource or event"),
-                );
-            }
-            if !listed.insert(name.as_str()) {
-                self.error(f.line, format!("{what} lists `{name}` twice in its writes"));
+        for (verb, names) in [("reads", &f.reads), ("writes", &f.writes)] {
+            for name in names {
+                if !matches!(
+                    self.ix.types.get(name.as_str()),
+                    Some((_, TypeDecl::Record(_)))
+                ) {
+                    self.error(
+                        f.line,
+                        format!("{what} {verb} `{name}`, which is no component, resource or event"),
+                    );
+                }
+                if !listed.insert(name.as_str()) {
+                    self.error(
+                        f.line,
+                        format!("{what} lists `{name}` twice in its reads and writes"),
+                    );
+                }
             }
         }
     }
@@ -633,11 +644,11 @@ impl<'a> Validator<'a, '_> {
                 }
                 Member::Fn(f) => {
                     self.function(f, &format!("method `{}.{}`", i.name, f.name));
-                    if !f.writes.is_empty() {
+                    if lists_access(f) {
                         self.error(
                             f.line,
                             format!(
-                                "method `{}.{}` lists writes: only an og.<module> fn does",
+                                "method `{}.{}` lists reads or writes: only an og.<module> fn does",
                                 i.name, f.name
                             ),
                         );
@@ -747,11 +758,11 @@ impl<'a> Validator<'a, '_> {
                 );
             }
             self.function(m, &format!("method `{}.{}`", r.name, m.name));
-            if !m.writes.is_empty() {
+            if lists_access(m) {
                 self.error(
                     m.line,
                     format!(
-                        "method `{}.{}` lists writes: only an og.<module> fn does",
+                        "method `{}.{}` lists reads or writes: only an og.<module> fn does",
                         r.name, m.name
                     ),
                 );

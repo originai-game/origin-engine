@@ -272,24 +272,41 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        // An og function that lists writes (the IDL's `writes`): the runtime
-        // refuses the call from a system that lacks any of them.
+        // An og function that lists reads or writes (the IDL's `reads` and
+        // `writes`): the runtime refuses the call from a system that lacks
+        // any of them.
         if let Some(path) = static_dotted_ident(&call.callee)
-            && let Some((_, writes)) = og_api::consts::CALL_WRITES
+            && let Some((_, reads, writes)) = og_api::consts::CALL_ACCESS
                 .iter()
-                .find(|(listed, _)| *listed == path)
+                .find(|(listed, _, _)| *listed == path)
         {
-            let missing: Vec<&str> = writes
+            let written = |name: &str| {
+                self.declared.write_comps.contains(name) || self.declared.write_res.contains(name)
+            };
+            let read = |name: &str| {
+                self.declared.read_comps.contains(name) || self.declared.read_res.contains(name)
+            };
+            let unread: Vec<&str> = reads
                 .iter()
                 .copied()
-                .filter(|name| {
-                    !self.declared.write_comps.contains(*name)
-                        && !self.declared.write_res.contains(*name)
-                })
+                .filter(|name| !read(name) && !written(name))
                 .collect();
-            if !missing.is_empty() {
-                let sys = &self.declared.system_name;
-                let missing = missing.join(", ");
+            let unwritten: Vec<&str> = writes
+                .iter()
+                .copied()
+                .filter(|name| !written(name))
+                .collect();
+            let sys = self.declared.system_name.clone();
+            if !unread.is_empty() {
+                let missing = unread.join(", ");
+                self.emit(
+                    call.span.start,
+                    format!("system '{sys}' calls {path} without {missing} among its reads"),
+                    format!("Add {missing} to the reads of system '{sys}'"),
+                );
+            }
+            if !unwritten.is_empty() {
+                let missing = unwritten.join(", ");
                 self.emit(
                     call.span.start,
                     format!("system '{sys}' calls {path} without {missing} among its writes"),

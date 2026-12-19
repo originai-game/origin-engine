@@ -6,8 +6,8 @@
 import type * as Api from "@origingame/engine";
 import { BUILTINS, calls, clip, environmentSunRotation, top, ui } from "./runtime.ts";
 import { resetWorld, runAsset, runAssets, saveRecords } from "./runtime/world.ts";
-import { checkCallWrites } from "./runtime/views.ts";
-import { CALL_WRITES } from "./generated/bindings.ts";
+import { checkCallAccess } from "./runtime/views.ts";
+import { CALL_ACCESS } from "./generated/bindings.ts";
 import { fitText } from "./runtime/record-bytes.ts";
 import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
@@ -50,16 +50,16 @@ const graph = runAsset(calls.anim.graph, calls.anim.destroyGraph);
 const sound = runAsset(calls.audio.createSynthSound, calls.audio.destroySound);
 const grid = runAsset(calls.nav.gridFromTilemap, calls.nav.destroy);
 
-/** og's namespaces, each function that lists writes (the IDL's `writes`) refusing at the call a system that lacks them. */
-function listingWrites<T extends object>(namespaces: T): T {
+/** og's namespaces, each function that lists reads or writes (the IDL's `reads` and `writes`) refusing at the call a system that lacks them. */
+function listingAccess<T extends object>(namespaces: T): T {
   const out = { ...namespaces } as Record<string, Record<string, (...args: unknown[]) => unknown>>;
-  for (const [module, name, writes] of CALL_WRITES) {
+  for (const [module, name, reads, writes] of CALL_ACCESS) {
     const ns = out[module]!;
     const call = ns[name]!;
     out[module] = Object.freeze({
       ...ns,
       [name]: (...args: unknown[]) => {
-        checkCallWrites(`og.${module}.${name}`, writes);
+        checkCallAccess(`og.${module}.${name}`, reads, writes);
         return call(...args);
       },
     });
@@ -67,7 +67,7 @@ function listingWrites<T extends object>(namespaces: T): T {
   return out as T;
 }
 
-export const og: typeof Api.og = Object.freeze(listingWrites({
+export const og: typeof Api.og = Object.freeze(listingAccess({
   ...BUILTINS,
   ...calls,
   resetWorld,

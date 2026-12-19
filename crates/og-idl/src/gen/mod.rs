@@ -42,47 +42,74 @@ pub fn snake(name: &str) -> String {
     out
 }
 
-/// Every og.<module> function that lists writes, by its TypeScript path
-/// (`og.combat.damage`), with the records by the names games and the runtime
-/// use (`og.Health`), in declaration order: the one table behind its
-/// documentation, `og check` and the runtime's refusal at the call.
-pub fn call_writes(ix: &Index<'_>) -> Vec<(String, Vec<String>)> {
-    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+/// The records an og.<module> function's callers declare: its TypeScript
+/// path (`og.combat.damage`), then what they list in their reads and in
+/// their writes, by the names games and the runtime use (`og.Health`).
+pub struct CallAccess {
+    pub path: String,
+    pub reads: Vec<String>,
+    pub writes: Vec<String>,
+}
+
+/// Every og.<module> function that lists reads or writes, in declaration
+/// order: the one table behind its documentation, `og check` and the
+/// runtime's refusal at the call.
+pub fn call_access(ix: &Index<'_>) -> Vec<CallAccess> {
+    let mut out: Vec<CallAccess> = Vec::new();
     for module in &ix.api.modules {
         for item in &module.items {
             let Item::Fn(f) = item else { continue };
-            if f.writes.is_empty() {
+            if f.reads.is_empty() && f.writes.is_empty() {
                 continue;
             }
             let path = format!("og.{}.{}", module.name, f.name);
-            let names = f.writes.iter().map(|name| schema_name(name));
-            // Overloads share one runtime function and so one list.
-            match out.iter_mut().find(|(p, _)| *p == path) {
-                Some((_, listed)) => {
-                    for name in names {
-                        if !listed.contains(&name) {
-                            listed.push(name);
-                        }
-                    }
+            // Overloads share one runtime function and so one pair of lists.
+            let at = match out.iter().position(|c| c.path == path) {
+                Some(at) => at,
+                None => {
+                    out.push(CallAccess {
+                        path,
+                        reads: Vec::new(),
+                        writes: Vec::new(),
+                    });
+                    out.len() - 1
                 }
-                None => out.push((path, names.collect())),
+            };
+            for name in f.writes.iter().map(|name| schema_name(name)) {
+                out[at].reads.retain(|read| *read != name);
+                if !out[at].writes.contains(&name) {
+                    out[at].writes.push(name);
+                }
+            }
+            for name in f.reads.iter().map(|name| schema_name(name)) {
+                if !out[at].writes.contains(&name) && !out[at].reads.contains(&name) {
+                    out[at].reads.push(name);
+                }
             }
         }
     }
     out
 }
 
-/// What a function's documentation says of the writes it lists.
-pub fn writes_sentence(f: &Function) -> Option<String> {
-    let names: Vec<String> = f.writes.iter().map(|name| schema_name(name)).collect();
-    let (last, rest) = names.split_last()?;
-    let list = if rest.is_empty() {
-        last.clone()
-    } else {
-        format!("{} and {last}", rest.join(", "))
+/// What a function's documentation says of the reads and writes it lists.
+pub fn access_sentence(f: &Function) -> Option<String> {
+    let list = |names: &[String]| -> Option<String> {
+        let names: Vec<String> = names.iter().map(|name| schema_name(name)).collect();
+        let (last, rest) = names.split_last()?;
+        Some(if rest.is_empty() {
+            last.clone()
+        } else {
+            format!("{} and {last}", rest.join(", "))
+        })
+    };
+    let lists = match (list(&f.reads), list(&f.writes)) {
+        (None, None) => return None,
+        (Some(reads), None) => format!("{reads} in its reads"),
+        (None, Some(writes)) => format!("{writes} in its writes"),
+        (Some(reads), Some(writes)) => format!("{reads} in its reads and {writes} in its writes"),
     };
     Some(format!(
-        "A system that calls it lists {list} in its writes; from a system that does not, the call is refused."
+        "A system that calls it lists {lists}; from a system that does not, the call is refused."
     ))
 }
 

@@ -798,6 +798,7 @@ impl Loader {
             publish: None,
             host: true,
             custom: false,
+            reads: Vec::new(),
             writes: Vec::new(),
             line,
         };
@@ -826,6 +827,10 @@ impl Loader {
                 },
                 "host" => match attr.parse_args::<SingleBool>() {
                     Ok(SingleBool(b)) => func.host = b,
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "reads" if !is_callback => match attr.parse_args::<IdentList>() {
+                    Ok(IdentList(names)) => func.reads.extend(names),
                     Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
                 },
                 "writes" if !is_callback => match attr.parse_args::<IdentList>() {

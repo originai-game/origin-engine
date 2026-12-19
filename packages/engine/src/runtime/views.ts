@@ -345,22 +345,27 @@ export function checkAccess(access: "read" | "write", name: string): boolean {
 }
 
 /**
- * A call of an og function that lists writes (the IDL's `writes`, CALL_WRITES)
- * from a system that lacks some of them. The whole list is asked for at the
- * call, whichever of them this call would touch, so a missing declaration
- * fails the first call and not the first hit a guard happens to block. A
- * publish build leaves it to the engine, which refuses the write itself.
+ * A call of an og function that lists reads or writes (the IDL's `reads` and
+ * `writes`, CALL_ACCESS) from a system that lacks some of them. The whole
+ * lists are asked for at the call, whichever of them this call would touch,
+ * so a missing declaration fails the first call and not the first hit a
+ * guard happens to block, and never answers as if the record were absent. A
+ * publish build leaves it to the engine, which refuses the access itself.
  */
-export function checkCallWrites(call: string, writes: readonly string[]): void {
+export function checkCallAccess(call: string, reads: readonly string[], writes: readonly string[]): void {
   const s = rt.running?.system;
   if (!s || rt.publishBuild === true) return;
-  const missing = writes.filter((name) => !s.writes.has(name));
-  if (missing.length === 0) return;
-  throw new OgError({
-    code: "ACCESS_DENIED",
-    message: `system '${s.name}' calls ${call} without ${missing.join(", ")} among its writes: a system that calls it lists ${writes.join(", ")}`,
-    component: missing[0]!,
-    system: s.name,
-    hint: `Add ${missing.join(", ")} to the system's writes.`,
-  });
+  for (const [list, names, missing] of [
+    ["reads", reads, reads.filter((name) => !s.reads.has(name) && !s.writes.has(name))],
+    ["writes", writes, writes.filter((name) => !s.writes.has(name))],
+  ] as const) {
+    if (missing.length === 0) continue;
+    throw new OgError({
+      code: "ACCESS_DENIED",
+      message: `system '${s.name}' calls ${call} without ${missing.join(", ")} among its ${list}: a system that calls it lists ${names.join(", ")}`,
+      component: missing[0]!,
+      system: s.name,
+      hint: `Add ${missing.join(", ")} to the system's ${list}.`,
+    });
+  }
 }
