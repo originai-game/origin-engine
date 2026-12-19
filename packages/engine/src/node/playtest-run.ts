@@ -10,8 +10,9 @@
 //
 //   bun src/node/playtest-run.ts --file <tests/x.og.ts> --entry <game bundle> [--root <project>] [--out <dir>] [--json] [--result <file>]
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { bunTest } from "./playtest-files.ts";
 import { encodePng } from "./png.ts";
 
@@ -44,6 +45,41 @@ export interface TestCaseResult {
   readonly tick?: number;
   readonly failure?: TestFailureDetail;
   readonly artifacts?: readonly string[];
+}
+
+/**
+ * What one PNG a `screenshot` step wrote is of, from the `<stem>.shot.json`
+ * the engine writes beside it. Two shots that agree on `tick`, `seed`,
+ * `cameraSha256`, `inputSha256`, `worldHash` and `engine` are of one state;
+ * with the same `pass`, size and `backend` their `sha256` agree where the
+ * backend reproduces.
+ */
+export interface TestShotFacts {
+  /** `<suite>/<the shot's path under the suite's output, without pass or extension>`: the same for every pass of one shot. */
+  readonly name: string;
+  /** The PNG: one of the event's `shots`. */
+  readonly path: string;
+  /** `final`, the frame as played, or the view the step's `pass=` named. */
+  readonly pass: string;
+  readonly tick: number;
+  /** The og.Rng resource's seed at the tick. */
+  readonly seed: string;
+  readonly width: number;
+  readonly height: number;
+  /** `vulkan`, `vulkan-cpu`, `metal`, `dx12` or `webgpu`. */
+  readonly backend: string;
+  /** The engine's exact source-derived build identity. */
+  readonly engine: string;
+  /** SHA-256 of the camera's JSON as the shot's `.shot.json` has it: position, target, up, projection, near, far. */
+  readonly cameraSha256: string;
+  /** SHA-256 of `og-inputs-v1 <inputs> <the engine's 64-bit digest of them>`: every input the run accepted up to the tick. */
+  readonly inputSha256: string;
+  /** How many inputs that is. */
+  readonly inputs: number;
+  /** The world's state hash at the tick, 16 hex digits. */
+  readonly worldHash: string;
+  /** SHA-256 of the PNG file, lowercase hex. */
+  readonly sha256: string;
 }
 
 export interface TestSuiteResult {
@@ -147,6 +183,46 @@ function collectPngs(dir: string, out: string[] = []): string[] {
     else if (entry.name.endsWith(".png")) out.push(full);
   }
   return out;
+}
+
+function sha256(data: Uint8Array | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+/** The facts of every shot under `dir` (a suite's output), by path. */
+function collectShotFacts(dir: string, suite: string): TestShotFacts[] {
+  const facts: TestShotFacts[] = [];
+  const visit = (at: string) => {
+    for (const entry of readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = join(at, entry.name);
+      if (entry.isDirectory()) visit(full);
+      else if (entry.name.endsWith(".shot.json")) {
+        const path = full.replace(/\.shot\.json$/, ".png");
+        if (!existsSync(path)) continue;
+        const shot = JSON.parse(readFileSync(full, "utf8")) as { pass: string; tick: number; seed: number; width: number; height: number; backend: string; engine: string; camera: unknown; inputs: number; inputHash: string; worldHash: string };
+        const stem = relative(dir, path).split("\\").join("/").replace(/\.png$/, "");
+        const passed = `.${shot.pass}`;
+        facts.push({
+          name: `${suite}/${shot.pass !== "final" && stem.endsWith(passed) ? stem.slice(0, -passed.length) : stem}`,
+          path,
+          pass: shot.pass,
+          tick: shot.tick,
+          seed: String(shot.seed),
+          width: shot.width,
+          height: shot.height,
+          backend: shot.backend,
+          engine: shot.engine,
+          cameraSha256: sha256(JSON.stringify(shot.camera)),
+          inputSha256: sha256(`og-inputs-v1 ${shot.inputs} ${shot.inputHash}`),
+          inputs: shot.inputs,
+          worldHash: shot.worldHash,
+          sha256: sha256(readFileSync(path)),
+        });
+      }
+    }
+  };
+  if (existsSync(dir)) visit(dir);
+  return facts;
 }
 
 if (import.meta.main) {
@@ -312,6 +388,7 @@ if (import.meta.main) {
   }
 
   const shots = collectPngs(out);
+  const shotFacts = collectShotFacts(out, name);
   const first = runs[0];
   const recentEvents = runs.flatMap((r) => r.recentEvents ?? []).slice(-10);
   const enrichedCases: TestCaseResult[] = cases.map((c) => {
@@ -346,6 +423,8 @@ if (import.meta.main) {
     failures,
     cases: enrichedCases,
     shots,
+    // One per PNG a `screenshot` step wrote: what the frame is of (TestShotFacts).
+    shotFacts,
     failureCaptures,
     out,
     ms: durationMs,

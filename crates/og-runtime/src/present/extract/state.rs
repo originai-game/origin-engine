@@ -192,6 +192,9 @@ pub(crate) struct RenderState {
     /// Wall time the probe's screenshots took (render, read back, PNG)
     /// since the step began: not the game's step time.
     pub capture_ms: f64,
+    /// The camera the probe's last capture drew from, in world space
+    /// (`og_probe::Capture::shot_camera`).
+    pub shot_camera: Option<og_render::Camera>,
     /// The effects games declare as data (`crate::present::fx`), with the sprites
     /// and ribbons queued during the current tick.
     pub fx: crate::present::fx::FxState,
@@ -534,6 +537,7 @@ impl RenderState {
             texts: Vec::new(),
             texts_tick: 0,
             capture_ms: 0.0,
+            shot_camera: None,
             fx: crate::present::fx::FxState::default(),
             textures: Vec::new(),
             texture_arrays: Vec::new(),

@@ -187,6 +187,8 @@ struct Shot {
     width: u32,
     height: u32,
     polls: u32,
+    /// The world as the step saw it, for the shot's facts.
+    state: state::ShotState,
 }
 
 /// A `sweep` whose frames land on later calls: asked again with the same
@@ -495,6 +497,7 @@ impl Probe {
                 pointer: (0.0, 0.0),
                 target_missed: false,
                 filter: None,
+                accepted: (0, state::INPUT_DIGEST_START),
             },
             commands: state::Commands {
                 registered: BTreeMap::new(),

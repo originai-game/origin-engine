@@ -82,6 +82,30 @@ impl Capture for RuntimeCapture {
             .map_or((0, 0), |b| b.size())
     }
 
+    fn shot_camera(&self) -> Option<Value> {
+        let c = self.render.try_borrow().ok()?.shot_camera?;
+        let projection = match c.projection {
+            og_render::Projection::Perspective { fov_y_degrees } => {
+                json!({ "kind": "perspective", "fovY": fov_y_degrees })
+            }
+            og_render::Projection::PerspectiveShifted {
+                fov_y_degrees,
+                shift,
+            } => json!({ "kind": "perspective", "fovY": fov_y_degrees, "shift": shift.to_array() }),
+            og_render::Projection::Orthographic { height } => {
+                json!({ "kind": "orthographic", "height": height })
+            }
+        };
+        Some(json!({
+            "position": c.position.to_array(),
+            "target": c.target.to_array(),
+            "up": c.up.to_array(),
+            "projection": projection,
+            "near": c.near,
+            "far": c.far,
+        }))
+    }
+
     fn deferred(&self) -> bool {
         self.render
             .try_borrow()
@@ -393,6 +417,15 @@ fn shoot_here(
         (ui.overlay.take(), std::mem::take(&mut ui.paint))
     });
     let image = backend.capture(&rs.scene, width, height);
+    // The frame is drawn from its render origin: the camera's world place
+    // is that much further.
+    let drawn = rs.scene.frame.camera;
+    let back = rs.scene.frame.origin - rs.zero;
+    rs.shot_camera = Some(og_render::Camera {
+        position: drawn.position + back,
+        target: drawn.target + back,
+        ..drawn
+    });
     if let Some((overlay, paint)) = hidden {
         rs.scene.ui.overlay = overlay;
         rs.scene.ui.paint = paint;

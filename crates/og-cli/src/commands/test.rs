@@ -9,7 +9,11 @@
 //! `--json` makes stdout JSON Lines and nothing else (the prose, the bun
 //! tests' report and the summary go to stderr): the `check` event first
 //! (unless `--no-check`), one `playtest` event per playtest file that ran,
-//! in the files' order, and a `test` event last (`TestReport`).
+//! in the files' order, and a `test` event last (`TestReport`). A `playtest`
+//! event's `shots` are the PNGs under its output and its `shotFacts` say
+//! what each PNG a `screenshot` step wrote is of (`TestShotFacts`): the
+//! pass, tick, seed, size, backend, engine build, the camera's and the
+//! inputs' digests, the world's hash and the file's SHA-256.
 //! `--filter` selects suite files by a case-sensitive substring of their
 //! project-relative path (with `/` separators), before any tests execute;
 //! `--skip` (repeatable) leaves out the suites whose path contains its
