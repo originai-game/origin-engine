@@ -69,6 +69,8 @@ pub enum CoreAction {
     expect,
     /// `invariant:<what>`: check an expectation (any `expect:` form except `region`, `frame` and `audio`) after every tick: the first failing tick is an assertion violation with the tick and observed value, failing `og run --json` and playtests.
     invariant,
+    /// `wait:<max seconds>:<what>`: hold the script's later steps until an expectation holds (any `expect:` form except `region`, `frame` and `audio`), checked at each tick's start, for at most the seconds given; they then run as far after it as they are written: `3:wait:5:state:ready==1;3:key_down:KeyE;3.1:key_up:KeyE` presses the key the tick the game is ready. For a step that answers the game rather than the clock. Recorded as an `expect:` is: one that runs out fails the run.
+    wait,
     /// `help`: list every action the channel knows, core and registered.
     help,
     /// `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.

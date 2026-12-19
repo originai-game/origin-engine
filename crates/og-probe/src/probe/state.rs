@@ -59,6 +59,9 @@ pub(crate) struct Schedule {
     pub(super) seq: u64,
     /// A screenshot waiting on its frame: it holds the clock and later steps.
     pub(super) shot: Option<Shot>,
+    /// The tick the `wait` step at the head of the queue first found its
+    /// expectation not to hold: its limit counts from there.
+    pub(super) waiting_since: Option<u64>,
 }
 
 /// The command channel: the registered actions and the ones modules push.

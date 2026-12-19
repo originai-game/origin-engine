@@ -24,7 +24,7 @@ use crate::command::{
     self, CORE_ACTIONS, CommandDesc, CommandHandler, CommandInfo, CommandStep, CommandsReport,
     DumpHandler, Inbox, LogLine, Output, ParseError, Payload,
 };
-use crate::expect::{ExpectResult, Watch};
+use crate::expect::{ExpectResult, Status, Watch};
 use crate::hooks::{Capture, Reloader, SceneAuthor, SceneView, UiTree, find_by_id, find_by_text};
 use crate::input::{
     A11yAct, GAMEPAD_BUTTONS, InjectedInput, InputSink, KeyAction, MAX_GAMEPADS, MAX_POINTERS,
@@ -504,6 +504,7 @@ impl Probe {
                 queue: BTreeMap::new(),
                 seq: 0,
                 shot: None,
+                waiting_since: None,
             },
             saves: state::Saves {
                 snapshots: VecDeque::new(),
@@ -823,8 +824,12 @@ impl Probe {
         // The events its expectations count, from now.
         let watched: Vec<String> = steps
             .iter()
-            .filter(|s| s.action == "expect" && s.args.first().map(String::as_str) == Some("event"))
-            .filter_map(|s| s.args.get(1).cloned())
+            .filter_map(|s| match (s.action.as_str(), s.args.as_slice()) {
+                ("expect", [kind, name, ..]) | ("wait", [_, kind, name, ..]) if kind == "event" => {
+                    Some(name.clone())
+                }
+                _ => None,
+            })
             .collect();
         self.checks.watch_events(watched.iter().map(String::as_str));
         // A script's outputs are its own: one names each file once.
@@ -903,6 +908,18 @@ impl Probe {
                 continue;
             }
             match self.schedule.queue.remove(&key).expect("present") {
+                #[cfg(not(feature = "publish"))]
+                Queued::Step(step, within) if step.action == "wait" => {
+                    if self.wait_holds(world, &step) {
+                        // It and the steps after it move a tick on, keeping
+                        // their spacing: nothing of the script runs before.
+                        self.schedule.shift(key.0.min(now), now + 1);
+                        self.schedule
+                            .queue
+                            .insert((now + 1, key.1), Queued::Step(step, within));
+                        break;
+                    }
+                }
                 Queued::Step(step, within) => {
                     // A step run late happened that many ticks earlier.
                     self.inject.stamp = (within - (now - key.0) as f32).max(-1.0);
@@ -990,6 +1007,84 @@ impl Probe {
             self.timeline.screens(world.time().tick, screens);
         }
         Ok(())
+    }
+
+    /// A `wait` step, due: whether its expectation does not hold yet and its
+    /// limit has not passed. Once it holds, or at the limit, the expectation
+    /// is recorded as an `expect` step's is: a wait that ran out fails the run.
+    #[cfg(not(feature = "publish"))]
+    fn wait_holds(&mut self, world: &mut World, step: &CommandStep) -> bool {
+        let now = world.time().tick;
+        let first = self.schedule.waiting_since.is_none();
+        if first {
+            self.timeline.step(now, step);
+        }
+        let limit = (|| {
+            const USAGE: &str = "wait:<max seconds>:<an expect: form but region, frame and audio>";
+            let seconds: f64 = step
+                .arg(0, USAGE)?
+                .trim()
+                .parse()
+                .ok()
+                .filter(|s: &f64| s.is_finite() && *s >= 0.0)
+                .ok_or_else(|| format!("the limit is seconds ≥ 0; write `{USAGE}`"))?;
+            let what = step.args.get(1..).unwrap_or_default();
+            crate::expect::parse(what)?;
+            if matches!(
+                what.first().map(String::as_str),
+                Some("region" | "frame" | "audio")
+            ) {
+                return Err(format!(
+                    "a region, frame or audio expectation reads a frame or audio buffer, which every tick cannot afford; write `{USAGE}`"
+                ));
+            }
+            if self.clock.paused && self.clock.script_paused {
+                return Err(
+                    "the script holds the clock (`pause`), so nothing it waits for can change; `resume` first".into(),
+                );
+            }
+            let ticks = (seconds * f64::from(world.time().rate)).round() as u64;
+            Ok(ticks.min(PLAYTEST_MAX_TICKS))
+        })();
+        let limit = match limit {
+            Ok(limit) => limit,
+            Err(reason) => {
+                self.out
+                    .note(now, true, format!("{}s wait: {reason}", step.at));
+                return false;
+            }
+        };
+        let what = &step.args[1..];
+        let since = *self.schedule.waiting_since.get_or_insert(now);
+        let last = now >= since + limit;
+        if !last {
+            self.checks.quiet = true;
+            let holds = self.expect_args(world, what, None);
+            self.checks.quiet = false;
+            if !matches!(holds, Ok(r) if r.status == Status::Pass) {
+                return true;
+            }
+        }
+        self.schedule.waiting_since = None;
+        match self.expect_args(world, what, Some(step.at)) {
+            Ok(r) if r.status == Status::Pass => self.out.note(
+                now,
+                false,
+                format!("wait: {} held after {} tick(s)", r.expect, now - since),
+            ),
+            Ok(r) => self.out.note(
+                now,
+                true,
+                format!(
+                    "wait: {} did not hold within {limit} tick(s); the script goes on",
+                    r.expect
+                ),
+            ),
+            Err(reason) => self
+                .out
+                .note(now, true, format!("{}s wait: {reason}", step.at)),
+        }
+        false
     }
 
     fn execute(&mut self, world: &mut World, step: CommandStep) {

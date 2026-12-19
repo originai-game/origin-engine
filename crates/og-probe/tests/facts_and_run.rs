@@ -393,3 +393,61 @@ fn dump_drawn_without_a_cull_record_says_so() {
         (json!(0), json!(1))
     );
 }
+
+#[test]
+fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_after_it() {
+    let crate_x = |h: &crate::support::Harness| {
+        let e = h.probe.names().resolve(&h.world, "crate").unwrap();
+        h.world.get::<Transform>(e).unwrap().position.x
+    };
+    // The player walks 2 m/s from 0: it passes 1 m half a second in.
+    let mut h = build(7, false);
+    let start = h.world.time().tick;
+    h.probe
+        .schedule(
+            &h.world,
+            "0:wait:5:entity:player:og.Transform.position.x>=0.99;0:teleport:crate:9,0,0;0.5:teleport:crate:7,0,0",
+        )
+        .unwrap();
+    let mut held = 0;
+    while crate_x(&h) != 9.0 {
+        assert!(h.player_x() < 0.99 + 2.0 / 60.0, "the step ran late");
+        h.probe.step(&mut h.world).unwrap();
+        held += 1;
+        assert!(held < 100, "the wait never let the script on");
+    }
+    // The step after it ran the tick the player got there, not at its written time.
+    assert!(h.player_x() >= 0.99);
+    let waited = h.world.time().tick - start;
+    assert!((29..=31).contains(&waited), "it waited {waited} ticks");
+    // The step written 0.5 s after it runs 30 ticks after it.
+    for _ in 0..29 {
+        h.probe.step(&mut h.world).unwrap();
+    }
+    assert_eq!(crate_x(&h), 9.0);
+    h.probe.step(&mut h.world).unwrap();
+    assert_eq!(crate_x(&h), 7.0);
+    // It is one passed expectation, whatever it took.
+    let checked = h.probe.take_expectations();
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0].status, og_probe::Status::Pass);
+
+    // One that runs out fails, and the script goes on at its limit.
+    let start = h.world.time().tick;
+    h.probe
+        .schedule(
+            &h.world,
+            "0:wait:0.5:entity:player:og.Transform.position.x<0;0:teleport:crate:1,0,0",
+        )
+        .unwrap();
+    for _ in 0..30 {
+        h.probe.step(&mut h.world).unwrap();
+    }
+    assert_eq!(crate_x(&h), 7.0, "held for its 30 ticks");
+    h.probe.step(&mut h.world).unwrap();
+    assert_eq!(crate_x(&h), 1.0);
+    assert_eq!(h.world.time().tick - start, 31);
+    let checked = h.probe.take_expectations();
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0].status, og_probe::Status::Fail);
+}

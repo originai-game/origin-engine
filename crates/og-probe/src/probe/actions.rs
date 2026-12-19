@@ -29,16 +29,23 @@ impl Probe {
             "revert_prefab" => self.prefab_step(world, step),
             #[cfg(not(feature = "publish"))]
             "expect" | "invariant" => self.check_step(world, step),
+            // The pump runs a script's `wait`: only there are there later steps to hold.
+            #[cfg(not(feature = "publish"))]
+            "wait" => Err(
+                "`wait` holds the later steps of a script; it runs as a script's step only".into(),
+            ),
             "pause" | "resume" | "advance" | "quit" => self.clock_step(world, step),
             // A publish build runs the actions that change the world (input,
             // set, teleport, the clock, registered commands: what og.ai's
             // commands and a timeline's event keys reach); the ones that only
             // observe it for a tool are not built in.
             #[cfg(feature = "publish")]
-            "screenshot" | "listen" | "describe" | "expect" | "invariant" | "revert_prefab"
-            | "dump_world" | "dump_ui" | "dump_entity" | "dump_drawn" | "get" | "help" => Err(
-                format!("`{}` is not built into a publish build", step.action),
-            ),
+            "screenshot" | "listen" | "describe" | "expect" | "invariant" | "wait"
+            | "revert_prefab" | "dump_world" | "dump_ui" | "dump_entity" | "dump_drawn" | "get"
+            | "help" => Err(format!(
+                "`{}` is not built into a publish build",
+                step.action
+            )),
             _ => self.commands.registered_step(&mut self.out, world, step),
         }
     }

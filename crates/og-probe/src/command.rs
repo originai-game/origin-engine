@@ -367,6 +367,11 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
         "Assert at this tick (a value written `$<path>` is another path of the same source: `state:coins<=$total`): a failure is logged as a warning with the tick and the observed value, and fails `og run --json` (exit 1) and the playtest; a frame expectation without a renderer or an audio expectation without audio is unchecked.",
     ),
     (
+        "wait",
+        "wait:<max seconds>:<an expect: form but region, frame and audio>",
+        "Hold the script's later steps until the expectation holds, checked at each tick's start, for at most the seconds given: they then run as far after it as they are written (`3:wait:5:state:ready==1;3:key_down:KeyE;3.1:key_up:KeyE` presses the key the tick the game is ready, for 0.1 s). Use it where a step answers the game rather than the clock. It is recorded as an `expect:` is, so one that runs out fails the run.",
+    ),
+    (
         "invariant",
         "invariant:<an expect: form but region, frame and audio>",
         "From now on, check the expectation after every tick: the first tick it fails is an assertion violation (the probe's `assertions`, `og run --json`'s) with the tick and the observed value, which fails `og run` (exit 1) and the playtest.",
