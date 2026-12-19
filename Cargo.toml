@@ -34,9 +34,17 @@ debug = false
 # points size codegen to available cores (scripts/build-env.ts).
 codegen-units = 16
 # Dependencies never carry debuginfo, also where CARGO_PROFILE_DEV_DEBUG
-# turns it on for the workspace (CI).
+# turns it on for the workspace (CI), and are optimised: they compile once,
+# and at -O0 they made the tools unusable. A debug cook's encoders took a
+# minute and basisu wrote different UASTC bytes than release; an Opus packet
+# cost 20 times its optimised 56 us and a 720p AV1 frame most of a second;
+# one 1280x720 PNG screenshot took 0.95 s of the tick that captured it and
+# every GPU test recorded its commands through an unoptimised wgpu; `og check`
+# on showcase/open-world took 19 s, optimised 8 s. Build scripts and proc
+# macros keep build-override's level.
 [profile.dev.package."*"]
 debug = false
+opt-level = 3
 # objc2 verifies every Objective-C message's signature against the runtime
 # under debug assertions, dominating dev frame CPU on Metal.
 [profile.dev.package.objc2]
@@ -48,6 +56,12 @@ debug-assertions = false
 opt-level = 3
 # The build script hashes the host, simulation and each cook area in pure Rust.
 [profile.dev.package.og-build-id]
+opt-level = 3
+# The cook imports models and cuts sprite sheets pixel by pixel in its own
+# code, and `og check` and every test run it: at -O0 showcase/action-3d's
+# model import took 37 s (optimised 3.6 s) and showcase/pixel-2d's five
+# flipbooks 26 s (1.5 s).
+[profile.dev.package.og-cook]
 opt-level = 3
 
 # Native shipping. Development parallelism never changes these settings.
@@ -185,36 +199,15 @@ opt-level = "z"
 [profile.wasm.package.og-i18n]
 opt-level = "z"
 
-# The cook's encoders are unusable at -O0 (a debug cook takes a minute and
-# basisu writes different UASTC bytes than release); keep them optimised in dev.
-[profile.dev.package.basis-universal-sys]
-opt-level = 3
-[profile.dev.package.basis-universal]
-opt-level = 3
-[profile.dev.package.meshopt]
-opt-level = 3
-[profile.dev.package.lz4_flex]
-opt-level = 3
-[profile.dev.package.rerecast]
-opt-level = 3
-# The Opus codec: the cook encodes every Opus sound and the mixer decodes
-# its blocks as voices reach them; at -O0 a packet costs about 20 times
-# its optimised 56 us and a 3-minute track's test minutes.
-[profile.dev.package.opus-pure]
-opt-level = 3
-# The AV1 decoder: at -O0 a 720p frame takes most of a second. Without
-# debug assertions, as it ships (release, wasm): they switch on rav1d's
+# rav1d ships without debug assertions (release, wasm): they switch on its
 # DisjointMut overlap checker, which aborts the process on a false
 # positive under tile threading, cdef's top-row borrow taking the two
 # left-padding pixels it never reads at a picture's left edge, which
 # another worker's cdef_apply line backup is writing.
 [profile.dev.package.rav1d]
-opt-level = 3
 debug-assertions = false
-[profile.dev.package.fdsm]
-opt-level = 3
-# Physics at -O0 runs the 500-body determinism pile for a quarter of an hour.
-# og-physics is listed too: rapier's generic code is instantiated in it.
+# Physics at -O0 runs the 500-body determinism pile for a quarter of an hour:
+# rapier's generic code is instantiated in og-physics.
 [profile.dev.package.og-physics]
 opt-level = 3
 [profile.dev.package.og-physics-data]
@@ -222,85 +215,6 @@ opt-level = 3
 # The light baker traces millions of rays (og bake lightmaps); xatlas is
 # compiled by its build script at the same level.
 [profile.dev.package.og-bake]
-opt-level = 3
-[profile.dev.package.rapier2d]
-opt-level = 3
-[profile.dev.package.rapier3d]
-opt-level = 3
-[profile.dev.package.parry2d]
-opt-level = 3
-[profile.dev.package.parry3d]
-opt-level = 3
-[profile.dev.package.glamx]
-opt-level = 3
-[profile.dev.package.glam]
-opt-level = 3
-[profile.dev.package.nalgebra]
-opt-level = 3
-[profile.dev.package.simba]
-opt-level = 3
-[profile.dev.package.libm]
-opt-level = 3
-[profile.dev.package.wide]
-opt-level = 3
-# Optimise wgpu/naga in dev so GPU tests avoid -O0 command-recording overhead.
-[profile.dev.package.wgpu-core]
-opt-level = 3
-[profile.dev.package.wgpu-hal]
-opt-level = 3
-[profile.dev.package.wgpu]
-opt-level = 3
-[profile.dev.package.wgpu-types]
-opt-level = 3
-[profile.dev.package.naga]
-opt-level = 3
-# Every probe screenshot and reference frame is deflated by miniz_oxide: at
-# -O0 one 1280x720 PNG took 0.95 s of the tick that captured it (lantern-vale
-# FINDINGS #32 read it as a stall), optimised about 40 ms.
-[profile.dev.package.miniz_oxide]
-opt-level = 3
-[profile.dev.package.adler2]
-opt-level = 3
-[profile.dev.package.simd-adler32]
-opt-level = 3
-# A frame test saves its frame as a PNG and opens its reference: the encoder
-# and decoder around miniz_oxide (png, fdeflate, crc32fast), image's buffer
-# conversions and the colour management it links (moxcms, pxfm). At -O0
-# saving one 1280x720 frame took 135 ms and opening its reference 56 ms;
-# optimised 32 ms and 9 ms, the PNG's bytes the same.
-[profile.dev.package.png]
-opt-level = 3
-[profile.dev.package.fdeflate]
-opt-level = 3
-[profile.dev.package.crc32fast]
-opt-level = 3
-[profile.dev.package.image]
-opt-level = 3
-[profile.dev.package.moxcms]
-opt-level = 3
-[profile.dev.package.pxfm]
-opt-level = 3
-# SVG rasterization, font parsing/shaping, Zstd, deflate and compressed audio decoding.
-[profile.dev.package.flate2]
-opt-level = 2
-[profile.dev.package.resvg]
-opt-level = 2
-[profile.dev.package.tiny-skia]
-opt-level = 2
-[profile.dev.package.ruzstd]
-opt-level = 2
-[profile.dev.package.skrifa]
-opt-level = 2
-[profile.dev.package.symphonia]
-opt-level = 2
-# Optimise serde_json and its formatting/scanning deps in dev for fast JSON API tests.
-[profile.dev.package.serde_json]
-opt-level = 3
-[profile.dev.package.itoa]
-opt-level = 3
-[profile.dev.package.zmij]
-opt-level = 3
-[profile.dev.package.memchr]
 opt-level = 3
 
 # A game that generates its world at start runs these kernels before its
@@ -328,7 +242,7 @@ opt-level = 3
 opt-level = 3
 
 # Keep hot runtime/render/UI/AI crates at opt-level 1 (og-gpu at 2) in dev
-# alongside the serde_json overrides above so tests stay fast without slow rebuilds.
+# alongside the optimised dependencies so tests stay fast without slow rebuilds.
 [profile.dev.package.og-runtime]
 opt-level = 1
 [profile.dev.package.og-render]
