@@ -32,6 +32,15 @@ fn finite(vs: &[f32]) -> bool {
 /// What is wrong with an element's own fields, and what to write instead.
 fn wrong(kind: &VfxKind) -> Option<&'static str> {
     use VfxKind as K;
+    // Only billboard particles are drawn into the pass that bends the scene; a mesh, trail or
+    // beam given the look would draw as a plain translucent surface.
+    if let K::Mesh { look, .. } | K::Trail { look, .. } | K::Beam { look, .. } = kind
+        && matches!(look, FxLook::Distortion { .. })
+    {
+        return Some(
+            "a distortion look, which billboard particles draw and this does not: bend the air with an emitter whose particles have the look (one grown particle makes a shock front)",
+        );
+    }
     match kind {
         K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
         K::Mesh {
@@ -321,5 +330,58 @@ impl Vfx {
         let v: Self = crate::fx::cooked::decode(bytes)?;
         v.validate()?;
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+
+    /// A one-element effect: a sphere mesh drawn with `look`.
+    fn shell(look: FxLook) -> Vfx {
+        Vfx {
+            duration: 1.0,
+            looping: false,
+            sustain: None,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![VfxElement {
+                muted: false,
+                at: 0.0,
+                life: 0.5,
+                offset: Vec3::ZERO,
+                rotate: Vec3::ZERO,
+                velocity: Vec3::ZERO,
+                acceleration: Vec3::ZERO,
+                when: None,
+                amount: None,
+                stretch: None,
+                color_source: None,
+                kind: VfxKind::Mesh {
+                    shape: VfxShape::Sphere,
+                    effect: "base/fx/shell".into(),
+                    scale: EffectValue::Constant(1.0),
+                    spin: Vec3::ZERO,
+                    color: [1.0; 4],
+                    look,
+                    face_camera: false,
+                },
+            }],
+        }
+    }
+
+    /// A look the element's renderer would draw as something else is refused where it is
+    /// written, not drawn wrong: a distortion mesh came out a white translucent ball.
+    #[test]
+    fn a_mesh_refuses_the_distortion_look_only_particles_draw() {
+        assert_eq!(shell(FxLook::EMISSIVE).validate(), Ok(()));
+        let refused = shell(FxLook::Distortion { strength: 0.05 })
+            .validate()
+            .unwrap_err();
+        assert!(
+            refused.contains("element 0 (mesh)") && refused.contains("distortion look"),
+            "{refused}"
+        );
     }
 }
