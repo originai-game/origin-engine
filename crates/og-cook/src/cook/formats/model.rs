@@ -20,6 +20,7 @@ pub mod issues;
 mod leaf_surface;
 mod lod_bake;
 pub mod mesh_ops;
+pub(crate) mod mesh_report;
 mod operand;
 pub(crate) mod orient;
 pub mod plain;

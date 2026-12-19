@@ -1128,6 +1128,8 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
                 "skinStretch"
             } else if n.starts_with("warning: skin influences:") {
                 "skinInfluences"
+            } else if n.starts_with("warning: mesh:") {
+                "meshIssues"
             } else if n.starts_with("model diagnostics unavailable:") {
                 "modelDiagnosticsUnavailable"
             } else {

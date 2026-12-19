@@ -902,14 +902,26 @@ pub(crate) fn cook_code(
     Ok(true)
 }
 
-/// Each model's diagnostics (its skin report and emissive check) as notes
-/// on its report, and the warnings among them. They run on cached cooks as
-/// well, so a warning does not disappear on a rerun: each model's on its
-/// own (its emissive check decodes two of its images), on up to `threads`
-/// threads.
+/// Each model's diagnostics (its mesh issues, skin report and emissive
+/// check) as notes on its report, and the warnings among them. They run on
+/// cached cooks as well, so a warning does not disappear on a rerun: each
+/// model's on its own (its emissive check decodes two of its images), on up
+/// to `threads` threads.
 pub(crate) fn diagnose_models(cx: &Cx, reports: &mut [AssetReport], threads: usize) -> Vec<String> {
-    let Cx { sources, rigs, .. } = *cx;
+    let Cx {
+        sources,
+        rigs,
+        root,
+        ..
+    } = *cx;
     let mut warnings = Vec::new();
+    // A library is read for its clips: its own mesh is no part of the game.
+    let libraries: std::collections::BTreeSet<String> = sources
+        .iter()
+        .filter(|s| s.gltf.is_some())
+        .filter_map(|s| anim_settings(s).ok())
+        .flat_map(|s| s.libraries)
+        .collect();
     let models: Vec<Option<&Source>> = sources
         .iter()
         .zip(reports.iter())
@@ -921,6 +933,20 @@ pub(crate) fn diagnose_models(cx: &Cx, reports: &mut [AssetReport], threads: usi
         Some(anim_settings(source).and_then(|settings| {
             let mut notes = model::skin_report::report(gltf, rigs, settings.rig.as_deref())?;
             notes.extend(gltf.emissive_warnings()?);
+            // A file the author can open and repair: what a generator made
+            // (a building's storey, a road) has no file to inspect.
+            let authored =
+                source.path.extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf")
+                }) && source.path.is_file();
+            if source.kind.name == "model" && authored && !libraries.contains(&source.rel) {
+                let file = source.path.strip_prefix(root).unwrap_or(&source.path);
+                notes.extend(model::mesh_report::report(
+                    &source.bytes,
+                    gltf,
+                    &file.display().to_string(),
+                )?);
+            }
             Ok(notes)
         }))
     });

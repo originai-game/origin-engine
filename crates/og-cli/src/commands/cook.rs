@@ -261,8 +261,18 @@ fn missing_checkout_pins() -> Option<String> {
     ))
 }
 
-/// One line: what was cooked this time; then one per warning (a locale's
-/// missing string keys).
+/// One line per warning of a cook (a locale's missing string keys, a
+/// model's mesh issues), each as [`summary`] ends with them. A cook that
+/// did nothing still has the warnings of the cook it stands for.
+pub fn warning_lines(r: &Report) -> Vec<String> {
+    r.warnings
+        .iter()
+        .map(|w| format!("og cook: warning: {w}"))
+        .collect()
+}
+
+/// One line: what was cooked this time; then one per warning
+/// ([`warning_lines`]).
 pub fn summary(r: &Report) -> String {
     let outputs: Vec<_> = r.assets.iter().flat_map(|a| a.outputs.iter()).collect();
     let cooked = outputs.iter().filter(|o| o.cooked).count();
@@ -274,8 +284,9 @@ pub fn summary(r: &Report) -> String {
         outputs.len() - cooked,
         r.elapsed_ms
     );
-    for w in &r.warnings {
-        s.push_str(&format!("\nog cook: warning: {w}"));
+    for line in warning_lines(r) {
+        s.push('\n');
+        s.push_str(&line);
     }
     s
 }

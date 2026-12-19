@@ -522,8 +522,14 @@ pub fn prepare_traced_ctx(
             .flat_map(|a| a.outputs.iter())
             .filter(|o| o.cooked)
             .count();
+        // The warnings stand while their cause does, as a compiler repeats
+        // those of a crate it did not rebuild.
         if cooked > 0 {
             eprintln!("{}", crate::cook::summary(&report));
+        } else {
+            for line in crate::cook::warning_lines(&report) {
+                eprintln!("{line}");
+            }
         }
     }
     if let Some(path) = trace {
