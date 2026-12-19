@@ -1817,6 +1817,13 @@ impl PaintRenderer {
         scale: f32,
         grew: bool,
     ) {
+        // A layer's group 0 binds the quads and tables as they were when it
+        // was made: none outlives one of them being made again, whether or
+        // not this upload has a layer (a later upload's layer would draw the
+        // old quads otherwise).
+        if grew {
+            self.layer_groups.clear();
+        }
         if self.layers.is_empty() {
             return;
         }
@@ -1828,9 +1835,6 @@ impl PaintRenderer {
         self.fx.borrow().filters.warm();
         let n = self.layers.len();
         self.targets.resize_with(n.max(self.targets.len()), || None);
-        if grew {
-            self.layer_groups.clear();
-        }
         self.layer_groups.resize_with(n, || None);
         self.layer_uniforms
             .resize_with(n.max(self.layer_uniforms.len()), || None);
