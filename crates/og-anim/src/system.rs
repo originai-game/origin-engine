@@ -1393,7 +1393,7 @@ fn gather(
         .contains(&key)
         .then(|| ctx.get::<Transform>(e))
         .transpose()?;
-    let mesh = blend.map_or(NONE, |b| {
+    let mesh = blend.map_or(asset.driven_mesh(), |b| {
         if b.mesh < 0 {
             ALL_MESHES
         } else {
@@ -1832,6 +1832,9 @@ fn run(
                 b.set_weights(w.pose.weights);
             }
             w.pose.weights = b.weights();
+        } else if w.posed {
+            // Without og.Blendshapes only the pose drivers move targets.
+            w.pose.weights = [0.0; BLENDSHAPES];
         }
         w.state.skin = w.skeleton.skin;
         w.state.mesh = ev.mesh;
@@ -2038,9 +2041,11 @@ fn run(
                 pose,
                 output,
                 skeleton,
+                state,
                 ..
             } = w;
             asset.apply_node_constraints(&mut pose.nodes);
+            asset.drive_morphs(&pose.nodes, state.mesh, &mut pose.weights);
             asset.model_matrices_into(&pose.nodes, &mut output.nodes);
             asset.palette_from_model(skeleton.skin, &output.nodes, &mut output.palette);
         }

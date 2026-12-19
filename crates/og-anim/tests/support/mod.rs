@@ -5,6 +5,7 @@
 //! masked to the arm, in step with the gait while it moves).
 #![allow(dead_code)]
 
+pub mod mhr;
 pub mod walk;
 
 use og_anim::*;

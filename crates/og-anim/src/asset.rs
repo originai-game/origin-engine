@@ -43,8 +43,11 @@ pub struct SkeletonAsset {
     pub skins: Vec<Skin>,
     /// Humanoid roles declared by the source, independent of node names.
     pub human_bones: Vec<og_bundle::format::HumanBoneRow>,
-    /// VRM rotation drivers in evaluation order, independent of skin membership.
+    /// Rotation drivers (VRM node constraints, `ogTwist`) in evaluation
+    /// order, independent of skin membership.
     pub constraints: Vec<og_bundle::format::NodeConstraintRow>,
+    /// Morph targets driven by joint rotations (`ogPoseDrivers`).
+    pub pose_drivers: Vec<og_bundle::format::PoseDriverRow>,
     /// The nodes hidden at rest (glTF `KHR_node_visibility` `visible:
     /// false`), ascending; every other node is visible at rest. A
     /// visibility channel sets a node's flag; a hidden node's primitives,
@@ -78,13 +81,27 @@ impl SkeletonAsset {
             }
         }
         for c in &self.constraints {
-            use og_bundle::format::node_constraint::{AIM, ROLL, ROTATION};
+            use og_bundle::format::node_constraint::{AIM, ROLL, ROTATION, TWIST};
+            let twist = c.kind == TWIST;
             if c.node == c.source
                 || c.node.max(c.source) as usize >= self.nodes.len()
-                || !(0.0..=1.0).contains(&c.weight)
-                || !matches!((c.kind, c.axis), (ROTATION, 0) | (ROLL, 1..=3) | (AIM, -3..=-1 | 1..=3))
+                || !(if twist { -1.0..=1.0 } else { 0.0..=1.0 }).contains(&c.weight)
+                || !matches!(
+                    (c.kind, c.axis),
+                    (ROTATION, 0) | (ROLL | TWIST, 1..=3) | (AIM, -3..=-1 | 1..=3)
+                )
+                || (twist && self.twist_reference(c.node, c.source).is_none())
             {
                 return Err(invalid(format!("invalid node constraint {c:?}")));
+            }
+        }
+        for d in &self.pose_drivers {
+            if d.node as usize >= self.nodes.len()
+                || !(d.cone > 0.0 && d.cone <= std::f32::consts::PI)
+                || ![d.x, d.y, d.z, d.w].iter().all(|v| v.is_finite())
+                || (Quat::from_xyzw(d.x, d.y, d.z, d.w).length() - 1.0).abs() > 1e-3
+            {
+                return Err(invalid(format!("invalid pose driver {d:?}")));
             }
         }
         for (s, skin) in self.skins.iter().enumerate() {

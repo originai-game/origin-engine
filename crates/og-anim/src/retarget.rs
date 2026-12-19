@@ -5,7 +5,7 @@
 //!   humanoid bones ([`HUMAN_BONES`]), from imported roles, rest chains and the
 //!   common naming schemes ([`SCHEMES`]: Mixamo, VRM, Unity's humanoid,
 //!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA,
-//!   the skeleton og.motion generates) or written in
+//!   the skeleton og.motion generates, Meta's Momentum Human Rig) or written in
 //!   a checked TS rig declaration ([`RigAsset`]), which can name the scheme and
 //!   override single bones.
 //! - [`retarget`]: a clip of the source rig rewritten for the target rig;
@@ -34,7 +34,7 @@ pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
     mirror_pairs, mirror_with_foot_ik, retarget,
 };
-pub(crate) use motion::{TwistBone, share_twist, twist_bones};
+pub(crate) use motion::{TwistBone, share_twist, twist_angle, twist_bones};
 
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::pose::{Pose, sample};
@@ -107,7 +107,9 @@ pub const HUMAN_BONES: [&str; HUMAN_BONE_COUNT] = [
 pub const HUMAN_BONE_COUNT: usize = 52;
 
 /// The naming schemes [`HumanoidMap::detect`] tries, in tie-break order.
-pub const SCHEMES: [&str; 7] = ["mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma"];
+pub const SCHEMES: [&str; 8] = [
+    "mixamo", "vrm", "unity", "rigify", "ue", "blender", "soma", "mhr",
+];
 
 const HIPS: usize = 0;
 const SPINE: usize = 1;
@@ -519,7 +521,54 @@ fn classify(scheme: &str, name: &str) -> Option<usize> {
             };
             bone_of(side, part)
         }
+        "mhr" => {
+            // Meta's Momentum Human Rig (l_ is the character's left). Its
+            // hips are `root`, a name too common to read alone (see
+            // `mhr_hips`). c_spine0 sits on the sacrum, 4 cm above the
+            // hips; the lumbar bend is c_spine1's and the clavicles hang
+            // from c_spine3. l_foot coincides with l_talocrural, the ankle,
+            // and only carries the shank's twist. thumb0 is a carpal and
+            // pinky0 the little finger's metacarpal; both stay unmapped.
+            let (side, rest) = match lower.split_once('_')? {
+                ("c", r) => (Side::Centre, r),
+                ("l", r) => (Side::Left, r),
+                ("r", r) => (Side::Right, r),
+                _ => return None,
+            };
+            let part = match rest {
+                "spine1" => Part::Spine,
+                "spine2" => Part::Chest,
+                "spine3" => Part::UpperChest,
+                "neck" => Part::Neck,
+                "head" => Part::Head,
+                "clavicle" => Part::Shoulder,
+                "uparm" => Part::UpperArm,
+                "lowarm" => Part::LowerArm,
+                "wrist" => Part::Hand,
+                "upleg" => Part::UpperLeg,
+                "lowleg" => Part::LowerLeg,
+                "talocrural" => Part::Foot,
+                "ball" => Part::Toes,
+                r => finger(r)?,
+            };
+            bone_of(side, part)
+        }
         _ => None,
+    }
+}
+
+/// MHR's hips: the `root` both upper legs hang from.
+fn mhr_hips(skeleton: &SkeletonAsset, nodes: &mut [u32; HUMAN_BONE_COUNT]) {
+    let parent = |n: u32| skeleton.nodes.get(n as usize).map(|n| n.parent);
+    let (Some(l), Some(r)) = (parent(nodes[LEG[0]]), parent(nodes[LEG[1]])) else {
+        return;
+    };
+    if nodes[HIPS] == NONE
+        && l == r
+        && l != NONE
+        && local_name(&skeleton.nodes[l as usize].name).eq_ignore_ascii_case("root")
+    {
+        nodes[HIPS] = l;
     }
 }
 
@@ -616,6 +665,9 @@ impl HumanoidMap {
         }
         if scheme == "unity" {
             unity_legacy_thumbs(skeleton, &mut nodes);
+        }
+        if scheme == "mhr" {
+            mhr_hips(skeleton, &mut nodes);
         }
         spine_by_hierarchy(skeleton, &mut nodes);
         Ok(HumanoidMap {

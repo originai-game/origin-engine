@@ -158,11 +158,15 @@ row!(
     }
 );
 
-/// VRMC_node_constraint 1.0 operations.
+/// VRMC_node_constraint 1.0 operations, and [`TWIST`](node_constraint::TWIST).
 pub mod node_constraint {
     pub const ROTATION: u32 = 0;
     pub const ROLL: u32 = 1;
     pub const AIM: u32 = 2;
+    /// A glTF node's `extras.ogTwist`: the node turns about the source's
+    /// `axis` (as it lies at rest) by `weight` (-1..=1) times the source's
+    /// twist about it.
+    pub const TWIST: u32 = 3;
 }
 
 row!(
@@ -171,9 +175,28 @@ row!(
         node: u32,
         source: u32,
         kind: u32,
-        /// Signed X/Y/Z = ±1/2/3 for aim, positive for roll, zero for rotation.
+        /// Signed X/Y/Z = ±1/2/3 for aim, positive for roll and twist, zero for rotation.
         axis: i32,
+        /// 0..=1; a twist's fraction, -1..=1.
         weight: f32,
+    }
+);
+
+row!(
+    /// A morph target driven by a joint's rotation (a mesh's glTF
+    /// `extras.ogPoseDrivers`): weight 1 when `node`'s local rotation,
+    /// relative to its rest, is `rotation`, falling smoothly to 0 at `cone`
+    /// radians from it, added to the target's weight.
+    PoseDriverRow, "og.AnimPoseDriver" {
+        /// The glTF mesh and its morph target.
+        mesh: u32,
+        target: u32,
+        node: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        w: f32,
+        cone: f32,
     }
 );
 
@@ -318,6 +341,7 @@ impl BlobKind for Animation {
             NodeRow::schema(),
             HumanBoneRow::schema(),
             NodeConstraintRow::schema(),
+            PoseDriverRow::schema(),
             SkinRow::schema(),
             ClipRow::schema(),
             ChannelRow::schema(),

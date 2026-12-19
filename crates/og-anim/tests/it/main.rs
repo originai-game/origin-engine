@@ -1,3 +1,5 @@
+#[path = "../mhr.rs"]
+mod mhr;
 #[path = "../retarget.rs"]
 mod retarget;
 mod sampling;

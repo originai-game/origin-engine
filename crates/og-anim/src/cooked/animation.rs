@@ -98,6 +98,7 @@ impl CookedAnimation {
             hidden,
             human_bones: table::<HumanBoneRow>(blob, "human_bones")?,
             constraints: table::<NodeConstraintRow>(blob, "constraints")?,
+            pose_drivers: table::<PoseDriverRow>(blob, "pose_drivers")?,
             ..Default::default()
         };
         for n in &nodes {

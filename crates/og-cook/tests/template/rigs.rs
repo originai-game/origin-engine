@@ -338,3 +338,162 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         "old rig author entry was accepted"
     );
 }
+
+/// MHR's procedural twist joints, pose-driven correctives and character
+/// materials travel in glTF extras: `ogTwist`, `ogPoseDrivers`, `ogMaterial`.
+#[test]
+fn character_extras_cook_twists_pose_drivers_and_material_lobes() {
+    use og_anim::cooked::BundleAnim;
+    use og_bundle::format::node_constraint::TWIST;
+    use og_core::glam::{Quat, Vec3};
+    use serde_json::json;
+    let root = crate::temp::TempDir::new("character-extras");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    let mut bytes = Vec::new();
+    let mut views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut attr = |data: &[u8], component, kind: &str| {
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        bytes.extend_from_slice(data);
+        accessors.push(
+            json!({"bufferView":accessors.len(),"componentType":component,"count":3,"type":kind}),
+        );
+    };
+    attr(
+        bytemuck::cast_slice(&[[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]]),
+        5126,
+        "VEC3",
+    );
+    attr(&[0u8; 12], 5121, "VEC4");
+    attr(bytemuck::cast_slice(&[[1f32, 0., 0., 0.]; 3]), 5126, "VEC4");
+    attr(bytemuck::cast_slice(&[[0f32, 0., 0.25]; 3]), 5126, "VEC3");
+    accessors[0]["min"] = json!([0, 0, 0]);
+    accessors[0]["max"] = json!([1, 1, 0]);
+    accessors[3]["min"] = json!([0, 0, 0.25]);
+    accessors[3]["max"] = json!([0, 0, 0.25]);
+    // A quarter turn about Z: the elbow's corrective is fully on there.
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let bent = [0.0, 0.0, h, h];
+    let source = json!({
+        "asset":{"version":"2.0"},
+        "buffers":[{"uri":"arm.bin","byteLength":bytes.len()}],"bufferViews":views,"accessors":accessors,
+        "materials":[
+            {"name":"skin","extras":{"ogMaterial":{"subsurface":0.6,"subsurfaceRadius":[0.004,0.002,0.001],"thickness":0.01}}},
+            {"name":"eye","extras":{"ogMaterial":{"irisRadius":0.2,"irisDepth":0.5}}},
+            {"name":"hair","extras":{"ogMaterial":{"hair":1}}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":3},{"POSITION":3}],"material":0}],
+                   "extras":{"targetNames":["jawOpen","elbowBent"],
+                             "ogPoseDrivers":[{"target":"elbowBent","joint":"l_lowarm","rotation":bent,"cone":1.5707964}]}},
+                  {"primitives":[{"attributes":{"POSITION":0},"material":1}]},
+                  {"primitives":[{"attributes":{"POSITION":0},"material":2}]}],
+        "nodes":[
+            {"name":"l_lowarm","children":[1,2]},
+            {"name":"l_lowarm_twist1_proc","translation":[0.05,0,0],
+             "extras":{"ogTwist":{"source":"l_wrist","fraction":0.2,"axis":"X"}}},
+            {"name":"l_wrist_twist","translation":[0.25,0,0],"children":[3]},
+            {"name":"l_wrist"},
+            {"name":"body","mesh":0,"skin":0},
+            {"name":"eye","mesh":1},
+            {"name":"cards","mesh":2}],
+        "skins":[{"joints":[0,1,2,3]}],"scenes":[{"nodes":[0,4,5,6]}],"scene":0
+    });
+    std::fs::write(root.join("assets/arm.bin"), bytes).unwrap();
+    let path = root.join("assets/arm.gltf");
+    std::fs::write(&path, source.to_string()).unwrap();
+    crate::declare_import(&root, "arm", "model", "assets/arm.gltf");
+    let options = CookOptions::default();
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let s = bundle.load_animation("base/arm").unwrap().skeleton;
+    let i = |name| s.node(name).unwrap() as usize;
+
+    let twist = s.constraints.iter().find(|c| c.kind == TWIST).unwrap();
+    assert_eq!(
+        (twist.node, twist.source, twist.axis, twist.weight),
+        (
+            i("l_lowarm_twist1_proc") as u32,
+            i("l_wrist") as u32,
+            1,
+            0.2
+        )
+    );
+    // A fifth of the forearm's turn, whichever joint carries it, with the
+    // wrist's swing left out.
+    for carrier in ["l_wrist", "l_wrist_twist"] {
+        let mut pose = s.rest_pose();
+        pose[i(carrier)].rotation = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(1.0);
+        s.apply_node_constraints(&mut pose);
+        let got = pose[i("l_lowarm_twist1_proc")].rotation;
+        assert!(
+            got.angle_between(Quat::from_rotation_x(0.2)) < 1e-4,
+            "{carrier}: {got:?}"
+        );
+    }
+
+    let mut pose = s.rest_pose();
+    let mut weights = [0.0, 0.0];
+    s.drive_morphs(&pose, s.driven_mesh(), &mut weights);
+    assert_eq!(weights, [0.0, 0.0]);
+    pose[i("l_lowarm")].rotation = Quat::from_xyzw(bent[0], bent[1], bent[2], bent[3]);
+    s.drive_morphs(&pose, s.driven_mesh(), &mut weights);
+    assert_eq!(s.driven_mesh(), 0);
+    assert!(
+        weights[0] == 0.0 && (weights[1] - 1.0).abs() < 1e-5,
+        "{weights:?}"
+    );
+
+    let model = bundle.load_model("base/arm").unwrap();
+    let material = |name: &str| model.materials.iter().find(|m| m.name == name).unwrap();
+    let (skin, eye, hair) = (material("skin"), material("eye"), material("hair"));
+    assert_eq!(skin.surface.subsurface, 0.6);
+    assert_eq!(skin.surface.subsurface_radius, [0.004, 0.002, 0.001]);
+    assert_eq!(skin.physical.thickness, 0.01);
+    assert_eq!(
+        (eye.surface.iris_radius, eye.surface.iris_depth),
+        (0.2, 0.5)
+    );
+    assert_eq!(hair.surface.hair, 1.0);
+    assert!(skin.needs_standard() && eye.needs_standard() && hair.needs_standard());
+    let drawn = model.standard_material(
+        model
+            .materials
+            .iter()
+            .position(|m| m.name == "skin")
+            .unwrap(),
+        &[],
+    );
+    assert_eq!(drawn.subsurfaceRadius, Vec3::new(0.004, 0.002, 0.001));
+    assert_eq!(drawn.thickness, 0.01);
+
+    let text = source.to_string();
+    for (from, to, reason) in [
+        (
+            "\"source\":\"l_wrist\"",
+            "\"source\":\"r_wrist\"",
+            "no node is named 'r_wrist'",
+        ),
+        (
+            "\"source\":\"l_wrist\"",
+            "\"source\":\"body\"",
+            "hang below its parent",
+        ),
+        ("\"fraction\":0.2", "\"fraction\":1.5", "fraction"),
+        ("\"axis\":\"X\"", "\"axis\":\"W\"", "axis"),
+        (
+            "\"target\":\"elbowBent\"",
+            "\"target\":\"knee\"",
+            "targetNames has no 'knee'",
+        ),
+        ("\"cone\":1.5707964", "\"cone\":0", "cone"),
+    ] {
+        assert!(text.contains(from), "{from}");
+        std::fs::write(&path, text.replace(from, to)).unwrap();
+        let errors = match cook_project(&root, &options) {
+            Ok(report) => format!("{:?}", report.errors()),
+            Err(e) => e.to_string(),
+        };
+        assert!(errors.contains(reason), "{reason}: {errors}");
+    }
+}

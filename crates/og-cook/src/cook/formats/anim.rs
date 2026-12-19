@@ -1130,11 +1130,15 @@ fn cook_with(
     let order = model::node_order(doc, &mut |s| strings.add(s))?;
     let new_index = &order.new_index;
     let bones = human_bones(doc, new_index).map_err(CookError)?;
-    let constraints = constraints::read(doc, &order)?;
+    let constraints = constraints::read(doc, json.as_ref(), &order)?;
     if !constraints.is_empty() {
         notes.push(format!(
-            "{} VRMC_node_constraint drivers",
-            constraints.len()
+            "{} node constraint drivers ({} ogTwist)",
+            constraints.len(),
+            constraints
+                .iter()
+                .filter(|c| c.kind == node_constraint::TWIST)
+                .count()
         ));
     }
 
@@ -1545,6 +1549,13 @@ fn cook_with(
     ));
     notes.push(store.describe());
     let hidden = hidden_at_rest(json.as_ref(), new_index);
+    let pose_drivers = constraints::pose_drivers(doc, json.as_ref(), new_index)?;
+    if !pose_drivers.is_empty() {
+        notes.push(format!(
+            "{} morph targets driven by joints",
+            pose_drivers.len()
+        ));
+    }
     let (rig_offset, rig_len) = strings.add(settings.rig.as_deref().unwrap_or_default());
     let meta = AnimMeta {
         rig_offset,
@@ -1565,6 +1576,7 @@ fn cook_with(
         .table("hidden", &hidden, 0)
         .table("human_bones", &bones, row_hash::<HumanBoneRow>())
         .table("constraints", &constraints, row_hash::<NodeConstraintRow>())
+        .table("pose_drivers", &pose_drivers, row_hash::<PoseDriverRow>())
         .table("skins", &skins, row_hash::<SkinRow>())
         .table("joints", &joints, 0)
         .table("inverse_binds", &inverse_binds, 0)

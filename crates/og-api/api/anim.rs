@@ -1147,7 +1147,7 @@ pub struct HumanBone {
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
 pub struct Humanoid {
-    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender or soma for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
+    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender, soma or mhr for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,

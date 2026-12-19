@@ -31,6 +31,14 @@ pub fn mirror_name(name: &str) -> Option<String> {
             ));
         }
     }
+    // MHR's l_upleg_twist1_proc.
+    for (a, b) in [("L_", "R_"), ("l_", "r_")] {
+        for (from, to) in [(a, b), (b, a)] {
+            if let Some(rest) = local.strip_prefix(from) {
+                return Some(format!("{ns}{to}{rest}"));
+            }
+        }
+    }
     for sep in ['.', '_', '-', ' '] {
         for (a, b) in [
             ("Left", "Right"),
@@ -537,14 +545,15 @@ fn twist_name(name: &str) -> bool {
 }
 
 /// The twist of rotation `q` about unit `axis` (swing-twist), in radians.
-fn twist_angle(q: Quat, axis: Vec3) -> f32 {
+pub(crate) fn twist_angle(q: Quat, axis: Vec3) -> f32 {
     let p = Vec3::new(q.x, q.y, q.z).dot(axis);
     let (p, w) = if q.w < 0.0 { (-p, -q.w) } else { (p, q.w) };
     2.0 * og_core::math::atan2(p, w)
 }
 
 /// The twist bones of `skeleton` (mapped by `map`), on the upper and
-/// lower arm and leg segments whose next bone is mapped.
+/// lower arm and leg segments whose next bone is mapped, other than
+/// those a node constraint drives.
 pub(crate) fn twist_bones(
     skeleton: &SkeletonAsset,
     map: &HumanoidMap,
@@ -553,7 +562,11 @@ pub(crate) fn twist_bones(
     let mapped = |n: usize| map.nodes.iter().position(|&m| m as usize == n);
     let mut out = Vec::new();
     for (n, node) in skeleton.nodes.iter().enumerate() {
-        if mapped(n).is_some() || !twist_name(&node.name) {
+        // A node with its own driver (`ogTwist`) is the cook's to turn.
+        if mapped(n).is_some()
+            || !twist_name(&node.name)
+            || skeleton.constraints.iter().any(|c| c.node as usize == n)
+        {
             continue;
         }
         // The nearest mapped ancestor is the segment.
