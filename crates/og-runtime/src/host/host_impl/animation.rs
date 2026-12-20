@@ -450,6 +450,18 @@ macro_rules! __og_host_bindings_animation {
                     desc.as_deref(),
                 ))
             }
+            fn og_motion_layer(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_layer(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
             fn og_motion_steer(
                 &self,
                 world: u32,

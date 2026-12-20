@@ -106,6 +106,10 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
             .filter_map(|a| Some((a.entity, sys.pose(og_ecs::Entity::from_bits(a.entity))?)))
             .collect()
     });
+    let camera = crate::host::api::resource_read_typed::<record::Camera>(eng, "og.Camera")
+        .ok()
+        .map(|c| c.position)
+        .filter(|p| p.is_finite());
     let mut rs = eng.render.borrow_mut();
     for a in &mut agents {
         a.snapped = rs.interp.snapped(a.entity, tick);
@@ -128,6 +132,7 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
         poses,
         families,
         snap_distance,
+        camera,
     });
     p.taken_tick = Some(tick);
 }
@@ -201,6 +206,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                 &mut lines,
                 &mut p.family_failures,
                 (&input.families, goals, sys.as_ref()),
+                (physics_query.as_ref(), input.camera, tick),
                 dt,
             );
             for l in lines {

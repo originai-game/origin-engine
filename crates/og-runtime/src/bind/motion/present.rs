@@ -146,6 +146,8 @@ pub(crate) struct Input {
     families: Vec<family::FamilySeen>,
     /// RenderSettings.snapDistance at the tick (0: none).
     snap_distance: f32,
+    /// og.Camera's position at the tick: what family agents are tiered by.
+    camera: Option<Vec3>,
 }
 
 /// og.motion's presentation state (in `RenderState`, never the world).

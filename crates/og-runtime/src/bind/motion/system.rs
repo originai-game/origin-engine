@@ -167,6 +167,9 @@ pub(super) fn system(
         let mut heading = facing::heading(q);
         let (p0, h0) = (position, heading);
         advance(a, &s, &mut position, &mut heading, dt);
+        if let Some(f) = a.family.as_mut() {
+            f.layers.retain_mut(|l| l.advance(dt));
+        }
         if s.controller
             && let Some(cur) = a.current.as_mut().filter(|c| c.goal.kind == Kind::Jump)
             && let Some(j) = cur.jump.as_mut()
