@@ -258,10 +258,11 @@ fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) 
   let c = dot(n, l);
   let w = (1.0 - agree) * (1.0 + sqrt(max(1.0 - c * c, 0.0)));
   let kd = vec3<f32>(1.0 - s.metallic);
-  let k = s.albedo * kd;
-  let through = clamp(s.translucency, 0.0, 1.0) * foliage_lobe(v, l);
+  let paths = foliage_pigment(s.albedo, s.translucency);
+  let k = paths.reflected * kd;
   let one = clamp(2.0 * agree - 1.0, 0.0, 1.0);
   var opaque = s;
+  opaque.albedo = paths.reflected;
   opaque.translucency = 0.0;
   // Widen roughness by normal dispersion (Toksvig) so foliage impostors keep
   // energy-conserving GGX specular sheen instead of losing highlights when agree < 0.5.
@@ -271,7 +272,7 @@ fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) 
   let spec = max(full - diff_one, vec3<f32>(0.0));
   let reflected = mix(k * imp_facing(agree * c, w) / PI, full - spec, one)
                 + spec * foliage_highlight(s.translucency, dot(n, v));
-  let transmitted = kd * foliage_tint(s.albedo) * through * mix(imp_facing(-agree * c, w), max(-c, 0.0), one);
+  let transmitted = kd * paths.transmitted * foliage_lobe(v, l) * mix(imp_facing(-agree * c, w), max(-c, 0.0), one);
   return reflected + transmitted;
 }
 
