@@ -112,25 +112,23 @@ fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
   return o;
 }
 
-// Drops hitting a wet surface: each throws a tiny crown that spreads as
-// a ring through the film and dies within a third of a second, one per
-// cell at its own time. The normal's horizontal tilt. Rings a pixel
-// cannot resolve (`footprint`, metres a pixel covers) fade out rather
-// than sparkle, and a ring is never a bump: a bump at a cell's centre
-// read as a puncture in a wet stone seen close up.
-fn weather_splashes(p: vec2<f32>, t: f32, footprint: f32) -> vec2<f32> {
-  let fade = 1.0 - smoothstep(0.002, 0.008, footprint);
-  if (fade <= 0.0) { return vec2<f32>(0.0); }
-  let q = p * 9.0;
-  let c = floor(q);
-  let ci = vec2<i32>(c);
-  let centre = c + vec2<f32>(lattice3(vec3<i32>(ci, 51), 0u), lattice3(vec3<i32>(ci, 61), 0u)) * 0.7 + 0.15;
-  let phase = fract(t * 3.0 + lattice3(vec3<i32>(ci, 71), 0u));
-  let to = q - centre;
-  let r = length(to);
-  let ring = r - (0.03 + 0.2 * phase);
-  let crest = exp(-ring * ring * 900.0) * (1.0 - phase) * (1.0 - phase);
-  return to / max(r, 1e-3) * crest * 0.15 * fade;
+// The same first hits as the close billboards. Reject a ring projected
+// onto another level (for example the floor below the lip of a roof).
+fn weather_splashes(p: vec3f, footprint: f32) -> vec2f {
+  let fade = weather_ripples_held(footprint);
+  if (fade <= 0.0) { return vec2f(0.0); }
+  let fall = rain_fall();
+  let grid = rain_grid(p, fall);
+  var tilt = vec2f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let cell = vec2i(floor(grid + rain_offset(k)));
+    let hit = rain_impact(cell, k, fall, false);
+    if (hit.weight > 0.0) {
+      let same = 1.0 - smoothstep(0.035, 0.1, abs(p.y - hit.pos.y));
+      tilt += rain_packet(p.xz - hit.pos.xz, hit.age) * (same * hit.weight);
+    }
+  }
+  return tilt * fade;
 }
 
 // The weather on one surface: `geo` its geometric normal, `p_frame` its
@@ -353,9 +351,21 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.roughness = mix(o.s.roughness, 0.06, beach.y * (1.0 - snow));
   }
 
-  // Drops splash on the wet level ground outside the puddles.
-  if (raining && wet > 0.0 && standing > 0.0) {
-    let tilt = weather_splashes(p.xz, frame.time.x, footprint) * w.w * wet * up * (1.0 - puddle) * min(standing, 1.0);
+  // One wave across the film and its puddles. The depth of the water
+  // changes the amplitude, not where or when the drop struck.
+  var impact = vec2f(0.0);
+  var distant = 1.0;
+  if (raining && standing > 0.0 && (wet > 0.0 || puddle > 0.0)) {
+    if (frame.weather_shelter.x > 0.5) {
+      distant -= rain_near(p_frame);
+      if (distant < 1.0) {
+        impact = weather_splashes(p_frame, footprint) * (amount * open);
+      }
+    }
+    if (distant > 0.0) {
+      impact += weather_ripples(p.xz, frame.time.x, footprint) * (w.w * distant);
+    }
+    let tilt = impact * 0.35 * wet * up * min(standing, 1.0);
     o.n = normalize(o.n + vec3<f32>(tilt.x, 0.0, tilt.y));
   }
 
@@ -378,9 +388,9 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     if (raining) {
       // Larger, slower wave fronts remain resolved after the fine rings
       // disappear. Keep both scales fixed in world space as the eye moves.
-      var tilt = weather_ripples(p.xz, frame.time.x, footprint) * w.w;
-      if (footprint < 0.036) {
-        tilt += weather_ripples(p.xz / 3.0, frame.time.x * 0.5, footprint / 3.0) * (0.38 * w.w);
+      var tilt = impact;
+      if (distant > 0.0 && footprint < 0.036) {
+        tilt += weather_ripples(p.xz / 3.0, frame.time.x * 0.5, footprint / 3.0) * (0.38 * w.w * distant);
       }
       flat_n = normalize(geo + vec3<f32>(tilt.x, 0.0, tilt.y));
     }
