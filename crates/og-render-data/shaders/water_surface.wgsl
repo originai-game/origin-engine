@@ -107,6 +107,7 @@ struct WaterOut {
   // Where the vertex stands now and stood a frame earlier, in clip space without the jitter (the prepass's velocity).
   @location(3) now: vec4<f32>,
   @location(4) prev: vec4<f32>,
+  @location(5) bed_slope: vec2f,
 };
 
 const FORM_SEA: f32 = 0.0;
@@ -252,6 +253,9 @@ fn vs_mesh(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @lo
   o.world = world.xyz;
   o.rest = world.xz;
   o.uv = uv;
+  if (water_is(FORM_RIVER)) {
+    o.bed_slope = -normal.xz / max(normal.y, 0.01);
+  }
   return o;
 }
 
@@ -331,7 +335,7 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   o.surface = wave_surface(in.rest, gx, gy, r, df, amp);
   o.facets = water.waves.tail.x * amp * amp;
   o.stir = stir_at(in.rest);
-  var slope = o.surface.slope + o.stir.yz;
+  var slope = in.bed_slope + o.surface.slope + o.stir.yz;
   var cov = o.surface.cov;
   // The rain's rings where the sky is open over the water (a puddle's: weather_rain.wgsl), their slopes a pixel
   // cannot hold kept as spread.

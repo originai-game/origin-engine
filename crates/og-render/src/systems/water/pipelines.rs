@@ -91,6 +91,7 @@ pub(crate) struct WaterPipelines {
     /// tested against its depth and writing none.
     pub prepass: [Deferred<wgpu::RenderPipeline>; 2],
     pub stress: Deferred<wgpu::RenderPipeline>,
+    pub plunge: Deferred<wgpu::RenderPipeline>,
     pub stress_layout: wgpu::BindGroupLayout,
     /// The falls' curtains (culled back faces) and mist (instanced), and
     /// the waterline (a full-screen triangle, untested): premultiplied over
@@ -167,7 +168,7 @@ impl WaterPipelines {
                 count: None,
             }],
         });
-        let stress = {
+        let stress = |plunge: bool| {
             let (device, module) = (device.clone(), module.clone());
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("water wind"),
@@ -183,18 +184,33 @@ impl WaterPipelines {
                         layout: Some(&layout),
                         vertex: wgpu::VertexState {
                             module,
-                            entry_point: Some("vs_stress"),
+                            entry_point: Some(if plunge { "vs_plunge" } else { "vs_stress" }),
                             compilation_options: Default::default(),
-                            buffers: Geometry::Mesh.buffers(),
+                            buffers: if plunge {
+                                &[Some(crate::visual_fluid::CONTACT_LAYOUT)]
+                            } else {
+                                Geometry::Mesh.buffers()
+                            },
                         },
                         primitive: Default::default(),
                         depth_stencil: None,
                         multisample: Default::default(),
                         fragment: Some(wgpu::FragmentState {
                             module,
-                            entry_point: Some("fs_stress"),
+                            entry_point: Some(if plunge { "fs_plunge" } else { "fs_stress" }),
                             compilation_options: Default::default(),
-                            targets: &[Some(wgpu::TextureFormat::Rg16Float.into())],
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: wgpu::TextureFormat::Rg16Float,
+                                blend: plunge.then_some(wgpu::BlendState {
+                                    color: wgpu::BlendComponent {
+                                        src_factor: wgpu::BlendFactor::One,
+                                        dst_factor: wgpu::BlendFactor::One,
+                                        operation: wgpu::BlendOperation::Add,
+                                    },
+                                    alpha: wgpu::BlendComponent::REPLACE,
+                                }),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -234,7 +250,8 @@ impl WaterPipelines {
             clip: lit("water", Geometry::Clip),
             mesh: lit("water mesh", Geometry::Mesh),
             prepass,
-            stress,
+            stress: stress(false),
+            plunge: stress(true),
             stress_layout,
             curtain: over(
                 "water curtain",

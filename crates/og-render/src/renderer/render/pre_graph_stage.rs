@@ -117,7 +117,7 @@ impl Renderer {
                 .world
                 .water
                 .get_mut()
-                .and_then(|w| w.encode_fields(encoder))
+                .and_then(|w| w.encode_fields(encoder, self.world.visual_fluids.as_ref()))
                 .map(|q| ("water fields".to_string(), q))
                 .into_iter()
                 .collect(),

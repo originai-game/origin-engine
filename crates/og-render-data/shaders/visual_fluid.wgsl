@@ -29,6 +29,10 @@ struct Particle {
     // p2g_2 (for g2p's foam and the drawn radius).
     v: vec4<f32>,
     C: mat3x3<f32>,
+    // A contact survives slot reuse. Negative volume marks rock, which
+    // throws spray but must never inject momentum into the river below.
+    contact: vec4f, // world position, age (s)
+    incoming: vec4f, // velocity (m/s), signed volume (m³)
 }
 
 // Header words (visual_fluid.rs `h`).
@@ -215,15 +219,23 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
     if i >= head[N] { return; }
     var first = alive_before();
+    if head[LIP] != 0u {
+        if tick_index() == 0u {
+            particles[i].contact += vec4f(vec(arrayLength(&head) - 5u), 0.0);
+        }
+        particles[i].contact.w += DT * f32(head[SUBSTEPS]) * word(METRE_SPEED) * word(H);
+    }
     if head[RESET] != 0u && tick_index() == 0u {
         first = 0u;
         particles[i].position.w = 0.0;
+        particles[i].incoming = vec4f(0.0);
     }
     if i < first {
         if particles[i].position.w == 0.0 {
             let quota = head[head[QUOTAS] + tick_index()];
             if atomicAdd(&cursor[1], 1u) < quota {
-                at_emitter(i, i ^ (tick_index() * 7919u));
+                let clock = head[arrayLength(&head) - 2u] + tick_index();
+                at_emitter(i, i ^ (clock * 7919u));
             }
         }
         return;
@@ -437,9 +449,31 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let foam = select(max((p.position.w - 1.0) * word(FOAM_KEEP), max(smoothstep(0.25, 1.0, jolt), loose)), 0.0, born);
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
+    let h = word(H);
+    let volume = h * h * h / max(word(REST_DENSITY), 0.5);
+    // Intersect the swept segment before resolving a submerged collider.
+    // Recycling below the bed used to miss a pool with a solid bottom.
+    if head[LIP] != 0u && head[SINKING] != 0u {
+        let a = to_world(p.position.xyz);
+        let b = to_world(x);
+        let level = word(SINK_MAX + 1u);
+        if a.y > level && b.y <= level {
+            let at = mix(a, b, (a.y - level) / (a.y - b.y));
+            p.contact = vec4f(at, 0.0);
+            p.incoming = vec4f(v * per_ms, volume);
+            p.position.w = 0.0;
+            particles[i] = p;
+            return;
+        }
+    }
     // The scene's colliders: pushed out, the velocity into them taken away.
     let hit = push_out(to_world(x), word(RADIUS), head[COLLIDER_LIST]);
     if hit.hit {
+        let strike = -dot(v, hit.n) * per_ms;
+        if head[LIP] != 0u && strike > 2.0 {
+            p.contact = vec4f(hit.p, 0.0);
+            p.incoming = vec4f(hit.n * strike, -volume);
+        }
         x = in_grid(to_cells(hit.p));
         v -= hit.n * min(dot(v, hit.n), 0.0);
     }
@@ -467,6 +501,40 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(1)
 fn next_tick() { atomicAdd(&cursor[0], 1u); atomicStore(&cursor[1], 0u); }
 
+// One sampled packet per four particles. Coarse drops follow a ballistic
+// arc; fine drops lose speed to the air and stay suspended near the hit.
+fn spray(i: u32, p: Particle) {
+    let out = (head[OUT] + head[N] + i / 4u) * head[INSTANCE];
+    instances[out] = vec4f(0.0);
+    instances[out + 2u] = vec4f(0.0);
+    let age = p.contact.w;
+    if p.incoming.w == 0.0 || age > 1.5 { return; }
+    let rock = p.incoming.w < 0.0;
+    let strike = select(-p.incoming.y, length(p.incoming.xyz), rock);
+    let energy = smoothstep(1.0, 9.0, strike);
+    if energy <= 0.0 { return; }
+    let seed = head[SEED];
+    let angle = 2.0 * PI * hash(seed, i, 10u);
+    let u = hash(seed, i, 11u);
+    let fine = hash(seed, i, 12u) < 0.18;
+    let axis = select(vec3f(0,1,0), p.incoming.xyz / max(strike, 0.01), rock);
+    let side = vec3f(cos(angle), 0.0, sin(angle));
+    let speed = min(strike, 24.0);
+    let v = speed * (axis * (0.1 + 0.25 * u) + (side - axis * dot(side, axis)) * (0.08 + 0.18 * (1.0 - u)));
+    let gravity = vec(GRAVITY) / (word(METRE_SPEED) * word(METRE_SPEED) * word(H));
+    let drag = exp(-3.0 * age);
+    let travel = select(v * age + 0.5 * gravity * age * age, v * (1.0 - drag) / 3.0, fine);
+    if !rock && travel.y < 0.0 { return; }
+    let mist = word(arrayLength(&head) - 1u);
+    let share = select(0.035, 0.012 * mist, fine) * energy * (1.0 - smoothstep(0.6, 1.5, age));
+    if share <= 0.0 { return; }
+    let reach = select(word(H) * (0.4 + u), 0.16 + 0.7 * age, fine);
+    instances[out] = vec4f(p.contact.xyz + travel, reach);
+    instances[out + 1u] = vec4f(0.0);
+    instances[out + 2u] = vec4f(1.0, 4.0 * word(WHITE) * share, reach, u);
+    instances[out + 3u] = vec4f(select(v + gravity * age, v * drag, fine), 0.0);
+}
+
 // The particles as the screen-space fluid's instances: world position and
 // drawn radius, colour and optical density (radius 0: not drawn), and their
 // white water: the share of the particle the air has broken into drops (its
@@ -479,8 +547,13 @@ fn next_tick() { atomicAdd(&cursor[0], 1u); atomicStore(&cursor[1], 0u); }
 fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
     if i >= head[N] { return; }
+    // Rebase even on a paused frame, when spawn never ran.
+    if head[LIP] != 0u && tick_index() == 0u {
+        particles[i].contact += vec4f(vec(arrayLength(&head) - 5u), 0.0);
+    }
     let p = particles[i];
     let out = (head[OUT] + i) * head[INSTANCE];
+    if head[LIP] != 0u && i % 4u == 0u { spray(i, p); }
     // A particle the flow has pulled apart from its neighbours (a jet
     // thinning as it speeds up, a sheet breaking into drops) draws as
     // small as the volume it now covers, down to half: the drawn surface

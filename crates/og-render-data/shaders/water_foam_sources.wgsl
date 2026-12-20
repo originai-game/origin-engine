@@ -83,6 +83,20 @@ fn vs_impact(@builtin(vertex_index) i: u32, @location(0) a: vec4<f32>, @location
   return FoamImpactOut(foam_window_clip(a.xy + c), c, vec4<f32>(a.zw, b.xy));
 }
 
+// Sum discharge per area over the same tenth of a second as the pressure
+// pass. Rock hits make airborne spray only, never a source on the river.
+@vertex
+fn vs_contact(@builtin(vertex_index) i: u32, @location(0) hit: vec4f, @location(1) incoming: vec4f) -> FoamImpactOut {
+  if (incoming.w <= 0.0 || hit.w >= 0.1) {
+    return FoamImpactOut(vec4f(2,2,2,1), vec2f(0), vec4f(0));
+  }
+  let radius = 0.45;
+  let c = (quad_corner(i) * 2.0 - 1.0) * (3.0 * radius);
+  let discharge = incoming.w / (PI * radius * radius * 0.1);
+  let white = discharge * smoothstep(1.0, 9.0, -incoming.y);
+  return FoamImpactOut(foam_window_clip(hit.xz + c), c, vec4f(radius, white, discharge, hit.y));
+}
+
 // The plunge's white water over the impact, and the pool's outflow: rising across the impact, then spreading thinner
 // as one over the distance (a radial current's continuity), gone by thrice the radius. Added over the bodies.
 @fragment
