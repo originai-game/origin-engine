@@ -44,7 +44,8 @@ struct Secondary {
 
 struct Particle {
     // xyz in cells; w 0 not alive, NEWBORN made this step, else 1 plus its
-    // foam (0 to 1).
+    // foam (0 to 1). Negative once in the receiving pool, even if a
+    // breaking crest throws it back into the air.
     position: vec4<f32>,
     // xyz in cells a time unit; w its density over the rest density, from
     // p2g_2 (for g2p's foam and the drawn radius).
@@ -177,6 +178,12 @@ fn tick_index() -> u32 { return atomicLoad(&cursor.tick); }
 fn alive_before() -> u32 { return head[ALIVE + tick_index()]; }
 fn alive_now() -> u32 { return head[ALIVE + tick_index() + 1u]; }
 
+fn downstream() -> vec3f { return cross(vec3f(0,1,0), vec(LIP_ACROSS)); }
+
+// The mass of already submerged parcels, independent of the jet's mass.
+// In a fall this follows the persistent discharge balance in grid storage.
+fn pool_mass(node: u32) -> u32 { return cell_count() * 8u + 1u + node; }
+
 // Spawn before the first substep, or draw when paused. No producer runs
 // concurrently; never translate a hit already made in the new frame.
 fn shift_contacts(i: u32) {
@@ -283,7 +290,13 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
         let g = vec3<f32>(f32(i % cols), f32(i / (cols * deep)), f32((i / cols) % deep));
         let j = vec3<f32>(hash(head[SEED], i, 0u), hash(head[SEED], i, 1u), hash(head[SEED], i, 2u)) - 0.5;
         let step = vec(SPAWN_STEP);
-        particles[i].position = vec4<f32>(in_grid(to_cells(vec(SPAWN_AT) + (g + j * 0.3) * step)), 1.0);
+        var at = vec(SPAWN_AT) + (g + j * 0.3) * step;
+        if head[LIP] != 0u {
+            let local = (g + 0.5 + j * 0.3) * step;
+            at = vec3f(vec(EMIT_AT).x, word(SINK_MIN + 1u) + local.y, vec(EMIT_AT).z)
+                + vec(LIP_ACROSS) * (local.x - 0.5 * f32(cols) * step.x) + downstream() * local.z;
+        }
+        particles[i].position = vec4<f32>(in_grid(to_cells(at)), select(1.0, -1.0, head[LIP] != 0u));
         particles[i].v = vec4<f32>(0.0, 0.0, 0.0, 1.0);
         particles[i].C = mat3x3<f32>();
     } else {
@@ -295,6 +308,7 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
 fn clear_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
     for (var k = 0u; k < 8u; k++) { atomicStore(&cells[id.x * 8u + k], 0); }
+    if head[LIP] != 0u { atomicStore(&cells[pool_mass(id.x)], 0); }
 }
 
 // Particle to grid, first half: mass and momentum (with the affine C).
@@ -317,6 +331,7 @@ fn p2g_1(@builtin(global_invocation_id) id: vec3<u32>) {
                 accumulate(c + 1u, momentum.y);
                 accumulate(c + 2u, momentum.z);
                 accumulate(c + 3u, weight);
+                if p.position.w < 0.0 { atomicAdd(&cells[pool_mass(c / 4u)], i32(weight * 4096.0)); }
             }
         }
     }
@@ -347,7 +362,14 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     particles[id.x].v.w = density / word(REST_DENSITY);
     let volume = 1.0 / max(density, 1e-4);
-    let pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
+    var pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
+    if p.position.w < 0.0 {
+        // Von Neumann–Richtmyer bulk viscosity: dissipate the velocity
+        // jump across a compressing cell before the Tait pressure rebounds.
+        // Translation, shear, rotation and expansion contribute nothing.
+        let compression = max(0.0, -(p.C[0].x + p.C[1].y + p.C[2].z));
+        pressure += density * compression * compression;
+    }
     var stress = mat3x3<f32>(-pressure, 0.0, 0.0, 0.0, -pressure, 0.0, 0.0, 0.0, -pressure);
     stress += word(VISCOSITY) * (p.C + transpose(p.C));
     if head[LIP] != 0u {
@@ -442,6 +464,9 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
         acc += vf_field_acceleration(to_world(vec3<f32>(at) + 0.5)) * word(ACCEL_SCALE);
     }
     v += acc * DT;
+    if head[LIP] != 0u && head[COUNT] != 0u && to_world(vec3f(at) + 0.5).y < word(SINK_MIN + 1u) {
+        v.y = max(0.0, v.y);
+    }
     let lo = vec3<i32>(vec(WALL_MIN)) - 1;
     let hi = vec3<i32>(vec(WALL_MAX)) + 1;
     if head[OPEN] == 0u {
@@ -469,6 +494,7 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     var B = mat3x3<f32>();
     var second = 0.0;
     var inward = vec3f(0.0);
+    var submerged = 0.0;
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
@@ -484,6 +510,9 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
                 let wv = grid_v * weight;
                 second += dot(grid_v, wv);
                 if head[LIP] != 0u { inward += dist * (weight * grid_value(c + 3u)); }
+                if head[LIP] != 0u && p.position.w > 0.0 {
+                    submerged += weight * f32(atomicLoad(&cells[pool_mass(c / 4u)])) / 4096.0;
+                }
                 B += mat3x3<f32>(wv * dist.x, wv * dist.y, wv * dist.z);
                 v += wv;
             }
@@ -504,8 +533,9 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let loose = (1.0 - smoothstep(0.08, 0.2, p.v.w)) * smoothstep(1.5, 3.0, length(v) * per_ms);
     // One the emitter has just made is not judged by the speed it was given, which is its own and not yet the
     // flow's.
-    let born = p.position.w < 1.0;
-    let kept = max(p.position.w - 1.0, 0.0) * word(FOAM_KEEP);
+    var pooled = p.position.w < 0.0;
+    let born = abs(p.position.w) < 1.0;
+    let kept = max(abs(p.position.w) - 1.0, 0.0) * word(FOAM_KEEP);
     var foam = max(kept, max(smoothstep(0.25, 1.0, jolt), loose));
     if head[LIP] != 0u && !born {
         // New interface costs surface energy. Include the longitudinal
@@ -527,7 +557,10 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         let air_speed = normal_speed * sqrt(AIR_TO_WATER);
         let excess = max(0.0, air_speed * air_speed * per_ms * per_ms - 12.0 * CAPILLARY / word(H));
         let breakup = air_speed * saturate(0.5 * excess / surface_cost);
-        let strain = (extension * fraction + breakup) * DT * exposed;
+        // At the plunge, unresolved fluctuations can fold air into the
+        // free surface even where the mean flow is not stretching.
+        let folding = select(0.0, sqrt(variance) * fraction, pooled);
+        let strain = (extension * fraction + breakup + folding) * DT * exposed;
         foam = 1.0 - (1.0 - kept) * exp(-strain);
         // Quadratic drag on the exposed fraction. Integrate the speed
         // analytically for a stationary atmosphere, without reversing it.
@@ -541,12 +574,17 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let volume = h * h * h / max(word(REST_DENSITY), 0.5);
     // Intersect the swept segment before resolving a submerged collider.
     // Recycling below the bed used to miss a pool with a solid bottom.
-    if head[LIP] != 0u && head[SINKING] != 0u {
+    let balance = cell_count() * 8u;
+    if head[LIP] != 0u && head[SINKING] != 0u && !pooled {
         let a = to_world(p.position.xyz);
         let b = to_world(x);
         let level = word(SINK_MAX + 1u);
-        if a.y > level && b.y <= level {
-            let at = mix(a, b, (a.y - level) / (a.y - b.y));
+        // A rising crest can arrest the jet before the rest plane. Use
+        // pool occupancy, not total density (the jet itself may be dense).
+        let mixed = submerged >= 0.25 * word(REST_DENSITY);
+        if mixed || b.y <= level {
+            var at = a;
+            if a.y > level && b.y <= level { at = mix(a, b, (a.y - level) / (a.y - b.y)); }
             p.contact = vec4f(at, 0.0);
             p.incoming = vec4f(v * per_ms, volume);
             // Reserve before the parent can respawn. Keep the earliest
@@ -557,9 +595,15 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
                 let slot = atomicAdd(&cursor.count, 1u);
                 if slot < capacity { cursor.entries[slot] = WaterEntry(p.contact, p.incoming); }
             }
-            p.position.w = 0.0;
-            particles[i] = p;
-            return;
+            let offset = at - vec(EMIT_AT);
+            if head[COUNT] == 0u || abs(dot(offset, vec(LIP_ACROSS))) > word(LIP_HALF)
+                || dot(offset, downstream()) < 0.0 || dot(offset, downstream()) > f32(head[LATTICE + 1u]) * word(SPAWN_STEP) {
+                p.position.w = 0.0;
+                particles[i] = p;
+                return;
+            }
+            pooled = true;
+            atomicAdd(&cells[balance], 1);
         }
     }
     // The scene's colliders: pushed out, the velocity into them taken away.
@@ -567,12 +611,54 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     if hit.hit {
         let strike = -dot(v, hit.n) * per_ms;
         if head[LIP] != 0u && !born { foam = max(foam, smoothstep(0.25, 1.0, strike)); }
-        if head[LIP] != 0u && strike > 2.0 {
+        if head[LIP] != 0u && !pooled && strike > 2.0 {
             p.contact = vec4f(hit.p, 0.0);
             p.incoming = vec4f(hit.n * strike, -volume);
         }
         x = in_grid(to_cells(hit.p));
         v -= hit.n * min(dot(v, hit.n), 0.0);
+    }
+    if pooled {
+        // Slip bed and banks in the channel frame. Remove one parcel at
+        // the outlet per first entry, never draining standing water when
+        // the lip stops. The last grid word survives substeps and frames.
+        let point = to_world(x);
+        let side = vec(LIP_ACROSS);
+        let run = downstream();
+        let offset = point - vec(EMIT_AT);
+        let across = dot(offset, side);
+        let along = dot(offset, run);
+        let end = f32(head[LATTICE + 1u]) * word(SPAWN_STEP);
+        let half = word(LIP_HALF);
+        let bed = word(SINK_MIN + 1u);
+        // Extend the outlet upstream by the length of the queued volume
+        // when the terminal cells run dry under a high discharge.
+        let pending = atomicLoad(&cells[balance]);
+        let length_due = end * f32(pending) / f32(head[COUNT]);
+        if pending > 0 && along > end - h - length_due {
+            if atomicSub(&cells[balance], 1) > 0 {
+                p.position.w = 0.0;
+                particles[i] = p;
+                return;
+            }
+            atomicAdd(&cells[balance], 1);
+        }
+        // Match the outflow to a depth-averaged river. Relax vertical and
+        // transverse motion over one outgoing gravity-wave travel time;
+        // an abrupt end wall would redirect the jet straight upwards.
+        let depth = word(SINK_MAX + 1u) - bed;
+        let zone = max(2.0 * depth, 2.0 * h);
+        let blend = smoothstep(end - zone, end, along);
+        let speed_out = max(0.0, dot(v, run));
+        let wave = sqrt(length(vec(GRAVITY)) * depth / h);
+        let damping = exp(-blend * (speed_out + wave) * DT * h / zone);
+        v = mix(run * speed_out, v, damping);
+        if point.y < bed { v.y = max(v.y, 0.0); }
+        if abs(across) > half { v -= side * sign(across) * max(0.0, sign(across) * dot(v, side)); }
+        if along < 0.0 { v -= run * min(0.0, dot(v, run)); }
+        if along > end { v -= run * max(0.0, dot(v, run)); }
+        x = in_grid(to_cells(point + vec3f(0, max(bed - point.y, 0.0), 0)
+            + side * (clamp(across, -half, half) - across) + run * (clamp(along, 0.0, end) - along)));
     }
     // Upstream's soft walls: a particle heading through one is turned back.
     let ahead = x + v * DT * 3.0;
@@ -580,13 +666,16 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let hi = vec(WALL_MAX);
     let open = head[OPEN] != 0u;
     if !open { v += 0.3 * (max(lo - ahead, vec3<f32>(0.0)) - max(ahead - hi, vec3<f32>(0.0))); }
-    p.position = vec4<f32>(x, 1.0 + clamp(foam, 0.0, 1.0));
+    p.position = vec4<f32>(x, select(1.0, -1.0, pooled) * (1.0 + clamp(foam, 0.0, 1.0)));
     p.v = vec4<f32>(v, p.v.w);
     p.C = B * 4.0;
     particles[i] = p;
     // Out of an open container: recycled as the sink's are.
-    if open && (any(x < lo) || any(x > hi)) { particles[i].position.w = 0.0; }
-    if head[SINKING] != 0u {
+    if open && (any(x < lo) || any(x > hi)) {
+        if pooled { atomicSub(&cells[balance], 1); }
+        particles[i].position.w = 0.0;
+    }
+    if head[SINKING] != 0u && head[LIP] == 0u {
         let at = to_world(x);
         if all(at >= vec(SINK_MIN)) && all(at <= vec(SINK_MAX)) {
             // Recycled by spawn, within the next tick's emission quota.
@@ -618,6 +707,12 @@ fn eject(i: u32) -> Secondary {
     let angle = 2.0 * PI * hash(seed, source, 10u);
     let side = tangent * cos(angle) + cross(axis, tangent) * sin(angle);
     let u = hash(seed, source, 11u);
+    // Sample the air fraction transported by the impacting parcel. Gas
+    // trapped in the jet enters with it, before any spray falls back.
+    let parent = particles[source];
+    if incoming.w > 0.0 && parent.position.w < 0.0 && hash(seed, source, 14u) < -parent.position.w - 1.0 {
+        return Secondary(parent.position.xyz, 0.8, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u));
+    }
     let fine = hash(seed, source, 12u) < 0.2 && word(arrayLength(&head) - 1u) > 0.0;
     let radius = select(mix(0.002, 0.006, u), mix(0.00003, 0.0001, u), fine);
     let v = min(strike, 24.0) * (axis * (0.1 + 0.25 * u) + side * (0.26 - 0.18 * u));
@@ -626,6 +721,24 @@ fn eject(i: u32) -> Secondary {
 }
 
 fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.001; }
+
+// Interpolate momentum and mass together so empty nodes at the free
+// surface contribute neither fictitious drag nor a velocity towards air.
+fn carrier(pos: vec3f) -> vec4f {
+    let base = floor(pos);
+    let w = weights(pos - base - 0.5);
+    var sum = vec4f(0);
+    for (var x = 0; x < 3; x++) {
+        for (var y = 0; y < 3; y++) {
+            for (var z = 0; z < 3; z++) {
+                let c = cell_index(base + vec3f(vec3i(x,y,z)) - 1.0);
+                let mass = w[x].x * w[y].y * w[z].z * f32(atomicLoad(&cells[pool_mass(c / 4u)])) / 4096.0;
+                sum += mass * vec4f(grid_value(c), grid_value(c + 1u), grid_value(c + 2u), 1);
+            }
+        }
+    }
+    return vec4f(sum.xyz / max(sum.w * word(METRE_SPEED), 1e-6), sum.w / word(REST_DENSITY));
+}
 
 // Fixed solver steps in SI units. Linear drag for suspended mist and
 // buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5). A drop sticks
@@ -641,10 +754,24 @@ fn advance_drop(s: Secondary) -> Secondary {
         let bubble = p.radius < 0.0;
         let fine = is_mist(p.radius);
         let before = to_world(p.position);
-        let a = select(gravity, -gravity, bubble) + vf_field_acceleration(before);
+        var a = select(gravity, -gravity, bubble) + vf_field_acceleration(before);
         let air_drag = select(0.000225 * length(p.velocity) / abs(p.radius), 18.0, fine);
         let drag = select(air_drag, 32.0, bubble);
-        let v = (p.velocity + a * dt) / (1.0 + drag * dt);
+        var flow = vec3f(0);
+        var immersed = false;
+        if head[COUNT] != 0u && (bubble || (!fine && p.velocity.y < -1.0)) {
+            let water = carrier(in_grid(p.position));
+            immersed = water.w >= 0.25;
+            if bubble {
+                if water.w < 0.1 { return Secondary(); }
+                flow = water.xyz;
+                // A gas pocket rises in filled cells. At the interface
+                // it becomes foam: follow the moving half-density surface
+                // with restoring slip instead of rising through the air.
+                a = -gravity * clamp(2.0 * water.w - 1.0, -1.0, 1.0);
+            }
+        }
+        let v = (p.velocity + (a + drag * flow) * dt) / (1.0 + drag * dt);
         p.position += (p.velocity + v) * (0.5 * dt / word(H));
         p.velocity = v;
         let after = to_world(p.position);
@@ -652,10 +779,9 @@ fn advance_drop(s: Secondary) -> Secondary {
             let record = bitcast<u32>(collider_word(list.y + j));
             if sweep_collider(record, before, after).hit { return Secondary(); }
         }
-        // The same receiving plane as g2p. Fast re-entry entrains air;
-        // a bubble rises to the surface and bursts, never emitting again.
-        let wet = head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u);
-        if bubble && (!wet || after.y < word(SINK_MIN + 1u)) { return Secondary(); }
+        // The same interface as g2p. Fast re-entry entrains air.
+        let wet = immersed || (head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u));
+        if bubble && ((!wet && head[COUNT] == 0u) || after.y < word(SINK_MIN + 1u)) { return Secondary(); }
         if wet && !bubble {
             if fine || v.y > -1.0 { return Secondary(); }
             p.radius = -p.radius;
@@ -716,7 +842,7 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let spread = clamp(pow(max(p.v.w, 1e-3), 1.0 / 3.0), 0.5, 1.0);
     let r = select(0.0, word(DRAW_RADIUS) * spread, p.position.w != 0.0);
     instances[out] = vec4<f32>(to_world(p.position.xyz), r);
-    let foam = clamp(p.position.w - 1.0, 0.0, 1.0);
+    let foam = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
     instances[out + 1u] = vec4<f32>(vec(COLOR), word(DENSITY_K));
     let spacing = pow(max(word(REST_DENSITY) * max(p.v.w, 1e-3), 1e-3), -1.0 / 3.0);
     let reach = 1.2 * word(H) * clamp(spacing, 0.6, 2.5);

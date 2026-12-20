@@ -144,6 +144,8 @@ const _: () = assert!(LIP_THREADS.is_power_of_two());
 /// its water in threads of unequal depth.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FluidLip {
+    /// Receiving lattice in bank, vertical and downstream order.
+    pub pool: [u32; 3],
     /// The amount of the spray suspended as mist.
     pub mist: f32,
     /// Along the lip (unit), and half its length (m).
@@ -269,7 +271,7 @@ impl Grid {
         let count = f.count.min(MAX_PARTICLES);
         let box_volume = size.x * size.y * size.z;
         let mut cell = f.cell.max(0.01);
-        if count > 0 {
+        if count > 0 && f.lip.is_none() {
             let at = |per_cell: f32| (per_cell * box_volume / count as f32).cbrt();
             cell = cell.clamp(at(PER_CELL.0), at(PER_CELL.1));
         }
@@ -296,12 +298,27 @@ impl Grid {
         // otherwise hold falling water at a terminal speed and keep a pour
         // from thinning as it speeds up.
         let fastest = fastest_fall(f, size) * 1.1 / cell;
+        // Limit dynamic pressure at impact to the Tait pressure at 20%
+        // compression. Otherwise a dense first front rebounds off the bed.
+        let limit = if f.lip.is_some() {
+            (2.0 * 3.0 * f.stiffness * (1.2f32.powi(5) - 1.0) / 4.0)
+                .sqrt()
+                .min(MAX_SPEED)
+        } else {
+            MAX_SPEED
+        };
         while substeps < 16
-            && (g * unit(substeps).powi(2) > MAX_GRAVITY || fastest * unit(substeps) > MAX_SPEED)
+            && (g * unit(substeps).powi(2) > MAX_GRAVITY || fastest * unit(substeps) > limit)
         {
             substeps += 1;
         }
-        let (lattice, spawn_step, rest_density) = if count > 0 {
+        let (lattice, spawn_step, rest_density) = if let Some(lip) = &f.lip {
+            (
+                [lip.pool[0], lip.pool[2]],
+                Vec3::splat(cell / 4.0f32.cbrt()),
+                4.0,
+            )
+        } else if count > 0 {
             let spacing = (box_volume / count as f32).cbrt();
             let cols = ((size.x / spacing).round() as u32).max(1);
             let deep = ((size.z / spacing).round() as u32).max(1);
@@ -939,7 +956,11 @@ impl VisualFluids {
         }
         for job in &self.jobs {
             if job.plan.reset {
-                encoder.clear_buffer(&self.sims[&job.key].cursor, 0, None);
+                let sim = &self.sims[&job.key];
+                encoder.clear_buffer(&sim.cursor, 0, None);
+                if sim.shape.lip.is_some() {
+                    encoder.clear_buffer(&sim.cells, u64::from(sim.grid.cells()) * 32, Some(4));
+                }
             }
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -1028,7 +1049,15 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
                 mapped_at_creation: false,
             },
         ),
-        cells: buffer("visual fluid grid", u64::from(grid.cells()) * 32),
+        // Falls append the outstanding discharge and one pool mass per node.
+        cells: buffer(
+            "visual fluid grid",
+            if f.lip.is_some() {
+                u64::from(grid.cells()) * 36 + 4
+            } else {
+                u64::from(grid.cells()) * 32
+            },
+        ),
         secondary: buffer(
             "visual fluid secondary particles",
             u64::from(secondary_count(f.lip.is_some(), grid.n).max(1)) * SECONDARY_STRIDE,
@@ -1058,6 +1087,10 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
 /// The fallback where the device does not simulate it: the spawn box's
 /// lattice, still (what the GPU spawns, without its jitter).
 pub fn at_rest(f: &VisualFluid) -> Vec<Vec3> {
+    // Without compute the river already draws its own resting surface.
+    if f.lip.is_some() {
+        return Vec::new();
+    }
     let g = Grid::of(f, 1.0 / 60.0);
     let [cols, deep] = g.lattice;
     (0..f.count.min(g.n))

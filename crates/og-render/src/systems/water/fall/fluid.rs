@@ -7,12 +7,8 @@
 //! leaves at its own critical speed. The jet thins as it speeds up,
 //! tears, strikes what stands in its way (the scene's colliders) and runs
 //! off it, and what the air has broken of it is drawn white
-//! (`fluid3d.wgsl`). It has no walls:
-//! what leaves the space about the fall, or goes under its pool's level,
-//! goes back to the lip.
-//!
-//! The sink's top is the receiving surface. The solver records the actual
-//! crossing there before the slot returns to the emitter.
+//! (`fluid3d.wgsl`). The jet and receiving pool share one pressure grid.
+//! Each first entry admits one particle to leave downstream.
 
 use super::jet::Jet;
 use crate::systems::water::body::{WaterBody, WaterForm};
@@ -28,8 +24,7 @@ const BRINK_CELLS: f32 = 2.5;
 /// outgrows its budget and is coarsened anyway; over the second a thread is
 /// a row of beads.
 const CELL: [f32; 2] = [0.04, 0.12];
-/// How long a particle's place is kept over its flight (the pool's slots
-/// free as particles land; a fall never waits for one).
+/// Flight headroom for slower threads and water running over obstacles.
 const RESIDENCE: f32 = 1.6;
 
 /// The falls of `body` (a river's; none of another water's) as fluids to
@@ -53,6 +48,7 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
                 body,
                 gravity,
                 river.mist,
+                river.course.depths()[fall.point + 1],
                 river.course.outflow(fall.point),
             )
         })
@@ -102,6 +98,7 @@ fn fluid(
     body: &WaterBody,
     gravity: Vec3,
     mist: f32,
+    depth: f32,
     outflow: Option<(f32, &[f32])>,
 ) -> Option<Fluid3d> {
     let fall = &jet.fall;
@@ -117,6 +114,7 @@ fn fluid(
     let rise = jet.thread_rise(0.0);
     let time = (2.0 * (drop + rise) / gravity.length()).sqrt();
     let throw = launch * time * RESIDENCE;
+    let bed = fall.foot.y - depth;
     // The space about the fall: its width and what its water spreads, from
     // behind the lip to past where its fastest thread lands, from under its
     // pool's level to over its water.
@@ -124,7 +122,7 @@ fn fluid(
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for x in [-side, side] {
         for z in [-0.5, throw + 1.5] {
-            for y in [-(drop + 0.6), jet.depth + 0.5] {
+            for y in [bed - lip.y - 0.5, jet.depth + 0.5] {
                 let p = lip + across * x + heading * z + Vec3::Y * y;
                 lo = lo.min(p);
                 hi = hi.max(p);
@@ -137,8 +135,6 @@ fn fluid(
         key: jet.hash,
         count: 0,
         centre,
-        // No block of its own; the grid reads its height for how fast its
-        // water can fall.
         size,
         bounds: size,
         cell: (jet.brink / BRINK_CELLS).clamp(CELL[0], CELL[1]),
@@ -148,10 +144,11 @@ fn fluid(
         emit_at: lip,
         emit_velocity: heading * launch,
         sink: Some((
-            lo - Vec3::ONE,
+            Vec3::new(lo.x - 1.0, bed, lo.z - 1.0),
             Vec3::new(hi.x + 1.0, fall.foot.y, hi.z + 1.0),
         )),
         lip: Some(FluidLip {
+            pool: [0; 3],
             mist,
             across,
             half_width: 0.5 * fall.width,
@@ -162,21 +159,30 @@ fn fluid(
         open: true,
         ..VisualFluid::default()
     };
-    // The particles its discharge is at the grid's cell, coarser until its
-    // water in the air fits the pool.
+    // Use the same parcel volume in the pool and jet. Coarsen both together
+    // until the standing water and the full in-flight discharge fit.
     let (rate, cell, volume) = loop {
         let grid = Grid::of(&shape, 1.0 / 60.0);
         let volume = grid.cell.powi(3) / grid.rest_density.max(0.5);
         let rate = capacity / volume;
-        if rate * time * RESIDENCE <= MAX_PARTICLES as f32 || shape.cell > 4.0 {
+        let spacing = volume.cbrt();
+        let pool = [fall.width, depth, throw + 1.0].map(|length| (length / spacing).floor() as u32);
+        let count = pool.into_iter().fold(1u32, u32::saturating_mul);
+        if count as f32 + rate * time * RESIDENCE <= MAX_PARTICLES as f32 {
+            shape.lip.as_mut()?.pool = pool;
+            shape.count = count;
             break (rate, grid.cell, volume);
+        }
+        if !rate.is_finite() || !grid.cell.is_finite() {
+            return None;
         }
         shape.cell = grid.cell.max(shape.cell) * 1.1;
     };
     // Keep the allocation fixed as the flux changes, so a new rate never
     // destroys the particles already in flight.
     shape.emit_rate = discharge / volume;
-    shape.max_count = ((rate * time * RESIDENCE).ceil() as u32).clamp(1, MAX_PARTICLES);
+    shape.max_count =
+        (shape.count + (rate * time * RESIDENCE).ceil() as u32).clamp(1, MAX_PARTICLES);
     // The river's own water: what a metre of it keeps of the light through
     // it.
     let extinction = body.optics.extinction().max(Vec3::splat(1e-4));
@@ -243,8 +249,110 @@ mod tests {
             / LIP_THREADS as f32;
         let carried = shape.emit_rate * fluids[0].volume;
         assert!((carried - discharge).abs() < 1e-3 * discharge);
-        // It keeps every particle through its flight, and has no walls.
-        assert!(shape.open && shape.max_count as f32 >= shape.emit_rate * jet.time);
+        // The standing volume must not consume the flight budget.
+        assert!(shape.count > 0 && shape.count == lip.pool.iter().product::<u32>());
+        assert!(shape.open && (shape.max_count - shape.count) as f32 >= shape.emit_rate * jet.time);
+        let grid = Grid::of(shape, 1.0 / 60.0);
+        assert!((grid.spawn_step.element_product() - fluids[0].volume).abs() < 1e-7);
+        assert!(crate::visual_fluid::at_rest(shape).is_empty());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires GPU"]
+    fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
+        use crate::visual_fluid::VisualFluids;
+        use wgpu::BufferUsages as U;
+        let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+        let (device, queue) = (renderer.device(), renderer.queue());
+        let mut solver = VisualFluids::new(device);
+        let mut body = river();
+        let WaterForm::River(r) = &mut body.form else {
+            unreachable!()
+        };
+        let points = [Vec3::Y * 12.0, Vec3::Z * 0.2, Vec3::Z * 18.0];
+        r.course = Arc::new(River::new(&points, 5.0, 2.0).unwrap());
+        let f = fall_fluids(&body, -Vec3::Y * 9.81).remove(0);
+        let mut slot = crate::fluid3d::VisualSlot {
+            fluid: f.visual.unwrap(),
+            first: 0,
+            radius: f.radius,
+            color: f.color,
+            density: 1.0,
+        };
+        let n = slot.fluid.max_count;
+        let standing = slot.fluid.count as usize;
+        let bytes = u64::from(n + n.div_ceil(4)) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
+        let buffer = |size, usage| {
+            crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("plunge test"),
+                    size,
+                    usage,
+                    mapped_at_creation: false,
+                },
+            )
+        };
+        let instances = buffer(bytes, U::STORAGE | U::COPY_SRC);
+        let read = buffer(bytes, U::MAP_READ | U::COPY_DST);
+        for tick in 0..=480 {
+            if tick == 200 {
+                Arc::make_mut(&mut slot.fluid).emit_rate = 0.0;
+            }
+            solver.prepare(
+                device,
+                queue,
+                std::slice::from_ref(&slot),
+                &[],
+                &Default::default(),
+                tick,
+                60.0,
+                Vec3::ZERO,
+                &instances,
+            );
+            let mut enc =
+                crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
+            solver.encode(&mut enc);
+            let sample = matches!(tick, 75 | 135 | 480);
+            if sample {
+                enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
+            }
+            queue.submit([enc.finish()]);
+            if !sample {
+                continue;
+            }
+            let slice = read.slice(..);
+            crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
+            renderer.wait_idle().unwrap();
+            {
+                let view = slice.get_mapped_range().unwrap();
+                let (parcels, spray) =
+                    bytemuck::cast_slice::<_, [f32; 16]>(&view).split_at(n as usize);
+                let live = parcels.iter().filter(|p| p[3] > 0.0).count();
+                let underwater = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < -0.1);
+                let down = underwater.clone().filter(|p| p[13] < -1.0).count();
+                let up = underwater.filter(|p| p[13] > 0.25).count();
+                let bubbles = spray.iter().filter(|p| p[3] > 0.0 && p[1] < -0.05).count();
+                eprintln!(
+                    "tick {tick}: standing {standing}, live {live}, down {down}, up {up}, bubbles {bubbles}"
+                );
+                match tick {
+                    75 => assert!(live > standing && down == 0 && bubbles == 0),
+                    135 => {
+                        assert!(down > 0 && up > 0 && bubbles > 0);
+                        // Bulk water must not bounce back above two pool depths.
+                        let rebound = parcels
+                            .iter()
+                            .filter(|p| p[3] > 0.0 && p[1] > 1.0 && p[13] > 0.0)
+                            .count();
+                        assert!(rebound < standing / 100, "{rebound} rising parcels");
+                    }
+                    _ => assert_eq!((live, bubbles), (standing, 0)),
+                }
+            }
+            read.unmap();
+        }
     }
 
     #[test]
