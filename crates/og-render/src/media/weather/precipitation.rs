@@ -42,7 +42,10 @@ impl Precipitation {
         e.shape = EmitterShape::Box {
             half_extents: Vec3::new(56., 24., 56.),
         };
-        e.max_particles = 300_000;
+        // The far box covers 602,112 m³. At the 200 mm/h ceiling even
+        // seven drops per streak need more than one full emitter. Keep
+        // the same birth fraction as the near rain across rate changes.
+        e.max_particles = og_render_data::particles::MAX_EMITTER_PARTICLES;
         e.rate = e.max_particles as f32 / e.lifetime[1];
         e.size = e.size.map(|width| width * 7.0);
         far
@@ -313,6 +316,15 @@ fn changing_rain_keeps_the_spawn_clock_and_large_snow_is_drawable() {
     assert_eq!(light.rate, heavy.rate);
     assert!(light.emission < heavy.emission);
     assert!(heavy.emission < make(200., 0.).emission);
+    let far = precipitation(1, &rain, 40., 4., 16., Vec3::ZERO, 18., None)
+        .distant_rain()
+        .emitter;
+    far.validate().unwrap();
+    assert_eq!(far.emission, heavy.emission);
+    // A 10° vertical lens at 80 m sees about 174 m³ in the last half
+    // metre before a wall. Allow for fading newborn and dying streaks.
+    let visible = far.emission * far.max_particles as f32 * 174.0 / (112.0 * 48.0 * 112.0);
+    assert!(visible > 60.0);
     let snow = WeatherBody::of(WeatherKind::Snow).fall.unwrap();
     for r in [50., 52., 200.] {
         precipitation(2, &snow, 2., 1., 2., Vec3::ZERO, r, None)
