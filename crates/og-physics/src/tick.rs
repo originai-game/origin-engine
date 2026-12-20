@@ -20,9 +20,19 @@ pub(crate) struct SleepOut {
     pub(crate) woke: Vec<u64>,
 }
 
+/// A hull sample's horizontal reaction on a simulated river, in world xz.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RiverDrag {
+    pub water: (u64, u32),
+    pub point: Vec2,
+    /// Drag impulse divided by the sample's water density (m⁴/s).
+    pub impulse: Vec2,
+}
+
 /// What one step produced.
 #[derive(Default)]
 pub(crate) struct StepOut {
+    pub river_drag: Vec<RiverDrag>,
     /// Per `Scene::bodies` index: the new pose of dynamic bodies (with
     /// their velocity) and of controllers (without).
     pub moved: Vec<Option<(Vec3, Quat, Option<Velocity>)>>,
@@ -55,7 +65,11 @@ pub(crate) struct StepOut {
     pub laps: Option<stats::Laps>,
 }
 
-pub(super) fn run(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> Result<()> {
+pub(super) fn run(
+    ctx: &mut SystemContext<'_>,
+    ids: &Ids,
+    shared: &Mutex<Shared>,
+) -> Result<Vec<RiverDrag>> {
     // The world's own lanes setting, for the whole tick: its gather, step
     // and write-back, and whatever reaches the pool from them.
     let lanes = lock(shared).lanes;
@@ -64,7 +78,11 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>
     })
 }
 
-fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> Result<()> {
+fn run_here(
+    ctx: &mut SystemContext<'_>,
+    ids: &Ids,
+    shared: &Mutex<Shared>,
+) -> Result<Vec<RiverDrag>> {
     let settings = *ctx.resource::<Physics>()?;
     // Slow motion steps by the scaled tick; a hit stop (scaled dt 0) holds
     // the simulation as it is and carries the touching pairs over, so no
@@ -82,7 +100,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
         state
             .pushes
             .retain(|p| matches!(p.kind, PushKind::Impulse | PushKind::TorqueImpulse));
-        return Ok(());
+        return Ok(Vec::new());
     }
     let started = stats::now_ms();
     let mut laps = stats::Laps::start();
@@ -131,7 +149,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
         // builds the simulation as any first step does.
         if scene.is_empty() && !has_sim(&shared) {
             shared.pushes.clear();
-            return Ok(());
+            return Ok(Vec::new());
         }
         match settings.profile {
             #[cfg(feature = "dim3")]
@@ -345,7 +363,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
         ms: (stats::now_ms() - started).max(0.0),
         phases: laps.phases.to_vec(),
     };
-    Ok(())
+    Ok(out.river_drag)
 }
 
 /// What is inside `sensor` as one step's pairs (its og.Contact events)

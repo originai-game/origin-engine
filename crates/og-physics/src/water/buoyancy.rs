@@ -178,6 +178,7 @@ fn bones(
     sim: &mut Sim,
     entity: u64,
     b: &Buoyancy,
+    drag: &mut Vec<crate::RiverDrag>,
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
     record_out: bool,
     forced_bodies: &mut Vec<rp::RigidBodyHandle>,
@@ -202,6 +203,7 @@ fn bones(
                 h,
                 entity,
                 b,
+                drag,
                 cuts,
                 record_out,
                 forced_bodies,
@@ -313,6 +315,7 @@ pub(crate) fn buoyancy_substep(
                 h,
                 key,
                 b,
+                &mut out.river_drag,
                 cuts,
                 record_out,
                 forced_bodies,
@@ -326,6 +329,7 @@ pub(crate) fn buoyancy_substep(
             sim,
             key,
             b,
+            &mut out.river_drag,
             cuts,
             record_out,
             forced_bodies,
@@ -365,6 +369,7 @@ fn float(
     h: rp::RigidBodyHandle,
     entity: u64,
     b: &Buoyancy,
+    drag: &mut Vec<crate::RiverDrag>,
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
     record_out: bool,
     forced_bodies: &mut Vec<rp::RigidBodyHandle>,
@@ -427,6 +432,21 @@ fn float(
         // rotational drag is integrated exponentially once below.
         let rel_vel = linvel - water.velocity;
         let drag_force = rel_vel * (drag_rate * mass * share * fraction);
+        // The body receives -drag_force. Integrate its opposite at this
+        // sample every substep, independently of the final wake readout.
+        if let Some(water) = volume.river
+            && b.water_density > 0.0
+        {
+            let force = flat(drag_force);
+            let impulse = og_core::glam::Vec2::new(force.x, force.z) * (sub_dt / b.water_density);
+            if impulse.is_finite() && impulse != og_core::glam::Vec2::ZERO {
+                drag.push(crate::RiverDrag {
+                    water,
+                    point: og_core::glam::Vec2::new(w.x, w.z),
+                    impulse,
+                });
+            }
+        }
         let cell_force = flat(lift_force - drag_force);
         net_force += cell_force;
         net_torque += (w - com).cross(cell_force);

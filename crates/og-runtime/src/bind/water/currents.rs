@@ -4,6 +4,7 @@ use glam::Vec3;
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_ecs::StateBlock;
 use og_env::river::River;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]
@@ -12,6 +13,8 @@ pub(super) struct Currents(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     rivers: Vec<Flow>,
+    // Derived for this tick only. Multiple bodies can share one course.
+    targets: BTreeMap<(u64, u32), usize>,
     restored: bool,
 }
 
@@ -56,11 +59,28 @@ impl Currents {
         bed.clone()
     }
 
-    pub(super) fn publish(&self, rivers: Vec<Arc<River>>) -> bool {
+    pub(super) fn publish(
+        &self,
+        rivers: Vec<Arc<River>>,
+        targets: BTreeMap<(u64, u32), usize>,
+    ) -> bool {
         let mut state = self.0.lock().expect("river state");
         let changed = !rivers.is_empty() || !state.rivers.is_empty();
         state.rivers = rivers.into_iter().map(Flow::Live).collect();
+        state.targets = targets;
         changed
+    }
+
+    pub(super) fn react(&self, drag: &[og_physics::RiverDrag]) {
+        let mut state = self.0.lock().expect("river state");
+        let targets = std::mem::take(&mut state.targets);
+        for sample in drag {
+            if let Some(&i) = targets.get(&sample.water)
+                && let Flow::Live(course) = &mut state.rivers[i]
+            {
+                Arc::make_mut(course).apply_impulse(sample.point, sample.impulse);
+            }
+        }
     }
 
     pub(super) fn restored(&self) -> bool {
@@ -168,6 +188,7 @@ impl StateBlock for Currents {
             .unwrap_or_default();
         *self.0.lock().expect("river state") = State {
             rivers,
+            targets: BTreeMap::new(),
             restored: true,
         };
     }
@@ -185,6 +206,45 @@ impl StateBlock for Currents {
             }
         }
     }
+}
+
+#[test]
+fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
+    use glam::Vec2;
+    use og_physics::{RiverDrag, WaterBody, WaterShape};
+    let bed = Arc::new(River::new(&[-Vec3::X * 8., Vec3::ZERO, Vec3::Z * 8.], 4., 1.).unwrap());
+    let water = super::ModuleState::default();
+    let drag = [RiverDrag {
+        water: (3, 2),
+        point: Vec2::new(-4., 0.),
+        impulse: Vec2::new(0.05, -0.03),
+    }];
+    let step = || {
+        let mut bodies = [1, 2].map(|sub_id| WaterBody {
+            entity: 3,
+            sub_id,
+            position: Vec3::ZERO,
+            depth: 3.,
+            shape: WaterShape::River(water.current(&bed)),
+        });
+        water.advance(&mut bodies, 1. / 60.);
+        let before = water.current(&bed);
+        let mut expected = (*before).clone();
+        expected.apply_impulse(drag[0].point, drag[0].impulse);
+        assert_ne!(*before, expected);
+        water.react(&drag);
+        water.react(&drag);
+        assert_eq!(*water.current(&bed), expected);
+    };
+    let mut state = water.currents.clone();
+    step();
+    let mut saved = Vec::new();
+    state.save(&mut saved).unwrap();
+    step();
+    let expected = water.current(&bed);
+    state.apply(Some(state.decode(&saved).unwrap()));
+    step();
+    assert_eq!(water.current(&bed), expected);
 }
 
 #[test]
@@ -206,10 +266,10 @@ fn restore_resumes_at_the_saved_discharge() {
     flow.advance(0.1);
     assert!(flow.airborne().next().is_some());
     let mut state = Currents::default();
-    state.publish(vec![Arc::new(flow.clone())]);
+    state.publish(vec![Arc::new(flow.clone())], BTreeMap::new());
     let mut bytes = Vec::new();
     state.save(&mut bytes).unwrap();
-    state.publish(Vec::new());
+    state.publish(Vec::new(), BTreeMap::new());
     assert!(state.decode(&bytes[..bytes.len() - 1]).is_err());
     state.apply(Some(state.decode(&bytes).unwrap()));
     let mut restored = state.read(&bed);

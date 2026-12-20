@@ -113,6 +113,84 @@ fn swimmer(w: &mut World, x: f32, y: f32, b: Option<Buoyancy>) -> Entity {
 }
 
 #[test]
+fn river_drag_balances_the_hull_on_the_selected_sub_body_each_substep() {
+    use std::sync::{Arc, Mutex};
+    let mut w = World::new(&og_ecs::WorldDesc {
+        tick_rate: 60,
+        seed: 13,
+    })
+    .unwrap();
+    w.register::<Transform>().unwrap();
+    let p = PhysicsSystem::register(
+        &mut w,
+        Physics {
+            substeps: 4,
+            ..Physics::default()
+        },
+    )
+    .unwrap();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let sink = received.clone();
+    p.schedule_with_river_drag(&mut w, move |samples| {
+        sink.lock().unwrap().extend_from_slice(samples);
+    })
+    .unwrap();
+    let body = WaterBody {
+        sub_id: 3,
+        shape: WaterShape::River(Arc::new(
+            og_env::river::River::new(&[-Vec3::X * 8., Vec3::ZERO, Vec3::Z * 8.], 4., 1.).unwrap(),
+        )),
+        ..lake()
+    };
+    p.set_waters(vec![
+        WaterBody {
+            sub_id: 4,
+            ..body.clone()
+        },
+        body.clone(),
+    ]);
+    let e = w
+        .spawn((
+            at(-4., -0.6, 0.),
+            RigidBody {
+                mass: 3.,
+                ..RigidBody::dynamic()
+            },
+            Collider::cuboid(Vec3::splat(0.5)),
+            Velocity {
+                linear: Vec3::Z,
+                angular: Vec3::ZERO,
+            },
+            Buoyancy {
+                samples: 2,
+                drag: 5.,
+                water_density: 2.,
+                ..Buoyancy::default()
+            },
+        ))
+        .unwrap();
+    run(&mut w, 1);
+    let samples = std::mem::take(&mut *received.lock().unwrap());
+    assert_eq!(samples.len(), 8 * 4);
+    assert!(samples.iter().all(|s| s.water == body.key()));
+    assert!(samples.iter().any(|s| s.point.x < -4.));
+    assert!(samples.iter().any(|s| s.point.x > -4.));
+    let fluid = samples.iter().map(|s| s.impulse).sum::<Vec2>() * 2.;
+    let dv = velocity(&w, e).linear - Vec3::Z;
+    assert!((fluid + Vec2::new(dv.x, dv.z) * 3.).length() < 1e-5);
+    // A higher lake wins the sample; nothing should be sent to the river.
+    p.set_waters(vec![
+        body,
+        WaterBody {
+            position: Vec3::Y,
+            ..lake()
+        },
+    ]);
+    run(&mut w, 1);
+    assert!(received.lock().unwrap().is_empty());
+}
+
+#[test]
 fn a_fast_drop_crossing_between_ticks_leaves_one_splash_and_one_cut() {
     let (mut w, p) = world(13);
     p.set_waters(vec![lake()]);

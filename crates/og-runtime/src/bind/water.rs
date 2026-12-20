@@ -267,23 +267,32 @@ impl ModuleState {
 
     pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
         let mut next: Vec<Arc<River>> = Vec::new();
+        let mut targets = std::collections::BTreeMap::new();
         for body in bodies {
+            let key = body.key();
             let og_physics::WaterShape::River(course) = &mut body.shape else {
                 continue;
             };
             if !course.evolves() {
                 continue;
             }
-            if let Some(shared) = next.iter().find(|r| r.same_course(course)) {
-                *course = shared.clone();
+            if let Some(i) = next.iter().position(|r| r.same_course(course)) {
+                targets.insert(key, i);
+                *course = next[i].clone();
             } else {
+                targets.insert(key, next.len());
                 Arc::make_mut(course).advance(dt);
                 next.push(course.clone());
             }
         }
-        if self.currents.publish(next) {
+        if self.currents.publish(next, targets) {
             self.bodies.replace(None);
         }
+    }
+
+    pub(crate) fn react(&self, drag: &[og_physics::RiverDrag]) {
+        self.currents.react(drag);
+        self.bodies.replace(None);
     }
 
     /// Moves cached world-space rivers by `d` (og.WorldOrigin's shift) and

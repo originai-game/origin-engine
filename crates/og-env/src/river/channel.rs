@@ -221,31 +221,58 @@ impl Channel {
         landed
     }
 
-    pub fn sample(&self, p: Vec2, water: &mut RiverPoint) {
+    fn stencil(&self, p: Vec2) -> [(usize, f32, Vec2); 4] {
         let g = (p - self.first) / self.spacing;
         let base = g.floor();
         let f = g - base;
+        std::array::from_fn(|k| {
+            let (x, y) = (k % 2, k / 2);
+            let wx = [1.0 - f.x, f.x][x];
+            let wy = [1.0 - f.y, f.y][y];
+            let i = (base.y as usize + y) * self.columns + base.x as usize + x;
+            let grad = Vec2::new(if x == 0 { -wy } else { wy }, if y == 0 { -wx } else { wx });
+            (i, wx * wy, grad)
+        })
+    }
+
+    pub(super) fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
+        // The transpose of sampling, renormalised over wet, mobile cells.
+        // Grid momentum is per unit area and density, not velocity.
+        let mut stencil = self.stencil(p);
+        let mut weight = 0.0;
+        for (i, w, _) in &mut stencil {
+            if !self.grid.accepts_impulse(*i) {
+                *w = 0.0;
+            }
+            weight += *w;
+        }
+        let density = impulse / (self.spacing * self.spacing);
+        if weight > 0.0 && density.is_finite() {
+            for (i, w, _) in stencil {
+                if w > 0.0 {
+                    self.grid.cells[i].momentum += density * (w / weight);
+                }
+            }
+        }
+    }
+
+    pub fn sample(&self, p: Vec2, water: &mut RiverPoint) {
         let mut weight = 0.0;
         let mut rise = 0.0;
         let mut column = 0.0;
         let mut grad_weight = Vec2::ZERO;
         let mut grad_rise = Vec2::ZERO;
         let mut velocity = Vec2::ZERO;
-        for (y, wy) in [1.0 - f.y, f.y].into_iter().enumerate() {
-            for (x, wx) in [1.0 - f.x, f.x].into_iter().enumerate() {
-                let i = (base.y as usize + y) * self.columns + base.x as usize + x;
-                if let Some(&Some(depth)) = self.initial_depth.get(i) {
-                    let cell = self.grid.cells[i];
-                    let dh = cell.depth - depth;
-                    let grad =
-                        Vec2::new(if x == 0 { -wy } else { wy }, if y == 0 { -wx } else { wx });
-                    grad_weight += grad;
-                    grad_rise += grad * dh;
-                    weight += wx * wy;
-                    column += wx * wy * depth;
-                    rise += wx * wy * dh;
-                    velocity += wx * wy * cell.velocity();
-                }
+        for (i, w, grad) in self.stencil(p) {
+            if let Some(&Some(depth)) = self.initial_depth.get(i) {
+                let cell = self.grid.cells[i];
+                let dh = cell.depth - depth;
+                grad_weight += grad;
+                grad_rise += grad * dh;
+                weight += w;
+                column += w * depth;
+                rise += w * dh;
+                velocity += w * cell.velocity();
             }
         }
         if weight > 0.0 {
@@ -265,6 +292,27 @@ impl Channel {
             };
         }
     }
+}
+
+#[test]
+fn impulse_conserves_momentum_at_a_bank_without_changing_depth() {
+    let mut river = River::new(&[-Vec3::X * 8., Vec3::ZERO, Vec3::Z * 8.], 4., 1.).unwrap();
+    let before = river.clone();
+    let impulse = Vec2::new(0.13, -0.07);
+    river.apply_impulse(Vec2::new(-4., 1.99), impulse);
+    let c = &river.channels[0];
+    let mut change = Vec2::ZERO;
+    let mut changed = 0;
+    for (i, (a, b)) in before.columns().zip(river.columns()).enumerate() {
+        assert_eq!(a[0], b[0]);
+        if a != b {
+            assert!(c.grid.accepts_impulse(i));
+            changed += 1;
+            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.spacing * c.spacing;
+        }
+    }
+    assert_eq!(changed, 2);
+    assert!((change - impulse).length() < 1e-6);
 }
 
 #[test]

@@ -91,6 +91,10 @@ impl Grid {
         self.kinds[index] = Kind::Fluid;
     }
 
+    pub(super) fn accepts_impulse(&self, i: usize) -> bool {
+        self.kinds.get(i) == Some(&Kind::Fluid) && self.cells[i].depth > DRY
+    }
+
     /// Advance in seconds. Bound the work for extreme inputs rather than
     /// taking an unstable last step if the CFL budget runs out.
     pub fn step(&mut self, dt: f32, gravity: f32) -> Transfer {

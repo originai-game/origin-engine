@@ -534,7 +534,7 @@ pub(crate) fn schedule_env(
             let r = Reader::System(ctx);
             if ctx.id_by_name("og.Water").is_ok() {
                 let mut bodies = waters(&eng, &r).unwrap_or_default();
-                eng.modules.water.advance(&mut bodies, ctx.time().dt());
+                eng.modules.water.advance(&mut bodies, ctx.scaled_dt());
                 physics.set_waters(bodies);
             }
             crate::bind::wind::sync_env(&eng, Some(&physics), &r);

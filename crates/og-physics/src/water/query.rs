@@ -11,6 +11,7 @@ use og_env::ocean::SurfacePoint;
 pub(crate) struct Volume {
     pub surface: SurfacePoint,
     pub bottom: f32,
+    pub river: Option<(u64, u32)>,
 }
 
 /// Highest enclosing level at a world point, expanded by the sample's
@@ -27,21 +28,25 @@ pub(crate) fn level(
     let (x, y, z) = (point.x, point.y, point.z);
     let mut level: Option<Volume> = None;
     let mut selected = (u64::MAX, u32::MAX);
-    let mut take = |key: (u64, u32), height: f32, depth: f32, p: SurfacePoint| {
-        if depth > 0.0
-            && y + half >= height - depth
-            && y - half <= height
-            && level.as_ref().is_none_or(|l| {
-                height > l.surface.height || (height == l.surface.height && key < selected)
-            })
-        {
-            selected = key;
-            level = Some(Volume {
-                surface: SurfacePoint { height, ..p },
-                bottom: height - depth,
-            });
-        }
-    };
+    let mut take =
+        |key: (u64, u32), height: f32, depth: f32, p: SurfacePoint, body: Option<&WaterBody>| {
+            if depth > 0.0
+                && y + half >= height - depth
+                && y - half <= height
+                && level.as_ref().is_none_or(|l| {
+                    height > l.surface.height || (height == l.surface.height && key < selected)
+                })
+            {
+                selected = key;
+                level = Some(Volume {
+                    surface: SurfacePoint { height, ..p },
+                    bottom: height - depth,
+                    river: body
+                        .filter(|b| matches!(&b.shape, super::WaterShape::River(r) if r.evolves()))
+                        .map(WaterBody::key),
+                });
+            }
+        };
     let (x64, z64) = (f64::from(x), f64::from(z));
     for (e, position, surface) in surfaces {
         let half = surface.size * 0.5;
@@ -49,12 +54,18 @@ pub(crate) fn level(
             continue;
         }
         let key = e.to_bits();
-        let sea = waters
+        let sample = waters
             .iter()
             .find(|w| w.entity == key)
-            .and_then(|w| w.surface(x64, z64, seconds))
-            .unwrap_or_default();
-        take((key, 0), position.y + sea.height, surface.depth, sea);
+            .and_then(|w| w.surface(x64, z64, seconds).map(|p| (w, p)));
+        let sea = sample.map(|(_, p)| p).unwrap_or_default();
+        take(
+            (key, 0),
+            position.y + sea.height,
+            surface.depth,
+            sea,
+            sample.map(|(w, _)| w),
+        );
     }
     for w in waters {
         if surfaces.iter().any(|s| s.0.to_bits() == w.entity) {
@@ -62,7 +73,7 @@ pub(crate) fn level(
         }
         if let Some(p) = w.surface(x64, z64, seconds) {
             let depth = w.depth_at(p.height, x64, z64);
-            take(w.key(), w.position.y + p.height, depth, p);
+            take(w.key(), w.position.y + p.height, depth, p, Some(w));
         }
     }
     for (e, position, line) in lines {
@@ -72,6 +83,7 @@ pub(crate) fn level(
                 position.y,
                 line.depth,
                 SurfacePoint::default(),
+                None,
             );
         }
     }

@@ -188,7 +188,13 @@ pub(crate) fn mount_back(
     crate::bind::physics_ext::schedule_ragdoll_targets(world, engine_id, &physics)?;
     crate::bind::garment::schedule(world, engine_id, &physics)?;
     crate::bind::physics_ext::schedule_env(world, engine_id, &physics)?;
-    physics.schedule(world).map_err(err)?;
+    physics
+        .schedule_with_river_drag(world, move |drag| {
+            if let Ok(eng) = engine(engine_id) {
+                eng.modules.water.react(drag);
+            }
+        })
+        .map_err(err)?;
     late(world)?;
     crate::present::feel::install_camera(world, engine_id, feel, feel_records, &physics)?;
     let feed = ui_world::Feed::of(world);

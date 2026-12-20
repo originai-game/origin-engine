@@ -451,6 +451,16 @@ impl River {
         self.on_reach(p, 0..self.points.len() - 1)
     }
 
+    /// Deposit horizontal impulse divided by water density (m⁴/s) at frame
+    /// xz. Analytic reaches, falls and prescribed boundaries cannot react.
+    pub fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
+        if let Some((i, _)) = self.project(p, 0..self.points.len() - 1)
+            && let Some(channel) = self.channels.iter_mut().find(|c| c.segments.contains(&i))
+        {
+            channel.apply_impulse(p - self.grid_origin, impulse);
+        }
+    }
+
     /// Sample a known reach. A waterfall can have several surfaces at the
     /// same xz, so a mesh must not simply take the closest centreline.
     pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {

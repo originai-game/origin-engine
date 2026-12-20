@@ -63,8 +63,8 @@ use persist::*;
 pub use query::*;
 pub use readout::*;
 pub use shared::*;
-pub use tick::sensor_contents;
 use tick::*;
+pub use tick::{RiverDrag, sensor_contents};
 
 /// The name of the scheduled system.
 pub const SYSTEM_NAME: &str = "og.physics";
@@ -158,7 +158,17 @@ impl PhysicsSystem {
     /// The second half of [`install`]: schedules `og.physics` at the end of
     /// the schedule, with its `og.physics` state block.
     pub fn schedule(&self, world: &mut World) -> Result<()> {
-        schedule(world, &self.shared, &self.ids)
+        self.schedule_with_river_drag(world, |_| {})
+    }
+
+    /// Like `schedule`, returning drag reactions to the host's hydraulic
+    /// solver once after a successful step, never during a query or substep.
+    pub fn schedule_with_river_drag(
+        &self,
+        world: &mut World,
+        react: impl Fn(&[RiverDrag]) + Send + 'static,
+    ) -> Result<()> {
+        schedule(world, &self.shared, &self.ids, react)
     }
 
     /// Initializes the authoritative simulation before gameplay on the first
@@ -249,7 +259,12 @@ impl PhysicsSystem {
     }
 }
 
-fn schedule(world: &mut World, shared: &Arc<Mutex<Shared>>, ids: &Arc<Ids>) -> Result<()> {
+fn schedule(
+    world: &mut World,
+    shared: &Arc<Mutex<Shared>>,
+    ids: &Arc<Ids>,
+    react: impl Fn(&[RiverDrag]) + Send + 'static,
+) -> Result<()> {
     let mut desc = SystemDesc::new(SYSTEM_NAME)
         .read::<Physics>()
         .write::<RigidBody>()
@@ -279,7 +294,13 @@ fn schedule(world: &mut World, shared: &Arc<Mutex<Shared>>, ids: &Arc<Ids>) -> R
         desc = desc.query(q.desc(true));
     }
     let (s, i) = (shared.clone(), ids.clone());
-    world.add_system(desc, move |ctx| run(ctx, &i, &s))?;
+    world.add_system(desc, move |ctx| {
+        let drag = run(ctx, &i, &s)?;
+        if !drag.is_empty() {
+            react(&drag);
+        }
+        Ok(())
+    })?;
     world.add_state_block(SYSTEM_NAME, Box::new(PhysicsState(shared.clone())))?;
     Ok(())
 }
