@@ -275,6 +275,20 @@ impl Shell {
                 }
             }
         }
+        // Round the ridges where opposing ramps meet. Only lower peaks:
+        // neither the fixed rim nor a hole may gain snow from its neighbours.
+        let mut rounded = top.clone();
+        for _ in 0..(0.035 / step).ceil() as usize {
+            for i in side..top.len() - side {
+                if top[i] > heights[i] {
+                    let around = top[i - 1] + top[i + 1] + top[i - side] + top[i + side];
+                    rounded[i] = (top[i] * 0.5 + around * 0.125).clamp(heights[i], top[i]);
+                } else {
+                    rounded[i] = top[i];
+                }
+            }
+            std::mem::swap(&mut top, &mut rounded);
+        }
         let prev = before * model.inverse();
         let mut ids = vec![u32::MAX; heights.len()];
         for (i, &h) in heights.iter().enumerate() {

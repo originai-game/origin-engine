@@ -35,7 +35,10 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       let open = select(snow_column(p, n), bank_open(p, 0.035), crown);
       let depth = settled * (0.75 + 0.6 * fall);
       let thick = deposit_cover(depth, pw, 0.0).y;
-      let height = min(frame.weather_depth.x, 0.1) * smoothstep(0.0, 0.3, fall) * thick * base.geo.w;
+      // A dusting is resolved by the surface shader. Raising even one
+      // corner would paint the entire coarse triangle opaque white.
+      let continuous = smoothstep(0.32, 0.7, fall);
+      let height = min(frame.weather_depth.x, 0.1) * continuous * thick * base.geo.w;
       // A bank rolls off over a few snow depths. Keep the centre test
       // so averaging never raises a fully sheltered point.
       let span = orthonormal_basis(n);
