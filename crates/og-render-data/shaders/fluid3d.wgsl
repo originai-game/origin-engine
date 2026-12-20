@@ -28,7 +28,7 @@ struct FluidUniform {
 @group(1) @binding(3) var scene_color: texture_2d<f32>;   // the scene drawn so far
 @group(1) @binding(4) var fluid_sampler: sampler;
 @group(1) @binding(5) var scene_depth: texture_2d<f32>;   // the prepass's view depth
-@group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH)
+@group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH), ba: the same times its drops' velocity across the view (WHITE_FLOW)
 @group(1) @binding(7) var fluid_front: texture_2d<f32>;   // r: the view depth of the white water's face (FAR_DEPTH: none)
 
 // The white water: the share of a particle the air has broken into drops is no surface but a volume of them, a
@@ -41,6 +41,8 @@ struct FluidUniform {
 
 // What the white water's view depth is stored times, so that a thick column far off stays within a half float.
 const WHITE_DEPTH: f32 = 0.03125;
+// What its velocity across the view (m/s along the camera's right and up) is stored times, for the same reason.
+const WHITE_FLOW: f32 = 0.0625;
 // The Gaussian's extent in its sigmas, and its integral over the unit disc less the cut at its rim.
 const WHITE_SIGMAS: f32 = 4.5;
 const WHITE_NORM: f32 = 0.2086;
@@ -57,6 +59,9 @@ const WHITE_ALBEDO: vec3<f32> = vec3<f32>(0.93, 0.96, 0.98);
 // How wide the threads are that falling water's drops come in (m): the ligaments a torn sheet draws out, some
 // centimetres across. Drawn no finer than two pixels.
 const WHITE_THREAD: f32 = 0.02;
+// How many times longer down its fall than across it a strand of threads is: the lip's rock sends the water down
+// in the same places, so the strands stand where they are while the water runs through them.
+const WHITE_STRAND: f32 = 60.0;
 // How much narrower across its way than the drops are spread a particle's face is: water falls drawn out along its
 // way, and the drops about it are the spray off that.
 const WHITE_SLIM: f32 = 1.6;
@@ -175,13 +180,14 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
   let visible_depth = center_depth - reach * (1.0 - standing);
-  return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, 0.0, 0.0);
+  let flow = in.streak.xy * (in.streak.z / (0.5 * WHITE_SHUTTER));
+  return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, tau * flow * WHITE_FLOW);
 }
 
 // The white water's face: of each particle's drops, the threads they come in along their way (WHITE_THREAD across),
 // standing toward the eye as the tuft they are, thick in its middle and frayed to threads at its rim; the nearest
-// of them, tested in depth. The composite lights the white water on this face, so a fall's body is strands that
-// turn to the light and stand in each other's, not one even white.
+// of them, tested in depth. The composite places the white water at this face and frays its edge by it; a falling
+// body turns to the light as the world's strands do (white_strands), thrown water as its tufts.
 @fragment
 fn fs_front(in: SphereOut) -> DepthOut {
   let center_depth = view_depth_of(in.center);
@@ -228,6 +234,24 @@ fn white_at(pos: vec2<f32>, or: f32) -> vec2<f32> {
   if (any(pos < vec2<f32>(0.0)) || any(pos >= fluid.screen.xy)) { return vec2<f32>(0.0, or); }
   let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0).rg;
   return vec2<f32>(w.x, select(or, w.y / (max(w.x, 1e-6) * WHITE_DEPTH), w.x > 1e-4));
+}
+
+// The white water's way at `pos` (pixels): its drops' mean velocity across the view (m/s along the camera's right and up).
+fn white_flow_at(pos: vec2<f32>) -> vec2<f32> {
+  if (any(pos < vec2<f32>(0.0)) || any(pos >= fluid.screen.xy)) { return vec2<f32>(0.0); }
+  let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0);
+  return w.ba / (max(w.r, 1e-6) * WHITE_FLOW);
+}
+
+// The strands falling water stands in at the world point `p`, threads `width` across: x how far a thread stands
+// (-1 a gap between two, 1 its ridge), yzw its slope in the world over the thread's width. They are the world's, not
+// a particle's: one strand runs on through every particle that falls down it.
+fn white_strands(p: vec3<f32>, width: f32) -> vec4<f32> {
+  let wide = vec3<f32>(2.5 * width, WHITE_STRAND * width, 2.5 * width);
+  let fine = vec3<f32>(width, 0.4 * WHITE_STRAND * width, width);
+  let a = grad_noise3_deriv(p / wide, 93u);
+  let b = grad_noise3_deriv(p / fine, 94u);
+  return vec4<f32>(0.7 * a.x + 0.3 * b.x, (0.7 * a.yzw / wide + 0.3 * b.yzw / fine) * width);
 }
 
 struct FullOut { @builtin(position) pos: vec4<f32> };
@@ -357,8 +381,9 @@ fn thread_visibility(p: vec3f, l: vec3f, distance_to_light: f32) -> f32 {
 const CLUMP_PASSES = 1.0 / (1.0 + 0.75 * WHITE_CLUMP * (1.0 - WHITE_G));
 
 // The same two-stream response for every source: reflected light wraps around the threads and transmitted
-// light peaks looking into the source. The opaque scene's contact mask does not belong to these drops.
-fn white_direct(p: vec3f, n: vec3f, v: vec3f, frag: vec2f, faced: bool, back: f32, through: f32) -> vec3f {
+// light peaks looking into the source. The opaque scene's contact mask does not belong to these drops. `tufts`: how
+// much of it stands as tufts of its own that shade each other (thread_visibility), 0 for none.
+fn white_direct(p: vec3f, n: vec3f, v: vec3f, frag: vec2f, tufts: f32, back: f32, through: f32) -> vec3f {
   let lights = frame_lights(frag, p);
   var result = vec3f(0.0);
   // Sun first, then the lights of the drops' own cluster, not the clear surface's.
@@ -389,7 +414,7 @@ fn white_direct(p: vec3f, n: vec3f, v: vec3f, frag: vec2f, faced: bool, back: f3
     }
     var visibility = 1.0;
     if (!source.sun || frame.light_dir.w > 0.5) { visibility = light_visibility(source, p, n, OFF_SURFACE); }
-    if (faced && visibility > 0.0) { visibility *= thread_visibility(p, l, distance_to_light); }
+    if (tufts > 0.0 && visibility > 0.0) { visibility *= mix(1.0, thread_visibility(p, l, distance_to_light), tufts); }
     let reflected = max((dot(n, l) + 0.35) / 1.35, 0.0) * back;
     let transmitted = (0.25 + 0.75 * max(dot(l, -v), 0.0)) * through;
     result += radiance * visibility * ((reflected + transmitted) / PI);
@@ -579,23 +604,21 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let rise_y = (stand * (opaque.w - opaque.z) - (wy1.y - wy0.y) * min(opaque.z, opaque.w)) * per_m;
   let v_w = toward_eye(p_w);
   var n_w = safe_normalize(v_w - fluid.right.xyz * rise_x + fluid.up.xyz * rise_y, v_w);
-  // Where its drops stand as a face it turns as they do, and they stand in each other's light: the sky's by how
-  // far the threads about a point stand before it, the sun's by those toward the sun, each passing on what one
-  // clump does.
+  // Falling fast it stands in strands, and a face of it turns as they do: their ridges to the light, the gaps
+  // between them in the ridges' shade. The strands are placed on the volume's own depth, which is even from one
+  // particle to the next, and are the world's (white_strands), so no particle shows as a shape of its own. Water
+  // thrown about (a splash, the pool's boil) has no way to be drawn out along and keeps the volume's face.
   var open_w = 1.0;
+  var tufts_w = 0.0;
   if (faced) {
-    let fx = tangent_between(px, rel_w, d_w, vec2<i32>(1, 0), front_at(px + vec2<i32>(1, 0)), front_at(px - vec2<i32>(1, 0)));
-    let fy = tangent_between(px, rel_w, d_w, vec2<i32>(0, 1), front_at(px + vec2<i32>(0, 1)), front_at(px - vec2<i32>(0, 1)));
-    let nf = cross(fy, fx);
-    n_w = safe_normalize(n_w + 2.0 * select(v_w, nf * inverseSqrt(max(dot(nf, nf), 1e-30)), dot(nf, nf) > 1e-20), v_w);
-    let ring = clamp(px_per_m * 2.0 * WHITE_THREAD, 1.5, 8.0);
-    var hollow = 0.0;
-    for (var k = 0; k < 8; k++) {
-      let a = (f32(k) + 0.5) * (PI / 4.0);
-      let df = front_at(px + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * ring * (1.0 + f32(k % 2)))));
-      hollow += select(0.0, saturate((d_w - df) / (3.0 * WHITE_THREAD)), df < NONE);
-    }
-    open_w = mix(1.0, CLUMP_PASSES, hollow / 8.0);
+    let flow = white_flow_at(in.pos.xy);
+    let way = fluid.right.xyz * flow.x + fluid.up.xyz * flow.y;
+    let falling = smoothstep(1.0, 3.0, length(flow)) * smoothstep(0.5, 0.9, abs(way.y) / max(length(way), 1e-3));
+    let strands = white_strands(frame.view_pos.xyz + from_eye(in.pos.xy, white.y), max(WHITE_THREAD, 2.0 / px_per_m));
+    let slope = strands.yzw - n_w * dot(strands.yzw, n_w);
+    n_w = safe_normalize(n_w - 1.5 * falling * slope, v_w);
+    open_w = mix(1.0, CLUMP_PASSES, falling * saturate(-1.5 * strands.x));
+    tufts_w = 1.0 - falling;
   }
   // The light it sends back and passes on (the two-stream slab), the sun's wrapped round its faces as light crosses
   // drops, and the light around it.
@@ -609,7 +632,7 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let passed_w = 1.0 / (1.0 + 0.75 * tau_w * (1.0 - WHITE_G));
   let back_w = cover_w * (1.0 - passed_w);
   let through_w = cover_w * max(passed_w - exp(-tau_w), 0.0);
-  let direct_w = white_direct(p_w, n_w, v_w, in.pos.xy, faced, back_w, through_w);
+  let direct_w = white_direct(p_w, n_w, v_w, in.pos.xy, tufts_w, back_w, through_w);
   let gi_w = gi_sample_at(p_w, n_w);
   let around_w = surface_irradiance(ShadeAt(p_w, n_w, n_w, v_w, in.pos.xy, false, false, false), n_w, gi_w);
   let white_light = WHITE_ALBEDO * (direct_w + around_w * open_w * cover_w);
