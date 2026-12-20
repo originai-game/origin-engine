@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# quick (default): author Clippy and TS checks. full: periodic runtime and host tests.
+# quick (default): author Clippy, the shipped wasm feature sets' type check and TS checks.
+# full: periodic runtime and host tests.
 # --all ignores previous passing input snapshots. --only STEP adds prerequisites.
 set -eu -o pipefail
 . "$(dirname "$0")/lib.sh"
