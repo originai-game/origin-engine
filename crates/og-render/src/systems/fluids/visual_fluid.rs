@@ -346,7 +346,9 @@ fn fastest_fall(f: &VisualFluid, size: Vec3) -> f32 {
     let up = -f.gravity / g;
     let half = (size * up).abs().dot(Vec3::ONE) * 0.5;
     let base = f.centre.dot(up);
-    let emitting = f.emit_rate > 0.0 && f.emit_velocity.is_finite() && f.emit_at.is_finite();
+    let emitting = (f.lip.is_some() || f.emit_rate > 0.0)
+        && f.emit_velocity.is_finite()
+        && f.emit_at.is_finite();
     let mut top = base + half;
     let mut v0 = 0.0f32;
     if emitting {
@@ -356,15 +358,12 @@ fn fastest_fall(f: &VisualFluid, size: Vec3) -> f32 {
     (v0 * v0 + 2.0 * g * (top - (base - half)).max(0.0)).sqrt()
 }
 
-/// Lifetime births can exceed the pool many times. Only a tick's delta
-/// and the number of allocated slots fit in the GPU's 32-bit counters.
-fn births(f: &VisualFluid, ticks: u64, tick_dt: f32) -> u64 {
-    if f.emit_rate > 0.0 && f.emit_rate.is_finite() {
-        (f.emit_rate.min(MAX_PARTICLES as f32) as f64 * ticks as f64 * tick_dt as f64).floor()
-            as u64
-    } else {
-        0
-    }
+/// Integrate the actual discharge. Recomputing lifetime births from the
+/// latest rate would retract live slots whenever a river slowed down.
+#[derive(Default)]
+struct Emission {
+    ticks: u32,
+    births: f64,
 }
 
 /// What a frame does with a fluid: start again, and the ticks it steps.
@@ -386,11 +385,11 @@ pub(crate) fn plan(last: Option<u64>, tick: u64) -> Plan {
 
 /// The header for this frame.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn header(
+fn header(
     f: &VisualFluid,
     g: &Grid,
     plan: Plan,
-    elapsed: u64,
+    emission: &mut Emission,
     tick_dt: f32,
     list: u32,
     draw: (f32, Vec3, f32),
@@ -462,7 +461,11 @@ pub(crate) fn header(
     );
     w[h::INSTANCE] = crate::fluid3d::INSTANCE_VEC4S;
     w[h::OPEN] = u32::from(f.open);
-    w[h::CLOCK] = elapsed.saturating_sub(u64::from(plan.steps)) as u32;
+    if plan.reset {
+        *emission = Emission::default();
+    }
+    w[h::CLOCK] = emission.ticks;
+    emission.ticks = emission.ticks.wrapping_add(plan.steps);
     if let Some(lip) = &f.lip {
         w[h::LIP] = 1;
         put(&mut w, h::CLOCK + 1, lip.mist.max(0.0));
@@ -476,19 +479,51 @@ pub(crate) fn header(
         }
     }
     // The alive counts: before the frame's first tick, then after each.
-    let before = elapsed.saturating_sub(u64::from(plan.steps));
-    let mut total = births(f, before, tick_dt);
+    let rate = if f.emit_rate.is_finite() {
+        f.emit_rate.clamp(0.0, MAX_PARTICLES as f32)
+    } else {
+        0.0
+    };
+    let mut total = emission.births as u64;
     let allocated = |n: u64| n.saturating_add(u64::from(f.count)).min(u64::from(g.n)) as u32;
     w[h::ALIVE] = allocated(total);
     w[h::QUOTAS] = h::QUOTA_TABLE as u32;
     for k in 0..plan.steps as usize {
-        let next = births(f, before + k as u64 + 1, tick_dt);
+        emission.births += f64::from(rate) * f64::from(tick_dt);
+        let next = emission.births as u64;
         w[h::ALIVE + k + 1] = allocated(next);
         let added = w[h::ALIVE + k + 1] - w[h::ALIVE + k];
         w[h::QUOTA_TABLE + k] = (next - total - u64::from(added)).min(u64::from(g.n)) as u32;
         total = next;
     }
     w
+}
+
+#[test]
+fn interrupted_flow_keeps_live_slots_and_fractional_births() {
+    let mut emission = Emission::default();
+    for (rate, expected) in [(6., [0, 1]), (0., [1, 1]), (2., [1, 2])] {
+        let f = VisualFluid {
+            count: 0,
+            max_count: 8,
+            emit_rate: rate,
+            ..Default::default()
+        };
+        let words = header(
+            &f,
+            &Grid::of(&f, 0.25),
+            Plan {
+                reset: false,
+                steps: 1,
+            },
+            &mut emission,
+            0.25,
+            u32::MAX,
+            (0.1, Vec3::ONE, 1.0),
+            0,
+        );
+        assert_eq!(&words[h::ALIVE..][..2], &expected);
+    }
 }
 
 #[test]
@@ -508,7 +543,10 @@ fn a_full_pool_keeps_recycling_across_the_four_billionth_birth() {
             reset: false,
             steps: 3,
         },
-        (1 << 26) + 1,
+        &mut Emission {
+            ticks: (1 << 26) - 2,
+            births: 4294967168.0,
+        },
         dt,
         u32::MAX,
         (0.1, Vec3::ONE, 1.0),
@@ -531,7 +569,10 @@ fn sparse_births_do_not_double_count_the_last_free_slot() {
         &f,
         &Grid::of(&f, dt),
         plan(Some(1), 4),
-        4,
+        &mut Emission {
+            ticks: 1,
+            births: 0.5,
+        },
         dt,
         u32::MAX,
         (0.1, Vec3::ONE, 1.0),
@@ -620,8 +661,7 @@ struct Sim {
     cursor: wgpu::Buffer,
     group: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
     last: Option<u64>,
-    /// The tick it started at.
-    start: u64,
+    emission: Emission,
 }
 
 impl Sim {
@@ -793,9 +833,6 @@ impl VisualFluids {
             let fresh =
                 !same_spawn(&sim.shape, f) || sim.shape.centre != f.centre || previous != grid;
             let plan = plan(if fresh { None } else { sim.last }, tick);
-            if plan.reset {
-                sim.start = tick;
-            }
             sim.last = Some(tick);
             sim.grid = grid;
             sim.shape = (**f).clone();
@@ -832,13 +869,11 @@ impl VisualFluids {
         for ((slot, plan), list) in slots.iter().zip(plans).zip(lists) {
             let f = &slot.fluid;
             let sim = self.sims.get_mut(&f.key).expect("inserted above");
-            // The reset frame already simulated the first tick.
-            let elapsed = tick.saturating_sub(sim.start) + 1;
             let mut words = header(
                 f,
                 &sim.grid,
                 plan,
-                elapsed,
+                &mut sim.emission,
                 tick_dt,
                 list,
                 (slot.radius, slot.color, slot.density),
@@ -1016,7 +1051,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
         ),
         group: Default::default(),
         last: None,
-        start: 0,
+        emission: Emission::default(),
     }
 }
 

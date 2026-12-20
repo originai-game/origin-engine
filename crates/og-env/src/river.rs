@@ -268,9 +268,22 @@ impl River {
 
     /// Advance the discharge and stage in every resolved reach by one physics tick.
     pub fn advance(&mut self, dt: f32) {
-        for channel in &mut self.channels {
-            channel.advance(dt);
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
         }
+        let mut incoming = shallow::Transfer::default();
+        for channel in &mut self.channels {
+            incoming = channel.advance(dt, incoming);
+        }
+    }
+
+    /// Discharge measured across the lip during the latest physics step
+    /// (m³/s). Unpaired ends have only the prescribed boundary condition.
+    pub fn outflow(&self, lip: usize) -> Option<f32> {
+        self.channels
+            .iter()
+            .find(|c| c.segments.end == lip)?
+            .discharge
     }
 
     /// Conserved quantities in canonical reach and cell order. Bed geometry
@@ -282,16 +295,48 @@ impl River {
             .map(|c| [c.depth, c.momentum.x, c.momentum.y])
     }
 
+    /// (Reach, remaining flight seconds, volume and horizontal momentum).
+    pub fn airborne(&self) -> impl Iterator<Item = (usize, f32, [f32; 3])> + Clone + '_ {
+        self.channels.iter().enumerate().flat_map(|(i, c)| {
+            c.airborne
+                .iter()
+                .map(move |(t, p)| (i, *t, [p.volume, p.momentum.x, p.momentum.y]))
+        })
+    }
+
     /// A different grid cannot inherit this discharge.
-    pub fn restore_columns(&mut self, columns: &[[f32; 3]]) -> bool {
+    pub fn restore_columns(
+        &mut self,
+        columns: &[[f32; 3]],
+        airborne: &[(usize, f32, [f32; 3])],
+    ) -> bool {
         if self
             .channels
             .iter()
             .map(|c| c.grid.cells.len())
             .sum::<usize>()
             != columns.len()
+            || airborne.iter().any(|&(i, time, _)| {
+                !self
+                    .channels
+                    .get(i)
+                    .is_some_and(|c| time > 0.0 && time <= c.flight_time)
+            })
         {
             return false;
+        }
+        for c in &mut self.channels {
+            c.airborne.clear();
+            c.discharge = None;
+        }
+        for &(i, t, [volume, x, z]) in airborne {
+            self.channels[i].airborne.push((
+                t,
+                shallow::Transfer {
+                    volume,
+                    momentum: Vec2::new(x, z),
+                },
+            ));
         }
         for (cell, &[depth, x, z]) in self
             .channels

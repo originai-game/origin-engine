@@ -5,8 +5,7 @@
 //! over. The lip is the emitter ([`FluidLip`]): the river's discharge over
 //! its width in the threads its rock leaves ([`Jet::lip_depth`]), each from
 //! its own rock's height at its own critical speed. From there the water
-//! falls as water does: it thins as it speeds up, takes air as the jet does
-//! ([`Jet::air`]: glassy at the brink, white once no clear core is left),
+//! falls as water does: it thins as it speeds up, entrains air as the exposed sheet stretches,
 //! tears, strikes what stands in its way (the scene's colliders) and runs
 //! off it, and what the air has broken of it is drawn white
 //! (`fluid3d.wgsl`). It has no walls:
@@ -49,7 +48,15 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         .course
         .falls()
         .into_iter()
-        .filter_map(|fall| fluid(&Jet::new(fall), body, gravity, river.mist))
+        .filter_map(|fall| {
+            fluid(
+                &Jet::new(fall),
+                body,
+                gravity,
+                river.mist,
+                river.course.outflow(fall.point),
+            )
+        })
         .collect()
 }
 
@@ -84,7 +91,13 @@ fn threads(jet: &Jet) -> ([[f32; 2]; LIP_THREADS + 1], f32, f32) {
     (table, total / SAMPLES as f32, deepest)
 }
 
-fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32) -> Option<Fluid3d> {
+fn fluid(
+    jet: &Jet,
+    body: &WaterBody,
+    gravity: Vec3,
+    mist: f32,
+    outflow: Option<f32>,
+) -> Option<Fluid3d> {
     let fall = &jet.fall;
     let drop = jet.drop();
     if drop <= 0.0 || fall.width <= 0.0 {
@@ -154,7 +167,9 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32) -> Option<Fluid3
         }
         shape.cell = grid.cell.max(shape.cell) * 1.1;
     };
-    shape.emit_rate = rate;
+    // Keep the allocation fixed as the flux changes, so a new rate never
+    // destroys the particles already in flight.
+    shape.emit_rate = outflow.map_or(rate, |q| q / volume);
     shape.max_count = ((rate * time * RESIDENCE).ceil() as u32).clamp(1, MAX_PARTICLES);
     // The river's own water: what a metre of it keeps of the light through
     // it.
@@ -220,7 +235,22 @@ mod tests {
         assert!(shape.open && shape.max_count as f32 >= shape.emit_rate * jet.time);
     }
 
-    /// Water that is no river, and a world without gravity, have none.
+    #[test]
+    fn measured_flux_controls_births_without_reallocating_the_pool() {
+        let mut body = river();
+        let g = -Vec3::Y * 9.81;
+        let before = fall_fluids(&body, g);
+        let WaterForm::River(r) = &mut body.form else {
+            unreachable!()
+        };
+        Arc::make_mut(&mut r.course).advance(1. / 60.);
+        let flux = r.course.outflow(1).unwrap();
+        let after = fall_fluids(&body, g);
+        let f = after[0].visual.as_ref().unwrap();
+        assert!(flux > 0.0 && (f.emit_rate * after[0].volume - flux).abs() < 1e-5);
+        assert_eq!(f.max_count, before[0].visual.as_ref().unwrap().max_count);
+    }
+
     #[test]
     fn only_a_rivers_falls_are_fluids() {
         assert!(fall_fluids(&WaterBody::default(), Vec3::new(0.0, -9.81, 0.0)).is_empty());

@@ -2,7 +2,7 @@
 //! has its own bed and end stages: never put the lip and the pool in one
 //! column. Physics advances the grid; drawing reads a tick snapshot.
 
-use super::shallow::{Cell, Grid};
+use super::shallow::{Cell, Grid, Transfer};
 use super::{River, RiverPoint};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
@@ -17,6 +17,11 @@ pub(super) struct Channel {
     pub(super) grid: Grid,
     initial_depth: Arc<[Option<f32>]>,
     terrain: bool,
+    inlet: Vec<(usize, f32)>,
+    outlet: Vec<usize>,
+    pub(super) flight_time: f32,
+    pub(super) airborne: Vec<(f32, Transfer)>,
+    pub(super) discharge: Option<f32>,
 }
 
 pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Channel> {
@@ -34,6 +39,27 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
             channels.push(channel);
         }
         start = end + 1;
+    }
+    // A pair of fixed stages would create water at the foot independently
+    // of the lip. Replace both together, only across a resolved fall.
+    for i in 1..channels.len() {
+        let (before, after) = channels.split_at_mut(i);
+        let upper = &mut before[i - 1];
+        let lower = &mut after[0];
+        if upper.segments.end + 1 != lower.segments.start
+            || lower.inlet.is_empty()
+            || upper.outlet.is_empty()
+        {
+            continue;
+        }
+        for &j in &upper.outlet {
+            upper.grid.set_outfall(j);
+        }
+        for &(j, _) in &lower.inlet {
+            lower.grid.set_fluid(j);
+        }
+        let lip = upper.segments.end;
+        upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
     }
     channels
 }
@@ -55,7 +81,9 @@ impl Channel {
         let points = &river.points[a..=b];
         let direction = (points[1] - points[0]).xz().normalize();
         // A uniform straight channel already has its prescribed solution.
-        if bed.is_none()
+        if a == 0
+            && b + 1 == river.points.len()
+            && bed.is_none()
             && segments.clone().all(|i| {
                 let tangent = (river.points[i + 1] - river.points[i]).xz().normalize();
                 tangent.dot(direction) > 1.0 - 1e-6
@@ -90,6 +118,9 @@ impl Channel {
         let rows = (size.y / spacing).ceil() as usize + 2;
         let first = lo - Vec2::splat(0.5 * spacing);
         let mut grid = Grid::new(columns, rows, spacing);
+        let mut inlet = Vec::new();
+        let mut outlet = Vec::new();
+        let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(spacing);
         let mut initial_depth = Vec::with_capacity(grid.cells.len());
         let mut speed = 0.0_f32;
         for i in 0..grid.cells.len() {
@@ -114,9 +145,16 @@ impl Channel {
                 depth,
                 momentum: water.velocity * depth,
             };
-            let end_distance = (water.along - river.along[a]).min(river.along[b] - water.along);
-            if end_distance < f64::from(spacing) {
+            if water.along - river.along[a] < f64::from(spacing) {
                 grid.set_reservoir(i);
+                if resolved {
+                    inlet.push((i, depth));
+                }
+            } else if river.along[b] - water.along < f64::from(spacing) {
+                grid.set_reservoir(i);
+                if resolved {
+                    outlet.push(i);
+                }
             }
             initial_depth.push(Some(depth));
             speed = speed.max(water.velocity.length() + (9.81 * depth).sqrt());
@@ -128,6 +166,11 @@ impl Channel {
                 grid.step(0.5 * width / speed, 9.81);
             }
         }
+        let receiving_volume =
+            inlet.iter().map(|(_, depth)| depth).sum::<f32>() * spacing * spacing;
+        for (_, weight) in &mut inlet {
+            *weight /= receiving_volume;
+        }
         Some(Self {
             segments,
             first,
@@ -136,11 +179,43 @@ impl Channel {
             grid,
             initial_depth: initial_depth.into(),
             terrain: bed.is_some(),
+            inlet,
+            outlet,
+            flight_time: 0.0,
+            airborne: Vec::new(),
+            discharge: None,
         })
     }
 
-    pub(super) fn advance(&mut self, dt: f32) {
-        self.grid.step(dt, 9.81);
+    pub(super) fn advance(&mut self, dt: f32, incoming: Transfer) -> Transfer {
+        if incoming.volume > 0.0 {
+            for &(i, weight) in &self.inlet {
+                let cell = &mut self.grid.cells[i];
+                cell.depth += incoming.volume * weight;
+                cell.momentum += incoming.momentum * weight;
+            }
+        }
+        let out = self.grid.step(dt, 9.81);
+        if self.flight_time == 0.0 {
+            return Transfer::default();
+        }
+        self.discharge = Some(out.volume / dt);
+        // One parcel represents a tick's flux at its midpoint. Its horizontal
+        // momentum is unchanged in free flight. Only the GPU resolves spray.
+        if out.volume > 0.0 {
+            self.airborne.push((self.flight_time + 0.5 * dt, out));
+        }
+        let mut landed = Transfer::default();
+        self.airborne.retain_mut(|(time, parcel)| {
+            *time -= dt;
+            if *time > 0.0 {
+                return true;
+            }
+            landed.volume += parcel.volume;
+            landed.momentum += parcel.momentum;
+            false
+        });
+        landed
     }
 
     pub fn sample(&self, p: Vec2, water: &mut RiverPoint) {
@@ -185,6 +260,61 @@ impl Channel {
             } else {
                 Vec2::ZERO
             };
+        }
+    }
+}
+
+#[test]
+fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
+    use super::Station;
+    let station = |x, y, width| Station {
+        at: Vec3::new(x, y, 0.),
+        width,
+        depth: 0.75,
+        speed: 1.5,
+        white: 0.,
+    };
+    let mut river = River::stations(&[
+        station(0., 4.905, 4.),
+        station(10., 4.905, 4.),
+        station(11., 0., 6.),
+        station(25., 0., 6.),
+    ])
+    .unwrap();
+    // Seal the two external reservoirs so only the waterfall can exchange water.
+    let [a, b] = river.channels.as_mut_slice() else {
+        panic!("two reaches")
+    };
+    for &(i, _) in &a.inlet {
+        a.grid.set_fluid(i);
+    }
+    for &i in &b.outlet {
+        b.grid.set_fluid(i);
+    }
+    let volume = |c: &Channel| {
+        let spacing = f64::from(c.spacing);
+        c.grid
+            .cells
+            .iter()
+            .map(|cell| f64::from(cell.depth) * spacing * spacing)
+            .sum::<f64>()
+    };
+    let lower = volume(b);
+    let total = volume(a) + lower;
+    for tick in 1..=150 {
+        river.advance(1. / 60.);
+        let in_flight = river
+            .airborne()
+            .map(|(_, _, v)| f64::from(v[0]))
+            .sum::<f64>();
+        let pool = volume(&river.channels[1]);
+        assert!((volume(&river.channels[0]) + pool + in_flight - total).abs() < 0.0001);
+        if tick == 60 {
+            assert!(in_flight > 0.1);
+            assert!((pool - lower).abs() < 0.0001);
+        }
+        if tick == 61 {
+            assert!(pool > lower + 0.001);
         }
     }
 }

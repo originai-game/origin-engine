@@ -1,4 +1,4 @@
-//! Hydraulic state lives in the simulation snapshot. Only the cell values
+//! Hydraulic state lives in the simulation snapshot. Cells and water in flight
 //! travel with a save; terrain and river geometry belong to their assets.
 use glam::Vec3;
 use og_core::bytes::{ByteReader, ByteWriter};
@@ -15,9 +15,11 @@ struct State {
     restored: bool,
 }
 
+type Parcel = (usize, f32, [f32; 3]);
+
 enum Flow {
     Live(Arc<River>),
-    Saved(Vec3, u64, Vec<[f32; 3]>),
+    Saved(Vec3, u64, Vec<[f32; 3]>, Vec<Parcel>),
 }
 
 fn signature(r: &River) -> u64 {
@@ -40,11 +42,11 @@ impl Currents {
         for flow in &state.rivers {
             match flow {
                 Flow::Live(r) if r.same_course(bed) => return r.clone(),
-                Flow::Saved(origin, key, cells)
+                Flow::Saved(origin, key, cells, airborne)
                     if *origin == bed.points()[0] && *key == signature(bed) =>
                 {
                     let mut r = (**bed).clone();
-                    if r.restore_columns(cells) {
+                    if r.restore_columns(cells, airborne) {
                         return Arc::new(r);
                     }
                 }
@@ -78,6 +80,17 @@ pub(crate) fn attach(
     }
 }
 
+fn write_parcels(w: &mut ByteWriter<'_>, parcels: impl Iterator<Item = Parcel> + Clone) {
+    w.length(parcels.clone().count());
+    for (reach, time, values) in parcels {
+        w.length(reach);
+        w.f32(time);
+        for value in values {
+            w.f32(value);
+        }
+    }
+}
+
 impl StateBlock for Currents {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
@@ -97,14 +110,16 @@ impl StateBlock for Currents {
                     for value in r.columns().flatten() {
                         w.f32(value);
                     }
+                    write_parcels(&mut w, r.airborne());
                 }
-                Flow::Saved(origin, key, cells) => {
+                Flow::Saved(origin, key, cells, parcels) => {
                     w.vec3(*origin);
                     w.u64(*key);
                     w.length(cells.len());
                     for value in cells.iter().flatten() {
                         w.f32(*value);
                     }
+                    write_parcels(&mut w, parcels.iter().copied());
                 }
             }
         }
@@ -116,7 +131,7 @@ impl StateBlock for Currents {
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn std::any::Any + Send>> {
         let mut r = ByteReader::new(bytes, "river state");
         let mut rivers = Vec::new();
-        for _ in 0..r.count(24)? {
+        for _ in 0..r.count(28)? {
             let origin = r.vec3()?;
             let key = r.u64()?;
             let mut cells = Vec::new();
@@ -127,7 +142,21 @@ impl StateBlock for Currents {
                 }
                 cells.push(cell);
             }
-            rivers.push(Flow::Saved(origin, key, cells));
+            let mut airborne = Vec::new();
+            for _ in 0..r.count(20)? {
+                let reach = r.u32()? as usize;
+                let time = r.f32()?;
+                let values = [r.f32()?, r.f32()?, r.f32()?];
+                if !time.is_finite()
+                    || time <= 0.0
+                    || values[0] <= 0.0
+                    || !values.iter().all(|v| v.is_finite())
+                {
+                    return Err(r.error("invalid airborne water"));
+                }
+                airborne.push((reach, time, values));
+            }
+            rivers.push(Flow::Saved(origin, key, cells, airborne));
         }
         r.finish()?;
         Ok(Box::new(rivers))
@@ -160,10 +189,22 @@ impl StateBlock for Currents {
 
 #[test]
 fn restore_resumes_at_the_saved_discharge() {
-    let bed =
-        Arc::new(River::new(&[Vec3::ZERO, Vec3::X * 8., Vec3::new(8., 0., 6.)], 3., 2.).unwrap());
+    let bed = Arc::new(
+        River::new(
+            &[
+                Vec3::ZERO,
+                Vec3::X * 8.,
+                Vec3::new(8.5, -3., 0.),
+                Vec3::new(16., -3., 0.),
+            ],
+            3.,
+            2.,
+        )
+        .unwrap(),
+    );
     let mut flow = (*bed).clone();
     flow.advance(0.1);
+    assert!(flow.airborne().next().is_some());
     let mut state = Currents::default();
     state.publish(vec![Arc::new(flow.clone())]);
     let mut bytes = Vec::new();
