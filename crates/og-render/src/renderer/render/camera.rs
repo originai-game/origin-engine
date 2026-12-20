@@ -91,7 +91,7 @@ impl Renderer {
         // renderer made without them (RenderDesc::without) or under a
         // surface without them.
         let volume = scene.frame.quality.volumetric_fog && !cam.orthographic;
-        let mut underwater = under.map(|i| water::Underwater::of(&scene_water[i]));
+        let mut underwater = under.map(|i| water::Underwater::of(&scene_water[i], camera.position));
         let volumetric_fog = match &mut underwater {
             Some(water) => {
                 let shafts = volume

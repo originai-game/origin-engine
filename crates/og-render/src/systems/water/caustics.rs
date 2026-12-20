@@ -8,7 +8,7 @@
 //! `WaveSystem::field`, [`CausticsPass`]) where the quality has it.
 
 use super::body::{WaterBody, WaterForm};
-use super::extent::surface;
+use super::extent::{surface, surface_near};
 use super::waves::WavesGpu;
 use crate::fields::window;
 use glam::{Vec2, Vec3};
@@ -85,7 +85,7 @@ pub(crate) fn caustic_body(bodies: &[WaterBody], eye: Vec3) -> Option<usize> {
 }
 
 /// The frame's caustics (`FrameUniform::caustics`): the nearest body's
-/// with them (height, strength, the lines' cells per metre, their fade
+/// with them, its surface near `eye` (height, strength, the lines' cells per metre, their fade
 /// per metre of depth, the daylight's diffuse attenuation in its medium);
 /// its xz rectangle; then where the scene's `origin` lies in the ripples'
 /// tile, in cells, so the pattern stays put when it moves (`origin.rs`);
@@ -97,7 +97,7 @@ pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool
         return rows;
     };
     let within = |o: f32| (f64::from(o) * f64::from(RIPPLE_SCALE)).rem_euclid(RIPPLE_TILE) as f32;
-    let (_, at, lo, hi) = surface(w);
+    let (level, lo, hi) = surface_near(w, eye);
     let fade = super::underwater::DIFFUSE_SHARE * w.optics.seen_extinction();
     // The procedural short waves must follow the same shelter as the
     // lake's normals, or a mirror casts moving wavelets onto its bed.
@@ -105,7 +105,7 @@ pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool
         WaterForm::Lake(lake) => lake.exposure.clamp(0.0, 1.0),
         _ => 1.0,
     };
-    rows[0] = [at.y, w.caustics * exposure, RIPPLE_SCALE, fade];
+    rows[0] = [level, w.caustics * exposure, RIPPLE_SCALE, fade];
     rows[1] = [lo.x, lo.y, hi.x, hi.y];
     let place = [within(origin.x), within(origin.z), 0.0, 0.0];
     if grid {
