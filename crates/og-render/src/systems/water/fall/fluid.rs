@@ -8,13 +8,16 @@
 //! tears, strikes what stands in its way (the scene's colliders) and runs
 //! off it, and what the air has broken of it is drawn white
 //! (`fluid3d.wgsl`). The jet and receiving pool share one pressure grid.
-//! Each first entry admits one particle to leave downstream.
+//! Each first entry admits one particle to leave downstream. The pool
+//! lies in the river's own channel ([`channel`]), a solid of the fluid's
+//! like any collider of the scene.
 
 use super::jet::Jet;
 use crate::systems::water::body::{WaterBody, WaterForm};
 use crate::visual_fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
-use crate::{Fluid3d, VisualFluid};
+use crate::{Fluid3d, SceneCollider, VisualFluid};
 use glam::{Vec3, Vec3Swizzles};
+use og_env::river::River;
 use std::sync::Arc;
 
 /// The cells a brink's water is deep: fewer and the sheet leaving the lip
@@ -42,16 +45,7 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         .course
         .falls()
         .into_iter()
-        .filter_map(|fall| {
-            fluid(
-                &Jet::new(fall),
-                body,
-                gravity,
-                river.mist,
-                river.course.depths()[fall.point + 1],
-                river.course.outflow(fall.point),
-            )
-        })
+        .filter_map(|fall| fluid(&Jet::new(fall), body, gravity, river.mist, &river.course))
         .collect()
 }
 
@@ -93,15 +87,73 @@ fn threads(jet: &Jet, outflow: Option<(f32, &[f32])>) -> ([[f32; 2]; LIP_THREADS
     (table, total)
 }
 
-fn fluid(
-    jet: &Jet,
-    body: &WaterBody,
-    gravity: Vec3,
-    mist: f32,
+/// The most samples a side of the channel: what the packed colliders keep
+/// of a height field (scene_colliders.rs `PATCH`).
+const CHANNEL_SAMPLES: u32 = 64;
+
+/// The channel under a fall, `across` its lip (`lip`, the frame the pool
+/// is told in) from `-side` to `side` and from `back` behind it to `ahead`
+/// of it along `heading`, sampled every
+/// `step` or coarser: the river's bed where its lower reach runs
+/// ([`River::bed`], shallowing to the banks), banks rising as steeply as
+/// they are far outside it, and the rock the water falls from, standing a
+/// sample behind the lip so the brink's water is born clear of it.
+fn channel(
+    course: &River,
+    fall: &og_env::river::Fall,
+    (lip, across, heading): (Vec3, Vec3, Vec3),
+    (side, back, ahead): (f32, f32, f32),
     depth: f32,
-    outflow: Option<(f32, &[f32])>,
-) -> Option<Fluid3d> {
+    step: f32,
+) -> SceneCollider {
+    let samples = |length: f32| ((length / step).ceil() as u32 + 1).clamp(2, CHANNEL_SAMPLES);
+    let (columns, rows) = (samples(2.0 * side), samples(back + ahead));
+    let size = glam::Vec2::new(2.0 * side, back + ahead);
+    let spacing = size / glam::Vec2::new((columns - 1) as f32, (rows - 1) as f32);
+    let half = 0.5 * fall.width;
+    let lower = fall.point + 1..course.points().len() - 1;
+    let mut heights = Vec::with_capacity((columns * rows) as usize);
+    // The field's z runs upstream: its x, the world's up and its z turn
+    // as a right hand.
+    for r in 0..rows {
+        let along = ahead - r as f32 * spacing.y;
+        for c in 0..columns {
+            let x = c as f32 * spacing.x - side;
+            let at = lip + across * x + heading * along;
+            heights.push(if along < -spacing.y {
+                fall.lip.y
+            } else if let Some(bed) = course.bed(at.xz(), lower.clone()) {
+                bed
+            } else if x.abs() < half {
+                fall.foot.y - depth * og_env::river::bank_profile(x / half)
+            } else {
+                fall.foot.y + x.abs() - half
+            });
+        }
+    }
+    let centre = lip + heading * (0.5 * (ahead - back));
+    SceneCollider::HeightField {
+        data: crate::TerrainData {
+            size,
+            columns,
+            rows,
+            heights: heights.into(),
+            control: None,
+            holes: None,
+        },
+        transform: glam::Mat4::from_cols(
+            across.extend(0.0),
+            Vec3::Y.extend(0.0),
+            (-heading).extend(0.0),
+            Vec3::new(centre.x, 0.0, centre.z).extend(1.0),
+        ),
+    }
+}
+
+fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River) -> Option<Fluid3d> {
     let fall = &jet.fall;
+    let depth = course.depths()[fall.point + 1];
+    let outflow = course.outflow(fall.point);
     let drop = jet.drop();
     if drop <= 0.0 || fall.width <= 0.0 {
         return None;
@@ -159,6 +211,16 @@ fn fluid(
         open: true,
         ..VisualFluid::default()
     };
+    let bed_under = |step: f32| {
+        channel(
+            course,
+            fall,
+            (lip, across, heading),
+            (side, 0.5, throw + 1.5),
+            depth,
+            step,
+        )
+    };
     // Use the same parcel volume in the pool and jet. Coarsen both together
     // until the standing water and the full in-flight discharge fit.
     let (rate, cell, volume) = loop {
@@ -171,6 +233,7 @@ fn fluid(
         if count as f32 + rate * time * RESIDENCE <= MAX_PARTICLES as f32 {
             shape.lip.as_mut()?.pool = pool;
             shape.count = count;
+            shape.solids = vec![bed_under(grid.cell)];
             break (rate, grid.cell, volume);
         }
         if !rate.is_finite() || !grid.cell.is_finite() {
@@ -281,7 +344,8 @@ mod tests {
             density: 1.0,
         };
         let n = slot.fluid.max_count;
-        let standing = slot.fluid.count as usize;
+        // The pool's lattice less what would stand in the channel's banks.
+        let mut standing = 0;
         let bytes = u64::from(n + n.div_ceil(4)) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
         let buffer = |size, usage| {
             crate::traffic::create_buffer(
@@ -315,7 +379,7 @@ mod tests {
             let mut enc =
                 crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
             solver.encode(&mut enc);
-            let sample = matches!(tick, 75 | 135 | 480);
+            let sample = matches!(tick, 2 | 75 | 135 | 480);
             if sample {
                 enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
             }
@@ -339,6 +403,11 @@ mod tests {
                     "tick {tick}: standing {standing}, live {live}, down {down}, up {up}, bubbles {bubbles}"
                 );
                 match tick {
+                    2 => {
+                        standing = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < 6.0).count();
+                        let lattice = slot.fluid.count as usize;
+                        assert!(standing > lattice * 4 / 5 && standing < lattice);
+                    }
                     75 => assert!(live > standing && down == 0 && bubbles == 0),
                     135 => {
                         assert!(down > 0 && up > 0 && bubbles > 0);
@@ -351,6 +420,16 @@ mod tests {
                     }
                     _ => {
                         assert_eq!((live, bubbles), (standing, 0));
+                        // The pool lies in the river's channel, 5 m wide
+                        // and half a metre deep mid-stream: a quarter of a
+                        // metre from a bank its bed is 0.33 m down, and no
+                        // water stands under it or beyond the banks.
+                        let astray = parcels
+                            .iter()
+                            .filter(|p| p[3] > 0.0)
+                            .filter(|p| p[0].abs() > 2.6 || (p[0].abs() > 2.25 && p[1] < -0.4))
+                            .count();
+                        assert_eq!(astray, 0);
                         // Water finds its level: 4.7 s after the lip
                         // stops, the surface at the rock and at the outlet
                         // 8 m on are within a wave of each other. With the

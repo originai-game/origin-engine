@@ -461,6 +461,14 @@ impl River {
         }
     }
 
+    /// The channel's bed under frame point `p` (xz) of a known reach: its
+    /// level less its depth, shallowing to the banks as [`bank_profile`]
+    /// does. The station depths' cross-section, whatever water is in it.
+    pub fn bed(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<f32> {
+        let (_, point) = self.project(p, segments)?;
+        Some(point.level - point.depth)
+    }
+
     /// Sample a known reach. A waterfall can have several surfaces at the
     /// same xz, so a mesh must not simply take the closest centreline.
     pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {

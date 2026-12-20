@@ -143,6 +143,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 },
                 lip: None,
                 open: false,
+                solids: Vec::new(),
             };
             // Each particle stands for the spawn box's volume over the
             // count, and is drawn at least as wide as that spacing.

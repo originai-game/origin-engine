@@ -311,19 +311,7 @@ impl RenderScene {
             moved(&mut m.transform, d);
         }
         for c in &mut self.world.colliders {
-            match c {
-                SceneCollider::Plane { normal, offset } => *offset += normal.dot(d),
-                SceneCollider::Box { transform, .. }
-                | SceneCollider::Cylinder { transform, .. }
-                | SceneCollider::Convex { transform, .. }
-                | SceneCollider::HeightField { transform, .. }
-                | SceneCollider::TriMesh { transform, .. } => moved(transform, d),
-                SceneCollider::Sphere { center, .. } => *center += d,
-                SceneCollider::Capsule { a, b, .. } => {
-                    *a += d;
-                    *b += d;
-                }
-            }
+            move_collider(c, d);
         }
         for m in &mut self.world.collider_motion {
             m.about += d;
@@ -429,11 +417,30 @@ impl RenderScene {
                 v.centre += d;
                 v.emit_at += d;
                 v.sink = v.sink.map(|(lo, hi)| (lo + d, hi + d));
+                for c in &mut v.solids {
+                    move_collider(c, d);
+                }
             }
         }
         sweep(&mut memo.rivers);
         sweep(&mut memo.meshes);
         sweep(&mut memo.particle_histories);
+    }
+}
+
+fn move_collider(c: &mut SceneCollider, d: Vec3) {
+    match c {
+        SceneCollider::Plane { normal, offset } => *offset += normal.dot(d),
+        SceneCollider::Box { transform, .. }
+        | SceneCollider::Cylinder { transform, .. }
+        | SceneCollider::Convex { transform, .. }
+        | SceneCollider::HeightField { transform, .. }
+        | SceneCollider::TriMesh { transform, .. } => moved(transform, d),
+        SceneCollider::Sphere { center, .. } => *center += d,
+        SceneCollider::Capsule { a, b, .. } => {
+            *a += d;
+            *b += d;
+        }
     }
 }
 

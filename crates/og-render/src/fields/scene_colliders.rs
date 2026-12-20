@@ -37,8 +37,8 @@ const PATCH: u32 = 64;
 /// as the module docs say, and each box's list (its first word: a count
 /// then record indices; `u32::MAX` when nothing is near it). `motion`
 /// names the colliders that move, in their order.
-pub(crate) fn pack(
-    colliders: &[SceneCollider],
+pub(crate) fn pack<'a>(
+    colliders: impl IntoIterator<Item = &'a SceneCollider>,
     motion: &[ColliderMotion],
     bounds: &[(Vec3, Vec3)],
 ) -> (Vec<[f32; 4]>, Vec<u32>) {
@@ -124,7 +124,7 @@ pub(crate) fn pack(
     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); bounds.len()];
-    for (at, c) in colliders.iter().enumerate() {
+    for (at, c) in colliders.into_iter().enumerate() {
         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
         if near.is_empty() {
             continue;

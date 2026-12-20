@@ -12,7 +12,8 @@
 // (visual_fluid.rs maps metres and seconds onto them), particle mass 1.
 // The grid lies in the world: cell (0, 0, 0) at ORIGIN, H metres a cell.
 
-// Shaders/scene_colliders.wgsl comes before this file and reads `colliders`.
+// Shaders/scene_colliders.wgsl comes before this file and reads `colliders`:
+// only `write_solids` asks it where a collider is.
 @group(0) @binding(0) var<storage, read> head: array<u32>;
 @group(0) @binding(1) var<storage, read> colliders: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> particles: array<Particle>;
@@ -70,8 +71,10 @@ const STIFFNESS: u32 = 14u;
 const VISCOSITY: u32 = 15u;
 const REST_DENSITY: u32 = 16u;
 const FIXED: u32 = 17u;
-const WALL_MIN: u32 = 18u;
-const WALL_MAX: u32 = 21u;
+// The container's box, in cells: walls unless OPEN, where a particle that
+// leaves it is recycled.
+const CONTAINER_MIN: u32 = 18u;
+const CONTAINER_MAX: u32 = 21u;
 const SPAWN_AT: u32 = 24u;
 const SPAWN_STEP: u32 = 27u;
 const LATTICE: u32 = 30u;
@@ -211,6 +214,136 @@ fn weights(diff: vec3<f32>) -> array<vec3<f32>, 3> {
     );
 }
 
+// The solids, as `write_solids` leaves them on the grid: everything the
+// water cannot enter is in this one field (the container's walls, the
+// scene's colliders and the fluid's own channel), and the solver meets
+// solids nowhere else. A node holds its distance to the solids taken as
+// one (cells, negative inside, SOLID_BAND and no further), the way out of
+// them to the open, and the nearest solid's velocity there (cells a time
+// unit).
+const SOLID_BAND: f32 = 2.0;
+// The fastest a solid's velocity is kept: past what water can follow.
+const SOLID_SPEED: f32 = 4.0;
+
+struct Solid { d: f32, n: vec3<f32>, v: vec3<f32> }
+
+fn solid_word(node: u32) -> u32 { return head[arrayLength(&head) - 6u] + node * 4u; }
+
+fn solid_node(node: u32) -> Solid {
+    let at = solid_word(node);
+    let a = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 1u])));
+    let b = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 2u])));
+    let c = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 3u])));
+    return Solid(bitcast<f32>(atomicLoad(&cells[at])), vec3<f32>(a, c.y), vec3<f32>(b, c.x) * SOLID_SPEED);
+}
+
+// The field at `x` (cells), between its eight nodes: a solid within
+// `reach` of it, or only that there is none.
+fn solid(x: vec3<f32>, reach: f32) -> Solid {
+    let base = floor(x - 0.5);
+    let f = x - 0.5 - base;
+    var d: array<f32, 8>;
+    for (var k = 0u; k < 8u; k++) {
+        let corner = base + vec3<f32>(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u));
+        d[k] = bitcast<f32>(atomicLoad(&cells[solid_word(cell_index(corner) / 4u)]));
+    }
+    let along_x = vec4<f32>(mix(d[0], d[1], f.x), mix(d[2], d[3], f.x), mix(d[4], d[5], f.x), mix(d[6], d[7], f.x));
+    let dist = mix(mix(along_x.x, along_x.y, f.y), mix(along_x.z, along_x.w, f.y), f.z);
+    if dist >= reach { return Solid(dist, vec3<f32>(0.0), vec3<f32>(0.0)); }
+    // The nearest node's solid: where two meet (a wall on a floor), the
+    // water answers each in turn, never a blend that is neither.
+    let node = solid_node(cell_index(base + step(vec3<f32>(0.5), f)) / 4u);
+    return Solid(dist, node.n, node.v);
+}
+
+// The solid nearest `c` (cells), each taken on its own: the container's
+// walls, then the colliders.
+fn nearest_solid(c: vec3<f32>) -> Solid {
+    var out = Solid(SOLID_BAND, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0));
+    if head[OPEN] == 0u {
+        // The container: solid outside its box.
+        let lo = c - vec(CONTAINER_MIN);
+        let hi = vec(CONTAINER_MAX) - c;
+        for (var k = 0; k < 3; k++) {
+            var n = vec3<f32>(0.0);
+            if lo[k] < out.d { n[k] = 1.0; out = Solid(lo[k], n, vec3<f32>(0.0)); }
+            if hi[k] < out.d { n[k] = -1.0; out = Solid(hi[k], n, vec3<f32>(0.0)); }
+        }
+    }
+    let h = word(H);
+    let p = to_world(c);
+    let list = collider_list(head[COLLIDER_LIST]);
+    for (var k = 0u; k < list.x; k++) {
+        let r = bitcast<u32>(collider_word(list.y + k));
+        let hit = push_collider(r, p, SOLID_BAND * h);
+        if !hit.hit { continue; }
+        let d = SOLID_BAND - dot(hit.p - p, hit.n) / h;
+        if d < out.d { out = Solid(d, hit.n, collider_velocity(r, p) * word(METRE_SPEED)); }
+    }
+    return out;
+}
+
+fn node_centre(node: u32) -> vec3<f32> {
+    let dim = dims();
+    return vec3<f32>(vec3<i32>(i32(node) / (dim.z * dim.y), (i32(node) / dim.z) % dim.y, i32(node) % dim.z)) + 0.5;
+}
+
+fn store_solid(node: u32, s: Solid) {
+    let v = clamp(s.v / SOLID_SPEED, vec3<f32>(-1.0), vec3<f32>(1.0));
+    let at = solid_word(node);
+    atomicStore(&cells[at], bitcast<i32>(s.d));
+    atomicStore(&cells[at + 1u], bitcast<i32>(pack2x16snorm(s.n.xy)));
+    atomicStore(&cells[at + 2u], bitcast<i32>(pack2x16snorm(v.xy)));
+    atomicStore(&cells[at + 3u], bitcast<i32>(pack2x16snorm(vec2<f32>(v.z, s.n.z))));
+}
+
+// Writes the solids to the grid: on a frame whose solids or grid moved,
+// each node's nearest solid, then `join_solids`.
+@compute @workgroup_size(64)
+fn write_solids(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= cell_count() { return; }
+    store_solid(id.x, nearest_solid(node_centre(id.x)));
+}
+
+// A node this far from every solid is in the open.
+const SOLID_FREE: f32 = 0.25;
+
+// Makes the solids one. Where two touch or overlap (a wall standing on a
+// floor), the nearest way out of one leads into the other, and the seam
+// between them is a crack water is pressed through. A node whose way out
+// does not reach the open takes the way to the nearest open node instead.
+// Writes only nodes that are not open and reads only the distances of
+// those that are, which it never writes.
+@compute @workgroup_size(64)
+fn join_solids(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= cell_count() { return; }
+    let own = solid_node(id.x);
+    // Deeper than water gets, there is nothing to mend.
+    if own.d > SOLID_FREE || own.d < -(SOLID_BAND + 1.0) { return; }
+    let c = node_centre(id.x);
+    if nearest_solid(c + own.n * (0.5 - own.d)).d > 0.0 { return; }
+    // The shortest way that is sure to end in the open: to an open node,
+    // less the distance that node is clear all round.
+    let dim = dims();
+    let reach = i32(SOLID_BAND);
+    var best = vec4<f32>(0.0, 0.0, 0.0, 1e9);
+    for (var x = -reach; x <= reach; x++) {
+        for (var y = -reach; y <= reach; y++) {
+            for (var z = -reach; z <= reach; z++) {
+                let off = vec3<f32>(vec3<i32>(x, y, z));
+                let to = c + off;
+                if any(to < vec3<f32>(0.0)) || any(to >= vec3<f32>(dim)) { continue; }
+                let clear = bitcast<f32>(atomicLoad(&cells[solid_word(cell_index(to) / 4u)]));
+                if clear <= SOLID_FREE { continue; }
+                let way = length(off) - clear;
+                if way < best.w { best = vec4<f32>(off, way); }
+            }
+        }
+    }
+    if best.w > 1e8 { return; }
+    store_solid(id.x, Solid(min(-best.w, 0.0), normalize(best.xyz), own.v));
+}
+
 // A particle (re)born at the emitter, the n-th the emitter has made.
 fn at_emitter(i: u32, n: u32) {
     let r = word(EMIT_RADIUS);
@@ -299,7 +432,10 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
             at = vec3f(vec(EMIT_AT).x, word(SINK_MIN + 1u) + local.y, vec(EMIT_AT).z)
                 + vec(LIP_ACROSS) * (local.x - 0.5 * f32(cols) * step.x) + downstream() * local.z;
         }
-        particles[i].position = vec4<f32>(in_grid(to_cells(at)), select(1.0, -1.0, head[LIP] != 0u));
+        // No water stands where a solid does: the slot stays free.
+        let born = in_grid(to_cells(at));
+        let alive = select(0.0, select(1.0, -1.0, head[LIP] != 0u), solid(born, 0.0).d >= 0.0);
+        particles[i].position = vec4<f32>(born, alive);
         particles[i].v = vec4<f32>(0.0, 0.0, 0.0, 1.0);
         particles[i].C = mat3x3<f32>();
     } else {
@@ -447,9 +583,10 @@ fn vf_field_acceleration(p: vec3<f32>) -> vec3<f32> {
     return a;
 }
 
-// The grid's velocities from its momentum, gravity, force fields, the
-// scene's colliders and the container's walls (no flow through the outer
-// two cells).
+// The grid's velocities from its momentum, gravity and force fields. A
+// node inside a solid keeps none of its speed into it, relative to it: left
+// to the particles alone, the pressure pushes the nodes behind a face
+// inwards and the water lags a moving solid.
 @compute @workgroup_size(64)
 fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
@@ -461,30 +598,16 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
         grid_value(c + 1u),
         grid_value(c + 2u),
     ) / mass;
-    let d = dims();
-    let at = vec3<i32>(i32(id.x) / (d.z * d.y), (i32(id.x) / d.z) % d.y, i32(id.x) % d.z);
     var acc = vec(GRAVITY);
     if (u32(fields[0].x) > 0u) {
+        let d = dims();
+        let at = vec3<i32>(i32(id.x) / (d.z * d.y), (i32(id.x) / d.z) % d.y, i32(id.x) % d.z);
         acc += vf_field_acceleration(to_world(vec3<f32>(at) + 0.5)) * word(ACCEL_SCALE);
     }
     v += acc * DT;
-    // No flow into a solid: a node inside one keeps none of its speed into
-    // it, relative to it. Left to the particles alone, the pressure pushes
-    // the nodes behind the face inwards and the water lags a moving solid.
-    let solid = push_out(to_world(vec3f(at) + 0.5), 0.0, head[COLLIDER_LIST]);
-    if solid.hit {
-        v -= solid.n * min(dot(v - solid.v * word(METRE_SPEED), solid.n), 0.0);
-    }
-    if head[LIP] != 0u && head[COUNT] != 0u && to_world(vec3f(at) + 0.5).y < word(SINK_MIN + 1u) {
-        v.y = max(0.0, v.y);
-    }
-    let lo = vec3<i32>(vec(WALL_MIN)) - 1;
-    let hi = vec3<i32>(vec(WALL_MAX)) + 1;
-    if head[OPEN] == 0u {
-        for (var k = 0; k < 3; k++) {
-            if at[k] < lo[k] && v[k] < 0.0 { v[k] = 0.0; }
-            if at[k] > hi[k] && v[k] > 0.0 { v[k] = 0.0; }
-        }
+    let wall = solid_node(id.x);
+    if wall.d < 0.0 {
+        v -= wall.n * min(dot(v - wall.v, wall.n), 0.0);
     }
     grid_store(c, v.x);
     grid_store(c + 1u, v.y);
@@ -492,7 +615,8 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Grid to particle: the velocity and its affine part (APIC), the move,
-// then the scene's colliders, the container's soft walls, and the sink.
+// then the solids, and the open boundaries (a fall's pool and outlet, the
+// sink, an open container's edge).
 @compute @workgroup_size(64)
 fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -617,34 +741,30 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
             atomicAdd(&cells[balance], 1);
         }
     }
-    // The scene's colliders: pushed out, the velocity into them taken away.
-    // Into one that moves is relative to it: the water it meets leaves at
-    // its speed along the normal, so a moving solid carries water with it.
-    let hit = push_out(to_world(x), word(RADIUS), head[COLLIDER_LIST]);
-    if hit.hit {
-        let closing = dot(v - hit.v * word(METRE_SPEED), hit.n);
+    // The solids: out of them, with none of its speed into them relative
+    // to them, so one that moves carries the water it meets.
+    let reach = word(RADIUS) / h;
+    let wall = solid(x, reach);
+    if wall.d < reach {
+        let closing = dot(v - wall.v, wall.n);
         let strike = -closing * per_ms;
+        x = in_grid(x + wall.n * min(reach - wall.d, 1.0));
         if head[LIP] != 0u && !born { foam = max(foam, smoothstep(0.25, 1.0, strike)); }
         if head[LIP] != 0u && !pooled && strike > 2.0 {
-            p.contact = vec4f(hit.p, 0.0);
-            p.incoming = vec4f(hit.n * strike, -volume);
+            p.contact = vec4f(to_world(x), 0.0);
+            p.incoming = vec4f(wall.n * strike, -volume);
         }
-        x = in_grid(to_cells(hit.p));
-        v -= hit.n * min(closing, 0.0);
+        v -= wall.n * min(closing, 0.0);
     }
     if pooled {
-        // Slip bed and banks in the channel frame. Remove one parcel at
-        // the outlet per first entry, never draining standing water when
-        // the lip stops. The last grid word survives substeps and frames.
+        // The pool's outlet, an open boundary: the river beyond holds the
+        // standing water in, and one parcel leaves per first entry, never
+        // draining the pool when the lip stops. The last grid word
+        // survives substeps and frames.
         let point = to_world(x);
-        let side = vec(LIP_ACROSS);
         let run = downstream();
-        let offset = point - vec(EMIT_AT);
-        let across = dot(offset, side);
-        let along = dot(offset, run);
+        let along = dot(point - vec(EMIT_AT), run);
         let end = f32(head[LATTICE + 1u]) * word(SPAWN_STEP);
-        let half = word(LIP_HALF);
-        let bed = word(SINK_MIN + 1u);
         // Extend the outlet upstream by the length of the queued volume
         // when the terminal cells run dry under a high discharge.
         let pending = atomicLoad(&cells[balance]);
@@ -660,26 +780,21 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         // Match the outflow to a depth-averaged river. Relax vertical and
         // transverse motion over one outgoing gravity-wave travel time;
         // an abrupt end wall would redirect the jet straight upwards.
-        let depth = word(SINK_MAX + 1u) - bed;
+        let depth = word(SINK_MAX + 1u) - word(SINK_MIN + 1u);
         let zone = max(2.0 * depth, 2.0 * h);
         let blend = smoothstep(end - zone, end, along);
         let speed_out = max(0.0, dot(v, run));
         let wave = sqrt(length(vec(GRAVITY)) * depth / h);
         let damping = exp(-blend * (speed_out + wave) * DT * h / zone);
         v = mix(run * speed_out, v, damping);
-        if point.y < bed { v.y = max(v.y, 0.0); }
-        if abs(across) > half { v -= side * sign(across) * max(0.0, sign(across) * dot(v, side)); }
-        if along < 0.0 { v -= run * min(0.0, dot(v, run)); }
-        if along > end { v -= run * max(0.0, dot(v, run)); }
-        x = in_grid(to_cells(point + vec3f(0, max(bed - point.y, 0.0), 0)
-            + side * (clamp(across, -half, half) - across) + run * (clamp(along, 0.0, end) - along)));
+        if along > end {
+            v -= run * max(0.0, dot(v, run));
+            x = in_grid(to_cells(point + run * (end - along)));
+        }
     }
-    // Upstream's soft walls: a particle heading through one is turned back.
-    let ahead = x + v * DT * 3.0;
-    let lo = vec(WALL_MIN);
-    let hi = vec(WALL_MAX);
+    let lo = vec(CONTAINER_MIN);
+    let hi = vec(CONTAINER_MAX);
     let open = head[OPEN] != 0u;
-    if !open { v += 0.3 * (max(lo - ahead, vec3<f32>(0.0)) - max(ahead - hi, vec3<f32>(0.0))); }
     p.position = vec4<f32>(x, select(1.0, -1.0, pooled) * (1.0 + clamp(foam, 0.0, 1.0)));
     p.v = vec4<f32>(v, p.v.w);
     p.C = B * 4.0;
@@ -756,12 +871,11 @@ fn carrier(pos: vec3f) -> vec4f {
 
 // Fixed solver steps in SI units. Linear drag for suspended mist and
 // buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5). A drop sticks
-// on striking rock. Sweep even small drops so they cannot cross thin mesh.
+// on striking a solid.
 fn advance_drop(s: Secondary) -> Secondary {
     var p = s;
     let dt = DT * word(METRE_SPEED) * word(H);
     let gravity = vec(GRAVITY) / word(ACCEL_SCALE);
-    let list = collider_list(head[COLLIDER_LIST]);
     for (var k = 0u; k < head[SUBSTEPS]; k++) {
         p.remaining -= dt;
         if p.remaining <= 0.0 { return Secondary(); }
@@ -789,13 +903,10 @@ fn advance_drop(s: Secondary) -> Secondary {
         p.position += (p.velocity + v) * (0.5 * dt / word(H));
         p.velocity = v;
         let after = to_world(p.position);
-        for (var j = 0u; j < list.x; j++) {
-            let record = bitcast<u32>(collider_word(list.y + j));
-            if sweep_collider(record, before, after).hit { return Secondary(); }
-        }
+        if solid(in_grid(p.position), 0.0).d < 0.0 { return Secondary(); }
         // The same interface as g2p. Fast re-entry entrains air.
         let wet = immersed || (head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u));
-        if bubble && ((!wet && head[COUNT] == 0u) || after.y < word(SINK_MIN + 1u)) { return Secondary(); }
+        if bubble && !wet && head[COUNT] == 0u { return Secondary(); }
         if wet && !bubble {
             if fine || v.y > -1.0 { return Secondary(); }
             p.radius = -p.radius;

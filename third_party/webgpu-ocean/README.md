@@ -21,8 +21,11 @@ points over a six-buffer layout instead of six pipelines with overrides;
 the grid placed in the world (cells of the fluid's radius, origin and
 dimensions from its container) with gravity and time in the solver's
 units derived from metres and the tick; a pool of particles with a
-spawn lattice, an emitter and a sink; the scene's colliders
-(`scene_colliders.wgsl`) pushed out in the particle step; the velocity
+spawn lattice, an emitter and a sink; every solid (the container's walls,
+which upstream kept by grid index and a soft push, the scene's colliders
+and a fall's channel) written to one field on the grid that its nodes
+and particles both meet; the fixed-point sums rounded to the nearest step
+where upstream cut them towards zero; the velocity
 clamped for the fixed-point range; and the particles written straight
 into the screen-space fluid's instances. The SPH half and the renderer
 of upstream are not used (the engine's `fluid3d.wgsl` draws).

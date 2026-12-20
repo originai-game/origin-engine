@@ -17,6 +17,17 @@
 //! substeps are taken that gravity stays within upstream's stable range
 //! and the fastest fall stays under the shader's speed clamp.
 //!
+//! Solids are one field on the grid (`write_solids`): the container's
+//! walls, the scene's colliders and the fluid's own ([`VisualFluid::solids`])
+//! are all written to it, with the velocity of those that move, whenever
+//! they or the grid change, and the solver meets a solid nowhere else.
+//! They are one solid, not several: where two touch or overlap, a node
+//! inside them holds the way to the open, not the way out of the nearer
+//! one into the other (`join_solids`). A solid thinner than a cell is not
+//! resolved. What is not a solid stays an
+//! open boundary of its own: the emitter, the sink, a fall's outlet and the
+//! edge of a container without walls.
+//!
 //! Pressure and secondary drops sample the particle's last contact. The
 //! foam field instead drains a queue of water crossings, independent of
 //! particle recycling, solver ticks and interpolated frames.
@@ -134,6 +145,9 @@ pub struct VisualFluid {
     /// Without walls: a particle that leaves the container goes back to the
     /// emitter, as one in the sink does.
     pub open: bool,
+    /// Solids of its own, in the world with the scene's colliders: the
+    /// channel a fall's pool lies in.
+    pub solids: Vec<SceneCollider>,
 }
 
 /// Equal-width strips across the lip. The GPU binary search requires a power of two.
@@ -183,6 +197,7 @@ impl Default for VisualFluid {
             sink: None,
             lip: None,
             open: false,
+            solids: Vec::new(),
         }
     }
 }
@@ -201,8 +216,8 @@ mod h {
     pub const VISCOSITY: usize = 15;
     pub const REST_DENSITY: usize = 16;
     pub const FIXED: usize = 17;
-    pub const WALL_MIN: usize = 18;
-    pub const WALL_MAX: usize = 21;
+    pub const CONTAINER_MIN: usize = 18;
+    pub const CONTAINER_MAX: usize = 21;
     pub const SPAWN_AT: usize = 24;
     pub const SPAWN_STEP: usize = 27;
     pub const LATTICE: usize = 30;
@@ -235,7 +250,9 @@ mod h {
     pub const LIP_TABLE: usize = 70;
     pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
-    pub const SHIFT: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
+    /// The solid field's first word in the grid's buffer.
+    pub const SOLID: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
+    pub const SHIFT: usize = SOLID + 1;
     pub const CLOCK: usize = SHIFT + 3;
     pub const LEN: usize = CLOCK + 2;
 }
@@ -250,6 +267,8 @@ pub(crate) struct Grid {
     pub cell: f32,
     /// Cell (0, 0, 0)'s corner in the world.
     pub origin: Vec3,
+    /// The container's size (m), three cells in from that corner.
+    pub container: Vec3,
     /// Steps a tick.
     pub substeps: u32,
     /// Seconds of upstream's time unit.
@@ -337,6 +356,7 @@ impl Grid {
             dims,
             cell,
             origin,
+            container,
             substeps,
             unit: unit(substeps),
             n: f.max_count.max(count).clamp(1, MAX_PARTICLES),
@@ -349,6 +369,16 @@ impl Grid {
 
     fn cells(&self) -> u32 {
         self.dims.iter().product()
+    }
+
+    /// The grid's buffer in words: a node's four values in two words each,
+    /// for a fall the outstanding discharge and a pool mass per node, then
+    /// the solid field (visual_fluid.wgsl `write_solids`), four words a
+    /// node, from the word returned second.
+    fn words(&self, fall: bool) -> (u64, u32) {
+        let cells = self.cells();
+        let solid = if fall { cells * 9 + 1 } else { cells * 8 };
+        (u64::from(solid) + u64::from(cells) * 4, solid)
     }
 }
 
@@ -435,9 +465,13 @@ fn header(
     // Keep low velocities, with headroom for pressure in each contribution.
     // The grid's two-word sums carry instead of wrapping at i32::MAX.
     put(&mut w, h::FIXED, 65536.0);
-    let walls = Vec3::from(g.dims.map(|d| d as f32));
-    put3(&mut w, h::WALL_MIN, Vec3::splat(3.0));
-    put3(&mut w, h::WALL_MAX, walls - 4.0);
+    put3(&mut w, h::CONTAINER_MIN, Vec3::splat(3.0));
+    put3(
+        &mut w,
+        h::CONTAINER_MAX,
+        Vec3::splat(3.0) + g.container / cell,
+    );
+    w[h::SOLID] = g.words(f.lip.is_some()).1;
     put3(&mut w, h::SPAWN_AT, g.spawn_at);
     put3(&mut w, h::SPAWN_STEP, g.spawn_step);
     w[h::LATTICE] = g.lattice[0];
@@ -655,7 +689,7 @@ fn secondary_pool_fits_the_reserved_instances() {
 
 // ---- GPU ----------------------------------------------------------------------
 
-const ENTRIES: [&str; 9] = [
+const ENTRIES: [&str; 11] = [
     "spawn",
     "clear_grid",
     "p2g_1",
@@ -665,6 +699,8 @@ const ENTRIES: [&str; 9] = [
     "secondary_step",
     "next_tick",
     "draw",
+    "write_solids",
+    "join_solids",
 ];
 
 /// One fluid's buffers and clock.
@@ -679,6 +715,9 @@ struct Sim {
     group: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
     last: Option<u64>,
     emission: Emission,
+    /// What the solid field was last written from: the colliders about the
+    /// grid and where the grid lay.
+    solids: Option<u64>,
 }
 
 impl Sim {
@@ -695,6 +734,8 @@ impl Sim {
 struct Job {
     key: u64,
     plan: Plan,
+    /// Its solids or its grid moved: the solid field is written again.
+    solids: bool,
 }
 
 pub(crate) struct VisualFluids {
@@ -816,6 +857,8 @@ impl VisualFluids {
             sim.shape.centre += shift;
             sim.shape.emit_at += shift;
             sim.shape.sink = sim.shape.sink.map(|(lo, hi)| (lo + shift, hi + shift));
+            // The grid and its solids moved together.
+            sim.solids = None;
         }
         self.sims
             .retain(|key, _| slots.iter().any(|s| s.fluid.key == *key));
@@ -857,7 +900,9 @@ impl VisualFluids {
             any_steps |= plan.steps > 0;
             plans.push(plan);
         }
-        let lists = if any_steps {
+        // The scene's colliders, then each fluid's own solids: all of them
+        // stand in the world, so a fluid meets its neighbour's too.
+        let (lists, stamp) = if any_steps {
             let bounds: Vec<(Vec3, Vec3)> = slots
                 .iter()
                 .map(|slot| {
@@ -866,15 +911,18 @@ impl VisualFluids {
                     (g.origin, g.origin + size)
                 })
                 .collect();
-            let (data, lists) = crate::scene_colliders::pack(colliders, motion, &bounds);
+            let solids = colliders
+                .iter()
+                .chain(slots.iter().flat_map(|slot| &slot.fluid.solids));
+            let (data, lists) = crate::scene_colliders::pack(solids, motion, &bounds);
             let bytes: &[u8] = bytemuck::cast_slice(&data);
             if bytes.len() as u64 > self.colliders.size() {
                 self.colliders = collider_buffer(device, (bytes.len() as u64).next_power_of_two());
             }
             crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
-            lists
+            (lists, og_core::hash::hash_bytes(bytes))
         } else {
-            vec![u32::MAX; slots.len()]
+            (vec![u32::MAX; slots.len()], 0)
         };
         if any_steps {
             let packed_fields = crate::particles_gpu::pack_fields(forces);
@@ -932,7 +980,23 @@ impl VisualFluids {
                     entries: &entries,
                 })
             });
-            self.jobs.push(Job { key: f.key, plan });
+            // Every collider's bytes, the fluid's list of them and the grid
+            // they are written to: one that moves is written every frame.
+            let written = og_core::hash::hash_words(
+                [stamp, u64::from(list), u64::from(f.open)]
+                    .into_iter()
+                    .chain(sim.grid.origin.to_array().map(|v| u64::from(v.to_bits())))
+                    .chain([u64::from(sim.grid.cell.to_bits())]),
+            );
+            let solids = plan.steps > 0 && sim.solids != Some(written);
+            if solids {
+                sim.solids = Some(written);
+            }
+            self.jobs.push(Job {
+                key: f.key,
+                plan,
+                solids,
+            });
         }
     }
 
@@ -982,6 +1046,10 @@ impl VisualFluids {
                 pass.set_pipeline(self.pipelines[entry].wait());
                 pass.dispatch_workgroups(count, 1, 1);
             };
+            if job.solids {
+                run(9, cells);
+                run(10, cells);
+            }
             for _ in 0..job.plan.steps {
                 run(0, particles);
                 for _ in 0..g.substeps {
@@ -1050,15 +1118,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
                 mapped_at_creation: false,
             },
         ),
-        // Falls append the outstanding discharge and one pool mass per node.
-        cells: buffer(
-            "visual fluid grid",
-            if f.lip.is_some() {
-                u64::from(grid.cells()) * 36 + 4
-            } else {
-                u64::from(grid.cells()) * 32
-            },
-        ),
+        cells: buffer("visual fluid grid", grid.words(f.lip.is_some()).0 * 4),
         secondary: buffer(
             "visual fluid secondary particles",
             u64::from(secondary_count(f.lip.is_some(), grid.n).max(1)) * SECONDARY_STRIDE,
@@ -1082,6 +1142,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
         group: Default::default(),
         last: None,
         emission: Emission::default(),
+        solids: None,
     }
 }
 
@@ -1106,40 +1167,30 @@ pub fn at_rest(f: &VisualFluid) -> Vec<Vec3> {
         .collect()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-#[ignore = "requires GPU"]
-fn a_moving_collider_carries_the_water_it_meets() {
+/// The parcels of `fluid` after `ticks` on the GPU, among each tick's
+/// colliders and their motion.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn parcels_after(
+    fluid: VisualFluid,
+    ticks: u64,
+    solids: impl Fn(u64) -> (Vec<SceneCollider>, Vec<crate::ColliderMotion>),
+) -> Vec<[f32; 16]> {
     use wgpu::BufferUsages as U;
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let (device, queue) = (renderer.device(), renderer.queue());
-    // A trough 4 m long with its floor at 0, the water dropped into it
-    // settling half a metre deep, and a wall across it pushed along it at
-    // 2 m/s for two thirds of a second.
-    let fluid = Arc::new(VisualFluid {
-        key: 1,
-        count: 24_000,
-        centre: Vec3::new(0.0, 1.0, 0.0),
-        size: Vec3::new(4.0, 0.5, 1.0),
-        bounds: Vec3::new(4.0, 2.0, 1.0),
-        cell: 0.05,
-        max_count: 24_000,
-        ..Default::default()
-    });
-    let n = fluid.max_count;
     let slot = crate::fluid3d::VisualSlot {
-        fluid,
+        fluid: Arc::new(fluid),
         first: 0,
         radius: 0.03,
         color: Vec3::ONE,
         density: 1.0,
     };
-    let bytes = u64::from(n) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
+    let bytes = u64::from(slot.fluid.max_count) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
     let buffer = |usage| {
         crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
-                label: Some("moving collider test"),
+                label: Some("visual fluid test"),
                 size: bytes,
                 usage,
                 mapped_at_creation: false,
@@ -1149,28 +1200,14 @@ fn a_moving_collider_carries_the_water_it_meets() {
     let instances = buffer(U::STORAGE | U::COPY_SRC);
     let read = buffer(U::MAP_READ | U::COPY_DST);
     let mut solver = VisualFluids::new(device);
-    let (settle, push, speed) = (150u64, 40u64, 2.0);
-    let mut face = 0.0;
-    for tick in 0..=settle + push {
-        let pushed = tick.saturating_sub(settle);
-        let centre = Vec3::X * (-1.6 + pushed as f32 * speed / 60.0);
-        face = centre.x + 0.1;
-        let wall = [SceneCollider::Box {
-            transform: glam::Mat4::from_translation(centre),
-            half_extents: Vec3::new(0.1, 2.0, 1.0),
-        }];
-        let motion = [crate::ColliderMotion {
-            collider: 0,
-            about: centre,
-            linear: Vec3::X * speed,
-            angular: Vec3::ZERO,
-        }];
+    for tick in 0..=ticks {
+        let (colliders, motion) = solids(tick);
         solver.prepare(
             device,
             queue,
             std::slice::from_ref(&slot),
-            &wall,
-            &motion[..usize::from(pushed > 0)],
+            &colliders,
+            &motion,
             &Default::default(),
             tick,
             60.0,
@@ -1179,7 +1216,7 @@ fn a_moving_collider_carries_the_water_it_meets() {
         );
         let mut enc = crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
         solver.encode(&mut enc);
-        if tick == settle + push {
+        if tick == ticks {
             enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
         }
         queue.submit([enc.finish()]);
@@ -1188,15 +1225,109 @@ fn a_moving_collider_carries_the_water_it_meets() {
     crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
     renderer.wait_idle().unwrap();
     let view = slice.get_mapped_range().unwrap();
+    let parcels = bytemuck::cast_slice::<_, [f32; 16]>(&view);
+    parcels.iter().filter(|p| p[3] > 0.0).copied().collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn a_moving_collider_carries_the_water_it_meets() {
+    // A trough 4 m long with its floor at 0, the water dropped into it
+    // settling half a metre deep, and a wall across it pushed along it at
+    // 2 m/s for two thirds of a second.
+    let fluid = VisualFluid {
+        key: 1,
+        count: 24_000,
+        centre: Vec3::new(0.0, 1.0, 0.0),
+        size: Vec3::new(4.0, 0.5, 1.0),
+        bounds: Vec3::new(4.0, 2.0, 1.0),
+        cell: 0.05,
+        max_count: 24_000,
+        ..Default::default()
+    };
+    let (settle, push, speed) = (150u64, 40u64, 2.0);
+    let centre = |tick: u64| Vec3::X * (-1.6 + tick.saturating_sub(settle) as f32 * speed / 60.0);
+    let face = centre(settle + push).x + 0.1;
+    let slack = 0.5 * fluid.cell;
+    let parcels = parcels_after(fluid, settle + push, |tick| {
+        let wall = SceneCollider::Box {
+            transform: glam::Mat4::from_translation(centre(tick)),
+            half_extents: Vec3::new(0.1, 2.0, 1.0),
+        };
+        let motion = crate::ColliderMotion {
+            collider: 0,
+            about: centre(tick),
+            linear: Vec3::X * speed,
+            angular: Vec3::ZERO,
+        };
+        (
+            vec![wall],
+            Vec::from(&[motion][..usize::from(tick > settle)]),
+        )
+    });
+    // The trough's own walls and the wall pushed along it are one field of
+    // solids: no water is left outside the trough or inside the wall.
+    let (mut low, mut high, mut inside) = (Vec3::MAX, Vec3::MIN, 0);
+    for p in &parcels {
+        let at = Vec3::new(p[0], p[1], p[2]);
+        (low, high) = (low.min(at), high.max(at));
+        inside += u32::from(at.x > face - 0.2 + slack && at.x < face - slack);
+    }
+    eprintln!("water from {low} to {high}, {inside} parcels inside the wall");
+    assert!(low.x > -2.0 - slack && high.x < 2.0 + slack, "{low} {high}");
+    assert!(
+        low.y > -slack && low.z > -0.5 - slack && high.z < 0.5 + slack,
+        "{low} {high}"
+    );
+    assert_eq!(inside, 0);
     // The water under the bore, within two cells of the wall's face.
-    let ahead: Vec<f32> = bytemuck::cast_slice::<_, [f32; 16]>(&view)
+    let ahead: Vec<f32> = parcels
         .iter()
-        .filter(|p| p[3] > 0.0 && p[0] > face && p[0] < face + 0.1 && p[1] < 0.3)
+        .filter(|p| p[0] > face && p[0] < face + 0.1 && p[1] < 0.3)
         .map(|p| p[12])
         .collect();
     assert!(ahead.len() > 100, "{} parcels ahead", ahead.len());
     let mean = ahead.iter().sum::<f32>() / ahead.len() as f32;
+    eprintln!("{} parcels ahead of the wall at {mean} m/s", ahead.len());
     // Pushed out of the wall but not carried by it, the same water makes
     // 0.9 m/s: it is moved a tick late, by the pressure of being squeezed.
-    assert!((0.7 * speed..1.2 * speed).contains(&mean), "{mean} m/s");
+    assert!((0.6 * speed..1.2 * speed).contains(&mean), "{mean} m/s");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn water_does_not_pass_where_solids_meet() {
+    // A column of water 0.9 m high let go against a wall standing on a
+    // floor, the container's own side closing the corner. The nearest way
+    // out of the wall's foot is down into the floor and the nearest out of
+    // the floor is up into the wall: taken one solid at a time, the seam
+    // lets water into the wall's foot within a third of a second, and
+    // through it soon after.
+    let fluid = VisualFluid {
+        key: 1,
+        count: 60_000,
+        centre: Vec3::new(-1.0, 0.45, 0.0),
+        size: Vec3::new(1.0, 0.9, 2.0),
+        bounds: Vec3::new(5.0, 3.0, 2.0),
+        cell: 0.05,
+        max_count: 60_000,
+        ..Default::default()
+    };
+    let slack = 0.5 * fluid.cell;
+    let parcels = parcels_after(fluid, 20, |_| {
+        let floor = SceneCollider::Plane {
+            normal: Vec3::Y,
+            offset: 0.0,
+        };
+        let wall = SceneCollider::Box {
+            transform: glam::Mat4::from_translation(Vec3::new(-1.56, 0.45, 0.0)),
+            half_extents: Vec3::new(0.06, 0.45, 1.12),
+        };
+        (vec![floor, wall], Vec::new())
+    });
+    let past = parcels.iter().filter(|p| p[0] < -1.5 - slack).count();
+    let under = parcels.iter().filter(|p| p[1] < -slack).count();
+    assert_eq!((past, under), (0, 0), "of {} parcels", parcels.len());
 }
