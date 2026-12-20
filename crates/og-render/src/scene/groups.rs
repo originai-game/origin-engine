@@ -146,6 +146,9 @@ pub struct SceneWorld {
     /// visual bodies ([`crate::VisualBody`]) meet on the GPU. Empty by
     /// default.
     pub colliders: Vec<crate::SceneCollider>,
+    /// The colliders that move, in their order ([`crate::ColliderMotion`]):
+    /// what a visual fluid they meet is carried by. Empty by default.
+    pub collider_motion: Vec<crate::ColliderMotion>,
     /// The world's og.ForceFields: what particles whose emitter takes a
     /// share of them ([`crate::ParticleEmitter::force_fields`]) are
     /// accelerated by, as bodies are. Empty by default.

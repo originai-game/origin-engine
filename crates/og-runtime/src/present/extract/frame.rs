@@ -9,6 +9,7 @@ mod models;
 mod occlusion;
 mod origin;
 
+pub(crate) use colliders::ColliderHistory;
 use colliders::*;
 use debris::*;
 use lights::*;

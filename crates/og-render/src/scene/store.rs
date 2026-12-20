@@ -241,6 +241,7 @@ impl RenderScene {
                 grass: Vec::new(),
                 fluids_3d: Vec::new(),
                 colliders: Vec::new(),
+                collider_motion: Vec::new(),
                 force_fields: Default::default(),
             },
             atmosphere: SceneAtmosphere {

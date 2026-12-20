@@ -385,8 +385,8 @@ pub use particles::{
     spline_points,
 };
 pub use particles::{
-    Burst, ChildParticles, CollisionTarget, ColorCurve, CpuParticles, Curve, EmitterHandle,
-    EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleClock,
+    Burst, ChildParticles, ColliderMotion, CollisionTarget, ColorCurve, CpuParticles, Curve,
+    EmitterHandle, EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleClock,
     ParticleCollision, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleHistory,
     ParticleNoise, ParticleRender, ParticleSimulation, ParticleState, ParticleSystem, ParticleTick,
     ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, SubEmitter, SubTrigger,

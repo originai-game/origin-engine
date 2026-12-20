@@ -609,7 +609,7 @@ impl DebrisLayer {
                 }
             }
             let colliders: &[SceneCollider] = &scene.world.colliders;
-            let (words, lists) = crate::scene_colliders::pack(colliders, &bounds);
+            let (words, lists) = crate::scene_colliders::pack(colliders, &[], &bounds);
             let mut by_slot = vec![u32::MAX; self.count as usize];
             for (s, l) in owners.iter().zip(lists) {
                 by_slot[*s as usize] = l;

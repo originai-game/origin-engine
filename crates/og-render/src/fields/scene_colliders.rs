@@ -21,8 +21,13 @@
 //! and count). The tail's planes are outward (normal, offset). Kind 7 is a
 //! local triangle mesh BVH (inverse rows, forward rows, inv_scale/tri_count,
 //! tail BVH node offset and leaf-ordered triangle offset).
+//!
+//! When a packed collider moves, a table follows everything else, three
+//! vec4s a record (a point of the collider, that point's velocity, the
+//! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
+//! bits; 0 without the table). Only the fluid solver reads it.
 
-use crate::particles::SceneCollider;
+use crate::particles::{ColliderMotion, SceneCollider};
 use glam::Vec3;
 
 /// The most samples a height field's patch has a side.
@@ -30,9 +35,11 @@ const PATCH: u32 = 64;
 
 /// `colliders` near each of `bounds` (world boxes, min and max), packed
 /// as the module docs say, and each box's list (its first word: a count
-/// then record indices; `u32::MAX` when nothing is near it).
+/// then record indices; `u32::MAX` when nothing is near it). `motion`
+/// names the colliders that move, in their order.
 pub(crate) fn pack(
     colliders: &[SceneCollider],
+    motion: &[ColliderMotion],
     bounds: &[(Vec3, Vec3)],
 ) -> (Vec<[f32; 4]>, Vec<u32>) {
     let meets = |c: &SceneCollider, (lo, hi): (Vec3, Vec3)| -> bool {
@@ -113,9 +120,11 @@ pub(crate) fn pack(
         }
     };
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
+    // Each record's motion, when its collider has one.
+    let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); bounds.len()];
-    for c in colliders {
+    for (at, c) in colliders.iter().enumerate() {
         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
         if near.is_empty() {
             continue;
@@ -314,6 +323,12 @@ pub(crate) fn pack(
             }
             let index = records.len() as u32;
             records.push(r);
+            moving.push(
+                motion
+                    .binary_search_by_key(&(at as u32), |m| m.collider)
+                    .ok()
+                    .map(|m| &motion[m]),
+            );
             for b in near {
                 members[b].push(index);
             }
@@ -362,5 +377,13 @@ pub(crate) fn pack(
         words.push(0.0);
     }
     out.extend(words.as_chunks::<4>().0.iter().copied());
+    if moving.iter().any(Option::is_some) {
+        out[0][2] = f32::from_bits(out.len() as u32);
+        for m in moving {
+            let [about, linear, angular] =
+                m.map_or([Vec3::ZERO; 3], |m| [m.about, m.linear, m.angular]);
+            out.extend([about, linear, angular].map(|v| v.extend(0.0).to_array()));
+        }
+    }
     (out, lists)
 }

@@ -305,6 +305,22 @@ pub enum SceneCollider {
     },
 }
 
+/// How one of the scene's colliders moves as a rigid shape (og-render's
+/// `RenderScene::world.collider_motion`): the point `p` of it moves at
+/// `linear + angular × (p - about)`. A collider without one is at rest.
+/// GPU fluids take the velocity of the collider they meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColliderMotion {
+    /// Its index in the scene's colliders.
+    pub collider: u32,
+    /// A point of it, where it is now.
+    pub about: Vec3,
+    /// That point's velocity (m/s).
+    pub linear: Vec3,
+    /// Its spin about that point (rad/s).
+    pub angular: Vec3,
+}
+
 fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     let q = p.clamp(lo, hi);
     (p - q).length_squared()

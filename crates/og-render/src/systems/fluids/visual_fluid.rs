@@ -798,6 +798,7 @@ impl VisualFluids {
         queue: &wgpu::Queue,
         slots: &[crate::fluid3d::VisualSlot],
         colliders: &[SceneCollider],
+        motion: &[crate::ColliderMotion],
         forces: &og_env::force::Forces,
         tick: u64,
         tick_rate: f32,
@@ -865,7 +866,7 @@ impl VisualFluids {
                     (g.origin, g.origin + size)
                 })
                 .collect();
-            let (data, lists) = crate::scene_colliders::pack(colliders, &bounds);
+            let (data, lists) = crate::scene_colliders::pack(colliders, motion, &bounds);
             let bytes: &[u8] = bytemuck::cast_slice(&data);
             if bytes.len() as u64 > self.colliders.size() {
                 self.colliders = collider_buffer(device, (bytes.len() as u64).next_power_of_two());
@@ -1103,4 +1104,99 @@ pub fn at_rest(f: &VisualFluid) -> Vec<Vec3> {
             g.spawn_at + at * g.spawn_step
         })
         .collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn a_moving_collider_carries_the_water_it_meets() {
+    use wgpu::BufferUsages as U;
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let (device, queue) = (renderer.device(), renderer.queue());
+    // A trough 4 m long with its floor at 0, the water dropped into it
+    // settling half a metre deep, and a wall across it pushed along it at
+    // 2 m/s for two thirds of a second.
+    let fluid = Arc::new(VisualFluid {
+        key: 1,
+        count: 24_000,
+        centre: Vec3::new(0.0, 1.0, 0.0),
+        size: Vec3::new(4.0, 0.5, 1.0),
+        bounds: Vec3::new(4.0, 2.0, 1.0),
+        cell: 0.05,
+        max_count: 24_000,
+        ..Default::default()
+    });
+    let n = fluid.max_count;
+    let slot = crate::fluid3d::VisualSlot {
+        fluid,
+        first: 0,
+        radius: 0.03,
+        color: Vec3::ONE,
+        density: 1.0,
+    };
+    let bytes = u64::from(n) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
+    let buffer = |usage| {
+        crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("moving collider test"),
+                size: bytes,
+                usage,
+                mapped_at_creation: false,
+            },
+        )
+    };
+    let instances = buffer(U::STORAGE | U::COPY_SRC);
+    let read = buffer(U::MAP_READ | U::COPY_DST);
+    let mut solver = VisualFluids::new(device);
+    let (settle, push, speed) = (150u64, 40u64, 2.0);
+    let mut face = 0.0;
+    for tick in 0..=settle + push {
+        let pushed = tick.saturating_sub(settle);
+        let centre = Vec3::X * (-1.6 + pushed as f32 * speed / 60.0);
+        face = centre.x + 0.1;
+        let wall = [SceneCollider::Box {
+            transform: glam::Mat4::from_translation(centre),
+            half_extents: Vec3::new(0.1, 2.0, 1.0),
+        }];
+        let motion = [crate::ColliderMotion {
+            collider: 0,
+            about: centre,
+            linear: Vec3::X * speed,
+            angular: Vec3::ZERO,
+        }];
+        solver.prepare(
+            device,
+            queue,
+            std::slice::from_ref(&slot),
+            &wall,
+            &motion[..usize::from(pushed > 0)],
+            &Default::default(),
+            tick,
+            60.0,
+            Vec3::ZERO,
+            &instances,
+        );
+        let mut enc = crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
+        solver.encode(&mut enc);
+        if tick == settle + push {
+            enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
+        }
+        queue.submit([enc.finish()]);
+    }
+    let slice = read.slice(..);
+    crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
+    renderer.wait_idle().unwrap();
+    let view = slice.get_mapped_range().unwrap();
+    // The water under the bore, within two cells of the wall's face.
+    let ahead: Vec<f32> = bytemuck::cast_slice::<_, [f32; 16]>(&view)
+        .iter()
+        .filter(|p| p[3] > 0.0 && p[0] > face && p[0] < face + 0.1 && p[1] < 0.3)
+        .map(|p| p[12])
+        .collect();
+    assert!(ahead.len() > 100, "{} parcels ahead", ahead.len());
+    let mean = ahead.iter().sum::<f32>() / ahead.len() as f32;
+    // Pushed out of the wall but not carried by it, the same water makes
+    // 0.9 m/s: it is moved a tick late, by the pressure of being squeezed.
+    assert!((0.7 * speed..1.2 * speed).contains(&mean), "{mean} m/s");
 }

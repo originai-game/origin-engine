@@ -166,6 +166,7 @@ impl Renderer {
                 &self.queue,
                 slots,
                 &scene.world.colliders,
+                &scene.world.collider_motion,
                 &scene.world.force_fields,
                 scene.frame.tick,
                 scene.frame.tick_rate,

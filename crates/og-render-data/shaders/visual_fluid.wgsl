@@ -444,8 +444,9 @@ fn vf_field_acceleration(p: vec3<f32>) -> vec3<f32> {
     return a;
 }
 
-// The grid's velocities from its momentum, gravity, force fields, and the
-// container's walls (no flow through the outer two cells).
+// The grid's velocities from its momentum, gravity, force fields, the
+// scene's colliders and the container's walls (no flow through the outer
+// two cells).
 @compute @workgroup_size(64)
 fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
@@ -464,6 +465,13 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
         acc += vf_field_acceleration(to_world(vec3<f32>(at) + 0.5)) * word(ACCEL_SCALE);
     }
     v += acc * DT;
+    // No flow into a solid: a node inside one keeps none of its speed into
+    // it, relative to it. Left to the particles alone, the pressure pushes
+    // the nodes behind the face inwards and the water lags a moving solid.
+    let solid = push_out(to_world(vec3f(at) + 0.5), 0.0, head[COLLIDER_LIST]);
+    if solid.hit {
+        v -= solid.n * min(dot(v - solid.v * word(METRE_SPEED), solid.n), 0.0);
+    }
     if head[LIP] != 0u && head[COUNT] != 0u && to_world(vec3f(at) + 0.5).y < word(SINK_MIN + 1u) {
         v.y = max(0.0, v.y);
     }
@@ -607,16 +615,19 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     // The scene's colliders: pushed out, the velocity into them taken away.
+    // Into one that moves is relative to it: the water it meets leaves at
+    // its speed along the normal, so a moving solid carries water with it.
     let hit = push_out(to_world(x), word(RADIUS), head[COLLIDER_LIST]);
     if hit.hit {
-        let strike = -dot(v, hit.n) * per_ms;
+        let closing = dot(v - hit.v * word(METRE_SPEED), hit.n);
+        let strike = -closing * per_ms;
         if head[LIP] != 0u && !born { foam = max(foam, smoothstep(0.25, 1.0, strike)); }
         if head[LIP] != 0u && !pooled && strike > 2.0 {
             p.contact = vec4f(hit.p, 0.0);
             p.incoming = vec4f(hit.n * strike, -volume);
         }
         x = in_grid(to_cells(hit.p));
-        v -= hit.n * min(dot(v, hit.n), 0.0);
+        v -= hit.n * min(closing, 0.0);
     }
     if pooled {
         // Slip bed and banks in the channel frame. Remove one parcel at

@@ -148,6 +148,8 @@ pub(crate) struct RenderState {
     pub convex_planes: BTreeMap<u64, (MeshHandle, u64, std::sync::Arc<[glam::Vec4]>)>,
     /// Visual trimesh BVHs by geometry, rebuilt only when its mesh changes.
     pub trimesh_bvhs: BTreeMap<u64, CachedTrimeshBvh>,
+    /// How the colliders the frame collides with moved over the last tick.
+    pub collider_history: super::frame::ColliderHistory,
     /// Model parts by asset handle bits.
     pub models: IdMap<u64, Parts>,
     /// A model's parts merged into one geometry, by asset handle bits: what a
@@ -524,6 +526,7 @@ impl RenderState {
             geometries: Vec::new(),
             convex_planes: BTreeMap::new(),
             trimesh_bvhs: BTreeMap::new(),
+            collider_history: Default::default(),
             models: IdMap::new(),
             merged_models: IdMap::new(),
             model_lods: IdMap::new(),

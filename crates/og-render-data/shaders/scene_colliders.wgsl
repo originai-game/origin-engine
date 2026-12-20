@@ -5,12 +5,16 @@
 // records, 0xffffffff for none) is a count then record indices; height
 // samples follow. `push_out` moves a point (a sphere of `radius`) out of
 // a list's colliders, each in turn (`push_collider`). Shared with the GPU
-// visual-body solver.
+// visual-body solver. colliders[0].z, when not 0, is the first vec4 of the
+// moving colliders' table: three vec4s a record (`collider_velocity`).
 
 const BVH_STACK: u32 = 32u;
 
 struct Hit { p: vec3<f32>, n: vec3<f32>, hit: bool }
 struct SweepHit { t: f32, n: vec3<f32>, hit: bool }
+// `push_out`'s: the point moved out, and the normal and the velocity there
+// (m/s) of the collider that last moved it.
+struct Pushed { p: vec3<f32>, n: vec3<f32>, hit: bool, v: vec3<f32> }
 
 fn collider_record(r: u32, k: u32) -> vec4<f32> { return colliders[1u + r * 8u + k]; }
 
@@ -91,6 +95,15 @@ fn push_round(p: vec3<f32>, c: vec3<f32>, reach: f32) -> Hit {
   var n = vec3<f32>(0.0, 1.0, 0.0);
   if (len > 1e-9) { n = d / len; }
   return Hit(c + n * reach, n, true);
+}
+
+// The velocity (m/s) at `p` of the collider of record `r`: a rigid motion,
+// zero when nothing packed moves.
+fn collider_velocity(r: u32, p: vec3<f32>) -> vec3<f32> {
+  let table = bitcast<u32>(colliders[0].z);
+  if (table == 0u) { return vec3<f32>(0.0); }
+  let at = table + r * 3u;
+  return colliders[at + 1u].xyz + cross(colliders[at + 2u].xyz, p - colliders[at].xyz);
 }
 
 // A list's record count (0 for none) and its first record index's word.
@@ -508,13 +521,14 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
   return SweepHit(1.0, vec3<f32>(0.0), false);
 }
 
-fn push_out(p_in: vec3<f32>, radius: f32, list: u32) -> Hit {
-  var out = Hit(p_in, vec3<f32>(0.0), false);
+fn push_out(p_in: vec3<f32>, radius: f32, list: u32) -> Pushed {
+  var out = Pushed(p_in, vec3<f32>(0.0), false, vec3<f32>(0.0));
   let l = collider_list(list);
   for (var k = 0u; k < l.x; k++) {
-    let h = push_collider(bitcast<u32>(collider_word(l.y + k)), out.p, radius);
+    let r = bitcast<u32>(collider_word(l.y + k));
+    let h = push_collider(r, out.p, radius);
     if (h.hit) {
-      out = Hit(h.p, h.n, true);
+      out = Pushed(h.p, h.n, true, collider_velocity(r, h.p));
     }
   }
   return out;

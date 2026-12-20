@@ -33,7 +33,7 @@ use og_core::IdMap;
 use og_ecs::World;
 
 /// RenderSettings.snapDistance's default.
-const SNAP_DISTANCE: f32 = 10.0;
+pub(crate) const SNAP_DISTANCE: f32 = 10.0;
 
 /// The renderer's interpolation state (in `RenderState`, never the world).
 #[derive(Default)]

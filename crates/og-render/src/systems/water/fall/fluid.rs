@@ -305,6 +305,7 @@ mod tests {
                 queue,
                 std::slice::from_ref(&slot),
                 &[],
+                &[],
                 &Default::default(),
                 tick,
                 60.0,

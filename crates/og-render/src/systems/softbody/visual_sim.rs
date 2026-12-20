@@ -846,7 +846,7 @@ impl VisualPipelines {
         colliders: &[SceneCollider],
         bounds: &[(Vec3, Vec3)],
     ) -> Vec<u32> {
-        let (data, lists) = crate::scene_colliders::pack(colliders, bounds);
+        let (data, lists) = crate::scene_colliders::pack(colliders, &[], bounds);
         let bytes: &[u8] = bytemuck::cast_slice(&data);
         if bytes.len() as u64 > self.colliders.size() {
             self.colliders =

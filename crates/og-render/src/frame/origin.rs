@@ -325,6 +325,9 @@ impl RenderScene {
                 }
             }
         }
+        for m in &mut self.world.collider_motion {
+            m.about += d;
+        }
         for f in &mut self.world.force_fields.fields {
             f.at.position += d;
         }
