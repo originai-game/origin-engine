@@ -106,11 +106,11 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
   let middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
   // Both global and local media scatter actual environment/probe light.
   // Fog colour is albedo, never an independent source of white radiance.
-  var ambient = vec3<f32>(0.0);
+  var ambient: MediaAmbient;
   if (light || even_albedo.x + even_albedo.y + even_albedo.z > 0.0) {
-    ambient = media_ambient(middle);
+    ambient = media_ambient(middle, dir);
   }
-  light_sum += even_albedo * ambient;
+  light_sum += even_albedo * ambient.fog;
   let n = f32(INJECT_TAPS);
   var fog = vec4<f32>(light_sum / n, sigma_sum / n);
   if (frame.fog_distance.z > frame.fog_distance.y) {
@@ -120,7 +120,7 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
   }
   return Injected(
     finite_half(vec4<f32>(exposed(max(fog.rgb, vec3<f32>(0.0))), max(fog.a, 0.0))),
-    finite_half(vec4<f32>(exposed(max(even_sum.rgb / n + ambient, vec3<f32>(0.0))), clamp(even_sum.a / n, 0.0, 1.0))),
+    finite_half(vec4<f32>(exposed(max(even_sum.rgb / n + ambient.mean, vec3<f32>(0.0))), clamp(even_sum.a / n, 0.0, 1.0))),
     middle,
   );
 }
@@ -230,7 +230,7 @@ fn inject_light(
     let p = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + froxel_noise(id)) / vol.grid.z) * stretch);
     middle = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + 0.5) / vol.grid.z) * stretch);
     let lit = tap_light(p, dir, uv * vol.extent.zw, vec3<f32>(0.0));
-    light = finite_half(vec4<f32>(exposed(max(lit.even.rgb + media_ambient(middle), vec3<f32>(0.0))), clamp(lit.even.a, 0.0, 1.0)));
+    light = finite_half(vec4<f32>(exposed(max(lit.even.rgb + media_ambient(middle, dir).mean, vec3<f32>(0.0))), clamp(lit.even.a, 0.0, 1.0)));
   }
   inject_tile[lid.y * 8u + lid.x][1] = light;
   workgroupBarrier();

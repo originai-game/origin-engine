@@ -39,11 +39,21 @@ fn media_sun(p: vec3<f32>, dir: vec3<f32>, visibility: f32) -> vec3<f32> {
   return sun_radiance_at(p) * visibility * hg_phase(dot(dir, media_light_dir()), frame.fog_sun.x);
 }
 
-fn media_ambient(p: vec3<f32>) -> vec3<f32> {
-  let env = sky_mean() * frame.params.x;
-  if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return env; }
+// The shared light grid is independent of the eye. Fog additionally sees
+// the directional bands convolved with Henyey-Greenstein (1, g, g²)
+// instead of the cosine kernel used for surfaces (1, 2/3, 1/4).
+struct MediaAmbient { mean: vec3f, fog: vec3f };
+
+fn media_ambient(p: vec3f, dir: vec3f) -> MediaAmbient {
+  let g = frame.fog_sun.x;
+  let mean = sky_mean() * frame.params.x;
+  let phase = 1.5 * g;
+  let sky = max(mean + frame.params.x * (phase * sky_linear(dir) + 4.0 * g * g * sky_quadratic(dir)), vec3f(0.0));
+  if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return MediaAmbient(mean, sky); }
   let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
-  return mix(env, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
+  let even = max(vec3f(s.r.w, s.g.w, s.b.w), vec3f(0.0));
+  let band = vec3f(dot(s.r.xyz, dir), dot(s.g.xyz, dir), dot(s.b.xyz, dir));
+  return MediaAmbient(mix(mean, even, s.w), mix(sky, max(even + phase * band, vec3f(0.0)), s.w));
 }
 
 fn underwater_daylight(sun: f32) -> vec3<f32> {
@@ -92,7 +102,7 @@ fn media_between(ray: FogRay, start: f32, share: f32, air: vec4<f32>) -> MediaPa
   let hidden = (1.0 - exp(-tau)) * share * passed / max((1.0 - share) + share * passed, 1e-20);
   if (hidden > 0.0) {
     let p = ray.origin + ray.dir * mix(start, ray.d, 0.5);
-    let light = frame.fog_color.rgb * (media_sun(p, ray.dir, cloud_shadow(p)) + media_ambient(p));
+    let light = frame.fog_color.rgb * (media_sun(p, ray.dir, cloud_shadow(p)) + media_ambient(p, ray.dir).fog);
     m = MediaPath(mix(m.light, light, hidden), m.through * (1.0 - hidden));
   }
   return m;

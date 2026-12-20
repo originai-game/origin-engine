@@ -11,18 +11,25 @@ fn sky_sh(k: u32) -> vec3<f32> {
   return probe_data.v[SKY_SH_AT + k].rgb;
 }
 
-// The sky's irradiance over π on a surface facing unit `n`.
-fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
-  var e = sky_sh(0u) * 0.282095;
-  e += sky_sh(1u) * (0.488603 * n.y);
+// Directional bands of irradiance over π, with the cosine kernel applied.
+fn sky_linear(n: vec3f) -> vec3f {
+  var e = sky_sh(1u) * (0.488603 * n.y);
   e += sky_sh(2u) * (0.488603 * n.z);
   e += sky_sh(3u) * (0.488603 * n.x);
-  e += sky_sh(4u) * (1.092548 * n.x * n.y);
+  return e;
+}
+
+fn sky_quadratic(n: vec3f) -> vec3f {
+  var e = sky_sh(4u) * (1.092548 * n.x * n.y);
   e += sky_sh(5u) * (1.092548 * n.y * n.z);
   e += sky_sh(6u) * (0.315392 * (3.0 * n.z * n.z - 1.0));
   e += sky_sh(7u) * (1.092548 * n.x * n.z);
   e += sky_sh(8u) * (0.546274 * (n.x * n.x - n.y * n.y));
-  return max(e, vec3<f32>(0.0));
+  return e;
+}
+
+fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
+  return max(sky_mean() + sky_linear(n) + sky_quadratic(n), vec3f(0.0));
 }
 
 // The mean over every direction of the sky's irradiance over π, which is
