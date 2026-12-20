@@ -306,24 +306,9 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         if m.transparent != 0 && m.opacity < 0.5 || m.transmission > 0.5 {
             return None;
         }
-        let mesh = scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
+        scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
         let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()));
-        let mut albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0));
-        if m.foliage > 0.0 {
-            // A plant's leaf atlas is white under its vertex pigment. A probe
-            // hit needs that pigment even when its BVH uses a coarser mesh.
-            let pigment = gi.leaf_colors.entry(source).or_insert_with(|| {
-                let sum: Vec3 = mesh
-                    .vertices
-                    .iter()
-                    .map(|v| Vec3::from_slice(&v.color))
-                    .sum();
-                sum / mesh.vertices.len() as f32
-            });
-            albedo *= *pigment;
-        }
-        // Bark, stone and leaf litter return the instance's colour too.
-        albedo *= tint;
+        let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
         let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
         Some(Placed {
             source,
@@ -497,10 +482,18 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
     scene.objects.instances[0].fx.tint = Vec3::new(0.5, 1.0, 0.25);
     let first = placed(&scene, &mut gi, Vec3::ZERO).0[0];
-    assert_eq!(first.albedo, Vec3::new(0.125, 0.5, 0.03125));
+    assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
+    gi.update(&[first], |_| {
+        crate::gi_scene::mesh_triangles(scene.mesh(mesh).unwrap(), 1)
+    });
+    assert_eq!(gi.words[2][3], 0x5ab480 as f32);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
-    assert_eq!(placed(&scene, &mut gi, Vec3::ZERO).0[0].albedo.y, 0.25);
+    let revised = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    gi.update(&[revised], |_| {
+        crate::gi_scene::mesh_triangles(scene.mesh(mesh).unwrap(), 1)
+    });
+    assert_eq!(gi.words[2][3], 0x5a8080 as f32);
 
     use og_render_data::instances::{Instance, InstanceSet};
     scene.world.instance_sets.push(
@@ -540,7 +533,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(hits.len(), 3);
     assert_eq!(hits[1], hits[2]);
     assert_eq!(hits[1].transform.w_axis.truncate(), Vec3::new(12., 0., -4.));
-    assert_eq!(hits[1].albedo, Vec3::new(0.25, 0.25, 0.125));
+    assert_eq!(hits[1].albedo, Vec3::ONE);
 
     let bark = scene.add_standard_material(crate::StandardMaterial {
         color: Vec3::new(0.5, 0.25, 0.125),
@@ -1078,13 +1071,7 @@ impl GiProbes {
                     .mesh_handle(i)
                     .and_then(|h| scene.mesh(h))
                     .map(|m| {
-                        let p: Vec<Vec3> =
-                            m.vertices.iter().map(|v| Vec3::from(v.position)).collect();
-                        crate::gi_scene::mesh_triangles(
-                            &p,
-                            &m.indices,
-                            crate::gi_scene::MAX_BLAS_TRIANGLES,
-                        )
+                        crate::gi_scene::mesh_triangles(m, crate::gi_scene::MAX_BLAS_TRIANGLES)
                     })
                     .unwrap_or_default(),
                 Source::Terrain(i, _) => scene

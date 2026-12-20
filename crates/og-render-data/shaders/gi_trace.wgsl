@@ -45,6 +45,7 @@ struct GiHit {
   record: u32,
   // The triangle's face normal in the instance's space (unnormalised).
   normal: vec3<f32>,
+  color: vec3f,
   // Spectral visibility along a shadow segment, independent of hit order.
   visibility: vec3f,
 };
@@ -69,20 +70,26 @@ fn gi_box(n: u32, o: vec3<f32>, inv: vec3<f32>, t_max: f32) -> f32 {
 // is on a probe plane) sees that surface at no distance below it, so the
 // relocation pushes it off, instead of looking through it into the dark
 // below; its rays leaving the front face see what lies above.
-fn gi_triangle(at: u32, o: vec3<f32>, d: vec3<f32>) -> f32 {
+fn gi_triangle(at: u32, o: vec3<f32>, d: vec3<f32>) -> vec3f {
   let v0 = gi_bvh[at].xyz;
   let e1 = gi_bvh[at + 1u].xyz - v0;
   let e2 = gi_bvh[at + 2u].xyz - v0;
   let p = cross(d, e2);
   let det = dot(e1, p);
-  if (abs(det) < 1e-12) { return GI_MISS * 2.0; }
+  if (abs(det) < 1e-12) { return vec3f(GI_MISS * 2.0); }
   let inv = 1.0 / det;
   let s = o - v0;
   let u = dot(s, p) * inv;
   let q = cross(s, e1);
   let v = dot(d, q) * inv;
   let t = dot(e2, q) * inv;
-  return select(GI_MISS * 2.0, t, u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (t > 0.0 || (t == 0.0 && det > 0.0)));
+  let valid = u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (t > 0.0 || (t == 0.0 && det > 0.0));
+  return vec3f(select(GI_MISS * 2.0, t, valid), u, v);
+}
+
+fn gi_color(at: u32) -> vec3f {
+  let encoded = unpack4x8unorm(u32(gi_bvh[at].w)).rgb;
+  return encoded * encoded;
 }
 
 // The first hit along the ray from `o` along unit `d` within `t_max`; with
@@ -196,17 +203,19 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
         }
         for (var j = 0u; j < c2; j++) {
           let tri = l2 + 3u * j;
-          let t = gi_triangle(tri, lo, ld);
-          if (t < best.t) {
+          let tuv = gi_triangle(tri, lo, ld);
+          if (tuv.x < best.t) {
+            let color = gi_color(tri) * (1.0 - tuv.y - tuv.z) + gi_color(tri + 1u) * tuv.y + gi_color(tri + 2u) * tuv.z;
             if (shadow) {
               let leaf = gi_bvh[rec + 4u];
               best.record = rec;
-              best.visibility *= foliage_pigment(leaf.rgb, leaf.w).transmitted;
+              best.visibility *= foliage_pigment(leaf.rgb * color, leaf.w).transmitted;
               if (all(best.visibility == vec3f(0.0))) { return best; }
               // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
               continue;
             }
-            best.t = t;
+            best.t = tuv.x;
+            best.color = color;
             best.record = rec;
             best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
           }
@@ -252,11 +261,11 @@ fn gi_response(albedo: vec3f, through: vec3f, v: vec3f, l: vec3f, nl: f32) -> ve
 
 // The light leaving the surface hit at `p` (unit world normal `n`) back
 // along `-d`: its albedo times what reaches it, plus its emission.
-fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) -> vec3<f32> {
+fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
   let pigment = gi_bvh[record + 4u];
   // Preserve the reflection/transmission ratio and keep the feedback
   // passive even for a white transmitting card.
-  let paths = foliage_pigment(pigment.rgb, pigment.w);
+  let paths = foliage_pigment(pigment.rgb * color, pigment.w);
   let albedo = paths.reflected;
   let through = paths.transmitted;
   let emissive = gi_bvh[record + 5u].rgb;
@@ -390,7 +399,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
       let linear_id = k * rays + ray;
       let seed = pcg(linear_id ^ pcg(gp.misc.x * 9781u + gp.misc.y));
-      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, seed), hit.t);
+      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, hit.color, seed), hit.t);
     }
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);
