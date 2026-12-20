@@ -146,10 +146,8 @@ fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec
   let terminator = shadow_terminator(n, geo, l);
   // What a leaf lets through from behind (foliage_bsdf.wgsl).
   let through = foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
-  var base = (kd * s.albedo / PI + spec) * n_dot_l * terminator + through;
-  if (radius > 0.0) {
-    base = (kd * s.albedo / PI * n_dot_l + spec * n_dot_ls) * terminator + through;
-  }
+  let diffuse = kd * foliage_pigment(s.albedo, s.translucency).reflected / PI;
+  let base = (diffuse * n_dot_l + spec * n_dot_ls) * terminator + through;
   if (s.coat <= 0.0) { return base; }
   // The coat: GGX with 4% dielectric reflectance and height-correlated
   // Smith-GGX visibility (avoids Kelemen grazing-angle fireflies); what it

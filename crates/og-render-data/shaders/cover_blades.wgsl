@@ -384,7 +384,9 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // BSDF, foliage_bsdf.wgsl), tinted by its colour; toon keeps its band.
   var direct = vec3f(0.0);
   if (!style_toon()) {
+    s.translucency = transmission;
     let kd = vec3f(1.0) - s.f0;
+    let paths = foliage_pigment(s.albedo, transmission);
     let through = foliage_transmission(s.albedo, kd, transmission, -n, v, l);
     if (backlit) {
       direct = through;
@@ -397,7 +399,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
       let power = 3.0 + 18.0 * in.resolved * (1.0 - s.roughness);
       let fibre = pow(max(1.0 - along * along, 0.0), power);
       let glint = s.f0 * mix(0.25, fibre, in.resolved) * smoothstep(0.0, 0.4, dot(n, v));
-      let ribbon = (kd * s.albedo / PI + glint) * n_dot_l;
+      let ribbon = (kd * paths.reflected / PI + glint) * n_dot_l;
       direct = mix(brdf(s, n, v, l), ribbon, sheen * (1.0 - in.far));
       // The mean normal faces up even when individual leaves face away.
       // Retain their share of transmitted light under the same shadow.
@@ -406,7 +408,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
     }
     direct *= shadow;
     if (rim > 0.0) {
-      let edge = kd * foliage_tint(s.albedo) * transmission * foliage_lobe(v, l);
+      let edge = kd * paths.transmitted * foliage_lobe(v, l);
       direct = mix(direct, edge * transmitted, rim);
       shadow = mix(shadow, transmitted, rim);
     }

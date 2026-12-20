@@ -413,7 +413,8 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
       light += g.w * (max(all - hit, vec3<f32>(0.0)) - ao * all) * fxp.exposure.x;
     }
   }
-  return vec4<f32>(ao, finite_half(vec4<f32>(max(light, vec3<f32>(0.0)), 0.0)).rgb);
+  // A bright probe sector replaced by a darker hit subtracts light.
+  return vec4<f32>(ao, finite_half(vec4<f32>(light, 0.0)).rgb);
 }
 
 // GTAO with its bent normals (fs_gtao_bent): a symmetric 3x3 bilateral

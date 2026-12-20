@@ -287,7 +287,8 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     falloff = mix(falloff, subsurface_cosine(dot(n, l), k.curvature, k.scatter), k.subsurface);
   }
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
-  o.diffuse = kd * s.albedo / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
+  let pigment = foliage_pigment(s.albedo, s.translucency);
+  o.diffuse = kd * pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   o.specular = spec * n_dot_ls * energy * terminator * foliage_highlight(s.translucency, dot(n, v));
   o.through = vec3<f32>(0.0);
   o.enters = k.thickness + subsurface_reach(k);
@@ -965,10 +966,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     ao = mix(1.0, maps.b, material.flags.y);
   }
   let kept = keep * clamp(surface_ao(hook, params, ao), 0.0, 1.0);
-  let ibl_scale = material.flags.z * kept * around.occlusion.ambient;
   let spec_ao = specular_occlusion(n_dot_v, around.occlusion.ambient, s.roughness);
   let spec_scale = material.flags.z * kept * spec_ao;
-  let bounce = around.occlusion.bounce * kept;
   let ao_direct = around.occlusion.all;
   diffuse *= ao_direct;
   specular *= ao_direct;
@@ -990,7 +989,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     coat_ibl = coat_env * coat_f * specular_horizon_occlusion(rc, geo_n);
     coat_spec_scale = material.flags.z * kept * specular_occlusion(c_dot_v, around.occlusion.ambient, s.coat_roughness);
   }
-  var ibl_diffuse = kd_ibl * (surface_diffuse(s, at, around) * ibl_scale + s.albedo * bounce);
+  let paths = foliage_pigment(s.albedo, s.translucency);
+  let front_light = around.irradiance * paths.reflected * around.occlusion.ambient;
+  var ibl_diffuse = kd_ibl * kept * diffuse_sum(front_light, rear_diffuse(s, at, paths),
+    paths.reflected * around.occlusion.bounce, material.flags.z);
   let r_base = normalize(mix(reflect(-v, bent), bent, s.roughness * s.roughness));
   var ibl_specular = prefiltered * env_brdf * specular_horizon_occlusion(r_base, geo_n);
   // The sheen over the base (the lights' share is in physical_brdf).

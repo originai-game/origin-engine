@@ -132,10 +132,11 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   // shadow_terminator) towards the rectangle's centre.
   let front = radiance * shadow_terminator(n, geo, normalize(center - p));
   o.specular = front * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
-  o.diffuse = front * s.albedo * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
+  let paths = foliage_pigment(s.albedo, s.translucency);
+  o.diffuse = front * paths.reflected * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
   if (s.translucency > 0.0) {
     // Integrate the thin leaf's rear diffuse hemisphere over the rectangle.
-    o.diffuse += radiance * s.albedo * (1.0 - s.metallic) * s.translucency * ltc_evaluate(-n, -v, p, identity, rect);
+    o.diffuse += radiance * paths.transmitted * (1.0 - s.metallic) * ltc_evaluate(-n, -v, p, identity, rect);
   }
   return o;
 }
