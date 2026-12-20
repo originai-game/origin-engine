@@ -5,9 +5,11 @@
 //! over. The lip is the emitter ([`FluidLip`]): the river's discharge over
 //! its width in the threads its rock leaves ([`Jet::lip_depth`]), each from
 //! its own rock's height at its own critical speed. From there the water
-//! falls as water does: it thins as it speeds up, tears, strikes what
-//! stands in its way (the scene's colliders) and runs off it, and what the
-//! air has broken of it is drawn white (`fluid3d.wgsl`). It has no walls:
+//! falls as water does: it thins as it speeds up, takes air as the jet does
+//! ([`Jet::air`]: glassy at the brink, white once no clear core is left),
+//! tears, strikes what stands in its way (the scene's colliders) and runs
+//! off it, and what the air has broken of it is drawn white
+//! (`fluid3d.wgsl`). It has no walls:
 //! what leaves the space about the fall, or goes under its pool's level,
 //! goes back to the lip.
 //!
@@ -136,6 +138,9 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32) -> Option<Fluid3
             half_width: 0.5 * fall.width,
             brink: jet.brink,
             rise,
+            // The mean thread's: `share` is the lip's mean discharge over the
+            // mid-stream's.
+            air: jet.air_lengths(share),
             threads: table,
         }),
         open: true,

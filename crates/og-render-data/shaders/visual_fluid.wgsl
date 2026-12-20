@@ -80,15 +80,17 @@ const ACCEL_SCALE: u32 = 58u;
 // Without walls: a particle that leaves the container is recycled.
 const OPEN: u32 = 62u;
 // The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
-// a thread's rise, and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
+// a thread's rise, the metres it falls glassy and the metres over which the air then breaks it (`FluidLip::air`),
+// and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
 const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
 const LIP_BRINK: u32 = 68u;
 const LIP_RISE: u32 = 69u;
-const LIP_TABLE: u32 = 70u;
+const LIP_AIR: u32 = 70u;
+const LIP_TABLE: u32 = 72u;
 const LIP_THREADS: u32 = 64u;
-const ALIVE: u32 = 200u;
+const ALIVE: u32 = 202u;
 // A frame's emission quotas follow its alive counts (header supplies offset).
 const QUOTAS: u32 = 59u;
 // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
@@ -446,7 +448,15 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // One the emitter has just made is not judged by the speed it was given, which is its own and not yet the
     // flow's.
     let born = p.position.w < 1.0;
-    let foam = select(max((p.position.w - 1.0) * word(FOAM_KEEP), max(smoothstep(0.25, 1.0, jolt), loose)), 0.0, born);
+    // A lip's water takes air as it falls: glassy at the brink, its faces' aerated layers eating inward until no
+    // clear core is left (`FluidLip::air`). What the fall has broken stays broken: it does not fade on the way down.
+    var fallen = 0.0;
+    if head[LIP] != 0u && word(LIP_AIR + 1u) > 0.0 {
+        let below = (word(EMIT_AT + 1u) - to_world(p.position.xyz).y - word(LIP_AIR)) / word(LIP_AIR + 1u);
+        fallen = 1.0 - exp(-max(below, 0.0) * max(below, 0.0));
+    }
+    let kept = max((p.position.w - 1.0) * word(FOAM_KEEP), fallen);
+    let foam = select(max(kept, max(smoothstep(0.25, 1.0, jolt), loose)), 0.0, born);
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
     let h = word(H);
