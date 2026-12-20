@@ -1,6 +1,7 @@
 //! Which way a mesh is up and faces: the 24 axis turns and the measures that choose one.
 
 use super::*;
+use og_shape::math::{DVec2, predicates::orient2d};
 
 /// One of the six axis directions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -251,6 +252,14 @@ pub struct AxisMeasures {
     /// Whether [`AxisMeasures::mass`] is the centre of volume (every part
     /// closed, with a volume above 0) or of area.
     pub mass_of_volume: bool,
+    /// Area in mm² of the XY convex hull of vertices within the bottom
+    /// 1.5% of the height (at least 1 mm). This spans gaps between feet.
+    pub support_area: f64,
+    /// Horizontal distance in mm from `mass` to the footprint boundary:
+    /// positive inside, negative outside. This assumes uniform density,
+    /// not the game's physics body. Point and line contacts have no interior; no surface area
+    /// means no centroid and hence no margin.
+    pub support_margin: Option<f64>,
 }
 
 /// [`AxisMeasures`] of `parts` taken together.
@@ -302,7 +311,18 @@ pub fn axis_measures(parts: &[Solid]) -> AxisMeasures {
         volume += part_volume;
         volume_moment += part_moment;
     }
+    let band = (m.size.z * 0.015).max(1.0);
+    let contacts: Vec<_> = parts
+        .iter()
+        .flat_map(|s| &s.positions)
+        .filter(|p| p.z - lo.z <= band)
+        .map(|&p| (p - mid).truncate())
+        .collect();
+    let hull = crate::unwrap::hull(&contacts);
+    m.support_area = og_shape::generators::shape::area(&hull);
+    let mut area_centre = DVec3::ZERO;
     if area > 0.0 {
+        area_centre = area_moment / area;
         for f in &mut m.facing {
             *f /= area;
         }
@@ -310,17 +330,39 @@ pub fn axis_measures(parts: &[Solid]) -> AxisMeasures {
     let centre = if closed && volume > 0.0 {
         m.mass_of_volume = true;
         volume_moment / volume
-    } else if area > 0.0 {
-        area_moment / area
     } else {
-        DVec3::ZERO
-    } + mid;
+        area_centre
+    };
+    if area > 0.0 {
+        m.support_margin = support_margin(&hull, centre.truncate());
+    }
+    let centre = centre + mid;
     let rel = |k: usize| {
         let (l, h, c) = (lo.to_array()[k], hi.to_array()[k], centre.to_array()[k]);
         if h > l { (c - l) / (h - l) } else { 0.5 }
     };
     m.mass = DVec3::new(rel(0), rel(1), rel(2));
     m
+}
+
+/// Distance to finite edges, so a projection beyond a corner measures
+/// to the corner itself. The hull runs counter-clockwise.
+fn support_margin(hull: &[DVec2], centre: DVec2) -> Option<f64> {
+    let mut a = *hull.last()?;
+    if hull.len() == 1 {
+        return Some(-centre.distance(a));
+    }
+    let mut inside = hull.len() >= 3;
+    let mut nearest = f64::INFINITY;
+    for &b in hull {
+        inside &= !orient2d(a, b, centre).is_lt();
+        let edge = b - a;
+        let t = ((centre - a).dot(edge) / edge.length_squared()).clamp(0.0, 1.0);
+        nearest = nearest.min(centre.distance_squared(a + edge * t));
+        a = b;
+    }
+    let distance = nearest.sqrt();
+    Some(if inside { distance } else { -distance })
 }
 
 /// Every edge (positions welded exactly) has two triangles running it
@@ -402,15 +444,73 @@ impl AxisMeasures {
                     ("in_box", vec3(self.mass)),
                 ]),
             ),
+            ("support_area", num(self.support_area)),
+            (
+                "support_margin",
+                self.support_margin.map_or(Json::Null, num),
+            ),
         ])
     }
 
     /// The measures as one line of JSON, lengths in mm: `size`,
-    /// `pivot_from_base`, `longest`, `shortest`, `facing` (`+x` … `-z`)
-    /// and `mass` (`of`: `volume` or `area`; `in_box`: 0 to 1 per axis).
+    /// `pivot_from_base`, `longest`, `shortest`, `facing` (`+x` … `-z`),
+    /// `mass` (`of`: `volume` or `area`; `in_box`: 0 to 1 per axis),
+    /// `support_area` (mm²) and `support_margin` (from `mass`;
+    /// null without surface area).
     pub fn to_json(&self) -> String {
         let mut out = String::new();
         self.json().write(&mut out);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn support_uses_volume_centroid_for_closed_solids() {
+        let mut s = Solid {
+            positions: vec![DVec3::ZERO, DVec3::X * 6., DVec3::Y * 6., DVec3::Z * 6.],
+            ..Solid::default()
+        };
+        for face in [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]] {
+            s.push_triangle(face, 0, &[]);
+        }
+        let m = axis_measures(&[s]);
+        assert!(m.mass_of_volume);
+        assert_eq!(m.support_area, 18.);
+        // The tetrahedron's centroid is (1.5, 1.5, 1.5).
+        assert_eq!(m.support_margin, Some(1.5));
+    }
+
+    #[test]
+    fn support_is_negative_beyond_a_corner_and_zero_on_an_edge() {
+        let hull = [DVec2::ZERO, DVec2::X, DVec2::Y];
+        assert_eq!(support_margin(&hull, DVec2::new(-3., -4.)), Some(-5.));
+        assert_eq!(support_margin(&hull, DVec2::splat(0.5)), Some(0.));
+    }
+
+    #[test]
+    fn support_measures_to_a_segment_or_point_without_an_interior() {
+        let mut s = Solid {
+            positions: vec![DVec3::ZERO, DVec3::X * 6., DVec3::new(0., 9., 10.)],
+            ..Solid::default()
+        };
+        s.push_triangle([0, 1, 2], 0, &[]);
+        let m = axis_measures(std::slice::from_ref(&s));
+        assert!(
+            m.to_json()
+                .contains(r#""support_area":0,"support_margin":-3"#)
+        );
+        s.positions[1].z = 10.;
+        let m = axis_measures(&[s]);
+        assert_eq!(m.support_area, 0.);
+        assert!((m.support_margin.unwrap() + 13_f64.sqrt()).abs() < 1e-12);
+        assert!(
+            axis_measures(&[])
+                .to_json()
+                .contains(r#""support_margin":null"#)
+        );
     }
 }

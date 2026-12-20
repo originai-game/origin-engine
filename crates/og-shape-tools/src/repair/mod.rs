@@ -2,8 +2,8 @@
 //! degenerate and duplicate triangles, remove floaters, orient faces
 //! consistently, close small holes, and fuse interpenetrating shells.
 //!
-//! Non-manifold edges (more than two faces) are split into manifold
-//! sheets when asked ([`split_non_manifold`]), after orienting.
+//! After orienting, [`split_non_manifold`] can separate sheets touching
+//! at a single vertex or sharing an edge with more than two faces.
 //!
 //! Entry: [`repair`] runs the steps in that order from a [`Repair`] desc
 //! and reports what each changed in a [`RepairReport`]. Every step is also
@@ -112,7 +112,7 @@ pub struct Repair {
     pub weld_all: bool,
     /// Small pieces to drop.
     pub floaters: Floaters,
-    /// Splits edges with more than two faces into manifold sheets
+    /// Separates point contacts and edges with more than two faces
     /// ([`split_non_manifold`]) after orienting, then drops the pieces
     /// that come apart and are floaters (by `floaters`), before holes are
     /// closed.
@@ -161,7 +161,7 @@ pub struct RepairReport {
     /// Triangles turned over to agree with their neighbours or to face
     /// out.
     pub flipped: usize,
-    /// What splitting non-manifold edges did, if asked.
+    /// What separating non-manifold sheets did, if asked.
     pub non_manifold: Option<NonManifold>,
     /// Holes closed, and triangles added to close them.
     pub holes_filled: usize,

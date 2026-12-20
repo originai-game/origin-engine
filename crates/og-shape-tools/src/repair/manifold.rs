@@ -1,4 +1,4 @@
-//! Step: edges with more than two faces split into manifold sheets.
+//! Step: split sheets meeting at a point or along a non-manifold edge.
 
 use super::*;
 
@@ -92,7 +92,41 @@ pub(crate) fn half_turn(a: DVec3, b: DVec3, c0: DVec3, c: DVec3) -> u8 {
     }
 }
 
-/// Splits each edge with more than two faces into manifold sheets. The
+/// A vertex is pinched if its link (the edges opposite it) is disconnected.
+/// Work on welded indices so UV splits don't open a fan. Reuse one forest
+/// for every link, resetting only neighbours of the current vertex.
+pub(crate) fn pinched_vertices(vertices: usize, triangles: &[[u32; 3]]) -> Vec<u32> {
+    let mut links = vec![Vec::new(); vertices];
+    for &[a, b, c] in triangles {
+        if a != b && b != c && c != a {
+            links[a as usize].push((b, c));
+            links[b as usize].push((c, a));
+            links[c as usize].push((a, b));
+        }
+    }
+    let mut parent = vec![0; vertices];
+    let mut pinches = Vec::new();
+    for (v, link) in links.iter().enumerate() {
+        if link.len() < 2 {
+            continue;
+        }
+        for &(a, b) in link {
+            parent[a as usize] = a;
+            parent[b as usize] = b;
+        }
+        for &(a, b) in link {
+            let (x, y) = (find(&mut parent, a), find(&mut parent, b));
+            parent[x.max(y) as usize] = x.min(y);
+        }
+        let root = find(&mut parent, link[0].0);
+        if link.iter().any(|&(a, _)| find(&mut parent, a) != root) {
+            pinches.push(v as u32);
+        }
+    }
+    pinches
+}
+
+/// Separates point contacts and splits edges with more than two faces. The
 /// faces are put in their order round the edge (exactly: `orient3d`), and
 /// each face running `b → a` pairs with the next face round, running
 /// `a → b`: the two bound one wedge of solid, so they are one sheet. At
@@ -124,10 +158,11 @@ pub fn split_non_manifold(s: &Solid) -> Result<(Solid, NonManifold), RepairError
         .map(|e| *e.0)
         .collect();
     r.edges = wide.len();
-    if wide.is_empty() {
+    let mut touched = pinched_vertices(s.positions.len(), &s.triangles);
+    if wide.is_empty() && touched.is_empty() {
         return Ok((s, r));
     }
-    let mut touched: Vec<u32> = wide.iter().flat_map(|&(a, b)| [a, b]).collect();
+    touched.extend(wide.iter().flat_map(|&(a, b)| [a, b]));
     touched.sort_unstable();
     touched.dedup();
     let mut around: BTreeMap<u32, Vec<u32>> = BTreeMap::new();

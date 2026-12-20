@@ -29,6 +29,11 @@ pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
             "og process mesh <input> --non-manifold",
         ),
         (
+            "pinched_vertices",
+            "pinchedVertices",
+            "og process mesh <input> --non-manifold (separate sheets touching at a point)",
+        ),
+        (
             "inconsistent_edges",
             "flippedTriangles",
             "og process repair <input> (it orients every piece)",
@@ -103,6 +108,7 @@ pub fn totals(report: &Value) -> Value {
     let keys = [
         "boundary_edges",
         "non_manifold_edges",
+        "pinched_vertices",
         "inconsistent_edges",
         "degenerate_triangles",
         "duplicate_triangles",
@@ -121,12 +127,35 @@ pub fn totals(report: &Value) -> Value {
             out.insert(key.into(), json!(n));
         }
     }
+    // Alternating materials around a vertex can split its fan in each
+    // part even when the assembled surface has no pinch.
+    if report["whole"]["pinched_vertices"] == 0 {
+        out.insert("pinched_vertices".into(), json!(0));
+    }
     Value::Object(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_contacts_between_parts_or_across_material_seams_are_not_defects() {
+        let contacts = |part, whole| {
+            issues(
+                &totals(&json!({
+                    "parts": [{"measures": {"pinched_vertices": part}}, {"measures": {"pinched_vertices": 0}}],
+                    "whole": {"pinched_vertices": whole}
+                })),
+                None,
+            )
+        };
+        assert!(contacts(0, 1).is_empty());
+        assert!(contacts(1, 0).is_empty());
+        let issues = contacts(1, 1);
+        assert_eq!(issues[0]["issue"], "pinchedVertices");
+        assert_eq!(issues[0]["count"], 1);
+    }
 
     #[test]
     fn a_mesh_split_by_material_reports_the_whole_models_holes_and_floaters() {

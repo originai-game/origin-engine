@@ -472,6 +472,7 @@ fn open_edges(m: &og_shape_tools::MeshMeasures) -> serde_json::Value {
     serde_json::json!({
         "boundary": m.boundary_edges,
         "nonManifold": m.non_manifold_edges,
+        "pinchedVertices": m.pinched_vertices,
         "closed": m.closed,
     })
 }
