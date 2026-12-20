@@ -282,6 +282,11 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     if d.live_sky {
         push(FramePass::LiveSky);
     }
+    // The shell reads only the base geometry's shelter, then casts into
+    // the sun and local lights alongside the other dynamic geometry.
+    if d.shelter {
+        push(FramePass::Shelter);
+    }
     for i in 0..d.cascades {
         push(FramePass::Cascade(i));
     }
@@ -290,9 +295,6 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.gi_probes {
         push(FramePass::GiProbes);
-    }
-    if d.shelter {
-        push(FramePass::Shelter);
     }
     if d.ground_heights {
         push(FramePass::GroundHeights);

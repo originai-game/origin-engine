@@ -366,6 +366,7 @@ impl WorldRenderers {
             fluid3d,
             terrain,
             terrain_fx,
+            mesh_snow: Default::default(),
             scatter,
             grass,
             cover_field,

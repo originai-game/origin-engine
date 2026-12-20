@@ -54,6 +54,7 @@ impl Renderer {
         };
         let card_inputs = Self::crowd_card_inputs(crowd_frame, &cpu_cards.0);
         self.make_world(scene, !card_inputs.is_empty());
+        self.prepare_mesh_snow(scene, camera.position);
         // The cover field's size before the terrains bind it.
         self.world.cover_field.resize(&self.device, scene);
         let textures = &self.rw.cache.textures;

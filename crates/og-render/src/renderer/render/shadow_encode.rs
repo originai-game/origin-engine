@@ -145,6 +145,10 @@ impl DrawCtx<'_> {
                     x.draw(pass, blades::GrassPass::Shadow, grass_frame, None, reach)
                 });
             }
+            if r.world.mesh_snow.casts(frustum) {
+                r.world.mesh_snow.draw(pass, mesh_snow::Draw::Shadow);
+                stats.draw_calls += 1;
+            }
         };
         let keep = &r.shadows.shadow_keep;
         let kept = || {

@@ -845,6 +845,7 @@ pub(crate) struct WorldRenderers {
     pub(crate) terrain_fx: terrain::fx::TerrainFx,
     pub(crate) scatter: OnDemand<scatter::ScatterRenderer>,
     pub(crate) grass: OnDemand<blades::GrassRenderer>,
+    pub(crate) mesh_snow: mesh_snow::MeshSnow,
     /// What covers the ground around the camera (cover/field.rs), which
     /// the terrain, the blades and the far canopy read.
     pub(crate) cover_field: crate::systems::cover::field::CoverField,

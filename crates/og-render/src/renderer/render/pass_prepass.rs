@@ -370,6 +370,14 @@ impl Renderer {
             None,
             main_list.indirect,
         ));
+        if self.world.mesh_snow.active() {
+            part!("prepass: mesh snow");
+            bundled!("prepass: mesh snow", |d| self
+                .world
+                .mesh_snow
+                .draw(d, mesh_snow::Draw::Depth));
+            stats.prepass_draws += 1;
+        }
         part!("prepass: terrain");
         if let Some(indices) = terrain_indices
             && let Some(t) = self.world.terrain.get()
