@@ -61,9 +61,6 @@ const WHITE_ALBEDO: vec3<f32> = vec3<f32>(0.93, 0.96, 0.98);
 // How wide the threads are that falling water's drops come in (m): the ligaments a torn sheet draws out, some
 // centimetres across. Drawn no finer than two pixels.
 const WHITE_THREAD: f32 = 0.02;
-// How many times longer down its fall than across it a strand of threads is: the lip's rock sends the water down
-// in the same places, so the strands stand where they are while the water runs through them.
-const WHITE_STRAND: f32 = 60.0;
 // How much narrower across its way than the drops are spread a particle's face is: water falls drawn out along its
 // way, and the drops about it are the spray off that.
 const WHITE_SLIM: f32 = 1.6;
@@ -81,9 +78,8 @@ struct SphereOut {
   // The radius of what the air has left of it as the surface's sphere.
   @location(2) radius: f32,
   @location(3) color_k: vec4<f32>,
-  // x the share of it in drops, y their optical cross-section (m^2), z the radius they are spread over (m), w its own
-  // number
-  @location(4) white: vec4<f32>,
+  // Drop fraction, optical cross-section (m²) and radius of the distribution (m).
+  @location(4) white: vec3<f32>,
   // xy the way its drops streak on the quad (unit, along right and up), z half their streak's length over the radius
   // they are spread over (m)
   @location(5) streak: vec3<f32>,
@@ -102,7 +98,7 @@ fn vs_sphere(
 ) -> SphereOut {
   let c = quad_corner(vi) * 2.0 - 1.0;
   let air = clamp(white.x, 0.0, 1.0);
-  let r = center_radius.w * sqrt(1.0 - air);
+  let r = center_radius.w * pow(1.0 - air, 1.0 / 3.0);
   // Its drops as the eye holds them: drawn out along their way by what they move while it does (WHITE_SHUTTER).
   let across_view = vec2<f32>(dot(flow.xyz, fluid.right.xyz), dot(flow.xyz, fluid.up.xyz));
   let speed = length(across_view);
@@ -113,7 +109,14 @@ fn vs_sphere(
     let depth = select(max(view_depth_of(center_radius.xyz), 1e-3), 1.0, fluid.look.y > 0.5);
     drawn = max(drawn, depth / fluid.right.w);
   }
-  let long = select(0.0, 0.5 * WHITE_SHUTTER * speed, drawn > 0.0);
+  // Project the ellipsoid's axial radius (white.w) onto the view plane.
+  // Seen end-on, the kernel is circular. The integral in fs_white is
+  // independent of its aspect ratio and of the shutter interval.
+  let fast = length(flow.xyz);
+  let side_on = saturate(speed / max(fast, 1e-6));
+  let axial = max(drawn, white.w);
+  let projected = sqrt(mix(drawn * drawn, axial * axial, side_on * side_on));
+  let long = select(0.0, projected - drawn + 0.5 * WHITE_SHUTTER * speed, drawn > 0.0);
   let half = vec2<f32>(max(r, drawn + long), max(r, drawn));
   let off = along * (c.x * half.x) + vec2<f32>(-along.y, along.x) * (c.y * half.y);
   let world = center_radius.xyz + fluid.right.xyz * off.x + fluid.up.xyz * off.y;
@@ -123,9 +126,8 @@ fn vs_sphere(
   o.center = center_radius.xyz;
   o.radius = r;
   o.color_k = color_k;
-  o.white = vec4<f32>(air, white.y, drawn, white.w);
+  o.white = vec3<f32>(air, white.y, drawn);
   o.streak = vec3<f32>(along, long);
-  let fast = length(flow.xyz);
   o.sheet = vec3<f32>(
     smoothstep(1.0, 3.0, fast) * smoothstep(0.5, 0.9, abs(flow.y) / max(fast, 1e-3)),
     1.0 - smoothstep(WHITE_TORN.x, WHITE_TORN.y, air),
@@ -188,12 +190,8 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let at = vec2<f32>(dot(in.off, in.streak.xy) / long, dot(in.off, vec2<f32>(-in.streak.y, in.streak.x)) / reach);
   let q = dot(at, at);
   let bell = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0) / (WHITE_NORM * PI * reach * long);
-  let own = in.white.w * 61.0;
-  let ligaments = 0.6 * grad_noise2(vec2<f32>(at.x * 1.1 + own, at.y * 2.6 - own * 3.0), 91u)
-    + 0.4 * grad_noise2(vec2<f32>(at.x * 2.3 - own * 5.0, at.y * 6.1 + own), 92u);
   let standing = saturate((scene - center_depth + reach) / (2.0 * reach));
-  let texture_weight = select(max(1.0 + 1.6 * ligaments, 0.0), 1.0, in.sheet.z > 0.0);
-  let tau = select(0.0, in.white.x * in.white.y * bell * standing * texture_weight, q < 1.0);
+  let tau = select(0.0, in.white.x * in.white.y * bell * standing, q < 1.0);
   if (tau <= 0.0) { discard; }
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
@@ -201,10 +199,7 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, tau * in.sheet.xy);
 }
 
-// The white water's face: of each particle's drops, the threads they come in along their way (WHITE_THREAD across),
-// standing toward the eye as the tuft they are, thick in its middle and frayed to threads at its rim; the nearest
-// of them, tested in depth. The composite places the white water at this face and frays its edge by it; a falling
-// body turns to the light as the world's strands do (white_strands), thrown water as its tufts.
+// Nearest face of the velocity-aligned drop volumes, tested against scene depth.
 @fragment
 fn fs_front(in: SphereOut) -> DepthOut {
   let center_depth = view_depth_of(in.center);
@@ -214,18 +209,9 @@ fn fs_front(in: SphereOut) -> DepthOut {
   // Metres along its way and across it.
   let off = vec2<f32>(dot(in.off, in.streak.xy), dot(in.off, vec2<f32>(-in.streak.y, in.streak.x)));
   let at = off / vec2<f32>(long, reach);
-  let tuft = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * at.y * at.y, 0.0));
-  var px_per_m = fluid.right.w;
-  if (fluid.look.y < 0.5) { px_per_m /= max(center_depth, 1e-3); }
-  let width = max(WHITE_THREAD, 2.0 / px_per_m);
-  let own = in.white.w * 61.0;
+  let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * at.y * at.y, 0.0));
   // Secondary particles contribute only their own optical depth in fs_white.
   if (in.sheet.z > 0.0) { discard; }
-  // Threads, and the strands they run together in, each ten times as long as it is wide.
-  let n = 0.7 * grad_noise2(vec2<f32>(off.y / (2.5 * width) + own * 7.0, off.x / (25.0 * width) - own * 3.0), 93u)
-    + 0.3 * grad_noise2(vec2<f32>(off.y / width - own * 11.0, off.x / (10.0 * width) + own * 5.0), 94u);
-  let thread = 1.0 - saturate(abs(n) * 2.5);
-  let stands = tuft * (0.35 + 0.65 * thread);
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);
@@ -261,17 +247,6 @@ fn white_sheet_at(pos: vec2<f32>) -> vec2<f32> {
   if (any(pos < vec2<f32>(0.0)) || any(pos >= fluid.screen.xy)) { return vec2<f32>(0.0); }
   let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0);
   return saturate(w.ba / max(w.r, 1e-6));
-}
-
-// The strands falling water stands in at the world point `p`, threads `width` across: x how far a thread stands
-// (-1 a gap between two, 1 its ridge), yzw its slope in the world over the thread's width. They are the world's, not
-// a particle's: one strand runs on through every particle that falls down it.
-fn white_strands(p: vec3<f32>, width: f32) -> vec4<f32> {
-  let wide = vec3<f32>(2.5 * width, WHITE_STRAND * width, 2.5 * width);
-  let fine = vec3<f32>(width, 0.4 * WHITE_STRAND * width, width);
-  let a = grad_noise3_deriv(p / wide, 93u);
-  let b = grad_noise3_deriv(p / fine, 94u);
-  return vec4<f32>(0.7 * a.x + 0.3 * b.x, (0.7 * a.yzw / wide + 0.3 * b.yzw / fine) * width);
 }
 
 struct FullOut { @builtin(position) pos: vec4<f32> };
@@ -630,19 +605,8 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let rise_x = (stand * (opaque.y - opaque.x) - (wx1.y - wx0.y) * min(opaque.x, opaque.y)) * per_m;
   let rise_y = (stand * (opaque.w - opaque.z) - (wy1.y - wy0.y) * min(opaque.z, opaque.w)) * per_m;
   let v_w = toward_eye(p_w);
-  var n_w = safe_normalize(v_w - fluid.right.xyz * rise_x + fluid.up.xyz * rise_y, v_w);
-  // Falling fast it stands in strands, and a face of it turns as they do: their ridges to the light, the gaps
-  // between them in the ridges' shade. The strands are placed on the volume's own depth, which is even from one
-  // particle to the next, and are the world's (white_strands), so no particle shows as a shape of its own. Water
-  // thrown about (a splash, the pool's boil) has no way to be drawn out along and keeps the volume's face.
-  var open_w = 1.0;
-  if (falling > 0.0) {
-    let strands = white_strands(frame.view_pos.xyz + from_eye(in.pos.xy, white.y), max(WHITE_THREAD, 2.0 / px_per_m));
-    let slope = strands.yzw - n_w * dot(strands.yzw, n_w);
-    n_w = safe_normalize(n_w - 1.5 * falling * slope, v_w);
-    open_w = mix(1.0, CLUMP_PASSES, falling * saturate(-1.5 * strands.x));
-  }
-  let tufts_w = select(0.0, 1.0 - falling, faced);
+  let n_w = safe_normalize(v_w - fluid.right.xyz * rise_x + fluid.up.xyz * rise_y, v_w);
+  let tufts_w = f32(faced);
   // The light it sends back and passes on (the two-stream slab), the sun's wrapped round its faces as light crosses
   // drops, and the light around it.
   // A thread's face covers its pixel (its edge over the pixels beside it); between threads the pixel shows the
@@ -651,15 +615,17 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let beside = f32(front_at(px + vec2<i32>(1, 0)) < NONE) + f32(front_at(px - vec2<i32>(1, 0)) < NONE)
     + f32(front_at(px + vec2<i32>(0, 1)) < NONE) + f32(front_at(px - vec2<i32>(0, 1)) < NONE);
   let threads_w = (2.0 * f32(faced) + beside) / 6.0;
-  let veil_w = 1.0 - exp(-white.x * mix(WHITE_FINE / WHITE_CLUMP, 1.0, sheet.y));
+  // Forward-scattered light retains the background direction. Use the
+  // transport optical depth for extinction, as for the slab below.
+  let veil_w = 1.0 - exp(-white.x * mix(WHITE_FINE / WHITE_CLUMP, 1.0 - WHITE_G, sheet.y));
   let cover_w = mix(veil_w, max(veil_w, 1.0 - exp(-max(white.x, WHITE_CLUMP) / WHITE_CLUMP)), threads_w);
-  let tau_w = max(white.x, WHITE_CLUMP);
+  let tau_w = mix(white.x, max(white.x, WHITE_CLUMP), threads_w);
   let passed_w = 1.0 / (1.0 + 0.75 * tau_w * (1.0 - WHITE_G));
   let back_w = cover_w * (1.0 - passed_w);
   let through_w = cover_w * max(passed_w - exp(-tau_w), 0.0);
   let direct_w = white_direct(p_w, n_w, v_w, in.pos.xy, tufts_w, back_w, through_w);
   let gi_w = gi_sample_at(p_w, n_w);
   let around_w = surface_irradiance(ShadeAt(p_w, n_w, n_w, v_w, in.pos.xy, false, false, false), n_w, gi_w);
-  let white_light = WHITE_ALBEDO * (direct_w + around_w * open_w * cover_w);
+  let white_light = WHITE_ALBEDO * (direct_w + around_w * cover_w);
   return vec4f(apply_fog(white_light / max(cover_w, 1e-4), p_w) * cover_w, cover_w);
 }

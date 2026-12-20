@@ -33,6 +33,8 @@ pub struct Grid {
     columns: usize,
     spacing: f32,
     kinds: Vec<Kind>,
+    /// Integrated outlet volume per transverse strip, reset every step.
+    pub(super) escaped: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,7 +42,7 @@ enum Kind {
     Fluid,
     Wall,
     Reservoir,
-    Outfall,
+    Outfall(u16),
 }
 
 /// Per-face flux in the solver, integrated over face length and time at an outfall.
@@ -64,6 +66,7 @@ impl Grid {
             columns,
             spacing,
             kinds: vec![Kind::Fluid; columns * rows],
+            escaped: Vec::new(),
         }
     }
 
@@ -80,8 +83,8 @@ impl Grid {
         self.kinds[index] = Kind::Reservoir;
     }
 
-    pub fn set_outfall(&mut self, index: usize) {
-        self.kinds[index] = Kind::Outfall;
+    pub fn set_outfall(&mut self, index: usize, strip: usize) {
+        self.kinds[index] = Kind::Outfall(u16::try_from(strip).expect("strip within channel grid"));
     }
 
     pub fn set_fluid(&mut self, index: usize) {
@@ -92,6 +95,7 @@ impl Grid {
     /// taking an unstable last step if the CFL budget runs out.
     pub fn step(&mut self, dt: f32, gravity: f32) -> Transfer {
         let mut out = Transfer::default();
+        self.escaped.fill(0.0);
         if !(dt > 0.0 && dt.is_finite() && gravity.is_finite()) {
             return out;
         }
@@ -111,7 +115,7 @@ impl Grid {
             let sub_dt = remaining.min(0.24 * self.spacing / speed);
             changes.fill(Change::default());
             for (i, &cell) in self.cells.iter().enumerate() {
-                if matches!(self.kinds[i], Kind::Wall | Kind::Outfall) {
+                if matches!(self.kinds[i], Kind::Wall | Kind::Outfall(_)) {
                     continue;
                 }
                 let x = i % self.columns;
@@ -126,17 +130,19 @@ impl Grid {
                 ] {
                     if low || self.kinds[i - stride] == Kind::Wall {
                         changes[i].momentum -= reflection(cell, -n, g);
-                    } else if self.kinds[i - stride] == Kind::Outfall
+                    } else if let Kind::Outfall(strip) = self.kinds[i - stride]
                         && self.kinds[i] == Kind::Fluid
                     {
-                        out.drain(cell, -n, &mut changes[i], sub_dt * self.spacing);
+                        self.escaped[usize::from(strip)] +=
+                            out.drain(cell, -n, &mut changes[i], sub_dt * self.spacing);
                     }
                     let j = i + stride;
                     if high || self.kinds[j] == Kind::Wall {
                         changes[i].momentum -= reflection(cell, n, g);
-                    } else if self.kinds[j] == Kind::Outfall {
+                    } else if let Kind::Outfall(strip) = self.kinds[j] {
                         if self.kinds[i] == Kind::Fluid {
-                            out.drain(cell, n, &mut changes[i], sub_dt * self.spacing);
+                            self.escaped[usize::from(strip)] +=
+                                out.drain(cell, n, &mut changes[i], sub_dt * self.spacing);
                         }
                     } else {
                         // Visit each shared face once, before changing either state.
@@ -171,13 +177,14 @@ impl Grid {
 impl Transfer {
     // One-way, zero-gradient outlet. Pressure cancels the interior static
     // pressure as in face(). Debit exactly the advective flux we hand on.
-    fn drain(&mut self, cell: Cell, n: Vec2, change: &mut Change, area_time: f32) {
+    fn drain(&mut self, cell: Cell, n: Vec2, change: &mut Change, area_time: f32) -> f32 {
         let q = cell.momentum.dot(n).max(0.0);
         let momentum = q * cell.velocity();
         change.depth -= q;
         change.momentum -= momentum;
         self.volume += q * area_time;
         self.momentum += momentum * area_time;
+        q * area_time
     }
 }
 
@@ -242,7 +249,8 @@ mod tests {
                         grid.set_wall(i);
                     }
                 }
-                grid.set_outfall(index);
+                grid.escaped.resize(1, 0.0);
+                grid.set_outfall(index, 0);
                 let out = grid.step(0.01, 9.81);
                 let volume = if speed > 0.0 { 0.03 } else { 0.0 };
                 assert!((out.volume - volume).abs() < 1e-6);

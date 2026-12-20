@@ -136,8 +136,9 @@ pub struct VisualFluid {
     pub open: bool,
 }
 
-/// The equal shares a lip's water is told in.
+/// Equal-width strips across the lip. The GPU binary search requires a power of two.
 pub const LIP_THREADS: usize = 64;
+const _: () = assert!(LIP_THREADS.is_power_of_two());
 
 /// A lip water runs over ([`VisualFluid::lip`]): a line across the flow,
 /// its water in threads of unequal depth.
@@ -153,9 +154,8 @@ pub struct FluidLip {
     /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
     pub brink: f32,
     pub rise: f32,
-    /// Where across the lip (-1 to 1) each of [`LIP_THREADS`] equal shares
-    /// of its discharge ends, from its left, and the water's depth there
-    /// over the mid-stream's.
+    /// Cumulative discharge fraction at the left edge and relative depth
+    /// of each strip. The final entry is the right bank.
     pub threads: [[f32; 2]; LIP_THREADS + 1],
 }
 
@@ -207,7 +207,7 @@ mod h {
     pub const EMIT_AT: usize = 32;
     pub const EMIT_RADIUS: usize = 35;
     pub const EMIT_V: usize = 36;
-    pub const EMITTING: usize = 39;
+    pub const DROP_RADIUS: usize = 39;
     pub const SINK_MIN: usize = 40;
     pub const SINK_MAX: usize = 43;
     pub const SINKING: usize = 46;
@@ -433,7 +433,7 @@ fn header(
         Vec3::ZERO
     };
     put3(&mut w, h::EMIT_V, v * unit / cell);
-    w[h::EMITTING] = u32::from(f.emit_rate > 0.0);
+    put(&mut w, h::DROP_RADIUS, DROP_RADIUS);
     if let Some((lo, hi)) = f.sink {
         put3(&mut w, h::SINK_MIN, lo);
         put3(&mut w, h::SINK_MAX, hi);
@@ -473,8 +473,8 @@ fn header(
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
         put(&mut w, h::LIP_RISE, lip.rise);
-        for (k, [across, depth]) in lip.threads.iter().enumerate() {
-            put(&mut w, h::LIP_TABLE + 2 * k, *across);
+        for (k, [fraction, depth]) in lip.threads.iter().enumerate() {
+            put(&mut w, h::LIP_TABLE + 2 * k, *fraction);
             put(&mut w, h::LIP_TABLE + 2 * k + 1, depth.max(0.0));
         }
     }

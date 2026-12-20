@@ -278,12 +278,11 @@ impl River {
     }
 
     /// Discharge measured across the lip during the latest physics step
-    /// (m³/s). Unpaired ends have only the prescribed boundary condition.
-    pub fn outflow(&self, lip: usize) -> Option<f32> {
-        self.channels
-            .iter()
-            .find(|c| c.segments.end == lip)?
-            .discharge
+    /// (m³/s) and its volume (m³) in equal-width strips from left to right.
+    /// Unpaired ends have only the prescribed boundary condition.
+    pub fn outflow(&self, lip: usize) -> Option<(f32, &[f32])> {
+        let c = self.channels.iter().find(|c| c.segments.end == lip)?;
+        Some((c.discharge?, &c.grid.escaped))
     }
 
     /// Conserved quantities in canonical reach and cell order. Bed geometry
@@ -327,6 +326,7 @@ impl River {
         }
         for c in &mut self.channels {
             c.airborne.clear();
+            c.grid.escaped.fill(0.0);
             c.discharge = None;
         }
         for &(i, t, [volume, x, z]) in airborne {

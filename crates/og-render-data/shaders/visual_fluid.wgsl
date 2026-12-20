@@ -77,7 +77,10 @@ const LATTICE: u32 = 30u;
 const EMIT_AT: u32 = 32u;
 const EMIT_RADIUS: u32 = 35u;
 const EMIT_V: u32 = 36u;
-const EMITTING: u32 = 39u;
+const DROP_RADIUS: u32 = 39u;
+// Surface tension divided by water density (m³/s²), at room temperature.
+const CAPILLARY = 0.072 / 1000.0;
+const AIR_TO_WATER = 1.2 / 1000.0;
 const SINK_MIN: u32 = 40u;
 const SINK_MAX: u32 = 43u;
 const SINKING: u32 = 46u;
@@ -102,7 +105,7 @@ const ACCEL_SCALE: u32 = 58u;
 const OPEN: u32 = 62u;
 // The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
 // a thread's rise,
-// and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
+// and cumulative discharge and relative depth at equal-width intervals.
 const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
@@ -220,23 +223,22 @@ fn at_emitter(i: u32, n: u32) {
     let j = vec3<f32>(hash(s, n, 3u), hash(s, n, 4u), hash(s, n, 5u)) - 0.5;
     let spread = j * 0.06 * speed;
     if head[LIP] != 0u {
-        // Over a lip: the share of the discharge it is of, where across the lip that leaves and how deep the water
-        // is there. A thread leaves from its own rock's height at its own critical speed (the square root of its
-        // depth of the mid-stream's), filling its depth and as far along as it runs in a tick and a quarter: a
-        // fifth under the rest density, so the brink's water falls and is not pressed apart.
-        let u = k.x * f32(LIP_THREADS);
-        let i0 = min(u32(u), LIP_THREADS - 1u);
-        let f = u - f32(i0);
-        let a = vec2<f32>(word(LIP_TABLE + 2u * i0), word(LIP_TABLE + 2u * i0 + 1u));
-        let b = vec2<f32>(word(LIP_TABLE + 2u * i0 + 2u), word(LIP_TABLE + 2u * i0 + 3u));
-        let thread = mix(a, b, f);
-        let depth = max(thread.y, 0.0);
+        // Upper bound in the lip CDF. Equality skips every dry interval.
+        var lane = 0u;
+        for (var bit = LIP_THREADS / 2u; bit > 0u; bit >>= 1u) {
+            let next = lane + bit;
+            if word(LIP_TABLE + 2u * next) <= k.x { lane = next; }
+        }
+        let base = LIP_TABLE + 2u * lane;
+        let f = (k.x - word(base)) / max(word(base + 2u) - word(base), 1e-12);
+        let across = 2.0 * (f32(lane) + f) / f32(LIP_THREADS) - 1.0;
+        let depth = word(base + 1u);
         let own = v * sqrt(depth);
-        let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (thread.x * word(LIP_HALF))
+        let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (across * word(LIP_HALF))
             + vec3<f32>(0.0, (1.0 - depth) * word(LIP_RISE) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
-        let run = own * (1.25 * DT * f32(head[SUBSTEPS]) * k.z);
+        let run = own * (DT * f32(head[SUBSTEPS]) * k.z);
         particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN);
-        particles[i].v = vec4<f32>(own * (1.0 + 0.4 * j.x) + spread * sqrt(depth), 1.0);
+        particles[i].v = vec4<f32>(own, 1.0);
         particles[i].C = mat3x3<f32>();
         return;
     }
@@ -331,12 +333,15 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
     var density = 0.0;
+    var gradient = vec3f(0.0);
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
                 let weight = w[gx].x * w[gy].y * w[gz].z;
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
-                density += grid_value(cell_index(cell_x) + 3u) * weight;
+                let mass = grid_value(cell_index(cell_x) + 3u) * weight;
+                density += mass;
+                gradient += mass * ((cell_x + 0.5) - p.position.xyz);
             }
         }
     }
@@ -345,6 +350,17 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     let pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
     var stress = mat3x3<f32>(-pressure, 0.0, 0.0, 0.0, -pressure, 0.0, 0.0, 0.0, -pressure);
     stress += word(VISCOSITY) * (p.C + transpose(p.C));
+    if head[LIP] != 0u {
+        // Continuum surface stress σ |∇α| (I - nnᵀ). The same APIC moment
+        // as g2p estimates the gradient of the liquid volume fraction.
+        // Scatter through the stress stencil so internal forces sum to zero.
+        let normal = vf_unit(gradient);
+        let area = 4.0 * length(gradient) / word(REST_DENSITY);
+        let tension = CAPILLARY * word(ACCEL_SCALE) / (word(H) * word(H));
+        let tangent = mat3x3f(vec3f(1,0,0), vec3f(0,1,0), vec3f(0,0,1))
+            - mat3x3f(normal * normal.x, normal * normal.y, normal * normal.z);
+        stress += tangent * (area * tension * density);
+    }
     let term = -volume * 4.0 * stress * DT;
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
@@ -451,6 +467,8 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let w = weights(p.position.xyz - (cell_idx + 0.5));
     var v = vec3<f32>(0.0);
     var B = mat3x3<f32>();
+    var second = 0.0;
+    var inward = vec3f(0.0);
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
@@ -458,17 +476,24 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
                 let dist = (cell_x + 0.5) - p.position.xyz;
                 let c = cell_index(cell_x);
-                let wv = vec3<f32>(
+                let grid_v = vec3<f32>(
                     grid_value(c),
                     grid_value(c + 1u),
                     grid_value(c + 2u),
-                ) * weight;
+                );
+                let wv = grid_v * weight;
+                second += dot(grid_v, wv);
+                if head[LIP] != 0u { inward += dist * (weight * grid_value(c + 3u)); }
                 B += mat3x3<f32>(wv * dist.x, wv * dist.y, wv * dist.z);
                 v += wv;
             }
         }
     }
     let speed = length(v);
+    // The quadratic stencil has covariance I/4. Subtract translation and
+    // the fitted affine field (C = 4B) before applying the speed limiter.
+    let affine = 4.0 * (dot(B[0], B[0]) + dot(B[1], B[1]) + dot(B[2], B[2]));
+    let variance = max(0.0, second - dot(v, v) - affine);
     if speed > MAX_SPEED { v *= MAX_SPEED / speed; }
     // Whitewater (after Ihmsen et al. 2012, "Unified spray, foam and
     // bubbles"): a particle the flow stops hard (an impact, a breaking
@@ -480,17 +505,34 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // One the emitter has just made is not judged by the speed it was given, which is its own and not yet the
     // flow's.
     let born = p.position.w < 1.0;
-    let kept = (p.position.w - 1.0) * word(FOAM_KEEP);
+    let kept = max(p.position.w - 1.0, 0.0) * word(FOAM_KEEP);
     var foam = max(kept, max(smoothstep(0.25, 1.0, jolt), loose));
-    if head[LIP] != 0u {
-        // Integrate the extension of an exposed material line along the jet.
-        // Uniform free fall and rigid rotation have zero longitudinal strain.
-        // A full cell has no free interface to entrain air through.
+    if head[LIP] != 0u && !born {
+        // New interface costs surface energy. Include the longitudinal
+        // expansion's variance over the stencil (I/4), but not the kinetic
+        // energy of coherent translation, compression or rigid rotation.
         let axis = vf_unit(v);
         let extension = max(0.0, dot(axis, (B * axis) * 4.0));
         let exposed = saturate(1.0 - p.v.w);
-        let strain = extension * DT * exposed;
+        let surface_cost = 3.0 * CAPILLARY / word(DROP_RADIUS);
+        let kinetic = 0.5 * (variance + 0.25 * extension * extension) * per_ms * per_ms;
+        let fraction = saturate(kinetic / surface_cost);
+        // Aerodynamic breakup of exposed ligaments. Above the critical
+        // gas Weber number (~12), air pressure can deform a cell-wide
+        // ligament in h / (speed * sqrt(rho_air / rho_water)) seconds.
+        // Only the excess pressure does work on the new interface.
+        // Only the windward interface intercepts air. Using the entire
+        // speed would atomise even a jet sliding parallel to its sides.
+        let normal_speed = max(0.0, -dot(v, vf_unit(inward)));
+        let air_speed = normal_speed * sqrt(AIR_TO_WATER);
+        let excess = max(0.0, air_speed * air_speed * per_ms * per_ms - 12.0 * CAPILLARY / word(H));
+        let breakup = air_speed * saturate(0.5 * excess / surface_cost);
+        let strain = (extension * fraction + breakup) * DT * exposed;
         foam = 1.0 - (1.0 - kept) * exp(-strain);
+        // Quadratic drag on the exposed fraction. Integrate the speed
+        // analytically for a stationary atmosphere, without reversing it.
+        let drag = 0.000225 * exposed * foam / word(DROP_RADIUS);
+        v /= 1.0 + drag * length(v) * word(H) * DT;
     }
     if born { foam = 0.0; }
     let d = vec3<f32>(dims());
@@ -653,7 +695,7 @@ fn draw_secondary(i: u32) {
 // white water: the share of the particle the air has broken into drops (its
 // foam), the drops' optical cross-section, the radius they are spread over
 // (the particle's share of the space about it: its spacing where the flow
-// has pulled it from its neighbours) and its own number; and its velocity
+// has pulled it from its neighbours); and its velocity
 // (m/s). fluid3d.wgsl draws the rest of it as the surface and the drops as
 // a volume.
 @compute @workgroup_size(64)
@@ -678,6 +720,13 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     instances[out + 1u] = vec4<f32>(vec(COLOR), word(DENSITY_K));
     let spacing = pow(max(word(REST_DENSITY) * max(p.v.w, 1e-3), 1e-3), -1.0 / 3.0);
     let reach = 1.2 * word(H) * clamp(spacing, 0.6, 2.5);
-    instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach, hash(head[SEED], i, 7u));
+    // In a steady jet two parcels emitted Δt apart separate by v Δt.
+    // Stretch the support along the streamline, preserving its volume.
+    var stretch = 1.0;
+    if head[LIP] != 0u {
+        let launch = length(vec(EMIT_V));
+        if launch > 1e-6 { stretch = max(1.0, length(p.v.xyz) / launch); }
+    }
+    instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach * inverseSqrt(stretch), reach * stretch);
     instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), 0.0);
 }

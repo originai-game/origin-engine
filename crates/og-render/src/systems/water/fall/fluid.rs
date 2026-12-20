@@ -2,10 +2,9 @@
 //! ([`crate::VisualFluid`], `visual_fluid.wgsl`): where the device runs
 //! visual fluids, the water that leaves a lip is particles from there on,
 //! and the curtain ([`super::curtain`]) is only the brink it draws down
-//! over. The lip is the emitter ([`FluidLip`]): the river's discharge over
-//! its width in the threads its rock leaves ([`Jet::lip_depth`]), each from
-//! its own rock's height at its own critical speed. From there the water
-//! falls as water does: it thins as it speeds up, entrains air as the exposed sheet stretches,
+//! over. The emitter ([`FluidLip`]) samples the measured discharge across
+//! the lip, or the prescribed profile for an unresolved channel. Each strip
+//! leaves at its own critical speed. The jet thins as it speeds up,
 //! tears, strikes what stands in its way (the scene's colliders) and runs
 //! off it, and what the air has broken of it is drawn white
 //! (`fluid3d.wgsl`). It has no walls:
@@ -60,35 +59,42 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         .collect()
 }
 
-/// Where each of [`LIP_THREADS`] equal shares of the lip's discharge ends
-/// and the water's depth there, the mean of its discharge over the
-/// mid-stream's and the deepest of its water over the mid-stream's.
-fn threads(jet: &Jet) -> ([[f32; 2]; LIP_THREADS + 1], f32, f32) {
-    const SAMPLES: usize = 1024;
-    let at = |i: usize| 2.0 * i as f32 / SAMPLES as f32 - 1.0;
-    let depths: Vec<f32> = (0..=SAMPLES).map(|i| jet.lip_depth(at(i))).collect();
-    let shares: Vec<f32> = depths.iter().map(|d| d * d.sqrt()).collect();
-    // The discharge from the left bank to each sample (trapezia).
-    let mut sum = vec![0.0f32; SAMPLES + 1];
-    for i in 1..=SAMPLES {
-        sum[i] = sum[i - 1] + 0.5 * (shares[i - 1] + shares[i]);
-    }
-    let total = sum[SAMPLES].max(1e-9);
+/// Integrate the measured strip volumes over equal widths of the emitter.
+/// A dry strip gives a flat CDF, so no interpolation can spawn water there.
+fn threads(jet: &Jet, outflow: Option<(f32, &[f32])>) -> ([[f32; 2]; LIP_THREADS + 1], f32) {
     let mut table = [[0.0f32; 2]; LIP_THREADS + 1];
-    let mut i = 0;
-    for (k, entry) in table.iter_mut().enumerate() {
-        let want = total * k as f32 / LIP_THREADS as f32;
-        while i + 1 < SAMPLES && sum[i + 1] < want {
-            i += 1;
-        }
-        let f = ((want - sum[i]) / (sum[i + 1] - sum[i]).max(1e-9)).clamp(0.0, 1.0);
-        *entry = [
-            at(i) + (at(i + 1) - at(i)) * f,
-            depths[i] + (depths[i + 1] - depths[i]) * f,
-        ];
+    let width = jet.fall.width / LIP_THREADS as f32;
+    let volume = outflow.map_or(0.0, |(_, strips)| strips.iter().sum::<f32>());
+    if outflow.is_some() && volume == 0.0 {
+        return (table, 0.0);
     }
-    let deepest = depths.iter().copied().fold(0.0, f32::max);
-    (table, total / SAMPLES as f32, deepest)
+    let mut total = 0.0;
+    for (k, entry) in table.iter_mut().take(LIP_THREADS).enumerate() {
+        let q = if let Some((flow, strips)) = outflow {
+            let scale = strips.len() as f32 / LIP_THREADS as f32;
+            let lo = k as f32 * scale;
+            let hi = (k + 1) as f32 * scale;
+            let mut part = 0.0;
+            let first = lo.floor() as usize;
+            for (offset, v) in strips[first..hi.ceil() as usize].iter().enumerate() {
+                let i = (first + offset) as f32;
+                part += v * (hi.min(i + 1.0) - lo.max(i));
+            }
+            flow * (part / volume)
+        } else {
+            jet.q * width * jet.share((2.0 * k as f32 + 1.0) / LIP_THREADS as f32 - 1.0)
+        };
+        // Free overfall: depth scales with q^(2/3), velocity with q^(1/3).
+        *entry = [total, (q / (width * jet.q)).cbrt().powi(2)];
+        total += q;
+    }
+    table[LIP_THREADS][0] = total;
+    if total > 0.0 {
+        for entry in &mut table {
+            entry[0] /= total;
+        }
+    }
+    (table, total)
 }
 
 fn fluid(
@@ -96,7 +102,7 @@ fn fluid(
     body: &WaterBody,
     gravity: Vec3,
     mist: f32,
-    outflow: Option<f32>,
+    outflow: Option<(f32, &[f32])>,
 ) -> Option<Fluid3d> {
     let fall = &jet.fall;
     let drop = jet.drop();
@@ -106,11 +112,11 @@ fn fluid(
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let across = heading.cross(Vec3::Y).normalize_or(Vec3::Z);
     let lip = jet.at(0.0).0;
-    let (table, share, deepest) = threads(jet);
+    let (table, discharge) = threads(jet, outflow);
     let launch = jet.launch();
     let rise = jet.thread_rise(0.0);
     let time = (2.0 * (drop + rise) / gravity.length()).sqrt();
-    let throw = launch * deepest.sqrt() * time;
+    let throw = launch * time * RESIDENCE;
     // The space about the fall: its width and what its water spreads, from
     // behind the lip to past where its fastest thread lands, from under its
     // pool's level to over its water.
@@ -126,7 +132,7 @@ fn fluid(
         }
     }
     let (centre, size) = (0.5 * (lo + hi), hi - lo);
-    let discharge = jet.q * fall.width * share;
+    let capacity = jet.q * fall.width;
     let mut shape = VisualFluid {
         key: jet.hash,
         count: 0,
@@ -161,7 +167,7 @@ fn fluid(
     let (rate, cell, volume) = loop {
         let grid = Grid::of(&shape, 1.0 / 60.0);
         let volume = grid.cell.powi(3) / grid.rest_density.max(0.5);
-        let rate = discharge / volume;
+        let rate = capacity / volume;
         if rate * time * RESIDENCE <= MAX_PARTICLES as f32 || shape.cell > 4.0 {
             break (rate, grid.cell, volume);
         }
@@ -169,7 +175,7 @@ fn fluid(
     };
     // Keep the allocation fixed as the flux changes, so a new rate never
     // destroys the particles already in flight.
-    shape.emit_rate = outflow.map_or(rate, |q| q / volume);
+    shape.emit_rate = discharge / volume;
     shape.max_count = ((rate * time * RESIDENCE).ceil() as u32).clamp(1, MAX_PARTICLES);
     // The river's own water: what a metre of it keeps of the light through
     // it.
@@ -222,17 +228,40 @@ mod tests {
         let shape = fluids[0].visual.as_ref().expect("simulated");
         let lip = shape.lip.as_ref().expect("a lip");
         assert!(lip.threads.windows(2).all(|w| w[0][0] <= w[1][0]));
-        assert!(lip.threads[0][0] >= -1.0 && lip.threads[LIP_THREADS][0] <= 1.0);
+        assert_eq!(lip.threads[0][0], 0.0);
+        assert_eq!(lip.threads[LIP_THREADS][0], 1.0);
         let WaterForm::River(r) = &body.form else {
             unreachable!()
         };
         let jet = Jet::new(r.course.falls()[0]);
-        let (_, share, _) = threads(&jet);
-        let discharge = jet.q * jet.fall.width * share;
+        let discharge = lip.threads[..LIP_THREADS]
+            .iter()
+            .map(|&[_, d]| d * d.sqrt())
+            .sum::<f32>()
+            * jet.q
+            * jet.fall.width
+            / LIP_THREADS as f32;
         let carried = shape.emit_rate * fluids[0].volume;
         assert!((carried - discharge).abs() < 1e-3 * discharge);
         // It keeps every particle through its flight, and has no walls.
         assert!(shape.open && shape.max_count as f32 >= shape.emit_rate * jet.time);
+    }
+
+    #[test]
+    fn dry_strips_do_not_emit_even_between_two_wet_streams() {
+        let WaterForm::River(r) = river().form else {
+            unreachable!()
+        };
+        let jet = Jet::new(r.course.falls()[0]);
+        let (cdf, q) = threads(&jet, Some((4.0, &[0.1, 0.0, 0.3, 0.0])));
+        assert!((q - 4.0).abs() < 1e-5);
+        assert!(
+            cdf[16..32]
+                .iter()
+                .all(|&[p, d]| (p - 0.25).abs() < 1e-6 && d == 0.0)
+        );
+        assert!(cdf[48..].iter().all(|&[p, d]| p == 1.0 && d == 0.0));
+        assert_eq!(threads(&jet, Some((0.0, &[0.0; 3]))).1, 0.0);
     }
 
     #[test]
@@ -244,7 +273,7 @@ mod tests {
             unreachable!()
         };
         Arc::make_mut(&mut r.course).advance(1. / 60.);
-        let flux = r.course.outflow(1).unwrap();
+        let (flux, _) = r.course.outflow(1).unwrap();
         let after = fall_fluids(&body, g);
         let f = after[0].visual.as_ref().unwrap();
         assert!(flux > 0.0 && (f.emit_rate * after[0].volume - flux).abs() < 1e-5);

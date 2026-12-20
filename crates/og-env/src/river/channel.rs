@@ -18,7 +18,7 @@ pub(super) struct Channel {
     initial_depth: Arc<[Option<f32>]>,
     terrain: bool,
     inlet: Vec<(usize, f32)>,
-    outlet: Vec<usize>,
+    outlet: Vec<(usize, f32)>,
     pub(super) flight_time: f32,
     pub(super) airborne: Vec<(f32, Transfer)>,
     pub(super) discharge: Option<f32>,
@@ -52,13 +52,16 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
         {
             continue;
         }
-        for &j in &upper.outlet {
-            upper.grid.set_outfall(j);
+        let lip = upper.segments.end;
+        let strips = (river.widths[lip] / upper.spacing).round() as usize;
+        upper.grid.escaped.resize(strips, 0.0);
+        for &(j, across) in &upper.outlet {
+            let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
+            upper.grid.set_outfall(j, strip.min(strips - 1));
         }
         for &(j, _) in &lower.inlet {
             lower.grid.set_fluid(j);
         }
-        let lip = upper.segments.end;
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
     }
     channels
@@ -153,7 +156,7 @@ impl Channel {
             } else if river.along[b] - water.along < f64::from(spacing) {
                 grid.set_reservoir(i);
                 if resolved {
-                    outlet.push(i);
+                    outlet.push((i, water.across));
                 }
             }
             initial_depth.push(Some(depth));
@@ -265,6 +268,34 @@ impl Channel {
 }
 
 #[test]
+fn a_blocked_half_lip_only_exports_from_the_open_bank() {
+    use super::Station;
+    let stations = [(0., 5.), (10., 5.), (11., 0.), (21., 0.)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 4.,
+        depth: 1.,
+        speed: 2.,
+        white: 0.,
+    });
+    let bed = |p: Vec3| {
+        if p.x >= 9. && p.z > 0. && p.y > 1. {
+            p.y
+        } else {
+            p.y - 1.
+        }
+    };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    for dt in [0.1, 1. / 60.] {
+        river.advance(dt);
+        let (q, strips) = river.outflow(1).unwrap();
+        let (open, blocked) = strips.split_at(strips.len() / 2);
+        assert!(q > 0. && open.iter().all(|&v| v > 0.));
+        assert!(blocked.iter().all(|&v| v == 0.));
+        assert!((open.iter().sum::<f32>() - q * dt).abs() < 1e-5);
+    }
+}
+
+#[test]
 fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
     use super::Station;
     let station = |x, y, width| Station {
@@ -288,7 +319,7 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
     for &(i, _) in &a.inlet {
         a.grid.set_fluid(i);
     }
-    for &i in &b.outlet {
+    for &(i, _) in &b.outlet {
         b.grid.set_fluid(i);
     }
     let volume = |c: &Channel| {
