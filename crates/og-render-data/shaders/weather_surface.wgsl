@@ -376,7 +376,12 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.roughness = mix(o.s.roughness, 0.03, covered);
     var flat_n = geo;
     if (raining) {
-      let tilt = weather_ripples(p.xz, frame.time.x, footprint) * w.w;
+      // Larger, slower wave fronts remain resolved after the fine rings
+      // disappear. Keep both scales fixed in world space as the eye moves.
+      var tilt = weather_ripples(p.xz, frame.time.x, footprint) * w.w;
+      if (footprint < 0.036) {
+        tilt += weather_ripples(p.xz / 3.0, frame.time.x * 0.5, footprint / 3.0) * (0.38 * w.w);
+      }
       flat_n = normalize(geo + vec3<f32>(tilt.x, 0.0, tilt.y));
     }
     o.n = normalize(mix(o.n, flat_n, covered));

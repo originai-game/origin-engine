@@ -28,14 +28,31 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   // A drop may be born under a roof. Test its world position, not
   // just crossings, against the first surface along the fall.
   let ws = frame.weather_shelter;
+  var splash = 1.0;
   if (emitter.info.w != 0u && ws.x > 0.5) {
     let clip = frame.weather_view_proj * vec4f(center, 1.0);
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
       let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5), 0);
       if (clip.z > depth && p.misc.w < shelter_weight(center)) {
-        o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
-        return o;
+        // Trace back along the drop, never farther than its birth. Only
+        // close liquid rain breaks into spray at the first receiver.
+        let dz = (frame.weather_view_proj * vec4f(vel, 0.0)).z;
+        let elapsed = (clip.z - depth) / max(dz, 1e-7);
+        let launch = 0.48 + 0.72 * p.misc.w;
+        let duration = 2.0 * launch / 9.81;
+        if (emitter.info.w != 2u || dz <= 0.0 || elapsed >= min(duration, age)) {
+          o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+          return o;
+        }
+        let angle = TAU * fract(p.misc.w * 47.0);
+        let eject = vec3f(0.5 * cos(angle), launch, 0.5 * sin(angle));
+        center += (eject - vel) * elapsed - vec3f(0.0, 4.905 * elapsed * elapsed, 0.0);
+        vel = eject - vec3f(0.0, 9.81 * elapsed, 0.0);
+        // A bead of aerated spray catches a broader highlight than the
+        // incoming transparent streak, including at the top of its arc.
+        size = max(size * 3.5, vec2f(0.008));
+        splash = 1.0 - smoothstep(0.45, 1.0, elapsed / duration);
       }
     }
   }
@@ -147,7 +164,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     let range = distance(center, view.cam_pos.xyz);
     coverage *= smoothstep(7.0, 14.0, range) * (1.0 - smoothstep(65.0, 82.0, range));
   }
-  o.color.a *= coverage;
+  o.color.a *= coverage * splash;
   let r = 0.5 * max(size.x, size.y);
   o.depth = vec4<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), r, particle_fades(r));
   o.world = world;
