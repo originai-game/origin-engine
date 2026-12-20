@@ -127,7 +127,11 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let sheet_cover = clamp(1.0 - torn * (1.6 - 2.4 * strand), 0.0, 1.0);
   let fray = 0.02 + (0.12 * half_width + 0.1) * air;
   let side = clamp((half_width - abs(x) + (streak - 0.5) * fray) / fray, 0.0, 1.0);
-  let cover = sheet_cover * side;
+  // And none where the lip's rock let no water over (jet.rs share). A film holds down to a few millimetres over the
+  // glassy brink; once it takes air the turbulence tears one of a few centimetres, sooner between its streaks, so
+  // the edge of a thread frays as the jet's sides do.
+  let film = smoothstep(0.0, 1.0, thick / (0.004 + 0.05 * air * (1.2 - streak)));
+  let cover = sheet_cover * side * film;
   if (cover < 0.003) { discard; }
 
   let p = in.world;

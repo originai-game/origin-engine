@@ -30,7 +30,7 @@
 //! sheet is strands and drops ([`Jet::torn`]), drops alone by twice it.
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
-use og_env::river::Fall;
+use og_env::river::{Fall, bank_profile};
 
 pub(super) const G: f32 = 9.81;
 /// How far a falling jet's faces open per metre fallen, either side.
@@ -47,6 +47,11 @@ const AERATING: f32 = 0.35;
 const BRINK: f32 = 0.715;
 /// How many critical depths upstream of the lip the drawdown begins.
 const DRAWDOWN: f32 = 4.0;
+/// How far the lip's rock stands over and under its mean level, in the
+/// water's depths mid-stream: a natural lip is boulders and ledges, not a
+/// weir's crest, so the water goes over it in threads of unequal depth and
+/// here and there not at all.
+const CREST: f32 = 2.0;
 
 /// One fall's jet. See the module documentation.
 #[derive(Clone, Copy, Debug)]
@@ -145,10 +150,56 @@ impl Jet {
         self.launch().hypot(G * t)
     }
 
-    /// Its thickness at `speed` after `fallen` metres (m): the clear water
-    /// continuity leaves, its faces opened by the air.
-    pub(super) fn thickness(&self, speed: f32, fallen: f32) -> f32 {
-        (self.q / speed.max(1e-3)).min(self.depth) + 2.0 * SPREAD * fallen
+    /// The water's depth over the lip at `across` (-1 its left bank, 1 its
+    /// right) over its depth mid-stream: shallowing to the banks as the
+    /// channel does ([`bank_profile`]), and deeper and shallower by
+    /// [`CREST`] where the lip's rock stands lower and higher, 0 where it
+    /// stands out of the water. The rock is the fall's own (its `hash`) and
+    /// stays where it is.
+    pub(super) fn lip_depth(&self, across: f32) -> f32 {
+        let octave = |x: f32, salt: u64| {
+            let x0 = x.floor();
+            let f = x - x0;
+            let s = f * f * (3.0 - 2.0 * f);
+            let lattice = |i: f32| {
+                let h = og_core::hash::mix64(
+                    og_core::hash::mix64(self.hash ^ salt) ^ (i as i64 as u64),
+                );
+                og_core::hash::unit24_of64(h) * 2.0 - 1.0
+            };
+            lattice(x0) + (lattice(x0 + 1.0) - lattice(x0)) * s
+        };
+        // Boulders and ledges a metre or two across, cobbles on them.
+        let x = across * 0.5 * self.fall.width;
+        let rock = 0.55 * octave(x / 1.7, 0x11)
+            + 0.3 * octave(x / 0.6, 0x23)
+            + 0.15 * octave(x / 0.22, 0x37);
+        bank_profile(across.clamp(-1.0, 1.0)) * (1.0 + CREST * rock).max(0.0)
+    }
+
+    /// The discharge over the lip at `across` over the discharge
+    /// mid-stream (`q`): water this much shallower runs this much slower
+    /// to the brink and passes it at its critical depth, so the discharge
+    /// goes as the depth's power 3/2 (`q = √g y_c^{3/2}`).
+    pub(super) fn share(&self, across: f32) -> f32 {
+        let d = self.lip_depth(across);
+        d * d.sqrt()
+    }
+
+    /// Its thickness after `fallen` metres, the middle of the jet at `speed`
+    /// there, where `share` of the mid-stream discharge falls (m): the clear
+    /// water continuity leaves, its faces opened by the air.
+    pub(super) fn thickness(&self, speed: f32, fallen: f32, share: f32) -> f32 {
+        // Its depth over the lip as a share of the mid-stream's, and its
+        // own speed: it left the brink that much slower (`√(g y)`) and
+        // gains what the middle gains.
+        let depth = share.cbrt().powi(2);
+        let launch = self.launch();
+        let own = (speed * speed - launch * launch * (1.0 - depth))
+            .max(1e-6)
+            .sqrt();
+        (self.q * share / own).min(self.depth * depth)
+            + 2.0 * SPREAD * fallen * share.min(1.0).sqrt()
     }
 
     /// Its half width after `fallen` metres (m).
@@ -156,17 +207,27 @@ impl Jet {
         0.5 * self.fall.width + SPREAD * fallen
     }
 
-    /// The share of its thickness aerated after `fallen` metres (0 to 1).
-    pub(super) fn air(&self, fallen: f32) -> f32 {
-        let onset = ONSET * self.break_up;
-        let x = (fallen - onset).max(0.0) / (AERATING * (self.break_up - onset)).max(1e-3);
+    /// The break-up length where `share` of the mid-stream discharge falls
+    /// (m of fall): a thin sheet tears sooner.
+    fn break_up_of(&self, share: f32) -> f32 {
+        (self.break_up * share.powf(0.32)).max(0.05)
+    }
+
+    /// The share of its thickness aerated after `fallen` metres where
+    /// `share` of the mid-stream discharge falls (0 to 1).
+    pub(super) fn air(&self, fallen: f32, share: f32) -> f32 {
+        let break_up = self.break_up_of(share);
+        let onset = ONSET * break_up;
+        let x = (fallen - onset).max(0.0) / (AERATING * (break_up - onset)).max(1e-3);
         1.0 - (-x * x).exp()
     }
 
     /// How far it has torn from a sheet into strands and drops after
-    /// `fallen` metres: 0 to its break-up length, 1 by twice it.
-    pub(super) fn torn(&self, fallen: f32) -> f32 {
-        let x = ((fallen - self.break_up) / self.break_up).clamp(0.0, 1.0);
+    /// `fallen` metres where `share` of the mid-stream discharge falls: 0
+    /// to its break-up length, 1 by twice it.
+    pub(super) fn torn(&self, fallen: f32, share: f32) -> f32 {
+        let break_up = self.break_up_of(share);
+        let x = ((fallen - break_up) / break_up).clamp(0.0, 1.0);
         x * x * (3.0 - 2.0 * x)
     }
 
