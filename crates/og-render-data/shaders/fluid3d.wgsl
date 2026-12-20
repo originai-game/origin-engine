@@ -27,28 +27,78 @@ struct FluidUniform {
 @group(1) @binding(3) var scene_color: texture_2d<f32>;   // the scene drawn so far
 @group(1) @binding(4) var fluid_sampler: sampler;
 @group(1) @binding(5) var scene_depth: texture_2d<f32>;   // the prepass's view depth
+@group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH)
+
+// The white water: the share of a particle the air has broken into drops is no surface but a volume of them, a
+// Gaussian of optical depth about the particle (its drops' cross-section over the space it is spread through), added
+// up beside the thickness with its view depth. The composite lights that volume as the many-times-scattering white
+// it is: the two-stream slab of a conservative, forward-scattering medium (water_curtain.wgsl), which sends back
+// 1 - T of the light on it and passes T = 1 / (1 + 3/4 tau (1 - g)), so a veil of spray is grey from the sun's side
+// and glows from the far side, and the body of a fall is white from both. Its faces are the volume's own shape: it
+// stands toward the eye where it is thicker and nearer.
+
+// What the white water's view depth is stored times, so that a thick column far off stays within a half float.
+const WHITE_DEPTH: f32 = 0.03125;
+// The Gaussian's extent in its sigmas, and its integral over the unit disc less the cut at its rim.
+const WHITE_SIGMAS: f32 = 4.5;
+const WHITE_NORM: f32 = 0.2086;
+// What the eye holds of a moving drop (s): it draws falling water out into threads as a camera's shutter does.
+const WHITE_SHUTTER: f32 = 0.033;
+// The optical depth of one of the clumps and ligaments the drops come in: the white water along a pixel is so many
+// of them, each all but opaque, and the pixel shows them by how much of it they cover. A thin edge of a fall is a
+// few white threads with the scene between them, not an even grey veil.
+const WHITE_CLUMP: f32 = 6.0;
+// Drops in air scatter forward (Mie, some millimetres across).
+const WHITE_G: f32 = 0.85;
+// What the drops' water returns of the light it scatters.
+const WHITE_ALBEDO: vec3<f32> = vec3<f32>(0.93, 0.96, 0.98);
 
 const NONE: f32 = 1.0e8;
 
 struct SphereOut {
   @builtin(position) clip: vec4<f32>,
-  @location(0) corner: vec2<f32>,
+  // The point's place on the quad from the particle's centre, along the camera's right and up (m).
+  @location(0) off: vec2<f32>,
   @location(1) center: vec3<f32>,
+  // The radius of what the air has left of it as the surface's sphere.
   @location(2) radius: f32,
   @location(3) color_k: vec4<f32>,
+  // x the share of it in drops, y their optical cross-section (m^2), z the radius they are spread over (m), w its own
+  // number
+  @location(4) white: vec4<f32>,
+  // xy the way its drops streak on the quad (unit, along right and up), z half their streak's length over the radius
+  // they are spread over (m)
+  @location(5) streak: vec3<f32>,
 };
 
 @vertex
-fn vs_sphere(@builtin(vertex_index) vi: u32, @location(0) center_radius: vec4<f32>, @location(1) color_k: vec4<f32>) -> SphereOut {
+fn vs_sphere(
+  @builtin(vertex_index) vi: u32,
+  @location(0) center_radius: vec4<f32>,
+  @location(1) color_k: vec4<f32>,
+  @location(2) white: vec4<f32>,
+  @location(3) flow: vec4<f32>,
+) -> SphereOut {
   let c = quad_corner(vi) * 2.0 - 1.0;
-  let r = center_radius.w;
-  let world = center_radius.xyz + (fluid.right.xyz * c.x + fluid.up.xyz * c.y) * r;
+  let air = clamp(white.x, 0.0, 1.0);
+  let r = center_radius.w * sqrt(1.0 - air);
+  // Its drops as the eye holds them: drawn out along their way by what they move while it does (WHITE_SHUTTER).
+  let across_view = vec2<f32>(dot(flow.xyz, fluid.right.xyz), dot(flow.xyz, fluid.up.xyz));
+  let speed = length(across_view);
+  let along = select(vec2<f32>(1.0, 0.0), across_view / max(speed, 1e-6), speed > 1e-3);
+  let drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0);
+  let long = select(0.0, 0.5 * WHITE_SHUTTER * speed, drawn > 0.0);
+  let half = vec2<f32>(max(r, drawn + long), max(r, drawn));
+  let off = along * (c.x * half.x) + vec2<f32>(-along.y, along.x) * (c.y * half.y);
+  let world = center_radius.xyz + fluid.right.xyz * off.x + fluid.up.xyz * off.y;
   var o: SphereOut;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
-  o.corner = c;
+  o.off = off;
   o.center = center_radius.xyz;
   o.radius = r;
   o.color_k = color_k;
+  o.white = vec4<f32>(air, white.yzw);
+  o.streak = vec3<f32>(along, long);
   return o;
 }
 
@@ -60,13 +110,15 @@ struct DepthOut {
 // The nearest point of the spheres: its view depth, tested in depth.
 @fragment
 fn fs_depth(in: SphereOut) -> DepthOut {
-  let rr = dot(in.corner, in.corner);
+  let corner = in.off / max(in.radius, 1e-6);
+  let rr = dot(corner, corner);
   let z = sqrt(max(1.0 - rr, 0.0));
-  let on_quad = in.center + (fluid.right.xyz * in.corner.x + fluid.up.xyz * in.corner.y) * in.radius;
+  let on_quad = in.center + fluid.right.xyz * in.off.x + fluid.up.xyz * in.off.y;
   let front = on_quad - frame.view_forward.xyz * (in.radius * z);
   let d = view_depth_of(front);
   let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
-  if (rr > 1.0 || d > scene) { discard; }
+  // A particle more than half drops is none of the surface.
+  if (rr > 1.0 || d > scene || in.white.x > 0.5) { discard; }
   let c = frame.view_proj * vec4<f32>(front, 1.0);
   var o: DepthOut;
   o.depth = vec4<f32>(d, 1.0, 0.0, 0.0);
@@ -79,7 +131,8 @@ fn fs_depth(in: SphereOut) -> DepthOut {
 // metre times the particle's share of the volume), added up.
 @fragment
 fn fs_thick(in: SphereOut) -> @location(0) vec4<f32> {
-  let rr = dot(in.corner, in.corner);
+  let corner = in.off / max(in.radius, 1e-6);
+  let rr = dot(corner, corner);
   let z = sqrt(max(1.0 - rr, 0.0));
   let center_depth = view_depth_of(in.center);
   let front = center_depth - in.radius * z;
@@ -88,6 +141,33 @@ fn fs_thick(in: SphereOut) -> @location(0) vec4<f32> {
   if (rr > 1.0 || chord <= 0.0) { discard; }
   let w = chord * in.color_k.w;
   return vec4<f32>(in.color_k.rgb * w, w);
+}
+
+// A particle's drops, added up as the thickness is: a Gaussian over the radius they are spread through, drawn out
+// along their way, thinning into what stands in it. Within it they are ligaments of their own, finer across their
+// way than along it.
+@fragment
+fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
+  let center_depth = view_depth_of(in.center);
+  let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
+  let reach = max(in.white.z, 1e-4);
+  let long = reach + in.streak.z;
+  let at = vec2<f32>(dot(in.off, in.streak.xy) / long, dot(in.off, vec2<f32>(-in.streak.y, in.streak.x)) / reach);
+  let q = dot(at, at);
+  let bell = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0) / (WHITE_NORM * PI * reach * long);
+  let own = in.white.w * 61.0;
+  let ligaments = 0.6 * grad_noise2(vec2<f32>(at.x * 1.1 + own, at.y * 2.6 - own * 3.0), 91u)
+    + 0.4 * grad_noise2(vec2<f32>(at.x * 2.3 - own * 5.0, at.y * 6.1 + own), 92u);
+  let standing = saturate((scene - center_depth + reach) / (2.0 * reach));
+  let tau = select(0.0, in.white.x * in.white.y * bell * standing * max(1.0 + 1.6 * ligaments, 0.0), q < 1.0);
+  if (tau <= 0.0) { discard; }
+  return vec4<f32>(tau, tau * center_depth * WHITE_DEPTH, 0.0, 0.0);
+}
+
+// The white water at `pos` (pixels): x its optical depth, y its view depth (`or` where there is none).
+fn white_at(pos: vec2<f32>, or: f32) -> vec2<f32> {
+  let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0).rg;
+  return vec2<f32>(w.x, select(or, w.y / (max(w.x, 1e-6) * WHITE_DEPTH), w.x > 1e-4));
 }
 
 struct FullOut { @builtin(position) pos: vec4<f32> };
@@ -212,7 +292,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   ) * 0.5;
   var edge = saturate((here.g - 0.5) / max(length(slope), 1e-3) + 0.5);
   let filled = here.r < 0.0;
-  let d = abs(here.r);
+  var d = abs(here.r);
   // The flow shrinks a body no wider than the smoothing away (a lone drop's coverage peaks under a half): where
   // no fluid within two radii is covered past a half, a sphere keeps its own outline.
   if (!filled && d < NONE && edge < 1.0) {
@@ -227,7 +307,15 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   }
   // A notch is filled only in front of the scene (the spheres were cut by it as they drew).
   let hidden = filled && textureLoad(scene_depth, px, 0).r < d;
-  if (edge <= 0.0 || here.r >= NONE || hidden) { discard; }
+  // The surface, the white water, or both: where there is no surface the pixel is shaded at the white water's depth
+  // and the surface counts for nothing.
+  let surfaced = !(edge <= 0.0 || here.r >= NONE || hidden);
+  let white = white_at(in.pos.xy, 1.0);
+  if (!surfaced && white.x < 2e-3) { discard; }
+  if (!surfaced) {
+    d = max(white.y, 0.05);
+    edge = 0.0;
+  }
   let rel = from_eye(in.pos.xy, d);
   let p = frame.view_pos.xyz + rel;
   let tx = tangent(px, rel, d, vec2<i32>(1, 0));
@@ -320,10 +408,49 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   out += frame.light_color.rgb * pow(max(dot(n, h), 0.0), 200.0) * 2.0 * fresnel * fluid.up.w * shadow
     * f32(n_dot_l > 0.0) * sun_cloud_restore(p);
 
-  let c = frame.view_proj * vec4<f32>(p, 1.0);
+  // The white water over it. Its faces: it stands toward the eye by its opacity, over a few particles' radii, and
+  // by its own depth where both sides of the pixel hold some.
+  let d_w = max(white.y, 0.05);
+  let rel_w = from_eye(in.pos.xy, d_w);
+  let p_w = frame.view_pos.xyz + rel_w;
+  var px_per_m = fluid.right.w;
+  if (fluid.look.y < 0.5) { px_per_m /= d_w; }
+  let span = clamp(px_per_m * fluid.look.w, 1.0, 12.0);
+  let wx0 = white_at(in.pos.xy - vec2<f32>(span, 0.0), d_w);
+  let wx1 = white_at(in.pos.xy + vec2<f32>(span, 0.0), d_w);
+  let wy0 = white_at(in.pos.xy - vec2<f32>(0.0, span), d_w);
+  let wy1 = white_at(in.pos.xy + vec2<f32>(0.0, span), d_w);
+  let stand = 2.0 * fluid.look.w;
+  let opaque = vec4<f32>(1.0) - exp(-vec4<f32>(wx0.x, wx1.x, wy0.x, wy1.x) / WHITE_CLUMP);
+  let per_m = px_per_m / (2.0 * span);
+  let rise_x = (stand * (opaque.y - opaque.x) - (wx1.y - wx0.y) * min(opaque.x, opaque.y)) * per_m;
+  let rise_y = (stand * (opaque.w - opaque.z) - (wy1.y - wy0.y) * min(opaque.z, opaque.w)) * per_m;
+  let v_w = toward_eye(p_w);
+  let n_w = safe_normalize(v_w - fluid.right.xyz * rise_x + fluid.up.xyz * rise_y, v_w);
+  // The light it sends back and passes on (the two-stream slab), the sun's wrapped round its faces as light crosses
+  // drops, and the light around it.
+  let cover_w = 1.0 - exp(-white.x / WHITE_CLUMP);
+  let tau_w = max(white.x, WHITE_CLUMP);
+  let direct_w = 1.0 - cover_w;
+  let passed_w = 1.0 / (1.0 + 0.75 * tau_w * (1.0 - WHITE_G));
+  let back_w = cover_w * (1.0 - passed_w);
+  let through_w = cover_w * max(passed_w - exp(-tau_w), 0.0);
+  var sun_w = 1.0;
+  if (frame.light_dir.w > 0.5) { sun_w = light_visibility(SUN_LIGHT, p_w, n_w, OFF_SURFACE); }
+  let toward_w = dot(n_w, l);
+  let near_w = max((toward_w + 0.35) / 1.35, 0.0) * back_w;
+  let far_w = (0.25 + 0.75 * max(dot(l, -v_w), 0.0)) * through_w;
+  let gi_w = gi_sample_at(p_w, n_w);
+  let around_w = surface_irradiance(ShadeAt(p_w, n_w, n_w, v_w, in.pos.xy, false, false, false), n_w, gi_w);
+  let white_light = WHITE_ALBEDO * (frame.light_color.rgb * sun_w * ((near_w + far_w) / PI) + around_w * (1.0 - direct_w));
+  let veil = max(1.0 - direct_w, 1e-4);
+  let white_seen = apply_fog(white_light / veil, p_w) * veil;
+
+  // Premultiplied over what the pass drew: the surface within its outline, then the white water's veil over both.
+  let at_depth = select(p_w, p, surfaced);
+  let c = frame.view_proj * vec4<f32>(at_depth, 1.0);
   var o: CompositeOut;
-  let behind_here = textureSampleLevel(scene_color, fluid_sampler, in.pos.xy * fluid.screen.zw, 0.0).rgb;
-  o.color = finite_half(vec4<f32>(mix(behind_here, apply_fog(out, p), edge), 1.0));
+  o.color = finite_half(vec4<f32>(apply_fog(out, p) * edge * direct_w + white_seen, 1.0 - (1.0 - edge) * direct_w));
   o.depth = clamp(c.z / max(abs(c.w), 1e-6), 0.0, 1.0);
   if (frame.light_color.w > 0.5) { o.color = debug_unsupported(in.pos.xy); }
   return o;

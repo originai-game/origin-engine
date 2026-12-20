@@ -204,6 +204,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::FluidDepth,
                     GraphTarget::FluidZbuf,
                     GraphTarget::FluidThick,
+                    GraphTarget::FluidWhite,
                     GraphTarget::FluidBlur,
                     GraphTarget::FluidSmooth,
                 ],
@@ -409,7 +410,11 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 }
             }
             if has(FramePass::Fluid3d) {
-                reads.extend([GraphTarget::FluidSmooth, GraphTarget::FluidThick]);
+                reads.extend([
+                    GraphTarget::FluidSmooth,
+                    GraphTarget::FluidThick,
+                    GraphTarget::FluidWhite,
+                ]);
             }
             if has(FramePass::Ssr) {
                 reads.push(GraphTarget::Ssr);

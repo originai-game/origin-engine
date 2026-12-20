@@ -51,6 +51,11 @@ const MAX_GRAVITY: f32 = 0.3;
 const MAX_SPEED: f32 = 3.0;
 /// Upstream's step, in its time unit.
 const STEP: f32 = 0.2;
+/// The radius of the drops falling water breaks into (m): a sheet tears
+/// into ligaments and those into drops of a millimetre or two (the
+/// capillary length of water is 2.7 mm; Villermaux, *Fragmentation*, Annu.
+/// Rev. Fluid Mech. 39, 2007).
+const DROP_RADIUS: f32 = 0.0015;
 
 /// A fluid the renderer simulates (og.Fluid3D's SIMULATION_VISUAL), in
 /// the world this frame. Lengths in metres, rates per second.
@@ -146,7 +151,9 @@ mod h {
     pub const SUBSTEPS: usize = 57;
     pub const ACCEL_SCALE: usize = 58;
     pub const QUOTAS: usize = 59;
-    pub const ALIVE: usize = 60;
+    pub const WHITE: usize = 60;
+    pub const INSTANCE: usize = 61;
+    pub const ALIVE: usize = 62;
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     pub const LEN: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
 }
@@ -365,6 +372,15 @@ pub(crate) fn header(
     put(&mut w, h::METRE_SPEED, unit / cell);
     w[h::SUBSTEPS] = g.substeps;
     put(&mut w, h::ACCEL_SCALE, unit * unit / cell);
+    // A particle's water once the air has broken it into drops: their
+    // optical cross-section, 3 V / (2 r) for a volume V in drops of radius r
+    // (geometric optics: twice their area).
+    put(
+        &mut w,
+        h::WHITE,
+        1.5 * cell.powi(3) / g.rest_density.max(0.5) / DROP_RADIUS,
+    );
+    w[h::INSTANCE] = crate::fluid3d::INSTANCE_VEC4S;
     // The alive counts: before the frame's first tick, then after each.
     let before = elapsed.saturating_sub(u64::from(plan.steps));
     for k in 0..=plan.steps as usize {

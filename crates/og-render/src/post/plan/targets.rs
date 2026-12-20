@@ -325,6 +325,10 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
             desc(w, h, HDR_FORMAT, 1, ATTACH_BIND),
         )
         .transient(
+            GraphTarget::FluidWhite,
+            desc(w, h, HDR_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
             GraphTarget::FluidBlur,
             desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND),
         )
