@@ -736,32 +736,66 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     let m = profile.len();
     let mut p = Vec::with_capacity(n * m);
     let mut mesh = Mesh::default();
-    // Each station's turn per metre, signed (right positive): the cross
-    // product of its neighbours' directions over the distance between
-    // them, averaged over two stations either side. On the inside of a
-    // bend a point no further out than the bend's radius moves forward;
-    // one past it would step back along the line and fold the ribbon over
-    // itself, so the inner offsets are held within 0.9 of the radius and
-    // the inner edge pinches smoothly toward the bend's centre.
-    let turn: Vec<f64> = {
-        let raw: Vec<f64> = (0..n)
-            .map(|i| {
-                let (a, b) = (
-                    &stations[i.saturating_sub(1)],
-                    &stations[(i + 1).min(n - 1)],
-                );
-                let ds = b.distance - a.distance;
-                let cross = a.forward[0] * b.forward[1] - a.forward[1] * b.forward[0];
-                if ds > 1e-9 { cross / ds } else { 0.0 }
-            })
-            .collect();
-        (0..n)
-            .map(|i| {
-                let (lo, hi) = (i.saturating_sub(2), (i + 2).min(n - 1));
-                raw[lo..=hi].iter().sum::<f64>() / (hi - lo + 1) as f64
+    // How far each station's section runs to its right and to its left
+    // before the ground is another station's: the radius of the largest
+    // circle that touches the line at the station on that side and holds
+    // no other station (its centre is as near that station as this one).
+    // Round a smooth bend that is the bend's radius; at a corner the
+    // sections either side stop on the corner's bisector; where two
+    // stretches of the line pass closer than the ribbon's width, halfway
+    // between them. A point further out would lie over another station's
+    // section and fold the ribbon over itself, so it is held there: the
+    // inside of a bend pinches to the bend's centre and covers the ground
+    // once. (A circle that touches the line at c on the side n and passes
+    // through q, u = q - c, has the radius u·u / 2n·u.)
+    let widest_at = profile
+        .iter()
+        .map(|q| f64::from(q[0].abs()))
+        .fold(0.0, f64::max)
+        * widest;
+    let reach: Vec<[f64; 2]> = {
+        // Only a station within twice the widest offset can hold a
+        // section in: the stations by the square of that size they are in.
+        let cell = (2.0 * widest_at).max(1e-6);
+        let key = |s: &Station| {
+            [
+                (s.at[0] / cell).floor() as i64,
+                (s.at[2] / cell).floor() as i64,
+            ]
+        };
+        let mut near: std::collections::HashMap<[i64; 2], Vec<usize>> =
+            std::collections::HashMap::new();
+        for (i, s) in stations.iter().enumerate() {
+            near.entry(key(s)).or_default().push(i);
+        }
+        stations
+            .iter()
+            .map(|s| {
+                let (right, [kx, kz]) = (s.right(), key(s));
+                let mut reach = [f64::INFINITY; 2];
+                for other in (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dz| [kx + dx, kz + dz]))
+                    .filter_map(|k| near.get(&k))
+                    .flatten()
+                {
+                    let q = &stations[*other];
+                    let u = [q.at[0] - s.at[0], q.at[2] - s.at[2]];
+                    let (uu, side) = (u[0] * u[0] + u[1] * u[1], right[0] * u[0] + right[1] * u[1]);
+                    // A station at this one's place, or dead ahead or
+                    // behind, holds neither side in.
+                    if uu > 1e-12 && side.abs() > 1e-9 * uu.sqrt() {
+                        let k = usize::from(side < 0.0);
+                        reach[k] = reach[k].min(uu / (2.0 * side.abs()));
+                    }
+                }
+                reach
             })
             .collect()
     };
+    // The points held in: their neighbours along and across are where
+    // they are, so they take the line's and the section's own directions.
+    let mut held = Vec::with_capacity(n * m);
+    let mut scales = Vec::with_capacity(n);
     for (i, s) in stations.iter().enumerate() {
         let right = s.right();
         let follow = inside(&r.follow, s.distance).is_some();
@@ -775,11 +809,11 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         } else {
             keyed(&r.widths, s.distance)
         };
+        scales.push(scale as f32);
         for (j, q) in profile.iter().enumerate() {
-            let mut across = f64::from(q[0]) * scale;
-            if across * turn[i] > 0.0 {
-                across = across.signum() * across.abs().min(0.9 / turn[i].abs());
-            }
+            let wide = f64::from(q[0]) * scale;
+            let across = wide.signum() * wide.abs().min(reach[i][usize::from(wide < 0.0)]);
+            held.push(across != wide);
             let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let share = if r.drape { 1.0 } else { f64::from(on[j]) };
             let y = match ground
@@ -807,8 +841,17 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             } else {
                 j
             };
-            let along = p[i1 * m + j] - p[i0 * m + j];
-            let across = p[i * m + j1] - p[i * m + j0];
+            let (along, across) = if held[i * m + j] {
+                let at = |k: usize| Vec3::from(stations[k].at.map(|v| v as f32));
+                let right = stations[i].right().map(|v| v as f32);
+                let (dx, dy) = (
+                    (profile[j1][0] - profile[j0][0]) * scales[i],
+                    profile[j1][1] - profile[j0][1],
+                );
+                (at(i1) - at(i0), Vec3::new(right[0] * dx, dy, right[1] * dx))
+            } else {
+                (p[i1 * m + j] - p[i0 * m + j], p[i * m + j1] - p[i * m + j0])
+            };
             let normal = across.cross(along).normalize_or(Vec3::Y);
             mesh.normals.extend(normal.to_array());
         }
