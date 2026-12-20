@@ -144,6 +144,10 @@ pub(crate) struct Kin {
     drawn_once: bool,
     /// The palette and node matrices last drawn, for the ticks between draws.
     palette: Option<(Vec<Mat4>, Vec<Mat4>)>,
+    /// The drawn pose's box in its own frame (about the root joint,
+    /// turned by its heading): centre offset and half extents, eased over
+    /// [`BOX_EASE`] s, for og.FramingCamera.
+    frame_box: Option<(Vec3, Vec3)>,
 }
 
 impl Kin {
@@ -512,6 +516,7 @@ pub(crate) fn step(
             .iter()
             .map(|m| (a.rotation * ogm::retarget::quat(m)).normalize())
             .collect();
+        ease_box(k, dt);
         if !drawn_on_skin {
             k.bones = 0;
             generated.insert(a.entity);
@@ -571,6 +576,7 @@ fn start(eng: &Engine, a: &FamilySeen, family: &Family) -> Result<Kin, String> {
         owed_draw: 0.0,
         drawn_once: false,
         palette: None,
+        frame_box: None,
     })
 }
 
@@ -885,6 +891,55 @@ fn set_local(k: &mut Kin, world: &[Vec3], rot: &[Quat], origin: Vec3, heading: f
         })
         .collect();
     k.local_rot = rot.iter().map(|q| mat((undo * *q).normalize())).collect();
+}
+
+/// What frames a family agent as drawn (og.FramingCamera): its root
+/// joint's place, its heading, and its drawn joints' box about the root
+/// (centre offset and half extents, x across, y up, z ahead, eased over
+/// [`BOX_EASE`]), padded by [`SUBJECT_PAD`] of each extent for what the
+/// joints do not reach (ears, a tail's tip, hooves).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Subject {
+    pub root: Vec3,
+    pub heading: f32,
+    pub offset: Vec3,
+    pub half: Vec3,
+}
+
+/// The box's padding, a share of each extent on each side.
+const SUBJECT_PAD: f32 = 0.15;
+/// How long the framed box takes to follow the pose, s.
+const BOX_EASE: f32 = 0.5;
+
+/// The drawn pose's box eased toward this draw's.
+fn ease_box(k: &mut Kin, dt: f32) {
+    let Some(&root) = k.drawn.first() else { return };
+    let undo = facing::from_heading(-k.root.1);
+    let (lo, hi) = k.drawn.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), p| {
+            let q = undo * (*p - root);
+            (lo.min(q), hi.max(q))
+        },
+    );
+    let now = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    let w = 1.0 - og_core::math::exp(-dt.max(0.0) / BOX_EASE);
+    k.frame_box = Some(match k.frame_box {
+        Some((o, h)) => (o.lerp(now.0, w), h.lerp(now.1, w)),
+        None => now,
+    });
+}
+
+/// The drawn subject of `entity`, once it has been drawn.
+pub(crate) fn subject(p: &Presenter, entity: u64) -> Option<Subject> {
+    let k = p.families.get(&entity)?;
+    let (offset, half) = k.frame_box?;
+    Some(Subject {
+        root: *k.drawn.first()?,
+        heading: k.root.1,
+        offset,
+        half: half * (1.0 + 2.0 * SUBJECT_PAD),
+    })
 }
 
 /// og.motion.skeleton: the agent's pose as presented.

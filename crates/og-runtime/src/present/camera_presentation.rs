@@ -8,6 +8,7 @@
 //! - Perspective `FramingCamera` aspect-dependent eye solving
 //! - Read-only `lens_status` derived during frame extraction
 
+use crate::bind::motion::present::family::Subject;
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{ViewportFit, record};
 use glam::{Quat, Vec2, Vec3};
@@ -171,6 +172,7 @@ impl CameraPresentation {
         scene: &mut og_render::RenderScene,
         aspect: f32,
         interp_active: Option<(f32, f32, u64)>,
+        subject: &dyn Fn(u64) -> Option<Subject>,
     ) {
         let aspect = if aspect.is_finite() && aspect > 0.0 {
             aspect
@@ -182,7 +184,7 @@ impl CameraPresentation {
 
         // Aspect-dependent FramingCamera eye pose (pure read-only from World).
         if !cam.orthographic
-            && let Some((eye, rot)) = framing_view(world, cam, aspect)
+            && let Some((eye, rot)) = framing_view(world, cam, aspect, subject)
         {
             scene.frame.camera.position = eye;
             scene.frame.camera.target = eye + og_core::facing::camera_forward(rot);
@@ -370,7 +372,12 @@ pub(crate) fn shot_blend(world: &World) -> (Option<record::CameraBrain>, f32) {
 
 /// Substitute aspect-dependent views at the endpoints, never over the
 /// already blended camera (which includes the unused framing rig's pose).
-fn framing_view(world: &World, cam: &record::Camera, aspect: f32) -> Option<(Vec3, Quat)> {
+fn framing_view(
+    world: &World,
+    cam: &record::Camera,
+    aspect: f32,
+    subject: &dyn Fn(u64) -> Option<Subject>,
+) -> Option<(Vec3, Quat)> {
     let fid = world.id_by_name("og.FramingCamera").ok()?;
     let tid = world.id_by_name("og.Transform").ok()?;
     let fl = Layout::from_schema(world.schema(fid).ok()?, RecordKind::Component);
@@ -392,7 +399,7 @@ fn framing_view(world: &World, cam: &record::Camera, aspect: f32) -> Option<(Vec
             };
             let solved = || {
                 let tr: record::Transform = tl.read(&world.get_bytes(e, tid).ok()?).ok()?;
-                solve_framing(&f, &tr, cam, aspect)
+                solve_framing(&f, &tr, cam, aspect, subject(e.to_bits()))
             };
             if f.vcam == 0 {
                 return solved();
@@ -430,19 +437,22 @@ fn framing_view(world: &World, cam: &record::Camera, aspect: f32) -> Option<(Vec
 }
 
 /// One og.FramingCamera's eye and rotation for `aspect`, or `None` for one
-/// that frames nothing.
+/// that frames nothing. A motion family agent (`subject`) is framed where
+/// it is drawn: its body's box, turned to its heading, fits the beat's
+/// screen height both up the frame and across it.
 #[allow(clippy::disallowed_methods)]
 fn solve_framing(
     f: &record::FramingCamera,
     tr: &record::Transform,
     cam: &record::Camera,
     aspect: f32,
+    subject: Option<Subject>,
 ) -> Option<(Vec3, Quat)> {
     const BEAT: usize = 6;
     const DEG: f32 = std::f32::consts::PI / 180.0;
 
     let area = f.area.x > 0.0 && f.area.y > 0.0;
-    if !(area || f.height > 0.0) || f.beats.len() < BEAT {
+    if !(area || f.height > 0.0 || subject.is_some()) || f.beats.len() < BEAT {
         return None;
     }
     for k in (1..f.beats.len()).step_by(BEAT) {
@@ -461,7 +471,20 @@ fn solve_framing(
     let nx = 2.0 * b.x - 1.0;
     let ny = 1.0 - 2.0 * b.y;
     let c = tr.position + f.centre;
-    let eye = if area {
+    let eye = if let (Some(sb), false) = (subject, area) {
+        let turn = Quat::from_rotation_y(sb.heading);
+        let c = sb.root + turn * sb.offset;
+        let axes = [
+            turn * Vec3::X * sb.half.x,
+            Vec3::Y * sb.half.y,
+            turn * Vec3::Z * sb.half.z,
+        ];
+        let reach = |dir: Vec3| axes.iter().map(|a| a.dot(dir).abs()).sum::<f32>();
+        // To the box's centre: what fits its face nearest the eye, plus its depth.
+        let d = (reach(up) / (ty * b.h)).max(reach(side) / (tx * b.h)) + reach(forward);
+        let ray = forward + side * (nx * tx) + up * (ny * ty);
+        c - ray * d
+    } else if area {
         frame_area(
             c, f.area.x, f.area.y, sy, cy, forward, side, up, tx, ty, b.h, nx, ny,
         )
