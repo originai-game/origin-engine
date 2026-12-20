@@ -17,15 +17,24 @@
 //! | `og-motion-clip/1` | `name`, `fps`, `category`; `motion.root` `[T,3]` world metres, `motion.local` `[T,J,4]` absolute local xyzw quaternions (the root's in the world), `motion.contacts` `[T,C]`, `motion.styles` `[T,S]` | [`file`] |
 //! | `og-lmm/1` | a Learned Motion Matching model stepped at 30 Hz | [`lmm`] |
 //!
+//! [`embodied`] reads `og-embodied/2`, a physics policy of another layout
+//! (metadata `format` and `family`, no `config`), and runs it on the CPU.
+//!
 //! [`retarget`] draws any of them on a character's own skeleton by its bone
-//! names. The specification of [`lmm`] is og-motion-train's
-//! `ogm/lmm_reference.py` (pure NumPy); `examples/ogm_case.rs` checks it
+//! names, and puts a clip on another family skeleton by its joint names;
+//! [`compose`] layers clips over part of the body, carries a change of
+//! source through without a jump and fits the feet to the ground. The
+//! specification of [`lmm`] is og-motion-train's `ogm/lmm_reference.py` (pure NumPy); `examples/ogm_case.rs` checks it
 //! against cases that file wrote.
 
+pub mod compose;
+pub mod embodied;
 pub mod file;
 pub mod lmm;
 pub mod retarget;
 
+pub use compose::{Footing, Inertia, Mask, Pose};
+pub use embodied::{Gait, Observation, Policy};
 pub use file::{Clip, File, Leg, RigConfig, RigFile, Skeleton};
 pub use lmm::{Lmm, State, Step};
 pub use retarget::Retarget;
