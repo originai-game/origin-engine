@@ -3,9 +3,9 @@
 // blade, and its colour. Group 1 of every grass pipeline. Needs
 // cover_blades_common.wgsl before it.
 //
-// A blade is a strip of rows from its root to its tip, `rows` per level
-// of detail (blades.rs LOD_ROWS): row r is vertices 2r and 2r + 1, the tip
-// vertex 2 * rows. Each draw is one chunk's blades at one level, an
+// A blade has `rows` intervals from root to tip (blades.rs LOD_ROWS).
+// Each row has two edges and, on close untextured blades, a midrib.
+// Each draw is one chunk's blades at one level, an
 // indirect draw (cover_blades_show.wgsl) whose base vertex is (its chunk's
 // record * 4 + its level) * GRASS_LOD_STRIDE, so the record and the level
 // are known from the vertex index alone (no first instance, an optional
@@ -173,15 +173,17 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   var height = select(r.height.x, r.height.y, eye.previous);
   let root_width = select(r.width.x, r.width.y, eye.previous);
   let plane = r.local / GRASS_PLANE_STRIDE;
-  let shoot = (r.local % GRASS_PLANE_STRIDE) >= 16u;
-  let rows = select(grass.rows[r.lod], 2u, shoot);
-  let local = r.local % 16u;
   let has_tex = grass.style.z > 0.5;
+  let folded = r.lod == 0u && !has_tex;
+  let shoot = !folded && (r.local % GRASS_PLANE_STRIDE) >= 16u;
+  let rows = select(grass.rows[r.lod], 2u, shoot);
+  let local = r.local % select(16u, GRASS_PLANE_STRIDE, folded);
   // An untextured LOD 2 strip is a multi-blade quad: full width, cut in fs.
   let strip = r.lod == 2u && !has_tex;
-  let row = local / 2u;
+  let columns = select(2u, 3u, folded);
+  let row = local / columns;
   let t = f32(row) / f32(rows);
-  let side = f32(local % 2u) - 0.5;
+  let side = f32(local % columns) / f32(columns - 1u) - 0.5;
 
   // The blade's flat side faces its facing (plane 1 rotated 90 degrees for
   // crossed placements); an uncrossed blade seen edge-on turns part of the
@@ -271,7 +273,10 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   out.uncovered = select(smoothstep(0.5, 1.0, t) * max(1.0 - pixels, 0.0), 0.0, strip || has_tex);
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.tangent = axis;
-  out.world = b.root + point + across * side * width;
+  // The keel opens out toward the tip. Use physical width so pixel
+  // compensation never inflates the blade's depth in a distant view.
+  let keel = select(0.0, blade_width * taper * (0.21 - 0.14 * t), folded && side == 0.0);
+  out.world = b.root + point + across * side * width + normal * keel;
   return out;
 }
 

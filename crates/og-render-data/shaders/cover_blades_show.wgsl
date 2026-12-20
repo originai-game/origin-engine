@@ -194,9 +194,14 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
   for (var l = 0u; l < 3u; l++) {
     let draw = c * 4u + l;
     let shoot = select(0u, 2u, l == 1u && grass.style.z < 0.5);
-    draws_out[draw * 5u] = row_indices * (grass.rows[l] + shoot);
+    let folded = l == 0u && grass.style.z < 0.5;
+    // After the 9 flat rows for one and two planes, each folded row
+    // carries two strips. Single-plane folds occupy 7 * 12 indices.
+    let flat_start = select(0u, 54u, crossed) + row_indices * (2u - shoot);
+    let fold_start = 9u * (6u + 12u) + select(0u, 7u * 12u, crossed);
+    draws_out[draw * 5u] = row_indices * (grass.rows[l] + shoot) * select(1u, 2u, folded);
     draws_out[draw * 5u + 1u] = shown[l];
-    draws_out[draw * 5u + 2u] = select(0u, 54u, crossed) + row_indices * (2u - shoot);
+    draws_out[draw * 5u + 2u] = select(flat_start, fold_start, folded);
     draws_out[draw * 5u + 3u] = draw * GRASS_LOD_STRIDE;
     draws_out[draw * 5u + 4u] = 0u;
   }
