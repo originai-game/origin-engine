@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn roughness_texture_is_only_required_on_request() {
+    let input = repo().join("tests/fixtures/scene-handoff/assets/models/street.glb");
+    let inspect = |args: &[&str]| {
+        let out = og()
+            .args(["inspect", "model"])
+            .arg(&input)
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        terminal_json(&out)
+    };
+    let normal = inspect(&[]);
+    let checked = inspect(&["--require-map", "metalness_map"]);
+    let issues = |v: &serde_json::Value| {
+        v["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["issue"] == "missingMap")
+            .count()
+    };
+    assert_eq!(issues(&normal), 0);
+    assert!(issues(&checked) > 0);
+    assert_eq!(checked["import"], normal["import"]);
+}
+
+#[test]
 fn inspect_model_counts_contacts_introduced_by_a_clip() {
     use og_interop::gltf::write::glb;
     use og_shape::math::DVec3;

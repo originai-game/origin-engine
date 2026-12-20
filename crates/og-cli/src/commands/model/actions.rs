@@ -25,6 +25,9 @@ pub struct InspectModelReq {
     /// Report axes, support footprint (mm²) and signed centroid margin (mm, positive inside; volume for closed positive-volume parts, area otherwise).
     #[serde(default)]
     pub axes: bool,
+    /// Report missing texture bindings on each input part. Repeat for map, normal_map, metalness_map (roughness G, metallic B), ao_map or emissive_map. By default constants are allowed.
+    #[serde(default)]
+    pub require_map: Vec<String>,
     /// Reference view images to compare (`<view>=<path>` or `<path>`).
     #[serde(default)]
     pub compare: Vec<String>,
@@ -73,6 +76,19 @@ impl Action for InspectModelAction {
         req: InspectModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
         super::execute(ctx, &["/views"], || {
+            if !req.require_map.is_empty() && !req.compare.is_empty() {
+                return Err(super::Failure::Usage(
+                    "--require-map cannot be combined with --compare".into(),
+                ));
+            }
+            for kind in &req.require_map {
+                if !og_shape_tools::MAP_KINDS.contains(&kind.as_str()) {
+                    return Err(super::Failure::Usage(format!(
+                        "unknown map {kind:?}; expected {}",
+                        og_shape_tools::MAP_KINDS.join(", ")
+                    )));
+                }
+            }
             if req.round_trip.is_some() && !req.compare.is_empty() {
                 return Err(super::Failure::Usage(
                     "use --round-trip and --compare separately".into(),
