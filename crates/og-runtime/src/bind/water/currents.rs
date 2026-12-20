@@ -1,0 +1,179 @@
+//! Hydraulic state lives in the simulation snapshot. Only the cell values
+//! travel with a save; terrain and river geometry belong to their assets.
+use glam::Vec3;
+use og_core::bytes::{ByteReader, ByteWriter};
+use og_ecs::StateBlock;
+use og_env::river::River;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Default)]
+pub(super) struct Currents(Arc<Mutex<State>>);
+
+#[derive(Default)]
+struct State {
+    rivers: Vec<Flow>,
+    restored: bool,
+}
+
+enum Flow {
+    Live(Arc<River>),
+    Saved(Vec3, u64, Vec<[f32; 3]>),
+}
+
+fn signature(r: &River) -> u64 {
+    let mut hash = og_core::hash::StableHasher::new();
+    for (i, p) in r.points().iter().enumerate() {
+        for v in (*p - r.points()[0]).to_array().into_iter().chain([
+            r.widths()[i],
+            r.depths()[i],
+            r.speeds()[i],
+        ]) {
+            hash.write_u32(v.to_bits());
+        }
+    }
+    hash.finish()
+}
+
+impl Currents {
+    pub(super) fn read(&self, bed: &Arc<River>) -> Arc<River> {
+        let state = self.0.lock().expect("river state");
+        for flow in &state.rivers {
+            match flow {
+                Flow::Live(r) if r.same_course(bed) => return r.clone(),
+                Flow::Saved(origin, key, cells)
+                    if *origin == bed.points()[0] && *key == signature(bed) =>
+                {
+                    let mut r = (**bed).clone();
+                    if r.restore_columns(cells) {
+                        return Arc::new(r);
+                    }
+                }
+                _ => {}
+            }
+        }
+        bed.clone()
+    }
+
+    pub(super) fn publish(&self, rivers: Vec<Arc<River>>) -> bool {
+        let mut state = self.0.lock().expect("river state");
+        let changed = !rivers.is_empty() || !state.rivers.is_empty();
+        state.rivers = rivers.into_iter().map(Flow::Live).collect();
+        changed
+    }
+
+    pub(super) fn restored(&self) -> bool {
+        std::mem::take(&mut self.0.lock().expect("river state").restored)
+    }
+}
+
+pub(crate) fn attach(
+    mount: crate::engine::Mount<'_>,
+    world: &mut og_ecs::World,
+) -> Result<(), String> {
+    let state = mount.modules.water.currents.clone();
+    match world.add_state_block("og.river", Box::new(state)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.reason().contains("already added") => Ok(()),
+        Err(e) => Err(e.reason().to_string()),
+    }
+}
+
+impl StateBlock for Currents {
+    fn scope(&self) -> og_core::StateScope {
+        og_core::StateScope::Sim
+    }
+
+    fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
+        let state = self.0.lock().expect("river state");
+        let mut bytes = Vec::new();
+        let mut w = ByteWriter::new(&mut bytes);
+        w.length(state.rivers.len());
+        for flow in &state.rivers {
+            match flow {
+                Flow::Live(r) => {
+                    w.vec3(r.points()[0]);
+                    w.u64(signature(r));
+                    w.length(r.columns().count());
+                    for value in r.columns().flatten() {
+                        w.f32(value);
+                    }
+                }
+                Flow::Saved(origin, key, cells) => {
+                    w.vec3(*origin);
+                    w.u64(*key);
+                    w.length(cells.len());
+                    for value in cells.iter().flatten() {
+                        w.f32(*value);
+                    }
+                }
+            }
+        }
+        writer
+            .write_all(&bytes)
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
+    }
+
+    fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn std::any::Any + Send>> {
+        let mut r = ByteReader::new(bytes, "river state");
+        let mut rivers = Vec::new();
+        for _ in 0..r.count(24)? {
+            let origin = r.vec3()?;
+            let key = r.u64()?;
+            let mut cells = Vec::new();
+            for _ in 0..r.count(12)? {
+                let cell = [r.f32()?, r.f32()?, r.f32()?];
+                if cell[0] < 0.0 || !cell.iter().all(|v| v.is_finite()) {
+                    return Err(r.error("invalid water column"));
+                }
+                cells.push(cell);
+            }
+            rivers.push(Flow::Saved(origin, key, cells));
+        }
+        r.finish()?;
+        Ok(Box::new(rivers))
+    }
+
+    fn apply(&mut self, decoded: Option<Box<dyn std::any::Any + Send>>) {
+        let rivers = decoded
+            .map(|d| *d.downcast::<Vec<Flow>>().expect("decoded rivers"))
+            .unwrap_or_default();
+        *self.0.lock().expect("river state") = State {
+            rivers,
+            restored: true,
+        };
+    }
+
+    fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
+        self.decode(bytes)?;
+        Ok(og_core::block_form::BlockForm::Global)
+    }
+
+    fn shift(&mut self, shift: &og_ecs::Shift) {
+        for flow in &mut self.0.lock().expect("river state").rivers {
+            match flow {
+                Flow::Live(r) => *r = Arc::new(r.translated(shift.d.as_vec3())),
+                Flow::Saved(origin, ..) => *origin += shift.d.as_vec3(),
+            }
+        }
+    }
+}
+
+#[test]
+fn restore_resumes_at_the_saved_discharge() {
+    let bed =
+        Arc::new(River::new(&[Vec3::ZERO, Vec3::X * 8., Vec3::new(8., 0., 6.)], 3., 2.).unwrap());
+    let mut flow = (*bed).clone();
+    flow.advance(0.1);
+    let mut state = Currents::default();
+    state.publish(vec![Arc::new(flow.clone())]);
+    let mut bytes = Vec::new();
+    state.save(&mut bytes).unwrap();
+    state.publish(Vec::new());
+    assert!(state.decode(&bytes[..bytes.len() - 1]).is_err());
+    state.apply(Some(state.decode(&bytes).unwrap()));
+    let mut restored = state.read(&bed);
+    assert_ne!(restored, bed);
+    Arc::make_mut(&mut restored).advance(0.03);
+    flow.advance(0.03);
+    assert_eq!(*restored, flow);
+}

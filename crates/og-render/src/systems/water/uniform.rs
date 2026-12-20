@@ -160,7 +160,12 @@ pub(crate) fn body_gpu(
                 false,
                 glam::Vec2::ZERO,
                 [inland.0.x, inland.0.y, inland.1, 1.0],
-                [(top / 4.0).clamp(0.0, 1.0), waves.stats[0], top, 0.0],
+                [
+                    (top / 4.0).clamp(0.0, 1.0),
+                    waves.stats[0],
+                    top.max(1.0),
+                    0.0,
+                ],
             )
         }
     };

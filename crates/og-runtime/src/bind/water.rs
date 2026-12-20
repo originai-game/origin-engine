@@ -20,6 +20,9 @@ use og_env::river::River;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+mod currents;
+pub(crate) use currents::attach;
+
 /// The records the water reads, by name.
 #[derive(Clone, Default)]
 pub(crate) struct WaterLayouts {
@@ -249,12 +252,40 @@ fn ocean_key(s: &SeaState) -> OceanKey {
 #[derive(Default)]
 pub(crate) struct ModuleState {
     rivers: RefCell<Vec<(RiverKey, Arc<River>)>>,
+    currents: currents::Currents,
     meshes: RefCell<Vec<(MeshKey, Arc<og_env::WaterMesh>)>>,
     oceans: RefCell<Vec<(OceanKey, Arc<Ocean>)>>,
     bodies: RefCell<Option<(u64, Arc<Vec<og_physics::WaterBody>>)>>,
 }
 
 impl ModuleState {
+    /// Read the last physics snapshot. Neither frame extraction nor a water
+    /// query is allowed to advance time, even on a course cache miss.
+    pub(crate) fn current(&self, bed: &Arc<River>) -> Arc<River> {
+        self.currents.read(bed)
+    }
+
+    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
+        let mut next: Vec<Arc<River>> = Vec::new();
+        for body in bodies {
+            let og_physics::WaterShape::River(course) = &mut body.shape else {
+                continue;
+            };
+            if !course.evolves() {
+                continue;
+            }
+            if let Some(shared) = next.iter().find(|r| r.same_course(course)) {
+                *course = shared.clone();
+            } else {
+                Arc::make_mut(course).advance(dt);
+                next.push(course.clone());
+            }
+        }
+        if self.currents.publish(next) {
+            self.bodies.replace(None);
+        }
+    }
+
     /// Moves cached world-space rivers by `d` (og.WorldOrigin's shift) and
     /// drops the world-space lake meshes and the tick's bodies.
     pub(crate) fn shift(&self, d: glam::DVec3) {
@@ -276,6 +307,9 @@ impl ModuleState {
         &self,
         fingerprint: u64,
     ) -> Option<Arc<Vec<og_physics::WaterBody>>> {
+        if self.currents.restored() {
+            self.bodies.replace(None);
+        }
         let guard = self.bodies.try_borrow().ok()?;
         let (key, bodies) = guard.as_ref()?;
         (*key == fingerprint).then(|| bodies.clone())

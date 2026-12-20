@@ -125,6 +125,11 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn current(&self, bed: &Arc<og_env::river::River>) -> Arc<og_env::river::River> {
+        crate::engine::engine(self.engine)
+            .map_or_else(|_| bed.clone(), |eng| eng.modules.water.current(bed))
+    }
+
     /// An og.Sea at `position` over `size` (or endless) on `seabed`.
     fn sea(
         &self,
@@ -333,7 +338,7 @@ fn bodies(
             };
             let optics = optics(w, medium(w.medium, WaterMedium::River));
             let form = WaterForm::River(RiverForm {
-                course,
+                course: ctx.current(&course),
                 mist: river.mist.max(0.0),
             });
             // The course is in the scene's frame, the tick's own record.
@@ -377,7 +382,7 @@ fn bodies(
             let river_optics = optics(w, medium(tw.river_medium, WaterMedium::River));
             for (course, deepest) in &placed.rivers {
                 let form = WaterForm::River(RiverForm {
-                    course: course.clone(),
+                    course: ctx.current(course),
                     mist: river.mist.max(0.0),
                 });
                 let b = body(w, Mat4::IDENTITY, river_optics, form);

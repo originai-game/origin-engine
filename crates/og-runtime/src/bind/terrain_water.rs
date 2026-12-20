@@ -8,7 +8,7 @@
 use crate::bind::physics_ext::Reader;
 use crate::bind::terrain::TerrainState;
 use crate::host::codec::{Layout, Rec, Row};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_ecs::Entity;
 use og_env::river::{River, Station};
 use std::cell::RefCell;
@@ -35,7 +35,7 @@ pub(crate) struct TerrainWaters {
 }
 
 /// A placement's terrain index and its pose's bits.
-type Key = (usize, [u32; 16]);
+type Key = (usize, u64, [u32; 16]);
 
 /// The last placements an engine made, by [`Key`], newest last (kept with
 /// its terrains, `TerrainState::waters`).
@@ -44,7 +44,7 @@ pub(crate) struct Placed(RefCell<Vec<(Key, Arc<TerrainWaters>)>>);
 
 impl Placed {
     pub(super) fn remove(&mut self, index: usize) {
-        self.0.get_mut().retain(|((i, _), _)| *i != index);
+        self.0.get_mut().retain(|((i, ..), _)| *i != index);
     }
 }
 
@@ -71,7 +71,12 @@ pub(crate) fn waters_of(
     let index = crate::world::assets::index_of(data as f64)?;
     let (at, q, scale) = r.pose(e)?;
     let model = Mat4::from_scale_rotation_translation(scale, q, at);
-    let key = (index, model.to_cols_array().map(f32::to_bits));
+    let loaded = terrains.loaded.get(index)?;
+    let key = (
+        index,
+        loaded.generation,
+        model.to_cols_array().map(f32::to_bits),
+    );
     let placed = &terrains.waters;
     if let Some(p) = placed
         .0
@@ -82,7 +87,6 @@ pub(crate) fn waters_of(
     {
         return Some(p);
     }
-    let loaded = terrains.loaded.get(index)?;
     let sea_level = loaded
         .sea_level
         .map(|y| model.transform_point3(Vec3::new(0.0, y, 0.0)).y);
@@ -111,7 +115,27 @@ pub(crate) fn waters_of(
                         .collect();
                     let deepest =
                         points.iter().map(|p| p.depth).fold(0.0, f32::max) * scale.y.abs();
-                    Some((Arc::new(River::stations(&stations)?), deepest))
+                    let course = if model.determinant() != 0.0 {
+                        let inverse = model.inverse();
+                        loaded.with_heights(|height| {
+                            River::over_bed(
+                                &stations,
+                                Some(&|world| {
+                                    let local = inverse.transform_point3(world);
+                                    model
+                                        .transform_point3(Vec3::new(
+                                            local.x,
+                                            height(local.xz()),
+                                            local.z,
+                                        ))
+                                        .y
+                                }),
+                            )
+                        })
+                    } else {
+                        River::stations(&stations)
+                    }?;
+                    Some((Arc::new(course), deepest))
                 })
                 .collect()
         })

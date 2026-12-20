@@ -90,9 +90,12 @@ impl WaterShape {
             }),
             WaterShape::River(river) => {
                 let at = river.at(Vec2::new(x as f32, z as f32))?;
+                if at.depth <= 0.0 {
+                    return None;
+                }
                 Some(SurfacePoint {
                     height: at.level - position.y,
-                    velocity: Vec3::new(at.velocity.x, 0.0, at.velocity.y),
+                    velocity: Vec3::new(at.velocity.x, at.slope.dot(at.velocity), at.velocity.y),
                     acceleration: Vec3::ZERO,
                 })
             }

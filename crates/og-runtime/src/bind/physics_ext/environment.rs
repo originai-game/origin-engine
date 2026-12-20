@@ -432,7 +432,7 @@ pub(crate) fn waters_cached(
             }
             Form::River(river) => {
                 if let Some(course) = water::river_of(eng.id, river) {
-                    let shape = og_physics::WaterShape::River(course);
+                    let shape = og_physics::WaterShape::River(eng.modules.water.current(&course));
                     out.push(body(id, 0, position, depth, shape));
                 }
             }
@@ -456,7 +456,7 @@ pub(crate) fn waters_cached(
                     sub_id += 1;
                 }
                 for (course, deepest) in &t.rivers {
-                    let shape = og_physics::WaterShape::River(course.clone());
+                    let shape = og_physics::WaterShape::River(eng.modules.water.current(course));
                     out.push(body(id, sub_id, position, deepest + 1.0, shape));
                     sub_id += 1;
                 }
@@ -533,7 +533,9 @@ pub(crate) fn schedule_env(
             };
             let r = Reader::System(ctx);
             if ctx.id_by_name("og.Water").is_ok() {
-                physics.set_waters(waters(&eng, &r).unwrap_or_default());
+                let mut bodies = waters(&eng, &r).unwrap_or_default();
+                eng.modules.water.advance(&mut bodies, ctx.time().dt());
+                physics.set_waters(bodies);
             }
             crate::bind::wind::sync_env(&eng, Some(&physics), &r);
             crate::bind::forces::sync_env(&eng, Some(&physics), &r);

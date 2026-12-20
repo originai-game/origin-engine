@@ -79,7 +79,7 @@ struct Course {
 
 impl Course {
     fn fits(&self, course: &Arc<River>, mist: f32, spray: f32, fluid: bool) -> bool {
-        Arc::ptr_eq(&self.course, course)
+        self.course.same_course(course)
             && self.mist == mist
             && self.spray == spray
             && self.fluid == fluid

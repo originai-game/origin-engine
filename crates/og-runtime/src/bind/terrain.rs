@@ -278,7 +278,7 @@ impl LoadedTerrain {
     /// [`Self::with_sampler`]'s heights alone: a normal reads sixteen
     /// samples to a height's four, and the drop shadows' fit reads only
     /// heights (many of them a frame, along the sun's rays).
-    fn with_heights<R>(&self, f: impl FnOnce(&dyn Fn(Vec2) -> f32) -> R) -> R {
+    pub(super) fn with_heights<R>(&self, f: impl FnOnce(&dyn Fn(Vec2) -> f32) -> R) -> R {
         if let Some(d) = &self.field {
             return f(&|p| d.height(p));
         }

@@ -6,7 +6,7 @@
 //! renderer's ribbon and its flow), so a floater drifts with the water it
 //! is drawn on, the same on every run.
 //!
-//! The current runs along the centreline's tangent, fastest mid-stream and
+//! The inlet current runs along the centreline's tangent, fastest mid-stream and
 //! slowing to nothing at the banks: across an open channel the surface's
 //! speed falls off as the bed's friction holds the water back, a profile
 //! close to a power law of the distance from the bank (Chow, *Open-Channel
@@ -22,6 +22,9 @@
 
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
+
+mod channel;
+mod shallow;
 
 /// A river's centreline and, at every point of it, its width (m), its
 /// mid-stream speed (m/s) and how white it breaks (0 to 1).
@@ -41,6 +44,8 @@ pub struct River {
     grid: BTreeMap<(i32, i32), Vec<usize>>,
     grid_origin: Vec2,
     cell: f32,
+    /// Depth and discharge after hydraulic adjustment, in the frame of grid_origin.
+    channels: Vec<channel::Channel>,
 }
 
 /// One point of a river's course ([`River::stations`]).
@@ -104,6 +109,10 @@ impl Fall {
 pub struct RiverPoint {
     /// The water's level there (m).
     pub level: f32,
+    /// Depth above the channel bed (m).
+    pub depth: f32,
+    /// Surface gradient along x and z, including the transverse slope in a bend.
+    pub slope: Vec2,
     /// The current (m/s, xz).
     pub velocity: Vec2,
     /// The centreline's unit tangent there (xz, downstream).
@@ -172,6 +181,12 @@ impl River {
     /// A river through `stations` in order (repeated points are dropped).
     /// None with fewer than two points, or a width that is not above 0.
     pub fn stations(stations: &[Station]) -> Option<River> {
+        Self::over_bed(stations, None)
+    }
+
+    /// A placed terrain supplies the elevation beneath each water sample.
+    /// Without terrain the station depths define the entire cross-section.
+    pub fn over_bed(stations: &[Station], bed: Option<&dyn Fn(Vec3) -> f32>) -> Option<River> {
         let mut kept: Vec<Station> = Vec::with_capacity(stations.len());
         for s in stations {
             if !s.at.is_finite()
@@ -215,7 +230,7 @@ impl River {
                 }
             }
         }
-        Some(River {
+        let mut river = River {
             points: kept.iter().map(|s| s.at).collect(),
             widths: kept.iter().map(|s| s.width).collect(),
             speeds: kept.iter().map(|s| s.speed.max(0.0)).collect(),
@@ -225,7 +240,69 @@ impl River {
             grid,
             grid_origin,
             cell,
-        })
+            channels: Vec::new(),
+        };
+        river.channels = channel::solve(&river, bed);
+        Some(river)
+    }
+
+    /// Does the placed bed match, independently of the water in it?
+    pub fn same_course(&self, other: &Self) -> bool {
+        self.points == other.points
+            && self.widths == other.widths
+            && self.depths == other.depths
+            && self.speeds == other.speeds
+            && self.white == other.white
+            && self.channels.len() == other.channels.len()
+            && self
+                .channels
+                .iter()
+                .zip(&other.channels)
+                .all(|(a, b)| a.same_bed(b))
+    }
+
+    /// Uniform reaches have a prescribed analytic solution.
+    pub fn evolves(&self) -> bool {
+        !self.channels.is_empty()
+    }
+
+    /// Advance the discharge and stage in every resolved reach by one physics tick.
+    pub fn advance(&mut self, dt: f32) {
+        for channel in &mut self.channels {
+            channel.advance(dt);
+        }
+    }
+
+    /// Conserved quantities in canonical reach and cell order. Bed geometry
+    /// is rebuilt from the course and terrain on restore.
+    pub fn columns(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
+        self.channels
+            .iter()
+            .flat_map(|c| c.grid.cells.iter())
+            .map(|c| [c.depth, c.momentum.x, c.momentum.y])
+    }
+
+    /// A different grid cannot inherit this discharge.
+    pub fn restore_columns(&mut self, columns: &[[f32; 3]]) -> bool {
+        if self
+            .channels
+            .iter()
+            .map(|c| c.grid.cells.len())
+            .sum::<usize>()
+            != columns.len()
+        {
+            return false;
+        }
+        for (cell, &[depth, x, z]) in self
+            .channels
+            .iter_mut()
+            .flat_map(|c| c.grid.cells.iter_mut())
+            .zip(columns)
+        {
+            cell.depth = depth;
+            cell.momentum = Vec2::new(x, z);
+        }
+        true
     }
 
     /// The width at each point of the centreline (m).
@@ -326,11 +403,28 @@ impl River {
     /// The river at frame point `p` (xz): None outside it (further from the
     /// centreline than half its width, or past either end).
     pub fn at(&self, p: Vec2) -> Option<RiverPoint> {
+        self.on_reach(p, 0..self.points.len() - 1)
+    }
+
+    /// Sample a known reach. A waterfall can have several surfaces at the
+    /// same xz, so a mesh must not simply take the closest centreline.
+    pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {
+        let (i, mut point) = self.project(p, segments)?;
+        if let Some(channel) = self.channels.iter().find(|c| c.segments.contains(&i)) {
+            channel.sample(p - self.grid_origin, &mut point);
+        }
+        Some(point)
+    }
+
+    fn project(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<(usize, RiverPoint)> {
         // The nearest point of the centreline: the segment it lies on, how far
         // along it, and its distance (ties to the earlier segment).
         let key = ((p - self.grid_origin) / self.cell).floor().as_ivec2();
         let mut best: Option<(usize, f32, f32)> = None;
         for &i in self.grid.get(&(key.x, key.y))? {
+            if !segments.contains(&i) {
+                continue;
+            }
             let a = self.points[i].xz();
             let b = self.points[i + 1].xz();
             let ab = b - a;
@@ -350,19 +444,24 @@ impl River {
         let ab = b.xz() - a.xz();
         // Past either end of the river (off the end of its first or last segment).
         let s = off.dot(ab) / ab.length_squared();
-        if (i == 0 && s < 0.0) || (i + 2 == self.points.len() && s > 1.0) || d > half {
+        if (i == segments.start && s < 0.0) || (i + 1 == segments.end && s > 1.0) || d > half {
             return None;
         }
         // Right of the tangent (facing downstream) is +across.
         let side = tangent.x * off.y - tangent.y * off.x;
         let across = (d / half) * if side >= 0.0 { 1.0 } else { -1.0 };
-        Some(RiverPoint {
-            level: a.y + (b.y - a.y) * t,
-            velocity: tangent * (lerp(&self.speeds) * bank_profile(across)),
-            tangent,
-            across,
-            along: self.along[i] + (self.along[i + 1] - self.along[i]) * f64::from(t),
-        })
+        Some((
+            i,
+            RiverPoint {
+                level: a.y + (b.y - a.y) * t,
+                depth: lerp(&self.depths) * bank_profile(across),
+                slope: ab * ((b.y - a.y) / ab.length_squared()),
+                velocity: tangent * (lerp(&self.speeds) * bank_profile(across)),
+                tangent,
+                across,
+                along: self.along[i] + (self.along[i + 1] - self.along[i]) * f64::from(t),
+            },
+        ))
     }
 }
 

@@ -799,6 +799,8 @@ pub(crate) type AttachFn = fn(Mount<'_>, &mut World) -> Result<(), String>;
 /// Run on a lazy record's world once its module is granted it, as the
 /// record is registered or at assembly: the state the module keeps of it.
 pub(crate) const ATTACH: &[(&str, AttachFn)] = &[
+    ("og.River", water::attach),
+    ("og.TerrainWater", water::attach),
     (crate::bind::story::STORY, story::attach),
     (crate::bind::flow::FLOW, flow::attach),
     (crate::world::stream::cells::CELL, stream::cells::attach),
