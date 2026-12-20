@@ -469,6 +469,24 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_plant(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_plant(desc.as_deref()))
             }
+            fn og_procgen_ground_relief(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer_f32s::<Self>($crate::og_procgen_ground_relief(
+                    desc.as_deref(),
+                ))
+            }
+            fn og_procgen_grass_tufts(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_grass_tufts(
+                    desc.as_deref(),
+                ))
+            }
+            fn og_procgen_gravel(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_gravel(desc.as_deref()))
+            }
+            fn og_procgen_bark_relief(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_bark_relief(
+                    desc.as_deref(),
+                ))
+            }
             fn og_procgen_fracture(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_fracture(desc.as_deref()))
             }

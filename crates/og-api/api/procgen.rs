@@ -3930,6 +3930,127 @@ pub fn plant(
 ) -> Result<PlantMeshResult> {
 }
 
+/// Local relief added to an existing rectangular grid. Both inputs use the terrain's row order.
+#[og::desc]
+pub struct GroundReliefDesc {
+    /// Source elevations in metres, unchanged by the call.
+    pub heights: Float32Array,
+    /// Samples along x; rows are inferred.
+    pub columns: u32,
+    /// Square sample spacing in metres.
+    #[og::default(0.05)]
+    pub step: f32,
+    /// Random stream for the four bands of soil detail.
+    pub seed: u32,
+    /// Scale of the mound, ridge and clod heights; zero keeps only the track.
+    #[og::default(1)]
+    pub strength: f32,
+    /// Optional signed distance to a trail centre line in metres, per sample.
+    pub track: Option<Float32Array>,
+    /// Track depth in metres at its centre.
+    #[og::default(0.032)]
+    pub depth: f32,
+    /// Track radius in metres at which the depression falls to 1/e.
+    #[og::default(0.447214)]
+    pub radius: f32,
+}
+
+/// Add multiscale soil relief and a smoothly worn track before og.terrain.create.
+#[og::returns("Refused for malformed grids, nonfinite samples or invalid spacing, strength, depth or radius.")]
+pub fn groundRelief(
+    /// Source terrain and wear settings.
+    desc: GroundReliefDesc,
+) -> Result<Float32Array> {
+}
+
+/// Sites chosen by the game, sampled on the final terrain. One tuft or stone per site.
+#[og::desc]
+pub struct GroundSitesDesc {
+    /// Packed x,y,z in metres and positive size per site (blade length or stone radius).
+    pub sites: Float32Array,
+    /// Random stream for shape and colour.
+    pub seed: u32,
+    /// Fraction of dry blades or earthen clods instead of green blades or mineral stones.
+    #[og::default(0.25)]
+    pub dry: f32,
+}
+
+/// Indexed triangles ready for og.render.bufferGeometry, with generated normals on upload.
+pub struct GroundMesh {
+    /// xyz in metres.
+    pub positions: Float32Array,
+    /// Linear RGB per vertex.
+    pub colors: Float32Array,
+    /// uv per vertex.
+    pub uvs: Float32Array,
+    /// Counterclockwise triangles.
+    pub indices: Uint32Array,
+}
+
+/// Grow eight tapered, folded and twisting blades per site. Use a double-sided foliage material.
+#[og::returns("Refused for invalid sites, dry outside 0..1 or more than 8192 tufts.")]
+pub fn grassTufts(
+    /// Root positions, blade lengths and dryness.
+    desc: GroundSitesDesc,
+) -> Result<GroundMesh> {
+}
+
+/// Make closed, irregular gravel and soil clods straddling the supplied surface points.
+#[og::returns("Refused for invalid sites, dry outside 0..1 or more than 65536 stones.")]
+pub fn gravel(
+    /// Stone centres, radii and soil share.
+    desc: GroundSitesDesc,
+) -> Result<GroundMesh> {
+}
+
+/// A static indexed trunk with optional wrapped UVs and a signed relief map.
+#[og::desc]
+pub struct BarkReliefDesc {
+    /// Packed xyz in metres, local y up from the root.
+    pub positions: Float32Array,
+    /// Counterclockwise triangles.
+    pub indices: Uint32Array,
+    /// Optional packed uv per vertex, after the texture transform for sampling.
+    pub uvs: Option<Float32Array>,
+    /// Optional linear RGBA per vertex.
+    pub colors: Option<Float32Array>,
+    /// Signed height samples in -1..1, row major. Without a map use procedural furrows.
+    pub heights: Option<Float32Array>,
+    /// Width of the height map, in samples.
+    pub columns: u32,
+    /// Displacement in metres.
+    #[og::default(0.009)]
+    pub depth: f32,
+    /// Edge length in metres at the base, relaxing towards the crown.
+    #[og::default(0.009)]
+    pub edge: f32,
+    /// Maximum edge splits along a path, 0..5.
+    #[og::default(3)]
+    pub passes: u32,
+}
+
+/// A displaced static mesh. UV cuts keep distinct attributes but share displacement and normals.
+pub struct BarkMesh {
+    /// xyz in metres.
+    pub positions: Float32Array,
+    /// Recomputed unit normals.
+    pub normals: Float32Array,
+    /// Interpolated UVs when supplied.
+    pub uvs: Option<Float32Array>,
+    /// Interpolated RGBA when supplied.
+    pub colors: Option<Float32Array>,
+    /// Counterclockwise triangles.
+    pub indices: Uint32Array,
+}
+
+/// Refine long edges and displace a trunk along welded normals. Pass only the wood primitive.
+#[og::returns("Refused for invalid attributes, degenerate geometry, invalid settings or more than one million triangles.")]
+pub fn barkRelief(
+    /// Trunk and displacement settings.
+    desc: BarkReliefDesc,
+) -> Result<BarkMesh> {
+}
+
 /// Deterministic 3D Voronoi fracture of a closed triangle mesh into solid pieces and Blast-style contact bonds.
 #[og::desc]
 pub struct FractureDesc {

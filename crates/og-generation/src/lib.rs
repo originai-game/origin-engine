@@ -4,10 +4,12 @@
 //! heightmaps, procedural plants, and Voronoi mesh fracture). Each call is a
 //! pure function of its desc (including its seed), so it needs no world.
 
+mod bark;
 mod building;
 mod edit;
 mod fracture;
 mod grid;
+mod ground;
 mod noise;
 mod place;
 mod plant;
@@ -16,6 +18,7 @@ mod spline;
 mod terrain;
 mod volume;
 
+pub use bark::og_procgen_bark_relief;
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
 pub use edit::{edit_layer, edit_shape};
 pub use fracture::og_procgen_fracture;
@@ -23,6 +26,7 @@ pub use grid::{
     og_procgen_bsp, og_procgen_caves, og_procgen_poisson_disk, og_procgen_room_graph,
     og_procgen_wfc, og_procgen_wfc_overlap,
 };
+pub use ground::{og_procgen_grass_tufts, og_procgen_gravel, og_procgen_ground_relief};
 pub use noise::{
     og_procgen_curl_noise, og_procgen_noise, og_procgen_noise_grad, og_procgen_noise_grid,
     og_procgen_worley,
