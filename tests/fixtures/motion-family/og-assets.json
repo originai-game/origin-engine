@@ -1,0 +1,58 @@
+{
+  "files": [
+    {
+      "path": "assets/models/horse.glb",
+      "sha256": "fbddb2c97179eca896ec69c985cd9cc74540484510776c400df64e088e9f2414",
+      "size": 682356,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/models/wolf.glb",
+      "sha256": "8382f3d3b97e2338d2fd26190ddcc095d34d642d0e97105bda807ec87ccfd534",
+      "size": 608660,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/canine-clip.safetensors",
+      "sha256": "029d5ee8996e9e5c95288fe1cc5a9215044e555436b3ceb9b749e4e1b7eedf36",
+      "size": 131000,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/canine-rig.safetensors",
+      "sha256": "20c6555e175fcd7d53d7a1930f5e31ece051a123c329289eacb96e286d62d9d7",
+      "size": 3760,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/canine.safetensors",
+      "sha256": "30ea613d23ad0c4cba3cc82b0d2a3918bb0e6ca0dc5c3a15b3aaf5976b1baf6d",
+      "size": 3232960,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/feline-pounce.safetensors",
+      "sha256": "338779d37d494d264e94170eb63ff1986f66a616c1d9f02f15783debeb611157",
+      "size": 30940,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/feline.safetensors",
+      "sha256": "840348d69e399a26cbad194853bd0dbc77c66843043c9aa48af170014f964be3",
+      "size": 960488,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/soma30.safetensors",
+      "sha256": "137fe68c9d00a49cff03d20ba0429c1230370a8352fb5eca84011fb6958a74ec",
+      "size": 3162496,
+      "visibility": "private"
+    },
+    {
+      "path": "assets/motion/ungulate.safetensors",
+      "sha256": "b35b5d856c307e20567e56d5daaee36679e4674d553dbe1b0abfee7f4e81f90e",
+      "size": 3233008,
+      "visibility": "private"
+    }
+  ]
+}
