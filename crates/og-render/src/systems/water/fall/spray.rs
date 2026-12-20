@@ -85,7 +85,7 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
     // The rest of the flight at about that speed, and what the drops gain.
     let flight = (1.0 - s) * jet.time * 1.15 + 0.1;
     // Many where the jet tears, few off the edges of one that lands whole.
-    let tears = 0.25 + 0.75 * jet.torn(jet.drop());
+    let tears = 0.25 + 0.75 * jet.torn(jet.drop(), 1.0);
     let rate =
         (fall.width * 160.0 * jet.q.sqrt().clamp(0.3, 3.0) * tears).clamp(60.0, 6000.0) * share;
     if rate < 1.0 {
