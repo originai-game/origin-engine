@@ -569,7 +569,8 @@ fn spray(i: u32, p: Particle) {
     let reach = select(word(H) * (0.4 + u), 0.16 + 0.7 * age, fine);
     instances[out] = vec4f(p.contact.xyz + travel, reach);
     instances[out + 1u] = vec4f(0.0);
-    instances[out + 2u] = vec4f(1.0, 4.0 * word(WHITE) * share, reach, u);
+    // Over 1: a packet of drops thrown clear, which fluid3d.wgsl draws as its drops.
+    instances[out + 2u] = vec4f(2.0, 4.0 * word(WHITE) * share, reach, u);
     instances[out + 3u] = vec4f(select(v + gravity * age, v * drag, fine), 0.0);
 }
 
