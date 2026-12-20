@@ -12,6 +12,8 @@ use og_shape_tools::{
 };
 use serde_json::{Value, json};
 
+mod animation;
+
 /// `{"k": v, …}` from keys and values that are JSON text already.
 pub fn object(fields: &[(&str, String)]) -> String {
     let body: Vec<String> = fields
@@ -176,20 +178,7 @@ pub fn imported(format: &str, m: &Imported) -> String {
             object(&fields)
         })
         .collect();
-    // The file's clips, each once (parts skinned to one skeleton share
-    // them): its name, length and keys.
-    let mut clips: Vec<String> = Vec::new();
-    let mut seen: Vec<&str> = Vec::new();
-    for c in m.parts.iter().flat_map(|p| &p.clips) {
-        if !seen.contains(&c.name.as_str()) {
-            seen.push(&c.name);
-            clips.push(object(&[
-                ("name", string(&c.name)),
-                ("duration", format!("{}", c.duration())),
-                ("keys", c.times.len().to_string()),
-            ]));
-        }
-    }
+    let clips = animation::clips(m);
     let images: Vec<String> = m
         .images
         .iter()

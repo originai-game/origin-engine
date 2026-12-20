@@ -22,7 +22,7 @@ pub struct InspectModelReq {
     /// Re-import an exported GLB and compare digests, geometry, bounds (metres, +Y up), materials, UVs and part names.
     #[serde(default)]
     pub round_trip: Option<String>,
-    /// Report principal axes.
+    /// Report axes, support footprint (mm²) and signed centroid margin (mm, positive inside; volume for closed positive-volume parts, area otherwise).
     #[serde(default)]
     pub axes: bool,
     /// Reference view images to compare (`<view>=<path>` or `<path>`).
@@ -59,7 +59,7 @@ impl Action for InspectModelAction {
 
     const NAME: &'static str = "inspect.model";
     const CLI_PATH: &'static str = "inspect model";
-    const SUMMARY: &'static str = "Measure a model, including MSFT_lod triangles, bidirectional corner-to-surface error against LOD0 in mesh units, and skin probes. Compare views or an exported GLB";
+    const SUMMARY: &'static str = "Measure topology (pinched vertices, genus), clip loop seams, MSFT_lod triangles, bidirectional corner-to-surface error against LOD0 in mesh units, and skin probes. Compare views or an exported GLB";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -240,6 +240,7 @@ pub struct ProcessMeshReq {
     pub floaters: Option<f64>,
     #[serde(default)]
     pub floater_size: Option<f64>,
+    /// Split sheets touching at a point or sharing a non-manifold edge.
     #[serde(default)]
     pub non_manifold: bool,
     #[serde(default)]
@@ -331,6 +332,7 @@ pub struct ProcessRepairReq {
     pub floaters: Option<f64>,
     #[serde(default)]
     pub floater_size: Option<f64>,
+    /// Split sheets touching at a point or sharing a non-manifold edge.
     #[serde(default)]
     pub non_manifold: bool,
     #[serde(default)]

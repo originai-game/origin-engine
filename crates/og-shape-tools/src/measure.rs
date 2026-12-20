@@ -23,6 +23,7 @@ use crate::export::{MAP_KINDS, Material};
 use crate::image::ImageInfo;
 use crate::intersect::{box_pairs, degenerate, self_intersections, tris_meet};
 use crate::json::Json;
+use crate::repair::{find, pinched_vertices};
 
 /// What to measure besides the geometry. The zero value measures the
 /// geometry, and the UVs the solid carries ([`Solid::uvs`]: imported,
@@ -102,6 +103,10 @@ pub struct MeshMeasures {
     pub boundary_loops: usize,
     /// Edges with more than two triangles.
     pub non_manifold_edges: usize,
+    /// Welded vertices where separate face fans touch only at a point.
+    pub pinched_vertices: usize,
+    /// Sum of the handles of all shells, for closed oriented manifolds.
+    pub genus: Option<usize>,
     /// Edges with two triangles running it the same way (faces disagree).
     pub inconsistent_edges: usize,
     /// The shortest edge between distinct positions, mm (0 if none).
@@ -210,14 +215,8 @@ pub fn measure(s: &Solid, d: &Measure) -> MeshMeasures {
             *undirected.entry(edge_key(x, y)).or_default() += 1;
         }
     }
+    drop(seen);
     let mut parent: Vec<u32> = (0..m.positions as u32).collect();
-    fn find(p: &mut [u32], mut i: u32) -> u32 {
-        while p[i as usize] != i {
-            p[i as usize] = p[p[i as usize] as usize];
-            i = p[i as usize];
-        }
-        i
-    }
     let mut boundary_vertices: Vec<u32> = Vec::new();
     for (&(a, b), &n) in &undirected {
         match n {
@@ -248,6 +247,10 @@ pub fn measure(s: &Solid, d: &Measure) -> MeshMeasures {
         && m.boundary_edges == 0
         && m.non_manifold_edges == 0
         && m.inconsistent_edges == 0;
+    let edges = undirected.len();
+    drop(undirected);
+    drop(directed);
+    m.pinched_vertices = pinched_vertices(m.positions, &tris).len();
     // Pieces.
     let mut parent: Vec<u32> = (0..m.positions as u32).collect();
     for t in &tris {
@@ -271,6 +274,19 @@ pub fn measure(s: &Solid, d: &Measure) -> MeshMeasures {
             e.0 = e.0.min(s.positions[v as usize]);
             e.1 = e.1.max(s.positions[v as usize]);
         }
+    }
+    if m.closed
+        && m.pinched_vertices == 0
+        && m.degenerate_triangles == 0
+        && m.duplicate_triangles == 0
+    {
+        // V − E + F = 2C − 2g. Unreferenced positions aren't vertices of the surface.
+        let mut used = vec![false; m.positions];
+        for &v in tris.iter().flatten() {
+            used[v as usize] = true;
+        }
+        let vertices = used.into_iter().filter(|&v| v).count();
+        m.genus = Some((2 * boxes.len() + edges - vertices - tris.len()) / 2);
     }
     // Assemblies: pieces whose triangles meet. Decided exactly, and only
     // for pairs of pieces not yet known to be joined.
@@ -546,6 +562,8 @@ impl MeshMeasures {
             ("boundary_edges", count(self.boundary_edges)),
             ("boundary_loops", count(self.boundary_loops)),
             ("non_manifold_edges", count(self.non_manifold_edges)),
+            ("pinched_vertices", count(self.pinched_vertices)),
+            ("genus", self.genus.map_or(Json::Null, count)),
             ("inconsistent_edges", count(self.inconsistent_edges)),
             ("shortest_edge", num(self.shortest_edge)),
             ("degenerate_triangles", count(self.degenerate_triangles)),
@@ -656,6 +674,57 @@ pub(crate) fn weld_exact(s: &Solid) -> (Vec<DVec3>, Vec<[u32; 3]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_contact_survives_edge_checks_but_can_be_split() {
+        let mut s = Solid::default();
+        for sign in [1., -1.] {
+            let start = s.positions.len() as u32;
+            s.positions
+                .extend([DVec3::ZERO, DVec3::X, DVec3::Y, DVec3::Z].map(|p| p * sign));
+            for face in [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]] {
+                s.push_triangle(face.map(|i| start + i), 0, &[]);
+            }
+        }
+        let m = measure(&s, &Measure::default());
+        assert!(m.closed);
+        assert_eq!((m.pinched_vertices, m.genus), (1, None));
+        let (split, report) = crate::repair(
+            &s,
+            &crate::Repair {
+                non_manifold: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let m = measure(&split, &Measure::default());
+        assert_eq!(report.non_manifold.unwrap().vertices, 1);
+        assert_eq!((m.pinched_vertices, m.genus), (0, Some(0)));
+        assert_eq!((m.pieces.len(), m.triangles), (2, 8));
+    }
+
+    #[test]
+    fn a_through_hole_is_a_handle_not_a_boundary() {
+        let mut s = Solid::default();
+        // Four square rings around a square tunnel, with split corners.
+        for (r, z) in [(2., 0.), (2., 1.), (1., 1.), (1., 0.)] {
+            for (x, y) in [(r, r), (-r, r), (-r, -r), (r, -r)] {
+                s.push_vertex(DVec3::new(x, y, z));
+            }
+        }
+        for i in 0..16 {
+            let j = i / 4 * 4 + (i + 1) % 4;
+            let (a, b) = ((i + 4) % 16, (j + 4) % 16);
+            s.push_triangle([i, j, a], 0, &[]);
+            s.push_triangle([a, j, b], 0, &[]);
+        }
+        s.positions.extend([s.positions[0], DVec3::Z]);
+        s.triangles[0][0] = 16;
+        assert_eq!(measure(&s, &Measure::default()).genus, Some(1));
+        s.triangles.pop();
+        let open = measure(&s, &Measure::default());
+        assert_eq!((open.pinched_vertices, open.genus), (0, None));
+    }
 
     #[test]
     fn a_piece_floats_only_outside_the_largest_pieces_assembly() {
