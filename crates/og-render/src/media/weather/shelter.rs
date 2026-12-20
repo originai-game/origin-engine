@@ -13,6 +13,12 @@ pub(crate) const SHELTER_CELLS: f32 = 8.0;
 /// How wide the drip line's soft edge is, in metres.
 pub(crate) const DRIP_EDGE: f32 = 0.4;
 
+/// Share depth and the snapped centre. At four times the width each snap
+/// is still a whole number of outer texels. See frame.wgsl shelter_far.
+pub(crate) fn outer_shelter(near: glam::Mat4) -> glam::Mat4 {
+    glam::Mat4::from_scale(Vec3::new(0.25, 0.25, 1.0)) * near
+}
+
 /// The drip line's soft edge in the shelter map's texels, `side` its
 /// metres and `texels` its texels per side: [`DRIP_EDGE`], rounded so a
 /// third of it, the spacing of the lattice the drip line is filtered over
@@ -52,4 +58,23 @@ pub(crate) fn shelter_view(w: &SurfaceWeather, camera: Vec3, origin: Vec3) -> Op
     let proj =
         glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * SHELTER_REACH);
     Some(proj * view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outer_map_covers_distant_roofs_at_the_same_depth_across_a_snap() {
+        let weather = SurfaceWeather::default();
+        for z in [-0.1, 0.1] {
+            let near = shelter_view(&weather, Vec3::new(0.0, 2.0, z), Vec3::ZERO).unwrap();
+            let roof = Vec3::new(0.0, 5.0, -80.0);
+            let close = near.transform_point3(roof);
+            let far = outer_shelter(near).transform_point3(roof);
+            assert!(close.y.abs() > 1.0 && far.y.abs() < 1.0);
+            assert_eq!(close.z, far.z);
+            assert!(far.z < outer_shelter(near).transform_point3(roof - Vec3::Y * 5.0).z);
+        }
+    }
 }

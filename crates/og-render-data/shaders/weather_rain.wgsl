@@ -212,8 +212,7 @@ fn shelter_plane(p: vec3f, geo: vec3f) -> ShelterAt {
   if (ws.x < 0.5) { return o; }
   let c = frame.weather_view_proj * vec4<f32>(p, 1.0);
   let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || c.z < 0.0 || c.z > 1.0) { return o; }
-  o.inside = true;
+  o.inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0)) && c.z >= 0.0 && c.z <= 1.0;
   o.texel = uv * ws.z;
   o.depth = c.z;
   // Two tangents through the view's linear part span the plane; its depth
@@ -231,11 +230,15 @@ fn shelter_plane(p: vec3f, geo: vec3f) -> ShelterAt {
 // Whether the receiver at `s` is open to the sky at the map's texel `at`
 // (its layer of the shadow atlas, compared at the texel's centre).
 fn shelter_open_at(s: ShelterAt, at: vec2<f32>) -> f32 {
+  return shelter_compare(s, at, 0u);
+}
+
+fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
   let ws = frame.weather_shelter;
   let t = clamp(floor(at), vec2<f32>(0.0), vec2<f32>(ws.z - 1.0));
   // (At most 8 m along the fall either way: a wall's plane is no guide.)
   let plane = s.depth + clamp(dot(s.slope, at - s.texel), -0.01, 0.01);
-  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, u32(ws.x - 0.5), plane - ws.w);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, u32(ws.x - 0.5) + layer, plane - ws.w);
 }
 
 // How open `p` (frame coordinates) is to the rain and snow, 0 under a roof
@@ -248,12 +251,28 @@ fn shelter_open_at(s: ShelterAt, at: vec2<f32>) -> f32 {
 // world position, up to half the edge, so the dry patch's rim wanders
 // rather than following the roof's straight outline.
 fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
+  if (frame.weather_shelter.x < 0.5) { return 1.0; }
   let s = shelter_at(p, geo);
-  if (!s.inside) { return 1.0; }
+  if (s.depth < 0.0 || s.depth > 1.0) { return 1.0; }
+  let near = select(0.0, shelter_weight(p), s.inside);
+  let far = shelter_far(p);
+  if (far <= 0.0) { return 1.0; }
   let edge = frame.weather_shelter.y;
   let pw = p + frame.origin.xyz;
   let wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
     + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
+  var open = 0.0;
+  if (near > 0.0) { open = near * shelter_tent(s, edge, wander, 0u); }
+  if (near < 1.0) {
+    var outer = s;
+    outer.texel = s.texel * 0.25 + frame.weather_shelter.z * 0.375;
+    outer.slope *= 4.0;
+    open += (1.0 - near) * shelter_tent(outer, max(3.0, edge * 0.25), wander, 1u);
+  }
+  return mix(1.0, open, far);
+}
+
+fn shelter_tent(s: ShelterAt, edge: f32, wander: vec2f, layer: u32) -> f32 {
   let lattice = edge / 3.0;
   let q = (s.texel + wander * edge * 0.45) / lattice - 0.5;
   let base = floor(q);
@@ -264,9 +283,10 @@ fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
   for (var j = 0; j < 3; j++) {
     var row = 0.0;
     for (var i = 0; i < 3; i++) {
-      row += wx[i] * shelter_open_at(s, (base + vec2<f32>(f32(i), f32(j))) * lattice);
+      let at = (base + vec2<f32>(f32(i), f32(j))) * lattice;
+      row += wx[i] * shelter_compare(s, select(at, floor(at) + 0.5, layer == 1u), layer);
     }
     open += wy[j] * row;
   }
-  return mix(1.0, open * 0.25, shelter_weight(p));
+  return open * 0.25;
 }

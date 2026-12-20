@@ -5,8 +5,8 @@
 //! slot on every shadow there is.
 //!
 //! - Layers `0..cascades`: the sun's cascades, a whole layer each.
-//! - While the scene's surface weather has shelter, the next layer: the
-//!   weather occlusion map (weather.rs `shelter_view`), read by the rain
+//! - While the scene's surface weather has shelter, the next two layers: the
+//!   near and far occlusion maps (weather.rs `shelter_view`), read by the rain
 //!   and snow (weather_rain.wgsl).
 //! - Past those: the local lights' views, tiles a quarter of the layer's
 //!   side ([`TILES_ACROSS`]² a layer), handed out in the order the frame's
@@ -94,7 +94,8 @@ impl ShadowAtlas {
     ) -> ShadowAtlas {
         let cascades = cascades.min(CASCADES as u32);
         let cells = tiles + if far { FAR_TILES } else { 0 };
-        let count = cascades + u32::from(shelter) + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
+        let count =
+            cascades + 2 * u32::from(shelter) + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow atlas"),
             size: wgpu::Extent3d {
@@ -154,7 +155,7 @@ impl ShadowAtlas {
 
     /// The first local tiles' layer.
     fn first_tile_layer(&self) -> u32 {
-        self.cascades + u32::from(self.shelter)
+        self.cascades + 2 * u32::from(self.shelter)
     }
 
     /// The local views the atlas has room for.

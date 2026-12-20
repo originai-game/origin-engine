@@ -62,10 +62,11 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // just crossings, against the first surface along the fall.
   if (vi < 6u && emitter.info.w != 0u && ws.x > 0.5) {
     let clip = frame.weather_view_proj * vec4f(center, 1.0);
-    let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+    let outer = p.misc.w >= shelter_weight(center);
+    let uv = clip.xy * vec2f(0.5, -0.5) * select(1.0, 0.25, outer) + 0.5;
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
-      let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5), 0);
-      if (clip.z > depth && p.misc.w < shelter_weight(center)) { return o; }
+      let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5) + i32(outer), 0);
+      if (clip.z > depth && p.misc.w < shelter_far(center)) { return o; }
       // The resolved drops take over the last metre above a close hit.
       if (emitter.info.w == 2u && frame.weather.w > 0.0 && depth < 1.0) {
         let fall = rain_fall();
@@ -180,7 +181,8 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   o.color = color_curve(t, p.misc.w) * emitter.color;
   if (emitter.info.w == 3u) {
     let range = distance(center, view.cam_pos.xyz);
-    coverage *= smoothstep(7.0, 14.0, range) * (1.0 - smoothstep(65.0, 82.0, range));
+    // Keep the first 80 m populated, then fade before the emitter ends at 92 m.
+    coverage *= smoothstep(7.0, 14.0, range) * (1.0 - smoothstep(80.0, 92.0, range));
   }
   o.color.a *= coverage * splash;
   let r = 0.5 * max(size.x, size.y);
