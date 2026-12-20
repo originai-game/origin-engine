@@ -8,10 +8,15 @@
 //! an action.
 //!
 //!     cargo run --release -p og-anim --features motion --example embodied_loop -- \
-//!         body.json policy.safetensors seconds forward_speed yaw_rate
+//!         body.json policy.safetensors seconds forward_speed yaw_rate [route]
 //!
 //! `body.json` is an og-physics `ArticulationDesc` (the body the policy was
 //! trained on, its initial state included); the speeds are m/s and rad/s.
+//! Without `route` the commands are constant. With it they follow the
+//! training's human route: `forward_speed` from 0.5 s to 10 s, `yaw_rate`
+//! from 2 s to 4 s, its opposite from 5 s to 7 s, and 0 otherwise; the
+//! turn so far is also printed at 4, 7 and 10 s. Turns are unwrapped: a
+//! full circle is 360°.
 
 // A host tool: it reports wall-clock cost.
 #![allow(clippy::disallowed_methods)]
@@ -22,11 +27,15 @@ use og_physics::articulation::{Articulation, ArticulationDesc};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [body, policy, seconds, forward, yaw] = &args[..] else {
-        eprintln!(
-            "usage: embodied_loop body.json policy.safetensors seconds forward_speed yaw_rate"
-        );
-        std::process::exit(2);
+    let (body, policy, seconds, forward, yaw, route) = match &args[..] {
+        [b, p, s, f, y] => (b, p, s, f, y, false),
+        [b, p, s, f, y, r] if r == "route" => (b, p, s, f, y, true),
+        _ => {
+            eprintln!(
+                "usage: embodied_loop body.json policy.safetensors seconds forward_speed yaw_rate [route]"
+            );
+            std::process::exit(2);
+        }
     };
     let num = |s: &str| s.parse::<f32>().unwrap_or_else(|e| panic!("{s}: {e}"));
     let (seconds, forward, yaw) = (num(seconds), num(forward), num(yaw));
@@ -62,7 +71,30 @@ fn main() {
     let (mut fell, mut up_min, mut height_sum, mut n) = (false, 1.0f32, 0.0f32, 0u32);
     let (mut act_time, mut step_time) = (0.0f64, 0.0f64);
     let actions = (seconds * p.control_hz as f32).round() as u32;
-    for _ in 0..actions {
+    let hz = p.control_hz;
+    // The route's commands at tick k: whole and half seconds in ticks.
+    let commands = |k: u32| {
+        if !route {
+            return (forward, yaw);
+        }
+        let f = if 2 * k >= hz && k < 10 * hz {
+            forward
+        } else {
+            0.0
+        };
+        let y = if (2 * hz..4 * hz).contains(&k) {
+            yaw
+        } else if (5 * hz..7 * hz).contains(&k) {
+            -yaw
+        } else {
+            0.0
+        };
+        (f, y)
+    };
+    let mut headings = Vec::new();
+    let (mut turn, mut last_heading) = (0.0f32, heading(start_rot));
+    for k in 0..actions {
+        let (forward, yaw) = commands(k);
         let (at, rot) = body.root();
         let (lin, ang) = body.root_velocity();
         body.actuated(&mut q, &mut qd);
@@ -91,25 +123,35 @@ fn main() {
         gait.advance(p.frequency, 1.0 / p.control_hz as f32);
         fell |= up.dot(rest_up) < 0.5;
         up_min = up_min.min(up.dot(rest_up));
-        let (after, _) = body.root();
+        let (after, after_rot) = body.root();
         height_sum += after.dot(up_w);
         n += 1;
+        // Unwrapped: a full circle is 360°, not 0°.
+        let now = heading(after_rot);
+        turn += (now - last_heading + 540.0).rem_euclid(360.0) - 180.0;
+        last_heading = now;
+        if route && [4, 7, 10].map(|s| s * hz).contains(&(k + 1)) {
+            headings.push(format!("{} s {turn:.1}°", (k + 1) / hz));
+        }
     }
-    let (end, end_rot) = body.root();
+    let (end, _) = body.root();
     let travel = end - start;
     let dist = (travel - up_w * travel.dot(up_w)).length();
-    let turn = (heading(end_rot) - heading(start_rot) + 540.0).rem_euclid(360.0) - 180.0;
     println!(
-        "{} at {} Hz ({substeps} steps of {physics_hz} Hz an action), {seconds} s, forward {forward} m/s, yaw {yaw} rad/s: \
+        "{} at {} Hz ({substeps} steps of {physics_hz} Hz an action), {seconds} s, forward {forward} m/s, yaw {yaw} rad/s{}: \
          fell {fell}, height {:.3} m, up min {:.3}, distance {:.3} m, speed {:.3} m/s, turn {:.1}°",
         p.family,
         p.control_hz,
+        if route { " on the route" } else { "" },
         height_sum / n as f32,
         up_min,
         dist,
         dist / seconds,
         turn
     );
+    if route {
+        println!("  turned by {}", headings.join(", "));
+    }
     println!(
         "  physics step {:.1} µs, action {:.1} µs",
         step_time * 1e6 / (actions * substeps) as f64,
