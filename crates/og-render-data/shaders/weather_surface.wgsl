@@ -110,11 +110,15 @@ fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
     o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h));
   }
   // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its
-  // bed and under its wet height over the water's level beside it.
-  for (var i = 0u; i < 8u; i++) {
+  // bed and under its wet height over the water's level beside it. Where the frame left reaches out, the wet fades
+  // out toward the nearest of them: the banks do not end wet at the last reach it carries.
+  let reach_far = frame.river_shores[2].w;
+  var held = 1.0;
+  if (reach_far > 0.0) { held = 1.0 - smoothstep(0.6 * reach_far, 0.9 * reach_far, distance(p, frame.view_pos.xyz)); }
+  for (var i = 0u; i < 16u; i++) {
     let ends = frame.river_shores[3u * i];
     let water = frame.river_shores[3u * i + 1u];
-    if (water.z <= 0.0) { break; }
+    if (water.z <= 0.0 || held <= 0.0) { break; }
     let wet = frame.river_shores[3u * i + 2u];
     let ab = ends.zw - ends.xy;
     let t = saturate(dot(p.xz - ends.xy, ab) / max(dot(ab, ab), 1e-12));
@@ -122,7 +126,7 @@ fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
     let over = p.y - mix(water.x, water.y, t);
     if (beside > water.w || over < -(wet.z + wet.x)) { continue; }
     // The bank's wet thins out from the water's edge to its reach.
-    let near = 1.0 - smoothstep(0.5 * water.w, water.w, beside);
+    let near = held * (1.0 - smoothstep(0.5 * water.w, water.w, beside));
     let h = over + ragged * 0.6 * wet.x;
     o.x = max(o.x, SHORE_SOAK * near * (1.0 - smoothstep(0.55 * wet.x, wet.x, h)));
     o.y = max(o.y, near * (1.0 - smoothstep(0.6 * wet.y, wet.y, h)));

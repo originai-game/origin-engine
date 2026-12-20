@@ -21,8 +21,9 @@
 //! reach's wet height.
 
 use super::body::{WaterBody, WaterForm, WaterShore};
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use og_env::ocean::{Shore, ShoreTrains};
+use og_env::river::River;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// The seabed of `body`, a sea with one.
@@ -154,57 +155,127 @@ const BANK_REACH: f32 = 1.5;
 /// what it meets: the film on a bank is the lap plus this.
 const HEAD_SHARE: f32 = 0.2;
 
+/// How far a course's points may stand off a reach's straight line (m):
+/// a course has a point every metre or so, and a reach is as many of them
+/// as run straight within this.
+const REACH_BEND: f32 = 0.1;
+
+/// The film a stream of `speed` (m/s) leaves on its bank (m): a still
+/// water's lap plus a share of its velocity head.
+fn bank_film(speed: f32) -> f32 {
+    LAP + HEAD_SHARE * speed * speed / (2.0 * 9.81)
+}
+
+/// A reach of a river's course as the frame carries it ([`river_shores`]).
+type Reach = [[f32; 4]; 3];
+
+/// `course`'s reaches, down it: a reach is the water along as many of its
+/// points as run in one line (off it by no more than [`REACH_BEND`], their
+/// level by no more than a quarter of their film) and wet their banks
+/// alike; a fall's drop is not one.
+fn reaches_of(course: &River) -> Vec<Reach> {
+    let (points, widths) = (course.points(), course.widths());
+    let (speeds, depths) = (course.speeds(), course.depths());
+    let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
+    // How far the points between `a` and `b` stand off the line between
+    // the two: across it (m), and in level (m).
+    let off = |a: usize, b: usize| {
+        let ab = points[b] - points[a];
+        let line = ab.xz().normalize_or_zero();
+        let length = ab.xz().length().max(1e-6);
+        points[a + 1..b].iter().fold((0.0f32, 0.0f32), |worst, p| {
+            let d = *p - points[a];
+            let run = d.xz().dot(line);
+            (
+                worst.0.max((d.xz() - line * run).length()),
+                worst.1.max((d.y - ab.y * run / length).abs()),
+            )
+        })
+    };
+    let mut found = Vec::new();
+    let mut a = 0;
+    while a + 1 < points.len() {
+        if lips.contains(&a) {
+            a += 1;
+            continue;
+        }
+        let film = bank_film(speeds[a]);
+        let mut b = a + 1;
+        while b + 1 < points.len() && !lips.contains(&b) {
+            let alike = (bank_film(speeds[b + 1]) - film).abs() <= 0.25 * film
+                && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
+            let (across, level) = off(a, b + 1);
+            if !alike || across > REACH_BEND || level > 0.25 * film {
+                break;
+            }
+            b += 1;
+        }
+        let over = |of: &[f32]| of[a..=b].iter().copied().fold(0.0, f32::max);
+        let film = bank_film(over(speeds));
+        let (from, to) = (points[a], points[b]);
+        found.push([
+            [from.x, from.z, to.x, to.z],
+            [from.y, to.y, 0.5 * over(widths) + off(a, b).0, BANK_REACH],
+            [film * DAMP_OVER_FILM, film, over(depths), 0.0],
+        ]);
+        a = b;
+    }
+    found
+}
+
+/// [`reaches_of`] for `course`, kept while it lives.
+fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
+    type Entry = (Weak<River>, Arc<[Reach]>);
+    static CACHE: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    if let Ok(mut held) = cache.lock() {
+        held.retain(|(w, _)| w.strong_count() > 0);
+        if let Some((_, r)) = held
+            .iter()
+            .find(|(w, _)| w.upgrade().is_some_and(|c| Arc::ptr_eq(&c, course)))
+        {
+            return r.clone();
+        }
+    }
+    let made: Arc<[Reach]> = reaches_of(course).into();
+    if let Ok(mut held) = cache.lock() {
+        if held.len() >= 16 {
+            held.remove(0);
+        }
+        held.push((Arc::downgrade(course), made.clone()));
+    }
+    made
+}
+
 /// The rivers' banks the frame wets (`FrameUniform::river_shores`): the
-/// [`RIVER_SHORES`] reaches of the rivers' courses nearest `eye` (frame),
-/// a reach the water between two of a course's points, a fall's drop not
-/// one. Three rows each: where it starts and ends (xz); the water's level
-/// at both, half its width and how far past the water's edge its bank is
-/// wet; how high over the water the bank is damp and how high the water's
-/// film glosses it, and the water's depth. The film is a still water's lap
-/// plus a share of the stream's velocity head, so a fast reach wets its
-/// bank higher. Zero rows past them.
+/// [`RIVER_SHORES`] reaches of the rivers' courses ([`reaches_of`]) nearest
+/// `eye` (frame). Three rows each: where it starts and ends (xz); the
+/// water's level at both, half its width (with what its points stand off
+/// its line) and how far past the water's edge its bank is wet; how high
+/// over the water the bank is damp and how high the water's film glosses
+/// it, the water's depth, and how far from the eye the nearest reach left
+/// out is (0: none is), before which the wet fades out. The film is
+/// [`bank_film`], so a fast reach wets its bank higher. Zero rows past
+/// them.
 pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
-    let mut found: Vec<(f32, [[f32; 4]; 3])> = Vec::new();
+    let mut found: Vec<(f32, Reach)> = Vec::new();
     for body in bodies {
         let WaterForm::River(river) = &body.form else {
             continue;
         };
-        let course = &river.course;
-        let (points, widths) = (course.points(), course.widths());
-        let (speeds, depths) = (course.speeds(), course.depths());
-        let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
-        for (i, w) in points.windows(2).enumerate() {
-            if lips.contains(&i) {
-                continue;
-            }
-            let ab = w[1] - w[0];
-            let t = ((eye - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
-            let speed = 0.5 * (speeds[i] + speeds[i + 1]);
-            let film = LAP + HEAD_SHARE * speed * speed / (2.0 * 9.81);
-            found.push((
-                (w[0] + ab * t).distance_squared(eye),
-                [
-                    [w[0].x, w[0].z, w[1].x, w[1].z],
-                    [
-                        w[0].y,
-                        w[1].y,
-                        0.5 * widths[i].max(widths[i + 1]),
-                        BANK_REACH,
-                    ],
-                    [
-                        film * DAMP_OVER_FILM,
-                        film,
-                        depths[i].max(depths[i + 1]),
-                        0.0,
-                    ],
-                ],
-            ));
+        for reach in reaches(&river.course).iter() {
+            let from = Vec3::new(reach[0][0], reach[1][0], reach[0][1]);
+            let ab = Vec3::new(reach[0][2], reach[1][1], reach[0][3]) - from;
+            let t = ((eye - from).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            found.push(((from + ab * t).distance(eye), *reach));
         }
     }
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let left_out = found.get(RIVER_SHORES).map_or(0.0, |(d, _)| *d);
     let mut rows = [[0.0; 4]; 3 * RIVER_SHORES];
     for (k, (_, e)) in found.into_iter().take(RIVER_SHORES).enumerate() {
         rows[3 * k..3 * k + 3].copy_from_slice(&e);
+        rows[3 * k + 2][3] = left_out;
     }
     rows
 }
@@ -432,4 +503,50 @@ fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
     // The film is over a still water's lap by the stream's speed, the damp
     // band over the film.
     assert!(rows[2][1] > LAP && rows[2][0] > rows[2][1]);
+}
+
+/// A course has a point every metre, as the runtime samples a path: its
+/// banks are wet down its whole length wherever the eye is, round a bend
+/// too, and not for the few metres by the eye.
+#[test]
+fn a_rivers_banks_are_wet_down_its_whole_course() {
+    // 35 m at 12 m, a fall, 50 m straight at the foot's level, then 30 m
+    // round a turn of 30 m radius; 5 m wide.
+    let mut points: Vec<Vec3> = (0..=35)
+        .map(|k| Vec3::new(0.0, 12.0, -65.0 + k as f32))
+        .collect();
+    points.extend((0..=50).map(|k| Vec3::new(0.0, 0.0, -29.8 + k as f32)));
+    points.extend((1..=30).map(|k| {
+        let a = k as f32 / 30.0;
+        Vec3::new(30.0 * (1.0 - a.cos()), 0.0, 20.2 + 30.0 * a.sin())
+    }));
+    let course = Arc::new(og_env::river::River::new(&points, 5.0, 1.5).unwrap());
+    let on_course: Vec<Vec3> = course.points().to_vec();
+    let body = WaterBody {
+        form: WaterForm::River(super::body::RiverForm { course, mist: 0.0 }),
+        ..WaterBody::default()
+    };
+    for eye in [
+        Vec3::new(3.0, 3.6, -16.0),
+        Vec3::new(3.0, 3.6, 18.0),
+        Vec3::new(40.0, 30.0, 60.0),
+    ] {
+        let rows = river_shores(std::slice::from_ref(&body), eye);
+        // None is left out, and every point of the course is by a reach's
+        // water.
+        assert_eq!(rows[2][3], 0.0, "from {eye}");
+        for p in &on_course {
+            let by = (0..RIVER_SHORES).any(|k| {
+                let (ends, water) = (rows[3 * k], rows[3 * k + 1]);
+                let (a, b) = (Vec2::new(ends[0], ends[1]), Vec2::new(ends[2], ends[3]));
+                let t =
+                    ((p.xz() - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+                let level = water[0] + (water[1] - water[0]) * t;
+                water[2] > 0.0
+                    && (p.xz() - (a + (b - a) * t)).length() <= REACH_BEND + 1e-3
+                    && (p.y - level).abs() < 0.02
+            });
+            assert!(by, "{p} from {eye}");
+        }
+    }
 }
