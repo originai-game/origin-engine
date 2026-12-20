@@ -163,11 +163,17 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
 
 // A column of snow cannot grow through stacked surfaces. Keep a 5 mm
 // clearance, not the broad drip edge used for rain and surface stains.
-fn snow_column(p: vec3f) -> f32 {
-  var s = shelter_at(p, vec3f(0,1,0));
+fn snow_column(p: vec3f, geo: vec3f) -> f32 {
+  var s = shelter_plane(p, geo);
   if (!s.inside) { return 1.0; }
   s.depth += 0.9 * frame.weather_shelter.w;
-  return mix(1.0, shelter_open_at(s, s.texel), shelter_weight(p));
+  // Compare at each texel's actual centre on the receiver plane, then
+  // interpolate visibility. A single level comparison stipples slopes.
+  let a = floor(s.texel - 0.5) + 0.5;
+  let f = s.texel - a;
+  let lo = mix(shelter_open_at(s, a), shelter_open_at(s, a + vec2f(1,0)), f.x);
+  let hi = mix(shelter_open_at(s, a + vec2f(0,1)), shelter_open_at(s, a + 1.0), f.x);
+  return mix(1.0, mix(lo, hi, f.y), shelter_weight(p));
 }
 
 // The macroscopic mask, shared by the snow shell and the grain shading.
@@ -209,7 +215,7 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   if (solid && up > 0.5 && frame.weather_depth.x > 0.0) {
     let fade = smoothstep(19.0, 24.0, distance(p_frame, frame.view_pos.xyz));
     if (fade < 1.0) {
-      o.cover *= mix(snow_column(p_frame), 1.0, fade);
+      o.cover *= mix(snow_column(p_frame, geo), 1.0, fade);
     }
   }
   // Its relief over the surface's: the surface's shows through thin snow,

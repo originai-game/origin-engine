@@ -3,9 +3,20 @@
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
   geo: vec4f,   // normal, radial fade
-  previous: vec4f,
+  previous: vec4f, // xyz previous position; w 0 skirt, 1 cap, 2 upper envelope
 };
 @group(0) @binding(24) var<storage, read_write> snow_points: array<SnowPoint>;
+
+// Only high obstructions cast a drift shadow. Snow fills up against
+// stones and steps instead of cutting a moat around each one.
+fn bank_open(p: vec3f, clearance: f32) -> f32 {
+  let s = shelter_plane(p, vec3f(0,1,0));
+  if (!s.inside) { return 1.0; }
+  let ws = frame.weather_shelter;
+  let open = textureSampleCompareLevel(shadow_atlas, shadow_compare, s.texel / ws.z,
+    u32(ws.x - 0.5), s.depth - clearance * ws.w / 0.05);
+  return mix(1.0, open, shelter_weight(p));
+}
 
 @compute @workgroup_size(64)
 fn accumulate(@builtin(global_invocation_id) id: vec3u) {
@@ -19,10 +30,29 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
     let drift = weather_fbm(pw.xz * 0.6 + pw.y * 0.7) * 0.6 + weather_noise(pw.xz * 7.1 + pw.y * 5.3 + 7.0) * 0.4;
     let settled = snow_settled(fall, base.geo.y, 0.0, drift);
     if (settled > 0.0) {
-      let open = snow_column(p);
-      let depth = settled * open * (0.75 + 0.6 * fall);
+      let n = base.geo.xyz;
+      let crown = base.previous.w > 1.5;
+      let open = select(snow_column(p, n), bank_open(p, 0.035), crown);
+      let depth = settled * (0.75 + 0.6 * fall);
       let thick = deposit_cover(depth, pw, 0.0).y;
-      lift = min(frame.weather_depth.x, 0.1) * smoothstep(0.0, 0.3, fall) * thick * base.geo.w;
+      let height = min(frame.weather_depth.x, 0.1) * smoothstep(0.0, 0.3, fall) * thick * base.geo.w;
+      // A bank rolls off over a few snow depths. Keep the centre test
+      // so averaging never raises a fully sheltered point.
+      let span = orthonormal_basis(n);
+      let r = height * (1.2 + 2.0 * weather_fbm(pw.xz * 1.7));
+      let dx = span[0] * r;
+      let dz = span[1] * r;
+      let clearance = 0.05 + 3.0 * height;
+      let left = bank_open(p - dx, clearance);
+      let right = bank_open(p + dx, clearance);
+      let back = bank_open(p - dz, clearance);
+      let front = bank_open(p + dz, clearance);
+      let bank = (left + right + back + front) * 0.25;
+      let inner = bank_open(p - dx * 0.55, clearance) + bank_open(p + dx * 0.55, clearance)
+                + bank_open(p - dz * 0.55, clearance) + bank_open(p + dz * 0.55, clearance);
+      lift = height * open * bank * (inner * 0.25) * select(smoothstep(0.12, 0.85, n.y), 1.0, crown);
+      let slope = span[0] * (right - left) + span[1] * (front - back);
+      snow_points[id.x].geo = vec4f(normalize(n - slope * 0.35), base.geo.w);
     }
   }
   snow_points[id.x].point = vec4f(p.x, p.y + lift, p.z, lift);
@@ -53,7 +83,7 @@ fn snow_face(p: vec3f, normal: vec3f) -> vec3f {
 }
 
 fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> vec4f {
-  let n = select(normalize(normal), face, skirt > 0.0 || dot(normal, face) < 0.9);
+  let n = select(normalize(normal), face, skirt > 0.0 || dot(normal, face) < 0.45);
   let footprint = length(fwidthFine(p));
   let world = p + frame.origin.xyz;
   // Fixed world projections keep the relief still as the eye moves.

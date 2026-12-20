@@ -202,11 +202,15 @@ struct ShelterAt {
 };
 
 fn shelter_at(p: vec3<f32>, geo: vec3<f32>) -> ShelterAt {
+  return shelter_plane(p + vec3<f32>(geo.x, 0.0, geo.z) * 0.8, geo);
+}
+
+fn shelter_plane(p: vec3f, geo: vec3f) -> ShelterAt {
   var o: ShelterAt;
   o.inside = false;
   let ws = frame.weather_shelter;
   if (ws.x < 0.5) { return o; }
-  let c = frame.weather_view_proj * vec4<f32>(p + vec3<f32>(geo.x, 0.0, geo.z) * 0.8, 1.0);
+  let c = frame.weather_view_proj * vec4<f32>(p, 1.0);
   let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
   if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || c.z < 0.0 || c.z > 1.0) { return o; }
   o.inside = true;
