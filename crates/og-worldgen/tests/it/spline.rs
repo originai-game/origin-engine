@@ -2,6 +2,7 @@
 //! corner sharper than its width its inner side neither folds back over
 //! itself nor leaves a hole.
 
+use og_core::math::double::hypot;
 use og_worldgen::spline::{self, Line, Ribbon, Station};
 
 /// A line through `corners` (x, z) sampled every metre, each station
@@ -9,7 +10,7 @@ use og_worldgen::spline::{self, Line, Ribbon, Station};
 fn course(corners: &[[f64; 2]]) -> Line {
     let mut points = vec![corners[0]];
     for w in corners.windows(2) {
-        let length = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        let length = hypot(w[1][0] - w[0][0], w[1][1] - w[0][1]);
         let pieces = length.ceil() as usize;
         points.extend((1..=pieces).map(|k| {
             let t = k as f64 / pieces as f64;
@@ -26,10 +27,12 @@ fn course(corners: &[[f64; 2]]) -> Line {
                 points[i.saturating_sub(1)],
                 points[(i + 1).min(points.len() - 1)],
             );
-            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let length = hypot(b[0] - a[0], b[1] - a[1]);
             if i > 0 {
-                distance +=
-                    (points[i][0] - points[i - 1][0]).hypot(points[i][1] - points[i - 1][1]);
+                distance += hypot(
+                    points[i][0] - points[i - 1][0],
+                    points[i][1] - points[i - 1][1],
+                );
             }
             Station {
                 at: [points[i][0], 0.0, points[i][1]],
@@ -51,7 +54,7 @@ fn off(corners: &[[f64; 2]], p: [f64; 2]) -> f64 {
                 [p[0] - w[0][0], p[1] - w[0][1]],
             );
             let t = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
-            (q[0] - d[0] * t).hypot(q[1] - d[1] * t)
+            hypot(q[0] - d[0] * t, q[1] - d[1] * t)
         })
         .fold(f64::MAX, f64::min)
 }
@@ -107,7 +110,7 @@ fn a_ribbon_round_a_sharp_corner_covers_its_inside_once() {
                 let whole = area([a, b, c]) * winding;
                 whole > 1e-9
                     && [[a, b], [b, c], [c, a]].iter().all(|&[s, e]| {
-                        let length = (e[0] - s[0]).hypot(e[1] - s[1]).max(1e-9);
+                        let length = hypot(e[0] - s[0], e[1] - s[1]).max(1e-9);
                         area([s, e, p]) * winding * 2.0 / length > -margin
                     })
             })

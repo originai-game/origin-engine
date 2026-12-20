@@ -763,8 +763,8 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
                 (s.at[2] / cell).floor() as i64,
             ]
         };
-        let mut near: std::collections::HashMap<[i64; 2], Vec<usize>> =
-            std::collections::HashMap::new();
+        let mut near: std::collections::BTreeMap<[i64; 2], Vec<usize>> =
+            std::collections::BTreeMap::new();
         for (i, s) in stations.iter().enumerate() {
             near.entry(key(s)).or_default().push(i);
         }
