@@ -1,5 +1,5 @@
 //! The field on the GPU: two textures it steps between (each its levels'
-//! layers, then the micro-structure's, every mip), the step's pass
+//! layers, then the fine river perturbation, then the micro-structure's, every mip), the step's pass
 //! (`shaders/water_foam_step.wgsl`) and the levels' mips (the box halving
 //! of `shaders/water_fft_mips.wgsl`, as a wave field's).
 
@@ -33,6 +33,7 @@ pub(super) struct StepViews<'a> {
     pub seabed: &'a wgpu::TextureView,
     pub sources: &'a wgpu::TextureView,
     pub heights: &'a wgpu::TextureView,
+    pub contacts: &'a wgpu::TextureView,
     pub stir: &'a wgpu::TextureView,
 }
 
@@ -46,6 +47,7 @@ struct Plan {
 
 type StepBindKey = (
     wgpu::Buffer,
+    wgpu::TextureView,
     wgpu::TextureView,
     wgpu::TextureView,
     wgpu::TextureView,
@@ -185,13 +187,14 @@ impl Field {
                 ),
                 entry(8, storage()),
                 entry(9, texture(false, D2)),
+                entry(10, texture(false, D2)),
             ],
         });
         let mips_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water foam mips"),
             entries: &[entry(0, texture(false, D2Array)), entry(1, storage())],
         });
-        let layers = levels + super::micro::LAYERS;
+        let layers = levels + 1 + super::micro::LAYERS;
         let states = [0, 1].map(|_| {
             let texture = field_texture(device, size, layers, true);
             let level = |mip: u32, layers: Option<u32>| {
@@ -309,6 +312,7 @@ impl Field {
             views.seabed.clone(),
             views.sources.clone(),
             views.heights.clone(),
+            views.contacts.clone(),
             views.stir.clone(),
         );
         let layout = &self.layout;
@@ -364,6 +368,10 @@ impl Field {
                         binding: 9,
                         resource: view(views.heights),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: view(views.contacts),
+                    },
                 ],
             })
         };
@@ -403,7 +411,7 @@ impl Field {
         for (m, group) in self.states[last].mips.iter().enumerate() {
             let side = (self.size >> (m + 1)).max(1);
             pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(side.div_ceil(8), side.div_ceil(8), self.levels);
+            pass.dispatch_workgroups(side.div_ceil(8), side.div_ceil(8), self.levels + 1);
         }
     }
 }

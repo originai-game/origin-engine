@@ -138,8 +138,6 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32) -> Option<Fluid3
             half_width: 0.5 * fall.width,
             brink: jet.brink,
             rise,
-            // The mid-stream's: the solver shortens them thread by thread.
-            air: jet.air_lengths(1.0),
             threads: table,
         }),
         open: true,

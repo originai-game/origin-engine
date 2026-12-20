@@ -131,7 +131,7 @@ impl WaterBinds {
                     },
                 ),
                 entry(1, vf, texture(true, true)),
-                entry(2, S::FRAGMENT, texture(true, true)),
+                entry(2, vf, texture(true, true)),
                 entry(3, S::FRAGMENT, texture(true, false)),
                 entry(4, S::FRAGMENT, texture(false, false)),
                 entry(5, S::FRAGMENT, texture(true, false)),

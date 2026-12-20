@@ -44,7 +44,9 @@ impl WaterRenderer {
             .collect();
         self.rivers.retain(|m| courses.iter().any(|c| m.fits(c)));
         for c in courses {
-            if !self.rivers.iter().any(|m| m.fits(c)) {
+            if let Some(mesh) = self.rivers.iter_mut().find(|m| m.fits(c)) {
+                mesh.refresh(queue, c);
+            } else {
                 self.rivers.push(RiverMesh::new(device, queue, c.clone()));
             }
         }

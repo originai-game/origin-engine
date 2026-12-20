@@ -70,9 +70,6 @@ const WHITE_SLIM: f32 = 1.6;
 // The share of the white water's optical depth that is fine drops between its threads: what a pixel shows of it
 // where no thread's face is.
 const WHITE_FINE: f32 = 0.3;
-// Half the width of a drop thrown clear of the water (m): a splash's drops are some millimetres to a centimetre
-// across. Drawn no finer than a pixel and a half.
-const WHITE_DROP: f32 = 0.004;
 
 const NONE: f32 = 1.0e8;
 
@@ -91,8 +88,7 @@ struct SphereOut {
   // they are spread over (m)
   @location(5) streak: vec3<f32>,
   // x how much it is falling water (fast, and down or up more than across), y the share of its white water that is
-  // spread evenly, not torn into threads (WHITE_TORN), z 1 a packet of drops thrown clear of the water (its instance's
-  // white.x over 1: visual_fluid.wgsl spray), which stands as its drops and not as a tuft
+  // spread evenly, not torn into threads (WHITE_TORN), z nonzero for a simulated secondary particle
   @location(6) sheet: vec3<f32>,
 };
 
@@ -111,7 +107,12 @@ fn vs_sphere(
   let across_view = vec2<f32>(dot(flow.xyz, fluid.right.xyz), dot(flow.xyz, fluid.up.xyz));
   let speed = length(across_view);
   let along = select(vec2<f32>(1.0, 0.0), across_view / max(speed, 1e-6), speed > 1e-3);
-  let drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0);
+  var drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0);
+  // Filter subpixel drops over a pixel without increasing optical area.
+  if (flow.w > 0.0 && drawn > 0.0) {
+    let depth = select(max(view_depth_of(center_radius.xyz), 1e-3), 1.0, fluid.look.y > 0.5);
+    drawn = max(drawn, depth / fluid.right.w);
+  }
   let long = select(0.0, 0.5 * WHITE_SHUTTER * speed, drawn > 0.0);
   let half = vec2<f32>(max(r, drawn + long), max(r, drawn));
   let off = along * (c.x * half.x) + vec2<f32>(-along.y, along.x) * (c.y * half.y);
@@ -122,14 +123,15 @@ fn vs_sphere(
   o.center = center_radius.xyz;
   o.radius = r;
   o.color_k = color_k;
-  o.white = vec4<f32>(air, white.yzw);
+  o.white = vec4<f32>(air, white.y, drawn, white.w);
   o.streak = vec3<f32>(along, long);
   let fast = length(flow.xyz);
   o.sheet = vec3<f32>(
     smoothstep(1.0, 3.0, fast) * smoothstep(0.5, 0.9, abs(flow.y) / max(fast, 1e-3)),
     1.0 - smoothstep(WHITE_TORN.x, WHITE_TORN.y, air),
-    select(0.0, 1.0, white.x > 1.5),
+    0.0,
   );
+  if (flow.w > 0.0) { o.sheet = vec3f(0.0, 1.0, flow.w); }
   return o;
 }
 
@@ -190,7 +192,8 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let ligaments = 0.6 * grad_noise2(vec2<f32>(at.x * 1.1 + own, at.y * 2.6 - own * 3.0), 91u)
     + 0.4 * grad_noise2(vec2<f32>(at.x * 2.3 - own * 5.0, at.y * 6.1 + own), 92u);
   let standing = saturate((scene - center_depth + reach) / (2.0 * reach));
-  let tau = select(0.0, in.white.x * in.white.y * bell * standing * max(1.0 + 1.6 * ligaments, 0.0), q < 1.0);
+  let texture_weight = select(max(1.0 + 1.6 * ligaments, 0.0), 1.0, in.sheet.z > 0.0);
+  let tau = select(0.0, in.white.x * in.white.y * bell * standing * texture_weight, q < 1.0);
   if (tau <= 0.0) { discard; }
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
@@ -216,33 +219,8 @@ fn fs_front(in: SphereOut) -> DepthOut {
   if (fluid.look.y < 0.5) { px_per_m /= max(center_depth, 1e-3); }
   let width = max(WHITE_THREAD, 2.0 / px_per_m);
   let own = in.white.w * 61.0;
-  // A packet of thrown drops: each drop a streak as long as the shutter draws it, in lanes across the packet's way,
-  // about a third of the lanes holding one, placed along it by the packet's own number. The packet's ellipse standing
-  // as one face was a grain of rice some decimetre long.
-  if (in.sheet.z > 0.5) {
-    let w = max(WHITE_DROP, 0.75 / px_per_m);
-    let pitch = 4.0 * w;
-    var hit = false;
-    for (var k = 0u; k < 2u; k++) {
-      let lane = off.y / pitch + 0.5 * f32(k) + own;
-      let h = pcg(bitcast<u32>(i32(floor(lane))) * 0x9e3779b9u ^ bitcast<u32>(in.white.w) ^ (k * 0x85ebca6bu));
-      let h2 = pcg(h);
-      let h3 = pcg(h2);
-      let mid = (2.0 * hash_to_unit(h2) - 1.0) * 0.7 * reach;
-      // No two alike: each its own size, its own place in its lane, and as long as its own speed draws it.
-      let size = w * mix(0.6, 1.2, hash_to_unit(h3));
-      let drawn = in.streak.z * mix(0.3, 1.5, hash_to_unit(pcg(h3)));
-      let across = (fract(lane) - 0.5 - 0.3 * (2.0 * hash_to_unit(h3 ^ 0x68bc21ebu) - 1.0)) * pitch;
-      let along = max(abs(off.x - mid) - drawn, 0.0);
-      hit = hit || (hash_to_unit(h) < 0.35 && across * across + along * along < size * size);
-    }
-    if (!hit || dot(at, at) >= 1.0 || center_depth > scene) { discard; }
-    let cd = frame.view_proj * vec4<f32>(in.center + fluid.right.xyz * in.off.x + fluid.up.xyz * in.off.y, 1.0);
-    var od: DepthOut;
-    od.depth = vec4<f32>(center_depth, 1.0, 0.0, 0.0);
-    od.frag = clamp(cd.z / max(abs(cd.w), 1e-6), 0.0, 1.0);
-    return od;
-  }
+  // Secondary particles contribute only their own optical depth in fs_white.
+  if (in.sheet.z > 0.0) { discard; }
   // Threads, and the strands they run together in, each ten times as long as it is wide.
   let n = 0.7 * grad_noise2(vec2<f32>(off.y / (2.5 * width) + own * 7.0, off.x / (25.0 * width) - own * 3.0), 93u)
     + 0.3 * grad_noise2(vec2<f32>(off.y / width - own * 11.0, off.x / (10.0 * width) + own * 5.0), 94u);

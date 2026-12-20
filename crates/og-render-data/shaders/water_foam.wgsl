@@ -94,12 +94,10 @@ const FOAM_FLOW_PERIOD: f32 = 2.0;
 const FOAM_RELIEF: f32 = 0.1;
 const FOAM_LACE_OPACITY: f32 = 0.6;
 // The churn's domes: the clumps' relief read this many times coarser (domes some metre across), how high they stand
-// (m), how fast its two layers drift through each other (m/s: the domes rise, merge and burst), and how much longer
-// than wide a current of a metre a second draws them.
+// (m), how fast its two layers drift through each other (m/s: the domes rise, merge and burst).
 const FOAM_BOIL_SCALE: f32 = 1.4;
 const FOAM_BOIL_HEIGHT: f32 = 0.18;
 const FOAM_BOIL_DRIFT: f32 = 0.3;
-const FOAM_BOIL_DRAWN: f32 = 0.35;
 
 // Allow a small grade at a join, well below a waterfall's minimum drop (m).
 const FOAM_JOIN: f32 = 0.1;
@@ -210,44 +208,32 @@ fn foam_micro(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, footprint: 
   return a * w + b * (1.0 - w);
 }
 
-// The churn's domes at `q` (frame xz, carried back along the current) at time `t` (s), from the clumps' relief
-// (`layer`, tiles `tile` metres long, at mip `lod`) read twice, the two reads drifting through each other, drawn out
-// along `d` (unit) `stretch` times: x the relief (0 the hollow between domes .. 1 a dome's crown), yz its slope over
-// the frame's xz (per m).
-fn foam_boil_at(q: vec2<f32>, t: f32, d: vec2<f32>, stretch: f32, layer: u32, tile: f32, lod: f32) -> vec3<f32> {
-  let e = vec2<f32>(-d.y, d.x);
-  let u = vec2<f32>(dot(q, d) / stretch, dot(q, e)) / tile;
+// Wave breaking on seas and lakes: relief and slope in the frame's axes.
+fn foam_boil_at(q: vec2<f32>, t: f32, layer: u32, tile: f32, lod: f32) -> vec3<f32> {
+  let u = q / tile;
   let drift = t * FOAM_BOIL_DRIFT / tile;
   let a = textureSampleLevel(water_foam, water_repeat, u + vec2<f32>(0.6, 0.8) * drift, layer, lod);
   let b = textureSampleLevel(water_foam, water_repeat, u * 1.37 + vec2<f32>(-0.8, 0.6) * drift + vec2<f32>(0.5), layer, lod);
   // The mean of two even spreads is narrower: widened back about its middle.
   let g = 1.2 * (a.gb + 1.37 * b.gb);
-  return vec3<f32>(clamp(0.5 + 1.2 * (a.r + b.r - 1.0), 0.0, 1.0), (d * (g.x / stretch) + e * g.y) / tile);
+  return vec3<f32>(clamp(0.5 + 1.2 * (a.r + b.r - 1.0), 0.0, 1.0), g / tile);
 }
 
-// The churn at frame point `p` for a pixel `footprint` metres across, on water flowing at `flow` (m/s): two phases of a
-// flow map (as foam_micro's) over the domes, crossfaded: x the relief (0 the hollow between domes .. 1 a dome's crown),
-// yz its slope over the frame's xz (per m of relief).
-fn foam_boil(p: vec2<f32>, flow: vec2<f32>, footprint: f32) -> vec3<f32> {
+fn foam_boil(p: vec2<f32>, footprint: f32) -> vec3<f32> {
   let layer = u32(water.foam.head.y);
   let tile = water.foam.tiles.x * FOAM_BOIL_SCALE;
   let lod = foam_lod(tile, footprint);
   let t = water.waves.clock.x;
-  let speed = length(flow);
-  let d = select(vec2<f32>(1.0, 0.0), flow / max(speed, 1e-4), speed > 0.05);
-  let stretch = 1.0 + FOAM_BOIL_DRAWN * min(speed, 3.0);
   let phase = fract(t / FOAM_FLOW_PERIOD);
   let w = 1.0 - abs(2.0 * phase - 1.0);
-  let a = foam_boil_at(p - flow * (FOAM_FLOW_PERIOD * phase), t, d, stretch, layer, tile, lod);
-  let b = foam_boil_at(p - flow * (FOAM_FLOW_PERIOD * fract(phase + 0.5)) + vec2<f32>(17.3, 9.1), t, d, stretch, layer, tile, lod);
+  let a = foam_boil_at(p, t, layer, tile, lod);
+  let b = foam_boil_at(p + vec2<f32>(17.3, 9.1), t, layer, tile, lod);
   return a * w + b * (1.0 - w);
 }
 
 // The foam `s` as it looks at frame point `p` for a pixel `footprint` metres across, on water flowing at `flow` (m/s).
-// `stream` (m/s) carries its churn: the current as it runs mid-stream, along the flow here. The flow itself falls to
-// nothing at a bank within a metre, and a flow map carried by it shears the churn's domes there into blades metres
-// long; the boil of a plunge is turbulent, and no bank's shear draws it out so.
-fn foam_look(p: vec2<f32>, flow: vec2<f32>, stream: vec2<f32>, footprint: f32, s: FoamSample) -> FoamLook {
+// River relief already comes from the hydraulic surface; only the bubble layer rides on top.
+fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: FoamSample) -> FoamLook {
   // Its bubbles burst as it ages: a sheet a few seconds old covers some half of what it laid.
   let cover = clamp(s.cover, 0.0, 1.0) * mix(1.0, 0.55, smoothstep(1.0, 6.0, s.age));
   let lace = clamp(s.lace, 0.0, 1.2);
@@ -301,8 +287,8 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, stream: vec2<f32>, footprint: f32, s
   // over the hollows between them where the water under it shows, the clumps' bubbles over both; the share of it a
   // pixel holds (the domes are some metre across).
   let churn = smoothstep(0.3, 0.8, cover) * smoothstep(0.15, 0.6, fresh) * (1.0 - smoothstep(0.3, 1.2, footprint));
-  if (churn > 0.01) {
-    let b = foam_boil(p, stream, footprint);
+  if (!river && churn > 0.01) {
+    let b = foam_boil(p, footprint);
     let crown = smoothstep(0.3, 0.8, b.x);
     let churned = mix(mass, 1.0, crown) * min(1.3 * cover, 1.0);
     mass = mix(mass, churned, churn);

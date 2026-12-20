@@ -17,9 +17,9 @@
 //! substeps are taken that gravity stays within upstream's stable range
 //! and the fastest fall stays under the shader's speed clamp.
 //!
-//! Each falling particle keeps its last contact independently of recycling.
-//! The water reads these records as instanced vertices after the solve;
-//! spray uses the same contact, with no CPU readback or append counter.
+//! Pressure and secondary drops sample the particle's last contact. The
+//! foam field instead drains a queue of water crossings, independent of
+//! particle recycling, solver ticks and interpolated frames.
 
 use crate::{Deferred, SceneCollider};
 use glam::Vec3;
@@ -36,6 +36,30 @@ pub(crate) fn source() -> String {
 
 /// The most particles a visual fluid has.
 pub const MAX_PARTICLES: u32 = 262_144;
+// Matches the extra instances reserved by fluid3d.rs. Two vectors per
+// secondary (at most 2 MiB); a non-lip needs only a valid binding.
+const SECONDARY_STRIDE: u64 = 32;
+
+fn secondary_count(lip: bool, n: u32) -> u32 {
+    if lip { n.div_ceil(4) } else { 0 }
+}
+
+// Cursor's fixed prefix (tick, births, queue length, padding), followed
+// by WaterEntry vertices. Share a binding to stay at eight storage buffers.
+pub(crate) const ENTRY_OFFSET: u64 = 16;
+pub(crate) const ENTRY_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 32,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+};
+
+// A particle can enter at most once per tick. Reserve a catch-up batch,
+// capped at 8 MiB per lip. Once full, discard new entries until drained;
+// concurrent hits in the last substep compete for the remaining slots.
+fn entry_capacity(n: u32) -> u32 {
+    (n * crate::fields::MAX_CATCH_UP as u32).min(MAX_PARTICLES)
+}
+
 /// `Particle` in visual_fluid.wgsl: two vectors, a padded mat3, then
 /// the contact (world position and age, incoming velocity and volume).
 pub(crate) const CONTACT_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
@@ -129,13 +153,6 @@ pub struct FluidLip {
     /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
     pub brink: f32,
     pub rise: f32,
-    /// How its mid-stream water takes air as it falls, in metres below the
-    /// lip: it falls the first glassy, and the share of it the air has broken
-    /// after `fallen` is `1 - exp(-x²)` with `x = (fallen - air[0]) / air[1]`.
-    /// A thread `d` of the mid-stream's depth has both lengths times `d^0.48`
-    /// (a thin sheet tears sooner). A length of 0 for the second: the fall
-    /// alone breaks none of it.
-    pub air: [f32; 2],
     /// Where across the lip (-1 to 1) each of [`LIP_THREADS`] equal shares
     /// of its discharge ends, from its left, and the water's depth there
     /// over the mid-stream's.
@@ -213,8 +230,7 @@ mod h {
     pub const LIP_HALF: usize = 67;
     pub const LIP_BRINK: usize = 68;
     pub const LIP_RISE: usize = 69;
-    pub const LIP_AIR: usize = 70;
-    pub const LIP_TABLE: usize = 72;
+    pub const LIP_TABLE: usize = 70;
     pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     pub const SHIFT: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
@@ -454,8 +470,6 @@ pub(crate) fn header(
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
         put(&mut w, h::LIP_RISE, lip.rise);
-        put(&mut w, h::LIP_AIR, lip.air[0].max(0.0));
-        put(&mut w, h::LIP_AIR + 1, lip.air[1].max(0.0));
         for (k, [across, depth]) in lip.threads.iter().enumerate() {
             put(&mut w, h::LIP_TABLE + 2 * k, *across);
             put(&mut w, h::LIP_TABLE + 2 * k + 1, depth.max(0.0));
@@ -527,15 +541,70 @@ fn sparse_births_do_not_double_count_the_last_free_slot() {
     assert_eq!(&words[h::QUOTA_TABLE..][..3], &[0, 0, 1]);
 }
 
+#[test]
+fn secondary_storage_preserves_the_foam_vertex_contract() {
+    let module = naga::front::wgsl::parse_str(&source()).unwrap();
+    let layout = |name: &str| {
+        let ty = module
+            .types
+            .iter()
+            .find(|(_, ty)| ty.name.as_deref() == Some(name))
+            .unwrap()
+            .1;
+        let naga::TypeInner::Struct { members, span } = &ty.inner else {
+            panic!("{name} must be a struct");
+        };
+        (members, u64::from(*span))
+    };
+    for (ty, first, vertex) in [
+        ("Particle", "contact", CONTACT_LAYOUT),
+        ("WaterEntry", "hit", ENTRY_LAYOUT),
+    ] {
+        let (members, stride) = layout(ty);
+        assert_eq!(stride, vertex.array_stride);
+        for (name, attribute) in [first, "incoming"].into_iter().zip(vertex.attributes) {
+            let field = members
+                .iter()
+                .find(|m| m.name.as_deref() == Some(name))
+                .unwrap();
+            assert_eq!(u64::from(field.offset), attribute.offset);
+        }
+    }
+    let (cursor, _) = layout("Cursor");
+    assert_eq!(cursor[2].offset, 8);
+    assert_eq!(u64::from(cursor[3].offset), ENTRY_OFFSET);
+    assert_eq!(layout("Secondary").1, SECONDARY_STRIDE);
+}
+
+#[test]
+fn recycled_slots_fit_a_catch_up_until_the_memory_cap() {
+    assert_eq!(entry_capacity(1), crate::fields::MAX_CATCH_UP as u32);
+    assert_eq!(entry_capacity(MAX_PARTICLES), MAX_PARTICLES);
+    assert_eq!(
+        u64::from(entry_capacity(MAX_PARTICLES)) * ENTRY_LAYOUT.array_stride,
+        8 << 20
+    );
+}
+
+#[test]
+fn secondary_pool_fits_the_reserved_instances() {
+    assert_eq!(secondary_count(false, MAX_PARTICLES), 0);
+    assert_eq!(secondary_count(true, 1), 1);
+    assert_eq!(secondary_count(true, 5), 2);
+    let max = secondary_count(true, MAX_PARTICLES);
+    assert_eq!(SECONDARY_STRIDE * u64::from(max), 2 << 20);
+}
+
 // ---- GPU ----------------------------------------------------------------------
 
-const ENTRIES: [&str; 8] = [
+const ENTRIES: [&str; 9] = [
     "spawn",
     "clear_grid",
     "p2g_1",
     "p2g_2",
     "update_grid",
     "g2p",
+    "secondary_step",
     "next_tick",
     "draw",
 ];
@@ -546,6 +615,7 @@ struct Sim {
     shape: VisualFluid,
     head: wgpu::Buffer,
     particles: wgpu::Buffer,
+    secondary: wgpu::Buffer,
     cells: wgpu::Buffer,
     cursor: wgpu::Buffer,
     group: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
@@ -556,7 +626,11 @@ struct Sim {
 
 impl Sim {
     fn bytes(&self) -> u64 {
-        self.head.size() + self.particles.size() + self.cells.size()
+        self.head.size()
+            + self.particles.size()
+            + self.secondary.size()
+            + self.cells.size()
+            + self.cursor.size()
     }
 }
 
@@ -588,7 +662,7 @@ fn same_spawn(a: &VisualFluid, b: &VisualFluid) -> bool {
 
 impl VisualFluids {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let entries: Vec<_> = (0..7)
+        let entries: Vec<_> = (0..8)
             .map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -704,7 +778,10 @@ impl VisualFluids {
                 .sims
                 .entry(f.key)
                 .or_insert_with(|| make(device, &grid, f));
-            if sim.grid.n != grid.n || sim.grid.dims != grid.dims {
+            if sim.grid.n != grid.n
+                || sim.grid.dims != grid.dims
+                || sim.shape.lip.is_some() != f.lip.is_some()
+            {
                 *sim = make(device, &grid, f);
             }
             // Re-evaluating centre - padding after a large origin shift
@@ -770,12 +847,8 @@ impl VisualFluids {
             words[h::SHIFT..h::CLOCK].copy_from_slice(&shift.to_array().map(f32::to_bits));
             crate::traffic::write_buffer(queue, &sim.head, 0, bytemuck::cast_slice(&words));
             if plan.steps > 0 || shift != Vec3::ZERO {
-                crate::traffic::write_buffer(
-                    queue,
-                    &sim.cursor,
-                    0,
-                    bytemuck::cast_slice(&[0u32; 4]),
-                );
+                // Preserve count and payload across solves without a foam step.
+                crate::traffic::write_buffer(queue, &sim.cursor, 0, &[0; 8]);
             }
             let key = (
                 self.colliders.clone(),
@@ -791,6 +864,7 @@ impl VisualFluids {
                     &sim.cursor,
                     instances,
                     &self.fields,
+                    &sim.secondary,
                 ]
                 .into_iter()
                 .enumerate()
@@ -809,8 +883,12 @@ impl VisualFluids {
         }
     }
 
-    pub(crate) fn active_contacts(&self) -> impl Iterator<Item = (&wgpu::Buffer, u32)> {
-        self.jobs.iter().filter_map(|job| self.contacts(job.key))
+    pub(crate) fn water_entries(&self) -> impl Iterator<Item = (&wgpu::Buffer, u32)> {
+        self.jobs.iter().filter_map(|job| {
+            let sim = &self.sims[&job.key];
+            sim.shape.lip.as_ref()?;
+            Some((&sim.cursor, entry_capacity(sim.grid.n)))
+        })
     }
 
     pub(crate) fn contacts(&self, key: u64) -> Option<(&wgpu::Buffer, u32)> {
@@ -824,6 +902,11 @@ impl VisualFluids {
         if self.jobs.is_empty() {
             return;
         }
+        for job in &self.jobs {
+            if job.plan.reset {
+                encoder.clear_buffer(&self.sims[&job.key].cursor, 0, None);
+            }
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("visual fluid"),
             timestamp_writes: None,
@@ -836,6 +919,7 @@ impl VisualFluids {
                 continue;
             };
             let (particles, cells) = (groups(g.n), groups(g.cells()));
+            let secondary = groups(secondary_count(sim.shape.lip.is_some(), g.n));
             pass.set_bind_group(0, group, &[]);
             let mut run = |entry: usize, count: u32| {
                 pass.set_pipeline(self.pipelines[entry].wait());
@@ -850,9 +934,12 @@ impl VisualFluids {
                     run(4, cells);
                     run(5, particles);
                 }
-                run(6, 1);
+                if secondary > 0 {
+                    run(6, secondary);
+                }
+                run(7, 1);
             }
-            run(7, particles);
+            run(8, particles);
         }
     }
 }
@@ -907,7 +994,26 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
             },
         ),
         cells: buffer("visual fluid grid", u64::from(grid.cells()) * 32),
-        cursor: buffer("visual fluid cursor", 16),
+        secondary: buffer(
+            "visual fluid secondary particles",
+            u64::from(secondary_count(f.lip.is_some(), grid.n).max(1)) * SECONDARY_STRIDE,
+        ),
+        cursor: crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("visual fluid cursor and water entries"),
+                size: ENTRY_OFFSET
+                    + u64::from(if f.lip.is_some() {
+                        entry_capacity(grid.n)
+                    } else {
+                        1
+                    }) * ENTRY_LAYOUT.array_stride,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            },
+        ),
         group: Default::default(),
         last: None,
         start: 0,

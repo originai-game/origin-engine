@@ -48,7 +48,8 @@ struct FoamStep {
   extent: vec4<f32>,
   // The disturbance's square: xy its centre (frame xz), z one over its side (1/m), w 1 for the sea's.
   stir: vec4<f32>,
-  // x: the step's index (its low bits: the rain's draw), y: 1 with rivers, zw unused.
+  // x: the step's index (its low bits: the rain's draw), y: 1 with rivers,
+  // z: carry river history (not warming up), w: consume the frame's contacts.
   index: vec4<u32>,
 };
 
@@ -73,6 +74,7 @@ struct FoamStepUniform {
 @group(0) @binding(7) var foam_clamp: sampler;
 @group(0) @binding(8) var foam_out: texture_storage_2d_array<rgba16float, write>;
 @group(0) @binding(9) var foam_bounds: texture_2d<f32>;
+@group(0) @binding(10) var foam_contacts: texture_2d<f32>;
 
 // The share of the convergence speed the coarser cells draw with (the finer's is whole).
 const FOAM_CELL_COARSE: f32 = 0.6;
@@ -208,6 +210,70 @@ fn outlet(at: vec2<i32>, local: vec2<i32>, size: i32, ts: f32) -> vec2<f32> {
   return current;
 }
 
+// Layer head.x, addressed like foam level zero: excess depth (m), excess
+// velocity (m/s, xz), wet mask. The river map already supplies the steady
+// solution. Only transport deviations, so even a varying map stays at rest
+// in the absence of contacts. Never wrap an edge of either camera window.
+fn river_previous(local: vec2i, size: i32) -> vec4f {
+  let snap = water.step.snap[0];
+  let old = local + (snap.xy - snap.zw);
+  if (any(old < vec2i(0)) || any(old >= vec2i(size))) { return vec4f(0); }
+  let g = local + snap.xy - vec2i(size / 2);
+  return textureLoad(water_foam, ((g % size) + size) % size, u32(water.foam.head.x), 0);
+}
+
+// Linear shallow water about depth H and current U, in (eta, q=H*du):
+// eta_t = -div(U eta + q), q_t = -div(U q) - g H grad(eta).
+// Local Lax-Friedrichs flux on wet faces. Limit the characteristic speeds
+// together (not the underlying map or foam velocity) to a 2-D CFL <= 0.9.
+fn river_step(local: vec2i, size: i32, src: vec4f, height: f32, hit: vec4f) -> vec4f {
+  let h = src.a - 1.0;
+  let dt = water.step.clock.x;
+  let ratio = dt / water.step.base[0].z;
+  let gh = 9.81 * h;
+  var state = vec3f(0);
+  if (water.step.index.z != 0u) {
+    let prev = river_previous(local, size);
+    let a = vec3f(prev.x, prev.yz * h);
+    state = a;
+    let axes = array<vec2i, 4>(vec2i(1,0), vec2i(-1,0), vec2i(0,1), vec2i(0,-1));
+    for (var i = 0; i < 4; i++) {
+      let j = local + axes[i];
+      let n = vec2f(axes[i]);
+      // Reflect normal discharge at a dry bank or a different reach.
+      var b = vec3f(a.x, a.yz - 2.0 * dot(a.yz, n) * n);
+      var u = 0.0;
+      var wave = sqrt(gh);
+      if (all(j >= vec2i(0)) && all(j < vec2i(size))) {
+        let other = textureLoad(foam_sources, j, 0);
+        let bounds = textureLoad(foam_bounds, j, 0).xy;
+        let next = river_previous(j, size);
+        if (other.a > 1.02 && prev.w > 0.0 && next.w > 0.0 &&
+            bounds.x + bounds.y <= FOAM_JOIN && abs(bounds.x - height) <= FOAM_JOIN) {
+          let depth = other.a - 1.0;
+          b = vec3f(next.x, next.yz * depth);
+          u = 0.5 * dot(src.rg + other.rg, n);
+          wave = sqrt(9.81 * max(h, depth));
+        }
+      }
+      let speed = abs(u) + wave;
+      let scale = min(ratio, 0.45 / speed);
+      let sum = a + b;
+      let jump = b - a;
+      let pressure = vec3f(dot(sum.yz, n), gh * jump.x * n);
+      state -= 0.5 * scale * (u * sum + pressure - speed * jump);
+    }
+    // Relax excess volume back into the prescribed through-flow; dissipate currents by drag.
+    state *= exp(-dt * vec3f(1.5, 2.0, 2.0));
+  }
+  // Mix the impulse with the receiving column. Subtract the momentum
+  // already carried by that much water moving at the map's velocity.
+  let column = max(h + state.x, 0.5 * h);
+  let du = (state.yz * (column / h) + hit.yz - hit.x * src.rg) / (column + hit.x);
+  let eta = clamp(state.x + hit.x, -0.5 * h, min(0.5 * h, 0.5));
+  return vec4f(eta, du * min(1.0, 3.0 / max(length(du), 1e-5)), 1.0);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = i32(water.foam.head.z);
@@ -221,7 +287,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = water.step.base[level].xy + (vec2<f32>(g - sn.xy) + 0.5) * ts;
   let dt = water.step.clock.x;
 
-  // The sources' raster: a river's or a lake's (rg its current, m/s; b its white water; a 1 on it).
+  // The sources' raster: rg current, b white water, a 1 + river depth on a body.
   let at = vec2<i32>(local.x, local.y + i32(level) * size);
   let src = textureLoad(foam_sources, at, 0);
   let body = clamp(src.a, 0.0, 1.0);
@@ -247,6 +313,25 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
       if (mouth) { flow = vec2<f32>(0.0); }
     }
   }
+  var impact_white = 0.0;
+  if (level == 0u && any(water.step.index.zw != vec2u(0))) {
+    var river = vec4f(0);
+    if (body > 0.0 && bounds.x + bounds.y <= FOAM_JOIN) {
+      var hit = vec4f(0);
+      if (water.step.index.w != 0u) {
+        hit = textureLoad(foam_contacts, local, 0);
+        // Kinetic energy in the receiver's frame per density and area,
+        // scaled by the energy to lift a 10 cm column through 10 cm.
+        let energy = hit.w - dot(hit.yz, flow) + 0.5 * hit.x * dot(flow, flow);
+        impact_white = 1.0 - exp(-max(energy, 0.0) / (9.81 * 0.1 * 0.1));
+      }
+      if (src.a > 1.02) {
+        river = river_step(local, size, src, bounds.x, hit);
+        flow += river.yz;
+      }
+    }
+    textureStore(foam_out, id.xy, u32(water.foam.head.x), river);
+  }
   // Beyond the vertical tolerance for a join, no source can safely use this 2D history.
   // A negative windrow marks the texel for the surface's own instantaneous sources (foam_field).
   if (bounds.x + bounds.y > FOAM_JOIN) {
@@ -268,7 +353,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 
   // What the sources lay this step.
-  var inject = src.b * FOAM_WHITE_COVER;
+  var inject = max(src.b, impact_white) * FOAM_WHITE_COVER;
   if (open > 0.0) {
     var zone = 0.0;
     if (water.step.wind.w > 0.5) {

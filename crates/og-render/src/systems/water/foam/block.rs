@@ -180,6 +180,10 @@ pub(super) struct StepInput {
     pub sea_level: f32,
     pub sea_stirred: bool,
     pub river: bool,
+    /// No river history during synthetic warmup.
+    pub river_history: bool,
+    /// The last step alone consumes this frame's contact raster.
+    pub contacts: bool,
     pub inland: Vec2,
     pub rain: f32,
     pub sigma: [f32; MAX_LEVELS],
@@ -264,6 +268,11 @@ pub(super) fn step_block(
             f32::from(u8::from(input.sea_stirred)),
         ];
     }
-    g.index = [input.index as u32, u32::from(input.river), 0, 0];
+    g.index = [
+        input.index as u32,
+        u32::from(input.river),
+        u32::from(input.river_history),
+        u32::from(input.contacts),
+    ];
     g
 }

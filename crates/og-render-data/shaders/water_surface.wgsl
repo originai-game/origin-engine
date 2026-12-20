@@ -162,6 +162,18 @@ fn river_at(uv: vec2<f32>) -> vec4<f32> {
   return vec4<f32>(s.xy * water.body.agitation.z, s.z, s.w * water.waves.clock.z);
 }
 
+// The fine grid's change in stage and velocity, shared with foam transport.
+// Its toroidal addressing is valid only within the current world window.
+fn river_delta(p: vec2f) -> vec3f {
+  if (water.foam.head.x < 0.5) { return vec3f(0); }
+  let win = water.foam.window[0];
+  let d = abs(p - win.xy);
+  let edge = win.w - max(d.x, d.y);
+  if (edge <= win.z) { return vec3f(0); }
+  let uv = p * water.foam.place[0].z + water.foam.place[0].xy;
+  return textureSampleLevel(water_foam, water_repeat, uv, u32(water.foam.head.x), 0.0).xyz * smoothstep(win.z, 4.0 * win.z, edge);
+}
+
 // The disturbance at frame point `p` (xz): (height, its slopes along x and z, foam); none off its square.
 fn stir_at(p: vec2<f32>) -> vec4<f32> {
   if (water.form.stir.w < 0.5) { return vec4<f32>(0.0); }
@@ -245,7 +257,8 @@ fn vs_clip(@builtin(vertex_index) vi: u32) -> WaterOut {
 // A mesh's vertex (a river's ribbon, a lake's outline): in the body's frame, its waves the pixels' alone.
 @vertex
 fn vs_mesh(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> WaterOut {
-  let world = water.body.model * vec4<f32>(position, 1.0);
+  var world = water.body.model * vec4<f32>(position, 1.0);
+  if (water_is(FORM_RIVER)) { world.y += river_delta(world.xz).x; }
   var o: WaterOut;
   o.clip = frame.view_proj * world;
   o.now = water.body.motion[0] * world;
@@ -325,8 +338,16 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   o.footprint = max(length(gx), length(gy));
   o.area = abs(gx.x * gy.y - gx.y * gy.x);
   var r = vec4<f32>(0.0);
+  var hydraulic_slope = vec2f(0);
   if (water_is(FORM_RIVER)) {
     r = river_at(in.uv);
+    let delta = river_delta(in.rest);
+    r = vec4f(r.xy + delta.yz, r.z, max(r.w + delta.x, 0.0));
+    if (water.foam.head.x > 0.5) {
+      let dx = vec2f(water.foam.window[0].z, 0);
+      hydraulic_slope = vec2f(river_delta(in.rest + dx).x - river_delta(in.rest - dx).x,
+                             river_delta(in.rest + dx.yx).x - river_delta(in.rest - dx.yx).x) / (2.0 * dx.x);
+    }
     o.white = river_white(r.xy, r.w, r.z);
   }
   o.flow = r.xy;
@@ -335,7 +356,7 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   o.surface = wave_surface(in.rest, gx, gy, r, df, amp);
   o.facets = water.waves.tail.x * amp * amp;
   o.stir = stir_at(in.rest);
-  var slope = in.bed_slope + o.surface.slope + o.stir.yz;
+  var slope = in.bed_slope + hydraulic_slope + o.surface.slope + o.stir.yz;
   var cov = o.surface.cov;
   // The rain's rings where the sky is open over the water (a puddle's: weather_rain.wgsl), their slopes a pixel
   // cannot hold kept as spread.
@@ -512,13 +533,11 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let amount = water.body.absorption.w * smoothstep(0.0, 0.16, depth_under);
   foam_s.cover *= amount;
   foam_s.lace *= amount;
-  // The churn rides the stream: the river's fastest water along the flow here (foam_look).
-  let stream = flow * (water.body.agitation.z / max(length(flow), 1e-4)) * step(1e-4, length(flow));
-  var f = foam_look(in.rest, flow, stream, pw.footprint, foam_s);
+  var f = foam_look(in.rest, flow, water_is(FORM_RIVER), pw.footprint, foam_s);
   // The history crosses the mouth; match the sea's clump phase over the last two flow rows too.
   let left = (1.0 - in.uv.y) * (water.form.map_size.y - 1.0);
   if (water_is(FORM_RIVER) && water.foam.tiles.w <= FOAM_JOIN && left < 2.0) {
-    let sea = foam_look(in.rest, vec2<f32>(0.0), vec2<f32>(0.0), pw.footprint, foam_s);
+    let sea = foam_look(in.rest, vec2<f32>(0.0), false, pw.footprint, foam_s);
     let t = smoothstep(0.0, 2.0, left);
     f = FoamLook(mix(sea.opacity, f.opacity, t), mix(sea.thickness, f.thickness, t), mix(sea.wet, f.wet, t), mix(sea.bump, f.bump, t));
   }

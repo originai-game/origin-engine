@@ -1,7 +1,7 @@
 // The foam field's sources' raster (foam/sources.rs): once a frame the bodies the field steps over that the sea's waves
 // do not make, drawn from above into each level's window (one square of the atlas a level, its texels the level's): a
 // river's ribbon and a lake's outline (rg the current, m/s in the frame's xz; b its white water: the flow map's
-// whiteness and where the current runs faster than its depth's waves, a Froude number past 0.8; a 1 over the body),
+// whiteness and where the current runs faster than its depth's waves, a Froude number past 0.8; a 1 + river depth),
 // then each fall's impact added over them (b its white water, rg the pool's outflow spreading from it). The field's
 // step reads it (water_foam_step.wgsl). Prepended by the library.
 
@@ -11,6 +11,7 @@ struct FoamSlot {
   // xy: the frame xz of the level's window's corner (its first texel's), z: its edge (m), w unused.
   window: vec4<f32>,
   // x: a river's fastest current (m/s), y: its deepest (m), z: 1 with its flow map, w unused.
+  // For contacts, x: fine texel (m).
   flow: vec4<f32>,
 };
 
@@ -63,7 +64,8 @@ fn fs_body(in: FoamBodyOut) -> @location(0) vec4<f32> {
   if (slot.flow.z < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let r = foam_flow_at(in.uv);
   let v = r.xy * slot.flow.x;
-  return vec4<f32>(v, river_white(v, r.w * slot.flow.y, r.z), 1.0);
+  let depth = r.w * slot.flow.y;
+  return vec4<f32>(v, river_white(v, depth, r.z), 1.0 + depth);
 }
 
 struct FoamImpactOut {
@@ -83,18 +85,34 @@ fn vs_impact(@builtin(vertex_index) i: u32, @location(0) a: vec4<f32>, @location
   return FoamImpactOut(foam_window_clip(a.xy + c), c, vec4<f32>(a.zw, b.xy));
 }
 
-// Sum discharge per area over the same tenth of a second as the pressure
-// pass. Rock hits make airborne spray only, never a source on the river.
+struct ContactOut {
+  @builtin(position) clip: vec4f,
+  @location(0) offset: vec3f,
+  @location(1) impulse: vec4f,
+};
+
+// Bilinear particle-to-grid transfer. These are integrals, not rates: volume,
+// horizontal momentum and kinetic energy per density per unit plan area.
 @vertex
-fn vs_contact(@builtin(vertex_index) i: u32, @location(0) hit: vec4f, @location(1) incoming: vec4f) -> FoamImpactOut {
-  if (incoming.w <= 0.0 || hit.w >= 0.1) {
-    return FoamImpactOut(vec4f(2,2,2,1), vec2f(0), vec4f(0));
+fn vs_contact(@builtin(vertex_index) i: u32, @location(0) hit: vec4f, @location(1) incoming: vec4f) -> ContactOut {
+  // Unused entries are zero. The raster drains the queue, regardless of age.
+  if (incoming.w <= 0.0) {
+    return ContactOut(vec4f(2,2,2,1), vec3f(0), vec4f(0));
   }
-  let radius = 0.45;
-  let c = (quad_corner(i) * 2.0 - 1.0) * (3.0 * radius);
-  let discharge = incoming.w / (PI * radius * radius * 0.1);
-  let white = discharge * smoothstep(1.0, 9.0, -incoming.y);
-  return FoamImpactOut(foam_window_clip(hit.xz + c), c, vec4f(radius, white, discharge, hit.y));
+  let cell = slot.flow.x;
+  let c = quad_corner(i) * 2.0 - 1.0;
+  let dh = incoming.w / (cell * cell);
+  let impulse = dh * vec4f(1.0, incoming.xz, 0.5 * dot(incoming.xyz, incoming.xyz));
+  return ContactOut(foam_window_clip(hit.xz + c * cell), vec3f(c, hit.y), impulse);
+}
+
+@fragment
+fn fs_contact(in: ContactOut) -> @location(0) vec4f {
+  // Binding 1 here is the receiver's height bounds, not a river flow map.
+  let bounds = textureLoad(flow_map, vec2i(in.clip.xy), 0).xy;
+  if (any(abs(bounds - vec2f(in.offset.z, -in.offset.z)) > vec2f(0.1))) { discard; }
+  let weight = max(vec2f(1) - abs(in.offset.xy), vec2f(0));
+  return in.impulse * (weight.x * weight.y);
 }
 
 // The plunge's white water over the impact, and the pool's outflow: rising across the impact, then spreading thinner

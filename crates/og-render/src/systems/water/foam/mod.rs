@@ -18,7 +18,7 @@
 //!   from above, [`sources`]), the disturbance's foam and the rain's
 //!   spots.
 //! - **The micro-structure** ([`micro`]): two tiles drawn once into the
-//!   field's texture after its levels.
+//!   field's texture after its levels and the fine river perturbation.
 //!
 //! Without compute (the GL tier) there is no field: the surface draws the
 //! foam its sources lay at the moment, with the same micro-structure.
@@ -159,7 +159,7 @@ pub(crate) struct FoamImpact {
 }
 
 /// The foam a frame's bodies read: the field (`water_foam`, group 1
-/// binding 2: its levels, then its micro-structure, every mip) and its
+/// binding 2: its levels, river perturbation, then micro-structure, every mip) and its
 /// block ([`FoamGpu::for_body`] makes each body's), and the steps taken
 /// this frame.
 pub(crate) struct FoamBinding {
@@ -306,7 +306,7 @@ impl FoamSystem {
             origin,
             seconds: frame.seconds,
         };
-        let foam = block::foam_block(&at, levels, drift);
+        let foam = block::foam_block(&at, levels + 1, drift);
         self.pending = None;
         if steps.is_empty() {
             let field = self.field.as_ref().expect("made above");
@@ -317,7 +317,7 @@ impl FoamSystem {
             };
         }
         let sources = self.sources.as_mut().expect("made with compute");
-        let (atlas, heights) = sources.atlas(device, levels, size);
+        let (atlas, heights, contacts) = sources.atlas(device, levels, size);
         sources.prepare(device, queue, &at, frame.meshes, frame.impacts);
         let from = if restart {
             None
@@ -334,6 +334,7 @@ impl FoamSystem {
                 .unwrap_or(&self.none),
             sources: &atlas,
             heights: &heights,
+            contacts: &contacts,
             stir: frame.disturbance.map_or(&self.none, |(v, _, _)| v),
         };
         let field = self.field.as_mut().expect("made above");
@@ -387,7 +388,7 @@ impl FoamSystem {
         {
             let made = field::Field::new(device, levels, size);
             let [a, b] = made.textures();
-            self.micro.make(device, queue, a, levels, &[b]);
+            self.micro.make(device, queue, a, levels + 1, &[b]);
             self.field = Some(made);
             self.last = None;
             self.state = 0;
@@ -464,7 +465,8 @@ fn step_uniforms(
         .and_then(|s| s.seabed.map(|_| (s.seabed_at, s.seabed_size)));
     steps
         .iter()
-        .map(|&(k, span)| {
+        .enumerate()
+        .map(|(i, &(k, span))| {
             let ago = (frame.seconds - k as f64 * schedule::STEP).max(0.0);
             let weight = (-ago / FIELD_HOLD).exp() as f32;
             let waves = frame
@@ -485,6 +487,8 @@ fn step_uniforms(
                 sea_level: frame.sea.as_ref().map_or(0.0, |s| s.level),
                 sea_stirred: frame.sea.as_ref().is_some_and(|s| s.stirred),
                 river: frame.meshes.iter().any(|m| m.flow.is_some()),
+                river_history: from.is_some(),
+                contacts: i + 1 == steps.len(),
                 inland: winds.inland,
                 rain: frame.rain,
                 sigma,
@@ -496,6 +500,48 @@ fn step_uniforms(
             StepUniform { waves, foam, step }
         })
         .collect()
+}
+
+#[test]
+fn only_the_last_foam_step_reads_the_contact_raster() {
+    let frame = FoamFrame {
+        quality: WaterQuality::default(),
+        seconds: 1.0,
+        origin: glam::DVec3::ZERO,
+        eye: glam::Vec3::ZERO,
+        wind: Vec2::ZERO,
+        rain: 0.0,
+        sea: None,
+        meshes: &[],
+        impacts: &[],
+        disturbance: None,
+    };
+    let at = Placement {
+        levels: 1,
+        size: 64,
+        snaps: [[0; 2]; MAX_LEVELS],
+        origin: DVec2::ZERO,
+        seconds: frame.seconds,
+    };
+    // Warmup, catch-up, one step, repeated and interpolated frames.
+    for last in [None, Some(25), Some(29), Some(30), Some(31)] {
+        let (steps, restart) = schedule::schedule(last, 30);
+        let blocks = step_uniforms(
+            &frame,
+            &at,
+            FoamGpu::default(),
+            &Winds::of(&frame),
+            &steps,
+            (!restart).then_some(at.snaps),
+        );
+        let reads: Vec<_> = blocks
+            .iter()
+            .filter(|b| b.step.index[3] != 0)
+            .map(|b| b.step.index[0])
+            .collect();
+        let expected: &[u32] = if last >= Some(30) { &[] } else { &[30] };
+        assert_eq!(reads, expected);
+    }
 }
 
 /// The foam field's own modules for [`crate::shader_sources`] (its compute

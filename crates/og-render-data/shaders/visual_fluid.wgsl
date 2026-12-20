@@ -17,9 +17,30 @@
 @group(0) @binding(1) var<storage, read> colliders: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> particles: array<Particle>;
 @group(0) @binding(3) var<storage, read_write> cells: array<atomic<i32>>;
-@group(0) @binding(4) var<storage, read_write> cursor: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read_write> cursor: Cursor;
 @group(0) @binding(5) var<storage, read_write> instances: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> fields: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read_write> secondary: array<Secondary>;
+
+// The first two words restart each solve. Only the foam raster (or a
+// simulation reset) clears the water entries, including unused vertices.
+struct WaterEntry {
+    hit: vec4f,
+    incoming: vec4f,
+}
+struct Cursor {
+    tick: atomic<u32>,
+    births: atomic<u32>,
+    count: atomic<u32>,
+    entries: array<WaterEntry>,
+}
+
+struct Secondary {
+    position: vec3f, // cells, so origin shifts take effect even when paused
+    remaining: f32, // seconds; zero is free
+    velocity: vec3f, // m/s
+    radius: f32, // metres; negative for an entrained bubble
+}
 
 struct Particle {
     // xyz in cells; w 0 not alive, NEWBORN made this step, else 1 plus its
@@ -80,18 +101,16 @@ const ACCEL_SCALE: u32 = 58u;
 // Without walls: a particle that leaves the container is recycled.
 const OPEN: u32 = 62u;
 // The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
-// a thread's rise, the metres the mid-stream falls glassy and the metres over which the air then breaks it
-// (`FluidLip::air`),
+// a thread's rise,
 // and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
 const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
 const LIP_BRINK: u32 = 68u;
 const LIP_RISE: u32 = 69u;
-const LIP_AIR: u32 = 70u;
-const LIP_TABLE: u32 = 72u;
+const LIP_TABLE: u32 = 70u;
 const LIP_THREADS: u32 = 64u;
-const ALIVE: u32 = 202u;
+const ALIVE: u32 = LIP_TABLE + 2u * (LIP_THREADS + 1u);
 // A frame's emission quotas follow its alive counts (header supplies offset).
 const QUOTAS: u32 = 59u;
 // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
@@ -151,9 +170,21 @@ fn hash(a: u32, b: u32, c: u32) -> f32 {
     return f32(h >> 8u) / f32(1u << 24u);
 }
 
-fn tick_index() -> u32 { return atomicLoad(&cursor[0]); }
+fn tick_index() -> u32 { return atomicLoad(&cursor.tick); }
 fn alive_before() -> u32 { return head[ALIVE + tick_index()]; }
 fn alive_now() -> u32 { return head[ALIVE + tick_index() + 1u]; }
+
+// Spawn before the first substep, or draw when paused. No producer runs
+// concurrently; never translate a hit already made in the new frame.
+fn shift_contacts(i: u32) {
+    let shift = vec(arrayLength(&head) - 5u);
+    if all(shift == vec3f(0)) { return; }
+    particles[i].contact += vec4f(shift, 0.0);
+    let end = min(atomicLoad(&cursor.count), arrayLength(&cursor.entries));
+    for (var j = i; j < end; j += head[N]) {
+        cursor.entries[j].hit += vec4f(shift, 0.0);
+    }
+}
 
 fn in_grid(p: vec3<f32>) -> vec3<f32> {
     return clamp(p, vec3<f32>(1.5), vec3<f32>(dims()) - 2.5);
@@ -224,7 +255,7 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
     var first = alive_before();
     if head[LIP] != 0u {
         if tick_index() == 0u {
-            particles[i].contact += vec4f(vec(arrayLength(&head) - 5u), 0.0);
+            shift_contacts(i);
         }
         particles[i].contact.w += DT * f32(head[SUBSTEPS]) * word(METRE_SPEED) * word(H);
     }
@@ -236,7 +267,7 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
     if i < first {
         if particles[i].position.w == 0.0 {
             let quota = head[head[QUOTAS] + tick_index()];
-            if atomicAdd(&cursor[1], 1u) < quota {
+            if atomicAdd(&cursor.births, 1u) < quota {
                 let clock = head[arrayLength(&head) - 2u] + tick_index();
                 at_emitter(i, i ^ (clock * 7919u));
             }
@@ -408,20 +439,6 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     grid_store(c + 2u, v.z);
 }
 
-// The depth of a lip's water where `across` of its half length (-1 to 1) leaves, over the mid-stream's. The
-// table's shares are equal, so their ends run in order across the lip.
-fn lip_depth(across: f32) -> f32 {
-    var lo = 0u;
-    var hi = LIP_THREADS;
-    for (var k = 0; k < 6; k++) {
-        let mid = (lo + hi) / 2u;
-        if word(LIP_TABLE + 2u * mid) <= across { lo = mid; } else { hi = mid; }
-    }
-    let a = vec2<f32>(word(LIP_TABLE + 2u * lo), word(LIP_TABLE + 2u * lo + 1u));
-    let b = vec2<f32>(word(LIP_TABLE + 2u * hi), word(LIP_TABLE + 2u * hi + 1u));
-    return max(mix(a.y, b.y, saturate((across - a.x) / max(b.x - a.x, 1e-6))), 0.0);
-}
-
 // Grid to particle: the velocity and its affine part (APIC), the move,
 // then the scene's colliders, the container's soft walls, and the sink.
 @compute @workgroup_size(64)
@@ -463,27 +480,19 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // One the emitter has just made is not judged by the speed it was given, which is its own and not yet the
     // flow's.
     let born = p.position.w < 1.0;
-    // A lip's water takes air as it falls: glassy at the brink, its faces' aerated layers eating inward until no
-    // clear core is left (`FluidLip::air`). What the fall has broken stays broken: it does not fade on the way down.
-    var fallen = 0.0;
-    var broken = 1.0;
-    if head[LIP] != 0u && word(LIP_AIR + 1u) > 0.0 {
-        // A thin thread breaks sooner: its lengths are the mid-stream's times its share of the mid-stream's
-        // discharge to the 0.32 (Horeni's break-up length), the share its depth to the 3/2 (critical flow), no
-        // shorter than a tenth; it falls from its own rock's height.
-        let at = to_world(p.position.xyz);
-        let across = dot(at - vec(EMIT_AT), vec(LIP_ACROSS)) / max(word(LIP_HALF), 1e-6);
-        let depth = lip_depth(clamp(across, -1.0, 1.0));
-        let thread = max(pow(depth, 0.48), 0.1);
-        let lip = word(EMIT_AT + 1u) + (1.0 - depth) * word(LIP_RISE);
-        let below = max(lip - at.y - word(LIP_AIR) * thread, 0.0) / (word(LIP_AIR + 1u) * thread);
-        fallen = 1.0 - exp(-below * below);
-        // Its brink is glassy: until its surface breaks, a jolt among its own particles is the scatter the lip
-        // gave them and no impact, and a thin thread alone there is no spray. What it strikes whitens it (below).
-        broken = saturate(below);
+    let kept = (p.position.w - 1.0) * word(FOAM_KEEP);
+    var foam = max(kept, max(smoothstep(0.25, 1.0, jolt), loose));
+    if head[LIP] != 0u {
+        // Integrate the extension of an exposed material line along the jet.
+        // Uniform free fall and rigid rotation have zero longitudinal strain.
+        // A full cell has no free interface to entrain air through.
+        let axis = vf_unit(v);
+        let extension = max(0.0, dot(axis, (B * axis) * 4.0));
+        let exposed = saturate(1.0 - p.v.w);
+        let strain = extension * DT * exposed;
+        foam = 1.0 - (1.0 - kept) * exp(-strain);
     }
-    let kept = max((p.position.w - 1.0) * word(FOAM_KEEP), fallen);
-    var foam = select(max(kept, max(smoothstep(0.25, 1.0, jolt), loose) * broken), 0.0, born);
+    if born { foam = 0.0; }
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
     let h = word(H);
@@ -498,6 +507,14 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
             let at = mix(a, b, (a.y - level) / (a.y - b.y));
             p.contact = vec4f(at, 0.0);
             p.incoming = vec4f(v * per_ms, volume);
+            // Reserve before the parent can respawn. Keep the earliest
+            // reservations on overflow; racing lanes may overshoot count
+            // within this dispatch, but a full queue never wraps.
+            let capacity = arrayLength(&cursor.entries);
+            if atomicLoad(&cursor.count) < capacity {
+                let slot = atomicAdd(&cursor.count, 1u);
+                if slot < capacity { cursor.entries[slot] = WaterEntry(p.contact, p.incoming); }
+            }
             p.position.w = 0.0;
             particles[i] = p;
             return;
@@ -537,41 +554,98 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 @compute @workgroup_size(1)
-fn next_tick() { atomicAdd(&cursor[0], 1u); atomicStore(&cursor[1], 0u); }
+fn next_tick() { atomicAdd(&cursor.tick, 1u); atomicStore(&cursor.births, 0u); }
 
-// One sampled packet per four particles. Coarse drops follow a ballistic
-// arc; fine drops lose speed to the air and stay suspended near the hit.
-fn spray(i: u32, p: Particle) {
-    let out = (head[OUT] + head[N] + i / 4u) * head[INSTANCE];
-    instances[out] = vec4f(0.0);
-    instances[out + 2u] = vec4f(0.0);
-    let age = p.contact.w;
-    if p.incoming.w == 0.0 || age > 1.5 { return; }
-    let rock = p.incoming.w < 0.0;
-    let strike = select(-p.incoming.y, length(p.incoming.xyz), rock);
-    let energy = smoothstep(1.0, 9.0, strike);
-    if energy <= 0.0 { return; }
-    let seed = head[SEED];
-    let angle = 2.0 * PI * hash(seed, i, 10u);
-    let u = hash(seed, i, 11u);
-    let fine = hash(seed, i, 12u) < 0.18;
-    let axis = select(vec3f(0,1,0), p.incoming.xyz / max(strike, 0.01), rock);
-    let side = vec3f(cos(angle), 0.0, sin(angle));
-    let speed = min(strike, 24.0);
-    let v = speed * (axis * (0.1 + 0.25 * u) + (side - axis * dot(side, axis)) * (0.08 + 0.18 * (1.0 - u)));
-    let gravity = vec(GRAVITY) / (word(METRE_SPEED) * word(METRE_SPEED) * word(H));
-    let drag = exp(-3.0 * age);
-    let travel = select(v * age + 0.5 * gravity * age * age, v * (1.0 - drag) / 3.0, fine);
-    if !rock && travel.y < 0.0 { return; }
+// A free slot samples the strongest new impact in its stripe of the pool.
+// spawn ages all contacts before g2p; only this tick's have age zero. No
+// ordering between invocations, and reusing a parent cannot evict a drop.
+fn eject(i: u32) -> Secondary {
+    var strike = 1.0;
+    var source = head[N];
+    for (var j = i; j < head[N]; j += arrayLength(&secondary)) {
+        let hit = particles[j].incoming;
+        if hit.w == 0.0 || particles[j].contact.w != 0.0 { continue; }
+        let speed = select(-hit.y, length(hit.xyz), hit.w < 0.0);
+        if speed > strike { strike = speed; source = j; }
+    }
+    if source == head[N] { return Secondary(); }
+    let incoming = particles[source].incoming;
+    let axis = select(vec3f(0,1,0), incoming.xyz / strike, incoming.w < 0.0);
+    let tangent = vf_unit(cross(axis, select(vec3f(0,1,0), vec3f(1,0,0), abs(axis.y) > 0.9)));
+    let seed = head[SEED] ^ (head[arrayLength(&head) - 2u] + tick_index());
+    let angle = 2.0 * PI * hash(seed, source, 10u);
+    let side = tangent * cos(angle) + cross(axis, tangent) * sin(angle);
+    let u = hash(seed, source, 11u);
+    let fine = hash(seed, source, 12u) < 0.2 && word(arrayLength(&head) - 1u) > 0.0;
+    let radius = select(mix(0.002, 0.006, u), mix(0.00003, 0.0001, u), fine);
+    let v = min(strike, 24.0) * (axis * (0.1 + 0.25 * u) + side * (0.26 - 0.18 * u));
+    let at = particles[source].contact.xyz + radius * axis;
+    return Secondary(to_cells(at), 1.2 + hash(seed, source, 13u), v, radius);
+}
+
+fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.001; }
+
+// Fixed solver steps in SI units. Linear drag for suspended mist and
+// buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5). A drop sticks
+// on striking rock. Sweep even small drops so they cannot cross thin mesh.
+fn advance_drop(s: Secondary) -> Secondary {
+    var p = s;
+    let dt = DT * word(METRE_SPEED) * word(H);
+    let gravity = vec(GRAVITY) / word(ACCEL_SCALE);
+    let list = collider_list(head[COLLIDER_LIST]);
+    for (var k = 0u; k < head[SUBSTEPS]; k++) {
+        p.remaining -= dt;
+        if p.remaining <= 0.0 { return Secondary(); }
+        let bubble = p.radius < 0.0;
+        let fine = is_mist(p.radius);
+        let before = to_world(p.position);
+        let a = select(gravity, -gravity, bubble) + vf_field_acceleration(before);
+        let air_drag = select(0.000225 * length(p.velocity) / abs(p.radius), 18.0, fine);
+        let drag = select(air_drag, 32.0, bubble);
+        let v = (p.velocity + a * dt) / (1.0 + drag * dt);
+        p.position += (p.velocity + v) * (0.5 * dt / word(H));
+        p.velocity = v;
+        let after = to_world(p.position);
+        for (var j = 0u; j < list.x; j++) {
+            let record = bitcast<u32>(collider_word(list.y + j));
+            if sweep_collider(record, before, after).hit { return Secondary(); }
+        }
+        // The same receiving plane as g2p. Fast re-entry entrains air;
+        // a bubble rises to the surface and bursts, never emitting again.
+        let wet = head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u);
+        if bubble && (!wet || after.y < word(SINK_MIN + 1u)) { return Secondary(); }
+        if wet && !bubble {
+            if fine || v.y > -1.0 { return Secondary(); }
+            p.radius = -p.radius;
+            p.remaining = 0.8;
+        }
+        if any(p.position < vec3f(0.0)) || any(p.position >= vec3f(dims())) { return Secondary(); }
+    }
+    return p;
+}
+
+@compute @workgroup_size(64)
+fn secondary_step(@builtin(global_invocation_id) id: vec3u) {
+    let i = id.x;
+    if i >= arrayLength(&secondary) { return; }
+    var p = secondary[i];
+    if head[RESET] != 0u && tick_index() == 0u { p = Secondary(); }
+    if p.remaining > 0.0 { p = advance_drop(p); }
+    if p.remaining == 0.0 { p = eject(i); }
+    secondary[i] = p;
+}
+
+fn draw_secondary(i: u32) {
+    let out = (head[OUT] + head[N] + i) * head[INSTANCE];
+    let p = secondary[i];
+    let fine = is_mist(p.radius);
+    let reach = select(abs(p.radius), 0.16, fine);
     let mist = word(arrayLength(&head) - 1u);
-    let share = select(0.035, 0.012 * mist, fine) * energy * (1.0 - smoothstep(0.6, 1.5, age));
-    if share <= 0.0 { return; }
-    let reach = select(word(H) * (0.4 + u), 0.16 + 0.7 * age, fine);
-    instances[out] = vec4f(p.contact.xyz + travel, reach);
+    let area = select(2.0 * PI * reach * reach, 0.012 * mist * word(WHITE), fine);
+    instances[out] = vec4f(to_world(p.position), reach);
     instances[out + 1u] = vec4f(0.0);
-    // Over 1: a packet of drops thrown clear, which fluid3d.wgsl draws as its drops.
-    instances[out + 2u] = vec4f(2.0, 4.0 * word(WHITE) * share, reach, u);
-    instances[out + 3u] = vec4f(select(v + gravity * age, v * drag, fine), 0.0);
+    instances[out + 2u] = vec4f(1.0, area * smoothstep(0.0, 0.15, p.remaining), reach, 0.0);
+    instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine));
 }
 
 // The particles as the screen-space fluid's instances: world position and
@@ -588,11 +662,11 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= head[N] { return; }
     // Rebase even on a paused frame, when spawn never ran.
     if head[LIP] != 0u && tick_index() == 0u {
-        particles[i].contact += vec4f(vec(arrayLength(&head) - 5u), 0.0);
+        shift_contacts(i);
     }
     let p = particles[i];
     let out = (head[OUT] + i) * head[INSTANCE];
-    if head[LIP] != 0u && i % 4u == 0u { spray(i, p); }
+    if head[LIP] != 0u && i < arrayLength(&secondary) { draw_secondary(i); }
     // A particle the flow has pulled apart from its neighbours (a jet
     // thinning as it speeds up, a sheet breaking into drops) draws as
     // small as the volume it now covers, down to half: the drawn surface
