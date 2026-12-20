@@ -65,6 +65,86 @@ pub(crate) fn surface(body: &WaterBody) -> (Vec3, Vec3, Vec2, Vec2) {
     }
 }
 
+/// The body's surface near `eye` (the frame's coordinates): its level and
+/// its xz extent's min and max, what the frame's caustics and the view from
+/// below take for the one plane they have. A river is level reaches with
+/// falls between them, so its plane is the reach nearest the eye
+/// ([`reach`]); every other body's is [`surface`]'s. At a river's mean level
+/// over its whole extent, the rock a fall drops down was lit as a river bed
+/// up to half the fall's height and the bed above the fall never.
+pub(crate) fn surface_near(body: &WaterBody, eye: Vec3) -> (f32, Vec2, Vec2) {
+    if let WaterForm::River(r) = &body.form
+        && let Some(reach) = reach(&r.course, eye)
+    {
+        return reach;
+    }
+    let (_, at, lo, hi) = surface(body);
+    (at.y, lo, hi)
+}
+
+/// The reach of `course` nearest `eye`: the water's level at its nearest
+/// point and the reach's xz extent, half its width about its points. A
+/// reach runs from the course's start or a fall's foot to the next fall's
+/// lip or the course's end. `None` for a course that is falls alone.
+fn reach(course: &og_env::river::River, eye: Vec3) -> Option<(f32, Vec2, Vec2)> {
+    let (points, widths) = (course.points(), course.widths());
+    let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
+    let (segment, level) = points
+        .windows(2)
+        .enumerate()
+        .filter(|(i, _)| !lips.contains(i))
+        .map(|(i, w)| {
+            let ab = w[1] - w[0];
+            let t = ((eye - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            let at = w[0] + ab * t;
+            (i, at.y, at.distance_squared(eye))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(i, level, _)| (i, level))?;
+    let first = lips
+        .iter()
+        .filter(|&&lip| lip < segment)
+        .max()
+        .map_or(0, |lip| lip + 1);
+    let last = lips
+        .iter()
+        .filter(|&&lip| lip > segment)
+        .min()
+        .copied()
+        .unwrap_or(points.len() - 1);
+    let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+    for i in first..=last {
+        let (at, half) = (
+            Vec2::new(points[i].x, points[i].z),
+            Vec2::splat(widths[i] * 0.5),
+        );
+        lo = lo.min(at - half);
+        hi = hi.max(at + half);
+    }
+    Some((level, lo, hi))
+}
+
+#[test]
+fn a_river_with_a_fall_is_the_reach_by_the_eye() {
+    // 40 m at 12 m, a fall, 40 m at the foot's level.
+    let course = og_env::river::River::new(
+        &[
+            Vec3::new(0.0, 12.0, -70.0),
+            Vec3::new(0.0, 12.0, -30.0),
+            Vec3::new(0.0, 0.0, -29.8),
+            Vec3::new(0.0, 0.0, 10.0),
+        ],
+        4.0,
+        1.5,
+    )
+    .unwrap();
+    let below = reach(&course, Vec3::new(6.0, 2.0, -20.0)).unwrap();
+    assert_eq!(below, (0.0, Vec2::new(-2.0, -31.8), Vec2::new(2.0, 12.0)));
+    // Over the lip, as near the foot across the ground as the eye below was.
+    let above = reach(&course, Vec3::new(1.0, 13.5, -31.0)).unwrap();
+    assert_eq!(above, (12.0, Vec2::new(-2.0, -72.0), Vec2::new(2.0, -28.0)));
+}
+
 /// World-space bounding box of `body` for frustum culling (in view checks for
 /// `WaterPrepass` and planar reflections). Accounts for river elevation range,
 /// ocean storm crests, and tilted lake surfaces.

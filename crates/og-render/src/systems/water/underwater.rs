@@ -5,7 +5,7 @@
 //! daylight falls off in it (media.wgsl `underwater_*`).
 
 use super::body::WaterBody;
-use super::extent::{surface, surface_height};
+use super::extent::{surface_height, surface_near};
 use glam::{Vec2, Vec3};
 
 /// The body the camera's near plane crosses, if any, among those with an
@@ -79,13 +79,12 @@ impl Underwater {
         air.fog_sun = self.extinction.extend(self.shafts).to_array();
     }
 
-    /// The view under `body`, its sun's share drawn as shafts: the same
-    /// light the waves focus into the caustics, so it takes the caustics'
-    /// strength, up to [`SUN_SHARE`].
-    pub(crate) fn of(body: &WaterBody) -> Underwater {
-        let (_, at, _, _) = surface(body);
+    /// The view under `body` from `eye` (the frame's coordinates), its
+    /// sun's share drawn as shafts: the same light the waves focus into the
+    /// caustics, so it takes the caustics' strength, up to [`SUN_SHARE`].
+    pub(crate) fn of(body: &WaterBody, eye: Vec3) -> Underwater {
         Underwater {
-            surface: at.y,
+            surface: surface_near(body, eye).0,
             scattering: body.optics.scattering.max(Vec3::ZERO),
             extinction: body.optics.extinction().max(Vec3::splat(1e-4)),
             seen: body.optics.seen_extinction().max(1e-4),
