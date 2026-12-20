@@ -135,8 +135,35 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         }
     };
     let q = og_render::RenderQuality::preset(row);
-    let fields = json!({
-        "quality": preset,
+    let mut fields = quality_fields(&q);
+    fields["quality"] = Value::String(preset);
+    engine(world).and_then(|eng| {
+        super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;
+        // Screen-space GI's switch lives on its own lazy resource, written
+        // only where the world has it: a world that never named it keeps
+        // its type table and hash.
+        let has_gi = eng
+            .state
+            .borrow()
+            .id_by_name
+            .contains_key(crate::present::fx::GLOBAL_ILLUMINATION);
+        // Where it has not, the preset's switch waits in the presentation
+        // state for it (crate::present::fx::gi_allowed).
+        if has_gi {
+            super::engine::write_resource_value(
+                eng.id,
+                crate::present::fx::GLOBAL_ILLUMINATION,
+                &json!({ "allowed": q.global_illumination }),
+            )?;
+        }
+        eng.render.borrow_mut().fx.gi_preset = (!has_gi).then_some(q.global_illumination);
+        Ok(())
+    })
+}
+
+/// RenderSettings fields shared by applyQuality and the submitted frame's dump.
+pub(crate) fn quality_fields(q: &og_render::RenderQuality) -> Value {
+    json!({
         "shadowFilter": match q.shadow_filter {
             og_render::ShadowFilter::Hard => "hard",
             og_render::ShadowFilter::Soft => "soft",
@@ -179,28 +206,6 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "vegetationQuality": crate::present::extract::graphics_quality_setting(q.vegetation),
         "effectsQuality": crate::present::extract::graphics_quality_setting(q.effects),
         "skyQuality": crate::present::extract::graphics_quality_setting(q.sky),
-    });
-    engine(world).and_then(|eng| {
-        super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;
-        // Screen-space GI's switch lives on its own lazy resource, written
-        // only where the world has it: a world that never named it keeps
-        // its type table and hash.
-        let has_gi = eng
-            .state
-            .borrow()
-            .id_by_name
-            .contains_key(crate::present::fx::GLOBAL_ILLUMINATION);
-        // Where it has not, the preset's switch waits in the presentation
-        // state for it (crate::present::fx::gi_allowed).
-        if has_gi {
-            super::engine::write_resource_value(
-                eng.id,
-                crate::present::fx::GLOBAL_ILLUMINATION,
-                &json!({ "allowed": q.global_illumination }),
-            )?;
-        }
-        eng.render.borrow_mut().fx.gi_preset = (!has_gi).then_some(q.global_illumination);
-        Ok(())
     })
 }
 

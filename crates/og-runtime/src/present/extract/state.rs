@@ -136,6 +136,9 @@ impl ModelLods {
 /// The render side of an engine, shared with the probe's capture hook.
 pub(crate) struct RenderState {
     pub scene: RenderScene,
+    /// Keep the game's record and player override with the extracted fields:
+    /// either can change before the next dump_render command.
+    pub quality_sources: Option<(&'static str, Option<og_render::QualityPreset>)>,
     pub backend: Option<Box<dyn RenderBackend>>,
     /// Material handles (`og.render.standardMaterial`, glTF materials) by index.
     pub materials: Vec<MaterialHandle>,
@@ -515,6 +518,7 @@ impl RenderState {
         RenderState {
             engine: 0,
             scene: RenderScene::new(),
+            quality_sources: None,
             backend: None,
             materials: Vec::new(),
             geometries: Vec::new(),

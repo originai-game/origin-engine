@@ -261,6 +261,7 @@ fn camera(rs: &mut RenderState, b: &Begun) -> View {
 #[allow(clippy::disallowed_methods)]
 fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     let s = &b.settings.clone().unwrap_or_default();
+    rs.quality_sources = Some((s.quality.as_str(), rs.display.settings.quality));
     let mut exposure = exposure;
     let layouts = &rs.draw;
     let scene = &mut rs.scene;
