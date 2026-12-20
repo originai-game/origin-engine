@@ -80,7 +80,8 @@ const ACCEL_SCALE: u32 = 58u;
 // Without walls: a particle that leaves the container is recycled.
 const OPEN: u32 = 62u;
 // The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
-// a thread's rise, the metres it falls glassy and the metres over which the air then breaks it (`FluidLip::air`),
+// a thread's rise, the metres the mid-stream falls glassy and the metres over which the air then breaks it
+// (`FluidLip::air`),
 // and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
 const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
@@ -407,6 +408,20 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     grid_store(c + 2u, v.z);
 }
 
+// The depth of a lip's water where `across` of its half length (-1 to 1) leaves, over the mid-stream's. The
+// table's shares are equal, so their ends run in order across the lip.
+fn lip_depth(across: f32) -> f32 {
+    var lo = 0u;
+    var hi = LIP_THREADS;
+    for (var k = 0; k < 6; k++) {
+        let mid = (lo + hi) / 2u;
+        if word(LIP_TABLE + 2u * mid) <= across { lo = mid; } else { hi = mid; }
+    }
+    let a = vec2<f32>(word(LIP_TABLE + 2u * lo), word(LIP_TABLE + 2u * lo + 1u));
+    let b = vec2<f32>(word(LIP_TABLE + 2u * hi), word(LIP_TABLE + 2u * hi + 1u));
+    return max(mix(a.y, b.y, saturate((across - a.x) / max(b.x - a.x, 1e-6))), 0.0);
+}
+
 // Grid to particle: the velocity and its affine part (APIC), the move,
 // then the scene's colliders, the container's soft walls, and the sink.
 @compute @workgroup_size(64)
@@ -451,12 +466,24 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // A lip's water takes air as it falls: glassy at the brink, its faces' aerated layers eating inward until no
     // clear core is left (`FluidLip::air`). What the fall has broken stays broken: it does not fade on the way down.
     var fallen = 0.0;
+    var broken = 1.0;
     if head[LIP] != 0u && word(LIP_AIR + 1u) > 0.0 {
-        let below = (word(EMIT_AT + 1u) - to_world(p.position.xyz).y - word(LIP_AIR)) / word(LIP_AIR + 1u);
-        fallen = 1.0 - exp(-max(below, 0.0) * max(below, 0.0));
+        // A thin thread breaks sooner: its lengths are the mid-stream's times its share of the mid-stream's
+        // discharge to the 0.32 (Horeni's break-up length), the share its depth to the 3/2 (critical flow), no
+        // shorter than a tenth; it falls from its own rock's height.
+        let at = to_world(p.position.xyz);
+        let across = dot(at - vec(EMIT_AT), vec(LIP_ACROSS)) / max(word(LIP_HALF), 1e-6);
+        let depth = lip_depth(clamp(across, -1.0, 1.0));
+        let thread = max(pow(depth, 0.48), 0.1);
+        let lip = word(EMIT_AT + 1u) + (1.0 - depth) * word(LIP_RISE);
+        let below = max(lip - at.y - word(LIP_AIR) * thread, 0.0) / (word(LIP_AIR + 1u) * thread);
+        fallen = 1.0 - exp(-below * below);
+        // Its brink is glassy: until its surface breaks, a jolt among its own particles is the scatter the lip
+        // gave them and no impact, and a thin thread alone there is no spray. What it strikes whitens it (below).
+        broken = saturate(below);
     }
     let kept = max((p.position.w - 1.0) * word(FOAM_KEEP), fallen);
-    let foam = select(max(kept, max(smoothstep(0.25, 1.0, jolt), loose)), 0.0, born);
+    var foam = select(max(kept, max(smoothstep(0.25, 1.0, jolt), loose) * broken), 0.0, born);
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
     let h = word(H);
@@ -480,6 +507,7 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let hit = push_out(to_world(x), word(RADIUS), head[COLLIDER_LIST]);
     if hit.hit {
         let strike = -dot(v, hit.n) * per_ms;
+        if head[LIP] != 0u && !born { foam = max(foam, smoothstep(0.25, 1.0, strike)); }
         if head[LIP] != 0u && strike > 2.0 {
             p.contact = vec4f(hit.p, 0.0);
             p.incoming = vec4f(hit.n * strike, -volume);
