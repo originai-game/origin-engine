@@ -84,6 +84,14 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
     }
     let mut agents = seen(eng);
     let goals = lock(&shared(eng)).clone();
+    // A family agent is drawn by its family's model, never the humanoid one.
+    agents.retain(|a| {
+        goals
+            .agents
+            .get(&a.entity)
+            .is_none_or(|g| g.family.is_none())
+    });
+    let families = family::seen(eng, &goals);
     let sys = eng.state.borrow().anim.clone();
     // og.anim's pose where `fallback` may draw it: an agent looking or reacting.
     let poses = sys.map_or_else(BTreeMap::new, |sys| {
@@ -118,6 +126,7 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
         agents,
         goals,
         poses,
+        families,
         snap_distance,
     });
     p.taken_tick = Some(tick);
@@ -180,6 +189,23 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             p.previous_nodes = p.stepped.map(|t| (t, std::mem::take(&mut p.nodes)));
             p.stepped = Some(tick);
             p.generated.clear();
+            // The family agents, once a tick: their models step on the CPU
+            // from the tick's inputs alone, never waiting.
+            let mut lines = Vec::new();
+            family::step(
+                eng,
+                &mut p.families,
+                &mut p.palettes,
+                &mut p.nodes,
+                &mut p.generated,
+                &mut lines,
+                &mut p.family_failures,
+                (&input.families, goals, sys.as_ref()),
+                dt,
+            );
+            for l in lines {
+                rs.geo.draw_lines(tick, l);
+            }
             // The model loads as soon as the bundle declares it (a game
             // that uses og.motion), before any agent needs it.
             if agents.is_empty() && !p.wanted && !declares(eng) {

@@ -426,6 +426,48 @@ macro_rules! __og_host_bindings_animation {
             fn og_motion_poses(&self) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_motion_poses())
             }
+            fn og_motion_set_family(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_set_family(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_motion_play(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_play(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_motion_steer(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_steer(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_motion_info(&self, world: u32, path: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_info(world, path))
+            }
+            fn og_motion_skeleton(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_motion_skeleton(world, entity))
+            }
         }
     };
 }

@@ -1,6 +1,7 @@
 //! In development: generated gaits are not production quality yet (a run leans 25 to 35 degrees at every speed, and planted feet slide up to 0.4 m), so ship locomotion with og.anim (og.AnimationGraph or og.AnimationPlayer over the model's clips) and keep og.motion for trials.
 //! Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...).
 //! Presentation only: the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent.
+//! Any skeleton family: og.motion.setFamily gives an agent og-motion-train's files instead of the engine's humanoid model, cooked from `.safetensors` under assets/ (`og-rig/1` a skeleton, `og-motion-clip/1` a clip, `og-lmm/1` a motion matching model run on the CPU at 30 Hz). The same goals move it; og.motion.steer picks its style or asks the model directly; og.motion.play plays a clip. Drawn on the entity's og.Skeleton by bone names, or, with no og.Skeleton or with preview, as lines between its joints (og.motion.skeleton answers the pose).
 #![og::module(
     motion,
     split(motion),
@@ -31,6 +32,8 @@ pub enum MotionGoalKind {
     walkTo,
     /// Jump: prepare, take off, fly the simulation's ballistic arc, land and recover.
     jump,
+    /// Play a clip of the agent's family (og.motion.play).
+    play,
 }
 
 /// A MotionGoalKind field: the variant's index.
@@ -235,6 +238,107 @@ pub struct ReactionDesc {
     pub blend: f32,
     /// Optional bone-name mask roots (e.g. `["spine"]`) restricting the reaction to those bone subtrees; empty applies full-body.
     pub mask: List<String>,
+}
+
+/// The files a skeleton family's agent is drawn from (og.motion.setFamily): asset ids of `.safetensors` under assets/, such as `motion/wolf.safetensors`.
+#[og::desc]
+pub struct MotionFamilyDesc {
+    /// An `og-lmm/1` model that moves the agent between its goals. Empty: the agent stands in `rig`'s rest pose between clips.
+    pub model: String,
+    /// An `og-rig/1` skeleton family, for an agent without a model; with one, it must be the model's skeleton. Both empty: the agent goes back to the engine's humanoid model.
+    pub rig: String,
+    /// `joint=bone` pairs naming the og.Skeleton's bone for a joint of the family where the names differ (`FrontFoot.L=IKFrontLeg.L`); other joints find the bone of the same name, compared without case, punctuation or a `prefix:`.
+    pub bones: List<String>,
+    /// Also draw the family's skeleton as lines between its joints (development builds), over a mesh too. An agent without og.Skeleton is always drawn this way.
+    pub preview: bool,
+}
+
+/// A clip of the agent's family (og.motion.play).
+#[og::desc]
+pub struct PlayClipDesc {
+    /// The `og-motion-clip/1` asset id, such as `motion/wolf-howl.safetensors`; its skeleton must be the family's.
+    pub clip: String,
+    /// The playback rate: 2 plays it in half its length.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(10)]
+    pub speed: f32,
+    /// Seconds to blend in from the pose before, and out to the model after.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub blend: f32,
+}
+
+/// What a skeleton family's model is asked each step besides its goals (og.motion.steer). An empty desc releases it.
+#[og::desc]
+pub struct SteerDesc {
+    /// A style of the model (og.motion.info's styles, such as `graze`, `crouch`, `injured`) held at weight 1 in place of the goals' own (idle standing, loco moving, jump in a jump).
+    pub style: String,
+    /// The weight of every style channel, in the model's order; replaces `style`.
+    pub styles: List<f32>,
+    /// The trajectory asked for, in place of the one the goals and the Transform's motion make: 12 numbers, at +0.2, +0.4 and +0.6 s each the character's own x and z (m) and the sine and cosine of its turn. The model then integrates its own root (og.motion.skeleton's root), which the drawn pose follows.
+    pub trajectory: List<f32>,
+}
+
+/// One of og-motion-train's files (og.motion.info).
+pub struct MotionFileInfo {
+    /// `og-rig/1`, `og-motion-clip/1` or `og-lmm/1`.
+    pub format: String,
+    /// The family, such as `canine` or `humanoid`.
+    pub family: String,
+    /// The skeleton's rig name, such as `quad34` or `soma30`.
+    pub rig: String,
+    /// The joints, root first.
+    pub joints: List<String>,
+    /// Each joint's parent index, -1 for the root.
+    pub parents: List<i32>,
+    /// The style channels, `idle` first.
+    pub styles: List<String>,
+    /// Contact channels per frame (feet and toes).
+    pub contacts: u32,
+    /// A clip's name (empty for the other formats).
+    pub name: String,
+    /// A clip's category, such as `walk` (empty for the other formats).
+    pub category: String,
+    /// A clip's frames (0 for the other formats).
+    pub frames: u32,
+    /// A clip's frame rate (0 for the other formats).
+    #[og::unit(hz)]
+    pub fps: f32,
+    /// A clip's length (0 for the other formats).
+    #[og::unit(s)]
+    pub duration: f32,
+}
+
+/// A skeleton family agent's pose as presented (og.motion.skeleton): presentation, never simulation state.
+pub struct MotionSkeletonPose {
+    /// The family's joints, root first.
+    pub joints: List<String>,
+    /// Each joint's parent index, -1 for the root.
+    pub parents: List<i32>,
+    /// Each joint where it is drawn, in the world.
+    #[og::unit(m)]
+    pub positions: List<Vector3>,
+    /// Each joint's rotation as drawn, in the world (the family's rest frames).
+    pub rotations: List<Quaternion>,
+    /// Each joint in the model's own world: where its integrated root has taken it (equal to positions for a clip or a rig).
+    #[og::unit(m)]
+    pub modelPositions: List<Vector3>,
+    /// The model's integrated root over the ground (y is 0).
+    #[og::unit(m)]
+    pub root: Vector3,
+    /// The model's integrated heading: 0 looks down +Z, π/2 down +X.
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// The model's contact probabilities, or the clip's, in the family's contact order.
+    pub contacts: List<f32>,
+    /// Model steps taken since the agent's family was set (30 a second).
+    pub steps: u32,
+    /// The clip drawn, empty for none.
+    pub clip: String,
+    /// Bones of the og.Skeleton the family drives (0: none, drawn as lines).
+    pub bones: u32,
 }
 
 /// An agent's goals, as the game set them: the current goal and how many wait. Deterministic: the same on every GPU, the model's progress never shows here.
@@ -445,6 +549,71 @@ pub fn presentation(
     /// An entity with an og.MotionAgent.
     entity: Entity,
 ) -> Result<MotionPresentationStatus> {
+}
+
+/// Give an agent a skeleton family of og-motion-train's files in place of the engine's humanoid model, or (both files empty) take it back. Its goals stay; its model starts again from its idle where the Transform stands. The files are checked now, in the open bundle.
+#[og::aliases("quadruped, animal motion, dog, horse, cat, motion matching, custom skeleton, generic rig, retarget motion")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent, a file the bundle lacks or that is not the format named, a rig whose skeleton is not the model's, a bones pair not written joint=bone, or inside a system that does not read og.MotionAgent."
+)]
+pub fn setFamily(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The model or rig, the bone pairs and the preview.
+    desc: MotionFamilyDesc,
+) -> Result<Void> {
+}
+
+/// Queue a clip of the agent's family after its other goals: a `play` goal as long as the clip at its speed. With og.MotionAgent.drive the mover carries the Transform from where the clip starts to where it ends (its root's travel and turn), and the clip is drawn along its own path between; without drive it is drawn in place on the Transform.
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a family, a clip the bundle lacks or on another skeleton, or inside a system that does not read og.MotionAgent."
+)]
+pub fn play(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and a family.
+    entity: Entity,
+    /// The clip, its speed and its blend.
+    desc: PlayClipDesc,
+) -> Result<Void> {
+}
+
+/// Steer a family agent's model: a style in place of its goals' own, or the trajectory itself. Simulation state (saved and replayed), read only by the presentation. An empty desc releases it.
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a model, a style the model lacks, styles or a trajectory of the wrong length or not finite, or inside a system that does not read og.MotionAgent."
+)]
+pub fn steer(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and a model.
+    entity: Entity,
+    /// The style or the trajectory.
+    desc: SteerDesc,
+) -> Result<Void> {
+}
+
+/// What one of og-motion-train's files holds: its format, family, joints, styles and, for a clip, its length.
+#[og::returns("Refused for an asset the bundle lacks or that is not a motion file.")]
+pub fn info(
+    /// The world.
+    world: World,
+    /// The asset id, such as `motion/wolf.safetensors`.
+    path: String,
+) -> Result<MotionFileInfo> {
+}
+
+/// A family agent's pose as presented at this frame. Calling this during a simulation tick is refused with `DeterminismViolation`, as og.motion.presentation is.
+#[og::returns(
+    "Refused with DeterminismViolation during a simulation tick, for an entity without og.MotionAgent or a family, or before the agent is first presented."
+)]
+pub fn skeleton(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and a family.
+    entity: Entity,
+) -> Result<MotionSkeletonPose> {
 }
 
 /// The model's pose library, by name: idle, walk, run, jump, crouch, wave, cheer. Fixed by the engine's version, known before the weights are resident, so a goal's pose is checked the same everywhere.

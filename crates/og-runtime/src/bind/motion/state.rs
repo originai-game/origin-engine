@@ -59,6 +59,12 @@ pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
         let performance = serde_json::to_vec(&a.performance).expect("finite performance state");
         u32_(out, performance.len() as u32);
         out.extend_from_slice(&performance);
+        let family = match &a.family {
+            Some(f) => serde_json::to_vec(f).expect("finite family state"),
+            None => Vec::new(),
+        };
+        u32_(out, family.len() as u32);
+        out.extend_from_slice(&family);
     }
 }
 
@@ -121,6 +127,20 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
         }
         let data = r.sized()?;
         a.performance = serde_json::from_slice(data).map_err(|e| invalid(e.to_string()))?;
+        let data = r.sized()?;
+        if !data.is_empty() {
+            a.family = Some(serde_json::from_slice(data).map_err(|e| invalid(e.to_string()))?);
+        }
+        let clips = a.family.as_ref().map_or(0, |f| f.clips.len());
+        let goals = a.queue.iter().chain(a.current.as_ref().map(|c| &c.goal));
+        if goals
+            .into_iter()
+            .any(|g| g.kind == Kind::Play && g.pose as usize >= clips)
+        {
+            return Err(invalid(
+                "an og.motion play goal names a clip its agent lacks",
+            ));
+        }
         g.agents.insert(e, a);
     }
     if !r.is_done() {
@@ -139,7 +159,7 @@ impl Reader for ByteReader<'_> {
         let kind =
             Kind::from_u32(self.u32()?).ok_or_else(|| invalid("an unknown og.motion goal"))?;
         let pose = self.u32()?;
-        if pose as usize >= POSES.len() {
+        if kind != Kind::Play && pose as usize >= POSES.len() {
             return Err(invalid("an og.motion goal's pose is past the library"));
         }
         let mut goal = Goal {
@@ -232,7 +252,8 @@ impl StateBlock for Block {
                     .field("speed", Field::of(&a.speed))
                     .field("queue", Field::of(&queue))
                     .field("current", Field::of(&current))
-                    .field("performance", Field::of(&a.performance)),
+                    .field("performance", Field::of(&a.performance))
+                    .field("family", Field::of(&a.family)),
             );
         }
         Ok(BlockForm::Entities(out))

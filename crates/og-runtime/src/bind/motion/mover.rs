@@ -129,6 +129,28 @@ pub(crate) fn advance(
     let step = s.turn_speed * dt;
     let done = match g.kind {
         Kind::Pose => cur.elapsed >= g.duration,
+        Kind::Play => {
+            if s.drive {
+                // From where the clip starts to where it ends (its root's
+                // travel and turn, `target` and `heading` in its start's
+                // frame), evenly over its length.
+                let k = if g.duration > 0.0 {
+                    (cur.elapsed / g.duration).min(1.0)
+                } else {
+                    1.0
+                };
+                let (sh, ch) = sin_cos(cur.start_heading);
+                let d = Vec3::new(
+                    ch * g.target.x + sh * g.target.z,
+                    0.0,
+                    -sh * g.target.x + ch * g.target.z,
+                );
+                position.x = cur.start.x + d.x * k;
+                position.z = cur.start.z + d.z * k;
+                *heading = wrap(cur.start_heading + g.heading * k);
+            }
+            cur.elapsed >= g.duration
+        }
         Kind::Face => {
             if s.drive {
                 *heading = turn(*heading, g.heading, step);
@@ -263,7 +285,7 @@ pub(crate) fn advance(
             position.x = g.target.x;
             position.z = g.target.z;
         }
-        if g.kind != Kind::Face {
+        if !matches!(g.kind, Kind::Face | Kind::Play) {
             agent.hold = g.pose;
         }
         agent.current = None;
