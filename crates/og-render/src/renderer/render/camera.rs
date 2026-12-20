@@ -110,9 +110,10 @@ impl Renderer {
             _ => {
                 let local = &scene.atmosphere.fog_volumes;
                 let volumes = crate::volumetric::volumes_distance(local, camera.position);
+                let lit = crate::volumetric::fog_reach(&scene.lighting.light, camera.far);
                 let reach = match (&scene.atmosphere.fog, local.is_empty()) {
-                    (_, true) => crate::volumetric::FOG_REACH,
-                    (Some(_), false) => volumes.max(crate::volumetric::FOG_REACH),
+                    (_, true) => lit,
+                    (Some(_), false) => volumes.max(lit),
                     (None, false) => volumes,
                 };
                 (volume && (scene.atmosphere.fog.is_some() || !local.is_empty()))

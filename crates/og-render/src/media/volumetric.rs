@@ -56,10 +56,29 @@
 
 use glam::Vec3;
 
-/// How far the volume lights the scene's fog from the eye, in view depth:
-/// within it the sun's shafts and the local lights; past it the fog goes
-/// on lit in closed form (media.wgsl `media_between`).
+/// How far the volume lights the scene's fog from the eye at least, in view
+/// depth: within it the sun's shafts and the local lights; past the frame's
+/// reach ([`fog_reach`]) the fog goes on lit in closed form (media.wgsl
+/// `media_between`).
 pub const FOG_REACH: f32 = 48.0;
+
+/// The farthest a frame's volume reaches, in view depth.
+const REACH_LIMIT: f32 = 400.0;
+
+/// How far the volume lights the scene's fog under `sun`, for a camera that
+/// draws to `far`: as far as the sun's shadows are drawn
+/// ([`crate::DirectionalLight::max_shadow_distance`]), so the fog a shadow
+/// crosses is in that shadow wherever the ground under it is; under a sun
+/// without shadows, [`FOG_REACH`].
+pub(crate) fn fog_reach(sun: &crate::DirectionalLight, far: f32) -> f32 {
+    if sun.cast_shadows && sun.intensity > 0.0 {
+        sun.max_shadow_distance
+            .min(far)
+            .clamp(FOG_REACH, REACH_LIMIT)
+    } else {
+        FOG_REACH
+    }
+}
 
 /// Fog inside a region (og.FogVolume): its extinction and colour added to
 /// the frame's volumetric medium where its shape reaches, lit as that
@@ -152,7 +171,7 @@ pub(crate) fn volumes_distance(all: &[FogVolume], eye: Vec3) -> f32 {
             _ => FOG_REACH,
         })
         .fold(4.0, f32::max)
-        .min(400.0)
+        .min(REACH_LIMIT)
 }
 
 /// How a renderer draws volumetric fog, on every backend (WebGPU, Metal,
