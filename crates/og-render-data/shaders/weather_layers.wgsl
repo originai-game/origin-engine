@@ -178,8 +178,10 @@ fn snow_column(p: vec3f, geo: vec3f) -> f32 {
 
 // The macroscopic mask, shared by the snow shell and the grain shading.
 fn snow_settled(fall: f32, up: f32, low: f32, drift: f32) -> f32 {
-  let reach = mix(1.05, 0.15, fall);
-  let settles = smoothstep(reach, reach + 0.08, up + (drift - 0.5) * 0.7 * (1.0 - fall * 0.5) + low * 0.25);
+  // Steep facets shed loose snow even in a deep fall. A wider transition
+  // keeps small changes in slope from flipping a whole face at once.
+  let reach = mix(1.01, 0.44, fall);
+  let settles = smoothstep(reach, reach + 0.2, up + (drift - 0.5) * 0.7 * (1.0 - fall * 0.5) + low * 0.25);
   return settles * smoothstep(0.0, 0.08, fall);
 }
 
