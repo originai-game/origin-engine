@@ -8,10 +8,15 @@
 //
 // It is lit as droplets of some tens of microns light: single scattering of the sun (Mie's forward lobe, a
 // Henyey–Greenstein of g 0.8 with a quarter even, the shadows' and clouds' included) and of the light around it
-// (the sky's, from every side), turning even as its optical depth grows (the light scattered more than once).
+// (the sky's, from every side), turning even as its optical depth grows (the light scattered more than once). The
+// sun reaches the share of the cloud along the ray that no shadow covers, read at points down the ray through it by
+// their density: a fall's cloud is metres across, wider than the shadows that cross it, so it stands part in the sun
+// and part out of it with no edge between.
 
 // How far a cloud reaches, in its radii: its quad covers its density to e^-9.
 const MIST_REACH: f32 = 3.0;
+// The points down a ray the sun's shadows are read at, over a radius and a half either side of the cloud's middle.
+const MIST_SUN_TAPS: i32 = 6;
 
 struct MistIn {
   // xyz its centre (the body's frame), w its radius (m)
@@ -114,7 +119,21 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
   let l = normalize(frame.light_dir.xyz);
   let up = vec3<f32>(0.0, 1.0, 0.0);
   var sun = 1.0;
-  if (frame.light_dir.w > 0.5) { sun = light_visibility(SUN_LIGHT, at, l, INTEGRATED); }
+  if (frame.light_dir.w > 0.5) {
+    let t_lo = clamp(tc - 1.5 * s, 0.0, t1);
+    let t_hi = clamp(tc + 1.5 * s, 0.0, t1);
+    let turn = select(0.0, (frame.shadow.w - 1.0) * 0.61803399, frame.shadow.w > 0.5);
+    let jitter = fract(ign(px) + turn);
+    var lit = 0.0;
+    var weight = 0.0;
+    for (var i = 0; i < MIST_SUN_TAPS; i++) {
+      let t = mix(t_lo, t_hi, (f32(i) + jitter) / f32(MIST_SUN_TAPS));
+      let w = exp(-(t - tc) * (t - tc) / (s * s)) + 1e-4;
+      lit += w * light_visibility(SUN_LIGHT, o + r * t, l, INTEGRATED);
+      weight += w;
+    }
+    sun = lit / weight;
+  }
   let gi = gi_sample_at(at, up);
   let sky_e = surface_irradiance(ShadeAt(at, up, up, -r, px, false, false, false), up, gi);
   let even = 0.25 / PI;
