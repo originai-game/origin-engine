@@ -11,7 +11,10 @@ use og_anim::motion::ogm::{self, File};
 /// The motion files the engine has parsed, by asset id: bundle content,
 /// the same everywhere, so a call checks them the same way on every host.
 #[derive(Clone, Default)]
-pub(crate) struct Files(Arc<Mutex<BTreeMap<String, Arc<File>>>>);
+pub(crate) struct Files(
+    Arc<Mutex<BTreeMap<String, Arc<File>>>>,
+    pub(crate) super::embodied::Bodies,
+);
 
 /// The parsed motion file at `path` (an asset id, `assets/` optional).
 pub(crate) fn file(eng: &Engine, path: &str) -> Result<Arc<File>, String> {
@@ -95,7 +98,7 @@ pub(crate) fn clip_travel(c: &ogm::Clip) -> (Vec3, f32) {
     (d, wrap(h1 - h0))
 }
 
-fn agent_family(eng: &Engine, e: Entity) -> Result<Family, String> {
+pub(super) fn agent_family(eng: &Engine, e: Entity) -> Result<Family, String> {
     lock(&shared(eng))
         .agents
         .get(&e.to_bits())
@@ -197,6 +200,10 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     trajectory: Vec::new(),
                     serial,
                     layers: old.layers,
+                    // A new family is drawn from its model until embodied again.
+                    policy: String::new(),
+                    skill: String::new(),
+                    skill_serial: old.skill_serial,
                 })
             }
         };

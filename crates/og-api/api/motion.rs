@@ -254,6 +254,20 @@ pub struct MotionFamilyDesc {
     pub preview: bool,
 }
 
+/// A family agent's physics body (og.motion.embody).
+#[og::desc]
+pub struct EmbodyDesc {
+    /// The `og-embodied/2` asset id: a policy trained on a body, which the file describes (metadata `body`). Empty: the agent goes back to its family's model.
+    pub policy: String,
+}
+
+/// A trained skill an embodied agent performs (og.motion.perform).
+#[og::desc]
+pub struct PerformDesc {
+    /// The `og-motor-skill/1` asset id, such as `motion/feline-jump.safetensors`. Empty: the skill playing stops and the policy takes the body back.
+    pub skill: String,
+}
+
 /// A clip of the agent's family (og.motion.play).
 #[og::desc]
 pub struct PlayClipDesc {
@@ -606,6 +620,36 @@ pub fn setFamily(
     entity: Entity,
     /// The model or rig, the bone pairs and the preview.
     desc: MotionFamilyDesc,
+) -> Result<Void> {
+}
+
+/// Draw a family agent as a simulated body its trained policy moves: the policy acts on an articulated body in physics (the body's own rate, 480 or 960 Hz; the policy at its control_hz) toward the speed and turn its goals move the Transform at, and the body's links are drawn where physics carries them, starting on the Transform. Presentation only, as the family's model: the goals still move the Transform, which the body follows but can drift from. An empty policy takes it back.
+#[og::aliases("physics character, active ragdoll, simulated character, physics animation, motor control, policy, reinforcement learning")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a family, a policy the bundle lacks, that is not og-embodied/2 or that carries no body, or inside a system that does not read og.MotionAgent."
+)]
+pub fn embody(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and a family.
+    entity: Entity,
+    /// The policy.
+    desc: EmbodyDesc,
+) -> Result<Void> {
+}
+
+/// Have an embodied agent (og.motion.embody) perform a trained skill, now: its body's servos aim at the skill's targets, one row each action at the skill's control_hz, in place of its policy's, with the skill's feedback (`soma-ankle/1` keeps the centre of mass over the feet). Once the skill ends the policy takes the body back, unless the skill has feedback and the goals ask no motion, when its last row is held. Simulation state (saved and replayed), simulated by the presentation like the body.
+#[og::aliases("jump skill, pounce, landing, motor skill, physics animation, trained move")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent, one not embodied, a skill the bundle lacks or that is not og-motor-skill/1, one of another family or acting at a rate that does not divide the body's, or inside a system that does not read og.MotionAgent."
+)]
+pub fn perform(
+    /// The world.
+    world: World,
+    /// An embodied entity with an og.MotionAgent.
+    entity: Entity,
+    /// The skill.
+    desc: PerformDesc,
 ) -> Result<Void> {
 }
 

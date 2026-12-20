@@ -292,6 +292,7 @@ pub(crate) fn step(
     generated: &mut BTreeSet<u64>,
     lines: &mut Vec<og_render::Lines>,
     failures: &mut BTreeMap<u64, String>,
+    bodies: &BTreeMap<u64, super::embodied::Body>,
     (agents, goals, sys): (&[FamilySeen], &Goals, Option<&og_anim::AnimationSystem>),
     (physics, camera, tick): (Option<&og_physics::PhysicsQuery>, Option<Vec3>, u64),
     dt: f32,
@@ -333,6 +334,10 @@ pub(crate) fn step(
             continue;
         };
         let family = agent.family.as_ref().expect("seen agents have a family");
+        // An embodied agent's pose is its body's (`embodied`), not a model's.
+        if bodies.contains_key(&a.entity) {
+            continue;
+        }
         if let Some(ask) = ask(k, a, agent, family, dt) {
             asks.push(ask);
         }
@@ -415,7 +420,11 @@ pub(crate) fn step(
         let Some(k) = kin.get_mut(&a.entity) else {
             continue;
         };
-        pose_agent(eng, k, a, agent, family);
+        let body = bodies.get(&a.entity);
+        match body {
+            Some(b) => pose_body(k, a, b),
+            None => pose_agent(eng, k, a, agent, family),
+        }
         k.tier = tiers.get(&a.entity).copied().unwrap_or(0);
         k.owed_draw += dt.max(0.0);
         let due = (tick.wrapping_add(a.entity)) % EVERY[k.tier as usize] == 0;
@@ -441,10 +450,13 @@ pub(crate) fn step(
             let r = Retarget::new(k.file.skeleton(), asset, &family.bones).map(Arc::new);
             k.retarget = Some((*handle, r));
         }
-        let size = match (&asset, &k.retarget) {
-            (Some(_), Some((_, Ok(rt)))) => rt.scale() * a.scale,
+        // A body is drawn at its own size: its mesh is shrunk to it below.
+        let size = match (&asset, &k.retarget, body) {
+            (Some(_), Some((_, Ok(rt))), None) => rt.scale() * a.scale,
             _ => a.scale,
         };
+        // A body's feet are where physics has them: no footing fitted.
+        let physics = physics.filter(|_| body.is_none());
         compose(eng, k, a, agent, family, physics, size, dt);
         // The draw: the og.Skeleton's palette, or lines.
         let mut drawn_on_skin = false;
@@ -459,10 +471,17 @@ pub(crate) fn step(
                     let mut palette = Vec::new();
                     asset.palette(skin, &local, &mut palette);
                     if !palette.is_empty() {
+                        let fit = match body {
+                            Some(_) => Mat4::from_scale(Vec3::splat(1.0 / rt.scale())),
+                            None => Mat4::IDENTITY,
+                        };
+                        for m in &mut palette {
+                            *m = fit * *m;
+                        }
                         let node: Vec<Mat4> = model
                             .iter()
                             .map(|t| {
-                                Mat4::from_scale_rotation_translation(
+                                fit * Mat4::from_scale_rotation_translation(
                                     t.scale,
                                     t.rotation,
                                     t.translation,
@@ -711,6 +730,25 @@ fn pose_agent(eng: &Engine, k: &mut Kin, a: &FamilySeen, agent: &super::Agent, f
     } else {
         set_local(k, &world, &world_rot, origin, frame);
     }
+}
+
+/// An embodied agent's pose: its body's, about its Transform. The body
+/// can drift from the Transform; the pose is drawn where the body is.
+fn pose_body(k: &mut Kin, a: &FamilySeen, b: &super::embodied::Body) {
+    let (world, rot) = b.pose();
+    let heading = facing::heading(a.rotation);
+    k.root = (Vec3::new(world[0].x, 0.0, world[0].z), b.heading());
+    k.model = world.clone();
+    k.contacts.clear();
+    k.clip.clear();
+    let lowered: Vec<Vec3> = world.iter().map(|p| *p - Vec3::Y * a.position.y).collect();
+    set_local(
+        k,
+        &lowered,
+        &rot,
+        Vec3::new(a.position.x, 0.0, a.position.z),
+        heading,
+    );
 }
 
 /// A clip's frame at `t` s (clamped, frames blended) as a pose in the

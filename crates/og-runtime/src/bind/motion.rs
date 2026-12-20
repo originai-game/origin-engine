@@ -44,6 +44,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 mod api;
+mod embodied;
 mod family;
 mod mover;
 mod probe;
@@ -51,6 +52,7 @@ mod state;
 mod system;
 
 pub use api::*;
+pub use embodied::{og_motion_embody, og_motion_perform};
 pub use family::*;
 pub(crate) use mover::*;
 pub(crate) use probe::*;
@@ -211,6 +213,16 @@ pub(crate) struct Family {
     /// The clips played over part of the body (og.motion.layer), in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<Layer>,
+    /// The `og-embodied/2` asset id whose body draws the agent
+    /// (og.motion.embody), or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub policy: String,
+    /// The `og-motor-skill/1` asset id the body performs (og.motion.perform)
+    /// and a serial bumped by each call, or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skill: String,
+    #[serde(default)]
+    pub skill_serial: u32,
 }
 
 /// A clip over part of a family agent's body (og.motion.layer): simulation
