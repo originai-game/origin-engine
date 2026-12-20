@@ -16,6 +16,7 @@
 //! used back here, so a module is named `cook::<module>` wherever it lives.
 
 mod pinned;
+pub use pinned::library_blob;
 mod pipeline;
 pub use pipeline::author::project_assets;
 pub use pipeline::delivery::PackReport;

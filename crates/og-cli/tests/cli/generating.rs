@@ -7,6 +7,7 @@ mod environments;
 mod evaluation;
 mod fields;
 mod icons;
+mod library;
 mod lightmaps;
 mod locales;
 mod materials;

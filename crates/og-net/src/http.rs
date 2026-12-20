@@ -36,6 +36,23 @@ pub struct Request<'a> {
 /// Fetches `r.url`'s body, following redirects, and checks its integrity;
 /// the error says what refused it.
 pub fn get(r: &Request<'_>) -> Result<Vec<u8>, String> {
+    fetch(r, MAX_BYTES, MAX_REDIRECTS)
+}
+
+/// A mirror is an explicit origin. Never follow it to another URL or
+/// buffer more than the advertised size of the pinned object.
+pub fn get_mirror(url: &str, bytes: u64) -> Result<Vec<u8>, String> {
+    fetch(
+        &Request {
+            url,
+            integrity: None,
+        },
+        bytes.min(MAX_BYTES),
+        0,
+    )
+}
+
+fn fetch(r: &Request<'_>, limit: u64, redirects: usize) -> Result<Vec<u8>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
@@ -44,7 +61,7 @@ pub fn get(r: &Request<'_>) -> Result<Vec<u8>, String> {
         .build()
         .into();
     let mut url = r.url.to_owned();
-    for _ in 0..=MAX_REDIRECTS {
+    for _ in 0..=redirects {
         if !matches!(scheme(&url).as_str(), "http" | "https") {
             return Err(format!("{url} is not an http(s) URL"));
         }
@@ -65,7 +82,7 @@ pub fn get(r: &Request<'_>) -> Result<Vec<u8>, String> {
         let bytes = response
             .body_mut()
             .with_config()
-            .limit(MAX_BYTES)
+            .limit(limit)
             .read_to_vec()
             .map_err(|e| format!("{url}: {e}"))?;
         if let Some(metadata) = r.integrity {
@@ -73,7 +90,7 @@ pub fn get(r: &Request<'_>) -> Result<Vec<u8>, String> {
         }
         return Ok(bytes);
     }
-    Err(format!("{}: more than {MAX_REDIRECTS} redirects", r.url))
+    Err(format!("{}: more than {redirects} redirects", r.url))
 }
 
 /// Subresource Integrity (SRI §3.3.5): `Ok` when `bytes` match one of the
