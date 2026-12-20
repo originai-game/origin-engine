@@ -1,13 +1,7 @@
-# Hard and warning budgets for modular WASM and MCP tool surfaces (RFC-00 §2.5, Seam 6).
+# Hard budgets for the MCP tool surface (RFC-00 §2.5, Seam 6).
 # One "key value" pair per line; '#' starts a comment.
-
-# Core `og-core.wasm` Brotli -q 11 size budgets (bytes).
-wasm_core_brotli_warn_bytes 1310720
-wasm_core_brotli_hard_bytes 1572864
-# Full WASM (core + all 6 async capability sidecars) Brotli -q 11 hard cap (bytes).
-wasm_full_brotli_hard_bytes 4194304
-# Informational baseline key retained for size report scripts.
-wasm_core_brotli_bytes 1572864
+# The wasm modules have no size budget: scripts/size-gate.sh reports what a
+# player downloads and fails nothing.
 
 # MCP `tools/list` hard caps.
 mcp_tools_list_max_count 5

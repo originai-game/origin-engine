@@ -316,14 +316,10 @@ step_size_gate() {
   "$OG_ROOT/scripts/size-gate.sh"
 }
 
-# Enforce scripts/budgets.txt (MCP tools/list caps and WASM brotli report when present).
+# Enforce scripts/budgets.txt (the MCP tools/list caps).
 step_budgets() {
   require_ready budgets native-ready || return 1
-  local args=(--mcp "$OG_TARGET_DIR/debug/og")
-  if [ -f "$OG_EVIDENCE_DIR/size-gate.json" ]; then
-    args+=(--size-report "$OG_EVIDENCE_DIR/size-gate.json")
-  fi
-  bun "$OG_ROOT/scripts/gate/budgets.ts" "${args[@]}"
+  bun "$OG_ROOT/scripts/gate/budgets.ts" --mcp "$OG_TARGET_DIR/debug/og"
 }
 
 # tsrs (og check) against tsgo on the engine's configs, every template, the

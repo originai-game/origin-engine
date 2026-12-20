@@ -94,7 +94,7 @@ for name in og_host_web og_host_web-publish; do
 done
 echo 'ok   wasm preparation preserves every variant'
 
-# The release size check measures the selected shipping bindgen bytes, not
+# The release size report measures the selected shipping bindgen bytes, not
 # the development host or a stale optimized list from an earlier release.
 printf '%s\n' "$scratch/missing-optimized.wasm" > "$w/opt.txt"
 (CARGO_TARGET_DIR="$t" run_step size-gate) || exit 1

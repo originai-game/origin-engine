@@ -4,8 +4,7 @@
 #
 #   scripts/publish-dev.sh
 #
-# It packs linux-x64 (scripts/release.sh pack; the wasm size budgets are
-# reported, not enforced), builds the offline art tools
+# It packs linux-x64 (scripts/release.sh pack), builds the offline art tools
 # against the same glibc 2.31, archives x.y.z+<sha> with them
 # (scripts/release-dist.ts writes the files and build.json), runs the
 # install test, then uploads, each object public-read:
@@ -62,7 +61,7 @@ mkdir -p "$dir/$sha"
 if curl -fsS -o "$dir/$sha/build.json" "$BASE/$sha/build.json" 2>/dev/null; then
   og_say "publish-dev: $version is already published"
 else
-  OG_SIZE_GATE_REPORT=1 scripts/release.sh pack --target linux-x64
+  scripts/release.sh pack --target linux-x64
   art="$dir/.art-tools"
   rm -rf "$art"; mkdir -p "$art"
   (
