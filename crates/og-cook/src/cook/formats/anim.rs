@@ -1807,5 +1807,81 @@ fn plan_move<'a>(
 ) {
 }
 
+/// og-motion-train's files (`.safetensors` of the shared contract:
+/// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`), read by og.motion: checked
+/// against the contract here (the skeleton, the rig, a clip's tensors, a
+/// model's networks) and kept whole.
+pub(crate) static MOTION_FILE: KindDef = KindDef {
+    name: "motion-file",
+    extensions: &["safetensors"],
+    by_content: true,
+    streams: false,
+    plan: plan_motion_file,
+};
+
+fn plan_motion_file<'a>(
+    _cx: &Cx<'a>,
+    _state: &mut PlanState,
+    s: &'a Source,
+    hash: [u8; 8],
+    outs: &mut Vec<Out<'a>>,
+) {
+    let st = stamp(&[Area::Anim], &[b"motion-file", &hash]);
+    outs.push((
+        s.rel.clone(),
+        format::MotionFile::NAME,
+        st,
+        Box::new(MotionFileJob(s)),
+    ));
+}
+
+/// A motion file's one output.
+struct MotionFileJob<'a>(&'a Source);
+
+impl Job for MotionFileJob<'_> {
+    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+        use og_anim::motion::ogm::File;
+        let bytes = &self.0.bytes;
+        let file = File::parse(bytes).map_err(|e| CookError(format!("{}: {e}", self.0.rel)))?;
+        let format = match &file {
+            File::Rig(_) => 0,
+            File::Clip(_) => 1,
+            File::Model(_) => 2,
+        };
+        let size = u32::try_from(bytes.len())
+            .map_err(|_| CookError(format!("{}: a motion file is under 4 GiB", self.0.rel)))?;
+        let mut w = BlobWriter::new(format::MotionFile::type_hash(), p.stamp);
+        w.table(
+            "meta",
+            &[format::MotionFileMeta {
+                format,
+                bytes: size,
+            }],
+            format::row_hash::<format::MotionFileMeta>(),
+        )
+        .raw("file", bytes.clone(), 16);
+        let what = match &file {
+            File::Clip(c) => format!(
+                "{} clip '{}': {} frames of {} joints",
+                c.family,
+                c.name,
+                c.frames,
+                c.skeleton.len()
+            ),
+            other => format!(
+                "{} {} of {} joints",
+                other.family(),
+                other.format(),
+                other.skeleton().len()
+            ),
+        };
+        Ok((w.finish(), vec![what]))
+    }
+
+    fn action(&self) -> crate::cook::ActionKey {
+        crate::cook::ActionKey::content(&self.0.bytes, false)
+    }
+}
+
 /// The kinds this module cooks.
-pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOTION_ACTION, &MOVE];
+pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOTION_ACTION, &MOVE, &MOTION_FILE];
