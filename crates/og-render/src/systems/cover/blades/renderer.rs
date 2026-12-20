@@ -140,8 +140,8 @@ pub(crate) fn show_source(vertex_storage: bool) -> String {
     .concat()
 }
 
-/// Each run starts with the middle tuft's shorter leaf, followed by the
-/// ordinary strip. Other draws skip that prefix (cover_blades_show `place`).
+/// Two flat runs (single and crossed) prefixed by the middle tuft's shorter
+/// leaf, then two folded runs for close grass (cover_blades_show `place`).
 pub(super) fn lod_indices() -> Vec<u32> {
     let mut out = Vec::new();
     for planes in 1..=2 {
@@ -150,6 +150,16 @@ pub(super) fn lod_indices() -> Vec<u32> {
                 for plane in 0..planes {
                     let l = plane * 32 + offset + 2 * row;
                     out.extend_from_slice(&[l, l + 1, l + 2, l + 1, l + 3, l + 2]);
+                }
+            }
+        }
+    }
+    for planes in 1..=2 {
+        for row in 0..LOD_ROWS[0] {
+            for plane in 0..planes {
+                let l = plane * 32 + 3 * row;
+                for i in [l, l + 1] {
+                    out.extend_from_slice(&[i, i + 1, i + 3, i + 1, i + 4, i + 3]);
                 }
             }
         }
