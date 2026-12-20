@@ -28,6 +28,7 @@ pub const PARTS: &[&str] = &[
     "render_targets.rs",
     "render_baked.rs",
     "shapes.rs",
+    "groom.rs",
     "load.rs",
     "physics.rs",
     "physics_characters.rs",

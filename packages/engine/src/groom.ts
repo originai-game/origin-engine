@@ -1,0 +1,423 @@
+// A visual simulation, owned by the caller. The solver never reads the camera.
+import type * as Api from "@origingame/engine";
+import { sincos, vec3 } from "./math.ts";
+
+type V = Api.Vector3;
+const { add, sub, scale, dot, cross, length, normalize, lerp, distance } = vec3;
+const zero = { x: 0, y: 0, z: 0 };
+const up = { x: 0, y: 1, z: 0 };
+const finite = (p: V) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+const read = (v: Float32Array, i: number): V => ({ x: v[3 * i], y: v[3 * i + 1], z: v[3 * i + 2] });
+function write(v: Float32Array, i: number, p: V) {
+  v[3 * i] = p.x;
+  v[3 * i + 1] = p.y;
+  v[3 * i + 2] = p.z;
+}
+function perpendicular(n: V) {
+  return normalize(cross(n, Math.abs(n.y) < 0.9 ? up : { x: 1, y: 0, z: 0 }));
+}
+
+type Root = { a: number; b: number; c: number; u: number; v: number };
+function position(p: Float32Array, r: Root) {
+  return add(scale(read(p, r.a), 1 - r.u - r.v), add(scale(read(p, r.b), r.u), scale(read(p, r.c), r.v)));
+}
+function frame(p: Float32Array, r: Root) {
+  const a = read(p, r.a),
+    x = normalize(sub(read(p, r.b), a));
+  const z = normalize(cross(x, sub(read(p, r.c), a)));
+  return { x, y: cross(z, x), z };
+}
+
+// Area times mean density is the integral over a linearly painted triangle.
+// Select a corner by paint, then sample the corresponding barycentric basis
+// (Dirichlet 2,1,1 via four uniform spacings). No retries on sparse masks.
+function sampler(
+  p: Float32Array,
+  indices: Uint32Array,
+  density: Float32Array | null | undefined,
+  random: () => number,
+) {
+  const count = p.length / 3;
+  if (!count || p.length % 3 || !p.every(Number.isFinite) || indices.length % 3 || indices.some((i) => i >= count)) {
+    throw new RangeError("Groom requires finite xyz positions and valid triangles");
+  }
+  if (density && (density.length !== count || density.some((d) => !Number.isFinite(d) || d < 0))) {
+    throw new RangeError("Groom density must give a nonnegative weight per vertex");
+  }
+  const ends = new Float64Array(indices.length / 3);
+  let total = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = read(p, indices[i]),
+      b = read(p, indices[i + 1]),
+      c = read(p, indices[i + 2]);
+    const weight = density ? density[indices[i]] + density[indices[i + 1]] + density[indices[i + 2]] : 3;
+    total += length(cross(sub(b, a), sub(c, a))) * weight;
+    ends[i / 3] = total;
+  }
+  if (!total) throw new RangeError("Groom has no painted surface area");
+  return (): Root => {
+    const sample = random() * total;
+    let lo = 0,
+      hi = ends.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sample < ends[mid]) hi = mid;
+      else lo = mid + 1;
+    }
+    const i = lo * 3,
+      a = indices[i],
+      b = indices[i + 1],
+      c = indices[i + 2];
+    const da = density?.[a] ?? 1,
+      db = density?.[b] ?? 1,
+      dc = density?.[c] ?? 1;
+    const pick = random() * (da + db + dc);
+    const [, y, z] = [random(), random(), random()].sort((a, b) => a - b);
+    // Keep the original first edge as the axis for authored guides.
+    if (pick < da) return { a, b, c, u: z - y, v: 1 - z };
+    if (pick < da + db) return { a, b, c, u: y, v: z - y };
+    return { a, b, c, u: 1 - z, v: y };
+  };
+}
+
+function outside(p: V, capsules: readonly Api.GroomCapsule[], radius: number) {
+  for (const c of capsules) {
+    const axis = sub(c.b, c.a);
+    const t = Math.max(0, Math.min(1, dot(sub(p, c.a), axis) / (dot(axis, axis) || 1)));
+    const centre = add(c.a, scale(axis, t)),
+      delta = sub(p, centre),
+      d = length(delta);
+    if (d < c.radius + radius) {
+      const n = d ? scale(delta, 1 / d) : t ? perpendicular(normalize(axis)) : up;
+      p = add(centre, scale(n, c.radius + radius));
+    }
+  }
+  return p;
+}
+
+// One grid entry per moving node. Adjacent segments of the same guide
+// belong together; only different locks repel one another.
+function separate(p: Float32Array, stride: number, gap: number) {
+  const grid = new Map<string, number[]>();
+  for (let i = 0; i < p.length / 3; i++) {
+    if (!(i % stride)) continue;
+    let a = read(p, i);
+    const x = Math.floor(a.x / gap),
+      y = Math.floor(a.y / gap),
+      z = Math.floor(a.z / gap);
+    for (let u = -1; u <= 1; u++)
+      for (let v = -1; v <= 1; v++)
+        for (let w = -1; w <= 1; w++) {
+          const cell = grid.get(`${x + u},${y + v},${z + w}`);
+          if (!cell) continue;
+          for (const j of cell) {
+            if (Math.floor(i / stride) === Math.floor(j / stride)) continue;
+            const b = read(p, j),
+              d = distance(a, b);
+            if (d >= gap) continue;
+            const push = scale(d ? sub(a, b) : up, (0.5 * (gap - d)) / (d || 1));
+            a = add(a, push);
+            write(p, j, sub(b, push));
+          }
+        }
+    write(p, i, a);
+    const key = `${x},${y},${z}`;
+    const cell = grid.get(key);
+    if (cell) cell.push(i);
+    else grid.set(key, [i]);
+  }
+}
+
+type Strand = { root: Root; links: { index: number; weight: number }[]; cut: number; shade: number; phase: number };
+
+export class Groom implements Api.Groom {
+  private static readonly sessions = new WeakMap<Api.World, Map<string, Groom>>();
+
+  static forWorld(world: Api.World, name: string, scalp?: Api.BufferGeometryDesc, desc?: Api.GroomDesc) {
+    let session = Groom.sessions.get(world);
+    if (!session) {
+      session = new Map();
+      Groom.sessions.set(world, session);
+    }
+    let groom = session.get(name);
+    if (!groom) {
+      groom = new Groom(scalp, desc);
+      session.set(name, groom);
+    }
+    return groom;
+  }
+
+  readonly guides: Float32Array;
+  private readonly previous: Float32Array;
+  private readonly edges: V[] = [];
+  private readonly rest: V[] = [];
+  private readonly roots: Root[] = [];
+  private readonly hairs: Strand[] = [];
+  private readonly surface: Float32Array;
+  private readonly segments: number;
+  private readonly width: number;
+  private readonly stiffness: number;
+  private readonly drag: number;
+  private readonly clump: number;
+  private readonly separation: number;
+  private capsules: readonly Api.GroomCapsule[] = [];
+  private lastDt = 0;
+  private readonly mesh;
+
+  constructor(scalp: Api.BufferGeometryDesc = {}, desc: Api.GroomDesc = {}) {
+    const {
+      guides = 96,
+      strands = 2048,
+      segments = 12,
+      length: len = 0.15,
+      width = 0.001,
+      seed = 1,
+      curl = 0,
+      turns = 2,
+      clump = 0.45,
+      stiffness = 0.25,
+      drag = 5,
+      separation = 0,
+      edges,
+      comb,
+    } = desc;
+    if (
+      ![guides, strands, segments].every((n) => Number.isSafeInteger(n) && n >= 1) ||
+      segments > 256 ||
+      guides * (segments + 1) > 1_000_000 ||
+      strands * (segments + 1) > 4_000_000 ||
+      !Number.isInteger(seed) ||
+      ![len, width, curl, turns, drag, separation, clump, stiffness].every((n) => Number.isFinite(n) && n >= 0) ||
+      !len ||
+      !width ||
+      stiffness > 1 ||
+      clump > 1 ||
+      (comb && !finite(comb))
+    )
+      throw new RangeError("Invalid groom dimensions or style");
+    if (edges && (edges.length !== guides * segments * 3 || !edges.every(Number.isFinite)))
+      throw new RangeError("Expected one xyz edge per guide segment");
+    this.segments = segments;
+    this.width = width;
+    this.stiffness = stiffness;
+    this.drag = drag;
+    this.clump = clump;
+    this.separation = separation;
+    const p = (this.surface = scalp.positions?.slice() ?? new Float32Array());
+    let state = seed >>> 0;
+    const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const indices = scalp.indices ?? Uint32Array.from({ length: p.length / 3 }, (_, i) => i);
+    const sample = sampler(p, indices, desc.density, random);
+    const roots = desc.roots;
+    if (roots && (roots.length !== guides * 3 || !roots.every(Number.isFinite)))
+      throw new RangeError("Expected one triangle and two weights per guide");
+    function guideRoot(g: number): Root {
+      if (!roots) return sample();
+      const triangle = roots[3 * g], u = roots[3 * g + 1], v = roots[3 * g + 2];
+      const i = triangle * 3;
+      if (!Number.isInteger(triangle) || i < 0 || i >= indices.length || u < 0 || v < 0 || Math.fround(u + v) > 1)
+        throw new RangeError("Invalid groom root triangle or barycentric weights");
+      return { a: indices[i], b: indices[i + 1], c: indices[i + 2], u, v };
+    }
+    this.guides = new Float32Array(guides * (segments + 1) * 3);
+    this.previous = new Float32Array(this.guides.length);
+    const anchors: V[] = [];
+    for (let g = 0; g < guides; g++) {
+      const r = guideRoot(g),
+        f = frame(p, r);
+      this.roots.push(r);
+      anchors.push(position(p, r));
+      const lay = comb && length(comb) ? normalize(comb) : f.z;
+      const side = perpendicular(lay),
+        other = cross(lay, side);
+      const phase = random(),
+        step = (len * (0.86 + 0.14 * random())) / segments;
+      for (let j = 0; j < segments; j++) {
+        if (edges) {
+          const edge = read(edges, g * segments + j);
+          if (!length(edge)) throw new RangeError("A guide edge cannot have zero length");
+          this.edges.push(edge);
+          continue;
+        }
+        const t = (j + 0.5) / segments;
+        const [s, c] = sincos(2 * Math.PI * (t * turns + phase));
+        const wave = scale(add(scale(side, c), scale(other, s)), (curl * 2 * Math.PI * turns) / len);
+        const direction = add(lerp(f.z, lay, Math.min(1, t * 3)), wave);
+        const edge = scale(length(direction) ? normalize(direction) : lay, step);
+        this.edges.push({ x: dot(edge, f.x), y: dot(edge, f.y), z: dot(edge, f.z) });
+      }
+    }
+    this.reset();
+    const n = strands * (segments + 1) * 2;
+    this.mesh = {
+      positions: new Float32Array(n * 3),
+      normals: new Float32Array(n * 3),
+      tangents: new Float32Array(n * 4),
+      uvs: new Float32Array(n * 2),
+      colors: new Float32Array(n * 3),
+      indices: new Uint32Array(6 * strands * segments),
+      dynamic: true,
+      physics: false,
+    };
+    for (let i = 0; i < strands; i++) {
+      const root = sample(),
+        at = position(p, root);
+      const links = anchors
+        .map((a, index) => ({ index: index * (segments + 1), weight: 1 / (distance(a, at) + 1e-6) ** 2 }))
+        .sort((a, b) => b.weight - a.weight)
+        .slice(0, 3);
+      const total = links.reduce((sum, g) => sum + g.weight, 0);
+      for (const link of links) link.weight /= total;
+      const shade = 0.6 + random() * 0.65;
+      this.hairs.push({ root, links, cut: 0.88 + random() * 0.12, shade, phase: random() * 2 * Math.PI });
+      for (let j = 0; j <= segments; j++) {
+        const v = (i * (segments + 1) + j) * 2,
+          t = j / segments;
+        this.mesh.uvs.set([0, t, 1, t], v * 2);
+        this.mesh.colors.fill(shade * (0.48 + 0.52 * t), v * 3, v * 3 + 6);
+        if (j < segments) this.mesh.indices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], 6 * (i * segments + j));
+      }
+    }
+  }
+
+  private bind(positions?: Float32Array | null) {
+    const p = positions ?? this.surface;
+    if (p.length !== this.surface.length || !p.every(Number.isFinite))
+      throw new RangeError("Invalid animated scalp positions");
+    const frames = this.roots.map((r) => frame(p, r));
+    if (frames.some((f) => !length(f.z))) throw new RangeError("Collapsed guide triangle");
+    this.surface.set(p);
+    for (let g = 0; g < frames.length; g++) {
+      const f = frames[g];
+      for (let j = 0; j < this.segments; j++) {
+        const i = g * this.segments + j,
+          e = this.edges[i];
+        this.rest[i] = add(add(scale(f.x, e.x), scale(f.y, e.y)), scale(f.z, e.z));
+      }
+    }
+  }
+
+  reset(positions?: Float32Array | null) {
+    this.bind(positions);
+    for (let g = 0; g < this.roots.length; g++) {
+      let at = position(this.surface, this.roots[g]);
+      for (let j = 0; j <= this.segments; j++) {
+        write(this.guides, g * (this.segments + 1) + j, at);
+        if (j < this.segments) at = add(at, this.rest[g * this.segments + j]);
+      }
+    }
+    this.previous.set(this.guides);
+    this.lastDt = 0;
+    this.capsules = [];
+  }
+
+  step(dt: number, input: Api.GroomStep = {}) {
+    const gravity = input.gravity ?? { x: 0, y: -9.81, z: 0 },
+      wind = input.wind ?? zero,
+      caps = input.capsules ?? [];
+    if (
+      !(dt > 0 && dt <= 0.1) ||
+      !finite(gravity) ||
+      !finite(wind) ||
+      caps.some((c) => !finite(c.a) || !finite(c.b) || !Number.isFinite(c.radius) || c.radius < 0)
+    ) {
+      throw new RangeError("Invalid groom time, forces or contact shape");
+    }
+    if (input.positions) this.bind(input.positions);
+    this.capsules = caps;
+    const p = this.guides,
+      stride = this.segments + 1;
+    const steps = Math.ceil(dt * 120),
+      h = dt / steps,
+      damping = 1 / (1 + this.drag * h);
+    const force = scale(add(gravity, scale(wind, this.drag)), h * h * damping);
+    for (let tick = 0; tick < steps; tick++) {
+      const ratio = this.lastDt ? h / this.lastDt : 1;
+      this.lastDt = h;
+      for (let g = 0; g < this.roots.length; g++) {
+        const base = g * stride;
+        write(p, base, lerp(read(p, base), position(this.surface, this.roots[g]), 1 / (steps - tick)));
+        for (let j = 1; j < stride; j++) {
+          const i = base + j,
+            now = read(p, i);
+          const travel = scale(sub(now, read(this.previous, i)), ratio * damping);
+          write(this.previous, i, now);
+          write(p, i, add(add(now, travel), force));
+        }
+      }
+      for (let pass = 0; pass < 6; pass++) {
+        // Alternate with length projection: a push along the strand
+        // would otherwise be undone before it could part the locks.
+        if (this.separation && pass < 5) separate(p, stride, this.separation);
+        for (let g = 0; g < this.roots.length; g++) {
+          for (let j = 1; j < stride; j++) {
+            const i = g * stride + j,
+              a = read(p, i - 1),
+              b = read(p, i);
+            const rest = this.rest[g * this.segments + j - 1];
+            // Groom attraction falls off toward the free end. The last
+            // sweep propagates exact lengths outward from the pinned root.
+            const bend = pass === 5 ? 0 : this.stiffness * (j === 1 ? 1 : 0.16 / j);
+            const edge = lerp(sub(b, a), rest, bend);
+            const target = add(a, length(edge) ? scale(edge, length(rest) / length(edge)) : rest);
+            const move = scale(sub(target, b), j === 1 || pass === 5 ? 1 : 0.5);
+            if (j !== 1 && pass !== 5) write(p, i - 1, sub(a, move));
+            // Final length cleanup moves only the child. Transport its
+            // history too, or this one-sided correction pumps energy
+            // into the free end of a long chain even in still air.
+            if (pass === 5) write(this.previous, i, add(read(this.previous, i), move));
+            write(p, i, outside(add(b, move), caps, this.width / 2));
+          }
+        }
+      }
+    }
+  }
+
+  geometry(eye: V) {
+    if (!finite(eye)) throw new RangeError("Invalid groom eye");
+    const n = this.segments,
+      p = this.guides,
+      line: V[] = [];
+    const { positions, normals, tangents } = this.mesh;
+    for (let i = 0; i < this.hairs.length; i++) {
+      const hair = this.hairs[i],
+        root = position(this.surface, hair.root);
+      const nearest = hair.links[0].index;
+      const offset = sub(read(p, nearest), root);
+      const [s, c] = sincos(hair.phase);
+      line[0] = root;
+      for (let j = 1; j <= n; j++) {
+        const t = j / n,
+          gather = this.clump * t;
+        let at = add(root, scale(offset, gather));
+        for (const { index, weight } of hair.links) {
+          const share = weight * (1 - gather) + (index === nearest ? gather : 0);
+          at = add(at, scale(sub(read(p, index + j), read(p, index)), share * hair.cut));
+        }
+        const spread = this.width * t * t * (hair.shade < 0.66 ? 8 : 1.8);
+        line[j] = outside(add(at, { x: s * spread, y: 0, z: c * spread }), this.capsules, this.width / 2);
+      }
+      let last: V | undefined;
+      for (let j = 0; j <= n; j++) {
+        const point = line[j],
+          delta = sub(line[Math.min(n, j + 1)], line[Math.max(0, j - 1)]);
+        const along = length(delta) ? normalize(delta) : up;
+        let side = cross(along, sub(eye, point));
+        side = length(side) > 1e-8 ? normalize(side) : perpendicular(along);
+        if (last && dot(last, side) < 0) side = scale(side, -1);
+        last = side;
+        const normal = cross(side, along),
+          t = j / n;
+        const half = scale(side, 0.5 * this.width * (1 - 0.95 * t * t));
+        const v = 2 * (i * (n + 1) + j);
+        write(positions, v, sub(point, half));
+        write(positions, v + 1, add(point, half));
+        for (const k of [v, v + 1]) {
+          write(normals, k, normal);
+          tangents.set([side.x, side.y, side.z, 1], k * 4);
+        }
+      }
+    }
+    return this.mesh;
+  }
+}
