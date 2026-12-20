@@ -312,16 +312,15 @@ fn fastest_fall(f: &VisualFluid, size: Vec3) -> f32 {
     (v0 * v0 + 2.0 * g * (top - (base - half)).max(0.0)).sqrt()
 }
 
-/// The particles alive `ticks` after the fluid started: its spawn and
-/// what its emitter has added, at most the pool.
-pub(crate) fn alive(f: &VisualFluid, n: u32, ticks: u64, tick_dt: f32) -> u32 {
-    let emitted = if f.emit_rate > 0.0 && f.emit_rate.is_finite() {
+/// Lifetime births can exceed the pool many times. Only a tick's delta
+/// and the number of allocated slots fit in the GPU's 32-bit counters.
+fn births(f: &VisualFluid, ticks: u64, tick_dt: f32) -> u64 {
+    if f.emit_rate > 0.0 && f.emit_rate.is_finite() {
         (f.emit_rate.min(MAX_PARTICLES as f32) as f64 * ticks as f64 * tick_dt as f64).floor()
             as u64
     } else {
         0
-    };
-    (u64::from(f.count.min(MAX_PARTICLES)) + emitted).min(u64::from(n)) as u32
+    }
 }
 
 /// What a frame does with a fluid: start again, and the ticks it steps.
@@ -432,17 +431,45 @@ pub(crate) fn header(
     }
     // The alive counts: before the frame's first tick, then after each.
     let before = elapsed.saturating_sub(u64::from(plan.steps));
-    for k in 0..=plan.steps as usize {
-        w[h::ALIVE + k] = alive(f, g.n, before + k as u64, tick_dt);
-    }
+    let mut total = births(f, before, tick_dt);
+    let allocated = |n: u64| n.saturating_add(u64::from(f.count)).min(u64::from(g.n)) as u32;
+    w[h::ALIVE] = allocated(total);
     w[h::QUOTAS] = h::QUOTA_TABLE as u32;
     for k in 0..plan.steps as usize {
-        let tick = before + k as u64;
-        let emitted = alive(f, u32::MAX, tick + 1, tick_dt) - alive(f, u32::MAX, tick, tick_dt);
-        let allocated = w[h::ALIVE + k + 1] - w[h::ALIVE + k];
-        w[h::QUOTA_TABLE + k] = emitted.saturating_sub(allocated);
+        let next = births(f, before + k as u64 + 1, tick_dt);
+        w[h::ALIVE + k + 1] = allocated(next);
+        let added = w[h::ALIVE + k + 1] - w[h::ALIVE + k];
+        w[h::QUOTA_TABLE + k] = (next - total - u64::from(added)).min(u64::from(g.n)) as u32;
+        total = next;
     }
     w
+}
+
+#[test]
+fn a_full_pool_keeps_recycling_across_the_four_billionth_birth() {
+    let f = VisualFluid {
+        count: 0,
+        max_count: 128,
+        emit_rate: 4096.0,
+        ..Default::default()
+    };
+    let dt = 1.0 / 64.0;
+    let grid = Grid::of(&f, dt);
+    let words = header(
+        &f,
+        &grid,
+        Plan {
+            reset: false,
+            steps: 3,
+        },
+        (1 << 26) + 1,
+        dt,
+        u32::MAX,
+        (0.1, Vec3::ONE, 1.0),
+        0,
+    );
+    assert_eq!(&words[h::ALIVE..][..4], &[128; 4]);
+    assert_eq!(&words[h::QUOTA_TABLE..][..3], &[64; 3]);
 }
 
 // ---- GPU ----------------------------------------------------------------------
@@ -673,7 +700,8 @@ impl VisualFluids {
         for ((slot, plan), list) in slots.iter().zip(plans).zip(lists) {
             let f = &slot.fluid;
             let sim = self.sims.get_mut(&f.key).expect("inserted above");
-            let elapsed = tick.saturating_sub(sim.start) + u64::from(plan.reset);
+            // The reset frame already simulated the first tick.
+            let elapsed = tick.saturating_sub(sim.start) + 1;
             let words = header(
                 f,
                 &sim.grid,
