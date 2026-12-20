@@ -54,6 +54,7 @@ struct Kit {
     slab: f32,
     /// How fast they fall (m/s) and their drag.
     fall: f32,
+    nominal_speed: f32,
     drag: f32,
     /// Their width (m), as a range.
     size: [f32; 2],
@@ -105,7 +106,13 @@ pub(crate) fn precipitation(
 ) -> Precipitation {
     let two_d = sprite_layer.is_some();
     let amount = amount.max(0.0);
-    let most = most.max(amount).max(1e-3);
+    // An override can take any precipitation to 200 mm/h. The drawn
+    // amount must never move the end of the ring during a transition.
+    let most = if fall.speed > 0.0 {
+        most.max(200.0)
+    } else {
+        most.max(1e-3)
+    };
     let unit = unit.max(1e-6);
     let radius = radius.clamp(1.0, 200.0);
     let per = |amount: f32| fall.count * grown(amount / unit, fall.count_power);
@@ -122,6 +129,7 @@ pub(crate) fn precipitation(
         },
         slab: fall.slab,
         fall: fall.speed_at(amount, unit),
+        nominal_speed: fall.speed,
         drag: fall.drag,
         size: [fall.size[0] * size, fall.size[1] * size],
         color: fall.color,
@@ -154,20 +162,23 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
     } else {
         wind
     };
-    // A particle lives no longer than it takes to fall through the column
-    // or to blow across the region, so the region stays full upwind.
-    let level = Vec3::new(wind.x, 0.0, wind.z).length();
-    let mut life = kit.life;
-    if !dust {
-        life = life.min(2.0 * half_up / kit.fall);
+    // The scheduler multiplies the rate by absolute time. Use the
+    // nominal crossing time so changes in fall or wind cannot reindex
+    // particles still in flight.
+    let life = if dust {
+        kit.life
+    } else {
+        kit.life.min(2.0 * half_up / kit.nominal_speed)
     }
-    if level > 0.0 {
-        life = life.min(2.0 * r / level);
-    }
-    let life = life.max(0.3);
-    let most = (kit.most * volume).min(if two_d { SPRITES } else { f32::INFINITY });
+    .max(0.3);
+    let limit = if two_d {
+        SPRITES
+    } else {
+        og_render_data::particles::MAX_EMITTER_PARTICLES as f32
+    };
+    let most = (kit.most * volume).min(limit);
     let max_particles = most.ceil().max(1.0) as u32;
-    let emission = (kit.count / kit.most.max(1e-6)).clamp(0.0, 1.0);
+    let emission = (kit.count * volume / most.max(1e-6)).clamp(0.0, 1.0);
     let (fade_in, fade_out) = (kit.fade[0], kit.fade[1]);
     let render = match sprite_layer {
         Some(layer) => ParticleRender::Sprite { layer },
@@ -265,4 +276,25 @@ pub(crate) fn settling(fall: &Fall, amount: f32, unit: f32, wind: Vec3) -> Vec3 
     }
     let level = Vec3::new(wind.x, 0.0, wind.z);
     level - Vec3::Y * fall.speed_at(amount, unit.max(1e-6))
+}
+
+#[test]
+fn changing_rain_keeps_the_spawn_clock_and_large_snow_is_drawable() {
+    use super::{WeatherBody, WeatherKind};
+    let rain = WeatherBody::of(WeatherKind::Rain).fall.unwrap();
+    let make =
+        |amount, wind| precipitation(1, &rain, amount, 4., 16., Vec3::X * wind, 18., None).emitter;
+    let light = make(4., 0.);
+    let heavy = make(40., 30.);
+    assert_eq!(light.max_particles, heavy.max_particles);
+    assert_eq!(light.rate, heavy.rate);
+    assert!(light.emission < heavy.emission);
+    assert!(heavy.emission < make(200., 0.).emission);
+    let snow = WeatherBody::of(WeatherKind::Snow).fall.unwrap();
+    for r in [50., 52., 200.] {
+        precipitation(2, &snow, 2., 1., 2., Vec3::ZERO, r, None)
+            .emitter
+            .validate()
+            .unwrap();
+    }
 }
