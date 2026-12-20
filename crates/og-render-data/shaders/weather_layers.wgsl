@@ -161,6 +161,15 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
   return vec4<f32>(best.xyz, best.w * fade);
 }
 
+// A column of snow cannot grow through stacked surfaces. Keep a 5 mm
+// clearance, not the broad drip edge used for rain and surface stains.
+fn snow_column(p: vec3f) -> f32 {
+  var s = shelter_at(p, vec3f(0,1,0));
+  if (!s.inside) { return 1.0; }
+  s.depth += 0.9 * frame.weather_shelter.w;
+  return mix(1.0, shelter_open_at(s, s.texel), shelter_weight(p));
+}
+
 // The macroscopic mask, shared by the snow shell and the grain shading.
 fn snow_settled(fall: f32, up: f32, low: f32, drift: f32) -> f32 {
   let reach = mix(1.05, 0.15, fall);
@@ -197,6 +206,12 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
     o.cover = mix(full.x * open, hides.x, weight);
   }
   o.thick = hides.y;
+  if (solid && up > 0.5 && frame.weather_depth.x > 0.0) {
+    let fade = smoothstep(19.0, 24.0, distance(p_frame, frame.view_pos.xyz));
+    if (fade < 1.0) {
+      o.cover *= mix(snow_column(p_frame), 1.0, fade);
+    }
+  }
   // Its relief over the surface's: the surface's shows through thin snow,
   // thick snow lies smooth over it in drifts and lumps of its own, rising
   // towards what it heaps against.
