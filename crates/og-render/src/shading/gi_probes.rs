@@ -311,15 +311,30 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         if m.transparent != 0 && m.opacity < 0.5 || m.transmission > 0.5 {
             continue;
         }
-        if scene.mesh(inst.mesh).is_none_or(|d| d.indices.is_empty()) {
+        let Some(mesh) = scene.mesh(inst.mesh).filter(|d| !d.indices.is_empty()) else {
             continue;
+        };
+        let source = Source::Mesh(inst.mesh.index(), scene.mesh_revision(inst.mesh.index()));
+        let mut albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0));
+        if m.foliage > 0.0 {
+            // A plant's leaf atlas is white under its vertex pigment. A probe
+            // hit needs that pigment even when its BVH uses a coarser mesh.
+            let pigment = gi.leaf_colors.entry(source).or_insert_with(|| {
+                let sum: Vec3 = mesh
+                    .vertices
+                    .iter()
+                    .map(|v| Vec3::from_slice(&v.color))
+                    .sum();
+                sum / mesh.vertices.len() as f32
+            });
+            albedo *= *pigment * inst.fx.tint.clamp(Vec3::ZERO, Vec3::ONE);
         }
-        let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0));
         let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
         out.push(Placed {
-            source: Source::Mesh(inst.mesh.index(), scene.mesh_revision(inst.mesh.index())),
+            source,
             transform: inst.transform,
             albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
+            foliage: m.foliage.clamp(0.0, 1.0),
             emissive,
             two_sided: m.side != 0,
         });
@@ -388,6 +403,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             source: Source::Terrain(index, scene.terrain_revision(index)),
             transform: t.transform,
             albedo: terrain_albedo(gi, t),
+            foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
         });
@@ -417,6 +433,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             source: Source::Mesh(st.mesh.index(), scene.mesh_revision(st.mesh.index())),
             transform: st.transform,
             albedo,
+            foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
         });
@@ -428,6 +445,35 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         out.truncate(crate::gi_scene::MAX_INSTANCES);
     }
     (out, over_limit)
+}
+
+#[test]
+fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
+    let mut scene = crate::RenderScene::new();
+    let mut gi = GiScene::default();
+    let leaf = |green| crate::MeshData {
+        vertices: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+            .map(|position| crate::Vertex {
+                position,
+                color: [0.25, green, 0.125, 1.0],
+                ..Default::default()
+            })
+            .to_vec(),
+        indices: vec![0, 1, 2],
+    };
+    let mesh = scene.add_mesh(leaf(0.5));
+    let material = scene.add_standard_material(crate::StandardMaterial {
+        foliage: 0.75,
+        color: Vec3::ONE,
+        ..Default::default()
+    });
+    scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
+    scene.objects.instances[0].fx.tint = Vec3::new(0.5, 1.0, 0.25);
+    let first = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    assert_eq!(first.albedo, Vec3::new(0.125, 0.5, 0.03125));
+    assert_eq!(first.foliage, 0.75);
+    assert!(scene.set_mesh(mesh, leaf(0.25)));
+    assert_eq!(placed(&scene, &mut gi, Vec3::ZERO).0[0].albedo.y, 0.25);
 }
 
 fn terrain_placed_hash(scene: &crate::RenderScene) -> u64 {
@@ -527,10 +573,11 @@ impl Grown {
 /// the probe sampling, the light tables, the trace.
 pub(crate) fn trace_source() -> String {
     format!(
-        "{}{}{}{}",
+        "{}{}{}{}{}",
         crate::FRAME_WGSL,
         crate::SHADOW_SUN_WGSL,
         crate::clusters::wgsl(),
+        wgsl!("foliage_bsdf.wgsl"),
         wgsl!("gi_trace.wgsl")
     )
 }

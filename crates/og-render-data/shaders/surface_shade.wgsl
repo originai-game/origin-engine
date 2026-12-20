@@ -185,17 +185,22 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Amb
   return surface_ambient_from(s, at, facet, g);
 }
 
+// The front and back of a thin sheet see different hemispheres. Both
+// standard and layered materials evaluate the same field on each side.
+fn surface_diffuse(s: Surface, at: ShadeAt, g: Gathered) -> vec3f {
+  var diffuse = g.irradiance * s.albedo;
+  if (s.translucency > 0.0) {
+    let back = -at.n;
+    diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * foliage_tint(s.albedo) * s.translucency;
+  }
+  return diffuse;
+}
+
 fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) -> Ambient {
   var o: Ambient;
   let k_spec = multi_scatter_ibl(s.f0, g.lut);
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
-  o.diffuse = g.irradiance * s.albedo;
-  // Thin leaves gather irradiance on both sides, whether a placed
-  // model, a scatter copy, a card, or a blade. Reuse the SH gather.
-  if (s.translucency > 0.0) {
-    let back = -at.n;
-    o.diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * foliage_tint(s.albedo) * s.translucency;
-  }
+  o.diffuse = surface_diffuse(s, at, g);
   o.specular = g.prefiltered * k_spec;
   // Apply Lagarde specular occlusion from screen AO while preserving
   // linear AO for diffuse irradiance in surface_sum.

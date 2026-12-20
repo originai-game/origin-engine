@@ -9,8 +9,8 @@
 //!   terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
 //!   binned surface-area-heuristic BVH.
 //! - The top level is built every frame over the instances (each its
-//!   world-to-local transform, its level's root, and its material's albedo
-//!   and emission, which is all a probe ray's hit needs).
+//!   world-to-local transform, its level's root, and its material's albedo,
+//!   leaf transmission and emission).
 //!
 //! The buffer is `[bottom levels][top level and instances]`. Each bottom
 //! level keeps its own slot of the first part ([`BlasSlot`]): a source that
@@ -27,7 +27,7 @@
 //!   `count` triangles (or instances at the top), `link` the first.
 //! - a triangle, three: its corners (w unused).
 //! - an instance, [`INSTANCE_STRIDE`]: the three rows of its world-to-local
-//!   transform, `(its level's root, two-sided, 0, 0)`, `(albedo, 0)`,
+//!   transform, `(its level's root, two-sided, 0, 0)`, `(albedo, foliage)`,
 //!   `(emission, 0)`.
 
 use glam::{Mat4, Vec2, Vec3};
@@ -434,6 +434,7 @@ pub(crate) struct Placed {
     pub source: Source,
     pub transform: Mat4,
     pub albedo: Vec3,
+    pub foliage: f32,
     pub emissive: Vec3,
     pub two_sided: bool,
 }
@@ -489,6 +490,7 @@ pub(crate) struct GiScene {
     pub last_placed: Vec<Placed>,
     /// The mean base colour of each texture (by index and revision).
     texture_means: HashMap<(usize, u64), Vec3>,
+    pub leaf_colors: HashMap<Source, Vec3>,
 }
 
 impl GiScene {
@@ -590,6 +592,8 @@ impl GiScene {
         let mut sources: Vec<Source> = placed.iter().map(|p| p.source).collect();
         sources.sort();
         sources.dedup();
+        self.leaf_colors
+            .retain(|s, _| sources.binary_search(s).is_ok());
         // The top level goes: it is packed again below.
         self.words.truncate(self.blas_end);
         let mut gone: Vec<Source> = self
@@ -682,7 +686,7 @@ impl GiScene {
                 0.0,
                 0.0,
             ]);
-            self.words.push(p.albedo.extend(0.0).to_array());
+            self.words.push(p.albedo.extend(p.foliage).to_array());
             self.words.push(p.emissive.extend(0.0).to_array());
         }
         self.root = at;
@@ -767,6 +771,7 @@ mod tests {
             source,
             transform: Mat4::IDENTITY,
             albedo: Vec3::ONE,
+            foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
         }
