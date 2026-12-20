@@ -13,12 +13,18 @@
 //!    square) smooth the depth, ping-ponging between `fluid.blur` and
 //!    `fluid.smooth`, over the drawn radius times the smoothing as seen at
 //!    that depth, rounding free surfaces and silhouettes off;
-//! 4. the composite, in the main pass after the scene is copied (as for
+//! 4. the particles the air has broken into drops are no surface: their
+//!    drops add up as optical depth (`fluid.white`), and the nearest of the
+//!    threads they fall in is drawn as the white water's face, tested in
+//!    depth as the spheres are, into `fluid.blur` once the smoothing is
+//!    done with it;
+//! 5. the composite, in the main pass after the scene is copied (as for
 //!    water), rebuilds normals from the smoothed depth, refracts and
 //!    absorbs the scene behind by the thickness (read through a Gaussian
 //!    over a particle's radius, as the depth is smoothed), scatters the sun, the
 //!    image-based light and the clustered local lights, reflects the
-//!    environment and writes depth.
+//!    environment and writes depth; over it the white water, lit as the
+//!    scattering volume it is on the face its threads make.
 //!
 //! A reflection probe's due faces draw the same passes through their own
 //! cameras into face-sized targets ([`Fluid3dTargets`],
@@ -28,7 +34,7 @@
 //! All the frame's fluids share the surface: they merge where they meet,
 //! each particle carrying its own colour and density; the look (how much
 //! it reflects and refracts, how much it is smoothed) is the first fluid's.
-//! Marching cubes was not built: the screen-space surface costs eight
+//! Marching cubes was not built: the screen-space surface costs ten
 //! passes over the pixels the fluid covers whatever the particle count,
 //! where a polygonised surface needs a density grid and a mesh rebuilt
 //! every frame.
@@ -277,6 +283,7 @@ pub(crate) struct Fluid3dRenderer {
     depth: Deferred<wgpu::RenderPipeline>,
     thick: Deferred<wgpu::RenderPipeline>,
     white: Deferred<wgpu::RenderPipeline>,
+    front: Deferred<wgpu::RenderPipeline>,
     blur: Deferred<wgpu::RenderPipeline>,
     composite: crate::deferred::Sampled<wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
@@ -370,6 +377,7 @@ impl Fluid3dRenderer {
             &self.depth,
             &self.thick,
             &self.white,
+            &self.front,
             &self.blur,
             &self.composite,
         ])
@@ -403,6 +411,7 @@ impl Fluid3dRenderer {
                 },
                 texture_entry(5, false),
                 texture_entry(6, true),
+                texture_entry(7, false),
             ],
         });
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -507,6 +516,13 @@ impl Fluid3dRenderer {
             }),
             false,
         );
+        let front = sphere(
+            "fluid 3d white front",
+            "fs_front",
+            crate::post::LINDEPTH_FORMAT,
+            None,
+            true,
+        );
         let blur = crate::post::deferred_fullscreen(
             device,
             "fluid 3d blur",
@@ -564,6 +580,7 @@ impl Fluid3dRenderer {
             depth,
             thick,
             white,
+            front,
             blur,
             composite,
             sampler,
@@ -857,6 +874,9 @@ impl Fluid3dRenderer {
                 (4, wgpu::BindingResource::Sampler(&self.sampler)),
                 (5, tex(views.scene_depth)),
                 (6, tex(views.white)),
+                // The white water's face, drawn into the smoothing's
+                // scratch once the smoothing is done with it (encode).
+                (7, tex(views.blur)),
             ],
         );
         Fluid3dFrame {
@@ -867,8 +887,8 @@ impl Fluid3dRenderer {
         }
     }
 
-    /// Records the depth, thickness and smoothing passes. Returns the draw
-    /// calls.
+    /// Records the depth, thickness, white water and smoothing passes, then
+    /// the white water's face. Returns the draw calls.
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
@@ -877,10 +897,11 @@ impl Fluid3dRenderer {
         views: &Fluid3dViews,
     ) -> u32 {
         // Skipped whole while a pipeline is not ready (gpu/deferred.rs).
-        let (Some(depth), Some(thick), Some(white), Some(blur)) = (
+        let (Some(depth), Some(thick), Some(white), Some(front), Some(blur)) = (
             self.depth.get(),
             self.thick.get(),
             self.white.get(),
+            self.front.get(),
             self.blur.get(),
         ) else {
             return 0;
@@ -974,7 +995,31 @@ impl Fluid3dRenderer {
                 group,
             );
         }
-        9
+        // The white water's face: the nearest of its drops, into the
+        // smoothing's scratch, which the surface is done with.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fluid 3d white front"),
+                color_attachments: &[attachment(views.blur, far)],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: views.zbuf,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(crate::frame::projection::DEPTH_CLEAR),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(front);
+            pass.set_bind_group(0, frame_group, &[]);
+            pass.set_bind_group(1, &frame.spheres, &[]);
+            pass.set_vertex_buffer(0, self.instances.slice(..));
+            pass.draw(0..6, 0..frame.instances);
+        }
+        10
     }
 
     /// Draws the surface into the main pass (group 0: the frame). Returns
