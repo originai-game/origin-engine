@@ -512,11 +512,13 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let amount = water.body.absorption.w * smoothstep(0.0, 0.16, depth_under);
   foam_s.cover *= amount;
   foam_s.lace *= amount;
-  var f = foam_look(in.rest, flow, pw.footprint, foam_s);
+  // The churn rides the stream: the river's fastest water along the flow here (foam_look).
+  let stream = flow * (water.body.agitation.z / max(length(flow), 1e-4)) * step(1e-4, length(flow));
+  var f = foam_look(in.rest, flow, stream, pw.footprint, foam_s);
   // The history crosses the mouth; match the sea's clump phase over the last two flow rows too.
   let left = (1.0 - in.uv.y) * (water.form.map_size.y - 1.0);
   if (water_is(FORM_RIVER) && water.foam.tiles.w <= FOAM_JOIN && left < 2.0) {
-    let sea = foam_look(in.rest, vec2<f32>(0.0), pw.footprint, foam_s);
+    let sea = foam_look(in.rest, vec2<f32>(0.0), vec2<f32>(0.0), pw.footprint, foam_s);
     let t = smoothstep(0.0, 2.0, left);
     f = FoamLook(mix(sea.opacity, f.opacity, t), mix(sea.thickness, f.thickness, t), mix(sea.wet, f.wet, t), mix(sea.bump, f.bump, t));
   }

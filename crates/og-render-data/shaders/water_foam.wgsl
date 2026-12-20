@@ -244,7 +244,10 @@ fn foam_boil(p: vec2<f32>, flow: vec2<f32>, footprint: f32) -> vec3<f32> {
 }
 
 // The foam `s` as it looks at frame point `p` for a pixel `footprint` metres across, on water flowing at `flow` (m/s).
-fn foam_look(p: vec2<f32>, flow: vec2<f32>, footprint: f32, s: FoamSample) -> FoamLook {
+// `stream` (m/s) carries its churn: the current as it runs mid-stream, along the flow here. The flow itself falls to
+// nothing at a bank within a metre, and a flow map carried by it shears the churn's domes there into blades metres
+// long; the boil of a plunge is turbulent, and no bank's shear draws it out so.
+fn foam_look(p: vec2<f32>, flow: vec2<f32>, stream: vec2<f32>, footprint: f32, s: FoamSample) -> FoamLook {
   // Its bubbles burst as it ages: a sheet a few seconds old covers some half of what it laid.
   let cover = clamp(s.cover, 0.0, 1.0) * mix(1.0, 0.55, smoothstep(1.0, 6.0, s.age));
   let lace = clamp(s.lace, 0.0, 1.2);
@@ -299,7 +302,7 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, footprint: f32, s: FoamSample) -> Fo
   // pixel holds (the domes are some metre across).
   let churn = smoothstep(0.3, 0.8, cover) * smoothstep(0.15, 0.6, fresh) * (1.0 - smoothstep(0.3, 1.2, footprint));
   if (churn > 0.01) {
-    let b = foam_boil(p, flow, footprint);
+    let b = foam_boil(p, stream, footprint);
     let crown = smoothstep(0.3, 0.8, b.x);
     let churned = mix(mass, 1.0, crown) * min(1.3 * cover, 1.0);
     mass = mix(mass, churned, churn);
