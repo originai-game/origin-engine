@@ -23,6 +23,9 @@ impl Shell {
         let history = objects.previous_transforms.len() == objects.instances.len();
         // One prefix for the shadow draws; a non-caster still receives snow.
         for cast in [true, false] {
+            // Reserve the supporting surfaces before detailed props. The
+            // latter use their full-resolution topology, independent of LOD.
+            let mut candidates = Vec::new();
             for (k, instance) in objects.instances.iter().enumerate() {
                 if instance.cast_shadows != cast
                     || !instance.receive_shadows
@@ -37,7 +40,6 @@ impl Shell {
                         .get(instance.mesh.index())
                         .is_some_and(Option::is_some)
                     || scene.mesh_foliage(instance.mesh).is_some()
-                    || scene.meshlet_drawable(instance.mesh, instance.material)
                     || scene.material_shader(instance.material).is_some()
                 {
                     continue;
@@ -55,28 +57,59 @@ impl Shell {
                 {
                     continue;
                 }
-                let Some(mesh) = scene.mesh(instance.mesh) else {
-                    continue;
-                };
                 let model = instance.transform;
+                let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
+                let mut distance = 0.0;
                 if let Some((centre, half)) =
                     meshes.get(instance.mesh.index()).and_then(|m| m.bounds)
                 {
                     let centre = model.transform_point3(centre);
                     let span = glam::Mat3::from_mat4(model).abs() * half;
-                    if eye
+                    distance = eye
                         .clamp(centre - span, centre + span)
-                        .distance_squared(eye)
-                        >= RADIUS * RADIUS
-                    {
+                        .distance_squared(eye);
+                    if distance >= RADIUS * RADIUS {
                         continue;
                     }
                 }
+                candidates.push((clustered, distance, k, m));
+            }
+            candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            for (clustered, distance, k, m) in candidates {
+                let instance = &objects.instances[k];
+                let Some(mesh) = scene.mesh(instance.mesh) else {
+                    continue;
+                };
+                let model = instance.transform;
                 let before = if history {
                     objects.previous_transforms[k]
                 } else {
                     model
                 };
+                if clustered {
+                    let fade = (8.0 - distance.sqrt()).clamp(0.0, 1.0);
+                    if fade > 0.0
+                        && let Some((centre, half)) = meshes[instance.mesh.index()].bounds
+                    {
+                        let span = glam::Mat3::from_mat4(model).abs() * half;
+                        let size = span.x.max(span.z) * 2.0;
+                        if size > 0.15 && size < 8.0 && model.determinant() != 0.0 {
+                            let start = model.transform_point3(centre) - span;
+                            self.crown(
+                                mesh,
+                                model,
+                                before,
+                                start,
+                                size,
+                                m.weathering.clamp(0.0, 1.0) * fade,
+                            );
+                            if cast {
+                                self.casting = self.indices.len() as u32;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let sign = model.determinant().signum();
                 let [x, y, z] = [model.x_axis, model.y_axis, model.z_axis].map(|v| v.truncate());
                 let cofactor = glam::Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y));
@@ -169,6 +202,113 @@ impl Shell {
         }
     }
 
+    // A chipped mesh can have several normals at the same point. Raising
+    // each face separately tears it apart. Rasterise its upper envelope
+    // once, tapering to the untouched surface at cliffs and holes.
+    fn crown(
+        &mut self,
+        mesh: &MeshData,
+        model: glam::Mat4,
+        before: glam::Mat4,
+        start: Vec3,
+        size: f32,
+        amount: f32,
+    ) {
+        use glam::{Vec2, Vec3Swizzles};
+        let side = (size / 0.016).ceil().min(64.0) as usize + 1;
+        if self.points.len() + side * side > MAX_POINTS {
+            return;
+        }
+        let step = size / (side - 1) as f32;
+        let mut heights = vec![f32::NEG_INFINITY; side * side];
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            if tri.iter().any(|&i| i as usize >= mesh.vertices.len()) {
+                continue;
+            }
+            let [a, b, c] = tri
+                .map(|i| model.transform_point3(mesh.vertices[i as usize].position.into()) - start);
+            let [u, v] = [(b - a).xz(), (c - a).xz()];
+            let det = u.perp_dot(v);
+            if det.abs() < 1e-10 {
+                continue;
+            }
+            let lo = (a.min(b).min(c).xz() / step).ceil().as_uvec2();
+            let hi = (a.max(b).max(c).xz() / step)
+                .as_uvec2()
+                .min(glam::UVec2::splat(side as u32 - 1));
+            for z in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let q = Vec2::new(x as f32, z as f32) * step - a.xz();
+                    let s = q.perp_dot(v) / det;
+                    let t = u.perp_dot(q) / det;
+                    if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+                        let h = &mut heights[z as usize * side + x as usize];
+                        *h = h.max(a.y + s * (b.y - a.y) + t * (c.y - a.y));
+                    }
+                }
+            }
+        }
+        // Limit the slope of the snow itself, not of the stone. Each
+        // relaxation propagates the rim one cell inward; holes stay bare.
+        let mut top = heights.iter().map(|h| h + 0.1).collect::<Vec<_>>();
+        for (i, &h) in heights.iter().enumerate() {
+            let (x, z) = (i % side, i / side);
+            if x == 0
+                || z == 0
+                || x + 1 == side
+                || z + 1 == side
+                || [i - 1, i + 1, i - side, i + side]
+                    .iter()
+                    .any(|&j| (h - heights[j]).abs() >= step * 2.0)
+            {
+                top[i] = h;
+            }
+        }
+        for _ in 0..(0.1 / step).ceil() as usize {
+            for i in side..top.len() - side {
+                if heights[i].is_finite() && top[i] > heights[i] {
+                    let low = top[i - 1]
+                        .min(top[i + 1])
+                        .min(top[i - side])
+                        .min(top[i + side]);
+                    top[i] = top[i].min(low + step).max(heights[i]);
+                }
+            }
+        }
+        let prev = before * model.inverse();
+        let mut ids = vec![u32::MAX; heights.len()];
+        for (i, &h) in heights.iter().enumerate() {
+            if !h.is_finite() {
+                continue;
+            }
+            let (x, z) = (i % side, i / side);
+            let p = start + Vec3::new(x as f32 * step, h, z as f32 * step);
+            let mut n = Vec3::Y;
+            let taper = ((top[i] - h) / 0.1).clamp(0.0, 1.0);
+            if taper > 0.0 {
+                n = Vec3::new(
+                    top[i - 1] - top[i + 1],
+                    2.0 * step,
+                    top[i - side] - top[i + side],
+                )
+                .normalize();
+            }
+            ids[i] = self.points.len() as u32;
+            self.points.push([
+                p.extend(amount).to_array(),
+                n.extend(taper).to_array(),
+                prev.transform_point3(p).extend(2.0).to_array(),
+            ]);
+            if x > 0 && z > 0 {
+                for face in [[i - side - 1, i - 1, i], [i - side - 1, i, i - side]] {
+                    if face.iter().all(|&j| (heights[j] - h).abs() < step * 2.0) {
+                        self.indices.extend(face.map(|j| ids[j]));
+                    }
+                }
+            }
+        }
+    }
+
     fn cap(&mut self, p: [Vec3; 3], normals: [Vec3; 3], prev: [Vec3; 3], eye: Vec3, amount: f32) {
         let [a, b, c] = p;
         let length = a.distance(b).max(a.distance(c)).max(b.distance(c));
@@ -227,6 +367,45 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crown_keeps_only_the_top_surface_and_tapers_at_the_rim() {
+        let mut mesh = MeshData {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+        };
+        for y in [0.3, 0.0] {
+            let i = mesh.vertices.len() as u32;
+            for [x, z] in [[0., 0.], [0., 0.5], [0.5, 0.5], [0.5, 0.]] {
+                mesh.vertices.push(crate::Vertex {
+                    position: [x, y, z],
+                    ..Default::default()
+                });
+            }
+            mesh.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+        }
+        let mut shell = Shell::default();
+        shell.crown(
+            &mesh,
+            glam::Mat4::IDENTITY,
+            glam::Mat4::from_translation(Vec3::X),
+            Vec3::ZERO,
+            0.5,
+            1.0,
+        );
+        assert_eq!(shell.points.len(), 33 * 33);
+        assert_eq!(shell.indices.len(), 32 * 32 * 6);
+        for [p, n, prev] in shell.points {
+            assert_eq!(p[1], 0.3);
+            assert_eq!(prev[0], p[0] + 1.0);
+            if p[0] == 0.0 || p[2] == 0.5 {
+                assert_eq!(n[3], 0.0);
+            }
+            if p[0] == 0.25 && p[2] == 0.25 {
+                assert!(n[3] > 0.99);
+            }
+        }
+    }
 
     #[test]
     fn caps_close_all_three_edges_at_every_subdivision() {
