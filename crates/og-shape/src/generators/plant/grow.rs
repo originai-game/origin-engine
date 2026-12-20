@@ -307,6 +307,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
     // sequences, so changing one leaves the plant's shape alone.
     let mut flowering = rng.fork("plant flowers");
     let mut shading = rng.fork("plant shade");
+    let mut vigour = rng.fork("conifer vigour");
     let target = p.force_direction.normalize_or(DVec3::Y);
     let trunk = p.level[0];
     let authored = p.branches.first();
@@ -413,6 +414,17 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 let full = double::atan2(sin_full, up.dot(target));
                 let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
                 q = turn(axis / sin_full, by) * q;
+            }
+            // Mature conifer limbs sag under the load of their sprays,
+            // but the growing tips turn back toward the sky.
+            if p.growth == Growth::Evergreen && bud.level == 1 && levels > 1 {
+                let direction = q * DVec3::Y;
+                let lift = direction.cross(DVec3::Y);
+                if lift.length_squared() > 1e-8 {
+                    let load = (bud.length / l.length.max(1e-6)).min(1.0);
+                    let pitch = (1.65 * t * t - 0.48 * load) / f64::from(bud.sections);
+                    q = turn(lift.normalize(), pitch) * q;
+                }
             }
             if hanging {
                 // Down, a share of the way each section: hanging within
@@ -592,16 +604,32 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             };
             let whorled = p.growth == Growth::Evergreen && bud.level == 0 && child_count >= 8;
             let per_whorl = if child_count < 16 { 4 } else { 5 };
+            // Laterals on a conifer form two ranks along the bough,
+            // leaving gaps between tiers instead of a cylindrical brush.
+            let lateral = p.growth == Growth::Evergreen && bud.level == 1;
             let places = if whorled {
                 spread_whorls(&sections, child_count, per_whorl, (c.start, 1.0), &mut rng)
             } else {
-                spread(&sections, child_count, (c.start, 1.0), 0, &mut rng)
+                spread(
+                    &sections,
+                    child_count,
+                    (c.start, 1.0),
+                    if lateral { 2 } else { 0 },
+                    &mut rng,
+                )
             };
             for (at, s, round) in places {
                 let radius = (c.radius * s.radius).max(1e-4);
+                let angle = if whorled {
+                    (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)).clamp(0.0, 175.0)
+                } else {
+                    c.angle
+                };
                 let length = c.length.max(0.0)
                     * if p.growth == Growth::Evergreen {
-                        if bud.level == 0 {
+                        if whorled {
+                            (1.0 - 0.92 * at) * vigour.range(0.72, 1.12)
+                        } else if bud.level == 0 {
                             1.0 - 0.88 * at
                         } else {
                             (0.22 + 0.78 * parent_scale) * (1.0 - 0.65 * at)
@@ -621,11 +649,11 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                         if whorled {
                             span = span.min(0.4 / per_whorl as f64);
                         }
-                        let mut best = (f64::NEG_INFINITY, leaving(s.q, round, c.angle));
+                        let mut best = (f64::NEG_INFINITY, leaving(s.q, round, angle));
                         for k in 0..TRIES {
                             let offset = f64::from(k) / f64::from(TRIES - 1) - 0.5;
                             let r = round + double::TAU * offset * span;
-                            let q = leaving(s.q, r, c.angle);
+                            let q = leaving(s.q, r, angle);
                             let to = s.origin + q * DVec3::Y * length;
                             let score = space.score(env, s.origin, to, competition);
                             if score > best.0 {
@@ -636,7 +664,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                         space.add_segment(s.origin, to, 0.5);
                         best.1
                     }
-                    _ => leaving(s.q, round, c.angle),
+                    _ => leaving(s.q, round, angle),
                 };
                 queue.push_back(Bud {
                     origin: s.origin,
