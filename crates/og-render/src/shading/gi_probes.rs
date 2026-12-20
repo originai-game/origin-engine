@@ -320,8 +320,10 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
                     .sum();
                 sum / mesh.vertices.len() as f32
             });
-            albedo *= *pigment * tint.clamp(Vec3::ZERO, Vec3::ONE);
+            albedo *= *pigment;
         }
+        // Bark, stone and leaf litter return the instance's colour too.
+        albedo *= tint;
         let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
         Some(Placed {
             source,
@@ -539,6 +541,15 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(hits[1], hits[2]);
     assert_eq!(hits[1].transform.w_axis.truncate(), Vec3::new(12., 0., -4.));
     assert_eq!(hits[1].albedo, Vec3::new(0.25, 0.25, 0.125));
+
+    let bark = scene.add_standard_material(crate::StandardMaterial {
+        color: Vec3::new(0.5, 0.25, 0.125),
+        ..Default::default()
+    });
+    scene.objects.instances[0].material = bark;
+    let trunk = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    assert_eq!(trunk.albedo, Vec3::new(0.25, 0.25, 0.03125));
+    assert_eq!(trunk.foliage, 0.0);
 }
 
 fn terrain_placed_hash(scene: &crate::RenderScene) -> u64 {

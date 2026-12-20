@@ -23,9 +23,15 @@ override OG_GI: bool = true;
 // the light, a night facade under 10% history: TAA's luma weights also
 // favour the darker pick, a fifth darker there.)
 fn gi_sample_at(p: vec3<f32>, n: vec3<f32>) -> GiSample {
+  return gi_sample_side(p, n, toward_eye(p));
+}
+
+// The visibility test biases the gather along both the normal and the view.
+// Reverse both for light arriving through a sheet, as in gi_shade.
+fn gi_sample_side(p: vec3f, n: vec3f, v: vec3f) -> GiSample {
   if (!OG_GI) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return gi_gather(p, n, toward_eye(p), true);
+  return gi_gather(p, n, v, true);
 }
 
 // `env` (already scaled by frame.params.x) with the field's `s` over it
