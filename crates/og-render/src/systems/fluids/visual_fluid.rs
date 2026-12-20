@@ -129,10 +129,12 @@ pub struct FluidLip {
     /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
     pub brink: f32,
     pub rise: f32,
-    /// How its water takes air as it falls, in metres below the lip: it
-    /// falls the first glassy, and the share of it the air has broken after
-    /// `fallen` is `1 - exp(-x²)` with `x = (fallen - air[0]) / air[1]`. A
-    /// length of 0 for the second: the fall alone breaks none of it.
+    /// How its mid-stream water takes air as it falls, in metres below the
+    /// lip: it falls the first glassy, and the share of it the air has broken
+    /// after `fallen` is `1 - exp(-x²)` with `x = (fallen - air[0]) / air[1]`.
+    /// A thread `d` of the mid-stream's depth has both lengths times `d^0.48`
+    /// (a thin sheet tears sooner). A length of 0 for the second: the fall
+    /// alone breaks none of it.
     pub air: [f32; 2],
     /// Where across the lip (-1 to 1) each of [`LIP_THREADS`] equal shares
     /// of its discharge ends, from its left, and the water's depth there

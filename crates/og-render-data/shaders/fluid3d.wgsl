@@ -28,7 +28,7 @@ struct FluidUniform {
 @group(1) @binding(3) var scene_color: texture_2d<f32>;   // the scene drawn so far
 @group(1) @binding(4) var fluid_sampler: sampler;
 @group(1) @binding(5) var scene_depth: texture_2d<f32>;   // the prepass's view depth
-@group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH), ba: the same times its drops' velocity across the view (WHITE_FLOW)
+@group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH), b: the same times how much it is falling water, a: the same times its evenly spread share (SphereOut.sheet)
 @group(1) @binding(7) var fluid_front: texture_2d<f32>;   // r: the view depth of the white water's face (FAR_DEPTH: none)
 
 // The white water: the share of a particle the air has broken into drops is no surface but a volume of them, a
@@ -41,8 +41,10 @@ struct FluidUniform {
 
 // What the white water's view depth is stored times, so that a thick column far off stays within a half float.
 const WHITE_DEPTH: f32 = 0.03125;
-// What its velocity across the view (m/s along the camera's right and up) is stored times, for the same reason.
-const WHITE_FLOW: f32 = 0.0625;
+// The share of a particle the air has broken (its foam) from which its white water is torn into threads, and by
+// which it is threads alone. Under the first it is the aerated layer on a sheet's faces: spread evenly, with no
+// thread to stand as a face.
+const WHITE_TORN: vec2<f32> = vec2<f32>(0.3, 0.9);
 // The Gaussian's extent in its sigmas, and its integral over the unit disc less the cut at its rim.
 const WHITE_SIGMAS: f32 = 4.5;
 const WHITE_NORM: f32 = 0.2086;
@@ -85,6 +87,9 @@ struct SphereOut {
   // xy the way its drops streak on the quad (unit, along right and up), z half their streak's length over the radius
   // they are spread over (m)
   @location(5) streak: vec3<f32>,
+  // x how much it is falling water (fast, and down or up more than across), y the share of its white water that is
+  // spread evenly, not torn into threads (WHITE_TORN)
+  @location(6) sheet: vec2<f32>,
 };
 
 @vertex
@@ -115,6 +120,11 @@ fn vs_sphere(
   o.color_k = color_k;
   o.white = vec4<f32>(air, white.yzw);
   o.streak = vec3<f32>(along, long);
+  let fast = length(flow.xyz);
+  o.sheet = vec2<f32>(
+    smoothstep(1.0, 3.0, fast) * smoothstep(0.5, 0.9, abs(flow.y) / max(fast, 1e-3)),
+    1.0 - smoothstep(WHITE_TORN.x, WHITE_TORN.y, air),
+  );
   return o;
 }
 
@@ -180,8 +190,7 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
   let visible_depth = center_depth - reach * (1.0 - standing);
-  let flow = in.streak.xy * (in.streak.z / (0.5 * WHITE_SHUTTER));
-  return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, tau * flow * WHITE_FLOW);
+  return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, tau * in.sheet);
 }
 
 // The white water's face: of each particle's drops, the threads they come in along their way (WHITE_THREAD across),
@@ -210,7 +219,7 @@ fn fs_front(in: SphereOut) -> DepthOut {
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);
-  let covers = 1.0 - exp(-through / WHITE_CLUMP);
+  let covers = (1.0 - exp(-through / WHITE_CLUMP)) * (1.0 - in.sheet.y);
   let on_quad = in.center + fluid.right.xyz * in.off.x + fluid.up.xyz * in.off.y;
   let front = on_quad - frame.view_forward.xyz * (reach * stands);
   let d = view_depth_of(front);
@@ -236,11 +245,12 @@ fn white_at(pos: vec2<f32>, or: f32) -> vec2<f32> {
   return vec2<f32>(w.x, select(or, w.y / (max(w.x, 1e-6) * WHITE_DEPTH), w.x > 1e-4));
 }
 
-// The white water's way at `pos` (pixels): its drops' mean velocity across the view (m/s along the camera's right and up).
-fn white_flow_at(pos: vec2<f32>) -> vec2<f32> {
+// The white water at `pos` (pixels) by its optical depth: x how much of it is falling water, y the share of it
+// spread evenly and not torn into threads (SphereOut.sheet).
+fn white_sheet_at(pos: vec2<f32>) -> vec2<f32> {
   if (any(pos < vec2<f32>(0.0)) || any(pos >= fluid.screen.xy)) { return vec2<f32>(0.0); }
   let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0);
-  return w.ba / (max(w.r, 1e-6) * WHITE_FLOW);
+  return saturate(w.ba / max(w.r, 1e-6));
 }
 
 // The strands falling water stands in at the world point `p`, threads `width` across: x how far a thread stands
@@ -471,13 +481,16 @@ fn fs_composite(in: FullOut) -> CompositeOut {
     color = vec4f(clear_color(in, d, here, slope, filled), 1.0) * edge;
   }
   let in_front = !surfaced || d_w < d;
-  if (spray && (in_front || edge < 1.0)) {
+  if (spray) {
     let veil = white_color(in, white, d_w, faced);
     if (in_front) {
       color = veil + color * (1.0 - veil.a);
       nearest = d_w;
     } else {
-      color += veil * (1.0 - edge);
+      // The aerated layer of water not yet torn is on its faces, over its clear core, whatever depth its drops
+      // were added up at; the rest is behind the surface.
+      let over = veil * white_sheet_at(in.pos.xy).y;
+      color = over + color * (1.0 - over.a) + (veil - over) * (1.0 - edge);
     }
   }
   let c = frame.view_proj * vec4f(frame.view_pos.xyz + from_eye(in.pos.xy, nearest), 1.0);
@@ -587,12 +600,16 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool) -> 
 fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let px = vec2i(in.pos.xy);
   // The white water stands toward the eye by its opacity, over a few particles' radii, and
-  // by its own depth where both sides of the pixel hold some.
+  // by its own depth where both sides of the pixel hold some. Falling water is one sheet many particles deep: its
+  // face is taken over four times as far, so it turns as the sheet does and not as each particle's own share of
+  // the optical depth, which showed in the light from around it as patches of sky and of the ground's bounce.
   let rel_w = from_eye(in.pos.xy, d_w);
   let p_w = frame.view_pos.xyz + rel_w;
   var px_per_m = fluid.right.w;
   if (fluid.look.y < 0.5) { px_per_m /= d_w; }
-  let span = clamp(px_per_m * fluid.look.w, 1.0, 12.0);
+  let sheet = white_sheet_at(in.pos.xy);
+  let falling = sheet.x;
+  let span = clamp(px_per_m * fluid.look.w, 1.0, 12.0) * mix(1.0, 4.0, falling);
   let wx0 = white_at(in.pos.xy - vec2<f32>(span, 0.0), d_w);
   let wx1 = white_at(in.pos.xy + vec2<f32>(span, 0.0), d_w);
   let wy0 = white_at(in.pos.xy - vec2<f32>(0.0, span), d_w);
@@ -609,25 +626,23 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   // particle to the next, and are the world's (white_strands), so no particle shows as a shape of its own. Water
   // thrown about (a splash, the pool's boil) has no way to be drawn out along and keeps the volume's face.
   var open_w = 1.0;
-  var tufts_w = 0.0;
-  if (faced) {
-    let flow = white_flow_at(in.pos.xy);
-    let way = fluid.right.xyz * flow.x + fluid.up.xyz * flow.y;
-    let falling = smoothstep(1.0, 3.0, length(flow)) * smoothstep(0.5, 0.9, abs(way.y) / max(length(way), 1e-3));
+  if (falling > 0.0) {
     let strands = white_strands(frame.view_pos.xyz + from_eye(in.pos.xy, white.y), max(WHITE_THREAD, 2.0 / px_per_m));
     let slope = strands.yzw - n_w * dot(strands.yzw, n_w);
     n_w = safe_normalize(n_w - 1.5 * falling * slope, v_w);
     open_w = mix(1.0, CLUMP_PASSES, falling * saturate(-1.5 * strands.x));
-    tufts_w = 1.0 - falling;
   }
+  let tufts_w = select(0.0, 1.0 - falling, faced);
   // The light it sends back and passes on (the two-stream slab), the sun's wrapped round its faces as light crosses
   // drops, and the light around it.
   // A thread's face covers its pixel (its edge over the pixels beside it); between threads the pixel shows the
-  // fine drops.
+  // fine drops, and the aerated layer of water not yet torn (its evenly spread share), which hides what is behind
+  // it by all of its optical depth: a sheet turns white from its brink down as an even veil, not thread by thread.
   let beside = f32(front_at(px + vec2<i32>(1, 0)) < NONE) + f32(front_at(px - vec2<i32>(1, 0)) < NONE)
     + f32(front_at(px + vec2<i32>(0, 1)) < NONE) + f32(front_at(px - vec2<i32>(0, 1)) < NONE);
   let threads_w = (2.0 * f32(faced) + beside) / 6.0;
-  let cover_w = mix(1.0 - exp(-WHITE_FINE * white.x / WHITE_CLUMP), 1.0 - exp(-max(white.x, WHITE_CLUMP) / WHITE_CLUMP), threads_w);
+  let veil_w = 1.0 - exp(-white.x * mix(WHITE_FINE / WHITE_CLUMP, 1.0, sheet.y));
+  let cover_w = mix(veil_w, max(veil_w, 1.0 - exp(-max(white.x, WHITE_CLUMP) / WHITE_CLUMP)), threads_w);
   let tau_w = max(white.x, WHITE_CLUMP);
   let passed_w = 1.0 / (1.0 + 0.75 * tau_w * (1.0 - WHITE_G));
   let back_w = cover_w * (1.0 - passed_w);
