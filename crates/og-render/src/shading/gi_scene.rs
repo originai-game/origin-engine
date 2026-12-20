@@ -25,12 +25,12 @@
 //! - a node, two: `(min, link)`, `(max, count)`. With count 0 an interior
 //!   node, `link` its left child (the right one follows it); else a leaf of
 //!   `count` triangles (or instances at the top), `link` the first.
-//! - a triangle, three: its corners (w unused).
+//! - a triangle, three: its corners (xyz position, w packed pigment).
 //! - an instance, [`INSTANCE_STRIDE`]: the three rows of its world-to-local
 //!   transform, `(its level's root, two-sided, 0, 0)`, `(albedo, foliage)`,
 //!   `(emission, 0)`.
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -291,16 +291,16 @@ fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[
 #[derive(Clone, Debug)]
 struct Level {
     bvh: Bvh,
-    triangles: Vec<[Vec3; 3]>,
+    triangles: Vec<[Vec4; 3]>,
 }
 
 impl Level {
-    fn new(triangles: Vec<[Vec3; 3]>) -> Level {
+    fn new(triangles: Vec<[Vec4; 3]>) -> Level {
         let boxes: Vec<Aabb> = triangles
             .iter()
             .map(|t| {
                 let mut b = Aabb::EMPTY;
-                t.iter().for_each(|&p| b.grow(p));
+                t.iter().for_each(|&p| b.grow(p.truncate()));
                 b
             })
             .collect();
@@ -321,39 +321,53 @@ impl Level {
         pack_nodes(&self.bvh, at, tris, 3, &mut packed);
         for t in &self.triangles {
             for p in t {
-                packed.push(p.extend(0.0).to_array());
+                packed.push(p.to_array());
             }
         }
         out.copy_from_slice(&packed);
     }
 }
 
+// The fourth lane holds an exact 24-bit integer. Square-root encoding keeps
+// dark pigments distinct; gi_trace decodes before linear interpolation.
+fn corner(position: Vec3, color: Vec3) -> Vec4 {
+    let [r, g, b] = color
+        .to_array()
+        .map(|v| (v.clamp(0., 1.).sqrt() * 255.).round() as u32);
+    position.extend((r | g << 8 | b << 16) as f32)
+}
+
 /// A mesh's triangles, simplified by vertex clustering (Rossignac and
 /// Borrel 1993) onto the coarsest grid that keeps at most `max` of them
 /// when it has more; degenerate ones dropped.
-pub(crate) fn mesh_triangles(positions: &[Vec3], indices: &[u32], max: usize) -> Vec<[Vec3; 3]> {
-    let tri = |t: &[u32; 3]| -> Option<[Vec3; 3]> {
-        let [a, b, c] = t.map(|i| positions.get(i as usize).copied());
+pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3]> {
+    let vertices = &mesh.vertices;
+    let tri = |t: &[u32; 3]| -> Option<[Vec4; 3]> {
+        let [a, b, c] = t.map(|i| {
+            vertices
+                .get(i as usize)
+                .map(|v| corner(v.position.into(), Vec3::from_slice(&v.color)))
+        });
         Some([a?, b?, c?])
     };
-    let faces = indices.as_chunks::<3>().0;
-    let valid = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < positions.len());
+    let faces = mesh.indices.as_chunks::<3>().0;
+    let valid = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < vertices.len());
     if faces.len() <= max || faces.iter().filter(valid).nth(max).is_none() {
         return faces.iter().filter_map(tri).collect();
     }
     let mut bounds = Aabb::EMPTY;
-    positions.iter().for_each(|&p| bounds.grow(p));
+    vertices.iter().for_each(|v| bounds.grow(v.position.into()));
     let size = (bounds.max - bounds.min).max(Vec3::splat(1e-6));
     let mut cells = 64.0f32;
-    let mut keys = Vec::with_capacity(positions.len());
+    let mut keys = Vec::with_capacity(vertices.len());
     loop {
         let cell = size.max_element() / cells;
         keys.clear();
-        keys.extend(
-            positions
-                .iter()
-                .map(|&p| ((p - bounds.min) / cell).floor().as_ivec3()),
-        );
+        keys.extend(vertices.iter().map(|v| {
+            ((Vec3::from(v.position) - bounds.min) / cell)
+                .floor()
+                .as_ivec3()
+        }));
         // Reject an overfull grid before hashing vertices or averaging any cells.
         let surviving = faces
             .iter()
@@ -362,16 +376,17 @@ pub(crate) fn mesh_triangles(positions: &[Vec3], indices: &[u32], max: usize) ->
             .filter(|[a, b, c]| a != b && b != c && a != c);
         if cells <= 2.0 || surviving.clone().nth(max).is_none() {
             let mut sums = HashMap::new();
-            for (&key, &p) in keys.iter().zip(positions) {
-                let e = sums.entry(key).or_insert((Vec3::ZERO, 0u32));
-                e.0 += p;
-                e.1 += 1;
+            for (&key, v) in keys.iter().zip(vertices) {
+                let (p, color, n) = sums.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0u32));
+                *p += Vec3::from(v.position);
+                *color += Vec3::from_slice(&v.color);
+                *n += 1;
             }
             return surviving
                 .map(|t| {
                     t.map(|key| {
-                        let (s, n) = sums[&key];
-                        s / n as f32
+                        let (s, color, n) = sums[&key];
+                        corner(s / n as f32, color / n as f32)
                     })
                 })
                 .collect();
@@ -382,7 +397,7 @@ pub(crate) fn mesh_triangles(positions: &[Vec3], indices: &[u32], max: usize) ->
 
 /// A terrain's triangles in its own space: its heights at no more than
 /// [`TERRAIN_SAMPLES`] a side, holes left out, wound to face up.
-pub(crate) fn terrain_triangles(t: &crate::TerrainData) -> Vec<[Vec3; 3]> {
+pub(crate) fn terrain_triangles(t: &crate::TerrainData) -> Vec<[Vec4; 3]> {
     let (cols, rows) = (t.columns.max(2), t.rows.max(2));
     let step = ((cols.max(rows) - 1).div_ceil(TERRAIN_SAMPLES - 1)).max(1);
     let cell = t.size / Vec2::new(cols as f32 - 1.0, rows as f32 - 1.0);
@@ -394,7 +409,10 @@ pub(crate) fn terrain_triangles(t: &crate::TerrainData) -> Vec<[Vec3; 3]> {
             .get((r * t.columns + c) as usize)
             .copied()
             .unwrap_or(0.0);
-        Vec3::new(c as f32 * cell.x - half.x, h, r as f32 * cell.y - half.y)
+        corner(
+            Vec3::new(c as f32 * cell.x - half.x, h, r as f32 * cell.y - half.y),
+            Vec3::ONE,
+        )
     };
     let hole = |c: u32, r: u32| {
         t.holes.as_ref().is_some_and(|h| {
@@ -490,7 +508,6 @@ pub(crate) struct GiScene {
     pub last_placed: Vec<Placed>,
     /// The mean base colour of each texture (by index and revision).
     texture_means: HashMap<(usize, u64), Vec3>,
-    pub leaf_colors: HashMap<Source, Vec3>,
 }
 
 impl GiScene {
@@ -584,7 +601,7 @@ impl GiScene {
     pub fn update(
         &mut self,
         placed: &[Placed],
-        mut triangles: impl FnMut(Source) -> Vec<[Vec3; 3]>,
+        mut triangles: impl FnMut(Source) -> Vec<[Vec4; 3]>,
     ) {
         if !self.words.is_empty() && self.last_placed == placed {
             return;
@@ -592,8 +609,6 @@ impl GiScene {
         let mut sources: Vec<Source> = placed.iter().map(|p| p.source).collect();
         sources.sort();
         sources.dedup();
-        self.leaf_colors
-            .retain(|s, _| sources.binary_search(s).is_ok());
         // The top level goes: it is packed again below.
         self.words.truncate(self.blas_end);
         let mut gone: Vec<Source> = self
@@ -751,8 +766,34 @@ fn transformed(b: &Aabb, m: &Mat4) -> Aabb {
 mod tests {
     use super::*;
 
+    #[test]
+    fn clustering_averages_linear_pigment_only_within_a_cell() {
+        let mesh = crate::MeshData {
+            vertices: [
+                (Vec3::ZERO, Vec3::X),
+                (Vec3::X, Vec3::Y),
+                (Vec3::Y, Vec3::Z),
+                (Vec3::ZERO, Vec3::Z),
+            ]
+            .map(|(position, color)| crate::Vertex {
+                position: position.to_array(),
+                color: color.extend(1.).to_array(),
+                ..Default::default()
+            })
+            .to_vec(),
+            indices: vec![0, 1, 2, 0, 3, 2],
+        };
+        assert_eq!(
+            mesh_triangles(&mesh, 2)[0].map(|p| p.w as u32),
+            [255, 65280, 16711680]
+        );
+        let coarse = mesh_triangles(&mesh, 1);
+        assert_eq!(coarse.len(), 1);
+        assert_eq!(coarse[0].map(|p| p.w as u32), [0xb400b4, 65280, 16711680]);
+    }
+
     /// `n` triangles side by side, `rev` telling one revision's from another's.
-    fn strip(n: usize, rev: u64) -> Vec<[Vec3; 3]> {
+    fn strip(n: usize, rev: u64) -> Vec<[Vec4; 3]> {
         (0..n)
             .map(|i| {
                 let x = i as f32;
@@ -762,6 +803,7 @@ mod tests {
                     Vec3::new(x + 1.0, y, 0.0),
                     Vec3::new(x, y, 1.0),
                 ]
+                .map(|p| corner(p, Vec3::ONE))
             })
             .collect()
     }
@@ -778,7 +820,7 @@ mod tests {
     }
 
     /// Triangles by mesh index: mesh `i` has `8 × (i + 1)` of them.
-    fn triangles(s: Source) -> Vec<[Vec3; 3]> {
+    fn triangles(s: Source) -> Vec<[Vec4; 3]> {
         let Source::Mesh(i, rev) = s else {
             unreachable!()
         };
