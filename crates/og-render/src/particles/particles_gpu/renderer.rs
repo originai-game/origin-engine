@@ -965,6 +965,7 @@ impl ParticleRenderer {
         let mut last_texture: Option<Option<crate::TextureHandle>> = None;
         let mut last_draw_entry: Option<u32> = None;
         let mut last_effect: Option<Option<crate::EffectMaterialHandle>> = None;
+        let mut drew_impacts = false;
         for s in frame
             .systems
             .iter()
@@ -1003,6 +1004,22 @@ impl ParticleRenderer {
                 let (effect, offset) = self.effects.bind(s.effect);
                 pass.set_bind_group(3, effect, &[offset]);
                 last_effect = Some(s.effect);
+            }
+
+            // One field even when two rains crossfade. The extra quads use
+            // the rain's billboard pipeline and appearance but no slot data:
+            // vertex indices past the ordinary quad address the two 64²
+            // grids directly (particle_billboard.wgsl), before either the
+            // CPU upload or GPU compaction can change their order.
+            if !drew_impacts
+                && s.kind == DrawKind::Billboard
+                && self.draw_entries[s.draw_entry as usize].info[3]
+                    == og_render_data::PrecipitationLayer::Rain as u32
+            {
+                pass.set_vertex_buffer(0, self.cpu_vertices.slice(..));
+                pass.draw(6..6 + 6 * 2 * 64 * 64, 0..1);
+                draws += 1;
+                drew_impacts = true;
             }
 
             if let VertexSource::Compact(c) = s.source {

@@ -67,11 +67,86 @@ const RIPPLE_SPEED: f32 = 0.2;
 const RIPPLE_WAVE: f32 = 0.025;
 const RIPPLE_SLOPE: f32 = 1.0;
 
+// Close rain is indexed by the ray's crossing of world y=0, not by the
+// camera, the map's snapped texels or the particles' compacted draw order.
+// In that plane a level receiver has the same scale at every height.
+fn rain_fall() -> vec3f {
+  let m = frame.weather_view_proj;
+  return normalize(vec3f(m[0].z, m[1].z, m[2].z));
+}
+
+fn rain_grid(p: vec3f, fall: vec3f) -> vec2f {
+  let world = p + frame.origin.xyz;
+  return (world.xz - world.y * (fall.xz / fall.y)) / RIPPLE_CELL;
+}
+
+fn rain_offset(layer: i32) -> vec2f {
+  return vec2f(0.5, 0.61) * f32(layer);
+}
+
+fn rain_near(p: vec3f) -> f32 {
+  return (1.0 - smoothstep(4.0, 6.0, distance(p, frame.view_pos.xyz))) * shelter_weight(p);
+}
+
+struct RainImpact {
+  pos: vec3f,
+  age: f32,
+  seed: f32,
+  weight: f32,
+};
+
+// Two staggered grids. The surface reads the latest impact; the billboard
+// follows it through its bounce (at most 245 ms), then draws the next
+// drop's approach. Both solve the same first intersection along the fall.
+fn rain_impact(cell: vec2i, layer: i32, fall: vec3f, billboard: bool) -> RainImpact {
+  var hit: RainImpact;
+  let cycle = frame.time.x / RIPPLE_PERIOD + lattice3(vec3i(cell, 41 + layer), 0u);
+  let n = floor(cycle + select(0.0, 0.5, billboard));
+  let id = vec3i(cell, i32(n) * 2 + layer);
+  if (lattice3(id, 91u) >= 0.26 * frame.weather.w) { return hit; }
+  let centre = vec2f(cell) - rain_offset(layer) + 0.4 + 0.2 * vec2f(lattice3(id, 21u), lattice3(id, 31u));
+  let eye = frame.view_pos.xyz;
+  let delta = (centre - rain_grid(eye, fall)) * RIPPLE_CELL;
+  let start = eye + vec3f(delta.x, 0.0, delta.y);
+  let m = frame.weather_view_proj;
+  let clip = m * vec4f(start, 1.0);
+  let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return hit; }
+  let ws = frame.weather_shelter;
+  let texel = uv * ws.z;
+  let depth = textureLoad(shadow_atlas, vec2i(texel), i32(ws.x - 0.5), 0);
+  if (depth >= 1.0) { return hit; }
+  // Undo the caster's two-texel slope bias for level ground, and move
+  // its sampled depth from the texel centre onto this ray. The map is
+  // orthographic: a displacement on its plane has to be cancelled in y
+  // by travelling along the fall.
+  let dz = (m * vec4f(fall, 0.0)).z;
+  let sx = vec3f(m[0].x, m[1].x, m[2].x);
+  let slope = m[1].xy * vec2f(-2.0, 2.0) * dz / (ws.z * dot(sx, sx) * fall.y);
+  let plane = depth - 2.0 * max(abs(slope.x), abs(slope.y)) + dot(slope, fract(texel) - 0.5);
+  hit.pos = start + fall * ((plane - clip.z) / dz);
+  hit.age = (cycle - n) * RIPPLE_PERIOD;
+  hit.seed = lattice3(id, 81u);
+  hit.weight = rain_near(hit.pos);
+  return hit;
+}
+
 // How much of the rings a pixel that covers `footprint` metres holds: all
 // of them where it covers a sixth of their crests' spacing, none where it
 // covers half of it (they alias into stripes there).
 fn weather_ripples_held(footprint: f32) -> f32 {
   return 1.0 - smoothstep(0.004, 0.012, footprint);
+}
+
+fn rain_packet(to: vec2f, age: f32) -> vec2f {
+  let r = length(to);
+  let front = 0.004 + RIPPLE_SPEED * age;
+  let width = 0.004 + 0.02 * age;
+  let strength = RIPPLE_SLOPE * 0.015 / (0.015 + front) * (1.0 - smoothstep(0.07, 0.1, front));
+  let x = r - front;
+  let slope = strength * exp(-(x * x) / (width * width)) * sin(x * (2.0 * PI / RIPPLE_WAVE));
+  // No direction at the drop's own point: never a puncture there.
+  return to / max(r, 1e-4) * slope * smoothstep(0.0, 0.003, r);
 }
 
 // The mean square of weather_ripples' tilt along one axis at the rain's
@@ -100,17 +175,7 @@ fn weather_ripples(p: vec2<f32>, t: f32, footprint: f32) -> vec2<f32> {
     let age = fract(cycle) * RIPPLE_PERIOD;
     let drop = vec3<i32>(ci, n * 3 + k);
     let centre = c + 0.4 + 0.2 * vec2<f32>(lattice3(drop, 21u), lattice3(drop, 31u));
-    let to = (q - centre) * RIPPLE_CELL;
-    let r = length(to);
-    let front = 0.004 + RIPPLE_SPEED * age;
-    let width = 0.004 + 0.02 * age;
-    // Spreading thins it; it is gone before its envelope reaches the cell's
-    // edge, 9 cm out at the nearest.
-    let strength = RIPPLE_SLOPE * 0.015 / (0.015 + front) * (1.0 - smoothstep(0.07, 0.1, front));
-    let x = r - front;
-    let slope = strength * exp(-(x * x) / (width * width)) * sin(x * (2.0 * PI / RIPPLE_WAVE));
-    // (No direction at the drop's own point: never a puncture there.)
-    tilt += to / max(r, 1e-4) * slope * smoothstep(0.0, 0.003, r);
+    tilt += rain_packet((q - centre) * RIPPLE_CELL, age);
   }
   return tilt * fade;
 }

@@ -3,12 +3,45 @@
 // and coloured by the emitter's curves, animated through a sprite sheet,
 // no larger than SCREEN_CAP of the view.
 
-fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
+fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   var o: ParticleOut;
-  let d = drawn_particle(p.pos_age, p.vel_life);
-  if (!d.alive) {
-    o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-    return o;
+  o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+  var p = slot;
+  var splash = 1.0;
+  let ws = frame.weather_shelter;
+  var d: Drawn;
+  if (vi >= 6u) {
+    // The extra draw after the ordinary quad's six indices. A 19.2 m
+    // square covers the 6 m ball sheared by up to 45 degrees of wind.
+    if (ws.x < 0.5 || frame.weather.w <= 0.0) { return o; }
+    let index = i32(vi / 6u) - 1;
+    let fall = rain_fall();
+    let base = vec2i(floor(rain_grid(frame.view_pos.xyz, fall))) - 32;
+    let cell = base + vec2i(index % 64, (index / 64) % 64);
+    let hit = rain_impact(cell, index / 4096, fall, true);
+    if (hit.weight <= 0.0) { return o; }
+    let elapsed = hit.age;
+    var velocity = fall * ((3.6 + 1.6 * hit.seed) / -fall.y);
+    var pos = hit.pos + velocity * elapsed;
+    var width = 0.001 + 0.0009 * hit.seed;
+    splash = hit.weight * smoothstep(-0.25, -0.12, elapsed);
+    if (elapsed >= 0.0) {
+      let launch = 0.48 + 0.72 * hit.seed;
+      let duration = 2.0 * launch / 9.81;
+      if (elapsed >= duration) { return o; }
+      let angle = TAU * fract(hit.seed * 47.0);
+      let eject = vec3f(0.5 * cos(angle), launch, 0.5 * sin(angle));
+      pos = hit.pos + eject * elapsed - vec3f(0.0, 4.905 * elapsed * elapsed, 0.0);
+      velocity = eject - vec3f(0.0, 9.81 * elapsed, 0.0);
+      width = 0.008;
+      splash *= 1.0 - smoothstep(0.45, 1.0, elapsed / duration);
+    }
+    // Evaluated at the drawn instant already; do not interpolate again.
+    p = ParticleIn(vec4f(pos, 0.5), vec4f(velocity, 1.0), vec4f(width, 0.0, 0.0, hit.seed));
+    d = Drawn(pos, 0.5, true);
+  } else {
+    d = drawn_particle(p.pos_age, p.vel_life);
+    if (!d.alive) { return o; }
   }
   let q = quad_corner(vi);
   let c = vec2<f32>(
@@ -27,32 +60,17 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   }
   // A drop may be born under a roof. Test its world position, not
   // just crossings, against the first surface along the fall.
-  let ws = frame.weather_shelter;
-  var splash = 1.0;
-  if (emitter.info.w != 0u && ws.x > 0.5) {
+  if (vi < 6u && emitter.info.w != 0u && ws.x > 0.5) {
     let clip = frame.weather_view_proj * vec4f(center, 1.0);
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
       let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5), 0);
-      if (clip.z > depth && p.misc.w < shelter_weight(center)) {
-        // Trace back along the drop, never farther than its birth. Only
-        // close liquid rain breaks into spray at the first receiver.
-        let dz = (frame.weather_view_proj * vec4f(vel, 0.0)).z;
-        let elapsed = (clip.z - depth) / max(dz, 1e-7);
-        let launch = 0.48 + 0.72 * p.misc.w;
-        let duration = 2.0 * launch / 9.81;
-        if (emitter.info.w != 2u || dz <= 0.0 || elapsed >= min(duration, age)) {
-          o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
-          return o;
-        }
-        let angle = TAU * fract(p.misc.w * 47.0);
-        let eject = vec3f(0.5 * cos(angle), launch, 0.5 * sin(angle));
-        center += (eject - vel) * elapsed - vec3f(0.0, 4.905 * elapsed * elapsed, 0.0);
-        vel = eject - vec3f(0.0, 9.81 * elapsed, 0.0);
-        // A bead of aerated spray catches a broader highlight than the
-        // incoming transparent streak, including at the top of its arc.
-        size = max(size * 3.5, vec2f(0.008));
-        splash = 1.0 - smoothstep(0.45, 1.0, elapsed / duration);
+      if (clip.z > depth && p.misc.w < shelter_weight(center)) { return o; }
+      // The resolved drops take over the last metre above a close hit.
+      if (emitter.info.w == 2u && frame.weather.w > 0.0 && depth < 1.0) {
+        let fall = rain_fall();
+        let gap = (depth - clip.z) / (frame.weather_view_proj * vec4f(fall, 0.0)).z;
+        splash -= rain_near(center + fall * gap) * (1.0 - smoothstep(0.45, 1.0, -gap * fall.y));
       }
     }
   }

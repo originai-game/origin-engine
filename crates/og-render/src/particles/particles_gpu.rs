@@ -964,6 +964,7 @@ pub(crate) fn draw_source(frame_wgsl: &str, hook: Option<&crate::MaterialShader>
             &crate::effect::hooks_source(hook),
             crate::particles::blend::FX_LOOK_WGSL,
             crate::particles::blend::FX_LIGHT_WGSL,
+            og_render_data::WEATHER_RAIN_WGSL,
             DRAW_WGSL,
             BILLBOARD_WGSL,
             MESH_WGSL,
