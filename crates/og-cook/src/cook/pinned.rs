@@ -12,7 +12,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) struct Pin {
     pub bytes: u64,
     pub sha256: String,
-    pub url: String,
+    pub url: Option<String>,
+}
+
+/// Install a public catalogue object. Unlike on-demand fonts, the catalogue
+/// has no origin URL: only the operator's mirror and verified cache are used.
+pub fn library_blob(sha256: &str, bytes: u64) -> Result<PathBuf, String> {
+    let pin = Pin {
+        bytes,
+        sha256: sha256.into(),
+        url: None,
+    };
+    if !pin.valid() {
+        return Err("invalid SHA256 or byte length".into());
+    }
+    let path = std::path::absolute(blob(sha256)?).map_err(|e| e.to_string())?;
+    pin.install(&path)?;
+    Ok(path)
 }
 
 impl Pin {
@@ -25,6 +41,14 @@ impl Pin {
 
     /// Whether `path` holds exactly the pinned bytes.
     pub(crate) fn verify(&self, path: &Path) -> Result<(), String> {
+        let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() != self.bytes {
+            return Err(format!(
+                "{} does not match its pin (expected {} bytes)",
+                path.display(),
+                self.bytes
+            ));
+        }
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
         let sha: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
@@ -43,6 +67,15 @@ impl Pin {
     /// already there. Concurrent cooks use separate temporary files and
     /// converge on the pin.
     pub(crate) fn install(&self, path: &Path) -> Result<(), String> {
+        let mode = std::env::var_os("OG_ASSETS_MODE");
+        let offline = mode.as_deref() == Some(std::ffi::OsStr::new("offline"));
+        if mode.as_ref().is_some_and(|v| v != "mirror" && !offline) {
+            return Err("OG_ASSETS_MODE must be offline, mirror or unset".into());
+        }
+        let base = std::env::var("OG_ASSETS_MIRROR").unwrap_or_default();
+        if offline && base.contains("://") {
+            return Err("offline mode requires a local OG_ASSETS_MIRROR".into());
+        }
         if self.verify(path).is_ok() {
             return Ok(());
         }
@@ -57,23 +90,24 @@ impl Pin {
         ));
         // OG_ASSETS_MIRROR, a directory or URL laid out by digest as the
         // asset store's cache is (scripts/assets.ts), is read first.
-        let mirror = std::env::var("OG_ASSETS_MIRROR")
-            .ok()
-            .filter(|m| !m.is_empty())
-            .map(|m| {
-                format!(
-                    "{}/sha256/{}/{}",
-                    m.trim_end_matches('/'),
-                    &self.sha256[..2],
-                    self.sha256
-                )
-            });
+        let mirror = (!base.is_empty()).then(|| {
+            format!(
+                "{}/sha256/{}/{}",
+                base.trim_end_matches('/'),
+                &self.sha256[..2],
+                self.sha256
+            )
+        });
         let fetch = |from: &str, allow_local: bool| -> Result<(), String> {
             let is_http = from.starts_with("http://");
             let is_https = from.starts_with("https://");
             if !is_http && !is_https {
                 if !allow_local {
                     return Err(format!("{from}: pinned asset URL must use https://"));
+                }
+                let meta = std::fs::metadata(from).map_err(|e| format!("{from}: {e}"))?;
+                if !meta.is_file() || meta.len() != self.bytes {
+                    return Err(format!("{from}: expected {} bytes", self.bytes));
                 }
                 return std::fs::copy(from, &temporary)
                     .map(|_| ())
@@ -92,27 +126,32 @@ impl Pin {
                     ));
                 }
             }
-            let bytes = og_net::http::get(&og_net::http::Request {
-                url: from,
-                integrity: None,
-            })
+            let bytes = if allow_local {
+                og_net::http::get_mirror(from, self.bytes)
+            } else {
+                og_net::http::get(&og_net::http::Request {
+                    url: from,
+                    integrity: None,
+                })
+            }
             .map_err(|e| format!("download failed: {e}"))?;
             std::fs::write(&temporary, bytes).map_err(|e| format!("{}: {e}", temporary.display()))
         };
         let download = || -> Result<(), String> {
-            if !mirror.as_deref().is_some_and(|m| {
-                fetch(m, true)
-                    .and_then(|()| self.verify(&temporary))
-                    .is_ok()
-            }) {
-                fetch(&self.url, false)?;
+            let mirrored = mirror
+                .as_deref()
+                .ok_or_else(|| "set OG_ASSETS_MIRROR to a library pack".to_string())
+                .and_then(|m| fetch(m, true))
+                .and_then(|()| self.verify(&temporary));
+            if let Err(reason) = mirrored {
+                let Some(url) = self.url.as_deref().filter(|_| mode.is_none()) else {
+                    return Err(format!("{} unavailable: {reason}", self.sha256));
+                };
+                fetch(url, false)?;
                 self.verify(&temporary)?;
             }
             if self.verify(path).is_ok() {
                 return Ok(());
-            }
-            if path.exists() {
-                std::fs::remove_file(path).map_err(|e| e.to_string())?;
             }
             if let Err(e) = std::fs::rename(&temporary, path) {
                 self.verify(path).map_err(|_| e.to_string())?;

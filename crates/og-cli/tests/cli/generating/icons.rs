@@ -262,8 +262,14 @@ fn pinned_style_files_install_on_first_use() {
         .unwrap();
     };
     let cache = TempDir::new("og-pinned-style-cache");
-    let cook = || {
-        og().args(["cook", ".", "--json"])
+    let cook = |mode: Option<&str>| {
+        let mut command = og();
+        command.env_remove("OG_ASSETS_MODE");
+        if let Some(mode) = mode {
+            command.env("OG_ASSETS_MODE", mode);
+        }
+        command
+            .args(["cook", ".", "--json"])
             .env("OG_COOK_CACHE", root.join("cache"))
             .env("OG_STYLES_DIR", styles.as_path())
             .env("ORIGIN_ENGINE_CACHE", cache.as_path())
@@ -273,7 +279,7 @@ fn pinned_style_files_install_on_first_use() {
             .unwrap()
     };
     listing(&"0".repeat(64));
-    let out = cook();
+    let out = cook(None);
     assert!(!out.status.success(), "a file that is not its pin cooked");
     assert!(
         text(&out).contains("does not match its pin"),
@@ -282,8 +288,17 @@ fn pinned_style_files_install_on_first_use() {
     );
     listing(&sha256);
     let installed = cache.join("blobs/sha256").join(&sha256[..2]).join(&sha256);
-    for _ in 0..2 {
-        let out = cook();
+    for mode in ["offline", "mirror"] {
+        let out = cook(Some(mode));
+        assert!(
+            !out.status.success() && text(&out).contains(&sha256),
+            "{}",
+            text(&out)
+        );
+        assert!(!installed.exists());
+    }
+    for mode in [None, Some("offline")] {
+        let out = cook(mode);
         assert!(out.status.success(), "{}", text(&out));
         assert_eq!(std::fs::read(&installed).unwrap(), bytes);
         let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();

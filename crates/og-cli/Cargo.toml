@@ -35,6 +35,9 @@ name = "og-rig2d"
 path = "src/bin/og-rig2d.rs"
 required-features = ["offline-art"]
 
+[build-dependencies]
+serde_json = "1"
+
 [dependencies]
 og-anim = { path = "../og-anim" }
 og-api = { path = "../og-api" }

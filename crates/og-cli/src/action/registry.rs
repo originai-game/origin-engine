@@ -299,6 +299,8 @@ static INSPECT_PROJECT_ACTION: TypedAction<project::InspectProjectAction> =
     TypedAction::new(project::InspectProjectAction);
 static INSPECT_ASSETS_ACTION: TypedAction<assets::InspectAssetsAction> =
     TypedAction::new(assets::InspectAssetsAction);
+static LIBRARY_LIST: TypedAction<library::List> = TypedAction::new(library::List);
+static LIBRARY_GET: TypedAction<library::Get> = TypedAction::new(library::Get);
 static INSPECT_PREFAB_ACTION: TypedAction<prefab::InspectPrefabAction> =
     TypedAction::new(prefab::InspectPrefabAction);
 static INSPECT_VFX_ACTION: TypedAction<vfx_inspect::InspectVfxAction> =
@@ -421,6 +423,8 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &BRIEF_ACTION,
         &INSPECT_PROJECT_ACTION,
         &INSPECT_ASSETS_ACTION,
+        &LIBRARY_LIST,
+        &LIBRARY_GET,
         &INSPECT_PREFAB_ACTION,
         &INSPECT_VFX_ACTION,
         &INSPECT_MOVE_ACTION,

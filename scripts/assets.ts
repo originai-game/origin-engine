@@ -27,6 +27,9 @@
 // OG_ASSETS_MIRROR (a directory or URL laid out as sha256/<ab>/<hex>) is read
 // before the store. Reading public objects needs no credentials; push and
 // private objects use OG_ASSETS_KEY, else OG_PLATFORM_DEVELOPMENT_KEY.
+// OG_ASSETS_MODE=offline allows only cache and directory mirrors; mirror
+// also allows an explicit HTTP(S) mirror without redirects. Both disable
+// store access (including verify and push). Unset for normal store access.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -40,6 +43,14 @@ const STORE = (process.env.OG_ASSETS_URL ?? "https://origingame.ai").replace(/\/
 const KEY = process.env.OG_ASSETS_KEY || process.env.OG_PLATFORM_DEVELOPMENT_KEY || undefined;
 const CACHE = join(process.env.ORIGIN_ENGINE_CACHE || join(homedir(), ".cache", "origin-engine"), "blobs");
 const MIRROR = process.env.OG_ASSETS_MIRROR?.replace(/\/+$/, "");
+const MODE = process.env.OG_ASSETS_MODE;
+const HTTP_MIRROR = /^https?:\/\//i.test(MIRROR ?? "");
+if (MODE !== undefined && MODE !== "offline" && MODE !== "mirror") {
+  fail(`invalid OG_ASSETS_MODE=${MODE}; use offline, mirror or leave it unset`);
+}
+if (MODE === "offline" && MIRROR && /^\w[\w+.-]*:\/\//i.test(MIRROR)) {
+  fail("OG_ASSETS_MODE=offline requires a local directory for OG_ASSETS_MIRROR, not a URL");
+}
 const REPO = resolve(import.meta.dir, "..");
 /** Directories a walk never enters (build output, installs, Git). */
 const SKIP = new Set([".git", "node_modules", "target", ".og", "cooked", "og-out", "dist"]);
@@ -184,7 +195,7 @@ function install(path: string, bytes: Uint8Array, digest?: string): void {
 
 /** The bytes at `url`, `null` when it holds none. */
 async function download(url: string, headers: Record<string, string> = {}): Promise<Uint8Array | null> {
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, redirect: MODE === "mirror" ? "manual" : "follow" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`answered ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
@@ -196,13 +207,13 @@ async function obtain(pin: Pin): Promise<Uint8Array> {
   if (matches(cached, pin)) return new Uint8Array(readFileSync(cached));
   const sources: [string, () => Promise<Uint8Array | null>][] = [];
   if (MIRROR) {
-    const at = /^https?:\/\//.test(MIRROR) ? `${MIRROR}/${address(pin.sha256)}` : join(MIRROR, address(pin.sha256));
-    sources.push([`the mirror ${MIRROR}`, async () => (at.startsWith("http") ? download(at) : existsSync(at) ? new Uint8Array(readFileSync(at)) : null)]);
+    const at = HTTP_MIRROR ? `${MIRROR}/${address(pin.sha256)}` : join(MIRROR, address(pin.sha256));
+    sources.push([`the mirror ${MIRROR}`, async () => (HTTP_MIRROR ? download(at) : existsSync(at) ? new Uint8Array(readFileSync(at)) : null)]);
   }
-  sources.push(pin.visibility === "private" && !KEY
+  if (MODE === undefined) sources.push(pin.visibility === "private" && !KEY
     ? ["the store", async () => { throw new Error("a private object needs OG_ASSETS_KEY or OG_PLATFORM_DEVELOPMENT_KEY"); }]
     : ["the store", () => download(storeUrl(pin.sha256), pin.visibility === "private" ? { authorization: `Bearer ${KEY}` } : {})]);
-  const tried: string[] = ["not in the cache"];
+  const tried: string[] = [existsSync(cached) ? "the cache holds other bytes" : "not in the cache"];
   for (const [where, read] of sources) {
     try {
       const bytes = await read();
@@ -215,6 +226,7 @@ async function obtain(pin: Pin): Promise<Uint8Array> {
       tried.push(`${where}: ${(e as Error).message ?? e}`);
     }
   }
+  if (MODE) tried.push(`store disabled by OG_ASSETS_MODE=${MODE}`);
   throw new Error(tried.join("; "));
 }
 
@@ -253,6 +265,9 @@ function finish(problems: string[], done: string): void {
 }
 
 const [command, ...rest] = process.argv.slice(2);
+if (MODE && (command === "verify" || command === "push")) {
+  fail(`${command} requires the store, disabled by OG_ASSETS_MODE=${MODE}`);
+}
 if (command === "ensure") {
   const force = rest.includes("--force");
   const all = located(manifests(rest.filter((a) => a !== "--force")));
