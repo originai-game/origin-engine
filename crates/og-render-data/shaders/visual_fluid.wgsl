@@ -70,9 +70,12 @@ const SUBSTEPS: u32 = 57u;
 // World m/s^2 -> grid cells/time-unit^2 acceleration scale (unit*unit/cell).
 const ACCEL_SCALE: u32 = 58u;
 // The alive counts: before the frame, then after each of its ticks.
-const ALIVE: u32 = 60u;
+const ALIVE: u32 = 62u;
 // A frame's emission quotas follow its alive counts (header supplies offset).
 const QUOTAS: u32 = 59u;
+// The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
+const WHITE: u32 = 60u;
+const INSTANCE: u32 = 61u;
 
 const DT: f32 = 0.2;
 // The fastest a particle moves, cells a time unit: under a cell a step,
@@ -422,16 +425,19 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
 fn next_tick() { atomicAdd(&cursor[0], 1u); atomicStore(&cursor[1], 0u); }
 
 // The particles as the screen-space fluid's instances: world position and
-// drawn radius, colour and optical density (radius 0: not drawn). Foam is
-// white and sixteen times as dense (air bubbles scatter where water
-// absorbs), so it reads at the surface instead of tinting the column.
-const FOAM: vec3<f32> = vec3<f32>(0.86, 0.9, 0.92);
+// drawn radius, colour and optical density (radius 0: not drawn), and their
+// white water: the share of the particle the air has broken into drops (its
+// foam), the drops' optical cross-section, the radius they are spread over
+// (the particle's share of the space about it: its spacing where the flow
+// has pulled it from its neighbours) and its own number; and its velocity
+// (m/s). fluid3d.wgsl draws the rest of it as the surface and the drops as
+// a volume.
 @compute @workgroup_size(64)
 fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
     if i >= head[N] { return; }
     let p = particles[i];
-    let out = (head[OUT] + i) * 2u;
+    let out = (head[OUT] + i) * head[INSTANCE];
     // A particle the flow has pulled apart from its neighbours (a jet
     // thinning as it speeds up, a sheet breaking into drops) draws as
     // small as the volume it now covers, down to half: the drawn surface
@@ -440,5 +446,9 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let r = select(0.0, word(DRAW_RADIUS) * spread, p.position.w != 0.0);
     instances[out] = vec4<f32>(to_world(p.position.xyz), r);
     let foam = clamp(p.position.w - 1.0, 0.0, 1.0);
-    instances[out + 1u] = vec4<f32>(mix(vec(COLOR), FOAM, foam), word(DENSITY_K) * (1.0 + 15.0 * foam));
+    instances[out + 1u] = vec4<f32>(vec(COLOR), word(DENSITY_K));
+    let spacing = pow(max(word(REST_DENSITY) * max(p.v.w, 1e-3), 1e-3), -1.0 / 3.0);
+    let reach = 1.2 * word(H) * clamp(spacing, 0.6, 2.5);
+    instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach, hash(head[SEED], i, 7u));
+    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), 0.0);
 }
