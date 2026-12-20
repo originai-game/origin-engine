@@ -244,8 +244,11 @@ impl WaterRenderer {
         bodies: &[WaterBody],
         quality: &WaterQuality,
         view: (Vec3, f32),
+        fluid: bool,
     ) -> &[crate::particles::InternalSystem] {
-        self.falls_frame = self.falls.prepare(device, queue, bodies, quality, view);
+        self.falls_frame = self
+            .falls
+            .prepare(device, queue, bodies, quality, view, fluid);
         &self.falls_frame.spray
     }
 

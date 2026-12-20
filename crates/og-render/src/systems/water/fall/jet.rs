@@ -186,6 +186,14 @@ impl Jet {
         d * d.sqrt()
     }
 
+    /// How much higher than the mid-stream's the middle of a thread leaves
+    /// the lip whose depth over it is `depth` of the mid-stream's (m): the
+    /// water above the lip is level, so its rock stands that much higher,
+    /// and it passes the brink at its own brink depth over it.
+    pub(super) fn thread_rise(&self, depth: f32) -> f32 {
+        (1.0 - depth) * (self.depth - 0.5 * self.brink)
+    }
+
     /// Its thickness after `fallen` metres, the middle of the jet at `speed`
     /// there, where `share` of the mid-stream discharge falls (m): the clear
     /// water continuity leaves, its faces opened by the air.

@@ -313,8 +313,9 @@ use systems::stylise::stylise_object;
 use systems::terrain;
 use systems::water;
 use visibility::upload;
-pub use visual_fluid::{VisualFluid, at_rest as visual_fluid_at_rest};
+pub use visual_fluid::{FluidLip, LIP_THREADS, VisualFluid, at_rest as visual_fluid_at_rest};
 pub use visual_sim::{VisualBody, VisualCapsule, VisualGarment};
+pub use water::fall::fall_fluids;
 
 #[cfg(not(target_arch = "wasm32"))]
 use gpu::headless;
