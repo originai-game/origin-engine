@@ -301,20 +301,13 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             })
         })
     };
-    for inst in &scene.objects.instances {
-        if !inst.cast_shadows || !scene.contains_mesh(inst.mesh) {
-            continue;
-        }
-        let Some(m) = scene.standard_material(inst.material) else {
-            continue;
-        };
+    let mut surface = |handle: crate::MeshHandle, material, tint: Vec3| {
+        let m = scene.standard_material(material)?;
         if m.transparent != 0 && m.opacity < 0.5 || m.transmission > 0.5 {
-            continue;
+            return None;
         }
-        let Some(mesh) = scene.mesh(inst.mesh).filter(|d| !d.indices.is_empty()) else {
-            continue;
-        };
-        let source = Source::Mesh(inst.mesh.index(), scene.mesh_revision(inst.mesh.index()));
+        let mesh = scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
+        let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()));
         let mut albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0));
         if m.foliage > 0.0 {
             // A plant's leaf atlas is white under its vertex pigment. A probe
@@ -327,17 +320,49 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
                     .sum();
                 sum / mesh.vertices.len() as f32
             });
-            albedo *= *pigment * inst.fx.tint.clamp(Vec3::ZERO, Vec3::ONE);
+            albedo *= *pigment * tint.clamp(Vec3::ZERO, Vec3::ONE);
         }
         let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
-        out.push(Placed {
+        Some(Placed {
             source,
-            transform: inst.transform,
+            transform: glam::Mat4::IDENTITY,
             albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
             foliage: m.foliage.clamp(0.0, 1.0),
             emissive,
             two_sided: m.side != 0,
-        });
+        })
+    };
+    for inst in &scene.objects.instances {
+        if inst.cast_shadows
+            && let Some(hit) = surface(inst.mesh, inst.material, inst.fx.tint)
+        {
+            out.push(Placed {
+                transform: inst.transform,
+                ..hit
+            });
+        }
+    }
+    // Use the set, not the camera's culled list: the tree behind the
+    // camera can shade a probe in front of it. Parts share one placement.
+    let draws = &scene.world.scatters;
+    for (i, draw) in draws.iter().enumerate() {
+        let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
+            continue;
+        };
+        let Some(set) = scene.world.instance_sets.get(inst.set) else {
+            continue;
+        };
+        let Some(hit) = surface(draw.mesh, draw.material, Vec3::ONE) else {
+            continue;
+        };
+        let model = inst.transform
+            * glam::Mat4::from_translation(Vec3::from_array(set.origin.map(|x| x as f32)));
+        for copy in set.instances.iter().filter(|copy| copy.kind == inst.kind) {
+            out.push(Placed {
+                transform: model * copy.transform(),
+                ..hit
+            });
+        }
     }
     let layer_albedo = |gi: &mut GiScene, l: &crate::TerrainLayer| {
         l.color
@@ -474,6 +499,46 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(first.foliage, 0.75);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
     assert_eq!(placed(&scene, &mut gi, Vec3::ZERO).0[0].albedo.y, 0.25);
+
+    use og_render_data::instances::{Instance, InstanceSet};
+    scene.world.instance_sets.push(
+        InstanceSet {
+            origin: [5., 0., -2.],
+            instances: [0, 1]
+                .map(|kind| Instance::new(Vec3::X, glam::Quat::IDENTITY, Vec3::ONE, kind, 0))
+                .to_vec(),
+        }
+        .into(),
+    );
+    let draw = crate::ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: Default::default(),
+        impostor: None,
+        with: None,
+        lods: [None; 2],
+        lod_materials: [None; 2],
+        instances: Some(crate::ScatterInstances {
+            set: 0,
+            kind: 1,
+            transform: glam::Mat4::from_scale(Vec3::splat(2.)),
+        }),
+    };
+    scene.world.scatters.extend([
+        draw,
+        crate::ScatterDraw {
+            with: Some(0),
+            instances: None,
+            ..draw
+        },
+    ]);
+    let hits = placed(&scene, &mut gi, Vec3::ZERO).0;
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[1], hits[2]);
+    assert_eq!(hits[1].transform.w_axis.truncate(), Vec3::new(12., 0., -4.));
+    assert_eq!(hits[1].albedo, Vec3::new(0.25, 0.25, 0.125));
 }
 
 fn terrain_placed_hash(scene: &crate::RenderScene) -> u64 {
@@ -972,9 +1037,12 @@ impl GiProbes {
         let terrain_hash = terrain_placed_hash(scene);
         let inst_n = scene.objects.instances.len();
         let kept_inst = scene.objects.kept;
+        // The kept list tracks ordinary objects only. Instance sets can
+        // move or be replaced independently, even at equal count.
+        let cacheable = kept_inst.list != 0 && scene.world.instance_sets.is_empty();
         let steady_placed = self.restored.is_none()
             && self.bvh.buffer.is_some()
-            && kept_inst.list != 0
+            && cacheable
             && scene.objects.dirty_instances.is_empty()
             && kept_inst.count >= inst_n
             && self.last_placed_key.is_some_and(
@@ -1036,7 +1104,7 @@ impl GiProbes {
             }
             self.scene.dirty_ranges.clear();
             self.scene.static_dirty = false;
-            self.last_placed_key = (kept_inst.list != 0).then_some((
+            self.last_placed_key = cacheable.then_some((
                 resource_key.0,
                 kept_inst.list,
                 inst_n,
