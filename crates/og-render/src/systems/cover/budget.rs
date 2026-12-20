@@ -97,7 +97,7 @@ impl VegetationBudget {
                 blade_reach: 160.0,
                 blade_segments: 7,
                 blade_cascades: 2,
-                small_cascades: 1,
+                small_cascades: u32::MAX,
                 large_cascades: u32::MAX,
                 min_pixels: 2.0,
                 lod_pixels: 1.0,
