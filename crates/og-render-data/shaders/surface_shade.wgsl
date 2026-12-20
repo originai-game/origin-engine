@@ -140,6 +140,7 @@ struct Ambient {
   // The diffuse light off its albedo (before `kd`).
   diffuse: vec3<f32>,
   rear: vec3<f32>,
+  rear_coverage: f32,
   // The reflection, split sum.
   specular: vec3<f32>,
   // The screen's occlusion at the pixel.
@@ -189,11 +190,11 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Amb
 // The camera's depth horizon describes only the front hemisphere. The
 // reverse gather has its own visibility, including probe relocation and
 // the crown. A front-facing occluder cannot block illumination from behind.
-fn rear_diffuse(s: Surface, at: ShadeAt, paths: Pigment) -> vec3f {
-  if (s.translucency <= 0.0) { return vec3f(0.0); }
+fn rear_diffuse(s: Surface, at: ShadeAt, paths: Pigment) -> vec4f {
+  if (s.translucency <= 0.0) { return vec4f(0.0); }
   let back = -at.n;
   let opposite = gi_sample_side(at.p, back, -at.v);
-  return ambient_irradiance(ambient_light_from(back, opposite), back) * paths.transmitted;
+  return vec4f(ambient_irradiance(ambient_light_from(back, opposite), back) * paths.transmitted, opposite.w);
 }
 
 // The screen term includes the signed difference between directional
@@ -208,7 +209,9 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
   let paths = foliage_pigment(s.albedo, s.translucency);
   o.diffuse = g.irradiance * paths.reflected * g.occlusion.ambient;
-  o.rear = rear_diffuse(s, at, paths);
+  let rear = rear_diffuse(s, at, paths);
+  o.rear = rear.rgb;
+  o.rear_coverage = rear.w;
   o.specular = g.prefiltered * k_spec;
   // Apply Lagarde specular occlusion rather than linear diffuse AO.
   let n_dot_v = clamp(dot(facet, at.v), 1e-4, 1.0);
@@ -227,7 +230,8 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
 // and none for an opaque surface.
 fn crown_forward(s: Surface) -> vec3<f32> {
   if (s.translucency <= 0.0) { return vec3<f32>(0.0); }
-  let w = clamp(s.albedo * (1.0 + s.translucency), vec3<f32>(0.0), vec3<f32>(1.0));
+  let paths = foliage_pigment(s.albedo, s.translucency);
+  let w = paths.reflected + paths.transmitted;
   return 0.25 + 0.55 * sqrt(w);
 }
 
@@ -256,8 +260,11 @@ fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
   // second crown. Take the darker estimate for diffuse and specular.
   let screen = a.occlusion.ambient;
   let passed = select(vec3<f32>(max(seen, 0.25)), crown_passed(crown, crown_forward(s)), s.translucency > 0.0);
-  o.diffuse *= min(vec3<f32>(1.0), passed / max(screen, 1e-4));
-  o.rear *= passed;
+  // A probe already sees the canopy and the light returned by the ground.
+  // Fade the analytic sky mask separately as each hemisphere gets coverage.
+  let front = min(vec3f(1.0), passed / max(screen, 1e-4));
+  o.diffuse *= mix(front, vec3f(1.0), a.gi.w);
+  o.rear *= mix(passed, vec3f(1.0), a.rear_coverage);
   let sky = specular_occlusion(n_dot_v, screen, s.roughness);
   o.specular *= min(1.0, specular_occlusion(n_dot_v, seen, s.roughness) / max(sky, 1e-4));
   return o;

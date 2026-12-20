@@ -45,6 +45,8 @@ struct GiHit {
   record: u32,
   // The triangle's face normal in the instance's space (unnormalised).
   normal: vec3<f32>,
+  // Spectral visibility along a shadow segment, independent of hit order.
+  visibility: vec3f,
 };
 
 fn gi_safe_inverse(d: vec3<f32>) -> vec3<f32> {
@@ -84,14 +86,15 @@ fn gi_triangle(at: u32, o: vec3<f32>, d: vec3<f32>) -> f32 {
 }
 
 // The first hit along the ray from `o` along unit `d` within `t_max`; with
-// `any`, any hit (a shadow ray). Both levels share one unified stack of
+// `shadow`, accumulate thin sheets until an opaque hit. Both levels share one unified stack of
 // absolute vec4 links (TLAS in `[0, sp)`, BLAS in `[sp, ip)`), cutting
 // per-thread private stack memory nearly in half.
-fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
+fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
   var best: GiHit;
   best.t = t_max;
   best.record = 0u;
   best.normal = vec3<f32>(0.0, 1.0, 0.0);
+  best.visibility = vec3f(1.0);
   if (gp.trace.y < 0.5) { return best; }
   let inv = gi_safe_inverse(d);
   var stack: array<u32, GI_STACK>;
@@ -195,10 +198,17 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
           let tri = l2 + 3u * j;
           let t = gi_triangle(tri, lo, ld);
           if (t < best.t) {
+            if (shadow) {
+              let leaf = gi_bvh[rec + 4u];
+              best.record = rec;
+              best.visibility *= foliage_pigment(leaf.rgb, leaf.w).transmitted;
+              if (all(best.visibility == vec3f(0.0))) { return best; }
+              // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
+              continue;
+            }
             best.t = t;
             best.record = rec;
             best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
-            if (any_hit) { return best; }
           }
         }
         has_m = false;
@@ -216,16 +226,21 @@ fn gi_sky(d: vec3<f32>) -> vec3<f32> {
   return atlas_read(d, 0u, prefilter_lod(0.5)) * frame.params.x;
 }
 
-// The sun's visibility at a hit point: one bilinear read of its cascade
-// (shadow_sun.wgsl) inside the cascades, a BVH shadow ray outside them or
-// without them.
-fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> f32 {
+// A cascade resolves holes in the leaf atlas. Only its blocked share can
+// transmit; a missing proxy must never erase a real shadow.
+fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> vec3f {
   let c = cascade_index(p);
   if (c < CASCADES) {
     let at = cascade_at(c, p, n, n_dot_l);
-    if (at.inside) { return shadow_read(cascade_rect(c), at.uv, at.depth); }
+    if (at.inside) {
+      let open = shadow_read(cascade_rect(c), at.uv, at.depth);
+      if (open >= 1.0) { return vec3f(1.0); }
+      let hit = gi_trace(q, l, gp.trace.w, true);
+      if (hit.record == 0u) { return vec3f(open); }
+      return mix(hit.visibility, vec3f(1.0), open);
+    }
   }
-  return select(0.0, 1.0, gi_trace(q, l, gp.trace.w, true).record == 0u);
+  return gi_trace(q, l, gp.trace.w, true).visibility;
 }
 
 // Reflected and transmitted diffuse response, multiplied by PI. The
@@ -316,9 +331,10 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
       }
     }
     let origin = select(q, p - bias, dot(chosen_lv, n) < 0.0);
-    if (chosen_w > 0.0 && gi_trace(origin, chosen_lv, chosen_dist, true).record == 0u) {
+    if (chosen_w > 0.0) {
+      let visibility = gi_trace(origin, chosen_lv, chosen_dist, true).visibility;
       let scale = (w_sum / chosen_w) * (f32(lights) / f32(candidates));
-      direct += chosen_contrib * scale;
+      direct += chosen_contrib * visibility * scale;
     }
   }
   // The bounces before: the probes' light where the hit is, slightly less
@@ -326,11 +342,14 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   // probes, the environment's.
   let bounce = gi_gather(p, n, -d, true);
   let env = sky_irradiance(n) * frame.params.x;
-  let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
+  // Artistic gain can brighten the first bounce but must not amplify
+  // the previous frame recursively in a white enclosure.
+  let feedback = 0.95 / max(1.0, gp.trace.z);
+  let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
   var diffuse = direct / PI + albedo * indirect;
   if (pigment.w > 0.0) {
     let back = gi_gather(p, -n, d, true);
-    diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * 0.95, back.w);
+    diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * feedback, back.w);
   }
   return diffuse * gp.trace.z + emissive;
 }
