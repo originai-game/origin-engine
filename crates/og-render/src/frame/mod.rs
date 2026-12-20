@@ -23,7 +23,7 @@ pub(crate) const SHORES: usize = 4;
 
 /// How many reaches of the rivers the frame wets the banks of
 /// ([`FrameUniform::river_shores`]).
-pub(crate) const RIVER_SHORES: usize = 8;
+pub(crate) const RIVER_SHORES: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
