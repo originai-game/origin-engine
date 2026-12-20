@@ -33,7 +33,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
       let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5), 0);
-      if (clip.z > depth) {
+      if (clip.z > depth && p.misc.w < shelter_weight(center)) {
         o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
         return o;
       }

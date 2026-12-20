@@ -199,5 +199,5 @@ fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
     }
     open += wy[j] * row;
   }
-  return open * 0.25;
+  return mix(1.0, open * 0.25, shelter_weight(p));
 }

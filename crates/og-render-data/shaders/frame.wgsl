@@ -144,6 +144,14 @@ struct Frame {
   exposure: vec4<f32>,
 };
 
+// The shelter map snaps by an eighth of its side. Even on the diagonal
+// its nearest edge is at least 1 - sqrt(2)/8 clip units from the eye.
+// Fade before that edge, relative to the eye, so a snap cannot move it.
+fn shelter_weight(p: vec3f) -> f32 {
+  let delta = abs((frame.weather_view_proj * vec4f(p - frame.view_pos.xyz, 0.0)).xy);
+  return 1.0 - smoothstep(0.6, 0.82, max(delta.x, delta.y));
+}
+
 // The radiance `c` as the frame's HDR target holds it: in the frame's exposure (frame.exposure, about the exposure
 // the frame before was shown with), so a night's light and a noon's are both stored near the middle of a half
 // float's range, with all of its precision. Every colour written into the HDR target is one of these; the post
