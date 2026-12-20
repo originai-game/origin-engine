@@ -585,7 +585,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     color = toon_light(s, n, v, l, shadow) * sun_color;
   } else {
-    color = source_brdf_ms(s, n, geo_n, v, l, l, SUN_RADIUS, multi) * sun_color * shadow * micro_shadow(ao, n_dot_l);
+    color = source_brdf_ms(s, n, geo_n, v, l, l, SUN_RADIUS, multi) * sun_color * shadow * micro_shadow(ao, raw_ndl);
   }
   if (wrap > 0.0) {
     // Light wrapped past the terminator, as through a soft body or a

@@ -191,7 +191,11 @@ fn surface_diffuse(s: Surface, at: ShadeAt, g: Gathered) -> vec3f {
   var diffuse = g.irradiance * s.albedo;
   if (s.translucency > 0.0) {
     let back = -at.n;
-    diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * foliage_tint(s.albedo) * s.translucency;
+    let opposite = gi_sample_side(at.p, back, -at.v);
+    let transmitted = foliage_tint(s.albedo) * s.translucency;
+    diffuse += ambient_irradiance(ambient_light_from(back, opposite), back) * transmitted;
+    // Bound the two pigment paths together, just as the probe trace does.
+    diffuse /= max(vec3f(1.0), s.albedo + transmitted);
   }
   return diffuse;
 }

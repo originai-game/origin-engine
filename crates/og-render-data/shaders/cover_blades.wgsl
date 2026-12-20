@@ -304,8 +304,16 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // below a pixel while preserving physical dielectric f0 so mid- and far-range
   // meadows keep grazing Fresnel sky reflection and sunlit wind sheen.
   let sheen = in.shading.y;
+  // A thick central rib between thinner margins. Fade the cross-section
+  // before the pixel covers the whole ribbon, never paint it on an atlas.
+  let across = abs(2.0 * in.uv.x - 1.0);
+  let detail = select(in.resolved * (1.0 - in.far), 0.0, grass.style.z > 0.5 || in.strip.z >= 0.0 || style_toon());
+  let rib = (1.0 - smoothstep(0.0, 0.32, across)) * detail;
+  let margin = smoothstep(0.55, 1.0, across) * detail;
+  let thin = mix(1.0, 0.6 + 0.8 * in.shading.z, in.resolved) * (1.0 - 0.45 * rib + 0.18 * margin);
+  let transmission = clamp(grass.base_color.w * thin, 0.0, 1.0);
   var s: Surface;
-  s.albedo = in.color * tex_rgb;
+  s.albedo = in.color * tex_rgb * (1.0 + 0.16 * rib + 0.07 * margin);
   s.metallic = 0.0;
   s.roughness = grass_roughness(sheen, in.resolved);
   s.f0 = vec3<f32>(mix(0.035, 0.055, sheen));
@@ -372,9 +380,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   var direct = vec3f(0.0);
   if (!style_toon()) {
     let kd = vec3f(1.0) - s.f0;
-    // The thicker lower stem transmits less than the thin, pale tip.
-    let thin = mix(1.0, 0.6 + 0.8 * in.shading.z, in.resolved);
-    let through = foliage_transmission(s.albedo, kd, grass.base_color.w * thin, -n, v, l);
+    let through = foliage_transmission(s.albedo, kd, transmission, -n, v, l);
     if (backlit) {
       direct = through;
     } else {
@@ -395,7 +401,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
     }
     direct *= shadow;
     if (rim > 0.0) {
-      let edge = kd * foliage_tint(s.albedo) * grass.base_color.w * foliage_lobe(v, l);
+      let edge = kd * foliage_tint(s.albedo) * transmission * foliage_lobe(v, l);
       direct = mix(direct, edge * transmitted, rim);
       shadow = mix(shadow, transmitted, rim);
     }
@@ -407,9 +413,9 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   // the local lights and the light around the blade, as every lit
   // surface's (surface_shade.wgsl), along the blade's own side. Far
   // blades light as the ground (`far`), under the sky alike.
-  let at = ShadeAt(p, n0, n0, v, in.clip.xy, false, true, true);
-  let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
-  s.translucency = grass.base_color.w * (1.0 - in.far);
+  let at = ShadeAt(p, n0, n0, v, in.clip.xy, true, true, true);
+  let under = n_dot_l * shadow * select(1.0, transmission, backlit);
+  s.translucency = select(transmission, grass.base_color.w, style_toon()) * (1.0 - in.far);
   let lit = surface_shade_from(s, at, own, under, decaled.emissive, 1.0, in.shading.x, grass_light(p));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), out_a); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
