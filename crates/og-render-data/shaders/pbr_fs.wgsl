@@ -662,7 +662,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       flat_sum += ambient_irradiance(ambient_light_from(d, around.gi), d);
     }
     let flat_irradiance = 0.5 * flat_sum;
-    let flat_diffuse = flat_irradiance * s.albedo;
+    let flat_diffuse = flat_irradiance * s.albedo * around.occlusion.ambient;
     // A metal takes the flat ambient as a matte surface in f0 times its
     // reflection's bands (toon_metal_bands), not the reflection's colour:
     // the ambient's colour and brightness, the metal's hue.
@@ -671,6 +671,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       flat_irradiance * s.f0 * toon_metal_lit,
       s.metallic);
     around.diffuse = mix(flat_diffuse, around.diffuse, frame.toon.y);
+    around.rear *= frame.toon.y;
     around.specular = mix(flat_specular, around.specular, frame.toon.y);
   }
   // Branch on the material itself, not on `s`: Tint's uniformity analysis
@@ -690,6 +691,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     let coat_spec_ao = specular_occlusion(c_dot_v, around.occlusion.ambient, s.coat_roughness);
     let coat_horizon = specular_horizon_occlusion(rc, geo_n);
     around.diffuse *= 1.0 - coat_f;
+    around.rear *= 1.0 - coat_f;
+    around.occlusion.bounce *= 1.0 - coat_f;
     around.specular = around.specular * (1.0 - coat_f)
       + coat_env * coat_f * coat_horizon * (coat_spec_ao / max(around.occlusion.ambient, 1e-4));
   }

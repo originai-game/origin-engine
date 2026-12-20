@@ -241,10 +241,9 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   let pigment = gi_bvh[record + 4u];
   // Preserve the reflection/transmission ratio and keep the feedback
   // passive even for a white transmitting card.
-  let transmission = foliage_tint(pigment.rgb) * pigment.w;
-  let total = max(vec3f(1.0), pigment.rgb + transmission);
-  let albedo = pigment.rgb / total;
-  let through = transmission / total;
+  let paths = foliage_pigment(pigment.rgb, pigment.w);
+  let albedo = paths.reflected;
+  let through = paths.transmitted;
   let emissive = gi_bvh[record + 5u].rgb;
   let bias = n * (0.002 + 0.01 * gp.grid0.w);
   let q = p + bias;

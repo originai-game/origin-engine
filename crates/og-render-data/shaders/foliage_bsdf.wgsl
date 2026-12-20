@@ -67,6 +67,20 @@ fn foliage_tint(albedo: vec3f) -> vec3f {
   return mix(albedo, sqrt(max(albedo, vec3f(0.0))), 0.33);
 }
 
+// A white sheet cannot reflect and transmit the entire incident flux twice.
+// Share one pigment budget across the light sources, probes and screen bounce.
+struct Pigment {
+  reflected: vec3f,
+  transmitted: vec3f,
+};
+
+fn foliage_pigment(albedo: vec3f, translucency: f32) -> Pigment {
+  if (translucency <= 0.0) { return Pigment(albedo, vec3f(0.0)); }
+  let through = foliage_tint(albedo) * min(translucency, 1.0);
+  let total = max(vec3f(1.0), albedo + through);
+  return Pigment(albedo / total, through / total);
+}
+
 // Blended leaf normals can point past the eye even after the face flip.
 // Suppress only the direct highlight, never light through the leaf.
 fn foliage_highlight(translucency: f32, n_dot_v: f32) -> f32 {
@@ -80,5 +94,5 @@ fn foliage_highlight(translucency: f32, n_dot_v: f32) -> f32 {
 fn foliage_transmission(albedo: vec3f, kd: vec3f, translucency: f32, n: vec3f, v: vec3f, l: vec3f) -> vec3f {
   let back = max(-dot(n, l), 0.0);
   if (translucency <= 0.0 || back <= 0.0) { return vec3f(0.0); }
-  return kd * foliage_tint(albedo) * clamp(translucency, 0.0, 1.0) * foliage_lobe(v, l) * back;
+  return kd * foliage_pigment(albedo, translucency).transmitted * foliage_lobe(v, l) * back;
 }

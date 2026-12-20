@@ -240,7 +240,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
   let p0 = view_point(fxp.inv_proj, uv0, g0.x);
   let foot = gi_footprint(g0.x);
   let y0 = rgb_to_ycocg(c0.gba);
-  let luma_scale = GI_SIGMA_LUMA * sqrt(var0.x) + 0.05 * y0.x + 1e-6;
+  let luma_scale = GI_SIGMA_LUMA * sqrt(var0.x) + 0.05 * abs(y0.x) + 1e-6;
   let ao_scale = GI_SIGMA_AO * sqrt(var0.y) + 0.02;
   // The centre with its own weights of 1.
   let h0 = gi_kernel(0) * gi_kernel(0);
@@ -288,7 +288,7 @@ fn cs_gi_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   let ycocg = vec3<f32>(sum_y / w_y, sum_c / w_c);
-  let light = max(ycocg_to_rgb(ycocg), vec3<f32>(0.0));
+  let light = ycocg_to_rgb(ycocg);
   let ao = select(sum_a / w_a, min(sum_a / w_a, 1.0), gstep.last == 1u);
   textureStore(out_color, q, vec4<f32>(ao, light));
   textureStore(out_var, q, vec4<f32>(var_y / (w_y * w_y), var_a / (w_a * w_a), 0.0, 0.0));

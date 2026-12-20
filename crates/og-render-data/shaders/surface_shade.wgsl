@@ -139,6 +139,7 @@ struct Ambient {
   kd: vec3<f32>,
   // The diffuse light off its albedo (before `kd`).
   diffuse: vec3<f32>,
+  rear: vec3<f32>,
   // The reflection, split sum.
   specular: vec3<f32>,
   // The screen's occlusion at the pixel.
@@ -185,29 +186,31 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Amb
   return surface_ambient_from(s, at, facet, g);
 }
 
-// The front and back of a thin sheet see different hemispheres. Both
-// standard and layered materials evaluate the same field on each side.
-fn surface_diffuse(s: Surface, at: ShadeAt, g: Gathered) -> vec3f {
-  var diffuse = g.irradiance * s.albedo;
-  if (s.translucency > 0.0) {
-    let back = -at.n;
-    let opposite = gi_sample_side(at.p, back, -at.v);
-    let transmitted = foliage_tint(s.albedo) * s.translucency;
-    diffuse += ambient_irradiance(ambient_light_from(back, opposite), back) * transmitted;
-    // Bound the two pigment paths together, just as the probe trace does.
-    diffuse /= max(vec3f(1.0), s.albedo + transmitted);
-  }
-  return diffuse;
+// The camera's depth horizon describes only the front hemisphere. The
+// reverse gather has its own visibility, including probe relocation and
+// the crown. A front-facing occluder cannot block illumination from behind.
+fn rear_diffuse(s: Surface, at: ShadeAt, paths: Pigment) -> vec3f {
+  if (s.translucency <= 0.0) { return vec3f(0.0); }
+  let back = -at.n;
+  let opposite = gi_sample_side(at.p, back, -at.v);
+  return ambient_irradiance(ambient_light_from(back, opposite), back) * paths.transmitted;
+}
+
+// The screen term includes the signed difference between directional
+// probe light and what the visible sectors replace. Clamp after composition.
+fn diffuse_sum(front: vec3f, rear: vec3f, bounce: vec3f, intensity: f32) -> vec3f {
+  return max(vec3f(0.0), front * intensity + bounce) + rear * intensity;
 }
 
 fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) -> Ambient {
   var o: Ambient;
   let k_spec = multi_scatter_ibl(s.f0, g.lut);
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
-  o.diffuse = surface_diffuse(s, at, g);
+  let paths = foliage_pigment(s.albedo, s.translucency);
+  o.diffuse = g.irradiance * paths.reflected * g.occlusion.ambient;
+  o.rear = rear_diffuse(s, at, paths);
   o.specular = g.prefiltered * k_spec;
-  // Apply Lagarde specular occlusion from screen AO while preserving
-  // linear AO for diffuse irradiance in surface_sum.
+  // Apply Lagarde specular occlusion rather than linear diffuse AO.
   let n_dot_v = clamp(dot(facet, at.v), 1e-4, 1.0);
   let spec_ao = specular_occlusion(n_dot_v, g.occlusion.ambient, s.roughness);
   // A bent leaf normal crossing the eye horizon must fade the reflected
@@ -254,6 +257,7 @@ fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
   let screen = a.occlusion.ambient;
   let passed = select(vec3<f32>(max(seen, 0.25)), crown_passed(crown, crown_forward(s)), s.translucency > 0.0);
   o.diffuse *= min(vec3<f32>(1.0), passed / max(screen, 1e-4));
+  o.rear *= passed;
   let sky = specular_occlusion(n_dot_v, screen, s.roughness);
   o.specular *= min(1.0, specular_occlusion(n_dot_v, seen, s.roughness) / max(sky, 1e-4));
   return o;
@@ -283,7 +287,7 @@ fn crown_passed_sun(s: Surface, outside_shadow: f32, crown: f32, v: vec3<f32>, l
   let through = 1.0 - clamp(crown, 0.0, 0.99);
   let passed = max(crown_passed(crown, crown_forward(s)) - vec3<f32>(through), vec3<f32>(0.0));
   let lobe = mix(0.45, 1.35, foliage_lobe(v, l));
-  return frame.light_color.rgb * outside_shadow * passed * lobe * s.translucency * foliage_tint(s.albedo) * (1.0 - s.metallic) / PI;
+  return frame.light_color.rgb * outside_shadow * passed * lobe * foliage_pigment(s.albedo, s.translucency).transmitted * (1.0 - s.metallic) / PI;
 }
 
 // A shaded surface's light in the parts the debug views show
@@ -307,7 +311,8 @@ fn surface_sum(s: Surface, direct: vec3<f32>, a: Ambient, emissive: vec3<f32>, i
   var o: Shaded;
   let scale = intensity * kept * a.occlusion.ambient;
   o.direct = direct * a.occlusion.all;
-  o.diffuse = a.kd * (a.diffuse * scale + s.albedo * a.occlusion.bounce * kept);
+  let bounce = foliage_pigment(s.albedo, s.translucency).reflected * a.occlusion.bounce;
+  o.diffuse = a.kd * kept * diffuse_sum(a.diffuse, a.rear, bounce, intensity);
   o.specular = a.specular * scale;
   o.emissive = emissive;
   return o;
