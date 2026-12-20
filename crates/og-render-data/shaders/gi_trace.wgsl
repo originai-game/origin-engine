@@ -228,12 +228,26 @@ fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec
   return select(0.0, 1.0, gi_trace(q, l, gp.trace.w, true).record == 0u);
 }
 
+// Reflected and transmitted diffuse response, multiplied by PI. The
+// probe's shadow ray starts on the same side as the incoming light.
+fn gi_response(albedo: vec3f, through: vec3f, v: vec3f, l: vec3f, nl: f32) -> vec3f {
+  if (nl >= 0.0) { return albedo * nl; }
+  return through * (-nl * PI * foliage_lobe(v, l));
+}
+
 // The light leaving the surface hit at `p` (unit world normal `n`) back
 // along `-d`: its albedo times what reaches it, plus its emission.
 fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) -> vec3<f32> {
-  let albedo = gi_bvh[record + 4u].rgb;
+  let pigment = gi_bvh[record + 4u];
+  // Preserve the reflection/transmission ratio and keep the feedback
+  // passive even for a white transmitting card.
+  let transmission = foliage_tint(pigment.rgb) * pigment.w;
+  let total = max(vec3f(1.0), pigment.rgb + transmission);
+  let albedo = pigment.rgb / total;
+  let through = transmission / total;
   let emissive = gi_bvh[record + 5u].rgb;
-  let q = p + n * (0.002 + 0.01 * gp.grid0.w);
+  let bias = n * (0.002 + 0.01 * gp.grid0.w);
+  let q = p + bias;
   // The sun, via cascade shadow lookup inside cascades or BVH shadow ray
   // outside, under the clouds' shadow (frame.wgsl cloud_shadow) and as a
   // surface over the cloud deck takes it (sun_cloud_restore), as the lit
@@ -241,10 +255,12 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   var direct = vec3<f32>(0.0);
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = dot(n, l);
-  if (n_dot_l > 0.0 && any(frame.light_color.rgb > vec3<f32>(0.0))) {
+  if ((n_dot_l > 0.0 || pigment.w > 0.0) && any(frame.light_color.rgb > vec3<f32>(0.0))) {
     let clouds = cloud_shadow(p);
     if (clouds > 0.0) {
-      direct += sun_radiance_at(p) * n_dot_l * clouds * gi_sun_visible(p, n, l, n_dot_l, q);
+      let side = select(-1.0, 1.0, n_dot_l >= 0.0);
+      let visibility = gi_sun_visible(p, n * side, l, abs(n_dot_l), p + bias * side);
+      direct += sun_radiance_at(p) * gi_response(albedo, through, -d, l, n_dot_l) * clouds * visibility;
     }
   }
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
@@ -264,11 +280,12 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
       rng = pcg(rng);
       let idx = select(rng % lights, ci, exact_scan);
       let light = light_at(idx);
-      let to_light = light.position_range.xyz - q;
+      let origin = select(q, p - bias, pigment.w > 0.0 && dot(light.position_range.xyz - p, n) < 0.0);
+      let to_light = light.position_range.xyz - origin;
       let d2 = max(dot(to_light, to_light), 1e-4);
       let lv = to_light * inverseSqrt(d2);
       let ndl = dot(n, lv);
-      if (ndl <= 0.0) { continue; }
+      if (ndl <= 0.0 && pigment.w <= 0.0) { continue; }
       var atten = local_falloff(light, d2);
       if (atten <= 0.0) { continue; }
       if (light.color_kind.w < -0.5) {
@@ -285,8 +302,9 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
         atten *= spot_cone(light, lv);
       }
       if (atten <= 0.0) { continue; }
-      let contrib = light.color_kind.rgb * (atten * ndl);
-      let target_w = max(luma(contrib), 0.0);
+      let incident = light.color_kind.rgb * atten;
+      let contrib = incident * gi_response(albedo, through, -d, lv, ndl);
+      let target_w = max(luma(select(incident * ndl, contrib, pigment.w > 0.0)), 0.0);
       if (target_w <= 0.0) { continue; }
       w_sum += target_w;
       rng = pcg(rng);
@@ -298,7 +316,8 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
         chosen_dist = sqrt(d2);
       }
     }
-    if (chosen_w > 0.0 && gi_trace(q, chosen_lv, chosen_dist, true).record == 0u) {
+    let origin = select(q, p - bias, dot(chosen_lv, n) < 0.0);
+    if (chosen_w > 0.0 && gi_trace(origin, chosen_lv, chosen_dist, true).record == 0u) {
       let scale = (w_sum / chosen_w) * (f32(lights) / f32(candidates));
       direct += chosen_contrib * scale;
     }
@@ -309,8 +328,12 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   let bounce = gi_gather(p, n, -d, true);
   let env = sky_irradiance(n) * frame.params.x;
   let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
-  let reflected = albedo * (direct / PI + indirect) * gp.trace.z;
-  return reflected + emissive;
+  var diffuse = direct / PI + albedo * indirect;
+  if (pigment.w > 0.0) {
+    let back = gi_gather(p, -n, d, true);
+    diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * 0.95, back.w);
+  }
+  return diffuse * gp.trace.z + emissive;
 }
 
 // 2D coherent dispatch: id.x = probe index `k`, id.y = ray direction `ray`.

@@ -990,7 +990,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     coat_ibl = coat_env * coat_f * specular_horizon_occlusion(rc, geo_n);
     coat_spec_scale = material.flags.z * kept * specular_occlusion(c_dot_v, around.occlusion.ambient, s.coat_roughness);
   }
-  var ibl_diffuse = kd_ibl * (irradiance * ibl_scale + bounce) * s.albedo;
+  var ibl_diffuse = kd_ibl * (surface_diffuse(s, at, around) * ibl_scale + s.albedo * bounce);
   let r_base = normalize(mix(reflect(-v, bent), bent, s.roughness * s.roughness));
   var ibl_specular = prefiltered * env_brdf * specular_horizon_occlusion(r_base, geo_n);
   // The sheen over the base (the lights' share is in physical_brdf).
