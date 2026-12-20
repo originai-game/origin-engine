@@ -196,7 +196,29 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             p.generated.clear();
             // The family agents, once a tick: their models step on the CPU
             // from the tick's inputs alone, never waiting.
+            // An embodied agent is posed by its simulated body, not a model.
+            let is_embodied = |a: &&family::FamilySeen| {
+                goals
+                    .agents
+                    .get(&a.entity)
+                    .and_then(|g| g.family.as_ref())
+                    .is_some_and(|f| !f.policy.is_empty())
+            };
+            let bodies: Vec<family::FamilySeen> = input
+                .families
+                .iter()
+                .filter(|a| is_embodied(a))
+                .cloned()
+                .collect();
             let mut lines = Vec::new();
+            embodied::step(
+                eng,
+                &mut p.bodies,
+                &mut lines,
+                &mut p.body_failures,
+                (&bodies, goals),
+                dt,
+            );
             family::step(
                 eng,
                 &mut p.families,
@@ -205,6 +227,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                 &mut p.generated,
                 &mut lines,
                 &mut p.family_failures,
+                &p.bodies,
                 (&input.families, goals, sys.as_ref()),
                 (physics_query.as_ref(), input.camera, tick),
                 dt,
