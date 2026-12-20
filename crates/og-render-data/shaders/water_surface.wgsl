@@ -401,6 +401,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
   if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
   let up = vec3<f32>(0.0, 1.0, 0.0);
+  // The plane the surface lies in: level, but a river's reach lies down its course's slope. Which side of the water
+  // the eye is on, and how steeply it looks at it, are told against this and not against the level: a reach that
+  // climbs past the eye's height is still seen from above.
+  let lie = normalize(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y));
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
   let px = in.clip.xy;
@@ -431,7 +435,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let unseen = 0.5 * (cov.x + cov.y);
 
   // From under the surface: Snell's window over the water's own light.
-  if (dot(up, v) < 0.0) {
+  if (dot(lie, v) < 0.0) {
     let behind = unexposed(textureSampleLevel(scene_color, water_clamp, uv, 0.0).rgb);
     let o = water_optics(-v, l, 1e4);
     let body = o.scatter * sun_e * hg_water(dot(l, v)) + o.scatter_sky * sky_e;
@@ -445,7 +449,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 3. The body: what lies under the surface along the refracted view, and the light the water scatters.
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
-  var ruv = clamp(screen_uv(refracted_point(p, v, n, up, straight)), vec2<f32>(0.0), vec2<f32>(1.0));
+  var ruv = clamp(screen_uv(refracted_point(p, v, n, lie, straight)), vec2<f32>(0.0), vec2<f32>(1.0));
   var under_at = textureLoad(under_depth, under_texel(ruv), 0).r;
   if (under_at < here) {
     ruv = uv;
@@ -461,10 +465,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 4. Fresnel and the reflection. The facets the eye sees at a grazing view lean towards it (their projected area,
   // their masking: Bruneton et al. 2010), so the mean reflector tilts up; the slopes along the view spread by sigma.
-  let vh2 = safe_normalize2(vec2<f32>(v.x, v.z), vec2<f32>(1.0, 0.0));
-  let vh = vec3<f32>(vh2.x, 0.0, vh2.y);
+  let v_lie = dot(v, lie);
+  let vh = safe_normalize(v - lie * v_lie, vec3<f32>(1.0, 0.0, 0.0));
   let sigma = sqrt(max(vh.x * vh.x * cov.x + vh.z * vh.z * cov.y + 2.0 * vh.x * vh.z * cov.z, 1e-6));
-  let a_v = max(v.y, 1e-3) / max(sqrt(1.0 - v.y * v.y), 1e-3) / (1.4142 * sigma);
+  let a_v = max(v_lie, 1e-3) / max(sqrt(1.0 - v_lie * v_lie), 1e-3) / (1.4142 * sigma);
   let nv = normalize(n + vh * (0.32 * sigma * (1.0 - smoothstep(0.0, 2.5, a_v))));
   let r = reflect(-v, nv);
   let fresnel = water_fresnel(dot(n, v), sigma);
@@ -488,7 +492,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 6. The foam: the field's (or its sources' of the moment) and the band where the water meets what stands in it,
   // wider the more the water moves; a still pond has none.
-  let depth_under = straight * max(-refract(-v, up, 1.0 / WATER_IOR).y, 0.05);
+  let depth_under = straight * max(-dot(refract(-v, lie, 1.0 / WATER_IOR), lie), 0.05);
   // The band's foam grows with the square of the agitation (the energy its waves or current bring to the edge): a
   // gale's sea breaks white against a rock, a brisk river laps a thin broken line, a pond none.
   let agitation = water.body.agitation.x;
