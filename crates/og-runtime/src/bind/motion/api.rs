@@ -244,17 +244,22 @@ pub fn og_motion_clear(world: u32, entity: f64) -> Result<(), String> {
         let e = Entity::from_bits(entity as u64);
         agent_of(&eng, e)?;
         if let Some(a) = lock(&shared(&eng)).agents.get_mut(&e.to_bits()) {
-            a.queue.clear();
-            a.speed = 0.0;
-            if let Some(c) = a.current.take() {
-                if !matches!(c.goal.kind, Kind::Face | Kind::Play) {
-                    a.hold = c.goal.pose;
-                }
-                a.serial = a.serial.wrapping_add(1);
-            }
+            clear(a);
         }
         Ok(())
     })()
+}
+
+/// og.motion.clear on one agent: its goals dropped, its speed stopped.
+pub(crate) fn clear(a: &mut Agent) {
+    a.queue.clear();
+    a.speed = 0.0;
+    if let Some(c) = a.current.take() {
+        if !matches!(c.goal.kind, Kind::Face | Kind::Play) {
+            a.hold = c.goal.pose;
+        }
+        a.serial = a.serial.wrapping_add(1);
+    }
 }
 
 pub fn og_motion_status(

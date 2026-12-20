@@ -14,20 +14,31 @@
 //!    walking or moving, a pose goal's pose where the model has that style,
 //!    else `idle`). With a steered trajectory the model integrates its own
 //!    root, as og-motion-train's reference does, and the pose is drawn there.
-//! 2. **A clip.** Through a play goal the clip's frame at the goal's
+//! 2. **A clip.** Through a play goal the clip's frame (put on the
+//!    family's skeleton when it is another's) at the goal's
 //!    elapsed time is drawn, along its own path from where the goal
 //!    started (drive) or in place on the Transform, blended in and out over
 //!    the goal's blend; the model keeps stepping beneath it.
-//! 3. **The draw.** On an og.Skeleton, retargeted to its bones
+//! 3. **The composition** ([`ogm::compose`]), on a tick the agent is
+//!    drawn: og.motion.layer's clips over their masks, a change of source
+//!    (the clip drawn, a layer started or dropped, a new family on the same
+//!    skeleton) inertialised, and the feet fitted to the physics ground
+//!    under them (not in a jump's flight).
+//! 4. **The draw.** On an og.Skeleton, retargeted to its bones
 //!    ([`ogm::Retarget`]) as the joint palette; without one, or with
 //!    preview, as lines between the joints (development builds).
+//!
+//! Every agent's model steps every tick, the agents of one model in one
+//! batch ([`ogm::Lmm::step_many`], the same bits as alone). Drawing is
+//! tiered by distance from the camera ([`EVERY`]): a far agent is composed
+//! and drawn every fourth tick, its last palette shown between.
 //!
 //! Deterministic: the model is the same bits on every host and is stepped
 //! from the tick's inputs alone, so a capture and a checkpoint reproduce.
 //! Presentation only: nothing here writes the world.
 
 use super::*;
-use crate::bind::motion::family::{file, heading_of, skeleton_of};
+use crate::bind::motion::family::{clip_on, heading_of, skeleton_id, skeleton_of};
 use crate::bind::motion::{Family, Kind, Settings};
 use crate::host::wire;
 use glam::Quat;
@@ -118,14 +129,38 @@ pub(crate) struct Kin {
     retarget: Option<(u64, Result<Arc<Retarget>, String>)>,
     bones: u32,
     pub(crate) failure: Option<String>,
+    /// What the pose was drawn from (the clip, the layers): a change is a cut.
+    key: Option<String>,
+    inertia: ogm::Inertia,
+    /// The half-life the last cut settles in, s.
+    settle: f32,
+    footing: ogm::Footing,
+    /// The layers drawn.
+    layers: Vec<String>,
+    /// How it is drawn by its distance (MotionSkeletonPose.tier).
+    tier: u32,
+    /// Time since it was last drawn, s.
+    owed_draw: f32,
+    drawn_once: bool,
+    /// The palette and node matrices last drawn, for the ticks between draws.
+    palette: Option<(Vec<Mat4>, Vec<Mat4>)>,
 }
 
 impl Kin {
     /// What the presentation hash and a checkpoint compare.
     pub(crate) fn digest(&self) -> String {
         format!(
-            "{}|{}|{:?}|{:?}|{:?}|{:?}|{}",
-            self.serial, self.steps, self.owed, self.state, self.drawn, self.contacts, self.clip
+            "{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}",
+            self.serial,
+            self.steps,
+            self.owed,
+            self.state,
+            self.drawn,
+            self.contacts,
+            self.clip,
+            self.inertia,
+            self.footing,
+            self.tier
         )
     }
 }
@@ -223,7 +258,31 @@ fn ahead(a: &FamilySeen, agent: Option<&super::Agent>, velocity: (Vec3, f32)) ->
     }
 }
 
-/// One tick of every family agent: steps, clips, palettes and lines.
+/// Where a family agent is drawn by its distance from the camera, m: within
+/// [`NEAR`] at tier 0, within [`MIDDLE`] at tier 1, beyond at tier 2.
+const NEAR: f32 = 15.0;
+const MIDDLE: f32 = 40.0;
+/// The most agents drawn at tier 0; the rest of the near ones are tier 1.
+const NEAR_BUDGET: usize = 24;
+/// Every how many ticks each tier is drawn.
+const EVERY: [u64; 3] = [1, 2, 4];
+/// The half-life a change of source settles in, s (a play goal's blend
+/// sets its own).
+const SETTLE: f32 = 0.08;
+
+/// What one agent's model is asked this tick.
+struct Ask {
+    entity: u64,
+    steps: u32,
+    explicit: bool,
+    trajectory: [f32; TRAJECTORY],
+    styles: Vec<f32>,
+    /// Where the model's root is put before each step (unless explicit).
+    at: (Vec3, f32),
+}
+
+/// One tick of every family agent: their models stepped (one batch per
+/// model), then each pose composed and drawn.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn step(
     eng: &Engine,
@@ -234,10 +293,118 @@ pub(crate) fn step(
     lines: &mut Vec<og_render::Lines>,
     failures: &mut BTreeMap<u64, String>,
     (agents, goals, sys): (&[FamilySeen], &Goals, Option<&og_anim::AnimationSystem>),
+    (physics, camera, tick): (Option<&og_physics::PhysicsQuery>, Option<Vec3>, u64),
     dt: f32,
 ) {
     failures.retain(|e, _| agents.iter().any(|a| a.entity == *e));
+    let mut carried: BTreeMap<u64, Kin> = BTreeMap::new();
     kin.retain(|e, _| agents.iter().any(|a| a.entity == *e));
+    // 1. Start an agent whose family is new; a new family on the same
+    // skeleton is carried on from the pose drawn.
+    for a in agents {
+        let Some(family) = goals.agents.get(&a.entity).and_then(|g| g.family.as_ref()) else {
+            continue;
+        };
+        if kin.get(&a.entity).is_none_or(|k| k.serial != family.serial) {
+            if let Some(old) = kin.remove(&a.entity) {
+                carried.insert(a.entity, old);
+            }
+            match start(eng, a, family) {
+                Ok(mut k) => {
+                    if let Some(old) = carried.remove(&a.entity)
+                        && old.file.skeleton() == k.file.skeleton()
+                    {
+                        k.inertia = old.inertia;
+                        k.key = old.key;
+                    }
+                    kin.insert(a.entity, k);
+                    failures.remove(&a.entity);
+                }
+                Err(why) => {
+                    failures.insert(a.entity, why);
+                }
+            }
+        }
+    }
+    // 2. What each model is asked.
+    let mut asks: Vec<Ask> = Vec::new();
+    for a in agents {
+        let (Some(agent), Some(k)) = (goals.agents.get(&a.entity), kin.get_mut(&a.entity)) else {
+            continue;
+        };
+        let family = agent.family.as_ref().expect("seen agents have a family");
+        if let Some(ask) = ask(k, a, agent, family, dt) {
+            asks.push(ask);
+        }
+    }
+    // 3. Every model's steps, one batch per model and step.
+    let mut models: Vec<Arc<File>> = Vec::new();
+    for ask in &asks {
+        let f = &kin[&ask.entity].file;
+        if !models.iter().any(|m| Arc::ptr_eq(m, f)) {
+            models.push(f.clone());
+        }
+    }
+    for model in &models {
+        let File::Model(m) = &**model else { continue };
+        let mine: Vec<&Ask> = asks
+            .iter()
+            .filter(|ask| Arc::ptr_eq(&kin[&ask.entity].file, model))
+            .collect();
+        let rounds = mine.iter().map(|ask| ask.steps).max().unwrap_or(0);
+        for round in 0..rounds {
+            let now: Vec<&Ask> = mine
+                .iter()
+                .copied()
+                .filter(|ask| ask.steps > round)
+                .collect();
+            let mut states: Vec<&mut ogm::State> = Vec::with_capacity(now.len());
+            let mut it = kin.iter_mut().peekable();
+            for ask in &now {
+                // `now` is in entity order, as the map.
+                let k = loop {
+                    let (e, k) = it.next().expect("every ask has its agent");
+                    if *e == ask.entity {
+                        break k;
+                    }
+                };
+                let state = k.state.as_mut().expect("a model agent has a state");
+                if !ask.explicit {
+                    // The model's root on the Transform; the future in its frame.
+                    state.root_xz = [ask.at.0.x, ask.at.0.z];
+                    state.root_yaw = f64::from(ask.at.1);
+                }
+                states.push(state);
+            }
+            let trajectories: Vec<[f32; TRAJECTORY]> = now.iter().map(|a| a.trajectory).collect();
+            let styles: Vec<&[f32]> = now.iter().map(|a| a.styles.as_slice()).collect();
+            let steps = m.step_many(&mut states, &trajectories, &styles, true);
+            drop(states);
+            for (ask, s) in now.iter().zip(steps) {
+                let k = kin.get_mut(&ask.entity).expect("asked above");
+                k.last = Some(s);
+                k.steps += 1;
+            }
+        }
+    }
+    // Draw tiers: by distance from the camera, the nearest first.
+    let mut order: Vec<(f32, u64)> = agents
+        .iter()
+        .map(|a| (camera.map_or(0.0, |c| c.distance(a.position)), a.entity))
+        .collect();
+    order.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    let mut tiers: BTreeMap<u64, u32> = BTreeMap::new();
+    for (rank, (d, e)) in order.iter().enumerate() {
+        let tier = if *d <= NEAR && rank < NEAR_BUDGET {
+            0
+        } else if *d <= MIDDLE {
+            1
+        } else {
+            2
+        };
+        tiers.insert(*e, tier);
+    }
+    // 4. Each pose composed and drawn.
     for a in agents {
         let Some(agent) = goals.agents.get(&a.entity) else {
             continue;
@@ -245,70 +412,87 @@ pub(crate) fn step(
         let Some(family) = &agent.family else {
             continue;
         };
-        if kin.get(&a.entity).is_none_or(|k| k.serial != family.serial) {
-            match start(eng, a, family) {
-                Ok(k) => {
-                    kin.insert(a.entity, k);
-                    failures.remove(&a.entity);
-                }
-                Err(why) => {
-                    kin.remove(&a.entity);
-                    failures.insert(a.entity, why);
-                    continue;
-                }
+        let Some(k) = kin.get_mut(&a.entity) else {
+            continue;
+        };
+        pose_agent(eng, k, a, agent, family);
+        k.tier = tiers.get(&a.entity).copied().unwrap_or(0);
+        k.owed_draw += dt.max(0.0);
+        let due = (tick.wrapping_add(a.entity)) % EVERY[k.tier as usize] == 0;
+        if !due && k.drawn_once {
+            // Not this tick: the last palette again.
+            if let Some((palette, node)) = &k.palette {
+                palettes.insert(a.entity, palette.clone());
+                nodes.insert(a.entity, node.clone());
             }
+            generated.insert(a.entity);
+            continue;
         }
-        let k = kin.get_mut(&a.entity).expect("started above");
-        pose_agent(eng, k, a, agent, family, dt);
+        let dt = std::mem::take(&mut k.owed_draw);
+        k.drawn_once = true;
+        // The og.Skeleton's retarget, ready before the pose is fitted at its size.
+        let asset = match (a.skeleton, sys) {
+            (Some((handle, _)), Some(sys)) => sys.skeleton(handle).map(|s| (handle, s)),
+            _ => None,
+        };
+        if let Some((handle, asset)) = &asset
+            && k.retarget.as_ref().is_none_or(|(h, _)| h != handle)
+        {
+            let r = Retarget::new(k.file.skeleton(), asset, &family.bones).map(Arc::new);
+            k.retarget = Some((*handle, r));
+        }
+        let size = match (&asset, &k.retarget) {
+            (Some(_), Some((_, Ok(rt)))) => rt.scale() * a.scale,
+            _ => a.scale,
+        };
+        compose(eng, k, a, agent, family, physics, size, dt);
         // The draw: the og.Skeleton's palette, or lines.
         let mut drawn_on_skin = false;
-        if let (Some((handle, skin)), Some(sys)) = (a.skeleton, sys)
-            && let Some(asset) = sys.skeleton(handle)
-        {
-            if k.retarget.as_ref().is_none_or(|(h, _)| *h != handle) {
-                let r = Retarget::new(k.file.skeleton(), &asset, &family.bones).map(Arc::new);
-                k.retarget = Some((handle, r));
-            }
+        k.palette = None;
+        if let (Some((_, asset)), Some((handle, skin))) = (&asset, a.skeleton) {
             match &k.retarget {
-                Some((_, Ok(rt))) => {
+                Some((h, Ok(rt))) if *h == handle => {
                     let mut local = Vec::new();
-                    rt.apply(&asset, &k.local, &k.local_rot, &mut local);
+                    rt.apply(asset, &k.local, &k.local_rot, &mut local);
                     asset.apply_node_constraints(&mut local);
                     let model = asset.model_space(&local);
                     let mut palette = Vec::new();
                     asset.palette(skin, &local, &mut palette);
                     if !palette.is_empty() {
-                        palettes.insert(a.entity, palette);
-                        nodes.insert(
-                            a.entity,
-                            model
-                                .iter()
-                                .map(|t| {
-                                    Mat4::from_scale_rotation_translation(
-                                        t.scale,
-                                        t.rotation,
-                                        t.translation,
-                                    )
-                                })
-                                .collect(),
-                        );
+                        let node: Vec<Mat4> = model
+                            .iter()
+                            .map(|t| {
+                                Mat4::from_scale_rotation_translation(
+                                    t.scale,
+                                    t.rotation,
+                                    t.translation,
+                                )
+                            })
+                            .collect();
+                        palettes.insert(a.entity, palette.clone());
+                        nodes.insert(a.entity, node.clone());
+                        k.palette = Some((palette, node));
                         generated.insert(a.entity);
                         drawn_on_skin = true;
                         k.bones = rt.matched() as u32;
                         k.failure = None;
                     }
-                    // The lines are drawn over the mesh at its size.
-                    let s = rt.scale() * a.scale;
-                    k.drawn = k
-                        .local
-                        .iter()
-                        .map(|p| a.position + a.rotation * (Vec3::from_array(*p) * s))
-                        .collect();
                 }
                 Some((_, Err(why))) => k.failure = Some(why.clone()),
-                None => {}
+                _ => {}
             }
         }
+        // The lines (and og.motion.skeleton) at the size drawn.
+        k.drawn = k
+            .local
+            .iter()
+            .map(|p| a.position + a.rotation * (Vec3::from_array(*p) * size))
+            .collect();
+        k.drawn_rot = k
+            .local_rot
+            .iter()
+            .map(|m| (a.rotation * ogm::retarget::quat(m)).normalize())
+            .collect();
         if !drawn_on_skin {
             k.bones = 0;
             generated.insert(a.entity);
@@ -359,19 +543,21 @@ fn start(eng: &Engine, a: &FamilySeen, family: &Family) -> Result<Kin, String> {
         retarget: None,
         bones: 0,
         failure: None,
+        key: None,
+        inertia: ogm::Inertia::default(),
+        settle: SETTLE,
+        footing: ogm::Footing::default(),
+        layers: Vec::new(),
+        tier: 0,
+        owed_draw: 0.0,
+        drawn_once: false,
+        palette: None,
     })
 }
 
-/// Steps the model over `dt`, then the pose drawn: the model's (or the
-/// rig's rest), under the current play goal's clip.
-fn pose_agent(
-    eng: &Engine,
-    k: &mut Kin,
-    a: &FamilySeen,
-    agent: &super::Agent,
-    family: &Family,
-    dt: f32,
-) {
+/// What the agent's model is asked over `dt`: how many steps (one each
+/// 1/30 s), toward what and in what style. `None` without a model.
+fn ask(k: &mut Kin, a: &FamilySeen, agent: &super::Agent, family: &Family, dt: f32) -> Option<Ask> {
     let heading = facing::heading(a.rotation);
     let velocity = match k.was {
         Some((p, h)) if dt > 0.0 => (
@@ -381,42 +567,52 @@ fn pose_agent(
         _ => (Vec3::ZERO, 0.0),
     };
     k.was = Some((a.position, heading));
-    let explicit = family.trajectory.len() == TRAJECTORY;
-    if let (File::Model(m), Some(state)) = (&*k.file, k.state.as_mut()) {
-        k.owed += dt.max(0.0);
-        let mut n = (k.owed * RATE + 1e-4).floor() as u32;
-        k.owed -= n as f32 / RATE;
-        if n > MAX_STEPS {
-            n = MAX_STEPS;
-            k.owed = 0.0;
-        }
-        let future = ahead(a, Some(agent), velocity);
-        let moving = future[2].0.distance(a.position) > HOLD_SPEED * 0.6;
-        let styles = if family.styles.len() == m.styles() {
-            family.styles.clone()
-        } else {
-            goal_style(&m.rig.styles, Some(agent), moving)
-        };
-        for _ in 0..n {
-            let trajectory: [f32; TRAJECTORY] = if explicit {
-                family.trajectory[..].try_into().expect("checked length")
-            } else {
-                // The model's root on the Transform; the future in its frame.
-                state.root_xz = [a.position.x, a.position.z];
-                state.root_yaw = f64::from(heading);
-                let undo = facing::from_heading(-heading);
-                let mut t = [0.0; TRAJECTORY];
-                for (i, (p, h)) in future.iter().enumerate() {
-                    let d = undo * Vec3::new(p.x - a.position.x, 0.0, p.z - a.position.z);
-                    let (s, c) = og_core::math::sin_cos(og_core::math::wrap_angle(h - heading));
-                    t[4 * i..4 * i + 4].copy_from_slice(&[d.x, d.z, s, c]);
-                }
-                t
-            };
-            k.last = Some(m.step(state, &trajectory, &styles, true));
-            k.steps += 1;
-        }
+    let File::Model(m) = &*k.file else {
+        return None;
+    };
+    k.state.as_ref()?;
+    k.owed += dt.max(0.0);
+    let mut steps = (k.owed * RATE + 1e-4).floor() as u32;
+    k.owed -= steps as f32 / RATE;
+    if steps > MAX_STEPS {
+        steps = MAX_STEPS;
+        k.owed = 0.0;
     }
+    let explicit = family.trajectory.len() == TRAJECTORY;
+    let future = ahead(a, Some(agent), velocity);
+    let moving = future[2].0.distance(a.position) > HOLD_SPEED * 0.6;
+    let styles = if family.styles.len() == m.styles() {
+        family.styles.clone()
+    } else {
+        goal_style(&m.rig.styles, Some(agent), moving)
+    };
+    let trajectory: [f32; TRAJECTORY] = if explicit {
+        family.trajectory[..].try_into().expect("checked length")
+    } else {
+        let undo = facing::from_heading(-heading);
+        let mut t = [0.0; TRAJECTORY];
+        for (i, (p, h)) in future.iter().enumerate() {
+            let d = undo * Vec3::new(p.x - a.position.x, 0.0, p.z - a.position.z);
+            let (s, c) = og_core::math::sin_cos(og_core::math::wrap_angle(h - heading));
+            t[4 * i..4 * i + 4].copy_from_slice(&[d.x, d.z, s, c]);
+        }
+        t
+    };
+    Some(Ask {
+        entity: a.entity,
+        steps,
+        explicit,
+        trajectory,
+        styles,
+        at: (a.position, heading),
+    })
+}
+
+/// The pose from the model's last step (or the rig's rest), under the
+/// current play goal's clip, in the character's frame.
+fn pose_agent(eng: &Engine, k: &mut Kin, a: &FamilySeen, agent: &super::Agent, family: &Family) {
+    let heading = facing::heading(a.rotation);
+    let explicit = family.trajectory.len() == TRAJECTORY;
     // The model's pose (or the rest), in the model's world.
     let (mut world, mut world_rot): (Vec<Vec3>, Vec<Quat>) = match &k.last {
         Some(s) => (
@@ -458,7 +654,7 @@ fn pose_agent(
     k.clip.clear();
     if let Some(c) = agent.current.filter(|c| c.goal.kind == Kind::Play)
         && let Some(id) = family.clips.get(c.goal.pose as usize)
-        && let Ok(clip) = file(eng, id)
+        && let Ok(clip) = clip_on(eng, id, skeleton_id(family))
         && let File::Clip(clip) = &*clip
         && clip.skeleton == *k.file.skeleton()
     {
@@ -515,17 +711,128 @@ fn pose_agent(
     } else {
         set_local(k, &world, &world_rot, origin, frame);
     }
-    // As drawn: the character's frame on the Transform (lines at family size).
-    k.drawn = k
-        .local
+}
+
+/// A clip's frame at `t` s (clamped, frames blended) as a pose in the
+/// character's frame: its root's turn off its heading kept, its travel not.
+fn clip_frame(c: &ogm::Clip, t: f32, root: Vec3) -> ogm::Pose {
+    let f = (t * c.fps).clamp(0.0, (c.frames - 1) as f32);
+    let (a, w) = (f.floor() as usize, f.fract());
+    let b = (a + 1).min(c.frames - 1);
+    let mut local: Vec<Quat> = c
+        .frame(a)
         .iter()
-        .map(|p| a.position + a.rotation * (Vec3::from_array(*p) * a.scale))
+        .zip(c.frame(b))
+        .map(|(x, y)| {
+            og_core::math::quat_slerp(
+                Quat::from_array(*x).normalize(),
+                Quat::from_array(*y).normalize(),
+                w,
+            )
+        })
         .collect();
-    k.drawn_rot = k
-        .local_rot
-        .iter()
-        .map(|m| (a.rotation * ogm::retarget::quat(m)).normalize())
-        .collect();
+    let rest0 = ogm::retarget::quat(&c.skeleton.rest[0]);
+    local[0] = (facing::from_heading(-heading_of(local[0], rest0)) * local[0]).normalize();
+    ogm::Pose { root, local }
+}
+
+/// The pose drawn this tick from the source [`pose_agent`] left in
+/// `k.local`: the layers over it, a change of source inertialised, the
+/// feet fitted to the ground (at `size` world metres to the family's).
+#[allow(clippy::too_many_arguments)]
+fn compose(
+    eng: &Engine,
+    k: &mut Kin,
+    a: &FamilySeen,
+    agent: &super::Agent,
+    family: &Family,
+    physics: Option<&og_physics::PhysicsQuery>,
+    size: f32,
+    dt: f32,
+) {
+    let skeleton = k.file.skeleton().clone();
+    let rot: Vec<Quat> = k.local_rot.iter().map(ogm::retarget::quat).collect();
+    let mut pose = ogm::Pose::from_model(&skeleton, Vec3::from_array(k.local[0]), &rot);
+    // The layers, in order.
+    k.layers.clear();
+    let mut key = format!("{}|{}", k.serial, k.clip);
+    for l in &family.layers {
+        let w = l.weight_now();
+        let Ok(clip) = clip_on(eng, &l.clip, skeleton_id(family)) else {
+            continue;
+        };
+        let File::Clip(c) = &*clip else { continue };
+        if c.skeleton != skeleton || w <= 0.0 {
+            continue;
+        }
+        let Ok(mask) = ogm::Mask::new(&skeleton, &l.mask) else {
+            continue;
+        };
+        let over = clip_frame(c, l.clip_time(), pose.root);
+        let reference = l.additive.then(|| clip_frame(c, 0.0, pose.root));
+        ogm::compose::layer(&mut pose, &over, &mask, w, reference.as_ref());
+        k.layers.push(l.name.clone());
+        key.push('|');
+        key.push_str(&l.name);
+        key.push('=');
+        key.push_str(&l.clip);
+    }
+    // A change of source: the clip drawn, a layer started or dropped.
+    let cut = k.key.as_ref().is_some_and(|old| *old != key);
+    if cut {
+        k.settle = agent
+            .current
+            .filter(|c| c.goal.kind == Kind::Play && c.goal.prepare > 0.0)
+            .map_or(SETTLE, |c| (c.goal.prepare / 3.0).max(0.03));
+    }
+    k.key = Some(key);
+    k.inertia.apply(&mut pose, dt, k.settle, cut);
+    // The ground under each foot, while on it.
+    let airborne = agent
+        .current
+        .and_then(|c| c.jump)
+        .is_some_and(|j| j.stage == super::JumpStage::Air);
+    if let (Some(q), false) = (physics, airborne) {
+        let entity = og_ecs::Entity::from_bits(a.entity);
+        let base = a.position.y;
+        let undo = a.rotation.inverse();
+        let ground = |p: Vec3| -> Option<(f32, Vec3)> {
+            let at = a.position + a.rotation * (p * size);
+            let hit = q
+                .raycast(&og_physics::RaycastDesc {
+                    origin: Vec3::new(at.x, base + 1.0 * size.max(0.5), at.z),
+                    direction: Vec3::NEG_Y,
+                    max_distance: 2.5 * size.max(0.5),
+                    solid: true,
+                    filter: og_physics::QueryFilter {
+                        mask: 0,
+                        include_sensors: false,
+                        exclude: Some(entity),
+                        kind_flags: 0,
+                    },
+                })
+                .ok()
+                .flatten()?;
+            Some((
+                (hit.point.y - base) / size.max(1e-4),
+                (undo * hit.normal).normalize_or(Vec3::Y),
+            ))
+        };
+        let legs = &k.file.rig().legs;
+        k.footing.fit(
+            (&skeleton, legs),
+            &mut pose,
+            &k.contacts,
+            &ground,
+            dt,
+            k.tier == 0,
+        );
+    } else {
+        k.footing.ground.clear();
+    }
+    let (pos, rot) = pose.model(&skeleton);
+    k.local = pos.iter().map(|p| p.to_array()).collect();
+    k.local_rot = rot.iter().map(|q| mat(*q)).collect();
 }
 
 /// The pose in the character's frame: relative to `origin` over the ground,
@@ -565,5 +872,9 @@ pub(crate) fn pose_of(p: &Presenter, entity: u64) -> Result<wire::MotionSkeleton
         steps: k.steps,
         clip: k.clip.clone(),
         bones: k.bones,
+        tier: k.tier,
+        layers: k.layers.clone(),
+        ground: k.footing.ground.iter().map(|g| g.0).collect(),
+        inertia: k.inertia.remaining(),
     })
 }

@@ -1,7 +1,8 @@
 //! In development: generated gaits are not production quality yet (a run leans 25 to 35 degrees at every speed, and planted feet slide up to 0.4 m), so ship locomotion with og.anim (og.AnimationGraph or og.AnimationPlayer over the model's clips) and keep og.motion for trials.
 //! Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...).
 //! Presentation only: the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent.
-//! Any skeleton family: og.motion.setFamily gives an agent og-motion-train's files instead of the engine's humanoid model, cooked from `.safetensors` under assets/ (`og-rig/1` a skeleton, `og-motion-clip/1` a clip, `og-lmm/1` a motion matching model run on the CPU at 30 Hz). The same goals move it; og.motion.steer picks its style or asks the model directly; og.motion.play plays a clip. Drawn on the entity's og.Skeleton by bone names, or, with no og.Skeleton or with preview, as lines between its joints (og.motion.skeleton answers the pose).
+//! Any skeleton family: og.motion.setFamily gives an agent og-motion-train's files instead of the engine's humanoid model, cooked from `.safetensors` under assets/ (`og-rig/1` a skeleton, `og-motion-clip/1` a clip, `og-lmm/1` a motion matching model run on the CPU at 30 Hz). Humanoids and quadrupeds share one runtime. The same goals move it; og.motion.steer picks its style or asks the model directly; og.motion.play plays a clip (one of another family skeleton is retargeted by joint names), and with `interrupt` cuts in at once; og.motion.layer plays clips over part of the body. Drawn on the entity's og.Skeleton by bone names, or, with no og.Skeleton or with preview, as lines between its joints (og.motion.skeleton answers the pose).
+//! The drawn pose never jumps: a change of source (a clip cut short, a layer dropped, a new family) is inertialised, carrying the pose on from where it was heading. Feet are fitted to the physics ground under them (legs reach, hips drop, planted feet tilt with the slope). Agents far from the camera are drawn more cheaply (MotionSkeletonPose.tier); every agent's model still steps at 30 Hz, batched per model, so what is drawn never depends on the camera.
 #![og::module(
     motion,
     split(motion),
@@ -256,7 +257,7 @@ pub struct MotionFamilyDesc {
 /// A clip of the agent's family (og.motion.play).
 #[og::desc]
 pub struct PlayClipDesc {
-    /// The `og-motion-clip/1` asset id, such as `motion/wolf-howl.safetensors`; its skeleton must be the family's.
+    /// The `og-motion-clip/1` asset id, such as `motion/wolf-howl.safetensors`: the family's skeleton, or another retargeted by joint names.
     pub clip: String,
     /// The playback rate: 2 plays it in half its length.
     #[og::default(1)]
@@ -268,6 +269,38 @@ pub struct PlayClipDesc {
     #[og::min(0)]
     #[og::unit(s)]
     pub blend: f32,
+    /// Cut in now: the agent's current and queued goals are dropped (as og.motion.clear) and the clip starts this tick, the pose carried into it without a jump. Otherwise it waits for the goals before it.
+    pub interrupt: bool,
+}
+
+/// A clip played over part of a family agent's body (og.motion.layer), on top of its goals' motion.
+#[og::desc]
+pub struct LayerDesc {
+    /// The layer's name: another call with the same name replaces it in place.
+    pub name: String,
+    /// The `og-motion-clip/1` asset id; one of another family skeleton is retargeted by joint names. Empty: the named layer blends out over `blend` and is gone.
+    pub clip: String,
+    /// The joints that take the layer, each with its subtree (`Spine1`); a name written `-Neck` takes its subtree out again. Empty: every joint but the root.
+    pub mask: List<String>,
+    /// How much of the layer shows, 0 to 1.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub weight: f32,
+    /// The playback rate.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(10)]
+    pub speed: f32,
+    /// Seconds to blend in, and out at its end.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub blend: f32,
+    /// Play it again from the start at its end until released.
+    pub repeat: bool,
+    /// Add each joint's turn from the clip's first frame to the motion beneath, rather than replacing it.
+    pub additive: bool,
 }
 
 /// What a skeleton family's model is asked each step besides its goals (og.motion.steer). An empty desc releases it.
@@ -339,6 +372,16 @@ pub struct MotionSkeletonPose {
     pub clip: String,
     /// Bones of the og.Skeleton the family drives (0: none, drawn as lines).
     pub bones: u32,
+    /// How the agent is drawn by its distance from the camera: 0 near (every tick, feet fitted and tilted with the ground), 1 middle (every second tick), 2 far (every fourth tick, the ground's height only). The model steps every tick at every tier.
+    pub tier: u32,
+    /// The layers shown (og.motion.layer), in order.
+    pub layers: List<String>,
+    /// The ground's height under each leg's foot over the Transform, m, in the family's leg order (empty: not fitted).
+    #[og::unit(m)]
+    pub ground: List<f32>,
+    /// The largest joint's turn the drawn pose still owes a change of source, rad (0: settled).
+    #[og::unit(rad)]
+    pub inertia: f32,
 }
 
 /// An agent's goals, as the game set them: the current goal and how many wait. Deterministic: the same on every GPU, the model's progress never shows here.
@@ -566,9 +609,9 @@ pub fn setFamily(
 ) -> Result<Void> {
 }
 
-/// Queue a clip of the agent's family after its other goals: a `play` goal as long as the clip at its speed. With og.MotionAgent.drive the mover carries the Transform from where the clip starts to where it ends (its root's travel and turn), and the clip is drawn along its own path between; without drive it is drawn in place on the Transform.
+/// Queue a clip of the agent's family after its other goals (or, with `interrupt`, in their place now): a `play` goal as long as the clip at its speed. A clip of another family skeleton is retargeted by joint names. With og.MotionAgent.drive the mover carries the Transform from where the clip starts to where it ends (its root's travel and turn), and the clip is drawn along its own path between; without drive it is drawn in place on the Transform.
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or a family, a clip the bundle lacks or on another skeleton, or inside a system that does not read og.MotionAgent."
+    "Refused for an entity without og.MotionAgent or a family, a clip the bundle lacks or whose root matches no joint of the family, or inside a system that does not read og.MotionAgent."
 )]
 pub fn play(
     /// The world.
@@ -577,6 +620,21 @@ pub fn play(
     entity: Entity,
     /// The clip, its speed and its blend.
     desc: PlayClipDesc,
+) -> Result<Void> {
+}
+
+/// Play a clip over part of a family agent's body, by name: masked to joints and their subtrees, in place of the motion beneath or added to it, once or repeating. Simulation state (saved and replayed), drawn by the presentation; an empty clip releases the named layer.
+#[og::aliases("animation layer, upper body, partial body, additive animation, mask, wave while walking, overlay clip")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a family, an empty name, a clip the bundle lacks or whose root matches no joint of the family, a mask naming no joint of the family, more than 8 layers, or inside a system that does not read og.MotionAgent."
+)]
+pub fn layer(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and a family.
+    entity: Entity,
+    /// The layer's name, clip, mask and timing.
+    desc: LayerDesc,
 ) -> Result<Void> {
 }
 

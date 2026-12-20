@@ -208,6 +208,73 @@ pub(crate) struct Family {
     pub trajectory: Vec<f32>,
     /// Bumped by each og.motion.setFamily: the presentation starts the model again.
     pub serial: u32,
+    /// The clips played over part of the body (og.motion.layer), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+}
+
+/// A clip over part of a family agent's body (og.motion.layer): simulation
+/// state, timed by the og.motion system, drawn by the presentation.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Layer {
+    pub name: String,
+    /// The clip's asset id.
+    pub clip: String,
+    pub mask: Vec<String>,
+    pub weight: f32,
+    pub speed: f32,
+    pub blend: f32,
+    pub repeat: bool,
+    pub additive: bool,
+    /// The clip's length at its speed, s.
+    pub length: f32,
+    /// Seconds since it started.
+    pub elapsed: f32,
+    /// Released at this elapsed time, its weight then.
+    pub release: Option<(f32, f32)>,
+}
+
+impl Layer {
+    /// How much of it shows now: eased in over its blend, out over its
+    /// blend before its end (once) or after its release.
+    pub(crate) fn weight_now(&self) -> f32 {
+        let ramp = |t: f32| {
+            let x = if self.blend > 0.0 {
+                (t / self.blend).clamp(0.0, 1.0)
+            } else if t >= 0.0 {
+                1.0
+            } else {
+                0.0
+            };
+            x * x * (3.0 - 2.0 * x)
+        };
+        let w = match self.release {
+            Some((at, w)) => w * ramp(self.blend - (self.elapsed - at)),
+            None if self.repeat => ramp(self.elapsed),
+            None => ramp(self.elapsed).min(ramp(self.length - self.elapsed)),
+        };
+        w * self.weight
+    }
+
+    /// Seconds into the clip (its own time).
+    pub(crate) fn clip_time(&self) -> f32 {
+        let t = self.elapsed * self.speed;
+        let length = self.length * self.speed;
+        if self.repeat && length > 0.0 {
+            t - (t / length).floor() * length
+        } else {
+            t.min(length)
+        }
+    }
+
+    /// Advances it `dt`: false once it has ended.
+    pub(crate) fn advance(&mut self, dt: f32) -> bool {
+        self.elapsed += dt;
+        match self.release {
+            Some((at, _)) => self.elapsed < at + self.blend,
+            None => self.repeat || self.elapsed < self.length,
+        }
+    }
 }
 
 /// The `og.motion` state: agents by entity bits (ordered, so saves are).

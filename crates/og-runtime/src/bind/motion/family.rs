@@ -34,7 +34,40 @@ pub(crate) fn file(eng: &Engine, path: &str) -> Result<Arc<File>, String> {
 
 /// The skeleton an agent's family is drawn on: its model's, else its rig's.
 pub(crate) fn skeleton_of(eng: &Engine, f: &Family) -> Result<Arc<File>, String> {
-    file(eng, if f.model.is_empty() { &f.rig } else { &f.model })
+    file(eng, skeleton_id(f))
+}
+
+/// The asset id of the file whose skeleton a family is drawn on.
+pub(crate) fn skeleton_id(f: &Family) -> &str {
+    if f.model.is_empty() { &f.rig } else { &f.model }
+}
+
+/// The clip `id` on the skeleton of the file `onto`: the clip itself when
+/// it is on that skeleton, else put on it by joint names
+/// ([`ogm::retarget::clip_onto`]), once per engine.
+pub(crate) fn clip_on(eng: &Engine, id: &str, onto: &str) -> Result<Arc<File>, String> {
+    let clip = file(eng, id)?;
+    let File::Clip(c) = &*clip else {
+        return Err(format!("{id} is {}, not og-motion-clip/1", clip.format()));
+    };
+    let target = file(eng, onto)?;
+    if same_skeleton(&clip, &target) {
+        return Ok(clip);
+    }
+    let key = format!(
+        "{}\u{0}{}",
+        og_bundle::runtime::asset_id(id),
+        og_bundle::runtime::asset_id(onto)
+    );
+    let files = &eng.modules.motion.1;
+    if let Some(f) = lock(&files.0).get(&key) {
+        return Ok(f.clone());
+    }
+    let put = ogm::retarget::clip_onto(c, target.family(), target.rig(), target.skeleton())
+        .map_err(|e| format!("{id}: {e}"))?;
+    let put = Arc::new(File::Clip(put));
+    lock(&files.0).insert(key, put.clone());
+    Ok(put)
 }
 
 fn same_skeleton(a: &File, b: &File) -> bool {
@@ -163,6 +196,7 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     styles: Vec::new(),
                     trajectory: Vec::new(),
                     serial,
+                    layers: old.layers,
                 })
             }
         };
@@ -177,22 +211,10 @@ pub fn og_motion_play(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
         agent_of(&eng, e)?;
         let d: wire::PlayClipDesc = wire::decode(desc, "desc")?;
         let family = agent_family(&eng, e)?;
-        let clip = file(&eng, &d.clip)?;
+        let clip = clip_on(&eng, &d.clip, skeleton_id(&family))?;
         let File::Clip(c) = &*clip else {
-            return Err(format!(
-                "{} is {}, not og-motion-clip/1",
-                d.clip,
-                clip.format()
-            ));
+            unreachable!("clip_on answers a clip")
         };
-        if !same_skeleton(&*skeleton_of(&eng, &family)?, &clip) {
-            return Err(format!(
-                "{} is a {} clip, not on the agent's {} skeleton",
-                d.clip,
-                c.family,
-                skeleton_of(&eng, &family)?.family()
-            ));
-        }
         if !(d.speed.is_finite() && d.speed > 0.0) || !(d.blend.is_finite() && d.blend >= 0.0) {
             return Err("speed is a positive number and blend a non-negative one".into());
         }
@@ -201,6 +223,9 @@ pub fn og_motion_play(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
         let sh = shared(&eng);
         let mut goals = lock(&sh);
         let a = goals.agents.entry(e.to_bits()).or_default();
+        if d.interrupt {
+            clear(a);
+        }
         let f = a.family.as_mut().expect("checked above");
         let index = match f.clips.iter().position(|c| *c == id) {
             Some(i) => i,
@@ -223,6 +248,81 @@ pub fn og_motion_play(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
             height: 0.0,
             prepare: d.blend,
         });
+        Ok(())
+    })()
+}
+
+/// The most layers an agent plays at once.
+const LAYERS: usize = 8;
+
+pub fn og_motion_layer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
+    (|| {
+        let eng = engine(world)?;
+        let e = Entity::from_bits(entity as u64);
+        agent_of(&eng, e)?;
+        let d: wire::LayerDesc = wire::decode(desc, "desc")?;
+        if d.name.is_empty() {
+            return Err("a layer needs a name".into());
+        }
+        let family = agent_family(&eng, e)?;
+        let layer = if d.clip.is_empty() {
+            None
+        } else {
+            let clip = clip_on(&eng, &d.clip, skeleton_id(&family))?;
+            let File::Clip(c) = &*clip else {
+                unreachable!("clip_on answers a clip")
+            };
+            ogm::Mask::new(&c.skeleton, &d.mask)?;
+            let finite = [d.weight, d.speed, d.blend].iter().all(|v| v.is_finite());
+            if !finite || !(0.0..=1.0).contains(&d.weight) || d.speed <= 0.0 || d.blend < 0.0 {
+                return Err(
+                    "weight is 0 to 1, speed a positive number and blend a non-negative one".into(),
+                );
+            }
+            Some(Layer {
+                name: d.name.clone(),
+                clip: og_bundle::runtime::asset_id(&d.clip).to_string(),
+                mask: d.mask,
+                weight: d.weight,
+                speed: d.speed,
+                blend: d.blend,
+                repeat: d.repeat,
+                additive: d.additive,
+                length: c.duration() / d.speed,
+                elapsed: 0.0,
+                release: None,
+            })
+        };
+        let sh = shared(&eng);
+        let mut goals = lock(&sh);
+        let f = goals
+            .agents
+            .get_mut(&e.to_bits())
+            .and_then(|a| a.family.as_mut())
+            .expect("checked above");
+        let at = f.layers.iter().position(|l| l.name == d.name);
+        match (layer, at) {
+            (Some(l), Some(i)) => f.layers[i] = l,
+            (Some(l), None) if f.layers.len() < LAYERS => f.layers.push(l),
+            (Some(_), None) => {
+                return Err(format!(
+                    "the agent plays {LAYERS} layers already: release one first"
+                ));
+            }
+            (None, Some(i)) => {
+                let l = &mut f.layers[i];
+                if l.release.is_none() {
+                    let w = if l.weight > 0.0 {
+                        l.weight_now() / l.weight
+                    } else {
+                        0.0
+                    };
+                    l.blend = d.blend.max(0.0);
+                    l.release = Some((l.elapsed, w));
+                }
+            }
+            (None, None) => {}
+        }
         Ok(())
     })()
 }
