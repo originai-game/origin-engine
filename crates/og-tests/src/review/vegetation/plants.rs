@@ -131,7 +131,7 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
     column.place(&mut scene, Vec3::new(-15.5, -0.1, -4.0), 0.4, 6.0);
     broken.place(&mut scene, Vec3::new(14.5, -0.1, -3.0), 2.0, 2.3);
     column.place(&mut scene, Vec3::new(16.0, -0.1, 9.0), 1.1, 6.0);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (at, yaw, size) in [
         (Vec3::new(-6.5, -0.2, 13.5), 0.7, 0.9),
         (Vec3::new(9.5, -0.3, 11.0), 2.5, 1.4),

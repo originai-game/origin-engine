@@ -92,7 +92,7 @@ pub fn fade(g: &mut GfxScene) -> Result<(), String> {
     }
 
     let column = kit::prop(scene, "column");
-    let boulder = kit::prop(scene, "boulder");
+    let boulder = kit::boulder(scene);
     for (i, t) in steps.into_iter().enumerate() {
         let at = Vec3::new(-0.5 + 4.0 * i as f32, 0.0, 6.0);
         let n = scene.objects.instances.len();
