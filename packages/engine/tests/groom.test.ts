@@ -88,7 +88,45 @@ test("self contact separates neighbouring tips without unpinning their roots", (
   expect(Math.hypot(p[3] - p[9], p[4] - p[10], p[5] - p[11])).toBeGreaterThan(0.009);
 });
 
+test("painted length, lay and RGBA pigment follow barycentric surface coordinates", () => {
+  const surface = {
+    positions: scalp.positions.slice(0, 9),
+    colors: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0.4, 0, 0, 1, 1]),
+  };
+  const desc = { guides: 1, strands: 4, segments: 1, roots: new Float32Array([0, 0.25, 0.5]) };
+  const base = new og.Groom(surface, desc).guides;
+  const coat = new og.Groom(surface, {
+    ...desc,
+    flow: new Float32Array([1, 0, 0, 1, 0, 0, 0, 1, 0]),
+    lengths: new Float32Array([1, 3, 2]),
+  });
+  const p = coat.guides;
+  expect(p[3] - p[0]).toBeCloseTo(base[5] * Math.SQRT2, 5);
+  expect(p[4] - p[1]).toBeCloseTo(p[3] - p[0], 5);
+  expect(p[5]).toBeCloseTo(0, 6);
+  const { positions, colors } = coat.geometry(eye);
+  for (let i = 0; i < 48; i += 12) {
+    const sum = colors![i] + colors![i + 1] + colors![i + 2];
+    expect(colors![i + 1] / sum).toBeCloseTo((positions![i] + positions![i + 3]) / 2, 5);
+    expect(colors![i + 2] / sum).toBeCloseTo((positions![i + 1] + positions![i + 4]) / 2, 5);
+  }
+});
+
+test("a nearer guide on the reverse face of a thin ear cannot pull hair through the skin", () => {
+  const skin = { positions: new Float32Array([0,0,0, 1,0,0, 0,1,0, 0,0,-0.001, 0,1,-0.001, 1,0,-0.001]) };
+  const coat = new og.Groom(skin, {
+    guides: 2, strands: 32, segments: 2, clump: 0,
+    roots: new Float32Array([0, 1, 0, 1, 0.3, 0.3]),
+    density: new Float32Array([1, 1, 1, 0, 0, 0]),
+  });
+  const p = coat.geometry(eye).positions!;
+  for (let i = 14; i < p.length; i += 18) expect(p[i]).toBeGreaterThan(0.1);
+});
+
 test("invalid scalp and motion inputs fail before changing the guide state", () => {
+  expect(() => new og.Groom(scalp, { flow: new Float32Array(3) })).toThrow();
+  expect(() => new og.Groom(scalp, { lengths: new Float32Array(6) })).toThrow();
+  expect(() => new og.Groom({ ...scalp, colors: new Float32Array(12) })).toThrow();
   expect(() => new og.Groom(scalp, { guides: 1, roots: new Float32Array([0, 0.8, 0.3]) })).toThrow();
   expect(() => new og.Groom(scalp, { guides: 1, roots: new Float32Array([2, 0, 0]) })).toThrow();
   expect(() => new og.Groom(scalp, { density: new Float32Array(6) })).toThrow();
