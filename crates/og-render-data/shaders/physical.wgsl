@@ -868,7 +868,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.aniso_t = t;
   k.aniso_b = bt;
   k.hair = physical.anisotropy.w;
-  k.strand = bt;
+  k.strand = -bt;
   if (physical.anisotropy.x > 0.0 || k.hair > 0.0) {
     var dir = physical.anisotropy.yz;
     var strength = physical.anisotropy.x;
@@ -886,10 +886,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     k.aniso_t = safe_normalize(ta - n * dot(n, ta), t);
     k.aniso_b = safe_normalize(cross(n, k.aniso_t), bt);
     k.alpha_t = mix(s.roughness * s.roughness, 1.0, k.anisotropy * k.anisotropy);
-    // The strands run across the stretch, from root to tip the way v
-    // does: their roots up the image, where the bitangent points.
-    let root = bt * dir.x - t * dir.y;
-    k.strand = safe_normalize(root - n * dot(n, root), k.aniso_b);
+    // glTF +v follows the bitangent down the image, from root to tip.
+    // The cuticle tilt in hair_lobes needs the opposite direction.
+    let root = t * dir.y - bt * dir.x;
+    k.strand = safe_normalize(root - n * dot(n, root), -k.aniso_b);
   }
 
   // Light that spreads under the surface (subsurface.wgsl).
