@@ -32,6 +32,10 @@ pub struct GroomDesc {
     pub turns: f32,
     /// Lay along this direction, growing out of the surface first. Null grows straight out.
     pub comb: Option<Vector3>,
+    /// Painted lay in scalp space, xyz per vertex. Overrides comb. Zero grows along the surface normal.
+    pub flow: Option<Float32Array>,
+    /// Positive length multiplier per vertex. Sampled at each guide root, before curl. Explicit edges override it.
+    pub lengths: Option<Float32Array>,
     /// Optional density per scalp vertex. Zero excludes a region.
     pub density: Option<Float32Array>,
     /// Authored roots in guide order: triangle number, weight of its second vertex, weight of its third. Omit to sample by density. Visible hairs always sample the painted surface.
@@ -100,7 +104,7 @@ pub trait Groom {
     ) -> BufferGeometryDesc;
 }
 
-/// Build a coat on an indexed scalp or a triangle soup.
+/// Build a coat on an indexed scalp or a triangle soup. The surface's linear RGB or RGBA vertex colours tint the hairs at their roots (alpha is ignored).
 pub trait GroomClass {
     /// One visual coat per name per world. The first call builds it. Call reset after og.WorldRestored, or pass a new name for a different style.
     #[og::host(false)]

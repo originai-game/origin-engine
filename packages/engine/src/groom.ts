@@ -18,6 +18,9 @@ function perpendicular(n: V) {
 }
 
 type Root = { a: number; b: number; c: number; u: number; v: number };
+function attribute(values: Float32Array, r: Root, stride = 1, channel = 0) {
+  return values[r.a * stride + channel] * (1 - r.u - r.v) + values[r.b * stride + channel] * r.u + values[r.c * stride + channel] * r.v;
+}
 function position(p: Float32Array, r: Root) {
   return add(scale(read(p, r.a), 1 - r.u - r.v), add(scale(read(p, r.b), r.u), scale(read(p, r.c), r.v)));
 }
@@ -180,6 +183,8 @@ export class Groom implements Api.Groom {
       separation = 0,
       edges,
       comb,
+      flow,
+      lengths,
     } = desc;
     if (
       ![guides, strands, segments].every((n) => Number.isSafeInteger(n) && n >= 1) ||
@@ -208,6 +213,14 @@ export class Groom implements Api.Groom {
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
     const indices = scalp.indices ?? Uint32Array.from({ length: p.length / 3 }, (_, i) => i);
     const sample = sampler(p, indices, desc.density, random);
+    const colors = scalp.colors;
+    const channels = colors ? colors.length / (p.length / 3) : 0;
+    if (colors && ((channels !== 3 && channels !== 4) || !colors.every(Number.isFinite)))
+      throw new RangeError("Expected RGB or RGBA per scalp vertex");
+    if (flow && (flow.length !== p.length || !flow.every(Number.isFinite)))
+      throw new RangeError("Expected one xyz comb direction per scalp vertex");
+    if (lengths && (lengths.length !== p.length / 3 || lengths.some((s) => !Number.isFinite(s) || s <= 0)))
+      throw new RangeError("Expected a positive length scale per scalp vertex");
     const roots = desc.roots;
     if (roots && (roots.length !== guides * 3 || !roots.every(Number.isFinite)))
       throw new RangeError("Expected one triangle and two weights per guide");
@@ -222,16 +235,20 @@ export class Groom implements Api.Groom {
     this.guides = new Float32Array(guides * (segments + 1) * 3);
     this.previous = new Float32Array(this.guides.length);
     const anchors: V[] = [];
+    const outward: V[] = [];
     for (let g = 0; g < guides; g++) {
       const r = guideRoot(g),
         f = frame(p, r);
       this.roots.push(r);
       anchors.push(position(p, r));
-      const lay = comb && length(comb) ? normalize(comb) : f.z;
+      outward.push(f.z);
+      const direction = flow ? position(flow, r) : comb;
+      const lay = direction && length(direction) ? normalize(direction) : f.z;
+      const localLength = lengths ? len * attribute(lengths, r) : len;
       const side = perpendicular(lay),
         other = cross(lay, side);
       const phase = random(),
-        step = (len * (0.86 + 0.14 * random())) / segments;
+        step = (localLength * (0.86 + 0.14 * random())) / segments;
       for (let j = 0; j < segments; j++) {
         if (edges) {
           const edge = read(edges, g * segments + j);
@@ -241,7 +258,7 @@ export class Groom implements Api.Groom {
         }
         const t = (j + 0.5) / segments;
         const [s, c] = sincos(2 * Math.PI * (t * turns + phase));
-        const wave = scale(add(scale(side, c), scale(other, s)), (curl * 2 * Math.PI * turns) / len);
+        const wave = scale(add(scale(side, c), scale(other, s)), (curl * 2 * Math.PI * turns) / localLength);
         const direction = add(lerp(f.z, lay, Math.min(1, t * 3)), wave);
         const edge = scale(length(direction) ? normalize(direction) : lay, step);
         this.edges.push({ x: dot(edge, f.x), y: dot(edge, f.y), z: dot(edge, f.z) });
@@ -262,19 +279,35 @@ export class Groom implements Api.Groom {
     for (let i = 0; i < strands; i++) {
       const root = sample(),
         at = position(p, root);
+      // On an ear or a folded scalp the Euclidean nearest guide can
+      // grow out of the opposite face. Prefer the same hemisphere.
+      const normal = frame(p, root).z;
       const links = anchors
-        .map((a, index) => ({ index: index * (segments + 1), weight: 1 / (distance(a, at) + 1e-6) ** 2 }))
+        .map((a, index) => ({
+          index: index * (segments + 1),
+          weight: (Math.max(0, dot(normal, outward[index])) / (distance(a, at) + 1e-6)) ** 2,
+        }))
         .sort((a, b) => b.weight - a.weight)
         .slice(0, 3);
       const total = links.reduce((sum, g) => sum + g.weight, 0);
-      for (const link of links) link.weight /= total;
+      if (total) {
+        for (const link of links) link.weight /= total;
+      } else {
+        const nearest = anchors.reduce((best, a, k) => distance(a, at) < distance(anchors[best], at) ? k : best, 0);
+        links.length = 1;
+        links[0] = { index: nearest * (segments + 1), weight: 1 };
+      }
       const shade = 0.6 + random() * 0.65;
+      const pigment = colors ? [0, 1, 2].map((k) => attribute(colors, root, channels, k)) : [1, 1, 1];
       this.hairs.push({ root, links, cut: 0.88 + random() * 0.12, shade, phase: random() * 2 * Math.PI });
       for (let j = 0; j <= segments; j++) {
         const v = (i * (segments + 1) + j) * 2,
           t = j / segments;
         this.mesh.uvs.set([0, t, 1, t], v * 2);
-        this.mesh.colors.fill(shade * (0.48 + 0.52 * t), v * 3, v * 3 + 6);
+        for (let k = 0; k < 3; k++) {
+          const tone = pigment[k] * shade * (0.34 + 0.66 * Math.sqrt(t));
+          this.mesh.colors[v * 3 + k] = this.mesh.colors[v * 3 + k + 3] = tone;
+        }
         if (j < segments) this.mesh.indices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], 6 * (i * segments + j));
       }
     }
@@ -384,8 +417,11 @@ export class Groom implements Api.Groom {
         root = position(this.surface, hair.root);
       const nearest = hair.links[0].index;
       const offset = sub(read(p, nearest), root);
+      const f = frame(this.surface, hair.root);
       const [s, c] = sincos(hair.phase);
+      let radial = add(scale(f.x, s), scale(f.y, c));
       line[0] = root;
+      let previous = root;
       for (let j = 1; j <= n; j++) {
         const t = j / n,
           gather = this.clump * t;
@@ -394,8 +430,19 @@ export class Groom implements Api.Groom {
           const share = weight * (1 - gather) + (index === nearest ? gather : 0);
           at = add(at, scale(sub(read(p, index + j), read(p, index)), share * hair.cut));
         }
-        const spread = this.width * t * t * (hair.shade < 0.66 ? 8 : 1.8);
-        line[j] = outside(add(at, { x: s * spread, y: 0, z: c * spread }), this.capsules, this.width / 2);
+        // Transport the flyaway around the local shaft instead of
+        // scattering in world XZ. Its curl follows the moving surface.
+        const delta = sub(at, previous);
+        previous = at;
+        if (length(delta)) {
+          const axis = normalize(delta);
+          const projected = sub(radial, scale(axis, dot(axis, radial)));
+          radial = length(projected) > 1e-6 ? normalize(projected) : perpendicular(axis);
+          const [sn, cs] = sincos((1.5 + hair.phase) / n);
+          radial = add(scale(radial, cs), scale(cross(axis, radial), sn));
+        }
+        const spread = this.width * t * (hair.shade < 0.66 ? 8 : 1.8);
+        line[j] = outside(add(at, scale(radial, spread)), this.capsules, this.width / 2);
       }
       let last: V | undefined;
       for (let j = 0; j <= n; j++) {
