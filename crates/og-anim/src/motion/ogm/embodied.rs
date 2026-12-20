@@ -43,7 +43,7 @@ use crate::motion::cpu::linear;
 pub const FORMAT: &str = "og-embodied/2";
 /// Standard gravity, as the training normalises by it, m/s².
 pub const GRAVITY: f32 = 9.81;
-/// The training's physics rate, Hz.
+/// The quadrupeds' training physics rate, Hz: `control_hz` divides it.
 pub const PHYSICS_HZ: u32 = 480;
 /// How often a policy acts without `control_hz`, Hz.
 pub const CONTROL_HZ: u32 = 30;
@@ -91,7 +91,7 @@ pub struct Policy {
     pub height: f32,
     /// The gait's frequency, Hz.
     pub frequency: f32,
-    /// How often it acts, Hz: every `PHYSICS_HZ / control_hz` physics steps.
+    /// How often it acts, Hz ([`Policy::substeps`]).
     pub control_hz: u32,
     actions: usize,
     layers: [(Vec<f32>, Vec<f32>); 3],
@@ -124,7 +124,7 @@ impl Policy {
                 .trim()
                 .parse::<u32>()
                 .ok()
-                .filter(|&hz| hz > 0 && PHYSICS_HZ % hz == 0)
+                .filter(|&hz| hz > 0 && PHYSICS_HZ.is_multiple_of(hz))
                 .ok_or_else(|| {
                     bad(format!(
                         "control_hz is '{v}': a whole divisor of {PHYSICS_HZ}, such as 30 or 120"
@@ -204,9 +204,12 @@ impl Policy {
         })
     }
 
-    /// Physics steps of 1/`PHYSICS_HZ` s between two of its actions.
-    pub fn substeps(&self) -> u32 {
-        PHYSICS_HZ / self.control_hz
+    /// Physics steps between two of its actions at `physics_hz` (480 for
+    /// the quadrupeds, the human's 960), or `None` when it acts between them.
+    pub fn substeps(&self, physics_hz: u32) -> Option<u32> {
+        physics_hz
+            .is_multiple_of(self.control_hz)
+            .then(|| physics_hz / self.control_hz)
     }
 
     /// Its actuators, `A`.
