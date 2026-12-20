@@ -139,6 +139,7 @@ impl Renderer {
                 scene.atmosphere.wind.as_ref(),
                 scene.frame.camera.position,
             ),
+            river_shores: water::river_shores(scene_water, scene.frame.camera.position),
             shadow: {
                 let (softness, fill) = light.shadow_penumbra_and_fill();
                 [

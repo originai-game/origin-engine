@@ -90,7 +90,7 @@ const SHORE_SOAK: f32 = 0.7;
 // How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..SHORE_SOAK), y how
 // much of the swash's film glosses it (0..1). Each shore wets what stands above its rest level by less than its wet
 // height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
-// the others' within their rectangle.
+// the others' within their rectangle, a river's by each reach of its course (frame.river_shores).
 fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0);
   let q = p + frame.origin.xyz;
@@ -108,6 +108,24 @@ fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * top, top, h)));
     let film = e.z * share;
     o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h));
+  }
+  // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its
+  // bed and under its wet height over the water's level beside it.
+  for (var i = 0u; i < 8u; i++) {
+    let ends = frame.river_shores[3u * i];
+    let water = frame.river_shores[3u * i + 1u];
+    if (water.z <= 0.0) { break; }
+    let wet = frame.river_shores[3u * i + 2u];
+    let ab = ends.zw - ends.xy;
+    let t = saturate(dot(p.xz - ends.xy, ab) / max(dot(ab, ab), 1e-12));
+    let beside = length(p.xz - (ends.xy + ab * t)) - water.z;
+    let over = p.y - mix(water.x, water.y, t);
+    if (beside > water.w || over < -(wet.z + wet.x)) { continue; }
+    // The bank's wet thins out from the water's edge to its reach.
+    let near = 1.0 - smoothstep(0.5 * water.w, water.w, beside);
+    let h = over + ragged * 0.6 * wet.x;
+    o.x = max(o.x, SHORE_SOAK * near * (1.0 - smoothstep(0.55 * wet.x, wet.x, h)));
+    o.y = max(o.y, near * (1.0 - smoothstep(0.6 * wet.y, wet.y, h)));
   }
   return o;
 }
@@ -146,7 +164,7 @@ fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: v
   let w = frame.weather * amount;
   let dust = frame.weather_dust.w * amount;
   // The water's shores (shore_wetness) are wet whatever the sky does.
-  let surf = frame.shores[0].w > 0.0;
+  let surf = frame.shores[0].w > 0.0 || frame.river_shores[1].z > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
   // How sharply the surface curves, per metre (its normal's change over
   // its position's across the pixel): standing water lies only on what is
@@ -166,7 +184,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   var w = frame.weather * amount;
   var dust = frame.weather_dust.w * amount;
   if (!OG_DEPOSITS) { w.z = 0.0; dust = 0.0; }
-  let surf = frame.shores[0].w > 0.0;
+  let surf = frame.shores[0].w > 0.0 || frame.river_shores[1].z > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
   var beach = vec2<f32>(0.0);
   if (surf) { beach = shore_wetness(p_frame) * amount; }
