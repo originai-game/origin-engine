@@ -10,10 +10,10 @@ pub(super) enum Casting {
     /// Every caster: a cascade's or a local light's view.
     Every,
     /// What stands still for its map's key (shadow_inputs.rs):
-    /// no skinned casters, no scattered copies
-    /// (grass must not keep the ground under it dry). The weather
-    /// occlusion map and the ground's height map.
+    /// no skinned casters or scattered copies in the ground height map.
     Still,
+    /// Static surfaces and tree crowns, excluding grass and characters.
+    Shelter,
     /// The static casters past the cascades (shadow_fit.rs `fit_far`): the
     /// clustered ones beside the lists', not the terrain (its horizon map
     /// shades it there) nor the scattered copies (listed only within the
@@ -80,7 +80,7 @@ impl DrawCtx<'_> {
                 });
             }
             // The still covers' copies: static casters, kept with the terrain.
-            if casting == Casting::Every {
+            if matches!(casting, Casting::Every | Casting::Shelter) {
                 let (n, _) = r.world.scatter.get().map_or(Default::default(), |x| {
                     x.draw_shadow(
                         pass,
@@ -89,7 +89,7 @@ impl DrawCtx<'_> {
                         |m| self.scatter_mesh(m),
                         |c, r| frustum.intersects_sphere(c, r),
                         self.card_source(None),
-                        (cascade, true),
+                        (cascade, (casting == Casting::Every).then_some(true)),
                     )
                 });
                 stats.draw_calls += n;
@@ -136,7 +136,7 @@ impl DrawCtx<'_> {
                     |m| self.scatter_mesh(m),
                     |c, r| frustum.intersects_sphere(c, r),
                     self.card_source(g),
-                    (cascade, false),
+                    (cascade, Some(false)),
                 )
             });
             stats.draw_calls += n;
@@ -169,7 +169,8 @@ impl DrawCtx<'_> {
             let part = (
                 match casting {
                     Casting::Every => "shadow",
-                    Casting::Still => "shadow (shelter)",
+                    Casting::Still => "shadow (ground)",
+                    Casting::Shelter => "shadow (shelter)",
                     Casting::Far => "shadow (far)",
                 },
                 (slot as u32) << 3

@@ -705,7 +705,7 @@ impl Pass for ShelterPass {
             plan.frustum,
             plan.view,
             cx.stats,
-            Casting::Still,
+            Casting::Shelter,
             f32::INFINITY,
         );
     }

@@ -12,7 +12,7 @@ use og_cover::fixed::ONE;
 
 /// The height (m) from which a leafy plant's crown is a canopy over the
 /// ground and no longer cover on it.
-const CANOPY_HEIGHT: f32 = 3.0;
+pub(crate) const CANOPY_HEIGHT: f32 = 3.0;
 
 /// A tree cover's crowns.
 #[derive(Clone, Copy, Debug, PartialEq)]

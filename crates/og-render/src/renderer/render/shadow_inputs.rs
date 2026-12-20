@@ -190,12 +190,19 @@ impl Renderer {
             .and_then(|w| {
                 let view_proj = weather::shelter_view(w, camera.position, scene.frame.origin)?;
                 let frustum = Frustum::from_view_proj(view_proj);
-                let key = map_key(view_proj, &frustum);
+                // Placement, streaming and wind move crowns outside the
+                // instance list. Removing the last crown must also redraw.
+                let crowns = scene
+                    .world
+                    .scatters
+                    .iter()
+                    .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
+                let key = map_key(view_proj, &frustum) ^ u64::from(crowns);
                 Some((
                     view_proj,
                     frustum,
                     key,
-                    self.shadows.shelter_key != Some(key),
+                    crowns || self.shadows.shelter_key != Some(key),
                 ))
             });
         let shelter_redraw = shelter.as_ref().is_some_and(|s| s.3);
