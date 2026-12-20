@@ -26,7 +26,7 @@ struct EmitterDraw {
   trail: vec4<f32>,              // x: lifetime, y: width share, z: sample interval, w: newest sample index
   crop: vec4<f32>,               // tight opaque UV cutout [u0, v0, u1, v1] for billboards
   pivot: vec4<f32>,              // xy: quad pivot offset in size units (default 0, 0); z: the drawn instant against the tick in the system's seconds (0 at the tick, below between ticks)
-  info: vec4<u32>,               // x: max particles, y: seed, z: sheet directions, w: unused
+  info: vec4<u32>,               // x: max particles, y: seed, z: sheet directions, w: precipitation
 };
 
 // A particle as the frame draws it: its state at the tick, carried back to

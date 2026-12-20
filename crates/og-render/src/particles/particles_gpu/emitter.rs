@@ -218,7 +218,12 @@ pub(super) fn emitter_draw_gpu(
             .map_or([0.0, 0.0, 0.0, -1.0], |t| [t.lifetime, t.width, 0.0, -1.0]),
         crop,
         pivot: [e.pivot[0], e.pivot[1], present, 0.0],
-        info: [e.max_particles, seed, e.sheet.directions, 0],
+        info: [
+            e.max_particles,
+            seed,
+            e.sheet.directions,
+            u32::from(e.precipitation),
+        ],
     }
 }
 

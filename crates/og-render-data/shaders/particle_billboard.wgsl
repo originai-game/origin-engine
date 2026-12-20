@@ -25,6 +25,20 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     center = (emitter.transform * vec4<f32>(center, 1.0)).xyz;
     vel = (emitter.transform * vec4<f32>(vel, 0.0)).xyz;
   }
+  // A drop may be born under a roof. Test its world position, not
+  // just crossings, against the first surface along the fall.
+  let ws = frame.weather_shelter;
+  if (emitter.info.w != 0u && ws.x > 0.5) {
+    let clip = frame.weather_view_proj * vec4f(center, 1.0);
+    let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+    if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
+      let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5), 0);
+      if (clip.z > depth) {
+        o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+        return o;
+      }
+    }
+  }
   var right = view.cam_right.xyz;
   var up = view.cam_up.xyz;
   // The view's height in world units at the particle (orthographic: the

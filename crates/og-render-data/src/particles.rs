@@ -538,6 +538,9 @@ pub enum SubTrigger {
 pub struct ParticleEmitter {
     /// Ring capacity: the newest particles overwrite the oldest beyond it.
     pub max_particles: u32,
+    /// Renderer-generated precipitation follows the weather shelter map.
+    #[serde(skip)]
+    pub precipitation: bool,
     pub shape: EmitterShape,
     /// Random deviation of the start direction, degrees (180: any direction).
     pub spread_degrees: f32,
@@ -682,6 +685,7 @@ impl Default for ParticleEmitter {
     fn default() -> Self {
         ParticleEmitter {
             max_particles: 256,
+            precipitation: false,
             shape: EmitterShape::Cone {
                 angle_degrees: 15.0,
                 radius: 0.05,
