@@ -513,7 +513,7 @@ fn approach(positions: &[Vec3], ground: f32, first_plant: Option<f32>) -> Vec3 {
 /// A twist bone of the target (a node no standard bone maps whose name
 /// says `twist`, or a Rigify deform segment `….001`) on the limb segment
 /// from standard bone `a` to the next one, `c`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TwistBone {
     pub(crate) node: usize,
     /// The segment's bone and the next bone's node; `a`'s parent node.

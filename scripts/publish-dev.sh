@@ -4,8 +4,7 @@
 #
 #   scripts/publish-dev.sh
 #
-# It packs linux-x64 (scripts/release.sh pack; the wasm size budgets are
-# reported, not enforced), builds the offline art tools
+# It packs linux-x64 (scripts/release.sh pack), builds the offline art tools
 # against the same glibc 2.31, archives x.y.z+<sha> with them
 # (scripts/release-dist.ts writes the files and build.json), runs the
 # install test, then uploads, each object public-read:
@@ -15,7 +14,8 @@
 #                                                     og-projection at its root
 #                                                     (scripts/install-tools.sh --offline-art --from <dir>)
 #   <sha>/install.sh                                  this commit's launcher installer
-#   <sha>/build.json                                  {version, revision, builtAt, targets, installer, artTools},
+#   <sha>/engine-docs-v1.json                         API entries from this commit's packed knowledge
+#   <sha>/build.json                                  {version, revision, builtAt, targets, installer, artTools, docs},
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
@@ -62,7 +62,7 @@ mkdir -p "$dir/$sha"
 if curl -fsS -o "$dir/$sha/build.json" "$BASE/$sha/build.json" 2>/dev/null; then
   og_say "publish-dev: $version is already published"
 else
-  OG_SIZE_GATE_REPORT=1 scripts/release.sh pack --target linux-x64
+  scripts/release.sh pack --target linux-x64
   art="$dir/.art-tools"
   rm -rf "$art"; mkdir -p "$art"
   (
@@ -78,6 +78,7 @@ else
   put "$sha/$TRIPLE.tar.gz" application/gzip
   put "$sha/art-tools-$TRIPLE.tar.gz" application/gzip
   put "$sha/install.sh" text/x-shellscript
+  put "$sha/engine-docs-v1.json" application/json
   put "$sha/build.json" application/json
 fi
 

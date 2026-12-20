@@ -10,7 +10,7 @@ export const NEEDS: Record<string, string[]> = {
   // og-cli's style check bundles a game with the package's own addon.
   "rust-cpu": ["rust-build", "native-ready"], "rust-gpu": ["rust-build"],
   "bun-quick": ["native-ready"], "bun-native": ["native-ready", "engine-typecheck"],
-  "engine-typecheck": [], "wasm-check": [],
+  "engine-typecheck": [], "wasm-check": [], "publish-check": [],
   "wasm-build": ["preflight"], "wasm-bindgen": ["wasm-build"], "size-gate": ["wasm-bindgen"],
   "web-ready": ["native-ready", "wasm-bindgen"], budgets: ["native-ready"],
   "bun-web": ["web-ready", "engine-typecheck"],
@@ -19,12 +19,12 @@ export const NEEDS: Record<string, string[]> = {
   safari: ["wasm-bindgen", "rust-build"], "check-conformance": [], "shape-wasm32": ["preflight"],
   miri: [], kani: [],
 };
-export const QUICK = ["clippy", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
+export const QUICK = ["clippy", "publish-check", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
 export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
-export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-build", "shape-wasm32", "miri", "kani"]);
+export const HEAVY_CARGO = new Set(["clippy", "publish-check", "rust-build", "wasm-check", "wasm-build", "shape-wasm32", "miri", "kani"]);
 // Bun's hrtime starts at process launch. An epoch origin plus a monotonic
 // offset lets the scheduler compare markers written by separate Bun processes.
 const monotonic = () => (performance.timeOrigin + performance.now()) / 1000;

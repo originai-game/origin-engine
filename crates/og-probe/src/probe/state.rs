@@ -95,6 +95,32 @@ pub(crate) struct Inject {
     pub(super) stamp: f32,
     /// The host's input filter ([`Probe::set_input_filter`]).
     pub(super) filter: Option<InputFilterFn>,
+    /// How many inputs were accepted since the probe was made and their
+    /// digest: 64-bit FNV-1a over each one's tick, stamp and event, in the
+    /// order they were delivered (a shot's `inputs` and `inputHash`).
+    pub(super) accepted: (u64, u64),
+}
+
+/// FNV-1a's 64-bit offset basis: the digest of no input.
+pub(super) const INPUT_DIGEST_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// What a `screenshot` step knows of the world its frame shows, read when
+/// the step runs: a frame that lands later is still of this state.
+#[derive(Clone, Copy)]
+pub(crate) struct ShotState {
+    pub(super) seed: u32,
+    pub(super) world_hash: u64,
+    pub(super) inputs: (u64, u64),
+}
+
+impl ShotState {
+    pub(super) fn of(world: &World, inject: &Inject) -> ShotState {
+        ShotState {
+            seed: world.resource::<og_core::Rng>().map_or(0, |r| r.seed()),
+            world_hash: world.world_hash(),
+            inputs: inject.accepted,
+        }
+    }
 }
 
 /// What a run asserts: its expectations, assertions, invariants and counted events.
@@ -223,19 +249,13 @@ impl Schedule {
         }
         let shot = self.shot.take().expect("waiting");
         match frame {
-            Some(frame) => out.emit(
-                shot.at,
-                Output {
-                    tick: shot.tick,
-                    action: "screenshot".into(),
-                    path: shot.path,
-                    payload: Payload::Png {
-                        width: frame.width,
-                        height: frame.height,
-                        bytes: frame.png,
-                    },
-                },
+            #[cfg(not(feature = "publish"))]
+            Some(frame) => super::actions::emit_shot(
+                host, out, shot.at, shot.tick, shot.path, "final", frame, shot.state,
             ),
+            // A published game takes no `screenshot`: no shot waits there.
+            #[cfg(feature = "publish")]
+            Some(_) => {}
             None => out.note(
                 shot.tick,
                 true,
@@ -365,7 +385,7 @@ impl Out {
     /// beside it as `<stem>-2.<ext>` (then `-3`, ...), with a warning naming
     /// both steps, so a check reading the first finds what it expects and
     /// the clash is in the run's warnings instead of far from its cause.
-    pub(crate) fn emit(&mut self, at: f64, mut output: Output) {
+    pub(crate) fn emit(&mut self, at: f64, mut output: Output) -> String {
         let named = output.path.is_some();
         let wanted = output.file_name();
         let mut name = wanted.clone();
@@ -389,8 +409,10 @@ impl Out {
                 );
             }
         }
-        self.written.insert(name, (at, output.action.clone()));
+        self.written
+            .insert(name.clone(), (at, output.action.clone()));
         self.outputs.push(output);
+        name
     }
 
     pub(crate) fn note(&mut self, tick: u64, warning: bool, text: String) {
@@ -418,6 +440,12 @@ impl Inject {
         let taken = self.filter.as_mut().is_some_and(|f| f(world, event));
         let accepted = taken || input.inject_at(world, event, self.stamp);
         if accepted {
+            let line = format!("{} {} {event:?}\n", world.time().tick, self.stamp);
+            self.accepted.0 += 1;
+            for byte in line.bytes() {
+                self.accepted.1 =
+                    (self.accepted.1 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
             match event {
                 InjectedInput::Pointer { x, y, id: 0, .. } | InjectedInput::Wheel { x, y, .. } => {
                     self.pointer = (*x, *y);

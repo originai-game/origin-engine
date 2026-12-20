@@ -179,6 +179,55 @@ fn a_model_cooks_the_moves_it_names_onto_its_skeleton() {
     // Half way along the shortest arc at the middle tick.
     assert!((ticks[15].hand_rotation.angle_between(turned) - 0.6).abs() < 1e-3);
 
+    // Keys without tangents run smooth. A hold stays held and the hand
+    // eases out of it into the next key without passing either: the cubic
+    // that is flat at both ends, 2/27 of the way a sixth of the time in.
+    let along = |keys: &[(u32, f32)]| {
+        let keys: Vec<String> = keys
+            .iter()
+            .map(|&(tick, s)| {
+                let at = (from + (to - from) * s).to_array();
+                format!("{{tick:{tick},values:{}}}", numbers(&at))
+            })
+            .collect();
+        format!(
+            "import {{file}} from '@origingame/engine/author';\nexport default file.move({{name:'Cut',ticks:30,\nweapon:{{node:'mixamorig:RightHand',position:{{keys:[{}]}},rotation:{{keys:[{{tick:0,values:[0,0,0,1]}}]}}}},\ncues:[{{tick:12,name:'hit'}}]}});",
+            keys.join(",")
+        )
+    };
+    let way = |anim: &og_anim::cooked::CookedAnimation| -> Vec<f32> {
+        let line = to - from;
+        track(anim)
+            .ticks
+            .iter()
+            .map(|t| {
+                let s = (t.hand - from).dot(line) / line.length_squared();
+                assert!(t.hand.distance(from + line * s) < 1e-3 * reach);
+                s
+            })
+            .collect()
+    };
+    write(
+        "content/moves/cut.ts",
+        &along(&[(0, 0.0), (10, 0.0), (16, 1.0), (30, 1.0)]),
+    );
+    let s = way(&skeleton().1);
+    assert!(s[..=10].iter().all(|s| s.abs() < 1e-3), "{s:?}");
+    assert!(s[16..].iter().all(|s| (s - 1.0).abs() < 1e-3), "{s:?}");
+    assert!((s[11] - 2.0 / 27.0).abs() < 2e-3, "{s:?}");
+    assert!((s[13] - 0.5).abs() < 2e-3, "{s:?}");
+    // Through a key between two others the hand keeps its speed where
+    // straight runs would halve it, and it never turns back.
+    write(
+        "content/moves/cut.ts",
+        &along(&[(0, 0.0), (10, 0.5), (30, 1.0)]),
+    );
+    let s = way(&skeleton().1);
+    assert!((s[10] - 0.5).abs() < 1e-3, "{s:?}");
+    assert!(s.windows(2).all(|w| w[1] > w[0] - 1e-4), "{s:?}");
+    let (before, after) = (s[10] - s[9], s[11] - s[10]);
+    assert!((before - after).abs() < 0.1 * before, "{before} {after}");
+
     // The move is an input of the model's clips: a warm cook follows it.
     let nearer = shoulder + Vec3::new(0.4, 0.1, 0.8).normalize() * (0.5 * reach);
     write(

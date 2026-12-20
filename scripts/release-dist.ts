@@ -12,11 +12,11 @@
 //
 // For x.y.z+<commit>, <dir> is a separate output directory. Read the packs
 // from its sibling x.y.z/ and emit a self-contained build under <commit>/:
-// the archive <target>.tar.gz, the launcher's install.sh, with
+// the archive <target>.tar.gz, engine-docs-v1.json, the launcher's install.sh, with
 // `--art-tools <dir>` art-tools-<target>.tar.gz (the dir's files at its root),
 // and build.json, which main/latest.json copies:
 // {version, revision, builtAt, targets: {<target>: {url, sha256}},
-//  installer: {url, sha256}, artTools: {<target>: {url, sha256}}}.
+//  installer: {url, sha256}, artTools: {<target>: {url, sha256}}, docs: {url, sha256}}.
 // Otherwise <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
 // pack.sh writes: origingame-engine-<v>.tgz, origingame-engine-<platform>-<v>.tgz
 // (linux-x64 from the orb, darwin-arm64 from its Mac satellite, win32-x64 from
@@ -175,6 +175,28 @@ interface Layout {
   wasm: string;
   wasmPublish: string;
   wasmLanes: string;
+}
+
+// Match og-idl/search.rs: only summary and body are escaped, in a single pass.
+function unescapeTsv(value: string): string {
+  return value.replace(/\\(.|$)/gsu, (pair, escaped) => {
+    if (!escaped) throw new Error("api.tsv: dangling escape");
+    return escaped === "n" ? "\n" : escaped === "t" ? "\t" : escaped === "\\" ? "\\" : pair;
+  });
+}
+
+export function writeEngineDocs(dir: string, engine: string, { version, revision, builtAt }: { version: string; revision: string; builtAt: string }) {
+  const lines = readFileSync(join(engine, "knowledge/api.tsv"), "utf8").split(/\r?\n/);
+  if (lines[0]?.split(":")[0] !== "# og api index 7") throw new Error("unsupported api.tsv index");
+  const entries = [];
+  for (const line of lines) {
+    if (!line.startsWith("doc\t")) continue;
+    const [, name, kind, module, , vector, summary = "", body = ""] = line.split("\t");
+    if (vector === undefined) throw new Error("api.tsv: incomplete doc");
+    entries.push({ name, kind, module, summary: unescapeTsv(summary), body: unescapeTsv(body) });
+  }
+  if (!entries.length) throw new Error("api.tsv: no docs");
+  writeFileSync(join(dir, "engine-docs-v1.json"), `${JSON.stringify({ version, revision, builtAt, entries })}\n`);
 }
 
 /** Retarget only unpacked copies, before knowledge generates the overlay and root manifest. */
@@ -810,7 +832,9 @@ async function main() {
         execFileSync("tar", ["--owner=0", "--group=0", "--numeric-owner", "-czf", join(dir, key), "-C", art, ...tools]);
         artTools["x86_64-unknown-linux-gnu"] = entry(key);
       }
-      const doc = `${JSON.stringify({ version, revision, builtAt: releasedAt, targets: Object.fromEntries(entries), installer: entry(`${revision}/install.sh`), artTools })}\n`;
+      const build = { version, revision, builtAt: releasedAt };
+      writeEngineDocs(join(dir, revision), join(common, "engine"), build);
+      const doc = `${JSON.stringify({ ...build, targets: Object.fromEntries(entries), installer: entry(`${revision}/install.sh`), artTools, docs: entry(`${revision}/engine-docs-v1.json`) })}\n`;
       writeFileSync(join(dir, revision, "build.json"), doc);
       mkdirSync(join(dir, "main"), { recursive: true });
       writeFileSync(join(dir, "main/latest.json"), doc);

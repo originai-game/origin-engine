@@ -451,3 +451,108 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     assert_eq!(checked.len(), 1);
     assert_eq!(checked[0].status, og_probe::Status::Fail);
 }
+
+/// A `screenshot` step writes, beside each frame, what the frame is of; the
+/// passes of one step are of one state, a pass no surface draws is refused,
+/// and the inputs' digest follows what the run was given.
+#[test]
+fn a_screenshot_says_what_its_frame_is_of_and_its_passes_share_one_state() {
+    use og_probe::Payload;
+    let run = |script: &str| {
+        let mut h = build(7, true);
+        h.probe.schedule(&h.world, script).unwrap();
+        let mut hashes = std::collections::BTreeMap::new();
+        for _ in 0..12 {
+            hashes.insert(h.world.time().tick, h.world.world_hash());
+            h.probe.step(&mut h.world).unwrap();
+        }
+        let files: Vec<(String, Payload)> = h
+            .probe
+            .take_outputs()
+            .into_iter()
+            .map(|o| (o.file_name(), o.payload))
+            .collect();
+        let warnings: Vec<String> = h
+            .probe
+            .take_log()
+            .into_iter()
+            .filter(|l| l.warning)
+            .map(|l| l.text)
+            .collect();
+        (files, warnings, hashes)
+    };
+    let facts = |files: &[(String, Payload)], name: &str| -> Value {
+        match files.iter().find(|(n, _)| n == name) {
+            Some((_, Payload::Json(v))) => v.clone(),
+            _ => panic!(
+                "no {name} among {:?}",
+                files.iter().map(|f| &f.0).collect::<Vec<_>>()
+            ),
+        }
+    };
+
+    let script = "0:key_down:ArrowLeft;0.1:screenshot:shots/a.png:pass=lighting+final;0.1:screenshot:shots/b.png:pass=wireframe";
+    let (files, warnings, hashes) = run(script);
+    let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    // The frame as played first, whatever order the passes were named in.
+    assert_eq!(
+        names,
+        [
+            "shots/a.png",
+            "shots/a.shot.json",
+            "shots/a.lighting.png",
+            "shots/a.lighting.shot.json"
+        ]
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("no pass 'wireframe' draws")),
+        "{warnings:?}"
+    );
+    let played = facts(&files, "shots/a.shot.json");
+    let lit = facts(&files, "shots/a.lighting.shot.json");
+    assert_eq!(played["shot"], "shots/a.png");
+    assert_eq!(played["pass"], "final");
+    assert_eq!(lit["shot"], "shots/a.lighting.png");
+    assert_eq!(lit["pass"], "lighting");
+    let tick = played["tick"].as_u64().unwrap();
+    assert_eq!(tick, 6);
+    assert_eq!(played["seed"], 7);
+    assert_eq!(
+        (played["width"].as_u64(), played["height"].as_u64()),
+        (Some(64), Some(36))
+    );
+    assert_eq!(played["backend"], "vulkan");
+    assert!(!played["engine"].as_str().unwrap().is_empty());
+    assert_eq!(played["worldHash"], format!("{:016x}", hashes[&tick]));
+    for key in [
+        "tick",
+        "seed",
+        "width",
+        "height",
+        "backend",
+        "engine",
+        "camera",
+        "inputs",
+        "inputHash",
+        "worldHash",
+    ] {
+        assert_eq!(played[key], lit[key], "{key}");
+    }
+
+    // The same script again is the same inputs; another key is not, and no
+    // input at all is the digest's start.
+    let again = facts(&run(script).0, "shots/a.shot.json");
+    assert_eq!(again, played);
+    let other = facts(
+        &run("0:key_down:ArrowRight;0.1:screenshot:shots/a.png").0,
+        "shots/a.shot.json",
+    );
+    assert_eq!(other["inputs"], played["inputs"]);
+    assert_ne!(other["inputHash"], played["inputHash"]);
+    let none = facts(&run("0.1:screenshot:shots/a.png").0, "shots/a.shot.json");
+    assert_eq!(none["inputs"], 0);
+    assert_eq!(none["inputHash"], "cbf29ce484222325");
+    assert!(played["inputs"].as_u64().unwrap() >= 1);
+}

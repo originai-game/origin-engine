@@ -201,6 +201,12 @@ test("archive pins a clean pack without modifying it or using the production key
   pack(join(packs, `origingame-engine-${base}.tgz`), {
     "package.json": JSON.stringify({ name: "@origingame/engine", version: base, optionalDependencies: { "@tsrs/linux-x64-gnu": "test" } }),
     "knowledge/scripts/lib.ts": knowledge("scripts/lib.ts"), "knowledge/knowledge.json": knowledge("knowledge.json"),
+    "knowledge/api.tsv": [
+      "# og api index 7: fixture",
+      "doc\twire\tmodule\twire\t1,2,3,4,5\t1:AA==\t数据\\tvalues\tfirst\\nsecond\\\\n\\q",
+      "doc\tencode\tfunction\twire\t1,2,3,4,5\t1:AA==\t\tencode(value)",
+      "term\twire\t0",
+    ].join("\r\n"),
     "knowledge/scaffold/origin-engine.json": JSON.stringify({ engine: { version: base }, template: { version: base } }),
     "knowledge/scaffold/distribution.json": '{"files":[]}', "knowledge/scaffold/template/og-project.json": metadata,
     ...Object.fromEntries([
@@ -252,8 +258,13 @@ test("archive pins a clean pack without modifying it or using the production key
   expect(readFileSync(join(out, "main/latest.json"), "utf8")).toBe(build);
   const pointer = JSON.parse(build);
   const tools = `${revision}/art-tools-x86_64-unknown-linux-gnu.tar.gz`;
+  const docs = `${revision}/engine-docs-v1.json`;
+  expect(JSON.parse(readFileSync(join(out, docs), "utf8"))).toEqual({ version, revision, builtAt: pointer.builtAt, entries: [
+    { name: "wire", kind: "module", module: "wire", summary: "数据\tvalues", body: "first\nsecond\\n\\q" },
+    { name: "encode", kind: "function", module: "wire", summary: "", body: "encode(value)" },
+  ] });
   expect(pointer).toEqual({ version, revision, builtAt: new Date(pointer.builtAt).toISOString(), targets: { "x86_64-unknown-linux-gnu": entry(key) },
-    installer: entry(`${revision}/install.sh`), artTools: { "x86_64-unknown-linux-gnu": entry(tools) } });
+    installer: entry(`${revision}/install.sh`), artTools: { "x86_64-unknown-linux-gnu": entry(tools) }, docs: entry(docs) });
   expect(readFileSync(join(out, revision, "install.sh"), "utf8")).toBe(installers().sh);
   expect(execFileSync("tar", ["-tzf", join(out, tools)], { encoding: "utf8" })).toBe("og-paint\n");
 }, 20000);

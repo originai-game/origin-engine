@@ -57,6 +57,12 @@ pub trait Capture {
         let _ = debug_view;
         self.capture(world, width, height)
     }
+    /// The camera the last capture drew from, in world space: `position`,
+    /// `target`, `up`, `projection`, `near` and `far` (a `screenshot`'s
+    /// `<shot>.shot.json`). `None` when the host does not say.
+    fn shot_camera(&self) -> Option<Value> {
+        None
+    }
     /// Whether `capture` answers `None` until the readback lands and the
     /// frame on a later call at the same size (the web): the probe then
     /// waits for it (`screenshot`, `sweep`) instead of failing.

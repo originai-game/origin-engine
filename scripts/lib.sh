@@ -18,21 +18,6 @@ export OG_WASM_OUT="$OG_TARGET_DIR/og-wasm"
 og_say() { printf '%s\n' "$*"; }
 og_err() { printf '%s\n' "$*" >&2; }
 
-# og_conf FILE KEY: the second field of the first line whose first field is KEY.
-og_conf() {
-  awk -v k="$2" '{ sub(/#.*/, "") } $1 == k { print $2; found = 1; exit } END { exit !found }' "$1"
-}
-
-# og_budget KEY: a value from scripts/budgets.txt; fails loudly when missing.
-og_budget() {
-  local v
-  if ! v="$(og_conf "$OG_ROOT/scripts/budgets.txt" "$1")" || [ -z "$v" ]; then
-    og_err "scripts/budgets.txt has no '$1' entry"
-    return 1
-  fi
-  printf '%s\n' "$v"
-}
-
 # og_wasm_crates STATUS: crate names from scripts/wasm-crates.txt with that status.
 og_wasm_crates() {
   awk -v s="$1" '{ sub(/#.*/, "") } NF >= 2 && $2 == s { print $1 }' "$OG_ROOT/scripts/wasm-crates.txt"

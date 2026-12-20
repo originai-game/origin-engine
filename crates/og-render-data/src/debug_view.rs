@@ -71,6 +71,9 @@ pub enum DebugView {
     ClusterLights = 22,
     /// Level-of-detail colour coding (green/yellow/orange/red by LOD level).
     Lod = 23,
+    /// The light on one pale matte material in place of each surface's own:
+    /// form and lighting without colour, maps or gloss.
+    Clay = 24,
 }
 
 impl DebugView {
@@ -100,6 +103,7 @@ impl DebugView {
         DebugView::OitHeatmap,
         DebugView::ClusterLights,
         DebugView::Lod,
+        DebugView::Clay,
     ];
 
     /// Whether any diagnostic view is active.
@@ -135,6 +139,7 @@ impl DebugView {
             Self::OitHeatmap => "oitHeatmap",
             Self::ClusterLights => "clusterLights",
             Self::Lod => "lod",
+            Self::Clay => "clay",
         }
     }
 
@@ -165,6 +170,7 @@ impl DebugView {
             "oitHeatmap" => Some(Self::OitHeatmap),
             "clusterLights" => Some(Self::ClusterLights),
             "lod" => Some(Self::Lod),
+            "clay" => Some(Self::Clay),
             _ => None,
         }
     }
@@ -195,6 +201,7 @@ impl DebugView {
             Self::OitHeatmap => 20,
             Self::ClusterLights => 21,
             Self::Lod => 22,
+            Self::Clay => 23,
         }
     }
 
@@ -220,6 +227,30 @@ impl DebugView {
         }
     }
 
+    /// Whether any surface draws this view. The others are names only:
+    /// every 3D surface shows the unsupported checker under them.
+    pub const fn draws(self) -> bool {
+        matches!(
+            self,
+            Self::Cascades
+                | Self::AmbientOcclusion
+                | Self::Albedo
+                | Self::IblDiffuse
+                | Self::IblSpecular
+                | Self::DirectLight
+                | Self::Terrain
+                | Self::TerrainLayers
+                | Self::TerrainMip
+                | Self::TerrainProjection
+                | Self::TerrainDensity
+                | Self::AoDepth
+                | Self::AoRaw
+                | Self::Normals
+                | Self::Lod
+                | Self::Clay
+        )
+    }
+
     /// Whether this view enables LOD colour-coding on clustered/meshlet and model draws.
     #[inline]
     pub const fn is_lod(self) -> bool {
@@ -233,7 +264,7 @@ mod tests {
 
     #[test]
     fn all_variants_round_trip_name_and_serde() {
-        assert_eq!(DebugView::ALL.len(), 24);
+        assert_eq!(DebugView::ALL.len(), 25);
         assert_eq!(DebugView::default(), DebugView::None);
         assert!(!DebugView::None.is_active());
         assert!(DebugView::Lod.is_lod());

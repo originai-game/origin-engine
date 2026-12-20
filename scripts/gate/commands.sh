@@ -109,6 +109,37 @@ step_wasm_check() {
   fi
 }
 
+# The feature sets a release ships (scripts/wasm-crates.txt: each `publish`
+# crate, by its `variant` lines when it has them), type-checked for wasm32.
+# Clippy checks the workspace's default features alone, so code a published
+# game leaves out (`#[cfg(not(feature = "publish"))]`) and still calls would
+# otherwise first fail at release packing. The lanes variants have the same
+# features under other flags (scripts/wasm-lanes.sh) and are wasm-build's.
+step_publish_check() {
+  local crates c v vname vfeat profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" build_env
+  crates="$(og_wasm_publish_crates | og_words)"
+  [ -n "$crates" ] || { og_err "publish-check: scripts/wasm-crates.txt names no publish crate"; return 1; }
+  # shellcheck disable=SC2086
+  skip_unchanged publish-check "publish-check" "$(bun scripts/gate/inputs.ts crates $crates)" && return $SKIP
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
+  eval "$build_env"
+  for c in $crates; do
+    v="$(og_wasm_variants "$c")"
+    if [ -z "$v" ]; then
+      og_say "publish check: $c (--features $c/publish; $WASM_TRIPLE, profile $profile)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p "$c" --features "$c/publish" --lib || return 1
+      continue
+    fi
+    while read -r vname vfeat; do
+      og_say "publish check $vname: $c (--no-default-features --features $vfeat; $WASM_TRIPLE, profile $profile)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p "$c" --no-default-features \
+          --features "$(printf '%s' "$vfeat" | tr ',' '\n' | sed "s|^|$c/|" | paste -sd, -)" --lib || return 1
+    done <<EOF_VARIANTS
+$v
+EOF_VARIANTS
+  done
+}
+
 # OG_WASM_VARIANTS picks the modules beside the development one, which every
 # build makes: `all` (the default: release packing, release-wasm.sh, and a
 # gate run with the browser step) adds every publish and lanes variant;
@@ -285,14 +316,10 @@ step_size_gate() {
   "$OG_ROOT/scripts/size-gate.sh"
 }
 
-# Enforce scripts/budgets.txt (MCP tools/list caps and WASM brotli report when present).
+# Enforce scripts/budgets.txt (the MCP tools/list caps).
 step_budgets() {
   require_ready budgets native-ready || return 1
-  local args=(--mcp "$OG_TARGET_DIR/debug/og")
-  if [ -f "$OG_EVIDENCE_DIR/size-gate.json" ]; then
-    args+=(--size-report "$OG_EVIDENCE_DIR/size-gate.json")
-  fi
-  bun "$OG_ROOT/scripts/gate/budgets.ts" "${args[@]}"
+  bun "$OG_ROOT/scripts/gate/budgets.ts" --mcp "$OG_TARGET_DIR/debug/og"
 }
 
 # tsrs (og check) against tsgo on the engine's configs, every template, the

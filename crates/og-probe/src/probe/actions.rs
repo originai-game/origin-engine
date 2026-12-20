@@ -1,6 +1,8 @@
 //! Command action execution.
 
 use super::*;
+#[cfg(not(feature = "publish"))]
+use og_render_data::DebugView;
 
 impl Probe {
     pub(super) fn action(&mut self, world: &mut World, step: &CommandStep) -> Result<(), String> {
@@ -10,6 +12,7 @@ impl Probe {
                 &mut self.host,
                 &mut self.schedule,
                 &mut self.out,
+                &self.inject,
                 world,
                 step,
             ),
@@ -897,6 +900,7 @@ fn capture_step(
     host: &mut state::Host,
     schedule: &mut state::Schedule,
     out: &mut state::Out,
+    inject: &state::Inject,
     world: &mut World,
     step: &CommandStep,
 ) -> Result<(), String> {
@@ -905,21 +909,35 @@ fn capture_step(
     match step.action.as_str() {
         #[cfg(not(feature = "publish"))]
         "screenshot" => {
+            const USAGE: &str = "screenshot[:path][:full|:N][:pass=final+<view>...]";
             let mut path = None;
             let mut edge = None;
+            let mut passes = Vec::new();
             for a in args {
                 if a == "full" {
                     edge = None;
                 } else if let Ok(n) = a.parse::<u32>() {
                     edge = Some(n.clamp(1, MAX_CAPTURE_EDGE));
+                } else if let Some(names) = a.strip_prefix("pass=") {
+                    for name in names.split('+') {
+                        let pass = shot_pass(name)?;
+                        if passes.contains(&pass) {
+                            return Err(format!("pass '{name}' is named twice"));
+                        }
+                        passes.push(pass);
+                    }
                 } else if path.is_none() && !a.is_empty() {
                     path = output_path(Some(a))?;
                 } else {
-                    return Err(format!(
-                        "unexpected argument '{a}'; write `screenshot[:path][:full|:N]`"
-                    ));
+                    return Err(format!("unexpected argument '{a}'; write `{USAGE}`"));
                 }
             }
+            if passes.is_empty() {
+                passes.push(("final", DebugView::None));
+            }
+            // The frame as played is drawn first, as a step without
+            // `pass=` draws it.
+            passes.sort_by_key(|(_, view)| view.is_active());
             // No renderer is a host configuration, not a fault: the
             // step notes the frame it did not take and the run goes on
             // exactly as it would with one (rendering never feeds back).
@@ -944,38 +962,49 @@ fn capture_step(
                     }
                 }
             };
-            let frame = capture.capture(world, width, height);
-            let Some(frame) = frame else {
-                if let Some(why) = capture.capture_error() {
-                    return Err(format!("the renderer produced no frame: {why}"));
-                }
-                if !capture.deferred() {
-                    return Err("the renderer produced no frame".into());
-                }
-                // Its frame lands on a later call: written then.
-                schedule.shot = Some(Shot {
-                    tick,
-                    at: step.at,
-                    path,
-                    width,
-                    height,
-                    polls: 0,
-                });
-                return Ok(());
-            };
-            out.emit(
-                step.at,
-                Output {
-                    tick,
-                    action: step.action.clone(),
-                    path,
-                    payload: Payload::Png {
-                        width: frame.width,
-                        height: frame.height,
-                        bytes: frame.png,
-                    },
-                },
-            );
+            // A host whose frame lands on a later call takes the frame as
+            // played only: its diagnostic passes would each hold the script.
+            if capture.deferred() && passes != [("final", DebugView::None)] {
+                return Err(
+                    "this host's frames land on a later call: it takes `pass=final` only".into(),
+                );
+            }
+            let state = state::ShotState::of(world, inject);
+            for (pass, view) in passes {
+                let capture = host.capture.as_mut().expect("has a renderer");
+                let frame = if view.is_active() {
+                    capture.capture_with_debug(world, width, height, view)
+                } else {
+                    capture.capture(world, width, height)
+                };
+                let Some(frame) = frame else {
+                    if let Some(why) = capture.capture_error() {
+                        return Err(format!("the renderer produced no frame: {why}"));
+                    }
+                    if !capture.deferred() {
+                        return Err("the renderer produced no frame".into());
+                    }
+                    // Its frame lands on a later call: written then.
+                    schedule.shot = Some(Shot {
+                        tick,
+                        at: step.at,
+                        path,
+                        width,
+                        height,
+                        polls: 0,
+                        state,
+                    });
+                    return Ok(());
+                };
+                // A diagnostic pass is written beside the frame as played,
+                // `<stem>.<pass>.png`.
+                let file = match (pass, &path) {
+                    ("final", _) => path.clone(),
+                    (_, Some(path)) => Some(pass_path(path, pass)),
+                    (_, None) => Some(format!("screenshot-{tick:06}.{pass}.png")),
+                };
+                emit_shot(host, out, step.at, tick, file, pass, frame, state);
+            }
             Ok(())
         }
         #[cfg(not(feature = "publish"))]
@@ -1007,4 +1036,105 @@ fn capture_step(
         }
         _ => unreachable!("`action` sends this family's names only"),
     }
+}
+
+/// A `screenshot` pass by name: `final`, the frame as played, or a view of
+/// the same tick's scene: `normal`, `lighting`, or an
+/// `og_render_data::DebugView` that draws by its own name (`clay`,
+/// `albedo`, `cascades`, ...).
+#[cfg(not(feature = "publish"))]
+fn shot_pass(name: &str) -> Result<(&'static str, DebugView), String> {
+    let view = match name {
+        "final" => return Ok(("final", DebugView::None)),
+        "wire" => DebugView::Wireframe,
+        "normal" => DebugView::Normals,
+        "lighting" => DebugView::DirectLight,
+        other => DebugView::from_name(other).unwrap_or(DebugView::None),
+    };
+    // A view no surface draws would write the unsupported checker.
+    if !view.draws() {
+        let views: Vec<&str> = DebugView::ALL
+            .iter()
+            .filter(|v| v.draws())
+            .map(|v| v.as_str())
+            .collect();
+        return Err(format!(
+            "no pass '{name}' draws; a pass is final, normal, lighting or a view: {}",
+            views.join(", ")
+        ));
+    }
+    let alias = match name {
+        "normal" => "normal",
+        "lighting" => "lighting",
+        _ => view.as_str(),
+    };
+    Ok((alias, view))
+}
+
+/// `shots/heavy.png` as pass `wire`'s file: `shots/heavy.wire.png`.
+#[cfg(not(feature = "publish"))]
+fn pass_path(path: &str, pass: &str) -> String {
+    match path.rsplit_once('.') {
+        Some((stem, ext)) if !ext.contains('/') => format!("{stem}.{pass}.{ext}"),
+        _ => format!("{path}.{pass}"),
+    }
+}
+
+/// Hands the host a `screenshot`'s frame and, beside it as
+/// `<stem>.shot.json`, what the frame is of: the pass, the tick, the Rng's
+/// seed, the frame's size, the backend, the engine's build, the camera it
+/// was drawn from, the inputs accepted by then (their count and digest) and
+/// the world's hash. Two shots that agree on these are of one state; their
+/// PNGs agree where the backend reproduces.
+#[cfg(not(feature = "publish"))]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_shot(
+    host: &state::Host,
+    out: &mut state::Out,
+    at: f64,
+    tick: u64,
+    path: Option<String>,
+    pass: &str,
+    frame: crate::hooks::Frame,
+    state: state::ShotState,
+) {
+    let capture = host.capture.as_ref();
+    let (width, height) = (frame.width, frame.height);
+    let name = out.emit(
+        at,
+        Output {
+            tick,
+            action: "screenshot".into(),
+            path,
+            payload: Payload::Png {
+                width,
+                height,
+                bytes: frame.png,
+            },
+        },
+    );
+    let facts = json!({
+        "shot": name,
+        "pass": pass,
+        "tick": tick,
+        "seed": state.seed,
+        "width": width,
+        "height": height,
+        "backend": capture.map_or("", |c| c.tier()),
+        "engine": og_core::build_identity::engine(),
+        "camera": capture.and_then(|c| c.shot_camera()),
+        "inputs": state.inputs.0,
+        "inputHash": format!("{:016x}", state.inputs.1),
+        "worldHash": format!("{:016x}", state.world_hash),
+    });
+    let stem = name.strip_suffix(".png").unwrap_or(&name);
+    out.emit(
+        at,
+        Output {
+            tick,
+            action: "screenshot".into(),
+            path: Some(format!("{stem}.shot.json")),
+            payload: Payload::Json(facts),
+        },
+    );
 }

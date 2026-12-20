@@ -71,7 +71,7 @@ impl Pass for VolumetricPass {
             (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
             (r.width, r.height),
             samples,
-            r.temporal.frame_index,
+            (r.temporal.frame_index, r.phase()),
             &scene.frame.quality,
             prev_view_proj,
             perspective && !scene.frame.camera_cut,

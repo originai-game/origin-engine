@@ -12,7 +12,7 @@
 # wrote. A module with wasm atomics (the lanes variant: it exports
 # __wasm_init_tls) is bound as origin-engine-lanes.
 #
-# Brotli -q 11 printed first is the size gate's number for this module.
+# Brotli -q 11 printed first is scripts/size-gate.sh's number for this module.
 # The tables read bindgen's retained name section (per crate with each
 # crate's brotli alone, then the top N functions, 30 by default).
 # --keep DIR keeps the bound module there;
@@ -60,17 +60,8 @@ else
   cp "$module" "$work/bindgen/${name}_bg.wasm"
 fi
 bound="$work/bindgen/${name}_bg.wasm"
-warn_budget="$(og_budget wasm_core_brotli_warn_bytes)"
-hard_budget="$(og_budget wasm_core_brotli_hard_bytes)"
 bun "$OG_ROOT/packages/engine/scripts/wasm-symbols.ts" --strip "$bound" "$work/player.wasm"
 br="$(brotli -q 11 -c "$work/player.wasm" | wc -c | tr -d ' ')"
-printf '%s: %s B raw, %s B player, %s B brotli -q 11 (%s of wasm_core_brotli_hard_bytes, %s B; warn %s B)\n\n' \
-  "$(basename "$module")" "$(og_bytes "$module")" "$(og_bytes "$work/player.wasm")" "$br" \
-  "$(awk -v b="$br" -v t="$hard_budget" 'BEGIN { printf "%.1f %%", 100 * b / t }')" "$hard_budget" "$warn_budget"
+printf '%s: %s B raw, %s B player, %s B brotli -q 11\n\n' \
+  "$(basename "$module")" "$(og_bytes "$module")" "$(og_bytes "$work/player.wasm")" "$br"
 bun "$here/wasm-size-report.ts" -n "$top" "$bound"
-if [ "$br" -gt "$hard_budget" ]; then
-  og_err "wasm-size-report: $(basename "$module") ($br B brotli -q 11) exceeds wasm_core_brotli_hard_bytes ($hard_budget B)"
-  exit 1
-elif [ "$br" -gt "$warn_budget" ]; then
-  og_say "WARN wasm-size-report: $(basename "$module") ($br B brotli -q 11) exceeds wasm_core_brotli_warn_bytes ($warn_budget B)"
-fi

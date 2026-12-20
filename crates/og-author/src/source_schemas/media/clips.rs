@@ -118,7 +118,8 @@ pub struct Move {
     pub off_hand: Option<MoveOffHand>,
     pub feet: Option<MoveFeet>,
     /// Local keys under the solve: the root's travel, the hips, the spine,
-    /// fingers. Keys on a solved arm or leg are replaced by the solve.
+    /// fingers. Keys on a solved arm or leg are replaced by the solve. A
+    /// solved limb's twist bones follow it; rotation keys on one hold it.
     #[serde(default)]
     pub body: Vec<MoveChannel>,
     /// Markers of the clip, raised as og.AnimationEvent on their tick.
@@ -170,7 +171,7 @@ pub struct MoveFeet {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MoveTrack {
-    /// Omitted: linear, rotations along the shortest arc.
+    /// Omitted: smooth.
     pub interpolation: Option<MoveInterpolation>,
     /// Strictly increasing ticks. The first key holds before it, the last after.
     #[schemars(length(min = 1))]
@@ -195,18 +196,25 @@ pub struct MoveChannel {
     #[schemars(length(min = 1))]
     pub node: String,
     pub path: MovePath,
+    /// Omitted: smooth.
     pub interpolation: Option<MoveInterpolation>,
     #[schemars(length(min = 1))]
     pub keys: Vec<MoveKey>,
 }
 
-/// As a glTF sampler's.
+/// How a track runs between its keys. Rotations take the shorter way.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase")]
 pub enum MoveInterpolation {
+    /// A curve through the keys with no tangents to write. It never passes
+    /// a key's value between two keys, so equal keys hold still.
+    Smooth,
+    /// Each key's value until the next.
     Step,
+    /// Straight from key to key, a corner at each.
     Linear,
+    /// As a glTF sampler's: each key gives its in-tangent and out-tangent.
     CubicSpline,
 }
 

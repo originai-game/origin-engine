@@ -1,7 +1,9 @@
 //! A `file.move`: where a weapon goes tick by tick, solved on the skeleton
 //! of each model that names it (`animation.moves`) into a clip of that
 //! model. Its tracks are read by the sampler glTF channels are, at
-//! `tick / 60` seconds; `og_anim::solve_move_tick` turns the limbs.
+//! `tick / 60` seconds, a `smooth` track as the cubic spline [`smooth`]
+//! makes of its keys; `og_anim::solve_move_tick` turns the limbs and the
+//! twist bones the move does not key.
 use super::*;
 use crate::cook::source_schemas::media::clips as input;
 use og_anim::{MOVE_RATE, MoveGoal, MoveMiss, MoveRig, Trs};
@@ -24,13 +26,16 @@ impl Track {
         lanes: usize,
         ticks: u32,
     ) -> Result<Track, String> {
-        let interpolation = match interpolation {
-            None | Some(input::MoveInterpolation::Linear) => interpolation::LINEAR,
-            Some(input::MoveInterpolation::Step) => interpolation::STEP,
-            Some(input::MoveInterpolation::CubicSpline) => interpolation::CUBICSPLINE,
+        let mode = interpolation.unwrap_or(input::MoveInterpolation::Smooth);
+        let interpolation = match mode {
+            input::MoveInterpolation::Step => interpolation::STEP,
+            input::MoveInterpolation::Linear => interpolation::LINEAR,
+            input::MoveInterpolation::Smooth | input::MoveInterpolation::CubicSpline => {
+                interpolation::CUBICSPLINE
+            }
         };
-        let cubic = interpolation == interpolation::CUBICSPLINE;
-        let stride = if cubic { 3 * lanes } else { lanes };
+        let tangents = matches!(mode, input::MoveInterpolation::CubicSpline);
+        let stride = if tangents { 3 * lanes } else { lanes };
         let mut track = Track {
             interpolation,
             lanes,
@@ -50,7 +55,7 @@ impl Track {
                     key.tick
                 ));
             }
-            let value = &key.values[if cubic { lanes } else { 0 }..][..lanes];
+            let value = &key.values[if tangents { lanes } else { 0 }..][..lanes];
             if lanes == 4 && value.iter().map(|v| v * v).sum::<f32>() < 1e-12 {
                 return Err(format!(
                     "{what}: the key at tick {} is not a rotation",
@@ -60,6 +65,9 @@ impl Track {
             last = Some(key.tick);
             track.times.push(key.tick as f32 / MOVE_RATE);
             track.values.extend_from_slice(&key.values);
+        }
+        if matches!(mode, input::MoveInterpolation::Smooth) {
+            track.values = smooth(&track.times, &track.values, lanes);
         }
         Ok(track)
     }
@@ -85,6 +93,83 @@ impl Track {
     fn turn(&self, tick: u32) -> Quat {
         Quat::from_slice(&self.at(tick))
     }
+}
+
+/// Plain keys as cubic spline keys (in-tangent, value, out-tangent) of the
+/// curve `smooth` draws through them. Rotations turn to unit length on the
+/// side of the key before them first, so the curve takes the shorter way.
+fn smooth(times: &[f32], values: &[f32], lanes: usize) -> Vec<f32> {
+    let n = times.len();
+    let mut keys: Vec<Vec<f64>> = values
+        .chunks(lanes)
+        .map(|k| k.iter().map(|&v| f64::from(v)).collect())
+        .collect();
+    if lanes == 4 {
+        for k in 0..n {
+            let length = keys[k].iter().map(|v| v * v).sum::<f64>().sqrt();
+            let away = k > 0 && (0..4).map(|i| keys[k][i] * keys[k - 1][i]).sum::<f64>() < 0.0;
+            let scale = if away { -1.0 } else { 1.0 } / length;
+            keys[k].iter_mut().for_each(|v| *v *= scale);
+        }
+    }
+    let times: Vec<f64> = times.iter().map(|&t| f64::from(t)).collect();
+    let slopes: Vec<Vec<f64>> = (0..lanes)
+        .map(|lane| {
+            let lane: Vec<f64> = keys.iter().map(|k| k[lane]).collect();
+            smooth_slopes(&times, &lane)
+        })
+        .collect();
+    let mut out = Vec::with_capacity(3 * values.len());
+    for k in 0..n {
+        let slope = (0..lanes).map(|lane| slopes[lane][k] as f32);
+        out.extend(slope.clone());
+        out.extend(keys[k].iter().map(|&v| v as f32));
+        out.extend(slope);
+    }
+    out
+}
+
+/// The slope at each key of one lane of a `smooth` track: that of the
+/// parabola through the key and its neighbours, flat where the keys turn
+/// back and no steeper than keeps the curve between each two keys
+/// (Fritsch and Carlson's bound), so equal keys hold and no key is passed.
+fn smooth_slopes(times: &[f64], values: &[f64]) -> Vec<f64> {
+    let n = times.len();
+    if n < 2 {
+        return vec![0.0; n];
+    }
+    let step: Vec<f64> = times.windows(2).map(|t| t[1] - t[0]).collect();
+    let rise: Vec<f64> = (0..n - 1)
+        .map(|i| (values[i + 1] - values[i]) / step[i])
+        .collect();
+    if n == 2 {
+        return vec![rise[0]; 2];
+    }
+    // The end's slope of the parabola through the end's three keys, the
+    // end's interval `a` first.
+    let end = |a: usize, b: usize| {
+        let slope = ((2.0 * step[a] + step[b]) * rise[a] - step[a] * rise[b]) / (step[a] + step[b]);
+        if slope * rise[a] <= 0.0 {
+            0.0
+        } else if rise[a] * rise[b] <= 0.0 && slope.abs() > 3.0 * rise[a].abs() {
+            3.0 * rise[a]
+        } else {
+            slope
+        }
+    };
+    let mut slopes = vec![end(0, 1)];
+    for i in 1..n - 1 {
+        let (before, after) = (rise[i - 1], rise[i]);
+        slopes.push(if before * after <= 0.0 {
+            0.0
+        } else {
+            let slope = (step[i] * before + step[i - 1] * after) / (step[i - 1] + step[i]);
+            let bound = 3.0 * before.abs().min(after.abs());
+            slope.clamp(-bound, bound)
+        });
+    }
+    slopes.push(end(n - 2, n - 3));
+    slopes
 }
 
 /// A checked move, not yet on a skeleton.
@@ -214,13 +299,18 @@ impl Move {
             Some((name, at, turned, _)) => Some((node(name)?, *at, *turned)),
             None => None,
         };
-        let rig = MoveRig::humanoid(skeleton, map, node(weapon)?, off)?;
+        let mut rig = MoveRig::humanoid(skeleton, map, node(weapon)?, off)?;
         let off_pole = self.off.as_ref().and_then(|o| o.3.as_ref());
         let body: Vec<(usize, bool, &Track)> = self
             .body
             .iter()
             .map(|(name, turns, keys)| Ok((node(name)? as usize, *turns, keys)))
             .collect::<Result<_, String>>()?;
+        for &(n, turns, _) in &body {
+            if turns {
+                rig.twists.keep(n as u32);
+            }
+        }
         for side in 0..2 {
             if self.feet[side].is_some() && rig.legs[side].is_none() {
                 return Err(format!(
