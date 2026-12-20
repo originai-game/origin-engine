@@ -14,7 +14,8 @@
 #                                                     og-projection at its root
 #                                                     (scripts/install-tools.sh --offline-art --from <dir>)
 #   <sha>/install.sh                                  this commit's launcher installer
-#   <sha>/build.json                                  {version, revision, builtAt, targets, installer, artTools},
+#   <sha>/engine-docs-v1.json                         API entries from this commit's packed knowledge
+#   <sha>/build.json                                  {version, revision, builtAt, targets, installer, artTools, docs},
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
@@ -77,6 +78,7 @@ else
   put "$sha/$TRIPLE.tar.gz" application/gzip
   put "$sha/art-tools-$TRIPLE.tar.gz" application/gzip
   put "$sha/install.sh" text/x-shellscript
+  put "$sha/engine-docs-v1.json" application/json
   put "$sha/build.json" application/json
 fi
 
