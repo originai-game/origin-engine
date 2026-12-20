@@ -83,7 +83,12 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
   if (grass.variation.y > 0.0) {
     let tip = 1.0 + resolved * (0.6 * (b.clump - 0.5) + 0.25 * (b.seed - 0.5));
     let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * tip;
-    cure = max(cure, max(r.tones.y, dry_tip));
+    // In a partly cured patch some stems are straw and others still
+    // green. Return to the area mean as the individual stems disappear.
+    let fraction = max(r.tones.y, dry_tip);
+    let threshold = grass_random(b, 0x9d3u);
+    let cured = smoothstep(0.0, 0.22, 1.22 * fraction - threshold);
+    cure = max(cure, mix(fraction, cured, resolved * (1.0 - far)));
   }
   let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, profile);
   c = mix(c, dry, clamp(cure, 0.0, 1.0));
