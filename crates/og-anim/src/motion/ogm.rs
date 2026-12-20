@@ -30,6 +30,7 @@
 pub mod compose;
 pub mod embodied;
 pub mod file;
+pub mod handoff;
 pub mod lmm;
 pub mod retarget;
 pub mod skill;
@@ -37,6 +38,7 @@ pub mod skill;
 pub use compose::{Footing, Inertia, Mask, Pose};
 pub use embodied::{Gait, Observation, Policy};
 pub use file::{Clip, File, Leg, RigConfig, RigFile, Skeleton};
+pub use handoff::Handoff;
 pub use lmm::{Lmm, State, Step};
 pub use retarget::Retarget;
 pub use skill::Skill;

@@ -8,7 +8,8 @@
 //! of the training's 480 Hz physics; 30 without it, while the game's
 //! commands stay at 30 Hz) and `body`, the body it was trained on as JSON
 //! (og-physics' `ArticulationDesc`, its initial state included, which
-//! og.motion.embody simulates), and these tensors, `A` being the family's actuators in
+//! og.motion.embody simulates), `max_forward_speed` (m/s) and
+//! `max_yaw_rate` (rad/s), the commands it was trained on, and these tensors, `A` being the family's actuators in
 //! MuJoCo's actuator order (66 for soma30, 12 for a quadruped):
 //!
 //! | Tensor | Shape | What it is |
@@ -97,6 +98,10 @@ pub struct Policy {
     pub control_hz: u32,
     /// The body it was trained on, JSON (metadata `body`), when the file has it.
     pub body: Option<String>,
+    /// The fastest forward speed it was trained on, m/s, when the file says.
+    pub max_forward_speed: Option<f32>,
+    /// The fastest turn it was trained on, rad/s, when the file says.
+    pub max_yaw_rate: Option<f32>,
     actions: usize,
     layers: [(Vec<f32>, Vec<f32>); 3],
     scale: Vec<f32>,
@@ -135,6 +140,20 @@ impl Policy {
                     ))
                 })?,
         };
+        let limit = |key: &str| -> Result<Option<f32>, BundleError> {
+            metadata
+                .get(key)
+                .map(|v| {
+                    v.trim()
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|x| x.is_finite() && *x > 0.0)
+                        .ok_or_else(|| bad(format!("{key} is '{v}': a positive number")))
+                })
+                .transpose()
+        };
+        let max_forward_speed = limit("max_forward_speed")?;
+        let max_yaw_rate = limit("max_yaw_rate")?;
         let actions = actuators(&family).ok_or_else(|| {
             bad(format!(
                 "family '{family}' is not soma30, feline, canine or ungulate"
@@ -200,6 +219,8 @@ impl Policy {
             frequency,
             control_hz,
             body: metadata.get("body").cloned(),
+            max_forward_speed,
+            max_yaw_rate,
             actions,
             layers,
             scale,

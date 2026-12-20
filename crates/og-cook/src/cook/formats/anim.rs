@@ -1809,7 +1809,7 @@ fn plan_move<'a>(
 
 /// og-motion-train's files (`.safetensors` of the shared contract:
 /// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`, `og-embodied/2`,
-/// `og-motor-skill/1`), read by
+/// `og-motor-skill/1`, `soma-handoff/1`), read by
 /// og.motion: checked against the contract here (the skeleton, the rig, a
 /// clip's tensors, a model's or a policy's networks, a policy's body as
 /// JSON) and kept whole.
@@ -1842,14 +1842,17 @@ struct MotionFileJob<'a>(&'a Source);
 
 impl Job for MotionFileJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        use og_anim::motion::ogm::{File, Policy, Skill, embodied, skill};
+        use og_anim::motion::ogm::{File, Handoff, Policy, Skill, embodied, handoff, skill};
         let bytes = &self.0.bytes;
         let bad = |e: &dyn std::fmt::Display| CookError(format!("{}: {e}", self.0.rel));
         let format_of = og_anim::motion::read_safetensors(bytes)
             .ok()
             .and_then(|(_, m)| m.get("format").cloned());
         let embodied = format_of.as_deref() == Some(embodied::FORMAT);
-        let (format, what) = if format_of.as_deref() == Some(skill::FORMAT) {
+        let (format, what) = if format_of.as_deref() == Some(handoff::FORMAT) {
+            Handoff::parse(bytes).map_err(|e| bad(&e))?;
+            (5, format!("{} gate", handoff::FORMAT))
+        } else if format_of.as_deref() == Some(skill::FORMAT) {
             let k = Skill::parse(bytes).map_err(|e| bad(&e))?;
             (
                 4,
