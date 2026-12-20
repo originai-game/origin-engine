@@ -17,6 +17,7 @@
 //! | [`gpu`] | the same on wgpu compute, the shipping path ([`gpu::Gpu`]) |
 //! | [`intent`] | the intent API: [`intent::Goal`]s queued per character, [`intent::Motion`] chaining generations in batches |
 //! | [`library`] | the poses goals name ([`library::POSES`]), carried by the bundle |
+//! | [`ogm`] | og-motion-train's rig-generic files (`og-rig/1`, `og-motion-clip/1`) and `og-lmm/1` motion matching for any skeleton family, and their retarget by bone names |
 //! | [`runner`] | the model resident: where it runs, its batches in flight and landed, the frames queued per character |
 //! | [`soma`] | the generated skeleton for og-anim: its asset, poses as local transforms, feet planted from contacts, frames as a clip |
 //!
@@ -52,6 +53,7 @@ pub mod glue;
 pub mod gpu;
 pub mod intent;
 pub mod library;
+pub mod ogm;
 pub mod runner;
 pub mod soma;
 

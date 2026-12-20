@@ -73,3 +73,7 @@ required-features = ["motion"]
 [[example]]
 name = "motion_cpu_bench"
 required-features = ["motion"]
+
+[[example]]
+name = "ogm_case"
+required-features = ["motion"]
