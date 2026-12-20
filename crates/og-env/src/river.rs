@@ -133,8 +133,30 @@ impl River {
     /// and `speed` mid-stream (m/s) all along, as deep mid-stream as a
     /// natural channel of that width ([`WIDTH_PER_DEPTH`]). None with fewer
     /// than two points or no width.
+    ///
+    /// The points may sample a drop finer than it is high (an og.River's
+    /// path, a point every metre): each run of steps that all drop more
+    /// than they run, [`FALL_DROP`] or more in all, is one fall from its
+    /// first point to its last, the points between dropped. Left as they
+    /// came, every sample of a 12 m drop was a fall of its own and the
+    /// renderer drew twelve curtains one under another.
     pub fn new(points: &[Vec3], width: f32, speed: f32) -> Option<River> {
-        let stations: Vec<Station> = points
+        let steep = |a: Vec3, b: Vec3| a.y > b.y && a.y - b.y >= a.xz().distance(b.xz());
+        let mut course = Vec::with_capacity(points.len());
+        let mut i = 0;
+        while i < points.len() {
+            course.push(points[i]);
+            let mut foot = i;
+            while foot + 1 < points.len() && steep(points[foot], points[foot + 1]) {
+                foot += 1;
+            }
+            i = if foot > i + 1 && points[i].y - points[foot].y >= FALL_DROP {
+                foot
+            } else {
+                i + 1
+            };
+        }
+        let stations: Vec<Station> = course
             .iter()
             .map(|&at| Station {
                 at,
@@ -342,4 +364,37 @@ impl River {
             along: self.along[i] + (self.along[i + 1] - self.along[i]) * f64::from(t),
         })
     }
+}
+
+#[test]
+fn a_drop_sampled_finer_than_it_is_high_is_one_fall() {
+    // An og.River's path as the runtime samples it, a point every metre: a
+    // level reach, 12 m nearly straight down, a level reach below.
+    let mut points = vec![Vec3::new(0.0, 12.0, -40.0), Vec3::new(0.0, 12.0, -30.0)];
+    points.extend((1..=12).map(|k| Vec3::new(0.0, 12.0 - k as f32, -30.0 + 0.02 * k as f32)));
+    points.push(Vec3::new(0.0, 0.0, -20.0));
+    let falls = River::new(&points, 4.0, 1.5).unwrap().falls();
+    assert_eq!(falls.len(), 1, "{falls:?}");
+    assert_eq!(falls[0].lip, Vec3::new(0.0, 12.0, -30.0));
+    assert_eq!(falls[0].foot, points[13]);
+    // Two drops with a level terrace between them stay two falls.
+    let mut stepped = points[..8].to_vec();
+    stepped.extend([Vec3::new(0.0, 6.0, -24.0), Vec3::new(0.0, 0.0, -23.9)]);
+    stepped.push(Vec3::new(0.0, 0.0, -10.0));
+    let falls = River::new(&stepped, 4.0, 1.5).unwrap().falls();
+    assert_eq!(falls.len(), 2, "{falls:?}");
+    assert_eq!(falls[0].foot, points[7]);
+    assert_eq!(falls[1].lip, Vec3::new(0.0, 6.0, -24.0));
+    // A ledge under FALL_DROP in two steep steps, and a 30° slope, keep
+    // every point and fall nowhere.
+    let gentle = [
+        Vec3::new(0.0, 3.0, 0.0),
+        Vec3::new(0.1, 2.85, 0.0),
+        Vec3::new(0.2, 2.7, 0.0),
+        Vec3::new(2.0, 1.7, 0.0),
+        Vec3::new(3.8, 0.7, 0.0),
+    ];
+    let river = River::new(&gentle, 4.0, 1.5).unwrap();
+    assert_eq!(river.points(), gentle);
+    assert!(river.falls().is_empty());
 }
