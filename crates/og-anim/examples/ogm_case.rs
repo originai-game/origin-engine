@@ -10,19 +10,26 @@
 //! `contacts [T,C]`). Prints the largest differences, and the clip's
 //! forward kinematics against the case's positions.
 //!
-//!     cargo run --release -p og-anim --features motion --example ogm_case -- model.safetensors case-dir
+//! Any further arguments are clips (`og-motion-clip/1`, such as a trained
+//! policy's rollouts) checked against the model's skeleton, put on it by
+//! joint names when theirs differs, and measured as drawn: their length,
+//! travel and turn, the largest joint turn and root speed between frames,
+//! and per contact joint how low it goes and how far it slides while its
+//! contact says it is down. Then 64 characters are stepped as one batch.
+//!
+//!     cargo run --release -p og-anim --features motion --example ogm_case -- model.safetensors case-dir [clip.safetensors...]
 
 // A host tool: it reports the step's wall-clock cost.
 #![allow(clippy::disallowed_methods)]
 
-use og_anim::motion::ogm::{File, Skeleton};
+use og_anim::motion::ogm::{Clip, File, Lmm, Skeleton, retarget};
 use og_anim::motion::read_safetensors;
 use og_core::glam::{Quat, Vec3};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [model, dir] = &args[..] else {
-        eprintln!("usage: ogm_case model.safetensors case-dir");
+    let [model, dir, clips @ ..] = &args[..] else {
+        eprintln!("usage: ogm_case model.safetensors case-dir [clip.safetensors...]");
         std::process::exit(2);
     };
     let read = |p: &str| std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}"));
@@ -109,6 +116,125 @@ fn main() {
             );
         }
     }
+    for path in clips {
+        let File::Clip(clip) = File::parse(&read(path)).expect("a clip") else {
+            panic!("{path} is not og-motion-clip/1")
+        };
+        let same = clip.skeleton == lmm.skeleton && clip.rig == lmm.rig;
+        let clip = if same {
+            clip
+        } else {
+            retarget::clip_onto(&clip, &lmm.family, &lmm.rig, &lmm.skeleton)
+                .unwrap_or_else(|e| panic!("{path}: {e}"))
+        };
+        measure(path, &clip, same);
+    }
+    batch(&lmm, frames, &get("trajectory").data, &get("styles").data);
+}
+
+/// A clip as drawn: its frames' joints, and how they move.
+fn measure(path: &str, clip: &Clip, same: bool) {
+    let dt = 1.0 / clip.fps;
+    let frames: Vec<Vec<[f32; 3]>> = (0..clip.frames)
+        .map(|t| forward(&clip.skeleton, clip.root[t], clip.frame(t)))
+        .collect();
+    let (mut turn, mut speed) = (0.0f32, 0.0f32);
+    for t in 1..clip.frames {
+        for (a, b) in clip.frame(t - 1).iter().zip(clip.frame(t)) {
+            turn = turn.max(Quat::from_array(*a).angle_between(Quat::from_array(*b)));
+        }
+        let (a, b) = (
+            Vec3::from_array(clip.root[t - 1]),
+            Vec3::from_array(clip.root[t]),
+        );
+        speed = speed.max((b - a).length() / dt);
+    }
+    let first = Vec3::from_array(clip.root[0]);
+    let last = Vec3::from_array(clip.root[clip.frames - 1]);
+    let heading = |t: usize| {
+        let f = Quat::from_array(clip.frame(t)[0])
+            * retarget::quat(&clip.skeleton.rest[0]).conjugate()
+            * Vec3::Z;
+        og_core::math::atan2(f.x, f.z)
+    };
+    println!(
+        "{path}: '{}' {} {} ({}), {} frames, {:.2} s; travel {:.3} m, turn {:.3} rad; max joint turn {:.3} rad/frame, root {:.2} m/s",
+        clip.name,
+        clip.family,
+        clip.rig.name,
+        if same {
+            "the model's skeleton"
+        } else {
+            "retargeted onto the model's skeleton"
+        },
+        clip.frames,
+        clip.duration(),
+        Vec3::new(last.x - first.x, 0.0, last.z - first.z).length(),
+        og_core::math::wrap_angle(heading(clip.frames - 1) - heading(0)),
+        turn,
+        speed
+    );
+    let c = clip.rig.contact_joints.len();
+    for (k, &j) in clip.rig.contact_joints.iter().enumerate() {
+        let (mut low, mut slide, mut down) = (f32::INFINITY, 0.0f32, 0);
+        for t in 0..clip.frames {
+            if clip.contacts[t * c + k] <= 0.5 {
+                continue;
+            }
+            down += 1;
+            low = low.min(frames[t][j][1]);
+            if t > 0 && clip.contacts[(t - 1) * c + k] > 0.5 {
+                let (a, b) = (frames[t - 1][j], frames[t][j]);
+                slide = slide.max(((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt());
+            }
+        }
+        println!(
+            "  {:12} down {down:3} frames, lowest {:.3} m, slides up to {:.1} mm a frame",
+            clip.skeleton.names[j],
+            if down > 0 { low } else { f32::NAN },
+            slide * 1e3
+        );
+    }
+}
+
+/// 64 characters stepped one at a time, then as one batch: the same bits, and each's cost.
+fn batch(lmm: &Lmm, frames: usize, trajectory: &[f32], styles: &[f32]) {
+    let s = lmm.styles();
+    let n = 64;
+    let starts: Vec<_> = (0..n)
+        .map(|i| lmm.start(i as f32, 0.0, 0.1 * i as f64))
+        .collect();
+    let (mut alone, mut together) = (starts.clone(), starts);
+    let steps = frames.min(60);
+    let (mut one, mut many) = (0.0, 0.0);
+    for t in 0..steps {
+        let tr: Vec<[f32; 12]> = (0..n)
+            .map(|i| {
+                trajectory[((t + i) % frames) * 12..][..12]
+                    .try_into()
+                    .unwrap()
+            })
+            .collect();
+        let st: Vec<&[f32]> = (0..n)
+            .map(|i| &styles[((t + i) % frames) * s..][..s])
+            .collect();
+        let at = std::time::Instant::now();
+        let a: Vec<_> = (0..n)
+            .map(|i| lmm.step(&mut alone[i], &tr[i], st[i], true))
+            .collect();
+        one += at.elapsed().as_secs_f64();
+        let at = std::time::Instant::now();
+        let mut refs: Vec<_> = together.iter_mut().collect();
+        let b = lmm.step_many(&mut refs, &tr, &st, true);
+        many += at.elapsed().as_secs_f64();
+        assert_eq!(a, b, "a batch is the same bits as each alone");
+    }
+    let per = |t: f64| t * 1e3 / (steps * n) as f64;
+    println!(
+        "  {n} characters: {:.3} ms a step each alone, {:.3} ms batched, the same bits",
+        per(one),
+        per(many)
+    );
 }
 
 /// The clip's world positions: the root at `root`, every other joint at

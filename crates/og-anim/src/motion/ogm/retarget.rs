@@ -15,7 +15,7 @@
 use og_core::glam::{Mat3 as GMat3, Quat, Vec3};
 
 use super::Mat3;
-use super::file::Skeleton;
+use super::file::{Clip, RigConfig, Skeleton};
 use crate::{NONE, SkeletonAsset, Trs};
 
 /// A name compared across exporters: after any `prefix:` or `prefix|`,
@@ -37,6 +37,127 @@ pub fn quat(m: &Mat3) -> Quat {
         Vec3::new(m[0][2], m[1][2], m[2][2]),
     );
     Quat::from_mat3(&cols).normalize()
+}
+
+/// `clip` on another family skeleton (`skeleton` and its `rig`): each joint
+/// of the target turns as the source joint of its name does from its rest
+/// (in the world, so each keeps its own rest frames), joints without one
+/// keep their rest under their parents, and the root's path is scaled by
+/// the two roots' rest heights. Contacts and styles carry over by their
+/// joint and style names (others are 0). Refused when the source's root
+/// matches no joint.
+pub fn clip_onto(
+    clip: &Clip,
+    family: &str,
+    rig: &RigConfig,
+    skeleton: &Skeleton,
+) -> Result<Clip, String> {
+    let src = &clip.skeleton;
+    let keys: Vec<String> = src.names.iter().map(|n| key(n)).collect();
+    let find = |name: &str| {
+        src.joint(name)
+            .or_else(|| keys.iter().position(|k| *k == key(name)))
+    };
+    let map: Vec<Option<usize>> = skeleton.names.iter().map(|n| find(n)).collect();
+    if map[0] != Some(0) {
+        return Err(format!(
+            "clip '{}' cannot be retargeted: its root '{}' matches no root of the {} skeleton",
+            clip.name, src.names[0], rig.name
+        ));
+    }
+    let world = |s: &Skeleton| -> (Vec<f32>, Vec<Quat>) {
+        let (p, r) = s.rest_world();
+        (
+            p.iter().map(|v| v[1] as f32).collect(),
+            r.iter()
+                .map(|m| quat(&m.map(|row| row.map(|v| v as f32))))
+                .collect(),
+        )
+    };
+    let (src_y, src_rest) = world(src);
+    let (dst_y, dst_rest) = world(skeleton);
+    let scale = if src_y[0] > 1e-4 && dst_y[0] > 1e-4 {
+        dst_y[0] / src_y[0]
+    } else {
+        1.0
+    };
+    let carry: Vec<Option<(usize, Quat)>> = map
+        .iter()
+        .enumerate()
+        .map(|(j, m)| m.map(|s| (s, (src_rest[s].conjugate() * dst_rest[j]).normalize())))
+        .collect();
+    let rest_local: Vec<Quat> = skeleton.rest.iter().map(quat).collect();
+    let (n, m) = (skeleton.len(), src.len());
+    let mut local = Vec::with_capacity(clip.frames * n);
+    let mut src_world = vec![Quat::IDENTITY; m];
+    let mut dst_world = vec![Quat::IDENTITY; n];
+    for t in 0..clip.frames {
+        let frame = clip.frame(t);
+        for s in 0..m {
+            let q = Quat::from_array(frame[s]).normalize();
+            src_world[s] = match src.parents[s] {
+                -1 => q,
+                p => (src_world[p as usize] * q).normalize(),
+            };
+        }
+        for j in 0..n {
+            let parent = skeleton.parents[j];
+            dst_world[j] = match carry[j] {
+                Some((s, c)) => (src_world[s] * c).normalize(),
+                None if parent < 0 => rest_local[j],
+                None => (dst_world[parent as usize] * rest_local[j]).normalize(),
+            };
+            let l = if parent < 0 {
+                dst_world[j]
+            } else {
+                (dst_world[parent as usize].conjugate() * dst_world[j]).normalize()
+            };
+            local.push(l.to_array());
+        }
+    }
+    let channel = |r: &RigConfig, s: &Skeleton, j: usize| -> Option<usize> {
+        let k = key(&s.names[j]);
+        r.contact_joints.iter().position(|&c| key(&s.names[c]) == k)
+    };
+    let (c_src, c_dst) = (clip.rig.contact_joints.len(), rig.contact_joints.len());
+    let contact_of: Vec<Option<usize>> = rig
+        .contact_joints
+        .iter()
+        .map(|&j| channel(&clip.rig, src, map[j]?))
+        .collect();
+    let style_of: Vec<Option<usize>> = rig
+        .styles
+        .iter()
+        .map(|n| clip.rig.styles.iter().position(|s| s == n))
+        .collect();
+    let (s_src, s_dst) = (clip.rig.styles.len(), rig.styles.len());
+    let mut contacts = Vec::with_capacity(clip.frames * c_dst);
+    let mut styles = Vec::with_capacity(clip.frames * s_dst);
+    for t in 0..clip.frames {
+        contacts.extend(
+            contact_of
+                .iter()
+                .map(|c| c.map_or(0.0, |c| clip.contacts[t * c_src + c])),
+        );
+        styles.extend(
+            style_of
+                .iter()
+                .map(|s| s.map_or(0.0, |s| clip.styles[t * s_src + s])),
+        );
+    }
+    Ok(Clip {
+        family: family.to_string(),
+        rig: rig.clone(),
+        skeleton: skeleton.clone(),
+        name: clip.name.clone(),
+        category: clip.category.clone(),
+        fps: clip.fps,
+        frames: clip.frames,
+        root: clip.root.iter().map(|p| p.map(|v| v * scale)).collect(),
+        local,
+        contacts,
+        styles,
+    })
 }
 
 /// The mapping of a source skeleton onto a target's nodes.
@@ -175,5 +296,115 @@ impl Retarget {
                 None => out[i],
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::ogm::Leg;
+    use og_core::math::quat_from_axis_angle;
+
+    const ID: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+    fn rig(names: &[&str], styles: &[&str]) -> RigConfig {
+        RigConfig {
+            name: "test".into(),
+            joints: names.iter().map(|n| n.to_string()).collect(),
+            n_joints: names.len(),
+            feature_feet: vec![2],
+            contact_joints: vec![2],
+            legs: vec![Leg {
+                upper: 0,
+                lower: 1,
+                foot: 2,
+                toe: -1,
+                contacts: vec![0],
+            }],
+            styles: styles.iter().map(|n| n.to_string()).collect(),
+            footlock_release_m: 0.22,
+        }
+    }
+
+    #[test]
+    fn a_clip_put_on_a_larger_skeleton_turns_each_joint_by_its_own_rest() {
+        let names = ["Root", "Leg", "Foot"];
+        let src = Skeleton {
+            names: names.map(String::from).to_vec(),
+            parents: vec![-1, 0, 1],
+            offsets: vec![[0.0, 0.5, 0.0], [0.0, -0.25, 0.0], [0.0, -0.25, 0.0]],
+            rest: vec![ID; 3],
+        };
+        let swing = |a: f32| quat_from_axis_angle(Vec3::X, a);
+        let clip = Clip {
+            family: "small".into(),
+            rig: rig(&names, &["idle", "loco"]),
+            skeleton: src.clone(),
+            name: "swing".into(),
+            category: "loco".into(),
+            fps: 30.0,
+            frames: 2,
+            root: vec![[0.0, 0.5, 0.0], [0.0, 0.5, 0.1]],
+            local: [0.0f32, 0.4]
+                .iter()
+                .flat_map(|&a| [Quat::IDENTITY, swing(a), Quat::IDENTITY].map(|q| q.to_array()))
+                .collect(),
+            contacts: vec![1.0, 0.0],
+            styles: vec![0.0, 1.0, 0.0, 1.0],
+        };
+        // The same skeleton: the clip unchanged.
+        let same = clip_onto(&clip, "small", &clip.rig, &src).unwrap();
+        for (a, b) in same.local.iter().zip(&clip.local) {
+            assert!(Quat::from_array(*a).angle_between(Quat::from_array(*b)) < 1e-5);
+        }
+        // Twice the size, its leg resting a quarter turn about Y, names in
+        // another convention, an extra tail and the styles in another order.
+        let yaw = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]];
+        let big = Skeleton {
+            names: ["root", "leg", "foot", "tail"].map(String::from).to_vec(),
+            parents: vec![-1, 0, 1, 0],
+            offsets: vec![
+                [0.0, 1.0, 0.0],
+                [0.0, -0.5, 0.0],
+                [0.0, -0.5, 0.0],
+                [0.0, 0.0, -0.3],
+            ],
+            rest: vec![ID, yaw, ID, ID],
+        };
+        let big_rig = rig(&["root", "leg", "foot", "tail"], &["loco", "idle", "graze"]);
+        let out = clip_onto(&clip, "big", &big_rig, &big).unwrap();
+        assert_eq!(
+            out.root[1],
+            [0.0, 1.0, 0.2],
+            "the path scaled by the root heights"
+        );
+        // The leg's world rotation is the source's swing on top of its own rest.
+        let leg = Quat::from_array(out.local[4 + 1]);
+        let want = swing(0.4) * quat(&yaw);
+        assert!(leg.angle_between(want) < 1e-5, "{leg:?} {want:?}");
+        // The foot rests under the leg's turn and the source foot does not
+        // turn under its leg: it keeps its rest; the unmatched tail too.
+        assert!(Quat::from_array(out.local[4 + 2]).angle_between(Quat::IDENTITY) < 1e-5);
+        assert_eq!(Quat::from_array(out.local[4 + 3]), Quat::IDENTITY);
+        assert_eq!(out.contacts, [1.0, 0.0], "the foot's contact by name");
+        assert_eq!(
+            out.styles,
+            [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            "loco, idle, graze (none)"
+        );
+        // A skeleton whose root matches nothing is refused.
+        let other = Skeleton {
+            names: ["hips".into(), "leg".into(), "foot".into()].to_vec(),
+            ..src
+        };
+        assert!(
+            clip_onto(
+                &clip,
+                "x",
+                &rig(&["hips", "leg", "foot"], &["idle"]),
+                &other
+            )
+            .is_err()
+        );
     }
 }

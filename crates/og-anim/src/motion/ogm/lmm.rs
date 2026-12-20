@@ -84,16 +84,18 @@ impl Mlp {
         self.out[1].len()
     }
 
-    fn run(&self, x: &[f32]) -> Vec<f32> {
+    /// The MLP over `rows` inputs at once: each row's output is the same
+    /// bits as alone (`linear` sums each row in one fixed order).
+    fn run(&self, x: &[f32], rows: usize) -> Vec<f32> {
         let mut h = x.to_vec();
         for [w, b, lw, lb] in &self.hidden {
-            h = linear(&h, 1, w, b);
+            h = linear(&h, rows, w, b);
             layer_norm(&mut h, lw.len(), lw, lb);
             for v in &mut h {
                 *v = silu(*v);
             }
         }
-        linear(&h, 1, &self.out[0], &self.out[1])
+        linear(&h, rows, &self.out[0], &self.out[1])
     }
 }
 
@@ -349,124 +351,191 @@ impl Lmm {
         style: &[f32],
         foot_lock: bool,
     ) -> Step {
-        assert_eq!(style.len(), self.styles(), "one weight per style channel");
+        self.step_many(&mut [state], &[*trajectory], &[style], foot_lock)
+            .pop()
+            .expect("one step for one state")
+    }
+
+    /// [`Lmm::step`] for many characters at once, each its own state,
+    /// trajectory and style: each network runs once over all of them, and
+    /// each character's step is the same bits as stepped alone.
+    pub fn step_many(
+        &self,
+        states: &mut [&mut State],
+        trajectories: &[[f32; TRAJECTORY]],
+        styles: &[&[f32]],
+        foot_lock: bool,
+    ) -> Vec<Step> {
+        let rows = states.len();
+        assert!(
+            trajectories.len() == rows && styles.len() == rows,
+            "one trajectory and one style per state"
+        );
+        if rows == 0 {
+            return Vec::new();
+        }
+        for style in styles {
+            assert_eq!(style.len(), self.styles(), "one weight per style channel");
+        }
         let n = self.skeleton.len();
         let n6 = 6 * n;
         let c = self.rig.contact_joints.len();
-        // 1. Decompress the current state.
-        let out = self.decompressor.run(&state.xz);
-        let local_6d: Vec<f32> = self
-            .rest_6d
-            .iter()
-            .zip(&out[..n6])
-            .map(|(r, o)| r + o)
-            .collect();
-        let hip_y = out[n6];
-        let root_vel = [out[n6 + 1], out[n6 + 2], out[n6 + 3]];
-        let contacts: Vec<f32> = out[n6 + 4..n6 + 4 + c]
-            .iter()
-            .map(|&v| sigmoid(v))
-            .collect();
-        let (pos_loc, rot_char, mut local_rot) = self.fk_local(hip_y, &local_6d);
-        let vel_loc: Vec<[f32; 3]> = match &state.prev {
-            None => vec![[0.0; 3]; n],
-            Some(prev) => pos_loc
-                .iter()
-                .zip(prev)
-                .map(|(p, q)| [0, 1, 2].map(|k| (p[k] - q[k]) * FPS))
-                .collect(),
-        };
-        state.prev = Some(pos_loc.clone());
-
-        // 2. Project the live query onto the manifold and advance a frame. A
-        // dominant pinned style (crouch, idle) queries its own root height.
-        let mut q_hip_y = hip_y;
-        let mut k = 0;
-        for (i, &w) in style.iter().enumerate() {
-            if w > style[k] {
-                k = i;
-            }
-        }
-        if self.style_hip_pin[k] && style[k] > self.style_hip_thr[k] {
-            q_hip_y = self.style_hip_y[k];
-        }
         let x_dim = self.x_dim();
-        let mut q = Vec::with_capacity(x_dim);
-        for &f in &self.rig.feature_feet {
-            q.extend_from_slice(&pos_loc[f]);
+        let width = states[0].xz.len();
+        // 1. Decompress every current state.
+        let xz: Vec<f32> = states.iter().flat_map(|s| s.xz.iter().copied()).collect();
+        let outs = self.decompressor.run(&xz, rows);
+        let out_w = self.decompressor.outputs();
+        struct Decoded {
+            pos_loc: Vec<[f32; 3]>,
+            rot_char: Vec<Mat3>,
+            local_rot: Vec<Mat3>,
+            root_vel: [f32; 3],
+            contacts: Vec<f32>,
         }
-        for &f in &self.rig.feature_feet {
-            q.extend_from_slice(&vel_loc[f]);
-        }
-        q.push(q_hip_y);
-        q.extend_from_slice(&root_vel);
-        q.extend_from_slice(trajectory);
-        q.extend_from_slice(style);
-        for (i, v) in q.iter_mut().enumerate() {
-            *v = (*v - self.x_mean[i]) / self.x_std[i];
-        }
-        let proj = self.projector.run(&q);
-        let cond = 6 * self.rig.feature_feet.len() + 4..x_dim;
-        let mut err = 0.0f32;
-        for i in cond.clone() {
-            err += (state.xz[i] - q[i]).abs();
-        }
-        let err = err / cond.len() as f32;
-        let alpha = (0.14 + 0.28 * err).min(0.55);
-        let blended: Vec<f32> = state
-            .xz
-            .iter()
-            .zip(&proj)
-            .map(|(x, p)| (1.0 - alpha) * x + alpha * p)
-            .collect();
-        let delta = self.stepper.run(&blended);
-        state.xz = blended
-            .iter()
-            .zip(&delta)
-            .map(|(x, d)| x + self.residual_scale * d)
-            .collect();
+        let mut decoded = Vec::with_capacity(rows);
+        let mut queries = Vec::with_capacity(rows * x_dim);
+        for (i, state) in states.iter_mut().enumerate() {
+            let out = &outs[i * out_w..(i + 1) * out_w];
+            let local_6d: Vec<f32> = self
+                .rest_6d
+                .iter()
+                .zip(&out[..n6])
+                .map(|(r, o)| r + o)
+                .collect();
+            let hip_y = out[n6];
+            let root_vel = [out[n6 + 1], out[n6 + 2], out[n6 + 3]];
+            let contacts: Vec<f32> = out[n6 + 4..n6 + 4 + c]
+                .iter()
+                .map(|&v| sigmoid(v))
+                .collect();
+            let (pos_loc, rot_char, local_rot) = self.fk_local(hip_y, &local_6d);
+            let vel_loc: Vec<[f32; 3]> = match &state.prev {
+                None => vec![[0.0; 3]; n],
+                Some(prev) => pos_loc
+                    .iter()
+                    .zip(prev)
+                    .map(|(p, q)| [0, 1, 2].map(|k| (p[k] - q[k]) * FPS))
+                    .collect(),
+            };
+            state.prev = Some(pos_loc.clone());
 
-        // 3. Integrate the world root, damping residual drift during a requested idle.
-        let mut rv = root_vel;
-        let ask = (trajectory[0] * trajectory[0] + trajectory[1] * trajectory[1]).sqrt();
-        if style[0] > 0.8 && ask < 0.03 {
-            rv = rv.map(|v| v * 0.1);
-        }
-        let (sy, cy) = sin_cos(og_core::math::wrap_angle_f64(state.root_yaw) as f32);
-        state.root_xz[0] += (cy * rv[0] + sy * rv[1]) / FPS;
-        state.root_xz[1] += (-sy * rv[0] + cy * rv[1]) / FPS;
-        state.root_yaw += f64::from(rv[2]) / f64::from(FPS);
-
-        // 4. To the world, then FootLock.
-        let (s, c) = sin_cos(og_core::math::wrap_angle_f64(state.root_yaw) as f32);
-        let r_root: Mat3 = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
-        let mut world_pos: Vec<[f32; 3]> = pos_loc
-            .iter()
-            .map(|p| {
-                let v = mat_vec(&r_root, *p);
-                [v[0] + state.root_xz[0], v[1], v[2] + state.root_xz[1]]
-            })
-            .collect();
-        let mut world_rot: Vec<Mat3> = rot_char.iter().map(|r| mat_mul(&r_root, r)).collect();
-        if foot_lock {
-            self.foot_lock(state, &mut world_pos, &mut world_rot, &contacts);
-            local_rot[0] = world_rot[0];
-            for j in 1..n {
-                let p = self.skeleton.parents[j] as usize;
-                local_rot[j] = mat_mul(&transpose(&world_rot[p]), &world_rot[j]);
+            // 2. The live query. A dominant pinned style (crouch, idle)
+            // queries its own root height.
+            let style = styles[i];
+            let mut q_hip_y = hip_y;
+            let mut k = 0;
+            for (i, &w) in style.iter().enumerate() {
+                if w > style[k] {
+                    k = i;
+                }
             }
-        } else {
-            local_rot[0] = world_rot[0];
+            if self.style_hip_pin[k] && style[k] > self.style_hip_thr[k] {
+                q_hip_y = self.style_hip_y[k];
+            }
+            let at = queries.len();
+            for &f in &self.rig.feature_feet {
+                queries.extend_from_slice(&pos_loc[f]);
+            }
+            for &f in &self.rig.feature_feet {
+                queries.extend_from_slice(&vel_loc[f]);
+            }
+            queries.push(q_hip_y);
+            queries.extend_from_slice(&root_vel);
+            queries.extend_from_slice(&trajectories[i]);
+            queries.extend_from_slice(style);
+            for (i, v) in queries[at..].iter_mut().enumerate() {
+                *v = (*v - self.x_mean[i]) / self.x_std[i];
+            }
+            decoded.push(Decoded {
+                pos_loc,
+                rot_char,
+                local_rot,
+                root_vel,
+                contacts,
+            });
         }
-        Step {
-            world_pos,
-            world_rot,
-            local_rot,
-            root_xz: state.root_xz,
-            root_yaw: state.root_yaw,
-            root_vel: rv,
-            contacts,
+        // Project every query onto the manifold, then advance a frame.
+        let proj = self.projector.run(&queries, rows);
+        let cond = 6 * self.rig.feature_feet.len() + 4..x_dim;
+        let mut blended = Vec::with_capacity(rows * width);
+        for (i, state) in states.iter().enumerate() {
+            let q = &queries[i * x_dim..(i + 1) * x_dim];
+            let mut err = 0.0f32;
+            for k in cond.clone() {
+                err += (state.xz[k] - q[k]).abs();
+            }
+            let err = err / cond.len() as f32;
+            let alpha = (0.14 + 0.28 * err).min(0.55);
+            blended.extend(
+                state
+                    .xz
+                    .iter()
+                    .zip(&proj[i * width..(i + 1) * width])
+                    .map(|(x, p)| (1.0 - alpha) * x + alpha * p),
+            );
         }
+        let delta = self.stepper.run(&blended, rows);
+        let mut steps = Vec::with_capacity(rows);
+        for (i, (state, d)) in states.iter_mut().zip(decoded).enumerate() {
+            let Decoded {
+                pos_loc,
+                rot_char,
+                mut local_rot,
+                root_vel,
+                contacts,
+            } = d;
+            let row = i * width..(i + 1) * width;
+            state.xz = blended[row.clone()]
+                .iter()
+                .zip(&delta[row])
+                .map(|(x, d)| x + self.residual_scale * d)
+                .collect();
+
+            // 3. Integrate the world root, damping residual drift during a requested idle.
+            let (trajectory, style) = (&trajectories[i], styles[i]);
+            let mut rv = root_vel;
+            let ask = (trajectory[0] * trajectory[0] + trajectory[1] * trajectory[1]).sqrt();
+            if style[0] > 0.8 && ask < 0.03 {
+                rv = rv.map(|v| v * 0.1);
+            }
+            let (sy, cy) = sin_cos(og_core::math::wrap_angle_f64(state.root_yaw) as f32);
+            state.root_xz[0] += (cy * rv[0] + sy * rv[1]) / FPS;
+            state.root_xz[1] += (-sy * rv[0] + cy * rv[1]) / FPS;
+            state.root_yaw += f64::from(rv[2]) / f64::from(FPS);
+
+            // 4. To the world, then FootLock.
+            let (s, c) = sin_cos(og_core::math::wrap_angle_f64(state.root_yaw) as f32);
+            let r_root: Mat3 = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
+            let mut world_pos: Vec<[f32; 3]> = pos_loc
+                .iter()
+                .map(|p| {
+                    let v = mat_vec(&r_root, *p);
+                    [v[0] + state.root_xz[0], v[1], v[2] + state.root_xz[1]]
+                })
+                .collect();
+            let mut world_rot: Vec<Mat3> = rot_char.iter().map(|r| mat_mul(&r_root, r)).collect();
+            if foot_lock {
+                self.foot_lock(state, &mut world_pos, &mut world_rot, &contacts);
+                local_rot[0] = world_rot[0];
+                for j in 1..n {
+                    let p = self.skeleton.parents[j] as usize;
+                    local_rot[j] = mat_mul(&transpose(&world_rot[p]), &world_rot[j]);
+                }
+            } else {
+                local_rot[0] = world_rot[0];
+            }
+            steps.push(Step {
+                world_pos,
+                world_rot,
+                local_rot,
+                root_xz: state.root_xz,
+                root_yaw: state.root_yaw,
+                root_vel: rv,
+                contacts,
+            });
+        }
+        steps
     }
 
     /// `_apply_foot_lock`: per leg, two-bone IK to an anchor while its
@@ -670,4 +739,131 @@ fn two_bone_ik(
     let d_shin = rot_between(apply64(&d_leg, sub(ankle, knee)), sub(target, new_knee));
     let new_shin = mul64(&mul64(&d_shin, &d_leg), r_shin);
     (new_leg, new_shin)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tripod model of seeded numbers: three joints, one leg, two styles.
+    fn model() -> Lmm {
+        let mut seed = 0x2545_f491u32;
+        let mut numbers = |n: usize, scale: f32| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed as f32 / u32::MAX as f32 - 0.5) * scale
+                })
+                .collect()
+        };
+        let rig = RigConfig {
+            name: "tri3".into(),
+            joints: vec!["root".into(), "leg".into(), "foot".into()],
+            n_joints: 3,
+            feature_feet: vec![2],
+            contact_joints: vec![2],
+            legs: vec![Leg {
+                upper: 0,
+                lower: 1,
+                foot: 2,
+                toe: -1,
+                contacts: vec![0],
+            }],
+            styles: vec!["idle".into(), "loco".into()],
+            footlock_release_m: 0.22,
+        };
+        let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let skeleton = Skeleton {
+            names: rig.joints.clone(),
+            parents: vec![-1, 0, 1],
+            offsets: vec![[0.0, 0.5, 0.0], [0.0, -0.25, 0.02], [0.0, -0.25, 0.0]],
+            rest: vec![id; 3],
+        };
+        let x_dim = 6 + 16 + 2;
+        let xz = x_dim + Z_DIM;
+        let mut mlp = |input: usize, hidden: usize, out: usize| Mlp {
+            hidden: (0..hidden)
+                .map(|i| {
+                    let k = if i == 0 { input } else { 24 };
+                    [
+                        numbers(24 * k, 0.4),
+                        numbers(24, 0.1),
+                        vec![1.0; 24],
+                        vec![0.0; 24],
+                    ]
+                })
+                .collect(),
+            out: [numbers(out * 24, 0.3), numbers(out, 0.05)],
+        };
+        let decompressor = mlp(xz, 3, 6 * 3 + 4 + 1);
+        let stepper = mlp(xz, 2, xz);
+        let projector = mlp(x_dim, 3, xz);
+        Lmm {
+            family: "tripod".into(),
+            rig,
+            skeleton,
+            rest_6d: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0].repeat(3),
+            x_mean: vec![0.0; x_dim],
+            x_std: vec![1.0; x_dim],
+            idle: numbers(xz, 0.2),
+            decompressor,
+            stepper,
+            projector,
+            residual_scale: 0.25,
+            style_hip_y: vec![0.5, 0.48],
+            style_hip_pin: vec![true, false],
+            style_hip_thr: vec![0.5, 0.5],
+            leg_foot_y: vec![0.0],
+            leg_toe_y: vec![0.0],
+            flat_paw_contacts: false,
+        }
+    }
+
+    #[test]
+    fn many_characters_stepped_together_are_the_same_bits_as_each_alone() {
+        let m = model();
+        let starts = [(0.0, 0.0, 0.0), (2.0, -1.0, 1.2), (-3.0, 4.0, -2.5)];
+        let mut alone: Vec<State> = starts.iter().map(|&(x, z, y)| m.start(x, z, y)).collect();
+        let mut together = alone.clone();
+        for t in 0..40 {
+            let trajectories: Vec<[f32; TRAJECTORY]> = (0..3)
+                .map(|i| {
+                    let v = 0.1 * (t as f32 + i as f32);
+                    [
+                        0.0,
+                        v,
+                        0.0,
+                        1.0,
+                        0.0,
+                        2.0 * v,
+                        0.1,
+                        0.99,
+                        0.0,
+                        3.0 * v,
+                        0.2,
+                        0.98,
+                    ]
+                })
+                .collect();
+            let styles: Vec<Vec<f32>> = (0..3)
+                .map(|i| {
+                    if (t + i) % 3 == 0 {
+                        vec![1.0, 0.0]
+                    } else {
+                        vec![0.2, 0.8]
+                    }
+                })
+                .collect();
+            let one: Vec<Step> = (0..3)
+                .map(|i| m.step(&mut alone[i], &trajectories[i], &styles[i], true))
+                .collect();
+            let style_refs: Vec<&[f32]> = styles.iter().map(Vec::as_slice).collect();
+            let mut refs: Vec<&mut State> = together.iter_mut().collect();
+            let many = m.step_many(&mut refs, &trajectories, &style_refs, true);
+            assert_eq!(one, many, "step {t}");
+            assert_eq!(alone, together, "state after step {t}");
+        }
+    }
 }
