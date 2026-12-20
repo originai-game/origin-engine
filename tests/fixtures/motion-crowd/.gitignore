@@ -1,0 +1,15 @@
+cooked/
+.og/
+og-out/
+
+# og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/motion/canine-left.safetensors
+/assets/motion/canine.safetensors
+/assets/motion/feline-left.safetensors
+/assets/motion/feline-pounce.safetensors
+/assets/motion/feline.safetensors
+/assets/motion/human-trained.safetensors
+/assets/motion/soma30.safetensors
+/assets/motion/ungulate-left.safetensors
+/assets/motion/ungulate.safetensors
+# og-assets end
