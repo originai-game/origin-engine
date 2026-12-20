@@ -127,7 +127,7 @@ pub(super) fn extract(
             p.origin(cam.position, cam.target - cam.position)
         };
         scene.effects.particles.push(ParticleSystem::new(
-            WEATHER_ID - u64::from(p.id),
+            WEATHER_ID - p.id,
             handle,
             Mat4::from_translation(at),
             1,

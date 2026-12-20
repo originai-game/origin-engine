@@ -1,7 +1,7 @@
 //! What falls or blows in a weather, as particles over the camera: drizzle,
 //! rain, snow, blown dust or whatever a weather's [`Fall`] makes them, as
 //! dense, as large and as fast as the drawn precipitation (or the air's
-//! thickness) makes them. Each weather keeps one emitter whose capacity is
+//! thickness) makes them. Each layer keeps an emitter whose capacity is
 //! set for it at its heaviest and never changes (a changed capacity
 //! restarts a system): what the weather draws changes the share of it born
 //! ([`ParticleEmitter::emission`]), the drops' size and speed, so a weather
@@ -13,14 +13,14 @@ use crate::{
     ParticleRender, SimulationSpace,
 };
 use glam::Vec3;
+use og_render_data::PrecipitationLayer;
 
 /// A drawn weather's particles: its emitter and where it sits over the
 /// camera.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Precipitation {
-    /// The weather it falls in (`og_env::weather::WeatherForm::id`): its
-    /// emitter is that weather's.
-    pub id: u32,
+    /// The low word is WeatherForm::id; the high word separates its layers.
+    pub id: u64,
     pub emitter: ParticleEmitter,
     /// Where the emitter sits relative to the camera, before `ahead`.
     pub offset: Vec3,
@@ -30,6 +30,24 @@ pub struct Precipitation {
 }
 
 impl Precipitation {
+    /// A second, world-space population beyond the individual close streaks.
+    /// A wider streak represents a cluster of drops with the same wind and fall.
+    pub(super) fn distant_rain(&self) -> Self {
+        let mut far = self.clone();
+        far.id |= 1 << 32;
+        far.ahead = 36.0;
+        far.offset.y = 14.0;
+        let e = &mut far.emitter;
+        e.precipitation = PrecipitationLayer::DistantRain;
+        e.shape = EmitterShape::Box {
+            half_extents: Vec3::new(56., 24., 56.),
+        };
+        e.max_particles = 300_000;
+        e.rate = e.max_particles as f32 / e.lifetime[1];
+        e.size = e.size.map(|width| width * 7.0);
+        far
+    }
+
     /// Where the emitter goes for a camera at `position` looking along
     /// `forward`.
     pub fn origin(&self, position: Vec3, forward: Vec3) -> Vec3 {
@@ -186,7 +204,11 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
     };
     let emitter = ParticleEmitter {
         max_particles,
-        precipitation: !dust && !two_d,
+        precipitation: if dust || two_d {
+            PrecipitationLayer::None
+        } else {
+            PrecipitationLayer::Snow
+        },
         emission,
         // Born anywhere in the region, so the view fills at once.
         shape: EmitterShape::Box { half_extents: half },
@@ -260,7 +282,7 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
         Vec3::new(0.0, half_up - 2.0, 0.0)
     };
     Precipitation {
-        id,
+        id: id.into(),
         emitter,
         offset,
         ahead,

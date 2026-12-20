@@ -222,7 +222,7 @@ pub(super) fn emitter_draw_gpu(
             e.max_particles,
             seed,
             e.sheet.directions,
-            u32::from(e.precipitation),
+            e.precipitation as u32,
         ],
     }
 }

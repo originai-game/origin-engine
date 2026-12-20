@@ -531,6 +531,15 @@ pub enum SubTrigger {
     Life,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum PrecipitationLayer {
+    #[default]
+    None,
+    Snow,
+    Rain,
+    DistantRain,
+}
+
 /// The emitter description: an asset. `[min, max]` pairs are uniform random
 /// ranges per particle. The default is a small fountain of soft white
 /// points of lit spray.
@@ -540,7 +549,7 @@ pub struct ParticleEmitter {
     pub max_particles: u32,
     /// Renderer-generated precipitation follows the weather shelter map.
     #[serde(skip)]
-    pub precipitation: bool,
+    pub precipitation: PrecipitationLayer,
     pub shape: EmitterShape,
     /// Random deviation of the start direction, degrees (180: any direction).
     pub spread_degrees: f32,
@@ -685,7 +694,7 @@ impl Default for ParticleEmitter {
     fn default() -> Self {
         ParticleEmitter {
             max_particles: 256,
-            precipitation: false,
+            precipitation: PrecipitationLayer::None,
             shape: EmitterShape::Cone {
                 angle_degrees: 15.0,
                 radius: 0.05,

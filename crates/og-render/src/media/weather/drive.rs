@@ -68,10 +68,10 @@ pub fn weather(
         .collect();
     let precipitation = falls
         .iter()
-        .map(|&(form, fall, share, unit)| {
+        .flat_map(|&(form, fall, share, unit)| {
             let amount = share * form.amount(&facts);
             let most = form.amount(&form.facts(2.0));
-            precipitation(
+            let mut near = precipitation(
                 form.id,
                 fall,
                 amount,
@@ -80,7 +80,13 @@ pub fn weather(
                 wind,
                 radius,
                 sprite_layer,
-            )
+            );
+            let far =
+                (sprite_layer.is_none() && form.fall.is_some_and(|f| f.wet > 0.0)).then(|| {
+                    near.emitter.precipitation = og_render_data::PrecipitationLayer::Rain;
+                    near.distant_rain()
+                });
+            std::iter::once(near).chain(far)
         })
         .collect();
     // The air: what it hides beyond clear air's, of the drawn weathers'
