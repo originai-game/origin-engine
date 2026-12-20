@@ -163,16 +163,17 @@ const tickOf = (i: number): number => t0 + i * step;
 /** The tick a range starting at frame `i` starts drawing at (its first warm-up frame). */
 const warmTick = (i: number): number => Math.max(0, tickOf(i) - warmup * step);
 
+// The frames are recorded: drawn at the configured quality, and each is
+// written out, so it settles the work due by its tick (og.motion's results,
+// the textures being prepared, terrain tiles, glyphs) and two runs draw the
+// same frames. Set before the renderer attaches, which reads it (a recorded
+// run may draw on the software adapter, vulkan-cpu).
+extras.og_node_frame_kind(engine.id, "recorded");
 // The renderer: the leader attaches one too, so GameDesc.start sees the same
 // play surface (og.render.capabilities) in every process of the render.
 const attached = attachRenderer(engine.id, size.width, size.height);
 if (!attached.ok) fail(attached.reason);
 const tier = attached.value;
-// The frames are recorded: drawn at the configured quality, and each is
-// written out, so it settles the work due by its tick (og.motion's results,
-// the textures being prepared, terrain tiles, glyphs) and two runs draw the
-// same frames.
-extras.og_node_frame_kind(engine.id, "recorded");
 if (tier === "none" && !leader) fail("no renderer (OG_RENDERER=none): og render needs a headless renderer (og doctor)");
 if (tier === "vulkan-cpu") process.stderr.write("WARNING software adapter (vulkan-cpu): rendered frames are on CPU lavapipe, not a hardware GPU\n");
 const started = engine.advance(0);
