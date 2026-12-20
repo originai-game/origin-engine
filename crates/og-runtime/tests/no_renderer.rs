@@ -197,6 +197,35 @@ fn run(renderer: bool, script: &str) -> Run {
 }
 
 #[test]
+fn render_dump_distinguishes_the_game_preset_from_the_submitted_frame() {
+    set_hooks(Rc::new(NoAssets));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+    set_render_backend(engine, Some(Box::new(Blank))).unwrap();
+    og_runtime::og_render_apply_quality(engine, "high".into()).unwrap();
+    let dump = || {
+        value(og_engine_frame(engine, 1000.0 / 60.0));
+        og_engine_probe_commands(engine, "0:dump_render:frame.json".into()).unwrap();
+        value(og_engine_frame(engine, 1000.0 / 60.0));
+        let output = og_engine_take_outputs(engine).pop().unwrap();
+        serde_json::from_str::<Value>(&output.data).unwrap()["quality"].clone()
+    };
+    let high = dump();
+    assert_eq!(high["recorded"], "high");
+    assert_eq!(high["preset"], "high");
+    assert_eq!(high["fields"]["giRays"], 96);
+    assert_eq!(high["matchesRecorded"], true);
+    og_runtime::og_render_set_display(engine, Some(&wire(json!({"quality":"low"})))).unwrap();
+    let low = dump();
+    assert_eq!(low["recorded"], "high");
+    assert_eq!(low["preset"], "low");
+    assert_eq!(low["fields"]["giRays"], 32);
+    assert_eq!(low["matchesRecorded"], false);
+    assert!(low["device"].is_null());
+}
+
+#[test]
 fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
     let with = run(true, SCRIPT);
     let without = run(false, SCRIPT);
@@ -224,7 +253,7 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
     let dumps = |r: &Run| -> Vec<(String, Value)> {
         r.outputs
             .iter()
-            .filter(|(_, kind, _)| kind == "json")
+            .filter(|(file, kind, _)| kind == "json" && !file.ends_with(".shot.json"))
             .map(|(f, _, v)| {
                 let mut v = v.clone();
                 if let Some(seen) = v["visible"].as_object_mut() {
@@ -264,6 +293,15 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
         pngs(&with),
         ["screenshot-000012.png", "shot.png", "small.png"]
     );
+    for run in [&with, &without] {
+        let sidecars: Vec<_> = run
+            .outputs
+            .iter()
+            .filter(|(file, _, _)| file.ends_with(".shot.json"))
+            .map(|(_, _, data)| data["shot"].as_str().unwrap())
+            .collect();
+        assert_eq!(sidecars, pngs(run));
+    }
     // Without: none, one note per screenshot naming its file, and no warning.
     assert!(pngs(&without).is_empty());
     let warnings: Vec<_> = without.log.iter().filter(|l| l.warning).collect();

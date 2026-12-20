@@ -504,6 +504,41 @@ fn scatter_dump(
     })
 }
 
+fn quality_dump(rs: &crate::present::extract::RenderState) -> Value {
+    use crate::present::extract::graphics_quality_setting;
+    use og_render::{QualityPreset, RenderQuality};
+
+    let (Some(backend), Some((recorded, display))) = (rs.backend.as_ref(), rs.quality_sources)
+    else {
+        return Value::Null;
+    };
+    let q = &rs.scene.frame.quality;
+    let preset = [
+        QualityPreset::Low,
+        QualityPreset::Medium,
+        QualityPreset::High,
+    ]
+    .into_iter()
+    .find(|&p| *q == RenderQuality::preset(p))
+    .map(graphics_quality_setting);
+    json!({
+        "recorded": recorded,
+        "preset": preset,
+        "matchesRecorded": (recorded != "none").then_some(preset == Some(recorded)),
+        "fields": crate::host::api::quality_fields(q),
+        "globalIlluminationAllowed": q.global_illumination,
+        "displayOverride": display.map(graphics_quality_setting),
+        "presetSteps": rs.display.step,
+        "renderScale": if backend.presents() { rs.display.scale } else { 1.0 },
+        "device": backend.info().map(|i| json!({
+            "shadowCascades": i.shadow_cascades,
+            "shadowMapSize": i.shadow_map_size,
+            "maxShadowedLights": i.shadowed_lights,
+            "maxMsaaSamples": i.msaa_samples,
+        })),
+    })
+}
+
 /// Registers `dump_render[:path]`: the last frame's triangles and how many
 /// og.Model entities drew each level of detail.
 pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
@@ -512,6 +547,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
         og_probe::CommandDesc {
             usage: "dump_render[:path]".into(),
             doc: concat!(
+                "quality compares the frame's RenderSettings.quality record with its fields after display overrides and automatic scaling, before device limits (device). preset is null for custom fields; matchesRecorded is null without a preset record. quality is null without a renderer or before extraction. ",
                 "the last frame drawn: its main-pass triangles (ProbeTimings.triangles), its draw calls (`draws`, every pass; `mainDraws`: those the main pass's instanced, clustered, skinned, terrain, scatter and grass parts made, the rest being shadows, prepass, sky, water and post), blended instances and draws (`transparent`, `transparentDraws`), sprite draws, particle systems (`particles`: systems; capacity, their slots; cpu, the live particles of those simulated on the CPU; alive, every live particle, null while a compute system's count has not been read back, `aliveLag` frames old; spawned, what their schedules have spawned since each started before the quality's thinning, null where a host simulates one; in development builds `list`, each system's path gpu/cpu/host/off, capacity, spawned, alive, draws, halfRes, spilled to the CPU and thinning), the og.Vfx drawn and left out past RenderSettings.maxVfx or maxVfxParticles (`vfx`: drawn, dropped; in development builds `effects`, each playing og.Vfx's share kept and its layers: enabled by `when` and og.vfx.select, active in its time window, drawn, and an emitter's particle system as in `particles.list`) and trail strips and segments, render time, its order-independent transparency (`transparency`: whether the blended surfaces went through it, the nodes a pixel kept in the linked lists, 0 when weighted, and the pixels that fell back to weighted with how many frames old that count is, both null in the weighted mode or before the first count is read back), how many og.Model entities drew each level of detail, ",
                 "its og.GroundCover copies (`scatter`: main-pass chunk draws and chunks built; `scatters` null without GPU culling or before readback, native current frame, web from the frame after first request, `countsLag` frames old. Each entity lists camera candidates shared by prepass and main, `offCamera` for shared secondary views and shadow cards, and `cascades` for dedicated shadow meshes, null where no list was generated. Before pass-specific chunk rejection: first-part chunks, copies placed, kept once per copy, levels and cards overlapping during fades; all-part indices by level, cardVertices and triangles. Indices are not shader invocations), ",
                 "its HLOD (`hlod`: the scenes' trees walked, the proxies drawn, those of them for cells not loaded, and the models they drew in place of), and the fraction between the last two ticks it was drawn at (interpolation, null at the tick), the antialiasing resolved, the frames drawn and the frames TAA's history holds (antialias, frameIndex, taaHistoryFrames), and the material shaders whose sprite pipelines the device refused (spriteShaderErrors: shader and message; their sprites draw plain)"
@@ -599,6 +635,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
             #[cfg_attr(feature = "publish", allow(unused_mut))]
             let mut dump = json!({
                 "kind": "render",
+                "quality": quality_dump(&rs),
                 "triangles": st.frame.triangles,
                 // What the frame cost to submit: draw calls across every
                 // pass, the blended instances and their draws, the particle

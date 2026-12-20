@@ -1647,7 +1647,7 @@ pub fn applyLook(
 ) -> Result<Void> {
 }
 
-/// Apply a graphics preset: write its row of RenderSettings' quality fields (the rest of RenderSettings keeps its values) and record it in RenderSettings.quality. The renderer reads those fields, so what the probe and dump_world show is what the next frame draws. Medium is every field's default. The device caps shadowedLights by RenderCapabilities.maxShadowedLights and msaaSamples by maxMsaaSamples; the fields keep the row's value. Inside a system, the system must declare RenderSettings among its writes.
+/// Apply a graphics preset: write its row of RenderSettings' quality fields (the rest of RenderSettings keeps its values) and record it in RenderSettings.quality. Writing the record alone does not apply a preset. The defaults differ from medium: for example, three shadow cascades instead of two. After a frame, dump_render.quality shows its fields after display overrides and automatic scaling. The device caps shadowedLights by RenderCapabilities.maxShadowedLights and msaaSamples by maxMsaaSamples; the fields keep the row's value. Inside a system, the system must declare RenderSettings among its writes.
 #[og::aliases("graphics quality, low medium high graphics, graphics options menu, quality preset")]
 #[og::returns(
     "Refused for a world that is not alive, or inside a system that did not declare RenderSettings among its writes."
