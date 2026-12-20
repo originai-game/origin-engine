@@ -174,16 +174,23 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   // steeper faces), the hollows first, the noise breaking the line.
   let reach = mix(1.05, 0.15, fall);
   let settles = smoothstep(reach, reach + 0.08, up + (drift - 0.5) * 0.7 * (1.0 - fall * 0.5) + low * 0.25);
-  var depth = settles * open * smoothstep(0.0, 0.08, fall);
-  if (depth <= 0.0) { return no_deposit(s_in, n_in); }
+  let settled = settles * smoothstep(0.0, 0.08, fall);
+  if (settled * open <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   // It heaps against what stands round it, in the corner it makes (the
   // drift fills the corner the slanting fall leaves short, weather_open).
   var around = vec3<f32>(0.0);
   if (solid && up > 0.5) { around = snow_surroundings(p_frame, geo); }
-  depth *= 1.0 + 2.5 * around.x;
-  let hides = deposit_cover(depth * (0.75 + 0.6 * fall) + low * 0.15, pw, footprint);
+  let depth = settled * (1.0 + 2.5 * around.x) * (0.75 + 0.6 * fall);
+  let hides = deposit_cover(depth * open + low * 0.15, pw, footprint);
+  // The threshold for a grain to hide the ground must not sharpen the
+  // shelter map's fade back into a line across a long roof.
   o.cover = hides.x;
+  let weight = shelter_weight(p_frame);
+  if (weight < 1.0 && open < 1.0) {
+    let full = deposit_cover(depth + low * 0.15, pw, footprint);
+    o.cover = mix(full.x * open, hides.x, weight);
+  }
   o.thick = hides.y;
   // Its relief over the surface's: the surface's shows through thin snow,
   // thick snow lies smooth over it in drifts and lumps of its own, rising
