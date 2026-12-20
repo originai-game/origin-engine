@@ -88,6 +88,33 @@ pub struct VisualFluid {
     /// The sink box (min, max): particles entering it go back to the
     /// emitter, or out without one.
     pub sink: Option<(Vec3, Vec3)>,
+    /// The emitter as a lip water runs over (a river's fall) in place of a
+    /// nozzle: `emit_at` its middle, `emit_velocity` the mid-stream's.
+    pub lip: Option<FluidLip>,
+    /// Without walls: a particle that leaves the container goes back to the
+    /// emitter, as one in the sink does.
+    pub open: bool,
+}
+
+/// The equal shares a lip's water is told in.
+pub const LIP_THREADS: usize = 64;
+
+/// A lip water runs over ([`VisualFluid::lip`]): a line across the flow,
+/// its water in threads of unequal depth.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FluidLip {
+    /// Along the lip (unit), and half its length (m).
+    pub across: Vec3,
+    pub half_width: f32,
+    /// The water's depth at the brink mid-stream (m), and how much higher a
+    /// thread with no depth leaves than the mid-stream's middle (m): one
+    /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
+    pub brink: f32,
+    pub rise: f32,
+    /// Where across the lip (-1 to 1) each of [`LIP_THREADS`] equal shares
+    /// of its discharge ends, from its left, and the water's depth there
+    /// over the mid-stream's.
+    pub threads: [[f32; 2]; LIP_THREADS + 1],
 }
 
 impl Default for VisualFluid {
@@ -110,6 +137,8 @@ impl Default for VisualFluid {
             emit_radius: 0.1,
             emit_velocity: Vec3::ZERO,
             sink: None,
+            lip: None,
+            open: false,
         }
     }
 }
@@ -153,7 +182,14 @@ mod h {
     pub const QUOTAS: usize = 59;
     pub const WHITE: usize = 60;
     pub const INSTANCE: usize = 61;
-    pub const ALIVE: usize = 62;
+    pub const OPEN: usize = 62;
+    pub const LIP: usize = 63;
+    pub const LIP_ACROSS: usize = 64;
+    pub const LIP_HALF: usize = 67;
+    pub const LIP_BRINK: usize = 68;
+    pub const LIP_RISE: usize = 69;
+    pub const LIP_TABLE: usize = 70;
+    pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     pub const LEN: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
 }
@@ -280,7 +316,8 @@ fn fastest_fall(f: &VisualFluid, size: Vec3) -> f32 {
 /// what its emitter has added, at most the pool.
 pub(crate) fn alive(f: &VisualFluid, n: u32, ticks: u64, tick_dt: f32) -> u32 {
     let emitted = if f.emit_rate > 0.0 && f.emit_rate.is_finite() {
-        (f.emit_rate.min(20000.0) as f64 * ticks as f64 * tick_dt as f64).floor() as u64
+        (f.emit_rate.min(MAX_PARTICLES as f32) as f64 * ticks as f64 * tick_dt as f64).floor()
+            as u64
     } else {
         0
     };
@@ -381,6 +418,18 @@ pub(crate) fn header(
         1.5 * cell.powi(3) / g.rest_density.max(0.5) / DROP_RADIUS,
     );
     w[h::INSTANCE] = crate::fluid3d::INSTANCE_VEC4S;
+    w[h::OPEN] = u32::from(f.open);
+    if let Some(lip) = &f.lip {
+        w[h::LIP] = 1;
+        put3(&mut w, h::LIP_ACROSS, lip.across.normalize_or(Vec3::X));
+        put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
+        put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
+        put(&mut w, h::LIP_RISE, lip.rise);
+        for (k, [across, depth]) in lip.threads.iter().enumerate() {
+            put(&mut w, h::LIP_TABLE + 2 * k, *across);
+            put(&mut w, h::LIP_TABLE + 2 * k + 1, depth.max(0.0));
+        }
+    }
     // The alive counts: before the frame's first tick, then after each.
     let before = elapsed.saturating_sub(u64::from(plan.steps));
     for k in 0..=plan.steps as usize {

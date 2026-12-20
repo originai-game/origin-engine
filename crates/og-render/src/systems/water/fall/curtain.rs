@@ -98,8 +98,9 @@ fn frame(forward: Vec3, heading: Vec3) -> (Vec3, Vec3) {
     (out, forward.cross(out).normalize_or(Vec3::X))
 }
 
-/// The rows over the brink and down the flight.
-fn rows(jet: &Jet) -> Vec<Row> {
+/// The rows over the brink and down the flight; with `brink_only`, over
+/// the brink to the lip.
+fn rows(jet: &Jet, brink_only: bool) -> Vec<Row> {
     let fall = &jet.fall;
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let (lip_mid, launch) = jet.at(0.0);
@@ -156,9 +157,10 @@ fn rows(jet: &Jet) -> Vec<Row> {
         l
     };
     let n = (length / ROW).ceil().clamp(ROWS[0] as f32, ROWS[1] as f32) as usize;
+    let last = if brink_only { 0 } else { n };
     let mut along = 0.0;
     let mut prev = lip_mid;
-    for r in 0..=n {
+    for r in 0..=last {
         let s = end * r as f32 / n as f32;
         let (mid, forward) = jet.at(s);
         along += prev.distance(mid);
@@ -247,12 +249,13 @@ fn ring(cols: usize, half_width: f32, datum: f32, thick: impl Fn(f32) -> f32) ->
 
 /// The curtains of a river's falls (`jets`, in the body's frame): their
 /// vertices and their triangles' indices, each wound anticlockwise seen
-/// from outside the curtain.
-pub(super) fn curtains(jets: &[Jet]) -> (Vec<CurtainVertex>, Vec<u32>) {
+/// from outside the curtain. With `brink_only` each ends at its lip, where
+/// the water is a fluid's from there on ([`super::fluid`]).
+pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, Vec<u32>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     for jet in jets {
-        let rows = rows(jet);
+        let rows = rows(jet, brink_only);
         let widest = rows.iter().map(|r| r.half_width).fold(0.0, f32::max);
         let cols = (2.0 * widest / COLUMN)
             .ceil()

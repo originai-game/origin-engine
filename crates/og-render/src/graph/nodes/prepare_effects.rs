@@ -27,6 +27,8 @@ impl Renderer {
         } else {
             f32::INFINITY
         };
+        // A fall's water in the air is a fluid where the device simulates them.
+        let fall_fluids = self.world.visual_fluids.is_some();
         let falls_spray = match self.world.water.get_mut() {
             Some(w) if !scene_water.is_empty() => w.prepare_falls(
                 &self.device,
@@ -34,6 +36,7 @@ impl Renderer {
                 scene_water,
                 &water::WaterQuality::preset(scene.frame.quality.water),
                 (prep.camera.position, focal),
+                fall_fluids,
             ),
             _ => &[],
         };

@@ -24,6 +24,18 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     ids.fluids.clear();
     scene.world.fluids_3d.clear();
     let layouts = &draw.atmo;
+    // A river's falls: their water in the air, under the world's gravity.
+    let gravity = layouts
+        .physics
+        .as_ref()
+        .and_then(|p| p.gravity())
+        .unwrap_or(Vec3::new(0.0, -9.81, 0.0));
+    for body in &scene.world.water {
+        scene
+            .world
+            .fluids_3d
+            .extend(og_render::fall_fluids(body, gravity));
+    }
     let Some(physics) = layouts.physics.as_ref() else {
         return;
     };
@@ -129,6 +141,8 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     let c = at + v.sink_offset;
                     half.cmpgt(Vec3::ZERO).all().then_some((c - half, c + half))
                 },
+                lip: None,
+                open: false,
             };
             // Each particle stands for the spawn box's volume over the
             // count, and is drawn at least as wide as that spacing.

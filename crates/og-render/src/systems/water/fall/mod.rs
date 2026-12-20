@@ -7,7 +7,9 @@
 //!   with thickness, bending over the brink and falling in a parabola,
 //!   thinned by continuity and opened by the air it takes; shaded as
 //!   aerated water, clear and refracting over the brink, whitening as the
-//!   air eats into it, torn into strands past its break-up length;
+//!   air eats into it, torn into strands past its break-up length; where
+//!   the device simulates visual fluids, only its brink, the water from
+//!   the lip on a fluid ([`fluid`]) the host draws with the scene's;
 //! - its **mist** ([`mist`], `water_mist.wgsl`): soft clouds of droplets
 //!   over its pool, on every quality;
 //! - its **drops and spray** ([`spray`]): emitters of the engine's particle
@@ -22,6 +24,7 @@
 //! uniform, whose model is the identity.
 
 pub(crate) mod curtain;
+mod fluid;
 mod jet;
 pub(crate) mod mist;
 mod spray;
@@ -30,6 +33,7 @@ use super::body::{WaterBody, WaterForm};
 use super::foam::FoamImpact;
 use super::quality::WaterQuality;
 use crate::particles::InternalSystem;
+pub use fluid::fall_fluids;
 use jet::Jet;
 use og_env::river::River;
 use std::sync::Arc;
@@ -55,9 +59,11 @@ pub(crate) struct FallsFrame {
 /// One course's falls as made for a body.
 struct Course {
     course: Arc<River>,
-    /// The river's mist and the quality's spray share it was made with.
+    /// The river's mist and the quality's spray share it was made with,
+    /// and whether its water in the air is a fluid.
     mist: f32,
     spray: f32,
+    fluid: bool,
     /// Its curtains' vertices, indices and index count.
     curtain: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
     /// Its mist in the body's frame, and the buffer the frame's sorted
@@ -72,8 +78,11 @@ struct Course {
 }
 
 impl Course {
-    fn fits(&self, course: &Arc<River>, mist: f32, spray: f32) -> bool {
-        Arc::ptr_eq(&self.course, course) && self.mist == mist && self.spray == spray
+    fn fits(&self, course: &Arc<River>, mist: f32, spray: f32, fluid: bool) -> bool {
+        Arc::ptr_eq(&self.course, course)
+            && self.mist == mist
+            && self.spray == spray
+            && self.fluid == fluid
     }
 
     fn new(
@@ -82,9 +91,16 @@ impl Course {
         course: &Arc<River>,
         mist: f32,
         spray: f32,
+        fluid: bool,
     ) -> Course {
         let jets: Vec<Jet> = course.falls().into_iter().map(Jet::new).collect();
-        let (vertices, indices) = curtain::curtains(&jets);
+        let (vertices, indices) = curtain::curtains(&jets, fluid);
+        // As a fluid its water lands where it flies.
+        let jets: Vec<Jet> = if fluid {
+            jets.iter().map(Jet::thrown).collect()
+        } else {
+            jets
+        };
         let buffer = |label: &'static str, contents: &[u8], usage| {
             crate::buffer_init(
                 device,
@@ -153,6 +169,7 @@ impl Course {
             course: course.clone(),
             mist,
             spray,
+            fluid,
             curtain,
             blobs,
             blob_buffer,
@@ -177,7 +194,9 @@ impl Falls {
     /// This frame's falls of `bodies` (each river's: its curtains and mist,
     /// kept for its course), their impacts on their pools and
     /// their emitters at `quality`'s spray share, the mist sorted for `eye`
-    /// (the frame's coordinates). Courses no body draws any more are let go.
+    /// (the frame's coordinates); with `fluid`, their water from the lip on
+    /// is the fluids the host drew of them ([`fall_fluids`]). Courses no
+    /// body draws any more are let go.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -185,6 +204,7 @@ impl Falls {
         bodies: &[WaterBody],
         quality: &WaterQuality,
         (eye, focal): (glam::Vec3, f32),
+        fluid: bool,
     ) -> FallsFrame {
         for c in &mut self.courses {
             c.used = false;
@@ -198,10 +218,16 @@ impl Falls {
             let found = self
                 .courses
                 .iter()
-                .position(|c| !c.used && c.fits(&river.course, mist, spray));
+                .position(|c| !c.used && c.fits(&river.course, mist, spray, fluid));
             let slot = found.unwrap_or_else(|| {
-                self.courses
-                    .push(Course::new(device, queue, &river.course, mist, spray));
+                self.courses.push(Course::new(
+                    device,
+                    queue,
+                    &river.course,
+                    mist,
+                    spray,
+                    fluid,
+                ));
                 self.courses.len() - 1
             });
             self.courses[slot].used = true;

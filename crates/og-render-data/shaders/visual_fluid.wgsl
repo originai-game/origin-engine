@@ -70,7 +70,18 @@ const SUBSTEPS: u32 = 57u;
 // World m/s^2 -> grid cells/time-unit^2 acceleration scale (unit*unit/cell).
 const ACCEL_SCALE: u32 = 58u;
 // The alive counts: before the frame, then after each of its ticks.
-const ALIVE: u32 = 62u;
+// Without walls: a particle that leaves the container is recycled.
+const OPEN: u32 = 62u;
+// The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
+// a thread's rise, and its LIP_THREADS + 1 pairs of where a share of the discharge ends and the depth there.
+const LIP: u32 = 63u;
+const LIP_ACROSS: u32 = 64u;
+const LIP_HALF: u32 = 67u;
+const LIP_BRINK: u32 = 68u;
+const LIP_RISE: u32 = 69u;
+const LIP_TABLE: u32 = 70u;
+const LIP_THREADS: u32 = 64u;
+const ALIVE: u32 = 200u;
 // A frame's emission quotas follow its alive counts (header supplies offset).
 const QUOTAS: u32 = 59u;
 // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
@@ -167,6 +178,27 @@ fn at_emitter(i: u32, n: u32) {
     // so the stream stretches into lumps and frays as it falls.
     let j = vec3<f32>(hash(s, n, 3u), hash(s, n, 4u), hash(s, n, 5u)) - 0.5;
     let spread = j * 0.06 * speed;
+    if head[LIP] != 0u {
+        // Over a lip: the share of the discharge it is of, where across the lip that leaves and how deep the water
+        // is there. A thread leaves from its own rock's height at its own critical speed (the square root of its
+        // depth of the mid-stream's), filling its depth and as far along as it runs in a tick and a quarter: a
+        // fifth under the rest density, so the brink's water falls and is not pressed apart.
+        let u = k.x * f32(LIP_THREADS);
+        let i0 = min(u32(u), LIP_THREADS - 1u);
+        let f = u - f32(i0);
+        let a = vec2<f32>(word(LIP_TABLE + 2u * i0), word(LIP_TABLE + 2u * i0 + 1u));
+        let b = vec2<f32>(word(LIP_TABLE + 2u * i0 + 2u), word(LIP_TABLE + 2u * i0 + 3u));
+        let thread = mix(a, b, f);
+        let depth = max(thread.y, 0.0);
+        let own = v * sqrt(depth);
+        let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (thread.x * word(LIP_HALF))
+            + vec3<f32>(0.0, (1.0 - depth) * word(LIP_RISE) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
+        let run = own * (1.25 * DT * f32(head[SUBSTEPS]) * k.z);
+        particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), 1.0);
+        particles[i].v = vec4<f32>(own * (1.0 + 0.4 * j.x) + spread * sqrt(depth), 1.0);
+        particles[i].C = mat3x3<f32>();
+        return;
+    }
     particles[i].position = vec4<f32>(in_grid(to_cells(vec(EMIT_AT) + disc) + along), 1.0);
     particles[i].v = vec4<f32>(v * (1.0 + 0.4 * j.x) + spread - v * dot(spread, v) / max(dot(v, v), 1e-12), 1.0);
     particles[i].C = mat3x3<f32>();
@@ -347,9 +379,11 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     v += acc * DT;
     let lo = vec3<i32>(vec(WALL_MIN)) - 1;
     let hi = vec3<i32>(vec(WALL_MAX)) + 1;
-    for (var k = 0; k < 3; k++) {
-        if at[k] < lo[k] && v[k] < 0.0 { v[k] = 0.0; }
-        if at[k] > hi[k] && v[k] > 0.0 { v[k] = 0.0; }
+    if head[OPEN] == 0u {
+        for (var k = 0; k < 3; k++) {
+            if at[k] < lo[k] && v[k] < 0.0 { v[k] = 0.0; }
+            if at[k] > hi[k] && v[k] > 0.0 { v[k] = 0.0; }
+        }
     }
     grid_store(c, v.x);
     grid_store(c + 1u, v.y);
@@ -407,11 +441,14 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let ahead = x + v * DT * 3.0;
     let lo = vec(WALL_MIN);
     let hi = vec(WALL_MAX);
-    v += 0.3 * (max(lo - ahead, vec3<f32>(0.0)) - max(ahead - hi, vec3<f32>(0.0)));
+    let open = head[OPEN] != 0u;
+    if !open { v += 0.3 * (max(lo - ahead, vec3<f32>(0.0)) - max(ahead - hi, vec3<f32>(0.0))); }
     p.position = vec4<f32>(x, 1.0 + clamp(foam, 0.0, 1.0));
     p.v = vec4<f32>(v, p.v.w);
     p.C = B * 4.0;
     particles[i] = p;
+    // Out of an open container: recycled as the sink's are.
+    if open && (any(x < lo) || any(x > hi)) { particles[i].position.w = 0.0; }
     if head[SINKING] != 0u {
         let at = to_world(x);
         if all(at >= vec(SINK_MIN)) && all(at <= vec(SINK_MAX)) {
