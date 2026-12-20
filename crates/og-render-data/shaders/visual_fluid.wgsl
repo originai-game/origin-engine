@@ -131,7 +131,10 @@ fn vec(i: u32) -> vec3<f32> { return vec3<f32>(word(i), word(i + 1u), word(i + 2
 fn dims() -> vec3<i32> { return vec3<i32>(i32(head[DIMS]), i32(head[DIMS + 1u]), i32(head[DIMS + 2u])); }
 fn cell_count() -> u32 { return head[DIMS] * head[DIMS + 1u] * head[DIMS + 2u]; }
 
-fn encode(f: f32) -> i32 { return i32(clamp(f, -32767.0, 32767.0) * word(FIXED)); }
+// To the nearest step. Cut towards zero, every contribution of a slow flow
+// lost half a step of its momentum and the water stood on a slope like
+// sand: some 2.5 m/s² of friction at a 12 cm cell.
+fn encode(f: f32) -> i32 { return i32(round(clamp(f, -32767.0, 32767.0) * word(FIXED))); }
 
 // Two-word signed fixed point. A low-word wrap carries into the high
 // word, so even the entire pool cannot overflow a cell's sum. Both P2G

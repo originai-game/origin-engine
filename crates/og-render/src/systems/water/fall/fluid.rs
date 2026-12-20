@@ -349,7 +349,26 @@ mod tests {
                             .count();
                         assert!(rebound < standing / 100, "{rebound} rising parcels");
                     }
-                    _ => assert_eq!((live, bubbles), (standing, 0)),
+                    _ => {
+                        assert_eq!((live, bubbles), (standing, 0));
+                        // Water finds its level: 4.7 s after the lip
+                        // stops, the surface at the rock and at the outlet
+                        // 8 m on are within a wave of each other. With the
+                        // grid's sums cut towards zero the pool stood half
+                        // a metre higher at the rock, like sand.
+                        let surface = |from: f32, to: f32| {
+                            parcels
+                                .iter()
+                                .filter(|p| {
+                                    p[3] > 0.0 && p[0].abs() < 1.5 && p[2] > from && p[2] < to
+                                })
+                                .map(|p| p[1])
+                                .fold(f32::MIN, f32::max)
+                        };
+                        let tilt = surface(0.0, 1.5) - surface(6.5, 8.0);
+                        eprintln!("tilt {tilt}");
+                        assert!(tilt.abs() < 0.35, "{tilt} m");
+                    }
                 }
             }
             read.unmap();
