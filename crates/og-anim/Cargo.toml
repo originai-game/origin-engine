@@ -47,6 +47,8 @@ motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:safetensors"]
 
 [dev-dependencies]
 serde_json = "1"
+# The embodied_loop example runs a policy's body as an articulation.
+og-physics = { path = "../og-physics", features = ["dim3"] }
 naga = { version = "31.0", features = ["wgsl-in", "msl-out", "spv-out", "hlsl-out"] }
 
 # The motion tests and examples block on the GPU; the library never does.
@@ -80,4 +82,8 @@ required-features = ["motion"]
 
 [[example]]
 name = "embodied_case"
+required-features = ["motion"]
+
+[[example]]
+name = "embodied_loop"
 required-features = ["motion"]

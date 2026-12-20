@@ -26,6 +26,9 @@ mod water;
 mod xpbd;
 pub use water::{Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape};
 
+#[cfg(feature = "dim3")]
+#[path = "rigid/articulation.rs"]
+pub mod articulation;
 #[cfg(feature = "dim2")]
 mod dim2;
 #[cfg(feature = "dim3")]
