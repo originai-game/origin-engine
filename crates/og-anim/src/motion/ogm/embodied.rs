@@ -6,7 +6,9 @@
 //! `og-embodied/2`, `family` (`soma30`, `feline`, `canine` or `ungulate`)
 //! and optionally `control_hz`, how often the policy acts (a whole divisor
 //! of the training's 480 Hz physics; 30 without it, while the game's
-//! commands stay at 30 Hz), and these tensors, `A` being the family's actuators in
+//! commands stay at 30 Hz) and `body`, the body it was trained on as JSON
+//! (og-physics' `ArticulationDesc`, its initial state included, which
+//! og.motion.embody simulates), and these tensors, `A` being the family's actuators in
 //! MuJoCo's actuator order (66 for soma30, 12 for a quadruped):
 //!
 //! | Tensor | Shape | What it is |
@@ -31,8 +33,8 @@
 //! Every host computes the same bits: the layers run in one fixed order
 //! ([`crate::motion::cpu`]'s `linear`) and ELU uses og-core's `exp`.
 //!
-//! What it does not do: drive a body. The targets are for actuators that
-//! the engine does not have yet (see [`Policy::act`]).
+//! What it does not do: simulate the body. og-physics' articulation does,
+//! and og.motion.embody runs the two together in the presentation.
 
 use og_core::math::{exp, sin_cos};
 
@@ -93,6 +95,8 @@ pub struct Policy {
     pub frequency: f32,
     /// How often it acts, Hz ([`Policy::substeps`]).
     pub control_hz: u32,
+    /// The body it was trained on, JSON (metadata `body`), when the file has it.
+    pub body: Option<String>,
     actions: usize,
     layers: [(Vec<f32>, Vec<f32>); 3],
     scale: Vec<f32>,
@@ -195,6 +199,7 @@ impl Policy {
             height,
             frequency,
             control_hz,
+            body: metadata.get("body").cloned(),
             actions,
             layers,
             scale,
@@ -264,12 +269,8 @@ impl Policy {
 
     /// Each actuator's absolute joint target, rad, for one character.
     ///
-    /// The targets are what a MuJoCo position actuator aims each joint at.
-    /// The engine cannot drive a body with them yet: it has no articulated
-    /// body built from the training's MJCF (`body.xml`), no position
-    /// actuators with its gains, no map from MuJoCo's actuator order to the
-    /// skeleton's joints, and no physics stepped at the training's rate
-    /// with the policy every `decimation` steps.
+    /// The targets are what a MuJoCo position actuator aims each joint at,
+    /// held until the next action ([`Policy::substeps`] physics steps).
     pub fn act(&self, o: &Observation) -> Vec<f32> {
         self.act_many(std::slice::from_ref(o))
     }

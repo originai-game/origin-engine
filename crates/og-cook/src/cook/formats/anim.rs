@@ -1808,9 +1808,11 @@ fn plan_move<'a>(
 }
 
 /// og-motion-train's files (`.safetensors` of the shared contract:
-/// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`), read by og.motion: checked
-/// against the contract here (the skeleton, the rig, a clip's tensors, a
-/// model's networks) and kept whole.
+/// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`, `og-embodied/2`,
+/// `og-motor-skill/1`), read by
+/// og.motion: checked against the contract here (the skeleton, the rig, a
+/// clip's tensors, a model's or a policy's networks, a policy's body as
+/// JSON) and kept whole.
 pub(crate) static MOTION_FILE: KindDef = KindDef {
     name: "motion-file",
     extensions: &["safetensors"],
@@ -1840,13 +1842,64 @@ struct MotionFileJob<'a>(&'a Source);
 
 impl Job for MotionFileJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        use og_anim::motion::ogm::File;
+        use og_anim::motion::ogm::{File, Policy, Skill, embodied, skill};
         let bytes = &self.0.bytes;
-        let file = File::parse(bytes).map_err(|e| CookError(format!("{}: {e}", self.0.rel)))?;
-        let format = match &file {
-            File::Rig(_) => 0,
-            File::Clip(_) => 1,
-            File::Model(_) => 2,
+        let bad = |e: &dyn std::fmt::Display| CookError(format!("{}: {e}", self.0.rel));
+        let format_of = og_anim::motion::read_safetensors(bytes)
+            .ok()
+            .and_then(|(_, m)| m.get("format").cloned());
+        let embodied = format_of.as_deref() == Some(embodied::FORMAT);
+        let (format, what) = if format_of.as_deref() == Some(skill::FORMAT) {
+            let k = Skill::parse(bytes).map_err(|e| bad(&e))?;
+            (
+                4,
+                format!(
+                    "{} {} of {} actions at {} Hz",
+                    k.family,
+                    skill::FORMAT,
+                    k.len(),
+                    k.control_hz
+                ),
+            )
+        } else if embodied {
+            let p = Policy::parse(bytes).map_err(|e| bad(&e))?;
+            if let Some(body) = &p.body {
+                serde_json::from_str::<serde_json::Value>(body)
+                    .map_err(|e| bad(&format!("the body is not JSON: {e}")))?;
+            }
+            let body = if p.body.is_some() { "with" } else { "without" };
+            (
+                3,
+                format!(
+                    "{} {} acting at {} Hz, {body} its body",
+                    p.family,
+                    embodied::FORMAT,
+                    p.control_hz
+                ),
+            )
+        } else {
+            let file = File::parse(bytes).map_err(|e| bad(&e))?;
+            let format = match &file {
+                File::Rig(_) => 0,
+                File::Clip(_) => 1,
+                File::Model(_) => 2,
+            };
+            let what = match &file {
+                File::Clip(c) => format!(
+                    "{} clip '{}': {} frames of {} joints",
+                    c.family,
+                    c.name,
+                    c.frames,
+                    c.skeleton.len()
+                ),
+                other => format!(
+                    "{} {} of {} joints",
+                    other.family(),
+                    other.format(),
+                    other.skeleton().len()
+                ),
+            };
+            (format, what)
         };
         let size = u32::try_from(bytes.len())
             .map_err(|_| CookError(format!("{}: a motion file is under 4 GiB", self.0.rel)))?;
@@ -1860,21 +1913,6 @@ impl Job for MotionFileJob<'_> {
             format::row_hash::<format::MotionFileMeta>(),
         )
         .raw("file", bytes.clone(), 16);
-        let what = match &file {
-            File::Clip(c) => format!(
-                "{} clip '{}': {} frames of {} joints",
-                c.family,
-                c.name,
-                c.frames,
-                c.skeleton.len()
-            ),
-            other => format!(
-                "{} {} of {} joints",
-                other.family(),
-                other.format(),
-                other.skeleton().len()
-            ),
-        };
         Ok((w.finish(), vec![what]))
     }
 
