@@ -45,7 +45,10 @@ use crate::bind::motion::family::skeleton_of;
 use glam::Quat;
 use og_anim::motion::ogm::embodied::GRAVITY;
 use og_anim::motion::ogm::handoff::{CHECK_HZ, Feel};
-use og_anim::motion::ogm::skill::{Feedback, SOMA_ANKLES, Skill, soma_ankle};
+use og_anim::motion::ogm::skill::{
+    Feedback, SOMA_ANKLE_CATCH_GAIN, SOMA_ANKLE_CATCH_S, SOMA_ANKLE_GAIN, SOMA_ANKLES, Skill,
+    soma_ankle,
+};
 use og_anim::motion::ogm::{self, Gait, Handoff, Observation};
 use og_core::math::{atan2, wrap_angle as wrap};
 use og_physics::articulation::{Articulation, ArticulationDesc, GeomKind};
@@ -209,13 +212,16 @@ pub(crate) struct Body {
     command: (f32, f32),
     /// Each skill started: its asset id and the body's time then, s.
     started: Vec<(String, f64)>,
+    /// Each handoff to the stand: the body's time, s, the checks it took
+    /// and whether the gate passed it (else BRAKE_CHECKS ran out).
+    handed: Vec<(f64, u32, bool)>,
 }
 
 /// Where a body with a stand is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
-    /// On its stand since this step.
-    Standing(u64),
+    /// On its stand since this step; whether it took a braking walk over.
+    Standing(u64, bool),
     Walking,
     /// The policy braking, this many handoff checks in.
     Braking(u32),
@@ -277,9 +283,10 @@ impl Body {
             performed: None,
             stand: None,
             handoff: None,
-            mode: Mode::Standing(0),
+            mode: Mode::Standing(0, false),
             command: (0.0, 0.0),
             started: Vec::new(),
+            handed: Vec::new(),
         })
     }
 
@@ -384,14 +391,16 @@ impl Body {
         Some(Feel {
             com: (to_z * com).into(),
             com_velocity: (to_z * v).into(),
-            feet: [(to_z * l).into(), (to_z * r).into()],
+            // Right, then left: the gate's training order.
+            feet: [(to_z * r).into(), (to_z * l).into()],
             root: [row(0), row(1), row(2)],
             spin: self.body.root_velocity().1.into(),
         })
     }
 
-    /// Row `k` of `skill` (held past its end), with its feedback.
-    fn aim(&mut self, skill: &Skill, k: usize) {
+    /// Row `k` of `skill` (held past its end), with its feedback at
+    /// `gain` ([`SOMA_ANKLE_GAIN`] but while a stand catches a brake).
+    fn aim(&mut self, skill: &Skill, k: usize, gain: f32) {
         let mut targets = skill.row(k).to_vec();
         if skill.feedback == Some(Feedback::SomaAnkle) {
             let (com, v) = self.body.com();
@@ -406,6 +415,7 @@ impl Body {
                     (com.into(), v.into(), ((l + r) * 0.5).into()),
                     self.body.up().into(),
                     &axes,
+                    gain,
                 );
             }
         }
@@ -509,7 +519,7 @@ impl Body {
                         .unwrap_or_default();
                     self.started.push((id, self.steps as f64 * f64::from(ts)));
                 }
-                self.aim(&k_skill, k);
+                self.aim(&k_skill, k, SOMA_ANKLE_GAIN);
             }
             if performing {
                 // The gait keeps time through the skill.
@@ -521,7 +531,7 @@ impl Body {
                 // Stand while still; the policy walks off it, and brakes
                 // until the gate hands back (or BRAKE_CHECKS pass).
                 self.mode = match self.mode {
-                    Mode::Standing(_) if !rest => {
+                    Mode::Standing(..) if !rest => {
                         self.gait = Gait::default();
                         self.since_skill = Some(0);
                         Mode::Walking
@@ -531,10 +541,16 @@ impl Body {
                     m => m,
                 };
                 match self.mode {
-                    Mode::Standing(from) => {
+                    Mode::Standing(from, caught) => {
                         let t = self.steps - from;
                         if t.is_multiple_of(every) {
-                            self.aim(&stand, (t / every) as usize % stand.len());
+                            // Softer while it catches a brake.
+                            let gain = if caught && (t as f32) * ts < SOMA_ANKLE_CATCH_S {
+                                SOMA_ANKLE_CATCH_GAIN
+                            } else {
+                                SOMA_ANKLE_GAIN
+                            };
+                            self.aim(&stand, (t / every) as usize % stand.len(), gain);
                         }
                     }
                     Mode::Walking => {
@@ -552,10 +568,14 @@ impl Body {
                                 None => true,
                                 Some((_, h)) => self.feel().is_some_and(|f| h.ready(&f, checks)),
                             };
+                            if ready || checks >= BRAKE_CHECKS {
+                                let t = self.steps as f64 * f64::from(ts);
+                                self.handed.push((t, checks, ready));
+                            }
                             self.mode = if ready || checks >= BRAKE_CHECKS {
                                 self.since_skill = None;
-                                self.aim(&stand, 0);
-                                Mode::Standing(self.steps)
+                                self.aim(&stand, 0, SOMA_ANKLE_CATCH_GAIN);
+                                Mode::Standing(self.steps, true)
                             } else {
                                 Mode::Braking(checks)
                             };
@@ -583,7 +603,7 @@ impl Body {
             "time": self.steps as f64 * ts,
             "mode": match self.mode {
                 _ if self.stand.is_none() => "policy",
-                Mode::Standing(_) => "standing",
+                Mode::Standing(..) => "standing",
                 Mode::Walking => "walking",
                 Mode::Braking(_) => "braking",
             },
@@ -591,6 +611,9 @@ impl Body {
             "yawCommand": self.command.1,
             "root": [at.x, at.y, at.z],
             "heading": self.heading(),
+            "handoffs": self.handed.iter().map(|(t, checks, gate)| serde_json::json!({
+                "time": t, "checks": checks, "by": if *gate { "gate" } else { "deadline" },
+            })).collect::<Vec<_>>(),
             "skills": self.started.iter().map(|(id, t)| serde_json::json!({"skill": id, "time": t})).collect::<Vec<_>>(),
         })
     }

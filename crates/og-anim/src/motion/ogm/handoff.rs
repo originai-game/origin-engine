@@ -13,8 +13,8 @@
 //! horizontal ones turned into the root's frame by the root rotation's
 //! upper-left 2×2 `A` (`v · A`): the capture point `c` = the centre of mass
 //! less the feet's mean, plus 0.32 s of its velocity (2), `|c|` (1), `|cx|,
-//! |cy|` (2), the centre of mass's horizontal velocity (2), the left foot
-//! less the right (2), each foot's height (2), the root rotation's
+//! |cy|` (2), the centre of mass's horizontal velocity (2), the right foot
+//! less the left (2), each foot's height (2), the root rotation's
 //! `R[2][0], R[2][1]` (2), the root's angular velocity in its own frame
 //! (3) and the centre of mass's vertical velocity (1). There is no score
 //! while `|c|` is over 0.15 m or a foot over 0.15 m high.
@@ -43,7 +43,7 @@ fn tanh(x: f32) -> f32 {
 pub struct Feel {
     pub com: [f32; 3],
     pub com_velocity: [f32; 3],
-    /// The left foot's and the right foot's centres.
+    /// The right foot's and the left foot's centres, in that order.
     pub feet: [[f32; 3]; 2],
     /// The root's rotation, row major.
     pub root: [[f32; 3]; 3],
@@ -171,7 +171,7 @@ mod tests {
         Feel {
             com,
             com_velocity: [0.0; 3],
-            feet: [[0.0, 0.1, 0.03], [0.0, -0.1, 0.03]],
+            feet: [[0.0, -0.1, 0.03], [0.0, 0.1, 0.03]],
             root: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             spin: [0.0; 3],
         }

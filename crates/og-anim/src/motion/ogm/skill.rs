@@ -31,8 +31,12 @@ pub enum Feedback {
 
 /// The ankle hinges [`Feedback::SomaAnkle`] corrects, in actuator order.
 pub const SOMA_ANKLES: [usize; 4] = [48, 49, 60, 61];
-/// Its gain, its lead on the velocity (s) and its clamp (rad).
+/// Its gain, its lead on the velocity (s) and its clamp (rad); for the
+/// first [`SOMA_ANKLE_CATCH_S`] after a stand takes a braking walk over,
+/// the softer [`SOMA_ANKLE_CATCH_GAIN`] (og-motion-train's soma_course.py).
 pub const SOMA_ANKLE_GAIN: f32 = 6.0;
+pub const SOMA_ANKLE_CATCH_GAIN: f32 = 4.0;
+pub const SOMA_ANKLE_CATCH_S: f32 = 2.0;
 pub const SOMA_ANKLE_LEAD: f32 = 0.35;
 pub const SOMA_ANKLE_CLAMP: f32 = 0.5;
 
@@ -162,14 +166,14 @@ pub fn soma_ankle(
     (com, com_velocity, feet): ([f32; 3], [f32; 3], [f32; 3]),
     up: [f32; 3],
     axes: &[[f32; 3]; 4],
+    gain: f32,
 ) {
     let level = |v: [f32; 3]| {
         let d = v[0] * up[0] + v[1] * up[1] + v[2] * up[2];
         [v[0] - d * up[0], v[1] - d * up[1], v[2] - d * up[2]]
     };
-    let e: [f32; 3] = core::array::from_fn(|i| {
-        SOMA_ANKLE_GAIN * (com[i] - feet[i] + SOMA_ANKLE_LEAD * com_velocity[i])
-    });
+    let e: [f32; 3] =
+        core::array::from_fn(|i| gain * (com[i] - feet[i] + SOMA_ANKLE_LEAD * com_velocity[i]));
     let e = level(e);
     // up × e: for up +Z, (−e.y, e.x, 0).
     let turn = [
@@ -205,6 +209,7 @@ mod tests {
             ([0.1, 0.0, 0.9], [0.0; 3], [0.0, 0.0, 0.05]),
             [0.0, 0.0, 1.0],
             &axes,
+            SOMA_ANKLE_GAIN,
         );
         assert_eq!([t[48], t[49], t[60], t[61]], [0.5, 0.0, -0.5, 0.0]);
         // Small errors pass unclamped, the velocity leading by 0.35 s.
@@ -214,6 +219,7 @@ mod tests {
             ([0.0; 3], [0.0, 0.1, 0.0], [0.0; 3]),
             [0.0, 0.0, 1.0],
             &axes,
+            SOMA_ANKLE_GAIN,
         );
         assert!((t[49] - -0.21).abs() < 1e-6, "{}", t[49]);
     }
