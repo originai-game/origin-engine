@@ -232,7 +232,7 @@ impl Kind {
                 p.crown.competition = 0.2;
                 p.crown.density = 0.88;
                 p.leaves = Some(Leaves {
-                    shape: LeafShape::Tuft,
+                    shape: LeafShape::Shoot,
                     start: 0.05,
                     angle: 44.0,
                     facing: 0.6,

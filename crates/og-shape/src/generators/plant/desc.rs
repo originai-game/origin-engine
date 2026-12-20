@@ -131,6 +131,8 @@ pub enum LeafShape {
     /// as the leaf faces, for an alpha texture of a branchlet's needles
     /// ([`super::tuft_texture`]; uv 0..1, the twig's foot at the bottom).
     Tuft,
+    /// A tapered stem bearing a spiral of individual needles.
+    Shoot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

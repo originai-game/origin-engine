@@ -178,6 +178,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 wire::PlantLeafShape::Blade => LeafShape::Blade,
                 wire::PlantLeafShape::Needles => LeafShape::Needles,
                 wire::PlantLeafShape::Tuft => LeafShape::Tuft,
+                wire::PlantLeafShape::Shoot => LeafShape::Shoot,
             },
             count: l.count,
             start: f64::from(l.start),

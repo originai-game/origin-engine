@@ -199,6 +199,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pine_shoots_fill_space_without_changing_the_tree_or_its_wind_anchors() {
+        let (mut p, _) = Kind::Pine.plant();
+        p.level[0].children = 3;
+        p.level[1].children = 2;
+        let shoots = plant(&p, 1.).unwrap();
+        p.leaves.as_mut().unwrap().shape = LeafShape::Tuft;
+        let cards = plant(&p, 1.).unwrap();
+        assert_eq!(shoots.full.wood, cards.full.wood);
+        assert_eq!(shoots.full.leaf_count, cards.full.leaf_count);
+        assert!(!shoots.levels.is_empty() && shoots.atlas.is_some());
+        let anchors = |m: &PlantMesh| {
+            let mut joints = m.leaf_wind.clone();
+            joints.dedup();
+            joints
+        };
+        assert_eq!(anchors(&shoots.full), anchors(&cards.full));
+        let mesh = &shoots.full.leaves;
+        assert!(mesh.triangle_count() > cards.full.leaves.triangle_count());
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            let point = |i: usize| glam::Vec3::from(mesh.positions[tri[i] as usize]);
+            let area = (point(1) - point(0)).cross(point(2) - point(0)).length();
+            assert!(area.is_finite() && area > 0.);
+        }
+    }
+
+    #[test]
     fn ground_cover_keeps_its_blossoms_and_independent_wind_joints_at_distance() {
         for kind in [Kind::Daisy, Kind::Tulip, Kind::Fern] {
             let (p, _) = kind.plant();

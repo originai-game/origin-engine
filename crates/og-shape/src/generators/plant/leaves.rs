@@ -79,6 +79,7 @@ pub(super) fn grow_leaves(
                 match lv.shape {
                     LeafShape::Blade => blade(out, &f, len, width, LEAF, c, wind),
                     LeafShape::Needles => needles(out, &f, len, width, c, wind),
+                    LeafShape::Shoot => shoot(out, &f, len, width, c, wind),
                     LeafShape::Tuft => {
                         card(out, &f, len, width, c, wind);
                         let crossed = Frame {
@@ -350,6 +351,43 @@ fn needles(
         verts.push((tip * 0.85 + side * w, normal, [1.0, 0.15], 1.0));
         verts.push((tip, normal, [0.5, 0.0], 1.1));
         tris.extend([0, first, first + 1]);
+    }
+    piece(out, f, &verts, &tris, color, wind);
+}
+
+/// A shoot stays attached as a unit in the wind. Stagger insertion points
+/// along a tapered twig; young needles close around the bud at its tip.
+fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3], wind: [f32; 8]) {
+    let mut verts = Vec::with_capacity(100);
+    let mut tris = Vec::with_capacity(153);
+    let y = DVec3::Y * length;
+    let uv = [0.5, 0.5];
+    for k in 0..3 {
+        let (s, c) = double::sin_cos(double::TAU * f64::from(k) / 3.0);
+        let radial = DVec3::new(s, 0.0, c);
+        verts.push((radial * length * 0.018, radial, uv, 0.42));
+        tris.extend([k, (k + 1) % 3, 3]);
+    }
+    verts.push((y, DVec3::Y, uv, 0.85));
+    for k in 0..24 {
+        let t = (f64::from(k) + 0.5) / 24.0;
+        let (s, c) = double::sin_cos(f64::from(k) * 2.399963229728653);
+        let radial = DVec3::new(s, 0.0, c);
+        let root = y * (0.035 + 0.9 * t);
+        let reach = (0.5 - 0.36 * (t * t * t)) * (0.9 + 0.1 * c);
+        let ray = radial * width * reach;
+        let tip = root + ray + y * (0.34 * (1.0 - t * t));
+        let mid = root.lerp(tip, 0.58) + ray * 0.08 - y * (0.045 * (1.0 - t));
+        let side = radial.cross(DVec3::Y) * (length * 0.018);
+        let normal = (tip - root).cross(side).normalize_or(DVec3::Y);
+        let first = verts.len() as u32;
+        verts.extend([
+            (root, normal, uv, 0.58),
+            (mid - side, normal, uv, 0.86),
+            (mid + side, normal, uv, 1.0),
+            (tip, normal, uv, 1.12),
+        ]);
+        tris.extend([first, first + 1, first + 2, first + 2, first + 1, first + 3]);
     }
     piece(out, f, &verts, &tris, color, wind);
 }

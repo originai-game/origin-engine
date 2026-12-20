@@ -151,6 +151,7 @@ pub(super) fn plant(
             shape: match d.shape {
                 Some(input::LeafShape::Needles) => LeafShape::Needles,
                 Some(input::LeafShape::Tuft) => LeafShape::Tuft,
+                Some(input::LeafShape::Shoot) => LeafShape::Shoot,
                 Some(input::LeafShape::Blade) => LeafShape::Blade,
                 // The kind's own (a pine's needles) unless it says.
                 None => l.shape,

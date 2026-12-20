@@ -3447,6 +3447,8 @@ pub enum PlantLeafShape {
     needles,
     /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (PlantMeshResult.textures.leaves; a `file.model` plant's take it as made).
     tuft,
+    /// A tapered shoot carrying individual spiralling needles. Size is shoot length; width sets the span of its sprays. The pine default.
+    shoot,
 }
 
 /// A named plant: its growth, crown, bark, leaves, flowers and its leaves' look (translucency, how they follow the year), as a `file.model` plant's `kind` grows it.

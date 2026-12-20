@@ -167,6 +167,7 @@ pub enum LeafShape {
     Blade,
     Needles,
     Tuft,
+    Shoot,
 }
 
 input!(Flowers {
