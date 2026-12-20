@@ -400,6 +400,10 @@ impl ScatterRenderer {
             }
         }
         let has_other_views = !scene.world.water.is_empty()
+            || scene
+                .atmosphere
+                .surface_weather
+                .is_some_and(|w| w.shelter > 0.0)
             || !scene.lighting.reflection_probes.is_empty()
             || !scene.frame.views.is_empty();
         // How far from the camera a caster's shadow can land in view: the
@@ -1041,6 +1045,8 @@ impl ScatterRenderer {
                 material: d.material.index(),
                 shader,
                 cast_shadows,
+                shelters: tall >= crate::systems::cover::canopy::CANOPY_HEIGHT
+                    && scene.mesh_foliage(d.mesh).is_some_and(|f| f.leaves),
                 // Even a windless tree changes silhouette with the camera,
                 // including parts whose card is drawn by the first part.
                 still_shadow: sway == 0.0

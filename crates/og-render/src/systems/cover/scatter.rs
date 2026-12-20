@@ -765,6 +765,8 @@ pub(crate) struct ScatterBatch {
     /// pipelines run its hooks.
     pub shader: Option<usize>,
     pub cast_shadows: bool,
+    /// A tree crown above the ground, not grass or debris.
+    shelters: bool,
     /// A caster whose shape cannot change with the camera or the wind.
     still_shadow: bool,
     /// The sun's cascades it casts into, by its size

@@ -219,7 +219,8 @@ impl ScatterRenderer {
 
     /// Draws the copies into a shadow pass: of cascade `cascade` (`None`:
     /// a local light's face), the still covers (`still`, the kept static
-    /// casters) or the moving ones and the cards. A cover casts into the
+    /// casters) or the moving ones and the cards. `still: None` draws
+    /// just the canopies for the weather map. A cover casts into the
     /// cascades its size allows (`ScatterBatch::cascades`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_shadow<'a, E: Encode>(
@@ -230,10 +231,12 @@ impl ScatterRenderer {
         mesh: impl Fn(usize) -> Option<ScatterMesh<'a>>,
         visible: impl Fn(Vec3, f32) -> bool,
         cards: CardSource<'_>,
-        (cascade, still): (Option<u32>, bool),
+        (cascade, still): (Option<u32>, Option<bool>),
     ) -> (u32, u32) {
-        let keep =
-            |b: &ScatterBatch| b.still_shadow == still && cascade.is_none_or(|c| c < b.cascades);
+        let keep = |b: &ScatterBatch| match still {
+            None => b.shelters,
+            Some(s) => b.still_shadow == s && cascade.is_none_or(|c| c < b.cascades),
+        };
         self.draw_where(
             pass,
             ScatterPass::Shadow,
@@ -241,7 +244,11 @@ impl ScatterRenderer {
             (material_group, mesh, visible),
             (None, ScatterView::Other, false, None),
             cards,
-            (&keep, !still, cascade.filter(|_| !still)),
+            (
+                &keep,
+                still == Some(false),
+                cascade.filter(|_| still == Some(false)),
+            ),
         )
     }
 
