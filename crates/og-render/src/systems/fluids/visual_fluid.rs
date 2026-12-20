@@ -129,6 +129,11 @@ pub struct FluidLip {
     /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
     pub brink: f32,
     pub rise: f32,
+    /// How its water takes air as it falls, in metres below the lip: it
+    /// falls the first glassy, and the share of it the air has broken after
+    /// `fallen` is `1 - exp(-x²)` with `x = (fallen - air[0]) / air[1]`. A
+    /// length of 0 for the second: the fall alone breaks none of it.
+    pub air: [f32; 2],
     /// Where across the lip (-1 to 1) each of [`LIP_THREADS`] equal shares
     /// of its discharge ends, from its left, and the water's depth there
     /// over the mid-stream's.
@@ -206,7 +211,8 @@ mod h {
     pub const LIP_HALF: usize = 67;
     pub const LIP_BRINK: usize = 68;
     pub const LIP_RISE: usize = 69;
-    pub const LIP_TABLE: usize = 70;
+    pub const LIP_AIR: usize = 70;
+    pub const LIP_TABLE: usize = 72;
     pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     pub const SHIFT: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
@@ -446,6 +452,8 @@ pub(crate) fn header(
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
         put(&mut w, h::LIP_RISE, lip.rise);
+        put(&mut w, h::LIP_AIR, lip.air[0].max(0.0));
+        put(&mut w, h::LIP_AIR + 1, lip.air[1].max(0.0));
         for (k, [across, depth]) in lip.threads.iter().enumerate() {
             put(&mut w, h::LIP_TABLE + 2 * k, *across);
             put(&mut w, h::LIP_TABLE + 2 * k + 1, depth.max(0.0));

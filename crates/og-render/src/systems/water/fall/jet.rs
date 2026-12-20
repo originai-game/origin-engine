@@ -221,12 +221,20 @@ impl Jet {
         (self.break_up * share.powf(0.32)).max(0.05)
     }
 
+    /// The two lengths of [`Jet::air`] where `share` of the mid-stream
+    /// discharge falls (m of fall): what it falls glassy, and over what its
+    /// aerated layers then thicken.
+    pub(super) fn air_lengths(&self, share: f32) -> [f32; 2] {
+        let break_up = self.break_up_of(share);
+        let onset = ONSET * break_up;
+        [onset, (AERATING * (break_up - onset)).max(1e-3)]
+    }
+
     /// The share of its thickness aerated after `fallen` metres where
     /// `share` of the mid-stream discharge falls (0 to 1).
     pub(super) fn air(&self, fallen: f32, share: f32) -> f32 {
-        let break_up = self.break_up_of(share);
-        let onset = ONSET * break_up;
-        let x = (fallen - onset).max(0.0) / (AERATING * (break_up - onset)).max(1e-3);
+        let [onset, over] = self.air_lengths(share);
+        let x = (fallen - onset).max(0.0) / over;
         1.0 - (-x * x).exp()
     }
 
