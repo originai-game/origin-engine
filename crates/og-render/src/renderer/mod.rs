@@ -9,6 +9,7 @@ mod buffers;
 mod config;
 pub(crate) mod history;
 mod init;
+mod mesh_snow;
 pub(crate) mod phases;
 #[cfg(not(target_arch = "wasm32"))]
 mod pipelined;

@@ -80,7 +80,7 @@ impl Renderer {
                 gi_probes,
                 cascades,
                 far_shadow,
-                shelter: shelter_redraw,
+                shelter: shelter_redraw || self.world.mesh_snow.active(),
                 ground_heights: ground_redraw,
                 local_shadows,
                 prepass: effects.prepass,

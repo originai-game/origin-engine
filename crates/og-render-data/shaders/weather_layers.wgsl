@@ -161,6 +161,13 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
   return vec4<f32>(best.xyz, best.w * fade);
 }
 
+// The macroscopic mask, shared by the snow shell and the grain shading.
+fn snow_settled(fall: f32, up: f32, low: f32, drift: f32) -> f32 {
+  let reach = mix(1.05, 0.15, fall);
+  let settles = smoothstep(reach, reach + 0.08, up + (drift - 0.5) * 0.7 * (1.0 - fall * 0.5) + low * 0.25);
+  return settles * smoothstep(0.0, 0.08, fall);
+}
+
 // The snow on a surface (`s_in` its material, `n_in` its shading normal,
 // `geo` its geometric normal, `p_frame` its point and `pw` the same in the
 // world): `fall` how much snow the weather has laid (0..1: from the
@@ -172,9 +179,7 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
 fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, pw: vec3<f32>, fall: f32, open: f32, up: f32, low: f32, drift: f32, footprint: f32, solid: bool) -> Deposit {
   // Where it settles: on faces flatter than the cover's reach (more snow,
   // steeper faces), the hollows first, the noise breaking the line.
-  let reach = mix(1.05, 0.15, fall);
-  let settles = smoothstep(reach, reach + 0.08, up + (drift - 0.5) * 0.7 * (1.0 - fall * 0.5) + low * 0.25);
-  let settled = settles * smoothstep(0.0, 0.08, fall);
+  let settled = snow_settled(fall, up, low, drift);
   if (settled * open <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   // It heaps against what stands round it, in the corner it makes (the

@@ -490,6 +490,14 @@ impl Renderer {
             stats.draw_calls += n;
             stats.skinned_draws += n;
         }
+        if self.world.mesh_snow.active() {
+            part!("main: mesh snow");
+            bundled!("main: mesh snow", |d| self
+                .world
+                .mesh_snow
+                .draw(d, mesh_snow::Draw::Lit));
+            stats.draw_calls += 1;
+        }
         if let Some(indices) = terrain_indices
             && let Some(t) = self.world.terrain.get()
         {

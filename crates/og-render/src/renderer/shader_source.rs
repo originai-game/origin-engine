@@ -35,6 +35,15 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     add("pre-skin", crate::mesh::pre_skin::source());
     crate::systems::shader_sources(&mut add);
     drop(add);
+    out.push(ShaderSource::with_caps(
+        "mesh snow",
+        mesh_snow::source(),
+        Caps::COMPUTE | Caps::MRT,
+    ));
+    out.push(ShaderSource::plain(
+        "mesh snow shadow",
+        mesh_snow::shadow_source(),
+    ));
     crate::systems::crowd::subgroup_shader_sources(&mut out);
     crate::systems::cover::vertex_storage_shader_sources(&mut out);
     crate::systems::terrain::vertex_storage_shader_sources(&mut out);

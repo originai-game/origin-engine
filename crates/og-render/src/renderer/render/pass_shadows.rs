@@ -534,13 +534,13 @@ impl Pass for CascadePass {
                 let retain_overlay = sliced && c.guard_overlay(anchor, guard);
                 // Composite maps contain depth, not separable silhouettes. Restore or
                 // redraw even on the frame the last character leaves this cascade.
-                let posed = casters.posed_in(&c.seen);
+                let posed = casters.posed_in(&c.seen) || r.world.mesh_snow.casts(&c.seen);
                 let was_posed = std::mem::replace(&mut r.shadows.cascade_posed[i], posed);
                 let plan = r.shadows.shadow_cache.plan(
                     i,
                     key,
                     &c.frustum,
-                    casters.overlay_in(i, &c.seen),
+                    posed || casters.overlay_in(i, &c.seen),
                     retain_overlay && !posed && !was_posed && !r.capturing && i != refresh,
                     true,
                     u64::from(shadow_size).pow(2),
@@ -666,7 +666,8 @@ impl Pass for ShelterPass {
     type PlanIn<'a> = (&'a mut FrameCulling, &'a Casters<'a>, &'a Shelter);
     type UploadIn<'a> = ();
     type BindIn<'f> = &'f Shelter;
-    type Plan<'f> = ShelterPlan<'f>;
+    // Snow still reads the cached map, or open sky without a map.
+    type Plan<'f> = (Option<ShelterPlan<'f>>, bool);
 
     fn state(r: &Renderer) -> &Self::State {
         &r.shadows.atlas
@@ -679,35 +680,44 @@ impl Pass for ShelterPass {
     }
 
     fn bind<'f>(
-        _: &'f Renderer,
+        r: &'f Renderer,
         frame: &'f mut ShelterFrame,
         shelter: &'f Shelter,
-    ) -> Option<ShelterPlan<'f>> {
-        ShelterPass::bind_map(frame, shelter)
+    ) -> Option<Self::Plan<'f>> {
+        let map = ShelterPass::bind_map(frame, shelter);
+        let snow = r.world.mesh_snow.active();
+        (map.is_some() || snow).then_some((map, snow))
+    }
+
+    fn needs(plan: &Self::Plan<'_>) -> Caps {
+        if plan.1 { Caps::COMPUTE } else { Caps::NONE }
     }
 
     fn encode<'f>(
         st: &Self::State,
-        plan: &ShelterPlan<'f>,
+        plan: &Self::Plan<'f>,
         _: FramePass,
         cx: &mut EncodeCx<'_, 'f>,
     ) {
-        let layer = st.shelter_layer().expect("fit_shadow_atlas gave it one");
-        cx.ctx.shadow_pass(
-            cx.encoder,
-            ShadowView {
-                layer: &st.layers[layer as usize],
-                square: None,
-            },
-            SHELTER_SLOT,
-            plan.list,
-            crate::shadow_cache::Plan::ALL,
-            plan.frustum,
-            plan.view,
-            cx.stats,
-            Casting::Shelter,
-            f32::INFINITY,
-        );
+        if let Some(plan) = &plan.0 {
+            let layer = st.shelter_layer().expect("fit_shadow_atlas gave it one");
+            cx.ctx.shadow_pass(
+                cx.encoder,
+                ShadowView {
+                    layer: &st.layers[layer as usize],
+                    square: None,
+                },
+                SHELTER_SLOT,
+                plan.list,
+                crate::shadow_cache::Plan::ALL,
+                plan.frustum,
+                plan.view,
+                cx.stats,
+                Casting::Shelter,
+                f32::INFINITY,
+            );
+        }
+        cx.ctx.r.fill_mesh_snow(cx.encoder);
     }
 }
 
@@ -900,7 +910,8 @@ impl Pass for LocalFacePass {
                     slot,
                     key,
                     &face.frustum,
-                    casters.overlay_in(slot, &face.frustum),
+                    r.world.mesh_snow.casts(&face.frustum)
+                        || casters.overlay_in(slot, &face.frustum),
                     false,
                     true,
                     u64::from(side).pow(2),
