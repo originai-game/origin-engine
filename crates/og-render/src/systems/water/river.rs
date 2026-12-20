@@ -9,9 +9,8 @@
 //! The ribbon breaks at each of the river's falls ([`River::falls`]): the
 //! reach above ends where the water starts to draw down over the brink
 //! ([`super::fall::brink_run`] upstream of the lip), where the fall's
-//! curtain takes it, and the one below starts where the jet lands. Over
-//! its pool ([`super::fall::pool_radius`]) the flow map spreads the current
-//! out from under the jet. Rapids the course names churn white.
+//! curtain takes it, and the one below starts where the jet lands. The
+//! foam field adds pool outflow at the impacts, not at the reach start.
 //!
 //! The flow map ([`FLOW_FORMAT`], [`ACROSS`] texels across and a row per
 //! point of the sampled course, read with textureLoad): rg the current in
@@ -188,27 +187,6 @@ fn flow_map(river: &River, course: &Course) -> Vec<[u16; 4]> {
     let n = course.points.len();
     let top = river.top_speed().max(1e-6);
     let deepest = deepest(river);
-    // Each pool: the point its fall lands at, and its radius.
-    let pools: Vec<(usize, f32)> = river
-        .falls()
-        .iter()
-        .zip(course.reaches.iter().skip(1))
-        .map(|(f, &r)| (r, super::fall::pool_radius(f)))
-        .collect();
-    // How far the pool's outflow spreads the current at a point (0 to 1):
-    // radially from where the jet lands, turning down the channel over the
-    // pool's radius.
-    let spread = |i: usize| {
-        pools
-            .iter()
-            .filter(|(r, _)| *r <= i)
-            .map(|&(r, radius)| {
-                let t =
-                    ((course.along[i] - course.along[r]) as f32 / radius.max(1e-3)).clamp(0.0, 1.0);
-                (1.0 - t) * (1.0 - t)
-            })
-            .fold(0.0, f32::max)
-    };
     // Rapids churn as their course says (the water stage's white, where
     // the flow runs supercritical). Their white breaks along the thread of
     // fastest water and thins to the banks (each texel across as 1 - x², a
@@ -232,18 +210,13 @@ fn flow_map(river: &River, course: &Course) -> Vec<[u16; 4]> {
         .enumerate()
     {
         let t = course.forward(i);
-        let side = Vec2::new(-t.y, t.x);
         let share = course.at(river.speeds(), i) / top;
         let depth = course.at(river.depths(), i) / deepest;
         let width = course.at(river.widths(), i).max(0.1);
-        let out = spread(i);
         for (k, texel) in row.iter_mut().enumerate() {
             let across = -1.0 + 2.0 * k as f32 / (ACROSS - 1) as f32;
             let profile = bank_profile(across);
-            // In a pool the water runs out from under the jet as well as
-            // down the channel: the current across grows with the share
-            // across, and slows to the banks as the current down does.
-            let f = (t + side * (across * 1.2 * out)) * profile * share;
+            let f = t * profile * share;
             let thread = 0.3 + 0.7 * (1.0 - across * across);
             // The white read a little up or down the course across the
             // river: a step's crest wanders, so the white begins along a

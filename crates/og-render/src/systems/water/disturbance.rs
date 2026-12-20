@@ -206,9 +206,10 @@ impl Disturbance {
                 continue;
             }
             let previous = self.grids.get(&history).and_then(|grid| grid.at);
+            let falls = matches!(&body.form, super::body::WaterForm::River(r) if !r.course.falls().is_empty());
             let wakes = if let Some(w) = body.wakes.as_deref().filter(|w| !w.ticks.is_empty()) {
                 w
-            } else if frame.motors.is_empty() && previous.is_none() {
+            } else if !falls && frame.motors.is_empty() && previous.is_none() {
                 continue;
             } else {
                 clock.get_or_init(|| wind_clock(frame.tick, frame.dt))
@@ -217,7 +218,8 @@ impl Disturbance {
             let focus = focus(frame.camera, at.y, side as f32 * CELL);
             let centre = Vec2::new(at.x, at.z);
             // No GPU allocation for distant traffic outside this view's square.
-            let nearby = previous.is_some()
+            let nearby = falls
+                || previous.is_some()
                 || wakes.ticks.iter().rev().any(|(_, cuts)| {
                     cuts.iter().any(|c| {
                         (centre + c.centre - focus).abs().max_element()
@@ -229,7 +231,7 @@ impl Disturbance {
             }
             let target = window::camera_cell(world(focus) + origin, f64::from(CELL));
             let tick = wakes.ticks.last().expect("nonempty history").0;
-            let stress = if frame.motors.is_empty() || previous == Some((wakes.epoch, tick)) {
+            let stress = if previous == Some((wakes.epoch, tick)) {
                 None
             } else {
                 stress::pack(
@@ -239,6 +241,7 @@ impl Disturbance {
                     side,
                     tick as f64 * f64::from(wakes.dt),
                 )
+                .or_else(|| falls.then(<stress::WindStress as bytemuck::Zeroable>::zeroed))
             };
             if !nearby && stress.is_none() {
                 continue;
@@ -291,15 +294,26 @@ impl Disturbance {
             },
             _ => return,
         };
-        p.surfaces.push((group.clone(), shape));
+        let falls = match &body.form {
+            super::body::WaterForm::River(r) => {
+                r.course.falls().into_iter().map(super::fall::key).collect()
+            }
+            _ => Vec::new(),
+        };
+        p.surfaces.push((group.clone(), shape, falls));
     }
 
     /// Records the steps [`Disturbance::prepare`] planned, before any pass
     /// that draws the water or steps the foam: nothing without them.
-    pub fn encode(&mut self, encoder: &mut crate::Encoder, pipelines: &WaterPipelines) {
+    pub fn encode(
+        &mut self,
+        encoder: &mut crate::Encoder,
+        pipelines: &WaterPipelines,
+        fluids: Option<&crate::visual_fluid::VisualFluids>,
+    ) {
         if let Some(kernels) = &self.kernels {
             for grid in self.grids.values_mut() {
-                grid.encode(encoder, kernels, pipelines);
+                grid.encode(encoder, kernels, pipelines, fluids);
             }
         }
     }
@@ -431,7 +445,7 @@ fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) ->
 /// What [`Grid::encode`] records of a frame [`Grid::update`] planned.
 struct Pending {
     wind: bool,
-    surfaces: Vec<(wgpu::BindGroup, Shape)>,
+    surfaces: Vec<(wgpu::BindGroup, Shape, Vec<u64>)>,
     /// Both states are set calm first.
     calm: bool,
     /// The ticks stepped, each from its own slot of the uniform.
@@ -831,6 +845,7 @@ impl Grid {
         encoder: &mut crate::Encoder,
         kernels: &Kernels,
         pipelines: &WaterPipelines,
+        fluids: Option<&crate::visual_fluid::VisualFluids>,
     ) {
         let Some(planned) = self.pending.take() else {
             return;
@@ -839,9 +854,10 @@ impl Grid {
             stress::raster(
                 encoder,
                 &kernels.stress,
-                pipelines.stress.wait(),
+                pipelines,
                 &self.wind_group,
                 &planned.surfaces,
+                fluids,
             );
         }
         let groups = self.side.div_ceil(8);

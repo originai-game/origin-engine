@@ -31,6 +31,7 @@ mod fft_cpu;
 mod field;
 mod fill;
 mod spectrum;
+mod spray;
 
 pub(crate) use block::WavesGpu;
 
@@ -101,6 +102,7 @@ pub(crate) struct WaveSystem {
     fields: Vec<Field>,
     /// The sea states' Gerstner waves, with the frame each was last used in.
     oceans: Vec<(SeaState, Option<Ocean>, u64)>,
+    spray: spray::Spray,
     indices: Option<ClipIndices>,
     /// Per body, its displaced grid (with compute).
     grids: Vec<Option<ClipGrid>>,
@@ -159,6 +161,7 @@ impl WaveSystem {
             fill: compute.then(|| FillPass::new(device)),
             fields: Vec::new(),
             oceans: Vec::new(),
+            spray: spray::Spray::default(),
             indices: None,
             grids: Vec::new(),
             jobs: Vec::new(),

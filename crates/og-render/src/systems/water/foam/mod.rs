@@ -352,12 +352,16 @@ impl FoamSystem {
 
     /// Records the frame's raster and steps, before any pass that reads
     /// the field. Nothing without compute or without steps.
-    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+    pub fn encode(
+        &mut self,
+        encoder: &mut crate::Encoder,
+        fluids: Option<&crate::visual_fluid::VisualFluids>,
+    ) {
         let Some(p) = self.pending.take() else {
             return;
         };
         if let Some(s) = self.sources.as_mut() {
-            s.encode(encoder);
+            s.encode(encoder, fluids);
         }
         if let Some(f) = self.field.as_mut() {
             f.encode(encoder);

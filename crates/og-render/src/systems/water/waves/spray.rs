@@ -1,0 +1,241 @@
+//! Sea spray. Sample the nearest sea at fixed instants of the water clock,
+//! before the particle pass (no readback of the finer FFT waves). A burst
+//! belongs to the point that broke, not to the eye or the next crest.
+
+use super::{Ocean, WaveSystem, block};
+use crate::particles::InternalSystem;
+use crate::systems::water::{extent, prepare::nearest_sea};
+use crate::{
+    Burst, ColorCurve, Curve, EmitterShape, FxLook, ParticleEmitter, RenderScene, SeaForm,
+    SimulationSpace, WaterBody, WaterForm,
+};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
+use og_core::hash::{pcg, unit24};
+use og_core::math::{sin_cos, smoothstep};
+use og_env::ocean::{GRAVITY, OCEAN_WAVES, Shoaling};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+// Eight surveys per second, at most three bursts each, kept through
+// their last particle's flight. A seek rebuilds only this window.
+const HZ: u64 = 8;
+const WINDOW: usize = 6;
+const ID_TAG: u64 = 0x5ea0 << 48;
+
+#[derive(Default)]
+pub(super) struct Spray {
+    scene: Option<(u64, usize)>,
+    slots: [Option<Survey>; WINDOW],
+}
+
+struct Survey {
+    index: u64,
+    origin: Vec3,
+    bursts: Vec<InternalSystem>,
+}
+
+impl WaveSystem {
+    pub(in crate::systems::water) fn spray(
+        &mut self,
+        scene: &RenderScene,
+        eye: Vec3,
+        share: f32,
+        out: &mut Vec<InternalSystem>,
+    ) {
+        let bodies = &scene.world.water;
+        let Some(i) = nearest_sea(bodies, eye).filter(|_| share > 0.0) else {
+            self.spray = Spray::default();
+            return;
+        };
+        let body = &bodies[i];
+        let WaterForm::Sea(sea) = &body.form else {
+            return;
+        };
+        let Some(ocean) = self.ocean(&sea.state).filter(|_| body.foam > 0.0) else {
+            self.spray = Spray::default();
+            return;
+        };
+        let key = (scene.id(), i);
+        if self.spray.scene != Some(key) {
+            self.spray = Spray {
+                scene: Some(key),
+                ..Default::default()
+            };
+        }
+        let origin = scene.frame.origin;
+        let now = (extent::seconds(scene) * HZ as f64).floor() as u64;
+        for index in now.saturating_sub(WINDOW as u64 - 1)..=now {
+            let slot = &mut self.spray.slots[index as usize % WINDOW];
+            if slot.as_ref().is_none_or(|s| s.index != index) {
+                let mut survey = Survey {
+                    index,
+                    origin,
+                    bursts: Vec::new(),
+                };
+                survey.sample(body, sea, &ocean, eye, scene.frame.camera.target, share);
+                *slot = Some(survey);
+            }
+            if let Some(s) = slot {
+                out.extend(s.bursts.iter().cloned().map(|mut b| {
+                    b.transform.w_axis += (s.origin - origin).extend(0.0);
+                    b
+                }));
+            }
+        }
+    }
+}
+
+// water_foam.wgsl foam_crest's instantaneous threshold and gain. As
+// with the surface without history, use FOAM_NOW_SHARE: the only caps
+// we see are those breaking now, with sigma from the waves we resolve.
+fn whitecaps(ocean: &Ocean, speed: f32) -> (f32, f32) {
+    let share = (3.84e-6 * speed.powf(3.41)).min(0.5);
+    let sigma = block::gerstner_moments(ocean).1.sqrt() as f32;
+    if share <= 1e-7 || sigma <= 1e-5 {
+        return (0.0, 0.0);
+    }
+    let probit = |q: f32| {
+        let t = (-2.0 * q.ln()).sqrt();
+        (2.515517 + t * (0.802853 + t * 0.010328))
+            / (1.0 + t * (1.432788 + t * (0.189269 + t * 0.001308)))
+            - t
+    };
+    let z = probit(share);
+    (
+        (1.0 + sigma * z).min(0.95),
+        (sigma * (z - probit(0.5 * share))).recip().clamp(1.0, 16.0),
+    )
+}
+
+/// Displacement and horizontal Jacobian at a rest point, then the
+/// breaking roller on the pitched face (water_waves.wgsl shore_surf).
+fn crest(
+    ocean: &Ocean,
+    phases: &[f32; OCEAN_WAVES],
+    p: Vec2,
+    sh: &Shoaling,
+    (under, gain): (f32, f32),
+) -> (Vec3, f32) {
+    let mut d = Vec3::ZERO;
+    let mut j = Vec3::new(1.0, 1.0, 0.0);
+    for ((w, &phase), &f) in ocean.waves.iter().zip(phases).zip(&sh.open) {
+        let dir = w.direction;
+        let (s, c) = sin_cos(w.k * dir.dot(p) + phase);
+        let lean = w.lean * f;
+        d += (dir * (lean * c)).extend(w.amplitude * f * s).xzy();
+        j -= Vec3::new(dir.x * dir.x, dir.y * dir.y, dir.x * dir.y) * (w.k * lean * s);
+    }
+    let det = j.x * j.y - j.z * j.z;
+    let cap = ((under - det) * gain)
+        .min(2.0 * (1.0 - det))
+        .clamp(0.0, 1.0);
+    let (s, c) = sin_cos(sh.phase);
+    let sweep = sh.inshore * (sh.lean * c + sh.skew * s);
+    d += sweep.extend(sh.amplitude * s).xzy();
+    let x = (sh.phase - FRAC_PI_2 + PI).rem_euclid(TAU) - PI;
+    let surf = sh.breaking * smoothstep(-0.25, 0.05, x) * (1.0 - smoothstep(0.3, 0.8, x));
+    (d, surf.max(cap * (1.0 - sh.breaking)))
+}
+
+impl Survey {
+    fn sample(
+        &mut self,
+        body: &WaterBody,
+        sea: &SeaForm,
+        ocean: &Ocean,
+        eye: Vec3,
+        target: Vec3,
+        share: f32,
+    ) {
+        let seconds = self.index as f64 / HZ as f64;
+        let forward = (target - eye).xz().normalize_or_zero();
+        let centre = eye.xz() + 30.0 * forward;
+        let world = self.origin.xz().as_dvec2() + centre.as_dvec2();
+        let anchor = (world / 3.0).floor() * 3.0;
+        let base = centre + (anchor - world).as_vec2();
+        let phases = ocean.phases(seconds, anchor);
+        let wind = sea.state.wind;
+        let threshold = whitecaps(ocean, wind.length());
+        let trains = sea
+            .shore
+            .as_ref()
+            .map_or(0.0, |s| Ocean::train_phase(&s.trains, seconds));
+        let mut sites = Vec::new();
+        for i in 0..24 * 24 {
+            let h = pcg(i ^ pcg(self.index as u32));
+            let p = (Vec2::new((i % 24) as f32, (i / 24) as f32) - Vec2::splat(12.0)
+                + Vec2::new(unit24(h), unit24(pcg(h))))
+                * 3.0;
+            let rest = base + p;
+            let delta = rest - eye.xz();
+            if delta.dot(forward) < 0.55 * delta.length() && forward != Vec2::ZERO {
+                continue;
+            }
+            let sh = sea.shore.as_ref().map_or(Shoaling::OPEN, |s| {
+                ocean.shoaling(
+                    s.field.sample(rest - (s.origin - s.field.origin)),
+                    &s.trains,
+                    trains,
+                )
+            });
+            let (d, strength) = crest(ocean, &phases, p, &sh, threshold);
+            let at = rest + d.xz();
+            if strength <= 0.0 {
+                continue;
+            }
+            let Some(level) = extent::rest_height(body, at) else {
+                continue;
+            };
+            let pos = at.extend(level + d.y).xzy();
+            let score = strength / (100.0 + pos.distance_squared(eye));
+            let heading = wind * 0.18 + sh.inshore * (sh.breaking * 1.5);
+            sites.push((score, pos, heading, strength));
+        }
+        sites.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, pos, heading, strength) in sites.into_iter().take(3) {
+            let count = (96.0 * strength * share * body.foam.min(1.0)).round() as u32;
+            if count == 0 {
+                continue;
+            }
+            let seed = self.index.wrapping_mul(4) | self.bursts.len() as u64;
+            let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
+            let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
+            self.bursts.push(InternalSystem {
+                id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
+                seed,
+                transform: Mat4::from_rotation_translation(rotation, pos),
+                emitter: emitter(seconds.fract() as f32, count, velocity.length()),
+            });
+        }
+    }
+}
+
+// Scene-time phase in a one-second cycle, longer than the whole survey
+// window. The particle system can replay the burst even on a cold frame.
+fn emitter(time: f32, count: u32, speed: f32) -> ParticleEmitter {
+    ParticleEmitter {
+        max_particles: count,
+        rate: 0.0,
+        bursts: vec![Burst::once(time, count)],
+        shape: EmitterShape::Cone {
+            angle_degrees: 32.0,
+            radius: 0.48,
+        },
+        lifetime: [0.32, 0.68],
+        speed: [speed * 0.65, speed * 1.25],
+        size: [0.045, 0.21],
+        size_over_life: Curve::new(&[(0.0, 0.55), (1.0, 2.2)]),
+        color: [0.92, 0.96, 1.0, 0.38],
+        color_over_life: ColorCurve::new(&[
+            (0.0, [1.0, 1.0, 1.0, 0.0]),
+            (0.12, [1.0; 4]),
+            (1.0, [1.0, 1.0, 1.0, 0.0]),
+        ]),
+        gravity: -Vec3::Y * GRAVITY,
+        drag: 1.2,
+        wind: 0.45,
+        look: Some(FxLook::MEDIUM),
+        space: SimulationSpace::World,
+        soft_distance: 0.2,
+        ..ParticleEmitter::default()
+    }
+}

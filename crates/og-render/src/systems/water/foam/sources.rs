@@ -49,6 +49,7 @@ pub(super) struct Sources {
     layout: wgpu::BindGroupLayout,
     body: super::Pipeline,
     impact: super::Pipeline,
+    contact: super::Pipeline,
     body_bounds: super::Pipeline,
     impact_bounds: super::Pipeline,
     /// The flow map of a body without one.
@@ -67,6 +68,7 @@ impl Sources {
     pub fn ahead(&self) -> bool {
         self.body.ahead()
             & self.impact.ahead()
+            & self.contact.ahead()
             & self.body_bounds.ahead()
             & self.impact_bounds.ahead()
     }
@@ -166,11 +168,23 @@ impl Sources {
                 alpha: add,
             }),
         );
+        let contact = pipeline(
+            "water foam contacts",
+            "vs_contact",
+            "fs_impact",
+            &[Some(crate::visual_fluid::CONTACT_LAYOUT)],
+            super::FORMAT,
+            Some(wgpu::BlendState {
+                color: add,
+                alpha: add,
+            }),
+        );
         let none = super::placeholder(device, wgpu::TextureViewDimension::D2);
         Sources {
             layout,
             body,
             impact,
+            contact,
             body_bounds,
             impact_bounds,
             none,
@@ -386,7 +400,11 @@ impl Sources {
 
     /// Records the planned raster (the atlas cleared, then each level's
     /// bodies and impacts in its square).
-    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+    pub fn encode(
+        &mut self,
+        encoder: &mut crate::Encoder,
+        fluids: Option<&crate::visual_fluid::VisualFluids>,
+    ) {
         let Some(plan) = self.plan.take() else {
             return;
         };
@@ -444,6 +462,18 @@ impl Sources {
                     pass.set_bind_group(0, &plan.impact_group, &[offset]);
                     pass.set_vertex_buffer(0, instances.slice(..));
                     pass.draw(0..6, 0..plan.impacts);
+                }
+                // The receiving body already supplies the height bounds.
+                if view == atlas
+                    && let Some(fluids) = fluids
+                {
+                    for (buffer, count) in fluids.active_contacts() {
+                        pass.set_pipeline(self.contact.wait());
+                        let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
+                        pass.set_bind_group(0, &plan.impact_group, &[offset]);
+                        pass.set_vertex_buffer(0, buffer.slice(..));
+                        pass.draw(0..6, 0..count);
+                    }
                 }
             }
         }

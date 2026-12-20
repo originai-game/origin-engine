@@ -11,9 +11,8 @@
 //! what leaves the space about the fall, or goes under its pool's level,
 //! goes back to the lip.
 //!
-//! It lands where it flies: the lip's speed out for as long as it falls
-//! ([`Jet::thrown`]), not at the course's next point, which only says
-//! which way the channel below runs.
+//! The sink's top is the receiving surface. The solver records the actual
+//! crossing there before the slot returns to the emitter.
 
 use super::jet::Jet;
 use crate::systems::water::body::{WaterBody, WaterForm};
@@ -48,7 +47,7 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
         .course
         .falls()
         .into_iter()
-        .filter_map(|fall| fluid(&Jet::new(fall), body, gravity))
+        .filter_map(|fall| fluid(&Jet::new(fall), body, gravity, river.mist))
         .collect()
 }
 
@@ -83,7 +82,7 @@ fn threads(jet: &Jet) -> ([[f32; 2]; LIP_THREADS + 1], f32, f32) {
     (table, total / SAMPLES as f32, deepest)
 }
 
-fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3) -> Option<Fluid3d> {
+fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32) -> Option<Fluid3d> {
     let fall = &jet.fall;
     let drop = jet.drop();
     if drop <= 0.0 || fall.width <= 0.0 {
@@ -129,9 +128,10 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3) -> Option<Fluid3d> {
         emit_velocity: heading * launch,
         sink: Some((
             lo - Vec3::ONE,
-            Vec3::new(hi.x + 1.0, fall.foot.y - 0.12, hi.z + 1.0),
+            Vec3::new(hi.x + 1.0, fall.foot.y, hi.z + 1.0),
         )),
         lip: Some(FluidLip {
+            mist,
             across,
             half_width: 0.5 * fall.width,
             brink: jet.brink,
@@ -171,19 +171,6 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3) -> Option<Fluid3d> {
         smoothing: 1.0,
         visual: Some(Arc::new(shape)),
     })
-}
-
-impl Jet {
-    /// The jet as it lands flying free: its foot where the mid-stream's
-    /// water strikes its pool's level, the lip's speed out for as long as
-    /// it falls.
-    pub(super) fn thrown(&self) -> Jet {
-        let f = &self.fall;
-        let out = f.lip.xz() + f.heading.normalize_or_zero() * (self.launch() * self.time);
-        let mut jet = *self;
-        jet.fall.foot = Vec3::new(out.x, f.foot.y, out.y);
-        jet
-    }
 }
 
 #[cfg(test)]

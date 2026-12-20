@@ -74,9 +74,10 @@ pub(super) fn pack(
 pub(super) fn raster(
     encoder: &mut crate::Encoder,
     view: &wgpu::TextureView,
-    pipeline: &wgpu::RenderPipeline,
+    pipelines: &super::WaterPipelines,
     wind: &wgpu::BindGroup,
-    bodies: &[(wgpu::BindGroup, Shape)],
+    bodies: &[(wgpu::BindGroup, Shape, Vec<u64>)],
+    fluids: Option<&crate::visual_fluid::VisualFluids>,
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("water wind"),
@@ -91,11 +92,21 @@ pub(super) fn raster(
         })],
         ..Default::default()
     });
-    pass.set_pipeline(pipeline);
+    pass.set_pipeline(pipelines.stress.wait());
     pass.set_bind_group(0, wind, &[]);
-    for (group, shape) in bodies {
+    for (group, shape, _) in bodies {
         pass.set_bind_group(1, group, &[]);
         shape.draw(&mut pass);
+    }
+    if let Some(fluids) = fluids {
+        for (group, _, falls) in bodies {
+            for (buffer, n) in falls.iter().filter_map(|&key| fluids.contacts(key)) {
+                pass.set_pipeline(pipelines.plunge.wait());
+                pass.set_bind_group(1, group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..6, 0..n);
+            }
+        }
     }
 }
 

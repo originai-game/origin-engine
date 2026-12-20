@@ -55,3 +55,31 @@ fn fs_stress(in: StressPoint) -> @location(0) vec2f {
   let chop = vec3f(wave.x, 1.0 + 0.4 * sin(1.5 * (q.x + q.y) - phase.z), wave.y);
   return vec2f(dot(air / speed, chop), 1.0) * (wet * min(speed, 20.0));
 }
+
+// Splat the momentum flux of recent crossings into the same pressure
+// square as wind. The normalized tent integrates to one over the disc.
+struct Plunge {
+  @builtin(position) clip: vec4f,
+  @location(0) offset: vec2f,
+  @location(1) flux: f32,
+};
+
+@vertex
+fn vs_plunge(@builtin(vertex_index) i: u32, @location(0) hit: vec4f, @location(1) incoming: vec4f) -> Plunge {
+  let lifetime = 0.1;
+  if (incoming.w <= 0.0 || hit.w >= lifetime) {
+    return Plunge(vec4f(2,2,2,1), vec2f(0), 0.0);
+  }
+  let radius = 0.85;
+  let offset = quad_corner(i) * 2.0 - 1.0;
+  let grid = water.form.stir;
+  let xy = (hit.xz + radius * offset - grid.xy) * grid.z * vec2f(2,-2);
+  let flux = max(-incoming.y, 0.0) * incoming.w * 3.0 / (PI * radius * radius * lifetime);
+  return Plunge(vec4f(xy,0.5,1), offset, flux);
+}
+
+@fragment
+fn fs_plunge(in: Plunge) -> @location(0) vec2f {
+  let pressure = in.flux * max(1.0 - length(in.offset), 0.0);
+  return vec2f(-pressure, pressure);
+}

@@ -664,6 +664,11 @@ impl Fluid3dRenderer {
         self.visual.clear();
         for (fluid, radius, color, density) in visual {
             let n = crate::visual_fluid::Grid::of(&fluid, 1.0 / 60.0).n;
+            let spray = if fluid.lip.is_some() {
+                n.div_ceil(4)
+            } else {
+                0
+            };
             self.visual.push(VisualSlot {
                 fluid,
                 first: count as u32,
@@ -671,7 +676,7 @@ impl Fluid3dRenderer {
                 color,
                 density,
             });
-            count += u64::from(n);
+            count += u64::from(n + spray);
         }
         if count == 0 {
             return None;

@@ -95,12 +95,9 @@ impl Course {
     ) -> Course {
         let jets: Vec<Jet> = course.falls().into_iter().map(Jet::new).collect();
         let (vertices, indices) = curtain::curtains(&jets, fluid);
-        // As a fluid its water lands where it flies.
-        let jets: Vec<Jet> = if fluid {
-            jets.iter().map(Jet::thrown).collect()
-        } else {
-            jets
-        };
+        // Simulated falls generate spray, mist and pressure from contacts.
+        // Only the mesh fallback needs predicted emitters and impacts.
+        let jets = if fluid { &[][..] } else { jets.as_slice() };
         let buffer = |label: &'static str, contents: &[u8], usage| {
             crate::buffer_init(
                 device,
@@ -309,10 +306,8 @@ pub(crate) fn brink_run(fall: &og_env::river::Fall) -> f32 {
     Jet::new(*fall).brink_run()
 }
 
-/// The radius `fall`'s aerated water boils over in its pool (m): what the
-/// river's flow spreads out from under the jet.
-pub(crate) fn pool_radius(fall: &og_env::river::Fall) -> f32 {
-    Jet::new(*fall).pool_radius()
+pub(super) fn key(fall: og_env::river::Fall) -> u64 {
+    Jet::new(fall).hash
 }
 
 /// The falls' own modules for [`crate::shader_sources`]: none (no compute;

@@ -17,11 +17,9 @@
 //! substeps are taken that gravity stays within upstream's stable range
 //! and the fastest fall stays under the shader's speed clamp.
 //!
-//! Bindings: one compute-only layout of six storage buffers (the header
-//! and its tick records, the frame's colliders, the particles, the grid,
-//! the tick cursor, and the screen-space fluid's instance buffer, which
-//! the particles are written into after the CPU fluids' instances). No
-//! draw pass or lit layout changes.
+//! Each falling particle keeps its last contact independently of recycling.
+//! The water reads these records as instanced vertices after the solve;
+//! spray uses the same contact, with no CPU readback or append counter.
 
 use crate::{Deferred, SceneCollider};
 use glam::Vec3;
@@ -38,6 +36,24 @@ pub(crate) fn source() -> String {
 
 /// The most particles a visual fluid has.
 pub const MAX_PARTICLES: u32 = 262_144;
+/// `Particle` in visual_fluid.wgsl: two vectors, a padded mat3, then
+/// the contact (world position and age, incoming velocity and volume).
+pub(crate) const CONTACT_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 112,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &[
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x4,
+            offset: 80,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x4,
+            offset: 96,
+            shader_location: 1,
+        },
+    ],
+};
 /// The most grid cells (each 32 bytes); a larger container takes larger cells.
 const MAX_CELLS: f32 = 2_097_152.0;
 /// Particles a cell holds at rest, at most and at least: the cell size is
@@ -103,6 +119,8 @@ pub const LIP_THREADS: usize = 64;
 /// its water in threads of unequal depth.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FluidLip {
+    /// The amount of the spray suspended as mist.
+    pub mist: f32,
     /// Along the lip (unit), and half its length (m).
     pub across: Vec3,
     pub half_width: f32,
@@ -191,7 +209,9 @@ mod h {
     pub const LIP_TABLE: usize = 70;
     pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
-    pub const LEN: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
+    pub const SHIFT: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
+    pub const CLOCK: usize = SHIFT + 3;
+    pub const LEN: usize = CLOCK + 2;
 }
 
 /// Where a fluid's grid lies and how its time runs: everything the header
@@ -418,8 +438,10 @@ pub(crate) fn header(
     );
     w[h::INSTANCE] = crate::fluid3d::INSTANCE_VEC4S;
     w[h::OPEN] = u32::from(f.open);
+    w[h::CLOCK] = elapsed.saturating_sub(u64::from(plan.steps)) as u32;
     if let Some(lip) = &f.lip {
         w[h::LIP] = 1;
+        put(&mut w, h::CLOCK + 1, lip.mist.max(0.0));
         put3(&mut w, h::LIP_ACROSS, lip.across.normalize_or(Vec3::X));
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
@@ -470,6 +492,29 @@ fn a_full_pool_keeps_recycling_across_the_four_billionth_birth() {
     );
     assert_eq!(&words[h::ALIVE..][..4], &[128; 4]);
     assert_eq!(&words[h::QUOTA_TABLE..][..3], &[64; 3]);
+}
+
+#[test]
+fn sparse_births_do_not_double_count_the_last_free_slot() {
+    let f = VisualFluid {
+        count: 0,
+        max_count: 1,
+        emit_rate: 2.0,
+        ..Default::default()
+    };
+    let dt = 0.25;
+    let words = header(
+        &f,
+        &Grid::of(&f, dt),
+        plan(Some(1), 4),
+        4,
+        dt,
+        u32::MAX,
+        (0.1, Vec3::ONE, 1.0),
+        0,
+    );
+    assert_eq!(&words[h::ALIVE..][..4], &[0, 1, 1, 1]);
+    assert_eq!(&words[h::QUOTA_TABLE..][..3], &[0, 0, 1]);
 }
 
 // ---- GPU ----------------------------------------------------------------------
@@ -702,7 +747,7 @@ impl VisualFluids {
             let sim = self.sims.get_mut(&f.key).expect("inserted above");
             // The reset frame already simulated the first tick.
             let elapsed = tick.saturating_sub(sim.start) + 1;
-            let words = header(
+            let mut words = header(
                 f,
                 &sim.grid,
                 plan,
@@ -712,8 +757,9 @@ impl VisualFluids {
                 (slot.radius, slot.color, slot.density),
                 slot.first,
             );
+            words[h::SHIFT..h::CLOCK].copy_from_slice(&shift.to_array().map(f32::to_bits));
             crate::traffic::write_buffer(queue, &sim.head, 0, bytemuck::cast_slice(&words));
-            if plan.steps > 0 {
+            if plan.steps > 0 || shift != Vec3::ZERO {
                 crate::traffic::write_buffer(
                     queue,
                     &sim.cursor,
@@ -751,6 +797,16 @@ impl VisualFluids {
             });
             self.jobs.push(Job { key: f.key, plan });
         }
+    }
+
+    pub(crate) fn active_contacts(&self) -> impl Iterator<Item = (&wgpu::Buffer, u32)> {
+        self.jobs.iter().filter_map(|job| self.contacts(job.key))
+    }
+
+    pub(crate) fn contacts(&self, key: u64) -> Option<(&wgpu::Buffer, u32)> {
+        let sim = self.sims.get(&key)?;
+        sim.shape.lip.as_ref()?;
+        Some((&sim.particles, sim.grid.n))
     }
 
     /// Records the frame's ticks of every fluid, then writes its instances.
@@ -831,7 +887,15 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
         grid: grid.clone(),
         shape: f.clone(),
         head: buffer("visual fluid header", h::LEN as u64 * 4),
-        particles: buffer("visual fluid particles", u64::from(grid.n) * 80),
+        particles: crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("visual fluid particles"),
+                size: u64::from(grid.n) * CONTACT_LAYOUT.array_stride,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            },
+        ),
         cells: buffer("visual fluid grid", u64::from(grid.cells()) * 32),
         cursor: buffer("visual fluid cursor", 16),
         group: Default::default(),

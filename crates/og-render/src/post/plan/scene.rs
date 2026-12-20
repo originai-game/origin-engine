@@ -35,8 +35,11 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 .side_effect();
         }
         FramePass::WaterFields => {
-            g.add_pass(key, PassKind::Compute)
-                .write_buf(GraphBuffer::WaterFields, BufferAccess::StorageReadWrite)
+            let mut b = g.add_pass(key, PassKind::Compute);
+            if has(FramePass::Visual) {
+                b.read_buf(GraphBuffer::VisualSim, BufferAccess::Vertex);
+            }
+            b.write_buf(GraphBuffer::WaterFields, BufferAccess::StorageReadWrite)
                 .side_effect();
         }
         FramePass::Trails => {

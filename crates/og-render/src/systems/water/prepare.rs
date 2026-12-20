@@ -1,9 +1,9 @@
 //! The frame's water ([`WaterRenderer`]): its systems brought to the tick
 //! and each body's uniform and group made, in order:
 //!
-//! 1. before the particles' frame ([`WaterRenderer::prepare_falls`]): the
+//! 1. before the particles' frame ([`WaterRenderer::prepare_spray`]): the
 //!    rivers' falls (their curtains and mist kept per course, their impacts
-//!    on their pools, their drops and spray as the particles' own systems);
+//!    on their pools), their spray and the sea's as particle systems;
 //! 2. with the frame's targets known ([`WaterRenderer::prepare`]): the
 //!    seabeds' and the rivers' maps, the wave composer (its fields and the
 //!    clipmap), the disturbance, the foam field (the nearest sea's
@@ -234,21 +234,21 @@ impl WaterRenderer {
             && bodies.iter().any(|b| b.caustics > 0.0)
     }
 
-    /// Step 1 (the module documentation): this frame's falls of `bodies`
-    /// for an eye at `eye` (frame), and their drops and spray, which the
-    /// particles' frame runs as its own systems.
-    pub(crate) fn prepare_falls(
+    /// Step 1: prepare the falls and gather both sources of airborne water.
+    pub(crate) fn prepare_spray(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        bodies: &[WaterBody],
-        quality: &WaterQuality,
+        scene: &crate::RenderScene,
         view: (Vec3, f32),
         fluid: bool,
     ) -> &[crate::particles::InternalSystem] {
-        self.falls_frame = self
-            .falls
-            .prepare(device, queue, bodies, quality, view, fluid);
+        let quality = WaterQuality::preset(scene.frame.quality.water);
+        self.falls_frame =
+            self.falls
+                .prepare(device, queue, &scene.world.water, &quality, view, fluid);
+        self.waves
+            .spray(scene, view.0, quality.spray, &mut self.falls_frame.spray);
         &self.falls_frame.spray
     }
 
@@ -518,11 +518,12 @@ impl WaterRenderer {
     pub(crate) fn encode_fields(
         &mut self,
         encoder: &mut crate::Encoder,
+        fluids: Option<&crate::visual_fluid::VisualFluids>,
     ) -> Option<std::ops::Range<u32>> {
         let q0 = encoder.used();
         self.waves.encode(encoder);
-        self.disturbance.encode(encoder, &self.pipelines);
-        self.foam.encode(encoder);
+        self.disturbance.encode(encoder, &self.pipelines, fluids);
+        self.foam.encode(encoder, fluids);
         if let Some(c) = &mut self.caustics {
             c.encode(encoder);
         }
