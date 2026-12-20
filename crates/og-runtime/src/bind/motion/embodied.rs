@@ -5,7 +5,7 @@
 //! (`present::embodied`).
 
 use super::*;
-use og_anim::motion::ogm::{Policy, Skill};
+use og_anim::motion::ogm::{Handoff, Policy, Skill};
 use og_physics::articulation::{Articulation, ArticulationDesc};
 
 /// A policy with the body it acts on.
@@ -24,6 +24,7 @@ pub(crate) struct Embodied {
 pub(crate) struct Bodies {
     policies: Arc<Mutex<BTreeMap<String, Arc<Embodied>>>>,
     skills: Arc<Mutex<BTreeMap<String, Arc<Skill>>>>,
+    handoffs: Arc<Mutex<BTreeMap<String, Arc<Handoff>>>>,
 }
 
 fn motion_bytes(eng: &Engine, id: &str) -> Result<Vec<u8>, String> {
@@ -43,6 +44,38 @@ pub(crate) fn skill(eng: &Engine, path: &str) -> Result<Arc<Skill>, String> {
     }
     let k = Arc::new(Skill::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
     lock(&cache).insert(id, k.clone());
+    Ok(k)
+}
+
+/// The handoff gate at `path` (an asset id), parsed once per engine.
+pub(crate) fn handoff(eng: &Engine, path: &str) -> Result<Arc<Handoff>, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let cache = eng.modules.motion.1.1.handoffs.clone();
+    if let Some(h) = lock(&cache).get(&id) {
+        return Ok(h.clone());
+    }
+    let h = Arc::new(Handoff::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
+    lock(&cache).insert(id, h.clone());
+    Ok(h)
+}
+
+/// `path`'s skill, checked for the body: its family, a rate dividing the
+/// body's.
+fn skill_for(eng: &Engine, body: &Embodied, path: &str) -> Result<Arc<Skill>, String> {
+    let k = skill(eng, path)?;
+    if k.family != body.policy.family {
+        return Err(format!(
+            "{path} is a {} skill and the body a {}",
+            k.family, body.policy.family
+        ));
+    }
+    let hz = (1.0 / body.body.timestep).round() as u32;
+    if !hz.is_multiple_of(k.control_hz) {
+        return Err(format!(
+            "{path} acts at {} Hz, which does not divide the body's {hz} Hz",
+            k.control_hz
+        ));
+    }
     Ok(k)
 }
 
@@ -105,11 +138,25 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
         agent_of(&eng, e)?;
         let d: wire::EmbodyDesc = wire::decode(desc, "desc")?;
         agent_family(&eng, e)?;
-        let policy = if d.policy.is_empty() {
-            String::new()
+        let id = |p: &str| og_bundle::runtime::asset_id(p).to_string();
+        let (policy, stand, gate) = if d.policy.is_empty() {
+            (String::new(), String::new(), String::new())
         } else {
-            embodied(&eng, &d.policy)?;
-            og_bundle::runtime::asset_id(&d.policy).to_string()
+            let body = embodied(&eng, &d.policy)?;
+            if !d.stand.is_empty() && skill_for(&eng, &body, &d.stand)?.feedback.is_none() {
+                return Err(format!(
+                    "{} has no feedback: a stand holds the body up",
+                    d.stand
+                ));
+            }
+            if !d.handoff.is_empty() {
+                if d.stand.is_empty() {
+                    return Err("a handoff hands over to a stand: give one".into());
+                }
+                handoff(&eng, &d.handoff)?;
+            }
+            let opt = |p: &str| if p.is_empty() { String::new() } else { id(p) };
+            (id(&d.policy), opt(&d.stand), opt(&d.handoff))
         };
         let sh = shared(&eng);
         let mut goals = lock(&sh);
@@ -122,6 +169,8 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
             f.skill.clear();
         }
         f.policy = policy;
+        f.stand = stand;
+        f.handoff = gate;
         Ok(())
     })()
 }
@@ -142,21 +191,7 @@ pub fn og_motion_perform(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
         let id = if d.skill.is_empty() {
             String::new()
         } else {
-            let body = embodied(&eng, &family.policy)?;
-            let k = skill(&eng, &d.skill)?;
-            if k.family != body.policy.family {
-                return Err(format!(
-                    "{} is a {} skill and the body a {}",
-                    d.skill, k.family, body.policy.family
-                ));
-            }
-            let hz = (1.0 / body.body.timestep).round() as u32;
-            if !hz.is_multiple_of(k.control_hz) {
-                return Err(format!(
-                    "{} acts at {} Hz, which does not divide the body's {hz} Hz",
-                    d.skill, k.control_hz
-                ));
-            }
+            skill_for(&eng, &*embodied(&eng, &family.policy)?, &d.skill)?;
             og_bundle::runtime::asset_id(&d.skill).to_string()
         };
         let sh = shared(&eng);

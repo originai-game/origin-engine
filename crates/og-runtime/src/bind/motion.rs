@@ -223,6 +223,12 @@ pub(crate) struct Family {
     pub skill: String,
     #[serde(default)]
     pub skill_serial: u32,
+    /// The embodied agent's stand (`og-motor-skill/1`) and the
+    /// `soma-handoff/1` gate handing over to it (og.motion.embody), or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stand: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub handoff: String,
 }
 
 /// A clip over part of a family agent's body (og.motion.layer): simulation

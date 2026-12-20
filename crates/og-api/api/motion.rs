@@ -259,6 +259,10 @@ pub struct MotionFamilyDesc {
 pub struct EmbodyDesc {
     /// The `og-embodied/2` asset id: a policy trained on a body, which the file describes (metadata `body`). Empty: the agent goes back to its family's model.
     pub policy: String,
+    /// An `og-motor-skill/1` with feedback the body stands on while its goals ask no motion, such as `motion/stand.safetensors`: it starts standing, the policy takes over when the goals move (its speed coming back over 48 actions), and when they stop the policy brakes until the stand takes over. Empty: the policy keeps the body at a standstill.
+    pub stand: String,
+    /// A `soma-handoff/1` gate deciding when the braking body is caught enough for `stand` to take over; without it the stand takes over at once. Needs `stand`.
+    pub handoff: String,
 }
 
 /// A trained skill an embodied agent performs (og.motion.perform).
@@ -623,10 +627,10 @@ pub fn setFamily(
 ) -> Result<Void> {
 }
 
-/// Draw a family agent as a simulated body its trained policy moves: the policy acts on an articulated body in physics (the body's own rate, 480 or 960 Hz; the policy at its control_hz) toward the speed and turn its goals move the Transform at, and the body's links are drawn where physics carries them, starting on the Transform. Presentation only, as the family's model: the goals still move the Transform, which the body follows but can drift from. An empty policy takes it back.
+/// Draw a family agent as a simulated body its trained policy moves: the policy acts on an articulated body in physics (the body's own rate, 480 or 960 Hz; the policy at its control_hz) toward the speed and turn its goals move the Transform at, and the body is drawn where physics carries it, starting on the Transform, skinned on the og.Skeleton (each link's turn on the family joint it drives) or as lines. Presentation only, as the family's model: the goals still move the Transform, which the body follows by its commands alone and can fall behind. With `stand` it stands while the goals ask no motion, handed over by `handoff`. An empty policy takes it back.
 #[og::aliases("physics character, active ragdoll, simulated character, physics animation, motor control, policy, reinforcement learning")]
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or a family, a policy the bundle lacks, that is not og-embodied/2 or that carries no body, or inside a system that does not read og.MotionAgent."
+    "Refused for an entity without og.MotionAgent or a family, a policy the bundle lacks, that is not og-embodied/2 or that carries no body, a stand that is not an og-motor-skill/1 with feedback of the policy's family at a rate dividing the body's, a handoff that is not soma-handoff/1 or without a stand, or inside a system that does not read og.MotionAgent."
 )]
 pub fn embody(
     /// The world.

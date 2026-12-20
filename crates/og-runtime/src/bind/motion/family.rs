@@ -204,6 +204,8 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     policy: String::new(),
                     skill: String::new(),
                     skill_serial: old.skill_serial,
+                    stand: String::new(),
+                    handoff: String::new(),
                 })
             }
         };

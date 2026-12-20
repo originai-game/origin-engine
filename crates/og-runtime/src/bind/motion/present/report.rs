@@ -145,7 +145,19 @@ pub(crate) fn dump(eng: &Engine) -> Value {
             })
         })
         .collect();
+    // Embodied agents' bodies (og.motion.embody): their commands, mode,
+    // skills started and where physics has them.
+    let bodies: Vec<Value> = p
+        .bodies
+        .iter()
+        .map(|(e, b)| {
+            let mut v = b.report();
+            v["entity"] = json!(*e as f64);
+            v
+        })
+        .collect();
     json!({
+        "bodies": bodies,
         "state": state,
         "reason": reason,
         "modelBytes": p.model_bytes as f64,

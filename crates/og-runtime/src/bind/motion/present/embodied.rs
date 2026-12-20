@@ -10,7 +10,8 @@
 //!    along its heading plus what closes the gap to the Transform's place,
 //!    and a turn toward the Transform's heading (or, while the body is off
 //!    its path, toward a point ahead of it), both within what the policy
-//!    was trained on ([`MAX_SPEED`], [`MAX_TURN`] in its units): the goals
+//!    was trained on (its `max_forward_speed` and `max_yaw_rate`, else
+//!    [`MAX_SPEED`] and [`MAX_TURN`] in its units): the goals
 //!    lead, the body follows as the policy can, and may fall behind.
 //! 2. **The physics.** The tick's time in steps of the body's timestep,
 //!    the policy acting on what the body feels ([`Observation`]), the
@@ -18,7 +19,12 @@
 //!    A skill (og.motion.perform) aims the servos at its rows instead, one
 //!    every rate/its `control_hz` steps, with its feedback; after it the
 //!    policy takes over again, or, for a skill with feedback while the
-//!    goals ask no motion, its last row is held.
+//!    goals ask no motion, its last row is held. Each skill asked starts
+//!    once, at its `entry_phase`.
+//!    With a stand (og.motion.embody) the body starts on it and stands
+//!    while the goals ask no motion; when they move the policy walks off
+//!    from phase 0, and when they stop it brakes ([`BRAKE_SPEED`]) until
+//!    the handoff gate says the stand catches it (at once without one).
 //! 3. **The pose.** The body starts on the Transform where it was embodied
 //!    (its root over the Transform, its forward along the heading). Each
 //!    link's turn from its rest is put on the family skeleton's joint at
@@ -34,32 +40,36 @@
 
 use super::family::FamilySeen;
 use super::*;
-use crate::bind::motion::embodied::{Embodied, embodied, skill};
+use crate::bind::motion::embodied::{Embodied, embodied, handoff, skill};
 use crate::bind::motion::family::skeleton_of;
 use glam::Quat;
 use og_anim::motion::ogm::embodied::GRAVITY;
+use og_anim::motion::ogm::handoff::{CHECK_HZ, Feel};
 use og_anim::motion::ogm::skill::{Feedback, SOMA_ANKLES, Skill, soma_ankle};
-use og_anim::motion::ogm::{self, Gait, Observation};
+use og_anim::motion::ogm::{self, Gait, Handoff, Observation};
 use og_core::math::{atan2, wrap_angle as wrap};
 use og_physics::articulation::{Articulation, ArticulationDesc, GeomKind};
 use std::sync::Arc;
 
 /// How fast the body closes the gap to the Transform's heading, 1/s.
 const CATCH_RATE: f32 = 2.0;
-/// The fastest forward speed asked, in the policy's units (√(g·h)): the
-/// quadrupeds walk at 0.22, the human is trained to 1.5 m/s (0.48).
+/// The fastest forward speed asked of a policy that does not say its own
+/// (`max_forward_speed`), in its units (√(g·h)).
 const MAX_SPEED: f32 = 0.5;
-/// The fastest turn asked, in the policy's units (√(g/h)): π/4 rad/s for
-/// the human (0.25).
+/// The fastest turn asked of a policy that does not say its own
+/// (`max_yaw_rate`), in its units (√(g/h)).
 const MAX_TURN: f32 = 0.25;
 /// How fast the body closes the gap to the Transform's place, 1/s.
 const PLACE_RATE: f32 = 1.0;
 /// How far ahead of the Transform the body steers for, in heights.
 const LEAD: f32 = 2.0;
-/// The gait phase, in cycles (and every half cycle on), a skill starts at.
-const ENTRY: f32 = 0.08;
 /// Actions over which the speed asked comes back after a skill, from 0.
 const RECOVER: u32 = 48;
+/// The speed a body brakes at before its stand takes over, m/s: the
+/// handoff's training (soma_course.py).
+const BRAKE_SPEED: f32 = 0.18;
+/// Handoff checks (at [`CHECK_HZ`]) before the stand takes over anyway.
+const BRAKE_CHECKS: u32 = 240;
 /// The links' colour: not the family's skeleton lines.
 const COLOUR: [f32; 4] = [1.0, 0.55, 0.15, 1.0];
 
@@ -185,15 +195,37 @@ pub(crate) struct Body {
     pub(crate) links: Vec<Vec3>,
     /// The skeleton's rest, for the pose; its file's serial.
     rest: Rest,
-    /// Policy actions since the last skill ended, for the speed's recovery.
+    /// Policy actions since the last skill or stand ended, for the speed's
+    /// recovery.
     since_skill: Option<u32>,
+    /// The serial of the last skill asked (og.motion.perform), started once.
+    performed: Option<u32>,
+    /// The stand, its asset id and steps between its rows, and the gate
+    /// handing over to it (og.motion.embody).
+    stand: Option<(String, Arc<Skill>, u64)>,
+    handoff: Option<(String, Arc<Handoff>)>,
+    mode: Mode,
+    /// The last command the policy acted on: forward m/s, yaw rad/s.
+    command: (f32, f32),
+    /// Each skill started: its asset id and the body's time then, s.
+    started: Vec<(String, f64)>,
 }
 
-/// A skill performed: its serial, file, the step it started at and the
+/// Where a body with a stand is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    /// On its stand since this step.
+    Standing(u64),
+    Walking,
+    /// The policy braking, this many handoff checks in.
+    Braking(u32),
+}
+
+/// A skill performed: its file, the step it started at and the
 /// steps between its rows.
 #[derive(Clone)]
 struct Performing {
-    serial: u32,
+    id: String,
     skill: Arc<Skill>,
     start: u64,
     every: u64,
@@ -242,6 +274,12 @@ impl Body {
             links: Vec::new(),
             rest,
             since_skill: None,
+            performed: None,
+            stand: None,
+            handoff: None,
+            mode: Mode::Standing(0),
+            command: (0.0, 0.0),
+            started: Vec::new(),
         })
     }
 
@@ -287,15 +325,20 @@ impl Body {
         atan2(f.x, f.z)
     }
 
-    /// The step a skill asked now starts at: walking on to the first
-    /// action whose gait phase, in cycles, reaches [`ENTRY`] + k/2 (where
-    /// the skills were trained to start), an action from now at soonest.
-    fn entry(&self) -> u64 {
+    /// The step a skill asked now starts at: the next action, or with its
+    /// `entry_phase` walking on to the first action whose gait phase, in
+    /// cycles, reaches it plus a whole number of its `phase_period` (where
+    /// it was trained to start).
+    fn entry(&self, k: &Skill) -> u64 {
         let p = &self.file.policy;
         let sub = u64::from(self.file.substeps);
         let next = self.steps.div_ceil(sub) * sub;
+        let Some(entry) = k.entry_phase.filter(|_| p.frequency > 0.0) else {
+            return next;
+        };
+        let period = k.phase_period.filter(|x| *x > 0.0).unwrap_or(1.0);
         let cycles = self.gait.phase / std::f32::consts::TAU;
-        let wait = ((ENTRY - cycles).rem_euclid(0.5) * p.control_hz as f32 / p.frequency).ceil();
+        let wait = ((entry - cycles).rem_euclid(period) * p.control_hz as f32 / p.frequency).ceil();
         next + wait as u64 * sub
     }
 
@@ -318,23 +361,41 @@ impl Body {
             jump: false,
             phase: self.gait.phase,
         };
+        self.command = (forward_speed, yaw_rate);
         let targets = self.file.policy.act(&o);
         self.body.set_targets(&targets);
         let p = &self.file.policy;
         self.gait.advance(p.frequency, 1.0 / p.control_hz as f32);
     }
 
-    /// A skill row `k` (held past its end), with its feedback.
-    fn perform(&mut self, k: usize) {
-        let Some(p) = &self.skill else { return };
-        let mut targets = p.skill.row(k).to_vec();
-        if p.skill.feedback == Some(Feedback::SomaAnkle) {
+    /// The foot named `name`'s first collider's centre, in physics' world.
+    fn foot(&self, name: &str) -> Option<Vec3> {
+        let i = self.file.body.bodies.iter().position(|l| l.name == name)?;
+        (!self.file.body.bodies[i].geoms.is_empty()).then(|| self.body.geom_centre(i, 0))
+    }
+
+    /// What the handoff gate feels, in physics' world turned to +Z up.
+    fn feel(&self) -> Option<Feel> {
+        let to_z = og_core::math::quat_from_rotation_arc(self.body.up(), Vec3::Z);
+        let (com, v) = self.body.com();
+        let (l, r) = (self.foot("LeftFoot")?, self.foot("RightFoot")?);
+        let m = glam::Mat3::from_quat(to_z * self.body.root().1);
+        let row = |i: usize| [m.x_axis[i], m.y_axis[i], m.z_axis[i]];
+        Some(Feel {
+            com: (to_z * com).into(),
+            com_velocity: (to_z * v).into(),
+            feet: [(to_z * l).into(), (to_z * r).into()],
+            root: [row(0), row(1), row(2)],
+            spin: self.body.root_velocity().1.into(),
+        })
+    }
+
+    /// Row `k` of `skill` (held past its end), with its feedback.
+    fn aim(&mut self, skill: &Skill, k: usize) {
+        let mut targets = skill.row(k).to_vec();
+        if skill.feedback == Some(Feedback::SomaAnkle) {
             let (com, v) = self.body.com();
-            let foot = |name: &str| {
-                let i = self.file.body.bodies.iter().position(|l| l.name == name)?;
-                (!self.file.body.bodies[i].geoms.is_empty()).then(|| self.body.geom_centre(i, 0))
-            };
-            if let (Some(l), Some(r)) = (foot("LeftFoot"), foot("RightFoot")) {
+            if let (Some(l), Some(r)) = (self.foot("LeftFoot"), self.foot("RightFoot")) {
                 let axes = SOMA_ANKLES.map(|a| {
                     self.body
                         .hinge_axis(self.file.body.actuators[a].hinge)
@@ -351,6 +412,25 @@ impl Body {
         self.body.set_targets(&targets);
     }
 
+    /// One policy action, its speed coming back after a skill or a stand.
+    fn walk(&mut self, forward_speed: f32, yaw_rate: f32) {
+        let ramp = self
+            .since_skill
+            .map_or(1.0, |a| (a as f32 / RECOVER as f32).min(1.0));
+        self.act(forward_speed * ramp, yaw_rate);
+        if let Some(a) = &mut self.since_skill {
+            *a += 1;
+            if *a >= RECOVER {
+                self.since_skill = None;
+                // A skill with feedback holds again when still.
+                self.skill = self.skill.take().filter(|p| p.skill.feedback.is_some());
+                if let Some(p) = &mut self.skill {
+                    p.recovered = true;
+                }
+            }
+        }
+    }
+
     /// One tick of `dt` s toward the Transform at `position`, `heading`.
     fn tick(&mut self, position: Vec3, heading: f32, dt: f32) {
         let (was, _) = self.was;
@@ -359,6 +439,9 @@ impl Body {
         let ahead = facing::from_heading(heading) * Vec3::Z;
         let h = self.file.policy.height;
         let (speed_unit, turn_unit) = ((GRAVITY * h).sqrt(), (GRAVITY / h).sqrt());
+        let p = &self.file.policy;
+        let fastest = p.max_forward_speed.unwrap_or(MAX_SPEED * speed_unit);
+        let turn_most = p.max_yaw_rate.unwrap_or(MAX_TURN * turn_unit);
         // The body follows the Transform: its speed, plus what closes the
         // gap to its place; its heading, or toward a point ahead of it
         // while the body is off its path. Only commands: no force.
@@ -367,8 +450,7 @@ impl Body {
         let at = self.to_engine(self.body.root().0);
         let off = Vec3::new(position.x - at.x, 0.0, position.z - at.z);
         let moving = step.x * ahead.x + step.z * ahead.z;
-        let forward_speed = (moving + PLACE_RATE * off.dot(mine))
-            .clamp(-MAX_SPEED * speed_unit / 3.0, MAX_SPEED * speed_unit);
+        let forward_speed = (moving + PLACE_RATE * off.dot(mine)).clamp(-fastest / 3.0, fastest);
         let aim = off + ahead * (LEAD * h);
         let goal = if off.length() > 0.5 * h {
             atan2(aim.x, aim.z)
@@ -376,14 +458,17 @@ impl Body {
             heading
         };
         let gap = wrap(goal - own);
-        let yaw_rate = (CATCH_RATE * gap).clamp(-MAX_TURN * turn_unit, MAX_TURN * turn_unit);
+        let yaw_rate = (CATCH_RATE * gap).clamp(-turn_most, turn_most);
         let ts = self.body.timestep();
         self.owed += dt;
         // At most a tick and a half of steps: a long tick is drawn short.
         let most = (1.5 * dt / ts).ceil() as u32;
         let mut n = 0;
         let still = moving.abs() < 0.05 * speed_unit && off.length() < 0.5 * h;
+        // A stand is left only while the Transform moves or is far ahead.
+        let rest = moving.abs() < 0.05 * speed_unit && off.length() < 2.0 * h;
         let sub = u64::from(self.file.substeps);
+        let check = ((1.0 / ts).round() as u64 / u64::from(CHECK_HZ)).max(1);
         while self.owed >= ts * 0.999 && n < most {
             // The skill's row now, once it has started (`entry`).
             let since = self
@@ -410,7 +495,21 @@ impl Body {
             }
             let action = self.steps.is_multiple_of(sub);
             if let Some(k) = row {
-                self.perform(k);
+                let k_skill = self
+                    .skill
+                    .as_ref()
+                    .expect("a row is a skill's")
+                    .skill
+                    .clone();
+                if since == Some(0) {
+                    let id = self
+                        .skill
+                        .as_ref()
+                        .map(|p| p.id.clone())
+                        .unwrap_or_default();
+                    self.started.push((id, self.steps as f64 * f64::from(ts)));
+                }
+                self.aim(&k_skill, k);
             }
             if performing {
                 // The gait keeps time through the skill.
@@ -418,22 +517,53 @@ impl Body {
                     let p = &self.file.policy;
                     self.gait.advance(p.frequency, 1.0 / p.control_hz as f32);
                 }
-            } else if action {
-                let ramp = self
-                    .since_skill
-                    .map_or(1.0, |a| (a as f32 / RECOVER as f32).min(1.0));
-                self.act(forward_speed * ramp, yaw_rate);
-                if let Some(a) = &mut self.since_skill {
-                    *a += 1;
-                    if *a >= RECOVER {
-                        self.since_skill = None;
-                        // A skill with feedback (stand) holds again when still.
-                        self.skill = self.skill.take().filter(|p| p.skill.feedback.is_some());
-                        if let Some(p) = &mut self.skill {
-                            p.recovered = true;
+            } else if let Some((_, stand, every)) = self.stand.clone() {
+                // Stand while still; the policy walks off it, and brakes
+                // until the gate hands back (or BRAKE_CHECKS pass).
+                self.mode = match self.mode {
+                    Mode::Standing(_) if !rest => {
+                        self.gait = Gait::default();
+                        self.since_skill = Some(0);
+                        Mode::Walking
+                    }
+                    Mode::Walking if still => Mode::Braking(0),
+                    Mode::Braking(_) if !rest => Mode::Walking,
+                    m => m,
+                };
+                match self.mode {
+                    Mode::Standing(from) => {
+                        let t = self.steps - from;
+                        if t.is_multiple_of(every) {
+                            self.aim(&stand, (t / every) as usize % stand.len());
+                        }
+                    }
+                    Mode::Walking => {
+                        if action {
+                            self.walk(forward_speed, yaw_rate);
+                        }
+                    }
+                    Mode::Braking(checks) => {
+                        if action {
+                            self.act(BRAKE_SPEED.min(fastest), 0.0);
+                        }
+                        if self.steps.is_multiple_of(check) {
+                            let checks = checks + 1;
+                            let ready = match &self.handoff {
+                                None => true,
+                                Some((_, h)) => self.feel().is_some_and(|f| h.ready(&f, checks)),
+                            };
+                            self.mode = if ready || checks >= BRAKE_CHECKS {
+                                self.since_skill = None;
+                                self.aim(&stand, 0);
+                                Mode::Standing(self.steps)
+                            } else {
+                                Mode::Braking(checks)
+                            };
                         }
                     }
                 }
+            } else if action {
+                self.walk(forward_speed, yaw_rate);
             }
             self.body.step();
             self.steps += 1;
@@ -441,6 +571,28 @@ impl Body {
             n += 1;
         }
         self.owed = self.owed.min(ts);
+    }
+
+    /// What og.motion's dump reports of the body.
+    pub(crate) fn report(&self) -> serde_json::Value {
+        let (root, _) = self.body.root();
+        let at = self.to_engine(root);
+        let ts = f64::from(self.body.timestep());
+        serde_json::json!({
+            "policy": self.policy,
+            "time": self.steps as f64 * ts,
+            "mode": match self.mode {
+                _ if self.stand.is_none() => "policy",
+                Mode::Standing(_) => "standing",
+                Mode::Walking => "walking",
+                Mode::Braking(_) => "braking",
+            },
+            "forwardCommand": self.command.0,
+            "yawCommand": self.command.1,
+            "root": [at.x, at.y, at.z],
+            "heading": self.heading(),
+            "skills": self.started.iter().map(|(id, t)| serde_json::json!({"skill": id, "time": t})).collect::<Vec<_>>(),
+        })
     }
 
     /// The body as line segments in the engine's world: each link joined
@@ -534,16 +686,47 @@ pub(crate) fn step(
             }
         }
         let b = bodies.get_mut(&a.entity).expect("started above");
-        // A skill asked (og.motion.perform) starts on the next step.
-        if b.skill.as_ref().map(|p| p.serial) != Some(family.skill_serial) {
+        // The stand and its gate, when given or changed.
+        if b.stand.as_ref().map(|s| s.0.as_str()).unwrap_or("") != family.stand {
+            b.stand = None;
+            if !family.stand.is_empty() {
+                match skill(eng, &family.stand) {
+                    Ok(k) => {
+                        let hz = (1.0 / b.body.timestep()).round() as u32;
+                        b.stand = Some((
+                            family.stand.clone(),
+                            k.clone(),
+                            u64::from(hz / k.control_hz),
+                        ));
+                    }
+                    Err(why) => {
+                        failures.insert(a.entity, why);
+                    }
+                }
+            }
+        }
+        if b.handoff.as_ref().map(|s| s.0.as_str()).unwrap_or("") != family.handoff {
+            b.handoff = None;
+            if !family.handoff.is_empty() {
+                match handoff(eng, &family.handoff) {
+                    Ok(h) => b.handoff = Some((family.handoff.clone(), h)),
+                    Err(why) => {
+                        failures.insert(a.entity, why);
+                    }
+                }
+            }
+        }
+        // A skill asked (og.motion.perform) starts on the next step, once.
+        if b.performed != Some(family.skill_serial) {
+            b.performed = Some(family.skill_serial);
             b.skill = None;
             if !family.skill.is_empty() {
                 match skill(eng, &family.skill) {
                     Ok(k) => {
                         let hz = (1.0 / b.body.timestep()).round() as u32;
-                        let start = b.entry();
+                        let start = b.entry(&k);
                         b.skill = Some(Performing {
-                            serial: family.skill_serial,
+                            id: family.skill.clone(),
                             every: u64::from(hz / k.control_hz),
                             skill: k,
                             start,
