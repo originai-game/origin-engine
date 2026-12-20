@@ -1015,6 +1015,17 @@ impl Bundle {
         Ok(action)
     }
 
+    /// An og-motion-train file (`og.MotionFile`): the safetensors bytes the
+    /// cook checked, whole.
+    pub fn motion_file(&self, id: &str, bytes: &[u8]) -> Result<Vec<u8>, LoadError> {
+        let blob = self.blob::<format::MotionFile>(id, bytes)?;
+        let meta = one::<format::MotionFileMeta>(&blob)?;
+        let file = blob.raw("file")?;
+        file.get(..meta.bytes as usize)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| invalid(&blob, "the motion file is shorter than its meta says"))
+    }
+
     /// Decodes a lightmap blob (`og.Lightmap`): native bindings and its
     /// pages (RGBA f16 bits per page).
     pub fn lightmap(&self, id: &str, bytes: &[u8]) -> Result<CookedLightmap, LoadError> {

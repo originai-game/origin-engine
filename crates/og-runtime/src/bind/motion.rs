@@ -44,12 +44,14 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 mod api;
+mod family;
 mod mover;
 mod probe;
 mod state;
 mod system;
 
 pub use api::*;
+pub use family::*;
 pub(crate) use mover::*;
 pub(crate) use probe::*;
 use state::*;
@@ -77,9 +79,10 @@ pub(crate) enum Kind {
     Face = 3,
     WalkTo = 4,
     Jump = 5,
+    Play = 6,
 }
 
-const KIND_NAMES: [&str; 6] = ["none", "pose", "place", "face", "walkTo", "jump"];
+const KIND_NAMES: [&str; 7] = ["none", "pose", "place", "face", "walkTo", "jump", "play"];
 
 impl Kind {
     fn from_u32(v: u32) -> Option<Kind> {
@@ -89,6 +92,7 @@ impl Kind {
             3 => Kind::Face,
             4 => Kind::WalkTo,
             5 => Kind::Jump,
+            6 => Kind::Play,
             _ => return None,
         })
     }
@@ -98,7 +102,7 @@ impl Kind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Goal {
     pub kind: Kind,
-    /// Index into [`POSES`].
+    /// Index into [`POSES`]; a play goal's into its agent's [`Family::clips`].
     pub pose: u32,
     pub target: Vec3,
     pub heading: f32,
@@ -180,6 +184,30 @@ pub(crate) struct Agent {
     /// starts from. A walk into another walk or a jump keeps it through
     /// its target; a goal in place stops it.
     pub speed: f32,
+    /// The skeleton family it is drawn from in place of the humanoid model.
+    pub family: Option<Family>,
+}
+
+/// A skeleton family agent's files and steering (og.motion.setFamily,
+/// og.motion.steer, og.motion.play's clips): simulation state, saved with
+/// the goals, read only by the presentation ([`present::family`]).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Family {
+    /// The `og-lmm/1` asset id, or empty.
+    pub model: String,
+    /// The `og-rig/1` asset id, or empty.
+    pub rig: String,
+    /// (joint, bone) pairs for the retarget.
+    pub bones: Vec<(String, String)>,
+    pub preview: bool,
+    /// The clips play goals name; a goal's `pose` indexes this.
+    pub clips: Vec<String>,
+    /// Style weights in the model's order, in place of the goals' (empty: the goals').
+    pub styles: Vec<f32>,
+    /// The trajectory asked for (12 numbers), in place of the goals' (empty: the goals').
+    pub trajectory: Vec<f32>,
+    /// Bumped by each og.motion.setFamily: the presentation starts the model again.
+    pub serial: u32,
 }
 
 /// The `og.motion` state: agents by entity bits (ordered, so saves are).
@@ -191,7 +219,7 @@ pub(crate) struct Goals {
 /// og.motion on one engine: the goals its world's block saves, shared
 /// with its system and its calls.
 #[derive(Clone, Default)]
-pub(crate) struct ModuleState(Arc<Mutex<Goals>>);
+pub(crate) struct ModuleState(Arc<Mutex<Goals>>, family::Files);
 
 /// An engine's og.motion goals.
 pub(crate) fn shared(eng: &Engine) -> Arc<Mutex<Goals>> {

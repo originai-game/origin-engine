@@ -115,7 +115,7 @@ fn catalogue(
         }
     }
     for source in sources.iter().filter(|s| {
-        [&look::PALETTE, &look::LUT].contains(&s.kind)
+        [&look::PALETTE, &look::LUT, &anim::MOTION_FILE].contains(&s.kind)
             && !s.rel.starts_with('@')
             && s.path.starts_with(root.join("assets"))
     }) {

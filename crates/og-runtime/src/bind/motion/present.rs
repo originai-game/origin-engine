@@ -87,6 +87,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
+pub(crate) mod family;
 mod jump;
 mod load;
 mod pose;
@@ -141,6 +142,8 @@ pub(crate) struct Input {
     /// model has nothing for it); og.anim's live state is a later tick's
     /// by the time a step behind reads it.
     poses: BTreeMap<u64, Vec<Trs>>,
+    /// The agents with a skeleton family ([`family`]), which `agents` leaves out.
+    families: Vec<family::FamilySeen>,
     /// RenderSettings.snapDistance at the tick (0: none).
     snap_distance: f32,
 }
@@ -154,6 +157,9 @@ pub(crate) struct Presenter {
     /// Only portable state crosses a device loss, never GPU futures or buffers.
     resume: Option<(Motion, Vec<(Batch, u64)>)>,
     agents: BTreeMap<u64, Shown>,
+    /// Skeleton family agents as drawn ([`family`]), and why one could not start.
+    pub(crate) families: BTreeMap<u64, family::Kin>,
+    family_failures: BTreeMap<u64, String>,
     /// The palette each agent is drawn with this frame, by entity bits
     /// (`fx::posed_model` takes it in place of og-anim's).
     pub palettes: IdMap<u64, Vec<Mat4>>,
@@ -214,6 +220,8 @@ impl Presenter {
     pub(crate) fn forget(&mut self) {
         self.resume = None;
         self.agents.clear();
+        self.families.clear();
+        self.family_failures.clear();
         self.palettes.clear();
         self.nodes.clear();
         self.previous = None;
@@ -357,6 +365,7 @@ impl Presenter {
         };
         MotionCheckpoint {
             agents: self.agents.clone(),
+            families: self.families.clone(),
             palettes: self.palettes.clone(),
             nodes: self.nodes.clone(),
             generated: self.generated.clone(),
@@ -380,10 +389,12 @@ impl Presenter {
     pub(crate) fn restore(&mut self, c: &MotionCheckpoint) {
         let Model::Ready(r) = &mut self.model else {
             self.forget();
+            self.families = c.families.clone();
             return;
         };
         let Some(motion) = &c.motion else {
             self.forget();
+            self.families = c.families.clone();
             return;
         };
         // A CPU batch is dropped; in-flight GPU ring slots are marked stale and
@@ -395,6 +406,7 @@ impl Presenter {
         r.motion = motion.clone();
         r.queued = c.outstanding.clone();
         self.agents = c.agents.clone();
+        self.families = c.families.clone();
         self.palettes = c.palettes.clone();
         self.nodes = c.nodes.clone();
         self.previous = c.previous.clone();
@@ -441,6 +453,9 @@ impl Presenter {
                 self.generated.contains(e),
             );
         }
+        for (e, k) in &self.families {
+            let _ = write!(text, "{e}|{}|{:?}|", k.digest(), self.palettes.get(e));
+        }
         if let Model::Ready(r) = &self.model {
             let _ = write!(
                 text,
@@ -460,6 +475,7 @@ impl Presenter {
 #[derive(Clone, Default)]
 pub(crate) struct MotionCheckpoint {
     agents: BTreeMap<u64, Shown>,
+    families: BTreeMap<u64, family::Kin>,
     palettes: IdMap<u64, Vec<Mat4>>,
     nodes: IdMap<u64, Vec<Mat4>>,
     generated: BTreeSet<u64>,

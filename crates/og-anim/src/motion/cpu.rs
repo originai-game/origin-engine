@@ -337,7 +337,7 @@ fn fold4(a: [f32; 4]) -> f32 {
     (a[0] + a[2]) + (a[1] + a[3])
 }
 
-fn layer_norm(x: &mut [f32], width: usize, w: &[f32], b: &[f32]) {
+pub(crate) fn layer_norm(x: &mut [f32], width: usize, w: &[f32], b: &[f32]) {
     for row in x.chunks_exact_mut(width) {
         let mut sum_acc = [0.0f32; 4];
         let (chunks, tail) = row.as_chunks::<4>();

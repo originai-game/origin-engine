@@ -9,6 +9,20 @@ use crate::host::wire::{
 impl Presenter {
     pub(crate) fn presentation(&self, entity: u64) -> MotionPresentationStatus {
         use MotionPresentationState::{Failed, Loading, Ready, Warming};
+        if let Some(why) = self.family_failures.get(&entity) {
+            return MotionPresentationStatus {
+                state: Failed,
+                reason: why.clone(),
+            };
+        }
+        if let Some(k) = self.families.get(&entity) {
+            let (state, reason) = match &k.failure {
+                Some(why) => (Failed, why.clone()),
+                None if self.generated.contains(&entity) => (Ready, String::new()),
+                None => (Warming, "waiting for the family's first frame".into()),
+            };
+            return MotionPresentationStatus { state, reason };
+        }
         let (state, reason) = match &self.model {
             Model::Unloaded => (Loading, "the model is read at the next frame"),
             Model::Waiting(why) | Model::Loading(why) => (Loading, why.as_str()),
@@ -153,5 +167,11 @@ pub(crate) fn dump(eng: &Engine) -> Value {
         "generations": ready.map_or(0, |r| r.generations),
         "errors": p.errors,
         "agents": agents,
+        // Skeleton family agents (og.motion.setFamily): og.motion.skeleton's
+        // pose of each.
+        "families": p.families.keys().map(|e| {
+            let pose = family::pose_of(p, *e).map(|s| s.to_json());
+            json!({ "entity": *e as f64, "pose": pose.ok() })
+        }).collect::<Vec<_>>(),
     })
 }

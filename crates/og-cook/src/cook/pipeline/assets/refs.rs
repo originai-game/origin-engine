@@ -38,6 +38,7 @@ pub(super) fn retained(
             | "og.Lightmap"
             | "og.Lut"
             | "og.MaterialShader"
+            | "og.MotionFile"
             | "og.NavMesh"
             | "og.Palette"
             | "og.PostPass"

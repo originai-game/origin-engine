@@ -324,6 +324,25 @@ impl BlobKind for MotionAction {
 }
 
 row!(
+    /// An og-motion-train file (a `.safetensors` of the shared contract),
+    /// checked by the cook and kept whole in `file`.
+    MotionFileMeta, "og.MotionFile" {
+        /// 0 `og-rig/1`, 1 `og-motion-clip/1`, 2 `og-lmm/1`.
+        format: u32,
+        /// Bytes of the file in `file`.
+        bytes: u32,
+    }
+);
+
+pub struct MotionFile;
+impl BlobKind for MotionFile {
+    const NAME: &'static str = "og.MotionFile";
+    fn schemas() -> Vec<Schema> {
+        vec![MotionFileMeta::schema()]
+    }
+}
+
+row!(
     /// The root of a checked, resolved native look blob.
     LookMeta, "og.Look" {
         /// Bytes of native look values in `data`.

@@ -308,7 +308,7 @@ impl<'a> GraphBuilder<'a> {
     pub fn insert_scanned(&mut self, entry: Entry, asset: String) -> Result<Output, String> {
         if !matches!(
             entry.factory.as_str(),
-            "dialogue" | "materials" | "palette" | "lut"
+            "dialogue" | "materials" | "palette" | "lut" | "motion-file"
         ) {
             return Err(format!(
                 "{}: kind is outside the temporary scaffold catalogue",

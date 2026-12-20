@@ -247,7 +247,7 @@ pub fn og_motion_clear(world: u32, entity: f64) -> Result<(), String> {
             a.queue.clear();
             a.speed = 0.0;
             if let Some(c) = a.current.take() {
-                if c.goal.kind != Kind::Face {
+                if !matches!(c.goal.kind, Kind::Face | Kind::Play) {
                     a.hold = c.goal.pose;
                 }
                 a.serial = a.serial.wrapping_add(1);
@@ -284,13 +284,26 @@ pub fn og_motion_status(
                         let (sx, cz) = sin_cos(g.heading);
                         (c.start + Vec3::new(sx, 0.0, cz) * g.speed, g.heading)
                     }
+                    Kind::Play => {
+                        let (sh, ch) = sin_cos(c.start_heading);
+                        let d = Vec3::new(
+                            ch * g.target.x + sh * g.target.z,
+                            0.0,
+                            -sh * g.target.x + ch * g.target.z,
+                        );
+                        (c.start + d, wrap(c.start_heading + g.heading))
+                    }
                 };
                 (
                     MotionGoalKind::ALL[g.kind as usize],
-                    if g.kind == Kind::Face {
-                        ""
-                    } else {
-                        POSES[g.pose as usize]
+                    match g.kind {
+                        Kind::Face => "",
+                        Kind::Play => a
+                            .family
+                            .as_ref()
+                            .and_then(|f| f.clips.get(g.pose as usize))
+                            .map_or("", String::as_str),
+                        _ => POSES[g.pose as usize],
                     },
                     target,
                     heading,
