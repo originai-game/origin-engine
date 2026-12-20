@@ -455,10 +455,20 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         }
     }
     // Every problem at once, each with what addresses it.
-    let found = og_cook::cook::model_issues::issues(
+    let mut found = og_cook::cook::model_issues::issues(
         &og_cook::cook::model_issues::totals(&v),
         v.get("look"),
     );
+    for part in &source.imported.parts {
+        for (kind, slot) in part.material.map_slots() {
+            if slot.is_none() && req.require_map.iter().any(|k| k == kind) {
+                found.push(json!({
+                    "issue": "missingMap", "part": part.name, "material": part.material.name,
+                    "map": kind, "next": "Bind the required texture in the source material and re-export."
+                }));
+            }
+        }
+    }
     v["issues"] = Value::Array(found);
     Ok(v.to_string())
 }
