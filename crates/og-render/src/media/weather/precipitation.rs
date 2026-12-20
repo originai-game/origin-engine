@@ -186,6 +186,7 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
     };
     let emitter = ParticleEmitter {
         max_particles,
+        precipitation: !dust && !two_d,
         emission,
         // Born anywhere in the region, so the view fills at once.
         shape: EmitterShape::Box { half_extents: half },
