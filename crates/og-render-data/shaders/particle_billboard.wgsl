@@ -143,6 +143,10 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color;
+  if (emitter.info.w == 3u) {
+    let range = distance(center, view.cam_pos.xyz);
+    coverage *= smoothstep(7.0, 14.0, range) * (1.0 - smoothstep(65.0, 82.0, range));
+  }
   o.color.a *= coverage;
   let r = 0.5 * max(size.x, size.y);
   o.depth = vec4<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), r, particle_fades(r));

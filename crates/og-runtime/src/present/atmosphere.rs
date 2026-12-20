@@ -130,7 +130,7 @@ impl AtmoLayouts {
 /// cloths' meshes, the loaded shaders and the shader materials.
 #[derive(Default)]
 pub(crate) struct AtmoState {
-    weather: Vec<(u32, og_render::ParticleEmitter, og_render::EmitterHandle)>,
+    weather: Vec<(u64, og_render::ParticleEmitter, og_render::EmitterHandle)>,
     cloths: IdMap<u64, MeshHandle>,
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,
