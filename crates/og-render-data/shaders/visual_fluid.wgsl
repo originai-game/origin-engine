@@ -22,7 +22,8 @@
 @group(0) @binding(6) var<storage, read> fields: array<vec4<f32>>;
 
 struct Particle {
-    // xyz in cells; w 0 not alive, else 1 plus its foam (0 to 1).
+    // xyz in cells; w 0 not alive, NEWBORN made this step, else 1 plus its
+    // foam (0 to 1).
     position: vec4<f32>,
     // xyz in cells a time unit; w its density over the rest density, from
     // p2g_2 (for g2p's foam and the drawn radius).
@@ -61,6 +62,8 @@ const DRAW_RADIUS: u32 = 49u;
 const COLOR: u32 = 50u;
 const DENSITY_K: u32 = 53u;
 const OUT: u32 = 54u;
+// A particle's `position.w` on the step the emitter made it: alive, and with no foam yet.
+const NEWBORN: f32 = 0.5;
 // What is left of a particle's foam after a step.
 const FOAM_KEEP: u32 = 55u;
 // Cells a time unit in one metre a second.
@@ -194,12 +197,12 @@ fn at_emitter(i: u32, n: u32) {
         let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (thread.x * word(LIP_HALF))
             + vec3<f32>(0.0, (1.0 - depth) * word(LIP_RISE) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
         let run = own * (1.25 * DT * f32(head[SUBSTEPS]) * k.z);
-        particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), 1.0);
+        particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN);
         particles[i].v = vec4<f32>(own * (1.0 + 0.4 * j.x) + spread * sqrt(depth), 1.0);
         particles[i].C = mat3x3<f32>();
         return;
     }
-    particles[i].position = vec4<f32>(in_grid(to_cells(vec(EMIT_AT) + disc) + along), 1.0);
+    particles[i].position = vec4<f32>(in_grid(to_cells(vec(EMIT_AT) + disc) + along), NEWBORN);
     particles[i].v = vec4<f32>(v * (1.0 + 0.4 * j.x) + spread - v * dot(spread, v) / max(dot(v, v), 1e-12), 1.0);
     particles[i].C = mat3x3<f32>();
 }
@@ -428,7 +431,10 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let per_ms = 1.0 / max(word(METRE_SPEED), 1e-6);
     let jolt = length(v - p.v.xyz - vec(GRAVITY) * DT) * per_ms;
     let loose = (1.0 - smoothstep(0.08, 0.2, p.v.w)) * smoothstep(1.5, 3.0, length(v) * per_ms);
-    let foam = max((p.position.w - 1.0) * word(FOAM_KEEP), max(smoothstep(0.25, 1.0, jolt), loose));
+    // One the emitter has just made is not judged by the speed it was given, which is its own and not yet the
+    // flow's.
+    let born = p.position.w < 1.0;
+    let foam = select(max((p.position.w - 1.0) * word(FOAM_KEEP), max(smoothstep(0.25, 1.0, jolt), loose)), 0.0, born);
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
     // The scene's colliders: pushed out, the velocity into them taken away.
