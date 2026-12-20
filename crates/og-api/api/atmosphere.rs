@@ -791,7 +791,7 @@ pub struct WeatherState {
     #[og::tunable]
     pub lightningRadius: f32,
     #[og::group("Shelter")]
-    /// The side of the square around the camera in which roofs, overhangs and canopies keep what is under them dry and free of snow, with a soft edge at the drip line; past it every surface is open to the sky. 0: nothing shelters. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's.
+    /// The side of the detailed shelter square around the camera. Roofs, overhangs and canopies still shelter rain and surface deposits in a coarser square four times as wide, fading to open sky at its edge. 0: nothing shelters. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's.
     #[og::default(64)]
     #[og::min(0)]
     #[og::max(1024)]

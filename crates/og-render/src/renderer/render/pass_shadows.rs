@@ -701,21 +701,23 @@ impl Pass for ShelterPass {
     ) {
         if let Some(plan) = &plan.0 {
             let layer = st.shelter_layer().expect("fit_shadow_atlas gave it one");
-            cx.ctx.shadow_pass(
-                cx.encoder,
-                ShadowView {
-                    layer: &st.layers[layer as usize],
-                    square: None,
-                },
-                SHELTER_SLOT,
-                plan.list,
-                crate::shadow_cache::Plan::ALL,
-                plan.frustum,
-                plan.view,
-                cx.stats,
-                Casting::Shelter,
-                f32::INFINITY,
-            );
+            for offset in 0..2 {
+                cx.ctx.shadow_pass(
+                    cx.encoder,
+                    ShadowView {
+                        layer: &st.layers[layer as usize + offset],
+                        square: None,
+                    },
+                    SHELTER_SLOT + offset,
+                    plan.list,
+                    crate::shadow_cache::Plan::ALL,
+                    plan.frustum,
+                    plan.view,
+                    cx.stats,
+                    Casting::Shelter,
+                    f32::INFINITY,
+                );
+            }
         }
         cx.ctx.r.fill_mesh_snow(cx.encoder);
     }

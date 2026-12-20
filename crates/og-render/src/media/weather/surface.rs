@@ -26,10 +26,8 @@ pub struct SurfaceWeather {
     /// default): the shelter map looks along it, so a wind that slants the
     /// rain wets under the lee of an eave less than under its windward side.
     pub fall: Vec3,
-    /// The side, in metres, of the square around the camera in which
-    /// roofs and overhangs keep what is under them dry and free of snow
-    /// (the weather occlusion map, [`shelter_view`]); 0: nothing is
-    /// sheltered. Past it every surface is open to the sky.
+    /// Side of the detailed weather occlusion map in metres. The outer
+    /// map is four times as wide. Zero disables both.
     pub shelter: f32,
     /// 0 none to 1: dust and sand settled on what faces up, filling the
     /// low parts first (a dust storm leaves it, rain washes it off).

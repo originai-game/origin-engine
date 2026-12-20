@@ -336,6 +336,10 @@ impl Renderer {
                 params: pass_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
+            shadow_slots[SHELTER_SLOT + 1] = ShadowPassUniform {
+                view_proj: weather::outer_shelter(*view_proj).to_cols_array_2d(),
+                ..shadow_slots[SHELTER_SLOT]
+            };
         }
         // The grounded ground's maps: how dark the ground takes the shadows
         // and the maps' half side (frame.wgsl `env_dome`, sky_ground.wgsl),

@@ -189,7 +189,8 @@ impl Renderer {
             .filter(|_| self.shadows.atlas.shelter)
             .and_then(|w| {
                 let view_proj = weather::shelter_view(w, camera.position, scene.frame.origin)?;
-                let frustum = Frustum::from_view_proj(view_proj);
+                // Cull once against the union; keep the near map's meshlet detail.
+                let frustum = Frustum::from_view_proj(weather::outer_shelter(view_proj));
                 // Placement, streaming and wind move crowns outside the
                 // instance list. Removing the last crown must also redraw.
                 let crowns = scene
