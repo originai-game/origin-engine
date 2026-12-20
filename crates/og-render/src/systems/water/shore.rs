@@ -14,9 +14,11 @@
 //! and keeps the basins inland of the sea's own water dry. Without a
 //! seabed (a sea's rocks, a lake's banks) the water laps its shore by half
 //! its significant height, a still pond's by its meniscus' few centimetres,
-//! within the body's rectangle. A river's surface slopes with its course:
-//! its banks are left to its contact foam. The frame wets the [`SHORES`]
-//! bodies nearest the eye.
+//! within the body's rectangle. The frame wets the [`SHORES`] bodies nearest
+//! the eye. A river's surface slopes with its course, so its banks are wet
+//! reach by reach ([`river_shores`], `FrameUniform::river_shores`): what
+//! stands by a reach's water and above its level there by less than the
+//! reach's wet height.
 
 use super::body::{WaterBody, WaterForm, WaterShore};
 use glam::{Vec2, Vec3};
@@ -73,7 +75,7 @@ pub(super) fn shore_texture(
     t.create_view(&Default::default())
 }
 
-use crate::frame::SHORES;
+use crate::frame::{RIVER_SHORES, SHORES};
 
 /// How a shore entry is gated: by the seabed sea's mask, or by its
 /// rectangle alone (weather_surface.wgsl `shore_wetness`).
@@ -140,6 +142,69 @@ pub(crate) fn shores(
     for (k, (_, e)) in found.into_iter().take(SHORES).enumerate() {
         rows[2 * k] = e[0];
         rows[2 * k + 1] = e[1];
+    }
+    rows
+}
+
+/// How far past a river's edge its bank is wet (m): the water it throws
+/// and what the bank draws up reach no farther from it.
+const BANK_REACH: f32 = 1.5;
+
+/// The share of a stream's velocity head its surface stands up by against
+/// what it meets: the film on a bank is the lap plus this.
+const HEAD_SHARE: f32 = 0.2;
+
+/// The rivers' banks the frame wets (`FrameUniform::river_shores`): the
+/// [`RIVER_SHORES`] reaches of the rivers' courses nearest `eye` (frame),
+/// a reach the water between two of a course's points, a fall's drop not
+/// one. Three rows each: where it starts and ends (xz); the water's level
+/// at both, half its width and how far past the water's edge its bank is
+/// wet; how high over the water the bank is damp and how high the water's
+/// film glosses it, and the water's depth. The film is a still water's lap
+/// plus a share of the stream's velocity head, so a fast reach wets its
+/// bank higher. Zero rows past them.
+pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
+    let mut found: Vec<(f32, [[f32; 4]; 3])> = Vec::new();
+    for body in bodies {
+        let WaterForm::River(river) = &body.form else {
+            continue;
+        };
+        let course = &river.course;
+        let (points, widths) = (course.points(), course.widths());
+        let (speeds, depths) = (course.speeds(), course.depths());
+        let lips: Vec<usize> = course.falls().iter().map(|f| f.point).collect();
+        for (i, w) in points.windows(2).enumerate() {
+            if lips.contains(&i) {
+                continue;
+            }
+            let ab = w[1] - w[0];
+            let t = ((eye - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            let speed = 0.5 * (speeds[i] + speeds[i + 1]);
+            let film = LAP + HEAD_SHARE * speed * speed / (2.0 * 9.81);
+            found.push((
+                (w[0] + ab * t).distance_squared(eye),
+                [
+                    [w[0].x, w[0].z, w[1].x, w[1].z],
+                    [
+                        w[0].y,
+                        w[1].y,
+                        0.5 * widths[i].max(widths[i + 1]),
+                        BANK_REACH,
+                    ],
+                    [
+                        film * DAMP_OVER_FILM,
+                        film,
+                        depths[i].max(depths[i + 1]),
+                        0.0,
+                    ],
+                ],
+            ));
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut rows = [[0.0; 4]; 3 * RIVER_SHORES];
+    for (k, (_, e)) in found.into_iter().take(RIVER_SHORES).enumerate() {
+        rows[3 * k..3 * k + 3].copy_from_slice(&e);
     }
     rows
 }
@@ -333,3 +398,38 @@ fn chamfer(dist: &mut [f32], carried: &mut [(f32, f32)], step: Vec2) {
 }
 
 use og_core::math::smoothstep;
+
+/// A river's banks are wet reach by reach, the reach by the eye first, and
+/// not down its falls.
+#[test]
+fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
+    // 40 m at 12 m, a fall, 40 m at the foot's level; 4 m wide.
+    let course = og_env::river::River::new(
+        &[
+            Vec3::new(0.0, 12.0, -70.0),
+            Vec3::new(0.0, 12.0, -30.0),
+            Vec3::new(0.0, 0.0, -29.8),
+            Vec3::new(0.0, 0.0, 10.0),
+        ],
+        4.0,
+        1.5,
+    )
+    .unwrap();
+    let body = WaterBody {
+        form: WaterForm::River(super::body::RiverForm {
+            course: Arc::new(course),
+            mist: 0.0,
+        }),
+        ..WaterBody::default()
+    };
+    let rows = river_shores(&[body], Vec3::new(6.0, 2.0, -20.0));
+    // The reach below the fall, then the one above it; no third.
+    assert_eq!(rows[0], [0.0, -29.8, 0.0, 10.0]);
+    assert_eq!(rows[1][..3], [0.0, 0.0, 2.0]);
+    assert_eq!(rows[3], [0.0, -70.0, 0.0, -30.0]);
+    assert_eq!(rows[4][..3], [12.0, 12.0, 2.0]);
+    assert_eq!(rows[7][2], 0.0);
+    // The film is over a still water's lap by the stream's speed, the damp
+    // band over the film.
+    assert!(rows[2][1] > LAP && rows[2][0] > rows[2][1]);
+}

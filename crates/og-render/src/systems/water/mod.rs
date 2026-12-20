@@ -64,7 +64,7 @@ pub(crate) use extent::{bounds, seconds, surface};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
-pub(crate) use shore::{shore_wet_mask, shores};
+pub(crate) use shore::{river_shores, shore_wet_mask, shores};
 pub(crate) use two_d::water_2d_strips;
 pub(crate) use under_depth::UnderDepth;
 pub(crate) use underwater::{Underwater, underwater, waterline};
@@ -96,16 +96,13 @@ fn compute_pipeline(
 }
 
 /// The lit features the scene's water asks for (`pipeline_features.rs`):
-/// the wetness of the shores it laps (all but a river's) and the caustics
-/// under a body.
+/// the wetness of the shores and banks it laps and the caustics under a
+/// body.
 pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::Features {
     use crate::pipeline_features::Features;
     let water = &scene.world.water;
     Features::NONE
-        .with(
-            Features::WEATHER,
-            water.iter().any(|w| !matches!(w.form, WaterForm::River(_))),
-        )
+        .with(Features::WEATHER, !water.is_empty())
         .with(Features::CAUSTICS, water.iter().any(|w| w.caustics > 0.0))
 }
 

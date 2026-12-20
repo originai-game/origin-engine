@@ -21,6 +21,10 @@ pub(crate) const CASCADES: usize = 4;
 /// How many shores the frame wets ([`FrameUniform::shores`]).
 pub(crate) const SHORES: usize = 4;
 
+/// How many reaches of the rivers the frame wets the banks of
+/// ([`FrameUniform::river_shores`]).
+pub(crate) const RIVER_SHORES: usize = 8;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct LightGpu {
@@ -66,6 +70,10 @@ pub(crate) struct FrameUniform {
     /// The shores the water wets (`water::shores`, weather_surface.wgsl
     /// `shore_wetness`): two rows each, for the bodies nearest the eye.
     pub shores: [[f32; 4]; 2 * SHORES],
+    /// The rivers' banks the water wets (`water::river_shores`,
+    /// weather_surface.wgsl `shore_wetness`): three rows each, for the
+    /// reaches nearest the eye.
+    pub river_shores: [[f32; 4]; 3 * RIVER_SHORES],
     /// x: the tangent of the sun's angular radius (0: a point),
     /// z: how much of the sun's shadow a cover scattered away, w: 1 + the
     /// drawn frame of 16 under TAA (0: not temporal).
