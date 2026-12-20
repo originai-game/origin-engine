@@ -15,6 +15,9 @@ pub use noise::*;
 pub use schedule::*;
 pub use system::*;
 
+/// Maximum slots in one emitter's ring.
+pub const MAX_EMITTER_PARTICLES: u32 = 1 << 20;
+
 /// The most keys a [`Curve`] or [`ColorCurve`] can have.
 pub const MAX_CURVE_KEYS: usize = 8;
 /// Points sampled from a mesh for [`EmitterShape::Mesh`].
@@ -837,9 +840,9 @@ impl ParticleEmitter {
     /// Refuses an emitter the renderer cannot draw, naming why (the
     /// parser checks every file with it, so the cook refuses it too).
     pub fn validate(&self) -> Result<(), String> {
-        if self.max_particles == 0 || self.max_particles > 1 << 20 {
+        if self.max_particles == 0 || self.max_particles > MAX_EMITTER_PARTICLES {
             return Err(format!(
-                "max_particles {} (1 to 1048576)",
+                "max_particles {} (1 to {MAX_EMITTER_PARTICLES})",
                 self.max_particles
             ));
         }
