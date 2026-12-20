@@ -3,8 +3,10 @@
 //! actuators should aim for next, from what its body feels now.
 //!
 //! The file is safetensors, F32, with the metadata `format` =
-//! `og-embodied/2` and `family` (`soma30`, `feline`, `canine` or
-//! `ungulate`) and these tensors, `A` being the family's actuators in
+//! `og-embodied/2`, `family` (`soma30`, `feline`, `canine` or `ungulate`)
+//! and optionally `control_hz`, how often the policy acts (a whole divisor
+//! of the training's 480 Hz physics; 30 without it, while the game's
+//! commands stay at 30 Hz), and these tensors, `A` being the family's actuators in
 //! MuJoCo's actuator order (66 for soma30, 12 for a quadruped):
 //!
 //! | Tensor | Shape | What it is |
@@ -41,6 +43,10 @@ use crate::motion::cpu::linear;
 pub const FORMAT: &str = "og-embodied/2";
 /// Standard gravity, as the training normalises by it, m/s².
 pub const GRAVITY: f32 = 9.81;
+/// The training's physics rate, Hz.
+pub const PHYSICS_HZ: u32 = 480;
+/// How often a policy acts without `control_hz`, Hz.
+pub const CONTROL_HZ: u32 = 30;
 
 /// Each family's actuators, in MuJoCo's actuator order.
 pub fn actuators(family: &str) -> Option<usize> {
@@ -85,6 +91,8 @@ pub struct Policy {
     pub height: f32,
     /// The gait's frequency, Hz.
     pub frequency: f32,
+    /// How often it acts, Hz: every `PHYSICS_HZ / control_hz` physics steps.
+    pub control_hz: u32,
     actions: usize,
     layers: [(Vec<f32>, Vec<f32>); 3],
     scale: Vec<f32>,
@@ -110,6 +118,19 @@ impl Policy {
             .get("family")
             .cloned()
             .ok_or_else(|| bad("no family metadata"))?;
+        let control_hz = match metadata.get("control_hz") {
+            None => CONTROL_HZ,
+            Some(v) => v
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&hz| hz > 0 && PHYSICS_HZ % hz == 0)
+                .ok_or_else(|| {
+                    bad(format!(
+                        "control_hz is '{v}': a whole divisor of {PHYSICS_HZ}, such as 30 or 120"
+                    ))
+                })?,
+        };
         let actions = actuators(&family).ok_or_else(|| {
             bad(format!(
                 "family '{family}' is not soma30, feline, canine or ungulate"
@@ -173,6 +194,7 @@ impl Policy {
             family,
             height,
             frequency,
+            control_hz,
             actions,
             layers,
             scale,
@@ -180,6 +202,11 @@ impl Policy {
             speed: (GRAVITY * height).sqrt(),
             rate: (GRAVITY / height).sqrt(),
         })
+    }
+
+    /// Physics steps of 1/`PHYSICS_HZ` s between two of its actions.
+    pub fn substeps(&self) -> u32 {
+        PHYSICS_HZ / self.control_hz
     }
 
     /// Its actuators, `A`.
@@ -460,6 +487,10 @@ mod tests {
         // A soma30 policy has 66 actuators, not 12.
         assert!(parse(&[("format", FORMAT), ("family", "soma30")], &ok).is_err());
         assert!(parse(&[("format", FORMAT), ("family", "lizard")], &ok).is_err());
+        for hz in ["0", "100", "fast"] {
+            let meta = [("format", FORMAT), ("family", "canine"), ("control_hz", hz)];
+            assert!(parse(&meta, &ok).is_err(), "control_hz {hz}");
+        }
         let mut short = ok.clone();
         short.retain(|t| t.0 != "frequency");
         assert!(parse(&canine, &short).is_err());

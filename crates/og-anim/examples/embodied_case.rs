@@ -30,8 +30,8 @@ fn main() {
     assert_eq!(obs.shape, [n, w], "obs is [N, 15+2A]");
     assert_eq!(target.shape, [n, a], "target is [N, A]");
     println!(
-        "{policy}: {} policy, h {} m, {} Hz, {a} actuators, {n} rows",
-        p.family, p.height, p.frequency
+        "{policy}: {} policy, h {} m, gait {} Hz, acting at {} Hz, {a} actuators, {n} rows",
+        p.family, p.height, p.frequency, p.control_hz
     );
     let start = std::time::Instant::now();
     let alone: Vec<f32> = (0..n)
