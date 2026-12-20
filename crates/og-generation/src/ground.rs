@@ -92,23 +92,35 @@ pub fn og_procgen_grass_tufts(desc: Option<&[u8]>) -> Result<GroundMesh, String>
                 y - length * 0.06,
                 z + dz * length * 0.03,
             );
-            for k in 0..=8 {
-                let t = k as f32 / 8.;
+            // Bound the turn between chords even at the curling tip, where
+            // the derivative of arc * t^1.45 reaches 1.45 * arc.
+            let steps = (arc * 1.45 / 0.16).ceil().max(12.) as u32;
+            let dt = 1. / steps as f32;
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
                 let (sin, cos) = sin_cos(arc * pow(t, 1.45));
                 let (s, c) = sin_cos(twist * t);
                 if k > 0 {
-                    u += dx * size * sin / 8.;
-                    v += dz * size * sin / 8.;
-                    h += size * cos / 8.;
+                    let (rise_out, rise_up) = sin_cos(arc * pow(t - 0.5 * dt, 1.45));
+                    u += dx * size * rise_out * dt;
+                    v += dz * size * rise_out * dt;
+                    h += size * rise_up * dt;
                 }
-                let w = width * (0.18 + 0.82 * (t * 4.).min(1.)) * (1. - 0.98 * t * t);
+                let sheath = (t * 4.).min(1.);
+                let w = width
+                    * (0.18 + 0.82 * sheath * sheath * (3. - 2. * sheath))
+                    * (1. - 0.98 * t * t);
                 for edge in [-1_f32, 0., 1.] {
                     let p = (m.positions.len() / 3) as u32;
                     let fold = edge.abs() * w * (0.68 - 0.46 * t);
+                    // Twist the entire folded section around the local tangent,
+                    // not world up: a horizontal blade must not lose its width.
+                    let across = edge * w * c + fold * s;
+                    let down = fold * c - edge * w * s;
                     m.positions.extend([
-                        u - edge * w * (dz * c + dx * s) + dx * fold * cos,
-                        h - fold * sin,
-                        v + edge * w * (dx * c - dz * s) + dz * fold * cos,
+                        u - dz * across + dx * down * cos,
+                        h - down * sin,
+                        v + dx * across + dz * down * cos,
                     ]);
                     m.uvs.extend([0.5 + edge * 0.5, 1. - t]);
                     let l = tint * (0.17 + t) * if edge == 0. { 1.24 } else { 1. };

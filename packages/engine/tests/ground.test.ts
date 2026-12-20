@@ -39,6 +39,29 @@ test("a split UV seam keeps its separate UVs and coincident displaced edges", ()
   expect(og.procgen.barkRelief({ ...d, indices: new Uint32Array([0,1,6]) }).ok).toBe(false);
 });
 
+test("curled grass keeps its cross section perpendicular to the spine", () => {
+  const { positions: p, uvs } = must(og.procgen.grassTufts({
+    seed: 731, sites: new Float32Array([0, 0, 0, 0.2]), dry: 1,
+  }));
+  const unit = (a: number, b: number) => {
+    const d = [0, 1, 2].map(k => p[b + k] - p[a + k]);
+    const length = Math.hypot(...d);
+    return d.map(v => v / length);
+  };
+  const dot = (a: number[], b: number[]) => a.reduce((v, x, k) => v + x * b[k], 0);
+  let roots = 0;
+  for (let i = 0; i < p.length; i += 9) {
+    const v = uvs[i / 3 * 2 + 1];
+    if (v === 1) roots++;
+    if (v === 0 || v === 1) continue;
+    const mid = i + 3;
+    const tangent = unit(mid - 9, mid + 9);
+    expect(Math.abs(dot(unit(i, i + 6), tangent))).toBeLessThan(0.01);
+    expect(dot(unit(mid - 9, mid), unit(mid, mid + 9))).toBeGreaterThan(Math.cos(Math.PI / 18));
+  }
+  expect(roots).toBe(8);
+});
+
 test("ground meshes repeat by seed, stay on site and reject incomplete sites", () => {
   const d = { sites: new Float32Array([1,3,-4,0.2]), seed: 731 };
   for (const build of [og.procgen.grassTufts, og.procgen.gravel]) {
