@@ -90,6 +90,9 @@ pub(crate) fn material(
     if foliage("translucency") {
         m.foliage = t.foliage.translucency;
     }
+    if foliage("thicknessFromRoughness") {
+        m.thicknessFromRoughness = u32::from(t.foliage.thickness_from_roughness);
+    }
     set!(envMapIntensity, num("envMapIntensity", t.env_map_intensity));
     set!(normalScale, vec2("normalScale", t.normal_scale));
     set!(aoMapIntensity, num("aoMapIntensity", t.ao_map_intensity));

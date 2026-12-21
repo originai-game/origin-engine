@@ -33,7 +33,7 @@ pub(crate) struct MaterialUniform {
     pub dissolve: [f32; 4],
     /// rgb: outline colour, w: outline width in pixels.
     pub outline: [f32; 4],
-    /// x: clearcoat, y: clearcoat roughness, z: leaf translucency, w: 0.
+    /// x: clearcoat, y: clearcoat roughness, z: leaf translucency, w: optical depth scale.
     pub coat: [f32; 4],
     /// rgb: ground dirt colour; w: ground dirt amount.
     pub grime: [f32; 4],
@@ -258,7 +258,11 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
             m.clearcoat.clamp(0.0, 1.0),
             m.clearcoatRoughness.clamp(0.0, 1.0),
             m.foliage.clamp(0.0, 1.0),
-            0.0,
+            if m.thicknessFromRoughness != 0 && m.roughnessMap != 0 {
+                3.0
+            } else {
+                0.0
+            },
         ],
         grime: [
             m.grimeColor.x,

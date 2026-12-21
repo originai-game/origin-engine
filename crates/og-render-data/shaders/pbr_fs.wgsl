@@ -12,6 +12,7 @@
 // 122/255, decal texels by 5/255 in og-gfx runs), and the lean pixels
 // must be the full path's.
 override DISCARD: bool = true;
+override OG_LEAF_DEPTH: bool = true;
 
 // The visibility buffer's resolve (meshlet.wgsl) shades pixels of one
 // full-screen pass whose 2x2 neighbours are other triangles, other
@@ -347,17 +348,21 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   }
   var metalness_factor = material.mr.x;
   var roughness_factor = material.mr.y;
+  var leaf_depth = 0.0;
   if ((mode & 1024u) != 0u) {
     // One texture in both slots (a packed ORM map): one read for both.
     let orm = sample_metalness_map(uv);
     metalness_factor *= orm.b;
     roughness_factor *= orm.g;
+    leaf_depth = orm.r;
   } else {
     if ((mode & 128u) != 0u && metalness_factor > 0.0) {
       metalness_factor *= sample_metalness_map(uv).b;
     }
     if ((mode & 256u) != 0u) {
-      roughness_factor *= sample_roughness_map(uv).g;
+      let finish = sample_roughness_map(uv);
+      roughness_factor *= finish.g;
+      leaf_depth = finish.r;
     }
   }
   let dpx = world_dx(in.world_pos);
@@ -549,6 +554,9 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   s.coat_normal = geo_n;
   s.coat_roughness = specular_aa(clamp(material.coat.y, 0.04, 1.0), dnx, dny);
   s.translucency = material.coat.z;
+  if (OG_LEAF_DEPTH && material.coat.w > 0.0) {
+    s.translucency *= exp(-material.coat.w * leaf_depth);
+  }
   // The multi-scattering compensation (lighting.wgsl `multiscatter`): one
   // for the sun and every local light.
   let multi = surface_multiscatter(s, n, v);

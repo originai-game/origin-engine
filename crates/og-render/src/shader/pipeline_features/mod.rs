@@ -80,7 +80,7 @@ pub(crate) use variants::{Variants, begin_frame};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 15] = [
+const NAMES: [(Features, &str); 16] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::DEPOSITS, "OG_DEPOSITS"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
@@ -95,6 +95,7 @@ const NAMES: [(Features, &str); 15] = [
     (Features::DISSOLVE, "OG_DISSOLVE"),
     (Features::MATERIAL_WEAR, "OG_MATERIAL_WEAR"),
     (Features::STOCHASTIC, "OG_STOCHASTIC"),
+    (Features::LEAF_DEPTH, "OG_LEAF_DEPTH"),
     (Features::EFFECTS, "EFFECTS"),
 ];
 
@@ -148,7 +149,8 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 19) - 1);
+    pub(crate) const ALL: Features = Features((1 << 20) - 1);
+    const LEAF_DEPTH: Features = Features(1 << 19);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
     /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
@@ -402,6 +404,10 @@ impl Features {
         Features::NONE
             .with(Features::TOON, m.toon != 0)
             .with(Features::DISSOLVE, m.dissolves())
+            .with(
+                Features::LEAF_DEPTH,
+                m.thicknessFromRoughness != 0 && m.roughnessMap != 0,
+            )
             .with(
                 Features::STOCHASTIC,
                 m.stochastic > 0.0 && !m.draws_array_maps(),

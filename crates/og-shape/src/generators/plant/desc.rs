@@ -198,6 +198,7 @@ pub struct Branch {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plant {
+    pub botanical: bool,
     pub seed: u32,
     pub growth: Growth,
     /// Levels of branches past the trunk, 0 to 3.
@@ -314,6 +315,7 @@ impl Default for Plant {
                 ..Level::default()
             };
         Plant {
+            botanical: false,
             seed: 1,
             growth: Growth::Deciduous,
             levels: 3,

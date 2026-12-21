@@ -224,6 +224,9 @@ pub struct StandardMaterial {
     /// texture.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
     pub foliage: f32,
+    /// Optical thickness in the roughness texture's red channel.
+    #[reflect(min = 0.0, max = 1.0, default = 0.0)]
+    pub thicknessFromRoughness: u32,
     /// A clear lacquer over the surface (three.js `MeshPhysicalMaterial`
     /// `clearcoat`): a second specular layer, 4 % reflective, on the
     /// surface's normal before the normal map. 0: none.
@@ -504,6 +507,7 @@ impl Default for StandardMaterial {
             outlineWidth: 0.0,
             paintDetail: 0.0,
             foliage: 0.0,
+            thicknessFromRoughness: 0,
             clearcoat: 0.0,
             clearcoatRoughness: 0.0,
             clearcoatMap: 0,

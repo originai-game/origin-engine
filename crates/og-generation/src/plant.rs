@@ -90,6 +90,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         let fallback = wire::LeafSeason::default();
         return Ok((
             Plant {
+                botanical: d.botanical,
                 seed: d.seed,
                 canopy,
                 ..p
@@ -140,6 +141,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         },
     );
     let p = Plant {
+        botanical: d.botanical,
         seed: d.seed,
         growth: match d.growth {
             wire::PlantGrowth::Deciduous => Growth::Deciduous,
@@ -256,7 +258,13 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
     let tufts = spec.leaf_mesh.is_none()
         && spec.leaves.is_some_and(|l| l.shape == LeafShape::Tuft)
         && grown.full.leaf_kind == LeafKind::Leaves;
+    let mut finish = None;
     let leaves = match grown.atlas {
+        atlas if spec.botanical => {
+            let (side, color, optics) = plant::botanical_maps(spec.seed, atlas);
+            finish = Some(image(side, optics));
+            Some(image(side, color))
+        }
         Some(a) => Some(image(plant::ATLAS_TEXELS, a)),
         None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
     };
@@ -310,6 +318,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         translucency: look.translucency,
         leaf_season: look.season,
         textures: wire::PlantTextures {
+            finish,
             bark: image(plant::BARK_TEXELS, bark),
             bark_normal: image(plant::BARK_TEXELS, bark_normal),
             leaves,
@@ -322,6 +331,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             .levels
             .iter()
             .map(|l| wire::PlantMeshLevel {
+                error: l.error as f32,
                 wood: flatten_plant_part(&l.wood, &l.wood_wind),
                 leaves: leaves_of(l),
                 leaf_kind: leaf_kind(l.leaf_kind),

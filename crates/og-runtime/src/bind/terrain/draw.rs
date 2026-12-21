@@ -579,7 +579,20 @@ fn cover_mesh(
         return;
     }
     let scatter = cover_placement(v, m.sway, m.density, density_map);
-    let parts = vec![(mesh, material, [None; 2], [None; 2])];
+    let level = |h, error: f32| {
+        if h == 0 || !error.is_finite() || error <= 0. {
+            return None;
+        }
+        let &id = rs.geometries.get(index(h))?;
+        rs.scene.contains_mesh(id).then_some((id, error))
+    };
+    let coarse = level(m.coarse, m.coarse_error);
+    let far = if coarse.is_some() && m.far_error > m.coarse_error {
+        level(m.far, m.far_error)
+    } else {
+        None
+    };
+    let parts = vec![(mesh, material, [coarse, far], [None; 2])];
     push_parts(rs, e, terrain, scatter, None, instances, parts);
 }
 

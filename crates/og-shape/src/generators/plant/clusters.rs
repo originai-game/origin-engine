@@ -103,7 +103,7 @@ pub(super) fn cards(
     // with a broad leaf's outline.
     let texture = match (plant.leaf_mesh.as_ref(), plant.leaves.map(|l| l.shape)) {
         (None, Some(LeafShape::Tuft)) => Some((tuft_texture(), TUFT_TEXELS)),
-        (None, Some(LeafShape::Blade)) if spans.flowers.is_empty() => {
+        (None, Some(LeafShape::Blade)) if spans.flowers.is_empty() && !plant.botanical => {
             Some((blade_texture(), ATLAS_TILE))
         }
         _ => None,
@@ -206,7 +206,7 @@ pub(super) fn cards(
 
 /// Writes the leaves' own texture into [`OWN_TILE`]: `cut` resampled
 /// (nearest), else opaque white; answers its rectangle, half a texel in.
-fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
+pub(super) fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
     let tile = ATLAS_TILE as usize;
     let side = ATLAS_TEXELS as usize;
     let (col, row) = (

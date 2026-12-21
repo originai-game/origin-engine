@@ -18,6 +18,7 @@
 //! | sheen | `sheenColorMap` rgb (linear) | | | `sheenRoughnessMap` a |
 //! | film | `clearcoatNormalMap` xyz (z rebuilt for two channels) | | | `iridescenceMap` r |
 //! | anisotropy | `anisotropyMap` rgb | | | `iridescenceThicknessMap` g |
+//! | leaf optical depth (opt-in) | `roughnessMap` r | | | |
 //!
 //! Only the layers a material has maps for are made (the uniform names each
 //! group's layer, -1 for none), and materials with the same maps share one
@@ -62,7 +63,7 @@ pub(crate) struct PhysicalUniform {
     /// The pack layer of the standard, coat, sheen and film groups (-1: none).
     pub layers: [f32; 4],
     /// x: the pack layer of the anisotropy group, y: the iris's radius in
-    /// uv (0: no eye), z: its depth under the cornea in radii.
+    /// uv (0: no eye), z: its depth under the cornea in radii, w: leaf depth layer.
     pub layers2: [f32; 4],
     /// rgb: the scatter distance per channel (m), w: how much of the
     /// diffuse light scatters under the surface.
@@ -102,7 +103,7 @@ struct Group {
 }
 
 /// The map groups in layer order.
-fn groups(m: &StandardMaterial) -> [Group; 5] {
+fn groups(m: &StandardMaterial) -> [Group; 6] {
     let group = |channels, fallback, normal| Group {
         channels,
         fallback,
@@ -159,12 +160,29 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
             [1.0, 0.5, 1.0, 1.0],
             false,
         ),
+        group(
+            [
+                (
+                    if m.thicknessFromRoughness != 0 {
+                        m.roughnessMap
+                    } else {
+                        0
+                    },
+                    0,
+                ),
+                (0, 0),
+                (0, 0),
+                (0, 0),
+            ],
+            [0.0; 4],
+            false,
+        ),
     ]
 }
 
 /// The slots of every map a pack holds, in [`groups`] order: what makes two
 /// materials' packs the same.
-pub(crate) type PackKey = [u32; 20];
+pub(crate) type PackKey = [u32; 24];
 
 /// The material's pack: its key, the layer of each group (-1: none) and
 /// the layers to make. `normal_encoding` tells how a normal texture stores
@@ -172,9 +190,9 @@ pub(crate) type PackKey = [u32; 20];
 pub(crate) fn pack_plan(
     m: &StandardMaterial,
     normal_encoding: impl Fn(TextureHandle) -> crate::material::NormalEncoding,
-) -> (PackKey, [f32; 5], Vec<PackLayer>) {
-    let mut key = [0; 20];
-    let mut indices = [-1.0; 5];
+) -> (PackKey, [f32; 6], Vec<PackLayer>) {
+    let mut key = [0; 24];
+    let mut indices = [-1.0; 6];
     let mut layers = Vec::new();
     for (g, group) in groups(m).into_iter().enumerate() {
         let Group {
@@ -228,7 +246,7 @@ pub(crate) fn pack_plan(
 }
 
 /// The material's physical uniform, with its groups' pack layers.
-pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 5]) -> PhysicalUniform {
+pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 6]) -> PhysicalUniform {
     let sheen = m.sheenColor.max(glam::Vec3::ZERO) * m.sheen.clamp(0.0, 1.0);
     let range = m.iridescenceThicknessRange.max(glam::Vec2::ZERO);
     PhysicalUniform {
@@ -264,7 +282,12 @@ pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 5]) -> PhysicalUniform
             m.hair.clamp(0.0, 1.0),
         ],
         layers: [layers[0], layers[1], layers[2], layers[3]],
-        layers2: [layers[4], m.irisRadius.max(0.0), m.irisDepth.max(0.0), 0.0],
+        layers2: [
+            layers[4],
+            m.irisRadius.max(0.0),
+            m.irisDepth.max(0.0),
+            layers[5],
+        ],
         subsurface: {
             let r = m.subsurfaceRadius.max(glam::Vec3::ZERO);
             [r.x, r.y, r.z, m.subsurface.clamp(0.0, 1.0)]
@@ -553,3 +576,23 @@ impl PhysicalPipelines {
 
 /// The texture pack pass's module (`crate::shaders` validates it).
 pub(crate) const PACK_WGSL: &str = wgsl_library!("fullscreen.wgsl", "pack.wgsl");
+
+#[test]
+fn leaf_depth_needs_both_the_texture_and_the_opt_in() {
+    use crate::pipeline_features::Features;
+    let depth = Features::declared(wgsl!("physical.wgsl"));
+    assert_ne!(depth, Features::NONE);
+    for (enabled, map, expected) in [(0, 0, -1.), (0, 1, -1.), (1, 0, -1.), (1, 1, 1.)] {
+        let m = StandardMaterial {
+            thicknessFromRoughness: enabled,
+            roughnessMap: map,
+            sheen: 0.4,
+            ..Default::default()
+        };
+        let (_, indices, layers) = pack_plan(&m, |_| unreachable!());
+        assert_eq!(uniform(&m, indices).layers2[3], expected);
+        assert_eq!(layers.len(), map as usize + usize::from(expected >= 0.));
+        let disabled = Features::of_material(&m).constants(depth);
+        assert_eq!(disabled.contains(&("OG_LEAF_DEPTH", 0.)), expected < 0.);
+    }
+}

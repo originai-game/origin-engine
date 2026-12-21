@@ -147,10 +147,10 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
 }
 
 pub fn og_procgen_gravel(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
-    gravel(wire::decode(desc, "desc")?)
+    gravel(wire::decode(desc, "desc")?, 0.)
 }
 
-pub(crate) fn gravel(d: GroundSitesDesc) -> Result<GroundMesh, String> {
+pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, String> {
     sites(&d, 65536)?;
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
@@ -162,6 +162,71 @@ pub(crate) fn gravel(d: GroundSitesDesc) -> Result<GroundMesh, String> {
         let yaw = rng.range_f32(0., TAU);
         let (dz, dx) = sin_cos(yaw);
         let start = (m.positions.len() / 3) as u32;
+        if weathering > 0. {
+            let aspect = rng.range_f32(0.48, 0.94);
+            let tilt = rng.range_f32(-0.36, 0.36);
+            let buried = rng.range_f32(0.08, 0.52);
+            // Rings share an outline so fracture planes cannot open seams.
+            const SIDES: u32 = 8;
+            let outline: [_; SIDES as usize] = std::array::from_fn(|k| {
+                let (s, c) = sin_cos((k as f32 + rng.range_f32(-0.17, 0.17)) * TAU / SIDES as f32);
+                let radius = rng.range_f32(0.8, 1.16);
+                (c * radius, s * radius * aspect)
+            });
+            for (layer, (level, radius)) in [
+                (-1., 0.37),
+                (-0.45, 0.89),
+                (0.12, 1.),
+                (0.73, 0.76),
+                (1., 0.32),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for (k, &(a, b)) in outline.iter().enumerate() {
+                    let cut = (0.54 + 0.26 * tone)
+                        / (radius * a + 0.44 * level)
+                            .max(-radius * b / aspect + 0.33 * level)
+                            .max(0.81 * level - radius * a * 0.49)
+                            .max(0.01);
+                    let scale = 1. - weathering * (1. - cut.min(1.));
+                    let u = r * (radius * a + 0.11 * level) * scale;
+                    let v = r * radius * b * scale;
+                    let exposure = (level - buried + tilt * radius * a) * scale;
+                    m.positions.extend([
+                        x + u * dx - v * dz,
+                        y + depth * exposure,
+                        z + u * dz + v * dx,
+                    ]);
+                    m.uvs
+                        .extend([0.5 + 0.28 * dx + u * 4., 0.5 + 0.28 * dz + v * 4.]);
+                    let c = shade
+                        * (0.45
+                            + 0.55 * og_core::math::smoothstep01((exposure + 0.2).clamp(0., 1.)))
+                        * rng.range_f32(0.78, 1.12);
+                    m.colors.extend(if rock {
+                        [c, c * 0.87, c * 0.67]
+                    } else {
+                        [c, c * 0.64, c * 0.37]
+                    });
+                    let ring = start + layer as u32 * SIDES;
+                    let p = ring + k as u32;
+                    let q = ring + (k as u32 + 1) % SIDES;
+                    if layer > 0 {
+                        m.indices.extend([p - SIDES, p, q, q, q - SIDES, p - SIDES]);
+                    }
+                    if k > 0 && k + 1 < SIDES as usize {
+                        if layer == 0 {
+                            m.indices.extend([ring, p, q]);
+                        }
+                        if layer == 4 {
+                            m.indices.extend([ring, q, p]);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         for layer in 0..3 {
             let level = layer as f32;
             for k in 0..6 {

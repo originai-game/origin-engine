@@ -16,6 +16,8 @@
 // A: opaque linear depth bits, retained by the exit capture's RGB mask.
 @group(2) @binding(7) var volume_tex: texture_2d<u32>;
 
+override OG_LEAF_DEPTH: bool = true;
+
 struct PhysicalOut {
   @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world_pos: vec3<f32>,
@@ -842,6 +844,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   s.coat_roughness = clamp(material.coat.y * coat_maps.g, 0.04, 1.0);
   s.coat_normal = geo_n;
   s.translucency = material.coat.z;
+  if (OG_LEAF_DEPTH && physical.layers2.w >= 0.0) {
+    let leaf_depth = pack_sample(physical.layers2.w, pack_uv, pack_dx, pack_dy).r;
+    s.translucency *= exp(-material.coat.w * leaf_depth);
+  }
   if (physical.coat.z > 0.5 && framed) {
     var map = film_maps.xyz * 2.0 - 1.0;
     map = vec3<f32>(map.xy * physical.coat.xy, map.z);

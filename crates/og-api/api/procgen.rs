@@ -3794,6 +3794,8 @@ pub struct PlantBoundsDesc {
 /// Deterministic procedural tree, shrub or flower mesh specification (og-shape's growth engine), the same a `file.model` plant grows. Omitting `levelsSpec` uses a default ~9 m broadleaf tree.
 #[og::desc]
 pub struct PlantDesc {
+    /// Grow curved blades, petals and florets at full detail and bake the leaf finish. Applies to named kinds too.
+    pub botanical: bool,
     /// A named kind: its numbers replace every growth, crown, bark, leaves and flowers field here; `seed` and `canopy` still apply.
     pub kind: Option<PlantKind>,
     /// Deterministic seed.
@@ -3857,6 +3859,8 @@ pub struct PlantMeshPart {
 
 /// One coarser level of a generated plant: fewer limbs and fewer, larger leaves.
 pub struct PlantMeshLevel {
+    /// Geometric error in metres for CoverMesh.coarseError or farError.
+    pub error: f32,
     /// Trunk and branch geometry.
     pub wood: PlantMeshPart,
     /// Leaves geometry, or null if none grew.
@@ -3875,6 +3879,8 @@ pub struct PlantImage {
 
 /// The textures a plant's materials read; og.load.imagePixels makes each a Texture (bark and leaves of kind color, barkNormal of kind linear).
 pub struct PlantTextures {
+    /// Linear roughnessMap for botanical leaves: red optical thickness, green roughness. Enable foliage.thicknessFromRoughness and use roughness 1.
+    pub finish: Option<PlantImage>,
     /// The bark's colour (sRGB, opaque), for the wood's map.
     pub bark: PlantImage,
     /// The bark's tangent-space normal map (linear), for the wood's normalMap.
@@ -4029,6 +4035,8 @@ pub enum CoverShape {
 /// Expand one kind once, using its vertical scale times size, upright at its placed position.
 #[og::desc]
 pub struct LandscapeCover {
+    /// Generate one local mesh at unit instance scale for CoverMesh, instead of expanding all copies. Gravel still banks the terrain at each placement.
+    pub prototype: bool,
     /// PlaceLayer kind to expand.
     #[og::max(65535)]
     pub kind: u32,
@@ -4047,6 +4055,10 @@ pub struct LandscapeCover {
 /// A finite landscape. Ship this description in game code and rebuild at load time.
 #[og::desc]
 pub struct LandscapeDesc {
+    /// Loose soil relief in metres, applied after terrain stages and before placement. Zero keeps the input surface.
+    pub soilRelief: f32,
+    /// Fracture gravel and bank sediment around it (0..1). Roots follow the banked surface; material masks stay authored.
+    pub weathering: f32,
     /// Heightmap recipe. Supply noise or pass source heights separately.
     pub terrain: TerrainDesc,
     /// Placement fields: height in metres at index 0, then control channels in page order, normalized to 0..1.
@@ -4059,7 +4071,7 @@ pub struct LandscapeDesc {
 
 /// Generated from one final heightfield. Translate placement and cover by minus half the terrain size to centre them on the terrain.
 pub struct LandscapeResult {
-    /// The unmodified heightmap including roads, plots, holes and material weights.
+    /// Final heights including surface detail, with the original terrain stage masks and settlement metadata.
     pub terrain: HeightmapResult,
     /// All placements in place's packed format, including cover. Cells cut out of the terrain have no placements.
     pub placement: PlaceResult,

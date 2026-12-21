@@ -15,6 +15,8 @@
 // vertex_offset in the vertex stage, surface_color (before the cut-off),
 // surface_normal and surface_emissive in the fragment stages.
 
+override OG_LEAF_DEPTH: bool = true;
+
 fn scatter_wind(slot: u32) -> FoliageWind {
   let v = &frame.foliage_wind[slot];
   return FoliageWind((*v)[0], (*v)[1], (*v)[2], WindField((*v)[3], (*v)[4], (*v)[5], (*v)[6], (*v)[7]));
@@ -211,16 +213,19 @@ fn fs_equal(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) 
 
 // Prepass reflectivity and colour read the same authored maps. Missing
 // maps contribute unity without sampling the fallback textures.
-fn scatter_mr(h: Hook, params: Params) -> vec2f {
+fn scatter_mr(h: Hook, params: Params) -> vec3f {
   let mode = u32(material.flags.w);
   var mr = material.mr.xy;
+  var leaf_depth = 0.0;
   if ((mode & 128u) != 0u && mr.x > 0.0) {
     mr.x *= textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, h.uv), texture_lod_bias()).b;
   }
   if ((mode & 256u) != 0u) {
-    mr.y *= textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, h.uv), texture_lod_bias()).g;
+    let finish = textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, h.uv), texture_lod_bias());
+    mr.y *= finish.g;
+    leaf_depth = finish.r;
   }
-  return vec2f(clamp(surface_metalness(h, params, mr.x), 0.0, 1.0), clamp(surface_roughness(h, params, mr.y), 0.04, 1.0));
+  return vec3f(clamp(surface_metalness(h, params, mr.x), 0.0, 1.0), clamp(surface_roughness(h, params, mr.y), 0.04, 1.0), leaf_depth);
 }
 
 // A kept fragment's colour with alpha `out_a`; `dpx`..`duy` its world,
@@ -260,6 +265,9 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   // A leaf lets the sun through (brdf's foliage_transmission), as pbr_fs.wgsl.
   s.translucency = material.coat.z;
+  if (OG_LEAF_DEPTH && material.coat.w > 0.0) {
+    s.translucency *= exp(-material.coat.w * mr.z);
+  }
   var n = normalize(in.normal);
   if ((mode & 1u) != 0u) {
     n = -normalize(cross(dpx, dpy)) * h.front;

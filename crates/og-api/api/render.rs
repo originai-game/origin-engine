@@ -292,6 +292,8 @@ pub struct RenderOptions {
 /// Leaf lighting. Zero keeps ordinary opaque-surface lighting; this does not enable glass transmission or change alpha coverage.
 #[og::desc]
 pub struct FoliageDesc {
+    /// Attenuate backlighting by the red channel of roughnessMap (0 thin, 1 three optical depths). Does not change alpha coverage.
+    pub thicknessFromRoughness: bool,
     /// Thin-leaf backlighting tinted by the base colour and attenuated by the light's shadow.
     #[og::min(0)]
     #[og::max(1)]

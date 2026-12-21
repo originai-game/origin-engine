@@ -53,6 +53,8 @@ pub(super) fn grow_leaves(
     let rng = Rng::new(p.seed);
     let mut colour = rng.fork("plant colour");
     let mut rolling = rng.fork("plant leaf roll");
+    let mut variation = rng.fork("lamina curvature");
+    let mut angles = rng.fork("petal angles");
     let env = sk.envelope.as_ref();
     let mut spans = FoliageSpans::default();
     if let Some(lv) = &p.leaves {
@@ -60,8 +62,13 @@ pub(super) fn grow_leaves(
             let u = colour.next_f64() as f32;
             let shade =
                 1.0 + lv.color_variation.clamp(0.0, 1.0) * (colour.next_f64() as f32 - 0.5) * 0.6;
-            let c: [f32; 3] =
+            let mut c: [f32; 3] =
                 std::array::from_fn(|k| (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade);
+            if p.botanical {
+                let age = (1. - u) * lv.color_variation.clamp(0., 1.);
+                c[0] *= 1. + 0.82 * age;
+                c[1] *= 1. - 0.42 * age;
+            }
             let wind = wind_of(leaf.sway, leaf.origin, 1.0);
             let (len, width) = (leaf.size, leaf.size * lv.width);
             // A leaf turns to the light it sees: the sky, and in a crown
@@ -73,7 +80,18 @@ pub(super) fn grow_leaves(
                 towards(leaf.q, light, lv.facing, rolling.range(-0.5, 0.5)),
             );
             let (v0, i0) = (out.leaves.positions.len() as u32, out.leaves.indices.len());
-            if let Some(mesh) = &p.leaf_mesh {
+            if p.botanical && !coarse {
+                lamina(
+                    out,
+                    &f,
+                    len,
+                    width,
+                    false,
+                    variation.range(-1., 1.),
+                    c,
+                    wind,
+                );
+            } else if let Some(mesh) = &p.leaf_mesh {
                 custom_piece(out, mesh, &f, [width, len, width], c, wind);
             } else {
                 match lv.shape {
@@ -114,11 +132,30 @@ pub(super) fn grow_leaves(
             } else {
                 let offset = double::TAU * colour.next_f64();
                 for k in 0..petals {
-                    let round = offset + double::TAU * f64::from(k) / f64::from(petals);
+                    let jitter = if p.botanical {
+                        angles.range(-1., 1.)
+                    } else {
+                        0.
+                    };
+                    let round =
+                        offset + double::TAU * (f64::from(k) + 0.12 * jitter) / f64::from(petals);
                     let petal = Frame {
-                        q: flower.q * turn(DVec3::Y, round) * turn(DVec3::X, lift),
+                        q: flower.q * turn(DVec3::Y, round) * turn(DVec3::X, lift + jitter * 0.1),
                         ..f
                     };
+                    if p.botanical && !coarse {
+                        lamina(
+                            out,
+                            &petal,
+                            flower.size * (1. + jitter * 0.09),
+                            flower.size * fl.width,
+                            true,
+                            variation.range(-1., 1.),
+                            c,
+                            wind,
+                        );
+                        continue;
+                    }
                     blade(
                         out,
                         &petal,
@@ -130,6 +167,9 @@ pub(super) fn grow_leaves(
                     );
                 }
                 centre(out, &f, flower.size, fl.center_color, wind);
+                if p.botanical && !coarse {
+                    florets(out, &f, flower.size, fl.center_color, wind);
+                }
             }
             out.flower_count += 1;
             spans.flowers.push(Span {
@@ -139,7 +179,119 @@ pub(super) fn grow_leaves(
             });
         }
     }
+    if p.botanical {
+        for (pieces, centre) in [(&spans.leaves, 0.25), (&spans.flowers, 0.75)] {
+            for span in pieces {
+                for i in span.vertices.clone() {
+                    let uv = &mut out.leaves.uvs[i as usize];
+                    uv[0] = centre + (uv[0] - 0.5) * 0.48;
+                    uv[1] = 0.01 + uv[1] * 0.98;
+                }
+            }
+        }
+    }
     spans
+}
+
+/// The centreline bends under its own weight. Across it, the two halves
+/// fold around the midrib and twist with increasing leverage towards the tip.
+#[allow(clippy::too_many_arguments)]
+fn lamina(
+    out: &mut PlantMesh,
+    f: &Frame,
+    len: f64,
+    width: f64,
+    petal: bool,
+    twist: f64,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let mut verts = Vec::with_capacity(153);
+    let mut tris = Vec::with_capacity(768);
+    let point = |u: f64, t: f64| {
+        let arc = double::sin_cos(double::PI * t).0.max(0.);
+        let profile = if petal {
+            let tip = (t - 0.81).max(0.) / 0.22;
+            (0.13 + 1.08 * t) * (1. - tip * tip).sqrt()
+        } else {
+            0.012 + arc.sqrt() * (1.15 - 0.53 * t)
+        };
+        let w = width * profile;
+        let x = w * u * 0.5 + width * 0.11 * twist * t * t;
+        let y = len
+            * t
+            * if petal {
+                1. - 0.055 * u * u * t * t
+            } else {
+                1.
+            };
+        let wave = double::sin_cos(15. * t + twist * 3. + u).0;
+        let fold = if petal {
+            0.14 * u * u
+        } else {
+            0.13 * u.abs() + 0.045 * (1. - u.abs() * 4.).max(0.)
+        };
+        let arch = if petal {
+            0.08 * arc - (0.055 + 0.06 * twist) * t * t
+        } else {
+            0.055 * arc - 0.12 * t * t
+        };
+        let z = len * arch + w * (fold + 0.14 * twist * t * u + wave * 0.034 * u * u);
+        DVec3::new(x, y, z)
+    };
+    for j in 0..=16u32 {
+        let t = f64::from(j) / 16.;
+        for i in 0..=8u32 {
+            let u = f64::from(i) / 4. - 1.;
+            let dx = point(u + 0.01, t) - point(u - 0.01, t);
+            let dy = point(u, (t + 0.005).min(1.)) - point(u, (t - 0.005).max(0.));
+            verts.push((
+                point(u, t),
+                dx.cross(dy).normalize_or(DVec3::Z),
+                [(0.5 + 0.5 * u) as f32, (1. - t) as f32],
+                (0.68 + 0.42 * t + 0.48 * t * (1. - t)) as f32,
+            ));
+            if j < 16 && i < 8 {
+                let a = j * 9 + i;
+                tris.extend([a, a + 1, a + 9, a + 9, a + 1, a + 10]);
+            }
+        }
+    }
+    piece(out, f, &verts, &tris, color, wind);
+}
+
+/// Golden-angle packing keeps the pollen heads separated on a domed disk.
+fn florets(out: &mut PlantMesh, f: &Frame, size: f64, color: [f32; 3], wind: [f32; 8]) {
+    let mut verts = Vec::new();
+    let mut tris = Vec::new();
+    for k in 0..55 {
+        let area = (f64::from(k) + 0.5) / 55.;
+        let (s, c) = double::sin_cos(f64::from(k) * 2.399963229728653);
+        let axis = DVec3::new(s, 0., c) * area.sqrt();
+        let base = axis * 0.19 + DVec3::Y * (0.075 - 0.035 * area);
+        let pollen = double::sin_cos(5.73 * f64::from(k)).0;
+        let tip = base + axis * 0.024 + DVec3::Y * (0.085 - 0.026 * area + 0.013 * pollen);
+        let first = verts.len() as u32;
+        for ring in 0..2 {
+            for i in 0..4 {
+                let (a, b) = double::sin_cos(f64::from(i) * double::PI * 0.5);
+                let n = DVec3::new(a, 0., b);
+                let (p, shade) = if ring == 0 {
+                    (base + n * 0.012, 0.44)
+                } else {
+                    (tip + n * (0.023 + 0.004 * s), 0.78 + 0.25 * pollen as f32)
+                };
+                verts.push((p * size, n + DVec3::Y * 0.45, [0.5, 0.5], shade));
+                if ring == 0 {
+                    let l = first + i;
+                    let r = first + (i + 1) % 4;
+                    tris.extend([l, r, l + 4, r, r + 4, l + 4, l + 4, r + 4, first + 8]);
+                }
+            }
+        }
+        verts.push(((tip + DVec3::Y * 0.017) * size, DVec3::Y, [0.5, 0.5], 1.42));
+    }
+    piece(out, f, &verts, &tris, color, wind);
 }
 
 fn frame(env: Option<&Envelope>, leaf: &Leaf, q: DQuat) -> Frame {

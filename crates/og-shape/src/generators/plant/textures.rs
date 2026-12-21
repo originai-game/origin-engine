@@ -17,6 +17,77 @@ pub const TUFT_TEXELS: u32 = 256;
 /// The bark textures' side, in texels: [`super::BARK_TILE`] of wood.
 pub const BARK_TEXELS: u32 = 256;
 
+/// The left half carries a blade, the right half a petal. Cluster cards
+/// keep their baked colour and an averaged optical depth, never a cutout
+/// derived from the veins of a single leaf.
+pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u8>) {
+    let (side, tile, x0, y0, mut color) = if let Some(mut a) = atlas {
+        let [u, v, ..] = super::clusters::own_tile(None, &mut a);
+        let n = super::ATLAS_TEXELS;
+        (
+            n,
+            super::ATLAS_TILE,
+            (u * n as f32) as u32,
+            (v * n as f32) as u32,
+            a,
+        )
+    } else {
+        (512, 512, 0, 0, vec![255; 512 * 512 * 4])
+    };
+    let mut finish = [32, 160, 0, 255].repeat((side * side) as usize);
+    for y in 0..tile {
+        let t = 1. - (f64::from(y) + 0.5) / f64::from(tile);
+        for x in 0..tile {
+            let u = 4. * (f64::from(x % (tile / 2)) + 0.5) / f64::from(tile) - 1.;
+            let r = u.abs();
+            let grain = f64::from(og_core::noise::perlin2(
+                seed,
+                u as f32 * 36.,
+                t as f32 * 52.,
+            ));
+            let (tint, depth, rough) = if x < tile / 2 {
+                let mottling = f64::from(og_core::noise::perlin2(
+                    seed ^ 17,
+                    u as f32 * 3.2,
+                    t as f32 * 9.,
+                ));
+                let phase =
+                    8. * (t - r * (0.12 + 0.09 * r)) + 0.18 * u + grain * 0.035 + mottling * 0.12;
+                let branch = (1. - (phase - phase.round()).abs() / 0.09).max(0.) * (1. - 0.75 * r);
+                let rib = (1. - r / (0.062 - 0.042 * t)).max(0.);
+                let vein = rib + 0.72 * branch;
+                // Chlorophyll recedes first along the margin. Keep the wax
+                // response and the warm, dry edge registered with that loss.
+                let dry = (2.8 * (r - 0.81) + 0.85 * mottling + 0.23 * grain).clamp(0., 1.);
+                let tissue = 0.67 + 0.32 * mottling + 0.18 * grain - 0.09 * r;
+                (
+                    [
+                        tissue + 0.53 * vein + 0.55 * dry,
+                        0.78 * tissue + 0.47 * vein - 0.22 * dry,
+                        tissue + 0.16 * vein - 0.26 * dry,
+                    ],
+                    0.08 + 0.06 * (1. - t) + 0.62 * vein,
+                    0.48 + 0.14 * vein + 0.24 * dry,
+                )
+            } else {
+                let fibre = double::sin_cos(38. * u + 2. * t + grain).0;
+                let base = (1. - t) * (1. - t);
+                let shade = 0.88 + 0.095 * fibre + 0.08 * grain;
+                (
+                    [shade, shade - 0.13 * base, shade - 0.44 * base],
+                    0.04 + 0.15 * (1. - t) + 0.016 * fibre,
+                    0.62 + 0.06 * fibre,
+                )
+            };
+            let i = 4 * ((y + y0) * side + x + x0) as usize;
+            color[i..i + 3].copy_from_slice(&tint.map(|c| unorm(srgb(c))));
+            finish[i] = unorm(depth);
+            finish[i + 1] = unorm(rough + grain * 0.09);
+        }
+    }
+    (side, color, finish)
+}
+
 /// One broad leaf in the atlas. The blade's UVs run from stem (bottom)
 /// to tip. Side veins bend towards the tip and end at the teeth of the
 /// margin. Keep colour outside the cut for filtering at a distance.

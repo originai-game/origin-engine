@@ -41,7 +41,7 @@ mod wood;
 pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
 pub use kinds::{Kind, PlantLook};
-pub use textures::{BARK_TEXELS, TUFT_TEXELS, bark_texture, tuft_texture};
+pub use textures::{BARK_TEXELS, TUFT_TEXELS, bark_texture, botanical_maps, tuft_texture};
 pub use wood::BARK_TILE;
 
 use crate::generators::Mesh;
@@ -125,6 +125,22 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     p.check()?;
     let topo = skeleton::check(p)?;
     let sk = grow::grow(p, &topo)?;
+    if p.botanical {
+        if p.leaf_mesh.is_some()
+            || p.flower_mesh.is_some()
+            || p.leaves.is_some_and(|l| l.shape != LeafShape::Blade)
+            || p.canopy != Canopy::Leaves
+        {
+            return Err("botanical needs generated blades or flowers and a leaves canopy".into());
+        }
+        let petals = p.flowers.map_or(0, |f| f.petals as usize);
+        let vertices = sk.leaves.len() * 153 + sk.flowers.len() * (petals * 153 + 512);
+        if vertices > 2_000_000 {
+            return Err(
+                "botanical exceeds two million vertices; reduce leaf or flower count".into(),
+            );
+        }
+    }
     let detail = if detail.is_finite() {
         detail.clamp(1.0 / 64.0, 1.0)
     } else {

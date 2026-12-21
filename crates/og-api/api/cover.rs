@@ -308,6 +308,14 @@ pub struct CoverBlades {
 pub struct CoverMesh {
     /// The mesh, its origin at its root.
     pub geometry: Geometry,
+    /// Optional coarser mesh sharing the same material, origin and axes.
+    pub coarse: Geometry,
+    /// Maximum displacement in metres introduced by coarse. Zero disables the level.
+    pub coarseError: f32,
+    /// Optional second level after coarse, with the same material.
+    pub far: Geometry,
+    /// Maximum displacement in metres from the original, larger than coarseError.
+    pub farError: f32,
     /// Its material.
     pub material: Material,
     /// Copies per square metre where its layers' presence is 1.
