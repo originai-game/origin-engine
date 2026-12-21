@@ -38,7 +38,9 @@ fn deposit_cover(lying: f32, pw: vec3<f32>, footprint: f32) -> vec2<f32> {
   let coarse = mix(0.5, weather_fbm(pw.xz * 2.3 + 17.0), 1.0 - smoothstep(0.1, 0.3, footprint));
   let fine = mix(0.5, weather_noise(pw.xz * 11.0 + 5.0), 1.0 - smoothstep(0.02, 0.06, footprint));
   let needed = mix(0.05, 0.9, smoothstep(0.25, 0.75, coarse * 0.65 + fine * 0.35));
-  let soft = 0.05 + 2.0 * footprint;
+  // Filtering can spread a threshold only within the depth range: an empty pixel stays bare and a full
+  // one stays covered even kilometres away. An unbounded filter converges to half cover for both.
+  let soft = min(0.05 + 2.0 * footprint, min(needed, 1.0 - needed));
   return vec2<f32>(smoothstep(needed - soft, needed + soft, lying), smoothstep(0.45, 1.0, lying));
 }
 
@@ -95,6 +97,9 @@ fn sand_relief(xz: vec2<f32>, footprint: f32) -> vec3<f32> {
 fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
   let ws = frame.weather_shelter;
   if (ws.x < 0.5) { return vec3<f32>(0.0); }
+  // The corner probes resolve only on the near map. Never extrapolate its last caster across the world.
+  let held = shelter_weight(p);
+  if (held <= 0.0) { return vec3f(0.0); }
   let span = orthonormal_basis(geo);
   let layer = u32(ws.x - 0.5);
   // The map's depth per metre along the fall (ws.w: 5 cm in it).
@@ -107,6 +112,7 @@ fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
     let dir = span[0] * cos(a) + span[1] * sin(a);
     let c = frame.weather_view_proj * vec4<f32>(p + dir * r, 1.0);
     let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || c.z < 0.0 || c.z > 1.0) { continue; }
     // How high what stands over that point rises above it, read as which
     // of a few heights it passes (a comparison each: 1 where it stands
     // higher): from a third of the distance to it, the distance, three
@@ -122,7 +128,7 @@ fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
     hidden += e;
     away -= dir.xz * e;
   }
-  return vec3<f32>(hidden, away) * (1.0 / 8.0);
+  return vec3<f32>(hidden, away) * (held / 8.0);
 }
 
 // The sun's glints on the snow's grains (`n` the snow's normal, `pw` the
@@ -204,13 +210,15 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   var around = vec3<f32>(0.0);
   if (solid && up > 0.5) { around = snow_surroundings(p_frame, geo); }
   let depth = settled * (1.0 + 2.5 * around.x) * (0.75 + 0.6 * fall);
-  let hides = deposit_cover(depth * open + low * 0.15, pw, footprint);
+  // Hollows collect what falls; they cannot supply snow at zero exposure or zero settlement.
+  let local_depth = depth + low * 0.15 * settled;
+  let hides = deposit_cover(local_depth * open, pw, footprint);
   // The threshold for a grain to hide the ground must not sharpen the
   // shelter map's fade back into a line across a long roof.
   o.cover = hides.x;
   let weight = shelter_weight(p_frame);
   if (weight < 1.0 && open < 1.0) {
-    let full = deposit_cover(depth + low * 0.15, pw, footprint);
+    let full = deposit_cover(local_depth, pw, footprint);
     o.cover = mix(full.x * open, hides.x, weight);
   }
   o.thick = hides.y;
@@ -254,7 +262,7 @@ fn sand_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, pw: vec3<f32>, dus
   let depth = smoothstep(0.42, 0.88, up + (drift - 0.5) * 0.5 + low * 0.6) * min(dust * 1.6, 1.0);
   if (depth <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
-  let hides = deposit_cover(depth * (0.75 + 0.6 * dust) + low * 0.15, pw, footprint);
+  let hides = deposit_cover(depth * (0.75 + 0.6 * dust + low * 0.15), pw, footprint);
   o.cover = hides.x;
   o.thick = hides.y;
   let relief = sand_relief(pw.xz, footprint);

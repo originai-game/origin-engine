@@ -388,9 +388,18 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   // Carried, compressed where the windrows draw the surface in, decayed, and joined by what is laid now.
   let squeeze = clamp(exp(-rows.z * dt), 0.5, 1.5);
   let last_age = select(0.0, last.g / last.b, last.b > 1e-4);
-  var cover = last.r * exp(-dt * water.step.decay.x) * squeeze;
-  cover = min(max(cover, inject) + inject * dt * water.step.decay.z, FOAM_COVER_MAX);
-  let fresh = clamp(inject / max(cover, 1e-3), 0.0, 1.0);
+  // A continuous source fills exposed water, not another full layer on
+  // every step. Integrate dc/dt = rate*(1-c) - decay*c exactly. The
+  // instantaneous white patch is a lower bound; convergence can still
+  // pile already formed bubbles above one layer.
+  let rate = inject * water.step.decay.z;
+  let loss = rate + water.step.decay.x;
+  let retained = last.r * squeeze * exp(-dt * loss);
+  let laid = (rate / loss) * (1.0 - exp(-dt * loss));
+  let cover = min(max(retained + laid, inject), FOAM_COVER_MAX);
+  // Only the fraction actually replaced is young. Treating the entire
+  // source as fresh each step kept even a weak sustained flow at age zero.
+  let fresh = max(cover - retained, 0.0) / max(cover, 1e-6);
   let age = mix(min(last_age + dt, FOAM_AGE_MAX), 0.0, fresh);
   let lace = min(max(last.b * exp(-dt * water.step.decay.y) * squeeze, cover), FOAM_LACE_MAX);
   let drawn = clamp((last.a * exp(-dt * water.step.decay.y) - rows.z * dt) * (1.0 - fresh), 0.0, FOAM_DRAWN_MAX);

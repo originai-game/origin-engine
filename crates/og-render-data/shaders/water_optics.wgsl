@@ -85,13 +85,22 @@ fn water_fresnel(cos_v: f32, sigma: f32) -> f32 {
   return WATER_F0 + (1.0 - WATER_F0) * mean;
 }
 
-// Where the scene behind the surface is read for the refracted view: the point the straight view ray reaches after
-// `straight` metres in the water, moved by how far the ray bent at the facet (`n`) runs from the one through the level
-// (`level`) over that length, projected. The bend grows from none where the water is none (the contact with what
-// stands in it) and is held to a few metres.
-fn refracted_point(p: vec3<f32>, v: vec3<f32>, n: vec3<f32>, level: vec3<f32>, straight: f32) -> vec3<f32> {
+// A screen capture has no samples beyond its edge. Ease an excursion towards the undistorted ray there instead
+// of copying the last row across the water. Keep the full shift for the first half of the available room; beyond
+// that, return smoothly to the original ray. The largest displacement is 0.809 of the room along the shift.
+fn water_capture_uv(uv: vec2f, at: vec2f) -> vec2f {
+  let shift = at - uv;
+  let room = select(uv, 1.0 - uv, shift > vec2f(0.0));
+  let ratio = abs(shift) / max(room, vec2f(1e-7));
+  let excess = max(max(ratio.x, ratio.y) - 0.5, 0.0);
+  return uv + shift / (1.0 + excess * excess);
+}
+
+// Only the run inside water bends the ray. A lake fills the distance to the bed (held to a few metres for
+// screen-space refraction); a curtain exits back into air after its own thickness, however far away the bank is.
+fn refracted_uv(uv: vec2f, p: vec3f, v: vec3f, n: vec3f, level: vec3f, straight: f32, path: f32) -> vec2f {
   let bent = refract(-v, n, 1.0 / WATER_IOR);
   let flat = refract(-v, level, 1.0 / WATER_IOR);
-  let run = min(straight, 6.0);
-  return p - v * straight + (bent - flat) * run;
+  let run = min(min(straight, path), 6.0);
+  return water_capture_uv(uv, screen_uv(p - v * straight + (bent - flat) * run));
 }

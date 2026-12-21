@@ -37,7 +37,7 @@ pub(crate) struct CurtainVertex {
     /// x its thickness (m), y its half width (m), z the share of its
     /// thickness aerated, w how far it has torn into strands (0 to 1).
     pub jet: [f32; 4],
-    /// x the fall's own number (0 to 1), y its drop (m).
+    /// x the fall's own number (0 to 1), y the receiving pool level (m).
     pub fall: [f32; 2],
 }
 
@@ -287,7 +287,7 @@ pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, V
                         jet.air(row.fallen, share),
                         jet.torn(row.fallen, share),
                     ],
-                    fall: [jet.seed, jet.drop()],
+                    fall: [jet.seed, jet.fall.foot.y],
                 });
             }
         }
