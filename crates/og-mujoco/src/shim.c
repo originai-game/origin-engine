@@ -3,6 +3,7 @@
 // must be (third_party/mujoco), so Rust restates no layout. Every array
 // returned points into the model or data, never a copy.
 
+#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
@@ -63,6 +64,13 @@ int og_mj_open(const char* path, char* err, int err_len) {
 }
 
 int og_mj_header_version(void) { return mjVERSION_HEADER; }
+
+// The file of the module this code is linked into (og, or the engine's
+// native addon), or NULL.
+const char* og_mj_self(void) {
+  Dl_info info;
+  return dladdr((void*)og_mj_header_version, &info) ? info.dli_fname : NULL;
+}
 
 // The model in `xml` (n bytes); NULL with an error written to `err`.
 mjModel* og_mj_load(const char* xml, int n, char* err, int err_len) {

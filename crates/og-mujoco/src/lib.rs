@@ -5,8 +5,9 @@
 //! poses into the engine's frame where it draws them.
 //!
 //! The library is MuJoCo 3.11.0, the version training pins (mjlab 1.6.1),
-//! opened at run time ([`open`]): from `MUJOCO_DIR/lib`, beside the running
-//! executable, or where `scripts/mujoco.sh` puts it. A library of another
+//! opened at run time ([`open`]): from `MUJOCO_DIR/lib`, beside the module
+//! og-mujoco is linked into (og, or the engine's native addon), beside the
+//! running executable, or where `scripts/mujoco.sh` puts it. A library of another
 //! version is refused. Deterministic as MuJoCo is: the same library on the
 //! same machine steps the same bits from the same state.
 
@@ -71,6 +72,7 @@ macro_rules! shim {
 shim! {
     fn og_mj_open(path: *const c_char, err: *mut c_char, err_len: c_int) -> c_int;
     fn og_mj_header_version() -> c_int;
+    fn og_mj_self() -> *const c_char;
     fn og_mj_load(xml: *const c_char, n: c_int, err: *mut c_char, err_len: c_int)
     -> *mut MjModel;
     fn og_mj_delete_model(m: *mut MjModel);
@@ -142,6 +144,22 @@ fn candidates() -> Vec<PathBuf> {
     if let Some(dir) = std::env::var_os("MUJOCO_DIR") {
         at.push(PathBuf::from(dir).join("lib").join(LIBRARY));
     }
+    // Beside the module og-mujoco is linked into (og, or the engine's
+    // native addon inside whatever program hosts it), then beside the
+    // program.
+    // SAFETY: a NUL-terminated path from dladdr, or null.
+    let module = unsafe { og_mj_self() };
+    if !module.is_null() {
+        // SAFETY: checked not null; dladdr's string lives with the module.
+        let path = PathBuf::from(
+            unsafe { CStr::from_ptr(module) }
+                .to_string_lossy()
+                .into_owned(),
+        );
+        if let Some(dir) = path.parent() {
+            at.push(dir.join(LIBRARY));
+        }
+    }
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(PathBuf::from))
@@ -155,6 +173,7 @@ fn candidates() -> Vec<PathBuf> {
                 .join(LIBRARY),
         );
     }
+    at.dedup();
     at
 }
 
