@@ -63,16 +63,18 @@ pub struct GroomCapsule {
     pub radius: f32,
 }
 
-/// Inputs for one tick, all in the space of the surface vertices.
+/// Inputs for one tick.
 #[og::desc]
 pub struct GroomStep {
-    /// New scalp positions with the original indexing. Omit to keep the last surface.
+    /// The entity the coat's og.Mesh is on, e.g. one that og.BoneAttachment holds on a head. With it gravity, wind and capsules are in the world, and the coat swings as the entity moves and turns; call og.groom.reset after teleporting it. Omit to give them in the space of the surface vertices, which then stands still.
+    pub entity: Option<Entity>,
+    /// New scalp positions with the original indexing, in the space of the surface vertices. Omit to keep the last surface.
     pub positions: Option<Float32Array>,
     /// Acceleration, default (0, -9.81, 0).
     pub gravity: Option<Vector3>,
     /// Air velocity in metres per second.
     pub wind: Option<Vector3>,
-    /// Head, shoulders and other obstacles.
+    /// Head, shoulders and other obstacles, in the same order each tick: each goes from its last place to this one, and hair it crosses on the way is caught.
     pub capsules: List<GroomCapsule>,
 }
 

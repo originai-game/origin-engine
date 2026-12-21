@@ -9,6 +9,7 @@ use super::solve::outside;
 use crate::mesh::history::History;
 use crate::{Deferred, MeshData, Vertex};
 use glam::{Mat4, Vec3};
+use og_core::capsule::Capsule;
 use std::sync::Arc;
 
 pub(crate) const WGSL: &str = wgsl!("strands.wgsl");
@@ -42,20 +43,12 @@ pub(crate) struct Hair {
     pub pigment: Vec3,
 }
 
-/// A solid the strands stay out of; equal ends give a sphere.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GroomCapsule {
-    pub a: Vec3,
-    pub b: Vec3,
-    pub radius: f32,
-}
-
 /// What the scene draws a strands mesh from beside its points
 /// ([`crate::RenderScene::set_strands`]).
 #[derive(Clone, Debug)]
 pub(crate) struct StrandDraw {
     pub coat: Arc<StrandCoat>,
-    pub capsules: Vec<GroomCapsule>,
+    pub capsules: Vec<Capsule>,
 }
 
 impl StrandCoat {
@@ -142,8 +135,8 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
             .map(|v| Vec3::from(v.position).extend(0.0).to_array()),
     );
     for c in capsules {
-        rows.push(c.a.extend(c.radius).to_array());
-        rows.push(c.b.extend(0.0).to_array());
+        rows.push(c.a.extend(c.radius_a).to_array());
+        rows.push(c.b.extend(c.radius_b).to_array());
     }
     rows
 }

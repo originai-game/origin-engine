@@ -81,6 +81,35 @@ test("authored guides rotate with the scalp, keep lengths under wind and respond
     expect(Math.hypot(p[j]! - p[j - 3]!, p[j + 1]! - p[j - 2]!, p[j + 2]! - p[j - 1]!)).toBeCloseTo(0.1, 5);
 });
 
+test("a coat on an entity hangs in the world and swings as the entity moves", () => {
+  const desc = {
+    guides: 1,
+    strands: 1,
+    segments: 4,
+    stiffness: 0,
+    roots: new Float32Array([0, 0, 0]),
+    edges: new Float32Array([0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1]),
+  };
+  // The scalp looks along z; the entity turns it to look down.
+  const surface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) };
+  const g = grow(surface, desc);
+  const entity = must(world.spawn({ quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, Math.PI / 2) }));
+  const tip = () => g.guides().slice(-3);
+  for (let i = 0; i < 30; i++) g.step(1 / 60, { entity });
+  expect(Math.hypot(tip()[0]!, tip()[1]!, tip()[2]! - 0.4)).toBeLessThan(1e-4);
+  for (let i = 1; i <= 10; i++) {
+    must(world.set(entity, og.Transform, { position: { x: 0.03 * i, y: 0, z: 0 } }));
+    g.step(1 / 60, { entity });
+  }
+  expect(tip()[0]!).toBeLessThan(-0.05);
+  g.reset();
+  must(world.set(entity, og.Transform, { position: { x: 50, y: 0, z: 0 } }));
+  g.step(1 / 60, { entity });
+  expect(Math.abs(tip()[0]!)).toBeLessThan(1e-4);
+  must(world.despawn(entity));
+  expect(og.groom.step(world, g.coat, 1 / 60, { entity }).ok).toBe(false);
+});
+
 test("a long lock settles in still air", () => {
   const surface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]) };
   const lock = grow(surface, { guides: 1, strands: 1, segments: 18, length: 0.415, curl: 0.008, turns: 1.6, stiffness: 0.085, drag: 12 });
