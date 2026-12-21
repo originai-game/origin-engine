@@ -18,10 +18,9 @@
 use crate::engine::engine;
 use crate::present::fx::{FxState, SkinnedModel};
 use glam::{Mat4, Vec3};
+use og_core::capsule::Capsule;
 use og_ecs::{Entity, QueryDesc, SystemDesc, World};
-use og_physics::{
-    Garment, GarmentCapsule, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform,
-};
+use og_physics::{Garment, GarmentPose, GarmentRig, Parent, PhysicsSystem, Transform};
 use og_render::{MeshHandle, RenderScene, SkinData};
 use std::collections::BTreeMap;
 
@@ -365,7 +364,7 @@ pub(crate) fn schedule(
                                 else {
                                     continue;
                                 };
-                                capsules.push(GarmentCapsule {
+                                capsules.push(Capsule {
                                     a: world.transform_point3(a.w_axis.truncate()),
                                     b: world.transform_point3(b.w_axis.truncate()),
                                     radius_a: radius,

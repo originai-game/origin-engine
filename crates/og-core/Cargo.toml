@@ -19,7 +19,7 @@ source = ["dep:schemars", "dep:jsonschema", "dep:serde_path_to_error"]
 
 [dependencies]
 og-core-derive = { path = "../og-core-derive" }
-glam = { workspace = true }
+glam = { workspace = true, features = ["serde"] }
 bytemuck = { workspace = true }
 crc32fast = "1.5"
 serde = { version = "1", features = ["derive"] }
