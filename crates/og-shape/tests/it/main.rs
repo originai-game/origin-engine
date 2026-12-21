@@ -2,3 +2,4 @@
 
 mod building_steps;
 mod determinism;
+mod rock;
