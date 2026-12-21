@@ -11,7 +11,7 @@ pub(crate) mod strands;
 
 pub use grow::{GroomStyle, Scalp};
 pub use solve::{Groom, GroomForces};
-pub use strands::{GroomCapsule, StrandCoat};
+pub use strands::StrandCoat;
 
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {

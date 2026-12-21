@@ -25,23 +25,29 @@ fn number(i: u32) -> f32 { return bitcast<f32>(coat[i]); }
 fn guide(i: u32) -> vec3<f32> { return pose[2u + i].xyz; }
 fn scalp(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) + i].xyz; }
 
-// solve.rs `outside`.
+// solve.rs `outside`, og-core's `Capsule::surface`.
 fn outside(at: vec3<f32>, clearance: f32) -> vec3<f32> {
   var p = at;
   let first = 2u + u32(pose[1].z);
   for (var k = 0u; k < u32(pose[1].y); k++) {
     let a = pose[first + 2u * k];
-    let axis = pose[first + 2u * k + 1u].xyz - a.xyz;
-    let square = dot(axis, axis);
-    var t = 0.0;
-    if (square > 0.0) { t = clamp(dot(p - a.xyz, axis) / square, 0.0, 1.0); }
+    let b = pose[first + 2u * k + 1u];
+    if (max(a.w, b.w) <= 0.0) { continue; }
+    let axis = b.xyz - a.xyz;
+    let size = length(axis);
+    let taper = b.w - a.w;
+    let along = unit(axis, vec3<f32>(0.0, 1.0, 0.0));
+    let d = p - a.xyz;
+    let u = dot(d, along);
+    var t = select(0.0, 1.0, taper > 0.0);
+    if (size > abs(taper)) {
+      t = clamp((u + taper * length(d - along * u) / sqrt(size * size - taper * taper)) / size, 0.0, 1.0);
+    }
     let centre = a.xyz + axis * t;
     let delta = p - centre;
-    let reach = a.w + clearance;
+    let reach = a.w + taper * t + clearance;
     if (dot(delta, delta) < reach * reach) {
-      var away = vec3<f32>(0.0, 1.0, 0.0);
-      if (square > 0.0) { away = perpendicular(unit(axis, away)); }
-      p = centre + unit(delta, away) * reach;
+      p = centre + unit(delta, perpendicular(along)) * reach;
     }
   }
   return p;
