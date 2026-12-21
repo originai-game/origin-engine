@@ -645,8 +645,8 @@ impl<'f> DrawCtx<'f> {
                 pass.set_vertex_buffer(1, instances.slice(range.clone()));
                 pass.set_vertex_buffer(2, instances.slice(range));
             }
-            if let Some(surface) = &r.rw.cache.surfaces[batch.mesh] {
-                pass.set_vertex_buffer(3, surface.previous.slice(..));
+            if let Some(previous) = r.rw.cache.previous_vertices(batch.mesh) {
+                pass.set_vertex_buffer(3, previous.slice(..));
             }
             pass.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
             match indirect {

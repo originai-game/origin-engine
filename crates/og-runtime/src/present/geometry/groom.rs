@@ -1,0 +1,158 @@
+//! `og.groom`: coats of hair. The engine keeps each coat's guides beside
+//! its geometry and hands the scene its strands after every change.
+
+use super::*;
+use og_render::{Groom, GroomCapsule, GroomForces, GroomStyle, Scalp};
+
+/// `values` as points, refused unless it holds whole ones.
+fn points(values: &[f32], key: &str) -> Result<Vec<Vec3>, String> {
+    let (points, rest) = values.as_chunks::<3>();
+    if !rest.is_empty() {
+        return Err(format!("{key} needs x y z per entry"));
+    }
+    Ok(points.iter().map(|&p| p.into()).collect())
+}
+
+fn optional(values: &Option<Vec<f32>>, key: &str) -> Result<Vec<Vec3>, String> {
+    points(values.as_deref().unwrap_or_default(), key)
+}
+
+fn scalp_of(d: &wire::BufferGeometryDesc) -> Result<Scalp, String> {
+    let positions = points(&d.positions, "positions")?;
+    let colors = d.colors.as_deref().unwrap_or_default();
+    let channels = colors.len() / positions.len().max(1);
+    if !colors.is_empty()
+        && (!matches!(channels, 3 | 4) || colors.len() != channels * positions.len())
+    {
+        return Err("colors needs r g b or r g b a per scalp vertex".into());
+    }
+    Ok(Scalp {
+        indices: match &d.indices {
+            Some(indices) => indices.clone(),
+            None => (0..positions.len() as u32).collect(),
+        },
+        colors: colors
+            .chunks_exact(channels.max(1))
+            .map(|c| Vec3::new(c[0], c[1], c[2]))
+            .collect(),
+        positions,
+    })
+}
+
+fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
+    Ok(GroomStyle {
+        seed: d.seed,
+        guides: d.guides,
+        strands: d.strands,
+        segments: d.segments,
+        length: d.length,
+        width: d.width,
+        clump: d.clump,
+        curl: d.curl,
+        turns: d.turns,
+        comb: d.comb.unwrap_or(Vec3::ZERO),
+        flow: optional(&d.flow, "flow")?,
+        lengths: d.lengths.unwrap_or_default(),
+        density: d.density.unwrap_or_default(),
+        roots: optional(&d.roots, "roots")?,
+        edges: optional(&d.edges, "edges")?,
+        stiffness: d.stiffness,
+        drag: d.drag,
+        separation: d.separation,
+    })
+}
+
+pub fn og_groom_create(
+    world: u32,
+    scalp: Option<&[u8]>,
+    desc: Option<&[u8]>,
+) -> Result<u64, String> {
+    let surface: wire::BufferGeometryDesc = wire::decode(scalp, "scalp")?;
+    let groom = Groom::new(
+        &scalp_of(&surface)?,
+        &style_of(wire::decode(desc, "desc")?)?,
+    )?;
+    let handle = add_geometry(world, mesh_of_desc(&surface)?, false)?;
+    let eng = engine(world)?;
+    let mut rs = eng.render.borrow_mut();
+    let index = rs.geometries.len() - 1;
+    let mesh = rs.geometries[index];
+    rs.scene.set_strands(mesh, &groom);
+    rs.geo.grooms.insert(index, groom);
+    Ok(handle)
+}
+
+/// Runs `change` on the coat `geometry` names and draws what it left.
+fn with_groom(
+    world: u32,
+    geometry: f64,
+    change: impl FnOnce(&mut Groom) -> Result<(), String>,
+) -> Result<(), String> {
+    let eng = engine(world)?;
+    let mut rs = eng.render.borrow_mut();
+    let index = coat_index(&rs, geometry)?;
+    let mesh = rs.geometries[index];
+    let RenderState { geo, scene, .. } = &mut *rs;
+    let groom = geo.grooms.get_mut(&index).expect("a coat");
+    change(groom)?;
+    scene.set_strands(mesh, groom);
+    Ok(())
+}
+
+fn coat_index(rs: &RenderState, geometry: f64) -> Result<usize, String> {
+    index_of(geometry)
+        .filter(|i| rs.geo.grooms.contains_key(i))
+        .ok_or_else(|| {
+            format!("{geometry} is not a coat og.groom.create made, or it was destroyed")
+        })
+}
+
+pub fn og_groom_step(
+    world: u32,
+    geometry: f64,
+    dt: f64,
+    input: Option<&[u8]>,
+) -> Result<(), String> {
+    let d: wire::GroomStep = wire::decode(input, "input")?;
+    let surface = d
+        .positions
+        .as_deref()
+        .map(|p| points(p, "positions"))
+        .transpose()?;
+    let forces = GroomForces {
+        gravity: d.gravity.unwrap_or(Vec3::new(0.0, -9.81, 0.0)),
+        wind: d.wind.unwrap_or(Vec3::ZERO),
+        capsules: d
+            .capsules
+            .iter()
+            .map(|c| GroomCapsule {
+                a: c.a,
+                b: c.b,
+                radius: c.radius,
+            })
+            .collect(),
+    };
+    with_groom(world, geometry, |g| {
+        g.step(dt as f32, surface.as_deref(), forces)
+    })
+}
+
+pub fn og_groom_reset(world: u32, geometry: f64, positions: Option<&[u8]>) -> Result<(), String> {
+    let positions: Option<Vec<f32>> = wire::decode(positions, "positions")?;
+    let surface = positions
+        .as_deref()
+        .map(|p| points(p, "positions"))
+        .transpose()?;
+    with_groom(world, geometry, |g| g.reset(surface.as_deref()))
+}
+
+pub fn og_groom_guides(world: u32, geometry: f64) -> Result<Vec<f32>, String> {
+    let eng = engine(world)?;
+    let rs = eng.render.borrow();
+    let index = coat_index(&rs, geometry)?;
+    Ok(rs.geo.grooms[&index]
+        .guides()
+        .iter()
+        .flat_map(|p| p.to_array())
+        .collect())
+}

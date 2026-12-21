@@ -35,10 +35,7 @@ impl Shell {
                     || objects.instance_layers.get(k).copied().unwrap_or(1)
                         & scene.frame.camera_layers
                         == 0
-                    || scene
-                        .mesh_surfaces
-                        .get(instance.mesh.index())
-                        .is_some_and(Option::is_some)
+                    || scene.mesh_simulated(instance.mesh.index())
                     || scene.mesh_foliage(instance.mesh).is_some()
                     || scene.material_shader(instance.material).is_some()
                 {

@@ -4578,7 +4578,7 @@ pub struct CoatStroke {
     pub density: f32,
 }
 
-/// Growth maps for new og.Groom(surface, { ...maps, length, strands }).
+/// Growth maps for og.groom.create(world, surface, { ...maps, length, strands }).
 pub struct CoatMaps {
     /// Local xyz per vertex, projected onto the tangent plane.
     pub flow: Float32Array,
@@ -4588,7 +4588,7 @@ pub struct CoatMaps {
     pub density: Float32Array,
 }
 
-/// Paint a generated or imported rest mesh. Apply strokes in order with a smooth falloff; the same maps follow the animated scalp through Groom.step.
+/// Paint a generated or imported rest mesh. Apply strokes in order with a smooth falloff; the same maps follow the animated scalp through og.groom.step.
 #[og::desc]
 pub struct CoatDesc {
     /// Vertex positions xyz in metres.

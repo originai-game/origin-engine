@@ -1,0 +1,118 @@
+// A coat's visible strands (systems/groom/strands.rs, whose `ribbons` is the
+// same expansion on the CPU): each follows the guides around its root, leaves
+// their lock a little towards its tip, stays out of the contacts and becomes
+// a tapered ribbon turned towards the eye. One invocation a strand.
+struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f32> }
+
+// Four words (strands, segments), then 20 a strand (`StrandCoat::words`).
+@group(0) @binding(0) var<storage, read> coat: array<u32>;
+// The eye and the width; the clump, the contacts, the points and the guides'
+// points; the points; two rows a contact (`pose`).
+@group(0) @binding(1) var<storage, read> pose: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> output: array<Vertex>;
+
+fn unit(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+  let d = dot(v, v);
+  if (d > 1e-20) { return v * inverseSqrt(d); }
+  return fallback;
+}
+
+fn perpendicular(n: vec3<f32>) -> vec3<f32> {
+  return unit(cross(n, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.y) < 0.9)), vec3<f32>(1.0, 0.0, 0.0));
+}
+
+fn number(i: u32) -> f32 { return bitcast<f32>(coat[i]); }
+fn guide(i: u32) -> vec3<f32> { return pose[2u + i].xyz; }
+fn scalp(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) + i].xyz; }
+
+// solve.rs `outside`.
+fn outside(at: vec3<f32>, clearance: f32) -> vec3<f32> {
+  var p = at;
+  let first = 2u + u32(pose[1].z);
+  for (var k = 0u; k < u32(pose[1].y); k++) {
+    let a = pose[first + 2u * k];
+    let axis = pose[first + 2u * k + 1u].xyz - a.xyz;
+    let square = dot(axis, axis);
+    var t = 0.0;
+    if (square > 0.0) { t = clamp(dot(p - a.xyz, axis) / square, 0.0, 1.0); }
+    let centre = a.xyz + axis * t;
+    let delta = p - centre;
+    let reach = a.w + clearance;
+    if (dot(delta, delta) < reach * reach) {
+      var away = vec3<f32>(0.0, 1.0, 0.0);
+      if (square > 0.0) { away = perpendicular(unit(axis, away)); }
+      p = centre + unit(delta, away) * reach;
+    }
+  }
+  return p;
+}
+
+// Writes the ribbon's two vertices at `here`, between its neighbours, and
+// returns the way across, kept on one side along the strand.
+fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>) -> vec3<f32> {
+  let along = unit(after - before, vec3<f32>(0.0, 1.0, 0.0));
+  var side = unit(cross(along, pose[0].xyz - here), perpendicular(along));
+  if (dot(last, side) < 0.0) { side = -side; }
+  let normal = cross(side, along);
+  let half_width = side * (0.5 * pose[0].w * (1.0 - 0.95 * t * t));
+  let color = vec4<f32>(pigment * (0.34 + 0.66 * sqrt(t)), 1.0);
+  output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, vec4<f32>(side, 1.0));
+  output[v + 1u] = Vertex(vec4<f32>(here + half_width, normal.x), vec4<f32>(normal.yz, 1.0, t), color, vec4<f32>(side, 1.0));
+  return side;
+}
+
+@compute @workgroup_size(64)
+fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
+  let hair = id.x + id.y * 65535u * 64u;
+  if (hair >= coat[0]) { return; }
+  let n = coat[1];
+  let w = 4u + hair * 20u;
+  let a = scalp(coat[w]);
+  let b = scalp(coat[w + 1u]);
+  let c = scalp(coat[w + 2u]);
+  let u = number(w + 3u);
+  let v = number(w + 4u);
+  let guides = vec3<u32>(coat[w + 5u], coat[w + 6u], coat[w + 7u]);
+  let weights = vec3<f32>(number(w + 8u), number(w + 9u), number(w + 10u));
+  let cut = number(w + 11u);
+  let phase = number(w + 12u);
+  let flyaway = number(w + 13u);
+  let pigment = vec3<f32>(number(w + 14u), number(w + 15u), number(w + 16u));
+
+  let root = a * (1.0 - u - v) + b * u + c * v;
+  let fx = unit(b - a, vec3<f32>(0.0));
+  let fz = unit(cross(fx, c - a), vec3<f32>(0.0));
+  let offset = guide(guides.x) - root;
+  var radial = fx * sin(phase) + cross(fz, fx) * cos(phase);
+  let turn = (1.5 + phase) / f32(n);
+  let row = hair * 2u * (n + 1u);
+
+  // The strand before the flyaway, and as drawn: the last two points.
+  var shaft = root;
+  var before = root;
+  var here = root;
+  var side = vec3<f32>(0.0);
+  for (var j = 1u; j <= n; j++) {
+    let t = f32(j) / f32(n);
+    let gather = pose[1].x * t;
+    var at = root + offset * gather;
+    for (var k = 0u; k < 3u; k++) {
+      let share = weights[k] * (1.0 - gather) + select(0.0, gather, k == 0u);
+      if (share > 0.0) { at += (guide(guides[k] + j) - guide(guides[k])) * (share * cut); }
+    }
+    // Carry the flyaway around the local shaft instead of scattering in
+    // world XZ. Its curl follows the moving surface.
+    let delta = at - shaft;
+    shaft = at;
+    if (dot(delta, delta) > 1e-20) {
+      let axis = normalize(delta);
+      radial = unit(radial - axis * dot(axis, radial), perpendicular(axis));
+      radial = radial * cos(turn) + cross(axis, radial) * sin(turn);
+    }
+    let next = outside(at + radial * (pose[0].w * t * flyaway), 0.5 * pose[0].w);
+    side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment);
+    before = here;
+    here = next;
+  }
+  side = emit(row + 2u * n, before, here, here, 1.0, side, pigment);
+}

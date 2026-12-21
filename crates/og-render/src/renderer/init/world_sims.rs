@@ -17,6 +17,7 @@ pub(super) struct WorldSimsInputs<'a> {
 
 pub(super) struct WorldSimsOutputs {
     pub surfaces: Option<surface::SurfacePipelines>,
+    pub strands: Option<strands::StrandPipelines>,
     pub garments: Option<garment_gpu::Pipelines>,
     pub pre_skin: Option<crate::mesh::pre_skin::PreSkinPipelines>,
     pub visual: Option<visual_sim::VisualPipelines>,
@@ -46,6 +47,9 @@ impl Renderer {
         let surfaces = flags
             .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
             .then(|| surface::SurfacePipelines::new(device));
+        let strands = surfaces
+            .as_ref()
+            .map(|_| strands::StrandPipelines::new(device));
         let garments = surfaces
             .as_ref()
             .map(|_| crate::garment_gpu::Pipelines::new(device));
@@ -100,6 +104,7 @@ impl Renderer {
         };
         WorldSimsOutputs {
             surfaces,
+            strands,
             garments,
             pre_skin,
             visual,

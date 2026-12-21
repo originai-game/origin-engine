@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
-import { og, type World } from "@origingame/engine";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { og, type BufferGeometryDesc, type GroomDesc, type GroomStep, type World } from "@origingame/engine";
+import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 
 const scalp = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0]) };
 const style = {
@@ -10,36 +12,49 @@ const style = {
   length: 0.3,
   density: new Float32Array([0, 0, 0, 1, 1, 1]),
 };
-const eye = { x: 1, y: 0, z: 2 };
 const zero = { x: 0, y: 0, z: 0 };
 
-test("a painted groom follows the same moving surface through reset and a change of camera", () => {
-  const g = new og.Groom(scalp, style);
-  const before = g.guides.slice();
-  const mesh = g.geometry(eye);
-  const roots = mesh.positions!.slice();
-  expect(mesh.indices!.length).toBe(35 * 8 * 6);
-  expect(mesh.dynamic).toBe(true);
-  expect(mesh.physics).toBe(false);
-  for (let i = 0; i < roots.length; i += 54) expect((roots[i] + roots[i + 3]) / 2).toBeGreaterThanOrEqual(2);
-  const moved = scalp.positions.map((x, i) => (i % 3 === 0 ? x + 0.13 : x));
-  g.step(1 / 60, { positions: moved });
-  const copy = g.guides.slice();
-  const redirected = g.geometry({ x: -2, y: 1, z: 0 });
-  expect(g.guides).toEqual(copy);
-  for (let i = 0; i < copy.length; i += 27) expect(copy[i]).toBeCloseTo(before[i] + 0.13, 5);
-  for (let i = 0; i < roots.length; i += 54) {
-    const p = redirected.positions!;
-    expect((p[i] + p[i + 3]) / 2).toBeCloseTo((roots[i] + roots[i + 3]) / 2 + 0.13, 5);
-  }
+let engine: Engine;
+let world: World;
+beforeAll(() => {
+  loadNativeHost();
+  const made = createEngine(og.game({ systems: [] }) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  engine = made.value;
+  world = engine.world;
+});
+afterAll(() => engine.destroy());
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw new Error(r.reason);
+  return r.value;
+}
+
+function grow(surface: BufferGeometryDesc, desc: GroomDesc) {
+  const coat = must(og.groom.create(world, surface, desc));
+  return {
+    coat,
+    guides: () => must(og.groom.guides(world, coat)),
+    step: (dt: number, input: GroomStep = {}) => must(og.groom.step(world, coat, dt, input)),
+    reset: (positions?: Float32Array) => must(og.groom.reset(world, coat, positions)),
+  };
+}
+
+test("a painted groom follows its moving surface and returns to rest", () => {
+  const g = grow(scalp, style);
+  const before = g.guides();
+  expect(before.length).toBe(8 * 9 * 3);
+  for (let i = 0; i < before.length; i += 27) expect(before[i]).toBeGreaterThanOrEqual(2);
+  g.step(1 / 60, { positions: scalp.positions.map((x, i) => (i % 3 === 0 ? x + 0.13 : x)) });
+  const after = g.guides();
+  for (let i = 0; i < after.length; i += 27) expect(after[i]).toBeCloseTo(before[i]! + 0.13, 5);
   g.reset(scalp.positions);
-  expect(g.guides).toEqual(before);
-  expect(g.geometry(eye).positions).toEqual(roots);
-  expect(new og.Groom(scalp, style).guides).toEqual(before);
+  expect(g.guides()).toEqual(before);
+  expect(grow(scalp, style).guides()).toEqual(before);
 });
 
 test("authored guides rotate with the scalp, keep lengths under wind and respond to a solid capsule", () => {
-  const g = new og.Groom(scalp, {
+  const g = grow(scalp, {
     guides: 1,
     strands: 5,
     segments: 3,
@@ -47,93 +62,72 @@ test("authored guides rotate with the scalp, keep lengths under wind and respond
     roots: new Float32Array([1, 0.25, 0.5]),
     edges: new Float32Array([0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1]),
   });
-  const p = g.guides;
+  let p = g.guides();
   expect(p.slice(0, 3)).toEqual(new Float32Array([2.25, 0.5, 0]));
   expect(p[11]).toBeCloseTo(0.3, 6);
-  g.reset(scalp.positions.map((x, i) => (i % 3 === 2 ? scalp.positions[i - 1] : i % 3 === 1 ? 0 : x)));
-  expect(p[10]).toBeCloseTo(-0.3, 6);
+  g.reset(scalp.positions.map((x, i) => (i % 3 === 2 ? scalp.positions[i - 1]! : i % 3 === 1 ? 0 : x)));
+  expect(g.guides()[10]).toBeCloseTo(-0.3, 6);
   g.reset(scalp.positions);
-  const a = { x: p[0] - 0.1, y: p[1] + 0.02, z: 0.2 },
-    b = { ...a, x: p[0] + 0.1 };
+  p = g.guides();
+  const a = { x: p[0]! - 0.1, y: p[1]! + 0.02, z: 0.2 },
+    b = { ...a, x: p[0]! + 0.1 };
   g.step(1 / 60, { gravity: zero, capsules: [{ a, b, radius: 0.045 }] });
-  expect(p[7]).toBeLessThan(a.y - 0.044);
+  expect(g.guides()[7]).toBeLessThan(a.y - 0.044);
   g.reset();
   for (let i = 0; i < 90; i++) g.step(1 / 60, { wind: { x: 3, y: 0, z: 0 } });
-  expect(p[9]).toBeGreaterThan(p[0] + 0.12);
+  p = g.guides();
+  expect(p[9]).toBeGreaterThan(p[0]! + 0.12);
   for (let j = 3; j < 12; j += 3)
-    expect(Math.hypot(p[j] - p[j - 3], p[j + 1] - p[j - 2], p[j + 2] - p[j - 1])).toBeCloseTo(0.1, 5);
+    expect(Math.hypot(p[j]! - p[j - 3]!, p[j + 1]! - p[j - 2]!, p[j + 2]! - p[j - 1]!)).toBeCloseTo(0.1, 5);
 });
 
-test("coats are isolated per world and a long lock settles in still air", () => {
-  const world = {} as World;
+test("a long lock settles in still air", () => {
   const surface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]) };
-  const desc = { guides: 1, strands: 1, segments: 18, length: 0.415, curl: 0.008, turns: 1.6, stiffness: 0.085, drag: 12 };
-  const lock = og.Groom.forWorld(world, "lock", surface, desc);
-  expect(og.Groom.forWorld(world, "lock", surface, desc)).toBe(lock);
-  expect(og.Groom.forWorld({} as World, "lock", surface, desc)).not.toBe(lock);
-  expect(og.Groom.forWorld(world, "other", surface, desc)).not.toBe(lock);
+  const lock = grow(surface, { guides: 1, strands: 1, segments: 18, length: 0.415, curl: 0.008, turns: 1.6, stiffness: 0.085, drag: 12 });
   for (let i = 0; i < 120; i++) lock.step(1 / 60);
-  const tip = lock.guides.slice(-3);
+  const tip = lock.guides().slice(-3);
   for (let i = 0; i < 30; i++) lock.step(1 / 60);
-  expect(Math.hypot(...lock.guides.slice(-3).map((x, i) => x - tip[i]))).toBeLessThan(0.0001);
+  expect(Math.hypot(...lock.guides().slice(-3).map((x, i) => x - tip[i]!))).toBeLessThan(0.0001);
 });
 
 test("self contact separates neighbouring tips without unpinning their roots", () => {
   const surface = { positions: new Float32Array([0, 0, 0, 0.001, 0, 0, 0, 0.001, 0]) };
-  const lock = new og.Groom(surface, { guides: 2, strands: 2, segments: 1, stiffness: 0, separation: 0.01 });
-  const before = lock.guides.slice();
+  const lock = grow(surface, { guides: 2, strands: 2, segments: 1, stiffness: 0, separation: 0.01 });
+  const before = lock.guides();
   lock.step(1 / 120, { gravity: zero });
-  const p = lock.guides;
+  const p = lock.guides();
   for (const i of [0, 6]) expect(p.slice(i, i + 3)).toEqual(before.slice(i, i + 3));
-  expect(Math.hypot(p[3] - p[9], p[4] - p[10], p[5] - p[11])).toBeGreaterThan(0.009);
+  expect(Math.hypot(p[3]! - p[9]!, p[4]! - p[10]!, p[5]! - p[11]!)).toBeGreaterThan(0.009);
 });
 
-test("painted length, lay and RGBA pigment follow barycentric surface coordinates", () => {
-  const surface = {
-    positions: scalp.positions.slice(0, 9),
-    colors: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0.4, 0, 0, 1, 1]),
-  };
+test("painted length and lay follow barycentric surface coordinates", () => {
+  const surface = { positions: scalp.positions.slice(0, 9) };
   const desc = { guides: 1, strands: 4, segments: 1, roots: new Float32Array([0, 0.25, 0.5]) };
-  const base = new og.Groom(surface, desc).guides;
-  const coat = new og.Groom(surface, {
+  const base = grow(surface, desc).guides();
+  const p = grow(surface, {
     ...desc,
     flow: new Float32Array([1, 0, 0, 1, 0, 0, 0, 1, 0]),
     lengths: new Float32Array([1, 3, 2]),
-  });
-  const p = coat.guides;
-  expect(p[3] - p[0]).toBeCloseTo(base[5] * Math.SQRT2, 5);
-  expect(p[4] - p[1]).toBeCloseTo(p[3] - p[0], 5);
+  }).guides();
+  expect(p[3]! - p[0]!).toBeCloseTo(base[5]! * Math.SQRT2, 5);
+  expect(p[4]! - p[1]!).toBeCloseTo(p[3]! - p[0]!, 5);
   expect(p[5]).toBeCloseTo(0, 6);
-  const { positions, colors } = coat.geometry(eye);
-  for (let i = 0; i < 48; i += 12) {
-    const sum = colors![i] + colors![i + 1] + colors![i + 2];
-    expect(colors![i + 1] / sum).toBeCloseTo((positions![i] + positions![i + 3]) / 2, 5);
-    expect(colors![i + 2] / sum).toBeCloseTo((positions![i + 1] + positions![i + 4]) / 2, 5);
-  }
 });
 
-test("a nearer guide on the reverse face of a thin ear cannot pull hair through the skin", () => {
-  const skin = { positions: new Float32Array([0,0,0, 1,0,0, 0,1,0, 0,0,-0.001, 0,1,-0.001, 1,0,-0.001]) };
-  const coat = new og.Groom(skin, {
-    guides: 2, strands: 32, segments: 2, clump: 0,
-    roots: new Float32Array([0, 1, 0, 1, 0.3, 0.3]),
-    density: new Float32Array([1, 1, 1, 0, 0, 0]),
-  });
-  const p = coat.geometry(eye).positions!;
-  for (let i = 14; i < p.length; i += 18) expect(p[i]).toBeGreaterThan(0.1);
-});
-
-test("invalid scalp and motion inputs fail before changing the guide state", () => {
-  expect(() => new og.Groom(scalp, { flow: new Float32Array(3) })).toThrow();
-  expect(() => new og.Groom(scalp, { lengths: new Float32Array(6) })).toThrow();
-  expect(() => new og.Groom({ ...scalp, colors: new Float32Array(12) })).toThrow();
-  expect(() => new og.Groom(scalp, { guides: 1, roots: new Float32Array([0, 0.8, 0.3]) })).toThrow();
-  expect(() => new og.Groom(scalp, { guides: 1, roots: new Float32Array([2, 0, 0]) })).toThrow();
-  expect(() => new og.Groom(scalp, { density: new Float32Array(6) })).toThrow();
-  expect(() => new og.Groom({ ...scalp, indices: new Uint32Array([0, 1, 6]) })).toThrow();
-  const g = new og.Groom(scalp, style),
-    before = g.guides.slice();
-  expect(() => g.step(0)).toThrow();
-  expect(() => g.step(1 / 60, { positions: new Float32Array(18) })).toThrow();
-  expect(g.guides).toEqual(before);
+test("invalid scalps, styles and motion are refused without changing the coat", () => {
+  const refused = (surface: BufferGeometryDesc, desc: GroomDesc) => expect(og.groom.create(world, surface, desc).ok).toBe(false);
+  refused(scalp, { flow: new Float32Array(3) });
+  refused(scalp, { lengths: new Float32Array(6) });
+  refused({ ...scalp, colors: new Float32Array(12) }, {});
+  refused(scalp, { guides: 1, roots: new Float32Array([0, 0.8, 0.3]) });
+  refused(scalp, { guides: 1, roots: new Float32Array([2, 0, 0]) });
+  refused(scalp, { density: new Float32Array(6) });
+  refused({ ...scalp, indices: new Uint32Array([0, 1, 6]) }, {});
+  const g = grow(scalp, style),
+    before = g.guides();
+  expect(og.groom.step(world, g.coat, 0, {}).ok).toBe(false);
+  expect(og.groom.step(world, g.coat, 1 / 60, { positions: new Float32Array(18) }).ok).toBe(false);
+  expect(g.guides()).toEqual(before);
+  must(og.render.destroyGeometry(world, g.coat));
+  expect(og.groom.guides(world, g.coat).ok).toBe(false);
 });

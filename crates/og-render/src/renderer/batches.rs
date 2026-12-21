@@ -115,7 +115,7 @@ impl Renderer {
             compact: r.dequant.is_some(),
             array: r.array,
             foliage: scene.mesh_foliage_all()[r.mesh].is_some(),
-            simulated: scene.mesh_surfaces[r.mesh].is_some(),
+            simulated: scene.mesh_simulated(r.mesh),
             cast: r.cast,
             layers: r.layers,
             reach: r.reach,
