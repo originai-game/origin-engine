@@ -12,11 +12,13 @@
 //! heading).
 //!
 //! **The pose.** A body named `bone<index>` drives the family skeleton's
-//! joint of that index, and the free root's body (`trunk`) the skeleton's
-//! root: the joint keeps the place and turn it had from its body at rest,
-//! so it goes where the body goes. A joint without a body keeps its rest
-//! under its parent. The family presenter draws that pose on the
-//! og.Skeleton, skinned (`family`).
+//! joint of that index, and the free joint's body the skeleton's root: the
+//! joint keeps the place and turn it had from its body at rest, so it goes
+//! where the body goes, however many hinges turn the body. A joint without
+//! a body keeps its rest under its parent. The body faces where MuJoCo's x
+//! pointed in its root's frame at rest, whatever that frame's own axes.
+//! The family presenter draws that pose on the og.Skeleton, skinned
+//! (`family`).
 //!
 //! Deterministic as MuJoCo is: the same library steps the same bits from
 //! the same state. Presentation only: nothing here writes the world.
@@ -120,8 +122,10 @@ pub(crate) struct MjBody {
     /// The MJCF's asset id.
     pub(super) id: String,
     data: Data,
-    /// The root's body.
+    /// The root's body, and the model's forward in its frame at rest: a
+    /// root body's own axes need not face MuJoCo's x (a rig joint's frame).
     root: usize,
+    forward: Vec3,
     /// The policy tracking its reference, with what it has done.
     track: Option<Box<Track>>,
     rig: Arc<Rig>,
@@ -149,6 +153,8 @@ impl MjBody {
             data.ctrl_mut()[i] = model.qpos0()[model.joint_qpos(model.actuator_joint(i))];
         }
         let rig = Rig::new(&model, &data, skeleton)?;
+        let root = rig.drive[0].expect("the root is driven").0;
+        let forward = rotation(data.xquat()[root], frame()).inverse() * Vec3::Z;
         let track = match policy {
             None => None,
             Some((policy, reference)) => {
@@ -164,13 +170,13 @@ impl MjBody {
                 }))
             }
         };
-        let root = rig.drive[0].expect("the root is driven").0;
         let at = position(data.xpos()[root]);
         let mut b = MjBody {
             serial,
             id,
             data,
             root,
+            forward,
             track,
             rig: Arc::new(rig),
             owed: 0.0,
@@ -189,13 +195,13 @@ impl MjBody {
 
     /// The root's heading in MuJoCo's world, engine axes.
     fn own_heading(&self) -> f32 {
-        let f = rotation(self.data.xquat()[self.root], frame()) * Vec3::Z;
+        let f = rotation(self.data.xquat()[self.root], frame()) * self.forward;
         og_core::math::atan2(f.x, f.z)
     }
 
     /// The body's heading as drawn.
     pub(crate) fn heading(&self) -> f32 {
-        let f = self.turn * (rotation(self.data.xquat()[self.root], frame()) * Vec3::Z);
+        let f = self.turn * (rotation(self.data.xquat()[self.root], frame()) * self.forward);
         og_core::math::atan2(f.x, f.z)
     }
 
@@ -367,5 +373,38 @@ mod tests {
         let (p, _) = b.pose();
         assert!((b.heading() - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
         assert!(p[1].x > 5.25 && (p[1].z + 0.1).abs() < 1e-5, "{:?}", p[1]);
+    }
+
+    #[test]
+    fn a_root_whose_frame_is_turned_still_faces_the_models_forward() {
+        if let Err(why) = og_mujoco::open() {
+            eprintln!("skipped: {why}");
+            return;
+        }
+        // The root's frame turned a quarter about up, as a rig joint's
+        // frame may be: its own x is MuJoCo's y, but the model faces x.
+        let xml = XML.replace(r#"pos="0.1 0 0.6">"#, r#"pos="0.1 0 0.6" euler="0 0 90">"#);
+        let model = Arc::new(Model::from_xml(xml.as_bytes()).expect("the model"));
+        for heading in [0.0, std::f32::consts::FRAC_PI_2] {
+            let b = MjBody::new(
+                model.clone(),
+                &skeleton(),
+                1,
+                "body.xml".into(),
+                (Vec3::ZERO, heading),
+                None,
+            )
+            .expect("the body");
+            // MuJoCo's x is drawn along the heading.
+            let at = b.data.xpos()[b.root];
+            let ahead = [at[0] + 1.0, at[1], at[2]];
+            let drawn = b.to_engine(position(ahead)) - b.to_engine(position(at));
+            let want = Vec3::new(
+                og_core::math::sin(heading),
+                0.0,
+                og_core::math::cos(heading),
+            );
+            assert!(near(drawn, want), "{drawn:?} for {heading}");
+        }
     }
 }
