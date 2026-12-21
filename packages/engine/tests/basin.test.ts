@@ -64,6 +64,37 @@ test("a cooked and a runtime channel agree at the same world-space river samples
   expect(runtime.water).not.toEqual(bare.water);
 }, 60000);
 
+test("flow sorts the bar, a plunge clears the pool and wet rock carries attached cover", () => {
+  const bed = { columns: 3, size: {x:12, y:8}, heights: new Float32Array(6), seed: 84, cliffs: [] };
+  const river = (speed: number) => ({stations:new Float32Array([1,0.2,4,3,0.2,speed,0,1, 8,0.2,4,3,0.2,speed,0,1]),
+    falls:new Uint32Array(), discharge:1, lake:null});
+  const read = ({instances,count}: {instances:Uint8Array;count:number}) => Array.from({length:count}, (_, i) => {
+    const v = new DataView(instances.buffer, instances.byteOffset+32*i,32);
+    return {kind:v.getUint16(26,true), x:v.getFloat32(0,true), y:v.getFloat32(4,true), z:v.getFloat32(8,true)};
+  });
+  const bar = (speed:number) => read(must(og.procgen.riparian({...bed,rivers:[river(speed)]})));
+  const slow=bar(0.1), fast=bar(5);
+  expect(slow).toEqual(bar(0.1));
+  expect(slow.filter(p=>p.kind===0).length).toBeGreaterThan(fast.filter(p=>p.kind===0).length);
+  expect(fast.filter(p=>p.kind===1).length).toBeGreaterThan(slow.filter(p=>p.kind===1).length);
+  const fall=river(1);
+  fall.stations[1]=10;
+  fall.falls=new Uint32Array([0]);
+  const pool=read(must(og.procgen.riparian({...bed,rivers:[fall]})));
+  expect(pool.some(p=>p.kind===1)).toBe(true);
+  expect(pool.every(p=>Math.hypot(p.x-8,p.z-4)>=1.08)).toBe(true);
+  const mesh={positions:new Float32Array([1,3,1,1,3,7,11,3,1]), indices:new Uint32Array([0,1,2]),
+    normals:new Float32Array([0,1,0,0,1,0,0,1,0]),uvs:new Float32Array(6)};
+  const ledge={...bed,rivers:[],cliffs:[{layer:0,bed:1,mesh}]};
+  expect(must(og.procgen.riparian(ledge)).count).toBe(0);
+  const plants=read(must(og.procgen.riparian({...ledge,seepage:new Float32Array(6).fill(1)})));
+  expect(new Set(plants.map(p=>p.kind))).toEqual(new Set([2,3]));
+  expect(plants.every(p=>Math.abs(p.y-3)<0.016 && p.x>=1 && p.z>=1 && (p.x-1)/10+(p.z-1)/6<=1.00001)).toBe(true);
+  mesh.indices[1]=3;
+  expect(og.procgen.riparian(ledge).ok).toBe(false);
+  expect(og.procgen.riparian({...bed,rivers:[{...fall,falls:new Uint32Array([1])}]}).ok).toBe(false);
+});
+
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
   const desc = { columns: 3, spacing: { x: 2, y: 3 }, heights: new Float32Array([-2,-2,4,-2,-2,4]),
     joint: 1, bed: 2, variants: 5, seed: 33 };

@@ -1,0 +1,270 @@
+//! Bars follow the channel, not the terrain grid. A plunge pool clears its
+//! centre and strands coarse material around the rim. Face cover samples
+//! actual triangle area so a vertical bank can carry several wet ledges.
+use crate::place::pack;
+use og_api::wire::{self, PlaceResult, RiparianDesc};
+use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
+use og_core::math::{heightfield_triangle, quat_from_axis_angle, quat_from_rotation_arc};
+use og_core::noise::{perlin2, perlin3};
+use og_core::rng::Rng;
+use og_worldgen::place::Placed;
+use std::collections::BTreeSet;
+
+pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
+    let d: RiparianDesc = wire::decode(desc, "desc")?;
+    let n = d.columns as usize;
+    let h = &d.heights;
+    if !(2..=4097).contains(&n)
+        || !h.len().is_multiple_of(n)
+        || !(2..=4097).contains(&(h.len() / n))
+        || h.len() > 4_194_304
+        || !d.size.is_finite()
+        || d.size.min_element() < 0.01
+        || d.size.max_element() > 1e6
+        || h.iter().any(|y| !y.is_finite() || y.abs() > 1e6)
+        || d.seepage
+            .as_ref()
+            .is_some_and(|s| s.len() != h.len() || s.iter().any(|v| !(0. ..=1.).contains(v)))
+    {
+        return Err("invalid riparian bed or seepage".into());
+    }
+    let cells = Vec2::new((n - 1) as f32, (h.len() / n - 1) as f32);
+    let step = d.size / cells;
+    let sample = |p: Vec2, field: &[f32]| {
+        let q = (p / step).clamp(Vec2::ZERO, cells);
+        let a = q.floor().min(cells - Vec2::ONE);
+        let i = a.y as usize * n + a.x as usize;
+        let (y, x, z) = heightfield_triangle(
+            [field[i], field[i + 1], field[i + n], field[i + n + 1]],
+            q.x - a.x,
+            q.y - a.y,
+        );
+        (y, Vec3::new(-x / step.x, 1., -z / step.y).normalize())
+    };
+    let mut sites = Vec::new();
+    let mut visits = 0u64;
+    let mut reserve = |count: u64| {
+        visits = visits.saturating_add(count);
+        if visits > 16_777_216 {
+            Err("too many riparian candidates")
+        } else {
+            Ok(())
+        }
+    };
+    let mut put = |kind, p: Vec3, up: Vec3, scale: [f32; 3], angle: f32| {
+        if sites.len() == 65536 {
+            return Err("more than 65536 riparian instances");
+        }
+        sites.push(Placed {
+            kind,
+            at: p.as_dvec3().to_array(),
+            rotation: (quat_from_rotation_arc(Vec3::Y, up) * quat_from_axis_angle(Vec3::Y, angle))
+                .to_array(),
+            scale,
+            tags: 0,
+        });
+        Ok(())
+    };
+    let mut occupied = BTreeSet::new();
+    for river in &d.rivers {
+        let (s, tail) = river.stations.as_chunks::<8>();
+        if s.len() < 2
+            || !tail.is_empty()
+            || s.iter().any(|p| {
+                p.iter().any(|v| !v.is_finite() || v.abs() > 1e6)
+                    || p[3] <= 0.
+                    || p[4] <= 0.
+                    || p[5] < 0.
+            })
+            || river.falls.iter().any(|&i| i as usize >= s.len() - 1)
+        {
+            return Err("invalid riparian river".into());
+        }
+        let falls: BTreeSet<_> = river.falls.iter().map(|&i| i as usize).collect();
+        // Visit plunge rims first, before the adjoining reach claims them.
+        for i in falls
+            .iter()
+            .copied()
+            .chain((0..s.len() - 1).filter(|i| !falls.contains(i)))
+        {
+            let (a, b) = (s[i], s[i + 1]);
+            let end = Vec2::new(b[0], b[2]);
+            let pool = falls.contains(&i);
+            let start = if pool { end } else { Vec2::new(a[0], a[2]) };
+            let delta = end - start;
+            let reach = a[3].max(b[3]) * 0.5 + if pool { 2.3 } else { 1.1 };
+            for (kind, pitch) in [(1, 0.46), (0, 0.064)] {
+                let lo = ((start.min(end) - Vec2::splat(reach)).max(Vec2::ZERO) / pitch)
+                    .floor()
+                    .as_ivec2();
+                let hi = ((start.max(end) + Vec2::splat(reach)).min(d.size) / pitch)
+                    .ceil()
+                    .as_ivec2();
+                let span = (hi - lo).max(og_core::glam::IVec2::ZERO);
+                if span.min_element() == 0 {
+                    continue;
+                }
+                reserve(span.x as u64 * span.y as u64)?;
+                for z in lo.y..hi.y {
+                    for x in lo.x..hi.x {
+                        let key = og_core::hash::hash_words([
+                            d.seed.into(),
+                            kind as u64,
+                            x as u64,
+                            z as u64,
+                        ]);
+                        let mut rng = Rng::new(og_core::hash::mix64(key) as u32);
+                        let p = Vec2::new(
+                            x as f32 + rng.range_f32(0., 1.),
+                            z as f32 + rng.range_f32(0., 1.),
+                        ) * pitch;
+                        if p.cmpge(d.size).any() {
+                            continue;
+                        }
+                        // An end cap must not claim the next segment's
+                        // centreline as a low-velocity outer bank.
+                        if !pool && i + 2 < s.len() && !falls.contains(&(i + 1)) {
+                            let next = Vec2::new(s[i + 2][0], s[i + 2][2]) - end;
+                            if (p - end).dot(delta.normalize_or_zero() + next.normalize_or_zero())
+                                > 0.
+                            {
+                                continue;
+                            }
+                        }
+                        let t = if pool {
+                            1.
+                        } else {
+                            ((p - start).dot(delta) / delta.length_squared().max(1e-8))
+                                .clamp(0., 1.)
+                        };
+                        let dist = p.distance(start + t * delta);
+                        let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
+                        let radius = 0.5 * lerp(3);
+                        let bank = dist - radius;
+                        if bank > if pool { 2.3 } else { 1.1 } {
+                            continue;
+                        }
+                        let (y, normal) = sample(p, h);
+                        let depth = lerp(1) - y;
+                        if normal.y < if kind == 1 { 0.26 } else { 0.46 }
+                            || depth < if pool { -1.4 } else { -0.88 }
+                            || depth > 0.85
+                        {
+                            continue;
+                        }
+                        if !occupied.insert((kind, x, z)) {
+                            continue;
+                        }
+                        let rim = if pool {
+                            (1. - (bank - 0.55).abs() / 1.8).max(0.)
+                        } else {
+                            0.
+                        };
+                        if pool && dist < radius * 0.72 {
+                            continue;
+                        }
+                        let speed = lerp(5) * (1. - 0.76 * (dist / radius).min(1.));
+                        let shear = (speed * speed / 5.).min(1.);
+                        let patch = perlin2(d.seed, p.x * 1.7, p.y * 1.7);
+                        let toe =
+                            (1. - bank.abs() / 0.72).max(0.) * (1. - depth.abs() / 0.85).max(0.);
+                        let chance = if kind == 1 {
+                            0.04 + 0.5 * rim + 0.21 * shear + 0.56 * toe
+                        } else {
+                            (0.64 + patch - 0.39 * bank.abs() + 0.55 * rim) * (1. - 0.88 * shear)
+                        };
+                        if rng.range_f32(0., 1.) >= chance {
+                            continue;
+                        }
+                        let width = if kind == 1 {
+                            rng.range_f32(0.24, 0.89) * (0.82 + rim * 0.44 + 0.38 * toe)
+                        } else {
+                            rng.range_f32(0.026, 0.14) * (1. + shear * 0.95)
+                        };
+                        let thick = width * rng.range_f32(0.38, 0.79);
+                        let at = Vec3::new(p.x, y, p.y) + normal * (thick * 0.09);
+                        put(
+                            kind,
+                            at,
+                            normal,
+                            [width, thick, width * rng.range_f32(0.58, 0.98)],
+                            rng.range_f32(0., std::f32::consts::TAU),
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    let mut rng = Rng::new(d.seed);
+    for c in &d.cliffs {
+        let (vertices, tail) = c.mesh.positions.as_chunks::<3>();
+        let (tris, rest) = c.mesh.indices.as_chunks::<3>();
+        if !tail.is_empty()
+            || !rest.is_empty()
+            || c.mesh
+                .positions
+                .iter()
+                .any(|x| !x.is_finite() || x.abs() > 1e6)
+            || c.mesh.indices.iter().any(|&i| i as usize >= vertices.len())
+        {
+            return Err("invalid riparian face".into());
+        }
+        let Some(wet) = &d.seepage else { continue };
+        for tri in tris {
+            let [a, b, c] = tri.map(|i| Vec3::from(vertices[i as usize]));
+            let cross = (b - a).cross(c - a);
+            let Some(normal) = cross.try_normalize() else {
+                continue;
+            };
+            if normal.y < -0.12 {
+                continue;
+            }
+            let count = (cross.length() * 132. + rng.range_f32(0., 1.)) as u64;
+            reserve(count)?;
+            for _ in 0..count {
+                let u = rng.range_f32(0., 1.).sqrt();
+                let p = a.lerp(b.lerp(c, rng.range_f32(0., 1.)), u);
+                if p.xz().min_element() < 0.
+                    || p.xz().cmpgt(d.size).any()
+                    || p.y + 0.045 < sample(p.xz(), h).0
+                {
+                    continue;
+                }
+                let seep = sample(p.xz(), wet).0;
+                if seep <= 0. {
+                    continue;
+                }
+                // Vertical drainage streaks intersect horizontal ledges.
+                let streak = perlin3(d.seed, p.x * 2.4, p.y * 0.24, p.z * 2.4);
+                let growth = seep
+                    * (0.34
+                        + 1.9 * streak
+                        + normal.y * 0.5
+                        + 0.38 * perlin3(d.seed ^ 91, p.x * 6., p.y * 8., p.z * 6.));
+                if rng.range_f32(0., 1.) > growth {
+                    continue;
+                }
+                if normal.y > 0.42 && rng.range_f32(0., 1.) < 0.016 {
+                    let up = normal.lerp(Vec3::Y, 0.62).normalize();
+                    put(
+                        3,
+                        p - normal * 0.015,
+                        up,
+                        [rng.range_f32(0.28, 0.78); 3],
+                        rng.range_f32(0., std::f32::consts::TAU),
+                    )?;
+                } else {
+                    let w = rng.range_f32(0.045, 0.21);
+                    put(
+                        2,
+                        p,
+                        normal,
+                        [w, w * 0.14, w * 0.74],
+                        rng.range_f32(0., std::f32::consts::TAU),
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(pack(&sites, [0.; 3], 0.))
+}

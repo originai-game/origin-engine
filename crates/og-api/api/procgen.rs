@@ -2409,6 +2409,33 @@ pub fn basin(
 ) -> Result<BasinResult> {
 }
 
+/// River deposits and attached plants in the basin's corner-relative frame.
+#[og::desc]
+pub struct RiparianDesc {
+    /// Final bed, in metres, from basin.terrain.
+    pub heights: Float32Array,
+    /// Samples per row.
+    pub columns: u32,
+    /// Terrain extent in metres along x and z.
+    pub size: Vector2,
+    /// Channels from basin.water, including fall landings.
+    pub rivers: List<BasinRiver>,
+    /// Faces from basin.cliffs to receive moss and ferns.
+    pub cliffs: List<BasinCliff>,
+    /// Long-term seepage at each bed sample, 0..1. No plants when absent.
+    pub seepage: Option<Float32Array>,
+    /// Placement stream.
+    pub seed: u32,
+}
+
+/// Sort gravel by local flow and grow cover on wet ledges. GroundCover kinds: 0 gravel, 1 rounded boulders, 2 moss cushions (all centred unit diameters), 3 ferns (metre tall, rooted at zero). Decorative instances only, without collision or displacement of the bed.
+#[og::returns("Refused for invalid grids, channels, faces or seepage, over 4194304 samples, 16777216 candidate visits or 65536 instances.")]
+pub fn riparian(
+    /// Carved terrain and drainage.
+    desc: RiparianDesc,
+) -> Result<PlaceResult> {
+}
+
 /// What a terrain volume does to the ground.
 pub enum TerrainVolumeKind {
     /// Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.
