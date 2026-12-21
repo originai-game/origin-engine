@@ -376,7 +376,15 @@ fn at_emitter(i: u32, n: u32) {
         let f = (k.x - word(base)) / max(word(base + 2u) - word(base), 1e-12);
         let across = 2.0 * (f32(lane) + f) / f32(LIP_THREADS) - 1.0;
         let depth = word(base + 1u);
-        let own = v * sqrt(depth);
+        // Carry transverse eddies over the lip. The normal discharge and
+        // the sampled strip stay unchanged; neighbouring parcels leave
+        // together for a fraction of the brink crossing time.
+        let launch = v * sqrt(depth);
+        let tick = head[arrayLength(&head) - 2u] + tick_index();
+        let seconds = f32(tick) * DT * f32(head[SUBSTEPS]) * word(METRE_SPEED) * word(H);
+        let lane_m = across * word(LIP_HALF);
+        let eddy = grad_noise2(vec2f(lane_m * 3.8, seconds * 5.0), s);
+        let own = launch + vec(LIP_ACROSS) * length(launch) * (0.25 * eddy + 0.12 * j.x);
         let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (across * word(LIP_HALF))
             + vec3<f32>(0.0, (1.0 - depth) * word(LIP_RISE) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
         let run = own * (DT * f32(head[SUBSTEPS]) * k.z);
@@ -749,7 +757,12 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         let closing = dot(v - wall.v, wall.n);
         let strike = -closing * per_ms;
         x = in_grid(x + wall.n * min(reach - wall.d, 1.0));
-        if head[LIP] != 0u && !born { foam = max(foam, smoothstep(0.25, 1.0, strike)); }
+        // The submerged bed cannot entrain air. Only a jet striking rock
+        // or the exposed part of a breaking crest can do that.
+        if head[LIP] != 0u && !born {
+            let exposed = select(1.0, smoothstep(-h, 0.0, to_world(x).y - word(SINK_MAX + 1u)), pooled);
+            foam = max(foam, exposed * smoothstep(0.25, 1.0, strike));
+        }
         if head[LIP] != 0u && !pooled && strike > 2.0 {
             p.contact = vec4f(to_world(x), 0.0);
             p.incoming = vec4f(wall.n * strike, -volume);
@@ -887,6 +900,13 @@ fn advance_drop(s: Secondary) -> Secondary {
         let drag = select(air_drag, 32.0, bubble);
         var flow = vec3f(0);
         var immersed = false;
+        if fine {
+            // Fine drops follow the air entrained by the splash. Let it
+            // spread radially, then slow as the cloud leaves the impact.
+            let radial = p.velocity.xz;
+            let lift = max(0.0, p.velocity.y);
+            flow = vec3f(radial.x, lift, radial.y) * (0.85 / (1.0 + 0.15 * length(p.velocity)));
+        }
         if head[COUNT] != 0u && (bubble || (!fine && p.velocity.y < -1.0)) {
             let water = carrier(in_grid(p.position));
             immersed = water.w >= 0.25;
@@ -932,7 +952,11 @@ fn draw_secondary(i: u32) {
     let out = (head[OUT] + head[N] + i) * head[INSTANCE];
     let p = secondary[i];
     let fine = is_mist(p.radius);
-    let reach = select(abs(p.radius), 0.16, fine);
+    // A mist parcel leaves a compact impact and diffuses as it slows.
+    // Its optical area stays fixed as its projected kernel expands.
+    let speed = length(p.velocity);
+    let cloud = mix(0.06, 0.21, 1.0 - smoothstep(0.35, 2.5, speed));
+    let reach = select(abs(p.radius), cloud, fine);
     let mist = word(arrayLength(&head) - 1u);
     let area = select(2.0 * PI * reach * reach, 0.012 * mist * word(WHITE), fine);
     instances[out] = vec4f(to_world(p.position), reach);
@@ -970,14 +994,25 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let foam = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
     instances[out + 1u] = vec4<f32>(vec(COLOR), word(DENSITY_K));
     let spacing = pow(max(word(REST_DENSITY) * max(p.v.w, 1e-3), 1e-3), -1.0 / 3.0);
-    let reach = 1.2 * word(H) * clamp(spacing, 0.6, 2.5);
+    let jet = head[LIP] != 0u && p.position.w > 0.0;
+    // A dilute jet disperses into air, but foam on the pool stays on
+    // the surface, even in partially filled cells against the bank.
+    let limit = select(2.5, 1.0, head[LIP] != 0u && !jet);
+    let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
     // Stretch the support along the streamline, preserving its volume.
     var stretch = 1.0;
     if head[LIP] != 0u {
         let launch = length(vec(EMIT_V));
-        if launch > 1e-6 { stretch = max(1.0, length(p.v.xyz) / launch); }
+        if launch > 1e-6 {
+            let strain = max(1.0, length(p.v.xyz) / launch);
+            // Once the sheet breaks, separate drops no longer stretch
+            // coherently over the entire distance between parcels.
+            stretch = select(strain, mix(strain, 1.0, sqrt(foam)), jet);
+        }
     }
     instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach * inverseSqrt(stretch), reach * stretch);
-    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), 0.0);
+    // Negative w distinguishes airborne lip water from the pool (zero)
+    // and secondary spray (positive). Its phase follows the particle slot.
+    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), select(0.0, -1.0 - hash(head[SEED], i, 7u), jet));
 }
