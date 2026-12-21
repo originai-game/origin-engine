@@ -499,7 +499,7 @@ impl RenderBackend for Meshes {
 }
 
 #[test]
-fn a_part_draws_the_level_seen_from_where_it_stands() {
+fn a_part_draws_its_own_level_seen_from_where_it_stands() {
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("lod-parts-{}", std::process::id()));
     crate::init_project(&root);
@@ -510,18 +510,23 @@ fn a_part_draws_the_level_seen_from_where_it_stands() {
         .flat_map(f32::to_le_bytes)
         .collect();
     // One panel at the origin and one 40 m along x, each with a coarse
-    // level 0.1 m off.
+    // level 0.1 m off, and a third at the origin whose coarse level is
+    // 0.11 m off.
     let source = json!({
         "asset":{"version":"2.0"}, "extensionsUsed":["MSFT_lod"],
         "buffers":[{"uri":"panels.bin","byteLength":bytes.len()}],
         "bufferViews":[{"buffer":0,"byteLength":bytes.len()}],
         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-0.5,-0.5,0],"max":[0.5,0.5,0]}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},
-                  {"primitives":[{"attributes":{"POSITION":0},"extras":{"ogLevelError":0.1}}]}],
+                  {"primitives":[{"attributes":{"POSITION":0},"extras":{"ogLevelError":0.1}}]},
+                  {"primitives":[{"attributes":{"POSITION":0},"extras":{"ogLevelError":0.11}}]},
+                  {"primitives":[{"attributes":{"POSITION":0}}]}],
         "nodes":[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[2]}}},
                  {"mesh":0,"translation":[40,0,0],"extensions":{"MSFT_lod":{"ids":[2]}}},
-                 {"mesh":1}],
-        "scenes":[{"nodes":[0,1]}], "scene":0
+                 {"mesh":1},
+                 {"mesh":3,"extensions":{"MSFT_lod":{"ids":[4]}}},
+                 {"mesh":2}],
+        "scenes":[{"nodes":[0,1,3]}], "scene":0
     });
     std::fs::write(root.join("assets/panels.bin"), bytes).unwrap();
     std::fs::write(root.join("assets/panels.gltf"), source.to_string()).unwrap();
@@ -553,15 +558,22 @@ fn a_part_draws_the_level_seen_from_where_it_stands() {
         drawn.borrow().clone()
     };
     // At 180 pixels high and 90 degrees a level 0.1 m off shows 9 / d
-    // pixels at d metres: from 200 m both panels draw their coarse level.
+    // pixels at d metres: from 200 m every panel draws its coarse level.
     let far = frame(20., 200.);
-    assert_eq!(far.len(), 2);
+    assert_eq!(far.len(), 3);
     // Beside the first panel, inside the model's sphere: 3.9 pixels on
-    // that panel, a quarter of one on the other, which keeps its level.
+    // that panel, a quarter of one on the far one, which keeps its level.
     let near = frame(0., 3.);
-    assert_eq!(near.len(), 2);
+    assert_eq!(near.len(), 3);
     assert_ne!(near[0], far[0], "the near panel kept its coarse level");
     assert_eq!(near[1], far[1], "the far panel left its coarse level");
+    assert_ne!(near[2], far[2], "the near panel kept its coarse level");
+    // 11.1 m from the two at the origin (their sphere is sqrt(0.5) m):
+    // 0.81 pixels on the first, which turns to its coarse level, and 0.89
+    // on the third, within the hysteresis of a pixel, which waits.
+    let between = frame(0., 11.8);
+    assert_eq!(between[0], far[0], "the first panel waited for the third");
+    assert_eq!(between.last(), near.last(), "the third panel turned early");
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -161,9 +161,10 @@ pub(super) fn models(
     crate::world::stream::say_waiting(&mut rs.waiting_groups, waiting);
     // Levels of detail: per entity, the coarsest level whose error stays
     // under a pixel at its distance (og_render::lod), kept near a boundary
-    // by the level it drew last; each part draws the level seen from
-    // where it stands (`ModelLods::places`). `RenderOptions.debugView lod`
-    // colours each part by that level.
+    // by the level it drew last; each part draws the coarsest of its own
+    // levels whose error does, seen from where it stands
+    // (`ModelLods::part_errors`, `ModelLods::places`).
+    // `RenderOptions.debugView lod` colours each part by that level.
     let settings_bias = settings.map_or(1.0, |s| s.lod_bias.max(0.0));
     let debug_lod = super::geometry::current_view(rs) == "lod"
         || rs.scene.frame.debug == og_render::DebugView::Lod;
@@ -365,56 +366,58 @@ pub(super) fn models(
                     // pixel beyond the LOD budget in one frame. Start the new
                     // view at its own detail instead of drawing both meshes
                     // and dithering the coarse silhouette across the close-up.
-                    let jumped = |old: Option<usize>, level: usize, per_unit: f32| {
-                        old.is_some_and(|old| {
-                            old > level
-                                && errors.get(old).is_none_or(|error| {
-                                    error * per_unit * scale * bias
-                                        > 2.0 * og_render::lod::LOD_PIXEL_ERROR
-                                })
-                        })
-                    };
-                    // Each part sees the level at its own distance. None
-                    // is nearer than the model's nearest point or farther
-                    // than its farthest (the sphere's far side: a negative
-                    // radius), so where both see one level and every part
-                    // drew the model's, every part sees it.
-                    let far = og_render::lod::pixels_per_unit(
-                        camera,
-                        centre,
-                        -l.radius * scale,
-                        view_height,
-                    );
-                    let mine = last_parts.get(&e);
-                    if mine.is_some()
-                        || og_render::lod::select(&errors, far * scale, bias, previous) != level
-                    {
-                        for (k, &(at, radius)) in l.places.iter().enumerate() {
-                            let before = mine
-                                .and_then(|p| p.get(k))
-                                .map(|&x| x as usize)
-                                .or(previous);
-                            if l.parts.get(k).is_none_or(|p| p.is_empty()) {
-                                seen.push((level as u8, false));
+                    let jumped =
+                        |errors: &[f32], old: Option<usize>, level: usize, per_unit: f32| {
+                            old.is_some_and(|old| {
+                                old > level
+                                    && errors.get(old).is_none_or(|error| {
+                                        error * per_unit * scale * bias
+                                            > 2.0 * og_render::lod::LOD_PIXEL_ERROR
+                                    })
+                            })
+                        };
+                    // Each part turns at its own errors, seen from its own
+                    // distance: never nearer than the model's nearest
+                    // point or farther than its farthest (the sphere's far
+                    // side: a negative radius). A model resting at its
+                    // impostor draws no part.
+                    let card = l.impostor_level() == Some(level)
+                        && previous == Some(level)
+                        && !lod_fades.contains_key(&e)
+                        && !posed.contains(&e);
+                    if !card {
+                        let far = og_render::lod::pixels_per_unit(
+                            camera,
+                            centre,
+                            -l.radius * scale,
+                            view_height,
+                        );
+                        let mine = last_parts.get(&e);
+                        for k in 0..l.parts.len() {
+                            let own = l.part_errors(k);
+                            if own.len() < 2 {
+                                seen.push((0, false));
                                 continue;
                             }
-                            let per_unit = og_render::lod::pixels_per_unit(
-                                camera,
-                                m.transform_point3(at),
-                                radius * scale,
-                                view_height,
-                            )
-                            .clamp(far, per_unit);
-                            let level =
-                                og_render::lod::select(&errors, per_unit * scale, bias, before);
+                            let before = mine.and_then(|p| p.get(k)).map(|&x| x as usize);
+                            let per_unit = l.places.get(k).map_or(per_unit, |&(at, radius)| {
+                                og_render::lod::pixels_per_unit(
+                                    camera,
+                                    m.transform_point3(at),
+                                    radius * scale,
+                                    view_height,
+                                )
+                                .clamp(far, per_unit)
+                            });
+                            let level = og_render::lod::select(own, per_unit * scale, bias, before);
                             parts_settled &= before == Some(level);
-                            seen.push((level as u8, jumped(before, level, per_unit)));
+                            seen.push((level as u8, jumped(own, before, level, per_unit)));
                         }
                     }
                     (
                         level,
                         previous == Some(level),
-                        jumped(previous, level, per_unit),
+                        jumped(&errors, previous, level, per_unit),
                     )
                 }
                 None => (0, true, false),
@@ -453,36 +456,19 @@ pub(super) fn models(
         if fading.is_none() {
             lod_fades.remove(&e);
         }
-        // Its meshes never draw past their coarsest: a part that sees the
-        // impostor's level draws that.
-        let mesh_level = |level: usize| match card {
-            Some(c) => level.min(c - 1),
-            None => level,
-        };
         part_fading.clear();
         let kept = last_part_fades.remove(&e);
-        if fades
-            && fading.is_none()
-            && (kept.is_some() || !settled || !parts_settled)
-            && let Some(l) = model_lods.get(&asset)
-        {
+        if fades && fading.is_none() && (kept.is_some() || !parts_settled) {
             let mine = last_parts.get(&e);
-            let before = last_drawn.get(&e).map(|&x| x as usize);
             let old = kept.unwrap_or_default();
             let mut next = Vec::new();
-            for (k, levels) in l.parts.iter().enumerate() {
-                let (sees, jumped) = seen
-                    .get(k)
-                    .map_or((level, jump), |&(level, jumped)| (level as usize, jumped));
-                if levels.is_empty() || jumped {
+            for (k, &(own, jumped)) in seen.iter().enumerate() {
+                if jumped {
                     continue;
                 }
-                let own = l.part_level(k, mesh_level(sees)) as u8;
                 let turned = mine
                     .and_then(|p| p.get(k))
-                    .map(|&x| x as usize)
-                    .or(before)
-                    .map(|was| l.part_level(k, mesh_level(was)) as u8)
+                    .copied()
                     .filter(|&was| was != own);
                 let kept = old
                     .iter()
@@ -497,9 +483,8 @@ pub(super) fn models(
                 part_fades.insert(e, next);
             }
         }
-        // The parts' hysteresis, where a part sees another level than the
-        // model's.
-        if seen.iter().any(|s| s.0 as usize != level) {
+        // The parts' hysteresis.
+        if !seen.is_empty() {
             let mut levels = last_parts.remove(&e).unwrap_or_default();
             levels.clear();
             levels.extend(seen.iter().map(|s| s.0));
@@ -543,7 +528,6 @@ pub(super) fn models(
                 rs.sway.trunk(&mut rs.scene, mesh);
             }
         }
-        let model_level = level;
         for &(level, look) in &levels[..level_count] {
             // At its impostor's level a model at rest is one card
             // (og-render's `impostor`), drawn with the scattered copies'
@@ -619,16 +603,13 @@ pub(super) fn models(
                 if shown.is_some_and(|s| !s[k]) {
                     continue;
                 }
-                // The part's own level at the model's as the part sees
-                // it (`ModelLods::steps`), and while it cross-fades the
-                // one it leaves: each draws its share of the pixels.
-                let sees = seen.get(k).map_or(model_level, |s| s.0 as usize);
-                let own = model_lods
-                    .get(&asset)
-                    .map_or(0, |l| l.part_level(k, mesh_level(sees)));
+                // The part's own level (`ModelLods::part_errors`), and
+                // while it cross-fades the one it leaves: each draws its
+                // share of the pixels.
+                let own = seen.get(k).map_or(0, |s| s.0 as usize);
                 let mut look = look;
                 if debug_lod {
-                    look.fx.flash_color = og_render::lod::debug_color(sees);
+                    look.fx.flash_color = og_render::lod::debug_color(own);
                 }
                 let mut draws = [(own, look); 2];
                 let mut draw_count = 1usize;
