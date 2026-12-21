@@ -475,6 +475,15 @@ pub(crate) fn heightmap(
     heights: Option<&[u8]>,
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
+    let (out, columns, rows) = generate(d, heights, preserve)?;
+    heightmap_result(d, columns, rows, out)
+}
+
+fn generate(
+    d: &wire::TerrainDesc,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<(og_worldgen::terrain::Generated, u32, u32), String> {
     let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
     let recipe = terrain_recipe(d, heights, preserve)?;
@@ -483,7 +492,90 @@ pub(crate) fn heightmap(
         Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
         None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
     };
-    heightmap_result(d, columns, rows, out)
+    Ok((out, columns, rows))
+}
+
+pub fn og_procgen_basin(
+    desc: Option<&[u8]>,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::BasinResult, String> {
+    let d = wire::decode(desc, "desc")?;
+    let (mut out, columns, rows) = generate(&d, heights, preserve)?;
+    let cliffs = out
+        .cliffs
+        .drain(..)
+        .map(|c| wire::BasinCliff {
+            layer: c.layer,
+            bed: c.bed,
+            mesh: wire::SplineMesh {
+                positions: c.positions.into_flattened(),
+                normals: c.normals.into_flattened(),
+                uvs: c.uvs.into_flattened(),
+                indices: c.indices,
+            },
+        })
+        .collect();
+    let water = out.water.take().unwrap_or_default();
+    let lakes = water
+        .lakes
+        .iter()
+        .enumerate()
+        .map(|(k, l)| {
+            let (positions, indices) = water.lake_mesh(k);
+            wire::BasinLake {
+                level: l.level,
+                area: l.area,
+                depth: l.depth,
+                positions: positions.into_flattened(),
+                indices,
+            }
+        })
+        .collect();
+    let rivers = water
+        .rivers
+        .into_iter()
+        .map(|r| {
+            let falls = r
+                .stations
+                .windows(2)
+                .enumerate()
+                .filter_map(|(i, p)| {
+                    let a = &p[0];
+                    let b = &p[1];
+                    let run = Vec2::new(a.x - b.x, a.z - b.z).length();
+                    og_worldgen::terrain::is_fall(a.level - b.level, run).then_some(i as u32)
+                })
+                .collect();
+            wire::BasinRiver {
+                stations: r
+                    .stations
+                    .into_iter()
+                    .flat_map(|p| {
+                        [
+                            p.x, p.level, p.z, p.width, p.depth, p.speed, p.white, p.bank,
+                        ]
+                    })
+                    .collect(),
+                falls,
+                discharge: r.discharge,
+                lake: r.from,
+            }
+        })
+        .collect();
+    Ok(wire::BasinResult {
+        cliffs,
+        water: wire::BasinWater {
+            size: d.size,
+            sea: d.sea,
+            rivers,
+            lakes,
+        },
+        lake_map: water.lake_map,
+        shore: out.shore.take(),
+        scree: out.scree.take(),
+        terrain: heightmap_result(&d, columns, rows, out)?,
+    })
 }
 
 /// A laid road on the wire.

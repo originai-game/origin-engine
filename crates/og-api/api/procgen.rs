@@ -2233,6 +2233,84 @@ pub fn terrainTile(
 ) -> Result<HeightmapResult> {
 }
 
+/// One bedded rock face, in metres from the terrain's negative x,z corner.
+pub struct BasinCliff {
+    /// Layer and bed spacing used by the cliff generator.
+    pub layer: Option<u32>,
+    /// Mean bed spacing in metres.
+    pub bed: f32,
+    /// Indexed rock face, with its generated normals and UVs.
+    pub mesh: SplineMesh,
+}
+
+/// A connected channel in downstream order, from the terrain's negative x,z corner.
+pub struct BasinRiver {
+    /// Repeated x, water elevation, z, width, depth, speed, whitewater fraction and bank run (metres, seconds).
+    pub stations: Float32Array,
+    /// Station indices of waterfall lips on unscaled terrain. The next station is the landing. Nonuniform scaling can change which drops qualify.
+    pub falls: Uint32Array,
+    /// Outflow at the mouth in cubic metres per second.
+    pub discharge: f32,
+    /// Index of the source lake, if any.
+    pub lake: Option<u32>,
+}
+
+/// A lake surface in the same corner-relative frame as river stations.
+pub struct BasinLake {
+    /// Water elevation in metres.
+    pub level: f32,
+    /// Surface area in square metres.
+    pub area: f32,
+    /// Maximum depth in metres.
+    pub depth: f32,
+    /// Surface vertices as x, elevation, z triples.
+    pub positions: Float32Array,
+    /// Triangle indices into positions.
+    pub indices: Uint32Array,
+}
+
+/// Pass to terrain.create with the basin's size and heights for og.TerrainWater.
+pub struct BasinWater {
+    /// Extent along x and z. Must match the receiving terrain.
+    pub size: Vector2,
+    /// Sea elevation from the terrain recipe, null for an inland basin.
+    pub sea: Option<f32>,
+    /// One reach per river.
+    pub rivers: List<BasinRiver>,
+    /// Surfaces in lakeMap order.
+    pub lakes: List<BasinLake>,
+}
+
+/// Terrain and its co-generated bedrock and drainage. Use the water and cliffs stages of TerrainDesc.
+pub struct BasinResult {
+    /// Final carved heightfield, roads and material pages as in heightmap.
+    pub terrain: HeightmapResult,
+    /// Separate faces for spatial culling.
+    pub cliffs: List<BasinCliff>,
+    /// Thickness of thermal debris at each sample in metres, if generated.
+    pub scree: Option<Float32Array>,
+    /// Distance to water in metres, if generated.
+    pub shore: Option<Float32Array>,
+    /// Channels and lake meshes for rendering and buoyancy.
+    pub water: BasinWater,
+    /// One lake index plus one per macro sample, zero outside lakes. Empty without water.
+    pub lakeMap: Uint32Array,
+}
+
+/// Generate the terrain, its geological faces and channels in one solve. Use heightmap when only the ground is needed.
+#[og::returns("Refused for invalid terrain inputs as in heightmap.")]
+pub fn basin(
+    /// The same stages and dimensions as heightmap.
+    desc: TerrainDesc,
+    /// Source heights when noise is absent.
+    #[og::optional]
+    heights: Option<Float32Array>,
+    /// Preserve weights, if used.
+    #[og::optional]
+    preserve: Option<Float32Array>,
+) -> Result<BasinResult> {
+}
+
 /// What a terrain volume does to the ground.
 pub enum TerrainVolumeKind {
     /// Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.

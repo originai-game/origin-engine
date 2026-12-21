@@ -397,6 +397,18 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
+            fn og_procgen_basin(
+                &self,
+                desc: Option<Self::Bytes>,
+                heights: Option<Self::Bytes>,
+                preserve: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_basin(
+                    desc.as_deref(),
+                    heights.as_deref(),
+                    preserve.as_deref(),
+                ))
+            }
             fn og_procgen_heightmap(
                 &self,
                 desc: Option<Self::Bytes>,
