@@ -4251,6 +4251,56 @@ pub fn gravel(
 ) -> Result<GroundMesh> {
 }
 
+/// A semicircular opening in the xy plane, centred on x=0 with feet at y=0.
+#[og::desc]
+pub struct ArchDesc {
+    /// Clear span in metres.
+    #[og::default(3)]
+    pub span: f32,
+    /// Height of the spring line in metres.
+    #[og::default(2.4)]
+    pub rise: f32,
+    /// Width of a pier and radial thickness of the ring, in metres.
+    #[og::default(0.45)]
+    pub thickness: f32,
+    /// Depth along +z in metres.
+    #[og::default(0.6)]
+    pub depth: f32,
+    /// Number of stacked blocks per pier, 1..128.
+    #[og::default(8)]
+    pub courses: u32,
+    /// Odd number of wedge stones including the keystone, 3..255.
+    #[og::default(19)]
+    pub wedges: u32,
+    /// Joint clearance in metres at the inner radius.
+    #[og::default(0.008)]
+    pub joint: f32,
+    /// Loss in 0..1, from the crown down, independently on either side.
+    pub ruin: f32,
+    /// Damage and dressing variation.
+    pub seed: u32,
+}
+
+/// Reuse both profiles, extruded from z=0 to depth. The origin is the foot of the opening at mid-depth.
+pub struct ArchResult {
+    /// Kind 0 is a pier block and 1 a wedge. Use shapes:[profile] in extrudeGeometry.
+    pub profiles: List<ShapePoints>,
+    /// Metres to extrude each profile.
+    pub depth: f32,
+    /// GroundCover instances for the standing blocks, in arch-local metres.
+    pub standing: PlaceResult,
+    /// Detached blocks at their original transforms, for fracture, debris or physics.
+    pub detached: PlaceResult,
+}
+
+/// Lay out an arch as two reusable solids. Damaging it partitions the same stones without changing the intact ones.
+#[og::returns("Refused for invalid dimensions, counts, clearance or damage.")]
+pub fn arch(
+    /// Opening, block sizes and loss.
+    desc: ArchDesc,
+) -> Result<ArchResult> {
+}
+
 /// A static indexed trunk with optional wrapped UVs and a signed relief map.
 #[og::desc]
 pub struct BarkReliefDesc {
