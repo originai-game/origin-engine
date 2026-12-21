@@ -286,12 +286,44 @@ fn rotation(frame: u64) -> Mat3 {
     Mat3::from_quat(q.normalize())
 }
 
-/// The instances the GI traces: every opaque mesh instance that casts
-/// shadows, every terrain with its heights on the CPU and its stamps, the nearest
-/// [`crate::gi_scene::MAX_INSTANCES`] to `eye`. Returns `(placed, over_limit)`
-/// where `over_limit` is true when truncation by distance to `eye` occurred.
-fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Placed>, bool) {
-    let mut out = Vec::with_capacity(scene.objects.instances.len() + scene.world.terrains.len());
+/// The side of the cells the eye is taken to when the nearest instances are
+/// chosen: the choice stands while it moves within one.
+const NEAR_CELL: f32 = 4.0;
+
+/// The middle of `eye`'s cell.
+fn near_cell(eye: Vec3) -> Vec3 {
+    ((eye / NEAR_CELL).floor() + 0.5) * NEAR_CELL
+}
+
+/// Leaves the nearest [`crate::gi_scene::MAX_INSTANCES`] to `eye`, in the
+/// order they were in; whether any went.
+fn keep_nearest(out: &mut Vec<Placed>, eye: Vec3) -> bool {
+    let most = crate::gi_scene::MAX_INSTANCES;
+    if out.len() <= most {
+        return false;
+    }
+    let mut order: Vec<(f32, u32)> = (out.iter().zip(0..))
+        .map(|(p, i)| (p.transform.w_axis.truncate().distance_squared(eye), i))
+        .collect();
+    order.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut kept = vec![false; out.len()];
+    for &(_, i) in &order[..most] {
+        kept[i as usize] = true;
+    }
+    let mut kept = kept.into_iter();
+    out.retain(|_| kept.next() == Some(true));
+    true
+}
+
+/// What the GI traces of mesh `handle` in `material`, at the identity:
+/// nothing of a surface light passes through.
+fn surface(
+    scene: &crate::RenderScene,
+    gi: &mut GiScene,
+    handle: crate::MeshHandle,
+    material: crate::MaterialHandle,
+    tint: Vec3,
+) -> Option<Placed> {
     let mean = |gi: &mut GiScene, slot: u32| {
         crate::TextureHandle::from_slot(slot).map_or(Vec3::ONE, |t| {
             scene.texture_mean(t).unwrap_or_else(|| {
@@ -301,27 +333,38 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             })
         })
     };
-    let mut surface = |handle: crate::MeshHandle, material, tint: Vec3| {
-        let m = scene.standard_material(material)?;
-        if m.transparent != 0 && m.opacity < 0.5 || m.transmission > 0.5 {
-            return None;
-        }
-        scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
-        let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()));
-        let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
-        let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
-        Some(Placed {
-            source,
-            transform: glam::Mat4::IDENTITY,
-            albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
-            foliage: m.foliage.clamp(0.0, 1.0),
-            emissive,
-            two_sided: m.side != 0,
-        })
-    };
+    let m = scene.standard_material(material)?;
+    if m.transparent != 0 && m.opacity < 0.5 || m.transmission > 0.5 {
+        return None;
+    }
+    scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
+    let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()));
+    let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
+    let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
+    Some(Placed {
+        source,
+        transform: glam::Mat4::IDENTITY,
+        albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
+        foliage: m.foliage.clamp(0.0, 1.0),
+        emissive,
+        two_sided: m.side != 0,
+    })
+}
+
+/// The instances the GI traces: every opaque mesh instance that casts
+/// shadows and what stands ([`standing`]), the nearest
+/// [`crate::gi_scene::MAX_INSTANCES`] to `eye`. Returns `(placed, over_limit)`
+/// where `over_limit` is true when truncation by distance to `eye` occurred.
+fn placed(
+    scene: &crate::RenderScene,
+    gi: &mut GiScene,
+    standing: &[Placed],
+    eye: Vec3,
+) -> (Vec<Placed>, bool) {
+    let mut out = Vec::with_capacity(scene.objects.instances.len() + standing.len());
     for inst in &scene.objects.instances {
         if inst.cast_shadows
-            && let Some(hit) = surface(inst.mesh, inst.material, inst.fx.tint)
+            && let Some(hit) = surface(scene, gi, inst.mesh, inst.material, inst.fx.tint)
         {
             out.push(Placed {
                 transform: inst.transform,
@@ -329,6 +372,15 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             });
         }
     }
+    out.extend_from_slice(standing);
+    let over_limit = keep_nearest(&mut out, eye);
+    (out, over_limit)
+}
+
+/// What stands in the world whatever its objects do: the instance sets'
+/// copies, every terrain with its heights on the CPU and its stamps.
+fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
+    let mut out = Vec::new();
     // Use the set, not the camera's culled list: the tree behind the
     // camera can shade a probe in front of it. Parts share one placement.
     let draws = &scene.world.scatters;
@@ -339,7 +391,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         let Some(set) = scene.world.instance_sets.get(inst.set) else {
             continue;
         };
-        let Some(hit) = surface(draw.mesh, draw.material, Vec3::ONE) else {
+        let Some(hit) = surface(scene, gi, draw.mesh, draw.material, Vec3::ONE) else {
             continue;
         };
         let model = inst.transform
@@ -406,7 +458,11 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         }
         layer_albedo(gi, &t.layers[0]).clamp(Vec3::ZERO, Vec3::ONE)
     };
-    for t in &scene.world.terrains {
+    // Each terrain's, once: a stamp takes its terrain's too.
+    let grounds: Vec<Vec3> = (scene.world.terrains.iter())
+        .map(|t| terrain_albedo(gi, t))
+        .collect();
+    for (t, &albedo) in scene.world.terrains.iter().zip(&grounds) {
         if !t.visible || scene.terrain(t.terrain).is_none() {
             continue;
         }
@@ -414,7 +470,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         out.push(Placed {
             source: Source::Terrain(index, scene.terrain_revision(index)),
             transform: t.transform,
-            albedo: terrain_albedo(gi, t),
+            albedo,
             foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
@@ -434,7 +490,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
         // surface's alone (a cave's rock, not the grass over it).
         let under: Vec<_> = t.layers.iter().filter(|l| !l.surface_only).collect();
         let albedo = if under.is_empty() {
-            terrain_albedo(gi, t)
+            grounds[st.terrain]
         } else {
             let sum = under
                 .iter()
@@ -450,19 +506,69 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> (Vec<Place
             two_sided: false,
         });
     }
-    let over_limit = out.len() > crate::gi_scene::MAX_INSTANCES;
-    if over_limit {
-        let d = |p: &Placed| p.transform.w_axis.truncate().distance_squared(eye);
-        out.sort_by(|a, b| d(a).total_cmp(&d(b)));
-        out.truncate(crate::gi_scene::MAX_INSTANCES);
+    out
+}
+
+/// [`standing`], collected again only when what it reads changes: a world of
+/// many copies stands still through most frames.
+#[derive(Default)]
+struct Standing {
+    /// The scene, the renderer's resources ([`GiProbes::prepare`]) and
+    /// [`standing_hash`].
+    key: Option<(u64, u64, u64)>,
+    /// The instance sets it was collected from. A set is replaced, never
+    /// written, and one held here keeps its address its own.
+    sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
+    all: Vec<Placed>,
+    /// The nearest of `all` to the middle of the eye's cell, when they are
+    /// more than are traced.
+    near: Option<(Vec3, Vec<Placed>)>,
+}
+
+impl Standing {
+    /// Brings it to the scene's; whether it changed.
+    fn update(
+        &mut self,
+        scene: &crate::RenderScene,
+        gi: &mut GiScene,
+        (id, assets): (u64, u64),
+    ) -> bool {
+        let key = Some((id, assets, standing_hash(scene)));
+        let sets = &scene.world.instance_sets;
+        let same = self.sets.len() == sets.len()
+            && (self.sets.iter().zip(sets)).all(|(a, b)| std::sync::Arc::ptr_eq(a, b));
+        if self.key == key && same {
+            return false;
+        }
+        self.key = key;
+        self.sets.clone_from(sets);
+        self.all = standing(scene, gi);
+        self.near = None;
+        true
     }
-    (out, over_limit)
+
+    /// Those the probes about the cell `cell` can trace.
+    fn near(&mut self, cell: Vec3) -> &[Placed] {
+        if self.all.len() <= crate::gi_scene::MAX_INSTANCES {
+            return &self.all;
+        }
+        if self.near.as_ref().is_none_or(|n| n.0 != cell) {
+            let mut near = self.all.clone();
+            keep_nearest(&mut near, cell);
+            self.near = Some((cell, near));
+        }
+        &self.near.as_ref().expect("chosen above").1
+    }
 }
 
 #[test]
 fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut scene = crate::RenderScene::new();
     let mut gi = GiScene::default();
+    let traced = |scene: &crate::RenderScene, gi: &mut GiScene| {
+        let standing = standing(scene, gi);
+        placed(scene, gi, &standing, Vec3::ZERO).0
+    };
     let leaf = |green| crate::MeshData {
         vertices: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
             .map(|position| crate::Vertex {
@@ -481,7 +587,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     });
     scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
     scene.objects.instances[0].fx.tint = Vec3::new(0.5, 1.0, 0.25);
-    let first = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    let first = traced(&scene, &mut gi)[0];
     assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
     gi.update(&[first], |_| {
@@ -489,7 +595,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     });
     assert_eq!(gi.words[2][3], 0x5ab480 as f32);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
-    let revised = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    let revised = traced(&scene, &mut gi)[0];
     gi.update(&[revised], |_| {
         crate::gi_scene::mesh_triangles(scene.mesh(mesh).unwrap(), 1)
     });
@@ -529,26 +635,59 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
             ..draw
         },
     ]);
-    let hits = placed(&scene, &mut gi, Vec3::ZERO).0;
+    let hits = traced(&scene, &mut gi);
     assert_eq!(hits.len(), 3);
     assert_eq!(hits[1], hits[2]);
     assert_eq!(hits[1].transform.w_axis.truncate(), Vec3::new(12., 0., -4.));
     assert_eq!(hits[1].albedo, Vec3::ONE);
+
+    // The copies are collected again when their set is replaced by one as
+    // long, or the entity that places them moves, and only then.
+    let mut kept = Standing::default();
+    assert!(kept.update(&scene, &mut gi, (1, 1)));
+    assert!(!kept.update(&scene, &mut gi, (1, 1)));
+    let mut set = (*scene.world.instance_sets[0]).clone();
+    set.instances[1].position = [2., 0., 0.];
+    scene.world.instance_sets[0] = set.into();
+    assert!(kept.update(&scene, &mut gi, (1, 1)));
+    assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 14.);
+    for draw in &mut scene.world.scatters {
+        if let Some(inst) = &mut draw.instances {
+            inst.transform.w_axis.x = 1.;
+        }
+    }
+    assert!(kept.update(&scene, &mut gi, (1, 1)));
+    assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 15.);
 
     let bark = scene.add_standard_material(crate::StandardMaterial {
         color: Vec3::new(0.5, 0.25, 0.125),
         ..Default::default()
     });
     scene.objects.instances[0].material = bark;
-    let trunk = placed(&scene, &mut gi, Vec3::ZERO).0[0];
+    let trunk = traced(&scene, &mut gi)[0];
     assert_eq!(trunk.albedo, Vec3::new(0.25, 0.25, 0.03125));
     assert_eq!(trunk.foliage, 0.0);
 }
 
-fn terrain_placed_hash(scene: &crate::RenderScene) -> u64 {
+/// Where the scene puts what [`standing`] collects, and of what: all it
+/// reads but the sets' own instances and the resources.
+fn standing_hash(scene: &crate::RenderScene) -> u64 {
     let mut words = Vec::with_capacity(
-        2 + scene.world.terrains.len() * 24 + scene.world.terrain_stamps.len() * 18,
+        3 + scene.world.terrains.len() * 24
+            + scene.world.terrain_stamps.len() * 18
+            + scene.world.scatters.len() * 20,
     );
+    let draws = &scene.world.scatters;
+    for (i, draw) in draws.iter().enumerate() {
+        let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
+            continue;
+        };
+        words.push((inst.set as u64) << 16 | u64::from(inst.kind));
+        words.push(draw.mesh.index() as u64);
+        words.push(draw.material.index() as u64);
+        words.extend((inst.transform.to_cols_array()).map(|f| u64::from(f.to_bits())));
+    }
+    words.push(u64::MAX);
     words.push(scene.world.terrains.len() as u64);
     for t in &scene.world.terrains {
         words.push(u64::from(t.visible));
@@ -709,8 +848,9 @@ pub(crate) struct GiProbes {
     /// The checkpoint restores irradiance, not the scratch BVH. Compare
     /// the first frame after restore to the saved scene, not the scratch.
     restored: Option<Vec<Placed>>,
+    standing: Standing,
     /// Key of the last `placed()` + BVH update:
-    /// `(scene_id, kept_list, instance_count, asset_rev, terrain_hash, over_limit, eye_bits)`.
+    /// `(scene_id, kept_list, instance_count, asset_rev, over_limit, eye's cell)`.
     last_placed_key: Option<PlacedKey>,
     params_bytes: Vec<u8>,
     trace_bind:
@@ -719,7 +859,7 @@ pub(crate) struct GiProbes {
     frame_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiFrameBindKey>>,
 }
 
-type PlacedKey = (u64, u64, usize, u64, u64, bool, [u32; 3]);
+type PlacedKey = (u64, u64, usize, u64, bool, Vec3);
 
 type GiFrameBindKey = (
     wgpu::Buffer,
@@ -967,6 +1107,7 @@ impl GiProbes {
             slices: Vec::new(),
             convergence: Convergence::default(),
             restored: None,
+            standing: Standing::default(),
             last_placed_key: None,
             params_bytes: Vec::new(),
             trace_bind: Default::default(),
@@ -1037,35 +1178,36 @@ impl GiProbes {
         self.live_at = live_at;
         let eye = scene.frame.camera.position;
         let forward = (scene.frame.camera.target - eye).normalize_or_zero();
-        let eye_bits = eye.to_array().map(f32::to_bits);
-        let terrain_hash = terrain_placed_hash(scene);
+        let cell = near_cell(eye);
+        let stands = !self.standing.update(scene, &mut self.scene, resource_key);
         let inst_n = scene.objects.instances.len();
         let kept_inst = scene.objects.kept;
-        // The kept list tracks ordinary objects only. Instance sets can
-        // move or be replaced independently, even at equal count.
-        let cacheable = kept_inst.list != 0 && scene.world.instance_sets.is_empty();
+        // The kept list tracks ordinary objects only; `standing`, the rest.
+        let cacheable = kept_inst.list != 0;
         let steady_placed = self.restored.is_none()
             && self.bvh.buffer.is_some()
             && cacheable
+            && stands
             && scene.objects.dirty_instances.is_empty()
             && kept_inst.count >= inst_n
             && self.last_placed_key.is_some_and(
-                |(prev_scene, prev_list, prev_n, prev_asset, prev_terrain, prev_over, prev_eye)| {
-                    (prev_scene, prev_n, prev_asset, prev_terrain)
-                        == (resource_key.0, inst_n, resource_key.1, terrain_hash)
+                |(prev_scene, prev_list, prev_n, prev_asset, prev_over, prev_cell)| {
+                    (prev_scene, prev_n, prev_asset) == (resource_key.0, inst_n, resource_key.1)
                         && (prev_list == kept_inst.list
                             || (kept_inst.from != 0 && prev_list == kept_inst.from))
-                        && (!prev_over || prev_eye == eye_bits)
+                        && (!prev_over || prev_cell == cell)
                 },
             );
         let moved = if steady_placed {
-            if let Some((_, list, _, _, _, _, _)) = self.last_placed_key.as_mut() {
+            if let Some((_, list, _, _, _, _)) = self.last_placed_key.as_mut() {
                 *list = kept_inst.list;
             }
             self.scene.tlas_dirty = false;
             false
         } else {
-            let (placed, over_limit) = placed(scene, &mut self.scene, eye);
+            let near = self.standing.near(cell);
+            let (placed, over_limit) = placed(scene, &mut self.scene, near, cell);
+            let over_limit = over_limit || self.standing.near.is_some();
             self.scene.update(&placed, |s| match s {
                 Source::Mesh(i, _) => scene
                     .mesh_handle(i)
@@ -1107,9 +1249,8 @@ impl GiProbes {
                 kept_inst.list,
                 inst_n,
                 resource_key.1,
-                terrain_hash,
                 over_limit,
-                if over_limit { eye_bits } else { [0; 3] },
+                cell,
             ));
             let moved = self
                 .restored
