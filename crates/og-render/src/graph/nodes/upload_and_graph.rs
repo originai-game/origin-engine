@@ -112,6 +112,18 @@ impl Renderer {
             (scene, &prep.cam, &prep.view_plans, &fx.arenas.light_slots),
         );
 
+        // What the volume draws this frame, not what the scene asks of it: the
+        // fog's closed form and the water's even light take the rest.
+        let volume_reach = prep
+            .volumetric_fog
+            .as_ref()
+            .map_or(0.0, |_| self.volumetric.reach());
+        let underwater = prep.underwater.map(|mut water| {
+            if volume_reach == 0.0 {
+                water.shafts = 0.0;
+            }
+            water
+        });
         let frame_uniforms = self.write_frame_uniforms(WriteFrameUniformsInputs {
             scene,
             camera: &prep.camera,
@@ -119,8 +131,8 @@ impl Renderer {
             light,
             to_light: cw.to_light,
             taa: prep.taa,
-            volume_reach: prep.volumetric_fog.as_ref().map_or(0.0, |m| m.reach()),
-            underwater: prep.underwater,
+            volume_reach,
+            underwater,
             scene_water,
             lights_gpu: &cw.lights_frame.lights_gpu,
             cascades: &frames.cascade.cascades,
