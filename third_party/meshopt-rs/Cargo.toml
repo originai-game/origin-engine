@@ -1,0 +1,19 @@
+[package]
+name = "meshopt-rs"
+version = "0.1.2"
+authors = ["yzsolt"]
+edition = "2021"
+license = "MIT"
+description = "Pure Rust implementation of the meshoptimizer library (vendored and patched: PATCHED.md)"
+repository = "https://github.com/yzsolt/meshopt-rs"
+
+[features]
+# Experimental APIs have unstable interface and might have implementation that's not fully tested or optimized
+experimental = []
+
+# Upstream's code as published; its lints are not this engine's.
+[lints.rust]
+dead_code = "allow"
+unused_parens = "allow"
+unnecessary_transmutes = "allow"
+non_local_definitions = "allow"
