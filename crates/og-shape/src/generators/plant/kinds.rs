@@ -150,8 +150,10 @@ impl Kind {
                     bark([0.14, 0.1, 0.07], BarkPattern::Furrowed),
                     [
                         lv(5.4, 0.36, 10, 10, 0.68, 0.025, -0.2, 9, 0.0, 0.0),
-                        lv(4.5, 0.7, 7, 6, 0.55, 0.12, 0.3, 5, 52.0, 0.36),
-                        lv(2.6, 0.65, 5, 4, 0.65, 0.16, 0.0, 12, 50.0, 0.12),
+                        // Spread the scaffold before it forks; leave the
+                        // crotches clear instead of filling them with twigs.
+                        lv(4.5, 0.7, 7, 6, 0.55, 0.12, 0.3, 5, 56.0, 0.36),
+                        lv(2.6, 0.65, 5, 4, 0.65, 0.16, 0.0, 12, 50.0, 0.25),
                         lv(1.15, 0.7, 2, 3, 0.72, 0.12, 0.0, 0, 44.0, 0.05),
                     ],
                 );
@@ -162,8 +164,8 @@ impl Kind {
                     size_variance: 0.38,
                     ..leaves(32, 0.18, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
                 });
-                p.crown.density = 0.85;
-                p.crown.competition = 0.35;
+                p.crown.density = 0.7;
+                p.crown.competition = 0.5;
                 (
                     p,
                     deciduous(10.0, Some(([0.3, 0.12, 0.025], [0.18, 0.07, 0.02]))),
@@ -183,6 +185,9 @@ impl Kind {
                     ],
                 );
                 p.crown.shape = Some(CrownShape::Column);
+                // Light-demanding, with an open interior and a narrow leader.
+                p.crown.density = 0.35;
+                p.crown.competition = 0.7;
                 p.leaves = Some(leaves(20, 0.14, 0.7, [0.16, 0.3, 0.04], [0.3, 0.4, 0.05]));
                 (
                     p,
@@ -193,7 +198,9 @@ impl Kind {
                 let mut p = base(
                     3,
                     3,
-                    -0.05,
+                    // Support the arch. The weeping habit already turns
+                    // the terminal shoots down independently of gravity.
+                    -0.018,
                     bark([0.12, 0.1, 0.07], BarkPattern::Furrowed),
                     [
                         lv(3.2, 0.32, 6, 8, 0.6, 0.05, 0.0, 5, 0.0, 0.0),

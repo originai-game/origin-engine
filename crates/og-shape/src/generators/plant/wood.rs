@@ -43,7 +43,12 @@ pub(super) fn wood(
         // the ground so a slope leaves no gap under it.
         None if limb.level == 0 => {
             rings[0].2 = r * 1.45;
-            rings.insert(1, (o + up * r * 0.9, q, r * 1.12));
+            // A short first internode must not double back over the flare.
+            let step = rings[1].0 - o;
+            let rise = (r * 0.9).min(0.5 * step.length());
+            if rise > 0.0 {
+                rings.insert(1, (o + step.normalize() * rise, q, r * 1.12));
+            }
             rings.insert(0, (o - up * (0.25 + r), q, r * 1.6));
         }
         // A branch's foot is sunk into its parent and flared at the
@@ -52,8 +57,14 @@ pub(super) fn wood(
         Some((_, parent_radius))
             if r > 0.015 && parent_end.is_none_or(|e| e.distance(o) > 1e-9) =>
         {
-            rings[0].2 = r * 1.25;
-            rings.insert(0, (o - up * parent_radius * 0.85, q, r));
+            // The first centre already lies on the parent's axis. Place
+            // the swelling at the exit instead of pushing an open ring
+            // through the opposite side of the parent.
+            let step = rings[1].0 - o;
+            let reach = parent_radius.min(0.5 * step.length());
+            if reach > 0.0 {
+                rings.insert(1, (o + step.normalize() * reach, q, r * 1.25));
+            }
         }
         _ => {}
     }

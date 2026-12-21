@@ -39,6 +39,17 @@ test("a split UV seam keeps its separate UVs and coincident displaced edges", ()
   expect(og.procgen.barkRelief({ ...d, indices: new Uint32Array([0,1,6]) }).ok).toBe(false);
 });
 
+test("bark interpolates a signed height profile on both sides of the wrap", () => {
+  for (const u of [-0.125, 0.125, 1.125]) {
+    const m = must(og.procgen.barkRelief({
+      positions: new Float32Array([0,0,0, 1,0,0, 0,1,0]), indices: new Uint32Array([0,1,2]),
+      uvs: new Float32Array([u,0, 0,0, 0,0]), heights: new Float32Array([1,-1]),
+      columns: 2, passes: 0, depth: 0.009,
+    }));
+    expect(m.positions[2]).toBeCloseTo(0.0035, 6);
+  }
+});
+
 test("pebbles are closed with an outward winding above and below the site", () => {
   for (let seed = 0; seed < 64; seed++) {
     const { positions: p, indices: ix } = must(og.procgen.gravel({seed, sites: new Float32Array([0,0,0,1])}));
