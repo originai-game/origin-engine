@@ -15,6 +15,7 @@ pub enum Kind {
     Birch,
     Willow,
     Pine,
+    Fir,
     Palm,
     Bamboo,
     Cactus,
@@ -253,6 +254,27 @@ impl Kind {
                         ..PlantLook::default()
                     },
                 )
+            }
+            Kind::Fir => {
+                // The trunk carries fewer annual whorls than pine. Most of
+                // the foliage lies on the two ranks of lateral branchlets.
+                let (mut p, mut look) = Kind::Pine.plant();
+                p.level[0] = lv(14.8, 0.24, 21, 9, 0.93, 0.014, 0., 53, 0., 0.);
+                p.level[1] = lv(4.65, 0.31, 8, 4, 0.76, 0.072, 0., 19, 94., 0.19);
+                p.level[2] = lv(1.66, 0.47, 4, 3, 0.75, 0.065, 0., 0, 64., 0.23);
+                p.crown.competition = 0.12;
+                p.crown.density = 0.69;
+                p.leaves = Some(Leaves {
+                    shape: LeafShape::Shoot,
+                    rows: 2,
+                    start: 0.09,
+                    angle: 51.,
+                    facing: 0.32,
+                    size_variance: 0.32,
+                    ..leaves(15, 0.36, 0.71, [0.021, 0.060, 0.035], [0.081, 0.126, 0.054])
+                });
+                look.translucency = 0.24;
+                (p, look)
             }
             Kind::Palm => {
                 let mut p = base(

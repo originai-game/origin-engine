@@ -2424,6 +2424,9 @@ pub struct RiparianDesc {
     pub cliffs: List<BasinCliff>,
     /// Long-term seepage at each bed sample, 0..1. No plants when absent.
     pub seepage: Option<Float32Array>,
+    /// Gravel prototypes, 1..32. Index zero uses kind 0, subsequent indices i use kind i+3, leaving kinds 1..3 reserved.
+    #[og::default(1)]
+    pub gravelVariants: u32,
     /// Placement stream.
     pub seed: u32,
 }
@@ -2444,7 +2447,11 @@ pub struct RiverbedResult {
     pub boulders: List<BasinCliff>,
     /// Decorative skin on wet faces, empty without seepage. Draw once without collision.
     pub moss: SplineMesh,
-    /// Remaining GroundCover kinds: 0 gravel and 3 ferns.
+    /// Linear RGBA per moss vertex. Multiply by a mottled alpha map for a feathered margin.
+    pub mossColors: Float32Array,
+    /// Centred, unit-extent water-worn prototypes in gravelVariants order. Use their positions, indices and UVs with the gravel instances.
+    pub gravel: List<GroundMesh>,
+    /// GroundCover kinds: gravel as in gravelVariants and 3 ferns.
     pub placement: PlaceResult,
 }
 
@@ -3684,6 +3691,8 @@ pub enum PlantKind {
     willow,
     /// A conifer about 14 m: a cone of whorled boughs of needle tufts, plated bark.
     pine,
+    /// A mountain fir with widely separated, spreading tiers and short needle sprays.
+    fir,
     /// A ringed stem crowned by long arching fronds.
     palm,
     /// A tall ringed cane with short leafy shoots.

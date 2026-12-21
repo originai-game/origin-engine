@@ -17,6 +17,9 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
 
 pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     let d: RiparianDesc = wire::decode(desc, "desc")?;
+    if !(1..=32).contains(&d.gravel_variants) {
+        return Err("gravelVariants must be 1..32".into());
+    }
     let n = d.columns as usize;
     let h = &d.heights;
     if !(2..=4097).contains(&n)
@@ -197,13 +200,28 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         }
                         let width = if kind == 1 {
                             rng.range_f32(0.24, 0.89) * (0.82 + rim * 0.44 + 0.38 * toe)
+                        } else if !cushions {
+                            // Fine fragments dominate by count. Fast reaches winnow
+                            // the fines, leaving a coarser lag on the exposed bed.
+                            let u = rng.range_f32(0., 1.);
+                            (0.014 + 0.132 * u * u * u) * (1. + 0.72 * shear + 0.26 * rim)
                         } else {
                             rng.range_f32(0.026, 0.14) * (1. + shear * 0.95)
                         };
-                        let thick = width * rng.range_f32(0.38, 0.79);
+                        let thick = width
+                            * if kind == 0 && !cushions {
+                                rng.range_f32(0.19, 0.52)
+                            } else {
+                                rng.range_f32(0.38, 0.79)
+                            };
                         let at = Vec3::new(p.x, y, p.y) + normal * (thick * 0.09);
+                        let variant = (key % u64::from(d.gravel_variants)) as u16;
                         put(
-                            kind,
+                            if kind == 0 && variant != 0 {
+                                variant + 3
+                            } else {
+                                kind
+                            },
                             at,
                             normal,
                             [width, thick, width * rng.range_f32(0.58, 0.98)],

@@ -1,7 +1,9 @@
 //! Physical counterpart of riparian scatter. Grade before sampling sites;
 //! water, collision and shading all receive the same exposed rock triangles.
 use crate::{place::pack, riparian};
-use og_api::wire::{BasinCliff, RiparianDesc, RiverbedResult, SplineMesh};
+use og_api::wire::{
+    BasinCliff, GroundMesh, GroundSitesDesc, RiparianDesc, RiverbedResult, SplineMesh,
+};
 use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::noise::perlin3;
 use og_shape::generators::{Rock, rock};
@@ -16,10 +18,11 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut sites = riparian::sites(&d, false)?;
     let boulders = deposit(&mut sites, d.seed)?;
     let mut moss = SplineMesh::default();
+    let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
         let sample = riparian::sampler(&d);
         for face in d.cliffs.iter().chain(&boulders) {
-            skin(&face.mesh, &mut moss, |p, n| {
+            skin(&face.mesh, &mut moss, &mut moss_colors, |p, n| {
                 if p.xz().min_element() < 0.
                     || p.xz().cmpgt(d.size).any()
                     || p.y < sample(p.xz(), &d.heights).0 - 0.015
@@ -36,8 +39,36 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
         heights: d.heights,
         boulders,
         moss,
+        moss_colors,
+        gravel: (0..d.gravel_variants)
+            .map(|i| pebble(d.seed.wrapping_add(i)))
+            .collect::<Result<_, _>>()?,
         placement: pack(&sites, [0.; 3], 0.),
     })
+}
+
+// The ground kernel already cuts oblique facets and rounds the shoulders.
+// Undo its burial and aspect here: river instances carry those in metres.
+fn pebble(seed: u32) -> Result<GroundMesh, String> {
+    let mut m = crate::ground::gravel(
+        GroundSitesDesc {
+            sites: vec![0., 0., 0., 0.5],
+            seed,
+            dry: 0.,
+        },
+        0.88,
+    )?;
+    let vertices = m.positions.as_chunks_mut::<3>().0;
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = -lo;
+    for &p in vertices.iter() {
+        lo = lo.min(p.into());
+        hi = hi.max(p.into());
+    }
+    for p in vertices {
+        *p = ((Vec3::from(*p) - lo) / (hi - lo) - 0.5).to_array();
+    }
+    Ok(m)
 }
 
 // Diffuse a step across the bank, never across the lip of a fall. Take the
@@ -201,6 +232,7 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
 fn skin(
     src: &SplineMesh,
     out: &mut SplineMesh,
+    colors: &mut Vec<f32>,
     growth: impl Fn(Vec3, Vec3) -> f32,
 ) -> Result<(), String> {
     let mut weld = BTreeMap::new();
@@ -256,12 +288,21 @@ fn skin(
                         values[u] / (values[u] - values[v])
                     };
                     let n = normals[u].lerp(normals[v], t).normalize_or_zero();
-                    let thickness = if u == v {
-                        0.002 + 0.016 * values[u].min(1.)
+                    let density = if u == v {
+                        (values[u] / 0.42).min(1.)
                     } else {
-                        0.0005
+                        0.
                     };
+                    let thickness = 0.0005 + 0.017 * density * density;
                     let p = points[u].lerp(points[v], t) + n * thickness;
+                    // Thin margins expose more brown stalks. Keep coverage
+                    // separate from the rock so no collision geometry changes.
+                    colors.extend([
+                        0.77 + 0.23 * density,
+                        0.48 + 0.66 * density,
+                        0.51 + 0.31 * density,
+                        density,
+                    ]);
                     let index = (out.positions.len() / 3) as u32;
                     out.positions.extend(p.to_array());
                     out.normals.extend(n.to_array());

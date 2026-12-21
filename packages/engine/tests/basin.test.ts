@@ -140,12 +140,50 @@ test("physical bars grade the toe, displace water and intercept rays without dup
   expect(rocks.water).not.toEqual(bare.water);
 },30000);
 
+test("river gravel reserves fern kinds and sorts thin, mostly small fragments by flow",()=>{
+  const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],gravelVariants:7};
+  const sample=(speed:number)=>{
+    const river={stations:new Float32Array([0,0.1,3,3,0.1,speed,0,1,10,0.1,3,3,0.1,speed,0,1]),
+      falls:new Uint32Array(),discharge:1,lake:null};
+    const {gravel,placement}=must(og.procgen.riverbed({...bed,rivers:[river]}));
+    expect(gravel.length).toBe(7);
+    for(const m of gravel) for(let axis=0;axis<3;axis++){
+      const p=m.positions.filter((_,i)=>i%3===axis);
+      expect(Math.min(...p)).toBeCloseTo(-0.5,5);
+      expect(Math.max(...p)).toBeCloseTo(0.5,5);
+    }
+    const v=new DataView(placement.instances.buffer,placement.instances.byteOffset,placement.instances.byteLength);
+    // Instance dimensions here are positive, normal binary16 values.
+    const scale=(offset:number)=>{
+      const bits=v.getUint16(offset,true);
+      return (1+(bits&1023)/1024)*2**((bits>>10)-15);
+    };
+    const kinds=new Set<number>(), widths=[];
+    for(let i=0;i<v.byteLength;i+=32){
+      kinds.add(v.getUint16(i+26,true));
+      const width=scale(i+20);
+      expect(scale(i+22)).toBeLessThan(width*0.53);
+      widths.push(width);
+    }
+    expect(kinds).toEqual(new Set([0,4,5,6,7,8,9]));
+    return widths.sort((a,b)=>a-b)[Math.floor(widths.length/2)];
+  };
+  const slow=sample(0.1);
+  expect(slow).toBeLessThan(0.04);
+  expect(sample(6)).toBeGreaterThan(slow);
+  expect(og.procgen.riverbed({...bed,rivers:[],gravelVariants:33}).ok).toBe(false);
+});
+
 test("moss shares a clipped edge across split UV vertices and vanishes on dry stone",()=>{
   // A narrow seam: both wet corners lie in the same drainage streak.
   const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),
     normals:new Float32Array(18),uvs:new Float32Array(12),indices:new Uint32Array([0,1,2,3,4,5])};
   const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,cliffs:[{layer:0,bed:1,mesh}]};
-  const wet=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])})).moss;
+  const {moss:wet,mossColors}=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])}));
+  const alpha=mossColors.filter((_,i)=>i%4===3);
+  expect(alpha.length).toBe(5);
+  expect(alpha.filter(a=>a===0).length).toBe(3);
+  expect(alpha.some(a=>a===1)).toBe(true);
   expect(wet.positions.length).toBe(5*3);
   expect(wet.indices.length).toBe(3*3);
   expect(new Set(wet.indices).size).toBe(5);
