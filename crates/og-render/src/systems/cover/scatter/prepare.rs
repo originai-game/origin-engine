@@ -934,6 +934,17 @@ impl ScatterRenderer {
             let needs_off_camera = cast_shadows || has_other_views;
             let off_camera = needs_off_camera
                 && (lods[0].is_some() || impostor.is_some() || s.density_map.is_some());
+            // Each sun cascade lists its copies and picks their levels by
+            // its own texels; a copy's bounds cull it there, the foliage
+            // box (`rest`) only tightening them.
+            let listed = if sun.cast_shadows && off_camera {
+                cascades
+                    .min(scene.frame.quality.shadow_cascades)
+                    .min(crate::MAX_CASCADES)
+            } else {
+                0
+            };
+            let split = self.cull.as_ref().is_some_and(|c| c.splits_cascades());
             // A batch drawing whole chunks in any pass needs the original
             // 64-byte stream. Only fully listed trees can use the root cache.
             let stream = if !foliage {
@@ -1014,18 +1025,7 @@ impl ScatterRenderer {
                     card_from,
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
-                    // A whole-tree shadow card replaces every part, even a
-                    // trunk with no foliage bounds to tighten its mesh list.
-                    cascades: if sun.cast_shadows
-                        && off_camera
-                        && (rest[0][3] > 0.0 || impostor.is_some())
-                    {
-                        cascades
-                            .min(scene.frame.quality.shadow_cascades)
-                            .min(crate::MAX_CASCADES)
-                    } else {
-                        0
-                    },
+                    cascades: listed,
                     reach: {
                         let to = center - camera;
                         let flat = to.x.hypot(to.z);
@@ -1049,10 +1049,11 @@ impl ScatterRenderer {
                     && scene.mesh_foliage(d.mesh).is_some_and(|f| f.leaves),
                 // Even a windless tree changes silhouette with the camera,
                 // including parts whose card is drawn by the first part.
+                // Levels a cascade picks by its own texels do not.
                 still_shadow: sway == 0.0
                     && shader.is_none()
                     && impostor.is_none()
-                    && lods[0].is_none(),
+                    && (lods[0].is_none() || (split && listed > 0)),
                 cascades,
                 opaque_shadow,
                 side,

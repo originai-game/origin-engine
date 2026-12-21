@@ -247,7 +247,7 @@ impl ScatterRenderer {
             (
                 &keep,
                 still == Some(false),
-                cascade.filter(|_| still == Some(false)),
+                cascade.filter(|_| still.is_some()),
             ),
         )
     }

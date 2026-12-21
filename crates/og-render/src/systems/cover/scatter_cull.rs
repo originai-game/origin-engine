@@ -1022,6 +1022,12 @@ impl ScatterCull {
         self.pipeline.ready().is_some()
     }
 
+    /// Whether each sun cascade gets its own lists, levels chosen by its
+    /// texels (WebKit's per-draw args keep the one shared off-camera set).
+    pub(crate) fn splits_cascades(&self) -> bool {
+        self.per_draw.is_none()
+    }
+
     /// Asks for its pipeline ahead of the first chunk it culls.
     pub(crate) fn start(&self) {
         crate::deferred::Start::start(&self.pipeline);
@@ -1177,7 +1183,7 @@ impl ScatterCull {
         let bands: Vec<[Band; 2]> = items.iter().map(|i| i.bands(self.lod)).collect();
         // WebKit needs an individual buffer and copy per indirect draw.
         // Retain its shared off-camera list rather than multiplying those.
-        let split = self.per_draw.is_none();
+        let split = self.splits_cascades();
         let cascades = |k: usize| if split { items[k].cascades } else { 0 };
         // The fitted light boxes arrive at encode time. A camera band can
         // exclude a mesh level (or the card) that the light needs.
