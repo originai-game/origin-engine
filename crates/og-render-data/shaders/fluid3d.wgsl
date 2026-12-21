@@ -84,9 +84,21 @@ struct SphereOut {
   // they are spread over (m)
   @location(5) streak: vec3<f32>,
   // x how much it is falling water (fast, and down or up more than across), y the share of its white water that is
-  // spread evenly, not torn into threads (WHITE_TORN), z positive for spray, negative for a lip parcel
+  // spread evenly, not torn into threads (WHITE_TORN), z the packed parcel tag
   @location(6) @interpolate(flat) sheet: vec3<f32>,
 };
+
+// visual_fluid.draw and draw_secondary: negative phase for a jet,
+// zero for ordinary liquid, 1/2 for spray/mist, 3 + emergence for pool water.
+struct ParcelKind {
+  jet: bool,
+  secondary: bool,
+  emerged: f32,
+};
+
+fn parcel_kind(tag: f32) -> ParcelKind {
+  return ParcelKind(tag < 0.0, tag == 1.0 || tag == 2.0, select(1.0, tag - 3.0, tag >= 3.0));
+}
 
 @vertex
 fn vs_sphere(
@@ -98,7 +110,8 @@ fn vs_sphere(
 ) -> SphereOut {
   // A submerged pool parcel contributes pressure and contact events,
   // not another refracting surface over the river's own water.
-  let emerged = select(1.0, flow.w - 3.0, flow.w >= 3.0);
+  let kind = parcel_kind(flow.w);
+  let emerged = kind.emerged;
   let c = quad_corner(vi) * 2.0 - 1.0;
   let air = clamp(white.x, 0.0, 1.0);
   let r = center_radius.w * pow(emerged * (1.0 - air), 1.0 / 3.0);
@@ -108,7 +121,7 @@ fn vs_sphere(
   let along = select(vec2<f32>(1.0, 0.0), across_view / max(speed, 1e-6), speed > 1e-3);
   var drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0 && emerged > 0.0);
   // Filter subpixel drops over a pixel without increasing optical area.
-  if (flow.w > 0.0 && drawn > 0.0) {
+  if (kind.secondary && drawn > 0.0) {
     let depth = select(max(view_depth_of(center_radius.xyz), 1e-3), 1.0, fluid.look.y > 0.5);
     drawn = max(drawn, depth / fluid.right.w);
   }
@@ -122,7 +135,7 @@ fn vs_sphere(
   // Broken water loses correlation across the parcel. Only the motion
   // within one coherent diameter contributes to a single bright streak.
   let travel = WHITE_SHUTTER * speed;
-  let blur = select(travel, mix(travel, min(travel, 2.0 * drawn), air), flow.w < 0.0);
+  let blur = select(travel, mix(travel, min(travel, 2.0 * drawn), air), kind.jet);
   let long = select(0.0, projected - drawn + 0.5 * blur, drawn > 0.0);
   let half = vec2<f32>(max(r, drawn + long), max(r, drawn));
   let off = along * (c.x * half.x) + vec2<f32>(-along.y, along.x) * (c.y * half.y);
@@ -138,9 +151,9 @@ fn vs_sphere(
   o.sheet = vec3<f32>(
     smoothstep(1.0, 3.0, fast) * smoothstep(0.5, 0.9, abs(flow.y) / max(fast, 1e-3)),
     1.0 - smoothstep(WHITE_TORN.x, WHITE_TORN.y, air),
-    min(flow.w, 0.0),
+    flow.w,
   );
-  if (flow.w > 0.0) { o.sheet = vec3f(0.0, 1.0, flow.w); }
+  if (kind.secondary) { o.sheet = vec3f(0.0, 1.0, flow.w); }
   return o;
 }
 
@@ -189,7 +202,7 @@ fn fs_thick(in: SphereOut) -> @location(0) vec4<f32> {
 // Contract its Gaussian across the velocity, not along it. The reciprocal
 // width in the integral keeps the parcel's optical cross-section unchanged.
 fn ligament(in: SphereOut, reach: f32, along: f32) -> vec3f {
-  if (in.sheet.z >= 0.0) { return vec3f(0.0, 1.0, 0.0); }
+  if (!parcel_kind(in.sheet.z).jet) { return vec3f(0.0, 1.0, 0.0); }
   let phase = -in.sheet.z - 1.0;
   let depth = select(max(view_depth_of(in.center), 1e-3), 1.0, fluid.look.y > 0.5);
   let pixels = reach * fluid.right.w / depth;
@@ -212,7 +225,7 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
   let core = max(exp(-WHITE_SIGMAS * dot(thin, thin)) - exp(-WHITE_SIGMAS), 0.0) / strand.y;
   var kernel = mix(broad, core, strand.z);
-  if (in.sheet.z < 0.0 && in.white.x > 0.5) {
+  if (parcel_kind(in.sheet.z).jet && in.white.x > 0.5) {
     // A parcel represents many drops. Divide its optical area between
     // velocity-aligned packets, resolving them only above a pixel.
     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
@@ -253,7 +266,8 @@ fn fs_front(in: SphereOut) -> DepthOut {
   let across = (at.y - strand.x) / strand.y;
   let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * across * across, 0.0));
   // Neither spray nor detached packets have a continuous front face.
-  if (in.sheet.z > 0.0 || (in.sheet.z < 0.0 && in.white.x > 0.5)) { discard; }
+  let kind = parcel_kind(in.sheet.z);
+  if (kind.secondary || (kind.jet && in.white.x > 0.5)) { discard; }
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);
