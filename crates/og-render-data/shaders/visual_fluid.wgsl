@@ -1030,7 +1030,11 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach * inverseSqrt(stretch), reach * stretch);
-    // Negative w distinguishes airborne lip water from the pool (zero)
-    // and secondary spray (positive). Its phase follows the particle slot.
-    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), select(0.0, -1.0 - phase, jet));
+    // The pressure grid overlaps the river. The ribbon owns the liquid
+    // surface and transported foam; only ejecta above it are extra water.
+    let height = to_world(p.position.xyz).y - word(SINK_MAX + 1u);
+    let pooled = head[LIP] != 0u && p.position.w < 0.0;
+    let kind = select(0.0, -1.0 - phase, jet);
+    let emerged = smoothstep(0.0, 2.0 * word(DRAW_RADIUS), height);
+    instances[out + 3u] = vec4f(p.v.xyz / max(word(METRE_SPEED), 1e-6), select(kind, 3.0 + emerged, pooled));
 }

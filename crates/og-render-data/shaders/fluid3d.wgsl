@@ -96,14 +96,17 @@ fn vs_sphere(
   @location(2) white: vec4<f32>,
   @location(3) flow: vec4<f32>,
 ) -> SphereOut {
+  // A submerged pool parcel contributes pressure and contact events,
+  // not another refracting surface over the river's own water.
+  let emerged = select(1.0, flow.w - 3.0, flow.w >= 3.0);
   let c = quad_corner(vi) * 2.0 - 1.0;
   let air = clamp(white.x, 0.0, 1.0);
-  let r = center_radius.w * pow(1.0 - air, 1.0 / 3.0);
+  let r = center_radius.w * pow(emerged * (1.0 - air), 1.0 / 3.0);
   // Its drops as the eye holds them: drawn out along their way by what they move while it does (WHITE_SHUTTER).
   let across_view = vec2<f32>(dot(flow.xyz, fluid.right.xyz), dot(flow.xyz, fluid.up.xyz));
   let speed = length(across_view);
   let along = select(vec2<f32>(1.0, 0.0), across_view / max(speed, 1e-6), speed > 1e-3);
-  var drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0);
+  var drawn = select(0.0, white.z, air > 0.0 && center_radius.w > 0.0 && emerged > 0.0);
   // Filter subpixel drops over a pixel without increasing optical area.
   if (flow.w > 0.0 && drawn > 0.0) {
     let depth = select(max(view_depth_of(center_radius.xyz), 1e-3), 1.0, fluid.look.y > 0.5);
@@ -130,7 +133,7 @@ fn vs_sphere(
   o.center = center_radius.xyz;
   o.radius = r;
   o.color_k = color_k;
-  o.white = vec3<f32>(air, white.y, drawn);
+  o.white = vec3<f32>(air, white.y * emerged, drawn);
   o.streak = vec3<f32>(along, long);
   o.sheet = vec3<f32>(
     smoothstep(1.0, 3.0, fast) * smoothstep(0.5, 0.9, abs(flow.y) / max(fast, 1e-3)),
