@@ -411,6 +411,11 @@ mod tests {
                     75 => assert!(live > standing && down == 0 && bubbles == 0),
                     135 => {
                         assert!(down > 0 && up > 0 && bubbles > 0);
+                        // A fresh sheet still has a liquid core. In flight,
+                        // some parcels have pinched off before first contact.
+                        let jet = parcels.iter().filter(|p| p[15] < 0.);
+                        assert!(jet.clone().any(|p| p[1] > 11. && p[8] < 0.1));
+                        assert!(jet.clone().any(|p| p[1] > 1. && p[1] < 6. && p[8] == 1.));
                         // Bulk water must not bounce back above two pool depths.
                         let rebound = parcels
                             .iter()

@@ -51,7 +51,9 @@ struct Particle {
     // xyz in cells a time unit; w its density over the rest density, from
     // p2g_2 (for g2p's foam and the drawn radius).
     v: vec4<f32>,
-    C: mat3x3<f32>,
+    // xyz: APIC velocity gradient. Use the column padding for the
+    // advected capillary growth, initial disturbance and ligament radius.
+    C: mat3x4<f32>,
     // A contact survives slot reuse. Negative volume marks rock, which
     // throws spray but must never inject momentum into the river below.
     contact: vec4f, // world position, age (s)
@@ -390,12 +392,15 @@ fn at_emitter(i: u32, n: u32) {
         let run = own * (DT * f32(head[SUBSTEPS]) * k.z);
         particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN);
         particles[i].v = vec4<f32>(own, 1.0);
-        particles[i].C = mat3x3<f32>();
+        // The initial neck is set by the local sheet thickness, not the
+        // grid spacing. Neighbouring parcels share the lip disturbance.
+        let neck = sqrt(word(DROP_RADIUS) * max(word(DROP_RADIUS), word(LIP_BRINK) * depth));
+        particles[i].C = mat3x4f(vec4f(0), vec4f(0,0,0,0.03 + 0.18 * abs(eddy)), vec4f(0,0,0,neck));
         return;
     }
     particles[i].position = vec4<f32>(in_grid(to_cells(vec(EMIT_AT) + disc) + along), NEWBORN);
     particles[i].v = vec4<f32>(v * (1.0 + 0.4 * j.x) + spread - v * dot(spread, v) / max(dot(v, v), 1e-12), 1.0);
-    particles[i].C = mat3x3<f32>();
+    particles[i].C = mat3x4f();
 }
 
 // Wakes the particles that come alive this tick (all of them on the
@@ -445,7 +450,7 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
         let alive = select(0.0, select(1.0, -1.0, head[LIP] != 0u), solid(born, 0.0).d >= 0.0);
         particles[i].position = vec4<f32>(born, alive);
         particles[i].v = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-        particles[i].C = mat3x3<f32>();
+        particles[i].C = mat3x4f();
     } else {
         at_emitter(i, i - head[COUNT]);
     }
@@ -471,7 +476,7 @@ fn p2g_1(@builtin(global_invocation_id) id: vec3<u32>) {
             for (var gz = 0; gz < 3; gz++) {
                 let weight = w[gx].x * w[gy].y * w[gz].z;
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
-                let q = p.C * ((cell_x + 0.5) - p.position.xyz);
+                let q = (p.C * ((cell_x + 0.5) - p.position.xyz)).xyz;
                 let momentum = weight * (p.v.xyz + q);
                 let c = cell_index(cell_x);
                 accumulate(c, momentum.x);
@@ -518,7 +523,8 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
         pressure += density * compression * compression;
     }
     var stress = mat3x3<f32>(-pressure, 0.0, 0.0, 0.0, -pressure, 0.0, 0.0, 0.0, -pressure);
-    stress += word(VISCOSITY) * (p.C + transpose(p.C));
+    let affine = mat3x3f(p.C[0].xyz, p.C[1].xyz, p.C[2].xyz);
+    stress += word(VISCOSITY) * (affine + transpose(affine));
     if head[LIP] != 0u {
         // Continuum surface stress σ |∇α| (I - nnᵀ). The same APIC moment
         // as g2p estimates the gradient of the liquid volume fraction.
@@ -705,6 +711,16 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         let folding = select(0.0, sqrt(variance) * fraction, pooled);
         let strain = (extension * fraction + breakup + folding) * DT * exposed;
         foam = 1.0 - (1.0 - kept) * exp(-strain);
+        if !pooled {
+            // Rayleigh–Plateau fastest mode, in seconds. Axial extension
+            // thins the neck at constant volume and accelerates growth.
+            let radius = max(word(DROP_RADIUS), p.C[2].w * exp(-0.5 * extension * DT));
+            let dt = DT * word(H) * word(METRE_SPEED);
+            p.C[2].w = radius;
+            p.C[0].w = min(12.0, p.C[0].w + exposed * dt * 0.343 * sqrt(CAPILLARY / (radius * radius * radius)));
+            let pinch = smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w));
+            foam = max(foam, pinch);
+        }
         // Quadratic drag on the exposed fraction. Integrate the speed
         // analytically for a stationary atmosphere, without reversing it.
         let drag = 0.000225 * exposed * foam / word(DROP_RADIUS);
@@ -810,7 +826,7 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let open = head[OPEN] != 0u;
     p.position = vec4<f32>(x, select(1.0, -1.0, pooled) * (1.0 + clamp(foam, 0.0, 1.0)));
     p.v = vec4<f32>(v, p.v.w);
-    p.C = B * 4.0;
+    for (var k = 0; k < 3; k++) { p.C[k] = vec4f(B[k] * 4.0, p.C[k].w); }
     particles[i] = p;
     // Out of an open container: recycled as the sink's are.
     if open && (any(x < lo) || any(x > hi)) {
@@ -998,7 +1014,9 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     // A dilute jet disperses into air, but foam on the pool stays on
     // the surface, even in partially filled cells against the bank.
     let limit = select(2.5, 1.0, head[LIP] != 0u && !jet);
-    let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit);
+    let pinch = select(0.0, smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w)), jet);
+    let phase = hash(head[SEED], i, 7u);
+    let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.2 + 0.45 * phase, pinch);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
     // Stretch the support along the streamline, preserving its volume.
     var stretch = 1.0;
@@ -1014,5 +1032,5 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach * inverseSqrt(stretch), reach * stretch);
     // Negative w distinguishes airborne lip water from the pool (zero)
     // and secondary spray (positive). Its phase follows the particle slot.
-    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), select(0.0, -1.0 - hash(head[SEED], i, 7u), jet));
+    instances[out + 3u] = vec4<f32>(p.v.xyz / max(word(METRE_SPEED), 1e-6), select(0.0, -1.0 - phase, jet));
 }
