@@ -590,7 +590,13 @@ fn cover_mesh(
     } else {
         None
     };
-    let parts = vec![(mesh, material, [coarse, far], [None; 2])];
+    // Without levels of its own, the engine's: every copy then draws by
+    // its size on screen, in the camera's passes and the shadows' alike.
+    let levels = match coarse {
+        Some(_) => [coarse, far],
+        None => crate::present::geometry::auto_levels(rs, index(m.geometry), mesh),
+    };
+    let parts = vec![(mesh, material, levels, [None; 2])];
     push_parts(rs, e, terrain, scatter, None, instances, parts);
 }
 

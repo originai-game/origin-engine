@@ -33,12 +33,14 @@ pub use build::*;
 
 mod debug_draw;
 mod frame;
+mod levels;
 mod lines;
 mod raycast;
 mod views;
 
 pub use debug_draw::*;
 pub(crate) use frame::*;
+pub(crate) use levels::auto_levels;
 pub use lines::*;
 pub use raycast::*;
 pub(crate) use views::*;
@@ -66,6 +68,9 @@ pub(crate) struct GeoState {
     bvh: HashMap<usize, (u64, Rc<Bvh>)>,
     /// The bounds per mesh handle index (the debug view), by revision.
     bounds: HashMap<usize, (u64, Vec3, Vec3)>,
+    /// The coarser levels made for a mesh handle index ([`auto_levels`]),
+    /// by revision.
+    levels: HashMap<usize, (u64, crate::present::extract::ScatterLods)>,
     /// Immediate lines and points of the tick `tick`.
     lines: Vec<Lines>,
     points: Vec<Points>,

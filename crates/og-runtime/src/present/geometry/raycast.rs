@@ -22,11 +22,13 @@ pub(super) fn bvh_of(
 /// A loaded model's primitive takes the BVH its cook built (over the mesh
 /// the scene now holds at `mesh`), so no raycast builds one; a primitive
 /// cooked with `raycast false` keeps the lazy build.
-/// Drops what was cached for a mesh (its raycast BVH, its bounds): a
-/// released uncooked model's meshes (og.load.release).
+/// Drops what was cached for a mesh (its raycast BVH, its bounds, its
+/// coarser levels): a released uncooked model's meshes (og.load.release)
+/// and a destroyed geometry's.
 pub(crate) fn forget_mesh(rs: &mut RenderState, mesh: MeshHandle) {
     rs.geo.bvh.remove(&mesh.index());
     rs.geo.bounds.remove(&mesh.index());
+    super::levels::drop_levels(rs, mesh);
 }
 
 pub(crate) fn adopt_cooked_bvh(
