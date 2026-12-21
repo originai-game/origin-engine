@@ -1592,8 +1592,9 @@ pub(super) fn prepare(
     // positions the runtime decodes (the simplifier's own estimate, kept
     // until here, is replaced; a glTF's MSFT_lod level gets one too).
     // An aggregate's levels: for each fraction the simplified level or the
-    // thinned one, whichever differs less from the full mesh; thinned ones
-    // alone past where simplifying stopped. A thinned level draws copies
+    // thinned one, whichever shows less (a thinned level's pieces may move
+    // `LOD_THINNED_PIXELS` times as far as a surface); thinned ones alone
+    // past where simplifying stopped. A thinned level draws copies
     // of its pieces' vertices, each as far from its piece's centre as the
     // level draws it.
     let mut measured = std::collections::BTreeMap::new();
@@ -1605,7 +1606,7 @@ pub(super) fn prepare(
             let moved = pieces.error(k - 1);
             if k < simplified {
                 let error = level_error(&before, &lod0, &levels[k].0);
-                if error <= moved {
+                if error <= moved / og_render_data::lod::LOD_THINNED_PIXELS {
                     measured.insert(k, error);
                     thinned.push(None);
                     continue;
@@ -1647,14 +1648,15 @@ pub(super) fn prepare(
             meshopt::optimize_overdraw_in_place(&mut l.0, &adapter_all, opts.overdraw_threshold);
         }
     }
-    // A thinned level's is how far its leaves moved: the leaves it drops
-    // are covered by the larger ones beside them, not by a nearby surface.
+    // A thinned level's is how far its leaves moved, over the pixels they
+    // may move (`LOD_THINNED_PIXELS`): the leaves it drops are covered by
+    // the larger ones beside them, not by a nearby surface.
     for (k, l) in levels.iter_mut().enumerate().skip(1) {
         l.1 = match (
             thinned.get(k - 1).copied().flatten(),
             stated.get(k).copied().flatten(),
         ) {
-            (Some((moved, _)), _) => moved,
+            (Some((moved, _)), _) => moved / og_render_data::lod::LOD_THINNED_PIXELS,
             (None, Some(e)) => e,
             (None, None) => measured
                 .get(&k)

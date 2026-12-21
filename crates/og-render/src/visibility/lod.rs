@@ -9,7 +9,10 @@
 //! while that error, projected to the screen at the model's distance,
 //! stays under [`LOD_PIXEL_ERROR`] pixels: a 3 cm error on a prop 10 m
 //! away at 720p is 2.3 px and keeps the full mesh, the same prop at 100 m
-//! draws its coarsest level. The projected error is multiplied by the
+//! draws its coarsest level. A thinned level (a crown's leaves or cards
+//! kept one in a few and drawn larger) covers what the full mesh covers,
+//! so its error is how far its pieces move over [`LOD_THINNED_PIXELS`].
+//! The projected error is multiplied by the
 //! bias (`RenderSettings.lodBias` × `og.Model.lodBias`) before it is
 //! compared, so 2 keeps detail twice as far and 0 keeps the full mesh.
 //!
