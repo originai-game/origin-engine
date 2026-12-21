@@ -382,14 +382,9 @@ fn skin(
                                     + (0.019 + 0.018 * hollows[u] + 0.041 * tuft).max(0.004)
                                         * density);
                         let p = base + n * thickness;
-                        // Thin margins expose more brown stalks. Keep coverage
-                        // separate from the rock so no collision geometry changes.
-                        colors.extend([
-                            1.36 - 0.44 * density,
-                            0.59 + 0.36 * density,
-                            0.54 + 0.39 * density,
-                            density,
-                        ]);
+                        // Density controls coverage only. Drying follows the
+                        // exposed shoot tips in the surface, not the cut edge.
+                        colors.extend([0.92, 0.95, 0.93, density]);
                         let index = (out.positions.len() / 3) as u32;
                         out.positions.extend(p.to_array());
                         out.normals.extend(n.to_array());

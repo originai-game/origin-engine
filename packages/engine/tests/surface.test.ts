@@ -10,6 +10,18 @@ function bake(desc: SurfaceDesc) {
   return result.value;
 }
 
+test("moss weathering changes exposed tips without tinting the low mat", () => {
+  const desc = { pattern: "moss", side: 128, seed: 413 } as const;
+  const fresh = bake({ ...desc, weathering: 0 }).albedo;
+  const aged = bake({ ...desc, weathering: 1 }).albedo;
+  let tips = 0;
+  for (let i = 0; i < fresh.length; i += 4) {
+    if (fresh[i + 3] < 132) expect(aged.subarray(i, i + 4)).toEqual(fresh.subarray(i, i + 4));
+    if (fresh[i + 3] > 180 && aged[i] > fresh[i] && aged[i + 1] < fresh[i + 1]) tips++;
+  }
+  expect(tips).toBeGreaterThan(0);
+});
+
 test("the normal follows the albedo height across both wrapped edges in metres", () => {
   const side = 65, size = { x: 0.25, y: 0.75 }, relief = 0.02;
   const { albedo, normal } = bake({ side, size, relief, seed: 128 });

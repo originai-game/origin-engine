@@ -216,6 +216,9 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,cliffs:[{layer:0,bed:1,mesh}]};
   const {moss:wet,mossColors}=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])}));
   const alpha=mossColors.filter((_,i)=>i%4===3);
+  expect(mossColors.every(c=>c>=0 && c<=1)).toBe(true);
+  const margin=alpha.indexOf(0)*4, body=alpha.indexOf(1)*4;
+  expect(mossColors.slice(margin,margin+3)).toEqual(mossColors.slice(body,body+3));
   // The original diagonal x + z / 0.02 = 1 must have one shared cut,
   // regardless of how many additional edges the wet faces subdivide.
   const seam=Array.from(alpha.keys()).filter(i=>alpha[i]===0 &&
