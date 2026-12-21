@@ -53,13 +53,17 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                     u as f32 * 3.2,
                     t as f32 * 9.,
                 ));
-                let phase =
-                    8. * (t - r * (0.12 + 0.09 * r)) + 0.18 * u + grain * 0.035 + mottling * 0.12;
+                let phase = super::leaves::lateral_phase(u, t) + grain * 0.035 + mottling * 0.12;
                 let branch = (1. - (phase - phase.round()).abs() / 0.09).max(0.) * (1. - 0.75 * r);
                 let rib = (1. - r / (0.062 - 0.042 * t)).max(0.);
-                let cells = og_core::noise::worley2(seed ^ 87, u as f32 * 12., t as f32 * 53.);
+                // Bend the fine areoles along the lateral veins; short cross
+                // veins span the spaces between successive branches.
+                let cells =
+                    og_core::noise::worley2(seed ^ 87, u as f32 * 17., (phase * 6.5) as f32);
                 let network = (1. - f64::from(cells.f2 - cells.f1) * 7.).max(0.);
-                let vein = rib + 0.72 * branch + 0.09 * network;
+                let cross = 11. * r + 0.55 * phase + 0.34 * mottling;
+                let bridge = (1. - (cross - cross.round()).abs() / 0.14).max(0.) * (1. - r);
+                let vein = rib + 0.72 * branch + 0.16 * network + 0.23 * bridge;
                 // Chlorophyll recedes first along the margin. Keep the wax
                 // response and the warm, dry edge registered with that loss.
                 let dry = (2.8 * (r - 0.81) + 0.85 * mottling + 0.23 * grain).clamp(0., 1.);
@@ -75,9 +79,11 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                     0.0031 * vein + 0.00065 * grain + 0.0014 * mottling,
                 )
             } else {
-                let fibre = double::sin_cos(38. * u + 2. * t + grain).0;
+                let fan = u * (1. + 0.22 * t) + 0.025 * grain;
+                let fibre = 0.64 * double::sin_cos(23. * fan + t).0
+                    + 0.36 * double::sin_cos(71. * fan - 2. * t).0;
                 let base = (1. - t) * (1. - t);
-                let shade = 0.77 + 0.13 * fibre + 0.13 * grain - 0.14 * base;
+                let shade = 0.84 + 0.1 * fibre + 0.13 * grain - 0.14 * base;
                 (
                     [shade, shade - 0.13 * base, shade - 0.44 * base],
                     0.04 + 0.15 * (1. - t) + 0.016 * fibre,

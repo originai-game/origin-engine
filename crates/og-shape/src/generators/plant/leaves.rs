@@ -17,6 +17,11 @@ use og_core::rng::Rng;
 /// How far a leaf's normal bends to its crown's dome.
 pub(super) const DOME: f64 = 0.55;
 
+// Integer crossings locate the raised side veins in both mesh and atlas.
+pub(super) fn lateral_phase(u: f64, t: f64) -> f64 {
+    8. * (t - u.abs() * (0.12 + 0.09 * u.abs())) + 0.18 * u
+}
+
 /// Where one leaf's or flower's geometry lies in the leaves mesh: its vertices
 /// and its triangles' indices.
 #[derive(Clone, Debug)]
@@ -237,9 +242,11 @@ fn lamina(
             };
         let wave = double::sin_cos(15. * t + twist * 3. + u).0;
         let fold = if petal {
-            0.14 * u * u + 0.022 * double::sin_cos(11. * u + twist + t).0 * t
+            0.14 * u * u + 0.033 * double::sin_cos(11. * u + twist + t).0 * t
         } else {
-            0.13 * u.abs() + 0.045 * (1. - u.abs() * 4.).max(0.)
+            let lateral = lateral_phase(u, t);
+            let ridge = (1. - (lateral - lateral.round()).abs() / 0.22).max(0.);
+            0.13 * u.abs() + 0.045 * (1. - u.abs() * 4.).max(0.) + 0.016 * ridge * (1. - u.abs())
         };
         let arch = if petal {
             0.09 * arc - (0.065 + 0.13 * twist) * t * t
