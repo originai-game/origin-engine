@@ -68,6 +68,10 @@ pub(super) struct DrawListInputs<'a, P, F0> {
     pub(super) pass: &'a mut P,
     pub(super) list: &'a DrawList,
     pub(super) lit: bool,
+    /// A lit pass in the prepass's depth (`post::shares_prepass_depth`),
+    /// whose prepass drew this list: its cut-outs test that depth and
+    /// leave it ([`Renderer::over_prepass`]).
+    pub(super) over_prepass: bool,
     pub(super) current: &'a mut Option<LitDrawKey>,
     pub(super) physical_fx: Option<(&'a wgpu::BindGroup, &'a wgpu::BindGroup)>,
     pub(super) fx: Option<&'a wgpu::BindGroup>,
@@ -86,6 +90,7 @@ impl Renderer {
             pass,
             list,
             lit,
+            over_prepass,
             current,
             physical_fx,
             fx,
@@ -167,6 +172,13 @@ impl Renderer {
                 // without the lean group draws it unbaked.
                 .filter(|_| physical || self.shared.fx_lean_layout.is_none() || lean.is_some())
         };
+        // A cut-out the prepass drew (as pass_prepass.rs: with its prepass
+        // pipeline, once that is made) meets its own depth there.
+        let over_of = |batch: &Batch| {
+            batch.lit_discard(self.samples)
+                && self.over_prepass(batch, over_prepass)
+                && self.prepass_pipeline_of(batch, false).is_some()
+        };
         let mut idx = 0;
         while idx < list.ranges.len() {
             let (b, first, count) = list.ranges[idx];
@@ -181,6 +193,7 @@ impl Renderer {
             let mut shadow_needs_mat = false;
             if lit {
                 let physical = batch.physical && physical_fx.is_some();
+                let over = over_of(batch);
                 let key = (
                     batch.faces,
                     batch.blend,
@@ -191,6 +204,7 @@ impl Renderer {
                     batch.dissolve,
                     batch.compact,
                     batch.array,
+                    over,
                 );
                 let batch_oit = oit.filter(|_| batch.blend);
                 let lightmap = lightmap_of(batch, physical, batch_oit);
@@ -227,7 +241,7 @@ impl Renderer {
                             Some(m) => {
                                 self.oit_pipeline(Self::oit_lit_source(batch, false, physical), m)
                             }
-                            None => self.lit_pipeline_of(batch, false, physical),
+                            None => self.lit_pipeline_of(batch, false, physical, over),
                         }) else {
                             idx += 1;
                             continue;
@@ -441,6 +455,7 @@ impl Renderer {
                                 next.dissolve,
                                 next.compact,
                                 next.array,
+                                over_of(next),
                             );
                             !can_bindless(next, next_physical, false)
                                 && lit_key_cur == Some(next_key)

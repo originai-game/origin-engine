@@ -220,7 +220,7 @@ impl Renderer {
                         } else {
                             light.is_some()
                                 && b.lean
-                                && self.lit_pipeline_of(b, false, false).is_some()
+                                && self.lit_pipeline_of(b, false, false, false).is_some()
                         }
                     });
                 let key = og_core::hash::hash_words([
@@ -439,7 +439,7 @@ impl Renderer {
                 // scattered copies, as the main pass draws them.
                 let skinned: Vec<Option<&wgpu::RenderPipeline>> = probe_skinned[k]
                     .iter()
-                    .map(|b| self.lit_pipeline_of(b, true, false))
+                    .map(|b| self.lit_pipeline_of(b, true, false, false))
                     .collect();
                 stats.draw_calls += ctx.draw_skinned(
                     &mut pass,

@@ -23,19 +23,36 @@ impl Renderer {
         })
     }
 
+    /// Whether the main pass draws a rigid batch's cut-out over the depth
+    /// the prepass wrote for it ([`Cut::Over`]), in a frame whose main pass
+    /// goes on in that depth (`shared`: `post::shares_prepass_depth`). A
+    /// transparent batch is in no prepass, and alpha to coverage keeps a
+    /// rim of pixels the prepass cut; a material shader's pipelines and the
+    /// lean ones always write.
+    pub(crate) fn over_prepass(&self, b: &Batch, shared: bool) -> bool {
+        shared
+            && !b.transparent
+            && b.shader.is_none()
+            && !b.lean
+            && !self.rw.cache.materials[b.material].coverage
+    }
+
     /// The lit pipeline of a batch (made by [`Renderer::ensure_pipelines`]):
     /// its material shader's or the built-in one, physical or standard.
+    /// `over`: drawn over its own depth in the prepass's
+    /// ([`Renderer::over_prepass`], the prepass having drawn it).
     pub(crate) fn lit_pipeline_of(
         &self,
         b: &Batch,
         skinned: bool,
         physical: bool,
+        over: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         if b.lean && !skinned {
             return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
                 .get(self.frame_features);
         }
-        let key = (b.faces, b.blend, skinned, b.lit_discard(self.samples));
+        let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
         let filter_idx = self.frame_features.filter_index();
         if b.array && !physical {
             return self.lit.array_maps.as_ref().expect("an array batch").lit[&(key, filter_idx)]
@@ -50,7 +67,7 @@ impl Renderer {
                 .pipelines[&(key, filter_idx)]
                 .get(),
             (true, Some(sh)) => {
-                let hook_key = (b.faces, b.blend, skinned, true);
+                let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
                 self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx)].get()
             }
             (false, Some(sh)) => {

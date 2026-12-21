@@ -438,13 +438,12 @@ impl Renderer {
                 }
             }};
         }
-        let submissions = bundled!("main: instances", |d| ctx.draw_list(
+        let submissions = bundled!("main: instances", |d| ctx.draw_opaque(
             d,
             main_list,
-            true,
-            &mut None,
+            shared_depth,
             physical_fx,
-            Some(fx_group),
+            fx_group,
         ));
         stats.draw_calls += submissions;
         stats.instance_draws += submissions;

@@ -52,6 +52,9 @@ pub(crate) struct GpuMaterial {
     pub(crate) volumetric: bool,
     /// Discards pixels (shadows draw it with the material).
     pub(crate) dissolve: bool,
+    /// Turns its alpha test into sample coverage (`alphaToCoverage`): its
+    /// lit pass keeps a rim of pixels that the prepass cuts.
+    pub(crate) coverage: bool,
     /// Has its own outline (turns the outline pass on).
     pub(crate) outline: bool,
     /// Its outline's width in pixels (0: none), before the style's
@@ -350,24 +353,47 @@ pub(crate) struct SkinnedFrame {
     pub(crate) baked_moved: bool,
 }
 
-/// The lit pipelines: (side, blended, skinned, discard). Without discard
-/// the shader's `DISCARD` override is false and alpha-to-coverage is off so
-/// opaque geometry retains hardware Early-Z / Hi-Z. The effect shader
+/// How a lit pipeline's fragments are cut ([`Batch::lit_cut`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Cut {
+    /// Never: the shader's `DISCARD` override is false and alpha-to-coverage
+    /// is off, so opaque geometry retains hardware Early-Z / Hi-Z.
+    No,
+    /// By the alpha test, a dissolve or a reveal fade, writing the depth of
+    /// the pixels kept.
+    Writes,
+    /// The same cut over the depth the prepass wrote for the surface
+    /// ([`crate::post::shares_prepass_depth`]): it tests that depth and
+    /// leaves it, so the GPU rejects the hidden fragments before shading
+    /// them (a shader that may discard and writes depth shades every
+    /// fragment first: in a crown, each layer of needles behind the nearest).
+    Over,
+}
+
+impl Cut {
+    pub(crate) fn of(discard: bool) -> Self {
+        if discard { Self::Writes } else { Self::No }
+    }
+}
+
+/// The lit pipelines: (side, blended, skinned, cut). The effect shader
 /// (`EFFECTS`) is a feature of the built-in ones' variants
 /// (pipeline_features.rs); the material shaders', array maps' and physical
 /// ones', made with every feature, always carry it. The physical pipelines
 /// are keyed the same (`physical.rs`).
-pub(crate) type PbrKey = (Faces, bool, bool, bool);
+pub(crate) type PbrKey = (Faces, bool, bool, Cut);
 /// The shadow pipelines: (side, skinned, cutting texels:
 /// [`Batch::shadow_cut`], or a simulated surface's).
 pub(crate) type ShadowKey = (Faces, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, blended, effects,
-/// material shader, physical, lean, dissolve, compact, array).
+/// material shader, physical, lean, dissolve, compact, array, cut over the
+/// prepass's depth: [`Cut::Over`]).
 pub(crate) type LitDrawKey = (
     Faces,
     bool,
     bool,
     Option<usize>,
+    bool,
     bool,
     bool,
     bool,
@@ -420,6 +446,16 @@ impl Batch {
 
     pub(crate) fn lit_discard(&self, samples: u32) -> bool {
         self.dissolve || (Self::shared_discard(samples) && !self.compact && !self.blend)
+    }
+
+    /// How its lit pipeline cuts ([`Cut`]). `over`: the pass draws it over
+    /// the depth the prepass wrote for it ([`Renderer::over_prepass`]).
+    pub(crate) fn lit_cut(&self, samples: u32, over: bool) -> Cut {
+        match self.lit_discard(samples) {
+            false => Cut::No,
+            true if over => Cut::Over,
+            true => Cut::Writes,
+        }
     }
 
     /// Whether its casters cut texels in the shadow passes (the material

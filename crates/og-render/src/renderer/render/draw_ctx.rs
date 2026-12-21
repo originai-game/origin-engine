@@ -274,6 +274,7 @@ impl<'f> DrawCtx<'f> {
             pass,
             list: &part_list,
             lit: true,
+            over_prepass: false,
             current: &mut None,
             physical_fx,
             fx: Some(fx_group),
@@ -342,9 +343,43 @@ impl<'f> DrawCtx<'f> {
             pass,
             list,
             lit,
+            over_prepass: false,
             current,
             physical_fx,
             fx,
+            batches,
+            culled_gpu,
+            fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
+            oit: None,
+        })
+    }
+
+    /// The main pass's opaque list, lit as `draw_list`'s. `over_prepass`:
+    /// the pass goes on in the depth of the prepass that drew this list
+    /// (`post::shares_prepass_depth`), which its cut-outs test and leave
+    /// ([`Renderer::over_prepass`]).
+    pub(super) fn draw_opaque(
+        &self,
+        pass: &mut impl Encode,
+        list: &DrawList,
+        over_prepass: bool,
+        physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
+        fx: &wgpu::BindGroup,
+    ) -> u32 {
+        let &DrawCtx {
+            r,
+            batches,
+            culled_gpu,
+            ..
+        } = self;
+        r.frame_draw_list(DrawListInputs {
+            pass,
+            list,
+            lit: true,
+            over_prepass,
+            current: &mut None,
+            physical_fx,
+            fx: Some(fx),
             batches,
             culled_gpu,
             fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),

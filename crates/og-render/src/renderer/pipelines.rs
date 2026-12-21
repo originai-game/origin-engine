@@ -414,7 +414,7 @@ impl Faces {
 pub(crate) fn lit_pipeline_desc(
     layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
-    (faces, transparent, skinned, discard): PbrKey,
+    (faces, transparent, skinned, cut): PbrKey,
     samples: u32,
     physical: bool,
     // The features left out (pipeline_features.rs), the effect shader's
@@ -423,6 +423,7 @@ pub(crate) fn lit_pipeline_desc(
 ) -> crate::deferred::OwnedRenderPipelineDesc {
     let plain = [Some(VERTEX_LAYOUT), Some(INSTANCE_LAYOUT)];
     let mut constants = off.to_vec();
+    let discard = cut != Cut::No;
     if !discard {
         constants.push(("DISCARD", 0.0));
     }
@@ -455,8 +456,9 @@ pub(crate) fn lit_pipeline_desc(
             fs: "fs",
             buffers: if skinned { &skin } else { &plain },
             cull: faces.cull(),
-            // Blended surfaces test against the opaque depth but do not write it.
-            depth_write: !transparent,
+            // Blended surfaces test against the opaque depth but do not write
+            // it, nor does a cut-out the prepass placed (`Cut::Over`).
+            depth_write: !transparent && cut != Cut::Over,
             depth_compare: if transparent {
                 wgpu::CompareFunction::Greater
             } else {

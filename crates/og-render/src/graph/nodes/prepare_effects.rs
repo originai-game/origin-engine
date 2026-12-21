@@ -105,7 +105,7 @@ impl Renderer {
             && !crate::deferred::waits()
             && !scene.frame.prepare_scripted
         {
-            let key = |b: &Batch| (b.faces, b.blend, false, b.lit_discard(self.samples));
+            let key = |b: &Batch| (b.faces, b.blend, false, b.lit_cut(self.samples, false));
             if self.awaiting_display && secondary {
                 for b in &prep.batches {
                     if b.physical
@@ -168,7 +168,7 @@ impl Renderer {
                 if b.shader.is_some() || b.array {
                     continue;
                 }
-                let key = (b.faces, b.blend, true, b.lit_discard(self.samples));
+                let key = (b.faces, b.blend, true, b.lit_cut(self.samples, false));
                 self.lit.pbr_pipelines[&key].start(self.frame_features);
                 if effects.prepass && !b.transparent {
                     self.prepass.prepass_pipelines[&(b.faces, true, b.lit_discard(1))]

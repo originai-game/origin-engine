@@ -43,6 +43,14 @@ impl Renderer {
             .chain(skinned.iter().map(|b| (b, true)));
         for (b, is_skinned) in all {
             let discard = b.lit_discard(samples);
+            // The cuts its lit pipelines are made with: the main pass's over
+            // the prepass's depth past the one every pass without it draws.
+            let over = !is_skinned
+                && self.over_prepass(b, crate::post::shares_prepass_depth(prepass, samples));
+            let cuts = [
+                Some(Cut::of(discard)),
+                (discard && over).then_some(Cut::Over),
+            ];
             let prepass_discard = b.lit_discard(1);
             let key = (b.shader, b.faces, b.array);
             if prepass && !is_skinned && !b.transparent && self.rw.cache.meshes[b.mesh].simulated {
@@ -82,27 +90,29 @@ impl Renderer {
                     .array_maps
                     .as_ref()
                     .expect("made with the material");
-                let key = (b.faces, b.blend, is_skinned, discard);
-                let map_key = (key, filter_idx);
-                add_job!(
-                    jobs,
-                    Slot::ArrayLit(map_key),
-                    a.lit.contains_key(&map_key),
-                    {
-                        let (layouts, module) = (a.layouts.clone(), a.module.clone());
-                        let filter = self.frame_features.constants(Features::FILTERS);
-                        Work::Once(Box::new(move || {
-                            Made::Desc(lit_pipeline_desc(
-                                (&layouts.0, &layouts.1),
-                                &module,
-                                key,
-                                samples,
-                                false,
-                                &filter,
-                            ))
-                        }))
-                    }
-                );
+                for cut in cuts.into_iter().flatten() {
+                    let key = (b.faces, b.blend, is_skinned, cut);
+                    let map_key = (key, filter_idx);
+                    add_job!(
+                        jobs,
+                        Slot::ArrayLit(map_key),
+                        a.lit.contains_key(&map_key),
+                        {
+                            let (layouts, module) = (a.layouts.clone(), a.module.clone());
+                            let filter = self.frame_features.constants(Features::FILTERS);
+                            Work::Once(Box::new(move || {
+                                Made::Desc(lit_pipeline_desc(
+                                    (&layouts.0, &layouts.1),
+                                    &module,
+                                    key,
+                                    samples,
+                                    false,
+                                    &filter,
+                                ))
+                            }))
+                        }
+                    );
+                }
                 let key = (b.faces, is_skinned, prepass_discard);
                 if prepass && !b.transparent {
                     add_job!(
@@ -156,34 +166,36 @@ impl Renderer {
             if b.physical {
                 // The physical lit pipeline (the standard ones below draw the
                 // material's reflection).
-                let key = (b.faces, b.blend, is_skinned, discard);
                 let physical = self.lit.physical.as_ref().expect("made with the material");
                 match b.shader {
                     None => {
-                        let map_key = (key, filter_idx);
-                        add_job!(
-                            jobs,
-                            Slot::Physical(map_key),
-                            physical.pipelines.contains_key(&map_key),
-                            {
-                                let layouts = physical.layouts.clone();
-                                let module = physical.module.clone();
-                                let filter = self.frame_features.constants(Features::FILTERS);
-                                Work::Once(Box::new(move || {
-                                    Made::Desc(lit_pipeline_desc(
-                                        (&layouts.0, &layouts.1),
-                                        &module,
-                                        key,
-                                        samples,
-                                        true,
-                                        &filter,
-                                    ))
-                                }))
-                            }
-                        );
+                        for cut in cuts.into_iter().flatten() {
+                            let key = (b.faces, b.blend, is_skinned, cut);
+                            let map_key = (key, filter_idx);
+                            add_job!(
+                                jobs,
+                                Slot::Physical(map_key),
+                                physical.pipelines.contains_key(&map_key),
+                                {
+                                    let layouts = physical.layouts.clone();
+                                    let module = physical.module.clone();
+                                    let filter = self.frame_features.constants(Features::FILTERS);
+                                    Work::Once(Box::new(move || {
+                                        Made::Desc(lit_pipeline_desc(
+                                            (&layouts.0, &layouts.1),
+                                            &module,
+                                            key,
+                                            samples,
+                                            true,
+                                            &filter,
+                                        ))
+                                    }))
+                                }
+                            );
+                        }
                     }
                     Some(sh) => {
-                        let hook_key = (b.faces, b.blend, is_skinned, true);
+                        let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
                         let map_key = (sh, hook_key, filter_idx);
                         add_job!(
                             jobs,
@@ -210,7 +222,7 @@ impl Renderer {
             }
             if let Some(sh) = b.shader {
                 let key = (sh, b.faces, b.blend, is_skinned, filter_idx);
-                let lit = (b.faces, b.blend, is_skinned, true);
+                let lit = (b.faces, b.blend, is_skinned, Cut::Writes);
                 add_job!(
                     jobs,
                     Slot::Hook(key),
@@ -342,13 +354,15 @@ impl Renderer {
             let uses_standard_lit =
                 !(b.lean && !is_skinned) && !(b.array && !b.physical) && b.shader.is_none();
             if uses_standard_lit {
-                let key = (b.faces, b.blend, is_skinned, discard);
-                add_job!(
-                    jobs,
-                    Slot::Pbr(key),
-                    self.lit.pbr_pipelines.contains_key(&key),
-                    Work::Variants(self.standard_job(key))
-                );
+                for cut in cuts.into_iter().flatten() {
+                    let key = (b.faces, b.blend, is_skinned, cut);
+                    add_job!(
+                        jobs,
+                        Slot::Pbr(key),
+                        self.lit.pbr_pipelines.contains_key(&key),
+                        Work::Variants(self.standard_job(key))
+                    );
+                }
             }
             let uses_standard_shadow = b.cast
                 && b.shader.is_none()

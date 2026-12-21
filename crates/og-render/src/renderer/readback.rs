@@ -260,7 +260,7 @@ impl Renderer {
             Side::Front.into(),
             false,
             false,
-            Batch::shared_discard(self.samples),
+            Cut::of(Batch::shared_discard(self.samples)),
         );
         if !self.lit.pbr_pipelines.contains_key(&key) {
             let variants = batches::variants(

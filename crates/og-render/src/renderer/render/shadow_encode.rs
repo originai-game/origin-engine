@@ -205,6 +205,7 @@ impl DrawCtx<'_> {
                         pass: d,
                         list,
                         lit: false,
+                        over_prepass: false,
                         current: &mut None,
                         physical_fx: None,
                         fx: None,
