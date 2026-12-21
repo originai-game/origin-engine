@@ -85,7 +85,7 @@ struct SphereOut {
   @location(5) streak: vec3<f32>,
   // x how much it is falling water (fast, and down or up more than across), y the share of its white water that is
   // spread evenly, not torn into threads (WHITE_TORN), z positive for spray, negative for a lip parcel
-  @location(6) sheet: vec3<f32>,
+  @location(6) @interpolate(flat) sheet: vec3<f32>,
 };
 
 @vertex
@@ -211,7 +211,25 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let thin = vec2f(at.x, (at.y - strand.x) / strand.y);
   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
   let core = max(exp(-WHITE_SIGMAS * dot(thin, thin)) - exp(-WHITE_SIGMAS), 0.0) / strand.y;
-  let bell = mix(broad, core, strand.z) / (WHITE_NORM * PI * reach * long);
+  var kernel = mix(broad, core, strand.z);
+  if (in.sheet.z < 0.0 && in.white.x > 0.5) {
+    // A parcel represents many drops. Divide its optical area between
+    // velocity-aligned packets, resolving them only above a pixel.
+    let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
+    let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
+    let seed = bitcast<u32>(in.sheet.z);
+    var drops = 0.0;
+    const PACKETS = 48u;
+    for (var j = 0u; j < PACKETS; j++) {
+      let sample = seed + 4u * j;
+      let offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
+      let span = min(vec2f(1), max(mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u)), pixel));
+      let delta = (at - offset * (1.0 - span)) / span;
+      drops += max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
+    }
+    kernel = mix(kernel, mix(broad, drops / f32(PACKETS), 0.42), smoothstep(0.5, 1.0, in.white.x));
+  }
+  let bell = kernel / (WHITE_NORM * PI * reach * long);
   let standing = saturate((scene - center_depth + reach) / (2.0 * reach));
   let tau = in.white.x * in.white.y * bell * standing;
   if (tau <= 0.0) { discard; }
@@ -234,8 +252,8 @@ fn fs_front(in: SphereOut) -> DepthOut {
   let strand = ligament(in, reach, at.x);
   let across = (at.y - strand.x) / strand.y;
   let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * across * across, 0.0));
-  // Secondary particles contribute only their own optical depth in fs_white.
-  if (in.sheet.z > 0.0) { discard; }
+  // Neither spray nor detached packets have a continuous front face.
+  if (in.sheet.z > 0.0 || (in.sheet.z < 0.0 && in.white.x > 0.5)) { discard; }
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);

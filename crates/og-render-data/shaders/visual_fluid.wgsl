@@ -394,7 +394,7 @@ fn at_emitter(i: u32, n: u32) {
         particles[i].v = vec4<f32>(own, 1.0);
         // The initial neck is set by the local sheet thickness, not the
         // grid spacing. Neighbouring parcels share the lip disturbance.
-        let neck = sqrt(word(DROP_RADIUS) * max(word(DROP_RADIUS), word(LIP_BRINK) * depth));
+        let neck = max(word(DROP_RADIUS), 0.5 * sqrt(word(DROP_RADIUS) * word(LIP_BRINK) * depth));
         particles[i].C = mat3x4f(vec4f(0), vec4f(0,0,0,0.03 + 0.18 * abs(eddy)), vec4f(0,0,0,neck));
         return;
     }
@@ -718,8 +718,6 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
             let dt = DT * word(H) * word(METRE_SPEED);
             p.C[2].w = radius;
             p.C[0].w = min(12.0, p.C[0].w + exposed * dt * 0.343 * sqrt(CAPILLARY / (radius * radius * radius)));
-            let pinch = smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w));
-            foam = max(foam, pinch);
         }
         // Quadratic drag on the exposed fraction. Integrate the speed
         // analytically for a stationary atmosphere, without reversing it.
@@ -1007,7 +1005,6 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let spread = clamp(pow(max(p.v.w, 1e-3), 1.0 / 3.0), 0.5, 1.0);
     let r = select(0.0, word(DRAW_RADIUS) * spread, p.position.w != 0.0);
     instances[out] = vec4<f32>(to_world(p.position.xyz), r);
-    let foam = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
     instances[out + 1u] = vec4<f32>(vec(COLOR), word(DENSITY_K));
     let spacing = pow(max(word(REST_DENSITY) * max(p.v.w, 1e-3), 1e-3), -1.0 / 3.0);
     let jet = head[LIP] != 0u && p.position.w > 0.0;
@@ -1015,8 +1012,11 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     // the surface, even in partially filled cells against the bank.
     let limit = select(2.5, 1.0, head[LIP] != 0u && !jet);
     let pinch = select(0.0, smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w)), jet);
+    // A detached clump no longer forms a continuous surface. It does
+    // not inject its entire liquid volume as air when entering the pool.
+    let foam = max(pinch, clamp(abs(p.position.w) - 1.0, 0.0, 1.0));
     let phase = hash(head[SEED], i, 7u);
-    let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.2 + 0.45 * phase, pinch);
+    let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.28 + 0.44 * phase, pinch);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
     // Stretch the support along the streamline, preserving its volume.
     var stretch = 1.0;
@@ -1029,7 +1029,13 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
             stretch = select(strain, mix(strain, 1.0, sqrt(foam)), jet);
         }
     }
-    instances[out + 2u] = vec4<f32>(select(0.0, foam, p.position.w != 0.0), word(WHITE), reach * inverseSqrt(stretch), reach * stretch);
+    // One fastest-growing wavelength (9.02 radii) pinches into a drop
+    // of radius 1.89 r. Its optical area per volume is smaller than mist's.
+    // Drops packed into a clump screen one another in projection.
+    let area = word(WHITE) * word(DROP_RADIUS) / max(word(DROP_RADIUS), 1.89 * p.C[2].w);
+    let disc = PI * reach * reach;
+    let clump = disc * (1.0 - exp(-area / disc));
+    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), mix(word(WHITE), clump, pinch), reach * inverseSqrt(stretch), reach * stretch);
     // The pressure grid overlaps the river. The ribbon owns the liquid
     // surface and transported foam; only ejecta above it are extra water.
     let height = to_world(p.position.xyz).y - word(SINK_MAX + 1u);
