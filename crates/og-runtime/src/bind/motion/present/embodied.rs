@@ -41,7 +41,7 @@
 use super::family::FamilySeen;
 use super::mujoco::MjBody;
 use super::*;
-use crate::bind::motion::embodied::{Embodied, embodied, handoff, mjcf, skill};
+use crate::bind::motion::embodied::{Embodied, embodied, handoff, mjcf, onnx, reference_of, skill};
 use crate::bind::motion::family::skeleton_of;
 use glam::Quat;
 use og_anim::motion::ogm::embodied::GRAVITY;
@@ -727,10 +727,11 @@ pub(crate) fn step(
         let Some(family) = goals.agents.get(&a.entity).and_then(|g| g.family.as_ref()) else {
             continue;
         };
+        // A MuJoCo body starts again when its body, policy or reference changes.
         let wanted = if family.body.is_empty() {
-            &family.policy
+            family.policy.clone()
         } else {
-            &family.body
+            format!("{}|{}|{}", family.body, family.policy, family.reference)
         };
         if bodies
             .get(&a.entity)
@@ -748,12 +749,21 @@ pub(crate) fn step(
                     )
                     .map(|b| Body::Articulated(Box::new(b)))
                 } else {
+                    let policy = if family.policy.is_empty() {
+                        None
+                    } else {
+                        Some((
+                            onnx(eng, &family.policy)?,
+                            reference_of(eng, &family.reference)?,
+                        ))
+                    };
                     MjBody::new(
                         mjcf(eng, &family.body)?,
                         skeleton.skeleton(),
                         family.serial,
-                        family.body.clone(),
+                        wanted.clone(),
                         (a.position, facing::heading(a.rotation)),
+                        policy,
                     )
                     .map(|b| Body::Mujoco(Box::new(b)))
                 }

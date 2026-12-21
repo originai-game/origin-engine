@@ -1,6 +1,9 @@
 //! Family agents drawn as MuJoCo bodies (og.motion.embody `body`): the MJCF
 //! a policy was trained on, run by MuJoCo itself (og-mujoco) at the model's
-//! own timestep, its servos holding the model's default pose.
+//! own timestep. With an ONNX policy the body tracks its reference motion
+//! ([`Tracker`]: each clip from its first frame, the next when one ends or
+//! the body falls, looping); without one its servos hold the model's
+//! default pose.
 //!
 //! MuJoCo's world stays its own: Z up, x forward, y left. It meets the
 //! engine's once, where the body is drawn: the engine's (left, up,
@@ -8,8 +11,8 @@
 //! it was embodied (its root over the Transform, its forward along the
 //! heading).
 //!
-//! **The pose.** A body named by a joint index of the family's skeleton
-//! drives that joint, and the free root's body (`trunk`) the skeleton's
+//! **The pose.** A body named `bone<index>` drives the family skeleton's
+//! joint of that index, and the free root's body (`trunk`) the skeleton's
 //! root: the joint keeps the place and turn it had from its body at rest,
 //! so it goes where the body goes. A joint without a body keeps its rest
 //! under its parent. The family presenter draws that pose on the
@@ -20,7 +23,7 @@
 
 use super::*;
 use glam::Quat;
-use og_anim::motion::ogm;
+use og_anim::motion::ogm::{self, Onnx, Reference, Tracker, track::End, track::Tick};
 use og_mujoco::{Data, Joint, Model};
 use std::sync::Arc;
 
@@ -64,6 +67,7 @@ impl Rig {
         for b in 1..model.nbody() {
             if let Some(j) = model
                 .body_name(b)
+                .and_then(|s| s.strip_prefix("bone"))
                 .and_then(|s| s.parse::<usize>().ok())
                 .filter(|&j| j > 0 && j < n)
             {
@@ -72,7 +76,7 @@ impl Rig {
         }
         if body_of.iter().skip(1).all(Option::is_none) {
             return Err(format!(
-                "no body is named by a joint index of the family's {n}-joint skeleton"
+                "no body is named bone<index> for a joint of the family's {n}-joint skeleton"
             ));
         }
         let (wp, wr) = skeleton.rest_world();
@@ -97,6 +101,18 @@ impl Rig {
     }
 }
 
+/// A tracking policy following its reference on a body.
+#[derive(Clone)]
+struct Track {
+    policy: Arc<Onnx>,
+    reference: Arc<Reference>,
+    tracker: Tracker,
+    /// Clips completed and fallen from; the last control tick.
+    completed: u32,
+    falls: u32,
+    last: Option<Tick>,
+}
+
 /// A family agent's MuJoCo body.
 #[derive(Clone)]
 pub(crate) struct MjBody {
@@ -106,6 +122,8 @@ pub(crate) struct MjBody {
     data: Data,
     /// The root's body.
     root: usize,
+    /// The policy tracking its reference, with what it has done.
+    track: Option<Box<Track>>,
     rig: Arc<Rig>,
     /// Time not yet stepped, s.
     owed: f64,
@@ -123,6 +141,7 @@ impl MjBody {
         serial: u32,
         id: String,
         (anchor, heading): (Vec3, f32),
+        policy: Option<(Arc<Onnx>, Arc<Reference>)>,
     ) -> Result<MjBody, String> {
         let mut data = Data::new(model.clone());
         // The servos hold the default pose.
@@ -130,6 +149,21 @@ impl MjBody {
             data.ctrl_mut()[i] = model.qpos0()[model.joint_qpos(model.actuator_joint(i))];
         }
         let rig = Rig::new(&model, &data, skeleton)?;
+        let track = match policy {
+            None => None,
+            Some((policy, reference)) => {
+                let mut tracker = Tracker::new(&model, &policy, &reference)?;
+                tracker.start(&mut data, &reference, 0);
+                Some(Box::new(Track {
+                    policy,
+                    reference,
+                    tracker,
+                    completed: 0,
+                    falls: 0,
+                    last: None,
+                }))
+            }
+        };
         let root = rig.drive[0].expect("the root is driven").0;
         let at = position(data.xpos()[root]);
         let mut b = MjBody {
@@ -137,6 +171,7 @@ impl MjBody {
             id,
             data,
             root,
+            track,
             rig: Arc::new(rig),
             owed: 0.0,
             turn: Quat::IDENTITY,
@@ -164,13 +199,32 @@ impl MjBody {
         og_core::math::atan2(f.x, f.z)
     }
 
-    /// `dt` s of physics, in steps of the model's timestep.
+    /// `dt` s of physics: in control ticks of the policy's while it
+    /// tracks, else in steps of the model's timestep.
     pub(super) fn tick(&mut self, dt: f32) {
         let ts = self.data.model().timestep();
         self.owed += f64::from(dt);
-        while self.owed >= ts {
-            self.data.step();
-            self.owed -= ts;
+        let Some(t) = &mut self.track else {
+            while self.owed >= ts {
+                self.data.step();
+                self.owed -= ts;
+            }
+            return;
+        };
+        let period = ts * t.tracker.substeps as f64;
+        // Within a step of rounding: 1/30 s is two 1/60 s ticks.
+        while self.owed >= period - 0.5 * ts {
+            let tick = t.tracker.tick(&mut self.data, &t.reference, &t.policy);
+            self.owed -= period;
+            if let Some(end) = tick.end {
+                match end {
+                    End::Done => t.completed += 1,
+                    End::Fell => t.falls += 1,
+                }
+                let next = (t.tracker.clip + 1) % t.reference.starts.len();
+                t.tracker.start(&mut self.data, &t.reference, next);
+            }
+            t.last = Some(tick);
         }
     }
 
@@ -205,13 +259,22 @@ impl MjBody {
     pub(crate) fn report(&self) -> serde_json::Value {
         let at = self.to_engine(position(self.data.xpos()[self.root]));
         serde_json::json!({
-            "body": self.id,
+            "body": self.id.split('|').next(),
             "physics": "mujoco",
             "time": self.data.time(),
             "timestep": self.data.model().timestep(),
             "root": [at.x, at.y, at.z],
             "heading": self.heading(),
             "resets": self.data.resets(),
+            "tracking": self.track.as_ref().map(|t| serde_json::json!({
+                "clip": t.reference.names[t.tracker.clip],
+                "clipIndex": t.tracker.clip,
+                "frame": t.tracker.frame,
+                "completed": t.completed,
+                "falls": t.falls,
+                "rootError": t.last.map(|l| l.root_error),
+                "jointError": t.last.map(|l| l.joint_error),
+            })),
         })
     }
 
@@ -238,7 +301,7 @@ mod tests {
     const XML: &str = r#"<mujoco><option timestep="0.005"/><worldbody>
       <geom type="plane" size="0 0 .1"/>
       <body name="trunk" pos="0.1 0 0.6"><freejoint/><geom type="box" size=".2 .1 .05" mass="5"/>
-        <body name="1" pos="0.3 0.1 0"><joint name="hip" axis="0 1 0"/>
+        <body name="bone1" pos="0.3 0.1 0"><joint name="hip" axis="0 1 0"/>
           <geom type="capsule" fromto="0 0 0 0 0 -.3" size=".03" mass=".5"/></body></body>
       </worldbody><actuator><position joint="hip" kp="50"/></actuator></mujoco>"#;
 
@@ -265,8 +328,15 @@ mod tests {
             return;
         }
         let model = Arc::new(Model::from_xml(XML.as_bytes()).expect("the model"));
-        let mut b = MjBody::new(model, &skeleton(), 1, "body.xml".into(), (Vec3::ZERO, 0.0))
-            .expect("the body");
+        let mut b = MjBody::new(
+            model,
+            &skeleton(),
+            1,
+            "body.xml".into(),
+            (Vec3::ZERO, 0.0),
+            None,
+        )
+        .expect("the body");
         // At rest, the trunk's ground point on the anchor: MuJoCo's (x, y, z)
         // is the engine's (z, x, y), less the trunk's (0, 0, 0.1).
         let (p, _) = b.pose();
@@ -291,6 +361,7 @@ mod tests {
             1,
             "body.xml".into(),
             (Vec3::new(5.0, 0.0, 0.0), std::f32::consts::FRAC_PI_2),
+            None,
         )
         .expect("the body");
         let (p, _) = b.pose();

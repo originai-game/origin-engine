@@ -3327,6 +3327,7 @@ dependencies = [
  "og-core",
  "og-ecs",
  "og-lanes",
+ "og-mujoco",
  "og-physics",
  "pollster",
  "safetensors",

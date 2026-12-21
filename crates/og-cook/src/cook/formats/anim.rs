@@ -1809,13 +1809,16 @@ fn plan_move<'a>(
 
 /// og-motion-train's files (`.safetensors` of the shared contract:
 /// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`, `og-embodied/2`,
-/// `og-motor-skill/1`, `soma-handoff/1`) and the MJCF bodies (`.xml`) MuJoCo
-/// runs, read by og.motion: checked here (the skeleton, the rig, a clip's
-/// tensors, a model's or a policy's networks, a policy's body as JSON, an
-/// MJCF's `<mujoco>` root; MuJoCo compiles it where it runs) and kept whole.
+/// `og-motor-skill/1`, `soma-handoff/1`), the MJCF bodies (`.xml`) MuJoCo
+/// runs, the tracking policies on them (`.onnx`) and their reference
+/// motions (`.npz`), read by og.motion: checked here (the skeleton, the rig,
+/// a clip's tensors, a model's or a policy's networks, a policy's body as
+/// JSON, an MJCF's `<mujoco>` root, an ONNX graph og.motion runs, a
+/// reference's arrays; MuJoCo compiles an MJCF where it runs) and kept
+/// whole.
 pub(crate) static MOTION_FILE: KindDef = KindDef {
     name: "motion-file",
-    extensions: &["safetensors", "xml"],
+    extensions: &["safetensors", "xml", "onnx", "npz"],
     by_content: true,
     streams: false,
     plan: plan_motion_file,
@@ -1854,6 +1857,26 @@ impl Job for MotionFileJob<'_> {
                 return Err(bad(&"an .xml motion file is an MJCF: its root is <mujoco>"));
             }
             (6, "MJCF body".to_string())
+        } else if self.0.rel.ends_with(".onnx") {
+            let p = og_anim::motion::ogm::Onnx::parse(bytes).map_err(|e| bad(&e))?;
+            (
+                7,
+                format!(
+                    "ONNX policy of {} inputs and {} outputs",
+                    p.inputs, p.outputs
+                ),
+            )
+        } else if self.0.rel.ends_with(".npz") {
+            let r = og_anim::motion::ogm::Reference::parse(bytes).map_err(|e| bad(&e))?;
+            (
+                8,
+                format!(
+                    "reference motion of {} clips, {} frames at {} fps",
+                    r.starts.len(),
+                    r.frames,
+                    r.fps
+                ),
+            )
         } else if format_of.as_deref() == Some(handoff::FORMAT) {
             Handoff::parse(bytes).map_err(|e| bad(&e))?;
             (5, format!("{} gate", handoff::FORMAT))

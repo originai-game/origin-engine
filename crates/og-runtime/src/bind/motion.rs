@@ -233,6 +233,9 @@ pub(crate) struct Family {
     /// `body`), or empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
+    /// The reference motion (`.npz`) the body's ONNX policy tracks, or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reference: String,
 }
 
 /// A clip over part of a family agent's body (og.motion.layer): simulation

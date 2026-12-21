@@ -263,8 +263,10 @@ pub struct EmbodyDesc {
     pub stand: String,
     /// A `soma-handoff/1` gate deciding when the braking body is caught enough for `stand` to take over; without it the stand takes over at once. Needs `stand`.
     pub handoff: String,
-    /// An MJCF asset id, such as `motion/canine.xml`: the body MuJoCo runs as it was trained, Z up with x forward and a free root, at the model's own timestep; its servos hold the model's default pose. Each body named by a joint index of the family's skeleton drives that joint, the free root's body (`trunk`) the skeleton's root, and the agent is drawn where MuJoCo has them. In place of `policy`, `stand` and `handoff`. Native builds with MuJoCo 3.11.0 (`scripts/mujoco.sh`).
+    /// An MJCF asset id, such as `motion/canine_scene.xml`: the body MuJoCo runs as it was trained, Z up with x forward and a free root, at the model's own timestep. Each body named `bone<index>` drives the family skeleton's joint of that index, the free root's body the skeleton's root, and the agent is drawn where MuJoCo has them. With it `policy` is a tracking policy exported as ONNX (`.onnx`) that follows `reference`; without a policy its servos hold the model's default pose. No `stand` or `handoff`. Native builds with MuJoCo 3.11.0 (`scripts/mujoco.sh`).
     pub body: String,
+    /// With `body` and an ONNX `policy`: the reference motion it tracks, an `.npz` in mjlab's layout (`joint_pos`, `joint_vel`, `body_pos_w`, `body_quat_w`, `body_lin_vel_w`, `body_ang_vel_w`, `fps`, `starts`, `names`). Its clips play in order, each from its first frame, the next starting when one ends or the body falls, and the body is drawn moved as the reference moves it.
+    pub reference: String,
 }
 
 /// A trained skill an embodied agent performs (og.motion.perform).

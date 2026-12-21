@@ -5,7 +5,7 @@
 //! (`present::embodied`).
 
 use super::*;
-use og_anim::motion::ogm::{Handoff, Policy, Skill};
+use og_anim::motion::ogm::{Handoff, Onnx, Policy, Reference, Skill, Tracker};
 use og_physics::articulation::{Articulation, ArticulationDesc};
 
 /// A policy with the body it acts on.
@@ -26,6 +26,8 @@ pub(crate) struct Bodies {
     skills: Arc<Mutex<BTreeMap<String, Arc<Skill>>>>,
     handoffs: Arc<Mutex<BTreeMap<String, Arc<Handoff>>>>,
     models: Arc<Mutex<BTreeMap<String, Arc<og_mujoco::Model>>>>,
+    onnx: Arc<Mutex<BTreeMap<String, Arc<Onnx>>>>,
+    references: Arc<Mutex<BTreeMap<String, Arc<Reference>>>>,
 }
 
 fn motion_bytes(eng: &Engine, id: &str) -> Result<Vec<u8>, String> {
@@ -72,6 +74,30 @@ pub(crate) fn mjcf(eng: &Engine, path: &str) -> Result<Arc<og_mujoco::Model>, St
     );
     lock(&cache).insert(id, m.clone());
     Ok(m)
+}
+
+/// The ONNX policy at `path` (an asset id), read once per engine.
+pub(crate) fn onnx(eng: &Engine, path: &str) -> Result<Arc<Onnx>, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let cache = eng.modules.motion.1.1.onnx.clone();
+    if let Some(p) = lock(&cache).get(&id) {
+        return Ok(p.clone());
+    }
+    let p = Arc::new(Onnx::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
+    lock(&cache).insert(id, p.clone());
+    Ok(p)
+}
+
+/// The reference motion at `path` (an asset id), read once per engine.
+pub(crate) fn reference_of(eng: &Engine, path: &str) -> Result<Arc<Reference>, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let cache = eng.modules.motion.1.1.references.clone();
+    if let Some(r) = lock(&cache).get(&id) {
+        return Ok(r.clone());
+    }
+    let r = Arc::new(Reference::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
+    lock(&cache).insert(id, r.clone());
+    Ok(r)
 }
 
 /// `path`'s skill, checked for the body: its family, a rate dividing the
@@ -154,18 +180,28 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
         let d: wire::EmbodyDesc = wire::decode(desc, "desc")?;
         agent_family(&eng, e)?;
         let id = |p: &str| og_bundle::runtime::asset_id(p).to_string();
-        if !d.body.is_empty()
-            && !(d.policy.is_empty() && d.stand.is_empty() && d.handoff.is_empty())
-        {
-            return Err("a MuJoCo `body` is in place of `policy`, `stand` and `handoff`".into());
-        }
-        let body = if d.body.is_empty() {
-            String::new()
-        } else {
-            mjcf(&eng, &d.body)?;
-            id(&d.body)
-        };
-        let (policy, stand, gate) = if d.policy.is_empty() {
+        let opt = |p: &str| if p.is_empty() { String::new() } else { id(p) };
+        let (body, reference) = (opt(&d.body), opt(&d.reference));
+        let (policy, stand, gate) = if !d.body.is_empty() {
+            if !(d.stand.is_empty() && d.handoff.is_empty()) {
+                return Err("a MuJoCo `body` has no `stand` or `handoff`".into());
+            }
+            let model = mjcf(&eng, &d.body)?;
+            if d.policy.is_empty() != d.reference.is_empty() {
+                return Err("a MuJoCo body's ONNX `policy` tracks a `reference`: give both".into());
+            }
+            if !d.policy.is_empty() {
+                let (p, r) = (onnx(&eng, &d.policy)?, reference_of(&eng, &d.reference)?);
+                Tracker::new(&model, &p, &r).map_err(|e| {
+                    format!("{} on {} following {}: {e}", d.policy, d.body, d.reference)
+                })?;
+            }
+            (opt(&d.policy), String::new(), String::new())
+        } else if !d.reference.is_empty() {
+            return Err(
+                "a `reference` is tracked by a MuJoCo `body`'s policy: give the body".into(),
+            );
+        } else if d.policy.is_empty() {
             (String::new(), String::new(), String::new())
         } else {
             let body = embodied(&eng, &d.policy)?;
@@ -181,7 +217,6 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
                 }
                 handoff(&eng, &d.handoff)?;
             }
-            let opt = |p: &str| if p.is_empty() { String::new() } else { id(p) };
             (id(&d.policy), opt(&d.stand), opt(&d.handoff))
         };
         let sh = shared(&eng);
@@ -196,6 +231,7 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
         }
         f.policy = policy;
         f.body = body;
+        f.reference = reference;
         f.stand = stand;
         f.handoff = gate;
         Ok(())
@@ -209,9 +245,9 @@ pub fn og_motion_perform(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
         agent_of(&eng, e)?;
         let d: wire::PerformDesc = wire::decode(desc, "desc")?;
         let family = agent_family(&eng, e)?;
-        if family.policy.is_empty() {
+        if family.policy.is_empty() || !family.body.is_empty() {
             return Err(format!(
-                "entity {} has no policy to perform with: embody it with og.motion.embody's `policy`",
+                "entity {} has no policy to perform with: embody it with og.motion.embody's `policy` (a MuJoCo body performs no skills yet)",
                 e.to_bits()
             ));
         }

@@ -207,6 +207,7 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     stand: String::new(),
                     handoff: String::new(),
                     body: String::new(),
+                    reference: String::new(),
                 })
             }
         };
