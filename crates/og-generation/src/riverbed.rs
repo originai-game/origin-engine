@@ -1,0 +1,289 @@
+//! Physical counterpart of riparian scatter. Grade before sampling sites;
+//! water, collision and shading all receive the same exposed rock triangles.
+use crate::{place::pack, riparian};
+use og_api::wire::{BasinCliff, RiparianDesc, RiverbedResult, SplineMesh};
+use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+use og_core::noise::perlin3;
+use og_shape::generators::{Rock, rock};
+use og_worldgen::place::Placed;
+use std::collections::{BTreeMap, BTreeSet};
+
+const LIMIT: usize = 1 << 20;
+
+pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String> {
+    let mut d = riparian::validated(desc)?;
+    grade(&mut d)?;
+    let mut sites = riparian::sites(&d, false)?;
+    let boulders = deposit(&mut sites, d.seed)?;
+    let mut moss = SplineMesh::default();
+    if let Some(wet) = &d.seepage {
+        let sample = riparian::sampler(&d);
+        for face in d.cliffs.iter().chain(&boulders) {
+            skin(&face.mesh, &mut moss, |p, n| {
+                if p.xz().min_element() < 0.
+                    || p.xz().cmpgt(d.size).any()
+                    || p.y < sample(p.xz(), &d.heights).0 - 0.015
+                {
+                    return -1.;
+                }
+                let streak = perlin3(d.seed, p.x * 2.4, p.y * 0.24, p.z * 2.4);
+                let grain = perlin3(d.seed ^ 91, p.x * 8., p.y * 9., p.z * 8.);
+                sample(p.xz(), wet).0 * (0.49 + 1.65 * streak + 0.5 * n.y + 0.46 * grain) - 0.38
+            })?;
+        }
+    }
+    Ok(RiverbedResult {
+        heights: d.heights,
+        boulders,
+        moss,
+        placement: pack(&sites, [0.; 3], 0.),
+    })
+}
+
+// Diffuse a step across the bank, never across the lip of a fall. Take the
+// maximum influence first so a bend isn't smoothed once per station.
+fn grade(d: &mut RiparianDesc) -> Result<(), String> {
+    let n = d.columns as usize;
+    let cells = Vec2::new((n - 1) as f32, (d.heights.len() / n - 1) as f32);
+    let step = d.size / cells;
+    let mut mask = vec![0f32; d.heights.len()];
+    let mut visits = 0;
+    for river in &d.rivers {
+        let falls: BTreeSet<_> = river.falls.iter().copied().collect();
+        for (j, pair) in river.stations.as_chunks::<8>().0.windows(2).enumerate() {
+            let (a, b) = (pair[0], pair[1]);
+            let end = Vec2::new(b[0], b[2]);
+            let pool = falls.contains(&(j as u32));
+            let start = if pool { end } else { Vec2::new(a[0], a[2]) };
+            let delta = end - start;
+            let radius = Vec2::splat(0.5 * a[3].max(b[3]) + 2.);
+            let lo = ((start.min(end) - radius) / step)
+                .max(Vec2::ONE)
+                .ceil()
+                .as_ivec2();
+            let hi = ((start.max(end) + radius) / step)
+                .min(cells - Vec2::ONE)
+                .floor()
+                .as_ivec2();
+            if lo.cmpgt(hi).any() {
+                continue;
+            }
+            visits += (hi.x - lo.x + 1) as u64 * (hi.y - lo.y + 1) as u64;
+            if visits > 16_777_216 {
+                return Err("too many bank visits".into());
+            }
+            for z in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let i = z as usize * n + x as usize;
+                    let q = Vec2::new(x as f32, z as f32) * step - start;
+                    let t = if pool {
+                        1.
+                    } else {
+                        (q.dot(delta) / delta.length_squared().max(1e-8)).clamp(0., 1.)
+                    };
+                    let width = a[3] + t * (b[3] - a[3]);
+                    let bank = (q - t * delta).length() - 0.5 * width;
+                    let rise = d.heights[i] - (a[1] + t * (b[1] - a[1]));
+                    let w = ((bank + 0.32 * width) / (0.32 * width).max(1e-6))
+                        .min((2. - bank) / 1.5)
+                        .min((2. - rise.abs()) / 0.75)
+                        .clamp(0., 1.);
+                    mask[i] = mask[i].max(w * w * (3. - 2. * w));
+                }
+            }
+        }
+    }
+    let mut next = d.heights.clone();
+    let weights = (Vec2::splat(0.25) / step).min(Vec2::ONE) * 0.22;
+    for _ in 0..6 {
+        let h = &d.heights;
+        for (i, &w) in mask.iter().enumerate() {
+            if w == 0. {
+                continue;
+            }
+            let diff = |k: usize| {
+                let v = h[k] - h[i];
+                if v.abs() > 1.8 { 0. } else { v }
+            };
+            next[i] = h[i]
+                + w * (weights.x * (diff(i - 1) + diff(i + 1))
+                    + weights.y * (diff(i - n) + diff(i + n)));
+        }
+        std::mem::swap(&mut d.heights, &mut next);
+    }
+    Ok(())
+}
+
+fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String> {
+    let mut occupied: BTreeMap<[i32; 3], Vec<(Vec3, f32)>> = BTreeMap::new();
+    let mut rocks = Vec::new();
+    let mut blanks = BTreeMap::new();
+    let mut total = 0;
+    for site in sites.iter().filter(|s| s.kind == 1) {
+        let p = site.at.map(|x| x as f32);
+        let centre = Vec3::from(p);
+        let scale = Vec3::from(site.scale);
+        let radius = scale.max_element() * 0.5;
+        // The largest diameter is 0.89*(0.82+0.44+0.38) < 1.5 m.
+        let [x, y, z] = (centre / 1.5).floor().as_ivec3().to_array();
+        let mut overlap = false;
+        for i in x - 1..=x + 1 {
+            for j in y - 1..=y + 1 {
+                for k in z - 1..=z + 1 {
+                    if let Some(near) = occupied.get(&[i, j, k]) {
+                        overlap |= near.iter().any(|&(q, r)| centre.distance(q) < radius + r);
+                    }
+                }
+            }
+        }
+        if overlap {
+            continue;
+        }
+        occupied
+            .entry([x, y, z])
+            .or_default()
+            .push((centre, radius));
+        let variant = og_core::hash::hash_words(p.map(|v| u64::from(v.to_bits()))) as u32 % 16;
+        let blank = match blanks.entry(variant) {
+            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) => e.insert(rock(&Rock {
+                seed: seed ^ variant,
+                size: Vec3::ONE.as_dvec3(),
+                anisotropy: 0.15,
+                ledges: 0,
+                chips: 3,
+                detail: 1,
+                crease: 0.94,
+                ..Default::default()
+            })?),
+        };
+        total += blank.positions.len();
+        if total > LIMIT {
+            return Err("too many river rock vertices".into());
+        }
+        let rotation = Quat::from_array(site.rotation);
+        let mut mesh = SplineMesh {
+            indices: blank.indices.clone(),
+            ..Default::default()
+        };
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = -lo;
+        for &v in &blank.positions {
+            lo = lo.min(v.into());
+            hi = hi.max(v.into());
+        }
+        let origin = (lo + hi) * 0.5;
+        let extent = blank
+            .positions
+            .iter()
+            .map(|&p| ((Vec3::from(p) - origin) * scale).length())
+            .fold(0f32, f32::max);
+        for (&v, &n) in blank.positions.iter().zip(&blank.normals) {
+            let q = centre + rotation * ((Vec3::from(v) - origin) * scale * (radius / extent));
+            mesh.positions.extend(q.to_array());
+            mesh.normals
+                .extend((rotation * (Vec3::from(n) / scale).normalize()).to_array());
+        }
+        mesh.uvs
+            .extend(blank.uvs.iter().flatten().map(|u| u * scale.x));
+        rocks.push(BasinCliff {
+            layer: Some(0),
+            bed: 0.,
+            mesh,
+        });
+    }
+    sites.retain(|s| s.kind != 1);
+    Ok(rocks)
+}
+
+// Weld UV and crease splits before interpolating the growth boundary.
+// Box projection may split UVs again, but not the position or normal.
+fn skin(
+    src: &SplineMesh,
+    out: &mut SplineMesh,
+    growth: impl Fn(Vec3, Vec3) -> f32,
+) -> Result<(), String> {
+    let mut weld = BTreeMap::new();
+    let mut points = Vec::new();
+    let mut normals = Vec::new();
+    let mut ids = Vec::new();
+    for &p in src.positions.as_chunks::<3>().0 {
+        ids.push(*weld.entry(p.map(f32::to_bits)).or_insert_with(|| {
+            points.push(Vec3::from(p));
+            normals.push(Vec3::ZERO);
+            points.len() - 1
+        }));
+    }
+    let triangles = src
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| ids[i as usize]));
+    for [a, b, c] in triangles.clone() {
+        let n = (points[b] - points[a]).cross(points[c] - points[a]);
+        for i in [a, b, c] {
+            normals[i] += n;
+        }
+    }
+    let values: Vec<_> = normals
+        .iter_mut()
+        .enumerate()
+        .map(|(i, n)| {
+            *n = n.normalize_or_zero();
+            growth(points[i], *n)
+        })
+        .collect();
+    let mut edges = BTreeMap::new();
+    for [a, b, c] in triangles {
+        let face = (points[b] - points[a]).cross(points[c] - points[a]).abs();
+        let axis = face.max_position();
+        let mut polygon = [0; 4];
+        let mut len = 0;
+        for (i, j) in [(a, b), (b, c), (c, a)] {
+            let inside = values[i] > 0.;
+            for (u, v) in [
+                inside.then_some((i, i)),
+                (inside != (values[j] > 0.)).then_some((i.min(j), i.max(j))),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                polygon[len] = *edges.entry((u, v, axis)).or_insert_with(|| {
+                    let t = if u == v {
+                        0.
+                    } else {
+                        values[u] / (values[u] - values[v])
+                    };
+                    let n = normals[u].lerp(normals[v], t).normalize_or_zero();
+                    let thickness = if u == v {
+                        0.002 + 0.016 * values[u].min(1.)
+                    } else {
+                        0.0005
+                    };
+                    let p = points[u].lerp(points[v], t) + n * thickness;
+                    let index = (out.positions.len() / 3) as u32;
+                    out.positions.extend(p.to_array());
+                    out.normals.extend(n.to_array());
+                    out.uvs.extend(og_shape::boolean::fracture::box_uv(
+                        p.as_dvec3(),
+                        face.as_dvec3(),
+                        3.,
+                    ));
+                    index
+                });
+                len += 1;
+            }
+        }
+        if out.positions.len() > LIMIT * 3 || out.indices.len() > LIMIT * 9 {
+            return Err("too much river moss".into());
+        }
+        if len >= 3 {
+            out.indices.extend_from_slice(&polygon[..3]);
+        }
+        if len == 4 {
+            out.indices.extend([polygon[0], polygon[2], polygon[3]]);
+        }
+    }
+    Ok(())
+}

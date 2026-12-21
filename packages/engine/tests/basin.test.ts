@@ -95,6 +95,65 @@ test("flow sorts the bar, a plunge clears the pool and wet rock carries attached
   expect(og.procgen.riparian({...bed,rivers:[{...fall,falls:new Uint32Array([1])}]}).ok).toBe(false);
 });
 
+test("physical bars grade the toe, displace water and intercept rays without duplicate cover", () => {
+  const columns=49, rows=33, size={x:12,y:8};
+  const heights=Float32Array.from({length:columns*rows},(_,i)=>Math.abs(Math.floor(i/columns)-16)>6 ? 0.8 : 0);
+  const river={stations:Float32Array.from({length:21*8},(_,i)=>[1+Math.floor(i/8)*0.5,0.16,4,3,0.16,4,0,1][i%8]),
+    falls:new Uint32Array(), discharge:1, lake:null};
+  const desc={columns,size,heights,rivers:[river],cliffs:[],seed:84};
+  const bed=must(og.procgen.riverbed(desc));
+  expect(bed.boulders.length).toBeGreaterThan(0);
+  expect(bed.moss.indices.length).toBe(0);
+  const section=Array.from({length:17},(_,i)=>bed.heights[(16+i)*columns+24]);
+  expect(section[0]).toBe(0);
+  expect(section[16]).toBe(heights[32*columns+24]);
+  expect(section.every((h,i)=>!i || (h>=section[i-1] && h-section[i-1]<0.35))).toBe(true);
+  const {instances,count}=bed.placement;
+  const view=new DataView(instances.buffer,instances.byteOffset,instances.byteLength);
+  expect(count).toBeGreaterThan(0);
+  for(let i=0;i<count;i++)expect(view.getUint16(i*32+26,true)).toBe(0);
+  const sample=(rocks:boolean)=>{
+    const game=og.game({tick:60,seed:1,start(w){
+      const info=must(og.terrain.create(w,{columns,rows,size,heights:bed.heights,cliffs:rocks?bed.boulders:[],collision:true,
+        water:{size,sea:null,rivers:[river],lakes:[]}}));
+      const ground=must(w.spawn({}));
+      must(w.insert(ground,og.Terrain,{data:info.data}));
+      must(w.insert(ground,og.Collider,{shape:'heightfield',mesh:info.geometry}));
+      const water=must(w.spawn({}));
+      must(w.insert(water,og.Water,{}));
+      must(w.insert(water,og.TerrainWater,{terrain:ground}));
+    }});
+    const engine=must(createEngine(game as unknown as GameToken));
+    try {
+      must(engine.advance(2));
+      const water=[],rays=[];
+      for(let x=-5;x<=5;x+=0.25)for(let z=-1.5;z<=1.5;z+=0.125){
+        water.push(must(og.physics.water(engine.world,{x,y:0.08,z})));
+        rays.push(must(og.physics.castRay(engine.world,{origin:{x,y:2,z},direction:{x:0,y:-1,z:0},maxDistance:3}))?.distance);
+      }
+      return {water,rays};
+    } finally {engine.destroy();}
+  };
+  const bare=sample(false), rocks=sample(true);
+  expect(rocks.rays.some((r,i)=>r!==undefined && r+0.06<bare.rays[i]!)).toBe(true);
+  expect(bare.water.some(Boolean)).toBe(true);
+  expect(rocks.water).not.toEqual(bare.water);
+},30000);
+
+test("moss shares a clipped edge across split UV vertices and vanishes on dry stone",()=>{
+  // A narrow seam: both wet corners lie in the same drainage streak.
+  const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),
+    normals:new Float32Array(18),uvs:new Float32Array(12),indices:new Uint32Array([0,1,2,3,4,5])};
+  const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,cliffs:[{layer:0,bed:1,mesh}]};
+  const wet=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])})).moss;
+  expect(wet.positions.length).toBe(5*3);
+  expect(wet.indices.length).toBe(3*3);
+  expect(new Set(wet.indices).size).toBe(5);
+  expect(must(og.procgen.riverbed({...d,seepage:new Float32Array(4)})).moss.indices.length).toBe(0);
+  mesh.indices[4]=6;
+  expect(og.procgen.riverbed(d).ok).toBe(false);
+});
+
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
   const desc = { columns: 3, spacing: { x: 2, y: 3 }, heights: new Float32Array([-2,-2,4,-2,-2,4]),
     joint: 1, bed: 2, variants: 5, seed: 33 };

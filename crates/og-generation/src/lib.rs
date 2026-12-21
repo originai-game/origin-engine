@@ -19,6 +19,7 @@ mod outcrop;
 mod place;
 mod plant;
 mod riparian;
+mod riverbed;
 mod rock;
 mod spline;
 mod surface;
@@ -46,6 +47,7 @@ pub use outcrop::og_procgen_outcrop;
 pub use place::{og_procgen_place, place_edits};
 pub use plant::og_procgen_plant;
 pub use riparian::og_procgen_riparian;
+pub use riverbed::og_procgen_riverbed;
 pub use rock::rock;
 pub use spline::{
     corridor_section, og_procgen_spline_along, og_procgen_spline_conform, og_procgen_spline_ribbon,

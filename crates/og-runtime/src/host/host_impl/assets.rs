@@ -406,6 +406,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_riparian(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_riparian(desc.as_deref()))
             }
+            fn og_procgen_riverbed(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_riverbed(desc.as_deref()))
+            }
             fn og_procgen_gear(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_gear(desc.as_deref()))
             }

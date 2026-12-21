@@ -2436,6 +2436,26 @@ pub fn riparian(
 ) -> Result<PlaceResult> {
 }
 
+/// Physical river deposits, in the same corner-relative frame as basin.
+pub struct RiverbedResult {
+    /// Use instead of basin.terrain.heights. Only the bank transition is graded.
+    pub heights: Float32Array,
+    /// Append to basin.cliffs before terrain.create for collision and river sampling. Uses terrain layer zero.
+    pub boulders: List<BasinCliff>,
+    /// Decorative skin on wet faces, empty without seepage. Draw once without collision.
+    pub moss: SplineMesh,
+    /// Remaining GroundCover kinds: 0 gravel and 3 ferns.
+    pub placement: PlaceResult,
+}
+
+/// Grade the banks, seat collision rocks and grow a continuous moss skin. Use instead of riparian for physical terrain.
+#[og::returns("Riparian input limits apply. At most 4194304 bank samples, 16777216 bank visits and 1048576 vertices each for rock and moss output.")]
+pub fn riverbed(
+    /// Original carved terrain, drainage and faces.
+    desc: RiparianDesc,
+) -> Result<RiverbedResult> {
+}
+
 /// What a terrain volume does to the ground.
 pub enum TerrainVolumeKind {
     /// Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.

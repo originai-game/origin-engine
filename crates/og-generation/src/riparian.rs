@@ -11,6 +11,11 @@ use og_worldgen::place::Placed;
 use std::collections::BTreeSet;
 
 pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
+    let d = validated(desc)?;
+    Ok(pack(&sites(&d, true)?, [0.; 3], 0.))
+}
+
+pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     let d: RiparianDesc = wire::decode(desc, "desc")?;
     let n = d.columns as usize;
     let h = &d.heights;
@@ -28,9 +33,30 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     {
         return Err("invalid riparian bed or seepage".into());
     }
+    for river in &d.rivers {
+        let (s, tail) = river.stations.as_chunks::<8>();
+        if s.len() < 2
+            || !tail.is_empty()
+            || s.iter().any(|p| {
+                p.iter().any(|v| !v.is_finite() || v.abs() > 1e6)
+                    || p[3] <= 0.
+                    || p[4] <= 0.
+                    || p[5] < 0.
+            })
+            || river.falls.iter().any(|&i| i as usize >= s.len() - 1)
+        {
+            return Err("invalid riparian river".into());
+        }
+    }
+    Ok(d)
+}
+
+pub(super) fn sampler(d: &RiparianDesc) -> impl Fn(Vec2, &[f32]) -> (f32, Vec3) + use<> {
+    let n = d.columns as usize;
+    let h = &d.heights;
     let cells = Vec2::new((n - 1) as f32, (h.len() / n - 1) as f32);
     let step = d.size / cells;
-    let sample = |p: Vec2, field: &[f32]| {
+    move |p: Vec2, field: &[f32]| {
         let q = (p / step).clamp(Vec2::ZERO, cells);
         let a = q.floor().min(cells - Vec2::ONE);
         let i = a.y as usize * n + a.x as usize;
@@ -40,7 +66,12 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             q.y - a.y,
         );
         (y, Vec3::new(-x / step.x, 1., -z / step.y).normalize())
-    };
+    }
+}
+
+pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, String> {
+    let h = &d.heights;
+    let sample = sampler(d);
     let mut sites = Vec::new();
     let mut visits = 0u64;
     let mut reserve = |count: u64| {
@@ -67,19 +98,7 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     };
     let mut occupied = BTreeSet::new();
     for river in &d.rivers {
-        let (s, tail) = river.stations.as_chunks::<8>();
-        if s.len() < 2
-            || !tail.is_empty()
-            || s.iter().any(|p| {
-                p.iter().any(|v| !v.is_finite() || v.abs() > 1e6)
-                    || p[3] <= 0.
-                    || p[4] <= 0.
-                    || p[5] < 0.
-            })
-            || river.falls.iter().any(|&i| i as usize >= s.len() - 1)
-        {
-            return Err("invalid riparian river".into());
-        }
+        let s = river.stations.as_chunks::<8>().0;
         let falls: BTreeSet<_> = river.falls.iter().map(|&i| i as usize).collect();
         // Visit plunge rims first, before the adjoining reach claims them.
         for i in falls
@@ -253,7 +272,7 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
                         [rng.range_f32(0.28, 0.78); 3],
                         rng.range_f32(0., std::f32::consts::TAU),
                     )?;
-                } else {
+                } else if cushions {
                     let w = rng.range_f32(0.045, 0.21);
                     put(
                         2,
@@ -266,5 +285,5 @@ pub fn og_procgen_riparian(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             }
         }
     }
-    Ok(pack(&sites, [0.; 3], 0.))
+    Ok(sites)
 }
