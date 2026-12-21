@@ -4277,6 +4277,33 @@ pub fn arch(
 ) -> Result<ArchResult> {
 }
 
+/// A spur gear in the xy plane. Matching gears share module and pressure angle. Axes are the sum of pitch radii apart.
+#[og::desc]
+pub struct GearDesc {
+    /// Number of teeth, 18..256.
+    #[og::default(24)]
+    pub teeth: u32,
+    /// Pitch diameter divided by tooth count, in metres.
+    #[og::default(0.02)]
+    pub module: f32,
+    /// Pressure angle in degrees, 20..25.
+    #[og::default(20)]
+    pub pressure: f32,
+    /// Shaft hole radius in metres, zero for solid.
+    pub bore: f32,
+    /// Samples per involute flank, 2..32.
+    #[og::default(8)]
+    pub samples: u32,
+}
+
+/// An involute profile with one tooth centred on +x. Extrude with shapes:[profile], bevelEnabled:false for nominal dimensions.
+#[og::returns("Refused for invalid teeth, module, pressure or sampling, or a bore reaching the root circle.")]
+pub fn gear(
+    /// Gear pitch, contact angle and bore.
+    desc: GearDesc,
+) -> Result<ShapePoints> {
+}
+
 /// A static indexed trunk with optional wrapped UVs and a signed relief map.
 #[og::desc]
 pub struct BarkReliefDesc {
