@@ -304,6 +304,8 @@ pub use surface::SimulationSurface;
 use systems::cover::scatter::{scatter_lit_source, scatter_shadow_source};
 use systems::crowd::crowd_impostor::crowd_bake_source;
 use systems::fluids::visual_fluid;
+use systems::groom::strands;
+pub use systems::groom::{Groom, GroomCapsule, GroomForces, GroomStyle, Scalp, StrandCoat};
 use systems::softbody::garment;
 use systems::softbody::garment_gpu;
 use systems::softbody::surface;

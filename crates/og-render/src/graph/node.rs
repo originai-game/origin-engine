@@ -64,7 +64,7 @@ impl PreGraphPredicates {
             || has_scatters;
         let has_trails = !scene.effects.trails.is_empty();
         let has_visual = scene.mesh_visual.iter().any(Option::is_some);
-        let has_surfaces = scene.mesh_surfaces.iter().any(Option::is_some);
+        let has_surfaces = (0..scene.meshes().len()).any(|i| scene.mesh_simulated(i));
 
         Self {
             crowd_cull: has_crowds,

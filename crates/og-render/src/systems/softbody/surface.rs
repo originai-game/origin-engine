@@ -2,6 +2,7 @@
 //! Boubekeur and Alexa (2008), independently implemented from the paper.
 //! No simulation reads this output.
 
+use crate::mesh::history::History;
 use crate::{Deferred, MeshData};
 use glam::Vec3;
 
@@ -134,15 +135,7 @@ pub(crate) struct SurfaceMesh {
     vertices: u32,
     triangles: u32,
     level: u32,
-    pub(crate) previous: wgpu::Buffer,
-    initialized: std::cell::Cell<bool>,
-    /// `source` has changed since the last refinement ([`SurfaceMesh::update`]).
-    changed: std::cell::Cell<bool>,
-    /// `previous` holds what `output` holds: the surface is still.
-    still: std::cell::Cell<bool>,
-    /// A change was left unrefined while nothing drew the surface:
-    /// `previous` is not last frame's.
-    missed: std::cell::Cell<bool>,
+    pub(crate) history: History,
     /// The GPU simulation writing `source` (a visual body), if it is one.
     pub(crate) visual: Option<crate::visual_sim::VisualMesh>,
 }
@@ -252,38 +245,21 @@ impl SurfacePipelines {
             layout: &self.layout,
             entries: &entries,
         });
-        let previous = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("previous surface"),
-                size: output.size(),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        );
         SurfaceMesh {
             source,
             topology,
             indices: mesh.indices.clone(),
             group,
             level,
-            previous,
-            initialized: std::cell::Cell::new(false),
-            changed: std::cell::Cell::new(true),
-            still: std::cell::Cell::new(false),
-            missed: std::cell::Cell::new(false),
+            history: History::new(device, output.size()),
             visual: None,
             vertices: mesh.vertices.len() as u32,
             triangles: mesh.indices.len() as u32 / 3,
         }
     }
 
-    /// Refines `mesh` into `output` when its source changed (a visual
-    /// body's GPU simulation writes it every frame) and the frame draws it
-    /// (`drawn`). An unchanged surface is left as it is, its previous
-    /// vertices made its current ones once (no motion); a change while
-    /// nothing draws it waits for a frame that does, which starts its
-    /// motion afresh.
+    /// Refines `mesh` into `output` where [`History::encode`] asks for it;
+    /// a visual body's GPU simulation changes its source every frame.
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
@@ -292,44 +268,27 @@ impl SurfacePipelines {
         reset: bool,
         drawn: bool,
     ) {
-        let changed = !mesh.initialized.get() || mesh.changed.get() || mesh.visual.is_some();
-        if !drawn {
-            mesh.missed.set(mesh.missed.get() || changed);
-            return;
+        if mesh.visual.is_some() {
+            mesh.history.change();
         }
-        if !changed {
-            if !mesh.still.get() {
-                encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
-                mesh.still.set(true);
-            }
-            return;
-        }
-        let history = mesh.initialized.get() && !reset && !mesh.missed.get();
-        if history {
-            encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
-        }
-        // Separate passes establish the storage dependency, without atomics.
-        for (pipeline, count) in [
-            (&self.normals, mesh.vertices),
-            (&self.refine, mesh.triangles * 3 * mesh.level * mesh.level),
-        ] {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("simulation surface"),
-                timestamp_writes: None,
+        mesh.history
+            .encode(encoder, output, reset, drawn, |encoder| {
+                // Separate passes establish the storage dependency, without atomics.
+                for (pipeline, count) in [
+                    (&self.normals, mesh.vertices),
+                    (&self.refine, mesh.triangles * 3 * mesh.level * mesh.level),
+                ] {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("simulation surface"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(pipeline.wait());
+                    pass.set_bind_group(0, &mesh.group, &[]);
+                    // A 2D grid also covers meshes above 65535 workgroups.
+                    let groups = count.div_ceil(64);
+                    pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
+                }
             });
-            pass.set_pipeline(pipeline.wait());
-            pass.set_bind_group(0, &mesh.group, &[]);
-            // A 2D grid also covers meshes above 65535 workgroups.
-            let groups = count.div_ceil(64);
-            pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
-        }
-        if !history {
-            encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
-        }
-        mesh.initialized.set(true);
-        mesh.changed.set(false);
-        mesh.still.set(!history);
-        mesh.missed.set(false);
     }
 }
 
@@ -342,14 +301,14 @@ impl SurfaceMesh {
 
     pub(crate) fn update(&self, queue: &wgpu::Queue, mesh: &MeshData) {
         crate::traffic::write_buffer(queue, &self.source, 0, bytemuck::cast_slice(&mesh.vertices));
-        self.changed.set(true);
+        self.history.change();
     }
 
     pub(crate) fn bytes(&self) -> u64 {
         self.source.size()
             + self.topology.size()
             + u64::from(self.vertices) * 16
-            + self.previous.size()
+            + self.history.previous.size()
             + self.visual.as_ref().map_or(0, |v| v.bytes())
     }
 }

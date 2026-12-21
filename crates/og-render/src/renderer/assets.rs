@@ -293,6 +293,7 @@ impl Renderer {
                     .meshes
                     .push(alloc.empty_mesh(DEFERRED_REVISION));
                 self.rw.cache.surfaces.push(None);
+                self.rw.cache.strands.push(None);
                 self.rw.cache.skins.push(None);
                 self.rw.cache.joint_boxes.push(Vec::new());
             }
@@ -303,11 +304,14 @@ impl Renderer {
         for (i, &rev) in revisions.iter().enumerate() {
             let gpu = &self.rw.cache.meshes[i];
             let rev_changed = gpu.revision != rev;
-            let surface_changed = match scene.mesh_surfaces[i] {
-                Some(_) => !self.rw.cache.surfaces[i]
+            let surface_changed = match (scene.mesh_surfaces[i], &scene.mesh_strands[i]) {
+                (_, Some(draw)) => !self.rw.cache.strands[i]
+                    .as_ref()
+                    .is_some_and(|s| s.of(draw)),
+                (Some(_), None) => !self.rw.cache.surfaces[i]
                     .as_ref()
                     .is_some_and(|s| s.matches(&scene.meshes()[i], level)),
-                None => gpu.simulated,
+                (None, None) => gpu.simulated,
             };
             if rev_changed || surface_changed {
                 pending_meshes.push(i);
@@ -322,10 +326,7 @@ impl Renderer {
             let mut remaining = Vec::with_capacity(pending_meshes.len());
             for i in pending_meshes {
                 let mesh = &scene.meshes()[i];
-                if mesh.vertices.is_empty()
-                    && mesh.indices.is_empty()
-                    && scene.mesh_surfaces[i].is_none()
-                {
+                if mesh.vertices.is_empty() && mesh.indices.is_empty() && !scene.mesh_simulated(i) {
                     let prev_rev = self.rw.cache.meshes[i].revision;
                     let rev = revisions[i];
                     any_freed |= self.upload_mesh_slot(scene, i, rev);
@@ -374,6 +375,7 @@ impl Renderer {
                     i,
                     pooled,
                     self.rw.cache.surfaces[i].as_ref(),
+                    self.rw.cache.strands[i].as_ref(),
                     level,
                 );
                 if self.restoring_mesh_slots != 0
@@ -453,6 +455,7 @@ impl Renderer {
         budget.record(synced_meshlet.saturating_sub(estimated_meshlet_bytes));
         // Every simulation surface is uploaded, new ones too.
         self.refresh_visual(scene);
+        self.refresh_strands(scene);
         budget.record(self.sync_assets(scene)?);
         let revisions = scene.lut_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
@@ -1443,6 +1446,7 @@ fn estimate_mesh_upload_bytes(
     i: usize,
     pooled: bool,
     existing_surface: Option<&surface::SurfaceMesh>,
+    existing_strands: Option<&strands::StrandMesh>,
     level: u32,
 ) -> (u64, u64, u64, u64) {
     let mesh = &scene.meshes()[i];
@@ -1453,6 +1457,15 @@ fn estimate_mesh_upload_bytes(
     } else {
         0
     };
+    if let Some(draw) = &scene.mesh_strands[i] {
+        // The points go up every change, the strands' buffers once.
+        let coat = if existing_strands.is_some_and(|s| s.of(draw)) {
+            0
+        } else {
+            draw.coat.vertices() * std::mem::size_of::<Vertex>() as u64
+        };
+        return (v * 16 + coat, 0, 0, 0);
+    }
     if scene.mesh_surfaces[i].is_some() {
         if existing_surface.is_some_and(|s| s.matches(mesh, level)) {
             let bytes = if scene.mesh_visual[i].is_none() {
@@ -1538,9 +1551,9 @@ fn mesh_priority_dist_sq(scene: &RenderScene) -> Vec<f32> {
             }
         }
     }
-    for (i, surf) in scene.mesh_surfaces.iter().enumerate() {
-        if surf.is_some() && i < n {
-            dist[i] = 0.0;
+    for (i, d) in dist.iter_mut().enumerate() {
+        if scene.mesh_simulated(i) {
+            *d = 0.0;
         }
     }
     dist

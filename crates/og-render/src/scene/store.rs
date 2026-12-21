@@ -85,6 +85,7 @@ impl RenderScene {
             foliage_serial: 0,
             mesh_surfaces: Vec::new(),
             mesh_visual: Vec::new(),
+            mesh_strands: Vec::new(),
             objects: SceneObjects {
                 prepare: Vec::new(),
                 prepare_local_lights: false,

@@ -1,5 +1,6 @@
-//! Hair and fur on an animated triangle surface. A Groom is a visual TypeScript value like Shape, not simulation state. Recreate it on world reset. Pass its geometry to og.render.bufferGeometry once, then og.render.updateGeometry after stepping. Use a double-sided material with hair and vertex colours.
-#![og::module(groom, place = root, core(Groom, GroomDesc, GroomStep))]
+//! Hair and fur on an animated triangle surface. og.groom.create grows a coat and gives a Geometry: put it on an og.Mesh with a double-sided material that has hair, and call og.groom.step each tick. The renderer draws the strands around the simulated guides and turns them towards the eye.
+//! A coat is for looks: it is not world state, so no snapshot carries it. Call og.groom.reset after og.WorldRestored.
+#![og::module(groom, core(create, step, GroomDesc, GroomStep))]
 
 /// How to grow a coat. The scalp, guide curves and all motion are in the same space, in metres. The scalp triangles face outwards.
 #[og::desc]
@@ -75,59 +76,52 @@ pub struct GroomStep {
     pub capsules: List<GroomCapsule>,
 }
 
-/// A coat with fixed barycentric roots. Render buffers are reused and updated in place.
-pub trait Groom {
-    /// Guide positions as packed xyz from root to tip, segments + 1 points per curve. Read only.
-    #[og::prop]
-    #[og::host(false)]
-    const guides: Float32Array;
-    /// Return to the bound rest pose and discard velocity, e.g. after teleporting.
-    #[og::host(false)]
-    fn reset(
-        /// Optional new surface positions.
-        #[og::optional]
-        positions: Option<Float32Array>,
-    );
-    /// Advance guides with pinned roots, length and shape constraints, drag and contact.
-    #[og::host(false)]
-    fn step(
-        /// Time in seconds, positive and at most 0.1.
-        dt: f32,
-        /// Surface motion and forces.
-        input: GroomStep,
-    );
-    /// Tapered ribbons oriented toward the eye. This does not advance dynamics.
-    #[og::host(false)]
-    fn geometry(
-        /// Eye position in the space of the coat.
-        eye: Vector3,
-    ) -> BufferGeometryDesc;
+/// Grow a coat at rest on an indexed scalp or a triangle soup. The surface's linear RGB or RGBA vertex colours tint the hairs at their roots (alpha is ignored). Free it with og.render.destroyGeometry.
+#[og::aliases("hair, fur, strands, coat, mane")]
+#[og::returns("Refused for an invalid scalp, count or style (the reason names it).")]
+pub fn create(
+    /// The world whose renderer owns the coat.
+    world: World,
+    /// Rest surface: its positions, indices and colors.
+    scalp: BufferGeometryDesc,
+    /// Growth parameters.
+    desc: GroomDesc,
+) -> Result<Geometry> {
 }
 
-/// Build a coat on an indexed scalp or a triangle soup. The surface's linear RGB or RGBA vertex colours tint the hairs at their roots (alpha is ignored).
-pub trait GroomClass {
-    /// One visual coat per name per world. The first call builds it. Call reset after og.WorldRestored, or pass a new name for a different style.
-    #[og::host(false)]
-    fn forWorld(
-        /// The owning session.
-        world: World,
-        /// Stable coat name within the session.
-        name: String,
-        /// Rest surface.
-        scalp: BufferGeometryDesc,
-        /// Growth parameters.
-        desc: GroomDesc,
-    ) -> Groom;
-    /// Throws for invalid geometry, counts or styling.
-    #[og::host(false)]
-    fn new(
-        /// Positions and optional indices of the growth surface.
-        scalp: BufferGeometryDesc,
-        /// Styling and simulation parameters.
-        desc: GroomDesc,
-    ) -> Groom;
+/// Advance the guides with pinned roots, length and shape constraints, drag and contact. A refusal changes nothing.
+#[og::returns("Refused for a geometry og.groom.create did not make, or inputs that are not finite.")]
+pub fn step(
+    /// The world whose renderer owns the coat.
+    world: World,
+    /// The coat.
+    geometry: Geometry,
+    /// Time in seconds, positive and at most 0.1.
+    dt: f32,
+    /// Surface motion and forces.
+    input: GroomStep,
+) -> Result<Void> {
 }
 
-/// Hair or fur: `new og.Groom(scalp, { length: 0.12 })`.
-#[og::value]
-pub const Groom: GroomClass = value;
+/// Return to the rest pose on the surface and discard velocity, e.g. after teleporting or og.WorldRestored.
+#[og::returns("Refused for a geometry og.groom.create did not make, or positions that do not fit its scalp.")]
+pub fn reset(
+    /// The world whose renderer owns the coat.
+    world: World,
+    /// The coat.
+    geometry: Geometry,
+    /// New surface positions; null keeps the last ones.
+    #[og::optional]
+    positions: Option<Float32Array>,
+) -> Result<Void> {
+}
+
+/// The guides' points as packed xyz from root to tip, segments + 1 points per curve: for tools and tests, not for game rules.
+#[og::returns("Refused for a geometry og.groom.create did not make.")]
+pub fn guides(
+    /// The world whose renderer owns the coat.
+    world: World,
+    /// The coat.
+    geometry: Geometry,
+) -> Result<Float32Array> {
+}

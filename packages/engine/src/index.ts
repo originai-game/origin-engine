@@ -23,7 +23,6 @@ import { gaitSpeed, turn } from "./locomotion.ts";
 import { gridFromBoxes, slideBox } from "./nav-boxes.ts";
 import { assertModule } from "./assert.ts";
 import { Path2, Shape } from "./geom.ts";
-import { Groom } from "./groom.ts";
 import { terrainStream } from "./terrain-stream.ts";
 import { mountPalette } from "./prototype-palette.ts";
 import { formatNotation } from "./ui/data/format.ts";
@@ -79,7 +78,6 @@ export const og: typeof Api.og = Object.freeze(listingAccess({
   saveRecords,
   Shape,
   Path2,
-  Groom,
   procgen: Object.freeze({ ...calls.procgen, mountPalette, terrainStream: terrainStream satisfies typeof Api.og.procgen.terrainStream }),
   anim: Object.freeze({ ...calls.anim, graph: graph.create, destroyGraph: graph.destroy, clip, gaitSpeed, turn }),
   path: Object.freeze({ ...calls.path, ...runAsset(calls.path.create, calls.path.destroy) }),

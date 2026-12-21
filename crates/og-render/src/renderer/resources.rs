@@ -153,6 +153,8 @@ pub(crate) struct SceneCache {
     pub(crate) meshes_ready: u64,
     /// GPU simulation surfaces (`systems/softbody/surface.rs`), parallel to `meshes`.
     pub(crate) surfaces: Vec<Option<crate::surface::SurfaceMesh>>,
+    /// Coats drawn as strands (`systems/groom/strands.rs`), parallel to `meshes`.
+    pub(crate) strands: Vec<Option<crate::strands::StrandMesh>>,
     /// Slab-based GPU mesh vertex/position/index allocator (`mesh/allocator.rs`).
     pub(crate) mesh_allocator: Option<crate::MeshAllocator>,
     /// The lit shader with each of the scene's material shaders.
@@ -231,6 +233,15 @@ pub(crate) struct SceneCache {
     /// Array sprite bind groups per texture array, made on first use, with
     /// the filter each was made with.
     pub(crate) sprite_array_groups: Vec<Option<(wgpu::BindGroup, TextureFilter)>>,
+}
+
+impl SceneCache {
+    /// Mesh `i`'s vertices of the frame before, where compute writes them.
+    pub(crate) fn previous_vertices(&self, i: usize) -> Option<&wgpu::Buffer> {
+        let surface = self.surfaces[i].as_ref().map(|s| &s.history);
+        let strands = self.strands[i].as_ref().map(|s| &s.history);
+        surface.or(strands).map(|h| &h.previous)
+    }
 }
 
 /// An environment map's cube on the GPU.
@@ -893,6 +904,7 @@ pub(crate) struct WorldRenderers {
     /// The GPU solver of visual fluids ([`VisualFluid`]), with `visual`.
     pub(crate) visual_fluids: Option<visual_fluid::VisualFluids>,
     pub(crate) surfaces: Option<surface::SurfacePipelines>,
+    pub(crate) strands: Option<strands::StrandPipelines>,
     pub(crate) garments: Option<garment_gpu::Pipelines>,
     pub(crate) pre_skin: Option<crate::mesh::pre_skin::PreSkinPipelines>,
     /// The GPU solver of visual bodies ([`VisualBody`]), with `surfaces`.

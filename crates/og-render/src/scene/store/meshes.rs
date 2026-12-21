@@ -71,6 +71,7 @@ impl RenderScene {
             }
             self.mesh_surfaces[i] = None;
             self.mesh_visual[i] = None;
+            self.mesh_strands[i] = None;
         } else {
             self.meshes.push(mesh);
             self.skins.push(None);
@@ -81,6 +82,7 @@ impl RenderScene {
             self.mesh_foliage.push(None);
             self.mesh_surfaces.push(None);
             self.mesh_visual.push(None);
+            self.mesh_strands.push(None);
         }
         MeshHandle::from_parts(i, generation)
     }
@@ -108,6 +110,7 @@ impl RenderScene {
         }
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
+        self.mesh_strands[i] = None;
         self.mesh_slots.remove(i);
         true
     }
@@ -138,6 +141,7 @@ impl RenderScene {
         }
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
+        self.mesh_strands[i] = None;
         true
     }
 
@@ -175,6 +179,30 @@ impl RenderScene {
         self.mesh_encodings[handle.index()] = VertexEncoding::Full;
         self.mesh_surfaces[handle.index()] = Some(kind);
         true
+    }
+
+    /// Draws `groom`'s strands as this mesh: around its guides and scalp as
+    /// they are now, turned towards the eye. The mesh holds those points and
+    /// no triangles; [`RenderScene::set_mesh`] makes it an ordinary mesh
+    /// again. False for a bad handle or a skinned or morphed mesh.
+    pub fn set_strands(&mut self, handle: MeshHandle, groom: &crate::Groom) -> bool {
+        let points = crate::strands::points(groom.guides(), groom.surface());
+        if !self.set_mesh(handle, points) {
+            return false;
+        }
+        self.mesh_encodings[handle.index()] = VertexEncoding::Full;
+        self.mesh_strands[handle.index()] = Some(crate::strands::StrandDraw {
+            coat: groom.coat().clone(),
+            capsules: groom.capsules().to_vec(),
+        });
+        true
+    }
+
+    /// Whether the renderer writes mesh `i`'s vertices in compute: a
+    /// simulation surface or a coat's strands.
+    pub(crate) fn mesh_simulated(&self, i: usize) -> bool {
+        self.mesh_surfaces.get(i).is_some_and(Option::is_some)
+            || self.mesh_strands.get(i).is_some_and(Option::is_some)
     }
 
     /// Makes a simulation surface a visual body: the renderer simulates it
@@ -229,7 +257,7 @@ impl RenderScene {
         if !self.mesh_slots.live(i, handle.generation())
             || self.skins[i].is_some()
             || self.morphs[i].is_some()
-            || self.mesh_surfaces[i].is_some()
+            || self.mesh_simulated(i)
         {
             return false;
         }
@@ -269,7 +297,7 @@ impl RenderScene {
         if !self.mesh_slots.live(i, handle.generation())
             || self.skins[i].is_some()
             || self.morphs[i].is_some()
-            || self.mesh_surfaces[i].is_some()
+            || self.mesh_simulated(i)
         {
             return false;
         }
@@ -345,7 +373,7 @@ impl RenderScene {
     /// next frame when this changes it. False for a bad handle.
     pub fn set_vertex_encoding(&mut self, handle: MeshHandle, encoding: VertexEncoding) -> bool {
         let i = handle.index();
-        if !self.mesh_slots.live(i, handle.generation()) || self.mesh_surfaces[i].is_some() {
+        if !self.mesh_slots.live(i, handle.generation()) || self.mesh_simulated(i) {
             return false;
         }
         if self.mesh_encodings[i] != encoding {
