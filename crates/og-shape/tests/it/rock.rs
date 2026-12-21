@@ -41,3 +41,33 @@ fn corner_cuts_remove_at_most_their_own_bounding_boxes() {
         assert_eq!(untouched.indices, blank.indices);
     }
 }
+
+#[test]
+fn chips_never_expose_the_clipping_box() {
+    let mut recipe = Rock {
+        seed: 37,
+        dip: 0.31,
+        strike: 0.0,
+        ledges: 0,
+        detail: 0,
+        relief: 0.0,
+        chip_size: 0.25,
+        chips: 0,
+        ..Rock::default()
+    };
+    let blank = rock(&recipe).unwrap();
+    recipe.chips = 19;
+    let chipped = rock(&recipe).unwrap();
+    assert!(volume(&chipped) < volume(&blank));
+    // Undo the final rotation onto the bed. An axis-aligned cut in the
+    // blank's frame is no longer axis-aligned in the returned mesh.
+    let (s, c) = og_core::math::double::sin_cos(recipe.dip);
+    let unseat = glam::DQuat::from_rotation_arc(DVec3::Y, DVec3::new(s, c, 0.0));
+    for mesh in [&blank, &chipped] {
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|i| DVec3::from(mesh.positions[i as usize].map(f64::from)));
+            let normal = unseat * (b - a).cross(c - a).normalize_or_zero();
+            assert!(normal.abs().max_element() < 1.0 - 1e-9, "{normal}");
+        }
+    }
+}
