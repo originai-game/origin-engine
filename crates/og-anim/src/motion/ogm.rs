@@ -32,16 +32,22 @@ pub mod embodied;
 pub mod file;
 pub mod handoff;
 pub mod lmm;
+pub mod onnx;
+pub mod reference;
 pub mod retarget;
 pub mod skill;
+pub mod track;
 
 pub use compose::{Footing, Inertia, Mask, Pose};
 pub use embodied::{Gait, Observation, Policy};
 pub use file::{Clip, File, Leg, RigConfig, RigFile, Skeleton};
 pub use handoff::Handoff;
 pub use lmm::{Lmm, State, Step};
+pub use onnx::Onnx;
+pub use reference::Reference;
 pub use retarget::Retarget;
 pub use skill::Skill;
+pub use track::Tracker;
 
 /// A row-major 3×3 matrix, `m[row][col]` (the files' `[...,3,3]`).
 pub type Mat3 = [[f32; 3]; 3];

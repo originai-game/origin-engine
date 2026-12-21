@@ -28,6 +28,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 safetensors = { version = "0.8.0", default-features = false, features = ["alloc"], optional = true }
 bincode = "1.3.3"
+# og.motion's MuJoCo bodies (feature `motion`): a tracking policy run on
+# the MJCF it was trained on, in MuJoCo itself (`ogm::track`).
+og-mujoco = { path = "../og-mujoco", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 wgpu = { workspace = true, features = ["metal", "vulkan", "dx12"], optional = true }
@@ -43,7 +46,7 @@ source = ["og-core/source"]
 # humanoid motion model (a student distilled from NVIDIA MotionBricks) run
 # on the CPU and on wgpu compute, with the encoding of world poses into its
 # inputs and the decoding of its motion. Without it og-anim links no wgpu.
-motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:safetensors"]
+motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:safetensors", "dep:og-mujoco"]
 
 [dev-dependencies]
 serde_json = "1"
@@ -86,4 +89,8 @@ required-features = ["motion"]
 
 [[example]]
 name = "embodied_loop"
+required-features = ["motion"]
+
+[[example]]
+name = "track_check"
 required-features = ["motion"]
