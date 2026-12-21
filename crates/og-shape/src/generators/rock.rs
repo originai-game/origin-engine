@@ -12,10 +12,10 @@
 //!    then `ledges` notches taken out of the upper layers, each a bedding
 //!    plane and a joint face, each retreating further than the one below:
 //!    stepped ledges.
-//! 4. Edge chipping: `chips` small convex chips, their sizes spread over a
-//!    power law, subtracted at corners and along edges.
+//! 4. Edge chipping: `chips` local convex cuts, their sizes spread over a
+//!    power law. Weather the exposed corners before adding fine bedding.
 //! 5. Bedding noise: the block tessellated linearly (its facets stay put)
-//!    and each point moved along its normal by gradient noise squeezed
+//!    and each point moved along the blank's normal by noise squeezed
 //!    across the bedding, so the faces carry fine layering, not lumps.
 //!
 //! Normals split at creases (`crease`, three.js `toCreasedNormals`): the
@@ -214,7 +214,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     // 4. Chips at corners of what is left: small random convex blocks.
     let corners = corners(&m);
     for _ in 0..r.chips {
-        if corners.is_empty() {
+        if corners.is_empty() || r.chip_size == 0.0 {
             break;
         }
         let at = corners[((f() * corners.len() as f64) as usize).min(corners.len() - 1)];
@@ -233,23 +233,34 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
                 tag: BOUNDS,
             });
         }
-        if let Some(cut) = fracture::convex(&chip, lo, hi, 1.0) {
-            // A chip that misses or would split the rock is skipped.
-            if let Ok(next) = subtract(&m, &cut)
-                && !next.indices.is_empty()
-            {
-                m = next;
-            }
+        // Six random planes need not enclose a volume. Clip to the chip's
+        // own diameter, or an open wedge can cut clear through the block.
+        let radius = DVec3::splat(size * 0.5);
+        if let Some(cut) = fracture::convex(&chip, at - radius, at + radius, 1.0)
+            && let Ok(next) = subtract(&m, &cut)
+            && !next.indices.is_empty()
+        {
+            m = next;
         }
     }
-    // 5. Bedding noise over the tessellated block, along welded normals.
+    // 5. Bedding noise over the tessellated block.
     let welded = weld(&m);
-    let mut fine = tessellate_mesh(&welded, r.detail);
-    let normals = smooth_normals(&fine);
+    let mut fine = if r.detail > 0 && r.relief > 0.0 {
+        // Wear at the first split so increasing detail refines the same
+        // shoulders instead of making the bevel narrower each time.
+        let mut coarse = tessellate_mesh(&welded, 1);
+        wear(&mut coarse, least * r.relief.min(0.07));
+        tessellate_mesh(&coarse, r.detail - 1)
+    } else {
+        tessellate_mesh(&welded, r.detail)
+    };
     let amount = least * r.relief;
     let squeeze = DVec3::new(2.5, 9.0, 2.5) / least;
-    for (p, n) in fine.positions.iter_mut().zip(&normals) {
+    for p in &mut fine.positions {
         let q = DVec3::from(p.map(f64::from));
+        // On a thin chip the two faces can be closer than the relief.
+        // A continuous direction field keeps them moving together.
+        let n = (q / (half * half)).normalize_or_zero();
         let b = DVec3::new(q.dot(across), q.dot(up), q.dot(along)) * squeeze;
         let mut h = 0.0;
         let mut w = 1.0;
@@ -262,10 +273,10 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
                 (b.y * freq) as f32,
                 (b.z * freq) as f32,
             ));
-            w *= 0.5;
+            w *= 0.35;
             freq *= 2.07;
         }
-        *p = (q + *n * (amount * h)).as_vec3().to_array();
+        *p = (q + n * (amount * h)).as_vec3().to_array();
     }
     // Rest it on its bottom bed, the broadest flat face it has: turned so
     // the bed faces straight down, then stood on it. Stood on its lowest
@@ -323,6 +334,31 @@ fn weld(m: &Mesh) -> Mesh {
         out.indices.push(id);
     }
     out
+}
+
+/// Remove positive curvature only. Projecting the one-ring displacement
+/// onto the normal leaves flat beds and recessed joint floors in place.
+fn wear(mesh: &mut Mesh, limit: f64) {
+    let normals = smooth_normals(mesh);
+    let mut ring = vec![(DVec3::ZERO, 0u32, limit); mesh.positions.len()];
+    for tri in mesh.indices.as_chunks::<3>().0 {
+        // Boolean cuts leave slivers. Keep each corner within a quarter
+        // of the shortest altitude so wear cannot invert a triangle.
+        let [a, b, c] = tri.map(|i| DVec3::from(mesh.positions[i as usize].map(f64::from)));
+        let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+        let altitude = (b - a).cross(c - a).length() / longest;
+        for i in 0..3 {
+            let (sum, count, cap) = &mut ring[tri[i] as usize];
+            *sum += DVec3::from(mesh.positions[tri[(i + 1) % 3] as usize].map(f64::from));
+            *count += 1;
+            *cap = cap.min(0.25 * altitude);
+        }
+    }
+    for ((p, n), (sum, count, cap)) in mesh.positions.iter_mut().zip(normals).zip(ring) {
+        let q = DVec3::from(p.map(f64::from));
+        let depth = (q - sum / f64::from(count)).dot(n);
+        *p = (q - n * (0.7 * depth).clamp(0.0, cap)).as_vec3().to_array();
+    }
 }
 
 /// Each vertex's area-weighted normal.
