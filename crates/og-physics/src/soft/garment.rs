@@ -2,6 +2,7 @@
 //! and tapered body capsules from its skeleton before the physics tick.
 use crate::schema::Garment;
 use crate::xpbd::{self, Bend, Solids};
+use og_core::capsule::Capsule;
 use og_core::glam::Vec3;
 use og_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
@@ -14,97 +15,12 @@ pub struct GarmentRig {
     pub freedom: Vec<f32>,
 }
 
-/// World-space, tapered skeleton capsule: radius interpolates from a to b.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct GarmentCapsule {
-    pub a: Vec3,
-    pub b: Vec3,
-    pub radius_a: f32,
-    pub radius_b: f32,
-}
-
-impl GarmentCapsule {
-    /// Nearest sphere in a tapered capsule's swept-sphere envelope.
-    fn surface(&self, p: Vec3, padding: f32) -> (f32, Vec3, f32) {
-        let axis = self.b - self.a;
-        let length = axis.length();
-        let (ra, rb) = (self.radius_a.max(0.0), self.radius_b.max(0.0));
-        if ra.max(rb) == 0.0 {
-            return (f32::INFINITY, Vec3::ZERO, 0.);
-        }
-        let along = if length > 1e-9 {
-            axis / length
-        } else {
-            Vec3::Y
-        };
-        let d = p - self.a;
-        let u = d.dot(along);
-        let radial = (d - along * u).length();
-        let dr = rb - ra;
-        let t = if length <= dr.abs() {
-            if rb > ra { 1.0 } else { 0.0 }
-        } else {
-            ((u + dr * radial / (length * length - dr * dr).sqrt()) / length).clamp(0.0, 1.0)
-        };
-        let center = self.a + axis * t;
-        let radius = ra + dr * t + padding;
-        let delta = p - center;
-        let len = delta.length();
-        let normal = if len > 1e-9 {
-            delta / len
-        } else {
-            along
-                .cross(if along.x.abs() < along.y.abs() {
-                    Vec3::X
-                } else {
-                    Vec3::Y
-                })
-                .normalize_or_zero()
-        };
-        (len - radius, normal, t)
-    }
-
-    fn interpolate(self, end: Self, t: f32) -> Self {
-        Self {
-            a: self.a.lerp(end.a, t),
-            b: self.b.lerp(end.b, t),
-            radius_a: self.radius_a + t * (end.radius_a - self.radius_a),
-            radius_b: self.radius_b + t * (end.radius_b - self.radius_b),
-        }
-    }
-
-    // Advance by the gap divided by an upper bound on relative closing speed.
-    // Carry the first contact plane with the bone, preserving tangential slip.
-    fn sweep(self, end: Self, from: Vec3, to: Vec3, padding: f32) -> Option<(Vec3, Vec3)> {
-        let travel = to - from;
-        let speed = ((end.a - self.a - travel).length() + (end.radius_a - self.radius_a).abs())
-            .max((end.b - self.b - travel).length() + (end.radius_b - self.radius_b).abs());
-        if speed < 1e-6 {
-            return None;
-        }
-        let mut t = 0.;
-        for _ in 0..16 {
-            let (gap, normal, u) = self.interpolate(end, t).surface(from.lerp(to, t), padding);
-            if gap <= 1e-6 {
-                let radius = end.radius_a + u * (end.radius_b - end.radius_a) + padding;
-                let depth = radius - (to - end.a.lerp(end.b, u)).dot(normal);
-                return (depth > 0.).then_some((to + normal * depth, normal));
-            }
-            t += gap / speed;
-            if t >= 1. {
-                break;
-            }
-        }
-        None
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GarmentPose {
     pub targets: Vec<Vec3>,
     pub normals: Vec<Vec3>,
     pub scale: f32,
-    pub capsules: Vec<GarmentCapsule>,
+    pub capsules: Vec<Capsule>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GarmentPoints {
@@ -133,7 +49,7 @@ pub(crate) struct GarmentState {
     pub inv_mass: Vec<f32>,
     pub targets: Vec<Vec3>,
     #[serde(default)]
-    capsules: Vec<GarmentCapsule>,
+    capsules: Vec<Capsule>,
     reach: Vec<f32>,
     edges: Vec<(u32, u32, f32)>,
     bends: Vec<Bend>,

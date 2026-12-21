@@ -8,6 +8,7 @@
 
 use crate::support;
 
+use og_core::capsule::Capsule;
 use og_core::glam::Vec3;
 use og_ecs::{Entity, World};
 use og_physics::*;
@@ -52,7 +53,7 @@ fn pose(rest: &[Vec3], tick: u64, at: Vec3) -> GarmentPose {
         targets: rest.iter().map(|p| *p + at + sway).collect(),
         normals: vec![Vec3::NEG_Z; rest.len()],
         scale: 1.0,
-        capsules: vec![GarmentCapsule {
+        capsules: vec![Capsule {
             a: at + sway + Vec3::new(0.3, 0.3, 0.0),
             b: at + sway + Vec3::new(0.3, 1.0, 0.0),
             radius_a: 0.22,
@@ -97,7 +98,7 @@ fn moving_capsule_crosses_a_free_vertex_between_ticks() {
                 targets: rest.clone(),
                 normals: vec![Vec3::Z; 3],
                 scale: 1.,
-                capsules: vec![GarmentCapsule {
+                capsules: vec![Capsule {
                     a: Vec3::new(0., -0.5, z),
                     b: Vec3::new(0., 0.5, z),
                     radius_a: 0.05,

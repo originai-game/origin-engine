@@ -34,7 +34,7 @@ mod dim2;
 #[cfg(feature = "dim3")]
 mod dim3;
 
-pub use garment::{GarmentCapsule, GarmentPoints, GarmentPose, GarmentRig};
+pub use garment::{GarmentPoints, GarmentPose, GarmentRig};
 pub use lanes::{Grains, PhysicsLanes, grains, pool_bodies};
 pub use outline::outline;
 pub use schema::*;
