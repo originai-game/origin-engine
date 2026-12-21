@@ -4328,6 +4328,58 @@ pub fn gear(
 ) -> Result<ShapePoints> {
 }
 
+/// A grooming stroke on a body in its rest pose. Paint from root toward tip.
+#[og::desc]
+pub struct CoatStroke {
+    /// Start of the comb stroke in surface-local metres.
+    pub start: Vector3,
+    /// End of the stroke. Equal endpoints paint length and density only.
+    pub end: Vector3,
+    /// Influence radius in metres.
+    #[og::default(0.1)]
+    pub radius: f32,
+    /// Relative hair length, 0.01..100.
+    #[og::default(1)]
+    pub length: f32,
+    /// Relative root density, 0..1. Zero shaves the stroke centre.
+    #[og::default(1)]
+    pub density: f32,
+}
+
+/// Growth maps for new og.Groom(surface, { ...maps, length, strands }).
+pub struct CoatMaps {
+    /// Local xyz per vertex, projected onto the tangent plane.
+    pub flow: Float32Array,
+    /// Relative strand length per vertex.
+    pub lengths: Float32Array,
+    /// Root density per vertex.
+    pub density: Float32Array,
+}
+
+/// Paint a generated or imported rest mesh. Apply strokes in order with a smooth falloff; the same maps follow the animated scalp through Groom.step.
+#[og::desc]
+pub struct CoatDesc {
+    /// Vertex positions xyz in metres.
+    pub positions: Float32Array,
+    /// Corresponding rest normals xyz.
+    pub normals: Float32Array,
+    /// Initial comb direction. Zero grows straight out.
+    pub comb: Vector3,
+    /// Root coverage outside strokes, 0..1.
+    #[og::default(1)]
+    pub density: f32,
+    /// Local styling of fur, manes, hair or textile pile.
+    pub strokes: List<CoatStroke>,
+}
+
+/// Generate length, density and flow on the rest surface without binding it to a world.
+#[og::returns("Refused for incomplete or invalid vertices, zero normals, invalid strokes or over 32 million vertex visits.")]
+pub fn coat(
+    /// Surface and local grooming strokes.
+    desc: CoatDesc,
+) -> Result<CoatMaps> {
+}
+
 /// A static indexed trunk with optional wrapped UVs and a signed relief map.
 #[og::desc]
 pub struct BarkReliefDesc {
