@@ -45,6 +45,8 @@ struct Dims {
     nu: c_int,
     nbody: c_int,
     njnt: c_int,
+    nsensor: c_int,
+    nsensordata: c_int,
     timestep: f64,
 }
 
@@ -80,6 +82,10 @@ shim! {
     fn og_mj_reset(m: *const MjModel, d: *mut MjData);
     fn og_mj_dims_of(m: *const MjModel) -> Dims;
     fn og_mj_name(m: *const MjModel, kind: c_int, id: c_int) -> *const c_char;
+    fn og_mj_id(m: *const MjModel, kind: c_int, name: *const c_char) -> c_int;
+    fn og_mj_quat2mat(mat: *mut f64, quat: *const f64);
+    fn og_mj_sensor_adr(m: *const MjModel) -> *const c_int;
+    fn og_mj_sensor_dim(m: *const MjModel) -> *const c_int;
     fn og_mj_body_parentid(m: *const MjModel) -> *const c_int;
     fn og_mj_jnt_type(m: *const MjModel) -> *const c_int;
     fn og_mj_jnt_qposadr(m: *const MjModel) -> *const c_int;
@@ -93,8 +99,20 @@ shim! {
     fn og_mj_ctrl(d: *mut MjData) -> *mut f64;
     fn og_mj_xpos(d: *const MjData) -> *const f64;
     fn og_mj_xquat(d: *const MjData) -> *const f64;
+    fn og_mj_xmat(d: *const MjData) -> *const f64;
+    fn og_mj_sensordata(d: *const MjData) -> *const f64;
     fn og_mj_cvel(d: *const MjData) -> *const f64;
     fn og_mj_resets(d: *const MjData) -> c_int;
+}
+
+/// MuJoCo's rotation matrix (`mju_quat2Mat`, row major) of a quaternion
+/// `w, x, y, z`, the same bits as MuJoCo's own; [`open`] first.
+pub fn quat_to_mat(q: [f64; 4]) -> [f64; 9] {
+    open().expect("MuJoCo is open where a model was loaded");
+    let mut m = [0.0; 9];
+    // SAFETY: nine numbers out, four in, the library open.
+    unsafe { og_mj_quat2mat(m.as_mut_ptr(), q.as_ptr()) };
+    m
 }
 
 /// Where the library is looked for, in order.
@@ -243,6 +261,28 @@ impl Model {
             .then(|| unsafe { CStr::from_ptr(p) }.to_str().ok())
             .flatten()
             .filter(|s| !s.is_empty())
+    }
+
+    fn id(&self, kind: c_int, name: &str) -> Option<usize> {
+        let c = std::ffi::CString::new(name).ok()?;
+        // SAFETY: a loaded model and a NUL-terminated name.
+        let id = unsafe { og_mj_id(self.raw(), kind, c.as_ptr()) };
+        usize::try_from(id).ok()
+    }
+
+    /// The body named `name`.
+    pub fn body(&self, name: &str) -> Option<usize> {
+        self.id(0, name)
+    }
+
+    /// The sensor named `name`: its first index in `sensordata` and its width.
+    pub fn sensor(&self, name: &str) -> Option<(usize, usize)> {
+        let s = self.id(3, name)?;
+        // SAFETY: nsensor ints each.
+        let adr = self.ints(unsafe { og_mj_sensor_adr(self.raw()) }, self.dims.nsensor)[s];
+        // SAFETY: as above.
+        let dim = self.ints(unsafe { og_mj_sensor_dim(self.raw()) }, self.dims.nsensor)[s];
+        Some((adr as usize, dim as usize))
     }
 
     pub fn body_name(&self, body: usize) -> Option<&str> {
@@ -431,6 +471,21 @@ impl Data {
         // SAFETY: nbody × 4 numbers living as long as the data, read as
         // nbody arrays of 4.
         unsafe { std::slice::from_raw_parts(og_mj_xquat(self.ptr.as_ptr()).cast(), n) }
+    }
+
+    /// Each body's frame rotation in the world, row major.
+    pub fn xmat(&self) -> &[[f64; 9]] {
+        let n = self.model.nbody();
+        // SAFETY: nbody × 9 numbers living as long as the data, read as
+        // nbody arrays of 9.
+        unsafe { std::slice::from_raw_parts(og_mj_xmat(self.ptr.as_ptr()).cast(), n) }
+    }
+
+    /// The sensors' readings (see [`Model::sensor`]).
+    pub fn sensordata(&self) -> &[f64] {
+        let n = self.model.dims.nsensordata as usize;
+        // SAFETY: nsensordata numbers.
+        self.nums(unsafe { og_mj_sensordata(self.ptr.as_ptr()) }, n)
     }
 
     /// Each body's velocity about its subtree's centre of mass, angular

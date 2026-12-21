@@ -22,7 +22,9 @@
   X(void, mj_step, (const mjModel*, mjData*))                              \
   X(void, mj_forward, (const mjModel*, mjData*))                           \
   X(void, mj_resetData, (const mjModel*, mjData*))                         \
-  X(const char*, mj_id2name, (const mjModel*, int, int))
+  X(const char*, mj_id2name, (const mjModel*, int, int))                   \
+  X(int, mj_name2id, (const mjModel*, int, const char*))                   \
+  X(void, mju_quat2Mat, (mjtNum*, const mjtNum*))
 
 #define OG_MJ_PTR(ret, name, args) static ret(*p_##name) args;
 OG_MJ_FNS(OG_MJ_PTR)
@@ -86,20 +88,36 @@ void og_mj_forward(const mjModel* m, mjData* d) { p_mj_forward(m, d); }
 void og_mj_reset(const mjModel* m, mjData* d) { p_mj_resetData(m, d); }
 
 typedef struct {
-  int nq, nv, nu, nbody, njnt;
+  int nq, nv, nu, nbody, njnt, nsensor, nsensordata;
   double timestep;
 } og_mj_dims;
 
 og_mj_dims og_mj_dims_of(const mjModel* m) {
-  og_mj_dims s = {m->nq, m->nv, m->nu, m->nbody, m->njnt, m->opt.timestep};
+  og_mj_dims s = {m->nq,      m->nv,          m->nu,          m->nbody,
+                  m->njnt,    m->nsensor,     m->nsensordata, m->opt.timestep};
   return s;
 }
 
-// Names: kind 0 a body, 1 a joint, 2 an actuator; NULL for none.
-const char* og_mj_name(const mjModel* m, int kind, int id) {
-  int type = kind == 0 ? mjOBJ_BODY : kind == 1 ? mjOBJ_JOINT : mjOBJ_ACTUATOR;
-  return p_mj_id2name(m, type, id);
+// Kinds: 0 a body, 1 a joint, 2 an actuator, 3 a sensor.
+static int og_mj_type(int kind) {
+  return kind == 0 ? mjOBJ_BODY : kind == 1 ? mjOBJ_JOINT : kind == 2 ? mjOBJ_ACTUATOR : mjOBJ_SENSOR;
 }
+
+// A name; NULL for none.
+const char* og_mj_name(const mjModel* m, int kind, int id) {
+  return p_mj_id2name(m, og_mj_type(kind), id);
+}
+
+// An id by name; -1 for none.
+int og_mj_id(const mjModel* m, int kind, const char* name) {
+  return p_mj_name2id(m, og_mj_type(kind), name);
+}
+
+// MuJoCo's own rotation matrix of a quaternion (w, x, y, z), row major.
+void og_mj_quat2mat(double* mat, const double* quat) { p_mju_quat2Mat(mat, quat); }
+
+const int* og_mj_sensor_adr(const mjModel* m) { return m->sensor_adr; }
+const int* og_mj_sensor_dim(const mjModel* m) { return m->sensor_dim; }
 
 const int* og_mj_body_parentid(const mjModel* m) { return m->body_parentid; }
 const int* og_mj_jnt_type(const mjModel* m) { return m->jnt_type; }
@@ -116,6 +134,8 @@ double* og_mj_qvel(mjData* d) { return d->qvel; }
 double* og_mj_ctrl(mjData* d) { return d->ctrl; }
 const double* og_mj_xpos(const mjData* d) { return d->xpos; }
 const double* og_mj_xquat(const mjData* d) { return d->xquat; }
+const double* og_mj_xmat(const mjData* d) { return d->xmat; }
+const double* og_mj_sensordata(const mjData* d) { return d->sensordata; }
 // Body velocities about their centres of mass (rotation, then translation).
 const double* og_mj_cvel(const mjData* d) { return d->cvel; }
 // Times the state went bad and MuJoCo reset it (mjWARN_BADQACC).
