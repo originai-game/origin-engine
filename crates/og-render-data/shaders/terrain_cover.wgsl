@@ -86,7 +86,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // Neutral gaps plus a filtered return through the foliage. Normalise
   // only the return to preserve the calibrated luminance for grey light.
   let pigment = 0.25 + 0.55 * sqrt(clamp(c.canopy.rgb, vec3f(0.0), vec3f(1.0)));
-  let tint = pigment / dot(pigment, vec3f(0.2126, 0.7152, 0.0722));
+  let tint = pigment / luma(pigment);
   o.sky_tint = mix(vec3f(1.0), min(0.42 * tint, vec3f(1.0)), closure) / open_sky;
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
