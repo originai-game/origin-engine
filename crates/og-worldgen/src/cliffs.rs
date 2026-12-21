@@ -797,6 +797,9 @@ pub fn headwall(
     };
     let columns = ((2. * reach / p.step).ceil() as usize).clamp(32, MAX_STATIONS);
     let rows = ((height / 0.065).ceil() as usize).clamp(8, MAX_ROWS);
+    // Two scours under the divided flow. Their depth is limited by the
+    // plunge and channel width, so a small step cannot hollow out its banks.
+    let scour = (a.level - b.level).max(0.).min(half * 3.) * 0.16;
     for i in 0..=columns {
         let s = 2. * reach * (i as f32 / columns as f32);
         let x = s - reach;
@@ -814,11 +817,22 @@ pub fn headwall(
         for k in 0..=rows {
             let t = k as f32 / rows as f32;
             let y = base + (top - base).max(0.1) * t;
+            let below = top - y;
+            let meander = 0.09 * value(s * 1.4, below * 0.65, salt ^ 71);
             let joint = s + 0.21 * (y - a.level) + 0.13 * value(s, y, salt ^ 71);
+            let channel = (x - spur + meander) / half.max(0.01);
+            let thalweg = if channel < 0. { -0.51 } else { 0.43 };
+            let chute = 1. - smooth(0.05, 0.43, (channel - thalweg).abs());
+            let splash = 1. - smooth(0., b.depth.max(0.35), (y - b.level).abs());
+            let erosion = smooth(0., 0.38, below) * (1. - bank);
+            let cut = scour * erosion * (0.57 * chute + splash * (0.46 + 0.55 * chute));
             let rough = relief(y - a.level, joint)
                 + 0.09 * value(joint * 3., y * 8., salt ^ 51)
                 + 0.036 * value(s * 8., y * 17., salt ^ 53);
-            let d = front + rough * (0.36 + bank) + (1. - t) * run * (0.54 - 0.25 * bank);
+            let d = front
+                + rough * (0.36 + bank + erosion * (0.26 - 0.34 * chute))
+                + (1. - t) * run * (0.54 - 0.25 * bank)
+                - cut;
             crest = d;
             m.positions.push(place(d, y));
             m.uvs.push([s, y]);
