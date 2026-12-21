@@ -2295,6 +2295,65 @@ pub fn terrainStream(
 ) -> TerrainStream {
 }
 
+/// One material part of a generated prototype. All levels share its root and axes.
+pub struct PrototypePart {
+    /// Finest geometry, shared by every placement of this kind.
+    pub geometry: Geometry,
+    /// Material of this part.
+    pub material: Material,
+    /// Optional first reduction, as for CoverMesh.
+    #[og::optional]
+    pub coarse: Geometry,
+    /// Maximum deviation in metres of the first reduction.
+    #[og::optional]
+    pub coarseError: f32,
+    /// Optional second reduction.
+    #[og::optional]
+    pub far: Geometry,
+    /// Maximum deviation in metres of the second reduction.
+    #[og::optional]
+    pub farError: f32,
+}
+
+/// Build a shared prototype once, never per instance. Return one part per material.
+#[og::callback]
+pub fn PrototypeGenerator(
+    /// World that owns the geometry and materials.
+    world: World,
+    /// Placement kind assigned to the entry.
+    kind: u32,
+) -> List<PrototypePart> {
+}
+
+/// One entry in an instance palette. Swap only source to change its appearance without moving its sites.
+pub struct PrototypeEntry {
+    /// Unique kind from the placement stream (0 to 65535).
+    pub kind: u32,
+    /// Cooked model ID as for og.load.gltf ("base/models/rock" for content/models/rock.ts), or a generator with the same local scale and pivot.
+    pub source: OneOf<String, PrototypeGenerator>,
+    /// Wind response shared by model and generated parts. Default zero.
+    #[og::optional]
+    pub sway: f32,
+    /// Per-copy colour variation, as for GroundCover.
+    #[og::optional]
+    pub colorVariation: f32,
+}
+
+/// Mount an instance palette as GroundCover. Each generated part uses CoverMesh, each asset uses CoverModel. Returns the entities in entry then part order. Collision stays with the original InstanceSet.
+#[og::host(false)]
+pub fn mountPalette(
+    /// World owning the instances.
+    world: World,
+    /// Placement from og.terrain.createInstances or a cooked scatter.
+    instances: InstanceSet,
+    /// One source per kind to draw.
+    entries: List<PrototypeEntry>,
+    /// Shared transform. A supplied name is suffixed by kind and part index.
+    #[og::optional]
+    transform: SpawnDesc,
+) -> Result<List<Entity>> {
+}
+
 /// Jointed blocks where a heightfield cuts through successive beds of rock.
 #[og::desc]
 pub struct OutcropDesc {
