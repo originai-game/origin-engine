@@ -95,7 +95,10 @@ fn unlit(px: vec2<i32>, size: vec2<i32>, start_depth: f32) -> bool {
   ) * unproject;
   let p = vec3<f32>((ndc * unproject + centre) * select(d, 1.0, ortho_cam), -d);
   let n = normalize((fxp.view * vec4<f32>(oct_decode(textureLoad(tex_gbuffer, px, 0).xy), 0.0)).xyz);
-  return dot(fxp.contact[dispatch.index].xyz - p, n) <= 0.0;
+  // Row 3 is the sun: the far-sphere proxy encodes a direction, not a
+  // position. A grazing receiver must not change sides as the eye moves.
+  let light = fxp.contact[dispatch.index].xyz;
+  return dot(select(light - p, light, dispatch.index == 3u), n) <= 0.0;
 }
 
 // The mask `value` at `px` from a thread whose line passes `near` (0 to

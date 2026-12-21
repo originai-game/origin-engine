@@ -249,6 +249,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, 1.0);
   let gathered = surface_gather(at, n, n, s.roughness, cover.blades);
   var around = surface_ambient_from(s, at, n, gathered);
+  around.diffuse *= mix(cover.sky_tint, vec3f(1.0), around.gi.w);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   // The height field's occlusion darkens the sky's light alone: where the
