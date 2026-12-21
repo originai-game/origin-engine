@@ -4,8 +4,9 @@
 // three lights. Commands pick them, so every run of a script draws the same:
 //
 //   light:day | light:rain | light:interior    the lighting preset
-//   shot:street | shot:courier | shot:room     the fixed camera
+//   shot:street | shot:courier | shot:portrait | shot:room
 //   clip:walk | clip:jog | clip:jump | clip:idle
+//   portrait_materials after loading: skin diffusion and hair on the named slots
 //
 //   og run tests/fixtures/quality-bench --commands "0:light:rain;0:shot:street;2:screenshot:rain.png;2.1:quit"
 import { bool, defineResource, defineSystem, f32, og, str, u32 } from "@origingame/engine";
@@ -33,6 +34,7 @@ export const Bench = defineResource("Bench", {
 const SHOTS: Record<string, { eye: Vector3; target: Vector3; fov: number }> = {
   street: { eye: { x: 7.5, y: 1.7, z: 9 }, target: { x: -1, y: 4.5, z: -2 }, fov: 55 },
   courier: { eye: { x: 2.6, y: 1.45, z: 3.2 }, target: { x: 0, y: 1.0, z: 2.2 }, fov: 40 },
+  portrait: { eye: { x: 0.95, y: 1.76, z: 1.57 }, target: { x: 0, y: 1.72, z: 1.2 }, fov: 31 },
   room: { eye: { x: 3.2, y: 1.5, z: 3.0 }, target: { x: 0, y: 0.8, z: -1 }, fov: 60 },
 };
 /** Where the room stands: apart from the street, so neither lights the other. */
@@ -118,13 +120,13 @@ function build(world: World): void {
 
 /** The lighting presets: each sets the sun, sky, weather and lamps from scratch. */
 function light(world: World, preset: string): void {
+  must(og.render.applyQuality(world, "high"));
   const settings = must(world.resource(og.RenderSettings));
   settings.sky = true;
   settings.autoExposure = true;
   settings.screenSpaceReflections = true;
   settings.contactShadows = true;
   settings.ambientOcclusion = true;
-  settings.quality = "high";
   const day = must(world.resource(og.DayNight));
   day.enabled = true;
   day.speed = 0;
@@ -166,9 +168,10 @@ const Walk = defineSystem("Walk", { reads: [og.Transform], writes: [og.Transform
   const lap = bench.walked % 20;
   const x = -4 + (lap < 10 ? lap : 20 - lap);
   must(world.set(body, og.Transform, { position: { x, y: 0.1, z: 1.2 }, quaternion: og.transform.fromHeading(lap < 10 ? Math.PI / 2 : -Math.PI / 2) }));
-  if (bench.shot === "courier") {
-    const s = SHOTS.courier!;
-    const eye = { x: x + s.eye.x, y: s.eye.y, z: s.eye.z };
+  if (bench.shot === "courier" || bench.shot === "portrait") {
+    const s = SHOTS[bench.shot]!;
+    const facing = bench.shot === "portrait" && lap >= 10 ? -1 : 1;
+    const eye = { x: x + facing * s.eye.x, y: s.eye.y, z: s.eye.z };
     const camera = must(world.resource(og.Camera));
     camera.position = eye;
     camera.quaternion = look(eye, { x, y: s.target.y, z: s.target.z });
@@ -203,6 +206,16 @@ export default og.game({
     light: (world, [preset = "day"]) => { must(world.resource(Bench)).light = preset; light(world, preset); },
     shot: (world, [name = "street"]) => { must(world.resource(Bench)).shot = name; shot(world, name); },
     clip: (world, [name = "walk"]) => setClip(world, name),
+    portrait_materials: world => {
+      const info = must(og.load.gltfInfo(world, must(og.load.gltf(world, "base/models/character"))));
+      const slot = (name: string) => {
+        const material = info.materials[info.materialNames.indexOf(name)];
+        if (material === undefined) throw new Error(`Missing courier material: ${name}`);
+        return material;
+      };
+      must(og.render.updateMaterial(world, slot("MI_Superhero_Male"), { subsurface: 0.72 }));
+      must(og.render.updateMaterial(world, slot("MI_Hair_1"), { hair: 1 }));
+    },
     // Turns one term off to find what a frame owes to it: off:ssr | off:contact | off:ao | off:ssgi | off:fog.
     off: (world, [term = ""]) => {
       const settings = must(world.resource(og.RenderSettings));
@@ -218,7 +231,10 @@ export default og.game({
   facts: (world) => {
     const b = world.resource(Bench);
     const w = world.resource(og.WeatherState);
-    return { ...(b.ok ? b.value : {}), ...(w.ok ? { wetness: w.value.wetness, puddles: w.value.puddles } : {}) };
+    const q = must(world.resource(og.RenderSettings));
+    return { ...(b.ok ? b.value : {}), ...(w.ok ? { wetness: w.value.wetness, puddles: w.value.puddles } : {}),
+      quality: q.quality, cascades: q.shadowCascades, shadowScale: q.shadowMapScale, giRays: q.giRays,
+      renderScale: og.render.display(world)?.renderScale ?? null };
   },
   start(world) {
     og.i18n.setLocale(world, "zh-CN");

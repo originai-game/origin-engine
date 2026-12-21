@@ -22,10 +22,13 @@ const HAIR_PER_METRE: f32 = 120.0;
 // comes along a chord of it (`curvature`, 1 / m), and only where the
 // chord stays in the hair and does not dip under it, which is its rim.
 fn hair_path(thickness: f32, curvature: f32, closed: bool, n: vec3<f32>, l: vec3<f32>) -> vec2<f32> {
-  let c = abs(dot(n, l));
+  if (thickness <= 0.0) { return vec2<f32>(0.0); }
+  let c = min(abs(dot(n, l)), 1.0);
   if (!closed) { return vec2<f32>(thickness / max(c, 0.05), 1.0); }
   let radius = 1.0 / max(curvature, 1e-6);
-  let dip = radius * (1.0 - sqrt(max(1.0 - c * c, 0.0)));
+  // Rationalise 1 - sqrt(1 - c²): at grazing incidence the subtraction
+  // rounded the chord depth to zero even on nearly flat surfaces.
+  let dip = radius * c * c / (1.0 + sqrt(max(1.0 - c * c, 0.0)));
   return vec2<f32>(2.0 * c * radius, 1.0 - smoothstep(0.5 * thickness, thickness, dip));
 }
 
@@ -47,46 +50,76 @@ fn hair_fresnel(cos_theta: f32) -> f32 {
   return 0.0465 + 0.9535 * m2 * m2 * m;
 }
 
+// Directional albedos for the environment and the inter-strand scatter
+// budget. Evaluate attenuation at each longitudinal peak (cos_d ~ cos_v).
+// For R integrate Schlick over the whole cylinder: with u = sin(phi/2)
+// its azimuthal measure is du/2, and cos_theta = cos_v * sqrt(1-u²).
+fn hair_albedo(color: vec3f, root: vec3f, v: vec3f, path: vec2f) -> Hair {
+  let c = clamp(length(cross(root, v)), 1e-4, 1.0);
+  let m5 = 1.0 + c * (-5.0 * PI / 4.0 + c * (20.0 / 3.0 + c * (-15.0 * PI / 8.0 + c * (8.0 / 3.0 - c * 5.0 * PI / 32.0))));
+  let r = 0.0465 + 0.9535 * clamp(m5, 0.0, 1.0);
+  let tint = clamp(color, vec3f(1e-5), vec3f(1.0));
+  let f = hair_fresnel(0.5 * c);
+  var energy: Hair;
+  energy.front = min(vec3f(1.0), r + 0.763315 * (1.0 - f) * (1.0 - f) * f * pow(tint, vec3f(0.8 / c)));
+  let entry = 1.0 - hair_fresnel(c);
+  let tt = entry * entry * pow(tint, vec3f(0.5 / c));
+  let remaining = vec3f(1.0) - energy.front;
+  energy.through = min(remaining, path.y * 0.983283 * pow(max(tt, vec3f(1e-5)), vec3f(max(1.0, path.x * HAIR_PER_METRE))));
+  energy.scatter = (remaining - energy.through) * clamp(color, vec3f(0.0), vec3f(1.0));
+  return energy;
+}
+
 // One light on hair of `color`: `root` the strand's direction towards its
 // root, `v` and `l` towards the eye and the light, `roughness` how wide
 // the highlights are along the strand, `path` how far the light behind
 // travels through the hair (m, `hair_path`).
-fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, path: f32) -> Hair {
+fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, path: f32, scatter: vec3f) -> Hair {
   let sin_l = clamp(dot(root, l), -1.0, 1.0);
   let sin_v = clamp(dot(root, v), -1.0, 1.0);
   // Half the angle between the two along the strand, and the angle
   // between them around it.
-  let cos_d = max(cos(0.5 * abs(asin(sin_v) - asin(sin_l))), 1e-4);
   let lp = l - sin_l * root;
   let vp = v - sin_v * root;
-  let cos_phi = dot(lp, vp) * inverseSqrt(dot(lp, lp) * dot(vp, vp) + 1e-4);
+  let cos_v = length(vp);
+  let cos_l = length(lp);
+  // Half-angle from the length of the sum of the two unit vectors in
+  // the longitudinal plane, without asin's singularities at the poles.
+  let along = sin_l + sin_v;
+  let cos_d = clamp(0.5 * length(vec2<f32>(cos_l + cos_v, along)), 1e-4, 1.0);
+  let cos_phi = clamp(dot(lp, vp) / max(cos_l * cos_v, 1e-8), -1.0, 1.0);
   let cos_half_phi = sqrt(clamp(0.5 + 0.5 * cos_phi, 0.0, 1.0));
   let width = roughness * roughness;
-  let along = sin_l + sin_v;
+  // At either pole there is no azimuth. Fade to each fit's azimuthal
+  // mean, not the value at 90 degrees (almost zero for TRT).
+  let resolved = smoothstep(0.0, HAIR_TILT, min(cos_l, cos_v));
+  let half_phi = mix(2.0 / PI, cos_half_phi, resolved);
   var o: Hair;
 
   // R: the strand's surface, leaning towards the root.
   let tilt = -2.0 * HAIR_TILT;
-  let lean = 2.0 * sin(tilt) * (cos(tilt) * cos_half_phi * sqrt(max(1.0 - sin_v * sin_v, 0.0)) + sin(tilt) * sin_v);
-  let r = hair_gauss(width * 1.4142135 * max(cos_half_phi, 0.05), along - lean)
-    * 0.25 * cos_half_phi
+  let lean = 2.0 * sin(tilt) * (cos(tilt) * half_phi * cos_v + sin(tilt) * sin_v);
+  let r = hair_gauss(width * 1.4142135 * max(half_phi, 0.05), along - lean)
+    * 0.25 * half_phi
     * hair_fresnel(sqrt(clamp(0.5 + 0.5 * dot(v, l), 0.0, 1.0)));
 
   // TT: through the strand, forwards, tinted by the way through it: once
   // for every strand on the light's path.
-  let safe_color = max(color, vec3<f32>(1e-5));
+  // A transmittance above one would amplify light exponentially through
+  // a thick lock (HDR vertex colours and material hooks can exceed one).
+  let safe_color = clamp(color, vec3<f32>(1e-5), vec3<f32>(1.0));
   let inner = 1.0 / (1.19 / cos_d + 0.36 * cos_d);
-  let h = cos_half_phi * (1.0 + inner * (0.6 - 0.8 * cos_phi));
+  let h = half_phi * (1.0 + inner * (0.6 - 0.8 * cos_phi * resolved));
   let f_tt = hair_fresnel(cos_d * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
   let tint_tt = pow(safe_color, vec3<f32>(0.5 * sqrt(max(1.0 - h * h * inner * inner, 0.0)) / cos_d));
   o.through = hair_gauss(width * 0.5, along - HAIR_TILT)
-    * exp(-3.65 * cos_phi - 3.98)
+    * mix(0.983283 / (2.0 * PI), exp(-3.65 * cos_phi - 3.98), resolved)
     * pow(max((1.0 - f_tt) * (1.0 - f_tt) * tint_tt, vec3<f32>(1e-5)), vec3<f32>(max(path * HAIR_PER_METRE, 1.0)));
 
   // TRT: in, off the far wall and out, leaning towards the tip.
   let f_trt = hair_fresnel(cos_d * 0.5);
   let trt = hair_gauss(width * 2.0, along - 4.0 * HAIR_TILT)
-    * exp(17.0 * cos_phi - 16.78)
+    * mix(0.763315 / (2.0 * PI), exp(17.0 * cos_phi - 16.78), resolved)
     * (1.0 - f_trt) * (1.0 - f_trt) * f_trt
     * pow(safe_color, vec3<f32>(0.8 / cos_d));
   o.front = vec3<f32>(r) + trt;
@@ -95,8 +128,10 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
   // round the strand as the eye sees it, a third of it Kajiya and Kay's
   // (1989), scaled so a strand gives back what a matte surface of its
   // colour would under an even light.
-  let facing = safe_normalize(vp + root * 1e-4, root);
+  // The view-facing component averages to zero along the axis, not to
+  // the root direction. Keep the wrap continuous through this crossing.
+  let facing = vp * (smoothstep(0.0, HAIR_TILT, cos_v) / max(cos_v, 1e-6));
   let wrapped = clamp((dot(facing, l) + 1.0) * 0.25, 0.0, 1.0);
-  o.scatter = color / PI * 0.752 * mix(wrapped, 1.0 - abs(sin_l), 0.33);
+  o.scatter = scatter / PI * 0.752 * mix(wrapped, 1.0 - abs(sin_l), 0.33);
   return o;
 }

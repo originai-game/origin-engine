@@ -99,8 +99,10 @@ struct Lobes {
   // Strands of hair along the surface (hair.wgsl).
   hair: f32,                  // how much of the surface is hair (0: none)
   strand: vec3<f32>,          // the strands' direction, towards their roots
+  fibre: Hair,                // directional albedo of each path
   // Light that spreads under the surface (subsurface.wgsl).
   subsurface: f32,            // how much of the diffuse light does (0: none)
+  diffusion: vec3f,           // that share after metal and surface reflection
   scatter: vec3<f32>,         // its scatter distance per channel (m)
   curvature: f32,             // the surface's curvature here (1 / m)
   through: vec3<f32>,         // what comes through from the far side (0: nothing: no thickness)
@@ -115,12 +117,6 @@ struct Lobes {
 // past the terminator is not shadowed by its own surface.
 fn subsurface_reach(k: Lobes) -> f32 {
   return select(0.0, 3.0 * max(k.scatter.r, max(k.scatter.g, k.scatter.b)), k.subsurface > 0.0);
-}
-
-// What comes through a subsurface material from a light behind it, of
-// that light's radiance (its shadow read where it enters, by the caller).
-fn subsurface_transmitted(s: Surface, k: Lobes, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
-  return k.subsurface * (1.0 - s.metallic) * s.albedo / PI * k.through * subsurface_back(n, l);
 }
 
 // What one light gives: the diffuse part (which transmission replaces),
@@ -284,27 +280,32 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   // (lighting.wgsl shadow_terminator), spread past the surface's where the
   // light scatters under it.
   let terminator = shadow_terminator(n, geo, l);
-  var falloff = vec3<f32>(n_dot_l * terminator);
-  if (k.subsurface > 0.0) {
-    falloff = mix(falloff, subsurface_cosine(dot(n, l), k.curvature, k.scatter), k.subsurface);
-  }
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
   let pigment = foliage_pigment(s.albedo, s.translucency);
-  o.diffuse = kd * pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
+  var falloff = kd * (n_dot_l * terminator * (1.0 - k.subsurface));
   o.specular = spec * n_dot_ls * energy * terminator * foliage_highlight(s.translucency, dot(n, v));
   o.through = vec3<f32>(0.0);
   o.enters = k.thickness + subsurface_reach(k);
-  if (k.subsurface > 0.0 && k.thickness > 0.0) { o.through = subsurface_transmitted(s, k, n, l); }
+  if (k.subsurface > 0.0) {
+    // Diffusion and transmission share the light not reflected by the
+    // interface. A backlight has no reflection half-vector for its exit.
+    // Curvature describes the smooth shell, not the pores in its normal
+    // map. Only the undiffused part follows those bumps at the terminator.
+    let spread = subsurface_cosine(dot(geo, l), k.curvature, k.scatter);
+    falloff += k.diffusion * (vec3f(1.0) - k.through) * spread;
+    o.through = k.diffusion * pigment.reflected / PI * k.through * subsurface_back(geo, l);
+  }
+  o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
-    let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x);
+    let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, k.fibre.scatter);
     // The hair behind a strand shades it: its light fades past the
     // mesh's terminator.
     let lit = smoothstep(-0.4, 0.4, dot(n, l));
     o.diffuse = mix(o.diffuse, hair.scatter * lit, k.hair);
     o.specular = mix(o.specular, hair.front * lit, k.hair);
     if (k.thickness > 0.0) {
-      o.through = mix(o.through, hair.through * path.y, k.hair);
+      o.through = mix(o.through, hair.through * path.y * (1.0 - lit), k.hair);
       o.enters = max(o.enters, path.x);
     }
   }
@@ -313,6 +314,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     let scale = sheen_scale(k, n_dot_l);
     let alpha = k.sheen_roughness * k.sheen_roughness;
     o.diffuse *= scale;
+    o.through *= 1.0 - max3(k.sheen_color) * k.sheen_albedo;
     o.specular = o.specular * scale + k.sheen_color * d_charlie(alpha, n_dot_h) * v_charlie(alpha, n_dot_v, n_dot_l) * n_dot_l;
   }
   if (s.coat > 0.0) {
@@ -333,6 +335,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     let dc = d_ggx(max(dot(nc, hc), 0.0), ac);
     let vc = v_ggx(c_dot_v, c_dot_l, ac);
     o.diffuse *= 1.0 - fc;
+    o.through *= 1.0 - s.coat * f_schlick(c_dot_v, vec3f(0.04)).x;
     o.specular = o.specular * (1.0 - fc) + vec3<f32>(dc * vc * fc * c_dot_l * coat_energy);
   }
   return o;
@@ -713,11 +716,15 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // The surface's curvature (1 / m): how fast its normal turns across it
   // (Penner and Borshukov's), from the vertex normal, which no map bends.
   let safe_in_n = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
-  let curvature = length(fwidth(safe_in_n)) / max(length(fwidth(in.world_pos)), 1e-6);
   let uv = stylised_uv(in.uv, in.affine);
   let mode = u32(material.flags.w);
   let dpx = dpdxFine(in.world_pos);
   let dpy = dpdyFine(in.world_pos);
+  // Sum the squared changes before division: unlike componentwise
+  // absolute widths, this estimate is invariant under camera roll.
+  let nx = dpdxFine(safe_in_n);
+  let ny = dpdyFine(safe_in_n);
+  let curvature = sqrt((dot(nx, nx) + dot(ny, ny)) / max(dot(dpx, dpx) + dot(dpy, dpy), 1e-12));
   var n = safe_in_n;
   if ((mode & 1u) != 0u) {
     n = -safe_normalize(cross(dpx, dpy), -safe_in_n * hook_front) * hook_front;
@@ -857,7 +864,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 
   var k: Lobes;
-  k.sheen_color = physical.sheen.rgb * max(sheen_maps.rgb, vec3<f32>(0.0));
+  k.sheen_color = clamp(physical.sheen.rgb * sheen_maps.rgb, vec3f(0.0), vec3f(1.0));
   k.sheen_roughness = clamp(physical.sheen.w * sheen_maps.a, 0.07, 1.0);
   k.sheen_albedo = sheen_albedo(n_dot_v, k.sheen_roughness);
   k.iridescence = physical.iridescence.x * film_maps.a;
@@ -907,6 +914,18 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.thickness = select(0.0, physical.transmission.y * coat_maps.a * dot(in.scale, vec3<f32>(1.0 / 3.0)), k.subsurface > 0.0 || k.hair > 0.0);
   k.through = select(vec3<f32>(0.0), subsurface_through(k.thickness, k.scatter), k.thickness > 0.0);
   k.multiscatter = multiscatter(s.f0, n_dot_v, s.roughness);
+  if (k.hair > 0.0) {
+    let path = hair_path(k.thickness, k.curvature, surface_closed, n, -v);
+    k.fibre = hair_albedo(s.albedo, k.strand, v, path);
+  }
+
+  // Direct diffusion needs only the split sum. Keep the GI and reflection
+  // samples out of the live set across the shadow and clustered light loops.
+  if (k.subsurface > 0.0) {
+    let reflected = multi_scatter_ibl(f0_ibl, brdf_table(n_dot_v, s.roughness).xy);
+    k.diffusion = max(vec3f(1.0) - reflected, vec3f(0.0)) * (1.0 - s.metallic) * k.subsurface;
+  }
+  let styled = (mode & 8u) == 0u;
 
   // The directional light.
   let l = normalize(frame.light_dir.xyz);
@@ -919,7 +938,6 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   let sun = physical_brdf(s, k, n, geo_n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
-  let styled = (mode & 8u) == 0u;
   let restore = sun_cloud_restore(in.world_pos);
   let sun_color = frame.light_color.rgb * restore;
   var diffuse = sun.diffuse * sun_color * shadow;
@@ -951,13 +969,14 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     specular += o.specular;
   }
 
-  // Image-based light (multi-scattering split sum): an anisotropic surface
-  // reflects along its bent normal (as three.js).
+  // For fibres the cylinder normal faces the eye across the strand.
   var bent = n;
-  if (physical.anisotropy.x > 0.0) {
-    let across = safe_normalize(cross(cross(k.aniso_b, v), k.aniso_b), n);
-    let w = 1.0 - k.anisotropy * (1.0 - s.roughness);
-    bent = safe_normalize(mix(across, n, w * w * w * w), n);
+  if (physical.anisotropy.x > 0.0 || k.hair > 0.0) {
+    let axis = select(k.aniso_b, k.strand, k.hair > 0.0);
+    let across = cross(cross(axis, v), axis);
+    let w = 1.0 - mix(k.anisotropy, 1.0, k.hair) * (1.0 - s.roughness);
+    let weight = (1.0 - w * w * w * w) * select(1.0, smoothstep(0.0, HAIR_TILT, length(across)), k.hair > 0.0);
+    bent = safe_normalize(mix(n, safe_normalize(across, n), weight), n);
   }
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
   let around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));
@@ -965,6 +984,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let prefiltered = around.prefiltered;
   let env_brdf = multi_scatter_ibl(f0_ibl, around.lut);
   let kd_ibl = max(vec3<f32>(1.0) - env_brdf, vec3<f32>(0.0)) * (1.0 - s.metallic);
+
   // What the material's AO map and the style's shadow darkness keep of
   // the light around it, then the screen's occlusion.
   var ao = 1.0;
@@ -1001,6 +1021,30 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     paths.reflected * around.occlusion.bounce, material.flags.z);
   let r_base = normalize(mix(reflect(-v, bent), bent, s.roughness * s.roughness));
   var ibl_specular = prefiltered * env_brdf * specular_horizon_occlusion(r_base, geo_n);
+  if (k.subsurface > 0.0 || k.hair > 0.0) {
+    let incident = diffuse_sum(irradiance * around.occlusion.ambient, vec3f(0.0), around.occlusion.bounce, material.flags.z);
+    if (k.subsurface > 0.0) {
+      // Front and reverse irradiance span the constant and linear bands.
+      // Attenuate the latter by the same two widths as subsurface_cosine.
+      let width = k.scatter * k.curvature;
+      let a = exp(-width * width);
+      let blur = 0.5 * (vec3f(1.0) - (0.25 * a + 0.75 * exp(-9.0 * width * width)));
+      let reverse = mix(blur, vec3f(1.0), k.through);
+      let opposite = gi_sample_side(at.p, -n, -v);
+      let rear = ambient_irradiance(ambient_light_from(-n, opposite), -n) * material.flags.z;
+      ibl_diffuse += kept * k.diffusion * paths.reflected * reverse * (rear - incident);
+    }
+    if (k.hair > 0.0) {
+      var fibre_light = incident * k.fibre.scatter;
+      if (any(k.fibre.through > vec3f(0.0))) {
+        let opposite = gi_sample_side(at.p, -n, -v);
+        fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
+      }
+      ibl_diffuse = mix(ibl_diffuse, kept * fibre_light, k.hair);
+      let glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
+      ibl_specular = mix(ibl_specular, glint, k.hair);
+    }
+  }
   // The sheen over the base (the lights' share is in physical_brdf).
   var sheen_keep = 1.0;
   if (any(k.sheen_color > vec3<f32>(0.0))) {
