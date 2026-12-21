@@ -18,7 +18,8 @@ pub const SCENES: &[SceneDef] = &[
         Variant::look("zoom-blur", bloom::zoom_blur),
         Variant::look("aces", bloom::aces),
     ]),
-    SceneDef::new("post-exposure", optics::exposure),
+    SceneDef::new("post-exposure", optics::exposure)
+        .variants(&[Variant::look("moving", optics::meter_pan)]),
     SceneDef::new("post-grade", square::grade),
     SceneDef::new("post-lens", square::lens),
     SceneDef::new("post-crt", square::crt),

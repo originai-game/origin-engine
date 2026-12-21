@@ -39,6 +39,15 @@ pub(super) fn exposure(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
+/// Pan from the lanterns into the dusk sky and back with the meter live.
+pub(super) fn meter_pan(g: &mut GfxScene) -> Result<(), String> {
+    g.update = Some(|scene, frame| {
+        let phase = frame as f32 * std::f32::consts::TAU / 180.0;
+        scene.frame.camera.target.y = 1.9 + 7.0 * (1.0 - phase.cos());
+    });
+    Ok(())
+}
+
 /// `post-dof`: a fruit seller's counter on the high street at dusk seen
 /// from beside a barrel, at high quality: the counter in focus 5 m off,
 /// the barrel at the camera's shoulder and the lamps down the street out

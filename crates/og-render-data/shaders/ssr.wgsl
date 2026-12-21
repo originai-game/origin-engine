@@ -384,10 +384,16 @@ fn ssr_march(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec4<f32> {
     // Out from behind an occluder and behind a surface it was still in
     // front of when it went hidden (by any amount, the thickness is the
     // occluder's): it crossed that surface's depth where the occluder hides
-    // it, and hits there. Every pixel of the cell lies past the occluder,
-    // so the one it enters by is the first pixel of the surface past the
-    // occluder's edge, on any level.
+    // it, and hits there. A coarse cell's minimum could be anywhere:
+    // the entry pixel itself may still be beyond the ray (or sky).
+    // Descend in place before snapping the hit to the surface depth.
     if (!above && hidden_from > 0.0 && cell.x > hidden_from) {
+      if (level > 0 && cell.y > depth) {
+        level -= 1;
+        res *= 2.0;
+        i++;
+        continue;
+      }
       emerged = true;
       level = -1;
       break;
@@ -440,8 +446,25 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(ray_hit_out, rt, vec4<f32>(0.0));
     return;
   }
-  let px = ssr_ray_origin(rt);
-  let dr = select(textureLoad(ssr_depth, px, 0).rg, dr_rep, ssr.flags.z < 1.5);
+  // The half-res origin cycles through the block, but the guide and
+  // history belong to q. At silhouettes trace q instead of attributing
+  // another surface's ray (or a sky miss) to it every few frames.
+  var px = ssr_ray_origin(rt);
+  var dr = dr_rep;
+  var n_oct = oct_rep;
+  if (any(px != q)) {
+    let candidate = textureLoad(ssr_depth, px, 0).rg;
+    let oct = textureLoad(ssr_gbuffer, px, 0).xy;
+    let r = ssr_decode_roughness(candidate.g);
+    let rep_r = ssr_decode_roughness(dr_rep.g);
+    if (!ssr_is_sky(candidate.r) && r <= ssr.trace.w && (r < SSR_MIRROR) == (rep_r < SSR_MIRROR)
+        && ssr_disocclusion(oct_decode(oct_rep), oct_decode(oct), dr_rep.r, candidate.r) > SSR_DISOCCLUSION_THRESHOLD) {
+      dr = candidate;
+      n_oct = oct;
+    } else {
+      px = q;
+    }
+  }
   let d = dr.r;
   let roughness = ssr_decode_roughness(dr.g);
   // w 0: no ray (the sky, a surface too rough to trace).
@@ -452,7 +475,6 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
   let uv = (vec2<f32>(px) + 0.5) * ssr.screen.zw;
   let p = ssr_view_pos(uv, d);
-  let n_oct = select(textureLoad(ssr_gbuffer, px, 0).xy, oct_rep, ssr.flags.z < 1.5);
   let n = normalize((ssr.view * vec4<f32>(oct_decode(n_oct), 0.0)).xyz);
   let v = -normalize(p);
   let alpha = ssr_alpha(roughness);
@@ -880,7 +902,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
 // weighed by its bilinear share and by how like the pixel its surface is
 // (normal, depth, roughness; a joint bilateral upsample, Kopf et al. 2007):
 // across an edge a pixel takes its own side's texels, not the blend of
-// both. A pixel none of the four matches takes the likest.
+// both. With no support, fade the premultiplied light and its confidence
+// together, leaving the probes instead of copying an unrelated surface.
 @compute @workgroup_size(8, 8)
 fn upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
   let px = vec2<i32>(gid.xy);
@@ -899,8 +922,6 @@ fn upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
   let f = c - vec2<f32>(base);
   var sum = vec4<f32>(0.0);
   var weight = 0.0;
-  var likest = vec4<f32>(0.0);
-  var likeness = -1.0;
   for (var k = 0; k < 4; k++) {
     let o = vec2<i32>(k & 1, k >> 1);
     let q = ssr_clamp_chain(base + o);
@@ -913,10 +934,6 @@ fn upsample(@builtin(global_invocation_id) gid: vec3<u32>) {
     let v = textureLoad(history, q, 0);
     sum += v * share * like;
     weight += share * like;
-    if (like > likeness) {
-      likeness = like;
-      likest = v;
-    }
   }
-  textureStore(lit_out, px, finite_half(select(likest, sum / weight, weight > 1e-4)));
+  textureStore(lit_out, px, finite_half(sum / max(weight, 1e-4)));
 }
