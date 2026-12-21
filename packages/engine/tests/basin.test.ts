@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { og } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type GameToken } from "../src/runtime.ts";
 
 beforeAll(() => { loadNativeHost(); });
 
@@ -73,4 +74,39 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
   expect(b.water).toEqual({ size, sea: null, rivers: [], lakes: [] });
   expect(b.shore).toBeNull();
   expect(og.procgen.basin({ columns, rows, size }, heights.subarray(1)).ok).toBe(false);
+});
+
+test("runtime terrain accepts basin water and rejects partial reaches and invalid lake triangles", () => {
+  const bowl = heights.map((_, i) => Math.min(10, Math.hypot(i % columns - 43, Math.floor(i / columns) - 24) / 2));
+  const desc = {columns, rows, size, stages: [{kind: "water", source: 480, minLength: 4, rock: 0}]} as const;
+  const lake = must(og.procgen.basin(desc, bowl));
+  const river = must(og.procgen.basin(desc, heights));
+  expect(lake.water.lakes.length).toBeGreaterThan(0);
+  expect(river.water.rivers.length).toBeGreaterThan(0);
+  const engine = must(createEngine(og.game({ tick: 60, seed: 1, start() {} }) as unknown as GameToken));
+  try {
+    og.runAssets(engine.world, w => {
+      for (const {water, terrain, cliffs} of [lake, river]) {
+        const info = must(og.terrain.create(w, {columns, rows, size, heights: terrain.heights, water, cliffs}));
+        expect(info.rivers).toBe(water.rivers.length);
+        expect(info.lakes).toBe(water.lakes.length);
+        expect(info.seaLevel).toBeNull();
+      }
+      const r = river.water.rivers[0];
+      const l = lake.water.lakes[0];
+      const create = (water: typeof lake.water) => og.terrain.create(w, {columns, rows, size, heights, water});
+      const coast = must(og.procgen.basin({columns, rows, size, sea: 0}, heights));
+      expect(must(create(coast.water)).seaLevel).toBe(0);
+      expect(must(create({...coast.water, sea: -2.5})).seaLevel).toBe(-2.5);
+      expect(must(og.terrain.create(w, {columns, rows, size, heights})).seaLevel).toBe(0);
+      expect(create({...river.water,size:{x:64,y:128}}).ok).toBe(false);
+      expect(create({...river.water, rivers: [{...r, stations: r.stations.subarray(1)}]}).ok).toBe(false);
+      expect(create({...lake.water, lakes: [{...l, indices: new Uint32Array([0, 1, l.positions.length / 3])}]}).ok).toBe(false);
+      expect(must(create({...lake.water, lakes: [{...l, depth: 0}]})).lakes).toBe(1);
+      const c = river.cliffs[0];
+      expect(og.terrain.create(w, {columns, rows, size, heights, cliffs:[{...c,mesh:{...c.mesh,normals:c.mesh.normals.subarray(1)}}]}).ok).toBe(false);
+    });
+  } finally {
+    engine.destroy();
+  }
 });

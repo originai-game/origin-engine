@@ -154,7 +154,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         if t.cooked.is_some() && !t.edited {
             streamed.push((i, rs.scene.world.terrains.len() - 1));
         }
-        if t.cooked.as_ref().is_some_and(|c| !c.cliffs.is_empty()) {
+        if !t.cliffs.is_empty() {
             cliffed.push((i, rs.scene.world.terrains.len() - 1, e));
         }
     }
@@ -344,12 +344,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // A generated terrain's cliffs: its own stamps, drawn with it.
     for (i, k, e) in cliffed {
         let terrain = &rs.terrain.loaded[i];
-        let meshes = terrain.cliff_meshes.get_or_init(|| {
-            cliff_meshes(
-                &mut rs.scene,
-                terrain.cooked.as_ref().expect("cooked cliffs"),
-            )
-        });
+        let meshes = terrain
+            .cliff_meshes
+            .get_or_init(|| cliff_meshes(&mut rs.scene, &terrain.cliffs));
         let drawn = &rs.scene.world.terrains[k];
         let (transform, cast_shadows) = (drawn.transform, drawn.cast_shadows);
         for &(mesh, layer, strata) in meshes {
@@ -724,10 +721,9 @@ const CLIFF_BLEND: f32 = 0.6;
 
 fn cliff_meshes(
     scene: &mut og_render::RenderScene,
-    cooked: &og_bundle::runtime::CookedTerrain,
+    cliffs: &[og_bundle::runtime::TerrainCliff],
 ) -> Vec<crate::bind::terrain::CliffMesh> {
-    cooked
-        .cliffs
+    cliffs
         .iter()
         .map(|c| {
             let mesh = scene.add_mesh(og_render::MeshData {

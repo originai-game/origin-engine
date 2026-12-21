@@ -4,6 +4,11 @@ use super::*;
 
 // ── phase 2: terrain ─────────────────────────────────────────────────────
 
+/// Convert a lattice position to the local coordinates of the terrain entity.
+pub fn terrain_local(size: [f32; 2], [x, y, z]: [f32; 3]) -> [f32; 3] {
+    [x - size[0] * 0.5, y, z - size[1] * 0.5]
+}
+
 /// One layer of a cooked terrain: its textures (asset ids, loaded by the
 /// host) and the rest of og-render's layer.
 #[derive(Clone, Debug, PartialEq)]

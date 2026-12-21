@@ -714,7 +714,6 @@ impl Cliffs {
     /// The cliffs stages' faces, moved from the lattice's frame (sample 0
     /// at 0) to the terrain's, centred on its entity.
     fn of(faces: &[og_worldgen::cliffs::CliffMesh], size: [f32; 2]) -> Cliffs {
-        let [ox, oz] = [size[0] * 0.5, size[1] * 0.5];
         let mut out = Cliffs::default();
         for m in faces {
             out.faces.push(format::TerrainCliffRow {
@@ -726,11 +725,12 @@ impl Cliffs {
                 bed: m.bed,
             });
             out.vertices.extend((0..m.positions.len()).map(|k| {
-                let ([x, y, z], [nx, ny, nz], [u, v]) = (m.positions[k], m.normals[k], m.uvs[k]);
+                let [x, y, z] = og_bundle::runtime::terrain_local(size, m.positions[k]);
+                let ([nx, ny, nz], [u, v]) = (m.normals[k], m.uvs[k]);
                 format::TerrainCliffVertexRow {
-                    x: x - ox,
+                    x,
                     y,
-                    z: z - oz,
+                    z,
                     nx,
                     ny,
                     nz,
@@ -802,15 +802,15 @@ impl Water {
     /// The water stage's rivers and lakes, moved from the lattice's frame
     /// (sample 0 at 0) to the terrain's, centred on its entity.
     fn of(w: &og_worldgen::terrain::Waters, size: [f32; 2]) -> Water {
-        let [ox, oz] = [size[0] * 0.5, size[1] * 0.5];
         let mut out = Water::default();
         for (k, line) in w.rivers.iter().enumerate() {
             for p in &line.stations {
+                let [x, level, z] = og_bundle::runtime::terrain_local(size, [p.x, p.level, p.z]);
                 out.rivers.push(format::TerrainRiverRow {
                     river: k as u32,
-                    x: p.x - ox,
-                    z: p.z - oz,
-                    level: p.level,
+                    x,
+                    z,
+                    level,
                     width: p.width,
                     depth: p.depth,
                     speed: p.speed,
@@ -829,12 +829,10 @@ impl Water {
                 index_start: out.indices.len() as u32,
                 index_count: indices.len() as u32,
             });
-            out.vertices
-                .extend(positions.iter().map(|p| format::TerrainLakeVertexRow {
-                    x: p[0] - ox,
-                    y: p[1],
-                    z: p[2] - oz,
-                }));
+            out.vertices.extend(positions.into_iter().map(|p| {
+                let [x, y, z] = og_bundle::runtime::terrain_local(size, p);
+                format::TerrainLakeVertexRow { x, y, z }
+            }));
             out.indices.extend(indices);
         }
         out

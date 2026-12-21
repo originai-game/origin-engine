@@ -485,6 +485,10 @@ pub struct TerrainLayerDesc {
 /// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers (with their textures) and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain; freed with og.terrain.destroy.
 #[og::desc]
 pub struct TerrainCreateDesc {
+    /// Corner-relative rock faces and river ledges from procgen.basin, drawn with the terrain and included in its collider.
+    pub cliffs: List<BasinCliff>,
+    /// Rivers and lakes from procgen.basin at this size. Place og.TerrainWater on an og.Water and name this terrain's entity.
+    pub water: Option<BasinWater>,
     /// World extent along x and z.
     #[og::default(64, 64)]
     #[og::unit(m)]
@@ -518,7 +522,7 @@ pub struct TerrainCreateDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub heightBlend: f32,
-    /// Reference sea level height reported in TerrainInfo.seaLevel.
+    /// Reference sea level height reported in TerrainInfo.seaLevel. With water, the basin's optional sea takes precedence.
     #[og::unit(m)]
     pub seaLevel: f32,
     /// Register a physics height-field collider under TerrainInfo.geometry.

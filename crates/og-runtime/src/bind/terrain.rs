@@ -67,6 +67,8 @@ pub(crate) struct LoadedTerrain {
     pub render: og_render::TerrainHandle,
     /// The cooked tiles, still compressed (`None` for runtime-created terrains).
     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
+    pub water: Option<Arc<og_bundle::runtime::TerrainWater>>,
+    cliffs: Arc<Vec<og_bundle::runtime::TerrainCliff>>,
     /// Scene meshes created on the terrain's first draw, released with it.
     cliff_meshes: std::cell::OnceCell<Vec<CliffMesh>>,
     pub(super) lake_meshes: std::cell::OnceCell<Vec<og_render::MeshHandle>>,
@@ -480,11 +482,10 @@ fn heightfield(d: &TerrainData, stamps: Stamps) -> og_physics::HeightfieldDesc {
 /// A terrain's stamps as triangles physics collides with as its own.
 type Stamps = Arc<[[Vec3; 3]]>;
 
-/// A cooked terrain's cliff faces as [`Stamps`] (about its centre, as its
+/// A terrain's cliff faces as [`Stamps`] (about its centre, as its
 /// field is): the walls and ledges its height field cannot hold.
-fn stamps_of(cooked: &og_bundle::runtime::CookedTerrain) -> Stamps {
-    cooked
-        .cliffs
+fn stamps_of(cliffs: &[og_bundle::runtime::TerrainCliff]) -> Stamps {
+    cliffs
         .iter()
         .flat_map(|c| {
             c.indices
@@ -570,8 +571,8 @@ fn info(index: usize, t: &LoadedTerrain) -> TerrainInfo {
         collision: t.collision,
         cast_shadows: t.cast_shadows,
         sea_level: t.sea_level,
-        rivers: t.cooked.as_ref().map_or(0, |c| c.water.rivers.len() as u32),
-        lakes: t.cooked.as_ref().map_or(0, |c| c.water.lakes.len() as u32),
+        rivers: t.water.as_ref().map_or(0, |w| w.rivers.len() as u32),
+        lakes: t.water.as_ref().map_or(0, |w| w.lakes.len() as u32),
         holes: t
             .field
             .as_ref()
@@ -635,7 +636,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         register(
             eng,
             GEOMETRY_BASE + index as u64,
-            heightfield(&f, stamps_of(&cooked)),
+            heightfield(&f, stamps_of(&cooked.cliffs)),
         )?;
         Some(f)
     } else {
@@ -650,6 +651,8 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     let t = LoadedTerrain {
         render,
         cooked: Some(cooked.clone()),
+        water: Some(cooked.water.clone()),
+        cliffs: cooked.cliffs.clone(),
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: None,
@@ -756,6 +759,52 @@ pub fn og_terrain_create(
     if d.heights.iter().any(|h| !h.is_finite()) {
         return Err("desc.heights contains a non-finite value".into());
     }
+    let sea_level = match &d.water {
+        Some(w) => w.sea,
+        None => d.sea_level.is_finite().then_some(d.sea_level),
+    };
+    if sea_level.is_some_and(|level| !level.is_finite()) {
+        return Err("desc.water.sea must be finite".into());
+    }
+    let water = d
+        .water
+        .map(|w| crate::bind::terrain_water::from_basin(w, d.size))
+        .transpose()?;
+    let mut cliffs = Vec::with_capacity(d.cliffs.len());
+    for (i, c) in d.cliffs.into_iter().enumerate() {
+        let m = c.mesh;
+        let (vertices, tail) = m.positions.as_chunks::<3>();
+        if !tail.is_empty()
+            || vertices.is_empty()
+            || m.normals.len() != m.positions.len()
+            || m.uvs.len() != vertices.len() * 2
+            || m.indices.is_empty()
+            || !m.indices.len().is_multiple_of(3)
+            || m.indices.iter().any(|&j| j as usize >= vertices.len())
+            || m.positions
+                .iter()
+                .chain(&m.normals)
+                .chain(&m.uvs)
+                .any(|v| !v.is_finite())
+            || c.layer
+                .is_some_and(|l| l as usize >= og_render::MAX_TERRAIN_LAYERS)
+            || !c.bed.is_finite()
+            || c.bed < 0.0
+        {
+            return Err(format!("invalid desc.cliffs[{i}] mesh, layer or bedding"));
+        }
+        cliffs.push(og_bundle::runtime::TerrainCliff {
+            positions: vertices
+                .iter()
+                .map(|&p| og_bundle::runtime::terrain_local(d.size.to_array(), p))
+                .collect(),
+            normals: m.normals.as_chunks::<3>().0.to_vec(),
+            uvs: m.uvs.as_chunks::<2>().0.to_vec(),
+            indices: m.indices,
+            layer: c.layer,
+            bed: c.bed,
+        });
+    }
     if d.layers.len() > og_render::MAX_TERRAIN_LAYERS {
         return Err(format!(
             "desc.layers has {} entries; maximum is {}",
@@ -841,7 +890,11 @@ pub fn og_terrain_create(
     let initial_range = data.range();
     let index = eng.render.borrow().terrain.loaded.len();
     if d.collision {
-        set_heightfield(&eng, GEOMETRY_BASE + index as u64, &data)?;
+        register(
+            &eng,
+            GEOMETRY_BASE + index as u64,
+            heightfield(&data, stamps_of(&cliffs)),
+        )?;
     }
     let layout = TerrainLayout {
         size: d.size,
@@ -859,12 +912,14 @@ pub fn og_terrain_create(
     let t = LoadedTerrain {
         render,
         cooked: None,
+        water,
+        cliffs: Arc::new(cliffs),
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: Some(data.clone()),
         layout,
         initial_range,
-        sea_level: d.sea_level.is_finite().then_some(d.sea_level),
+        sea_level,
         field: Some(data),
         edited: false,
         tiles: Default::default(),

@@ -1,5 +1,5 @@
-//! og.TerrainWater: a generated terrain's rivers, lakes (its file's `water`
-//! stage, cooked into its blob) and sea level (`sea`, carried on
+//! og.TerrainWater: a generated terrain's rivers, lakes (from a cooked
+//! terrain or a runtime basin) and sea level (`sea`, carried on
 //! `LoadedTerrain::sea_level`) as water, for both the tick (og-physics'
 //! `WaterBody`) and the frame (og-render's `WaterBody`). Both read them through
 //! [`waters_of`], directly from packed component bytes with zero JSON
@@ -13,6 +13,75 @@ use og_ecs::Entity;
 use og_env::river::{River, Station};
 use std::cell::RefCell;
 use std::sync::Arc;
+
+/// Convert corner-relative basin samples to the centred frame of cooked water.
+pub(super) fn from_basin(
+    w: crate::host::wire::BasinWater,
+    size: Vec2,
+) -> Result<Arc<og_bundle::runtime::TerrainWater>, String> {
+    if size != w.size {
+        return Err("desc.water.size must match desc.size".into());
+    }
+    let mut water = og_bundle::runtime::TerrainWater::default();
+    let local = |p| og_bundle::runtime::terrain_local(size.to_array(), p);
+    for (river, r) in w.rivers.into_iter().enumerate() {
+        let (points, tail) = r.stations.as_chunks::<8>();
+        if !tail.is_empty()
+            || points.len() < 2
+            || points.iter().any(|p| {
+                !p.iter().all(|v| v.is_finite())
+                    || p[3] <= 0.0
+                    || p[4] <= 0.0
+                    || p[5] < 0.0
+                    || !(0.0..=1.0).contains(&p[6])
+            })
+        {
+            return Err(format!("invalid desc.water.rivers[{river}] stations"));
+        }
+        water.rivers.push(
+            points
+                .iter()
+                .map(|&[x, level, z, width, depth, speed, white, _]| {
+                    let [x, level, z] = local([x, level, z]);
+                    og_bundle::format::TerrainRiverRow {
+                        river: river as u32,
+                        x,
+                        z,
+                        level,
+                        width,
+                        depth,
+                        speed,
+                        white,
+                    }
+                })
+                .collect(),
+        );
+    }
+    for (k, l) in w.lakes.into_iter().enumerate() {
+        let (vertices, tail) = l.positions.as_chunks::<3>();
+        if !tail.is_empty()
+            || !l.level.is_finite()
+            || !l.area.is_finite()
+            || l.area <= 0.0
+            || !l.depth.is_finite()
+            || l.depth < 0.0
+            || !l.positions.iter().all(|v| v.is_finite())
+            || l.indices.is_empty()
+            || !l.indices.len().is_multiple_of(3)
+            || l.indices.iter().any(|&i| i as usize >= vertices.len())
+        {
+            return Err(format!("invalid desc.water.lakes[{k}] surface"));
+        }
+        water.lakes.push(og_bundle::runtime::TerrainLake {
+            level: l.level,
+            area: l.area,
+            depth: l.depth,
+            indices: l.indices,
+            positions: vertices.iter().copied().map(local).collect(),
+        });
+    }
+    Ok(Arc::new(water))
+}
 
 /// A terrain's rivers, lakes and optional sea placed in the world.
 #[derive(Debug)]
@@ -90,7 +159,7 @@ pub(crate) fn waters_of(
     let sea_level = loaded
         .sea_level
         .map(|y| model.transform_point3(Vec3::new(0.0, y, 0.0)).y);
-    let water = loaded.cooked.as_ref().map(|c| &c.water);
+    let water = loaded.water.as_ref();
     let has_rivers = water.is_some_and(|w| !w.rivers.is_empty());
     let has_lakes = water.is_some_and(|w| !w.lakes.is_empty());
     if !has_rivers && !has_lakes && sea_level.is_none() {
@@ -189,12 +258,11 @@ pub(crate) fn lake_meshes<'a>(
     index: usize,
 ) -> &'a [og_render::MeshHandle] {
     let terrain = &terrains.loaded[index];
-    let Some(cooked) = &terrain.cooked else {
+    let Some(water) = &terrain.water else {
         return &[];
     };
     terrain.lake_meshes.get_or_init(|| {
-        cooked
-            .water
+        water
             .lakes
             .iter()
             .map(|l| {
