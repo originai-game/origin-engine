@@ -19,7 +19,7 @@
 //!
 //! Normals split at creases (`crease`, three.js `toCreasedNormals`): the
 //! facets shade flat and sharp, the noise's undulation within one smooth.
-//! uvs are a box projection along each face's dominant axis, metres.
+//! uvs use the dominant projection of each original facet, in metres.
 //!
 //! Every step is f64 `+ - * /` and `sqrt`, Shewchuk's predicates in the
 //! cuts, og-core's noise and its `double` trigonometry: the same bytes on
@@ -215,8 +215,9 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         }
     }
     // 5. Bedding noise over the tessellated block.
-    let welded = weld(&m);
+    let mut welded = weld(&m);
     let mut fine = if r.detail > 0 && r.relief > 0.0 {
+        balance_facets(&mut welded);
         // Wear at the first split so increasing detail refines the same
         // shoulders instead of making the bevel narrower each time.
         let mut coarse = tessellate_mesh(&welded, 1);
@@ -266,7 +267,7 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     for p in &mut fine.positions {
         p[1] -= base;
     }
-    Ok(shade(&fine, r.crease))
+    Ok(shade(&fine, r.crease, r.detail))
 }
 
 fn subtract(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
@@ -330,6 +331,52 @@ fn weld(m: &Mesh) -> Mesh {
     out
 }
 
+/// A fan from a chipped corner leaves long, thin triangles. Their midpoint
+/// samples turn even smooth relief into stripes. Shorten only interior
+/// diagonals of convex, planar quads, leaving every joint edge intact.
+fn balance_facets(mesh: &mut Mesh) {
+    let at = |i: u32| DVec3::from(mesh.positions[i as usize].map(f64::from));
+    let tris = mesh.indices.as_chunks_mut::<3>().0;
+    for _ in 0..8 {
+        let mut edges = BTreeMap::new();
+        let mut changed = false;
+        for i in 0..tris.len() {
+            let [a, b, c] = tris[i];
+            for (u, v, p) in [(a, b, c), (b, c, a), (c, a, b)] {
+                if let Some((j, q)) = edges.remove(&(v, u)) {
+                    let [x, y, z, w] = [u, v, p, q].map(at);
+                    if z.distance_squared(w) >= x.distance_squared(y) {
+                        continue;
+                    }
+                    let n = (y - x).cross(z - x).normalize_or_zero();
+                    let other = (x - y).cross(w - y).normalize_or_zero();
+                    if n.dot(other) < 0.999999
+                        || (w - z).cross(y - z).dot(n) <= 0.
+                        || (z - w).cross(x - w).dot(n) <= 0.
+                    {
+                        continue;
+                    }
+                    // Discard stale edges after changing either triangle.
+                    for k in [i, j] {
+                        let [a, b, c] = tris[k];
+                        for e in [(a, b), (b, c), (c, a)] {
+                            edges.remove(&e);
+                        }
+                    }
+                    tris[i] = [p, q, v];
+                    tris[j] = [q, p, u];
+                    changed = true;
+                    break;
+                }
+                edges.insert((u, v), (i, p));
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 /// Remove positive curvature only. Projecting the one-ring displacement
 /// onto the normal leaves flat beds and recessed joint floors in place.
 fn wear(mesh: &mut Mesh, limit: f64) {
@@ -370,7 +417,7 @@ fn smooth_normals(m: &Mesh) -> Vec<DVec3> {
 
 /// The welded mesh split at creases and box-projection seams: per corner
 /// its crease group's normal and its face's projected uv.
-fn shade(m: &Mesh, crease: f64) -> Mesh {
+fn shade(m: &Mesh, crease: f64, detail: u32) -> Mesh {
     let tris: Vec<[u32; 3]> = m.indices.as_chunks::<3>().0.to_vec();
     let at = |i: u32| DVec3::from(m.positions[i as usize].map(f64::from));
     let face: Vec<DVec3> = tris
@@ -388,7 +435,22 @@ fn shade(m: &Mesh, crease: f64) -> Mesh {
             2
         }
     };
-    let keys: Vec<[u32; 3]> = face.iter().map(|&n| [axis(n); 3]).collect();
+    // Midpoint splits keep a facet's descendants together. Choose one
+    // chart for the whole facet so bedding relief cannot alternate UVs
+    // on adjacent slivers. Reproject only where it would stretch > 2x.
+    let mut keys = Vec::with_capacity(face.len());
+    for patch in face.chunks(1 << (2 * detail)) {
+        let chart = axis(patch.iter().copied().sum());
+        for &n in patch {
+            let projected = n[chart];
+            let key = if 4.0 * projected * projected < n.length_squared() {
+                axis(n)
+            } else {
+                chart
+            };
+            keys.push([key as u32; 3]);
+        }
+    }
     let groups = crease_groups(&tris, &face, &keys, m.positions.len(), crease_cos(crease));
     let count = groups
         .iter()
@@ -399,11 +461,11 @@ fn shade(m: &Mesh, crease: f64) -> Mesh {
     let mut sum = vec![DVec3::ZERO; count];
     let mut source = vec![0u32; count];
     let mut dir = vec![DVec3::Y; count];
-    for ((t, g), n) in tris.iter().zip(&groups).zip(&face) {
+    for (((t, g), n), key) in tris.iter().zip(&groups).zip(&face).zip(keys) {
         for k in 0..3 {
             sum[g[k] as usize] += *n;
             source[g[k] as usize] = t[k];
-            dir[g[k] as usize] = *n;
+            dir[g[k] as usize] = DVec3::AXES[key[k] as usize];
         }
     }
     let mut out = Mesh::default();
