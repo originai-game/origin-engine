@@ -1,9 +1,13 @@
 //! Soil relief and indexed ground details. The caller owns placement and samples
 //! the final terrain, so a trail, an imported heightfield and a tiled world share the generators.
 use og_api::wire::{self, GroundMesh, GroundReliefDesc, GroundSitesDesc};
-use og_core::math::{exp, pow, sin, sin_cos};
+use og_core::math::{exp, pow, sin_cos};
 use og_core::rng::Rng;
-use std::f32::consts::{FRAC_PI_3, TAU};
+use std::f32::consts::TAU;
+
+fn ease(t: f32) -> f32 {
+    t * t * (3. - 2. * t)
+}
 
 pub fn og_procgen_ground_relief(desc: Option<&[u8]>) -> Result<Vec<f32>, String> {
     let d: GroundReliefDesc = wire::decode(desc, "desc")?;
@@ -21,7 +25,7 @@ pub fn og_procgen_ground_relief(desc: Option<&[u8]>) -> Result<Vec<f32>, String>
     {
         return Err("groundRelief needs a finite 2..4096 grid, positive spacing and radius, nonnegative depth and strength".into());
     }
-    if let Some(track) = d.track {
+    if let Some(track) = &d.track {
         if track.len() != h.len() || !track.iter().all(|x| x.is_finite()) {
             return Err("track needs one finite distance per height".into());
         }
@@ -44,8 +48,18 @@ pub fn og_procgen_ground_relief(desc: Option<&[u8]>) -> Result<Vec<f32>, String>
                 (x % step) as f32 / step as f32,
                 (z % step) as f32 / step as f32,
             );
+            let (u, v) = (ease(u), ease(v));
             let row = |k: usize| noise[k] * (1. - u) + noise[k + 1] * u;
-            *y += row(j) * (1. - v) + row(j + stride) * v;
+            // Traffic compacts small clods, not the underlying landform.
+            let loose = if size <= 0.1 && d.depth > 0. {
+                d.track.as_ref().map_or(1., |track| {
+                    let r = track[i] / d.radius;
+                    1. - exp(-r * r) * (d.depth / size).min(1.)
+                })
+            } else {
+                1.
+            };
+            *y += (row(j) * (1. - v) + row(j + stride) * v) * loose;
         }
     }
     if h.iter().any(|y| !y.is_finite()) {
@@ -82,12 +96,16 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
     let mut m = GroundMesh::default();
     for &[x, y, z, length] in d.sites.as_chunks::<4>().0 {
         let phase = rng.range_f32(0., TAU);
+        let habit = sin_cos(phase).1;
         for b in 0..8 {
             let (dz, dx) = sin_cos(phase + 2.4 * b as f32 + rng.range_f32(0., 0.6));
             let dry = rng.range_f32(0., 1.) < d.dry;
             let arc = if dry { 1.7 } else { 0.35 } + rng.range_f32(0., 1.55);
             let twist = rng.range_f32(-1.35, 1.35);
-            let width = length * rng.range_f32(0.0055, 0.02);
+            // A tuft shares a blade habit, while older outer leaves are
+            // broader and start losing chlorophyll at the tip first.
+            let age = b as f32 / 7.;
+            let width = length * rng.range_f32(0.008, 0.015) * (0.85 + 0.3 * age + 0.22 * habit);
             let size = length * rng.range_f32(0.57, 1.12);
             let tint = rng.range_f32(0.58, 1.09);
             let (mut u, mut h, mut v) = (
@@ -110,9 +128,7 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
                     h += size * rise_up * dt;
                 }
                 let sheath = (t * 4.).min(1.);
-                let w = width
-                    * (0.18 + 0.82 * sheath * sheath * (3. - 2. * sheath))
-                    * (1. - 0.98 * t * t);
+                let w = width * (0.18 + 0.82 * ease(sheath)) * (1. - 0.98 * t * t);
                 for edge in [-1_f32, 0., 1.] {
                     let p = (m.positions.len() / 3) as u32;
                     let fold = edge.abs() * w * (0.68 - 0.46 * t);
@@ -127,15 +143,15 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
                     ]);
                     m.uvs.extend([0.5 + edge * 0.5, 1. - t]);
                     let l = tint * (0.17 + t) * if edge == 0. { 1.24 } else { 1. };
-                    m.colors.extend(if dry {
-                        [l * 0.29, l * 0.178, l * 0.048]
+                    let straw = if dry {
+                        1.
                     } else {
-                        [
-                            l * (0.041 + t * t * 0.096),
-                            l * (0.066 + 0.103 * t),
-                            l * 0.021,
-                        ]
-                    });
+                        ease(((t - 1.) * 5. + age * d.dry).max(0.))
+                    };
+                    let green = [0.041 + t * t * 0.096, 0.066 + 0.103 * t, 0.021];
+                    for (a, b) in green.into_iter().zip([0.29, 0.178, 0.048]) {
+                        m.colors.push(l * (a + (b - a) * straw));
+                    }
                     if k > 0 && edge > -1. {
                         m.indices.extend([p - 4, p - 3, p, p - 4, p, p - 1]);
                     }
@@ -267,97 +283,65 @@ pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, 
         let yaw = rng.range_f32(0., TAU);
         let (dz, dx) = sin_cos(yaw);
         let start = (m.positions.len() / 3) as u32;
-        if weathering > 0. {
-            let aspect = rng.range_f32(0.48, 0.94);
-            let tilt = rng.range_f32(-0.36, 0.36);
-            let buried = rng.range_f32(0.08, 0.52);
-            // Rings share an outline so fracture planes cannot open seams.
-            const SIDES: u32 = 8;
-            let outline: [_; SIDES as usize] = std::array::from_fn(|k| {
-                let (s, c) = sin_cos((k as f32 + rng.range_f32(-0.17, 0.17)) * TAU / SIDES as f32);
-                let radius = rng.range_f32(0.8, 1.16);
-                (c * radius, s * radius * aspect)
-            });
-            for (layer, (level, radius)) in [
-                (-1., 0.37),
-                (-0.45, 0.89),
-                (0.12, 1.),
-                (0.73, 0.76),
-                (1., 0.32),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                for (k, &(a, b)) in outline.iter().enumerate() {
-                    let cut = (0.54 + 0.26 * tone)
-                        / (radius * a + 0.44 * level)
-                            .max(-radius * b / aspect + 0.33 * level)
-                            .max(0.81 * level - radius * a * 0.49)
-                            .max(0.01);
-                    let scale = 1. - weathering * (1. - cut.min(1.));
-                    let u = r * (radius * a + 0.11 * level) * scale;
-                    let v = r * radius * b * scale;
-                    let exposure = (level - buried + tilt * radius * a) * scale;
-                    m.positions.extend([
-                        x + u * dx - v * dz,
-                        y + depth * exposure,
-                        z + u * dz + v * dx,
-                    ]);
-                    m.uvs
-                        .extend([0.5 + 0.28 * dx + u * 4., 0.5 + 0.28 * dz + v * 4.]);
-                    let c = shade
-                        * (0.45
-                            + 0.55 * og_core::math::smoothstep01((exposure + 0.2).clamp(0., 1.)))
-                        * rng.range_f32(0.78, 1.12);
-                    m.colors.extend(if rock {
-                        [c, c * 0.87, c * 0.67]
-                    } else {
-                        [c, c * 0.64, c * 0.37]
-                    });
-                    let ring = start + layer as u32 * SIDES;
-                    let p = ring + k as u32;
-                    let q = ring + (k as u32 + 1) % SIDES;
-                    if layer > 0 {
-                        m.indices.extend([p - SIDES, p, q, q, q - SIDES, p - SIDES]);
-                    }
-                    if k > 0 && k + 1 < SIDES as usize {
-                        if layer == 0 {
-                            m.indices.extend([ring, p, q]);
-                        }
-                        if layer == 4 {
-                            m.indices.extend([ring, q, p]);
-                        }
-                    }
-                }
-            }
-            continue;
-        }
-        for layer in 0..3 {
-            let level = layer as f32;
-            for k in 0..6 {
-                let a = k as f32 * FRAC_PI_3 + rng.range_f32(0., 0.35);
-                let radius = r * if layer == 1 { 1. } else { 0.43 } * rng.range_f32(0.65, 1.23);
-                let (s, c) = sin_cos(a);
-                let u = radius * c + r * 0.19 * (level - 1.);
-                let v = radius * s * (0.65 + 0.23 * dx);
-                let h = depth * (level - 1.28 + rng.range_f32(0., 0.42) + 0.52 * sin(a + yaw));
+        let aspect = rng.range_f32(0.48, 0.94);
+        let tilt = rng.range_f32(-0.36, 0.36);
+        let buried = rng.range_f32(0.08, 0.52);
+        // Corresponding rings share their outline. Independently jittering
+        // the latitude of every vertex can fold a shallow stone inside out.
+        const SIDES: u32 = 8;
+        let outline: [_; SIDES as usize] = std::array::from_fn(|k| {
+            let (s, c) = sin_cos((k as f32 + rng.range_f32(-0.17, 0.17)) * TAU / SIDES as f32);
+            let radius = rng.range_f32(0.8, 1.16);
+            (c * radius, s * radius * aspect)
+        });
+        for (layer, (level, radius)) in [
+            (-1., 0.37),
+            (-0.45, 0.89),
+            (0.12, 1.),
+            (0.73, 0.76),
+            (1., 0.32),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (k, &(a, b)) in outline.iter().enumerate() {
+                // Radially intersect the shell with oblique fracture planes.
+                // Rays retain their cyclic order, so cuts cannot open seams.
+                let cut = (0.54 + 0.26 * tone)
+                    / (radius * a + 0.44 * level)
+                        .max(-radius * b / aspect + 0.33 * level)
+                        .max(0.81 * level - radius * a * 0.49)
+                        .max(0.01);
+                let scale = 1. - weathering * (1. - cut.min(1.));
+                let u = r * (radius * a + 0.11 * level) * scale;
+                let v = r * radius * b * scale;
+                let exposure = (level - buried + tilt * radius * a) * scale;
+                let h = depth * exposure;
                 m.positions
                     .extend([x + u * dx - v * dz, y + h, z + u * dz + v * dx]);
                 m.uvs
                     .extend([0.5 + 0.28 * dx + u * 4., 0.5 + 0.28 * dz + v * 4.]);
-                let c = shade * (0.27 + level * 0.33) * rng.range_f32(0.52, 1.15);
+                let c = shade
+                    * (0.45 + 0.55 * ease((exposure + 0.2).clamp(0., 1.)))
+                    * rng.range_f32(0.78, 1.12);
                 m.colors.extend(if rock {
                     [c, c * 0.87, c * 0.67]
                 } else {
                     [c, c * 0.64, c * 0.37]
                 });
-                let p = start + layer * 6 + k;
-                let q = start + layer * 6 + (k + 1) % 6;
+                let ring = start + layer as u32 * SIDES;
+                let p = ring + k as u32;
+                let q = ring + (k as u32 + 1) % SIDES;
                 if layer > 0 {
-                    m.indices.extend([p - 6, p, q, q, q - 6, p - 6]);
+                    m.indices.extend([p - SIDES, p, q, q, q - SIDES, p - SIDES]);
                 }
-                if layer == 2 && k > 0 && k < 5 {
-                    m.indices.extend([start + 12, q, p, start, p - 12, q - 12]);
+                if k > 0 && k + 1 < SIDES as usize {
+                    if layer == 0 {
+                        m.indices.extend([ring, p, q]);
+                    }
+                    if layer == 4 {
+                        m.indices.extend([ring, q, p]);
+                    }
                 }
             }
         }

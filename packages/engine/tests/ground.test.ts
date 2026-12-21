@@ -39,6 +39,36 @@ test("a split UV seam keeps its separate UVs and coincident displaced edges", ()
   expect(og.procgen.barkRelief({ ...d, indices: new Uint32Array([0,1,6]) }).ok).toBe(false);
 });
 
+test("bark interpolates a signed height profile on both sides of the wrap", () => {
+  for (const u of [-0.125, 0.125, 1.125]) {
+    const m = must(og.procgen.barkRelief({
+      positions: new Float32Array([0,0,0, 1,0,0, 0,1,0]), indices: new Uint32Array([0,1,2]),
+      uvs: new Float32Array([u,0, 0,0, 0,0]), heights: new Float32Array([1,-1]),
+      columns: 2, passes: 0, depth: 0.009,
+    }));
+    expect(m.positions[2]).toBeCloseTo(0.0035, 6);
+  }
+});
+
+test("pebbles are closed with an outward winding above and below the site", () => {
+  for (let seed = 0; seed < 64; seed++) {
+    const { positions: p, indices: ix } = must(og.procgen.gravel({seed, sites: new Float32Array([0,0,0,1])}));
+    const edges = new Set<number>();
+    const n = p.length / 3;
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i] * 3, b = ix[i+1] * 3, c = ix[i+2] * 3;
+      const volume = p[a] * (p[b+1]*p[c+2]-p[b+2]*p[c+1])
+        + p[a+1] * (p[b+2]*p[c]-p[b]*p[c+2]) + p[a+2] * (p[b]*p[c+1]-p[b+1]*p[c]);
+      expect(volume).toBeGreaterThan(0);
+      for (let j = 0; j < 3; j++) {
+        const u = ix[i+j], v = ix[i+(j+1)%3];
+        if (!edges.delete(v*n+u)) edges.add(u*n+v);
+      }
+    }
+    expect(edges.size).toBe(0);
+  }
+});
+
 test("curled grass keeps its cross section perpendicular to the spine", () => {
   const { positions: p, uvs } = must(og.procgen.grassTufts({
     seed: 731, sites: new Float32Array([0, 0, 0, 0.2]), dry: 1,
