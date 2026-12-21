@@ -469,6 +469,103 @@ fn a_close_up_skips_the_coarse_mesh_but_a_normal_lod_change_still_fades() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The mesh an instance drew, with the level the cluster path is told
+/// for it.
+type Drawn = (og_render::MeshHandle, Option<u8>);
+
+/// What each instance of a frame drew, in order.
+struct Meshes(Rc<RefCell<Vec<Drawn>>>);
+impl RenderBackend for Meshes {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let levels = &scene.objects.instance_levels;
+        *self.0.borrow_mut() = scene
+            .objects
+            .instances
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (x.mesh, levels.get(i).copied()))
+            .collect();
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+#[test]
+fn a_part_draws_the_level_seen_from_where_it_stands() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("lod-parts-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let bytes: Vec<_> = [-0.5f32, -0.5, 0., 0.5, -0.5, 0., 0., 0.5, 0.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    // One panel at the origin and one 40 m along x, each with a coarse
+    // level 0.1 m off.
+    let source = json!({
+        "asset":{"version":"2.0"}, "extensionsUsed":["MSFT_lod"],
+        "buffers":[{"uri":"panels.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteLength":bytes.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-0.5,-0.5,0],"max":[0.5,0.5,0]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},
+                  {"primitives":[{"attributes":{"POSITION":0},"extras":{"ogLevelError":0.1}}]}],
+        "nodes":[{"mesh":0,"extensions":{"MSFT_lod":{"ids":[2]}}},
+                 {"mesh":0,"translation":[40,0,0],"extensions":{"MSFT_lod":{"ids":[2]}}},
+                 {"mesh":1}],
+        "scenes":[{"nodes":[0,1]}], "scene":0
+    });
+    std::fs::write(root.join("assets/panels.bin"), bytes).unwrap();
+    std::fs::write(root.join("assets/panels.gltf"), source.to_string()).unwrap();
+    std::fs::write(root.join("content/panels.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/panels.gltf'});").unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    set_render_backend(engine, Some(Box::new(Meshes(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/panels".into(), None).unwrap();
+    let entity = og_world_spawn(engine, None).unwrap() as f64;
+    og_world_insert(
+        engine,
+        entity,
+        "og.Model".into(),
+        Some(&encode(json!({"asset":model}))),
+    )
+    .unwrap();
+    let frame = |x: f32, z: f32| {
+        let camera = encode(json!({"position":{"x":x,"y":0,"z":z},"fov":90}));
+        og_engine_write_resource(engine, "og.Camera".into(), &camera).unwrap();
+        assert!(og_engine_advance(engine, 1).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+        drawn.borrow().clone()
+    };
+    // At 180 pixels high and 90 degrees a level 0.1 m off shows 9 / d
+    // pixels at d metres: from 200 m both panels draw their coarse level.
+    let far = frame(20., 200.);
+    assert_eq!(far.len(), 2);
+    // Beside the first panel, inside the model's sphere: 3.9 pixels on
+    // that panel, a quarter of one on the other, which keeps its level.
+    let near = frame(0., 3.);
+    assert_eq!(near.len(), 2);
+    assert_ne!(near[0], far[0], "the near panel kept its coarse level");
+    assert_eq!(near[1], far[1], "the far panel left its coarse level");
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// An XY triangle on one joint that turns 90 degrees about Y in one second.
 fn turning_triangle(root: &std::path::Path) {
     crate::init_project(root);

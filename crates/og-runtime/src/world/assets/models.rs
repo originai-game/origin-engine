@@ -548,6 +548,24 @@ pub(crate) fn insert_model(
                         .unwrap_or_default()
                 })
                 .collect();
+            // The sphere about each part where its node places it.
+            let model_sphere = (
+                (model.min + model.max) * 0.5,
+                ((model.max - model.min) * 0.5).length().max(1e-3),
+            );
+            let places = model_parts
+                .iter()
+                .map(|&(mesh, _, local)| {
+                    let s = local.to_scale_rotation_translation().0.abs().max_element();
+                    prim_of(mesh).map_or(model_sphere, |p| {
+                        let (lo, hi) = (model.primitives[p].min, model.primitives[p].max);
+                        (
+                            local.transform_point3((lo + hi) * 0.5),
+                            ((hi - lo) * 0.5).length() * s,
+                        )
+                    })
+                })
+                .collect();
             // The impostor: the model's last level, a card drawn from
             // its atlases as a StandardMaterial (`map` the albedo,
             // `normalMap` the normal and depth, `roughnessMap` the
@@ -605,10 +623,8 @@ pub(crate) fn insert_model(
                 crate::present::extract::ModelLods::new(
                     parts,
                     lod_materials,
-                    (
-                        (model.min + model.max) * 0.5,
-                        ((model.max - model.min) * 0.5).length().max(1e-3),
-                    ),
+                    model_sphere,
+                    places,
                     scatter_meshes,
                     impostor,
                 )

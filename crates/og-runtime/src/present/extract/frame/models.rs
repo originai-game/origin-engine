@@ -161,8 +161,9 @@ pub(super) fn models(
     crate::world::stream::say_waiting(&mut rs.waiting_groups, waiting);
     // Levels of detail: per entity, the coarsest level whose error stays
     // under a pixel at its distance (og_render::lod), kept near a boundary
-    // by the level it drew last. `RenderOptions.debugView lod` colours each
-    // by its level.
+    // by the level it drew last; each part draws the level seen from
+    // where it stands (`ModelLods::places`). `RenderOptions.debugView lod`
+    // colours each part by that level.
     let settings_bias = settings.map_or(1.0, |s| s.lod_bias.max(0.0));
     let debug_lod = super::geometry::current_view(rs) == "lod"
         || rs.scene.frame.debug == og_render::DebugView::Lod;
@@ -178,15 +179,40 @@ pub(super) fn models(
     };
     let model_lods = std::mem::take(&mut rs.model_lods);
     let last_drawn = std::mem::take(&mut rs.lod_drawn);
+    let mut last_parts = std::mem::take(&mut rs.lod_parts);
+    let mut parts_drawn: IdMap<u64, Vec<u8>> = IdMap::new();
     // A level cross-fade's length in ticks, and how far one started at a
     // frame time is at this frame's (as an HLOD node's, `hlod.rs`).
     let mut lod_fades = std::mem::take(&mut rs.lod_fades);
     lod_fades.retain(|e, _| last_drawn.contains_key(e));
+    let mut last_part_fades = std::mem::take(&mut rs.lod_part_fades);
+    let mut part_fades: IdMap<u64, Vec<(u32, u8, f64)>> = IdMap::new();
     let now = rs.reveal.now();
     let lod_ticks =
         f64::from(crate::present::reveal::SECONDS) / f64::from(world.time().dt().max(1e-6));
     let lod_progress = |at: f64| ((now - at) / lod_ticks).clamp(0.0, 1.0) as f32;
+    // A cross-fade to `level`: the level it fades out from and when it
+    // started, with how far it is. `turned`: the level drawn last, when it
+    // was another; `kept`: the fade under way. A turn back during a fade
+    // reverses it from where it is.
+    let fade_to = |turned: Option<u8>, kept: Option<(u8, f64)>, level: u8| {
+        let fade = match (turned, kept) {
+            (Some(p), Some((from, start))) if from == level => {
+                (p, now - f64::from(1.0 - lod_progress(start)) * lod_ticks)
+            }
+            (Some(p), _) => (p, now),
+            (None, Some(f)) => f,
+            (None, None) => return None,
+        };
+        let t = lod_progress(fade.1);
+        (t < 1.0).then_some((fade, t))
+    };
     let mut drawn = IdMap::new();
+    // The row's parts: the model's level each sees and whether it jumped
+    // there (empty: the row's own), and the ones cross-fading (the part,
+    // the level of its own it fades out from, how far).
+    let mut seen: Vec<(u8, bool)> = Vec::new();
+    let mut part_fading: Vec<(u32, u8, f32)> = Vec::new();
     // The meshlet path draws the level picked here too (one per model, with
     // hysteresis), so both paths draw the same picture.
     rs.scene.objects.instance_levels.clear();
@@ -298,6 +324,9 @@ pub(super) fn models(
         {
             if let Some(level) = level {
                 drawn.insert(e, level);
+                if let Some(p) = last_parts.remove(&e) {
+                    parts_drawn.insert(e, p);
+                }
             }
             continue;
         }
@@ -306,6 +335,8 @@ pub(super) fn models(
             continue;
         }
         let has_lod = model_lods.contains_key(&asset);
+        seen.clear();
+        let mut parts_settled = true;
         let (level, settled, jump) = if r.crowd {
             (0, true, false)
         } else {
@@ -318,75 +349,172 @@ pub(super) fn models(
                         .max(m.y_axis.truncate().length_squared())
                         .max(m.z_axis.truncate().length_squared())
                         .sqrt();
+                    let camera = &rs.scene.frame.camera;
+                    let centre = m.transform_point3(l.center);
                     let per_unit = og_render::lod::pixels_per_unit(
-                        &rs.scene.frame.camera,
-                        m.transform_point3(l.center),
+                        camera,
+                        centre,
                         l.radius * scale,
                         view_height,
                     );
                     let previous = last_drawn.get(&e).map(|&x| x as usize);
                     let errors = l.errors();
-                    let level = og_render::lod::select(
-                        &errors,
-                        per_unit * scale,
-                        bias * settings_bias,
-                        previous,
-                    );
+                    let bias = bias * settings_bias;
+                    let level = og_render::lod::select(&errors, per_unit * scale, bias, previous);
                     // A jump into a close-up can put the outgoing mesh a whole
                     // pixel beyond the LOD budget in one frame. Start the new
                     // view at its own detail instead of drawing both meshes
                     // and dithering the coarse silhouette across the close-up.
-                    let jump = previous.is_some_and(|old| {
-                        old > level
-                            && errors.get(old).is_none_or(|error| {
-                                error * per_unit * scale * bias * settings_bias
-                                    > 2.0 * og_render::lod::LOD_PIXEL_ERROR
-                            })
-                    });
-                    (level, previous == Some(level), jump)
+                    let jumped = |old: Option<usize>, level: usize, per_unit: f32| {
+                        old.is_some_and(|old| {
+                            old > level
+                                && errors.get(old).is_none_or(|error| {
+                                    error * per_unit * scale * bias
+                                        > 2.0 * og_render::lod::LOD_PIXEL_ERROR
+                                })
+                        })
+                    };
+                    // Each part sees the level at its own distance. None
+                    // is nearer than the model's nearest point or farther
+                    // than its farthest (the sphere's far side: a negative
+                    // radius), so where both see one level and every part
+                    // drew the model's, every part sees it.
+                    let far = og_render::lod::pixels_per_unit(
+                        camera,
+                        centre,
+                        -l.radius * scale,
+                        view_height,
+                    );
+                    let mine = last_parts.get(&e);
+                    if mine.is_some()
+                        || og_render::lod::select(&errors, far * scale, bias, previous) != level
+                    {
+                        for (k, &(at, radius)) in l.places.iter().enumerate() {
+                            let before = mine
+                                .and_then(|p| p.get(k))
+                                .map(|&x| x as usize)
+                                .or(previous);
+                            if l.parts.get(k).is_none_or(|p| p.is_empty()) {
+                                seen.push((level as u8, false));
+                                continue;
+                            }
+                            let per_unit = og_render::lod::pixels_per_unit(
+                                camera,
+                                m.transform_point3(at),
+                                radius * scale,
+                                view_height,
+                            )
+                            .clamp(far, per_unit);
+                            let level =
+                                og_render::lod::select(&errors, per_unit * scale, bias, before);
+                            parts_settled &= before == Some(level);
+                            seen.push((level as u8, jumped(before, level, per_unit)));
+                        }
+                    }
+                    (
+                        level,
+                        previous == Some(level),
+                        jumped(previous, level, per_unit),
+                    )
                 }
                 None => (0, true, false),
             }
         };
-        // Where its level turns, the level it leaves and the one it takes
-        // are both drawn for a fade's length, dithered against each other
-        // (common.wgsl `dither_cut`): the new one draws a share of the
-        // pixels, the old one exactly the others, as an HLOD proxy and
-        // its models do. A turn back during the fade reverses it from
-        // where it is. A model fading in, cross-fading with a proxy,
-        // posed or in a crowd switches at once.
-        let fading = (look.fx.reveal >= 1.0
-            && !jump
+        // Where a part's level turns, the level it leaves and the one it
+        // takes are both drawn for a fade's length, dithered against each
+        // other (common.wgsl `dither_cut`): the new one draws a share of
+        // the pixels, the old one exactly the others, as an HLOD proxy and
+        // its models do; a model and its impostor likewise, the model as
+        // a whole. A model fading in, cross-fading with a proxy, posed or
+        // in a crowd switches at once, as a part does after a jump or
+        // while its model fades with its impostor.
+        let fades = look.fx.reveal >= 1.0
             && crossed.is_none()
             && !posed.contains(&e)
             && !r.crowd
-            && !debug_lod)
+            && !debug_lod;
+        let card = model_lods.get(&asset).and_then(|l| l.impostor_level());
+        // The side of the model a level draws: its impostor's, or 0.
+        let side = |level: usize| match card {
+            Some(c) if c == level => c as u8,
+            _ => 0,
+        };
+        let fading = (fades && !jump)
             .then(|| {
-                let turned = last_drawn.get(&e).copied().filter(|&p| p as usize != level);
-                let fade = match (turned, lod_fades.get(&e).copied()) {
-                    (Some(p), Some((from, start))) if from as usize == level => {
-                        // Back towards the level it was leaving.
-                        let shown = lod_progress(start);
-                        (p, now - f64::from(1.0 - shown) * lod_ticks)
-                    }
-                    (Some(p), _) => (p, now),
-                    (None, Some(f)) => f,
-                    (None, None) => return None,
-                };
-                let t = lod_progress(fade.1);
-                (t < 1.0).then(|| {
-                    lod_fades.insert(e, fade);
-                    (fade.0 as usize, t)
-                })
+                let turned = last_drawn
+                    .get(&e)
+                    .map(|&p| side(p as usize))
+                    .filter(|&p| p != side(level));
+                let (fade, t) = fade_to(turned, lod_fades.get(&e).copied(), side(level))?;
+                lod_fades.insert(e, fade);
+                Some((fade.0 as usize, t))
             })
             .flatten();
         if fading.is_none() {
             lod_fades.remove(&e);
         }
+        // Its meshes never draw past their coarsest: a part that sees the
+        // impostor's level draws that.
+        let mesh_level = |level: usize| match card {
+            Some(c) => level.min(c - 1),
+            None => level,
+        };
+        part_fading.clear();
+        let kept = last_part_fades.remove(&e);
+        if fades
+            && fading.is_none()
+            && (kept.is_some() || !settled || !parts_settled)
+            && let Some(l) = model_lods.get(&asset)
+        {
+            let mine = last_parts.get(&e);
+            let before = last_drawn.get(&e).map(|&x| x as usize);
+            let old = kept.unwrap_or_default();
+            let mut next = Vec::new();
+            for (k, levels) in l.parts.iter().enumerate() {
+                let (sees, jumped) = seen
+                    .get(k)
+                    .map_or((level, jump), |&(level, jumped)| (level as usize, jumped));
+                if levels.is_empty() || jumped {
+                    continue;
+                }
+                let own = l.part_level(k, mesh_level(sees)) as u8;
+                let turned = mine
+                    .and_then(|p| p.get(k))
+                    .map(|&x| x as usize)
+                    .or(before)
+                    .map(|was| l.part_level(k, mesh_level(was)) as u8)
+                    .filter(|&was| was != own);
+                let kept = old
+                    .iter()
+                    .find(|f| f.0 as usize == k)
+                    .map(|&(_, from, start)| (from, start));
+                if let Some(((from, start), t)) = fade_to(turned, kept, own) {
+                    next.push((k as u32, from, start));
+                    part_fading.push((k as u32, from, t));
+                }
+            }
+            if !next.is_empty() {
+                part_fades.insert(e, next);
+            }
+        }
+        // The parts' hysteresis, where a part sees another level than the
+        // model's.
+        if seen.iter().any(|s| s.0 as usize != level) {
+            let mut levels = last_parts.remove(&e).unwrap_or_default();
+            levels.clear();
+            levels.extend(seen.iter().map(|s| s.0));
+            parts_drawn.insert(e, levels);
+        }
         // Copied by the next frame when its level held here (the
         // hysteresis then keeps it), nothing animates it and it is not
         // cross-fading.
-        let copyable = settled && !r.posed && !r.crowd && crossed.is_none() && fading.is_none();
+        let copyable = settled
+            && parts_settled
+            && !r.posed
+            && !r.crowd
+            && crossed.is_none()
+            && fading.is_none()
+            && part_fading.is_empty();
         if copyable && build.copy_row_at_level(i, level as u8, &mut rs.scene, keys) {
             drawn.insert(e, level as u8);
             continue;
@@ -397,7 +525,7 @@ pub(super) fn models(
             look.fx.flash = 0.8;
             look.fx.flash_color = og_render::lod::debug_color(level);
         }
-        // The levels drawn: its own, and the one it fades out from.
+        // The sides drawn: its own, and the one it fades out from.
         let mut levels = [(level, look); 2];
         let mut level_count = 1usize;
         if let Some((from, t)) = fading {
@@ -415,6 +543,7 @@ pub(super) fn models(
                 rs.sway.trunk(&mut rs.scene, mesh);
             }
         }
+        let model_level = level;
         for &(level, look) in &levels[..level_count] {
             // At its impostor's level a model at rest is one card
             // (og-render's `impostor`), drawn with the scattered copies'
@@ -477,12 +606,6 @@ pub(super) fn models(
                 rs.fx.drawn_poses.insert(e, ("bind", None));
             }
             let part_levels = model_lods.get(&asset).map(|l| &l.parts);
-            // Its meshes never draw past their coarsest: a posed model at
-            // its impostor's level draws that.
-            let level = match model_lods.get(&asset).and_then(|l| l.impostor_level()) {
-                Some(i) => level.min(i - 1),
-                None => level,
-            };
             // Drawn without a pose: a part whose node the glTF hides at
             // rest (KHR_node_visibility, a `.vox` frame after 0) is not
             // drawn, when the parts are the model's own (not a bake's).
@@ -496,38 +619,59 @@ pub(super) fn models(
                 if shown.is_some_and(|s| !s[k]) {
                     continue;
                 }
-                // The part's own level at the model's (`ModelLods::steps`).
-                let own = model_lods.get(&asset).map_or(0, |l| l.part_level(k, level));
-                let material = model_lods
+                // The part's own level at the model's as the part sees
+                // it (`ModelLods::steps`), and while it cross-fades the
+                // one it leaves: each draws its share of the pixels.
+                let sees = seen.get(k).map_or(model_level, |s| s.0 as usize);
+                let own = model_lods
                     .get(&asset)
-                    .map_or(material, |l| l.material(k, own, material));
-                // One the meshlet path draws keeps level 0's mesh and is
-                // told the level (`RenderScene::instance_levels`): its
-                // clusters hold every level, the same as the part's
-                // meshes, and its fade in or across levels is dithered
-                // there as anywhere (`InstanceFx::reveal`).
-                let meshlet = rs.scene.meshlet_drawable(mesh, material);
-                if meshlet {
-                    let at = rs.scene.objects.instances.len();
-                    rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
-                    rs.scene.objects.instance_levels[at] = own as u8;
+                    .map_or(0, |l| l.part_level(k, mesh_level(sees)));
+                let mut look = look;
+                if debug_lod {
+                    look.fx.flash_color = og_render::lod::debug_color(sees);
                 }
-                let mesh = match (own, part_levels.and_then(|l| l.get(k))) {
-                    (0, _) | (_, None) => mesh,
-                    _ if meshlet => mesh,
-                    (l, Some(p)) => p[l - 1].0,
-                };
-                rs.scene.objects.instances.push(og_render::Instance {
-                    mesh,
-                    material,
-                    transform: m * local,
-                    material_layer: None,
-                    fx: look.fx,
-                    cast_shadows: look.cast,
-                    receive_shadows: look.receive,
-                    sway,
-                });
-                keys.push((e, k as u32));
+                let mut draws = [(own, look); 2];
+                let mut draw_count = 1usize;
+                if let Some(&(_, from, t)) = part_fading.iter().find(|f| f.0 as usize == k) {
+                    draws[0].1.fx.reveal = t;
+                    let mut out = look;
+                    out.fx.reveal = 1.0 - t;
+                    out.fx.fade_out = true;
+                    draws[1] = (from as usize, out);
+                    draw_count = 2;
+                }
+                for &(own, look) in &draws[..draw_count] {
+                    let material = model_lods
+                        .get(&asset)
+                        .map_or(material, |l| l.material(k, own, material));
+                    // One the meshlet path draws keeps level 0's mesh and is
+                    // told the level (`RenderScene::instance_levels`): its
+                    // clusters hold every level, the same as the part's
+                    // meshes, and its fade in or across levels is dithered
+                    // there as anywhere (`InstanceFx::reveal`).
+                    let meshlet = rs.scene.meshlet_drawable(mesh, material);
+                    if meshlet {
+                        let at = rs.scene.objects.instances.len();
+                        rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
+                        rs.scene.objects.instance_levels[at] = own as u8;
+                    }
+                    let mesh = match (own, part_levels.and_then(|l| l.get(k))) {
+                        (0, _) | (_, None) => mesh,
+                        _ if meshlet => mesh,
+                        (l, Some(p)) => p[l - 1].0,
+                    };
+                    rs.scene.objects.instances.push(og_render::Instance {
+                        mesh,
+                        material,
+                        transform: m * local,
+                        material_layer: None,
+                        fx: look.fx,
+                        cast_shadows: look.cast,
+                        receive_shadows: look.receive,
+                        sway,
+                    });
+                    keys.push((e, k as u32));
+                }
             }
         }
     }
@@ -648,7 +792,9 @@ pub(super) fn models(
     rs.hlod.replaced = replaced;
     rs.model_lods = model_lods;
     rs.lod_drawn = drawn;
+    rs.lod_parts = parts_drawn;
     rs.lod_fades = lod_fades;
+    rs.lod_part_fades = part_fades;
     rs.models = models;
     rs.baked.overrides = lightmapped_parts;
 }

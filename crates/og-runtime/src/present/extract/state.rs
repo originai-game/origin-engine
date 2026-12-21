@@ -47,9 +47,9 @@ pub(crate) type CachedTrimeshBvh = (
 pub(crate) type ScatterLods = [Option<(MeshHandle, f32)>; 2];
 
 /// A model's levels of detail (`og-render`'s `lod.rs` picks one per
-/// entity): per part, the meshes of its coarser levels with their fraction
-/// of the full mesh's triangles, and the model's bounding sphere in its
-/// own space.
+/// entity, and per part where the part stands, `frame/models.rs`): per
+/// part, the meshes of its coarser levels with their errors, and the
+/// spheres about the model and about each part in the model's space.
 #[derive(Clone, Debug)]
 pub(crate) struct ModelLods {
     /// Per part, its coarser levels' meshes with their errors in the
@@ -59,6 +59,10 @@ pub(crate) struct ModelLods {
     pub materials: Vec<Vec<Option<MaterialHandle>>>,
     pub center: Vec3,
     pub radius: f32,
+    /// Per part, the sphere about it in the model's space: a part draws
+    /// the model's level as seen from its own distance, so the far blocks
+    /// of a crown the camera stands under are not held at the nearest's.
+    pub places: Vec<(Vec3, f32)>,
     /// Raw primitive meshes paired with their placed, model-space scatter
     /// mesh and that mesh's coarser levels with their errors, placed alike:
     /// og.GroundCover's, so 3D only.
@@ -76,6 +80,7 @@ impl ModelLods {
         parts: Vec<Vec<(MeshHandle, f32)>>,
         materials: Vec<Vec<Option<MaterialHandle>>>,
         (center, radius): (Vec3, f32),
+        places: Vec<(Vec3, f32)>,
         scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
         impostor: Option<(og_render::Impostor, f32)>,
     ) -> Self {
@@ -85,6 +90,7 @@ impl ModelLods {
             materials,
             center,
             radius,
+            places,
             scatter_meshes,
             impostor,
         }
@@ -233,10 +239,19 @@ pub(crate) struct RenderState {
     /// The level each og.Model entity drew last (by entity bits): the
     /// hysteresis of the next choice, and what dump_entity reports.
     pub lod_drawn: IdMap<u64, u8>,
-    /// The models cross-fading between two levels (`frame/models.rs`): the
-    /// level each fades out from and the frame time in ticks its fade
-    /// started (`crate::present::reveal::Reveal::now`).
+    /// The model's level as each part of an entity saw it last
+    /// ([`ModelLods::places`]), for the entities where a part saw another
+    /// than the entity's: the parts' hysteresis.
+    pub lod_parts: IdMap<u64, Vec<u8>>,
+    /// The models cross-fading with their impostor (`frame/models.rs`):
+    /// the side each fades out from (its impostor's level, or 0 for its
+    /// meshes) and the frame time in ticks its fade started
+    /// (`crate::present::reveal::Reveal::now`).
     pub lod_fades: IdMap<u64, (u8, f64)>,
+    /// The parts cross-fading between two of their own levels: per
+    /// entity, the part, the level it fades out from and when the fade
+    /// started.
+    pub lod_part_fades: IdMap<u64, Vec<(u32, u8, f64)>>,
     /// The last frame's models, copied by a frame where they hold (`kept.rs`).
     pub kept_models: KeptModels,
     /// The water records rebased in earlier frames (`og_render::OriginMemo`).
@@ -600,7 +615,9 @@ impl RenderState {
             model_lods: IdMap::new(),
             shared: Default::default(),
             lod_drawn: IdMap::new(),
+            lod_parts: IdMap::new(),
             lod_fades: IdMap::new(),
+            lod_part_fades: IdMap::new(),
             kept_models: KeptModels::default(),
             origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
@@ -1012,7 +1029,14 @@ mod tests {
                 .into_iter()
                 .map(|p| p.into_iter().map(|e| (m, e)).collect())
                 .collect();
-            ModelLods::new(parts, Vec::new(), (Vec3::ZERO, 1.0), Vec::new(), None)
+            ModelLods::new(
+                parts,
+                Vec::new(),
+                (Vec3::ZERO, 1.0),
+                Vec::new(),
+                Vec::new(),
+                None,
+            )
         };
         // A trunk whose last level stands metres off beside a crown with
         // more and finer levels.

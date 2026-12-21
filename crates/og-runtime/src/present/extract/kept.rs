@@ -7,9 +7,9 @@
 //! A row is copied when, bit for bit, its entity, model, look (so not
 //! while it fades in), bias,
 //! sway, the parts it draws from and its drawn world matrix are the last
-//! frame's, it is replaced by a proxy or not as then, its level was
-//! settled (the hysteresis kept the level it found) and it was neither
-//! posed nor a crowd. The view is everything else the rows are built
+//! frame's, it is replaced by a proxy or not as then, its level and
+//! every part's were settled (the hysteresis kept the levels it found)
+//! and it was neither posed nor a crowd. The view is everything else the rows are built
 //! from: the camera, the view's height, the settings' bias, the level
 //! view, baked lighting and the cluster path, with the counts of the
 //! changes to the meshes, materials, lightmaps and HLOD places; a model
