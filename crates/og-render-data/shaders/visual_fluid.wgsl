@@ -395,7 +395,10 @@ fn at_emitter(i: u32, n: u32) {
         // The initial neck is set by the local sheet thickness, not the
         // grid spacing. Neighbouring parcels share the lip disturbance.
         let neck = max(word(DROP_RADIUS), 0.5 * sqrt(word(DROP_RADIUS) * word(LIP_BRINK) * depth));
-        particles[i].C = mat3x4f(vec4f(0), vec4f(0,0,0,0.03 + 0.18 * abs(eddy)), vec4f(0,0,0,neck));
+        // Store the perturbation in metres. A narrowing neck can expose
+        // a disturbance that was small relative to the intact sheet.
+        let disturbance = (0.03 + 0.18 * abs(eddy)) * word(DROP_RADIUS);
+        particles[i].C = mat3x4f(vec4f(0), vec4f(0,0,0,disturbance), vec4f(0,0,0,neck));
         return;
     }
     particles[i].position = vec4<f32>(in_grid(to_cells(vec(EMIT_AT) + disc) + along), NEWBORN);
@@ -1011,10 +1014,12 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     // A dilute jet disperses into air, but foam on the pool stays on
     // the surface, even in partially filled cells against the bank.
     let limit = select(2.5, 1.0, head[LIP] != 0u && !jet);
-    let pinch = select(0.0, smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w)), jet);
+    let amplitude = p.C[1].w * exp(p.C[0].w) / max(word(DROP_RADIUS), p.C[2].w);
+    let pinch = select(0.0, smoothstep(0.5, 1.0, amplitude), jet);
     // A detached clump no longer forms a continuous surface. It does
     // not inject its entire liquid volume as air when entering the pool.
-    let foam = max(pinch, clamp(abs(p.position.w) - 1.0, 0.0, 1.0));
+    let entrained = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
+    let foam = max(pinch, entrained);
     let phase = hash(head[SEED], i, 7u);
     let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.28 + 0.44 * phase, pinch);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
@@ -1035,7 +1040,11 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let area = word(WHITE) * word(DROP_RADIUS) / max(word(DROP_RADIUS), 1.89 * p.C[2].w);
     let disc = PI * reach * reach;
     let clump = disc * (1.0 - exp(-area / disc));
-    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), mix(word(WHITE), clump, pinch), reach * inverseSqrt(stretch), reach * stretch);
+    // fs_white multiplies by foam. Only entrained air can scatter with
+    // the fine-bubble area, even during the first stages of pinch-off.
+    let bubbles = entrained * (1.0 - pinch) / max(foam, 1e-6);
+    let optical = select(word(WHITE), mix(clump, word(WHITE), bubbles), jet);
+    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), optical, reach * inverseSqrt(stretch), reach * stretch);
     // The pressure grid overlaps the river. The ribbon owns the liquid
     // surface and transported foam; only ejecta above it are extra water.
     let height = to_world(p.position.xyz).y - word(SINK_MAX + 1u);
