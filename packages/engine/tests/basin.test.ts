@@ -194,15 +194,30 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,cliffs:[{layer:0,bed:1,mesh}]};
   const {moss:wet,mossColors}=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])}));
   const alpha=mossColors.filter((_,i)=>i%4===3);
-  expect(alpha.length).toBe(5);
-  expect(alpha.filter(a=>a===0).length).toBe(3);
+  // The original diagonal x + z / 0.02 = 1 must have one shared cut,
+  // regardless of how many additional edges the wet faces subdivide.
+  const seam=Array.from(alpha.keys()).filter(i=>alpha[i]===0 &&
+    Math.abs(wet.positions[3*i]+wet.positions[3*i+2]/0.02-1)<1e-5);
+  expect(seam.length).toBe(1);
+  expect(wet.indices.filter(i=>i===seam[0]).length).toBeGreaterThanOrEqual(2);
   expect(alpha.some(a=>a===1)).toBe(true);
-  expect(wet.positions.length).toBe(5*3);
-  expect(wet.indices.length).toBe(3*3);
-  expect(new Set(wet.indices).size).toBe(5);
+  expect(wet.positions.length).toBe(alpha.length*3);
+  expect(new Set(wet.indices).size).toBe(alpha.length);
   expect(must(og.procgen.riverbed({...d,seepage:new Float32Array(4)})).moss.indices.length).toBe(0);
   mesh.indices[4]=6;
   expect(og.procgen.riverbed(d).ok).toBe(false);
+});
+
+test("a wet wall retains more moss facing away from sun and repeats by seed",()=>{
+  const mesh={positions:new Float32Array([0,0,0,1,0,0,0,1,0,1,1,0]),
+    normals:new Float32Array(12),uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,2,1,3])};
+  const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],
+    seepage:new Float32Array(4).fill(1),cliffs:[{layer:0,bed:1,mesh}]};
+  const wall=(dryingAzimuth:number,seed=84)=>must(og.procgen.riverbed({...d,dryingAzimuth,seed}));
+  const shade=wall(180);
+  expect(shade.moss.indices.length).toBeGreaterThan(wall(0).moss.indices.length);
+  expect(shade.moss).toEqual(wall(180).moss);
+  expect(shade.moss.positions).not.toEqual(wall(180,85).moss.positions);
 });
 
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {

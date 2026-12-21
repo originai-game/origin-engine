@@ -23,6 +23,9 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     if !(0.01..=1.).contains(&d.gravel_spacing) {
         return Err("gravelSpacing must be 0.01..1 m".into());
     }
+    if !d.drying_azimuth.is_finite() {
+        return Err("dryingAzimuth must be finite".into());
+    }
     let n = d.columns as usize;
     let h = &d.heights;
     if !(2..=4097).contains(&n)

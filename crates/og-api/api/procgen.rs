@@ -2433,6 +2433,9 @@ pub struct RiparianDesc {
     #[og::max(1)]
     #[og::default(0.064)]
     pub gravelSpacing: f32,
+    /// Long-term sunward aspect for riverbed moss, degrees from +Z towards +X. The opposite face retains more water.
+    #[og::unit(deg)]
+    pub dryingAzimuth: f32,
     /// Placement stream.
     pub seed: u32,
 }

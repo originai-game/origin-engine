@@ -21,18 +21,27 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
         let sample = riparian::sampler(&d);
+        let (east, south) = og_core::math::sin_cos(d.drying_azimuth.to_radians());
         for face in d.cliffs.iter().chain(&boulders) {
-            skin(&face.mesh, &mut moss, &mut moss_colors, |p, n| {
-                if p.xz().min_element() < 0.
-                    || p.xz().cmpgt(d.size).any()
-                    || p.y < sample(p.xz(), &d.heights).0 - 0.015
-                {
-                    return -1.;
-                }
-                let streak = perlin3(d.seed, p.x * 2.4, p.y * 0.24, p.z * 2.4);
-                let grain = perlin3(d.seed ^ 91, p.x * 8., p.y * 9., p.z * 8.);
-                sample(p.xz(), wet).0 * (0.49 + 1.65 * streak + 0.5 * n.y + 0.46 * grain) - 0.38
-            })?;
+            skin(
+                &face.mesh,
+                &mut moss,
+                &mut moss_colors,
+                d.seed,
+                |p, n, hollow| {
+                    if p.xz().min_element() < 0.
+                        || p.xz().cmpgt(d.size).any()
+                        || p.y < sample(p.xz(), &d.heights).0 - 0.015
+                    {
+                        return -1.;
+                    }
+                    let streak = perlin3(d.seed, p.x * 2.4, p.y * 0.24, p.z * 2.4);
+                    let grain = perlin3(d.seed ^ 91, p.x * 8., p.y * 9., p.z * 8.);
+                    let exposure = n.x * east + n.z * south;
+                    let moisture = 0.39 + 0.5 * n.y + 0.38 * hollow - 0.29 * exposure;
+                    sample(p.xz(), wet).0 * (moisture + 1.24 * streak + 0.89 * grain) - 0.4
+                },
+            )?;
         }
     }
     Ok(RiverbedResult {
@@ -233,7 +242,8 @@ fn skin(
     src: &SplineMesh,
     out: &mut SplineMesh,
     colors: &mut Vec<f32>,
-    growth: impl Fn(Vec3, Vec3) -> f32,
+    seed: u32,
+    growth: impl Fn(Vec3, Vec3, f32) -> f32,
 ) -> Result<(), String> {
     let mut weld = BTreeMap::new();
     let mut points = Vec::new();
@@ -258,75 +268,126 @@ fn skin(
             normals[i] += n;
         }
     }
-    let values: Vec<_> = normals
-        .iter_mut()
-        .enumerate()
-        .map(|(i, n)| {
-            *n = n.normalize_or_zero();
-            growth(points[i], *n)
-        })
+    for n in &mut normals {
+        *n = n.normalize_or_zero();
+    }
+    // Signed one-ring curvature: neighbouring rock above the tangent plane
+    // holds water, while convex ridges drain. Weight by edge length.
+    let mut bends = vec![Vec2::ZERO; points.len()];
+    for [a, b, c] in triangles.clone() {
+        for (i, j) in [(a, b), (b, c), (c, a)] {
+            let e = points[j] - points[i];
+            let len = e.length();
+            bends[i] += Vec2::new(e.dot(normals[i]), len);
+            bends[j] += Vec2::new(-e.dot(normals[j]), len);
+        }
+    }
+    let mut hollows: Vec<_> = bends
+        .into_iter()
+        .map(|v| (4. * v.x / v.y.max(1e-6)).clamp(-1., 1.))
         .collect();
+    let mut values: Vec<_> = (0..points.len())
+        .map(|i| growth(points[i], normals[i], hollows[i]))
+        .collect();
+    // Share midpoint samples across wet edges before clipping. A dry neighbour
+    // must use the same midpoint, even when only one side grows a cushion.
+    let mut mids = BTreeMap::new();
     let mut edges = BTreeMap::new();
     for [a, b, c] in triangles {
-        let face = (points[b] - points[a]).cross(points[c] - points[a]).abs();
-        let axis = face.max_position();
-        let mut polygon = [0; 4];
-        let mut len = 0;
+        let mut parts = vec![[a, b, c]];
         for (i, j) in [(a, b), (b, c), (c, a)] {
-            let inside = values[i] > 0.;
-            for (u, v) in [
-                inside.then_some((i, i)),
-                (inside != (values[j] > 0.)).then_some((i.min(j), i.max(j))),
-            ]
-            .into_iter()
-            .flatten()
+            if values[i].max(values[j]) <= -0.3
+                || points[i].distance_squared(points[j]) <= 0.04 * 0.04
             {
-                polygon[len] = *edges.entry((u, v, axis)).or_insert_with(|| {
-                    let t = if u == v {
-                        0.
-                    } else {
-                        values[u] / (values[u] - values[v])
-                    };
-                    let n = normals[u].lerp(normals[v], t).normalize_or_zero();
-                    let density = if u == v {
-                        (values[u] / 0.42).min(1.)
-                    } else {
-                        0.
-                    };
-                    let base = points[u].lerp(points[v], t);
-                    // Sample in rock space so adjacent UV charts share a silhouette.
-                    let tuft = perlin3(91, base.x * 7., base.y * 7., base.z * 7.);
-                    let thickness = 0.0005 + (0.031 + 0.036 * tuft).max(0.009) * density * density;
-                    let p = base + n * thickness;
-                    // Thin margins expose more brown stalks. Keep coverage
-                    // separate from the rock so no collision geometry changes.
-                    colors.extend([
-                        0.77 + 0.23 * density,
-                        0.48 + 0.66 * density,
-                        0.51 + 0.31 * density,
-                        density,
-                    ]);
-                    let index = (out.positions.len() / 3) as u32;
-                    out.positions.extend(p.to_array());
-                    out.normals.extend(n.to_array());
-                    out.uvs.extend(og_shape::boolean::fracture::box_uv(
-                        p.as_dvec3(),
-                        face.as_dvec3(),
-                        3.,
-                    ));
-                    index
-                });
-                len += 1;
+                continue;
+            }
+            let (u, v) = (i.min(j), i.max(j));
+            if points.len() >= LIMIT {
+                return Err("too many moss samples".into());
+            }
+            let mid = *mids.entry((u, v)).or_insert_with(|| {
+                let p = (points[u] + points[v]) * 0.5;
+                let n = (normals[u] + normals[v]).normalize_or_zero();
+                let h = (hollows[u] + hollows[v]) * 0.5;
+                points.push(p);
+                normals.push(n);
+                hollows.push(h);
+                values.push(growth(p, n, h));
+                points.len() - 1
+            });
+            for part in &mut parts {
+                if let Some(k) = (0..3).find(|&k| part[k] == i && part[(k + 1) % 3] == j) {
+                    let other = part[(k + 2) % 3];
+                    *part = [i, mid, other];
+                    parts.push([mid, j, other]);
+                    break;
+                }
             }
         }
-        if out.positions.len() > LIMIT * 3 || out.indices.len() > LIMIT * 9 {
-            return Err("too much river moss".into());
-        }
-        if len >= 3 {
-            out.indices.extend_from_slice(&polygon[..3]);
-        }
-        if len == 4 {
-            out.indices.extend([polygon[0], polygon[2], polygon[3]]);
+        for [a, b, c] in parts {
+            let face = (points[b] - points[a]).cross(points[c] - points[a]).abs();
+            let axis = face.max_position();
+            let mut polygon = [0; 4];
+            let mut len = 0;
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                let inside = values[i] > 0.;
+                for (u, v) in [
+                    inside.then_some((i, i)),
+                    (inside != (values[j] > 0.)).then_some((i.min(j), i.max(j))),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    polygon[len] = *edges.entry((u, v, axis)).or_insert_with(|| {
+                        let t = if u == v {
+                            0.
+                        } else {
+                            values[u] / (values[u] - values[v])
+                        };
+                        let n = normals[u].lerp(normals[v], t).normalize_or_zero();
+                        let density = if u == v {
+                            (values[u] / 0.42).min(1.)
+                        } else {
+                            0.
+                        };
+                        let base = points[u].lerp(points[v], t);
+                        // Sample in rock space so adjacent UV charts share a silhouette.
+                        let tuft = perlin3(seed ^ 719, base.x * 11., base.y * 11., base.z * 11.);
+                        let thickness = 0.0005
+                            + (0.023 + 0.018 * hollows[u] + 0.041 * tuft).max(0.004)
+                                * density
+                                * density;
+                        let p = base + n * thickness;
+                        // Thin margins expose more brown stalks. Keep coverage
+                        // separate from the rock so no collision geometry changes.
+                        colors.extend([
+                            0.77 + 0.23 * density,
+                            0.48 + 0.66 * density,
+                            0.51 + 0.31 * density,
+                            density,
+                        ]);
+                        let index = (out.positions.len() / 3) as u32;
+                        out.positions.extend(p.to_array());
+                        out.normals.extend(n.to_array());
+                        out.uvs.extend(og_shape::boolean::fracture::box_uv(
+                            p.as_dvec3(),
+                            face.as_dvec3(),
+                            3.,
+                        ));
+                        index
+                    });
+                    len += 1;
+                }
+            }
+            if out.positions.len() > LIMIT * 3 || out.indices.len() > LIMIT * 9 {
+                return Err("too much river moss".into());
+            }
+            if len >= 3 {
+                out.indices.extend_from_slice(&polygon[..3]);
+            }
+            if len == 4 {
+                out.indices.extend([polygon[0], polygon[2], polygon[3]]);
+            }
         }
     }
     Ok(())
