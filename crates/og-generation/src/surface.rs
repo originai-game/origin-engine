@@ -312,9 +312,8 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
             }
             sum[3] += 1.;
         }
-        let colors = palette.map(|[r, g, b, n]| {
-            [r, g, b].map(|v| linear_to_srgb8((v / n.max(1.)) as f32))
-        });
+        let colors =
+            palette.map(|[r, g, b, n]| [r, g, b].map(|v| linear_to_srgb8((v / n.max(1.)) as f32)));
         for p in pixels {
             let color = colors[band(p)];
             p[..3].copy_from_slice(&color);
