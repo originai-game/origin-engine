@@ -2,6 +2,9 @@ import { beforeAll, expect, test } from "bun:test";
 import { og } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type GameToken } from "../src/runtime.ts";
+import { fileURLToPath } from "node:url";
+import { cookProject } from "./support/og-bin.ts";
+import { channel, columns, rows, size, heights } from "./fixtures/terrain/lib/basin.ts";
 
 beforeAll(() => { loadNativeHost(); });
 
@@ -10,11 +13,54 @@ function must<T>(r: {ok:true; value:T} | {ok:false; reason:string}) {
   return r.value;
 }
 
-const columns = 129, rows = 65, size = { x: 128, y: 64 };
-const heights = Float32Array.from({length:columns * rows}, (_, i) => {
-  const x = i % columns, z = Math.floor(i / columns);
-  return 18 - 0.08 * x + Math.abs(z - 32) * 0.37 + (x < 60 ? 14 : 0);
-});
+test("a cooked and a runtime channel agree at the same world-space river samples and ledges", () => {
+  const root = fileURLToPath(new URL("./fixtures/terrain/", import.meta.url));
+  cookProject(root, fileURLToPath(new URL("../../../", import.meta.url)));
+  const basin = must(og.procgen.basin(channel, heights));
+  const sample = (mode: "cooked" | "runtime" | "bare") => {
+    const game = og.game({tick: 60, seed: 1, start(w) {
+      const asset = must(og.terrain.load(w, "base/terrain/channel"));
+      // River.over_bed samples the collider. Hold the cook's 16-bit bed fixed
+      // so this comparison measures the two water and cliff paths alone.
+      const grid = must(og.terrain.sampleGrid(w, {
+        first: {data: asset.data, x: -64, z: -32}, columns, rows, spacing: {x: 1, y: 1},
+      }));
+      const info = mode === "cooked" ? asset : must(og.terrain.create(w, {
+        columns, rows, size, heights: grid.heights, water: basin.water, cliffs: mode === "bare" ? [] : basin.cliffs,
+      }));
+      const ground = must(w.spawn({}));
+      must(w.insert(ground, og.Terrain, {data: info.data}));
+      must(w.insert(ground, og.Collider, {shape: "heightfield", mesh: info.geometry}));
+      const water = must(w.spawn({}));
+      must(w.insert(water, og.Water, {}));
+      must(w.insert(water, og.TerrainWater, {terrain: ground}));
+    }});
+    const engine = must(createEngine(game as unknown as GameToken, {root}));
+    try {
+      must(engine.advance(2));
+      const w = engine.world;
+      const reach = basin.water.rivers.find(r => r.falls.length)!;
+      const s = reach.stations;
+      const water = [];
+      for (let i=0; i<s.length; i+=8) {
+        const p = must(og.physics.water(w, {x:s[i]-64, y:s[i+1]-0.05, z:s[i+2]-32}));
+        water.push(p && [p.height, p.velocity]);
+      }
+      expect(water.filter(Boolean).length).toBeGreaterThan(2);
+      const ledges = basin.cliffs.map(({mesh}) => {
+        const p = mesh.positions;
+        const i = 3 * mesh.indices[0];
+        return must(og.physics.castRay(w, {
+          origin:{x:p[i]-64,y:60,z:p[i+2]-32}, direction:{x:0,y:-1,z:0}, maxDistance:80,
+        }))?.distance;
+      });
+      return {water, ledges};
+    } finally { engine.destroy(); }
+  };
+  const runtime = sample("runtime");
+  expect(runtime).toEqual(sample("cooked"));
+  expect(runtime.ledges).not.toEqual(sample("bare").ledges);
+}, 60000);
 
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
   const desc = { columns: 3, spacing: { x: 2, y: 3 }, heights: new Float32Array([-2,-2,4,-2,-2,4]),
