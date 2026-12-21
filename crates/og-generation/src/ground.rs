@@ -54,8 +54,7 @@ pub fn og_procgen_ground_relief(desc: Option<&[u8]>) -> Result<Vec<f32>, String>
     Ok(h)
 }
 
-fn sites(desc: Option<&[u8]>, limit: usize) -> Result<GroundSitesDesc, String> {
-    let d: GroundSitesDesc = wire::decode(desc, "desc")?;
+fn sites(d: &GroundSitesDesc, limit: usize) -> Result<(), String> {
     if !(0. ..=1.).contains(&d.dry)
         || d.sites.is_empty()
         || d.sites.len() > 4 * limit
@@ -70,11 +69,15 @@ fn sites(desc: Option<&[u8]>, limit: usize) -> Result<GroundSitesDesc, String> {
             "expected 1..{limit} finite xyzw sites within 10^7 metres with positive size and dry in 0..1"
         ));
     }
-    Ok(d)
+    Ok(())
 }
 
 pub fn og_procgen_grass_tufts(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
-    let d = sites(desc, 8192)?;
+    grass(wire::decode(desc, "desc")?)
+}
+
+pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
+    sites(&d, 8192)?;
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
     for &[x, y, z, length] in d.sites.as_chunks::<4>().0 {
@@ -144,7 +147,11 @@ pub fn og_procgen_grass_tufts(desc: Option<&[u8]>) -> Result<GroundMesh, String>
 }
 
 pub fn og_procgen_gravel(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
-    let d = sites(desc, 65536)?;
+    gravel(wire::decode(desc, "desc")?)
+}
+
+pub(crate) fn gravel(d: GroundSitesDesc) -> Result<GroundMesh, String> {
+    sites(&d, 65536)?;
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
     for &[x, y, z, r] in d.sites.as_chunks::<4>().0 {

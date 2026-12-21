@@ -56,9 +56,20 @@ pub fn place_edits(
 }
 
 pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String> {
+    let d: wire::PlaceDesc = wire::decode(desc, "desc")?;
+    let (placed, reach) = place_sites(&d)?;
+    Ok(pack(
+        &placed,
+        [d.start_x * d.spacing_x, 0., d.start_z * d.spacing_z],
+        reach,
+    ))
+}
+
+pub(crate) fn place_sites(
+    d: &wire::PlaceDesc,
+) -> Result<(Vec<og_worldgen::place::Placed>, f64), String> {
     use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
     use og_worldgen::{Field, Lattice, Region};
-    let d: wire::PlaceDesc = wire::decode(desc, "desc")?;
     let index = |v: f64, name: &str| {
         (v.is_finite() && v.fract() == 0.0 && v.abs() <= 9.0e15)
             .then_some(v as i64)
@@ -197,11 +208,18 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
         place::place(&ground, &layers)?,
         &place_edits(&d.edits, [0.0, 0.0])?,
     )?;
-    let origin = lattice.position(region.start);
-    let set = place::pack(&placed, [origin[0], 0.0, origin[1]]);
-    Ok(wire::PlaceResult {
+    Ok((placed, place::reach(&layers)))
+}
+
+pub(crate) fn pack(
+    placed: &[og_worldgen::place::Placed],
+    origin: [f64; 3],
+    reach: f64,
+) -> wire::PlaceResult {
+    let set = og_worldgen::place::pack(placed, origin);
+    wire::PlaceResult {
         count: set.instances.len() as u32,
         instances: set.encode()[28..].to_vec(),
-        reach: place::reach(&layers),
-    })
+        reach,
+    }
 }

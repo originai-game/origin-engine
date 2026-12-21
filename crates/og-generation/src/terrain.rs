@@ -467,15 +467,23 @@ pub fn og_procgen_heightmap(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     let d: wire::TerrainDesc = wire::decode(desc, "desc")?;
+    heightmap(&d, heights, preserve)
+}
+
+pub(crate) fn heightmap(
+    d: &wire::TerrainDesc,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::HeightmapResult, String> {
     let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
-    let recipe = terrain_recipe(&d, heights, preserve)?;
+    let recipe = terrain_recipe(d, heights, preserve)?;
     let store = &mut og_worldgen::graph::NoStore;
-    let (out, columns, rows) = match terrain_tiled(&d, recipe.clone())? {
+    let (out, columns, rows) = match terrain_tiled(d, recipe.clone())? {
         Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
         None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
     };
-    heightmap_result(&d, columns, rows, out)
+    heightmap_result(d, columns, rows, out)
 }
 
 /// A laid road on the wire.

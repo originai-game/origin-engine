@@ -3965,6 +3965,69 @@ pub fn groundRelief(
 ) -> Result<Float32Array> {
 }
 
+/// The detail grown at each matching instance. Other kinds remain model instances.
+pub enum CoverShape {
+    /// Eight folded blades, as grassTufts.
+    grass,
+    /// A closed stone, as gravel.
+    gravel,
+}
+
+/// Expand one kind once, using its vertical scale times size, upright at its placed position.
+#[og::desc]
+pub struct LandscapeCover {
+    /// PlaceLayer kind to expand.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Geometry for this kind.
+    pub shape: CoverShape,
+    /// Blade length or stone radius in metres before instance scale.
+    #[og::default(0.1)]
+    pub size: f32,
+    /// Shape stream, independent of placement.
+    pub seed: u32,
+    /// Fraction of dry blades or earthen clods.
+    #[og::default(0.25)]
+    pub dry: f32,
+}
+
+/// A finite landscape. Ship this description in game code and rebuild at load time.
+#[og::desc]
+pub struct LandscapeDesc {
+    /// Heightmap recipe. Supply noise or pass source heights separately.
+    pub terrain: TerrainDesc,
+    /// Placement fields: height in metres at index 0, then control channels in page order, normalized to 0..1.
+    pub layers: List<PlaceLayer>,
+    /// Overrides in metres from the negative x,z corner, as in place.
+    pub edits: List<PlaceEdit>,
+    /// Optional detail meshes. Each kind may occur once.
+    pub cover: List<LandscapeCover>,
+}
+
+/// Generated from one final heightfield. Translate placement and cover by minus half the terrain size to centre them on the terrain.
+pub struct LandscapeResult {
+    /// The unmodified heightmap including roads, plots, holes and material weights.
+    pub terrain: HeightmapResult,
+    /// All placements in place's packed format, including cover. Cells cut out of the terrain have no placements.
+    pub placement: PlaceResult,
+    /// One mesh per cover entry in order; empty when no sites matched.
+    pub cover: List<GroundMesh>,
+}
+
+/// Reconstruct terrain, model instances and close ground geometry from a single recipe, without a world.
+#[og::returns("Refused for invalid terrain, placement or cover, more than 4194304 samples, 8192 tufts or 65536 stones in total. Split larger worlds into regions.")]
+pub fn landscape(
+    /// Terrain and ecology rules.
+    desc: LandscapeDesc,
+    /// Optional scanned source in place of terrain noise.
+    #[og::optional]
+    heights: Option<Float32Array>,
+    /// Optional weights for preserve stages.
+    #[og::optional]
+    preserve: Option<Float32Array>,
+) -> Result<LandscapeResult> {
+}
+
 /// Sites chosen by the game, sampled on the final terrain. One tuft or stone per site.
 #[og::desc]
 pub struct GroundSitesDesc {

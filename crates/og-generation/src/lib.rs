@@ -10,6 +10,7 @@ mod edit;
 mod fracture;
 mod grid;
 mod ground;
+mod landscape;
 mod noise;
 mod place;
 mod plant;
@@ -27,6 +28,7 @@ pub use grid::{
     og_procgen_wfc, og_procgen_wfc_overlap,
 };
 pub use ground::{og_procgen_grass_tufts, og_procgen_gravel, og_procgen_ground_relief};
+pub use landscape::og_procgen_landscape;
 pub use noise::{
     og_procgen_curl_noise, og_procgen_noise, og_procgen_noise_grad, og_procgen_noise_grid,
     og_procgen_worley,
