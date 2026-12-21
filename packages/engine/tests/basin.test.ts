@@ -152,6 +152,18 @@ test("river gravel reserves fern kinds and sorts thin, mostly small fragments by
       falls:new Uint32Array(),discharge:1,lake:null};
     const {gravel,placement}=must(og.procgen.riverbed({...bed,rivers:[river]}));
     expect(gravel.length).toBe(7);
+    for(const m of gravel){
+      expect(m.colors.length).toBe(m.positions.length);
+      expect(m.uvs.length*3).toBe(m.positions.length*2);
+      // Each directed edge has exactly one reverse, even at the end caps.
+      const edges=new Set<string>();
+      for(let i=0;i<m.indices.length;i+=3){
+        const [a,b,c]=m.indices.subarray(i,i+3);
+        edges.add(`${a}:${b}`);edges.add(`${b}:${c}`);edges.add(`${c}:${a}`);
+      }
+      expect(edges.size).toBe(m.indices.length);
+      expect(Array.from(edges).every(e=>edges.has(e.split(':').reverse().join(':')))).toBe(true);
+    }
     for(const m of gravel) for(let axis=0;axis<3;axis++){
       const p=m.positions.filter((_,i)=>i%3===axis);
       expect(Math.min(...p)).toBeCloseTo(-0.5,5);
@@ -228,6 +240,12 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   expect(alpha.some(a=>a===1)).toBe(true);
   expect(wet.positions.length).toBe(alpha.length*3);
   expect(new Set(wet.indices).size).toBe(alpha.length);
+  // On a level slab only raised cushions can tilt the mat's normals. The
+  // fringe must reach from the stone to visible tips even at full alpha.
+  expect(wet.normals.some((v,i)=>i%3!==1 && Math.abs(v)>0.02)).toBe(true);
+  const solid=Array.from(alpha.keys()).filter(i=>alpha[i]===1).map(i=>wet.positions[3*i+1]);
+  expect(Math.min(...solid)).toBeLessThan(0.001);
+  expect(Math.max(...solid)).toBeGreaterThan(0.012);
   expect(must(og.procgen.riverbed({...d,seepage:new Float32Array(4)})).moss.indices.length).toBe(0);
   mesh.indices[4]=6;
   expect(og.procgen.riverbed(d).ok).toBe(false);

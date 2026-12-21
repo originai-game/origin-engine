@@ -39,7 +39,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                     let grain = perlin3(d.seed ^ 91, p.x * 8., p.y * 9., p.z * 8.);
                     let exposure = n.x * east + n.z * south;
                     let moisture = 0.39 + 0.5 * n.y + 0.38 * hollow - 0.29 * exposure;
-                    sample(p.xz(), wet).0 * (moisture + 1.24 * streak + 0.89 * grain) - 0.4
+                    sample(p.xz(), wet).0 * (moisture + 1.1 * streak + 0.67 * grain) - 0.4
                 },
             )?;
         }
@@ -351,6 +351,9 @@ fn skin(
     // must use the same midpoint, even when only one side grows a cushion.
     let mut mids = BTreeMap::new();
     let mut edges = BTreeMap::new();
+    let first = out.positions.len() / 3;
+    let start = out.indices.len();
+    let mut margins = Vec::new();
     for [a, b, c] in triangles {
         let mut parts = vec![[a, b, c]];
         for (i, j) in [(a, b), (b, c), (c, a)] {
@@ -383,8 +386,6 @@ fn skin(
             }
         }
         for [a, b, c] in parts {
-            let face = (points[b] - points[a]).cross(points[c] - points[a]).abs();
-            let axis = face.max_position();
             let mut polygon = [0; 4];
             let mut len = 0;
             for (i, j) in [(a, b), (b, c), (c, a)] {
@@ -396,7 +397,7 @@ fn skin(
                 .into_iter()
                 .flatten()
                 {
-                    polygon[len] = *edges.entry((u, v, axis)).or_insert_with(|| {
+                    polygon[len] = *edges.entry((u, v)).or_insert_with(|| {
                         let t = if u == v {
                             0.
                         } else {
@@ -404,18 +405,17 @@ fn skin(
                         };
                         let n = normals[u].lerp(normals[v], t).normalize_or_zero();
                         let density = if u == v {
-                            (values[u] / 0.42).min(1.)
+                            (values[u] / 0.31).min(1.)
                         } else {
                             0.
                         };
                         let base = points[u].lerp(points[v], t);
                         // Sample in rock space so adjacent UV charts share a silhouette.
-                        let tuft = perlin3(seed ^ 719, base.x * 11., base.y * 11., base.z * 11.);
-                        let thickness = 0.0005
-                            + density
-                                * (0.009
-                                    + (0.019 + 0.018 * hollows[u] + 0.041 * tuft).max(0.004)
-                                        * density);
+                        let tuft = perlin3(seed ^ 719, base.x * 7., base.y * 7., base.z * 7.);
+                        let fuzz = perlin3(seed ^ 53, base.x * 24., base.y * 24., base.z * 24.);
+                        let cushion = (0.036 + 0.014 * hollows[u] + 0.056 * tuft + 0.014 * fuzz)
+                            .clamp(0.012, 0.071);
+                        let thickness = 0.0005 + cushion * density * (2. - density);
                         let p = base + n * thickness;
                         // Density controls coverage only. Drying follows the
                         // exposed shoot tips in the surface, not the cut edge.
@@ -423,11 +423,6 @@ fn skin(
                         let index = (out.positions.len() / 3) as u32;
                         out.positions.extend(p.to_array());
                         out.normals.extend(n.to_array());
-                        out.uvs.extend(og_shape::boolean::fracture::box_uv(
-                            p.as_dvec3(),
-                            face.as_dvec3(),
-                            3.,
-                        ));
                         index
                     });
                     len += 1;
@@ -438,11 +433,125 @@ fn skin(
             }
             if len >= 3 {
                 out.indices.extend_from_slice(&polygon[..3]);
+                for k in 0..len {
+                    let i = polygon[k] as usize;
+                    let j = polygon[(k + 1) % len] as usize;
+                    if colors[4 * i + 3] == 0. && colors[4 * j + 3] == 0. {
+                        margins.push((i, j));
+                    }
+                }
             }
             if len == 4 {
                 out.indices.extend([polygon[0], polygon[2], polygon[3]]);
             }
         }
+    }
+    // The rock normals only describe the substrate. Light the rounded mat
+    // from its displaced faces, retaining a contribution from the substrate
+    // on folds where adjacent faces turn back on themselves.
+    let mut sums = vec![Vec3::ZERO; out.positions.len() / 3 - first];
+    let mut faces = Vec::new();
+    let positions = out.positions.as_chunks::<3>().0;
+    for &[a, b, c] in out.indices[start..].as_chunks::<3>().0 {
+        let [p, q, r] = [a, b, c].map(|i| Vec3::from(positions[i as usize]));
+        let normal = (q - p).cross(r - p);
+        faces.push(normal);
+        for i in [a, b, c] {
+            sums[i as usize - first] += normal;
+        }
+    }
+    for (n, sum) in out.normals.as_chunks_mut::<3>().0[first..]
+        .iter_mut()
+        .zip(sums)
+    {
+        let rock = Vec3::from(*n);
+        if sum.dot(rock) > 0. {
+            *n = (sum.normalize_or_zero() + 0.42 * rock)
+                .normalize_or(rock)
+                .to_array();
+        }
+    }
+    // Choose the UV chart after displacement. At a cushion's steep rim the
+    // substrate projection can be edge-on, stretching a texel up the wall.
+    let mut charts = vec![[None; 3]; out.positions.len() / 3 - first];
+    out.uvs.resize(out.positions.len() / 3 * 2, 0.);
+    for (tri, normal) in out.indices[start..]
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(faces)
+    {
+        let axis = normal.abs().max_position();
+        for index in tri {
+            let i = *index as usize;
+            let chart = &mut charts[i - first];
+            if let Some(id) = chart[axis] {
+                *index = id;
+                continue;
+            }
+            if chart.iter().any(Option::is_some) {
+                if out.positions.len() / 3 >= LIMIT {
+                    return Err("too much river moss".into());
+                }
+                *index = (out.positions.len() / 3) as u32;
+                out.positions.extend_from_within(3 * i..3 * i + 3);
+                out.normals.extend_from_within(3 * i..3 * i + 3);
+                colors.extend_from_within(4 * i..4 * i + 4);
+                out.uvs.extend([0., 0.]);
+            }
+            chart[axis] = Some(*index);
+            let p = Vec3::from(out.positions.as_chunks::<3>().0[i]);
+            out.uvs.as_chunks_mut::<2>().0[*index as usize] =
+                og_shape::boolean::fracture::box_uv(p.as_dvec3(), normal.as_dvec3(), 1.35);
+        }
+    }
+    for (i, j) in margins {
+        fringe(out, colors, seed, i, j)?;
+    }
+    Ok(())
+}
+
+// Directed cut edges have the cushion to their left. Grow short tapered
+// shoots out over the bare rock, rooted on the actual clipped contour.
+fn fringe(
+    out: &mut SplineMesh,
+    colors: &mut Vec<f32>,
+    seed: u32,
+    i: usize,
+    j: usize,
+) -> Result<(), String> {
+    let [a, b] = [i, j].map(|k| Vec3::from(out.positions.as_chunks::<3>().0[k]));
+    let edge = b - a;
+    let count = (edge.length() / 0.006).round() as usize;
+    if count == 0 {
+        return Ok(());
+    }
+    if count > (LIMIT - out.positions.len() / 3) / 3 {
+        return Err("too much river moss".into());
+    }
+    let [u, v] = [i, j].map(|k| Vec3::from(out.normals.as_chunks::<3>().0[k]));
+    let tangent = edge.normalize();
+    for k in 0..count {
+        let t = (k as f32 + 0.5) / count as f32;
+        let root = a.lerp(b, t);
+        let n = u.lerp(v, t).normalize_or_zero();
+        let side = tangent.cross(n).normalize_or_zero();
+        let noise = perlin3(seed ^ 73, root.x * 93., root.y * 93., root.z * 93.);
+        let length = (0.009 + 0.024 * noise).clamp(0.002, 0.021);
+        let tip = root + length * (0.8 * n + 0.69 * side + 1.4 * noise * tangent);
+        let width = tangent * (0.0035 + 0.0015 * noise);
+        let index = (out.positions.len() / 3) as u32;
+        for p in [root + width, root - width, tip] {
+            out.positions.extend(p.to_array());
+            out.normals.extend(n.to_array());
+            out.uvs.extend(og_shape::boolean::fracture::box_uv(
+                p.as_dvec3(),
+                n.as_dvec3(),
+                1.35,
+            ));
+            colors.extend([0.58, 0.64, 0.52, 1.]);
+        }
+        out.indices.extend([index, index + 1, index + 2]);
     }
     Ok(())
 }
