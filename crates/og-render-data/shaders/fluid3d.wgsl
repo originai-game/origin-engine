@@ -123,7 +123,10 @@ fn vs_sphere(
   // Filter subpixel drops over a pixel without increasing optical area.
   if (kind.secondary && drawn > 0.0) {
     let depth = select(max(view_depth_of(center_radius.xyz), 1e-3), 1.0, fluid.look.y > 0.5);
-    drawn = max(drawn, depth / fluid.right.w);
+    // Convolve the three-sigma support with the pixel footprint. The
+    // normalized bell below dilutes peak extinction in both dimensions.
+    let footprint = 1.5 * depth / fluid.right.w;
+    drawn = length(vec2f(drawn, footprint));
   }
   // Project the ellipsoid's axial radius (white.w) onto the view plane.
   // Seen end-on, the kernel is circular. The integral in fs_white is
@@ -136,7 +139,9 @@ fn vs_sphere(
   // within one coherent diameter contributes to a single bright streak.
   let travel = WHITE_SHUTTER * speed;
   let blur = select(travel, mix(travel, min(travel, 2.0 * drawn), air), kind.jet);
-  let long = select(0.0, projected - drawn + 0.5 * blur, drawn > 0.0);
+  // A uniform shutter of travel L adds L²/12 to the variance.
+  let shutter = sqrt(projected * projected + 0.75 * travel * travel);
+  let long = select(0.0, select(projected + 0.5 * blur, shutter, kind.secondary) - drawn, drawn > 0.0);
   let half = vec2<f32>(max(r, drawn + long), max(r, drawn));
   let off = along * (c.x * half.x) + vec2<f32>(-along.y, along.x) * (c.y * half.y);
   let world = center_radius.xyz + fluid.right.xyz * off.x + fluid.up.xyz * off.y;
@@ -243,12 +248,16 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
     kernel = mix(kernel, mix(broad, drops / f32(PACKETS), 0.42), smoothstep(0.5, 1.0, in.white.x));
   }
   let bell = kernel / (WHITE_NORM * PI * reach * long);
-  let standing = saturate((scene - center_depth + reach) / (2.0 * reach));
+  // The visible chord vanishes at the rim. A constant depth slab would
+  // leak a cloud through a rock even where only its fringe overlaps it.
+  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), parcel_kind(in.sheet.z).secondary);
+  let part = saturate((scene - center_depth + chord) / (2.0 * chord));
+  let standing = select(part, smoothstep(0.0, 1.0, part), in.sheet.z == 2.0);
   let tau = in.white.x * in.white.y * bell * standing;
   if (tau <= 0.0) { discard; }
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
-  let visible_depth = center_depth - reach * (1.0 - standing);
+  let visible_depth = center_depth - chord * (1.0 - part);
   return vec4<f32>(tau, tau * visible_depth * WHITE_DEPTH, tau * in.sheet.xy);
 }
 
@@ -494,6 +503,17 @@ struct CompositeOut {
 
 @fragment
 fn fs_composite(in: FullOut) -> CompositeOut {
+  return composite_fluid(in, false);
+}
+
+// Diffuse drops still test against water and rock, but writing their
+// depth would cut an opaque silhouette out of the later fog resolve.
+@fragment
+fn fs_veil(in: FullOut) -> CompositeOut {
+  return composite_fluid(in, true);
+}
+
+fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
   let px = vec2<i32>(in.pos.xy);
   // The outline: where the smoothed coverage passes a half, anti-aliased over its pixel-wide slope. Inside it a
   // pixel no sphere drew (a notch between two) stands at the depth of the surface the coverage came from, facing
@@ -526,7 +546,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let faced = face < NONE;
   let d_w = select(max(white.y, 0.05), face, faced);
   let spray = white.x >= 2e-3 && d_w > 0.0 && d_w < scene;
-  if (!surfaced && !spray) { discard; }
+  if ((!surfaced && !spray) || veil_only != (!surfaced && !faced)) { discard; }
 
   // Premultiplied, nearest first. Behind the surface the veil can only show through the uncovered part of
   // its outline; the clear body's refraction already includes the copied scene, not a foreground veil.

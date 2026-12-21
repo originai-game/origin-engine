@@ -286,6 +286,7 @@ pub(crate) struct Fluid3dRenderer {
     front: Deferred<wgpu::RenderPipeline>,
     blur: Deferred<wgpu::RenderPipeline>,
     composite: crate::deferred::Sampled<wgpu::RenderPipeline>,
+    veil: crate::deferred::Sampled<wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
     blur_uniforms: [wgpu::Buffer; 3],
@@ -366,10 +367,12 @@ impl Fluid3dRenderer {
     /// Composite into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&self, samples: u32) {
         self.composite.set_samples(samples);
+        self.veil.set_samples(samples);
     }
 
     pub(crate) fn set_filter(&self, index: usize) {
         self.composite.set_variant(index);
+        self.veil.set_variant(index);
     }
 
     pub(crate) fn warm(&self) -> bool {
@@ -380,6 +383,7 @@ impl Fluid3dRenderer {
             &self.front,
             &self.blur,
             &self.composite,
+            &self.veil,
         ])
     }
 
@@ -532,29 +536,31 @@ impl Fluid3dRenderer {
             crate::post::LINDEPTH_FORMAT,
             None,
         );
-        let composite = crate::deferred_hdr(
-            device,
-            &composite_pl,
-            module,
-            samples,
-            true,
-            move |layout, module| crate::HdrPipeline {
-                alpha_to_coverage: false,
-                label: "fluid 3d composite",
-                layout,
-                module,
-                vs: "vs_full",
-                fs: "fs_composite",
-                buffers: &[],
-                cull: None,
-                depth_write: true,
-                depth_compare: wgpu::CompareFunction::Greater,
-                // Over what the pass drew: its white water is a veil over
-                // the water and the scene behind it.
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        let composite = |fs: &'static str, depth_write| {
+            crate::deferred_hdr(
+                device,
+                &composite_pl,
+                module.clone(),
                 samples,
-            },
-        );
+                true,
+                move |layout, module| crate::HdrPipeline {
+                    alpha_to_coverage: false,
+                    label: "fluid 3d composite",
+                    layout,
+                    module,
+                    vs: "vs_full",
+                    fs,
+                    buffers: &[],
+                    cull: None,
+                    depth_write,
+                    depth_compare: wgpu::CompareFunction::Greater,
+                    // Over what the pass drew: its white water is a veil over
+                    // the water and the scene behind it.
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    samples,
+                },
+            )
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("fluid 3d"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -582,7 +588,8 @@ impl Fluid3dRenderer {
             white,
             front,
             blur,
-            composite,
+            composite: composite("fs_composite", true),
+            veil: composite("fs_veil", false),
             sampler,
             uniform: buffer("fluid 3d", std::mem::size_of::<FluidGpu>()),
             blur_uniforms: [
@@ -1035,13 +1042,18 @@ impl Fluid3dRenderer {
         frame: &Fluid3dFrame,
         marked: bool,
     ) -> u32 {
-        let Some(composite) = crate::post::reactive::pick(&self.composite, marked) else {
+        let (Some(composite), Some(veil)) = (
+            crate::post::reactive::pick(&self.composite, marked),
+            crate::post::reactive::pick(&self.veil, marked),
+        ) else {
             return 0;
         };
         pass.set_pipeline(composite);
         pass.set_bind_group(1, &frame.composite, &[]);
         pass.draw(0..3, 0..1);
-        1
+        pass.set_pipeline(veil);
+        pass.draw(0..3, 0..1);
+        2
     }
 }
 
