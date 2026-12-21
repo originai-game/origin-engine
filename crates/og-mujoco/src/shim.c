@@ -24,7 +24,9 @@
   X(void, mj_resetData, (const mjModel*, mjData*))                         \
   X(const char*, mj_id2name, (const mjModel*, int, int))                   \
   X(int, mj_name2id, (const mjModel*, int, const char*))                   \
-  X(void, mju_quat2Mat, (mjtNum*, const mjtNum*))
+  X(void, mju_quat2Mat, (mjtNum*, const mjtNum*))                          \
+  X(void, mju_mulMatTVec, (mjtNum*, const mjtNum*, const mjtNum*, int, int)) \
+  X(void, mju_mulMatTMat, (mjtNum*, const mjtNum*, const mjtNum*, int, int, int))
 
 #define OG_MJ_PTR(ret, name, args) static ret(*p_##name) args;
 OG_MJ_FNS(OG_MJ_PTR)
@@ -115,6 +117,10 @@ int og_mj_id(const mjModel* m, int kind, const char* name) {
 
 // MuJoCo's own rotation matrix of a quaternion (w, x, y, z), row major.
 void og_mj_quat2mat(double* mat, const double* quat) { p_mju_quat2Mat(mat, quat); }
+
+// MuJoCo's own Rᵀ·v and Rᵀ·M for a 3×3 R (row major).
+void og_mj_rt_vec(double* res, const double* r, const double* v) { p_mju_mulMatTVec(res, r, v, 3, 3); }
+void og_mj_rt_mat(double* res, const double* r, const double* m) { p_mju_mulMatTMat(res, r, m, 3, 3, 3); }
 
 const int* og_mj_sensor_adr(const mjModel* m) { return m->sensor_adr; }
 const int* og_mj_sensor_dim(const mjModel* m) { return m->sensor_dim; }

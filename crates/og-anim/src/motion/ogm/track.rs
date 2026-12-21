@@ -248,14 +248,12 @@ impl Tracker {
         for (x, j) in qpos[7..].iter_mut().zip(reference.joint_pos(t)) {
             *x = f64::from(*j);
         }
-        // The world angular velocity in the root's frame: Rᵀ·w, summed as
-        // training's NumPy does (fused, first row first).
-        let r = og_mujoco::quat_to_mat(q);
+        // The world angular velocity in the root's frame: Rᵀ·w, by MuJoCo's
+        // own routine as training computes it.
+        let w = og_mujoco::rt_vec(&og_mujoco::quat_to_mat(q), w);
         let qvel = data.qvel_mut();
         qvel[..3].copy_from_slice(&v);
-        for i in 0..3 {
-            qvel[3 + i] = r[6 + i].mul_add(w[2], r[3 + i].mul_add(w[1], r[i] * w[0]));
-        }
+        qvel[3..6].copy_from_slice(&w);
         for (x, j) in qvel[6..].iter_mut().zip(reference.joint_vel(t)) {
             *x = f64::from(*j);
         }
@@ -267,9 +265,8 @@ impl Tracker {
 
     /// The observation toward frame `t`.
     pub fn observe(&self, data: &Data, reference: &Reference, t: usize) -> Vec<f32> {
+        // Rᵀ·v and Rᵀ·M by MuJoCo's own routines, as training computes them.
         let r = &data.xmat()[self.anchor];
-        // Rᵀ·v and Rᵀ·M, R row major.
-        let rt = |v: [f64; 3], i: usize| r[i] * v[0] + r[3 + i] * v[1] + r[6 + i] * v[2];
         let mut out = Vec::with_capacity(4 * self.joints + 12);
         for term in &self.terms {
             match term {
@@ -279,15 +276,15 @@ impl Tracker {
                 }
                 Term::AnchorPos => {
                     let (p, x) = (reference.pos(t, 0), data.xpos()[self.anchor]);
-                    let d = [p[0] - x[0], p[1] - x[1], p[2] - x[2]];
-                    out.extend((0..3).map(|i| rt(d, i)));
+                    out.extend(og_mujoco::rt_vec(
+                        r,
+                        [p[0] - x[0], p[1] - x[1], p[2] - x[2]],
+                    ));
                 }
                 Term::AnchorOri => {
-                    let m = og_mujoco::quat_to_mat(reference.quat(t, 0));
+                    let m = og_mujoco::rt_mat(r, &og_mujoco::quat_to_mat(reference.quat(t, 0)));
                     for i in 0..3 {
-                        for j in 0..2 {
-                            out.push(rt([m[j], m[3 + j], m[6 + j]], i));
-                        }
+                        out.extend(&m[3 * i..3 * i + 2]);
                     }
                 }
                 Term::LinVel => out.extend(&data.sensordata()[self.lin_vel..self.lin_vel + 3]),

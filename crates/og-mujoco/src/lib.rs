@@ -84,6 +84,8 @@ shim! {
     fn og_mj_name(m: *const MjModel, kind: c_int, id: c_int) -> *const c_char;
     fn og_mj_id(m: *const MjModel, kind: c_int, name: *const c_char) -> c_int;
     fn og_mj_quat2mat(mat: *mut f64, quat: *const f64);
+    fn og_mj_rt_vec(res: *mut f64, r: *const f64, v: *const f64);
+    fn og_mj_rt_mat(res: *mut f64, r: *const f64, m: *const f64);
     fn og_mj_sensor_adr(m: *const MjModel) -> *const c_int;
     fn og_mj_sensor_dim(m: *const MjModel) -> *const c_int;
     fn og_mj_body_parentid(m: *const MjModel) -> *const c_int;
@@ -113,6 +115,25 @@ pub fn quat_to_mat(q: [f64; 4]) -> [f64; 9] {
     // SAFETY: nine numbers out, four in, the library open.
     unsafe { og_mj_quat2mat(m.as_mut_ptr(), q.as_ptr()) };
     m
+}
+
+/// Rᵀ·v for a row-major 3×3 R, by MuJoCo's own `mju_mulMatTVec`: the
+/// same bits as MuJoCo's; [`open`] first.
+pub fn rt_vec(r: &[f64; 9], v: [f64; 3]) -> [f64; 3] {
+    open().expect("MuJoCo is open where a model was loaded");
+    let mut out = [0.0; 3];
+    // SAFETY: three numbers out, nine and three in, the library open.
+    unsafe { og_mj_rt_vec(out.as_mut_ptr(), r.as_ptr(), v.as_ptr()) };
+    out
+}
+
+/// Rᵀ·M for row-major 3×3 matrices, by MuJoCo's own `mju_mulMatTMat`.
+pub fn rt_mat(r: &[f64; 9], m: &[f64; 9]) -> [f64; 9] {
+    open().expect("MuJoCo is open where a model was loaded");
+    let mut out = [0.0; 9];
+    // SAFETY: nine numbers out, nine and nine in, the library open.
+    unsafe { og_mj_rt_mat(out.as_mut_ptr(), r.as_ptr(), m.as_ptr()) };
+    out
 }
 
 /// Where the library is looked for, in order.
