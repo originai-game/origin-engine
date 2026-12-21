@@ -2,7 +2,8 @@
 //! its geometry and hands the scene its strands after every change.
 
 use super::*;
-use og_render::{Groom, GroomCapsule, GroomForces, GroomStyle, Scalp};
+use og_core::capsule::Capsule;
+use og_render::{Groom, GroomForces, GroomStyle, Scalp};
 
 /// `values` as points, refused unless it holds whole ones.
 fn points(values: &[f32], key: &str) -> Result<Vec<Vec3>, String> {
@@ -119,16 +120,22 @@ pub fn og_groom_step(
         .as_deref()
         .map(|p| points(p, "positions"))
         .transpose()?;
+    let frame = d
+        .entity
+        .map(|e| crate::og_transform_matrix_world(world, e as f64))
+        .transpose()?;
     let forces = GroomForces {
+        frame: frame.map(|m| m.as_dmat4()),
         gravity: d.gravity.unwrap_or(Vec3::new(0.0, -9.81, 0.0)),
         wind: d.wind.unwrap_or(Vec3::ZERO),
         capsules: d
             .capsules
             .iter()
-            .map(|c| GroomCapsule {
+            .map(|c| Capsule {
                 a: c.a,
                 b: c.b,
-                radius: c.radius,
+                radius_a: c.radius,
+                radius_b: c.radius,
             })
             .collect(),
     };

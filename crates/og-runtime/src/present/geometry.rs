@@ -105,9 +105,11 @@ impl GeoState {
         self.draws.push((until, lines));
     }
 
-    /// Moves the debug draws and labels still showing by `d` (og.WorldOrigin
-    /// moved the world's zero): they were placed in the world as it was.
+    /// Moves the coats, and the debug draws and labels still showing, by `d`
+    /// (og.WorldOrigin moved the world's zero): they were placed in the world
+    /// as it was.
     pub(crate) fn shift(&mut self, d: glam::DVec3) {
+        self.grooms.values_mut().for_each(|g| g.shift(d));
         let moved = |p: Vec3| (p.as_dvec3() + d).as_vec3();
         for (_, l) in &mut self.draws {
             if l.screen {

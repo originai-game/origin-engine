@@ -1,11 +1,13 @@
 //! The guides' motion: Verlet steps at 120 Hz or finer with pinned roots,
 //! then sweeps of length, shape, contact and self-contact constraints. The
 //! same inputs give the same guides on every host; the solver never sees
-//! the camera.
+//! the camera. Contacts are swept: a guide meets what crossed its nodes or
+//! its edges within a substep, however thin or fast.
 
-use super::grow::{GroomStyle, Root, perpendicular};
-use super::strands::{GroomCapsule, StrandCoat};
-use glam::{IVec3, Vec3};
+use super::grow::{GroomStyle, Root};
+use super::strands::StrandCoat;
+use glam::{DMat4, DVec3, IVec3, Vec3};
+use og_core::capsule::Capsule;
 use std::sync::Arc;
 
 /// Constraint sweeps a substep; the last one only restores lengths.
@@ -27,16 +29,33 @@ pub struct Groom {
     stiffness: f32,
     drag: f32,
     separation: Option<Separation>,
-    capsules: Vec<GroomCapsule>,
+    /// The contacts where the last step left them, in the scalp's space.
+    capsules: Vec<Capsule>,
+    /// The scalp's space in the world at the last step.
+    frame: Option<DMat4>,
     last_dt: f32,
 }
 
-/// What moves a coat through one [`Groom::step`], in the scalp's space.
+/// What moves a coat through one [`Groom::step`]: in the world where `frame`
+/// places the scalp's space in it, else in the scalp's space.
 #[derive(Clone, Debug)]
 pub struct GroomForces {
+    pub frame: Option<DMat4>,
     pub gravity: Vec3,
     pub wind: Vec3,
-    pub capsules: Vec<GroomCapsule>,
+    pub capsules: Vec<Capsule>,
+}
+
+/// A contact's way through one substep, and the box around it.
+struct Obstacle {
+    start: Capsule,
+    end: Capsule,
+    /// How far it goes, and how far something may go past it from the front
+    /// and still be nearer its front than its back.
+    travel: f32,
+    radius: f32,
+    lo: Vec3,
+    hi: Vec3,
 }
 
 impl Groom {
@@ -62,6 +81,7 @@ impl Groom {
             stiffness: style.stiffness,
             drag: style.drag,
             capsules: Vec::new(),
+            frame: None,
             last_dt: 0.0,
         };
         groom.reset(None)?;
@@ -82,7 +102,7 @@ impl Groom {
         &self.surface
     }
 
-    pub fn capsules(&self) -> &[GroomCapsule] {
+    pub fn capsules(&self) -> &[Capsule] {
         &self.capsules
     }
 
@@ -123,7 +143,33 @@ impl Groom {
         self.previous.copy_from_slice(&self.guides);
         self.last_dt = 0.0;
         self.capsules.clear();
+        self.frame = None;
         Ok(())
+    }
+
+    /// Moves what the coat remembers of the world by `d`: its zero moved.
+    pub fn shift(&mut self, d: DVec3) {
+        if let Some(frame) = &mut self.frame {
+            frame.w_axis += d.extend(0.0);
+        }
+    }
+
+    /// Goes on from where the guides and contacts were in the world: seen
+    /// from the scalp's space at `frame`, they stay behind as it moves.
+    fn carry(&mut self, frame: Option<DMat4>) {
+        if let (Some(old), Some(new)) = (self.frame, frame)
+            && old != new
+        {
+            let back = new.inverse() * old;
+            let moved = |p: &mut Vec3| *p = back.transform_point3(p.as_dvec3()).as_vec3();
+            self.guides.iter_mut().for_each(moved);
+            self.previous.iter_mut().for_each(moved);
+            for c in &mut self.capsules {
+                moved(&mut c.a);
+                moved(&mut c.b);
+            }
+        }
+        self.frame = frame;
     }
 
     /// Advances the guides by `dt` seconds, on `surface` where it moved.
@@ -134,22 +180,50 @@ impl Groom {
         forces: GroomForces,
     ) -> Result<(), String> {
         let GroomForces {
-            gravity,
-            wind,
-            capsules,
+            frame,
+            mut gravity,
+            mut wind,
+            mut capsules,
         } = forces;
         if !(dt > 0.0 && dt <= 0.1) || !gravity.is_finite() || !wind.is_finite() {
             return Err("dt must lie in (0, 0.1], gravity and wind be finite".into());
         }
         if capsules.iter().any(|c| {
-            !c.a.is_finite() || !c.b.is_finite() || !(c.radius >= 0.0 && c.radius.is_finite())
+            !(c.a.is_finite() && c.b.is_finite())
+                || [c.radius_a, c.radius_b]
+                    .iter()
+                    .any(|r| !(*r >= 0.0 && r.is_finite()))
         }) {
             return Err("a capsule needs finite ends and a radius of at least 0".into());
+        }
+        if let Some(frame) = frame {
+            let inverse = frame.inverse();
+            if !frame.is_finite() || !inverse.is_finite() {
+                return Err("the entity's world matrix is not finite or has no size".into());
+            }
+            let scale = frame.to_scale_rotation_translation().0.abs().max_element() as f32;
+            let vector = |v: Vec3| inverse.transform_vector3(v.as_dvec3()).as_vec3();
+            let point = |p: Vec3| inverse.transform_point3(p.as_dvec3()).as_vec3();
+            (gravity, wind) = (vector(gravity), vector(wind));
+            for c in &mut capsules {
+                *c = Capsule {
+                    a: point(c.a),
+                    b: point(c.b),
+                    radius_a: c.radius_a / scale,
+                    radius_b: c.radius_b / scale,
+                };
+            }
         }
         if let Some(surface) = surface {
             self.bind(surface)?;
         }
-        self.capsules = capsules;
+        self.carry(frame);
+        let before = std::mem::replace(&mut self.capsules, capsules);
+        let before = if before.len() == self.capsules.len() {
+            before
+        } else {
+            self.capsules.clone()
+        };
         let steps = (dt * 120.0).ceil();
         let h = dt / steps;
         let damping = 1.0 / (1.0 + self.drag * h);
@@ -162,6 +236,7 @@ impl Groom {
                     1.0
                 };
             self.last_dt = h;
+            let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
             self.advance(keep, push, 1.0 / (steps - tick as f32));
             if let Some(s) = &mut self.separation {
                 s.gather(&self.guides);
@@ -173,7 +248,8 @@ impl Groom {
                 if !last && let Some(s) = &self.separation {
                     s.apply(&mut self.guides);
                 }
-                self.sweep(last);
+                // Every other sweep, the last too, keeps the edges out as well.
+                self.sweep(last, sweep % 2 == 1, &obstacles);
             }
         }
         Ok(())
@@ -185,6 +261,7 @@ impl Groom {
         let guides = self.guides.chunks_exact_mut(stride);
         let previous = self.previous.chunks_exact_mut(stride);
         for ((guide, before), root) in guides.zip(previous).zip(&self.roots) {
+            before[0] = guide[0];
             guide[0] = guide[0].lerp(root.position(&self.surface), share);
             for (p, q) in guide.iter_mut().zip(before).skip(1) {
                 let now = *p;
@@ -194,8 +271,39 @@ impl Groom {
         }
     }
 
+    /// The contacts from `t0` to `t1` of the way from `before` to where they
+    /// are.
+    fn obstacles(&self, before: &[Capsule], t0: f32, t1: f32) -> Vec<Obstacle> {
+        let clearance = 0.5 * self.coat.width;
+        before
+            .iter()
+            .zip(&self.capsules)
+            .map(|(&a, &b)| {
+                let (start, end) = (a.interpolate(b, t0), a.interpolate(b, t1));
+                let reach = [start.radius_a, start.radius_b, end.radius_a, end.radius_b]
+                    .into_iter()
+                    .fold(0.0, f32::max)
+                    + clearance;
+                let far = |a: Vec3, b: Vec3, ra: f32, rb: f32| a.distance(b) + (ra - rb).abs();
+                Obstacle {
+                    start,
+                    end,
+                    travel: far(start.a, end.a, start.radius_a, end.radius_a).max(far(
+                        start.b,
+                        end.b,
+                        start.radius_b,
+                        end.radius_b,
+                    )),
+                    radius: end.radius_a.min(end.radius_b),
+                    lo: start.a.min(start.b).min(end.a).min(end.b) - reach,
+                    hi: start.a.max(start.b).max(end.a).max(end.b) + reach,
+                }
+            })
+            .collect()
+    }
+
     /// One pass from every root to its tip.
-    fn sweep(&mut self, last: bool) {
+    fn sweep(&mut self, last: bool, edges: bool, obstacles: &[Obstacle]) {
         let segments = self.coat.segments as usize;
         let clearance = 0.5 * self.coat.width;
         let guides = self.guides.chunks_exact_mut(segments + 1);
@@ -203,6 +311,7 @@ impl Groom {
         let rest = self.rest.chunks_exact(segments);
         let lengths = self.lengths.chunks_exact(segments);
         for (((guide, before), rest), lengths) in guides.zip(previous).zip(rest).zip(lengths) {
+            let mut from = before[0];
             for j in 1..=segments {
                 let (a, b) = (guide[j - 1], guide[j]);
                 let rest = rest[j - 1];
@@ -225,40 +334,109 @@ impl Groom {
                 if !alone {
                     guide[j - 1] = a - shift;
                 }
+                let start = before[j];
                 // Final length cleanup moves only the child. Transport its
                 // history too, or this one-sided correction pumps energy
                 // into the free end of a long chain even in still air.
                 if last {
                     before[j] += shift;
                 }
-                guide[j] = outside(b + shift, &self.capsules, clearance);
+                let mut ends = [guide[j - 1], b + shift];
+                let mut reach = span([from, start], ends);
+                for o in obstacles {
+                    if reach[0].cmpgt(o.hi).any() || reach[1].cmplt(o.lo).any() {
+                        continue;
+                    }
+                    clear(o, [from, start], &mut ends, alone, edges, clearance);
+                    reach = span([from, start], ends);
+                }
+                [guide[j - 1], guide[j]] = ends;
+                from = start;
             }
         }
     }
 }
 
-/// `p` moved out of the capsules it is in.
-pub(super) fn outside(mut p: Vec3, capsules: &[GroomCapsule], clearance: f32) -> Vec3 {
-    for c in capsules {
-        let axis = c.b - c.a;
-        let square = axis.length_squared();
-        let t = if square > 0.0 {
-            ((p - c.a).dot(axis) / square).clamp(0.0, 1.0)
-        } else {
-            0.0
+/// The box around an edge that went from `from` to `to`.
+fn span(from: [Vec3; 2], to: [Vec3; 2]) -> [Vec3; 2] {
+    [
+        from[0].min(from[1]).min(to[0]).min(to[1]),
+        from[0].max(from[1]).max(to[0]).max(to[1]),
+    ]
+}
+
+/// Moves an edge that went from `from` to `to` in a substep out of what it
+/// met on the way: its far end, and its near one too unless it is `held`.
+/// Only what goes further than a contact's radius can pass through it, so
+/// the rest looks at where it ends alone.
+/// Without `edge` only its far end is looked at.
+fn clear(
+    o: &Obstacle,
+    from: [Vec3; 2],
+    to: &mut [Vec3; 2],
+    held: bool,
+    edge: bool,
+    clearance: f32,
+) {
+    let travel = (to[0].distance_squared(from[0])).max(to[1].distance_squared(from[1]));
+    let fast = o.travel + travel.sqrt() > o.radius;
+    let swept = if fast {
+        o.start.sweep(o.end, from[1], to[1], clearance)
+    } else {
+        None
+    };
+    if let Some((p, _)) = swept {
+        to[1] = p;
+    } else {
+        let (gap, normal, _) = o.end.surface(to[1], clearance);
+        if gap < 0.0 {
+            to[1] -= normal * gap;
+        } else if !fast && gap * gap > to[0].distance_squared(to[1]) {
+            return;
+        }
+    }
+    if !edge {
+        return;
+    }
+    let inside = |to: [Vec3; 2]| o.end.sweep_edge(o.end, to, to, clearance);
+    let mut hit = if fast {
+        o.start.sweep_edge(o.end, from, *to, clearance)
+    } else {
+        None
+    }
+    .or_else(|| inside(*to));
+    // A turned edge meets the capsule elsewhere along itself: look again.
+    for _ in 0..3 {
+        let Some((s, normal, depth)) = hit else {
+            break;
         };
-        let centre = c.a + axis * t;
-        let (delta, reach) = (p - centre, c.radius + clearance);
-        let d = delta.length();
-        if d < reach {
-            let n = if d > 0.0 {
-                delta / d
-            } else if square > 0.0 {
-                perpendicular(axis.normalize())
-            } else {
-                Vec3::Y
-            };
-            p = centre + n * reach;
+        if held {
+            // Turn the edge about its near end, as far as it reaches.
+            let length = to[0].distance(to[1]);
+            let goal = to[0].lerp(to[1], s).dot(normal) + depth;
+            for _ in 0..4 {
+                let short = goal - to[0].lerp(to[1], s).dot(normal);
+                if short < 1e-6 {
+                    break;
+                }
+                let far = to[1] + normal * (short / s.max(0.25));
+                to[1] = to[0] + (far - to[0]).normalize_or_zero() * length;
+            }
+        } else {
+            let push = normal * (depth / ((1.0 - s) * (1.0 - s) + s * s));
+            to[0] += push * (1.0 - s);
+            to[1] += push * s;
+        }
+        hit = inside(*to);
+    }
+}
+
+/// `p` moved out of the capsules it is in.
+pub(super) fn outside(mut p: Vec3, capsules: &[Capsule], clearance: f32) -> Vec3 {
+    for c in capsules {
+        let (gap, normal, _) = c.surface(p, clearance);
+        if gap < 0.0 {
+            p -= normal * gap;
         }
     }
     p
@@ -349,5 +527,157 @@ impl Separation {
             p[i as usize] += push;
             p[j as usize] -= push;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Scalp;
+    use glam::DQuat;
+
+    /// One guide hanging 0.4 m down from the origin in `segments` edges.
+    fn lock(segments: u32, drag: f32) -> Groom {
+        let scalp = Scalp {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Z],
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let style = GroomStyle {
+            seed: 1,
+            guides: 1,
+            strands: 1,
+            segments,
+            length: 0.4,
+            width: 0.001,
+            clump: 0.0,
+            curl: 0.0,
+            turns: 0.0,
+            comb: Vec3::ZERO,
+            flow: vec![],
+            lengths: vec![],
+            density: vec![],
+            roots: vec![Vec3::new(0.0, 0.0, 0.0)],
+            edges: vec![Vec3::new(0.0, 0.0, 0.4 / segments as f32); segments as usize],
+            stiffness: 0.0,
+            drag,
+            separation: 0.0,
+        };
+        Groom::new(&scalp, &style).unwrap()
+    }
+
+    fn forces(frame: Option<DMat4>, capsules: Vec<Capsule>) -> GroomForces {
+        GroomForces {
+            frame,
+            gravity: Vec3::new(0.0, -9.81, 0.0),
+            wind: Vec3::ZERO,
+            capsules,
+        }
+    }
+
+    /// A finger along z, across the lock at height `y`.
+    fn finger(x: f32, y: f32) -> Capsule {
+        Capsule {
+            a: Vec3::new(x, y, -0.2),
+            b: Vec3::new(x, y, 0.2),
+            radius_a: 0.005,
+            radius_b: 0.005,
+        }
+    }
+
+    /// The finger starts clear of the hair and is 12 times its own radius
+    /// further a substep later, so it is never inside the hair at rest.
+    #[test]
+    fn a_finger_sweeping_through_a_lock_carries_it_along() {
+        // Level with a node, and halfway between two.
+        for y in [-0.3, -0.25] {
+            let mut groom = lock(4, 5.0);
+            let mut x = -0.09;
+            groom
+                .step(1.0 / 60.0, None, forces(None, vec![finger(x, y)]))
+                .unwrap();
+            for _ in 0..2 {
+                x += 0.12;
+                groom
+                    .step(1.0 / 60.0, None, forces(None, vec![finger(x, y)]))
+                    .unwrap();
+            }
+            let guide = groom.guides();
+            let axis = Vec3::new(x, y, 0.0);
+            for e in guide.windows(2) {
+                let near = og_core::math::closest_on_segment(axis, e[0], e[1]);
+                assert!(near.distance(axis) > 0.005, "y {y}: {guide:?}");
+                // Where the lock is level with the finger, it is ahead of it.
+                if (e[1].y..e[0].y).contains(&y) {
+                    assert!(near.x > x, "y {y}: {guide:?}");
+                }
+            }
+            assert!(guide[4].x > 0.02, "y {y}: {guide:?}");
+        }
+    }
+
+    /// A lock on a head that starts to move stays behind, and one on a head
+    /// that keeps still or whose world's zero moves does not.
+    #[test]
+    fn a_lock_swings_with_the_head_it_hangs_from() {
+        let tip = |path: &dyn Fn(u32) -> DMat4, shift: DVec3| {
+            let mut groom = lock(8, 2.0);
+            let far = DVec3::new(4096.0, 0.0, 0.0);
+            for i in 0..12 {
+                let zero = if i >= 6 { shift } else { DVec3::ZERO };
+                if i == 6 {
+                    groom.shift(shift);
+                }
+                let frame = DMat4::from_translation(far + zero) * path(i);
+                groom
+                    .step(1.0 / 60.0, None, forces(Some(frame), vec![]))
+                    .unwrap();
+            }
+            groom.guides()[8]
+        };
+        let still = tip(&|_| DMat4::IDENTITY, DVec3::ZERO);
+        assert!(still.x.abs() < 1e-5);
+        let walk = |i: u32| DMat4::from_translation(DVec3::X * 0.02 * i as f64);
+        let walking = tip(&walk, DVec3::ZERO);
+        assert!(walking.x < -0.05, "{walking}");
+        let shifted = tip(&walk, DVec3::new(-4096.0, 0.0, 2048.0));
+        assert!(walking.distance(shifted) < 1e-4, "{walking} {shifted}");
+        // The scalp looks along the hair: a turn about it moves nothing, a
+        // nod leaves the tip where it was in the world.
+        let nod = |i: u32| DMat4::from_quat(DQuat::from_rotation_z(0.05 * i as f64));
+        let nodding = tip(&nod, DVec3::ZERO);
+        assert!(nodding.x < -0.05, "{nodding}");
+    }
+
+    /// Gravity, wind and contacts given in the world pull a coat on a turned
+    /// and scaled entity as they pull one on an entity that is not.
+    #[test]
+    fn forces_with_an_entity_are_in_the_world() {
+        let run = |frame: DMat4, scale: f32| {
+            let mut groom = lock(8, 5.0);
+            let ball = Capsule {
+                a: Vec3::new(0.06, -0.3, 0.0) * scale,
+                b: Vec3::new(0.06, -0.3, 0.0) * scale,
+                radius_a: 0.04 * scale,
+                radius_b: 0.04 * scale,
+            };
+            for _ in 0..240 {
+                let mut f = forces(Some(frame), vec![ball]);
+                f.gravity *= scale;
+                f.wind = Vec3::X * 0.5 * scale;
+                groom.step(1.0 / 60.0, None, f).unwrap();
+            }
+            frame
+                .transform_point3(groom.guides()[8].as_dvec3())
+                .as_vec3()
+                / scale
+        };
+        let plain = run(DMat4::IDENTITY, 1.0);
+        let turned = run(
+            DMat4::from_scale(DVec3::splat(2.0)) * DMat4::from_rotation_y(0.7),
+            2.0,
+        );
+        assert!(plain.x.abs() > 1e-3, "{plain}");
+        assert!(plain.distance(turned) < 2e-3, "{plain} {turned}");
     }
 }

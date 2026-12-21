@@ -1,6 +1,7 @@
 //! Capsules what hangs on a body (og.Garment, og.groom) is kept out of:
 //! nearest surface, and contact along a motion.
 
+use crate::math::{closest_on_segment, segment_t};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -32,12 +33,16 @@ impl Capsule {
         };
         let d = p - self.a;
         let u = d.dot(along);
-        let radial = (d - along * u).length();
         let dr = rb - ra;
         let t = if length <= dr.abs() {
             if rb > ra { 1.0 } else { 0.0 }
         } else {
-            ((u + dr * radial / (length * length - dr * dr).sqrt()) / length).clamp(0.0, 1.0)
+            let lean = if dr == 0.0 {
+                0.0
+            } else {
+                dr * (d - along * u).length() / (length * length - dr * dr).sqrt()
+            };
+            ((u + lean) / length).clamp(0.0, 1.0)
         };
         let center = self.a + axis * t;
         let radius = ra + dr * t + padding;
@@ -92,4 +97,55 @@ impl Capsule {
         }
         None
     }
+
+    /// Where an edge whose ends went `from`–`to` meets the capsule on its way
+    /// to `end`: how far along the edge, the way out there and how far that
+    /// point still has to go.
+    pub fn sweep_edge(
+        self,
+        end: Self,
+        from: [Vec3; 2],
+        to: [Vec3; 2],
+        padding: f32,
+    ) -> Option<(f32, Vec3, f32)> {
+        let speed = |i: usize| {
+            let travel = to[i] - from[i];
+            ((end.a - self.a - travel).length() + (end.radius_a - self.radius_a).abs())
+                .max((end.b - self.b - travel).length() + (end.radius_b - self.radius_b).abs())
+        };
+        let speed = speed(0).max(speed(1));
+        let mut t = 0.0;
+        for i in 1..=16 {
+            let capsule = self.interpolate(end, t);
+            let edge = [from[0].lerp(to[0], t), from[1].lerp(to[1], t)];
+            let s = nearest_on_edge(edge, [capsule.a, capsule.b]);
+            let (gap, normal, u) = capsule.surface(edge[0].lerp(edge[1], s), padding);
+            // Still short of it after the last step is as good as touching.
+            if gap <= 1e-6 || i == 16 {
+                let radius = end.radius_a + u * (end.radius_b - end.radius_a) + padding;
+                let depth = radius - (to[0].lerp(to[1], s) - end.a.lerp(end.b, u)).dot(normal);
+                return (depth > 1e-6).then_some((s, normal, depth));
+            }
+            t += gap / speed.max(1e-9);
+            if t >= 1.0 {
+                break;
+            }
+        }
+        None
+    }
+}
+
+/// How far along `edge` its point nearest the segment `other` lies.
+fn nearest_on_edge(edge: [Vec3; 2], other: [Vec3; 2]) -> f32 {
+    let (u, v, w) = (edge[1] - edge[0], other[1] - other[0], edge[0] - other[0]);
+    let (uu, uv, vv) = (u.dot(u), u.dot(v), v.dot(v));
+    let across = uu * vv - uv * uv;
+    let s = if across > 1e-6 * uu * vv {
+        ((uv * v.dot(w) - vv * u.dot(w)) / across).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    // The nearest point may lie past an end of `other`.
+    let on = closest_on_segment(edge[0] + u * s, other[0], other[1]);
+    segment_t(on, edge[0], edge[1])
 }
