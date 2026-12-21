@@ -2452,6 +2452,8 @@ pub fn riparian(
 pub struct RiverbedResult {
     /// Use instead of basin.terrain.heights. Only the bank transition is graded.
     pub heights: Float32Array,
+    /// Flood exposure per graded bed sample, 0 sheltered to 1 submerged. A bank-height and channel-distance proxy, not a simulated flood history.
+    pub inundation: Float32Array,
     /// Append to basin.cliffs before terrain.create for collision and river sampling. Uses terrain layer zero.
     pub boulders: List<BasinCliff>,
     /// Decorative skin on wet faces, empty without seepage. Draw once without collision.
@@ -2460,7 +2462,7 @@ pub struct RiverbedResult {
     pub mossColors: Float32Array,
     /// Centred, unit-extent water-worn prototypes in gravelVariants order. Use their positions, indices and UVs with the gravel instances.
     pub gravel: List<GroundMesh>,
-    /// GroundCover kinds: gravel as in gravelVariants and 3 ferns.
+    /// GroundCover kinds: gravel as in gravelVariants and 3 ferns. Gravel tags hold wetness, 0 dry to 255 immersed, from the stone top relative to the local waterline.
     pub placement: PlaceResult,
 }
 

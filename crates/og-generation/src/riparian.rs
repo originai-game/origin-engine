@@ -91,7 +91,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             Ok(())
         }
     };
-    let mut put = |kind, p: Vec3, up: Vec3, scale: [f32; 3], angle: f32| {
+    let mut put = |kind, p: Vec3, up: Vec3, scale: [f32; 3], angle: f32, tags| {
         if sites.len() == 65536 {
             return Err("more than 65536 riparian instances");
         }
@@ -101,7 +101,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             rotation: (quat_from_rotation_arc(Vec3::Y, up) * quat_from_axis_angle(Vec3::Y, angle))
                 .to_array(),
             scale,
-            tags: 0,
+            tags,
         });
         Ok(())
     };
@@ -210,7 +210,9 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                             // Fine fragments dominate by count. Fast reaches winnow
                             // the fines, leaving a coarser lag on the exposed bed.
                             let u = rng.range_f32(0., 1.);
-                            (0.014 + 0.132 * u * u * u) * (1. + 0.72 * shear + 0.26 * rim)
+                            let lag =
+                                (0.78 + 0.65 * patch + 0.72 * shear + 0.17 * rim).clamp(0.46, 1.65);
+                            (0.004 + 0.047 * u * u + 0.103 * u * u * u * u * u * u) * lag
                         } else {
                             rng.range_f32(0.026, 0.14) * (1. + shear * 0.95)
                         };
@@ -222,6 +224,13 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                             };
                         let at = Vec3::new(p.x, y, p.y) + normal * (thick * 0.09);
                         let variant = (key % u64::from(d.gravel_variants)) as u16;
+                        let wetness = if kind == 0 && !cushions {
+                            let freeboard = 0.59 * normal.y * thick - depth;
+                            (255. * (1. - og_core::math::smoothstep(0., 0.19, freeboard))).round()
+                                as u32
+                        } else {
+                            0
+                        };
                         put(
                             if kind == 0 && variant != 0 {
                                 variant + 3
@@ -232,6 +241,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                             normal,
                             [width, thick, width * rng.range_f32(0.58, 0.98)],
                             rng.range_f32(0., std::f32::consts::TAU),
+                            wetness,
                         )?;
                     }
                 }
@@ -295,6 +305,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         up,
                         [rng.range_f32(0.28, 0.78); 3],
                         rng.range_f32(0., std::f32::consts::TAU),
+                        0,
                     )?;
                 } else if cushions {
                     let w = rng.range_f32(0.045, 0.21);
@@ -304,6 +315,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         normal,
                         [w, w * 0.14, w * 0.74],
                         rng.range_f32(0., std::f32::consts::TAU),
+                        0,
                     )?;
                 }
             }

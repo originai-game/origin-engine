@@ -164,13 +164,13 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain
             let tuft = 1. - smoothstep(0.04, 0.78, patch.f1);
             let shoot = 1. - smoothstep(0., 0.51, grit.f1);
             let tip = shoot * (0.4 + mineral);
-            let dry = age * smoothstep(-0.1, 0.5, clod + 0.4 * chips);
+            let dry = age * smoothstep(-0.1, 0.5, clod + 0.4 * chips + 0.48 * tip);
             let green = 0.51 + 0.51 * tuft + 0.72 * tip + 0.42 * fine + 0.28 * chips;
             return matte(
                 0.24 + 0.35 * tuft + 0.23 * tip + 0.19 * chips + 0.17 * fine,
                 [
-                    green * (1. + dry * 0.61),
-                    green,
+                    green * (1. + dry * 0.77),
+                    green * (1. - dry * 0.19),
                     green * (0.92 - 0.39 * dry),
                 ],
                 0.9 - 0.11 * tip + 0.08 * fine,

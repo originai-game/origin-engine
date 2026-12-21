@@ -105,6 +105,11 @@ test("physical bars grade the toe, displace water and intercept rays without dup
   expect(bed.boulders.length).toBeGreaterThan(0);
   expect(bed.moss.indices.length).toBe(0);
   const section=Array.from({length:17},(_,i)=>bed.heights[(16+i)*columns+24]);
+  const flood=section.map((_,i)=>bed.inundation[(16+i)*columns+24]);
+  expect(flood[0]).toBe(1);
+  expect(flood[16]).toBe(0);
+  expect(flood.some(f=>f>0 && f<1)).toBe(true);
+  expect(flood.every((f,i)=>!i || f<=flood[i-1])).toBe(true);
   expect(section[0]).toBe(0);
   expect(section[16]).toBe(heights[32*columns+24]);
   expect(section.every((h,i)=>!i || (h>=section[i-1] && h-section[i-1]<0.35))).toBe(true);
@@ -172,6 +177,23 @@ test("river gravel reserves fern kinds and sorts thin, mostly small fragments by
   expect(slow).toBeLessThan(0.04);
   expect(sample(6)).toBeGreaterThan(slow);
   expect(og.procgen.riverbed({...bed,rivers:[],gravelVariants:33}).ok).toBe(false);
+});
+
+test("the same gravel dries progressively above a falling waterline",()=>{
+  const sample=(level:number)=>{
+    const river={stations:new Float32Array([0,level,2,2,0.2,1,0,1,6,level,2,2,0.2,1,0,1]),
+      falls:new Uint32Array(),discharge:1,lake:null};
+    const {placement}=must(og.procgen.riverbed({columns:2,size:{x:6,y:4},heights:new Float32Array(4),seed:33,cliffs:[],rivers:[river]}));
+    const data=new DataView(placement.instances.buffer,placement.instances.byteOffset,placement.instances.byteLength);
+    return Array.from({length:placement.count},(_,i)=>data.getUint32(i*32+28,true));
+  };
+  const wet=sample(0.2),damp=sample(-0.06),dry=sample(-0.3);
+  expect(wet.length).toBeGreaterThan(0);
+  expect(damp.length).toBe(wet.length);
+  expect(dry.length).toBe(wet.length);
+  expect(wet.every(v=>v===255)).toBe(true);
+  expect(damp.every(v=>v>0&&v<255)).toBe(true);
+  expect(dry.every(v=>v===0)).toBe(true);
 });
 
 test("denser gravel leaves the physical bed and boulders in place",()=>{

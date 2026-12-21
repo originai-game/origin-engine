@@ -14,7 +14,7 @@ const LIMIT: usize = 1 << 20;
 
 pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String> {
     let mut d = riparian::validated(desc)?;
-    grade(&mut d)?;
+    let inundation = grade(&mut d)?;
     let mut sites = riparian::sites(&d, false)?;
     let boulders = deposit(&mut sites, d.seed)?;
     let mut moss = SplineMesh::default();
@@ -46,6 +46,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     }
     Ok(RiverbedResult {
         heights: d.heights,
+        inundation,
         boulders,
         moss,
         moss_colors,
@@ -82,11 +83,12 @@ fn pebble(seed: u32) -> Result<GroundMesh, String> {
 
 // Diffuse a step across the bank, never across the lip of a fall. Take the
 // maximum influence first so a bend isn't smoothed once per station.
-fn grade(d: &mut RiparianDesc) -> Result<(), String> {
+fn grade(d: &mut RiparianDesc) -> Result<Vec<f32>, String> {
     let n = d.columns as usize;
     let cells = Vec2::new((n - 1) as f32, (d.heights.len() / n - 1) as f32);
     let step = d.size / cells;
     let mut mask = vec![0f32; d.heights.len()];
+    let mut flood = vec![f32::NEG_INFINITY; d.heights.len()];
     let mut visits = 0;
     for river in &d.rivers {
         let falls: BTreeSet<_> = river.falls.iter().copied().collect();
@@ -98,11 +100,11 @@ fn grade(d: &mut RiparianDesc) -> Result<(), String> {
             let delta = end - start;
             let radius = Vec2::splat(0.5 * a[3].max(b[3]) + 2.);
             let lo = ((start.min(end) - radius) / step)
-                .max(Vec2::ONE)
+                .max(Vec2::ZERO)
                 .ceil()
                 .as_ivec2();
             let hi = ((start.max(end) + radius) / step)
-                .min(cells - Vec2::ONE)
+                .min(cells)
                 .floor()
                 .as_ivec2();
             if lo.cmpgt(hi).any() {
@@ -123,7 +125,16 @@ fn grade(d: &mut RiparianDesc) -> Result<(), String> {
                     };
                     let width = a[3] + t * (b[3] - a[3]);
                     let bank = (q - t * delta).length() - 0.5 * width;
-                    let rise = d.heights[i] - (a[1] + t * (b[1] - a[1]));
+                    let level = a[1] + t * (b[1] - a[1]);
+                    let rise = d.heights[i] - level;
+                    // A high lip must not flood the pool below it. Lateral
+                    // distance outside the channel increases drainage.
+                    if rise >= -a[4].max(b[4]).max(1.) && bank < 2. {
+                        flood[i] = flood[i].max(level - 0.32 * bank.max(0.));
+                    }
+                    if x == 0 || z == 0 || x as usize == n - 1 || i + n >= d.heights.len() {
+                        continue;
+                    }
                     let w = ((bank + 0.32 * width) / (0.32 * width).max(1e-6))
                         .min((2. - bank) / 1.5)
                         .min((2. - rise.abs()) / 0.75)
@@ -151,7 +162,10 @@ fn grade(d: &mut RiparianDesc) -> Result<(), String> {
         }
         std::mem::swap(&mut d.heights, &mut next);
     }
-    Ok(())
+    for (level, height) in flood.iter_mut().zip(&d.heights) {
+        *level = 1. - og_core::math::smoothstep(0., 0.85, height - *level);
+    }
+    Ok(flood)
 }
 
 fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String> {
@@ -191,9 +205,9 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
                 size: Vec3::ONE.as_dvec3(),
                 anisotropy: 0.15,
                 ledges: 0,
-                chips: 3,
-                detail: 1,
-                crease: 0.94,
+                chips: 2,
+                detail: 2,
+                crease: 1.35,
                 ..Default::default()
             })?),
         };
@@ -213,16 +227,25 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
             hi = hi.max(v.into());
         }
         let origin = (lo + hi) * 0.5;
+        // Abrasion pulls a jointed blank towards a rounded envelope. Apply
+        // the same radial deformation on both sides of every UV split.
+        let wear = 0.42 + 0.21 * (variant as f32 / 15.);
+        let worn = |v: [f32; 3]| {
+            let p = Vec3::from(v) - origin;
+            p.lerp(p.normalize_or_zero() * 0.44, wear) * scale
+        };
         let extent = blank
             .positions
             .iter()
-            .map(|&p| ((Vec3::from(p) - origin) * scale).length())
+            .map(|&p| worn(p).length())
             .fold(0f32, f32::max);
         for (&v, &n) in blank.positions.iter().zip(&blank.normals) {
-            let q = centre + rotation * ((Vec3::from(v) - origin) * scale * (radius / extent));
+            let q = centre + rotation * (worn(v) * (radius / extent));
             mesh.positions.extend(q.to_array());
+            let radial = (Vec3::from(v) - origin).normalize_or_zero();
+            let normal = Vec3::from(n).lerp(radial, wear);
             mesh.normals
-                .extend((rotation * (Vec3::from(n) / scale).normalize()).to_array());
+                .extend((rotation * (normal / scale).normalize()).to_array());
         }
         mesh.uvs
             .extend(blank.uvs.iter().flatten().map(|u| u * scale.x));
@@ -354,16 +377,17 @@ fn skin(
                         // Sample in rock space so adjacent UV charts share a silhouette.
                         let tuft = perlin3(seed ^ 719, base.x * 11., base.y * 11., base.z * 11.);
                         let thickness = 0.0005
-                            + (0.023 + 0.018 * hollows[u] + 0.041 * tuft).max(0.004)
-                                * density
-                                * density;
+                            + density
+                                * (0.009
+                                    + (0.019 + 0.018 * hollows[u] + 0.041 * tuft).max(0.004)
+                                        * density);
                         let p = base + n * thickness;
                         // Thin margins expose more brown stalks. Keep coverage
                         // separate from the rock so no collision geometry changes.
                         colors.extend([
-                            0.77 + 0.23 * density,
-                            0.48 + 0.66 * density,
-                            0.51 + 0.31 * density,
+                            1.36 - 0.44 * density,
+                            0.59 + 0.36 * density,
+                            0.54 + 0.39 * density,
                             density,
                         ]);
                         let index = (out.positions.len() / 3) as u32;
