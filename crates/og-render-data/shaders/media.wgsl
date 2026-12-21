@@ -85,6 +85,21 @@ fn volume_end(dir: vec3<f32>) -> f32 {
   return frame.aerial.w / max(dot(dir, frame.view_forward.xyz), 1e-3);
 }
 
+// Where on [start, end] a fog of optical depth `tau` there, `before` at
+// `start`, scatters the light it sends to the eye: the mean of the light's
+// own weight, exp(-tau(t)) dtau, over a slab as dense as the fog is at
+// `start`. A thin fog's is its middle; a dense one's, or one the ray rises
+// out of, is near, so it stands in the light (the clouds' shadow) of the
+// air the eye sees, not of a point far along the ray.
+fn scattered_at(ray: FogRay, start: f32, before: f32, tau: f32) -> f32 {
+  let near = clamp(select(start, max(start, frame.fog_distance.y), frame.fog_height.z <= 0.0), start, ray.d);
+  let rate = global_depth(ray.origin.y, ray.dir.y, near + 1.0) - before;
+  let span = min(ray.d - near, tau / max(rate, 1e-9));
+  var mean = 0.5 - tau / 12.0;
+  if (tau > 0.1) { mean = 1.0 / tau - 1.0 / (exp(tau) - 1.0); }
+  return near + span * mean;
+}
+
 // Scene fog on [start, ray.d], over the physical air supplied by the caller
 // (marched or cached). A sky ray covers only `share` of the background;
 // condition the tail on what was transmitted by its prefix, not a second
@@ -101,7 +116,7 @@ fn media_between(ray: FogRay, start: f32, share: f32, air: vec4<f32>) -> MediaPa
   let passed = exp(-before);
   let hidden = (1.0 - exp(-tau)) * share * passed / max((1.0 - share) + share * passed, 1e-20);
   if (hidden > 0.0) {
-    let p = ray.origin + ray.dir * mix(start, ray.d, 0.5);
+    let p = ray.origin + ray.dir * scattered_at(ray, start, before, tau);
     let light = frame.fog_color.rgb * (media_sun(p, ray.dir, cloud_shadow(p)) + media_ambient(p, ray.dir).fog);
     m = MediaPath(mix(m.light, light, hidden), m.through * (1.0 - hidden));
   }
