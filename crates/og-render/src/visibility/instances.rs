@@ -24,6 +24,10 @@ pub(crate) const SWAY_MAX: f32 = 4.0;
 /// receive shadows (`0` = receives shadows, keeping zero-initialized identity).
 pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 
+/// How much of an instance fading in or out is hidden, in
+/// [`GpuTransform::fx_packed`]: 0 while it is whole.
+pub(crate) const HIDDEN_STEPS: u32 = 0xff << 16;
+
 /// An instance as the GPU reads it, 64 bytes: the x, y and z of its
 /// transform's four columns (`instance.wgsl` `instance_matrix`; their w is
 /// taken as (0, 0, 0, 1): an instance's transform is affine), followed by

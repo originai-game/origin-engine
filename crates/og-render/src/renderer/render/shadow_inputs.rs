@@ -146,10 +146,26 @@ impl Renderer {
                     && b.always_dynamic
                     && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
             });
-            let casters = hashes
+            // How far a fade is does not count, only that there is one: a
+            // cross-fade's two levels cover the same ground throughout, so
+            // the map is drawn as a fade starts and as it ends, and not on
+            // every frame between.
+            let casters = inside
                 .iter()
-                .zip(inside)
-                .filter_map(|(&hash, visible)| visible.then_some(hash));
+                .enumerate()
+                .take(hashes.len())
+                .filter(|&(k, &visible)| visible && submission[k] != u32::MAX)
+                .map(|(k, _)| {
+                    let mut t = transforms[k];
+                    if t.fx_packed & instances::HIDDEN_STEPS == 0 {
+                        return hashes[k];
+                    }
+                    t.fx_packed |= instances::HIDDEN_STEPS;
+                    let inst = &scene.objects.instances[submission[k] as usize];
+                    let mesh = &self.rw.cache.meshes[inst.mesh.index()];
+                    let material = &self.rw.cache.materials[inst.material.index()];
+                    shadow_cache::instance_hash(&t, inst, [mesh.revision, material.revision])
+                });
             let terrains = scene
                 .world
                 .terrains
