@@ -46,13 +46,13 @@ fn planar_uv(uv: vec2<f32>, tilt: vec2<f32>, dist: f32) -> vec2<f32> {
 
 // The mirrored target has one level. Integrate the distorted pixel's
 // footprint with a rotated four-point pattern instead of a single tap.
-fn water_planar(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+fn water_planar(base: vec2f, uv: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
   let a = (3.0 * dx + dy) * 0.125;
   let b = (dx - 3.0 * dy) * 0.125;
-  let value = textureSampleLevel(reflection_tex, water_clamp, uv + a, 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, uv - a, 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, uv + b, 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, uv - b, 0.0);
+  let value = textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv + a), 0.0)
+    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv - a), 0.0)
+    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv + b), 0.0)
+    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv - b), 0.0);
   return unexposed(value.rgb * 0.25);
 }
 

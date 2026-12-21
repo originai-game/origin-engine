@@ -470,7 +470,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 3. The body: what lies under the surface along the refracted view, and the light the water scatters.
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
-  var ruv = clamp(screen_uv(refracted_point(p, v, n, lie, straight)), vec2<f32>(0.0), vec2<f32>(1.0));
+  var ruv = refracted_uv(uv, p, v, n, lie, straight, straight);
   var under_at = textureLoad(under_depth, under_texel(ruv), 0).r;
   if (under_at < here) {
     ruv = uv;
@@ -497,7 +497,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let at_n = ShadeAt(p, n, up, v, px, false, true, false);
   var reflected: vec3<f32>;
   if (water.body.look.x > 0.5) {
-    reflected = water_planar(planar, planar_dx, planar_dy);
+    reflected = water_planar(vec2f(1.0 - uv.x, uv.y), planar, planar_dx, planar_dy);
   } else {
     reflected = water_reflected(r, p, rough, sigma, deep, at_n, px);
   }

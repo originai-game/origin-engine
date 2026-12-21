@@ -36,7 +36,7 @@ struct CurtainIn {
   @location(3) sheet: vec4<f32>,
   // x its thickness (m), y its half width (m), z the share of its thickness aerated, w how far it has torn (0 to 1)
   @location(4) jet: vec4<f32>,
-  // x the fall's own number (0 to 1), y its drop (m)
+  // x the fall's own number (0 to 1), y its pool level (m)
   @location(5) fall: vec2<f32>,
 };
 
@@ -97,7 +97,7 @@ fn vs_curtain(in: CurtainIn) -> CurtainOut {
   o.flow = vec4<f32>(normalize((water.body.model * vec4<f32>(in.flow.xyz, 0.0)).xyz), in.flow.w);
   o.sheet = in.sheet;
   o.jet = in.jet;
-  o.fall = in.fall;
+  o.fall = vec2f(seed, local.y - in.fall.y);
   return o;
 }
 
@@ -124,14 +124,31 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   // seconds of water long), fewer the further it tears, their pattern fading to its mean where a pixel holds several;
   // and its sides, fraying as the air widens them.
   let strand = mix(0.5, 0.5 + 0.5 * grad_noise3(vec3<f32>(x * 3.6 + seed * 13.0, left * 0.9, water.body.clock.x * 0.24), 73u), strands_held);
-  let sheet_cover = clamp(1.0 - torn * (1.6 - 2.4 * strand), 0.0, 1.0);
+  // Narrow shear layers split off the surface before the core breaks.
+  // Follow parcels down the jet, displacing the fine threads sideways
+  // by the large eddies. Filter their footprint before opening gaps.
+  let thread_x = x + air * turb.x * 0.08;
+  let thread_resolved = 1.0 - smoothstep(0.2, 0.65, max(fwidthFine(thread_x) * 14.0, fl * 8.0));
+  let thread = grad_noise3(vec3f(thread_x * 14.0, left * 8.0, seed * 77.0 + water.body.clock.x * 0.7), 76u);
+  // Air entrainment breaks the ropes into shorter packets. At impact the
+  // last part of the mesh extends below the pool, which (like the jet)
+  // writes no depth. Blend into the advected foam over a local jet width.
+  let packet_uv = vec2f(thread_x * 29.0, left * 38.0);
+  let footprint = fwidthFine(packet_uv);
+  let packet = grad_noise3(vec3f(packet_uv, seed * 31.0 + water.body.clock.x), 77u)
+    * (1.0 - smoothstep(0.25, 0.85, max(footprint.x, footprint.y)));
+  let core = (strand - 0.5) * 2.0 + turb.x + thread * thread_resolved + air * packet;
+  let mixing_depth = clamp(thick * 1.5, 0.08, 0.5);
+  let above_pool = mix(1.0, smoothstep(-0.15, 1.0, in.fall.y / mixing_depth + 0.45 * core), smoothstep(0.0, 0.1, in.sheet.w));
+  let gaps = mix(0.12, 1.0 - smoothstep(-0.62, -0.26, core), strands_held);
+  let sheet_cover = (1.0 - air * air * gaps) * clamp(1.0 - torn * (1.6 - 2.4 * strand), 0.0, 1.0);
   let fray = 0.02 + (0.12 * half_width + 0.1) * air;
   let side = clamp((half_width - abs(x) + (streak - 0.5) * fray) / fray, 0.0, 1.0);
   // And none where the lip's rock let no water over (jet.rs share). A film holds down to a few millimetres over the
   // glassy brink; once it takes air the turbulence tears one of a few centimetres, sooner between its streaks, so
   // the edge of a thread frays as the jet's sides do.
   let film = smoothstep(0.0, 1.0, thick / (0.004 + 0.05 * air * (1.2 - streak)));
-  let cover = sheet_cover * side * film;
+  let cover = sheet_cover * side * film * above_pool;
   if (cover < 0.003) { discard; }
 
   let p = in.world;
@@ -140,13 +157,14 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let up = vec3<f32>(0.0, 1.0, 0.0);
   let px = in.clip.xy;
   let uv = px * water.body.screen.zw;
-  let ng = select(-in.normal, in.normal, front);
-  let along = in.flow.xyz;
+  let ng = normalize(select(-in.normal, in.normal, front));
+  let along = normalize(in.flow.xyz);
   let across = normalize(cross(along, ng) + vec3<f32>(1e-5, 0.0, 0.0));
   // The face rippled by the turbulence: its height across and down the jet (a second of water is `speed` metres).
   let relief = 0.25 * thick * (0.2 + air);
-  let n = normalize(ng - across * (turb.y * relief) + along * (turb.z * relief / speed));
-  let nv = max(abs(dot(ng, v)), 0.2);
+  let facet = normalize(ng - across * (turb.y * relief) + along * (turb.z * relief / speed));
+  // The same visible facets as on the river above the lip.
+  let n = normalize(facet + v * max(0.05 - dot(facet, v), 0.0));
 
   // The light on it.
   var sun = 1.0;
@@ -163,9 +181,14 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
 
   // The bubbles: how many the view crosses, the streaks the turbulence draws in them (and strands are air through).
   // Its edges take air from the side as well as the faces, so they whiten first and fray into spray.
-  let path = thick * sheet_cover / nv;
+  // Coverage already accounts for the gaps between strands in the premultiplied result. A ray hitting a
+  // strand crosses its whole thickness, at the angle *inside* the water (Snell on the mean face).
+  let nv = dot(ng, v);
+  let path = thick * inverseSqrt(1.0 - (1.0 - nv * nv) / (WATER_IOR * WATER_IOR));
   let rim = (1.0 - smoothstep(0.0, 3.0 * fray, half_width - abs(x))) * min(0.3 + 2.0 * air, 1.0);
-  let aerated = max(clamp(air * (0.4 + 1.2 * streak), 0.0, 1.0), max(torn, rim));
+  // The clear channels between ropes carry fewer bubbles; avoid the
+  // uniform opaque slab from clamping the aeration of every parcel to 1.
+  let aerated = max(air * smoothstep(-0.55, 0.25, core), max(torn, rim));
   let tau = CURTAIN_BUBBLES * path * aerated;
   let direct = exp(-tau);
   let passed = 1.0 / (1.0 + 0.75 * tau * (1.0 - CURTAIN_BUBBLE_G));
@@ -176,7 +199,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let toward = dot(n, l);
   let near_side = max((toward + 0.35) / 1.35, 0.0) * back_share;
   let far_side = max(-dot(ng, l), 0.0) * through_share;
-  let hollow = mix(0.7, 1.0, streak);
+  let hollow = mix(0.7, 1.0, clamp(streak + air * (0.45 * thread * thread_resolved + 0.6 * packet), 0.0, 1.0));
   let white = water.body.foam_color.rgb * hollow * (sun_e * ((near_side + far_side) / PI) + around * (1.0 - direct));
 
   // The clear water: what lies behind, bent by the face and seen through the water's path; the light it scatters;
@@ -184,7 +207,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let here = view_depth_of(p);
   let under_here = textureLoad(under_depth, under_texel(uv), 0).r;
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
-  var ruv = clamp(screen_uv(refracted_point(p, v, n, ng, straight)), vec2<f32>(0.0), vec2<f32>(1.0));
+  var ruv = refracted_uv(uv, p, v, n, ng, straight, path);
   if (textureLoad(under_depth, under_texel(ruv), 0).r < here) { ruv = uv; }
   let behind = unexposed(textureSampleLevel(scene_color, water_clamp, ruv, 0.0).rgb);
   let ext = water_extinction();
@@ -197,7 +220,8 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let clear = mix(behind * through + scattered, reflected, fresnel);
   // The highlight in the face's own frame (its normal up): its facets' slopes spread by the turbulence finer than
   // the face holds.
-  let basis = mat3x3<f32>(across, n, along);
+  let span = orthonormal_basis(n);
+  let basis = mat3x3<f32>(span[0], n, span[1]);
   let spread = 0.004 + 0.02 * air;
   let glint = water_glitter(vec2<f32>(0.0), vec3<f32>(spread, spread, 0.0), v * basis, l * basis, sun_e);
 
