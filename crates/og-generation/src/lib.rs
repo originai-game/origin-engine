@@ -4,6 +4,7 @@
 //! heightmaps, procedural plants, and Voronoi mesh fracture). Each call is a
 //! pure function of its desc (including its seed), so it needs no world.
 
+mod arch;
 mod bark;
 mod building;
 mod edit;
@@ -20,6 +21,7 @@ mod surface;
 mod terrain;
 mod volume;
 
+pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
 pub use edit::{edit_layer, edit_shape};
