@@ -16,6 +16,11 @@ fn weather_fbm(p: vec2<f32>) -> f32 {
   return weather_noise(p) * 0.57 + weather_noise(p * 2.03 + 17.1) * 0.29 + weather_noise(p * 4.07 + 3.3) * 0.14;
 }
 
+// The share of a wet surface carrying a running film rather than just retained moisture.
+fn weather_runoff(rain: f32) -> f32 {
+  return min(rain * 1.5, 1.0);
+}
+
 // Rain running down a wall: thin rivulets along the fall, each starting
 // at its own height (a ledge, a joint, a flaw) where it is darkest, just
 // under a soft top edge, and fading out over a metre or three below it,
@@ -35,25 +40,37 @@ fn weather_streaks(p: vec3<f32>, geo: vec3<f32>, t: f32, footprint: f32) -> f32 
   let cell = 0.08;
   let c = i32(floor(u / cell));
   let f = u / cell - f32(c);
-  let centre = 0.25 + 0.5 * lattice3(vec3<i32>(c, 0, 83), 0u);
-  let half = 0.08 + 0.12 * lattice3(vec3<i32>(c, 0, 89), 0u);
-  let blur = max(half, 0.75 * footprint / cell);
-  // A dark core and, round it, the stone the water soaks a little wider.
-  let core = (1.0 - smoothstep(0.0, blur, abs(f - centre))) * min(half / blur, 1.0);
-  let profile = max(core, 0.5 * (1.0 - smoothstep(0.0, 0.5, abs(f - centre))));
-  let present = step(0.7, lattice3(vec3<i32>(c, 0, 101), 0u));
-  // Its runs: one start every 3 to 8 m down the wall, each fading over
-  // 1.5 to 4.5 m below its start (`d`, metres under it).
-  let period = 3.0 + 5.0 * lattice3(vec3<i32>(c, 0, 97), 0u);
-  let d = fract(-p.y / period + lattice3(vec3<i32>(c, 0, 103), 0u)) * period;
-  let reach = 1.5 + 3.0 * lattice3(vec3<i32>(c, 0, 107), 0u);
-  let run = smoothstep(0.0, 0.05, d) * exp(-d / reach);
+  // The wet fringe straddles a strip boundary. Read both possible centres there instead of cutting it
+  // off at floor(u / cell). The farther neighbour is at least 0.75 cells away, outside both profiles.
+  var runs = 0.0;
+  for (var i = 0; i < 2; i++) {
+    let k = c + i - select(0, 1, f < 0.5);
+    if (lattice3(vec3i(k, 0, 101), 0u) < 0.7) { continue; }
+    let centre = 0.25 + 0.5 * lattice3(vec3i(k, 0, 83), 0u);
+    let dist = abs(f + f32(c - k) - centre);
+    let half = 0.08 + 0.12 * lattice3(vec3i(k, 0, 89), 0u);
+    let blur = max(half, 0.75 * footprint / cell);
+    let core = (1.0 - smoothstep(0.0, min(blur, 0.75), dist)) * (half / blur);
+    let profile = max(core, 0.5 * (1.0 - smoothstep(0.0, 0.5, dist)));
+    // One start every 3 to 8 m down the wall. End the remaining tail over the same soft edge as the start.
+    let period = 3.0 + 5.0 * lattice3(vec3i(k, 0, 97), 0u);
+    let d = fract(-p.y / period + lattice3(vec3i(k, 0, 103), 0u)) * period;
+    let reach = 1.5 + 3.0 * lattice3(vec3i(k, 0, 107), 0u);
+    let run = smoothstep(0.0, 0.05, min(d, period - d)) * exp(-d / reach);
+    runs = max(runs, profile * run);
+  }
   // Rivulets bunch where the wall sheds most (a broad band noise), and
   // the water is uneven along each one, sliding down in the rain.
   let band = mix(0.55, 1.0, smoothstep(0.3, 0.6, weather_noise(vec2<f32>(across * 0.7, 17.0))));
-  let along = 0.7 + 0.3 * weather_noise(vec2<f32>(across * 20.0 + 41.0, p.y * 3.0 + t * 0.9));
+  // Fade the motion, not the clock: slowing absolute time would send the runs backwards as rain eases.
+  let at = vec2f(across * 20.0 + 41.0, p.y * 3.0);
+  var grain = weather_noise(at);
+  if (t != 0.0) {
+    grain = mix(grain, weather_noise(at + vec2f(0.0, t * 0.9)), weather_runoff(frame.weather.w));
+  }
+  let along = 0.7 + 0.3 * grain;
   // At most 0.7: a rivulet is a darker, damper run, not ink.
-  return min(profile * present * run * band * along * 1.2, 0.7);
+  return min(runs * band * along * 1.2, 0.7);
 }
 
 // A raindrop's ring on standing water: the capillary wave packet its
@@ -237,7 +254,7 @@ fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
   let ws = frame.weather_shelter;
   let t = clamp(floor(at), vec2<f32>(0.0), vec2<f32>(ws.z - 1.0));
   // (At most 8 m along the fall either way: a wall's plane is no guide.)
-  let plane = s.depth + clamp(dot(s.slope, at - s.texel), -0.01, 0.01);
+  let plane = s.depth + clamp(dot(s.slope, t + 0.5 - s.texel), -0.01, 0.01);
   return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, u32(ws.x - 0.5) + layer, plane - ws.w);
 }
 
@@ -284,7 +301,7 @@ fn shelter_tent(s: ShelterAt, edge: f32, wander: vec2f, layer: u32) -> f32 {
     var row = 0.0;
     for (var i = 0; i < 3; i++) {
       let at = (base + vec2<f32>(f32(i), f32(j))) * lattice;
-      row += wx[i] * shelter_compare(s, select(at, floor(at) + 0.5, layer == 1u), layer);
+      row += wx[i] * shelter_compare(s, at, layer);
     }
     open += wy[j] * row;
   }
