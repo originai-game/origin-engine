@@ -293,8 +293,11 @@ fn skin(
                     } else {
                         0.
                     };
-                    let thickness = 0.0005 + 0.017 * density * density;
-                    let p = points[u].lerp(points[v], t) + n * thickness;
+                    let base = points[u].lerp(points[v], t);
+                    // Sample in rock space so adjacent UV charts share a silhouette.
+                    let tuft = perlin3(91, base.x * 7., base.y * 7., base.z * 7.);
+                    let thickness = 0.0005 + (0.031 + 0.036 * tuft).max(0.009) * density * density;
+                    let p = base + n * thickness;
                     // Thin margins expose more brown stalks. Keep coverage
                     // separate from the rock so no collision geometry changes.
                     colors.extend([

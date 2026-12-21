@@ -30,7 +30,7 @@ test("the normal follows the albedo height across both wrapped edges in metres",
 });
 
 test("wetting changes reflectance and roughness without moving pores or changing mineral identity", () => {
-  for (const pattern of ["stone", "soil", "blade"] as const) {
+  for (const pattern of ["stone", "soil", "blade", "alluvium", "moss"] as const) {
     const desc = { side: 64, pattern, seed: 5381 };
     const dry = bake(desc), wet = bake({ ...desc, moisture: 1 });
     expect(bake(desc)).toEqual(dry);

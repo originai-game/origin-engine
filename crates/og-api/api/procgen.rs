@@ -4237,6 +4237,10 @@ pub enum SurfacePattern {
     snow,
     /// Fractured surface ice with trapped air.
     ice,
+    /// Rounded sediment over fine mineral grit.
+    alluvium,
+    /// Cushions of moss with clustered shoots and dry tips.
+    moss,
 }
 
 /// One material repeat. Set size to the physical extent of the UV square, e.g. a blade's width and length.

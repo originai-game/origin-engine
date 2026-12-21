@@ -137,6 +137,45 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain
     let seam = 1. - smoothstep(0., if rock { 0.045 } else { 0.21 }, patch.edge());
     let joint = 1. - smoothstep(0., 0.06, patch.edge());
     match pattern {
+        SurfacePattern::Alluvium => {
+            // Rounded grains expose a finer deposit in the gaps, rather than
+            // sharing the straight boundaries of a fractured stone slab.
+            let radius = 0.21 + 0.42 * (patch.cell & 255) as f32 / 255.;
+            let dome =
+                (1. - smoothstep(0.05, radius, patch.f1)) * smoothstep(0., 0.26, patch.edge());
+            let face = smoothstep(0., 0.26, dome);
+            let sand = smoothstep(0., 0.32, grit.edge());
+            let pigment = (patch.cell >> 16) as f32 / 65535.;
+            let bed = (0.34 + mineral * 0.84 + sand * 0.39) * (1. - face);
+            let grain = face * (0.24 + 1.6 * pigment + 0.27 * dome);
+            let warmth = (patch.cell >> 8 & 255) as f32 / 255. - 0.5;
+            let value = bed + grain + 0.18 * fine + 0.23 * clod;
+            return matte(
+                0.13 + 0.19 * sand * (1. - face) + 0.21 * face + 0.49 * dome + 0.06 * fine,
+                [
+                    value + warmth * grain * 0.37,
+                    value,
+                    value - warmth * grain * 0.43,
+                ],
+                0.87 - face * (0.12 + 0.22 * age) + 0.12 * fine,
+            );
+        }
+        SurfacePattern::Moss => {
+            let tuft = 1. - smoothstep(0.04, 0.78, patch.f1);
+            let shoot = 1. - smoothstep(0., 0.51, grit.f1);
+            let tip = shoot * (0.4 + mineral);
+            let dry = age * smoothstep(-0.1, 0.5, clod + 0.4 * chips);
+            let green = 0.51 + 0.51 * tuft + 0.72 * tip + 0.42 * fine + 0.28 * chips;
+            return matte(
+                0.24 + 0.35 * tuft + 0.23 * tip + 0.19 * chips + 0.17 * fine,
+                [
+                    green * (1. + dry * 0.61),
+                    green,
+                    green * (0.92 - 0.39 * dry),
+                ],
+                0.9 - 0.11 * tip + 0.08 * fine,
+            );
+        }
         SurfacePattern::Sandstone => {
             let bed = v + 0.062 * drift + 0.007 * clod;
             let layer = wave(9. * bed) + 0.43 * wave(23. * bed) + 0.21 * wave(55. * bed);
