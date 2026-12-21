@@ -3,6 +3,7 @@
 //! | module | what it owns |
 //! |---|---|
 //! | [`bytes`] | [`bytes::ByteReader`] and [`bytes::ByteWriter`]: little-endian state blocks and snapshots, the one copy |
+//! | [`capsule`] | [`capsule::Capsule`]: a tapered capsule's nearest surface and swept contact, the one copy |
 //! | [`color`] | the sRGB transfer, `#rrggbb` hex and Oklab, the one copy of each |
 //! | [`base64`] | [`base64::encode`] and [`base64::decode`]: bytes in JSON and text, the one copy |
 //! | [`error`] | [`Error`] (kind + reason) and [`Result`]: errors are values |
@@ -38,6 +39,7 @@ pub mod block_form;
 pub mod build_identity;
 pub mod bvh;
 pub mod bytes;
+pub mod capsule;
 pub mod color;
 pub mod crc32;
 pub mod ease;
