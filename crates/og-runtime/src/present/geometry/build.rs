@@ -78,6 +78,7 @@ pub fn og_render_destroy_geometry(world: u32, geometry: f64) -> Result<(), Strin
         rs.scene.remove_mesh(mesh);
         rs.geo.dynamic.remove(&index);
         rs.geo.physics.remove(&index);
+        rs.geo.grooms.remove(&index);
         rs.convex_planes.remove(&h);
         rs.trimesh_bvhs.remove(&h);
     }

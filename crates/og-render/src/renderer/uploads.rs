@@ -130,65 +130,135 @@ impl Renderer {
         level: u32,
     ) -> (GpuMesh, Option<crate::surface::SurfaceMesh>) {
         let count = mesh.indices.len() as u64 * u64::from(level * level);
-        let bytes = count * std::mem::size_of::<Vertex>() as u64;
-        let Some(pipelines) =
-            self.world.surfaces.as_ref().filter(|_| {
-                bytes > 0 && bytes <= self.device.limits().max_storage_buffer_binding_size
-            })
-        else {
+        if self.world.surfaces.is_none() || !self.holds_vertices(count) {
             return (
                 self.upload_mesh(mesh_idx, &surface::fallback(mesh, kind), false, false),
                 None,
             );
-        };
-        let vertices = crate::traffic::create_buffer(
-            &self.device,
-            &wgpu::BufferDescriptor {
-                label: Some("simulation surface vertices"),
-                size: bytes,
-                usage: wgpu::BufferUsages::VERTEX
-                    | wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            },
-        );
+        }
+        let indices: Vec<u32> = (0..count as u32).collect();
+        let gpu = self.written_mesh(count, &indices, surface::bounds(mesh));
+        let pipelines = self.world.surfaces.as_ref().expect("checked above");
+        let surface = pipelines.mesh(&self.device, &self.queue, mesh, &gpu.vertices, level);
+        (gpu, Some(surface))
+    }
+
+    /// Whether one storage binding holds `count` vertices, and there are any.
+    fn holds_vertices(&self, count: u64) -> bool {
+        let bytes = count * std::mem::size_of::<Vertex>() as u64;
+        bytes > 0 && bytes <= self.device.limits().max_storage_buffer_binding_size
+    }
+
+    /// A mesh of `vertices` vertices that a compute pass writes.
+    fn written_mesh(
+        &mut self,
+        vertices: u64,
+        indices: &[u32],
+        bounds: Option<(Vec3, Vec3)>,
+    ) -> GpuMesh {
         let positions = self
             .rw
             .cache
             .mesh_allocator
             .get_or_insert_with(|| crate::MeshAllocator::new(&self.device))
             .empty_positions();
-        let indices: Vec<u32> = (0..count as u32).collect();
-        let indices = crate::buffer_init(
-            &self.device,
-            &self.queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("simulation surface indices"),
-                contents: bytemuck::cast_slice(&indices),
-                usage: wgpu::BufferUsages::INDEX,
-            },
-        );
-        let surface = pipelines.mesh(&self.device, &self.queue, mesh, &vertices, level);
-        (
-            GpuMesh {
-                vertices,
-                positions,
-                pooled: None,
-                pooled_positions: None,
-                pooled_indices: None,
-                slab: None,
-                indices,
-                index_count: count as u32,
-                full: true,
-                has_positions: false,
-                compact: None,
-                bounds: surface::bounds(mesh),
-                revision: 0,
-                foliage: None,
-                simulated: true,
-            },
-            Some(surface),
-        )
+        GpuMesh {
+            vertices: crate::traffic::create_buffer(
+                &self.device,
+                &wgpu::BufferDescriptor {
+                    label: Some("simulation surface vertices"),
+                    size: vertices * std::mem::size_of::<Vertex>() as u64,
+                    usage: wgpu::BufferUsages::VERTEX
+                        | wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                },
+            ),
+            positions,
+            pooled: None,
+            pooled_positions: None,
+            pooled_indices: None,
+            slab: None,
+            indices: crate::buffer_init(
+                &self.device,
+                &self.queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("simulation surface indices"),
+                    contents: bytemuck::cast_slice(indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                },
+            ),
+            index_count: indices.len() as u32,
+            full: true,
+            has_positions: false,
+            compact: None,
+            bounds,
+            revision: 0,
+            foliage: None,
+            simulated: true,
+        }
+    }
+
+    /// Uploads a coat's strands once; its guides move in
+    /// [`Self::refresh_strands`]. A device without compute gets the ribbons
+    /// expanded here, every frame. True if a slab allocation was freed.
+    fn upload_strands(
+        &mut self,
+        scene: &RenderScene,
+        i: usize,
+        draw: &crate::strands::StrandDraw,
+        revision: u64,
+    ) -> bool {
+        let points = &scene.meshes()[i];
+        let bounds = crate::strands::bounds(&draw.coat, points);
+        let cache = &mut self.rw.cache;
+        if cache.strands[i].as_ref().is_some_and(|s| s.of(draw)) {
+            cache.meshes[i].bounds = bounds;
+            cache.meshes[i].revision = revision;
+            return false;
+        }
+        let freed = cache
+            .mesh_allocator
+            .as_mut()
+            .is_some_and(|alloc| alloc.free(i));
+        cache.surfaces[i] = None;
+        let count = draw.coat.vertices();
+        let (mut fresh, strands) = if self.world.strands.is_some() && self.holds_vertices(count) {
+            let gpu = self.written_mesh(count, &draw.coat.indices(), bounds);
+            let pipelines = self.world.strands.as_ref().expect("checked above");
+            let strands = pipelines.mesh(&self.device, &self.queue, draw, points, &gpu.vertices);
+            (gpu, Some(strands))
+        } else {
+            let eye = crate::strands::eye(&scene.frame.camera, &strands_transform(scene, i));
+            let ribbons = crate::strands::ribbons(draw, points, eye);
+            (self.upload_mesh(i, &ribbons, false, false), None)
+        };
+        fresh.revision = revision;
+        self.rw.cache.meshes[i] = fresh;
+        self.rw.cache.strands[i] = strands;
+        freed
+    }
+
+    /// Uploads where every coat's guides, scalp and contacts are this
+    /// frame, and the eye its strands turn to.
+    pub(crate) fn refresh_strands(&mut self, scene: &RenderScene) {
+        let Some(pipelines) = &self.world.strands else {
+            return;
+        };
+        let cache = &mut self.rw.cache;
+        for (i, slot) in cache.strands.iter_mut().enumerate() {
+            let (Some(strands), Some(Some(draw))) = (slot, scene.mesh_strands.get(i)) else {
+                continue;
+            };
+            pipelines.prepare(
+                &self.device,
+                &self.queue,
+                strands,
+                draw,
+                &scene.meshes()[i],
+                crate::strands::eye(&scene.frame.camera, &strands_transform(scene, i)),
+            );
+        }
     }
 
     /// Use the same conservative box for CPU sorting and every GPU cull pass.
@@ -466,6 +536,10 @@ impl Renderer {
         revision: u64,
     ) -> bool {
         let source = &scene.meshes()[i];
+        if let Some(draw) = &scene.mesh_strands[i] {
+            return self.upload_strands(scene, i, draw, revision);
+        }
+        self.rw.cache.strands[i] = None;
         let gpu_simulated = self.rw.cache.meshes[i].simulated;
         let gpu_revision = self.rw.cache.meshes[i].revision;
         let gpu_has_compact = self.rw.cache.meshes[i].compact.is_some();
@@ -625,7 +699,7 @@ impl Renderer {
                 .mesh_clusters_all()
                 .get(i)
                 .is_some_and(Option::is_some)
-            && scene.mesh_surfaces.get(i).is_none_or(Option::is_none)
+            && !scene.mesh_simulated(i)
     }
 
     /// Keeps the meshlet path's pools in step with the scene's clustered
@@ -645,4 +719,15 @@ impl Renderer {
             .clusters(&self.device, &self.world.wind_field.lean_view)
             .sync(&self.device, &self.queue, scene, &mut cache.meshes, alloc)
     }
+}
+
+/// Where the scene draws a coat: its strands turn towards the eye as its
+/// first instance sees it.
+fn strands_transform(scene: &RenderScene, mesh: usize) -> Mat4 {
+    scene
+        .objects
+        .instances
+        .iter()
+        .find(|i| i.mesh.index() == mesh)
+        .map_or(Mat4::IDENTITY, |i| i.transform)
 }

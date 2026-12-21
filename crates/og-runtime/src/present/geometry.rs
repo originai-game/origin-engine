@@ -33,6 +33,7 @@ pub use build::*;
 
 mod debug_draw;
 mod frame;
+mod groom;
 mod levels;
 mod lines;
 mod raycast;
@@ -40,6 +41,7 @@ mod views;
 
 pub use debug_draw::*;
 pub(crate) use frame::*;
+pub use groom::*;
 pub(crate) use levels::auto_levels;
 pub use lines::*;
 pub use raycast::*;
@@ -64,6 +66,8 @@ pub(crate) struct GeoState {
     /// Geometry indices made `dynamic`, and those registered with physics.
     dynamic: BTreeSet<usize>,
     physics: BTreeSet<usize>,
+    /// The coats og.groom.create made, by geometry index.
+    grooms: HashMap<usize, og_render::Groom>,
     /// A BVH per mesh handle index, with the mesh revision it was built at.
     bvh: HashMap<usize, (u64, Rc<Bvh>)>,
     /// The bounds per mesh handle index (the debug view), by revision.

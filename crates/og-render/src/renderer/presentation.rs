@@ -325,6 +325,14 @@ impl Renderer {
             + self
                 .rw
                 .cache
+                .strands
+                .iter()
+                .flatten()
+                .map(strands::StrandMesh::bytes)
+                .sum::<u64>()
+            + self
+                .rw
+                .cache
                 .mesh_allocator
                 .as_ref()
                 .map_or(0, crate::MeshAllocator::bytes)

@@ -314,8 +314,8 @@ impl Renderer {
                     BoundVertex::Mesh(batch.mesh, batch.compact, false),
                 ) {
                     p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
-                    if let Some(surface) = &self.rw.cache.surfaces[batch.mesh] {
-                        p.set_vertex_buffer(3, surface.previous.slice(..));
+                    if let Some(previous) = self.rw.cache.previous_vertices(batch.mesh) {
+                        p.set_vertex_buffer(3, previous.slice(..));
                     }
                 }
                 if !pass_wide {

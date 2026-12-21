@@ -153,30 +153,24 @@ impl Renderer {
                 Vec::new()
             }
             FramePass::Surfaces => {
-                if let Some(pipelines) = &self.world.surfaces {
-                    let mut drawn = vec![false; self.rw.cache.meshes.len()];
-                    for b in batches {
-                        if let Some(slot) = drawn.get_mut(b.mesh) {
-                            *slot = true;
-                        }
+                let cache = &self.rw.cache;
+                let mut drawn = vec![false; cache.meshes.len()];
+                for b in batches {
+                    if let Some(slot) = drawn.get_mut(b.mesh) {
+                        *slot = true;
                     }
-                    for (i, (mesh, surface)) in self
-                        .rw
-                        .cache
-                        .meshes
-                        .iter()
-                        .zip(&self.rw.cache.surfaces)
-                        .enumerate()
+                }
+                let cut = scene.frame.camera_cut;
+                for (i, mesh) in cache.meshes.iter().enumerate() {
+                    if let (Some(pipelines), Some(surface)) =
+                        (&self.world.surfaces, &cache.surfaces[i])
                     {
-                        if let Some(surface) = surface {
-                            pipelines.encode(
-                                encoder,
-                                surface,
-                                &mesh.vertices,
-                                scene.frame.camera_cut,
-                                drawn[i],
-                            );
-                        }
+                        pipelines.encode(encoder, surface, &mesh.vertices, cut, drawn[i]);
+                    }
+                    if let (Some(pipelines), Some(strands)) =
+                        (&self.world.strands, &cache.strands[i])
+                    {
+                        pipelines.encode(encoder, strands, &mesh.vertices, cut, drawn[i]);
                     }
                 }
                 if let Some(pipelines) = &self.world.garments {

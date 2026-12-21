@@ -343,6 +343,7 @@ impl WorldRenderers {
     ) -> WorldRenderers {
         let WorldSimsOutputs {
             surfaces,
+            strands,
             garments,
             pre_skin,
             visual,
@@ -375,6 +376,7 @@ impl WorldRenderers {
             trample,
             visual_fluids,
             surfaces,
+            strands,
             garments,
             pre_skin,
             visual,

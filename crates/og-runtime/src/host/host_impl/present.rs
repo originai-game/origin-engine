@@ -5,6 +5,50 @@
 #[macro_export]
 macro_rules! __og_host_bindings_present {
     ($host:ty) => {
+        impl $crate::host_impl::api::GroomApi for $host {
+            fn og_groom_create(
+                &self,
+                world: u32,
+                scalp: Option<Self::Bytes>,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_groom_create(
+                    world,
+                    scalp.as_deref(),
+                    desc.as_deref(),
+                ))
+            }
+            fn og_groom_step(
+                &self,
+                world: u32,
+                geometry: f64,
+                dt: f64,
+                input: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_groom_step(
+                    world,
+                    geometry,
+                    dt,
+                    input.as_deref(),
+                ))
+            }
+            fn og_groom_reset(
+                &self,
+                world: u32,
+                geometry: f64,
+                positions: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_groom_reset(
+                    world,
+                    geometry,
+                    positions.as_deref(),
+                ))
+            }
+            fn og_groom_guides(&self, world: u32, geometry: f64) -> Self::Bytes {
+                $crate::host_impl::answer_f32s::<Self>($crate::og_groom_guides(world, geometry))
+            }
+        }
+
         impl $crate::host_impl::api::CameraApi for $host {
             fn og_camera_look_at(&self, world: u32, target: Self::Bytes) {
                 $crate::og_camera_look_at(world, &target)

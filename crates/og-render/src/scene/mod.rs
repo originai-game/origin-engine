@@ -62,6 +62,8 @@ pub struct RenderScene {
     pub(crate) mesh_surfaces: Vec<Option<crate::SimulationSurface>>,
     /// Per simulation surface: the GPU visual body it is ([`RenderScene::set_visual_body`]).
     pub(crate) mesh_visual: Vec<Option<std::sync::Arc<crate::VisualBody>>>,
+    /// Per mesh: the coat drawn around its points ([`RenderScene::set_strands`]).
+    pub(crate) mesh_strands: Vec<Option<crate::strands::StrandDraw>>,
     /// The 3D objects: mesh instances (layers, levels, previous transforms),
     /// skinned instances with their palettes, morphs and baked clips, crowds,
     /// deformed vertices, impostors, debris, and how meshes are drawn (meshlets,

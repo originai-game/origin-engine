@@ -1,0 +1,19 @@
+//! Hair and fur (og.groom): guide curves grown on a triangle surface and
+//! simulated each tick ([`solve`]), and the visible strands drawn around
+//! them ([`strands`]). The guides are solved on the CPU, the same on every
+//! host and with no renderer; only they, the scalp and the contacts go to
+//! the GPU, which expands the strands towards the eye and keeps the last
+//! frame's for motion vectors. Nothing is read back.
+
+mod grow;
+mod solve;
+pub(crate) mod strands;
+
+pub use grow::{GroomStyle, Scalp};
+pub use solve::{Groom, GroomForces};
+pub use strands::{GroomCapsule, StrandCoat};
+
+/// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
+pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
+    add("strands", strands::WGSL.to_string());
+}

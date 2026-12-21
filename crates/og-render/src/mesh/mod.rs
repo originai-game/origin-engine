@@ -7,6 +7,7 @@ pub mod foliage;
 #[cfg(feature = "gltf")]
 pub mod gltf;
 pub(crate) mod gpu;
+pub(crate) mod history;
 pub(crate) mod lines;
 pub(crate) mod points;
 pub(crate) mod pre_skin;
