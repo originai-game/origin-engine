@@ -98,36 +98,90 @@ function outside(p: V, capsules: readonly Api.GroomCapsule[], radius: number) {
   return p;
 }
 
-// One grid entry per moving node. Adjacent segments of the same guide
-// belong together; only different locks repel one another.
-function separate(p: Float32Array, stride: number, gap: number) {
-  const grid = new Map<string, number[]>();
-  for (let i = 0; i < p.length / 3; i++) {
-    if (!(i % stride)) continue;
-    let a = read(p, i);
-    const x = Math.floor(a.x / gap),
-      y = Math.floor(a.y / gap),
-      z = Math.floor(a.z / gap);
-    for (let u = -1; u <= 1; u++)
-      for (let v = -1; v <= 1; v++)
-        for (let w = -1; w <= 1; w++) {
-          const cell = grid.get(`${x + u},${y + v},${z + w}`);
-          if (!cell) continue;
-          for (const j of cell) {
-            if (Math.floor(i / stride) === Math.floor(j / stride)) continue;
-            const b = read(p, j),
-              d = distance(a, b);
-            if (d >= gap) continue;
-            const push = scale(d ? sub(a, b) : up, (0.5 * (gap - d)) / (d || 1));
-            a = add(a, push);
-            write(p, j, sub(b, push));
+// Keeps the moving nodes of different guides `gap` apart. `gather` lists the
+// pairs within twice that once a substep, through a hashed grid; `apply`
+// then relaxes the list between the length sweeps, whose corrections are
+// smaller than the spare gap. Adjacent segments of the same guide belong
+// together; only different locks repel one another.
+class Separation {
+  private readonly head: Int32Array;
+  private readonly next: Int32Array;
+  private readonly cell: Int32Array;
+  private pairs = new Int32Array(1024);
+  private count = 0;
+
+  constructor(nodes: number, private readonly stride: number, private readonly gap: number) {
+    this.head = new Int32Array(2 ** Math.ceil(Math.log2(2 * nodes)));
+    this.next = new Int32Array(nodes);
+    this.cell = new Int32Array(3 * nodes);
+  }
+
+  gather(p: Float32Array) {
+    const { head, next, cell, stride } = this,
+      mask = head.length - 1,
+      reach = 2 * this.gap;
+    const slot = (h: number) => (h ^ (h >>> 15)) & mask;
+    head.fill(-1);
+    this.count = 0;
+    for (let base = 0; base < next.length; base += stride) {
+      // A guide's nodes enter the grid after all of them have looked.
+      for (let i = base + 1; i < base + stride; i++) {
+        const ax = p[3 * i],
+          ay = p[3 * i + 1],
+          az = p[3 * i + 2];
+        const x = (cell[3 * i] = Math.floor(ax / reach)),
+          y = (cell[3 * i + 1] = Math.floor(ay / reach)),
+          z = (cell[3 * i + 2] = Math.floor(az / reach));
+        for (let u = x - 1; u <= x + 1; u++) {
+          const hu = Math.imul(u, 73856093);
+          for (let v = y - 1; v <= y + 1; v++) {
+            const hv = hu ^ Math.imul(v, 19349663);
+            for (let w = z - 1; w <= z + 1; w++) {
+              for (let j = head[slot(hv ^ Math.imul(w, 83492791))]; j >= 0; j = next[j]) {
+                if (cell[3 * j] !== u || cell[3 * j + 1] !== v || cell[3 * j + 2] !== w) continue;
+                const dx = ax - p[3 * j],
+                  dy = ay - p[3 * j + 1],
+                  dz = az - p[3 * j + 2];
+                if (dx * dx + dy * dy + dz * dz >= reach * reach) continue;
+                if (this.count === this.pairs.length) {
+                  const wider = new Int32Array(2 * this.pairs.length);
+                  wider.set(this.pairs);
+                  this.pairs = wider;
+                }
+                this.pairs[this.count++] = 3 * i;
+                this.pairs[this.count++] = 3 * j;
+              }
+            }
           }
         }
-    write(p, i, a);
-    const key = `${x},${y},${z}`;
-    const cell = grid.get(key);
-    if (cell) cell.push(i);
-    else grid.set(key, [i]);
+      }
+      for (let i = base + 1; i < base + stride; i++) {
+        const h = slot(Math.imul(cell[3 * i], 73856093) ^ Math.imul(cell[3 * i + 1], 19349663) ^ Math.imul(cell[3 * i + 2], 83492791));
+        next[i] = head[h];
+        head[h] = i;
+      }
+    }
+  }
+
+  apply(p: Float32Array) {
+    const { pairs, count, gap } = this;
+    for (let k = 0; k < count; k += 2) {
+      const i = pairs[k],
+        j = pairs[k + 1];
+      const dx = p[i] - p[j],
+        dy = p[i + 1] - p[j + 1],
+        dz = p[i + 2] - p[j + 2];
+      const square = dx * dx + dy * dy + dz * dz;
+      if (square >= gap * gap) continue;
+      const d = Math.sqrt(square),
+        s = (0.5 * (gap - d)) / (d || 1);
+      p[i] += dx * s;
+      p[i + 1] += d ? dy * s : s;
+      p[i + 2] += dz * s;
+      p[j] -= dx * s;
+      p[j + 1] -= d ? dy * s : s;
+      p[j + 2] -= dz * s;
+    }
   }
 }
 
@@ -153,7 +207,8 @@ export class Groom implements Api.Groom {
   readonly guides: Float32Array;
   private readonly previous: Float32Array;
   private readonly edges: V[] = [];
-  private readonly rest: V[] = [];
+  // Rest edges turned with the scalp, xyz and length per segment.
+  private readonly rest: Float64Array;
   private readonly roots: Root[] = [];
   private readonly hairs: Strand[] = [];
   private readonly surface: Float32Array;
@@ -162,7 +217,7 @@ export class Groom implements Api.Groom {
   private readonly stiffness: number;
   private readonly drag: number;
   private readonly clump: number;
-  private readonly separation: number;
+  private readonly separation: Separation | null;
   private capsules: readonly Api.GroomCapsule[] = [];
   private lastDt = 0;
   private readonly mesh;
@@ -207,7 +262,8 @@ export class Groom implements Api.Groom {
     this.stiffness = stiffness;
     this.drag = drag;
     this.clump = clump;
-    this.separation = separation;
+    this.rest = new Float64Array(guides * segments * 4);
+    this.separation = separation ? new Separation(guides * (segments + 1), segments + 1, separation) : null;
     const p = (this.surface = scalp.positions?.slice() ?? new Float32Array());
     let state = seed >>> 0;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -325,7 +381,8 @@ export class Groom implements Api.Groom {
       for (let j = 0; j < this.segments; j++) {
         const i = g * this.segments + j,
           e = this.edges[i];
-        this.rest[i] = add(add(scale(f.x, e.x), scale(f.y, e.y)), scale(f.z, e.z));
+        const rest = add(add(scale(f.x, e.x), scale(f.y, e.y)), scale(f.z, e.z));
+        this.rest.set([rest.x, rest.y, rest.z, length(rest)], 4 * i);
       }
     }
   }
@@ -336,7 +393,10 @@ export class Groom implements Api.Groom {
       let at = position(this.surface, this.roots[g]);
       for (let j = 0; j <= this.segments; j++) {
         write(this.guides, g * (this.segments + 1) + j, at);
-        if (j < this.segments) at = add(at, this.rest[g * this.segments + j]);
+        if (j < this.segments) {
+          const [x, y, z] = this.rest.subarray(4 * (g * this.segments + j));
+          at = add(at, { x, y, z });
+        }
       }
     }
     this.previous.set(this.guides);
@@ -358,48 +418,92 @@ export class Groom implements Api.Groom {
     }
     if (input.positions) this.bind(input.positions);
     this.capsules = caps;
-    const p = this.guides,
-      stride = this.segments + 1;
+    const { guides: p, previous, rest, segments } = this,
+      stride = segments + 1;
     const steps = Math.ceil(dt * 120),
       h = dt / steps,
       damping = 1 / (1 + this.drag * h);
     const force = scale(add(gravity, scale(wind, this.drag)), h * h * damping);
+    // Every guide node passes here dozens of times a tick: plain numbers
+    // over the packed arrays, no vectors allocated.
     for (let tick = 0; tick < steps; tick++) {
-      const ratio = this.lastDt ? h / this.lastDt : 1;
+      const keep = (this.lastDt ? h / this.lastDt : 1) * damping;
       this.lastDt = h;
       for (let g = 0; g < this.roots.length; g++) {
         const base = g * stride;
         write(p, base, lerp(read(p, base), position(this.surface, this.roots[g]), 1 / (steps - tick)));
-        for (let j = 1; j < stride; j++) {
-          const i = base + j,
-            now = read(p, i);
-          const travel = scale(sub(now, read(this.previous, i)), ratio * damping);
-          write(this.previous, i, now);
-          write(p, i, add(add(now, travel), force));
+        for (let k = 3 * (base + 1); k < 3 * (base + stride); k += 3) {
+          const x = p[k],
+            y = p[k + 1],
+            z = p[k + 2];
+          p[k] = x + (x - previous[k]) * keep + force.x;
+          p[k + 1] = y + (y - previous[k + 1]) * keep + force.y;
+          p[k + 2] = z + (z - previous[k + 2]) * keep + force.z;
+          previous[k] = x;
+          previous[k + 1] = y;
+          previous[k + 2] = z;
         }
       }
+      this.separation?.gather(p);
       for (let pass = 0; pass < 6; pass++) {
+        const last = pass === 5;
         // Alternate with length projection: a push along the strand
         // would otherwise be undone before it could part the locks.
-        if (this.separation && pass < 5) separate(p, stride, this.separation);
+        if (!last) this.separation?.apply(p);
         for (let g = 0; g < this.roots.length; g++) {
           for (let j = 1; j < stride; j++) {
-            const i = g * stride + j,
-              a = read(p, i - 1),
-              b = read(p, i);
-            const rest = this.rest[g * this.segments + j - 1];
+            const k = 3 * (g * stride + j),
+              r = 4 * (g * segments + j - 1);
+            const ax = p[k - 3],
+              ay = p[k - 2],
+              az = p[k - 1],
+              bx = p[k],
+              by = p[k + 1],
+              bz = p[k + 2];
             // Groom attraction falls off toward the free end. The last
             // sweep propagates exact lengths outward from the pinned root.
-            const bend = pass === 5 ? 0 : this.stiffness * (j === 1 ? 1 : 0.16 / j);
-            const edge = lerp(sub(b, a), rest, bend);
-            const target = add(a, length(edge) ? scale(edge, length(rest) / length(edge)) : rest);
-            const move = scale(sub(target, b), j === 1 || pass === 5 ? 1 : 0.5);
-            if (j !== 1 && pass !== 5) write(p, i - 1, sub(a, move));
+            const bend = last ? 0 : this.stiffness * (j === 1 ? 1 : 0.16 / j);
+            let x = bx - ax,
+              y = by - ay,
+              z = bz - az;
+            x += (rest[r] - x) * bend;
+            y += (rest[r + 1] - y) * bend;
+            z += (rest[r + 2] - z) * bend;
+            const l = Math.sqrt(x * x + y * y + z * z);
+            const s = l ? rest[r + 3] / l : 1;
+            if (!l) [x, y, z] = [rest[r], rest[r + 1], rest[r + 2]];
+            const share = j === 1 || last ? 1 : 0.5;
+            const mx = (ax + x * s - bx) * share,
+              my = (ay + y * s - by) * share,
+              mz = (az + z * s - bz) * share;
+            if (j !== 1 && !last) {
+              p[k - 3] = ax - mx;
+              p[k - 2] = ay - my;
+              p[k - 1] = az - mz;
+            }
             // Final length cleanup moves only the child. Transport its
             // history too, or this one-sided correction pumps energy
             // into the free end of a long chain even in still air.
-            if (pass === 5) write(this.previous, i, add(read(this.previous, i), move));
-            write(p, i, outside(add(b, move), caps, this.width / 2));
+            if (last) {
+              previous[k] += mx;
+              previous[k + 1] += my;
+              previous[k + 2] += mz;
+            }
+            p[k] = bx + mx;
+            p[k + 1] = by + my;
+            p[k + 2] = bz + mz;
+            for (const c of caps) {
+              const ux = c.b.x - c.a.x,
+                uy = c.b.y - c.a.y,
+                uz = c.b.z - c.a.z;
+              const along = (p[k] - c.a.x) * ux + (p[k + 1] - c.a.y) * uy + (p[k + 2] - c.a.z) * uz;
+              const t = Math.max(0, Math.min(1, along / (ux * ux + uy * uy + uz * uz || 1)));
+              const dx = p[k] - (c.a.x + ux * t),
+                dy = p[k + 1] - (c.a.y + uy * t),
+                dz = p[k + 2] - (c.a.z + uz * t),
+                reach = c.radius + this.width / 2;
+              if (dx * dx + dy * dy + dz * dz < reach * reach) write(p, k / 3, outside(read(p, k / 3), [c], this.width / 2));
+            }
           }
         }
       }
