@@ -16,6 +16,20 @@ fn point(d: &BarkReliefDesc, i: u32) -> Vec3 {
     Vec3::from_slice(&d.positions[3 * i as usize..])
 }
 
+// Heights are samples at (column / width, row / height). Interpolate
+// through the wrap, including negative UVs and single-row profiles.
+fn height(map: &[f32], cols: usize, uv: &[f32]) -> f32 {
+    let axis = |t: f32, count: usize| {
+        let s = t.rem_euclid(1.) * count as f32;
+        let i = s as usize % count;
+        (i, (i + 1) % count, s.fract())
+    };
+    let (x, xx, u) = axis(uv[0], cols);
+    let (y, yy, v) = axis(uv[1], map.len() / cols);
+    let row = |j: usize| map[j * cols + x] * (1. - u) + map[j * cols + xx] * u;
+    row(y) * (1. - v) + row(yy) * v
+}
+
 fn refine(d: &mut BarkReliefDesc) -> Result<(), String> {
     let mut mids = BTreeMap::new();
     let faces = std::mem::take(&mut d.indices);
@@ -122,10 +136,14 @@ pub fn og_procgen_bark_relief(desc: Option<&[u8]>) -> Result<BarkMesh, String> {
         });
         groups.push(id);
         let relief = if let (Some(uv), Some(map)) = (&d.uvs, &d.heights) {
-            let texel = |t: f32, side: usize| ((t.rem_euclid(1.) * side as f32) as usize) % side;
-            map[texel(uv[2 * i + 1], map.len() / cols) * cols + texel(uv[2 * i], cols)]
+            height(map, cols, &uv[2 * i..])
         } else {
-            sin(97. * x + 7. * y + sin(11. * y + 29. * z)) * cos(86. * z - 4. * y)
+            // Branching longitudinal fissures: warp the grain slowly up the
+            // trunk and break the ridges with a finer, differently tilted grain.
+            let drift = sin(3. * y + 13. * z) + 0.5 * cos(5. * y + 19. * x);
+            let grain = sin(97. * x + drift) * cos(86. * z - 1.5 * drift);
+            let groove = (1. - grain.abs() * 3.).max(0.);
+            0.35 * grain + 0.2 * sin(208. * x - 151. * z + 9. * y + drift) - 0.65 * groove
         };
         let offset = (7. * relief + 2. * sin(61. * x + 43. * z + 4. * y)) / 9.
             * (1.4 - y * 0.22).clamp(0.19, 1.);

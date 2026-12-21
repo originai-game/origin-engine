@@ -276,7 +276,16 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     };
     let procedural = p.branches.is_empty();
     if procedural && p.crown.competition > 0.0 {
-        Ok(run(p, topo, Some(&env)))
+        // Approximate each blade's projected area by half its bounding
+        // rectangle. The forecast doesn't depend on mesh detail or colour.
+        let width = p.leaves.map_or(0.0, |l| l.width);
+        let foliage = free
+            .leaves
+            .iter()
+            .map(|l| (l.origin, 0.5 * width * l.size * l.size));
+        let space = Space::new(&env, foliage);
+        drop(free);
+        Ok(run(p, topo, Some((&env, space))))
     } else {
         let mut s = free;
         let shell = 0.25 + 0.75 * p.crown.density;
@@ -288,20 +297,17 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     }
 }
 
-/// Turns a child of `parent_q` tried round its parent when it competes.
-const TRIES: u32 = 5;
-
 /// About how far (m) a weeping crown's hanging limb arches before it
 /// hangs straight down.
 const HANG: f64 = 1.4;
 
 /// One growth of `p`: as its levels say, or inside `env` competing for
 /// space ([`grow`]).
-fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
+fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skeleton {
     let levels = (p.levels as usize).min(LEVELS - 1);
     let competition = p.crown.competition.clamp(0.0, 1.0);
     let shell = 0.25 + 0.75 * p.crown.density.clamp(0.0, 1.0);
-    let mut space = env.map(Space::new);
+    let (env, mut space) = forecast.unzip();
     let mut rng = Rng::new(p.seed);
     // Colours, flowers and the shade's pruning draw from their own
     // sequences, so changing one leaves the plant's shape alone.
@@ -486,10 +492,17 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 bud.sway
             }
         };
-        let exposure = |o: DVec3| env.map_or(1.0, |e| e.exposure(o, shell));
+        // The shell accounts for light from the sides; overhead foliage
+        // attenuates the sky component even near the lower crown surface.
+        let exposure = |o: DVec3| match (env, &space) {
+            (Some(e), Some(space)) => {
+                e.exposure(o, shell) * (1.0 - 0.5 * competition * (1.0 - space.sky(o)))
+            }
+            _ => 1.0,
+        };
         // A leaf in the crown's shade is kept with the light reaching it.
-        let lit = |o: DVec3, shading: &mut Rng| {
-            let keep = 1.0 - competition * 0.9 * (1.0 - exposure(o));
+        let lit = |light: f64, shading: &mut Rng| {
+            let keep = 1.0 - competition * 0.9 * (1.0 - light);
             env.is_none() || shading.next_f64() < keep
         };
         if p.growth == Growth::Deciduous {
@@ -510,7 +523,8 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             } else if last_level && let Some(lv) = p.leaves.as_ref().filter(|lv| lv.end >= 1.0) {
                 let v = lv.size_variance.clamp(0.0, 1.0);
                 let size = lv.size * (1.0 + rng.range(-v, v));
-                if lit(end.0, &mut shading) {
+                let light = exposure(end.0);
+                if lit(light, &mut shading) {
                     leaves.push(Leaf {
                         origin: end.0,
                         q: end.1,
@@ -518,7 +532,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                         sway: bud.sway,
                         limb: me,
                         at: 1.0,
-                        exposure: exposure(end.0),
+                        exposure: light,
                     });
                 }
             }
@@ -540,7 +554,8 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                     spread(&sections, lv.count, (lv.start, lv.end), lv.rows, &mut rng)
                 {
                     let size = lv.size * leaf_scale * (1.0 + rng.range(-v, v));
-                    if lit(s.origin, &mut shading) {
+                    let light = exposure(s.origin);
+                    if lit(light, &mut shading) {
                         leaves.push(Leaf {
                             origin: s.origin,
                             q: leaving(s.q, round, lv.angle),
@@ -548,7 +563,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                             sway: bud.sway,
                             limb: me,
                             at,
-                            exposure: exposure(s.origin),
+                            exposure: light,
                         });
                     }
                 }
@@ -580,7 +595,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
         } else if let Some(i) = bud.authored {
             for &child in &topo.children[i] {
                 let b = &p.branches[child];
-                let at_parent = nearest_radius(&sections, b.path[0]);
+                let at_parent = attachment_radius(&sections, b.path[0]);
                 queue.push_back(Bud {
                     origin: b.path[0],
                     q: DQuat::IDENTITY,
@@ -619,9 +634,14 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 )
             };
             for (at, s, round) in places {
-                let radius = (c.radius * s.radius).max(1e-4);
                 let angle = if whorled {
                     (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)).clamp(0.0, 175.0)
+                } else if env.is_some() && p.growth == Growth::Deciduous {
+                    // Older laterals spread out under load; recent ones
+                    // still follow their leader. Keep a zero angle axial.
+                    let age = (1.0 - at) / (1.0 - c.start).max(1e-6);
+                    let spread = (age - 0.5) * l.taper * competition;
+                    (c.angle + spread * c.angle.min(90.0)).clamp(0.0, 175.0)
                 } else {
                     c.angle
                 };
@@ -640,7 +660,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 // Competing, the child leaves at the best of a few turns
                 // round its parent: towards light and away from limbs
                 // already there.
-                let q = match (env, &mut space) {
+                let (q, length) = match (env, &mut space) {
                     (Some(env), Some(space)) => {
                         // Centre the search on the seeded turn. Siblings share
                         // height as well as azimuth, except in a whorl where
@@ -648,10 +668,12 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                         let mut span = competition / f64::from(child_count).sqrt();
                         if whorled {
                             span = span.min(0.4 / per_whorl as f64);
+                        } else if lateral {
+                            span = span.min(0.25);
                         }
                         let mut best = (f64::NEG_INFINITY, leaving(s.q, round, angle));
-                        for k in 0..TRIES {
-                            let offset = f64::from(k) / f64::from(TRIES - 1) - 0.5;
+                        // Keep the seeded direction when scores tie.
+                        for offset in [0.0, -0.25, 0.25, -0.5, 0.5] {
                             let r = round + double::TAU * offset * span;
                             let q = leaving(s.q, r, angle);
                             let to = s.origin + q * DVec3::Y * length;
@@ -661,11 +683,22 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                             }
                         }
                         let to = s.origin + best.1 * DVec3::Y * length;
-                        space.add_segment(s.origin, to, 0.5);
-                        best.1
+                        // Shaded shoots extend less. Vigour is shared down
+                        // a bough rather than resampled for every twig.
+                        let sky = space.sky(to);
+                        let inherited = if p.growth == Growth::Deciduous {
+                            parent_scale
+                        } else {
+                            // Conifer laterals already inherit their tier's length.
+                            1.0
+                        };
+                        let scale = 1.0 - 0.5 * competition * (2.0 - sky - inherited);
+                        space.add_segment(s.origin, s.origin.lerp(to, scale), 0.5);
+                        (best.1, length * scale)
                     }
-                    _ => leaving(s.q, round, angle),
+                    _ => (leaving(s.q, round, angle), length),
                 };
+                let radius = (c.radius * s.radius).max(1e-4);
                 queue.push_back(Bud {
                     origin: s.origin,
                     q,
@@ -697,14 +730,52 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
     }
 }
 
-/// The radius of the section of `sections` nearest `at`.
-fn nearest_radius(sections: &[Section], at: DVec3) -> f64 {
+/// Authored forks can lie anywhere along a tapered segment, not just at
+/// a ring. Use the same linear radius as a procedural attachment.
+fn attachment_radius(sections: &[Section], at: DVec3) -> f64 {
     sections
-        .iter()
-        .min_by(|a, b| {
-            a.origin
-                .distance_squared(at)
-                .total_cmp(&b.origin.distance_squared(at))
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (&pair[0], &pair[1]);
+            let d = b.origin - a.origin;
+            let t = ((at - a.origin).dot(d) / d.length_squared()).clamp(0.0, 1.0);
+            let distance = (a.origin + t * d).distance_squared(at);
+            (distance, a.radius + t * (b.radius - a.radius))
         })
-        .map_or(0.0, |s| s.radius)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("validated parent has a segment")
+        .1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generators::plant::{Branch, Kind, skeleton};
+
+    #[test]
+    fn authored_joint_tracks_the_parent_taper_and_its_wind_pivot() {
+        let (mut p, _) = Kind::Oak.plant();
+        let fork = DVec3::Y;
+        p.branches = vec![
+            Branch {
+                parent: -1,
+                path: vec![DVec3::ZERO, 4.0 * DVec3::Y],
+                radii: vec![0.4, 0.2],
+                segments: 8,
+            },
+            Branch {
+                parent: 0,
+                path: vec![fork, fork + DVec3::X],
+                radii: vec![0.1, 0.02],
+                segments: 6,
+            },
+        ];
+        let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+        assert_eq!(tree.limbs.len(), 2);
+        let (parent, radius) = tree.limbs[1].parent.unwrap();
+        assert_eq!(parent, 0);
+        assert!((radius - 0.35).abs() < 1e-12);
+        assert!(!tree.leaves.is_empty());
+        assert!(tree.leaves.iter().all(|l| l.sway.pivot == fork));
+    }
 }

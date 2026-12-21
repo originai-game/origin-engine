@@ -189,18 +189,19 @@ impl Envelope {
     }
 }
 
-/// What occupies the crown: the length of wood and the leaves in each of
-/// its cells.
+/// Wood competes as it grows. Sky visibility is forecast from the whole
+/// unconstrained canopy, so even the first bud sees the upper branches.
 pub(super) struct Space {
     origin: DVec3,
     cell: f64,
     dims: [usize; 3],
     mass: Vec<f64>,
+    sky: Vec<f64>,
 }
 
 impl Space {
     /// A grid over `env`'s box, about 10 cells across it.
-    pub fn new(env: &Envelope) -> Self {
+    pub fn new(env: &Envelope, foliage: impl Iterator<Item = (DVec3, f64)>) -> Self {
         let [lo, hi] = env.bounds();
         let size = hi - lo;
         let cell = (size.max_element() / 10.0).max(0.05);
@@ -212,16 +213,60 @@ impl Space {
             ((span.y / cell).ceil() as usize).max(1),
             ((span.z / cell).ceil() as usize).max(1),
         ];
-        Space {
+        let mut space = Space {
             origin,
             cell,
             dims,
             mass: vec![0.0; dims[0] * dims[1] * dims[2]],
+            sky: vec![0.0; dims[0] * dims[1] * dims[2]],
+        };
+        for (at, area) in foliage {
+            if let Some(i) = space.index(at) {
+                space.sky[i] += area / (cell * cell);
+            }
         }
+        // Transmission down each column at cell centres. A leaf halfway
+        // through its cell sees half that cell's projected area above it.
+        let [nx, ny, nz] = dims;
+        for z in 0..nz {
+            for x in 0..nx {
+                let mut above = 0.0;
+                for y in (0..ny).rev() {
+                    let i = (z * ny + y) * nx + x;
+                    let area = space.sky[i];
+                    space.sky[i] = og_core::math::double::exp(-above - 0.5 * area);
+                    above += area;
+                }
+            }
+        }
+        space
+    }
+
+    /// Blend neighbouring columns and heights so a twig crossing a cell
+    /// boundary doesn't jump from shadow to full sun.
+    pub fn sky(&self, p: DVec3) -> f64 {
+        let q = (p - self.origin) / self.cell - DVec3::splat(0.5);
+        let base = q.floor();
+        let t = q - base;
+        let mut light = 0.0;
+        for (z, wz) in [(0., 1. - t.z), (1., t.z)] {
+            for (y, wy) in [(0., 1. - t.y), (1., t.y)] {
+                for (x, wx) in [(0., 1. - t.x), (1., t.x)] {
+                    let mut cell = base + DVec3::new(x, y, z);
+                    // A hanging limb below the grid still sees the canopy.
+                    cell.y = cell.y.max(0.0);
+                    light += wx * wy * wz * self.cell_index(cell).map_or(1.0, |i| self.sky[i]);
+                }
+            }
+        }
+        light.clamp(0.0, 1.0)
     }
 
     fn index(&self, p: DVec3) -> Option<usize> {
-        let q = (p - self.origin) / self.cell;
+        self.cell_index((p - self.origin) / self.cell)
+    }
+
+    fn cell_index(&self, q: DVec3) -> Option<usize> {
         if q.min_element() < 0.0 {
             return None;
         }
@@ -243,7 +288,7 @@ impl Space {
         }
     }
 
-    /// The mass about `p`: its cell's and half its neighbours'.
+    /// The mass about `p`: its cell's and a share of its neighbours'.
     pub fn around(&self, p: DVec3) -> f64 {
         let mut m = 0.0;
         for dz in [-1.0, 0.0, 1.0] {
@@ -263,14 +308,38 @@ impl Space {
         m / self.cell
     }
 
-    /// How well a limb from `from` to `to` grows: brighter (nearer the
-    /// crown's surface and higher) and emptier is better, weighed by
-    /// `competition`; outside the crown is worse the farther out.
+    /// Nearer the surface, more open sky and emptier is better. Saturate
+    /// crowding so a dense whorl can't overwhelm the silhouette and light.
     pub fn score(&self, env: &Envelope, from: DVec3, to: DVec3, competition: f64) -> f64 {
         let mid = from.lerp(to, 0.6);
         let depth = env.depth(to);
-        let light = depth.min(1.0) + 0.3 * ((to.y - env.base) / env.height()).clamp(0.0, 1.0);
+        let light = depth.min(1.0) + self.sky(to);
         let outside = (depth - 1.0).max(0.0);
-        light - 2.0 * outside - competition * 0.6 * (self.around(mid) + self.around(to))
+        let crowding = self.around(mid) + self.around(to);
+        light - 2.0 * outside - competition * crowding / (1.0 + crowding)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overhead_foliage_breaks_a_tie_between_equally_deep_buds() {
+        let env = Envelope {
+            shape: CrownShape::Ellipsoid,
+            axis: [0.0; 2],
+            base: 0.0,
+            top: 10.0,
+            radius: 5.0,
+        };
+        let from = DVec3::new(0.0, 4.5, 0.5);
+        let left = from - 2.5 * DVec3::X;
+        let right = from + 2.5 * DVec3::X;
+        let cover = left + 2.0 * DVec3::Y;
+        let space = Space::new(&env, std::iter::once((cover, 2.0)));
+        assert!(space.sky(left) < space.sky(cover));
+        assert!(space.sky(cover) < space.sky(cover + DVec3::Y));
+        assert!(space.score(&env, from, left, 1.) < space.score(&env, from, right, 1.));
     }
 }
