@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { og } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type GameToken } from "../src/runtime.ts";
 
 beforeAll(() => { loadNativeHost(); });
 
@@ -39,13 +40,14 @@ test("jointed beds cross a signed scarp in metres; rain changes only material ki
 });
 
 test("a basin keeps cut ground, channel stations, fall landings and shores in the same frame", () => {
-  const desc = { columns, rows, size, stages: [{ kind: "water", source: 480, minLength: 4, width: 1.8 }] } as const;
+  const desc = { columns, rows, size, stages: [{ kind: "water", source: 480, minLength: 4, width: 1.8, rock: 3 }] } as const;
   const b = must(og.procgen.basin(desc, heights));
   expect(b.terrain).toEqual(must(og.procgen.heightmap(desc, heights)));
   expect(b.shore?.length).toBe(columns * rows);
   expect(b.shore!.some(x => x === 0)).toBe(true);
-  expect(b.rivers.some(r => r.falls.length > 0)).toBe(true);
-  for (const r of b.rivers) {
+  expect(b.cliffs.some(c => c.layer === 3 && c.mesh.indices.length > 0)).toBe(true);
+  expect(b.water.rivers.some(r => r.falls.length > 0)).toBe(true);
+  for (const r of b.water.rivers) {
     const p = r.stations;
     expect(p.length % 8).toBe(0);
     expect(p.every(Number.isFinite)).toBe(true);
@@ -69,7 +71,33 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
     expect(mesh.normals.length).toBe(mesh.positions.length);
     expect(mesh.uvs.length*3).toBe(mesh.positions.length*2);
   }
-  expect(b.rivers).toEqual([]);
+  expect(b.water).toEqual({ rivers: [], lakes: [] });
   expect(b.shore).toBeNull();
   expect(og.procgen.basin({ columns, rows, size }, heights.subarray(1)).ok).toBe(false);
+});
+
+test("runtime terrain accepts basin water and rejects partial reaches and invalid lake triangles", () => {
+  const bowl = heights.map((_, i) => Math.min(10, Math.hypot(i % columns - 43, Math.floor(i / columns) - 24) / 2));
+  const desc = {columns, rows, size, stages: [{kind: "water", source: 480, minLength: 4}]} as const;
+  const lake = must(og.procgen.basin(desc, bowl));
+  const river = must(og.procgen.basin(desc, heights));
+  expect(lake.water.lakes.length).toBeGreaterThan(0);
+  expect(river.water.rivers.length).toBeGreaterThan(0);
+  const engine = must(createEngine(og.game({ tick: 60, seed: 1, start() {} }) as unknown as GameToken));
+  try {
+    og.runAssets(engine.world, w => {
+      for (const {water, terrain} of [lake, river]) {
+        const info = must(og.terrain.create(w, {columns, rows, size, heights: terrain.heights, water}));
+        expect(info.rivers).toBe(water.rivers.length);
+        expect(info.lakes).toBe(water.lakes.length);
+      }
+      const r = river.water.rivers[0];
+      const l = lake.water.lakes[0];
+      const create = (water: typeof lake.water) => og.terrain.create(w, {columns, rows, size, heights, water});
+      expect(create({rivers: [{...r, stations: r.stations.subarray(1)}], lakes: []}).ok).toBe(false);
+      expect(create({rivers: [], lakes: [{...l, indices: new Uint32Array([0, 1, l.positions.length / 3])}]}).ok).toBe(false);
+    });
+  } finally {
+    engine.destroy();
+  }
 });

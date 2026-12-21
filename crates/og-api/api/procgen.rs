@@ -2353,6 +2353,28 @@ pub struct BasinRiver {
     pub lake: Option<u32>,
 }
 
+/// A lake surface in the same corner-relative frame as river stations.
+pub struct BasinLake {
+    /// Water elevation in metres.
+    pub level: f32,
+    /// Surface area in square metres.
+    pub area: f32,
+    /// Maximum depth in metres.
+    pub depth: f32,
+    /// Surface vertices as x, elevation, z triples.
+    pub positions: Float32Array,
+    /// Triangle indices into positions.
+    pub indices: Uint32Array,
+}
+
+/// Pass to terrain.create with the basin's size and heights for og.TerrainWater.
+pub struct BasinWater {
+    /// One reach per river.
+    pub rivers: List<BasinRiver>,
+    /// Surfaces in lakeMap order.
+    pub lakes: List<BasinLake>,
+}
+
 /// Terrain and its co-generated bedrock and drainage. Use the water and cliffs stages of TerrainDesc.
 pub struct BasinResult {
     /// Final carved heightfield, roads and material pages as in heightmap.
@@ -2363,10 +2385,8 @@ pub struct BasinResult {
     pub scree: Option<Float32Array>,
     /// Distance to water in metres, if generated.
     pub shore: Option<Float32Array>,
-    /// One reach per river.
-    pub rivers: List<BasinRiver>,
-    /// Lake surface elevations in metres.
-    pub levels: Float32Array,
+    /// Channels and lake meshes for rendering and buoyancy.
+    pub water: BasinWater,
     /// One lake index plus one per macro sample, zero outside lakes. Empty without water.
     pub lakeMap: Uint32Array,
 }

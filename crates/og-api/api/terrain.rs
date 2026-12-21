@@ -485,6 +485,8 @@ pub struct TerrainLayerDesc {
 /// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers (with their textures) and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain; freed with og.terrain.destroy.
 #[og::desc]
 pub struct TerrainCreateDesc {
+    /// Rivers and lakes from procgen.basin at this size. Place og.TerrainWater on an og.Water and name this terrain's entity.
+    pub water: Option<BasinWater>,
     /// World extent along x and z.
     #[og::default(64, 64)]
     #[og::unit(m)]

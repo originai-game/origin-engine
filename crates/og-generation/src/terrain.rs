@@ -502,6 +502,7 @@ pub fn og_procgen_basin(
 ) -> Result<wire::BasinResult, String> {
     let d = wire::decode(desc, "desc")?;
     let (mut out, columns, rows) = generate(&d, heights, preserve)?;
+    out.cliffs.extend(sills(&d, out.water.as_ref())?);
     let cliffs = out
         .cliffs
         .drain(..)
@@ -517,6 +518,21 @@ pub fn og_procgen_basin(
         })
         .collect();
     let water = out.water.take().unwrap_or_default();
+    let lakes = water
+        .lakes
+        .iter()
+        .enumerate()
+        .map(|(k, l)| {
+            let (positions, indices) = water.lake_mesh(k);
+            wire::BasinLake {
+                level: l.level,
+                area: l.area,
+                depth: l.depth,
+                positions: positions.into_flattened(),
+                indices,
+            }
+        })
+        .collect();
     let rivers = water
         .rivers
         .into_iter()
@@ -550,8 +566,7 @@ pub fn og_procgen_basin(
         .collect();
     Ok(wire::BasinResult {
         cliffs,
-        rivers,
-        levels: water.lakes.iter().map(|l| l.level).collect(),
+        water: wire::BasinWater { rivers, lakes },
         lake_map: water.lake_map,
         shore: out.shore.take(),
         scree: out.scree.take(),
@@ -689,7 +704,9 @@ pub fn sills(
                 let mesh = og_shape::generators::rock::rock(&rock)?;
                 // Its local x across the channel and z down it, its
                 // downstream face at the lip, its base under the pool's bed.
-                let turn = Quat::from_rotation_y(-(t.y.atan2(t.x)) + std::f32::consts::FRAC_PI_2);
+                let turn = Quat::from_rotation_y(
+                    std::f32::consts::FRAC_PI_2 - og_core::math::atan2(t.y, t.x),
+                );
                 let at = Vec2::new(a.x, a.z) + across * off - t * (0.5 * long - 0.05);
                 let shift = Vec3::new(at.x, bottom, at.y);
                 out.push(og_worldgen::cliffs::CliffMesh {

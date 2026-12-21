@@ -67,6 +67,7 @@ pub(crate) struct LoadedTerrain {
     pub render: og_render::TerrainHandle,
     /// The cooked tiles, still compressed (`None` for runtime-created terrains).
     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
+    pub water: Option<Arc<og_bundle::runtime::TerrainWater>>,
     /// Scene meshes created on the terrain's first draw, released with it.
     cliff_meshes: std::cell::OnceCell<Vec<CliffMesh>>,
     pub(super) lake_meshes: std::cell::OnceCell<Vec<og_render::MeshHandle>>,
@@ -570,8 +571,8 @@ fn info(index: usize, t: &LoadedTerrain) -> TerrainInfo {
         collision: t.collision,
         cast_shadows: t.cast_shadows,
         sea_level: t.sea_level,
-        rivers: t.cooked.as_ref().map_or(0, |c| c.water.rivers.len() as u32),
-        lakes: t.cooked.as_ref().map_or(0, |c| c.water.lakes.len() as u32),
+        rivers: t.water.as_ref().map_or(0, |w| w.rivers.len() as u32),
+        lakes: t.water.as_ref().map_or(0, |w| w.lakes.len() as u32),
         holes: t
             .field
             .as_ref()
@@ -650,6 +651,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     let t = LoadedTerrain {
         render,
         cooked: Some(cooked.clone()),
+        water: Some(cooked.water.clone()),
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: None,
@@ -756,6 +758,10 @@ pub fn og_terrain_create(
     if d.heights.iter().any(|h| !h.is_finite()) {
         return Err("desc.heights contains a non-finite value".into());
     }
+    let water = d
+        .water
+        .map(|w| crate::bind::terrain_water::from_basin(w, d.size.x, d.size.y))
+        .transpose()?;
     if d.layers.len() > og_render::MAX_TERRAIN_LAYERS {
         return Err(format!(
             "desc.layers has {} entries; maximum is {}",
@@ -859,6 +865,7 @@ pub fn og_terrain_create(
     let t = LoadedTerrain {
         render,
         cooked: None,
+        water,
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: Some(data.clone()),
