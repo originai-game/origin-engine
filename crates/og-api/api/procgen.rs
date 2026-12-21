@@ -3973,7 +3973,7 @@ pub fn groundRelief(
 ) -> Result<Float32Array> {
 }
 
-/// Microstructure of a repeating dielectric surface.
+/// Microstructure of a repeating surface.
 pub enum SurfacePattern {
     /// Aggregates, fine pores and embedded grit.
     soil,
@@ -3981,6 +3981,30 @@ pub enum SurfacePattern {
     stone,
     /// Longitudinal fibres and a raised central rib along v.
     blade,
+    /// Sedimentary beds, exposed laminae and eroded joints.
+    sandstone,
+    /// Interlocking feldspar, mica and quartz grains.
+    granite,
+    /// Folded carbonate with branching mineral veins.
+    marble,
+    /// Fibres along v, latewood bands and knots.
+    wood,
+    /// Staggered fired clay courses with recessed mortar.
+    brick,
+    /// Cement paste, exposed aggregate and air pockets.
+    concrete,
+    /// Bitumen with embedded chips and worn fissures.
+    asphalt,
+    /// Brushed metal, pitting and dielectric oxide.
+    metal,
+    /// Plain weave with alternating warp and weft.
+    cloth,
+    /// Creased hide with follicle pores.
+    leather,
+    /// Wind-packed snow, sastrugi and ice grains.
+    snow,
+    /// Fractured surface ice with trapped air.
+    ice,
 }
 
 /// One material repeat. Set size to the physical extent of the UV square, e.g. a blade's width and length.
@@ -4004,6 +4028,10 @@ pub struct SurfaceDesc {
     pub color: Color,
     /// Moisture in 0..1. Darkens and smooths the surface, starting in depressions.
     pub moisture: f32,
+    /// Exposure in 0..1. Wear follows the material structure, independently of current moisture.
+    pub weathering: f32,
+    /// Pigment value steps, 2..32, or zero for continuous reflectance. Leaves physical maps unchanged.
+    pub bands: u32,
 }
 
 /// Three side × side RGBA8 images, rows from the top. Pass each to og.load.imagePixels.
@@ -4014,12 +4042,12 @@ pub struct SurfaceMaps {
     pub albedo: Uint8Array,
     /// Tangent-space normal derived from the repeating heightfield, opaque. Use kind linear.
     pub normal: Uint8Array,
-    /// Ambient occlusion in red, roughness in green, zero metalness in blue, opaque. Use kind linear for aoMap and roughnessMap.
+    /// Ambient occlusion in red, roughness in green, metalness in blue, opaque. Use kind linear for aoMap, roughnessMap and metalnessMap.
     pub orm: Uint8Array,
 }
 
 /// Bake tileable PBR maps from the same microstructure at cook time or on demand, without a world.
-#[og::returns("Refused for invalid dimensions, negative relief, or colour or moisture outside 0..1.")]
+#[og::returns("Refused for invalid dimensions, negative relief, colour, moisture or weathering outside 0..1, or invalid bands.")]
 pub fn surface(
     /// Pattern, physical scale, pigment and water content.
     desc: SurfaceDesc,
