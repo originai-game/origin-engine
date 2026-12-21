@@ -209,9 +209,10 @@ pub(crate) struct TerrainState {
     pub waters: crate::bind::terrain_water::Placed,
 }
 
-/// A cliff face's mesh in the scene and the terrain layer it is drawn with.
-/// And the metres per colour band of its rock.
-pub(crate) type CliffMesh = (og_render::MeshHandle, Option<u32>, f32);
+/// A cliff face's mesh in the scene and the terrain layer it is drawn with,
+/// the metres per colour band of its rock and the metres over which its
+/// foot takes the ground's look.
+pub(crate) type CliffMesh = (og_render::MeshHandle, Option<u32>, f32, f32);
 
 fn band_weight(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {
     let below = if fade > 0.0 {

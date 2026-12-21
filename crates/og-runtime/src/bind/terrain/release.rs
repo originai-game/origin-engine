@@ -145,7 +145,7 @@ fn free(eng: &Engine, i: usize) {
     rs.terrain.waters.remove(i);
     rs.scene.remove_terrain(t.render);
     if let Some(meshes) = t.cliff_meshes.into_inner() {
-        for (mesh, _, _) in meshes {
+        for (mesh, ..) in meshes {
             rs.scene.remove_mesh(mesh);
         }
     }

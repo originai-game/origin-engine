@@ -349,7 +349,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             .get_or_init(|| cliff_meshes(&mut rs.scene, &terrain.cliffs));
         let drawn = &rs.scene.world.terrains[k];
         let (transform, cast_shadows) = (drawn.transform, drawn.cast_shadows);
-        for &(mesh, layer, strata) in meshes {
+        for &(mesh, layer, strata, blend) in meshes {
             rs.scene
                 .world
                 .terrain_stamps
@@ -357,7 +357,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     terrain: k,
                     mesh,
                     transform,
-                    blend: CLIFF_BLEND,
+                    blend,
                     layer,
                     strata,
                     cast_shadows,
@@ -723,7 +723,10 @@ pub(crate) struct SeabedGrid {
 
 /// Metres above the ground over which a cliff face takes the ground's
 /// look: its foot and lip meet the ground without a seam, its face is rock.
+/// A face shorter than four times that blends over a quarter of its
+/// height, so a boulder in a riverbed is stone above its foot.
 const CLIFF_BLEND: f32 = 0.6;
+const CLIFF_BLEND_SHARE: f32 = 0.25;
 
 fn cliff_meshes(
     scene: &mut og_render::RenderScene,
@@ -745,7 +748,14 @@ fn cliff_meshes(
                     .collect(),
                 indices: c.indices.clone(),
             });
-            (mesh, c.layer, c.bed)
+            let (lo, hi) = c
+                .positions
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+                    (lo.min(p[1]), hi.max(p[1]))
+                });
+            let blend = CLIFF_BLEND.min(CLIFF_BLEND_SHARE * (hi - lo).max(0.0));
+            (mesh, c.layer, c.bed, blend)
         })
         .collect()
 }
