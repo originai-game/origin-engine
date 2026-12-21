@@ -474,7 +474,11 @@ impl River {
     pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {
         let (i, mut point) = self.project(p, segments)?;
         if let Some(channel) = self.channels.iter().find(|c| c.segments.contains(&i)) {
-            channel.sample(p - self.grid_origin, &mut point);
+            channel.sample(
+                p - self.grid_origin,
+                self.points[channel.segments.start].y,
+                &mut point,
+            );
         }
         Some(point)
     }

@@ -140,6 +140,7 @@ impl Channel {
             });
             if depth == 0.0 {
                 grid.set_wall(i);
+                grid.cells[i].bed = level;
                 initial_depth.push(Some(0.0));
                 continue;
             }
@@ -256,7 +257,7 @@ impl Channel {
         }
     }
 
-    pub fn sample(&self, p: Vec2, water: &mut RiverPoint) {
+    pub fn sample(&self, p: Vec2, datum: f32, water: &mut RiverPoint) {
         let mut weight = 0.0;
         let mut rise = 0.0;
         let mut column = 0.0;
@@ -266,25 +267,35 @@ impl Channel {
         for (i, w, grad) in self.stencil(p) {
             if let Some(&Some(depth)) = self.initial_depth.get(i) {
                 let cell = self.grid.cells[i];
-                let dh = cell.depth - depth;
+                // Terrain channels solve the entire stage. Adding only a
+                // depth correction to the analytic centreline reintroduces
+                // its straight steps between cells, even in a level pool.
+                let dh = if self.terrain {
+                    cell.bed + cell.depth
+                } else {
+                    cell.depth - depth
+                };
                 grad_weight += grad;
                 grad_rise += grad * dh;
                 weight += w;
-                column += w * depth;
+                column += w * cell.depth;
                 rise += w * dh;
                 velocity += w * cell.velocity();
             }
         }
         if weight > 0.0 {
             if self.terrain {
+                water.level = datum + rise / weight;
                 water.depth = column / weight;
+                water.slope = Vec2::ZERO;
+            } else {
+                let delta = (rise / weight).max(-water.depth);
+                water.level += delta;
+                water.depth += delta;
             }
-            let delta = (rise / weight).max(-water.depth);
             // Differentiate the same interpolant, including the changing
             // weight where one or more neighbours are solid banks.
             water.slope += (grad_rise - grad_weight * (rise / weight)) / (weight * self.spacing);
-            water.level += delta;
-            water.depth += delta;
             water.velocity = if water.depth > 0.0 {
                 velocity / weight
             } else {
@@ -394,6 +405,36 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
         }
         if tick == 61 {
             assert!(pool > lower + 0.001);
+        }
+    }
+}
+
+#[test]
+fn a_solved_pool_does_not_inherit_the_authored_chute_edge() {
+    use super::Station;
+    let stations = [(0., 5.), (3., 5.), (3.2, 4.8), (6., 4.8)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 4.,
+        depth: 1.,
+        speed: 1.,
+        white: 0.,
+    });
+    let mut river = River::over_bed(&stations, Some(&|p| 4. + 0.1 * p.z)).unwrap();
+    // At rest the free surface is level over an asymmetric bed, even
+    // across a chute shorter than the solver spacing.
+    let channel = &mut river.channels[0];
+    for cell in &mut channel.grid.cells {
+        if cell.depth > 0. {
+            cell.depth = -cell.bed;
+            cell.momentum = Vec2::ZERO;
+        }
+    }
+    for x in [2.99, 3.05, 3.15, 3.21] {
+        for z in [-0.6, 0.4] {
+            let water = river.at(Vec2::new(x, z)).unwrap();
+            assert_eq!(water.level, 5.);
+            assert_eq!(water.slope, Vec2::ZERO);
+            assert!((water.depth - (1. - 0.1 * z)).abs() < 1e-5);
         }
     }
 }
