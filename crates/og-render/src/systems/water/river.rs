@@ -56,7 +56,7 @@ impl Course {
         let points = river.points();
         let falls = river.falls();
         let budget = (MAX_ROWS - 1).saturating_sub(points.len() - 1).max(1);
-        let step = (river.length() as f32 / budget as f32).max(STEP);
+        let budget_step = river.length() as f32 / budget as f32;
         // Each reach: its points and their stations.
         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
         for (seg, w) in points.windows(2).enumerate() {
@@ -68,6 +68,10 @@ impl Course {
                 reaches.push(vec![(w[1], (seg, 1.0))]);
                 continue;
             }
+            // Resolve bed-driven changes along the current as finely as
+            // across it, without exhausting the rows before the mouth.
+            let width = river.widths()[seg].min(river.widths()[seg + 1]);
+            let step = (width / ACROSS as f32).min(STEP).max(budget_step);
             let pieces = (w[0].xz().distance(w[1].xz()) / step).ceil().max(1.0) as usize;
             let reach = reaches.last_mut().expect("one at least");
             reach.extend((1..=pieces).map(|k| {
