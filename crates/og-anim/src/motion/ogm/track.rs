@@ -24,13 +24,16 @@
 //! | `joint_pos` | the hinges less the default pose |
 //! | `joint_vel` | the hinges' velocities |
 //! | `actions` | the last action (zero after a reset) |
+//! | `ahead` | the reference `k` frames on for each of `ahead_ticks`, held at the clip's last frame: every such frame's joint positions, then every such frame's anchor position less the frame's, then every such frame's anchor rotation's first two columns by row, both in the frame's anchor rotation |
 //!
 //! A clip starts on its first frame (the free root's angular velocity
 //! turned into the root's frame, MuJoCo's convention) and ends when it runs
 //! out or the body fails the limits it was trained under (`anchor_pos`: the
 //! anchor's height off the frame's; `anchor_ori`: its tilt, as the up
-//! components of the two rotations; `ee_body_pos`: a lower leg's height off
-//! the frame's; `anchor_far`: the anchor's distance from the frame's).
+//! components of the two rotations; `ee_body_pos`: the height off the
+//! frame's of a body in `ee_body_names`, or without that list of any body
+//! whose parent is not the anchor; `anchor_far`: the anchor's distance from
+//! the frame's).
 //!
 //! Deterministic as MuJoCo and [`Onnx`] are.
 
@@ -49,6 +52,7 @@ enum Term {
     JointPos,
     JointVel,
     Actions,
+    Ahead,
 }
 
 /// Why a clip ended.
@@ -82,9 +86,11 @@ pub struct Tracker {
     limits: [f64; 4],
     /// Physics steps per action.
     pub substeps: usize,
-    /// The anchor's body and the lower legs' (their parents not the anchor).
+    /// The anchor's body and the bodies whose height ends a clip.
     anchor: usize,
     lower: Vec<usize>,
+    /// How many frames on the `ahead` term looks.
+    ahead: Vec<usize>,
     lin_vel: usize,
     ang_vel: usize,
     joints: usize,
@@ -151,9 +157,30 @@ impl Tracker {
             ));
         }
         let parents = model.body_parent();
-        let lower = (anchor..model.nbody())
-            .filter(|&b| parents[b] as usize > anchor)
-            .collect();
+        let lower = match policy.metadata.get("ee_body_names") {
+            Some(names) => names
+                .split(',')
+                .map(|n| match model.body(n) {
+                    Some(b) if b >= anchor => Ok(b),
+                    _ => Err(format!("the scene has no body {n} from {anchor_name}")),
+                })
+                .collect::<Result<_, _>>()?,
+            None => (anchor..model.nbody())
+                .filter(|&b| parents[b] as usize > anchor)
+                .collect(),
+        };
+        let ahead = match policy.metadata.get("ahead_ticks") {
+            Some(_) => policy
+                .numbers("ahead_ticks")?
+                .into_iter()
+                .map(|k| {
+                    (k >= 0.0 && k.fract() == 0.0)
+                        .then_some(k as usize)
+                        .ok_or_else(|| format!("ahead_ticks has {k}, not a count of frames"))
+                })
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        };
         let sensor = |name: &str| match model.sensor(name) {
             Some((adr, 3)) => Ok(adr),
             _ => Err(format!("the scene has no 3-wide sensor {name}")),
@@ -171,6 +198,7 @@ impl Tracker {
                 "joint_pos" => Ok(Term::JointPos),
                 "joint_vel" => Ok(Term::JointVel),
                 "actions" => Ok(Term::Actions),
+                "ahead" if !ahead.is_empty() => Ok(Term::Ahead),
                 other => Err(format!("the observation term {other} is not made")),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -181,6 +209,7 @@ impl Tracker {
                 Term::AnchorPos | Term::LinVel | Term::AngVel => 3,
                 Term::AnchorOri => 6,
                 Term::JointPos | Term::JointVel | Term::Actions => joints,
+                Term::Ahead => ahead.len() * (joints + 9),
             })
             .sum();
         if width != policy.inputs || policy.outputs != joints {
@@ -223,6 +252,7 @@ impl Tracker {
             substeps,
             anchor,
             lower,
+            ahead,
             lin_vel,
             ang_vel,
             joints,
@@ -297,6 +327,31 @@ impl Tracker {
                 ),
                 Term::JointVel => out.extend(&data.qvel()[6..]),
                 Term::Actions => out.extend(&self.last),
+                Term::Ahead => {
+                    let end = reference.clip(self.clip).end - 1;
+                    let later: Vec<usize> = self.ahead.iter().map(|k| (t + k).min(end)).collect();
+                    let (p, now) = (
+                        reference.pos(t, 0),
+                        og_mujoco::quat_to_mat(reference.quat(t, 0)),
+                    );
+                    for &u in &later {
+                        out.extend(reference.joint_pos(u).iter().map(|x| f64::from(*x)));
+                    }
+                    for &u in &later {
+                        let q = reference.pos(u, 0);
+                        out.extend(og_mujoco::rt_vec(
+                            &now,
+                            [q[0] - p[0], q[1] - p[1], q[2] - p[2]],
+                        ));
+                    }
+                    for &u in &later {
+                        let m =
+                            og_mujoco::rt_mat(&now, &og_mujoco::quat_to_mat(reference.quat(u, 0)));
+                        for i in 0..3 {
+                            out.extend(&m[3 * i..3 * i + 2]);
+                        }
+                    }
+                }
             }
         }
         out.into_iter().map(|x| x as f32).collect()
