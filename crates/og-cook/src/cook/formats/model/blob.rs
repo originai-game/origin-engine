@@ -422,168 +422,205 @@ pub fn cook(
                 }
             }
             let bake = plan.bake.get(&(mesh.index(), pi)).copied();
-            match cook_primitive(src, &levels, material, normal_mapped, opts, proxy, bake)
+            let json_prim = &src.json["meshes"][mesh.index()]["primitives"][pi];
+            // A large cutout aggregate is a primitive per block
+            // (`pieces::blocks`), each with the source primitive's material,
+            // variants and name; one with capsules of its own stays whole.
+            let blocks = json_prim["extras"]
+                .get("ogCapsules")
+                .is_none()
+                .then(|| super::primitive::blocks(src, &levels, opts))
+                .flatten();
+            let blocks: Vec<Option<&[u32]>> = match &blocks {
+                Some(b) => b.iter().map(|b| Some(&b[..])).collect(),
+                None => vec![None],
+            };
+            if blocks.len() > 1 {
+                notes.push(format!("{what}: cooked in {} blocks", blocks.len()));
+            }
+            for (bi, block) in blocks.into_iter().enumerate() {
+                match cook_primitive(
+                    src,
+                    &levels,
+                    material,
+                    normal_mapped,
+                    opts,
+                    proxy,
+                    bake,
+                    block,
+                )
                 .map_err(|e| CookError(format!("{what}: {e}")))?
-            {
-                Some(mut c) => {
-                    // An authored level drawn with a material of its own (a
-                    // grown plant's leaf-cluster cards read their atlas):
-                    // its row names it; a streaming proxy keeps the coarsest
-                    // level alone, with that level's.
-                    let own: Vec<u32> = levels
-                        .iter()
-                        .map(|l| l.material().index().map_or(default_material, |i| i as u32))
-                        .collect();
-                    let given: Vec<(usize, u32)> = if proxy {
-                        own.last().map(|&m| (0, m)).into_iter().collect()
-                    } else {
-                        own.iter().copied().enumerate().skip(1).collect()
-                    };
-                    for (k, m) in given {
-                        if m != material
-                            && let Some(row) = c.lods.get_mut(k)
-                            && row.material == NONE
-                        {
-                            row.material = m;
-                        }
-                    }
-                    for (level, pages) in c.baked_levels.drain(..) {
-                        let first_texture = src.textures.len() as u32 + derived.len() as u32;
-                        let mut row = materials[material as usize];
-                        row.base_r = 1.0;
-                        row.base_g = 1.0;
-                        row.base_b = 1.0;
-                        row.base_a = 1.0;
-                        row.metallic = 1.0;
-                        row.roughness = 1.0;
-                        row.normal_scale = 1.0;
-                        row.occlusion_strength = 1.0;
-                        row.base_color_texture = first_texture;
-                        row.normal_texture = first_texture + 1;
-                        row.metallic_roughness_texture = first_texture + 2;
-                        row.occlusion_texture = first_texture + 2;
-                        let emission = lod_bake::emission(&pages);
-                        row.emissive_r = emission;
-                        row.emissive_g = emission;
-                        row.emissive_b = emission;
-                        row.emissive_texture = if emission > 0.0 {
-                            first_texture + 3
+                {
+                    Some(mut c) => {
+                        // An authored level drawn with a material of its own (a
+                        // grown plant's leaf-cluster cards read their atlas):
+                        // its row names it; a streaming proxy keeps the coarsest
+                        // level alone, with that level's.
+                        let own: Vec<u32> = levels
+                            .iter()
+                            .map(|l| l.material().index().map_or(default_material, |i| i as u32))
+                            .collect();
+                        let given: Vec<(usize, u32)> = if proxy {
+                            own.last().map(|&m| (0, m)).into_iter().collect()
                         } else {
-                            NONE
+                            own.iter().copied().enumerate().skip(1).collect()
                         };
-                        set_uv(&mut row, &[og_render_data::UvTransform::IDENTITY; 5]);
-                        c.lods[level].material = materials.len() as u32;
-                        materials.push(row);
-                        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                        for (slot, kind) in [kind::COLOR, kind::NORMAL, kind::LINEAR, kind::COLOR]
-                            .into_iter()
-                            .enumerate()
-                            .take(if emission > 0.0 { 4 } else { 3 })
-                        {
-                            let rgba = lod_bake::rgba(&pages, slot, emission);
-                            derived.push(LodTexture {
-                                id: format!("{id}#lod{}-{pi}-{level}-{slot}", mesh.index()),
-                                kind,
-                                image: texture::Image {
-                                    width: pages.width,
-                                    height: pages.height,
-                                    rgba,
-                                },
-                                cutout: (slot == 0 && row.alpha_mode == alpha::MASK)
-                                    .then(|| byte(row.alpha_cutoff).max(1)),
+                        for (k, m) in given {
+                            if m != material
+                                && let Some(row) = c.lods.get_mut(k)
+                                && row.material == NONE
+                            {
+                                row.material = m;
+                            }
+                        }
+                        for (level, pages) in c.baked_levels.drain(..) {
+                            let first_texture = src.textures.len() as u32 + derived.len() as u32;
+                            let mut row = materials[material as usize];
+                            row.base_r = 1.0;
+                            row.base_g = 1.0;
+                            row.base_b = 1.0;
+                            row.base_a = 1.0;
+                            row.metallic = 1.0;
+                            row.roughness = 1.0;
+                            row.normal_scale = 1.0;
+                            row.occlusion_strength = 1.0;
+                            row.base_color_texture = first_texture;
+                            row.normal_texture = first_texture + 1;
+                            row.metallic_roughness_texture = first_texture + 2;
+                            row.occlusion_texture = first_texture + 2;
+                            let emission = lod_bake::emission(&pages);
+                            row.emissive_r = emission;
+                            row.emissive_g = emission;
+                            row.emissive_b = emission;
+                            row.emissive_texture = if emission > 0.0 {
+                                first_texture + 3
+                            } else {
+                                NONE
+                            };
+                            set_uv(&mut row, &[og_render_data::UvTransform::IDENTITY; 5]);
+                            c.lods[level].material = materials.len() as u32;
+                            materials.push(row);
+                            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                            for (slot, kind) in
+                                [kind::COLOR, kind::NORMAL, kind::LINEAR, kind::COLOR]
+                                    .into_iter()
+                                    .enumerate()
+                                    .take(if emission > 0.0 { 4 } else { 3 })
+                            {
+                                let rgba = lod_bake::rgba(&pages, slot, emission);
+                                derived.push(LodTexture {
+                                    id: match block {
+                                        Some(_) => {
+                                            format!(
+                                                "{id}#lod{}-{pi}.{bi}-{level}-{slot}",
+                                                mesh.index()
+                                            )
+                                        }
+                                        None => {
+                                            format!("{id}#lod{}-{pi}-{level}-{slot}", mesh.index())
+                                        }
+                                    },
+                                    kind,
+                                    image: texture::Image {
+                                        width: pages.width,
+                                        height: pages.height,
+                                        rgba,
+                                    },
+                                    cutout: (slot == 0 && row.alpha_mode == alpha::MASK)
+                                        .then(|| byte(row.alpha_cutoff).max(1)),
+                                });
+                            }
+                            notes.push(format!("{what}: LOD {level} recharted and transferred from LOD 0: {}x{}, {} covered texels", pages.width, pages.height, pages.covered));
+                        }
+                        while !vertices.len().is_multiple_of(4) {
+                            vertices.push(0);
+                        }
+                        while !indices.len().is_multiple_of(4) {
+                            indices.push(0);
+                        }
+                        c.row.vertex_offset = vertices.len() as u32;
+                        c.row.vertex_size = c.vertices.len() as u32;
+                        c.row.index_offset = indices.len() as u32;
+                        c.row.index_size = c.indices.len() as u32;
+                        c.row.cluster_index_offset = cluster_indices.len() as u32;
+                        c.row.cluster_index_size = c.cluster_indices.len() as u32;
+                        c.row.lod_first = lods.len() as u32;
+                        c.row.bvh_node_first = bvh_nodes.len() as u32;
+                        c.row.bvh_node_count = c.bvh_nodes.len() as u32;
+                        c.row.bvh_tri_first = bvh_tris.len() as u32;
+                        c.row.bvh_tri_count = c.bvh_tris.len() as u32;
+                        bvh_nodes.extend_from_slice(&c.bvh_nodes);
+                        bvh_tris.extend_from_slice(&c.bvh_tris);
+                        vertices.extend_from_slice(&c.vertices);
+                        indices.extend_from_slice(&c.indices);
+                        cluster_indices.extend_from_slice(&c.cluster_indices);
+                        let cluster_base = clusters.len() as u32;
+                        lods.extend(c.lods.iter().map(|l| LodRow {
+                            cluster_first: l.cluster_first + cluster_base,
+                            ..*l
+                        }));
+                        clusters.extend_from_slice(&c.clusters);
+                        if let Some((f, leaves)) = c.foliage.take() {
+                            let stream = super::primitive::encode_vertices(
+                                bytemuck::cast_slice(&f),
+                                f.len(),
+                                32,
+                            )
+                            .map_err(|e| CookError(format!("{what}: foliage: {e}")))?;
+                            while !foliage.len().is_multiple_of(4) {
+                                foliage.push(0);
+                            }
+                            let (coverage, [albedo_r, albedo_g, albedo_b]) = if leaves {
+                                super::leaf_surface::leaf_surface(src, &prim)
+                            } else {
+                                (1.0, [0.0; 3])
+                            };
+                            foliage_rows.push(FoliageRow {
+                                primitive: prims.len() as u32,
+                                stream_offset: foliage.len() as u32,
+                                stream_size: stream.len() as u32,
+                                flags: leaves as u32,
+                                coverage,
+                                albedo_r,
+                                albedo_g,
+                                albedo_b,
+                            });
+                            foliage.extend_from_slice(&stream);
+                        }
+                        changes.extend(c.conformed.take());
+                        hulls.extend((c.hull.len() as u32).to_le_bytes());
+                        hulls.extend(c.hull.iter().flatten().flat_map(|x| x.to_le_bytes()));
+                        if let Some(rows) = json_prim["extras"].get("ogCapsules") {
+                            let rows: Vec<[f32; 7]> = serde_json::from_value(rows.clone())
+                                .map_err(|e| CookError(format!("{what}: ogCapsules: {e}")))?;
+                            let bytes = og_physics_data::trimesh::bake_capsules(&rows)
+                                .map_err(|e| CookError(format!("{what}: {}", e.reason())))?;
+                            capsules.insert(prims.len(), bytes);
+                        }
+                        for (material, variant) in super::ext::mappings(json_prim) {
+                            mappings.push(VariantMappingRow {
+                                primitive: prims.len() as u32,
+                                variant: variant as u32,
+                                material: material as u32,
                             });
                         }
-                        notes.push(format!("{what}: LOD {level} recharted and transferred from LOD 0: {}x{}, {} covered texels", pages.width, pages.height, pages.covered));
-                    }
-                    while !vertices.len().is_multiple_of(4) {
-                        vertices.push(0);
-                    }
-                    while !indices.len().is_multiple_of(4) {
-                        indices.push(0);
-                    }
-                    c.row.vertex_offset = vertices.len() as u32;
-                    c.row.vertex_size = c.vertices.len() as u32;
-                    c.row.index_offset = indices.len() as u32;
-                    c.row.index_size = c.indices.len() as u32;
-                    c.row.cluster_index_offset = cluster_indices.len() as u32;
-                    c.row.cluster_index_size = c.cluster_indices.len() as u32;
-                    c.row.lod_first = lods.len() as u32;
-                    c.row.bvh_node_first = bvh_nodes.len() as u32;
-                    c.row.bvh_node_count = c.bvh_nodes.len() as u32;
-                    c.row.bvh_tri_first = bvh_tris.len() as u32;
-                    c.row.bvh_tri_count = c.bvh_tris.len() as u32;
-                    bvh_nodes.extend_from_slice(&c.bvh_nodes);
-                    bvh_tris.extend_from_slice(&c.bvh_tris);
-                    vertices.extend_from_slice(&c.vertices);
-                    indices.extend_from_slice(&c.indices);
-                    cluster_indices.extend_from_slice(&c.cluster_indices);
-                    let cluster_base = clusters.len() as u32;
-                    lods.extend(c.lods.iter().map(|l| LodRow {
-                        cluster_first: l.cluster_first + cluster_base,
-                        ..*l
-                    }));
-                    clusters.extend_from_slice(&c.clusters);
-                    if let Some((f, leaves)) = c.foliage.take() {
-                        let stream = super::primitive::encode_vertices(
-                            bytemuck::cast_slice(&f),
-                            f.len(),
-                            32,
-                        )
-                        .map_err(|e| CookError(format!("{what}: foliage: {e}")))?;
-                        while !foliage.len().is_multiple_of(4) {
-                            foliage.push(0);
-                        }
-                        let (coverage, [albedo_r, albedo_g, albedo_b]) = if leaves {
-                            super::leaf_surface::leaf_surface(src, &prim)
-                        } else {
-                            (1.0, [0.0; 3])
-                        };
-                        foliage_rows.push(FoliageRow {
-                            primitive: prims.len() as u32,
-                            stream_offset: foliage.len() as u32,
-                            stream_size: stream.len() as u32,
-                            flags: leaves as u32,
-                            coverage,
-                            albedo_r,
-                            albedo_g,
-                            albedo_b,
+                        notes.extend(
+                            c.face_notes.into_iter().map(|note| {
+                                format!("mesh {} primitive {pi}: {note}", mesh.index())
+                            }),
+                        );
+                        sources.push(PrimitiveSource {
+                            meshes: level_meshes.clone(),
+                            primitive: pi,
+                            vertices: std::mem::take(&mut c.sources),
                         });
-                        foliage.extend_from_slice(&stream);
+                        collider_meshes.push(c.collider_mesh.take());
+                        prims.push(c.row);
                     }
-                    changes.extend(c.conformed.take());
-                    hulls.extend((c.hull.len() as u32).to_le_bytes());
-                    hulls.extend(c.hull.iter().flatten().flat_map(|x| x.to_le_bytes()));
-                    let json_prim = &src.json["meshes"][mesh.index()]["primitives"][pi];
-                    if let Some(rows) = json_prim["extras"].get("ogCapsules") {
-                        let rows: Vec<[f32; 7]> = serde_json::from_value(rows.clone())
-                            .map_err(|e| CookError(format!("{what}: ogCapsules: {e}")))?;
-                        let bytes = og_physics_data::trimesh::bake_capsules(&rows)
-                            .map_err(|e| CookError(format!("{what}: {}", e.reason())))?;
-                        capsules.insert(prims.len(), bytes);
+                    None => {
+                        notes.push(format!("{what}: no geometry"));
+                        emptied.push(what.clone());
                     }
-                    for (material, variant) in super::ext::mappings(json_prim) {
-                        mappings.push(VariantMappingRow {
-                            primitive: prims.len() as u32,
-                            variant: variant as u32,
-                            material: material as u32,
-                        });
-                    }
-                    notes.extend(
-                        c.face_notes
-                            .into_iter()
-                            .map(|note| format!("mesh {} primitive {pi}: {note}", mesh.index())),
-                    );
-                    sources.push(PrimitiveSource {
-                        meshes: level_meshes,
-                        primitive: pi,
-                        vertices: std::mem::take(&mut c.sources),
-                    });
-                    collider_meshes.push(c.collider_mesh.take());
-                    prims.push(c.row);
-                }
-                None => {
-                    notes.push(format!("{what}: no geometry"));
-                    emptied.push(what);
                 }
             }
         }

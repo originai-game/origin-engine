@@ -764,8 +764,53 @@ pub(crate) fn clusterize(pos: &[[f32; 3]], level: &[u32]) -> (Vec<u32>, Vec<Clus
     (indices, rows)
 }
 
+/// A primitive's positions and triangles as its levels are read.
+fn read_triangles(src: &GltfSource, prim: &gltf::Primitive) -> Option<(Vec<[f32; 3]>, Vec<u32>)> {
+    let reader = prim.reader(|b| Some(&src.buffers[b.index()].0[..]));
+    let positions: Vec<[f32; 3]> = reader.read_positions()?.collect();
+    let mut indices: Vec<u32> = reader
+        .read_indices()
+        .map(|i| i.into_u32().collect())
+        .unwrap_or_else(|| (0..positions.len() as u32).collect());
+    indices.truncate(indices.len() / 3 * 3);
+    indices
+        .iter()
+        .all(|&i| (i as usize) < positions.len())
+        .then_some((positions, indices))
+}
+
+/// The blocks a primitive is cooked in ([`super::pieces::blocks`]), each
+/// for [`cook_primitive`]: a cutout aggregate without levels or foliage of
+/// its own that stands where it was made (neither skinned nor morphed)
+/// and is given coarser levels. `None`: cooked whole. A streaming proxy
+/// is cooked in its model's blocks: the model's primitives take the place
+/// of the proxy's one for one.
+pub(super) fn blocks(
+    src: &GltfSource,
+    levels: &[gltf::Primitive],
+    opts: &MeshOptions,
+) -> Option<Vec<Vec<u32>>> {
+    let [prim] = levels else {
+        return None;
+    };
+    if opts.fractions().len() < 2
+        || prim.material().alpha_mode() != gltf::material::AlphaMode::Mask
+        || prim.get(&gltf::Semantic::Joints(0)).is_some()
+        || prim.morph_targets().len() > 0
+        || prim
+            .get(&gltf::Semantic::Extras("OG_PIVOT".into()))
+            .is_some()
+    {
+        return None;
+    }
+    let (positions, indices) = read_triangles(src, prim)?;
+    super::pieces::blocks(&positions, &indices, super::pieces::BLOCK_TRIANGLES)
+}
+
 /// Cooks a primitive's levels (MSFT_lod: the first is the full mesh).
 /// `uv`: the `KHR_texture_transform` baked into its uvs ([`super::ext::uv_plan`]).
+/// `block`: the triangles of the full mesh to cook, for one of its
+/// [`blocks`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cook_primitive(
     src: &GltfSource,
@@ -775,6 +820,7 @@ pub(crate) fn cook_primitive(
     opts: &MeshOptions,
     coarsest: bool,
     uv: Option<og_render_data::UvTransform>,
+    block: Option<&[u32]>,
 ) -> Result<Option<CookedPrimitive>, String> {
     prepare(
         src,
@@ -784,6 +830,7 @@ pub(crate) fn cook_primitive(
         opts,
         coarsest,
         uv,
+        block,
         None,
     )
 }
@@ -799,6 +846,7 @@ pub(super) fn prepare(
     opts: &MeshOptions,
     coarsest: bool,
     uv: Option<og_render_data::UvTransform>,
+    block: Option<&[u32]>,
     asset: Option<&mut Vec<asset::Level>>,
 ) -> Result<Option<CookedPrimitive>, String> {
     // The primitive's levels of detail as the glTF gives them (MSFT_lod: the
@@ -900,6 +948,9 @@ pub(super) fn prepare(
                 format!("MSFT_lod level {l}: index out of range")
             });
         }
+        if let Some(block) = block.filter(|_| first) {
+            idx = block.to_vec();
+        }
         positions.extend_from_slice(&p);
         let mut level_keys = vertex_keys(src, level, count);
         let level_foliage = read_foliage(src, level, count)?;
@@ -940,6 +991,29 @@ pub(super) fn prepare(
         }
         keys.extend(level_keys);
     }
+    let mut sources: Vec<u32> = (0..positions.len() as u32).collect();
+    // A block is cooked from the vertices its triangles draw.
+    if block.is_some() {
+        let mut new = vec![u32::MAX; positions.len()];
+        sources.clear();
+        for i in &mut indices {
+            let at = &mut new[*i as usize];
+            if *at == u32::MAX {
+                *at = sources.len() as u32;
+                sources.push(*i);
+            }
+            *i = *at;
+        }
+        fn keep<T: Copy>(of: &mut Vec<T>, sources: &[u32]) {
+            *of = sources.iter().map(|&i| of[i as usize]).collect();
+        }
+        keep(&mut positions, &sources);
+        keep(&mut keys, &sources);
+        normals.iter_mut().for_each(|n| keep(n, &sources));
+        uvs.iter_mut().for_each(|u| keep(u, &sources));
+        colors.iter_mut().for_each(|c| keep(c, &sources));
+        tangents.iter_mut().for_each(|t| keep(t, &sources));
+    }
     // Source IDs must precede conform, corner splitting and cache reordering.
     let source = indices[given[0].clone()].as_chunks::<3>().0;
     let mut face_notes = Vec::new();
@@ -979,7 +1053,6 @@ pub(super) fn prepare(
             key: keys[i],
         })
         .collect();
-    let mut sources: Vec<u32> = (0..positions.len() as u32).collect();
     let rebuild_tangents = opts.smooth_normals && tangents.is_some() && uvs.is_some();
     if opts.smooth_normals {
         for range in &given {

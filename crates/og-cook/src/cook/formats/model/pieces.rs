@@ -10,6 +10,10 @@
 //! kept one in `s` grows by `√s` and its farthest vertex moves
 //! `r (√s − 1)`, so small pieces thin sooner than large ones and no
 //! vertex of the level moves farther than the level's error.
+//!
+//! An aggregate of more than [`BLOCK_TRIANGLES`] triangles is cooked in
+//! blocks ([`blocks`]): a scanned crown's needles stand metres apart, and
+//! as one primitive its nearest bough would hold every other at its level.
 
 use super::primitive::FVertex;
 use glam::Vec3;
@@ -19,6 +23,13 @@ use std::collections::HashMap;
 /// larger ones beside them only where pieces are many and overlap at
 /// random; a few panels side by side are not thinned.
 pub(super) const PIECES_MIN: usize = 256;
+
+/// The most triangles of an aggregate that turn levels together: what a
+/// block draws finer than its far side needs, at the worst. Every block
+/// is a mesh of its own to draw, batch and trace (the probe GI keeps a
+/// bottom level per mesh), so a crown of millions is a few blocks, not
+/// dozens.
+pub(super) const BLOCK_TRIANGLES: usize = 1 << 19;
 
 /// The largest stride of a piece: its kept pieces draw 32 times as large.
 const STRIDE_MAX: u32 = 1024;
@@ -49,22 +60,22 @@ impl Piece {
     }
 }
 
-/// The pieces of the mesh `indices` (triangles joined through vertices at
-/// one position) and each triangle's piece; `None` unless they make an
-/// aggregate.
-fn pieces(verts: &[FVertex], indices: &[u32]) -> Option<(Vec<Piece>, Vec<u32>)> {
+/// The pieces of the mesh `indices` over `positions` (triangles joined
+/// through vertices at one position) and each triangle's piece; `None`
+/// unless they make an aggregate.
+fn pieces(positions: &[[f32; 3]], indices: &[u32]) -> Option<(Vec<Piece>, Vec<u32>)> {
     if indices.len() / 3 < PIECES_MIN {
         return None;
     }
     // Vertices split by a seam (other normals or UVs) still join.
     let mut at: HashMap<[u32; 3], u32> = HashMap::new();
     let mut parent: Vec<u32> = Vec::new();
-    let mut node = vec![u32::MAX; verts.len()];
+    let mut node = vec![u32::MAX; positions.len()];
     for &i in indices {
         if node[i as usize] == u32::MAX {
             let next = parent.len() as u32;
             let n = *at
-                .entry(verts[i as usize].p.map(f32::to_bits))
+                .entry(positions[i as usize].map(f32::to_bits))
                 .or_insert(next);
             if n == next {
                 parent.push(next);
@@ -98,7 +109,7 @@ fn pieces(verts: &[FVertex], indices: &[u32]) -> Option<(Vec<Piece>, Vec<u32>)> 
         }
         let b = &mut bounds[p as usize];
         for &v in tri {
-            let q = Vec3::from(verts[v as usize].p);
+            let q = Vec3::from(positions[v as usize]);
             b.0 = b.0.min(q);
             b.1 = b.1.max(q);
         }
@@ -120,7 +131,7 @@ fn pieces(verts: &[FVertex], indices: &[u32]) -> Option<(Vec<Piece>, Vec<u32>)> 
     for (tri, &p) in indices.as_chunks::<3>().0.iter().zip(&of) {
         let piece = &mut out[p as usize];
         for &v in tri {
-            let d = Vec3::from(verts[v as usize].p).distance(piece.centre);
+            let d = Vec3::from(positions[v as usize]).distance(piece.centre);
             piece.radius = piece.radius.max(d);
         }
     }
@@ -135,6 +146,73 @@ fn pieces(verts: &[FVertex], indices: &[u32]) -> Option<(Vec<Piece>, Vec<u32>)> 
         *n += 1;
     }
     Some((out, of))
+}
+
+/// An aggregate of more than `most` triangles ([`BLOCK_TRIANGLES`]), in
+/// blocks: each the triangles of the pieces in one box, in the mesh's
+/// order, for a primitive of its own with its own levels and bounds. A
+/// block is halved across its longest side, where half its triangles lie,
+/// while it holds more than that and both halves stay aggregates. `None`
+/// when the mesh is not an aggregate or is one block.
+pub(super) fn blocks(
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    most: usize,
+) -> Option<Vec<Vec<u32>>> {
+    if indices.len() / 3 <= most {
+        return None;
+    }
+    let (pieces, of) = pieces(positions, indices)?;
+    let mut open: Vec<Vec<u32>> = vec![(0..pieces.len() as u32).collect()];
+    let mut block = vec![0u32; pieces.len()];
+    let mut blocks = 0;
+    while let Some(mut ids) = open.pop() {
+        let triangles = |ids: &[u32]| -> usize {
+            ids.iter()
+                .map(|&p| pieces[p as usize].triangles as usize)
+                .sum()
+        };
+        let all = triangles(&ids);
+        if all > most {
+            let (lo, hi) = ids.iter().fold(
+                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                |(lo, hi), &p| {
+                    let c = pieces[p as usize].centre;
+                    (lo.min(c), hi.max(c))
+                },
+            );
+            let axis = (hi - lo).max_position();
+            ids.sort_by(|&a, &b| {
+                pieces[a as usize].centre[axis].total_cmp(&pieces[b as usize].centre[axis])
+            });
+            let mut near = 0;
+            let cut = ids
+                .iter()
+                .position(|&p| {
+                    near += pieces[p as usize].triangles as usize;
+                    near * 2 >= all
+                })
+                .map_or(ids.len(), |i| i + 1);
+            if cut >= PIECES_MIN && ids.len() - cut >= PIECES_MIN {
+                let far = ids.split_off(cut);
+                open.push(far);
+                open.push(ids);
+                continue;
+            }
+        }
+        for p in ids {
+            block[p as usize] = blocks;
+        }
+        blocks += 1;
+    }
+    if blocks < 2 {
+        return None;
+    }
+    let mut out = vec![Vec::new(); blocks as usize];
+    for (tri, &p) in indices.as_chunks::<3>().0.iter().zip(&of) {
+        out[block[p as usize] as usize].extend_from_slice(tri);
+    }
+    Some(out)
 }
 
 /// An aggregate's thinned levels, decided from its full mesh before it is
@@ -156,7 +234,8 @@ impl Thinned {
     /// level that would keep too few pieces ends the list. `None` when
     /// the mesh is not an aggregate or has no such level.
     pub(super) fn plan(verts: &[FVertex], indices: &[u32], fractions: &[f32]) -> Option<Self> {
-        let (pieces, of) = pieces(verts, indices)?;
+        let positions: Vec<[f32; 3]> = verts.iter().map(|v| v.p).collect();
+        let (pieces, of) = pieces(&positions, indices)?;
         let total = indices.len() / 3;
         // The triangles a level with this error bound draws, the pieces it
         // keeps and how far its farthest vertex moves.
@@ -374,6 +453,49 @@ mod tests {
         // All 256 large cards stay; the level's error is a small card's.
         assert_eq!(large, 256);
         assert!(levels[0].1 < 0.1);
+    }
+
+    #[test]
+    fn a_large_aggregate_is_cooked_in_blocks_of_whole_pieces() {
+        // 5 000 cards, 10 000 triangles: more than two blocks of 4 096 hold.
+        let most = 4096;
+        let (verts, indices) = cards(5000, |_| 0.1);
+        let positions: Vec<[f32; 3]> = verts.iter().map(|v| v.p).collect();
+        let blocks = blocks(&positions, &indices, most).unwrap();
+        assert!(blocks.len() >= 3);
+        // Every triangle is in one block, in the mesh's order, and no
+        // card is shared: a block's vertices are its own.
+        let mut owner = vec![usize::MAX; verts.len()];
+        let mut seen = 0;
+        for (b, block) in blocks.iter().enumerate() {
+            assert!(block.len() / 3 <= most);
+            assert!(block.len() / 6 >= PIECES_MIN);
+            let first: Vec<u32> = block.iter().step_by(3).copied().collect();
+            assert!(first.is_sorted());
+            for &i in block {
+                assert!(owner[i as usize] == usize::MAX || owner[i as usize] == b);
+                owner[i as usize] = b;
+            }
+            seen += block.len();
+        }
+        assert_eq!(seen, indices.len());
+        // A block is a place: together its cards span less than the mesh.
+        let span = |block: &[u32]| {
+            let (lo, hi) = block.iter().fold(
+                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                |(lo, hi), &i| {
+                    let p = Vec3::from(positions[i as usize]);
+                    (lo.min(p), hi.max(p))
+                },
+            );
+            (hi - lo).max_element()
+        };
+        let whole = span(&indices);
+        assert!(blocks.iter().all(|b| span(b) < 0.6 * whole));
+        // As many triangles as one block holds are one primitive.
+        let (verts, indices) = cards(most / 2, |_| 0.1);
+        let positions: Vec<[f32; 3]> = verts.iter().map(|v| v.p).collect();
+        assert!(super::blocks(&positions, &indices, most).is_none());
     }
 
     #[test]

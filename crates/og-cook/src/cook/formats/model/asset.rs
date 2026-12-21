@@ -212,6 +212,7 @@ fn geometry(src: &GltfSource, out: &mut plain::Out, opts: &MeshOptions) -> Resul
                 opts,
                 false,
                 None,
+                None,
                 Some(&mut levels),
             )?;
             let mut previous = original["primitives"][pi].clone();
@@ -703,6 +704,7 @@ mod tests {
                 ..Default::default()
             },
             false,
+            None,
             None,
         )
         .unwrap()
