@@ -171,6 +171,11 @@ pub fn og_procgen_landscape(
     }
     let mut kinds = BTreeMap::new();
     for (i, c) in d.cover.iter().enumerate() {
+        if let Some(model) = &c.model
+            && (!c.prototype || model.trim().is_empty())
+        {
+            return Err(format!("cover[{i}] needs a prototype and a model path"));
+        }
         if !(0. ..=1.).contains(&c.dry)
             || !c.size.is_finite()
             || c.size <= 0.
@@ -330,7 +335,7 @@ pub fn og_procgen_landscape(
         if let Some(&i) = kinds.get(&u32::from(v.kind)) {
             let c = &d.cover[i];
             if c.prototype {
-                if sites[i].is_empty() {
+                if c.model.is_none() && sites[i].is_empty() {
                     sites[i].extend([0., 0., 0., c.size]);
                 }
                 continue;
