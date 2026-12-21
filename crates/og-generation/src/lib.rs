@@ -7,6 +7,7 @@
 mod arch;
 mod bark;
 mod building;
+mod coat;
 mod edit;
 mod fracture;
 mod gear;
@@ -25,6 +26,7 @@ mod volume;
 pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
+pub use coat::og_procgen_coat;
 pub use edit::{edit_layer, edit_shape};
 pub use fracture::og_procgen_fracture;
 pub use gear::og_procgen_gear;
