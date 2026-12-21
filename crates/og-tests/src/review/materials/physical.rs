@@ -248,3 +248,62 @@ pub(super) fn materials_physical(g: &mut GfxScene) -> Result<(), String> {
     g.scene = scene;
     Ok(())
 }
+
+/// Character-scale samples in front of the court. From left: folded
+/// velvet, a 6 mm layer of chestnut hair, skin on a solid form and a
+/// thin skin sample. The low rear key exposes the two transmission paths;
+/// the sky lights the faces. Orbit through grazing angles in a sequence.
+pub(super) fn character(g: &mut GfxScene) -> Result<(), String> {
+    let scene = &mut g.scene;
+    let mut ball = shapes::sphere(128, 96);
+    ball.generate_tangents();
+    let sphere = scene.add_mesh(ball);
+    let hair = scene.add_standard_material(StandardMaterial {
+        color: Vec3::new(0.24, 0.075, 0.025),
+        hair: 1.0,
+        thickness: 0.006 / 0.16,
+        roughness: 0.34,
+        anisotropyRotation: 0.42,
+        ..Default::default()
+    });
+    let skin = StandardMaterial {
+        color: Vec3::new(0.64, 0.31, 0.19),
+        roughness: 0.47,
+        ior: 1.4,
+        subsurface: 1.0,
+        ..Default::default()
+    };
+    let solid = scene.add_standard_material(skin);
+    let sample = Vec3::new(0.055, 0.13, 0.004);
+    let thin = scene.add_standard_material(StandardMaterial {
+        thickness: sample.z * 3.0 / sample.element_sum(),
+        ..skin
+    });
+    for (material, x, scale) in [
+        (hair, -0.055, Vec3::splat(0.16)),
+        (solid, 0.12, Vec3::splat(0.16)),
+        (thin, 0.24, sample),
+    ] {
+        let centre = Vec3::new(x, 0.01 + 0.5 * scale.y, 4.0);
+        scene.add_instance(
+            sphere,
+            material,
+            Mat4::from_translation(centre) * Mat4::from_scale(scale),
+        );
+    }
+    let folds = scene.add_mesh(crate::stage::square::drape_grid(2.4, 3.4, 128, 64));
+    let cloth = scene.add_standard_material(velvet());
+    scene.add_instance(
+        folds,
+        cloth,
+        Mat4::from_translation(Vec3::new(-0.25, 0.01, 4.0)) * Mat4::from_scale(Vec3::splat(0.08)),
+    );
+    crate::stage::light::physical_light_under(scene, Vec3::new(0.72, 0.47, -0.51));
+    scene.frame.camera.target = Vec3::new(-0.03, 0.11, 4.0);
+    g.update = Some(|scene, tick| {
+        let angle = 0.32 * (tick as f32 * std::f32::consts::TAU / 180.0).sin();
+        let camera = &mut scene.frame.camera;
+        camera.position = camera.target + Vec3::new(0.45 * angle.sin(), 0.05, 0.45 * angle.cos());
+    });
+    Ok(())
+}

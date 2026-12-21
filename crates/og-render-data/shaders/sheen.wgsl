@@ -41,8 +41,13 @@ fn sheen_lambda(alpha: f32, cos_theta: f32) -> f32 {
 // (lambda of the light raised to 1 + 2 (1 - n.l)^8, their eq. 4) so a
 // sphere of velvet does not end in a hard line where the light leaves it.
 fn v_charlie(alpha: f32, n_dot_v: f32, n_dot_l: f32) -> f32 {
-  let lv = sheen_lambda(alpha, n_dot_v);
-  let k = 1.0 - n_dot_l;
-  let ll = pow(sheen_lambda(alpha, n_dot_l), 1.0 + 2.0 * k * k * k * k * k * k * k * k);
-  return 1.0 / ((1.0 + lv + ll) * 4.0 * max(n_dot_v * n_dot_l, 1e-4));
+  // Match the grazing endpoint of brdf_table.rs and sheen_albedo. Below
+  // it, the product guard otherwise darkens direct light alone as the
+  // view crosses a fold, while IBL and the underlying layers stay fixed.
+  let v = clamp(n_dot_v, 1e-3, 1.0);
+  let l = clamp(n_dot_l, 0.0, 1.0);
+  let lv = sheen_lambda(alpha, v);
+  let k = 1.0 - l;
+  let ll = pow(sheen_lambda(alpha, l), 1.0 + 2.0 * k * k * k * k * k * k * k * k);
+  return 1.0 / ((1.0 + lv + ll) * 4.0 * max(v * l, 1e-4));
 }

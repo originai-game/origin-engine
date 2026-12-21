@@ -16,18 +16,33 @@
 // squared width in radians.
 
 // The clamped cosine max(x, 0) blurred over the sphere by a Gaussian of
-// variance 2 t: its bands 0, 1, 2 and 4 each by its own factor, and what
-// is left of it (the bands from 6 up, its kink) by band 6's. t 0: max(x, 0);
+// variance 2 t. t 0: max(x, 0);
 // a large t: the sphere's mean, 1/4. Its mean over x is 1/4 at every t:
 // the light is moved, never made or lost.
 fn scattered_cosine(x: f32, t: f32) -> f32 {
+  let a = exp(-2.0 * t);
+  // Narrow profiles need many bands at the terminator. Instead convolve
+  // the ramp with a compact kernel 3(1-z²)/4 on [-1,1], scaled to width
+  // w. This keeps its slope continuous even as a light crosses x = 0.
+  // The linear band decays by a; the kernel adds w²/20 to the mean
+  // before scaling by a, so w² = 5(1-a)/a while w <= 1.
+  var narrow = 0.0;
+  if (t < 0.09) {
+    let w = sqrt(max(5.0 * (1.0 - a) / a, 0.0));
+    let u = max(1.0 - abs(x) / max(w, 1e-6), 0.0);
+    narrow = a * (max(x, 0.0) + w * u * u * u * (4.0 - u) / 16.0);
+    if (t <= 0.07) { return narrow; }
+  }
+
+  // Switch before w exceeds one, once the omitted eighth band has
+  // decayed below 1% and the six-band truncation no longer goes negative.
   let x2 = x * x;
   let p2 = 1.5 * x2 - 0.5;
   let p4 = 4.375 * x2 * x2 - 3.75 * x2 + 0.375;
-  let bands = vec3<f32>(0.5 * x, 0.3125 * p2, -0.09375 * p4);
-  let rest = max(x, 0.0) - 0.25 - bands.x - bands.y - bands.z;
-  let kept = exp(-t * vec4<f32>(2.0, 6.0, 20.0, 42.0));
-  return max(0.25 + dot(vec4<f32>(bands, rest), kept), 0.0);
+  let p6 = (((231.0 * x2 - 315.0) * x2 + 105.0) * x2 - 5.0) / 16.0;
+  let bands = vec3<f32>(0.3125 * p2, -0.09375 * p4, 0.05078125 * p6);
+  let broad = 0.25 + 0.5 * x * a + dot(bands, exp(-t * vec3<f32>(6.0, 20.0, 42.0)));
+  return mix(narrow, broad, smoothstep(0.07, 0.09, t));
 }
 
 // A light's falloff on a surface of `curvature` (1 / m) whose light
@@ -45,12 +60,13 @@ fn subsurface_cosine(x: f32, curvature: f32, radius: vec3<f32>) -> vec3<f32> {
 // thick leaves the other: the profile's share past that distance.
 fn subsurface_through(thickness: f32, radius: vec3<f32>) -> vec3<f32> {
   let d = max(radius, vec3<f32>(1e-6));
-  return 0.25 * exp(-thickness / d) + 0.75 * exp(-thickness / (3.0 * d));
+  let transmitted = 0.25 * exp(-thickness / d) + 0.75 * exp(-thickness / (3.0 * d));
+  return select(vec3<f32>(0.0), transmitted, radius > vec3<f32>(0.0));
 }
 
 // How much of the light arriving behind a surface its far side faces (the
-// light that comes through it): none on the lit side, most straight
-// through (Jimenez et al., 2010).
+// light that comes through it). A wrap offset would also transmit light
+// from the front, already accounted for by the blurred cosine above.
 fn subsurface_back(n: vec3<f32>, l: vec3<f32>) -> f32 {
-  return clamp(0.3 - dot(n, l), 0.0, 1.0);
+  return clamp(-dot(n, l), 0.0, 1.0);
 }
