@@ -16,7 +16,7 @@
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
-use crate::frame::{CONTACT_ROWS, CameraFrame};
+use crate::frame::{CONTACT_ROWS, CameraFrame, SUN_CONTACT};
 use glam::{Mat4, Vec3, Vec4};
 
 const WGSL: &str = wgsl_library!("fxpost_uniform.wgsl", "contact.wgsl");
@@ -425,13 +425,19 @@ impl ContactPasses {
             }
             row[3] = self.frame as f32;
             let centre = Vec3::new(row[0], row[1], row[2]);
-            let light = light_coordinate(
+            let mut light = light_coordinate(
                 cam.proj * centre.extend(1.0),
                 row[2],
                 cam.orthographic,
                 far,
                 size,
             );
+            // A directional source has the same vanishing point as its
+            // proxy on the far sphere but zero inverse depth. Keeping the
+            // proxy depth bends the contact ray as the far plane moves.
+            if index == SUN_CONTACT && !cam.orthographic {
+                light[2] = 0.;
+            }
             let bounds = light_bounds(cam.proj, centre, ranges[index], size);
             let list = bounds.map_or_else(Vec::new, |(min, max)| {
                 dispatch_list([light[0], light[1]], min, max)
