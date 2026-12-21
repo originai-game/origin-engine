@@ -2233,6 +2233,70 @@ pub fn terrainTile(
 ) -> Result<HeightmapResult> {
 }
 
+/// Tile address measured from the world's negative corner.
+pub struct TileAddress {
+    /// Column.
+    pub x: u32,
+    /// Row.
+    pub z: u32,
+}
+
+/// One newly resident tile. Do not mutate the returned buffers.
+pub struct ResidentTile {
+    /// Tile column.
+    pub x: u32,
+    /// Tile row.
+    pub z: u32,
+    /// Output of terrainTile at this address.
+    pub data: HeightmapResult,
+}
+
+/// Changes since the last successful move. The game owns any runtime terrain handles it creates.
+pub struct TerrainChanges {
+    /// Terrain data to mount, nearest first.
+    pub loaded: List<ResidentTile>,
+    /// Tiles to unmount and free.
+    pub released: List<TileAddress>,
+    /// Missing tiles in the requested square, including its prefetch ring.
+    pub pending: u32,
+    /// Tiles restored from the compressed cache this move.
+    pub reused: u32,
+    /// Bytes occupied by cached height, hole and material buffers.
+    pub cachedBytes: f64,
+}
+
+/// A moving square of tiles. Session-local; recreate on restore.
+pub trait TerrainStream {
+    /// Load up to budget tiles in increasing distance from (x,z). Repeat until pending reaches zero. Throws for invalid coordinates, budget or generation failure without changing residency.
+    #[og::host(false)]
+    fn advance(
+        /// Centre column.
+        x: u32,
+        /// Centre row.
+        z: u32,
+        /// Maximum new tiles, including cache hits, at least one.
+        budget: u32,
+    ) -> TerrainChanges;
+}
+
+/// Demand-driven terrainTile generation. Keep the recipe immutable. Throws for missing detail or invalid bounds.
+#[og::host(false)]
+pub fn terrainStream(
+    /// World recipe including detail.
+    desc: TerrainDesc,
+    /// Radius in tiles, including any prefetch margin, 0..63.
+    radius: u32,
+    /// Byte limit for evicted height and control buffers. Zero disables caching.
+    cacheBytes: u32,
+    /// Optional source as in terrainTile.
+    #[og::optional]
+    heights: Option<Float32Array>,
+    /// Optional preserve weights.
+    #[og::optional]
+    preserve: Option<Float32Array>,
+) -> TerrainStream {
+}
+
 /// One bedded rock face, in metres from the terrain's negative x,z corner.
 pub struct BasinCliff {
     /// Layer and bed spacing used by the cliff generator.
