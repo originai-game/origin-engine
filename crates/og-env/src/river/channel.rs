@@ -8,6 +8,10 @@ use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
 use std::sync::Arc;
 
+/// The least column with a surface of its own (m). A thinner one only wets
+/// the ground it drains from.
+const FILM: f32 = 1e-3;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
     pub segments: Range<usize>,
@@ -135,12 +139,11 @@ impl Channel {
                 continue;
             };
             let level = water.level - points[0].y;
-            let depth = bed.map_or(water.depth, |height| {
-                (water.level - height(Vec3::new(p.x, water.level, p.y))).max(0.0)
-            });
+            let ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
+            let depth = ground.map_or(water.depth, |ground| (water.level - ground).max(0.0));
             if depth == 0.0 {
                 grid.set_wall(i);
-                grid.cells[i].bed = level;
+                grid.cells[i].bed = ground.map_or(level, |ground| ground - points[0].y);
                 initial_depth.push(Some(0.0));
                 continue;
             }
@@ -257,6 +260,31 @@ impl Channel {
         }
     }
 
+    /// The free surface over cell `i`. Dry ground has none: beside water it
+    /// carries on at the wet neighbours' level, under the rock that stands
+    /// out of it, or meets a lower bed the front has yet to reach. Read as
+    /// a surface, the rock's own height would tilt the pool against it.
+    /// None where no water is near.
+    fn stage(&self, i: usize) -> Option<f32> {
+        let cells = &self.grid.cells;
+        let cell = cells[i];
+        if cell.depth > FILM {
+            return Some(cell.bed + cell.depth);
+        }
+        let (x, y) = (i % self.columns, i / self.columns);
+        let (mut sum, mut wet) = (0.0, 0.0);
+        for row in y.saturating_sub(1)..=(y + 1).min(cells.len() / self.columns - 1) {
+            for column in x.saturating_sub(1)..=(x + 1).min(self.columns - 1) {
+                let near = cells[row * self.columns + column];
+                if near.depth > FILM {
+                    sum += near.bed + near.depth;
+                    wet += 1.0;
+                }
+            }
+        }
+        (wet > 0.0).then(|| (sum / wet).min(cell.bed + cell.depth))
+    }
+
     pub fn sample(&self, p: Vec2, datum: f32, water: &mut RiverPoint) {
         let mut weight = 0.0;
         let mut rise = 0.0;
@@ -271,7 +299,8 @@ impl Channel {
                 // depth correction to the analytic centreline reintroduces
                 // its straight steps between cells, even in a level pool.
                 let dh = if self.terrain {
-                    cell.bed + cell.depth
+                    self.stage(i)
+                        .unwrap_or_else(|| cell.bed.min(water.level - datum))
                 } else {
                     cell.depth - depth
                 };
@@ -435,6 +464,41 @@ fn a_solved_pool_does_not_inherit_the_authored_chute_edge() {
             assert_eq!(water.level, 5.);
             assert_eq!(water.slope, Vec2::ZERO);
             assert!((water.depth - (1. - 0.1 * z)).abs() < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn water_beside_a_dry_rock_lies_at_its_own_level() {
+    use super::Station;
+    let stations = [0., 8.].map(|x| Station {
+        at: Vec3::new(x, 5., 0.),
+        width: 4.,
+        depth: 1.,
+        speed: 1.,
+        white: 0.,
+    });
+    // A rock stands out of the right half of the channel.
+    let bed = |p: Vec3| {
+        if p.z > 0.6 && (p.x - 4.).abs() < 1. {
+            6.
+        } else {
+            4.
+        }
+    };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    // The pool stands still, 0.3 m under the authored level.
+    for cell in &mut river.channels[0].grid.cells {
+        if cell.depth > 0. {
+            cell.depth = -0.3 - cell.bed;
+            cell.momentum = Vec2::ZERO;
+        }
+    }
+    for x in [2.8, 3.02, 4., 4.98] {
+        for z in [0.2, 0.45, 0.55, 0.62] {
+            let water = river.at(Vec2::new(x, z)).unwrap();
+            assert!((water.level - 4.7).abs() < 1e-4, "{x} {z}: {water:?}");
+            assert!(water.slope.length() < 1e-3, "{x} {z}: {water:?}");
         }
     }
 }
