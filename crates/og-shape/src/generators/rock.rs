@@ -8,12 +8,11 @@
 //!    among `facets` seeds spread round it, under a metric that stretches
 //!    the cells across the bedding, so joints run long across the layers
 //!    and short through them (as rock splits along its bedding planes).
-//! 3. Cleavage and ledges: the top and bottom cut along bedding planes,
-//!    then `ledges` notches taken out of the upper layers, each a bedding
+//! 3. Cleavage and chipping: cut the top and bottom along bedding planes,
+//!    then slice off convex corners with oblique planes.
+//! 4. Take `ledges` notches out of the upper layers, each a bedding
 //!    plane and a joint face, each retreating further than the one below:
 //!    stepped ledges.
-//! 4. Edge chipping: `chips` local convex cuts, their sizes spread over a
-//!    power law. Weather the exposed corners before adding fine bedding.
 //! 5. Bedding noise: the block tessellated linearly (its facets stay put)
 //!    and each point moved along the blank's normal by noise squeezed
 //!    across the bedding, so the faces carry fine layering, not lumps.
@@ -189,6 +188,10 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
     planes.push(Plane::through(-up * bottom, -up, BOUNDS));
     let mut m = fracture::convex(&planes, lo, hi, 1.0)
         .ok_or("the rock's planes keep nothing: give it a larger size or fewer facets")?;
+    if r.chips > 0 && r.chip_size > 0.0 {
+        chip_corners(&m, &mut planes, r, least);
+        m = fracture::convex(&planes, lo, hi, 1.0).ok_or("chips removed the entire rock")?;
+    }
     // Ledges: each a bedding plane higher than the last and a joint face
     // retreating further, the notch above and outside both removed.
     let face = {
@@ -209,38 +212,6 @@ pub fn rock(r: &Rock) -> Result<Mesh, String> {
         ];
         if let Some(cut) = fracture::convex(&notch, lo, hi, 1.0) {
             m = subtract(&m, &cut)?;
-        }
-    }
-    // 4. Chips at corners of what is left: small random convex blocks.
-    let corners = corners(&m);
-    for _ in 0..r.chips {
-        if corners.is_empty() || r.chip_size == 0.0 {
-            break;
-        }
-        let at = corners[((f() * corners.len() as f64) as usize).min(corners.len() - 1)];
-        // Sizes over a power law: most chips small, a few large.
-        let size = least * r.chip_size * (0.25 + 0.75 * f() * f() * f());
-        let mut chip = Vec::new();
-        for _ in 0..6 {
-            let d =
-                DVec3::new(f() * 2.0 - 1.0, f() * 2.0 - 1.0, f() * 2.0 - 1.0).normalize_or_zero();
-            if d == DVec3::ZERO {
-                continue;
-            }
-            chip.push(Plane {
-                normal: d,
-                d: d.dot(at) + size * (0.3 + 0.7 * f()),
-                tag: BOUNDS,
-            });
-        }
-        // Six random planes need not enclose a volume. Clip to the chip's
-        // own diameter, or an open wedge can cut clear through the block.
-        let radius = DVec3::splat(size * 0.5);
-        if let Some(cut) = fracture::convex(&chip, at - radius, at + radius, 1.0)
-            && let Ok(next) = subtract(&m, &cut)
-            && !next.indices.is_empty()
-        {
-            m = next;
         }
     }
     // 5. Bedding noise over the tessellated block.
@@ -308,16 +279,39 @@ fn subtract(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     )
 }
 
-/// The mesh's distinct positions, in order of first use.
-fn corners(m: &Mesh) -> Vec<DVec3> {
-    let mut seen: BTreeMap<[u32; 3], ()> = BTreeMap::new();
-    let mut out = Vec::new();
-    for p in &m.positions {
-        if seen.insert(p.map(f32::to_bits), ()).is_none() {
-            out.push(DVec3::from(p.map(f64::from)));
+/// Slice the convex blank before cutting ledges, so a chip cannot cross a
+/// recess and hit another wall. The ledges keep their own random stream.
+fn chip_corners(m: &Mesh, planes: &mut Vec<Plane>, r: &Rock, least: f64) {
+    let mut rng = Rng::new(r.seed ^ 0x68bc_21eb);
+    let mut corners = BTreeMap::new();
+    for (p, n) in m.positions.iter().zip(&m.normals) {
+        // Positive weights jitter the bisector inside the normal cone.
+        let normal = corners.entry(p.map(f32::to_bits)).or_insert(DVec3::ZERO);
+        *normal += DVec3::from(n.map(f64::from)) * (0.6 + 0.8 * rng.next_f64());
+    }
+    let mut candidates: Vec<_> = corners.into_iter().collect();
+    for _ in 0..(r.chips as usize).min(candidates.len()) {
+        let index = rng.next_u32() as usize % candidates.len();
+        let (bits, normal) = candidates.swap_remove(index);
+        let at = DVec3::from(bits.map(f32::from_bits).map(f64::from));
+        let n = normal.normalize_or_zero();
+        // For every point q of the convex hull, n·(at-q) >= slope*|at-q|:
+        // it holds at the vertices and extends by the triangle inequality.
+        // Thus the entire removed cap fits inside a ball, with no box faces.
+        let slope = m.positions.iter().fold(1.0_f64, |s, p| {
+            let delta = at - DVec3::from(p.map(f64::from));
+            if delta == DVec3::ZERO {
+                s
+            } else {
+                s.min(n.dot(delta.normalize()))
+            }
+        });
+        let radius = least * r.chip_size * (0.125 + 0.375 * rng.next_f64() * rng.next_f64());
+        let depth = (radius * slope).min(0.5 * n.dot(at));
+        if depth > least * 1e-6 {
+            planes.push(Plane::through(at - depth * n, n, BOUNDS));
         }
     }
-    out
 }
 
 /// One vertex per distinct position (the cuts leave one per face).
