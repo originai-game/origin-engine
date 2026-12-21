@@ -436,7 +436,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
   let phases = vec2<f32>(phase, fract(phase + 0.5));
   let blend = smoothstep(0.0, 1.0, abs(2.0 * phase - 1.0));
   let weights = vec2<f32>(1.0 - blend, blend);
-  let rapid = smoothstep(0.6, 1.0, speed / sqrt(WAVE_G * max(river.w, 0.05)));
+  let rapid = max(smoothstep(0.6, 1.0, speed / sqrt(WAVE_G * max(river.w, 0.05))), river.z);
   var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
   var boil = vec2<f32>(0.0);
   for (var i = 0u; i < 2u; i++) {
@@ -459,7 +459,10 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
     let w = weights[i];
     // Mix second moments, not roughness: coincident phases lose no energy.
     o = wave_add(o, WaveSum(a.s * w, (a.cov + along(a.s, 1.0)) * w, a.j * w, a.h * w));
-    if (rapid > 0.0) { boil += grad_noise2_deriv(q * 0.5, 23u).yz * w; }
+    if (rapid > 0.0) {
+      let resolved = 1.0 - smoothstep(0.2, 0.8, 6.0 * max(length(qx), length(qy)));
+      boil += (grad_noise2_deriv(q * 0.5, 23u).yz + 1.5 * resolved * grad_noise2_deriv(q * 6.0, 27u).yz) * w;
+    }
   }
   o.cov -= along(o.s, 1.0);
   // Back to the frame: the slopes and their covariance by the map's transpose (itself).

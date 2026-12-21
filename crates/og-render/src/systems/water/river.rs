@@ -198,6 +198,35 @@ fn straight_channel_has_no_cross_current_or_bank_drift() {
     }
 }
 
+#[test]
+fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
+    let river = River::new(
+        &[
+            Vec3::ZERO,
+            Vec3::X * 2.,
+            Vec3::new(2.3, -0.2, 0.),
+            Vec3::new(4.3, -0.2, 0.),
+        ],
+        2.,
+        1.,
+    )
+    .unwrap();
+    let mesh = ribbon(&river, &Course::of(&river));
+    let mut shoulders = 0;
+    for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
+        let v = &row[row.len() / 2];
+        let x = v.position[0];
+        let p = Vec2::new(x, v.position[2]);
+        let water = river.on_reach(p, 0..3).unwrap();
+        assert_eq!(v.position[1], water.level);
+        if (x - 2.).abs() < 0.001 || (x - 2.3).abs() < 0.001 {
+            shoulders += 1;
+            assert!(v.normal[0] > 0.05 && v.normal[0] < 0.54);
+        }
+    }
+    assert_eq!(shoulders, 2);
+}
+
 /// The river's deepest mid-stream depth (m), what the flow map's a is over.
 fn deepest(river: &River) -> f32 {
     river
@@ -304,9 +333,29 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                 && let Some(water) = river.on_reach(p.xz(), segments.clone())
             {
                 p.y = water.level;
-                normal = Vec3::new(-water.slope.x, 1.0, -water.slope.y).normalize();
+                // A station on a pool lip inherits whichever segment won
+                // the projection tie. Average the longitudinal grade over
+                // a water depth instead, keeping the bend's transverse tilt.
+                let run = (water.depth * 0.5).clamp(0.12, 0.6);
+                let offset = water.tangent * run;
+                let mut slope = water.slope;
+                if let (Some(before), Some(after)) = (
+                    river.on_reach(p.xz() - offset, segments.clone()),
+                    river.on_reach(p.xz() + offset, segments.clone()),
+                ) {
+                    let grade = (after.level - before.level) / (2. * run);
+                    slope += water.tangent * (grade - slope.dot(water.tangent));
+                }
+                normal = Vec3::new(-slope.x, 1.0, -slope.y).normalize();
                 let v = water.velocity / top;
-                let white = course.at(river.white(), i) * (1.0 - water.across * water.across);
+                // Head lost across a chute feeds the same whitewater field
+                // as supercritical flow, even when both pools run slowly.
+                // Over one depth, the lost potential energy adds twice
+                // the downhill grade to the squared Froude number.
+                let grade = -slope.dot(water.velocity.normalize_or_zero());
+                let breaking = ((grade - 0.04).max(0.) * 2.).sqrt().min(1.);
+                let white =
+                    course.at(river.white(), i).max(breaking) * (1.0 - water.across * water.across);
                 flow[i * ACROSS as usize + k - 1] =
                     [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
             }
