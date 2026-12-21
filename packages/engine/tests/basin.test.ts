@@ -174,6 +174,19 @@ test("river gravel reserves fern kinds and sorts thin, mostly small fragments by
   expect(og.procgen.riverbed({...bed,rivers:[],gravelVariants:33}).ok).toBe(false);
 });
 
+test("denser gravel leaves the physical bed and boulders in place",()=>{
+  const river={stations:new Float32Array([0,0.1,3,3,0.1,1,0,1,10,0.1,3,3,0.1,1,0,1]),
+    falls:new Uint32Array(),discharge:1,lake:null};
+  const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],rivers:[river]};
+  const coarse=must(og.procgen.riverbed(bed));
+  const fine=must(og.procgen.riverbed({...bed,gravelSpacing:0.032}));
+  expect(fine.placement.count).toBeGreaterThan(3*coarse.placement.count);
+  expect(fine.heights).toEqual(coarse.heights);
+  expect(fine.boulders.length).toBeGreaterThan(0);
+  expect(fine.boulders).toEqual(coarse.boulders);
+  expect(og.procgen.riparian({...bed,gravelSpacing:0}).ok).toBe(false);
+});
+
 test("moss shares a clipped edge across split UV vertices and vanishes on dry stone",()=>{
   // A narrow seam: both wet corners lie in the same drainage streak.
   const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),

@@ -20,6 +20,9 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     if !(1..=32).contains(&d.gravel_variants) {
         return Err("gravelVariants must be 1..32".into());
     }
+    if !(0.01..=1.).contains(&d.gravel_spacing) {
+        return Err("gravelSpacing must be 0.01..1 m".into());
+    }
     let n = d.columns as usize;
     let h = &d.heights;
     if !(2..=4097).contains(&n)
@@ -115,7 +118,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             let start = if pool { end } else { Vec2::new(a[0], a[2]) };
             let delta = end - start;
             let reach = a[3].max(b[3]) * 0.5 + if pool { 2.3 } else { 1.1 };
-            for (kind, pitch) in [(1, 0.46), (0, 0.064)] {
+            for (kind, pitch) in [(1, 0.46), (0, d.gravel_spacing)] {
                 let lo = ((start.min(end) - Vec2::splat(reach)).max(Vec2::ZERO) / pitch)
                     .floor()
                     .as_ivec2();

@@ -2427,6 +2427,12 @@ pub struct RiparianDesc {
     /// Gravel prototypes, 1..32. Index zero uses kind 0, subsequent indices i use kind i+3, leaving kinds 1..3 reserved.
     #[og::default(1)]
     pub gravelVariants: u32,
+    /// Gravel candidate spacing in metres before flow sorting. Does not move boulders or change grain sizes.
+    #[og::unit(m)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    #[og::default(0.064)]
+    pub gravelSpacing: f32,
     /// Placement stream.
     pub seed: u32,
 }
