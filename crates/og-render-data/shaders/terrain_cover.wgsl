@@ -8,6 +8,7 @@
 
 // Whether a pipeline reads the cover field (pipeline_features.rs).
 override OG_COVER: bool = true;
+override OG_EXPOSE_SOIL: bool = true;
 
 struct TerrainCover {
   albedo: vec3<f32>,
@@ -66,7 +67,12 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // The low cover between and past its blades, and past its copies'
   // reach: its mean colour in its patches' tones (the field's), with the
   // grain of its tufts while a pixel resolves it.
-  let low = cover_ground_seen(dist, c);
+  var low = cover_ground_seen(dist, c);
+  let blades = c.ground.a * (1.0 - c.copies);
+  let copies = max(low - blades, 0.0);
+  if (OG_EXPOSE_SOIL && terrain.expose_soil > 0.0) {
+    low = copies + blades * meadow_far(dist, cover_view.info.z);
+  }
   let grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
   o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.22 * grain.x), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
@@ -75,8 +81,6 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let open_sky = mix(1.0, 0.42, cover_canopy_seen(c, 1.0));
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
-  let blades = c.ground.a * (1.0 - c.copies);
-  let copies = max(low - blades, 0.0);
   o.light = vec2f(1.0 - 0.15 * copies, (1.0 - 0.2 * copies) * open_sky);
   o.through = foliage_transmission(c.ground.rgb, vec3<f32>(1.0), 0.5, n, v, l) * low * 0.5;
   if (blades > 0.0) {

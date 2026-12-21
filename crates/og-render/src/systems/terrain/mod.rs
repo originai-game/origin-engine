@@ -178,7 +178,8 @@ struct TerrainGpu {
     /// relief, y world metres per unit of the terrain's x and z (then the
     /// padding to the next 16 bytes).
     far: [f32; 2],
-    far_pad: [f32; 2],
+    expose_soil: f32,
+    far_pad: f32,
     /// x: the standing water's level in the layers' relief ([`flood`]).
     water: [f32; 4],
 }

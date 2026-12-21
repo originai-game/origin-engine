@@ -139,6 +139,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             fade_in: !settle,
             visible: v.visible,
             horizon_shadows: v.horizon_shadows,
+            expose_soil: v.expose_soil,
             displacement_distance: v.displacement_distance.max(0.0),
             moisture: og_render::GroundMoisture::of(
                 v.moisture,

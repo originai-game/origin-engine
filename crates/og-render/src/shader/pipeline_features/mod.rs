@@ -80,7 +80,7 @@ pub(crate) use variants::{Variants, begin_frame};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 16] = [
+const NAMES: [(Features, &str); 17] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::DEPOSITS, "OG_DEPOSITS"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
@@ -89,6 +89,7 @@ const NAMES: [(Features, &str); 16] = [
     (Features::CAUSTICS, "OG_CAUSTICS"),
     (Features::DEBUG, "OG_DEBUG"),
     (Features::COVER, "OG_COVER"),
+    (Features::EXPOSE_SOIL, "OG_EXPOSE_SOIL"),
     (Features::SURFACE, "OG_SURFACE"),
     (Features::AREA, "OG_AREA"),
     (Features::TOON, "OG_TOON"),
@@ -149,7 +150,8 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 20) - 1);
+    pub(crate) const ALL: Features = Features((1 << 21) - 1);
+    pub(crate) const EXPOSE_SOIL: Features = Features(1 << 20);
     const LEAF_DEPTH: Features = Features(1 << 19);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);

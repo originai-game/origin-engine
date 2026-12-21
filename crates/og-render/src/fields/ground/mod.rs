@@ -59,6 +59,8 @@ pub struct Terrain {
     /// Its horizon map shades it: the sun hidden behind its ridges past
     /// the shadow cascades, and the sky its valleys do not see.
     pub horizon_shadows: bool,
+    /// Keep soil visible in the gaps between resolved grass blades.
+    pub expose_soil: bool,
     /// Metres from the camera within which layers with a
     /// [`TerrainLayer::displacement`] displace the drawn ground, fading out
     /// over its last 40% (0: none).
@@ -80,6 +82,7 @@ impl Terrain {
             fade_in: true,
             visible: true,
             horizon_shadows: true,
+            expose_soil: false,
             displacement_distance: DEFAULT_DISPLACEMENT_DISTANCE,
             moisture: GroundMoisture::default(),
         }

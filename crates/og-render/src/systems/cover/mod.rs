@@ -34,10 +34,15 @@ pub(crate) mod scatter_cull;
 /// the cover field on the ground, with anything growing.
 pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::Features {
     use crate::pipeline_features::Features;
-    Features::NONE.with(
-        Features::COVER,
-        !scene.world.grass.is_empty() || !scene.world.scatters.is_empty(),
-    )
+    Features::NONE
+        .with(
+            Features::COVER,
+            !scene.world.grass.is_empty() || !scene.world.scatters.is_empty(),
+        )
+        .with(
+            Features::EXPOSE_SOIL,
+            scene.world.terrains.iter().any(|t| t.expose_soil),
+        )
 }
 
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.

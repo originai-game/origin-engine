@@ -270,7 +270,8 @@ impl TerrainRenderer {
                         / count.max(1) as f32,
                     horizontal_scale(model),
                 ],
-                far_pad: [0.0; 2],
+                expose_soil: f32::from(t.expose_soil),
+                far_pad: 0.0,
                 water: {
                     let weather = !self
                         .off

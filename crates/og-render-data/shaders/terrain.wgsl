@@ -56,6 +56,7 @@ struct TerrainUniform {
   // The far albedo's read (terrain_far.wgsl): x the layers' mean macro
   // relief, y world metres per unit of the terrain's x and z.
   far: vec2<f32>,
+  expose_soil: f32,     // 1: meadow tint only as the ribbons fade out
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
 };
 

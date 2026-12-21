@@ -72,6 +72,8 @@ pub struct Terrain {
     /// Shade it by its own horizon, baked by the cook: past the sun's shadow cascades a valley behind a ridge falls into its shade (to the horizon), and everywhere the sky a valley's walls hide lights it less.
     #[og::default(true)]
     pub horizonShadows: bool,
+    /// Show the terrain material through gaps between resolved grass blades. The meadow tint takes over as the blades fade into the distant field.
+    pub exposeSoil: bool,
     /// The finest clipmap level's spacing (0: the terrain file's, or the samples' spacing).
     #[og::min(0)]
     #[og::max(64)]
