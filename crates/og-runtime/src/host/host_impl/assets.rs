@@ -397,6 +397,9 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
+            fn og_procgen_coat(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_coat(desc.as_deref()))
+            }
             fn og_procgen_gear(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_gear(desc.as_deref()))
             }
