@@ -15,12 +15,36 @@ const heights = Float32Array.from({length:columns * rows}, (_, i) => {
   return 18 - 0.08 * x + Math.abs(z - 32) * 0.37 + (x < 60 ? 14 : 0);
 });
 
+test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
+  const desc = { columns: 3, spacing: { x: 2, y: 3 }, heights: new Float32Array([-2,-2,4,-2,-2,4]),
+    joint: 1, bed: 2, variants: 5, seed: 33 };
+  const dry = must(og.procgen.outcrop(desc));
+  const wet = must(og.procgen.outcrop({ ...desc, seepage: new Float32Array(6).fill(1) }));
+  expect(dry.count).toBe(6);
+  expect(wet.count).toBe(dry.count);
+  const points = new Set<string>();
+  for (let i = 0; i < dry.count; i++) {
+    const block = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset + i * 32, 32);
+    const a = block(dry.instances), b = block(wet.instances);
+    const bed = a.getInt32(28, true), z = a.getFloat32(8, true);
+    expect(a.getFloat32(0, true)).toBeCloseTo(2 + (bed + 1) * 2 / 3, 5);
+    points.add(`${bed}/${z}`);
+    expect(b.getUint16(26, true)).toBe(a.getUint16(26, true) + 5);
+    expect(wet.instances.slice(32*i, 32*i+26)).toEqual(dry.instances.slice(32*i, 32*i+26));
+  }
+  expect(points).toEqual(new Set(["-1/0", "0/0", "1/0", "-1/3", "0/3", "1/3"]));
+  expect(must(og.procgen.outcrop({ ...desc, slope: 80 })).count).toBe(0);
+  expect(og.procgen.outcrop({ ...desc, seepage: new Float32Array(5) }).ok).toBe(false);
+  expect(og.procgen.outcrop({ ...desc, bed: 0 }).ok).toBe(false);
+});
+
 test("a basin keeps cut ground, channel stations, fall landings and shores in the same frame", () => {
-  const desc = { columns, rows, size, stages: [{ kind: "water", source: 480, minLength: 4, width: 1.8 }] } as const;
+  const desc = { columns, rows, size, stages: [{ kind: "water", source: 480, minLength: 4, width: 1.8, rock: 3 }] } as const;
   const b = must(og.procgen.basin(desc, heights));
   expect(b.terrain).toEqual(must(og.procgen.heightmap(desc, heights)));
   expect(b.shore?.length).toBe(columns * rows);
   expect(b.shore!.some(x => x === 0)).toBe(true);
+  expect(b.cliffs.some(c => c.layer === 3 && c.mesh.indices.length > 0)).toBe(true);
   expect(b.water.rivers.some(r => r.falls.length > 0)).toBe(true);
   for (const r of b.water.rivers) {
     const p = r.stations;
