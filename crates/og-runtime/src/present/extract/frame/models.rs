@@ -496,26 +496,26 @@ pub(super) fn models(
                 if shown.is_some_and(|s| !s[k]) {
                     continue;
                 }
+                // The part's own level at the model's (`ModelLods::steps`).
+                let own = model_lods.get(&asset).map_or(0, |l| l.part_level(k, level));
                 let material = model_lods
                     .get(&asset)
-                    .map_or(material, |l| l.material(k, level, material));
-                // A part with fewer levels than the model draws its
-                // coarsest. One the meshlet path draws keeps level 0's mesh
-                // and is told the level (`RenderScene::instance_levels`):
-                // its clusters hold every level, the same as the part's
+                    .map_or(material, |l| l.material(k, own, material));
+                // One the meshlet path draws keeps level 0's mesh and is
+                // told the level (`RenderScene::instance_levels`): its
+                // clusters hold every level, the same as the part's
                 // meshes, and its fade in or across levels is dithered
                 // there as anywhere (`InstanceFx::reveal`).
                 let meshlet = rs.scene.meshlet_drawable(mesh, material);
                 if meshlet {
                     let at = rs.scene.objects.instances.len();
                     rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
-                    rs.scene.objects.instance_levels[at] = level as u8;
+                    rs.scene.objects.instance_levels[at] = own as u8;
                 }
-                let mesh = match (level, part_levels.and_then(|l| l.get(k))) {
+                let mesh = match (own, part_levels.and_then(|l| l.get(k))) {
                     (0, _) | (_, None) => mesh,
                     _ if meshlet => mesh,
-                    (_, Some(p)) if p.is_empty() => mesh,
-                    (l, Some(p)) => p[(l - 1).min(p.len() - 1)].0,
+                    (l, Some(p)) => p[l - 1].0,
                 };
                 rs.scene.objects.instances.push(og_render::Instance {
                     mesh,

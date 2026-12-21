@@ -66,9 +66,85 @@ pub(crate) struct ModelLods {
     /// The model's impostor and its error: the level after the parts'
     /// coarsest (`og_render::Impostor`).
     pub impostor: Option<(og_render::Impostor, f32)>,
+    /// The errors of the model's levels after the full meshes
+    /// ([`ModelLods::steps`]).
+    steps: Vec<f32>,
 }
 
 impl ModelLods {
+    pub(crate) fn new(
+        parts: Vec<Vec<(MeshHandle, f32)>>,
+        materials: Vec<Vec<Option<MaterialHandle>>>,
+        (center, radius): (Vec3, f32),
+        scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
+        impostor: Option<(og_render::Impostor, f32)>,
+    ) -> Self {
+        ModelLods {
+            steps: Self::steps(&parts),
+            parts,
+            materials,
+            center,
+            radius,
+            scatter_meshes,
+            impostor,
+        }
+    }
+
+    /// The model's levels after the full meshes, as the errors they allow:
+    /// every error at which some part has a coarser level to turn to. At a
+    /// level each part draws its own coarsest level within the level's
+    /// error ([`ModelLods::part_level`]), so a trunk whose last level
+    /// stands metres off never holds the crown at a fine one, nor a crown
+    /// with few levels the trunk. Errors closer than the hysteresis turn
+    /// together (`lod::select` could not tell them apart), and the closest
+    /// are merged into the larger while there are more than a chain keeps.
+    fn steps(parts: &[Vec<(MeshHandle, f32)>]) -> Vec<f32> {
+        let mut steps: Vec<f32> = parts
+            .iter()
+            .flat_map(|p| {
+                p.iter().scan(0.0f32, |worst, l| {
+                    *worst = worst.max(l.1);
+                    Some(*worst)
+                })
+            })
+            .collect();
+        steps.sort_by(f32::total_cmp);
+        steps.dedup();
+        loop {
+            let closest = steps
+                .windows(2)
+                .map(|w| w[1] / w[0])
+                .enumerate()
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match closest {
+                Some((i, ratio))
+                    if ratio < 1.0 + og_render::lod::LOD_HYSTERESIS
+                        || steps.len() >= og_render::lod::MAX_LOD_LEVELS =>
+                {
+                    steps.remove(i);
+                }
+                _ => break,
+            }
+        }
+        steps
+    }
+
+    /// The level of its own that part `part` draws at the model's `level`
+    /// (0: its full mesh): its coarsest whose error, and every finer
+    /// one's, is within the level's.
+    pub fn part_level(&self, part: usize, level: usize) -> usize {
+        let Some(&allowed) = level
+            .checked_sub(1)
+            .and_then(|k| self.steps.get(k).or(self.steps.last()))
+        else {
+            return 0;
+        };
+        self.parts
+            .get(part)
+            .map_or(0, |p| p.iter().take_while(|l| l.1 <= allowed).count())
+    }
+
+    /// The material of `part` at `level` of its own.
     pub(crate) fn material(
         &self,
         part: usize,
@@ -84,17 +160,16 @@ impl ModelLods {
             .unwrap_or(source)
     }
 
-    /// The model's error per level, level 0 first (0): the largest of its
-    /// parts' at that level, a part with fewer levels standing at its
-    /// coarsest; then its impostor's, when it has one. The impostor
-    /// replaces the mesh levels whose error is no smaller than its own
-    /// (it is the finer picture and the cheaper draw), so a model whose
-    /// coarse levels simplify badly (a palm's fronds, metres off) still
-    /// reaches its impostor rather than having its texel's error raised
-    /// to theirs by `lod::select`.
+    /// The model's error per level, level 0 first (0), then each of its
+    /// levels' ([`ModelLods::steps`]), then its impostor's, when it has
+    /// one. The impostor replaces the mesh levels whose error is no
+    /// smaller than its own (it is the finer picture and the cheaper
+    /// draw), so a model whose coarse levels simplify badly (a palm's
+    /// fronds, metres off) still reaches its impostor rather than having
+    /// its texel's error raised to theirs by `lod::select`.
     pub fn errors(&self) -> Vec<f32> {
-        (0..self.mesh_levels())
-            .map(|k| self.mesh_error(k))
+        std::iter::once(0.0)
+            .chain(self.steps[..self.mesh_levels() - 1].iter().copied())
             .chain(self.impostor.map(|i| i.1))
             .collect()
     }
@@ -104,7 +179,9 @@ impl ModelLods {
         self.impostor.map(|_| self.mesh_levels())
     }
 
-    /// Mesh level `k`'s error (0: the full mesh, 0).
+    /// The largest error of the parts' own level `k` (0: the full meshes,
+    /// 0), a part with fewer levels standing at its coarsest: a crowd's
+    /// parts turn together (`og_render::Crowd::errors`).
     pub(crate) fn mesh_error(&self, k: usize) -> f32 {
         if k == 0 {
             return 0.0;
@@ -116,20 +193,11 @@ impl ModelLods {
             .fold(0.0, f32::max)
     }
 
-    /// How many mesh levels the chain keeps (the full mesh counted): all
+    /// How many mesh levels the model has (the full meshes counted): all
     /// of them, or with an impostor those finer than it.
     pub(super) fn mesh_levels(&self) -> usize {
-        let n = self.parts.iter().map(|p| p.len()).max().unwrap_or(0) + 1;
-        let Some((_, limit)) = self.impostor else {
-            return n;
-        };
-        let mut worst = 0.0f32;
-        1 + (1..n)
-            .take_while(|&k| {
-                worst = worst.max(self.mesh_error(k));
-                worst < limit
-            })
-            .count()
+        let limit = self.impostor.map_or(f32::INFINITY, |i| i.1);
+        1 + self.steps.iter().take_while(|&&e| e < limit).count()
     }
 }
 
@@ -934,5 +1002,36 @@ mod tests {
         drop(cell);
         assert_eq!(finished.load(Ordering::SeqCst), 3);
         assert!(!dropped_in_flight.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn each_part_turns_at_its_own_errors() {
+        let m = RenderScene::new().add_mesh(og_render::MeshData::default());
+        let lods = |parts: Vec<Vec<f32>>| {
+            let parts = parts
+                .into_iter()
+                .map(|p| p.into_iter().map(|e| (m, e)).collect())
+                .collect();
+            ModelLods::new(parts, Vec::new(), (Vec3::ZERO, 1.0), Vec::new(), None)
+        };
+        // A trunk whose last level stands metres off beside a crown with
+        // more and finer levels.
+        let tree = lods(vec![vec![0.02, 4.0], vec![0.03, 0.06, 0.15, 0.3]]);
+        assert_eq!(tree.errors(), [0.0, 0.02, 0.03, 0.06, 0.15, 0.3, 4.0]);
+        let at = |level| (tree.part_level(0, level), tree.part_level(1, level));
+        assert_eq!(at(0), (0, 0));
+        assert_eq!(at(1), (1, 0));
+        // The crown reaches its coarsest while the trunk holds its first.
+        assert_eq!(at(5), (1, 4));
+        assert_eq!(at(6), (2, 4));
+        // Errors within the hysteresis of each other turn together.
+        let pair = lods(vec![vec![0.10], vec![0.11]]);
+        assert_eq!(pair.errors(), [0.0, 0.11]);
+        assert_eq!((pair.part_level(0, 1), pair.part_level(1, 1)), (1, 1));
+        // No more levels than a chain keeps, the coarsest among them.
+        let many = lods(vec![(1..=12).map(|k| k as f32).collect()]);
+        assert_eq!(many.errors().len(), og_render::lod::MAX_LOD_LEVELS);
+        assert_eq!(many.errors().last(), Some(&12.0));
+        assert_eq!(many.part_level(0, og_render::lod::MAX_LOD_LEVELS - 1), 12);
     }
 }

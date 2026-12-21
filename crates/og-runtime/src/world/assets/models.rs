@@ -601,13 +601,17 @@ pub(crate) fn insert_model(
             (parts.iter().any(|l| !l.is_empty())
                 || impostor.is_some()
                 || !scatter_meshes.is_empty())
-            .then(|| crate::present::extract::ModelLods {
-                parts,
-                materials: lod_materials,
-                center: (model.min + model.max) * 0.5,
-                radius: ((model.max - model.min) * 0.5).length().max(1e-3),
-                scatter_meshes,
-                impostor,
+            .then(|| {
+                crate::present::extract::ModelLods::new(
+                    parts,
+                    lod_materials,
+                    (
+                        (model.min + model.max) * 0.5,
+                        ((model.max - model.min) * 0.5).length().max(1e-3),
+                    ),
+                    scatter_meshes,
+                    impostor,
+                )
             })
         }
     };
