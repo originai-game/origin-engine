@@ -5,7 +5,7 @@
 // (the material shaders' physical modules too).
 
 struct PhysicalLightmappedOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world_pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,

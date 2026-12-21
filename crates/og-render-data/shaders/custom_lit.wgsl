@@ -125,7 +125,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
 
 // The depth prepass (pbr_prepass.wgsl's targets) through the vertex entry.
 struct CustomPrepassOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,

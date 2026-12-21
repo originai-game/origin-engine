@@ -17,7 +17,7 @@
 @group(2) @binding(7) var volume_tex: texture_2d<u32>;
 
 struct PhysicalOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world_pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,

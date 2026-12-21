@@ -93,8 +93,8 @@ pub(crate) fn unbounded_shader(
 /// prepass's depth ([`crate::post::shares_prepass_depth`]), so each
 /// surface meets its own depth there and passes at equal depth, and only
 /// the nearest one per pixel is shaded. Both passes place their vertices
-/// with the same functions (pbr.wgsl `lit_place`), so the depths agree to
-/// the bit.
+/// with the same functions (pbr.wgsl `lit_place`) and hand the position on
+/// as `@invariant`, so the depths agree to the bit.
 pub(crate) const LIT_DEPTH_COMPARE: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
 
 /// The pipeline state shared by the passes that draw into the HDR target.

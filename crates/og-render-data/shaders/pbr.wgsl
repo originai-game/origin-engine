@@ -78,7 +78,7 @@ struct PrevIn {
 };
 
 struct VertexOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
 //#if BINDLESS
 //#hook bindless_vertex_out
 //#endif
@@ -182,7 +182,7 @@ fn retro_clip(clip: vec4<f32>) -> vec4<f32> {
 }
 
 struct PrepassOut {
-  @builtin(position) clip: vec4<f32>,
+  @invariant @builtin(position) clip: vec4<f32>,
 //#if BINDLESS
 //#hook bindless_vertex_out
 //#endif
@@ -222,8 +222,11 @@ fn object_id(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>) -> u32 
 
 // Where a lit vertex lands: its clip position, world position (moved by
 // a material shader's vertex offset) and world normal. Every lit vertex
-// stage, the lean ones (pbr_lean.wgsl) included, computes them here, so
-// they agree to the bit.
+// stage, the lean ones (pbr_lean.wgsl) included, computes them here and
+// hands the clip position on as `@invariant`, so they agree to the bit
+// across the modules and pipelines that compile it (without it a
+// compiler may contract the products differently in each, and a surface
+// a step behind its own prepass depth fails the lit pass's test: a hole).
 struct LitPlace {
   clip: vec4<f32>,
   world: vec3<f32>,
