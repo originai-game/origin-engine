@@ -55,6 +55,11 @@ disallowed-methods = [
   { path = "glam::Quat::rotate_towards", reason = "host libm: og_core::math::quat_slerp" },
   { path = "glam::Quat::from_axis_angle", reason = "host libm: og_core::math::quat_from_axis_angle" },
   { path = "glam::Quat::from_euler", reason = "host libm: og_core::math::quat_from_axis_angle" },
+  { path = "glam::Quat::from_rotation_x", reason = "host libm: og_core::math::quat_from_axis_angle" },
+  { path = "glam::Quat::from_rotation_y", reason = "host libm: og_core::math::quat_from_axis_angle" },
+  { path = "glam::Quat::from_rotation_z", reason = "host libm: og_core::math::quat_from_axis_angle" },
+  { path = "glam::Quat::from_rotation_arc", reason = "host libm: og_core::math::quat_from_rotation_arc" },
+  { path = "glam::Quat::from_rotation_arc_2d", reason = "host libm: og_core::math::quat_from_axis_angle" },
   { path = "glam::Vec2::from_angle", reason = "host libm: og_core::math::sin_cos" },
 ]
 
