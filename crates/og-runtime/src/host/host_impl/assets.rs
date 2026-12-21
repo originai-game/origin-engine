@@ -474,6 +474,9 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
+            fn og_procgen_surface(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_surface(desc.as_deref()))
+            }
             fn og_procgen_landscape(
                 &self,
                 desc: Option<Self::Bytes>,

@@ -3965,6 +3965,59 @@ pub fn groundRelief(
 ) -> Result<Float32Array> {
 }
 
+/// Microstructure of a repeating dielectric surface.
+pub enum SurfacePattern {
+    /// Aggregates, fine pores and embedded grit.
+    soil,
+    /// Fractured mineral grains and veins.
+    stone,
+    /// Longitudinal fibres and a raised central rib along v.
+    blade,
+}
+
+/// One material repeat. Set size to the physical extent of the UV square, e.g. a blade's width and length.
+#[og::desc]
+pub struct SurfaceDesc {
+    /// The structure of the surface.
+    pub pattern: SurfacePattern,
+    /// Stream shared by all maps.
+    pub seed: u32,
+    /// Texels per side, 32..2048.
+    #[og::default(512)]
+    pub side: u32,
+    /// Width and height of one repeat in metres.
+    #[og::default(0.5, 0.5)]
+    pub size: Vector2,
+    /// Peak-to-valley scale in metres for the normal map. Use the same displacement on a terrain layer. Zero gives a flat normal.
+    #[og::default(0.01)]
+    pub relief: f32,
+    /// Linear base reflectance, before grain and moisture. Use near white for vertex-tinted meshes.
+    #[og::default(0.12, 0.075, 0.04)]
+    pub color: Color,
+    /// Moisture in 0..1. Darkens and smooths the surface, starting in depressions.
+    pub moisture: f32,
+}
+
+/// Three side × side RGBA8 images, rows from the top. Pass each to og.load.imagePixels.
+pub struct SurfaceMaps {
+    /// Texels along each side.
+    pub side: u32,
+    /// sRGB colour with linear height in alpha for terrain blending and displacement. Use kind color.
+    pub albedo: Uint8Array,
+    /// Tangent-space normal derived from the repeating heightfield, opaque. Use kind linear.
+    pub normal: Uint8Array,
+    /// Ambient occlusion in red, roughness in green, zero metalness in blue, opaque. Use kind linear for aoMap and roughnessMap.
+    pub orm: Uint8Array,
+}
+
+/// Bake tileable PBR maps from the same microstructure at cook time or on demand, without a world.
+#[og::returns("Refused for invalid dimensions, negative relief, or colour or moisture outside 0..1.")]
+pub fn surface(
+    /// Pattern, physical scale, pigment and water content.
+    desc: SurfaceDesc,
+) -> Result<SurfaceMaps> {
+}
+
 /// The detail grown at each matching instance. Other kinds remain model instances.
 pub enum CoverShape {
     /// Eight folded blades, as grassTufts.
