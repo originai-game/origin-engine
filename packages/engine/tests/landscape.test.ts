@@ -4,6 +4,26 @@ import { loadNativeHost } from "../src/node/index.ts";
 
 beforeAll(() => { loadNativeHost(); });
 
+test("a scanned variant keeps placement, banked ground and the other prototype", () => {
+  const base = { kind: 1, shape: "gravel", prototype: true, size: 0.3 } as const;
+  const recipe = {
+    terrain: { columns: 33, rows: 33, size: { x: 4, y: 4 }, noise: { maxHeight: 1 } },
+    layers: [{ kind: 1, radius: 0.2 }], weathering: 1, soilControl: true,
+  };
+  const variant = { ...base, kind: 2, variantOf: 1 };
+  const a = must(og.procgen.landscape({ ...recipe, cover: [base, variant] }));
+  const b = must(og.procgen.landscape({ ...recipe, cover: [base, { ...variant, model: "rock.glb" }] }));
+  expect(a.cover.every(m => m.indices.length > 0)).toBe(true);
+  expect(a.models).toEqual(["", ""]);
+  expect(b.models).toEqual(["", "rock.glb"]);
+  expect(b.placement).toEqual(a.placement);
+  expect(b.terrain).toEqual(a.terrain);
+  expect(b.soilControl).toEqual(a.soilControl);
+  expect(b.cover[0]).toEqual(a.cover[0]);
+  expect(b.cover[1].indices.length).toBe(0);
+  expect(og.procgen.landscape({ ...recipe, cover: [{ ...base, model: " " }] }).ok).toBe(false);
+});
+
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
   return r.value;
