@@ -640,9 +640,7 @@ pub fn settlement(
 /// its lip, their tops jittered about the bed from half the water's depth
 /// under it to almost its depth over it, embedded past the bed of the pool
 /// below. A fall's lip (`og_worldgen::terrain::is_fall`: half a metre or
-/// more, steeper than 45°) gets a ledge the jet leaves, its top a tenth of
-/// the depth under the bed, its face down to under its pool. The blocks run past the banks into
-/// the ground either side, so no seam shows where the rock meets them.
+/// more, steeper than 45°) exposes a jointed headwall with a split crest.
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
@@ -667,7 +665,17 @@ pub fn sills(
             let t = Vec2::new(b.x - a.x, b.z - a.z);
             let run = t.length();
             let fall = og_worldgen::terrain::is_fall(drop, run);
-            if !fall && (drop < SILL_DROP || drop < SILL_SLOPE * run) {
+            if fall {
+                let salt = og_core::hash::mix64((r as u64) << 32 | i as u64);
+                out.push(og_worldgen::cliffs::headwall(
+                    a,
+                    b,
+                    layer,
+                    d.seed ^ salt as u32,
+                ));
+                continue;
+            }
+            if drop < SILL_DROP || drop < SILL_SLOPE * run {
                 continue;
             }
             let t = t.normalize_or(Vec2::X);
@@ -679,7 +687,7 @@ pub fn sills(
             let across = Vec2::new(-t.y, t.x);
             let bed = a.level - a.depth;
             let bottom = b.level - b.depth - 0.3;
-            let reach = 0.5 * a.width + if fall { 1.2 } else { 0.6 };
+            let reach = 0.5 * a.width + 0.6;
             let key = |k: u64, n: u64| {
                 (r as u64) << 40 ^ (i as u64) << 16 ^ k << 4 ^ n ^ u64::from(d.seed) << 48
             };
@@ -690,11 +698,7 @@ pub fn sills(
             let span = 2.0 * reach / n as f32;
             for k in 0..n as u64 {
                 let j = |m: u64| unit(key(k, m));
-                let top = if fall {
-                    bed - 0.1 * a.depth
-                } else {
-                    bed + a.depth * (-0.5 + 1.4 * j(1))
-                };
+                let top = bed + a.depth * (-0.5 + 1.4 * j(1));
                 let tall = (top - bottom).max(0.2);
                 let long = (0.8 * tall).clamp(0.5, 2.5) * (0.8 + 0.4 * j(2));
                 let wide = span * (1.05 + 0.25 * j(3));
