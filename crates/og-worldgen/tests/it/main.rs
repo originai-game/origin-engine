@@ -15,6 +15,44 @@ use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
 #[test]
+fn headwall_tracks_each_bank_without_moving_the_channel() {
+    use og_worldgen::{cliffs::headwall, terrain::RiverPoint};
+    let a = RiverPoint {
+        width: 2.,
+        bank: 3.,
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    let build = |offset: f32| {
+        headwall(&a, &b, 0, 17, |q| {
+            let edge = if q.x > 0. { offset } else { 0. };
+            if q.y < edge { 6. } else { 0. }
+        })
+    };
+    let original = build(0.);
+    let shifted = build(1.);
+    let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
+        mesh.positions
+            .iter()
+            .filter(|p| (p[0] - x).abs() < 0.1)
+            .map(|p| p[2])
+            .reduce(f32::max)
+            .unwrap()
+    };
+    for x in [-4., 0., 4.] {
+        let shift = profile(&shifted, x) - profile(&original, x);
+        let expected = if x > 0. { 1. } else { 0. };
+        assert!((shift - expected).abs() < 0.05, "at {x}: {shift}");
+    }
+}
+
+#[test]
 fn cliff_lips_stop_at_the_local_crest() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {

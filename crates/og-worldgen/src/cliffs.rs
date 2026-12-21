@@ -763,13 +763,15 @@ pub fn headwall(
     b: &crate::terrain::RiverPoint,
     layer: u32,
     seed: u32,
+    ground: impl Fn(og_core::glam::Vec2) -> f32,
 ) -> CliffMesh {
     use og_core::glam::Vec2;
     let delta = Vec2::new(b.x - a.x, b.z - a.z);
     let flow = delta.normalize_or(Vec2::X);
     let along = Vec2::new(flow.y, -flow.x);
     let half = a.width * 0.5;
-    let reach = half + WATER_CLEAR + 0.8;
+    let core = half + WATER_CLEAR + 0.8;
+    let reach = core + a.bank.min(a.level - b.level).clamp(0., 5.);
     let run = delta.length().min(3.);
     let base = b.level - b.depth - 0.3;
     let height = (a.level - base).max(0.2);
@@ -801,22 +803,45 @@ pub fn headwall(
     // plunge and channel width, so a small step cannot hollow out its banks.
     let scour = (a.level - b.level).max(0.).min(half * 3.) * 0.16;
     for i in 0..=columns {
-        let s = 2. * reach * (i as f32 / columns as f32);
-        let x = s - reach;
+        let x = 2. * reach * (i as f32 / columns as f32) - reach;
+        let s = x + core;
         let bank = smooth(0.72, 1.18, x.abs() / half);
         let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
-        let edge = smooth(half + 0.9, reach, x.abs());
-        let top =
+        let wing = smooth(half + 0.35, core, x.abs());
+        let lip =
             a.level + a.depth * (-0.97 + 1.08 * rib + 0.84 * bank + 0.13 * value(s * 2., 0., salt));
-        let front = run * (0.03 + bank * (0.73 + 0.18 * value(s, 0., salt)) - 1.15 * edge);
+        // Trace the actual bank at half the drop. Follow the same cliff
+        // across the channel margin, then bury both ends in the hillside.
+        let origin = Vec2::new(a.x, a.z) + along * x;
+        let mid = 0.5 * (a.level + b.level);
+        let mut back = -run.max(1.);
+        let mut far = run + WATER_CLEAR;
+        let high = ground(origin + flow * back);
+        let low = ground(origin + flow * far);
+        let overlap = (high - mid).min(mid - low);
+        let edge = 1. - smooth(0., 1.1, reach - x.abs()) * smooth(0., 0.6, overlap);
+        if overlap > 0. {
+            for _ in 0..7 {
+                let d = 0.5 * (back + far);
+                if ground(origin + flow * d) > mid {
+                    back = d;
+                } else {
+                    far = d;
+                }
+            }
+        }
+        let top = lip + wing * (high.min(a.level + 2.) - lip - 0.2 - edge);
+        let foot = base + wing * (low.min(top - 0.2) - 0.55 - base);
+        let nose = run * (0.03 + bank * (0.73 + 0.18 * value(s, 0., salt)));
+        let front = nose + wing * ((back + 0.32) * (1. - edge) - nose - edge * run.max(1.));
         let place = |d: f32, y: f32| {
-            let q = Vec2::new(a.x, a.z) + along * x + flow * d;
+            let q = origin + flow * d;
             [q.x, y, q.y]
         };
         let mut crest = front;
         for k in 0..=rows {
             let t = k as f32 / rows as f32;
-            let y = base + (top - base).max(0.1) * t;
+            let y = foot + (top - foot).max(0.1) * t;
             let below = top - y;
             let meander = 0.09 * value(s * 1.4, below * 0.65, salt ^ 71);
             let joint = s + 0.21 * (y - a.level) + 0.13 * value(s, y, salt ^ 71);
@@ -970,6 +995,23 @@ fn bed_relief(
             1.0
         };
         let groove = 1.0 - 0.45 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
+        // Through-joints cross several beds. Jitter their boundaries, not
+        // individual rows, so the same plane breaks every ledge it meets.
+        let span = 2.4 * p.joint;
+        let u = (s + (hash(0, -17) - 0.5) * 0.55 * y) / span;
+        let boundary = |k: i64| k as f32 + (hash(k, -18) - 0.5) * 0.7;
+        let nearest = u.round() as i64;
+        let panel = if u < boundary(nearest) {
+            nearest - 1
+        } else {
+            nearest
+        };
+        let left = u - boundary(panel);
+        let right = boundary(panel + 1) - u;
+        let rim = smooth(0., (p.step / span).clamp(0.05, 0.2), left.min(right));
+        let facet =
+            0.28 + 0.55 * hash(panel, -19) + (hash(panel, -20) - 0.5) * (left - right) * 0.48;
+        let mass = rim * (facet + 0.22) - 0.22;
         // Buttresses and gullies metres wide, so the wall's line wanders.
         let broad =
             value(s / 7.0, y / 9.0, salt ^ 3) * 0.35 + value(s / 19.0, y / 23.0, salt ^ 5) * 0.25;
@@ -979,8 +1021,8 @@ fn bed_relief(
             + value(s * 11.0, y * 9.0, salt ^ 13) * 0.015;
         // The soft beds recess as far as they are weak, each its own.
         let soft = -0.15 * (1.0 - hard) * (0.5 + hash(bed, -9));
-        p.relief * (stand_bed * hard * stand * groove * fallen + soft + broad - 0.4 * crushed)
-            + fine * p.relief.max(0.2)
+        let bedding = stand_bed * hard * stand * groove * fallen + soft;
+        p.relief * (0.72 * bedding + mass + broad - 0.4 * crushed) + fine * p.relief.max(0.2)
     }
 }
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
