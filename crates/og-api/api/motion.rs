@@ -263,6 +263,8 @@ pub struct EmbodyDesc {
     pub stand: String,
     /// A `soma-handoff/1` gate deciding when the braking body is caught enough for `stand` to take over; without it the stand takes over at once. Needs `stand`.
     pub handoff: String,
+    /// An MJCF asset id, such as `motion/canine.xml`: the body MuJoCo runs as it was trained, Z up with x forward and a free root, at the model's own timestep; its servos hold the model's default pose. Each body named by a joint index of the family's skeleton drives that joint, the free root's body (`trunk`) the skeleton's root, and the agent is drawn where MuJoCo has them. In place of `policy`, `stand` and `handoff`. Native builds with MuJoCo 3.11.0 (`scripts/mujoco.sh`).
+    pub body: String,
 }
 
 /// A trained skill an embodied agent performs (og.motion.perform).

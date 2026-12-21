@@ -25,6 +25,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Shortest float formatting (serde_json's own): a system call's time payload.
 zmij = "1"
 og-physics = { path = "../og-physics" }
+og-mujoco = { path = "../og-mujoco" }
 og-play = { path = "../og-play" }
 og-audio = { path = "../og-audio" }
 # og-ui's new core: every document runs on it.

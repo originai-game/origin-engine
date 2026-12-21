@@ -39,8 +39,9 @@
 //! checkpoint reproduce. Presentation only: nothing here writes the world.
 
 use super::family::FamilySeen;
+use super::mujoco::MjBody;
 use super::*;
-use crate::bind::motion::embodied::{Embodied, embodied, handoff, skill};
+use crate::bind::motion::embodied::{Embodied, embodied, handoff, mjcf, skill};
 use crate::bind::motion::family::skeleton_of;
 use glam::Quat;
 use og_anim::motion::ogm::embodied::GRAVITY;
@@ -173,9 +174,52 @@ impl Rest {
     }
 }
 
-/// A family agent's simulated body.
+/// A family agent's simulated body: an `og-embodied/2` policy's in
+/// og-physics' articulation, or an MJCF's in MuJoCo ([`MjBody`]).
 #[derive(Clone)]
-pub(crate) struct Body {
+pub(crate) enum Body {
+    Articulated(Box<Articulated>),
+    Mujoco(Box<MjBody>),
+}
+
+impl Body {
+    /// The og.motion.setFamily serial and the asset it was started from.
+    fn started(&self) -> (u32, &str) {
+        match self {
+            Body::Articulated(b) => (b.serial, &b.policy),
+            Body::Mujoco(b) => (b.serial, &b.id),
+        }
+    }
+
+    /// The family skeleton's pose where physics has the body, in the
+    /// engine's world: each joint's position and rotation.
+    pub(crate) fn pose(&self) -> (Vec<Vec3>, Vec<Quat>) {
+        match self {
+            Body::Articulated(b) => b.pose(),
+            Body::Mujoco(b) => b.pose(),
+        }
+    }
+
+    /// The body's heading as drawn.
+    pub(crate) fn heading(&self) -> f32 {
+        match self {
+            Body::Articulated(b) => b.heading(),
+            Body::Mujoco(b) => b.heading(),
+        }
+    }
+
+    /// What og.motion's dump reports of the body.
+    pub(crate) fn report(&self) -> serde_json::Value {
+        match self {
+            Body::Articulated(b) => b.report(),
+            Body::Mujoco(b) => b.report(),
+        }
+    }
+}
+
+/// A family agent's body in og-physics' articulation (`og-embodied/2`).
+#[derive(Clone)]
+pub(crate) struct Articulated {
     serial: u32,
     policy: String,
     file: Arc<Embodied>,
@@ -239,14 +283,14 @@ struct Performing {
     recovered: bool,
 }
 
-impl Body {
+impl Articulated {
     fn new(
         file: Arc<Embodied>,
         skeleton: &ogm::Skeleton,
         serial: u32,
         policy: String,
         a: &FamilySeen,
-    ) -> Result<Body, String> {
+    ) -> Result<Articulated, String> {
         let body = Articulation::new(&file.body)?;
         let up = body.up();
         let rest = Rest::new(&file.body, file.forward, skeleton, up);
@@ -264,7 +308,7 @@ impl Body {
         let heading = facing::heading(a.rotation);
         let turn =
             (facing::from_heading(heading) * Quat::from_mat3(&basis.transpose())).normalize();
-        Ok(Body {
+        Ok(Articulated {
             serial,
             policy,
             file,
@@ -683,21 +727,38 @@ pub(crate) fn step(
         let Some(family) = goals.agents.get(&a.entity).and_then(|g| g.family.as_ref()) else {
             continue;
         };
+        let wanted = if family.body.is_empty() {
+            &family.policy
+        } else {
+            &family.body
+        };
         if bodies
             .get(&a.entity)
-            .is_none_or(|b| b.serial != family.serial || b.policy != family.policy)
+            .is_none_or(|b| b.started() != (family.serial, wanted.as_str()))
         {
             bodies.remove(&a.entity);
-            match embodied(eng, &family.policy).and_then(|f| {
-                let skeleton = skeleton_of(eng, family)?;
-                Body::new(
-                    f,
-                    skeleton.skeleton(),
-                    family.serial,
-                    family.policy.clone(),
-                    a,
-                )
-            }) {
+            let started = skeleton_of(eng, family).and_then(|skeleton| {
+                if family.body.is_empty() {
+                    Articulated::new(
+                        embodied(eng, &family.policy)?,
+                        skeleton.skeleton(),
+                        family.serial,
+                        family.policy.clone(),
+                        a,
+                    )
+                    .map(|b| Body::Articulated(Box::new(b)))
+                } else {
+                    MjBody::new(
+                        mjcf(eng, &family.body)?,
+                        skeleton.skeleton(),
+                        family.serial,
+                        family.body.clone(),
+                        (a.position, facing::heading(a.rotation)),
+                    )
+                    .map(|b| Body::Mujoco(Box::new(b)))
+                }
+            });
+            match started {
                 Ok(b) => {
                     bodies.insert(a.entity, b);
                     failures.remove(&a.entity);
@@ -708,7 +769,18 @@ pub(crate) fn step(
                 }
             }
         }
-        let b = bodies.get_mut(&a.entity).expect("started above");
+        let b = match bodies.get_mut(&a.entity).expect("started above") {
+            Body::Articulated(b) => b,
+            Body::Mujoco(b) => {
+                if dt > 0.0 {
+                    b.tick(dt);
+                }
+                if a.skeleton.is_none() || family.preview {
+                    b.segments(&mut points);
+                }
+                continue;
+            }
+        };
         // The stand and its gate, when given or changed.
         if b.stand.as_ref().map(|s| s.0.as_str()).unwrap_or("") != family.stand {
             b.stand = None;

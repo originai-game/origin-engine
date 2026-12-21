@@ -202,7 +202,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                     .agents
                     .get(&a.entity)
                     .and_then(|g| g.family.as_ref())
-                    .is_some_and(|f| !f.policy.is_empty())
+                    .is_some_and(|f| !f.policy.is_empty() || !f.body.is_empty())
             };
             let bodies: Vec<family::FamilySeen> = input
                 .families

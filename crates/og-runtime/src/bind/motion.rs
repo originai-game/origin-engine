@@ -229,6 +229,10 @@ pub(crate) struct Family {
     pub stand: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub handoff: String,
+    /// The MJCF asset id MuJoCo runs as the agent's body (og.motion.embody
+    /// `body`), or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
 }
 
 /// A clip over part of a family agent's body (og.motion.layer): simulation

@@ -3785,6 +3785,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-mujoco"
+version = "0.1.1"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "og-net"
 version = "0.1.1"
 dependencies = [
@@ -3931,6 +3938,7 @@ dependencies = [
  "og-i18n",
  "og-input",
  "og-lanes",
+ "og-mujoco",
  "og-net",
  "og-physics",
  "og-play",

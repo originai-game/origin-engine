@@ -25,6 +25,7 @@ pub(crate) struct Bodies {
     policies: Arc<Mutex<BTreeMap<String, Arc<Embodied>>>>,
     skills: Arc<Mutex<BTreeMap<String, Arc<Skill>>>>,
     handoffs: Arc<Mutex<BTreeMap<String, Arc<Handoff>>>>,
+    models: Arc<Mutex<BTreeMap<String, Arc<og_mujoco::Model>>>>,
 }
 
 fn motion_bytes(eng: &Engine, id: &str) -> Result<Vec<u8>, String> {
@@ -57,6 +58,20 @@ pub(crate) fn handoff(eng: &Engine, path: &str) -> Result<Arc<Handoff>, String> 
     let h = Arc::new(Handoff::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
     lock(&cache).insert(id, h.clone());
     Ok(h)
+}
+
+/// The MJCF at `path` (an asset id), compiled by MuJoCo once per engine.
+pub(crate) fn mjcf(eng: &Engine, path: &str) -> Result<Arc<og_mujoco::Model>, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let cache = eng.modules.motion.1.1.models.clone();
+    if let Some(m) = lock(&cache).get(&id) {
+        return Ok(m.clone());
+    }
+    let m = Arc::new(
+        og_mujoco::Model::from_xml(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?,
+    );
+    lock(&cache).insert(id, m.clone());
+    Ok(m)
 }
 
 /// `path`'s skill, checked for the body: its family, a rate dividing the
@@ -139,6 +154,17 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
         let d: wire::EmbodyDesc = wire::decode(desc, "desc")?;
         agent_family(&eng, e)?;
         let id = |p: &str| og_bundle::runtime::asset_id(p).to_string();
+        if !d.body.is_empty()
+            && !(d.policy.is_empty() && d.stand.is_empty() && d.handoff.is_empty())
+        {
+            return Err("a MuJoCo `body` is in place of `policy`, `stand` and `handoff`".into());
+        }
+        let body = if d.body.is_empty() {
+            String::new()
+        } else {
+            mjcf(&eng, &d.body)?;
+            id(&d.body)
+        };
         let (policy, stand, gate) = if d.policy.is_empty() {
             (String::new(), String::new(), String::new())
         } else {
@@ -165,10 +191,11 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
             .get_mut(&e.to_bits())
             .and_then(|a| a.family.as_mut())
             .expect("checked above");
-        if policy != f.policy {
+        if policy != f.policy || body != f.body {
             f.skill.clear();
         }
         f.policy = policy;
+        f.body = body;
         f.stand = stand;
         f.handoff = gate;
         Ok(())
@@ -184,7 +211,7 @@ pub fn og_motion_perform(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
         let family = agent_family(&eng, e)?;
         if family.policy.is_empty() {
             return Err(format!(
-                "entity {} is not embodied: give it a body with og.motion.embody",
+                "entity {} has no policy to perform with: embody it with og.motion.embody's `policy`",
                 e.to_bits()
             ));
         }

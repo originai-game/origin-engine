@@ -324,10 +324,10 @@ impl BlobKind for MotionAction {
 }
 
 row!(
-    /// An og-motion-train file (a `.safetensors` of the shared contract),
-    /// checked by the cook and kept whole in `file`.
+    /// An og-motion-train file (a `.safetensors` of the shared contract) or
+    /// an MJCF body (`.xml`), checked by the cook and kept whole in `file`.
     MotionFileMeta, "og.MotionFile" {
-        /// 0 `og-rig/1`, 1 `og-motion-clip/1`, 2 `og-lmm/1`, 3 `og-embodied/2`, 4 `og-motor-skill/1`, 5 `soma-handoff/1`.
+        /// 0 `og-rig/1`, 1 `og-motion-clip/1`, 2 `og-lmm/1`, 3 `og-embodied/2`, 4 `og-motor-skill/1`, 5 `soma-handoff/1`, 6 an MJCF body (`.xml`).
         format: u32,
         /// Bytes of the file in `file`.
         bytes: u32,

@@ -1809,13 +1809,13 @@ fn plan_move<'a>(
 
 /// og-motion-train's files (`.safetensors` of the shared contract:
 /// `og-rig/1`, `og-motion-clip/1`, `og-lmm/1`, `og-embodied/2`,
-/// `og-motor-skill/1`, `soma-handoff/1`), read by
-/// og.motion: checked against the contract here (the skeleton, the rig, a
-/// clip's tensors, a model's or a policy's networks, a policy's body as
-/// JSON) and kept whole.
+/// `og-motor-skill/1`, `soma-handoff/1`) and the MJCF bodies (`.xml`) MuJoCo
+/// runs, read by og.motion: checked here (the skeleton, the rig, a clip's
+/// tensors, a model's or a policy's networks, a policy's body as JSON, an
+/// MJCF's `<mujoco>` root; MuJoCo compiles it where it runs) and kept whole.
 pub(crate) static MOTION_FILE: KindDef = KindDef {
     name: "motion-file",
-    extensions: &["safetensors"],
+    extensions: &["safetensors", "xml"],
     by_content: true,
     streams: false,
     plan: plan_motion_file,
@@ -1849,7 +1849,12 @@ impl Job for MotionFileJob<'_> {
             .ok()
             .and_then(|(_, m)| m.get("format").cloned());
         let embodied = format_of.as_deref() == Some(embodied::FORMAT);
-        let (format, what) = if format_of.as_deref() == Some(handoff::FORMAT) {
+        let (format, what) = if self.0.rel.ends_with(".xml") {
+            if !mjcf_root(bytes) {
+                return Err(bad(&"an .xml motion file is an MJCF: its root is <mujoco>"));
+            }
+            (6, "MJCF body".to_string())
+        } else if format_of.as_deref() == Some(handoff::FORMAT) {
             Handoff::parse(bytes).map_err(|e| bad(&e))?;
             (5, format!("{} gate", handoff::FORMAT))
         } else if format_of.as_deref() == Some(skill::FORMAT) {
@@ -1924,5 +1929,42 @@ impl Job for MotionFileJob<'_> {
     }
 }
 
+/// Whether `xml`'s root element is `<mujoco>`, past its declaration and
+/// comments.
+fn mjcf_root(xml: &[u8]) -> bool {
+    let mut rest = std::str::from_utf8(xml)
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}');
+    loop {
+        rest = rest.trim_start();
+        let skip = if rest.starts_with("<?") {
+            rest.find("?>").map(|i| i + 2)
+        } else if rest.starts_with("<!--") {
+            rest.find("-->").map(|i| i + 3)
+        } else {
+            return rest.starts_with("<mujoco")
+                && rest[7..].starts_with(|c: char| c == '>' || c == '/' || c.is_whitespace());
+        };
+        match skip {
+            Some(i) => rest = &rest[i..],
+            None => return false,
+        }
+    }
+}
+
 /// The kinds this module cooks.
 pub(crate) static KINDS: &[&KindDef] = &[&RIG, &MOTION_ACTION, &MOVE, &MOTION_FILE];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_xml_motion_file_is_an_mjcf() {
+        assert!(super::mjcf_root(b"<mujoco><worldbody/></mujoco>"));
+        assert!(super::mjcf_root(
+            b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- a dog -->\n<mujoco model=\"dog\">"
+        ));
+        assert!(!super::mjcf_root(b"<mujocox/>"));
+        assert!(!super::mjcf_root(b"<robot name=\"urdf\"/>"));
+        assert!(!super::mjcf_root(b"<!-- unclosed <mujoco>"));
+    }
+}

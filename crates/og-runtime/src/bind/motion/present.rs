@@ -91,6 +91,7 @@ mod embodied;
 pub(crate) mod family;
 mod jump;
 mod load;
+mod mujoco;
 mod pose;
 mod predict;
 mod report;
