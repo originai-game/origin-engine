@@ -2,16 +2,18 @@
 //! the unquantized field across the wrap before packing the tangent-space normals.
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::linear_to_srgb8;
-use og_core::math::smoothstep;
+use og_core::math::{sin, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
+use std::f32::consts::TAU;
 
 struct Grain {
     height: f32,
     tint: [f32; 3],
     roughness: f32,
+    metal: f32,
 }
 
-fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32) -> Grain {
+fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain {
     let noise = |key, x, y, nx: u32, ny: u32| {
         perlin2_periodic(seed ^ key, x * nx as f32, y * ny as f32, nx, ny)
     };
@@ -19,15 +21,102 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32) -> Grain {
     let x = u + 0.035 * drift;
     let y = v + 0.035 * noise(2, u, v, 3, 5);
     let fine = noise(3, x, y, 137, 137);
+    let matte = |height, tint, roughness| Grain {
+        height,
+        tint,
+        roughness,
+        metal: 0.,
+    };
+    let wave = |t| sin(TAU * t);
+    let centre = |t: f32| (t - t.round()).abs();
+    match pattern {
+        SurfacePattern::Wood => {
+            let knot = worley2_periodic(seed ^ 70, u * 3., v * 2., 3, 2);
+            let heart = 1. - smoothstep(0.03, 0.34, knot.f1);
+            let grain = u + 0.024 * drift + 0.032 * heart + 0.008 * noise(71, u, v, 11, 2);
+            let ring = 0.5 + 0.5 * wave(19. * grain + 0.4 * wave(4. * grain) + 3. * heart);
+            let late = smoothstep(0.61, 1., ring);
+            let fibre = noise(72, grain, v, 118, 6);
+            let split = age * smoothstep(0.26, 0.56, noise(73, grain, v, 67, 3));
+            let value = 1.12 - 0.38 * late - 0.65 * heart + 0.42 * fibre - 0.48 * split;
+            return matte(
+                0.51 + 0.12 * late + 0.21 * fibre + 0.045 * fine - 0.35 * split,
+                [
+                    value,
+                    value * (1. - 0.13 * late),
+                    value * (0.85 + 0.38 * age),
+                ],
+                0.51 + 0.14 * fibre + 0.22 * age,
+            );
+        }
+        SurfacePattern::Brick => {
+            let row = 8. * v + 0.025 * drift + 0.014 * fine;
+            let col = 4. * u + 0.5 * row.floor().rem_euclid(2.) + 0.008 * fine;
+            let id = noise(74, (col.floor() + 0.5) / 4., (row.floor() + 0.5) / 8., 4, 8);
+            let edge = (centre(col) * 2.).min(centre(row));
+            let face = smoothstep(0.024, 0.081, edge - age * 0.11 * fine.abs());
+            let clay = 0.94 + 0.47 * id + 0.25 * drift + 0.36 * fine;
+            let mortar = 0.67 + 0.3 * fine;
+            return matte(
+                0.19 + face * (0.56 + 0.14 * id) + 0.1 * fine,
+                [1., 1.85, 2.6].map(|t| mortar * t * (1. - face) + clay * face),
+                0.92 - 0.18 * face + 0.13 * fine,
+            );
+        }
+        SurfacePattern::Metal => {
+            let brush = noise(75, u, v, 3, 179);
+            let pit = smoothstep(0.21, 0.55, noise(76, x, y, 37, 37) + 0.4 * fine);
+            let oxide = smoothstep(0.43, 0.8, age * (0.82 + drift + 0.38 * pit + 0.26 * fine));
+            let polish = 0.98 + 0.24 * brush - 0.27 * age * pit;
+            return Grain {
+                height: 0.52 + 0.045 * brush + oxide * (0.11 + 0.16 * fine) - 0.4 * age * pit,
+                tint: [0.46, 0.135, 0.034].map(|c| polish * (1. - oxide) + c * oxide),
+                roughness: 0.26 + 0.21 * brush + 0.55 * oxide,
+                metal: 1. - oxide,
+            };
+        }
+        SurfacePattern::Cloth => {
+            let a = 32. * u + 0.06 * drift;
+            let b = 32. * v + 0.07 * noise(77, u, v, 4, 5);
+            let warp = wave(a * 0.5);
+            let weft = wave(b * 0.5);
+            let over = warp * weft;
+            let thread = (warp.abs() + 0.36 * over).max(weft.abs() - 0.36 * over);
+            let fuzz = (0.08 + age * 0.18) * fine;
+            let light = 0.48 + 0.45 * thread + fuzz;
+            return matte(
+                0.08 + 0.59 * thread + fuzz,
+                [light + 0.1 * over, light, light - 0.1 * over],
+                0.86 + fuzz,
+            );
+        }
+        SurfacePattern::Snow => {
+            let ridge = noise(78, x, y, 4, 23) + 0.55 * noise(79, x, y, 7, 55);
+            let ice = smoothstep(0.21, 0.61, fine + 0.35 * ridge);
+            let h = 0.53 + 0.43 * ridge + 0.19 * drift + 0.11 * fine - age * 0.18 * ice;
+            let value = 0.85 + 0.17 * h + 0.1 * fine;
+            return matte(
+                h,
+                [value - 0.06 * ice, value, value + 0.04],
+                0.78 - ice * (0.23 + 0.41 * age),
+            );
+        }
+        _ => {}
+    }
     if pattern == SurfacePattern::Blade {
         let across = u + 0.012 * noise(4, u, v, 3, 2);
         let rib = 1. - smoothstep(0., 0.065, (across - 0.5).abs());
         let fibre = noise(5, across, v, 21, 3) + 0.45 * noise(6, across, v, 55, 7);
         let wax = 0.86 + 0.35 * fibre + 0.27 * rib + 0.13 * drift;
         return Grain {
+            metal: 0.,
             height: 0.38 + 0.4 * rib + 0.19 * fibre + 0.025 * fine,
-            tint: [wax + 0.13 * rib, wax, wax - 0.11 * rib],
-            roughness: 0.55 - 0.12 * fibre + 0.09 * fine,
+            tint: [
+                wax + 0.13 * rib + 0.38 * age,
+                wax,
+                wax - 0.11 * rib - 0.32 * age,
+            ],
+            roughness: 0.55 - 0.12 * fibre + 0.09 * fine + 0.2 * age,
         };
     }
     let clod = noise(7, x, y, 15, 15);
@@ -46,6 +135,76 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32) -> Grain {
         cells,
     );
     let seam = 1. - smoothstep(0., if rock { 0.045 } else { 0.21 }, patch.edge());
+    let joint = 1. - smoothstep(0., 0.06, patch.edge());
+    match pattern {
+        SurfacePattern::Sandstone => {
+            let bed = v + 0.062 * drift + 0.007 * clod;
+            let layer = wave(9. * bed) + 0.43 * wave(23. * bed) + 0.21 * wave(55. * bed);
+            let soft = smoothstep(0.48, 1.18, layer);
+            let cut = soft * (0.1 + 0.21 * age) + joint * age * 0.17;
+            let value = 0.99 + 0.14 * layer + 0.36 * fine - cut;
+            return matte(
+                0.63 + 0.13 * clod + 0.12 * fine - cut,
+                [value, value - 0.09 * soft, value - 0.16 * soft],
+                0.75 + 0.18 * fine + 0.1 * soft,
+            );
+        }
+        SurfacePattern::Granite => {
+            let quartz = smoothstep(0.62, 0.84, mineral);
+            let mica = 1. - smoothstep(0.08, 0.23, mineral);
+            let value = 0.89 + 0.51 * quartz - 0.71 * mica + 0.34 * chips + 0.29 * fine;
+            return matte(
+                0.55 + 0.06 * quartz + 0.12 * fine - (0.06 + age * 0.23) * seam,
+                [value + 0.13 * clod, value, value - 0.16 * clod],
+                0.64 - 0.31 * mica - 0.14 * quartz + 0.12 * fine,
+            );
+        }
+        SurfacePattern::Marble => {
+            let fold = x + y + 0.21 * drift + 0.04 * clod + 0.008 * chips;
+            let vein = 1. - smoothstep(0.003, 0.085, centre(3. * fold));
+            let line = (vein + 0.42 * joint * smoothstep(-0.07, 0.35, clod)).min(1.);
+            let value = 0.95 + 0.16 * drift + 0.08 * fine - 0.71 * line;
+            return matte(
+                0.56 + 0.018 * fine - line * (0.02 + 0.23 * age),
+                [value, value, value + 0.08 * line],
+                0.18 + 0.18 * line + 0.17 * age,
+            );
+        }
+        SurfacePattern::Leather => {
+            let pore = 1. - smoothstep(0., 0.18, grit.f1);
+            let crease = seam * (0.55 + 0.39 * age);
+            let value = 1. + 0.24 * fine - 0.4 * crease - 0.19 * pore;
+            return matte(
+                0.73 - 0.45 * crease - 0.19 * pore + 0.09 * fine,
+                [value; 3],
+                0.43 + 0.32 * crease + 0.14 * fine,
+            );
+        }
+        SurfacePattern::Ice => {
+            let air = fleck + joint * (0.45 + 0.44 * age);
+            let value = 0.69 + 0.23 * drift + 0.57 * air;
+            return matte(
+                0.51 + 0.065 * clod - 0.16 * joint * age,
+                [value, value + 0.11, value + 0.16],
+                0.095 + 0.32 * air,
+            );
+        }
+        SurfacePattern::Concrete | SurfacePattern::Asphalt => {
+            let asphalt = pattern == SurfacePattern::Asphalt;
+            let aggregate =
+                smoothstep(0.34, 0.76, mineral) * (1. - smoothstep(0.02, 0.15, grit.edge()));
+            let pore = smoothstep(0.6, 0.86, grit.f1 + 0.19 * chips);
+            let chip = aggregate * (if asphalt { 0.85 } else { 0.26 } + age * 0.44);
+            let cut = 0.36 * pore + age * joint * 0.25;
+            let value = 0.83 + 0.28 * drift + 0.24 * chips + 0.27 * fine + chip - cut;
+            return matte(
+                0.48 + 0.18 * chip + 0.12 * fine - cut,
+                [value; 3],
+                0.87 - 0.23 * chip + 0.11 * fine,
+            );
+        }
+        _ => {}
+    }
     if rock {
         let vein = seam * smoothstep(-0.1, 0.35, drift + 0.3 * chips);
         let fracture = seam - vein;
@@ -58,8 +217,9 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32) -> Grain {
             + 0.55 * vein
             - 0.5 * fracture;
         Grain {
+            metal: 0.,
             height: 0.52 + 0.26 * clod + 0.14 * chips + 0.09 * fine + 0.075 * fleck
-                - 0.18 * fracture,
+                - (0.18 + 0.24 * age) * fracture,
             tint: [
                 shade,
                 shade + 0.08 * vein,
@@ -71,9 +231,10 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32) -> Grain {
         let pore = smoothstep(0.54, 0.91, grit.f1 + 0.22 * chips);
         let h = 0.52 + 0.26 * drift + 0.3 * clod + 0.18 * chips + 0.11 * fine + 0.18 * fleck
             - 0.19 * pore
-            - 0.13 * seam;
+            - (0.13 + 0.21 * age) * seam;
         let shade = 0.9 + 1.26 * (h - 0.5) + 0.44 * fine + 0.54 * fleck;
         Grain {
+            metal: 0.,
             height: h,
             tint: [
                 shade + 0.18 * clod,
@@ -98,12 +259,13 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
             .all(|s| s.is_finite() && *s > 0.)
         || !d.relief.is_finite()
         || d.relief < 0.
+        || !matches!(d.bands, 0 | 2..=32)
         || !base
             .into_iter()
-            .chain([d.moisture])
+            .chain([d.moisture, d.weathering])
             .all(|x| (0. ..=1.).contains(&x))
     {
-        return Err("surface needs side 32..2048, positive size, nonnegative relief and colour and moisture in 0..1".into());
+        return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering and moisture in 0..1".into());
     }
     let n = d.side as usize;
     let mut height = Vec::with_capacity(n * n);
@@ -113,15 +275,27 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     let uv = |i: usize| (i as f32 + 0.5) / n as f32;
     for y in 0..n {
         for x in 0..n {
-            let grain = sample(d.pattern, d.seed, uv(x), uv(y));
+            let grain = sample(d.pattern, d.seed, uv(x), uv(y), d.weathering);
             let h = grain.height.clamp(0., 1.);
             let wet = smoothstep(0., 1., d.moisture * (2. - h));
             height.push(h);
             for (color, tint) in base.into_iter().zip(grain.tint) {
-                albedo.push(linear_to_srgb8(color * tint.max(0.) * (1. - 0.52 * wet)));
+                let value = if d.bands > 0 {
+                    let steps = (d.bands - 1) as f32;
+                    let pigment = (tint * (1. - 0.52 * wet) / 1.5).clamp(0., 1.);
+                    color * 1.5 * (pigment * steps).round() / steps
+                } else {
+                    color * tint.max(0.) * (1. - 0.52 * wet)
+                };
+                albedo.push(linear_to_srgb8(value));
             }
             albedo.push(byte(h));
-            orm.extend([255, byte(grain.roughness * (1. - 0.73 * wet)), 0, 255]);
+            orm.extend([
+                255,
+                byte(grain.roughness * (1. - 0.73 * wet)),
+                byte(grain.metal),
+                255,
+            ]);
         }
     }
     // f64 keeps even extreme finite metre/texel ratios normalizable.
