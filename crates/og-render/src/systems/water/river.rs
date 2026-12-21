@@ -36,6 +36,7 @@ const STEP: f32 = 1.0;
 /// skirt's edge (0.65 of it either side) on the water's (0.5), meeting the
 /// curtain's edges.
 const LIP_NARROW: f32 = 0.5 / 0.65;
+const SKIRT_DEPTH: f32 = 0.35;
 
 /// The course sampled for the ribbon: per point its place, where it lies
 /// between the river's own points (the segment and how far along it, for
@@ -226,6 +227,11 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         if (x - 2.).abs() < 0.001 || (x - 2.3).abs() < 0.001 {
             shoulders += 1;
             assert!(v.normal[0] > 0.05 && v.normal[0] < 0.54);
+            for (bank, edge) in [(0, 1), (row.len() - 1, row.len() - 2)] {
+                assert_eq!(row[bank].normal, row[edge].normal);
+                let drop = row[edge].position[1] - row[bank].position[1];
+                assert!((drop - SKIRT_DEPTH).abs() < 1e-5);
+            }
         }
     }
     assert_eq!(shoulders, 2);
@@ -291,7 +297,16 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
             &spline::Ribbon {
                 profile: u
                     .iter()
-                    .map(|&x| [x - 0.5, if (0.0..=1.0).contains(&x) { 0.0 } else { -0.35 }])
+                    .map(|&x| {
+                        [
+                            x - 0.5,
+                            if (0.0..=1.0).contains(&x) {
+                                0.0
+                            } else {
+                                -SKIRT_DEPTH
+                            },
+                        ]
+                    })
                     .collect(),
                 u: u.clone(),
                 u_scale: 1.0,
@@ -327,6 +342,7 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
         // bank. Coincident vertices at a bend must carry the same current.
         let (seg, t) = course.station[from];
         let segments = (seg + usize::from(t == 1.0))..course.station[to - 1].0 + 1;
+        let mut sampled = [false; ACROSS as usize + 2];
         for (j, p) in mesh.positions.as_chunks::<3>().0.iter().enumerate() {
             let mut p = Vec3::from(*p);
             let k = j % u.len();
@@ -336,6 +352,7 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
             if (1..=ACROSS as usize).contains(&k)
                 && let Some(water) = river.on_reach(p.xz(), segments.clone())
             {
+                sampled[k] = true;
                 p.y = water.level;
                 // A station on a pool lip inherits whichever segment won
                 // the projection tie. Average the longitudinal grade over
@@ -364,6 +381,11 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                     [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
             }
             vertices.push(vertex(p, normal, uv));
+            if k == u.len() - 1 {
+                let start = vertices.len() - u.len();
+                extend_banks(&mut vertices[start..], &sampled);
+                sampled.fill(false);
+            }
         }
         indices.extend(mesh.indices.iter().map(|i| i + base));
     }
@@ -371,6 +393,22 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
         vertices,
         indices,
         flow,
+    }
+}
+
+// The sweep can extend past the hydraulic section on a bend. Carry the
+// solved edge to the skirt instead of climbing back to the authored level.
+// Keep the current zero outside the section and never bridge a dry row.
+fn extend_banks(row: &mut [Vertex], sampled: &[bool]) {
+    for (end, edge) in [
+        (0, sampled.iter().position(|&wet| wet)),
+        (row.len() - 1, sampled.iter().rposition(|&wet| wet)),
+    ] {
+        let Some(edge) = edge else { return };
+        for k in edge.min(end)..=edge.max(end) {
+            row[k].position[1] = row[edge].position[1] - if k == end { SKIRT_DEPTH } else { 0.0 };
+            row[k].normal = row[edge].normal;
+        }
     }
 }
 

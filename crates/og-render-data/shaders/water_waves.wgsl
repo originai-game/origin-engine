@@ -471,11 +471,27 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
   let cf = toq * cm * toq;
   o.cov = vec3<f32>(max(cf[0][0], 0.0), max(cf[1][1], 0.0), cf[0][1]);
   if (rapid > 0.0) {
-    let ks = WAVE_G / (speed * speed);
+    // Local wave packets: varying the wave vector against the absolute
+    // position turns a small change of current into stripes far from zero.
+    // Blend independent phases at fixed metre anchors at constant power.
+    let ks = WAVE_G / max(speed * speed, 1e-4);
+    let cell = floor(p);
+    let f = smoothstep(vec2f(0), vec2f(1), p - cell);
+    var standing = 0.0;
+    var power = 0.0;
+    for (var j = 0u; j < 4u; j++) {
+      let corner = vec2f(f32(j & 1u), f32(j >> 1u));
+      let anchor = cell + corner;
+      let weight = mix(1.0 - f, f, corner);
+      let w = weight.x * weight.y;
+      let angle = TAU * lattice3(vec3i(vec2i(anchor), 19), 0u);
+      standing += w * cos(ks * dot(p - anchor, u) + angle);
+      power += w * w;
+    }
     let crest = 0.5 + 0.5 * grad_noise2(p * 0.4, 17u);
     let keep = pixel_keep(u * ks, gx, gy);
     let steep = 0.12 * rapid * crest;
-    o.s += u * (steep * cos(ks * dot(p, u)) * keep);
+    o.s += u * (steep * standing * inverseSqrt(power) * keep);
     o.cov += along(u, steep * steep * 0.5 * (1.0 - keep * keep));
     o.s += boil * (0.5 * 0.15 * rapid);
     o.cov += vec3<f32>(0.01, 0.01, 0.0) * rapid;
