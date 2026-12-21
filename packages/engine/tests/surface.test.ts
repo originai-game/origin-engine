@@ -56,9 +56,13 @@ test("stylizing pigment preserves displacement, normals, occlusion and finish", 
     expect(continuous.orm).toEqual(graphic.orm);
     expect(continuous.albedo).not.toEqual(graphic.albedo);
     expect(continuous.albedo.filter((_, i) => i % 4 === 3)).toEqual(graphic.albedo.filter((_, i) => i % 4 === 3));
-    for (let c = 0; c < 3; c++) {
-      expect(new Set(graphic.albedo.filter((_, i) => i % 4 === c)).size).toBeLessThanOrEqual(4);
+    const palette = new Set<number>();
+    for (let i = 0; i < graphic.albedo.length; i += 4) {
+      const [r, g, b] = graphic.albedo.subarray(i, i + 3);
+      palette.add((r << 16) | (g << 8) | b);
+      if (pattern === "metal") expect(g).toBeGreaterThan(0);
     }
+    expect(palette.size).toBeLessThanOrEqual(4);
     expect(continuous.normal).not.toEqual(bake({ ...desc, seed: 5382 }).normal);
   }
 });

@@ -280,13 +280,7 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
             let wet = smoothstep(0., 1., d.moisture * (2. - h));
             height.push(h);
             for (color, tint) in base.into_iter().zip(grain.tint) {
-                let value = if d.bands > 0 {
-                    let steps = (d.bands - 1) as f32;
-                    let pigment = (tint * (1. - 0.52 * wet) / 1.5).clamp(0., 1.);
-                    color * 1.5 * (pigment * steps).round() / steps
-                } else {
-                    color * tint.max(0.) * (1. - 0.52 * wet)
-                };
+                let value = color * tint.max(0.) * (1. - 0.52 * wet);
                 albedo.push(linear_to_srgb8(value));
             }
             albedo.push(byte(h));
@@ -296,6 +290,33 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
                 byte(grain.metal),
                 255,
             ]);
+        }
+    }
+    if d.bands > 0 {
+        // Each brightness band uses the mean of actual pigments. Independent RGB
+        // thresholds turned warm rust pure red and gave marble blue outlines.
+        let luma = |p: &[u8; 4]| {
+            (54 * usize::from(p[0]) + 183 * usize::from(p[1]) + 19 * usize::from(p[2])) >> 8
+        };
+        let pixels = albedo.as_chunks_mut::<4>().0;
+        let (lo, hi) = pixels
+            .iter()
+            .map(luma)
+            .fold((255, 0), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        let band = |p: &[u8; 4]| (luma(p) - lo) * d.bands as usize / (hi - lo + 1);
+        let mut palette = [[0u32; 4]; 32];
+        for p in pixels.iter() {
+            let sum = &mut palette[band(p)];
+            for i in 0..3 {
+                sum[i] += u32::from(p[i]);
+            }
+            sum[3] += 1;
+        }
+        for p in pixels {
+            let sum = palette[band(p)];
+            for i in 0..3 {
+                p[i] = ((sum[i] + sum[3] / 2) / sum[3]) as u8;
+            }
         }
     }
     // f64 keeps even extreme finite metre/texel ratios normalizable.
