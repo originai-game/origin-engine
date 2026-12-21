@@ -259,9 +259,11 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         && spec.leaves.is_some_and(|l| l.shape == LeafShape::Tuft)
         && grown.full.leaf_kind == LeafKind::Leaves;
     let mut finish = None;
+    let mut leaf_normal = None;
     let leaves = match grown.atlas {
         atlas if spec.botanical => {
-            let (side, color, optics) = plant::botanical_maps(spec.seed, atlas);
+            let (side, color, optics, normal) = plant::botanical_maps(spec.seed, atlas);
+            leaf_normal = Some(image(side, normal));
             finish = Some(image(side, optics));
             Some(image(side, color))
         }
@@ -318,6 +320,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         translucency: look.translucency,
         leaf_season: look.season,
         textures: wire::PlantTextures {
+            leaf_normal,
             finish,
             bark: image(plant::BARK_TEXELS, bark),
             bark_normal: image(plant::BARK_TEXELS, bark_normal),

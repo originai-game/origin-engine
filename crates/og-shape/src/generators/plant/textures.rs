@@ -20,7 +20,7 @@ pub const BARK_TEXELS: u32 = 256;
 /// The left half carries a blade, the right half a petal. Cluster cards
 /// keep their baked colour and an averaged optical depth, never a cutout
 /// derived from the veins of a single leaf.
-pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u8>) {
+pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u8>, Vec<u8>) {
     let (side, tile, x0, y0, mut color) = if let Some(mut a) = atlas {
         let [u, v, ..] = super::clusters::own_tile(None, &mut a);
         let n = super::ATLAS_TEXELS;
@@ -35,6 +35,8 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
         (512, 512, 0, 0, vec![255; 512 * 512 * 4])
     };
     let mut finish = [32, 160, 0, 255].repeat((side * side) as usize);
+    let mut normal = [128, 128, 255, 255].repeat((side * side) as usize);
+    let mut relief = vec![0.; (tile * tile) as usize];
     for y in 0..tile {
         let t = 1. - (f64::from(y) + 0.5) / f64::from(tile);
         for x in 0..tile {
@@ -45,7 +47,7 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                 u as f32 * 36.,
                 t as f32 * 52.,
             ));
-            let (tint, depth, rough) = if x < tile / 2 {
+            let (tint, depth, rough, height) = if x < tile / 2 {
                 let mottling = f64::from(og_core::noise::perlin2(
                     seed ^ 17,
                     u as f32 * 3.2,
@@ -55,7 +57,9 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                     8. * (t - r * (0.12 + 0.09 * r)) + 0.18 * u + grain * 0.035 + mottling * 0.12;
                 let branch = (1. - (phase - phase.round()).abs() / 0.09).max(0.) * (1. - 0.75 * r);
                 let rib = (1. - r / (0.062 - 0.042 * t)).max(0.);
-                let vein = rib + 0.72 * branch;
+                let cells = og_core::noise::worley2(seed ^ 87, u as f32 * 12., t as f32 * 53.);
+                let network = (1. - f64::from(cells.f2 - cells.f1) * 7.).max(0.);
+                let vein = rib + 0.72 * branch + 0.09 * network;
                 // Chlorophyll recedes first along the margin. Keep the wax
                 // response and the warm, dry edge registered with that loss.
                 let dry = (2.8 * (r - 0.81) + 0.85 * mottling + 0.23 * grain).clamp(0., 1.);
@@ -68,24 +72,43 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                     ],
                     0.08 + 0.06 * (1. - t) + 0.62 * vein,
                     0.48 + 0.14 * vein + 0.24 * dry,
+                    0.0031 * vein + 0.00065 * grain + 0.0014 * mottling,
                 )
             } else {
                 let fibre = double::sin_cos(38. * u + 2. * t + grain).0;
                 let base = (1. - t) * (1. - t);
-                let shade = 0.88 + 0.095 * fibre + 0.08 * grain;
+                let shade = 0.77 + 0.13 * fibre + 0.13 * grain - 0.14 * base;
                 (
                     [shade, shade - 0.13 * base, shade - 0.44 * base],
                     0.04 + 0.15 * (1. - t) + 0.016 * fibre,
                     0.62 + 0.06 * fibre,
+                    0.0013 * fibre + 0.00047 * grain,
                 )
             };
             let i = 4 * ((y + y0) * side + x + x0) as usize;
+            relief[(y * tile + x) as usize] = height;
             color[i..i + 3].copy_from_slice(&tint.map(|c| unorm(srgb(c))));
             finish[i] = unorm(depth);
             finish[i + 1] = unorm(rough + grain * 0.09);
         }
     }
-    (side, color, finish)
+    // Derivatives in fractions of blade width. Never sample across the
+    // blade/petal boundary or leak a cluster card into the normal map.
+    for y in 0..tile {
+        for x in 0..tile {
+            let lo = x / (tile / 2) * (tile / 2);
+            let h = |x: u32, y: u32| relief[(y * tile + x) as usize];
+            let dx = (h(x.saturating_sub(1).max(lo), y) - h((x + 1).min(lo + tile / 2 - 1), y))
+                * f64::from(tile)
+                * 0.25;
+            let dy =
+                (h(x, y.saturating_sub(1)) - h(x, (y + 1).min(tile - 1))) * f64::from(tile) * 0.16;
+            let n = glam::DVec3::new(dx, dy, 1.).normalize();
+            let i = 4 * ((y + y0) * side + x + x0) as usize;
+            normal[i..i + 3].copy_from_slice(&n.to_array().map(|v| unorm(0.5 + 0.5 * v)));
+        }
+    }
+    (side, color, finish, normal)
 }
 
 /// One broad leaf in the atlas. The blade's UVs run from stem (bottom)

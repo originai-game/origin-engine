@@ -27,11 +27,12 @@ fn displace(p: &mut wire::PlaceDesc, seed: u32, amplitude: f32) {
 
 /// Bank loose grains at the contact line. Overlapping banks form one
 /// envelope rather than a spike. Preserve each pin's authored ground offset.
-fn sediment(
+fn contacts(
     p: &mut wire::PlaceDesc,
     placed: &mut [Placed],
-    radii: &BTreeMap<u16, f32>,
+    cover: &BTreeMap<u16, (CoverShape, f32)>,
     strength: f32,
+    mut shade: Option<&mut [f32]>,
 ) -> Result<(), String> {
     let lattice = Lattice {
         spacing: [p.spacing_x, p.spacing_z],
@@ -41,15 +42,29 @@ fn sediment(
         size: [p.columns, p.rows],
         halo: 0,
     };
-    let mut bank = vec![0f32; p.heights.len()];
+    let mut bank = if strength > 0. {
+        vec![0f32; p.heights.len()]
+    } else {
+        Vec::new()
+    };
     let mut budget = 32_000_000usize;
     for v in placed.iter() {
-        let Some(&size) = radii.get(&v.kind) else {
+        let Some(&(shape, size)) = cover.get(&v.kind) else {
             continue;
         };
-        let r = f64::from(size * v.scale[1]);
+        let stone = shape == CoverShape::Gravel;
+        if !stone && shade.is_none() {
+            continue;
+        }
+        let footprint = match shape {
+            CoverShape::Gravel => 1.,
+            CoverShape::Grass => 0.24,
+            CoverShape::Litter => 0.29,
+            CoverShape::Twig => 0.12,
+        };
+        let r = f64::from(size * v.scale[1] * footprint);
         if !r.is_finite() || r <= 0. {
-            return Err("invalid gravel radius".into());
+            return Err("invalid contact radius".into());
         }
         let span = |pos: f64, step: f64, count: u32| {
             let first = ((pos - 1.6 * r) / step).ceil() as usize;
@@ -60,16 +75,26 @@ fn sediment(
         let zs = span(v.at[2], p.spacing_z, p.rows);
         budget = budget
             .checked_sub(xs.len() * zs.len())
-            .ok_or("sediment exceeds 32 million grid visits")?;
+            .ok_or("ground contacts exceed 32 million grid visits")?;
         for z in zs {
             for x in xs.clone() {
                 let dx = (x as f64 * p.spacing_x - v.at[0]) / r;
                 let dz = (z as f64 * p.spacing_z - v.at[2]) / r;
-                let t = (1. - ((dx * dx + dz * dz).sqrt() - 0.83).abs() / 0.74).max(0.);
+                let distance = (dx * dx + dz * dz).sqrt();
                 let i = z * region.columns() + x;
-                bank[i] = bank[i].max((r * 0.095 * t * t * (3. - 2. * t)) as f32 * strength);
+                if let Some(s) = &mut shade {
+                    let t = (1. - distance / 1.6).max(0.) as f32;
+                    s[i] = s[i].max(t * t * (3. - 2. * t));
+                }
+                if stone && strength > 0. {
+                    let t = (1. - (distance - 0.83).abs() / 0.74).max(0.);
+                    bank[i] = bank[i].max((r * 0.095 * t * t * (3. - 2. * t)) as f32 * strength);
+                }
             }
         }
+    }
+    if bank.is_empty() {
+        return Ok(());
     }
     let before = Field {
         region,
@@ -87,6 +112,36 @@ fn sediment(
     }
     p.heights = after.data;
     Ok(())
+}
+
+fn soil_page(p: &wire::PlaceDesc, seed: u32, shade: Vec<f32>) -> Vec<u8> {
+    let cols = p.columns as usize;
+    let mut rgba = Vec::with_capacity(4 * shade.len());
+    let radius =
+        |step: f64, count: u32| (0.23 / step).round().clamp(1., f64::from(count - 1)) as usize;
+    let rx = radius(p.spacing_x, p.columns);
+    let rz = radius(p.spacing_z, p.rows);
+    for (i, contact) in shade.into_iter().enumerate() {
+        let (x, z) = (i % cols, i / cols);
+        let h = |x: usize, z: usize| p.heights[z * cols + x];
+        // A shallow basin holds water; a ridge sheds it. Keep the stencil
+        // symmetric on slopes, even at the edge of a rectangular grid.
+        let a = rx.min(x).min(cols - 1 - x);
+        let b = rz.min(z).min(p.rows as usize - 1 - z);
+        let basin = (h(x - a, z) + h(x + a, z) + h(x, z - b) + h(x, z + b)) * 0.25 - h(x, z);
+        let (x, z) = (
+            (x as f64 * p.spacing_x) as f32,
+            (z as f64 * p.spacing_z) as f32,
+        );
+        let noise = |k, s| og_core::noise::perlin2(seed ^ k, x / s + 0.41, z / s + 0.83);
+        let damp = (0.34 + basin * 13. + noise(91, 1.47) + 0.44 * noise(92, 0.24)).clamp(0., 1.);
+        let rock = (0.27 + noise(93, 0.68) + 0.56 * noise(94, 0.087) - basin * 9.).clamp(0., 1.);
+        let c = (255. * contact).round() as u8;
+        let humus = (f32::from(255 - c) * damp).round() as u8;
+        let mineral = (f32::from(255 - c - humus) * rock).round() as u8;
+        rgba.extend([255 - c - humus - mineral, mineral, humus, c]);
+    }
+    rgba
 }
 
 pub fn og_procgen_landscape(
@@ -126,6 +181,32 @@ pub fn og_procgen_landscape(
                 "cover[{i}] needs a unique u16 kind, positive size and dry in 0..1"
             ));
         }
+    }
+    let mut variants: BTreeMap<u16, Vec<u16>> = BTreeMap::new();
+    let mut reserved = std::collections::BTreeSet::new();
+    for c in &d.cover {
+        let Some(source) = c.variant_of else { continue };
+        let base = &d.cover[*kinds.get(&source).ok_or("unknown variantOf kind")?];
+        if base.variant_of.is_some()
+            || !base.prototype
+            || !c.prototype
+            || base.shape != c.shape
+            || base.size != c.size
+        {
+            return Err("variantOf needs a base prototype of the same shape and size".into());
+        }
+        reserved.insert(c.kind);
+        variants
+            .entry(source as u16)
+            .or_insert_with(|| vec![source as u16])
+            .push(c.kind as u16);
+    }
+    let reserved_pin = d.edits.iter().any(|e| match e {
+        wire::PlaceEdit::Pin(p) => p.pins.iter().any(|q| reserved.contains(&q.kind)),
+        _ => false,
+    });
+    if reserved_pin || d.layers.iter().any(|l| reserved.contains(&l.kind)) {
+        return Err("variant kinds cannot have their own layers or pins".into());
     }
     let mut terrain = terrain::heightmap(t, heights, preserve)?;
     let mut p = wire::PlaceDesc {
@@ -198,14 +279,33 @@ pub fn og_procgen_landscape(
                 && holes[z * (p.columns as usize - 1) + x] == 0
         });
     }
-    if d.weathering > 0. {
-        let radii = d
+    let mut shade = d.soil_control.then(|| vec![0.; p.heights.len()]);
+    if d.weathering > 0. || d.soil_control {
+        let footprints = d
             .cover
             .iter()
-            .filter(|c| c.shape == CoverShape::Gravel)
-            .map(|c| (c.kind as u16, c.size))
+            .map(|c| (c.kind as u16, (c.shape, c.size)))
             .collect();
-        sediment(&mut p, &mut placed, &radii, d.weathering)?;
+        contacts(
+            &mut p,
+            &mut placed,
+            &footprints,
+            d.weathering,
+            shade.as_deref_mut(),
+        )?;
+    }
+    let soil_control = shade.map(|s| soil_page(&p, t.seed, s));
+    for v in &mut placed {
+        if let Some(options) = variants.get(&v.kind) {
+            let key = og_core::hash::hash_words([
+                u64::from(t.seed),
+                u64::from(v.kind),
+                v.at[0].to_bits(),
+                v.at[2].to_bits(),
+            ]);
+            // Grid-aligned positions share low mantissa bits, even after FNV.
+            v.kind = options[(og_core::hash::mix64(key) % options.len() as u64) as usize];
+        }
     }
     terrain.heights = p.heights;
     if d.weathering > 0. || d.soil_relief > 0. {
@@ -236,11 +336,11 @@ pub fn og_procgen_landscape(
                 continue;
             }
             let left = match c.shape {
-                CoverShape::Grass => &mut grass,
+                CoverShape::Grass | CoverShape::Litter | CoverShape::Twig => &mut grass,
                 CoverShape::Gravel => &mut stones,
             };
             if *left == 0 {
-                return Err("landscape exceeds 8192 tufts or 65536 stones".into());
+                return Err("landscape exceeds 8192 tufts and debris or 65536 stones".into());
             }
             *left -= 1;
             sites[i].extend(v.at.map(|x| x as f32));
@@ -260,10 +360,14 @@ pub fn og_procgen_landscape(
             match c.shape {
                 CoverShape::Grass => ground::grass(input)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
+                CoverShape::Twig | CoverShape::Litter => {
+                    ground::debris(input, c.shape == CoverShape::Twig)?
+                }
             }
         });
     }
     Ok(LandscapeResult {
+        soil_control,
         terrain,
         placement: place::pack(&placed, [0.; 3], reach),
         cover,

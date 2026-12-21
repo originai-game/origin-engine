@@ -146,6 +146,111 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
     Ok(m)
 }
 
+pub(crate) fn debris(d: GroundSitesDesc, twig: bool) -> Result<GroundMesh, String> {
+    sites(&d, 8192)?;
+    let mut rng = Rng::new(d.seed);
+    let mut m = GroundMesh::default();
+    for &[x, y, z, size] in d.sites.as_chunks::<4>().0 {
+        let (s, c) = sin_cos(rng.range_f32(0., TAU));
+        let point = |u: f32, h: f32, v: f32| {
+            [
+                x + size * (u * c - v * s),
+                y + size * h,
+                z + size * (u * s + v * c),
+            ]
+        };
+        let tone = rng.range_f32(0.54, 1.15) * (0.63 + 0.37 * d.dry);
+        let bend = rng.range_f32(-0.19, 0.19);
+        let width = rng.range_f32(0.12, 0.235);
+        let curl = rng.range_f32(0.025, 0.12);
+        if !twig {
+            for j in 0..=20 {
+                let t = j as f32 / 20.;
+                let u = t - 0.5;
+                let w = width * (0.016 + 4. * t * (1. - t)).sqrt() * (1.28 - 0.64 * t);
+                for i in 0..=8 {
+                    let a = i as f32 * 0.25 - 1.;
+                    let edge = if i == 0 || i == 8 {
+                        rng.range_f32(0.77, 1.)
+                    } else {
+                        1.
+                    };
+                    let v = w * a * edge;
+                    let rib = if i == 4 { 0.009 } else { 0. };
+                    let h = 0.018 + curl * (u * u * 2. + a * a * 0.6) + bend * u * v * 3. + rib;
+                    let k = (m.positions.len() / 3) as u32;
+                    m.positions.extend(point(u, h, v + bend * u * u));
+                    m.uvs.extend([0.5 + 0.49 * a, 1. - t]);
+                    let decay = og_core::noise::perlin2(d.seed, a * 2.7, t * 6.4);
+                    let l = tone
+                        * edge
+                        * (0.66 + rib * 51. + decay * 0.55 + rng.range_f32(0., 0.26)).max(0.16);
+                    m.colors.extend([
+                        (0.102 + 0.082 * d.dry) * l,
+                        (0.054 + 0.031 * d.dry) * l,
+                        0.027 * l,
+                    ]);
+                    if i > 0 && j > 0 {
+                        m.indices.extend([k - 10, k - 9, k, k - 10, k, k - 1]);
+                    }
+                }
+            }
+        }
+        // The same tapered tube forms a leaf stalk or a branch with a lateral shoot.
+        for fork in 0..=usize::from(twig) {
+            let angle = if fork == 0 {
+                0.
+            } else {
+                rng.range_f32(0.47, 1.25)
+            };
+            let (sin, cos) = sin_cos(angle);
+            let (start, length, radius) = if !twig {
+                (-0.66, 0.21, 0.009)
+            } else if fork == 0 {
+                (-0.5, 1., 0.026)
+            } else {
+                (0., 0.32, 0.014)
+            };
+            let base = (m.positions.len() / 3) as u32;
+            for j in 0..=8 {
+                let t = j as f32 / 8.;
+                let u = start + length * t;
+                let r = radius * (1. - 0.7 * t);
+                let h = if twig {
+                    0.022 + u * u * curl + 0.009 * sin_cos(13. * u).0
+                } else {
+                    0.018 + 0.5 * curl
+                };
+                for i in 0..8 {
+                    let (a, b) = sin_cos(TAU * i as f32 / 8.);
+                    let v = bend * u * u + r * b;
+                    let k = (m.positions.len() / 3) as u32;
+                    m.positions
+                        .extend(point(u * cos - v * sin, h + r * a, u * sin + v * cos));
+                    m.uvs.extend([i as f32 / 8., t]);
+                    let l = tone * (0.78 + 0.22 * a) * rng.range_f32(0.74, 1.17);
+                    m.colors.extend([0.125 * l, 0.063 * l, 0.029 * l]);
+                    if j > 0 {
+                        let next = if i == 7 { k - 7 } else { k + 1 };
+                        m.indices.extend([k - 8, k, next, next, next - 8, k - 8]);
+                    }
+                }
+            }
+            for i in 1..7 {
+                m.indices.extend([
+                    base,
+                    base + i,
+                    base + i + 1,
+                    base + 64,
+                    base + 65 + i,
+                    base + 64 + i,
+                ]);
+            }
+        }
+    }
+    Ok(m)
+}
+
 pub fn og_procgen_gravel(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
     gravel(wire::decode(desc, "desc")?, 0.)
 }

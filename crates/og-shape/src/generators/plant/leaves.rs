@@ -148,7 +148,7 @@ pub(super) fn grow_leaves(
                             out,
                             &petal,
                             flower.size * (1. + jitter * 0.09),
-                            flower.size * fl.width,
+                            flower.size * fl.width * (1. + 0.15 * variation.range(-1., 1.)),
                             true,
                             variation.range(-1., 1.),
                             c,
@@ -217,22 +217,32 @@ fn lamina(
             0.012 + arc.sqrt() * (1.15 - 0.53 * t)
         };
         let w = width * profile;
-        let x = w * u * 0.5 + width * 0.11 * twist * t * t;
+        // Small scallops and occasional missing margin, leaving the midrib intact.
+        let edge = if petal {
+            1.
+        } else {
+            let bite = (1. - (t - 0.53 - 0.31 * twist).abs() * 14.).max(0.);
+            let teeth = double::sin_cos(46. * t + twist * 7. + u).0;
+            1. - u.abs() * (0.035 * (1. + teeth) + 0.21 * bite * (twist * u).max(0.))
+        };
+        let x = w * u * 0.5 * edge + width * 0.11 * twist * t * t;
         let y = len
             * t
             * if petal {
-                1. - 0.055 * u * u * t * t
+                let notch = 0.5 + 0.5 * double::sin_cos(10. * u + twist).0;
+                let t3 = t * t * t;
+                1. - 0.055 * u * u * t * t - 0.023 * notch * t3 * t3
             } else {
                 1.
             };
         let wave = double::sin_cos(15. * t + twist * 3. + u).0;
         let fold = if petal {
-            0.14 * u * u
+            0.14 * u * u + 0.022 * double::sin_cos(11. * u + twist + t).0 * t
         } else {
             0.13 * u.abs() + 0.045 * (1. - u.abs() * 4.).max(0.)
         };
         let arch = if petal {
-            0.08 * arc - (0.055 + 0.06 * twist) * t * t
+            0.09 * arc - (0.065 + 0.13 * twist) * t * t
         } else {
             0.055 * arc - 0.12 * t * t
         };
@@ -260,26 +270,28 @@ fn lamina(
     piece(out, f, &verts, &tris, color, wind);
 }
 
+pub(super) const FLORETS: u32 = 137;
+
 /// Golden-angle packing keeps the pollen heads separated on a domed disk.
 fn florets(out: &mut PlantMesh, f: &Frame, size: f64, color: [f32; 3], wind: [f32; 8]) {
     let mut verts = Vec::new();
     let mut tris = Vec::new();
-    for k in 0..55 {
-        let area = (f64::from(k) + 0.5) / 55.;
+    for k in 0..FLORETS {
+        let area = (f64::from(k) + 0.5) / f64::from(FLORETS);
         let (s, c) = double::sin_cos(f64::from(k) * 2.399963229728653);
         let axis = DVec3::new(s, 0., c) * area.sqrt();
         let base = axis * 0.19 + DVec3::Y * (0.075 - 0.035 * area);
         let pollen = double::sin_cos(5.73 * f64::from(k)).0;
-        let tip = base + axis * 0.024 + DVec3::Y * (0.085 - 0.026 * area + 0.013 * pollen);
+        let tip = base + axis * 0.024 + DVec3::Y * (0.064 - 0.026 * area + 0.013 * pollen);
         let first = verts.len() as u32;
         for ring in 0..2 {
             for i in 0..4 {
-                let (a, b) = double::sin_cos(f64::from(i) * double::PI * 0.5);
+                let (a, b) = double::sin_cos(f64::from(i) * double::PI * 0.5 + pollen);
                 let n = DVec3::new(a, 0., b);
                 let (p, shade) = if ring == 0 {
-                    (base + n * 0.012, 0.44)
+                    (base + n * 0.008, 0.32)
                 } else {
-                    (tip + n * (0.023 + 0.004 * s), 0.78 + 0.25 * pollen as f32)
+                    (tip + n * (0.015 + 0.003 * s), 0.66 + 0.31 * pollen as f32)
                 };
                 verts.push((p * size, n + DVec3::Y * 0.45, [0.5, 0.5], shade));
                 if ring == 0 {

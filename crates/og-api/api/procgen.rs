@@ -3879,6 +3879,8 @@ pub struct PlantImage {
 
 /// The textures a plant's materials read; og.load.imagePixels makes each a Texture (bark and leaves of kind color, barkNormal of kind linear).
 pub struct PlantTextures {
+    /// Tangent-space microrelief of botanical blades and petals. Linear normalMap; flat on cluster cards.
+    pub leafNormal: Option<PlantImage>,
     /// Linear roughnessMap for botanical leaves: red optical thickness, green roughness. Enable foliage.thicknessFromRoughness and use roughness 1.
     pub finish: Option<PlantImage>,
     /// The bark's colour (sRGB, opaque), for the wood's map.
@@ -4030,11 +4032,17 @@ pub enum CoverShape {
     grass,
     /// A closed stone, as gravel.
     gravel,
+    /// A curled fallen leaf with a dry petiole. Use a double-sided material and align placement to the slope.
+    litter,
+    /// A tapered, forked fallen twig.
+    twig,
 }
 
 /// Expand one kind once, using its vertical scale times size, upright at its placed position.
 #[og::desc]
 pub struct LandscapeCover {
+    /// Alternative prototype for this source kind, chosen by position. Reserve a distinct, otherwise unused kind for each alternative. Both entries must be prototypes of the same shape and size.
+    pub variantOf: Option<u32>,
     /// Generate one local mesh at unit instance scale for CoverMesh, instead of expanding all copies. Gravel still banks the terrain at each placement.
     pub prototype: bool,
     /// PlaceLayer kind to expand.
@@ -4055,6 +4063,8 @@ pub struct LandscapeCover {
 /// A finite landscape. Ship this description in game code and rebuild at load time.
 #[og::desc]
 pub struct LandscapeDesc {
+    /// Bake an additional terrain control page from drainage, mineral patches and contact with the generated cover. Does not change placement masks.
+    pub soilControl: bool,
     /// Loose soil relief in metres, applied after terrain stages and before placement. Zero keeps the input surface.
     pub soilRelief: f32,
     /// Fracture gravel and bank sediment around it (0..1). Roots follow the banked surface; material masks stay authored.
@@ -4071,6 +4081,8 @@ pub struct LandscapeDesc {
 
 /// Generated from one final heightfield. Translate placement and cover by minus half the terrain size to centre them on the terrain.
 pub struct LandscapeResult {
+    /// Optional normalized RGBA8 weights at the height samples: loam, exposed mineral, damp humus, contact soil. Pass as terrain.create control with four matching layers.
+    pub soilControl: Option<Uint8Array>,
     /// Final heights including surface detail, with the original terrain stage masks and settlement metadata.
     pub terrain: HeightmapResult,
     /// All placements in place's packed format, including cover. Cells cut out of the terrain have no placements.

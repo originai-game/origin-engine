@@ -133,8 +133,9 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         {
             return Err("botanical needs generated blades or flowers and a leaves canopy".into());
         }
-        let petals = p.flowers.map_or(0, |f| f.petals as usize);
-        let vertices = sk.leaves.len() * 153 + sk.flowers.len() * (petals * 153 + 512);
+        let petals = p.flowers.map_or(0, |f| f.petals.clamp(1, 32) as usize);
+        let disk = 7 + 9 * leaves::FLORETS as usize;
+        let vertices = sk.leaves.len() * 153 + sk.flowers.len() * (petals * 153 + disk);
         if vertices > 2_000_000 {
             return Err(
                 "botanical exceeds two million vertices; reduce leaf or flower count".into(),

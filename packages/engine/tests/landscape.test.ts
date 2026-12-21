@@ -104,6 +104,70 @@ test("one local prototype replaces all stone copies without changing sediment or
   expect(b.cover[0].positions.every(x => Math.abs(x) < 0.2)).toBe(true);
 });
 
+test("soil channels conserve weight and shade contacts without changing placement or masks", () => {
+  const recipe: LandscapeDesc = {
+    terrain: {columns: 33, rows: 17, size: {x: 2, y: 2}, stages: [
+      {kind:"materials",rules:[{layer:0,bands:[{input:"height",min:-1}]}]},
+    ]},
+    edits: [{kind:"pin", pins:[{position:{x:0.5,y:0,z:1.5}}]}],
+    cover: [{shape:"grass",size:0.5}],
+  };
+  const heights = new Float32Array(33*17);
+  const a = must(og.procgen.landscape(recipe, heights));
+  const b = must(og.procgen.landscape({...recipe,soilControl:true}, heights));
+  expect(a.soilControl).toBeNull();
+  expect(b.terrain).toEqual(a.terrain);
+  expect(b.placement).toEqual(a.placement);
+  const page = b.soilControl!;
+  expect(page.length).toBe(4*heights.length);
+  const centre = 4*(12*33+8);
+  expect(page[centre+3]).toBe(255);
+  expect(page[centre+4+3]).toBeGreaterThan(page[centre+4*33+3]);
+  expect(page[3]).toBe(0);
+  for (let i=0;i<page.length;i+=4) expect(page[i]+page[i+1]+page[i+2]+page[i+3]).toBe(255);
+});
+
+test("prototype choices are spatial, preserve banks and reject ambiguous source kinds", () => {
+  const terrain = {columns:65,rows:17,size:{x:4,y:1},seed:58};
+  const heights = new Float32Array(65*17);
+  const pins = Array.from({length:24},(_,i)=>({kind:1,position:{x:(i+1)/8,y:0,z:0.5}}));
+  const base = {kind:1,prototype:true,shape:"gravel",size:0.09,seed:54} as const;
+  const alt = {...base,kind:2,variantOf:1,seed:321};
+  const recipe:LandscapeDesc = {terrain,weathering:1,soilControl:true,edits:[{kind:"pin",pins}],cover:[base,alt]};
+  const a=must(og.procgen.landscape(recipe,heights));
+  const b=must(og.procgen.landscape({...recipe,cover:[base]},heights));
+  expect(a.terrain).toEqual(b.terrain);
+  expect(a.soilControl).toEqual(b.soilControl);
+  const kinds=(bytes:Uint8Array)=>{
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    return Array.from({length:bytes.length/32},(_,i)=>[view.getFloat32(i*32,true),view.getUint16(i*32+26,true)]).sort((a,b)=>a[0]-b[0]);
+  };
+  const choices=kinds(a.placement.instances);
+  expect(new Set(choices.map(x=>x[1])).size).toBe(2);
+  const reversed=must(og.procgen.landscape({...recipe,edits:[{kind:"pin",pins:[...pins].reverse()}]},heights));
+  expect(kinds(reversed.placement.instances)).toEqual(choices);
+  expect(og.procgen.landscape({...recipe,layers:[{kind:2}]},heights).ok).toBe(false);
+  expect(og.procgen.landscape({...recipe,cover:[base,alt,{...alt,kind:3,variantOf:2}]},heights).ok).toBe(false);
+});
+
+test("fallen leaves and forked twigs expand at sites and as local prototypes",()=>{
+  for(const shape of ["litter","twig"] as const){
+    const build=(prototype:boolean)=>must(og.procgen.landscape({
+      terrain:{columns:9,rows:9,size:{x:2,y:2}},
+      edits:[{kind:"pin",pins:[{position:{x:1,y:0,z:1}},{position:{x:1.5,y:0,z:1}}]}],
+      cover:[{shape,prototype,size:0.18,seed:13}],
+    },new Float32Array(81))).cover[0];
+    const a=build(true), b=build(false);
+    expect(a.indices.length).toBeGreaterThan(0);
+    expect(b.indices.length).toBe(2*a.indices.length);
+    expect(a.positions.every(x=>Math.abs(x)<0.18)).toBe(true);
+    expect(b.positions.every((x,i)=>i%3===1 || x>0.8)).toBe(true);
+    expect(b.indices.every(i=>3*i<b.positions.length)).toBe(true);
+    expect(b.colors.length).toBe(b.positions.length);
+    expect(b.uvs.length*3).toBe(b.positions.length*2);
+  }
+});
+
 test("botanical flowers keep wind anchors, separate petals from veins and preserve coverage", () => {
   const d = { kind: "daisy", seed: 5385 } as const;
   const a = must(og.procgen.plant(d));
@@ -121,6 +185,11 @@ test("botanical flowers keep wind anchors, separate petals from veins and preser
   expect(m.indices.every(i => 3*i < m.positions.length)).toBe(true);
   for (const u of [0.25,0.75]) expect(m.uvs.some((x,i) => i%2 === 0 && x === u)).toBe(true);
   const { side, rgba } = b.textures.finish!;
+  expect(a.textures.leafNormal).toBeNull();
+  const normal=b.textures.leafNormal!;
+  expect(normal.side).toBe(side);
+  expect(normal.rgba.some((x,i)=>i%4===0 && x>145)).toBe(true);
+  expect(normal.rgba.every((x,i)=>i%4!==2 || x>=128)).toBe(true);
   const depth = (u:number) => rgba[4*(side*side/2+side*u)];
   expect(depth(0.25)).toBeGreaterThan(depth(0.125));
   expect(depth(0.25)).toBeGreaterThan(depth(0.75));
