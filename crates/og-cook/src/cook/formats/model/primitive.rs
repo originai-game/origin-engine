@@ -262,7 +262,7 @@ fn foliage_key(f: &[f32; 8]) -> [u32; 2] {
 
 /// The fewest leaves a thinned level keeps: fewer no longer cover a crown
 /// as the full mesh's do.
-const THIN_LEAVES_MIN: usize = 8;
+pub(super) const THIN_LEAVES_MIN: usize = 8;
 
 /// Leaf cards' coarser levels: level `k` keeps every `1 / fractions[k]`th
 /// leaf (the triangles of one anchor, in the order the mesh draws them, so
@@ -1033,6 +1033,28 @@ pub(super) fn prepare(
             thinned.push(Some((error, scale)));
         }
     }
+    // A cutout aggregate without levels of its own (a scan's needle cards,
+    // `pieces`): a thinned candidate for each fraction, weighed below
+    // against the simplified level by their errors. The fractions go on
+    // past the options' last at its ratio: simplifying stalls on pieces of
+    // a few triangles, and a ratio that ends leaves a crown as dense at
+    // any distance.
+    let pieces = (given.len() == 1
+        && foliage.is_none()
+        && prim.material().alpha_mode() == gltf::material::AlphaMode::Mask)
+        .then(|| {
+            let mut fractions = opts.fractions();
+            if let [.., a, b] = fractions[..]
+                && b > 0.0
+                && b < a
+            {
+                while fractions.len() < og_render_data::lod::MAX_LOD_LEVELS {
+                    fractions.push(fractions[fractions.len() - 1] * b / a);
+                }
+            }
+            super::pieces::Thinned::plan(&verts, &indices[given[0].clone()], &fractions)
+        })
+        .flatten();
     // Authored frames remain useful when the game replaces a material.
     // Only generating missing frames requires a normal map and UVs.
     let want_tangents =
@@ -1087,6 +1109,10 @@ pub(super) fn prepare(
             uvlo[a] = uvlo[a].min(v.uv[a]);
             uvhi[a] = uvhi[a].max(v.uv[a]);
         }
+    }
+    if let Some((piece_lo, piece_hi)) = pieces.as_ref().map(|p| p.bounds()) {
+        lo = lo.min(piece_lo);
+        hi = hi.max(piece_hi);
     }
     let scale = hi - lo;
     let mut uvscale = [uvhi[0] - uvlo[0], uvhi[1] - uvlo[1]];
@@ -1295,8 +1321,10 @@ pub(super) fn prepare(
             // Chart topology must not set a geometric LOD's cost. When
             // preserving it misses the target, this level gets new UVs
             // and its own surface transferred directly from LOD0.
+            // (An aggregate's thinned level takes the place of a stalled one.)
             let bakeable = uvs.is_some()
                 && !coarsest
+                && pieces.is_none()
                 && og_render_data::gltf::physical_extensions(&src.doc, &prim.material(), |_, _| 0)
                     .present
                     == 0
@@ -1490,6 +1518,55 @@ pub(super) fn prepare(
     // Each level's error is measured against the full mesh over the
     // positions the runtime decodes (the simplifier's own estimate, kept
     // until here, is replaced; a glTF's MSFT_lod level gets one too).
+    // An aggregate's levels: for each fraction the simplified level or the
+    // thinned one, whichever differs less from the full mesh; thinned ones
+    // alone past where simplifying stopped. A thinned level draws copies
+    // of its pieces' vertices, each as far from its piece's centre as the
+    // level draws it.
+    let mut measured = std::collections::BTreeMap::new();
+    if let Some(pieces) = &pieces {
+        let simplified = levels.len();
+        let before: Vec<[f32; 3]> = q.iter().map(|v| v.position).collect();
+        thinned.clear();
+        for k in 1..=pieces.levels() {
+            let moved = pieces.error(k - 1);
+            if k < simplified {
+                let error = level_error(&before, &lod0, &levels[k].0);
+                if error <= moved {
+                    measured.insert(k, error);
+                    thinned.push(None);
+                    continue;
+                }
+            }
+            let level = pieces.level(k - 1, &welded[given[0].clone()], |i, centre, grow| {
+                let mut v = q[i as usize];
+                let at = centre + (Vec3::from(v.position) - centre) * grow;
+                v.p = [
+                    unorm16(at.x, lo.x, scale.x),
+                    unorm16(at.y, lo.y, scale.y),
+                    unorm16(at.z, lo.z, scale.z),
+                    0,
+                ];
+                v.position = grid(v.p, lo, scale);
+                q.push(v);
+                uv_sources.push(None);
+                sources.push(sources[i as usize]);
+                q.len() as u32 - 1
+            });
+            authored.remove(&k);
+            if k < simplified {
+                levels[k] = (level, 0.0);
+            } else {
+                levels.push((level, 0.0));
+            }
+            thinned.push(Some((moved, 1.0)));
+        }
+        for (k, l) in levels.iter_mut().enumerate().skip(1) {
+            if thinned.get(k - 1).is_some_and(Option::is_some) {
+                l.0 = meshopt::optimize_vertex_cache(&l.0, q.len());
+            }
+        }
+    }
     let pos_all: Vec<[f32; 3]> = q.iter().map(|v| v.position).collect();
     if given.len() <= 1 && levels.len() > 1 {
         let adapter_all = positions_adapter(&pos_all);
@@ -1506,7 +1583,10 @@ pub(super) fn prepare(
         ) {
             (Some((moved, _)), _) => moved,
             (None, Some(e)) => e,
-            (None, None) => level_error(&pos_all, &lod0, &l.0),
+            (None, None) => measured
+                .get(&k)
+                .copied()
+                .unwrap_or_else(|| level_error(&pos_all, &lod0, &l.0)),
         }
         .max(texture_errors.get(&k).copied().unwrap_or(0.0));
     }
@@ -1520,10 +1600,15 @@ pub(super) fn prepare(
                 ..Default::default()
             });
             if thinned.get(k - 1).is_some_and(Option::is_some) {
+                // (A thinned aggregate's vertices were made after welding.)
                 level.positions = Some(
                     indices
                         .iter()
-                        .map(|&i| verts[quantized_sources[i as usize] as usize].p)
+                        .map(|&i| {
+                            quantized_sources
+                                .get(i as usize)
+                                .map_or(pos_all[i as usize], |&s| verts[s as usize].p)
+                        })
                         .collect(),
                 );
                 level.sources = level.indices;
