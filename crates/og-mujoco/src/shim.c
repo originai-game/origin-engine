@@ -1,0 +1,122 @@
+// og-mujoco's accessors: MuJoCo's library opened at run time (dlopen) and
+// its structs read here, compiled against the headers of the version it
+// must be (third_party/mujoco), so Rust restates no layout. Every array
+// returned points into the model or data, never a copy.
+
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <mujoco/mujoco.h>
+
+#define OG_MJ_FNS(X)                                                       \
+  X(int, mj_version, (void))                                               \
+  X(void, mj_defaultVFS, (mjVFS*))                                         \
+  X(int, mj_addBufferVFS, (mjVFS*, const char*, const void*, int))         \
+  X(void, mj_deleteVFS, (mjVFS*))                                          \
+  X(mjModel*, mj_loadXML, (const char*, const mjVFS*, char*, int))         \
+  X(void, mj_deleteModel, (mjModel*))                                      \
+  X(mjData*, mj_makeData, (const mjModel*))                                \
+  X(mjData*, mj_copyData, (mjData*, const mjModel*, const mjData*))        \
+  X(void, mj_deleteData, (mjData*))                                        \
+  X(void, mj_step, (const mjModel*, mjData*))                              \
+  X(void, mj_forward, (const mjModel*, mjData*))                           \
+  X(void, mj_resetData, (const mjModel*, mjData*))                         \
+  X(const char*, mj_id2name, (const mjModel*, int, int))
+
+#define OG_MJ_PTR(ret, name, args) static ret(*p_##name) args;
+OG_MJ_FNS(OG_MJ_PTR)
+
+static void og_mj_quiet(const char* msg) { (void)msg; }
+
+// Opens the library at `path` once; 0 when it is MuJoCo of this header's
+// version, else an error written to `err`.
+int og_mj_open(const char* path, char* err, int err_len) {
+  if (p_mj_step) return 0;
+  void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  if (!lib) {
+    snprintf(err, err_len, "%s", dlerror());
+    return 1;
+  }
+#define OG_MJ_SYM(ret, name, args)                              \
+  p_##name = (ret(*) args)dlsym(lib, #name);                   \
+  if (!p_##name) {                                             \
+    snprintf(err, err_len, "%s has no %s", path, #name);        \
+    p_mj_step = NULL;                                          \
+    return 1;                                                   \
+  }
+  OG_MJ_FNS(OG_MJ_SYM)
+  int version = p_mj_version();
+  if (version != mjVERSION_HEADER) {
+    snprintf(err, err_len, "%s is MuJoCo %d, not %d", path, version, mjVERSION_HEADER);
+    p_mj_step = NULL;
+    return 1;
+  }
+  // Warnings are counted in mjData.warning; the default prints to stdout.
+  void (**warning)(const char*) = (void (**)(const char*))dlsym(lib, "mju_user_warning");
+  if (warning) *warning = og_mj_quiet;
+  return 0;
+}
+
+int og_mj_header_version(void) { return mjVERSION_HEADER; }
+
+// The model in `xml` (n bytes); NULL with an error written to `err`.
+mjModel* og_mj_load(const char* xml, int n, char* err, int err_len) {
+  mjVFS vfs;
+  p_mj_defaultVFS(&vfs);
+  mjModel* m = NULL;
+  if (p_mj_addBufferVFS(&vfs, "model.xml", xml, n) != 0) {
+    snprintf(err, err_len, "the model could not be read");
+  } else {
+    m = p_mj_loadXML("model.xml", &vfs, err, err_len);
+  }
+  p_mj_deleteVFS(&vfs);
+  return m;
+}
+
+void og_mj_delete_model(mjModel* m) { p_mj_deleteModel(m); }
+mjData* og_mj_make_data(const mjModel* m) { return p_mj_makeData(m); }
+mjData* og_mj_copy_data(const mjModel* m, const mjData* d) {
+  mjData* copy = p_mj_makeData(m);
+  return copy ? p_mj_copyData(copy, m, d) : NULL;
+}
+void og_mj_delete_data(mjData* d) { p_mj_deleteData(d); }
+void og_mj_step(const mjModel* m, mjData* d) { p_mj_step(m, d); }
+void og_mj_forward(const mjModel* m, mjData* d) { p_mj_forward(m, d); }
+void og_mj_reset(const mjModel* m, mjData* d) { p_mj_resetData(m, d); }
+
+typedef struct {
+  int nq, nv, nu, nbody, njnt;
+  double timestep;
+} og_mj_dims;
+
+og_mj_dims og_mj_dims_of(const mjModel* m) {
+  og_mj_dims s = {m->nq, m->nv, m->nu, m->nbody, m->njnt, m->opt.timestep};
+  return s;
+}
+
+// Names: kind 0 a body, 1 a joint, 2 an actuator; NULL for none.
+const char* og_mj_name(const mjModel* m, int kind, int id) {
+  int type = kind == 0 ? mjOBJ_BODY : kind == 1 ? mjOBJ_JOINT : mjOBJ_ACTUATOR;
+  return p_mj_id2name(m, type, id);
+}
+
+const int* og_mj_body_parentid(const mjModel* m) { return m->body_parentid; }
+const int* og_mj_jnt_type(const mjModel* m) { return m->jnt_type; }
+const int* og_mj_jnt_qposadr(const mjModel* m) { return m->jnt_qposadr; }
+const int* og_mj_jnt_dofadr(const mjModel* m) { return m->jnt_dofadr; }
+const int* og_mj_jnt_bodyid(const mjModel* m) { return m->jnt_bodyid; }
+// Each actuator's (transmission id, second id): its joint for a joint one.
+const int* og_mj_actuator_trnid(const mjModel* m) { return m->actuator_trnid; }
+const double* og_mj_qpos0(const mjModel* m) { return m->qpos0; }
+
+double og_mj_time(const mjData* d) { return d->time; }
+double* og_mj_qpos(mjData* d) { return d->qpos; }
+double* og_mj_qvel(mjData* d) { return d->qvel; }
+double* og_mj_ctrl(mjData* d) { return d->ctrl; }
+const double* og_mj_xpos(const mjData* d) { return d->xpos; }
+const double* og_mj_xquat(const mjData* d) { return d->xquat; }
+// Body velocities about their centres of mass (rotation, then translation).
+const double* og_mj_cvel(const mjData* d) { return d->cvel; }
+// Times the state went bad and MuJoCo reset it (mjWARN_BADQACC).
+int og_mj_resets(const mjData* d) { return d->warning[mjWARN_BADQACC].number; }

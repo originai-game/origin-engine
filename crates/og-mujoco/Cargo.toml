@@ -1,0 +1,12 @@
+[package]
+name = "og-mujoco"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine's binding of the MuJoCo C library (3.11.0, the version policies are trained on), opened at run time: a model loaded from MJCF in memory, stepped in place, its arrays read and written without copies."
+
+[dependencies]
+
+[build-dependencies]
+cc = "1.0"
