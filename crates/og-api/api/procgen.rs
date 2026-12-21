@@ -4147,6 +4147,8 @@ pub enum CoverShape {
 /// Expand one kind once, using its vertical scale times size, upright at its placed position.
 #[og::desc]
 pub struct LandscapeCover {
+    /// Cooked glTF path for a prototype, in place of growing a mesh. Pass it to og.load.gltf for og.CoverModel. Shape and size still determine soil contact; author the model at this size.
+    pub model: Option<String>,
     /// Alternative prototype for this source kind, chosen by position. Reserve a distinct, otherwise unused kind for each alternative. Both entries must be prototypes of the same shape and size.
     pub variantOf: Option<u32>,
     /// Generate one local mesh at unit instance scale for CoverMesh, instead of expanding all copies. Gravel still banks the terrain at each placement.
@@ -4187,13 +4189,15 @@ pub struct LandscapeDesc {
 
 /// Generated from one final heightfield. Translate placement and cover by minus half the terrain size to centre them on the terrain.
 pub struct LandscapeResult {
+    /// Model paths in cover order for og.load.gltf, empty string for a generated mesh. Generation does not access the asset store.
+    pub models: List<String>,
     /// Optional normalized RGBA8 weights at the height samples: loam, exposed mineral, damp humus, contact soil. Pass as terrain.create control with four matching layers.
     pub soilControl: Option<Uint8Array>,
     /// Final heights including surface detail, with the original terrain stage masks and settlement metadata.
     pub terrain: HeightmapResult,
     /// All placements in place's packed format, including cover. Cells cut out of the terrain have no placements.
     pub placement: PlaceResult,
-    /// One mesh per cover entry in order; empty when no sites matched.
+    /// One mesh per cover entry in order; empty for model references or when no sites matched.
     pub cover: List<GroundMesh>,
 }
 
