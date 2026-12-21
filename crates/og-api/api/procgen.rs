@@ -4277,6 +4277,51 @@ pub fn arch(
 ) -> Result<ArchResult> {
 }
 
+/// Weathering on one complete drainage domain. Supply the original heights, not the previous snow surface.
+#[og::desc]
+pub struct WeatherDesc {
+    /// Row-major metres. Two to 4097 samples per axis, at most 4194304 total.
+    pub heights: Float32Array,
+    /// Samples per row.
+    pub columns: u32,
+    /// Cell spacing in x and z, 0.001..100000 metres.
+    #[og::default(1,1)]
+    pub spacing: Vector2,
+    /// Direction towards sunlight.
+    #[og::default(0.7,0.5,0.3)]
+    pub sun: Vector3,
+    /// Rain supply, 0..1.
+    #[og::default(0.5)]
+    pub rain: f32,
+    /// Accumulated weathering, 0..1.
+    #[og::default(1)]
+    pub age: f32,
+    /// Freeze-thaw activity, 0..1.
+    pub frost: f32,
+    /// Snowfall in metres before slope, shelter and melting, 0..10.
+    pub snow: f32,
+    /// Elevation in metres of the middle of the two-metre snow transition.
+    pub snowLine: f32,
+}
+
+/// Height and cover fields for terrain.create, and a moisture field for place.
+pub struct WeatherResult {
+    /// Ground plus accumulated snow in metres.
+    pub heights: Float32Array,
+    /// Water retained at each sample in 0..1.
+    pub moisture: Float32Array,
+    /// RGBA8 normalized weights: substrate, worn surface, moss and snow.
+    pub control: Uint8Array,
+}
+
+/// Route rain through the same drainage as rivers, then weather and settle snow on the exposed surface.
+#[og::returns("Refused for invalid grid dimensions, heights outside ±1000000 m, zero sun or invalid weather parameters.")]
+pub fn weather(
+    /// Ground, sun direction and climate.
+    desc: WeatherDesc,
+) -> Result<WeatherResult> {
+}
+
 /// A static indexed trunk with optional wrapped UVs and a signed relief map.
 #[og::desc]
 pub struct BarkReliefDesc {

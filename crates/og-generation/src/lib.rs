@@ -20,6 +20,7 @@ mod spline;
 mod surface;
 mod terrain;
 mod volume;
+mod weather;
 
 pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
@@ -49,6 +50,7 @@ pub use terrain::{
     terrain_tiled,
 };
 pub use volume::og_procgen_terrain_volume;
+pub use weather::og_procgen_weather;
 
 #[cfg(feature = "offline")]
 #[rustfmt::skip]

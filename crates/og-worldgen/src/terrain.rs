@@ -631,6 +631,22 @@ fn flow(
     (downstream, order, d.gathered, d.level)
 }
 
+/// Upstream catchment in square metres, draining off the field edges.
+pub fn runoff(lattice: &Lattice, height: &Field<f32>) -> Vec<f32> {
+    let cell = lattice.spacing.map(|x| x as f32);
+    let (_, _, mut area, _) = flow(
+        &height.data,
+        height.region.columns(),
+        height.region.rows(),
+        cell,
+        None,
+    );
+    for a in &mut area {
+        *a *= cell[0] * cell[1];
+    }
+    area
+}
+
 /// Moisture in 0..1: the flow gathered through each sample, eased by
 /// `scale`, mixed with fbm of `frequency` features across the terrain's
 /// longer extent.
