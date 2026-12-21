@@ -745,7 +745,7 @@ pub(crate) struct Volumetric {
     apply: [[Option<Apply>; 2]; 2],
     /// Sample count the `apply` pipelines were compiled for.
     apply_samples: u32,
-    /// Last prepared froxel max distance (0 when inactive).
+    /// How far the last prepared frame's volume draws its medium (0: not drawn).
     froxel_distance: f32,
     /// The light grid's reach this frame (0: not filled).
     light_reach: f32,
@@ -922,6 +922,14 @@ impl Volumetric {
         let f = self.froxels.as_ref()?;
         let fog = f.fog.as_ref()?;
         (self.froxel_distance > 0.0).then_some((&fog.sum, self.froxel_distance, f.grid[2]))
+    }
+
+    /// How far the last prepared frame's volume draws its medium, in view
+    /// depth: 0 where it draws none, as while its pipelines are being made.
+    /// The closed form starts there (media.wgsl `volume_end`), so what the
+    /// volume does not draw is never left without fog.
+    pub(crate) fn reach(&self) -> f32 {
+        self.froxel_distance
     }
 
     /// The light grid the effects' lit media read (froxel_light.rs), once
@@ -1133,21 +1141,33 @@ impl Volumetric {
         let inject = Inject::of(water, light && self.method == VolumetricMethod::Froxel);
         let grid = froxel_grid(size, quality);
         self.ensure(device, frame_layout, (water, inject), samples, grid);
-        // Queue both kernels before touching either temporal history. A light-only
-        // frame never needs the fog integration kernel.
-        if let (Some(f), Some(kind)) = (&mut self.froxels, inject) {
-            let inject_ready = f.inject[kind as usize]
-                .as_ref()
-                .expect("ensured")
-                .ready()
-                .is_some();
-            let integrate_ready = !kind.fog() || f.integrate.ready().is_some();
-            if !inject_ready || !integrate_ready {
-                f.now = None;
-                self.froxel_distance = 0.0;
-                self.light_reach = 0.0;
-                return;
+        // Ask for every pipeline the frame's volume takes before touching
+        // either temporal history. Until all are made it draws none of it
+        // ([`Volumetric::reach`]), and the fog keeps its closed form from the
+        // eye. A light-only frame needs neither the integration nor the apply.
+        let apply_ready = water.is_none_or(|water| {
+            self.apply[usize::from(water)]
+                .iter()
+                .flatten()
+                .filter(|p| p.ready().is_none())
+                .count()
+                == 0
+        });
+        let kernels_ready = match (&self.froxels, inject) {
+            (Some(f), Some(kind)) => {
+                let inject = f.inject[kind as usize].as_ref().expect("ensured").ready();
+                let integrate = !kind.fog() || f.integrate.ready().is_some();
+                inject.is_some() && integrate
             }
+            _ => true,
+        };
+        if !apply_ready || !kernels_ready {
+            if let Some(f) = &mut self.froxels {
+                f.now = None;
+            }
+            self.froxel_distance = 0.0;
+            self.light_reach = 0.0;
+            return;
         }
         let distance = medium.map_or(FOG_REACH, Medium::reach);
         self.froxel_distance = if medium.is_some() { distance } else { 0.0 };
