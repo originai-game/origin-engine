@@ -9,6 +9,7 @@ mod bark;
 mod building;
 mod edit;
 mod fracture;
+mod gear;
 mod grid;
 mod ground;
 mod landscape;
@@ -27,6 +28,7 @@ pub use bark::og_procgen_bark_relief;
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
 pub use edit::{edit_layer, edit_shape};
 pub use fracture::og_procgen_fracture;
+pub use gear::og_procgen_gear;
 pub use grid::{
     og_procgen_bsp, og_procgen_caves, og_procgen_poisson_disk, og_procgen_room_graph,
     og_procgen_wfc, og_procgen_wfc_overlap,
