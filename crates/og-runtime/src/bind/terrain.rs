@@ -288,6 +288,50 @@ impl LoadedTerrain {
         f(&|p| sampler.height(p))
     }
 
+    /// The nearest face above the reach distinguishes a buried channel
+    /// (a crest facing up) from water under an overhang (a soffit).
+    pub(super) fn river_bed(&self) -> impl Fn(Vec3, f32) -> f32 + use<> {
+        use og_core::bvh::{TraversalStack, build, slab, triangle};
+        let faces = stamps_of(&self.cliffs);
+        let (nodes, order) = build(&faces);
+        move |p, ground| {
+            if nodes.is_empty() || ground >= p.y {
+                return ground;
+            }
+            let trace = |dir: Vec3, mut depth: f32| {
+                let mut stack = TraversalStack::with_root(0);
+                let mut upward = false;
+                while let Some(i) = stack.pop() {
+                    let node = nodes[i as usize];
+                    if slab(node.min, node.max, p, dir.recip(), depth).is_none() {
+                        continue;
+                    }
+                    if node.count == 0 {
+                        stack.push(i + 1);
+                        stack.push(node.first);
+                        continue;
+                    }
+                    for j in node.first..node.first + node.count {
+                        let face = &faces[order[j as usize] as usize];
+                        if let Some((t, _, _)) = triangle(face, p, dir)
+                            && t < depth
+                        {
+                            depth = t;
+                            let [a, b, c] = *face;
+                            upward = (b - a).cross(c - a).y > 0.;
+                        }
+                    }
+                }
+                (depth, upward)
+            };
+            if trace(Vec3::Y, f32::INFINITY).1 {
+                return p.y;
+            }
+            let (depth, upward) = trace(Vec3::NEG_Y, p.y - ground);
+            if upward { p.y - depth } else { ground }
+        }
+    }
+
     /// The control map as it is now: the field's in memory (edits paint
     /// it), else the cooked one; `None`: the terrain has none.
     fn control(&self) -> Result<Option<&TerrainControl>, String> {

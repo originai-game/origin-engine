@@ -169,6 +169,7 @@ pub(crate) fn waters_of(
     let across = (scale.x.abs() + scale.z.abs()) * 0.5;
     let rivers = water
         .map(|w| {
+            let bed = std::cell::LazyCell::new(|| loaded.river_bed());
             w.rivers
                 .iter()
                 .filter_map(|points| {
@@ -194,7 +195,7 @@ pub(crate) fn waters_of(
                                     model
                                         .transform_point3(Vec3::new(
                                             local.x,
-                                            height(local.xz()),
+                                            bed(local, height(local.xz())),
                                             local.z,
                                         ))
                                         .y

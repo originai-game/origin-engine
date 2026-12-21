@@ -59,7 +59,9 @@ test("a cooked and a runtime channel agree at the same world-space river samples
   };
   const runtime = sample("runtime");
   expect(runtime).toEqual(sample("cooked"));
-  expect(runtime.ledges).not.toEqual(sample("bare").ledges);
+  const bare = sample("bare");
+  expect(runtime.ledges).not.toEqual(bare.ledges);
+  expect(runtime.water).not.toEqual(bare.water);
 }, 60000);
 
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
