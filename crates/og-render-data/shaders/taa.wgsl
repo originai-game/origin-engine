@@ -123,7 +123,7 @@ fn same_surface(a: f32, b: f32) -> bool {
 // its velocity. Reject each unrelated bilinear history tap and renormalise,
 // rather than filtering background into the object's silhouette first.
 struct SurfaceHistory { color: vec4f, weight: f32 };
-fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> SurfaceHistory {
+fn surface_history(uv: vec2<f32>, expected: f32) -> SurfaceHistory {
   let size = vec2<i32>(textureDimensions(history));
   let p = uv * vec2<f32>(size) - 0.5;
   let base = vec2<i32>(floor(p));
@@ -143,7 +143,7 @@ fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> Surface
     }
   }
   if (weight > 1e-5) { return SurfaceHistory(sum / weight, weight); }
-  return SurfaceHistory(fallback, 0.0);
+  return SurfaceHistory(vec4f(0.0), 0.0);
 }
 
 // Blackman-Harris spatial window weight for squared distance `d2` (in scene
@@ -355,7 +355,9 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   var hist4: vec4<f32>;
   var history_weight = 1.0;
   let motion_px = abs(motion) * out_size;
-  if (all(motion_px < vec2<f32>(1e-3))) {
+  // Camera and object motion can cancel on screen without implying
+  // visibility in the previous frame. Check such objects at zero UV speed too.
+  if (all(motion_px < vec2<f32>(1e-3)) && !(own_motion && depth_valid)) {
     hist4 = textureLoad(history, px, 0);
   } else {
     let prev_uv = here - motion;
@@ -363,9 +365,10 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       return fallback;
     }
     if (own_motion && depth_valid) {
-      let taps = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r, fallback);
+      let taps = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r);
+      if (taps.weight == 0.0) { return fallback; }
       hist4 = taps.color;
-      history_weight = taps.weight;
+      history_weight = min(taps.weight, 1.0);
     } else {
       // Repeated bilinear reprojection diffuses thin geometry during a
       // subpixel pan (the fractional-pan TAAU contract).
@@ -373,8 +376,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     }
   }
   // (SMAA's two frames are the display's, after the tone curve: no scale between them.)
-  // A rejected footprint already uses this frame's pre-exposed fallback.
-  if (!smaa && history_weight > 0.0) { hist4 = history_now(hist4); }
+  if (!smaa) { hist4 = history_now(hist4); }
 
   // Under TAAU a sample counts as much as it is near this pixel's centre
   // (a Gaussian of about half an output pixel).
@@ -410,7 +412,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let top = untonemap_ycocg(hi).r * 0.25 + untonemap_ycocg(hi).g * 0.5 + untonemap_ycocg(hi).b * 0.25;
   let gone = clamp((rgb_to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
 
-  if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone)); }
+  if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone) * history_weight); }
   var current_weight = taa.params.x;
   if (leaf_edge) {
     // In a two-tone 3x3 footprint a line of three is sqrt(2) deviations
@@ -434,7 +436,11 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let lh = max(dot(hist, LUMA), 0.0);
   let wc = a / (1.0 + lc / (1.0 + lc));
   let wh = (1.0 - a) / (1.0 + lh / (1.0 + lh));
-  return vec4<f32>((cur * wc + hist * wh) / (wc + wh), (cur4.a * wc + hist_a * wh) / (wc + wh));
+  // Renormalising the visible taps recovers their colour, not their
+  // coverage. Fill the rejected fraction with this frame's reconstruction
+  // so a sliver of surviving history cannot carry the whole silhouette.
+  let blended = (vec4f(cur, cur4.a) * wc + vec4f(hist, hist_a) * wh) / (wc + wh);
+  return mix(fallback, blended, history_weight);
 }
 
 // Whether the prepass surface at `q` matches the final hardware depth `hw_d`

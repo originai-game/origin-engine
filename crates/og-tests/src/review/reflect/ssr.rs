@@ -53,3 +53,13 @@ pub(super) fn reflect_ssr(g: &mut GfxScene) -> Result<(), String> {
     g.frames = crate::SSR_FRAMES;
     Ok(())
 }
+
+/// Cross the road and return: reflections leave the screen at both edges.
+pub(super) fn moving(g: &mut GfxScene) -> Result<(), String> {
+    g.update = Some(|scene, frame| {
+        let x = 2.5 * (frame as f32 * std::f32::consts::TAU / 180.0).sin();
+        scene.frame.camera.position.x = 0.4 + x;
+        scene.frame.camera.target.x = -0.2 + x;
+    });
+    Ok(())
+}

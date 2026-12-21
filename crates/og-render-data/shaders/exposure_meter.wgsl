@@ -38,7 +38,14 @@ fn meter_vote(c: vec4<f32>, px: vec2<u32>, size: vec2<u32>, params: HistParams) 
   let w = round(a * 4.0 * meter_centre_weight(uv, params.window.z));
   let lum = dot(max(c.rgb, vec3<f32>(0.0)), LUMA);
   let t = clamp((log2(max(lum, 1e-5)) - MIN_LOG_LUM) / LOG_RANGE, 0.0, 1.0);
-  return vec2<u32>(u32(t * 255.0 + 0.5), u32(w));
+  // A flat area otherwise jumps a whole bin (~0.128 EV) as the frame's
+  // pre-exposure moves it across a midpoint. Distribute its votes between
+  // adjacent bins in linear light, using the same fixed screen pattern on
+  // both paths: still one integer vote per pixel, no temporal noise.
+  let bin = t * 255.0;
+  let step_ev = LOG_RANGE / 255.0;
+  let upper = (exp2(fract(bin) * step_ev) - 1.0) / (exp2(step_ev) - 1.0);
+  return vec2<u32>(u32(bin) + select(0u, 1u, ign(vec2<f32>(px)) < upper), u32(w));
 }
 
 fn meter_light(bin: u32) -> f32 { return exp2(MIN_LOG_LUM + (f32(bin) / 255.0) * LOG_RANGE); }
