@@ -2295,6 +2295,42 @@ pub fn terrainStream(
 ) -> TerrainStream {
 }
 
+/// Jointed blocks where a heightfield cuts through successive beds of rock.
+#[og::desc]
+pub struct OutcropDesc {
+    /// Final ground in metres, row major from the negative corner.
+    pub heights: Float32Array,
+    /// Samples along x.
+    pub columns: u32,
+    /// Sample spacing along x and z in metres.
+    #[og::default(1, 1)]
+    pub spacing: Vector2,
+    /// Bed thickness in metres.
+    #[og::default(0.7)]
+    pub bed: f32,
+    /// Horizontal distance between joints in metres.
+    #[og::default(1.6)]
+    pub joint: f32,
+    /// Minimum slope in degrees.
+    #[og::default(42)]
+    pub slope: f32,
+    /// Number of distinct rockGeometry prototypes. Use unit size in all axes, with the bottom at y zero.
+    #[og::default(6)]
+    pub variants: u32,
+    /// Joint and prototype variation.
+    pub seed: u32,
+    /// Optional moisture per height sample in 0..1. Wet blocks use the same kinds offset by variants.
+    pub moisture: Option<Float32Array>,
+}
+
+/// Trace exposed strata along the final relief, with a common bedding height and staggered joints. Draw with GroundCover.instances in the frame of landscape placements.
+#[og::returns("Refused for invalid fields, more than 4194304 samples, more than 65536 blocks or excessive contour crossings.")]
+pub fn outcrop(
+    /// Surface and joint spacing.
+    desc: OutcropDesc,
+) -> Result<PlaceResult> {
+}
+
 /// One bedded rock face, in metres from the terrain's negative x,z corner.
 pub struct BasinCliff {
     /// Layer and bed spacing used by the cliff generator.

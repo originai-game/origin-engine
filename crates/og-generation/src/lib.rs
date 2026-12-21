@@ -15,6 +15,7 @@ mod grid;
 mod ground;
 mod landscape;
 mod noise;
+mod outcrop;
 mod place;
 mod plant;
 mod rock;
@@ -40,6 +41,7 @@ pub use noise::{
     og_procgen_curl_noise, og_procgen_noise, og_procgen_noise_grad, og_procgen_noise_grid,
     og_procgen_worley,
 };
+pub use outcrop::og_procgen_outcrop;
 pub use place::{og_procgen_place, place_edits};
 pub use plant::og_procgen_plant;
 pub use rock::rock;
