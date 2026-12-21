@@ -178,6 +178,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   var cover = terrain_cover(look.albedo, p, g.normal, max(length(dpx), length(dpy)));
   cover.albedo = mix(look.albedo, cover.albedo, lush);
   cover.light = mix(vec2<f32>(1.0), cover.light, lush);
+  cover.sky_tint = mix(vec3f(1.0), cover.sky_tint, lush);
   cover.through *= lush;
   cover.blades *= lush;
   cover.slope *= lush;

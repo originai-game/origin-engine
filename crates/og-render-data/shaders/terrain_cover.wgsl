@@ -14,6 +14,9 @@ struct TerrainCover {
   albedo: vec3<f32>,
   // The shares of the sun's and the sky's light it takes (terrain_shade).
   light: vec2<f32>,
+  // Spectral change of the sky scattered through the canopy, not of
+  // the specular sky or of light already traced through real crowns.
+  sky_tint: vec3f,
   // The sunlight its blades and leaves let through to the eye, for the sun's own.
   through: vec3<f32>,
   // Local slope of the meadow and crown relief, in world xz.
@@ -52,7 +55,7 @@ fn cover_lifted_normal(n: vec3<f32>, dl: vec2<f32>, dpx: vec3<f32>, dpy: vec3<f3
 // The ground of albedo `albedo` at `p` (frame), normal `n`, a pixel
 // reaching `footprint` metres across it.
 fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) -> TerrainCover {
-  var o = TerrainCover(albedo, vec2<f32>(1.0), vec3<f32>(0.0), vec2<f32>(0.0), vec2<f32>(0.0));
+  var o = TerrainCover(albedo, vec2<f32>(1.0), vec3f(1.0), vec3<f32>(0.0), vec2<f32>(0.0), vec2<f32>(0.0));
   if (!OG_COVER || cover_view.info.x < 0.5) { return o; }
   let c = cover_at(p.xz);
   let at = p.xz + frame.origin.xz;
@@ -78,7 +81,13 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).
-  let open_sky = mix(1.0, 0.42, cover_canopy_seen(c, 1.0));
+  let closure = cover_canopy_seen(c, 1.0);
+  let open_sky = mix(1.0, 0.42, closure);
+  // Neutral gaps plus a filtered return through the foliage. Normalise
+  // only the return to preserve the calibrated luminance for grey light.
+  let pigment = 0.25 + 0.55 * sqrt(clamp(c.canopy.rgb, vec3f(0.0), vec3f(1.0)));
+  let tint = pigment / dot(pigment, vec3f(0.2126, 0.7152, 0.0722));
+  o.sky_tint = mix(vec3f(1.0), min(0.42 * tint, vec3f(1.0)), closure) / open_sky;
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
   o.light = vec2f(1.0 - 0.15 * copies, (1.0 - 0.2 * copies) * open_sky);
@@ -159,6 +168,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     let tone = c.canopy.rgb * crowns * (1.0 + 0.18 * stands) * vec3<f32>(1.0 + 0.08 * stands, 1.0, 1.0 - 0.1 * stands);
     o.albedo = mix(o.albedo, tone, hidden);
     o.light = mix(o.light, vec2<f32>(0.78, 0.6), hidden);
+    o.sky_tint = mix(o.sky_tint, vec3f(1.0), hidden);
     o.through = mix(o.through, foliage_transmission(c.canopy.rgb, vec3<f32>(1.0), 0.6, n, v, l), hidden);
   }
   return o;

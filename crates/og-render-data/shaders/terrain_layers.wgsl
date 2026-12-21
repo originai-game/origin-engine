@@ -492,11 +492,14 @@ fn blend_weights(pick: LayerPick, heights_of: vec4<f32>) -> vec4<f32> {
 
 // The picked layers' roughness under the calling pass's weights.
 fn blended_roughness(pick: LayerPick, w: vec4<f32>) -> f32 {
-  var roughness = 0.0;
+  // Blend the GGX lobe width (alpha), not perceptual roughness. The
+  // far bake, reflection mask and lit surface must agree at layer edges.
+  var alpha = 0.0;
   for (var k = 0u; k < 4u; k++) {
     if (k < pick.n && w[k] > 0.0) {
-      roughness += terrain.layers[pick.ids[k]].color.w * w[k];
+      let r = terrain.layers[pick.ids[k]].color.w;
+      alpha += r * r * w[k];
     }
   }
-  return roughness;
+  return sqrt(alpha);
 }
