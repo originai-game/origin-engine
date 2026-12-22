@@ -8,8 +8,72 @@ use super::*;
 /// page of four channels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlPyramid {
-    /// Per page, (width, height, RGBA8) per level.
-    pub pages: Vec<Vec<(u32, u32, Vec<u8>)>>,
+    pages: Vec<Vec<ControlLevel>>,
+}
+
+/// One level of a page: its tiles' `width` × `height` texels, and `border`
+/// more on every side, read from the map's halo where it has one.
+#[derive(Clone, Debug, PartialEq)]
+struct ControlLevel {
+    width: i64,
+    height: i64,
+    border: i64,
+    rgba: Vec<u8>,
+}
+
+impl ControlLevel {
+    /// Level `k` of `layout`, blank. Every level keeps the one texel past
+    /// its tiles that they are drawn with, and each needs two finer ones.
+    fn new(layout: &TerrainLayout, k: u32) -> ControlLevel {
+        let (tx, tz) = layout.tiles(k);
+        let (width, height) = (
+            i64::from(layout.control * tx),
+            i64::from(layout.control * tz),
+        );
+        let border = 1i64 << (layout.levels - 1 - k);
+        ControlLevel {
+            width,
+            height,
+            border,
+            rgba: vec![0; ((width + 2 * border) * (height + 2 * border) * 4) as usize],
+        }
+    }
+
+    /// Where texel (`x`, `y`) starts, clamped to the border's last.
+    fn at(&self, x: i64, y: i64) -> usize {
+        let b = self.border;
+        let x = x.clamp(-b, self.width + b - 1) + b;
+        let y = y.clamp(-b, self.height + b - 1) + b;
+        ((y * (self.width + 2 * b) + x) * 4) as usize
+    }
+
+    fn texel(&self, x: i64, y: i64) -> &[u8] {
+        let at = self.at(x, y);
+        &self.rgba[at..at + 4]
+    }
+
+    /// Writes the texels `x0..=x1` × `y0..=y1`, held to the level, from `f`.
+    fn fill(&mut self, x: (i64, i64), y: (i64, i64), f: impl Fn(i64, i64) -> [u8; 4]) {
+        let b = self.border;
+        for j in y.0.max(-b)..=y.1.min(self.height + b - 1) {
+            for i in x.0.max(-b)..=x.1.min(self.width + b - 1) {
+                let at = self.at(i, j);
+                self.rgba[at..at + 4].copy_from_slice(&f(i, j));
+            }
+        }
+    }
+
+    /// The next coarser level's texel (`i`, `j`): the mean of the 2 × 2 of
+    /// this one under it, rounded.
+    fn mean(&self, i: i64, j: i64) -> [u8; 4] {
+        std::array::from_fn(|ch| {
+            let sum: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .iter()
+                .map(|(x, y)| u32::from(self.texel(2 * i + x, 2 * j + y)[ch]))
+                .sum();
+            ((sum + 2) / 4) as u8
+        })
+    }
 }
 
 impl ControlPyramid {
@@ -18,56 +82,59 @@ impl ControlPyramid {
         if layout.control == 0 {
             return None;
         }
-        let c = layout.control;
-        let pages = (0..map.pages())
-            .map(|p| {
-                let map = map.page(p);
-                let (tx, tz) = layout.tiles(0);
-                let (w, h) = (c * tx, c * tz);
-                let mut base = vec![0u8; (w * h * 4) as usize];
-                for j in 0..h {
-                    for i in 0..w {
-                        let at = ((j * w + i) * 4) as usize;
-                        base[at..at + 4].copy_from_slice(&Self::base(layout, &map, i, j));
-                    }
-                }
-                let mut levels = vec![(w, h, base)];
-                for k in 1..layout.levels {
-                    let (pw, ph, prev) = levels.last().expect("level 0");
-                    let (tx, tz) = layout.tiles(k);
-                    let (w, h) = (c * tx, c * tz);
-                    let mut next = vec![0u8; (w * h * 4) as usize];
-                    for j in 0..h {
-                        for i in 0..w {
-                            let at = ((j * w + i) * 4) as usize;
-                            next[at..at + 4].copy_from_slice(&Self::mean(*pw, *ph, prev, i, j));
-                        }
-                    }
-                    levels.push((w, h, next));
-                }
-                levels
-            })
-            .collect();
-        Some(ControlPyramid { pages })
+        let blank = (0..layout.levels).map(|k| ControlLevel::new(layout, k));
+        let mut pyramid = ControlPyramid {
+            pages: vec![blank.collect(); map.pages() as usize],
+        };
+        pyramid.fill(
+            layout,
+            map,
+            (i64::MIN / 4, i64::MAX / 4),
+            (i64::MIN / 4, i64::MAX / 4),
+        );
+        Some(pyramid)
+    }
+
+    /// Resamples level 0's texels `x.0..=x.1` × `y.0..=y.1` from `map` and
+    /// what they reach on every level after it.
+    fn fill(&mut self, layout: &TerrainLayout, map: &TerrainControl, x: (i64, i64), y: (i64, i64)) {
+        for (p, levels) in self.pages.iter_mut().enumerate() {
+            let map = map.page(p as u32);
+            levels[0].fill(x, y, |i, j| Self::base(layout, &map, i, j));
+            let (mut x, mut y) = (x, y);
+            for k in 1..levels.len() {
+                let (done, rest) = levels.split_at_mut(k);
+                let (finer, level) = (&done[k - 1], &mut rest[0]);
+                // The texels past the finer level's last read its last.
+                let up = |r: (i64, i64), last: i64| {
+                    let to = if r.1 >= last { i64::MAX / 4 } else { r.1 >> 1 };
+                    (r.0.min(last) >> 1, to)
+                };
+                x = up(x, finer.width + finer.border - 1);
+                y = up(y, finer.height + finer.border - 1);
+                level.fill(x, y, |i, j| finer.mean(i, j));
+            }
+        }
     }
 
     /// Level 0's texel (`i`, `j`) of one page's map: bilinear between the
     /// map's texel centres.
-    fn base(layout: &TerrainLayout, map: &TerrainControl, i: u32, j: u32) -> [u8; 4] {
-        let c = layout.control;
+    fn base(layout: &TerrainLayout, map: &TerrainControl, i: i64, j: i64) -> [u8; 4] {
         let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
         let texel = |x: i64, y: i64, k: usize| {
             let x = x.clamp(0, map.width as i64 - 1) as usize;
             let y = y.clamp(0, map.height as i64 - 1) as usize;
             map.rgba[(y * map.width as usize + x) * 4 + k] as f32
         };
-        // The texel's centre as a fraction of the terrain, then in the map's texels.
-        let uv = Vec2::new(
-            (i as f32 + 0.5) * layout.tile as f32 / c as f32,
-            (j as f32 + 0.5) * layout.tile as f32 / c as f32,
-        ) / quads;
-        let t =
-            uv.clamp(Vec2::ZERO, Vec2::ONE) * Vec2::new(map.width as f32, map.height as f32) - 0.5;
+        // The texel's centre in field cells, then in the map's texels.
+        let s = (Vec2::new(i as f32, j as f32) + 0.5) * layout.tile as f32 / layout.control as f32;
+        let (per, first) = map.placed(layout.columns, layout.rows, layout.halo);
+        // Past the edges, the halo's texels or the last.
+        let s = match map.per_sample(layout.columns, layout.rows, layout.halo) {
+            Some(_) => s,
+            None => s.clamp(Vec2::ZERO, quads),
+        };
+        let t = s * per + first;
         let f0 = t.floor();
         let f = t - f0;
         let (x0, y0) = (f0.x as i64, f0.y as i64);
@@ -78,87 +145,38 @@ impl ControlPyramid {
         })
     }
 
-    /// A coarser level's texel (`i`, `j`): the mean of the 2 × 2 finer ones
-    /// under it (`prev`, `pw` × `ph`), clamped, rounded.
-    fn mean(pw: u32, ph: u32, prev: &[u8], i: u32, j: u32) -> [u8; 4] {
-        std::array::from_fn(|ch| {
-            let mut sum = 0u32;
-            for (ox, oy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let x = (2 * i + ox).min(pw - 1);
-                let y = (2 * j + oy).min(ph - 1);
-                sum += prev[((y * pw + x) * 4 + ch as u32) as usize] as u32;
-            }
-            ((sum + 2) / 4) as u8
-        })
-    }
-
     /// Resamples what an edit of `map` (the edited map) inside `lo`..`hi`
     /// (the terrain's space) reaches on every level: the pyramid is then
     /// [`ControlPyramid::new`]'s of the edited map.
     pub fn update(&mut self, layout: &TerrainLayout, map: &TerrainControl, lo: Vec2, hi: Vec2) {
         // The edit in cells, widened by the two map texels a bilinear read
         // spans, then in level 0's texels (each `tile / control` cells).
-        let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
-        let texel = quads / Vec2::new(map.width as f32, map.height as f32);
+        let (texels, _) = map.placed(layout.columns, layout.rows, layout.halo);
         let to = |p: Vec2| (p + layout.size * 0.5) / layout.cell();
         let per = layout.tile as f32 / layout.control as f32;
-        let a = ((to(lo) - 2.0 * texel) / per - 0.5).floor() - 1.0;
-        let b = ((to(hi) + 2.0 * texel) / per - 0.5).ceil() + 1.0;
-        for (p, levels) in self.pages.iter_mut().enumerate() {
-            let map = map.page(p as u32);
-            let (w, h, base) = &mut levels[0];
-            let clamp = |v: f32, n: u32| (v.max(0.0) as u32).min(n - 1);
-            let (mut x0, mut x1) = (clamp(a.x, *w), clamp(b.x, *w));
-            let (mut y0, mut y1) = (clamp(a.y, *h), clamp(b.y, *h));
-            for j in y0..=y1 {
-                for i in x0..=x1 {
-                    let at = ((j * *w + i) * 4) as usize;
-                    base[at..at + 4].copy_from_slice(&Self::base(layout, &map, i, j));
-                }
-            }
-            for k in 1..levels.len() {
-                let (done, rest) = levels.split_at_mut(k);
-                let (pw, ph, prev) = &done[k - 1];
-                let (w, h, next) = &mut rest[0];
-                // The texels past the finer level's last read its last.
-                let up = |a: u32, n: u32, pn: u32| {
-                    if a + 1 >= pn {
-                        n - 1
-                    } else {
-                        (a / 2).min(n - 1)
-                    }
-                };
-                (x0, x1, y0, y1) = (
-                    (x0 / 2).min(*w - 1),
-                    up(x1, *w, *pw),
-                    (y0 / 2).min(*h - 1),
-                    up(y1, *h, *ph),
-                );
-                for j in y0..=y1 {
-                    for i in x0..=x1 {
-                        let at = ((j * *w + i) * 4) as usize;
-                        next[at..at + 4].copy_from_slice(&Self::mean(*pw, *ph, prev, i, j));
-                    }
-                }
-            }
-        }
+        let a = ((to(lo) - 2.0 / texels) / per - 0.5).floor() - 1.0;
+        let b = ((to(hi) + 2.0 / texels) / per - 0.5).ceil() + 1.0;
+        self.fill(
+            layout,
+            map,
+            (a.x as i64, b.x as i64),
+            (a.y as i64, b.y as i64),
+        );
     }
 
     /// The `(control + 2)²` texels of a tile (its texels and a border of
-    /// one, clamped at the map's edge), page after page.
+    /// one: its neighbours', or past the terrain's edge its halo's, else
+    /// its last), page after page.
     pub fn tile(&self, layout: &TerrainLayout, index: u32) -> Vec<u8> {
         let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
         let c = layout.control as i64;
         let side = layout.control_side() as usize;
         let mut out = Vec::with_capacity(side * side * 4 * self.pages.len());
         for page in &self.pages {
-            let (w, h, px) = &page[k as usize];
             for j in -1..=c {
                 for i in -1..=c {
-                    let x = (tx as i64 * c + i).clamp(0, *w as i64 - 1) as usize;
-                    let y = (tz as i64 * c + j).clamp(0, *h as i64 - 1) as usize;
-                    let at = (y * *w as usize + x) * 4;
-                    out.extend_from_slice(&px[at..at + 4]);
+                    let texel = page[k as usize].texel(tx as i64 * c + i, tz as i64 * c + j);
+                    out.extend_from_slice(texel);
                 }
             }
         }
