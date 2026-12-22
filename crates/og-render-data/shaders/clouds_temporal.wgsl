@@ -104,7 +104,7 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
     }
   }
   // A cut has no history to integrate the dither. Use the centred, finer
-  // march instead, as for the strip that closes the horizon.
+  // march instead.
   let res = clouds_over(d, select(vec2<f32>(-1.0), pos, temporal_dither), ndc, temporal_dither, max_dist);
   // Kept exposed, as the HDR target is (frame.wgsl `exposed`): a night's clouds, a thousandth of a noon's, held raw
   // in a half float kept a few steps of it, and the resolve's history blended and clamped them into blocks.
@@ -412,8 +412,8 @@ fn clouds_history_tent(uv: vec2<f32>) -> vec4<f32> {
 }
 
 // The cloud layer the cloud pass left in `clouds_low` along view ray `dir`
-// through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but an
-// overcast's strip (clouds_over), which has no edge there.
+// through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but the
+// deck an overcast closes into (clouds_over), which has no edge there.
 fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
   if (cloud_grounded(dir, ndc) && cloud_deck(dir).a <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let uv = vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
