@@ -6,7 +6,7 @@ use super::body::{Body, Ring, STEPS, Strand};
 use super::desc::{Creature, Limb};
 use super::field::{Field, Hit, Tiles, blob};
 use super::surface::Net;
-use super::{Capsule, Coat, Leg, Part};
+use super::{Capsule, Coat, Joint, Leg, Part};
 use crate::generators::finish;
 use glam::{DVec2, DVec3};
 use og_core::math::double::{acos, atan2, exp};
@@ -471,22 +471,22 @@ pub(super) fn capsules(parts: &[Part], body: &Body) -> Vec<Capsule> {
 
 /// The limbs it stands on, and the lowest flesh round each one's last bone.
 pub(super) fn legs(c: &Creature, nets: &[Net], body: &Body) -> Vec<Leg> {
+    let nearest = |p: DVec3| {
+        let far = |j: &Joint| segment(p, j.head, j.tail).0;
+        let all = body.joints.iter().map(far).enumerate();
+        all.min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(i, _)| i)
+    };
     body.strands
         .iter()
         .filter(|s| c.limbs[s.limb].foot)
         .map(|s| {
             let last = s.first_bone + s.bones - 1;
             let j = &body.joints[last];
-            let reach = s.rings[(s.bones - 1) * STEPS..]
-                .iter()
-                .map(|r| r.width.max(r.height))
-                .fold(0.0, f64::max)
-                * 1.6;
             let middle = j.head.lerp(j.tail, 0.5);
             let low = nets
                 .iter()
                 .flat_map(|n| &n.points)
-                .filter(|p| segment(**p, j.head, j.tail).0 < reach)
+                .filter(|p| p.y < middle.y && nearest(**p) == last)
                 .map(|p| p.y)
                 .fold(middle.y, f64::min);
             Leg {
