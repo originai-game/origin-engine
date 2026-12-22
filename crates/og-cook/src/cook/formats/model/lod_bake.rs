@@ -145,15 +145,15 @@ pub(super) fn simplify_geometry(
 /// Recharts a reduced mesh at its screen-space footprint. `full` is LOD0,
 /// never another reduced mesh; `reduced` references the same input vertices.
 /// `texture`'s image as transfer texels (sRGB codes as linear light when
-/// `srgb`) with their mips, decoded once per model ([`GltfSource`]'s
-/// `transfer_images`).
+/// `srgb`) with their mips, decoded once per distinct input and colour space.
 fn decoded<'a>(
     src: &'a GltfSource,
     texture: &gltf::Texture,
     srgb: bool,
 ) -> Result<&'a Mips, String> {
     let index = texture.source().index();
-    src.transfer_images[index][usize::from(srgb)]
+    src.images[index]
+        .transfer(srgb)
         .get_or_init(|| {
             let Image {
                 width,

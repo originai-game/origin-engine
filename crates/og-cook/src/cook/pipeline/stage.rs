@@ -365,6 +365,7 @@ pub(crate) fn import(
     rigs: &anim::Rigs,
     bindings: &BTreeMap<String, source_content::Output>,
 ) -> Imported {
+    let files = model::ModelFiles::default();
     // Virtual map paths cannot collide with physical files (checked at expansion).
     let textures: BTreeMap<_, _> = sources
         .iter()
@@ -495,7 +496,7 @@ pub(crate) fn import(
             .filter_map(|&i| transfers[i].as_ref())
             .filter_map(|id| {
                 let s = &sources[*ids.get(id)?];
-                let mut files = s.gltf.as_ref()?.external.clone();
+                let mut files = s.gltf.as_ref()?.external_files();
                 files.sort_by(|a, b| a.0.cmp(&b.0));
                 Some((
                     id.clone(),
@@ -519,6 +520,9 @@ pub(crate) fn import(
             } else {
                 import_source(s, texture_cache, &textures, &bases, rigs)
             };
+            if let Some(model) = &mut s.gltf {
+                files.collect(model);
+            }
             s.hash = source_hash(s);
             (*i, result)
         }) {
@@ -565,7 +569,7 @@ pub(crate) fn import(
                             id.clone(),
                             anim::Library {
                                 bytes: lib.bytes.clone(),
-                                files: gltf.external.clone(),
+                                files: gltf.external_files(),
                                 settings,
                                 hash: lib.hash,
                             },
@@ -898,7 +902,8 @@ fn import_source(
                 }
                 g.role = role;
                 if let Some((read, notes)) = imported {
-                    g.external.extend(read);
+                    g.external
+                        .extend(read.into_iter().map(|(name, bytes)| (name, bytes.into())));
                     g.warnings.extend(notes);
                 }
                 let base = s

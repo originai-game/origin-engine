@@ -28,6 +28,8 @@ pub mod plain;
 mod primitive;
 pub(crate) mod process;
 mod shape;
+mod shared;
+pub(crate) use shared::ModelFiles;
 pub(crate) mod skin_report;
 mod twigs;
 
@@ -76,8 +78,8 @@ pub struct NormalSpread {
 impl NormalSpread {
     /// What it adds to its roughness map's id and stamp: the normal map's
     /// bytes, its scale and the factor.
-    pub(crate) fn key(&self, images: &[Vec<u8>]) -> u64 {
-        let mut bytes = hash_bytes(&images[self.normal]).to_le_bytes().to_vec();
+    pub(crate) fn key(&self, images: &[shared::File]) -> u64 {
+        let mut bytes = images[self.normal].stamp().to_le_bytes().to_vec();
         bytes.extend_from_slice(&self.scale.to_le_bytes());
         bytes.extend_from_slice(&self.factor.to_le_bytes());
         hash_bytes(&bytes)
@@ -148,9 +150,9 @@ pub struct GltfSource {
     pub json: serde_json::Value,
     pub buffers: Vec<gltf::buffer::Data>,
     /// Encoded image bytes (PNG/JPEG) per glTF image.
-    pub images: Vec<Vec<u8>>,
+    pub(crate) images: Vec<shared::File>,
     /// Bytes of every external file the glTF referenced (part of its source hash).
-    pub external: Vec<(String, Vec<u8>)>,
+    pub(crate) external: Vec<(String, shared::File)>,
     pub textures: Vec<TextureUse>,
     /// Per material, its base colour use's [`TextureUse::cutout`]
     /// ([`cuts_out`]).
@@ -185,11 +187,6 @@ pub struct GltfSource {
     pub(crate) segments: Option<(f64, usize)>,
     /// The model's impostor, baked by the first of its two atlases' outputs.
     pub(crate) impostor: std::sync::OnceLock<Result<Baked, String>>,
-    /// Per image, decoded as linear (`[0]`) or sRGB (`[1]`) texels with
-    /// their mips: what a reduced level's surface transfers from, made once
-    /// for every primitive and level (`lod_bake`).
-    pub(crate) transfer_images:
-        Vec<[std::sync::OnceLock<Result<og_bake::transfer::Mips, String>>; 2]>,
 }
 
 impl GltfSource {
@@ -864,13 +861,15 @@ fn load_source(
             }
         }
     }
-    let transfer_images = images.iter().map(|_| Default::default()).collect();
     Ok(GltfSource {
         doc,
         json,
         buffers,
-        images,
-        external,
+        images: images.into_iter().map(Into::into).collect(),
+        external: external
+            .into_iter()
+            .map(|(name, bytes)| (name, bytes.into()))
+            .collect(),
         textures,
         cutouts,
         orm_overrides,
@@ -884,7 +883,6 @@ fn load_source(
         role: Default::default(),
         segments: None,
         impostor: Default::default(),
-        transfer_images,
     })
 }
 
@@ -1157,7 +1155,7 @@ fn plan_model<'a>(
                 tiles = tiles.max(n as u32);
             }
         }
-        let mut image_hash = hash_bytes(&g.images[u.image]).to_le_bytes();
+        let mut image_hash = g.images[u.image].stamp().to_le_bytes();
         if tiles > 1 {
             image_hash =
                 hash_bytes(&[b"leaf-atlas".as_slice(), &tiles.to_le_bytes(), &image_hash].concat())
@@ -1772,7 +1770,7 @@ impl Job for GltfTextureJob<'_> {
     fn action(&self) -> ActionKey {
         let GltfTextureJob(s, u, ..) = self;
         ActionKey::content(
-            s.gltf.as_ref().expect("parsed model").images[u.image].as_slice(),
+            &s.gltf.as_ref().expect("parsed model").images[u.image],
             true,
         )
     }
