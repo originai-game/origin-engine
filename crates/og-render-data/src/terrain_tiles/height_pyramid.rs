@@ -249,6 +249,22 @@ impl HeightPyramid {
         index: u32,
         field: impl Fn(i64, i64) -> f32,
     ) -> Vec<u32> {
+        let mut out = Vec::with_capacity(layout.horizon_words() as usize);
+        for row in 0..layout.horizon_side() {
+            self.horizon_row(layout, index, &field, row, &mut out);
+        }
+        out
+    }
+
+    /// Adds row `j` of a tile's horizon to those before it.
+    pub(super) fn horizon_row(
+        &self,
+        layout: &TerrainLayout,
+        index: u32,
+        field: impl Fn(i64, i64) -> f32,
+        j: u32,
+        out: &mut Vec<u32>,
+    ) {
         // The march's steps grow by 1/GROWTH of the distance.
         const GROWTH: f32 = 32.0;
         let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
@@ -267,67 +283,63 @@ impl HeightPyramid {
             let top = ((1 << HORIZON_BITS) - 1) as f32;
             ((angle * 0.5 + 0.5) * top).round().clamp(0.0, top) as u32
         };
-        let mut out = Vec::with_capacity(layout.horizon_words() as usize);
-        for j in 0..side {
-            for i in 0..side {
-                // The texel's place on its level, then in field cells.
-                let g = Vec2::new(
-                    tx as f32 * t + i as f32 * t / (side - 1) as f32,
-                    tz as f32 * t + j as f32 * t / (side - 1) as f32,
-                );
-                let s = (g * step).min(quads);
-                let h0 = self.height_at(&field, layout, k, s);
-                let mut bytes = [0u32; HORIZON_AZIMUTHS];
-                for (a, dir) in dirs.iter().enumerate() {
-                    let metres = (*dir * cell).length();
-                    let mut best = f32::NEG_INFINITY;
-                    let mut d = step;
-                    while d <= reach {
-                        let q = s + *dir * d;
-                        if q.x < 0.0 || q.y < 0.0 || q.x > quads.x || q.y > quads.y {
-                            break;
-                        }
-                        // Out to GROWTH samples, where the steps are one
-                        // sample of the tile's level, the surface it draws
-                        // (its level's heights) at the read's own point and
-                        // distance. The maxima's footprint reaches a sample
-                        // or two past the read, as far as the read lies from
-                        // the texel there: taken as at the read's distance,
-                        // a slope rising towards the sun read up to four
-                        // times as steep (a level-0 tile's third step found
-                        // the corner two cells on, at one cell), and a 40°
-                        // sun set behind every slope over 12° that faced
-                        // away from it (a 1025² island's west half, black
-                        // from above: 41% of its land texels against the 7%
-                        // a ray march finds in shadow).
-                        let (h, near) = if d <= GROWTH * step {
-                            (self.height_at(&field, layout, k, q), d)
-                        } else {
-                            // Past it, the finest level whose maxima (each a
-                            // sample's spacing either side) cover the gap to
-                            // the next step: a peak is never stepped over,
-                            // and is taken at the nearest its read's
-                            // footprint may have found it, at most a
-                            // sixteenth of `d` nearer than it stands, so the
-                            // horizon errs a little high.
-                            let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32)
-                                .min(layout.levels - 1);
-                            (
-                                self.max_at(&field, layout, lv, q),
-                                d - 2.0 * layout.step(lv) as f32,
-                            )
-                        };
-                        best = best.max((h - h0) / (near * metres));
-                        d = (d * (1.0 + 1.0 / GROWTH)).max(d + step);
+        for i in 0..side {
+            // The texel's place on its level, then in field cells.
+            let g = Vec2::new(
+                tx as f32 * t + i as f32 * t / (side - 1) as f32,
+                tz as f32 * t + j as f32 * t / (side - 1) as f32,
+            );
+            let s = (g * step).min(quads);
+            let h0 = self.height_at(&field, layout, k, s);
+            let mut bytes = [0u32; HORIZON_AZIMUTHS];
+            for (a, dir) in dirs.iter().enumerate() {
+                let metres = (*dir * cell).length();
+                let mut best = f32::NEG_INFINITY;
+                let mut d = step;
+                while d <= reach {
+                    let q = s + *dir * d;
+                    if q.x < 0.0 || q.y < 0.0 || q.x > quads.x || q.y > quads.y {
+                        break;
                     }
-                    bytes[a] = quantise(best);
+                    // Out to GROWTH samples, where the steps are one
+                    // sample of the tile's level, the surface it draws
+                    // (its level's heights) at the read's own point and
+                    // distance. The maxima's footprint reaches a sample
+                    // or two past the read, as far as the read lies from
+                    // the texel there: taken as at the read's distance,
+                    // a slope rising towards the sun read up to four
+                    // times as steep (a level-0 tile's third step found
+                    // the corner two cells on, at one cell), and a 40°
+                    // sun set behind every slope over 12° that faced
+                    // away from it (a 1025² island's west half, black
+                    // from above: 41% of its land texels against the 7%
+                    // a ray march finds in shadow).
+                    let (h, near) = if d <= GROWTH * step {
+                        (self.height_at(&field, layout, k, q), d)
+                    } else {
+                        // Past it, the finest level whose maxima (each a
+                        // sample's spacing either side) cover the gap to
+                        // the next step: a peak is never stepped over,
+                        // and is taken at the nearest its read's
+                        // footprint may have found it, at most a
+                        // sixteenth of `d` nearer than it stands, so the
+                        // horizon errs a little high.
+                        let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32)
+                            .min(layout.levels - 1);
+                        (
+                            self.max_at(&field, layout, lv, q),
+                            d - 2.0 * layout.step(lv) as f32,
+                        )
+                    };
+                    best = best.max((h - h0) / (near * metres));
+                    d = (d * (1.0 + 1.0 / GROWTH)).max(d + step);
                 }
-                for word in bytes.chunks(2) {
-                    out.push(word.iter().rev().fold(0, |w, b| w << HORIZON_BITS | b));
-                }
+                bytes[a] = quantise(best);
+            }
+            for word in bytes.chunks(2) {
+                out.push(word.iter().rev().fold(0, |w, b| w << HORIZON_BITS | b));
             }
         }
-        out
     }
 
     /// A tile's `(tile + 3)²` heights: its level's samples (the field's at

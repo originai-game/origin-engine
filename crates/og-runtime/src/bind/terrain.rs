@@ -191,9 +191,11 @@ pub(crate) struct TerrainState {
     pub budget: u64,
     /// The next extraction is a capture's: settle the tiles first.
     pub settle: bool,
-    /// The streamed terrains (load indices) a frame drew already: the first
-    /// frame that draws one settles, as a capture does.
+    /// The terrains (load indices) whose tiles a frame asked for already;
+    /// the streamer knows those still waiting for their first.
     pub drawn: BTreeSet<usize>,
+    /// The terrain (load index) each og.Terrain's entity showed last.
+    pub showing: BTreeMap<u64, usize>,
     /// The seabeds made from these terrains (og.Sea.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,

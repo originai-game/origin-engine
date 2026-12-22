@@ -335,3 +335,86 @@ fn a_halo_shades_the_edge_and_is_edited_and_saved_with_the_terrain() {
     og_world_restore(world, save, None).unwrap();
     assert!(near(at(1.0, 0.0).1, 4.5));
 }
+
+/// The terrains each frame shows, and those its cover grows on.
+type Shown = Rc<std::cell::RefCell<(Vec<og_render::TerrainHandle>, Vec<og_render::TerrainHandle>)>>;
+struct Watch(Shown);
+impl crate::RenderBackend for Watch {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &og_render::RenderScene) -> Result<(), String> {
+        let t = &scene.world.terrains;
+        let shown = t.iter().filter(|t| t.visible).map(|t| t.terrain).collect();
+        let grown = scene.world.grass.iter().map(|g| &t[g.terrain]);
+        let grown = grown.filter(|t| t.visible).map(|t| t.terrain).collect();
+        *self.0.borrow_mut() = (shown, grown);
+        Ok(())
+    }
+    fn texture_uploaded(&self, _: &og_render::RenderScene, _: og_render::TextureHandle) -> bool {
+        true
+    }
+    fn capture(
+        &mut self,
+        _: &og_render::RenderScene,
+        _: u32,
+        _: u32,
+    ) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+#[test]
+fn an_entity_that_takes_other_ground_shows_ground_in_every_frame() {
+    let world = make_engine();
+    let shown = Shown::default();
+    crate::set_render_backend(world, Some(Box::new(Watch(shown.clone())))).unwrap();
+    let grounds: Vec<TerrainInfo> = (0..3).map(|_| flat(world)).collect();
+    let handles: Vec<_> = grounds
+        .iter()
+        .map(|t| {
+            let i = crate::world::assets::index_of(t.data as f64).unwrap();
+            engine(world).unwrap().render.borrow().terrain.loaded[i].render
+        })
+        .collect();
+    let spawn = |component: &str, fields: Value| {
+        let bare = wire(json!({ "name": component, "bare": true }));
+        let e = og_world_spawn(world, Some(&bare)).unwrap() as f64;
+        og_world_insert(world, e, component.into(), Some(&wire(fields))).unwrap();
+        e
+    };
+    let data = |i: usize| json!({ "data": grounds[i].data });
+    let ground = spawn("og.Terrain", data(0));
+    let grass = spawn("og.GroundCover", data(0));
+    let take = |i: usize| {
+        for (e, component) in [(ground, "og.Terrain"), (grass, "og.GroundCover")] {
+            crate::og_world_set(world, e, component.into(), &wire(data(i))).unwrap();
+        }
+    };
+    let frame = || {
+        tick(world);
+        assert!(crate::og_engine_frame(world, 0.0).ok);
+        let (shown, grown) = shown.borrow().clone();
+        assert_eq!(shown.len(), 1, "one ground: {shown:?}");
+        assert_eq!(shown, grown, "its cover on it");
+        shown[0]
+    };
+    // The first is made for the first frame.
+    assert_eq!(frame(), handles[0]);
+    // The second is made beside the frames: the first stays until then.
+    take(1);
+    assert_eq!(frame(), handles[0]);
+    let came = (0..2000).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        frame() == handles[1]
+    });
+    assert!(came, "the second never came");
+    assert_eq!(frame(), handles[1]);
+    // What it showed is freed: the third is made for that frame.
+    take(2);
+    og_terrain_destroy(world, grounds[1].data as f64).unwrap();
+    assert_eq!(frame(), handles[2]);
+}

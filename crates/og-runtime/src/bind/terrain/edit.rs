@@ -181,7 +181,8 @@ pub(super) fn edit_loaded(
             Some((lo, hi)) => rs.scene.edit_terrain(render, data.clone(), lo, hi),
             None => rs.scene.set_terrain(render, data.clone()),
         };
-        rs.terrain.streamer.forget(i);
+        let RenderState { scene, terrain, .. } = &mut *rs;
+        terrain.streamer.edited(i, scene.terrain_tiles(render));
     }
     if collision && !paint {
         match region {

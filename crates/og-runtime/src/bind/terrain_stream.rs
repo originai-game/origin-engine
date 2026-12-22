@@ -1,6 +1,6 @@
-//! Terrain streaming (phase 3): an unedited terrain's tiles reach the
-//! renderer as the camera needs them instead of being decoded whole at
-//! load. Every frame the streamer asks og-render which tiles the view wants
+//! Terrain streaming (phase 3): a terrain's tiles reach the renderer as the
+//! camera needs them instead of being made whole at load: a cooked one's
+//! decoded, a field in memory's built from its samples ([`Tiles`]). Every frame the streamer asks og-render which tiles the view wants
 //! (`og_render::terrain_tiles_wanted`, the function the renderer ranks
 //! with), decodes the missing ones away from the frame (natively on a
 //! worker thread; on the web the host's DecompressionStream inflates them
@@ -10,10 +10,19 @@
 //! parent, [`LATENCY_TICKS`] after it was asked for: a tile not decoded by
 //! then is waited for (natively) or decoded here (the web), so what the
 //! display draws is a function of the ticks, never of the decode timing,
-//! and a presentation checkpoint keeps it ([`Streamer::checkpoint`]). A capture settles first: every wanted tile is decoded and shown
-//! at once, so captured frames do not depend on decode timing. So does the
-//! first frame that draws a terrain (`terrain::extract`): no frame draws a
-//! terrain before its tiles arrived, which auto exposure would meter.
+//! and a presentation checkpoint keeps it ([`Streamer::checkpoint`]). A
+//! field's tile takes several times a cooked one's work, so no display frame
+//! waits for it: it is handed over when it is made. A scripted run draws the
+//! same frames each time, so there it comes by its tick too, the later the
+//! larger its field ([`Streamer::by_tick`]).
+//!
+//! A capture settles first: every wanted tile is made and shown
+//! at once, so captured frames do not depend on timing. So does a
+//! frame with no other terrain to show (`terrain::extract`), which auto
+//! exposure would meter. A terrain that joins others is not drawn, nor what
+//! grows on it, until the tiles it first wanted have come
+//! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit changed are made in the frame
+//! that shows it ([`Streamer::edited`]).
 //!
 //! Nothing here touches the world: the tick reads terrains through
 //! physics' height field and `og.terrain.sample`, never through what is
@@ -21,7 +30,9 @@
 
 use og_bundle::runtime::CookedTerrain;
 use og_core::IdMap;
-use og_render::{RenderScene, TerrainHandle, TerrainTile, TerrainView};
+use og_render::{
+    FieldTiles, RenderScene, TerrainHandle, TerrainLayout, TerrainTile, TerrainView, TileBuild,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -31,6 +42,8 @@ pub(crate) const NEW_PER_FRAME: usize = 8;
 /// Ticks between a tile's request and its hand-over: what a worker decodes
 /// a tile in at 60 Hz, so the wait at its due tick is rare.
 const LATENCY_TICKS: u64 = 4;
+/// A field's samples per tick its tiles come later in a scripted run.
+const FIELD_SAMPLES: u64 = 16384;
 /// Tiles decoding at once.
 const IN_FLIGHT: usize = 8;
 /// Milliseconds a frame may spend finishing inflated tiles on the engine's
@@ -38,6 +51,30 @@ const IN_FLIGHT: usize = 8;
 const FINISH_MS: f64 = 2.0;
 
 type Key = (usize, u32);
+
+/// What a terrain's tiles are made from, on any thread.
+#[derive(Clone)]
+pub(crate) enum Tiles {
+    Cooked(CookedTerrain),
+    /// A field in memory: made at run time, or a cooked one edited.
+    Field(FieldTiles),
+}
+
+impl Tiles {
+    fn layout(&self) -> TerrainLayout {
+        match self {
+            Tiles::Cooked(c) => c.layout,
+            Tiles::Field(f) => *f.layout(),
+        }
+    }
+
+    fn tile(&self, index: u32) -> Result<TerrainTile, String> {
+        match self {
+            Tiles::Cooked(c) => c.tile(index).map_err(|e| e.to_string()),
+            Tiles::Field(f) => Ok(f.tile(index)),
+        }
+    }
+}
 
 /// What the streamer did, for `og.stream` and `dump_stream`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -67,26 +104,37 @@ struct Cached {
 
 #[cfg(not(target_arch = "wasm32"))]
 struct Worker {
-    jobs: std::sync::mpsc::Sender<(u64, Key, CookedTerrain)>,
+    jobs: std::sync::mpsc::Sender<(u64, Key, Tiles)>,
     done: std::sync::mpsc::Receiver<(u64, Key, Result<TerrainTile, String>)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Worker {
     fn new() -> Worker {
-        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, CookedTerrain)>();
+        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, Tiles)>();
         let (tx, done) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("og-terrain-decode".into())
-            .spawn(move || {
-                while let Ok((id, key, terrain)) = rx.recv() {
-                    let tile = terrain.tile(key.1).map_err(|e| e.to_string());
-                    if tx.send((id, key, tile)).is_err() {
-                        break;
+        let rx = Arc::new(std::sync::Mutex::new(rx));
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        for i in 0..(cores - 1).clamp(1, 4) {
+            let (rx, tx) = (rx.clone(), tx.clone());
+            std::thread::Builder::new()
+                .name(format!("og-terrain-{i}"))
+                .spawn(move || {
+                    loop {
+                        let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                        let Ok((id, key, terrain)) = job else {
+                            break;
+                        };
+                        let tile = terrain.tile(key.1);
+                        // An edit made next finds what they share its own.
+                        drop(terrain);
+                        if tx.send((id, key, tile)).is_err() {
+                            break;
+                        }
                     }
-                }
-            })
-            .expect("a decode thread");
+                })
+                .expect("a terrain thread");
+        }
         Worker { jobs, done }
     }
 }
@@ -120,6 +168,16 @@ pub(crate) struct Streamer {
     #[cfg(not(target_arch = "wasm32"))]
     next_job: u64,
     inflating: BTreeMap<Key, Inflating>,
+    /// Field tiles part way made in the frames' budget, where no thread is.
+    building: BTreeMap<Key, TileBuild>,
+    /// The terrains not drawn yet, and the tiles each still waits for
+    /// (`None`: no view asked it for any yet).
+    arriving: BTreeMap<usize, Option<BTreeSet<u32>>>,
+    /// The terrains whose missing tiles the next update makes itself.
+    edited: BTreeSet<usize>,
+    /// The frame is a script's, not the display's: a field's tiles come by
+    /// their ticks as a cooked terrain's do.
+    pub by_tick: bool,
     #[cfg(not(target_arch = "wasm32"))]
     worker: Option<Worker>,
     pub stats: StreamStats,
@@ -129,7 +187,8 @@ pub(crate) struct Streamer {
 pub(crate) struct Drawn<'a> {
     pub index: usize,
     pub render: TerrainHandle,
-    pub cooked: &'a CookedTerrain,
+    pub tiles: Tiles,
+    pub range: (f32, f32),
     pub terrain: &'a og_render::Terrain,
     /// Metres around the camera where copies scattered over it need its finest tiles.
     pub detail: f32,
@@ -143,28 +202,69 @@ fn tile_bytes(t: &TerrainTile) -> u64 {
 }
 
 impl Streamer {
-    /// Forgets a terrain's tiles (its data changed: an edit or a restore).
-    pub(crate) fn forget(&mut self, index: usize) {
+    /// Forgets a terrain's tiles.
+    fn forget(&mut self, index: usize) {
         self.cache.retain(|k, _| k.0 != index);
         self.inflating.retain(|k, _| k.0 != index);
+        self.building.retain(|k, _| k.0 != index);
         self.in_flight.retain(|k| k.0 != index);
         #[cfg(not(target_arch = "wasm32"))]
         self.native_jobs.retain(|_, k| k.0 != index);
     }
 
+    /// Terrain `index`'s data changed (an edit or a restore), and `held` is
+    /// what the scene kept of its tiles: the others are made for the frame
+    /// that shows the change, unless the terrain is not drawn yet.
+    pub(crate) fn edited(&mut self, index: usize, held: Option<&IdMap<u32, Arc<TerrainTile>>>) {
+        self.forget(index);
+        for (&t, tile) in held.into_iter().flat_map(|h| h.iter()) {
+            let cached = Cached {
+                tile: tile.clone(),
+                used: self.frame,
+            };
+            self.cache.insert((index, t), cached);
+        }
+        if !self.arriving(index) {
+            self.edited.insert(index);
+        }
+    }
+
+    /// Terrain `index` joins the terrains drawn: it arrives when the tiles
+    /// its first view wants have been handed over.
+    pub(crate) fn arrive(&mut self, index: usize) {
+        self.arriving.insert(index, None);
+        self.edited.remove(&index);
+    }
+
+    /// Of the terrains that wait, only those `here` holds are drawn now:
+    /// answers the others, which arrive anew when they are drawn again.
+    pub(crate) fn leave(&mut self, here: &BTreeSet<usize>) -> Vec<usize> {
+        let gone = |i: &&usize| !here.contains(i);
+        let left: Vec<usize> = self.arriving.keys().filter(gone).copied().collect();
+        self.arriving.retain(|i, _| here.contains(i));
+        left
+    }
+
+    /// Whether terrain `index` waits for its first tiles.
+    pub(crate) fn arriving(&self, index: usize) -> bool {
+        self.arriving.contains_key(&index)
+    }
+
+    /// Whether any terrain does.
+    pub(crate) fn any_arriving(&self) -> bool {
+        !self.arriving.is_empty()
+    }
+
     /// Forgets a freed terrain whole: its tiles, its requests, and the
-    /// decodes in flight, thrown away when they land.
+    /// work in flight, thrown away when it lands.
     pub(crate) fn remove(&mut self, index: usize) {
         self.requested.retain(|k, _| k.0 != index);
+        self.arriving.remove(&index);
+        self.edited.remove(&index);
         self.forget(index);
     }
 
-    fn submit(
-        &mut self,
-        key: Key,
-        cooked: &CookedTerrain,
-        _hooks: Option<&dyn crate::Hooks>,
-    ) -> bool {
+    fn submit(&mut self, key: Key, tiles: &Tiles, _hooks: Option<&dyn crate::Hooks>) -> bool {
         // Terrain tiles use LZ4 block compression (`og_blob::lz4`), decoded
         // directly on the native worker thread or in-WASM within frame budget.
         #[cfg(not(target_arch = "wasm32"))]
@@ -172,14 +272,14 @@ impl Streamer {
             let w = self.worker.get_or_insert_with(Worker::new);
             let id = self.next_job;
             self.next_job = self.next_job.wrapping_add(1);
-            if w.jobs.send((id, key, cooked.clone())).is_ok() {
+            if w.jobs.send((id, key, tiles.clone())).is_ok() {
                 self.native_jobs.insert(id, key);
                 self.in_flight.insert(key);
                 return true;
             }
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = (key, cooked);
+        let _ = (key, tiles);
         false
     }
 
@@ -203,14 +303,14 @@ impl Streamer {
         }
     }
 
-    /// Takes what finished decoding; with `wait`, blocks for every tile in
-    /// flight. `finish` finishes host-inflated tiles on this thread (within
+    /// Takes what finished decoding; blocks for every tile in flight that
+    /// `wait` answers true for. `finish` finishes host-inflated tiles on this thread (within
     /// [`FINISH_MS`] unless waiting).
     fn collect(
         &mut self,
         cooked: &IdMap<usize, CookedTerrain>,
         hooks: Option<&dyn crate::Hooks>,
-        wait: bool,
+        wait: impl Fn(&Key) -> bool,
         notes: &mut Vec<String>,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
@@ -222,8 +322,8 @@ impl Streamer {
                         ready.push((key, tile));
                     }
                 }
-                if wait {
-                    while !self.native_jobs.is_empty() {
+                {
+                    while self.native_jobs.values().any(&wait) {
                         match w.done.recv() {
                             Ok((id, key, tile)) => {
                                 if self.native_jobs.remove(&id).is_some() {
@@ -272,7 +372,7 @@ impl Streamer {
             let ready =
                 job.got_heights.is_some() && (job.control.is_none() || job.got_control.is_some());
             let failed = job.failed;
-            let over = !wait && h.now_ms() - start > FINISH_MS;
+            let over = !wait(&key) && h.now_ms() - start > FINISH_MS;
             if failed && !over {
                 // The host could not: inflate it here.
                 self.inflating.remove(&key);
@@ -288,7 +388,7 @@ impl Streamer {
                     )
                     .map_err(|e| e.to_string());
                 self.store(key, tile, notes);
-            } else if wait {
+            } else if wait(&key) {
                 // A host that has not answered in time: decode it here.
                 self.inflating.remove(&key);
                 let tile = c.tile(key.1).map_err(|e| e.to_string());
@@ -316,16 +416,28 @@ impl Streamer {
         }
         let t0 = hooks.map_or(0.0, |h| h.now_ms());
         let cooked: IdMap<usize, CookedTerrain> =
-            IdMap::from_iter(drawn.iter().map(|d| (d.index, d.cooked.clone())));
-        self.collect(&cooked, hooks, false, notes);
+            IdMap::from_iter(drawn.iter().filter_map(|d| match &d.tiles {
+                Tiles::Cooked(c) => Some((d.index, c.clone())),
+                Tiles::Field(_) => None,
+            }));
+        self.collect(&cooked, hooks, |_| false, notes);
         let mut handed = self.handed_at.1;
         let handed_before = handed;
         let mut waiting = 0u32;
         let mut asked: BTreeSet<Key> = BTreeSet::new();
         let mut keep: BTreeSet<Key> = BTreeSet::new();
         let mut budget_tiles = 0usize;
+        // One terrain a frame joins the others: the first frame of each also
+        // draws its part of the cover field.
+        let mut joined = false;
         for d in drawn {
-            let layout = d.cooked.layout;
+            let layout = d.tiles.layout();
+            let whole = matches!(d.tiles, Tiles::Field(_));
+            if whole {
+                scene.hand_terrain_tiles(d.render);
+            }
+            // Every tile it wants now, this frame.
+            let now = self.edited.remove(&d.index) || settle;
             let capacity = (d.terrain.lod.budget() / layout.slot_bytes().max(1))
                 .clamp(8, 256)
                 .min(layout.tile_count() as u64) as usize;
@@ -334,13 +446,8 @@ impl Streamer {
                 detail: d.detail,
                 ..view
             };
-            let wanted = og_render::terrain_tiles_wanted(
-                &layout,
-                d.terrain,
-                d.cooked.range,
-                &view,
-                capacity,
-            );
+            let wanted =
+                og_render::terrain_tiles_wanted(&layout, d.terrain, d.range, &view, capacity);
             // Ask for what is missing, best first.
             for &t in &wanted {
                 let key = (d.index, t);
@@ -352,34 +459,50 @@ impl Streamer {
                 if self.in_flight.contains(&key) {
                     continue;
                 }
-                if settle {
-                    let tile = d.cooked.tile(t).map_err(|e| e.to_string());
-                    self.store(key, tile, notes);
-                } else if self.in_flight.len() < IN_FLIGHT && !self.submit(key, d.cooked, hooks) {
-                    // No way to decode away from the frame: here, within the budget.
-                    let over = hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
-                    if !over {
-                        let tile = d.cooked.tile(t).map_err(|e| e.to_string());
-                        self.store(key, tile, notes);
+                if now {
+                    self.store(key, d.tiles.tile(t), notes);
+                } else if self.in_flight.len() < IN_FLIGHT && !self.submit(key, &d.tiles, hooks) {
+                    // No thread to make it on: here, within the budget.
+                    let over = || hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
+                    match &d.tiles {
+                        Tiles::Cooked(_) if !over() => self.store(key, d.tiles.tile(t), notes),
+                        Tiles::Cooked(_) => {}
+                        Tiles::Field(f) => {
+                            let build = self.building.entry(key).or_insert_with(|| f.begin(t));
+                            let mut made = None;
+                            while made.is_none() && !over() {
+                                made = f.step(build);
+                            }
+                            if let Some(tile) = made {
+                                self.building.remove(&key);
+                                self.store(key, Ok(tile), notes);
+                            }
+                        }
                     }
                 }
             }
             // What is due and not decoded yet: waited for, then decoded here.
+            // On the display a field's tile is never due.
+            let samples = u64::from(layout.columns) * u64::from(layout.rows);
+            let after = match (whole, self.by_tick) {
+                (false, _) => Some(LATENCY_TICKS),
+                (true, true) => Some(LATENCY_TICKS + samples / FIELD_SAMPLES),
+                (true, false) => None,
+            };
             let due = |k: &Key, r: &BTreeMap<Key, u64>| {
-                r.get(k).is_some_and(|&at| tick >= at + LATENCY_TICKS)
+                after.is_some_and(|n| r.get(k).is_some_and(|&at| tick >= at + n))
             };
             let late = wanted.iter().any(|&t| {
                 let key = (d.index, t);
                 !self.cache.contains_key(&key) && due(&key, &self.requested)
             });
-            if settle || late {
-                self.collect(&cooked, hooks, true, notes);
+            if now || late {
+                self.collect(&cooked, hooks, |k| k.0 == d.index, notes);
             }
             for &t in &wanted {
                 let key = (d.index, t);
-                if !self.cache.contains_key(&key) && (settle || due(&key, &self.requested)) {
-                    let tile = d.cooked.tile(t).map_err(|e| e.to_string());
-                    self.store(key, tile, notes);
+                if !self.cache.contains_key(&key) && (now || due(&key, &self.requested)) {
+                    self.store(key, d.tiles.tile(t), notes);
                 }
             }
             // Hand over what has arrived, parents first.
@@ -388,11 +511,11 @@ impl Streamer {
             for &t in &wanted {
                 let key = (d.index, t);
                 let parent_shown = layout.parent(t).is_none_or(|p| shown.contains(&p));
-                let ready = settle
-                    || self
-                        .requested
-                        .get(&key)
-                        .is_none_or(|&at| tick >= at + LATENCY_TICKS);
+                let ready = now
+                    || after.is_none_or(|n| {
+                        let asked = self.requested.get(&key);
+                        asked.is_none_or(|&at| tick >= at + n)
+                    });
                 let Some(c) = self.cache.get_mut(&key).filter(|_| ready) else {
                     waiting += 1;
                     continue;
@@ -407,7 +530,7 @@ impl Streamer {
                     Some(h) if Arc::ptr_eq(h, &c.tile) => {
                         shown.insert(t);
                     }
-                    _ if settle || handed < NEW_PER_FRAME => {
+                    _ if now || handed < NEW_PER_FRAME => {
                         scene.set_terrain_tile(d.render, t, Some(c.tile.clone()));
                         shown.insert(t);
                         self.requested.remove(&key);
@@ -421,8 +544,17 @@ impl Streamer {
                     scene.set_terrain_tile(d.render, *t, None);
                 }
             }
+            if let Some(first) = self.arriving.get_mut(&d.index) {
+                let first = first.get_or_insert_with(|| wanted.iter().copied().collect());
+                first.retain(|t| wanted.contains(t) && !shown.contains(t));
+                if first.is_empty() && (settle || !joined) {
+                    self.arriving.remove(&d.index);
+                    joined = true;
+                }
+            }
         }
         self.requested.retain(|k, _| asked.contains(k));
+        self.building.retain(|k, _| asked.contains(k));
         // A capture's settled tiles are not the display's hand-overs.
         if !settle {
             self.handed_at.1 = handed;
@@ -480,6 +612,7 @@ impl Streamer {
         self.native_jobs.clear();
         self.in_flight.clear();
         self.inflating.clear();
+        self.building.clear();
     }
 }
 
@@ -490,4 +623,196 @@ pub(crate) struct StreamCheckpoint {
     cache: BTreeMap<Key, Cached>,
     requested: BTreeMap<Key, u64>,
     handed_at: (u64, usize),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Vec2, Vec3};
+    use og_render::{Camera, Terrain, TerrainData};
+
+    /// 256 m of 1 m samples: four finest tiles and the one above them.
+    fn field(seed: f32) -> TerrainData {
+        let mut d = TerrainData::flat(Vec2::splat(256.0), 257, 257);
+        let heights = Arc::make_mut(&mut d.heights);
+        for (i, h) in heights.iter_mut().enumerate() {
+            let (x, z) = ((i % 257) as f32, (i / 257) as f32);
+            *h = 9.0 * og_core::math::sin(x * 0.05 + seed) + 5.0 * og_core::math::cos(z * 0.08);
+        }
+        d
+    }
+
+    struct World {
+        scene: RenderScene,
+        streamer: Streamer,
+    }
+
+    impl World {
+        /// Terrains side by side, by index, the camera over the first.
+        fn new(count: usize) -> World {
+            let mut scene = RenderScene::new();
+            for i in 0..count {
+                let h = scene.add_terrain(field(i as f32));
+                scene.world.terrains.push(Terrain {
+                    transform: glam::Mat4::from_translation(Vec3::X * 256.0 * i as f32),
+                    ..Terrain::new(h)
+                });
+            }
+            World {
+                scene,
+                streamer: Streamer::default(),
+            }
+        }
+
+        fn held(&self, i: usize) -> IdMap<u32, Arc<TerrainTile>> {
+            let h = self.scene.world.terrains[i].terrain;
+            self.scene.terrain_tiles(h).cloned().unwrap_or_default()
+        }
+
+        /// One frame of the first `count` terrains.
+        fn frame(&mut self, count: usize, settle: bool) {
+            self.scene.frame.tick += 1;
+            let camera = Camera {
+                position: Vec3::new(20.0, 40.0, 10.0),
+                far: 2000.0,
+                ..Default::default()
+            };
+            let terrains = self.scene.world.terrains.clone();
+            let drawn: Vec<Drawn> = (0..count)
+                .map(|index| {
+                    let render = terrains[index].terrain;
+                    let (field, range) = self.scene.terrain_field_tiles(render).unwrap();
+                    Drawn {
+                        index,
+                        render,
+                        tiles: Tiles::Field(field),
+                        range,
+                        terrain: &terrains[index],
+                        detail: 60.0,
+                    }
+                })
+                .collect();
+            let view = TerrainView::of(&camera, 720);
+            let mut notes = Vec::new();
+            let (streamer, scene) = (&mut self.streamer, &mut self.scene);
+            streamer.update(&drawn, scene, view, settle, None, &mut notes);
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+
+        fn wait(&mut self, count: usize) {
+            for _ in 0..2000 {
+                self.frame(count, false);
+                if !self.streamer.any_arriving() && self.streamer.stats.waiting == 0 {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("tiles never came");
+        }
+    }
+
+    #[test]
+    fn a_field_that_joins_another_comes_later_with_the_tiles_a_capture_has() {
+        let mut w = World::new(2);
+        w.frame(1, true);
+        let first = w.held(0);
+        assert!(first.len() > 1);
+        w.streamer.arrive(1);
+        w.frame(2, false);
+        // Nothing waits for it, and the one shown keeps its tiles.
+        assert!(w.streamer.arriving(1) && w.held(1).is_empty());
+        assert_eq!(w.held(0).len(), first.len());
+        w.wait(2);
+        let mut captured = World::new(2);
+        captured.frame(2, true);
+        assert_eq!(w.held(1), captured.held(1));
+    }
+
+    #[test]
+    fn a_scripted_run_takes_a_fields_tiles_at_the_same_tick_each_time() {
+        let came = |pause: u64| {
+            let mut w = World::new(2);
+            w.streamer.by_tick = true;
+            w.frame(1, true);
+            w.streamer.arrive(1);
+            (0..60)
+                .map(|_| {
+                    w.frame(2, false);
+                    std::thread::sleep(std::time::Duration::from_millis(pause));
+                    w.held(1).len()
+                })
+                .collect::<Vec<_>>()
+        };
+        let quick = came(0);
+        assert_eq!(quick, came(12));
+        assert!(quick[0] == 0 && quick[59] > 1, "{quick:?}");
+    }
+
+    #[test]
+    fn terrains_asked_for_together_join_one_a_frame() {
+        let mut w = World::new(4);
+        w.streamer.by_tick = true;
+        w.frame(1, true);
+        for i in 1..4 {
+            w.streamer.arrive(i);
+        }
+        let mut waiting = vec![3];
+        for _ in 0..60 {
+            w.frame(4, false);
+            waiting.push((1..4).filter(|&i| w.streamer.arriving(i)).count());
+        }
+        assert_eq!(waiting.last(), Some(&0));
+        assert!(waiting.windows(2).all(|n| n[0] - n[1] <= 1), "{waiting:?}");
+    }
+
+    #[test]
+    fn an_edit_shows_in_its_frame_and_keeps_the_tiles_it_did_not_reach() {
+        let mut w = World::new(1);
+        w.frame(1, true);
+        let before = w.held(0);
+        // One corner of the field, away from the other tiles' edges.
+        let mut d = field(0.0);
+        let heights = Arc::make_mut(&mut d.heights);
+        heights[5 * 257 + 6] += 3.0;
+        let at = Vec2::new(6.0 - 128.0, 5.0 - 128.0);
+        let handle = w.scene.world.terrains[0].terrain;
+        w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
+        w.streamer.edited(0, w.scene.terrain_tiles(handle));
+        w.frame(1, false);
+        let after = w.held(0);
+        assert_eq!(after.len(), before.len());
+        let kept = after
+            .iter()
+            .filter(|(i, t)| Arc::ptr_eq(t, &before[*i]))
+            .count();
+        assert_eq!(kept, before.len() - 2, "its tile and the one above go");
+        let mut anew = World::new(1);
+        anew.scene.set_terrain(handle, d);
+        anew.frame(1, true);
+        for (i, t) in after.iter() {
+            // A tile further off keeps the horizon it had (`edited_tiles`).
+            let there = &anew.held(0)[i];
+            assert_eq!((&t.heights, &t.normals), (&there.heights, &there.normals));
+        }
+    }
+
+    #[test]
+    fn work_for_a_terrain_that_left_or_changed_is_thrown_away() {
+        let mut w = World::new(3);
+        w.frame(1, true);
+        w.streamer.arrive(1);
+        w.streamer.arrive(2);
+        w.frame(3, false);
+        // The third goes; the second becomes another field before it came.
+        w.streamer.remove(2);
+        let handle = w.scene.world.terrains[1].terrain;
+        w.scene.set_terrain(handle, field(7.5));
+        w.streamer.edited(1, w.scene.terrain_tiles(handle));
+        w.wait(2);
+        assert!(w.held(2).is_empty() && !w.streamer.arriving(2));
+        let own = FieldTiles::new(field(7.5), w.scene.terrain_layout(handle).unwrap());
+        for (i, t) in w.held(1).iter() {
+            assert_eq!(**t, own.tile(*i));
+        }
+    }
 }

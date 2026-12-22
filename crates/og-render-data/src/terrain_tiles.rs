@@ -34,10 +34,12 @@ use glam::{Vec2, Vec3};
 use std::sync::Arc;
 
 mod control_pyramid;
+mod field_tiles;
 mod height_pyramid;
 mod ring;
 
 pub use control_pyramid::ControlPyramid;
+pub use field_tiles::{FieldTiles, TileBuild};
 pub use height_pyramid::HeightPyramid;
 
 /// Quads per tile side when nothing else is asked for.
