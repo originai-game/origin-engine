@@ -39,12 +39,7 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
     r.ok = false;
     return r;
   }
-  // An instance fading in, or across levels against its other level,
-  // casts while it is the larger share of the two (instance.wgsl
-  // `look_hidden`): one of a pair casts at a time, the incoming from the
-  // fade's middle on, so the shadow never doubles.
-  let hidden = look_hidden(meshlet_instances[item.x * 4u + 3u]);
-  if (select(hidden > 0.5, -hidden >= 0.5, hidden < 0.0)) {
+  if (!look_casts(meshlet_instances[item.x * 4u + 3u])) {
     r.ok = false;
     return r;
   }

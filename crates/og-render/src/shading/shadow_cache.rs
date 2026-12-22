@@ -16,7 +16,9 @@
 //! level that moved with the camera invalidates the layers the part
 //! reaches.
 //!
-//! Instances are tracked by submission index and batches are the unit of
+//! An instance is known by what its shadow is drawn from, wherever the
+//! submission has it: a level of detail that came or went shifts every
+//! index after it and moves nothing. Batches are the unit of
 //! the split: an instance that moves makes its whole batch (mesh and
 //! material) dynamic while it moves. A layer's content lives in the live
 //! shadow array, which the lit shaders read; the static content a layer
@@ -62,8 +64,7 @@ pub(crate) const MAX_TESTED_DYNAMIC: usize = 256;
 /// One submitted instance as last seen.
 #[derive(Clone, Copy, Debug, Default)]
 struct Tracked {
-    /// What its shadow is drawn from (transform as drawn, mesh, material
-    /// and their revisions, sway), hashed.
+    /// What its shadow is drawn from ([`instance_hash`]).
     hash: u64,
     /// Frames it has been the same, up to [`QUIET_FRAMES`].
     quiet: u8,
@@ -272,24 +273,29 @@ pub(crate) fn hash_words(words: impl IntoIterator<Item = u32>) -> u64 {
     og_core::hash::hash_words(words.into_iter().map(u64::from))
 }
 
+/// The hash of an instance that casts no shadow.
+const NO_SHADOW: u64 = 0;
+
 /// What a sorted instance's shadow is drawn from, as [`ShadowCache::split`]
 /// reads it: its GPU transform, sway, mesh and material, and the mesh's and
-/// material's `revisions`, hashed.
+/// material's `revisions`, hashed; [`NO_SHADOW`] while it casts none.
 pub(crate) fn instance_hash(
     t: &crate::instances::GpuTransform,
     inst: &crate::Instance,
     revisions: [u64; 2],
 ) -> u64 {
+    if !crate::instances::casts(t.fx_packed) {
+        return NO_SHADOW;
+    }
     let (mesh, material) = (inst.mesh.index(), inst.material.index());
     hash_words(
-        // shadow.wgsl reads look_layer and look_hidden, not a hit flash,
+        // shadow.wgsl reads look_layer and look_casts, not a hit flash,
         // tint, outline, sightlines or whether this caster receives shadows.
         bytemuck::cast_slice::<_, u32>(&t.columns)
             .iter()
             .copied()
             .chain([
                 t.meta_bits & 0xffff,
-                (t.fx_packed >> 16) & 511,
                 inst.sway.to_bits(),
                 mesh as u32,
                 material as u32,
@@ -440,6 +446,33 @@ fn same_sphere(a: Option<(Vec3, f32)>, b: Option<(Vec3, f32)>) -> bool {
     bits(a) == bits(b)
 }
 
+impl Tracked {
+    /// Another frame, its shadow drawn from `hash`. One not seen before, or
+    /// that casts from now or no longer, stands still until it moves.
+    fn see(&mut self, hash: u64) {
+        self.quiet = if !self.seen || self.hash == NO_SHADOW || hash == NO_SHADOW {
+            QUIET_FRAMES
+        } else if self.hash != hash {
+            0
+        } else {
+            self.quiet.saturating_add(1).min(QUIET_FRAMES)
+        };
+        self.hash = hash;
+        self.seen = true;
+    }
+
+    /// Its place among the cached casters: `sphere` while its batch is one
+    /// of them (`kept`) and it casts. Where it was and is go to `dirty`.
+    fn keep(&mut self, kept: bool, sphere: (Vec3, f32), dirty: &mut Vec<(Vec3, f32)>) {
+        let now = (kept && self.hash != NO_SHADOW).then_some(sphere);
+        if !same_sphere(now, self.cached) {
+            dirty.extend(self.cached);
+            dirty.extend(now);
+            self.cached = now;
+        }
+    }
+}
+
 impl ShadowCache {
     /// Forgets every layer (the shadow arrays were made anew or resized);
     /// the instances keep their history.
@@ -534,15 +567,7 @@ impl ShadowCache {
                 let i = submission[k] as usize;
                 let t = &mut self.instances[i];
                 let was_dyn = t.quiet < QUIET_FRAMES;
-                t.quiet = if !t.seen {
-                    QUIET_FRAMES
-                } else if t.hash != hashes[k] {
-                    0
-                } else {
-                    t.quiet.saturating_add(1).min(QUIET_FRAMES)
-                };
-                t.hash = hashes[k];
-                t.seen = true;
+                t.see(hashes[k]);
                 t.triangles = batch.triangles;
                 let is_dyn = t.quiet < QUIET_FRAMES;
                 if was_dyn != is_dyn {
@@ -558,12 +583,7 @@ impl ShadowCache {
                 if is_dyn {
                     self.unquiet_scratch.push(k_u32);
                 } else if !self.last_split.dynamic[bi] && batch.cast {
-                    let now = Some(spheres[k]);
-                    if !same_sphere(now, t.cached) {
-                        self.dirty.extend(t.cached);
-                        self.dirty.extend(now);
-                        t.cached = now;
-                    }
+                    t.keep(true, spheres[k], &mut self.dirty);
                 }
             }
             let mut any_flipped = false;
@@ -576,12 +596,7 @@ impl ShadowCache {
                     let slots = batch.first as usize..(batch.first + batch.count) as usize;
                     for k in slots {
                         let t = &mut self.instances[submission[k] as usize];
-                        let now = (batch.cast && !now_dyn).then_some(spheres[k]);
-                        if !same_sphere(now, t.cached) {
-                            self.dirty.extend(t.cached);
-                            self.dirty.extend(now);
-                            t.cached = now;
-                        }
+                        t.keep(batch.cast && !now_dyn, spheres[k], &mut self.dirty);
                     }
                 }
             }
@@ -643,39 +658,14 @@ impl ShadowCache {
             }
             return self.last_split.clone();
         }
-        // Instances gone: their cached shadows go with them.
-        for t in self.instances.iter().skip(submitted) {
-            if let Some(s) = t.cached {
-                self.dirty.push(s);
-            }
-        }
-        self.instances.truncate(submitted);
-        self.instances.resize(submitted, Tracked::default());
-        let mut drawn = vec![false; submitted];
-        let mut settled = true;
+        self.follow(submitted, submission, hashes);
         self.unquiet.clear();
         for (k, &i) in submission.iter().enumerate() {
-            if i == u32::MAX {
-                continue;
-            }
-            let i = i as usize;
-            let t = &mut self.instances[i];
-            drawn[i] = true;
-            // A new instance stands still until it moves.
-            t.quiet = if !t.seen {
-                QUIET_FRAMES
-            } else if t.hash != hashes[k] {
-                0
-            } else {
-                t.quiet.saturating_add(1).min(QUIET_FRAMES)
-            };
-            t.hash = hashes[k];
-            t.seen = true;
-            if t.quiet < QUIET_FRAMES {
+            if i != u32::MAX && self.instances[i as usize].quiet < QUIET_FRAMES {
                 self.unquiet.push(k as u32);
-                settled = false;
             }
         }
+        let settled = self.unquiet.is_empty();
         let mut split = Split {
             dynamic: Vec::with_capacity(batches.len()),
             moving: Some(Vec::new()),
@@ -697,12 +687,7 @@ impl ShadowCache {
                 let t = &mut self.instances[submission[k] as usize];
                 t.triangles = b.triangles;
                 let inst_dynamic = b.always_dynamic || t.quiet < QUIET_FRAMES;
-                let now = (b.cast && !dynamic).then_some(spheres[k]);
-                if !same_sphere(now, t.cached) {
-                    self.dirty.extend(t.cached);
-                    self.dirty.extend(now);
-                    t.cached = now;
-                }
+                t.keep(b.cast && !dynamic, spheres[k], &mut self.dirty);
                 // Only truly moving instances enter `split.moving`, so one
                 // moving rigid body in a 500-instance batch does not overflow
                 // `MAX_TESTED_DYNAMIC` or force dynamic overlays in unrelated
@@ -713,13 +698,6 @@ impl ShadowCache {
                         _ => split.moving = None,
                     }
                 }
-            }
-        }
-        // Instances not drawn this frame (an emptied mesh, a skipped
-        // material) leave the cache too.
-        for (t, _) in self.instances.iter_mut().zip(&drawn).filter(|(_, d)| !**d) {
-            if let Some(s) = t.cached.take() {
-                self.dirty.push(s);
             }
         }
         self.any_static = split.any_static;
@@ -737,6 +715,59 @@ impl ShadowCache {
             });
         }
         split
+    }
+
+    /// Brings the tracked instances to this submission. One whose shadow is
+    /// drawn from the same as last frame is the same one, at whatever index;
+    /// of the rest, one where another such stood has moved from there. The
+    /// cached shadows of those gone, or not drawn this frame, go with them.
+    fn follow(&mut self, submitted: usize, submission: &[u32], hashes: &[u64]) {
+        let mut old = std::mem::replace(&mut self.instances, vec![Tracked::default(); submitted]);
+        // Most are where they were. The others, by hash then index.
+        let mut new: Vec<(u64, u32)> = Vec::new();
+        for (&i, &hash) in submission.iter().zip(hashes) {
+            if i == u32::MAX {
+                continue;
+            }
+            match old.get_mut(i as usize) {
+                Some(t) if t.seen && t.hash == hash => {
+                    self.instances[i as usize] = std::mem::take(t);
+                    self.instances[i as usize].see(hash);
+                }
+                _ => new.push((hash, i)),
+            }
+        }
+        if !new.is_empty() {
+            new.sort_unstable();
+            let mut left: Vec<(u64, u32)> = (0u32..)
+                .zip(&old)
+                .filter(|(_, t)| t.seen)
+                .map(|(i, t)| (t.hash, i))
+                .collect();
+            left.sort_unstable();
+            let mut at = 0;
+            new.retain(|&(hash, i)| {
+                while left.get(at).is_some_and(|l| l.0 < hash) {
+                    at += 1;
+                }
+                let Some(&(_, from)) = left.get(at).filter(|l| l.0 == hash) else {
+                    return true;
+                };
+                at += 1;
+                self.instances[i as usize] = std::mem::take(&mut old[from as usize]);
+                self.instances[i as usize].see(hash);
+                false
+            });
+            for (hash, i) in new {
+                let t = &mut self.instances[i as usize];
+                *t = old
+                    .get_mut(i as usize)
+                    .map(std::mem::take)
+                    .unwrap_or_default();
+                t.see(hash);
+            }
+        }
+        self.dirty.extend(old.iter().filter_map(|t| t.cached));
     }
 
     /// Brings the terrains' shadow parts to this frame's (each what its
@@ -1096,5 +1127,59 @@ mod tests {
         );
         assert_eq!(s_skip.dynamic, vec![true, false]);
         assert!(inc.settled.is_none());
+    }
+
+    /// A level that joins and leaves the submission ahead of others, as a
+    /// cross-fade's does, moves none of them; the pair's shadow changes
+    /// hands once.
+    #[test]
+    fn a_cross_fade_moves_nothing_and_redraws_once() {
+        // The casters by name: a rock, a tree's two levels, a stone.
+        let (rock, near, far, stone) = (10u64, 20, 21, 30);
+        let sphere = |x: f32| (Vec3::new(x, 0.0, 0.0), 1.0);
+        let mut cache = ShadowCache::default();
+        let mut serial = 0;
+        let mut frame = |drawn: &[(u64, f32)]| {
+            serial += 1;
+            let batches: Vec<BatchInfo> = (0..drawn.len() as u32)
+                .map(|first| BatchInfo {
+                    first,
+                    count: 1,
+                    cast: true,
+                    triangles: 100,
+                    always_dynamic: false,
+                })
+                .collect();
+            let submission: Vec<u32> = (0..drawn.len() as u32).collect();
+            let hashes: Vec<u64> = drawn.iter().map(|d| d.0).collect();
+            let spheres: Vec<_> = drawn.iter().map(|d| sphere(d.1)).collect();
+            let split = cache.split(
+                (1, serial, serial, 1, 1, serial, false),
+                serial,
+                true,
+                None,
+                drawn.len(),
+                &batches,
+                &submission,
+                &hashes,
+                &spheres,
+            );
+            cache.submitted();
+            (split.dynamic.contains(&true), cache.dirty.clone())
+        };
+        let still = (false, Vec::new());
+        frame(&[(rock, 0.0), (near, 5.0), (stone, 9.0)]);
+        // The far level comes in ahead of all, casting nothing yet.
+        let pair = |a, b| [(b, 5.0), (rock, 0.0), (a, 5.0), (stone, 9.0)];
+        assert_eq!(frame(&pair(near, NO_SHADOW)), still);
+        assert_eq!(frame(&pair(near, NO_SHADOW)), still);
+        // The middle: the one stops, the other starts.
+        let hands = frame(&pair(NO_SHADOW, far));
+        assert_eq!(hands, (false, vec![sphere(5.0); 2]));
+        assert_eq!(frame(&pair(NO_SHADOW, far)), still);
+        // The near level goes.
+        assert_eq!(frame(&[(far, 5.0), (rock, 0.0), (stone, 9.0)]), still);
+        // What does move is dynamic.
+        assert!(frame(&[(far, 5.0), (11, 1.0), (stone, 9.0)]).0);
     }
 }

@@ -26,6 +26,16 @@ fn look_hidden(look: vec4<u32>) -> f32 {
   return hidden_share(look_hidden_steps(look));
 }
 
+// Whether an instance casts: one fading, alone or across levels against its
+// other level, while it is the larger share of the two. So one of a pair
+// casts at a time, and a shadow is drawn again once in a fade
+// (instances.rs `casts`; at the middle, where both shares can round up,
+// the one fading out does).
+fn look_casts(look: vec4<u32>) -> bool {
+  let steps = look_hidden_steps(look);
+  return (steps & 255u) <= 127u + (steps >> 8u);
+}
+
 // The instance's flash, 0 to 1 (`look.y` low 8 bits; full 8-bit precision
 // preserved even during fade, instances.rs `fx_bits`).
 fn look_flash_amount(look: vec4<u32>) -> f32 {

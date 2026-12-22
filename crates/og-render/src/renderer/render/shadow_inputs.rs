@@ -146,26 +146,13 @@ impl Renderer {
                     && b.always_dynamic
                     && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
             });
-            // How far a fade is does not count, only that there is one: a
-            // cross-fade's two levels cover the same ground throughout, so
-            // the map is drawn as a fade starts and as it ends, and not on
-            // every frame between.
+            // Whatever their order: a fade moves its instances to runs of
+            // their own and back.
             let casters = inside
                 .iter()
-                .enumerate()
-                .take(hashes.len())
-                .filter(|&(k, &visible)| visible && submission[k] != u32::MAX)
-                .map(|(k, _)| {
-                    let mut t = transforms[k];
-                    if t.fx_packed & instances::HIDDEN_STEPS == 0 {
-                        return hashes[k];
-                    }
-                    t.fx_packed |= instances::HIDDEN_STEPS;
-                    let inst = &scene.objects.instances[submission[k] as usize];
-                    let mesh = &self.rw.cache.meshes[inst.mesh.index()];
-                    let material = &self.rw.cache.materials[inst.material.index()];
-                    shadow_cache::instance_hash(&t, inst, [mesh.revision, material.revision])
-                });
+                .zip(hashes)
+                .filter(|&(&visible, _)| visible)
+                .fold(0u64, |sum, (_, &h)| sum.wrapping_add(h));
             let terrains = scene
                 .world
                 .terrains
@@ -192,7 +179,7 @@ impl Renderer {
                 ]
                 .into_iter()
                 .chain(terrains)
-                .chain(casters),
+                .chain([casters]),
             )
         };
         // The weather occlusion map (weather.rs `shelter_view`), in its

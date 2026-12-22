@@ -32,7 +32,7 @@ struct SkinnedInstanceIn {
   @location(8) palette: vec4<f32>,
   @location(11) morph0: vec4<f32>,  // x: first weight slot + 1, y: first deformed slot + 1 (skin.rs)
   @location(12) morph1: vec4<f32>,  // a baked clip's previous frame (skin.rs)
-  @location(13) look: vec4<u32>,    // the instance's look (pbr.wgsl), read for `look_hidden`
+  @location(13) look: vec4<u32>,    // the instance's look (pbr.wgsl), read for `look_casts`
 };
 struct SkinIn {
   @location(9) joints: vec4<u32>,
@@ -48,9 +48,6 @@ struct VsOut {
   @location(2) local_pos: vec3<f32>,
   @location(3) normal: vec3<f32>,
   @location(4) color: vec4<f32>,
-  // How much of an instance fading in is hidden (instance.wgsl
-  // `look_hidden`; 0: whole): `fs_dissolve` cuts that share of its texels.
-  @location(5) @interpolate(flat, either) hidden: f32,
 };
 
 fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
@@ -62,17 +59,20 @@ fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
   o.local_pos = v.position;
   o.normal = world_normal(model, v.normal);
   o.color = v.color;
-  o.hidden = 0.0;
   return o;
 }
 
-// `look`: the instance's look (pbr.wgsl `InstanceFxIn`), read for how much
-// of an instance fading in is hidden.
+// The clip position of a caster whose instance looks as `look` (pbr.wgsl
+// `InstanceFxIn`): nowhere while it casts nothing.
+fn cast_clip(clip: vec4<f32>, look: vec4<u32>) -> vec4<f32> {
+  return select(vec4<f32>(0.0), clip, look_casts(look));
+}
+
 //#if !ARRAY_MAPS
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
   var o = shadow_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  o.hidden = look_hidden(look);
+  o.clip = cast_clip(o.clip, look);
   return o;
 }
 //#endif
@@ -124,7 +124,7 @@ fn shadow_vertex_hooked(model: mat4x4<f32>, v: VertexIn) -> VsOut {
 @vertex
 fn vs_hooked(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
   var o = shadow_vertex_hooked(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  o.hidden = look_hidden(look);
+  o.clip = cast_clip(o.clip, look);
   return o;
 }
 
@@ -142,7 +142,7 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
     model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
   }
   var o = shadow_vertex(model, mv);
-  o.hidden = look_hidden(i.look);
+  o.clip = cast_clip(o.clip, i.look);
   return o;
 }
 
@@ -161,7 +161,7 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
     model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
   }
   var o = shadow_vertex_hooked(model, mv);
-  o.hidden = look_hidden(i.look);
+  o.clip = cast_clip(o.clip, i.look);
   return o;
 }
 
@@ -169,8 +169,7 @@ fn shadow_dissolve(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let alpha = material.base_color.a * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)).a * in.color.a;
   let cut = shadow_material_cut(alpha, in.local_pos, in.world, in.normal)
-    || dissolve_at(in.uv, in.local_pos).w > 0.5
-    || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
+    || dissolve_at(in.uv, in.local_pos).w > 0.5;
   shadow_cut(cut);
 }
 
@@ -192,6 +191,6 @@ fn fs_dissolve(in: VsOut) {
 fn fs_hooked(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let base = surface_color(shadow_hook(in), shader_params(), material.base_color * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)) * in.color);
-  let dissolved = dissolve_at(in.uv, in.local_pos).w > 0.5 || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
+  let dissolved = dissolve_at(in.uv, in.local_pos).w > 0.5;
   shadow_cut(shadow_material_cut(base.a, in.local_pos, in.world, in.normal) || dissolved);
 }

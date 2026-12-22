@@ -24,10 +24,6 @@ pub(crate) const SWAY_MAX: f32 = 4.0;
 /// receive shadows (`0` = receives shadows, keeping zero-initialized identity).
 pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 
-/// How much of an instance fading in or out is hidden, in
-/// [`GpuTransform::fx_packed`]: 0 while it is whole.
-pub(crate) const HIDDEN_STEPS: u32 = 0xff << 16;
-
 /// An instance as the GPU reads it, 64 bytes: the x, y and z of its
 /// transform's four columns (`instance.wgsl` `instance_matrix`; their w is
 /// taken as (0, 0, 0, 1): an instance's transform is affine), followed by
@@ -79,6 +75,13 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
     let fx_packed = flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25);
     let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
     [fx_packed, flash_rgb, tint_rgb]
+}
+
+/// Whether an instance with this [`GpuTransform::fx_packed`] casts
+/// (instance.wgsl `look_casts`).
+pub(crate) fn casts(fx_packed: u32) -> bool {
+    let steps = (fx_packed >> 16) & 0x1FF;
+    (steps & 0xFF) <= 127 + (steps >> 8)
 }
 
 /// Packs [`GpuTransform::meta_bits`] (`InstanceFxIn` `look.x`):
@@ -1813,6 +1816,30 @@ mod tests {
         assert_eq!(zero.tint_rgb, 0);
         assert_eq!(meta_bits(None, 0.0, true), 0);
         assert_eq!(fx_bits(&crate::InstanceFx::NONE), [0, 0, 0]);
+    }
+
+    #[test]
+    fn one_of_a_cross_fade_casts_throughout() {
+        let of = |reveal: f32, fade_out: bool| {
+            casts(
+                fx_bits(&crate::InstanceFx {
+                    reveal,
+                    fade_out,
+                    ..crate::InstanceFx::NONE
+                })[0],
+            )
+        };
+        assert!(of(1.0, false) && !of(0.0, false) && !of(0.0, true));
+        let mut handed = 0;
+        let mut before = false;
+        for k in 0..=5100 {
+            let share = k as f32 / 5100.0;
+            let coming = of(share, false);
+            assert!(coming || of(1.0 - share, true), "neither at {share}");
+            handed += u32::from(coming != before);
+            before = coming;
+        }
+        assert_eq!(handed, 1);
     }
 
     #[test]

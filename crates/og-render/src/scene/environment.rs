@@ -73,17 +73,17 @@ pub struct InstanceFx {
     pub outline: u32,
     /// How much of it is drawn, 0 to 1 (1: whole, the default): a model
     /// fading in draws this share of its pixels, dithered in screen space
-    /// (common.wgsl `dither_cut`), and its shadow the same share of its
-    /// texels. At 0 nothing of it is drawn, and the renderer makes the
+    /// (common.wgsl `dither_cut`), and casts its whole shadow from the
+    /// half on (instance.wgsl `look_casts`). At 0 nothing of it is drawn, and the renderer makes the
     /// pipelines it will draw with on its compile workers meanwhile
     /// ([`crate::FrameStats::compiling_ahead`]): a producer that keeps it
     /// at 0 until that is false never stops a frame for them.
     /// Presentation only: the simulation never reads it.
     pub reveal: f32,
     /// Whether it fades out against another fading in (a cross-fade): its
-    /// dither keeps exactly the pixels and shadow texels an instance with
-    /// `reveal` `1 - reveal` and no `fade_out` cuts, so the pair draws
-    /// each pixel once, the one or the other (og-runtime's HLOD draws a
+    /// dither keeps exactly the pixels an instance with `reveal`
+    /// `1 - reveal` and no `fade_out` cuts, so the pair draws each pixel
+    /// once, the one or the other, and one of them casts (og-runtime's HLOD draws a
     /// proxy and the models it stands in for so). Read only while
     /// `reveal` is under 1.
     pub fade_out: bool,
