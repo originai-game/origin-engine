@@ -553,18 +553,24 @@ fn paced_sockets(world: &World, rs: &RenderState) -> IdMap<u64, PacedFrame> {
         let before = if held == 0 {
             None
         } else {
-            let Ok(socket) = world.get::<og_anim::BoneAttachment>(child_entity) else {
+            let skeleton = og_ecs::Entity::from_bits(parent.entity);
+            let (Ok(socket), Ok(skeleton)) = (
+                world.get::<og_anim::BoneAttachment>(child_entity),
+                world.get::<og_anim::Skeleton>(skeleton),
+            ) else {
                 continue;
             };
-            let Some(&node) = rs
-                .interp
-                .paced
-                .get(&parent.entity)
-                .and_then(|p| p.nodes.get(socket.node as usize))
-            else {
+            let before = rs.interp.paced.get(&parent.entity);
+            let Some((asset, before)) = anim.skeleton(skeleton.asset).zip(before) else {
                 continue;
             };
-            Some(node)
+            if before.nodes.len() != asset.nodes.len() {
+                continue;
+            }
+            let Ok(frame) = asset.socket(skeleton.skin, &socket, &before.nodes) else {
+                continue;
+            };
+            Some(frame)
         };
         out.insert(
             child,

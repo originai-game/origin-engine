@@ -257,6 +257,85 @@ fn controller_root_motion_stops_at_a_wall_and_restores() {
     );
 }
 
+/// What is attached by a bone's name is drawn where what is attached by its
+/// index is, between the ticks a skeleton is posed on too, and as large.
+#[test]
+fn a_named_bone_attachment_is_drawn_on_its_bone_while_the_pose_is_held() {
+    let root = super::temp::TempDir::new("named-socket");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/arm.ts"),
+        r#"import {file} from '@origingame/engine/author';
+export default file.model({kind:'geometry',desc:{conform:'off',items:[
+ {name:'root',input:{kind:'pivot',desc:{transform:{position:[1,3,0],scale:[2,2,2]}}}},
+ {name:'hand',input:{kind:'part',desc:{pivot:'root',geometry:{kind:'boxGeometry',desc:{width:1,height:1,depth:1}}}}}
+],options:{animation:{clips:[{name:'reach',channels:[
+ {node:'hand',path:'translation',keys:[{time:0,values:[0,1,0]},{time:1,values:[4,1,0]}]}
+]}]}}}});"#,
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed": 1}))));
+    let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    set_render_backend(engine, Some(Box::new(Recorder(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/arm".into(), None).unwrap();
+    let arm = og_load_animation(engine, "base/arm".into()).unwrap();
+    let hand = arm.nodes.iter().position(|n| n == "hand").unwrap();
+    assert_ne!(hand, 0);
+    let spawn = |desc: Value, components: &[(&str, Value)]| {
+        let e = og_world_spawn(engine, Some(&encode(desc))).unwrap() as f64;
+        for (name, fields) in components {
+            og_world_insert(engine, e, (*name).into(), Some(&encode(fields.clone()))).unwrap();
+        }
+        e
+    };
+    let clip = json!({"clip": arm.clips[0].clip, "loop": false, "fade": 0});
+    let body = spawn(
+        json!({}),
+        &[
+            (
+                "og.Skeleton",
+                json!({"asset": arm.skeleton, "updateEvery": 4}),
+            ),
+            ("og.AnimationPlayer", clip),
+        ],
+    );
+    for socket in [json!({"bone": "hand"}), json!({"node": hand})] {
+        spawn(
+            json!({"parent": body}),
+            &[
+                ("og.BoneAttachment", socket),
+                ("og.Model", json!({"asset": model})),
+            ],
+        );
+    }
+    assert!(og_engine_advance(engine, 12).ok);
+    let half = 500.0 / 60.0;
+    let mut reached = f32::MIN;
+    for frame in 0..16 {
+        assert!(og_engine_frame(engine, half).ok);
+        if frame % 2 == 1 {
+            continue;
+        }
+        let both = drawn.borrow();
+        let [named, indexed] = both[..] else {
+            panic!("{} drawn", both.len());
+        };
+        assert!(named.abs_diff_eq(indexed, 1e-5), "{named} is not {indexed}");
+        // The model's own scale, not its bone's too.
+        assert!((named.x_axis.length() - 2.0).abs() < 1e-5, "{named}");
+        assert!(named.w_axis.x > reached, "{named} went back to {reached}");
+        reached = named.w_axis.x;
+    }
+    assert!(og_engine_destroy(engine));
+}
+
 /// A bone attachment on a ragdolled body rides on the simulation's bodies:
 /// a hand's child lies where the fallen hips put the hand, not where the
 /// animation held it, and replays the same through a restore.
