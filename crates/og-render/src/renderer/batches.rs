@@ -103,7 +103,11 @@ impl Renderer {
             transparent: m.transparent,
             blend: m.blend,
             physical: m.physical.is_some(),
-            coat: m.physical.is_some() && m.hair && scene.mesh_strands[r.mesh].is_some(),
+            coat: match m.physical.is_some() && m.hair && scene.mesh_strands[r.mesh].is_some() {
+                false => Coat::No,
+                true if m.only_hair => Coat::Hair,
+                true => Coat::Layered,
+            },
             transmissive: m.transmissive,
             // A run fading in is cut by the dither in every
             // pass: its casters draw the material's fragment,

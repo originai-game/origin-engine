@@ -62,7 +62,7 @@ impl Renderer {
                     transparent: m.transparent,
                     blend: m.blend,
                     physical: m.physical.is_some(),
-                    coat: false,
+                    coat: Coat::No,
                     transmissive: m.transmissive,
                     dissolve: m.dissolve,
                     effects: m.effects,

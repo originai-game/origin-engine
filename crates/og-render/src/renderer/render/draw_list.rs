@@ -296,10 +296,12 @@ impl Renderer {
             } else {
                 let surface_shadow = batch.simulated && self.rw.cache.meshes[batch.mesh].simulated;
                 let shadow_dissolve = batch.shadow_cut() || surface_shadow;
-                pos_only =
-                    batch.shader.is_none() && !batch.array && !shadow_dissolve && !batch.coat;
+                pos_only = batch.shader.is_none()
+                    && !batch.array
+                    && !shadow_dissolve
+                    && !batch.coat.is_some();
                 let key = (
-                    (batch.faces, false, shadow_dissolve, batch.coat),
+                    (batch.faces, false, shadow_dissolve, batch.coat.is_some()),
                     batch.shader,
                     batch.compact,
                     batch.array,
@@ -308,7 +310,7 @@ impl Renderer {
                     let Some(set) = match batch.shader {
                         Some(sh) => {
                             &self.rw.cache.hook_shadow_pipelines
-                                [&(sh, batch.faces, false, batch.coat)]
+                                [&(sh, batch.faces, false, batch.coat.is_some())]
                         }
                         None if batch.array => {
                             &self.lit.array_maps.as_ref().expect("an array batch").shadow
@@ -471,10 +473,12 @@ impl Renderer {
                         let next_surface =
                             next.simulated && self.rw.cache.meshes[next.mesh].simulated;
                         let next_dissolve = next.shadow_cut() || next_surface;
-                        let next_pos_only =
-                            next.shader.is_none() && !next.array && !next_dissolve && !next.coat;
+                        let next_pos_only = next.shader.is_none()
+                            && !next.array
+                            && !next_dissolve
+                            && !next.coat.is_some();
                         let next_key = (
-                            (next.faces, false, next_dissolve, next.coat),
+                            (next.faces, false, next_dissolve, next.coat.is_some()),
                             next.shader,
                             next.compact,
                             next.array,

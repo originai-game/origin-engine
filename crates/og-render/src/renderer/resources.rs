@@ -52,6 +52,8 @@ pub(crate) struct GpuMaterial {
     pub(crate) volumetric: bool,
     /// Strands of hair ([`StandardMaterial::hair`]).
     pub(crate) hair: bool,
+    /// And no layer besides ([`StandardMaterial::is_only_hair`]).
+    pub(crate) only_hair: bool,
     /// Discards pixels (shadows draw it with the material).
     pub(crate) dissolve: bool,
     /// Turns its alpha test into sample coverage (`alphaToCoverage`): its
@@ -178,7 +180,7 @@ pub(crate) struct SceneCache {
     /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat).
     pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
     pub(crate) physical_hook_pipelines:
-        HashMap<(usize, PbrKey, usize, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, PbrKey, usize, Coat), Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
     pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
@@ -265,6 +267,24 @@ pub(crate) const PALETTE_BYTES: u64 =
 pub(crate) use crate::environment::EnvironmentKey;
 
 /// One (mesh, material) run of the sorted instances.
+/// Whether a batch is a coat's strands with a physical material: its lit
+/// pipeline reads the hair around each point (coat.wgsl `OG_COAT`), and its
+/// shadow pipeline turns them to the light (shadow.wgsl `OG_COAT`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Coat {
+    No,
+    /// Hair with other layers of the material over or under it.
+    Layered,
+    /// Hair alone (coat.wgsl `OG_ONLY_HAIR`).
+    Hair,
+}
+
+impl Coat {
+    pub(crate) fn is_some(self) -> bool {
+        self != Self::No
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Batch {
     pub(crate) mesh: usize,
@@ -279,10 +299,7 @@ pub(crate) struct Batch {
     pub(crate) blend: bool,
     /// Drawn with the physical lit pipelines.
     pub(crate) physical: bool,
-    /// A coat's strands with a physical material: its lit pipeline reads the
-    /// hair around each point (coat.wgsl `OG_COAT`), and its shadow pipeline
-    /// turns them to the light (shadow.wgsl `OG_COAT`).
-    pub(crate) coat: bool,
+    pub(crate) coat: Coat,
     /// Refracts the scene copy.
     pub(crate) transmissive: bool,
     pub(crate) dissolve: bool,
@@ -403,12 +420,12 @@ pub(crate) type PbrKey = (Faces, bool, bool, Cut);
 /// The shadow pipelines: (side, skinned, cutting texels:
 /// [`Batch::shadow_cut`], or a simulated surface's).
 pub(crate) type ShadowKey = (Faces, bool, bool, bool);
-/// What a lit pass's draws switch pipelines on: (side, blended, effects,
+/// What a lit pass's draws switch pipelines on: (side, coat, blended, effects,
 /// material shader, physical, lean, dissolve, compact, array, cut over the
-/// prepass's depth: [`Cut::Over`], a coat).
+/// prepass's depth: [`Cut::Over`]).
 pub(crate) type LitDrawKey = (
     Faces,
-    bool,
+    Coat,
     bool,
     bool,
     Option<usize>,

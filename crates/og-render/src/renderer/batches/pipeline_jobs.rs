@@ -168,8 +168,11 @@ impl Renderer {
                 // material's reflection).
                 let physical = self.lit.physical.as_ref().expect("made with the material");
                 let mut constants = self.frame_features.constants(Features::FILTERS);
-                if b.coat {
+                if b.coat.is_some() {
                     constants.push(("OG_COAT", 1.0));
+                }
+                if b.coat == Coat::Hair {
+                    constants.push(("OG_ONLY_HAIR", 1.0));
                 }
                 match b.shader {
                     None => {
@@ -248,8 +251,8 @@ impl Renderer {
                 );
                 // Shadows and the prepass see the material shader's offset.
                 let key = (sh, b.faces, is_skinned);
-                let shadow = (b.faces, is_skinned, b.dissolve, b.coat);
-                let cast = (sh, b.faces, is_skinned, b.coat);
+                let shadow = (b.faces, is_skinned, b.dissolve, b.coat.is_some());
+                let cast = (sh, b.faces, is_skinned, b.coat.is_some());
                 add_job!(
                     jobs,
                     Slot::HookShadow(cast),
@@ -380,7 +383,7 @@ impl Renderer {
                     b.faces,
                     is_skinned,
                     b.shadow_cut() || surface_shadow,
-                    b.coat,
+                    b.coat.is_some(),
                 );
                 add_job!(
                     jobs,
@@ -442,8 +445,8 @@ pub(super) enum Slot {
     ArrayLit((PbrKey, usize)),
     ArrayPrepass((Faces, bool, bool)),
     ArrayShadow((Faces, bool)),
-    Physical((PbrKey, usize, bool)),
-    PhysicalHook((usize, PbrKey, usize, bool)),
+    Physical((PbrKey, usize, Coat)),
+    PhysicalHook((usize, PbrKey, usize, Coat)),
     Hook((usize, Faces, bool, bool, usize)),
     HookShadow((usize, Faces, bool, bool)),
     HookPrepass((usize, Faces, bool)),
