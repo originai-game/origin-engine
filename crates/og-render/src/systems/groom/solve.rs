@@ -13,6 +13,12 @@ use std::sync::Arc;
 /// Constraint sweeps a substep; the last one only restores lengths.
 const SWEEPS: usize = 6;
 
+/// A coat rests once nothing about a step has changed for this many and no
+/// node went further in any than this share of a strand's width: contacts
+/// that push against each other never quite stop.
+const REST_STEPS: u32 = 8;
+const REST_SHARE: f32 = 0.02;
+
 /// A coat: its guides, simulated by [`Groom::step`], and the strands
 /// around them ([`Groom::coat`]).
 #[derive(Clone, Debug)]
@@ -34,11 +40,14 @@ pub struct Groom {
     /// The scalp's space in the world at the last step.
     frame: Option<DMat4>,
     last_dt: f32,
+    /// What the last step was given, and how many it has lain still under it.
+    given: Option<(f32, GroomForces)>,
+    still: u32,
 }
 
 /// What moves a coat through one [`Groom::step`]: in the world where `frame`
 /// places the scalp's space in it, else in the scalp's space.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GroomForces {
     pub frame: Option<DMat4>,
     pub gravity: Vec3,
@@ -83,6 +92,8 @@ impl Groom {
             capsules: Vec::new(),
             frame: None,
             last_dt: 0.0,
+            given: None,
+            still: 0,
         };
         groom.reset(None)?;
         Ok(groom)
@@ -142,6 +153,8 @@ impl Groom {
         }
         self.previous.copy_from_slice(&self.guides);
         self.last_dt = 0.0;
+        self.given = None;
+        self.still = 0;
         self.capsules.clear();
         self.frame = None;
         Ok(())
@@ -172,13 +185,21 @@ impl Groom {
         self.frame = frame;
     }
 
-    /// Advances the guides by `dt` seconds, on `surface` where it moved.
+    /// Advances the guides by `dt` seconds, on `surface` where it moved. A
+    /// coat at rest stays exactly where it is until something changes, so
+    /// nothing is solved, uploaded or expanded for it.
     pub fn step(
         &mut self,
         dt: f32,
         surface: Option<&[Vec3]>,
         forces: GroomForces,
     ) -> Result<(), String> {
+        let given = Some((dt, forces.clone()));
+        if self.given != given || surface.is_some_and(|s| s != self.surface) {
+            self.still = 0;
+        } else if self.still >= REST_STEPS {
+            return Ok(());
+        }
         let GroomForces {
             frame,
             mut gravity,
@@ -217,7 +238,9 @@ impl Groom {
         if let Some(surface) = surface {
             self.bind(surface)?;
         }
+        self.given = given;
         self.carry(frame);
+        let start = self.guides.clone();
         let before = std::mem::replace(&mut self.capsules, capsules);
         let before = if before.len() == self.capsules.len() {
             before
@@ -252,6 +275,10 @@ impl Groom {
                 self.sweep(last, sweep % 2 == 1, &obstacles);
             }
         }
+        let near = (REST_SHARE * self.coat.width).powi(2);
+        let mut moves = self.guides.iter().zip(&start);
+        let lies = moves.all(|(a, b)| a.distance_squared(*b) <= near);
+        self.still = if lies { self.still + 1 } else { 0 };
         Ok(())
     }
 
@@ -673,6 +700,39 @@ mod tests {
         let nod = |i: u32| DMat4::from_quat(DQuat::from_rotation_z(0.05 * i as f64));
         let nodding = tip(&nod, DVec3::ZERO);
         assert!(nodding.x < -0.05, "{nodding}");
+    }
+
+    /// A lock that hangs still stops being solved; a breath of wind, a contact
+    /// or a turn of the head moves it again at once.
+    #[test]
+    fn a_lock_at_rest_stays_until_something_changes() {
+        let rested = || {
+            let mut groom = lock(8, 5.0);
+            let mut last = Vec::new();
+            for _ in 0..1200 {
+                last = groom.guides().to_vec();
+                let ball = finger(0.3, -0.3);
+                let frame = Some(DMat4::IDENTITY);
+                groom
+                    .step(1.0 / 60.0, None, forces(frame, vec![ball]))
+                    .unwrap();
+            }
+            assert_eq!(groom.guides(), last, "still moving");
+            groom
+        };
+        let changes: [&dyn Fn(&mut GroomForces); 3] = [
+            &|f| f.wind = Vec3::X * 0.5,
+            &|f| f.capsules = vec![finger(0.0, -0.3)],
+            &|f| f.frame = Some(DMat4::from_rotation_z(0.1)),
+        ];
+        for change in changes {
+            let mut groom = rested();
+            let before = groom.guides().to_vec();
+            let mut f = forces(Some(DMat4::IDENTITY), vec![finger(0.3, -0.3)]);
+            change(&mut f);
+            groom.step(1.0 / 60.0, None, f).unwrap();
+            assert_ne!(groom.guides(), before);
+        }
     }
 
     /// Gravity, wind and contacts given in the world pull a coat on a turned
