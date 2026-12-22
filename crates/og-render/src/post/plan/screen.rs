@@ -214,6 +214,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 g.pass(key, PassKind::Raster, &[after_mb], outputs);
             }
         }
+        FramePass::LensRain => {
+            let read = targets.after_blur.unwrap_or(GraphTarget::HistoryWrite);
+            g.pass(key, PassKind::Raster, &[read], &[GraphTarget::HdrLensRain]);
+        }
         FramePass::CustomPost(i) => {
             let read = match i {
                 0 => targets.before_custom.unwrap_or(GraphTarget::HistoryWrite),

@@ -172,6 +172,7 @@ impl Renderer {
                         | plans.needs(pass)
                         | match pass {
                             FramePass::Taa if fsr => Caps::COMPUTE,
+                            FramePass::LensRain => Caps::COMPUTE,
                             FramePass::Meter if caps.contains(Caps::COMPUTE) => Caps::COMPUTE,
                             // One draw writes the clouds' colour and depth where
                             // the device has the targets for it (clouds.rs).

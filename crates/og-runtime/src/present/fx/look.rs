@@ -19,6 +19,9 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     post.depth_of_field = None;
     post.motion_blur = None;
     post.lens_flare = None;
+    post.lens_rain = read_resource::<record::LensRain>(world, layouts.lens_rain.as_ref())
+        .filter(|p| p.enabled)
+        .map(|p| og_render::LensRain { amount: p.amount });
     post.ssr = None;
     post.gi = None;
     post.glow = None;

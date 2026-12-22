@@ -30,6 +30,7 @@ struct Bindings {
     exposure: exposure::Exposure,
     bloom: bloom::Bloom,
     flare: lens_flare::LensFlare,
+    lens_rain: Option<Pair>,
     tonemap: tonemap::Tonemap,
     chain: chain::Chain,
 }
@@ -70,6 +71,13 @@ impl Bindings {
             exposure: exposure::Exposure::bind(cx),
             bloom: bloom::Bloom::bind(cx),
             flare: lens_flare::LensFlare::bind(cx),
+            lens_rain: cx.has(FramePass::LensRain).then(|| {
+                let rain = &cx.passes.lens_rain;
+                cx.pair(|slot| {
+                    let lit = tex(cx.stage(cx.targets.after_blur, slot));
+                    cx.group("lens rain", &rain.layout, &[lit, cx.sampler()])
+                })
+            }),
             tonemap: tonemap::Tonemap::bind(cx),
             chain: chain::Chain::bind(cx),
         }
@@ -96,6 +104,11 @@ impl Bindings {
         if pass == FramePass::GiDenoise {
             let bind = self.gi_denoise.as_ref().expect("gi denoise bound");
             return Some(cx.passes.gi_denoise.encode(encoder, bind, cx.slot));
+        }
+        if pass == FramePass::LensRain {
+            let groups = self.lens_rain.as_ref().expect("lens rain bound");
+            let target = cx.graph.view(GraphTarget::HdrLensRain);
+            return Some(cx.passes.lens_rain.draw(encoder, target, &groups[cx.slot]));
         }
         if pass == FramePass::MotionBlur {
             return Some(

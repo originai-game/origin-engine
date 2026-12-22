@@ -14,6 +14,7 @@ pub(in crate::post) struct LitTargets {
     pub(in crate::post) aa: Option<GraphTarget>,
     pub(in crate::post) after_dof: Option<GraphTarget>,
     pub(in crate::post) after_mb: Option<GraphTarget>,
+    pub(in crate::post) after_blur: Option<GraphTarget>,
     pub(in crate::post) before_custom: Option<GraphTarget>,
     pub(in crate::post) last: Option<GraphTarget>,
 }
@@ -48,10 +49,15 @@ pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
     } else {
         after_dof
     };
-    let before_custom = if has(FramePass::ScreenBlur) {
+    let after_blur = if has(FramePass::ScreenBlur) {
         Some(GraphTarget::HdrBlur)
     } else {
         after_mb
+    };
+    let before_custom = if has(FramePass::LensRain) {
+        Some(GraphTarget::HdrLensRain)
+    } else {
+        after_blur
     };
     let customs = passes
         .iter()
@@ -68,6 +74,7 @@ pub(in crate::post) fn lit_targets(passes: &[FramePass]) -> LitTargets {
         aa,
         after_dof,
         after_mb,
+        after_blur,
         before_custom,
         last,
     }
@@ -207,6 +214,9 @@ pub enum FramePass {
     /// The zoom, spin or directional blur of the whole frame
     /// (`ScreenBlur`), after motion blur.
     ScreenBlur,
+    /// The rain's drops on the lens (`lens_rain.rs`), over what the camera
+    /// sees through it.
+    LensRain,
     /// Custom post pass `i` of the frame (`post_custom.rs`): a game's WGSL
     /// over the lit image, after motion blur and the screen blur, before
     /// exposure and bloom.
@@ -384,6 +394,7 @@ impl FramePass {
                 | FramePass::DofComposite
                 | FramePass::MotionBlur
                 | FramePass::ScreenBlur
+                | FramePass::LensRain
                 | FramePass::CustomPost(_)
                 | FramePass::Meter
                 | FramePass::Reduce(_)
@@ -466,6 +477,7 @@ impl FramePass {
             FramePass::DofComposite => "dof-composite".into(),
             FramePass::MotionBlur => "motion-blur".into(),
             FramePass::ScreenBlur => "screen-blur".into(),
+            FramePass::LensRain => "lens-rain".into(),
             FramePass::CustomPost(i) => format!("custom-post.{i}"),
             FramePass::Meter => "meter".into(),
             FramePass::Reduce(i) => format!("meter-reduce.{i}"),
