@@ -726,8 +726,8 @@ impl ScatterRenderer {
                         index_count,
                         (&buffer, slot.offset()),
                     );
-                    // Only the bilinear samples beneath these roots can set their
-                    // height. Using the whole island's relief makes a flat coastal
+                    // Only the samples of the cells beneath these roots can set
+                    // their height. Using the whole island's relief makes a flat coastal
                     // patch intersect every shadow cascade and mesh LOD band.
                     let heights = &ground.rasters[crate::systems::cover::ground::HEIGHT as usize];
                     let low = heights.under(own.lo[0], own.lo[1]);
@@ -745,7 +745,7 @@ impl ScatterRenderer {
                         [own.lo, own.hi].map(|p| crate::cover_place::metres(p, layout.size));
                     let (center, radius) = crate::visibility::bounds::world_sphere(
                         turned,
-                        Vec3::new(a.x, h0 - 1.0 / 1024.0 - sink.max(0.0), a.y) - pad,
+                        Vec3::new(a.x, h0 - sink.max(0.0), a.y) - pad,
                         Vec3::new(b.x, h1 - sink.min(0.0), b.y) + pad,
                     );
                     self.placed_chunks.push(key.clone());
