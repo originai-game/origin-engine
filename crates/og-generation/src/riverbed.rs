@@ -35,6 +35,10 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                     {
                         return -1.;
                     }
+                    let wet = sample(p.xz(), wet).0;
+                    if wet <= 0. {
+                        return -1.;
+                    }
                     // Patches some 0.4 m across, a little drawn out by the
                     // water that runs down through them.
                     let streak = perlin3(d.seed, p.x * 2.4, p.y * 1.5, p.z * 2.4);
@@ -48,7 +52,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                         0.
                     };
                     let moisture = 0.39 + 0.5 * n.y + 0.62 * hollow - 0.29 * exposure - drainage;
-                    sample(p.xz(), wet).0 * (moisture + 0.7 * streak + 0.6 * grain) - 0.4
+                    wet * (moisture + 0.7 * streak + 0.6 * grain) - 0.4
                 },
             )?;
         }
@@ -343,112 +347,198 @@ fn skin(
         mut normals,
         mut hollows,
     } = surface(src);
-    let triangles = src
+    let mut triangles: Vec<_> = src
         .indices
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|t| t.map(|i| ids[i as usize]));
+        .map(|t| t.map(|i| ids[i as usize]))
+        .map(|t| (t, flat(&points, t)))
+        .collect();
+    // What the rock does along each edge: the way it faces there and how
+    // hollow it is. A level seam holds water; down an upright one it runs.
+    let mut folds: BTreeMap<(usize, usize), (Vec3, f32)> = BTreeMap::new();
+    let mut across = BTreeMap::new();
+    for &([a, b, c], n) in &triangles {
+        for (i, j, k) in [(a, b, c), (b, c, a), (c, a, b)] {
+            let key = (i.min(j), i.max(j));
+            let Some(m) = across.insert(key, n) else {
+                continue;
+            };
+            let along = (points[j] - points[i]).normalize_or_zero();
+            let arm = points[k] - points[i];
+            let rise = arm.dot(m) / arm.reject_from(along).length().max(1e-6);
+            let hollow = rise.clamp(-1., 1.) * (1. - 0.75 * along.y.abs());
+            folds.insert(key, ((n + m).normalize_or(n), hollow));
+        }
+    }
     let mut values: Vec<_> = (0..points.len())
         .map(|i| growth(points[i], normals[i], hollows[i]))
         .collect();
-    // Share midpoint samples across wet edges before clipping. A dry neighbour
-    // must use the same midpoint, even when only one side grows a cushion.
-    let mut mids = BTreeMap::new();
+    // A block's face is one plane however large, so it is cut finer wherever
+    // moss may stand. Neighbours share each edge's middle, and an edge is cut
+    // for the wettest corner on either side: were a long dry one left whole
+    // beside a wet corner, the triangles on it would never come to an end.
+    loop {
+        let mut damp: BTreeMap<(usize, usize), f32> = BTreeMap::new();
+        for &([a, b, c], _) in &triangles {
+            let wettest = values[a].max(values[b]).max(values[c]);
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                let on = damp.entry((i.min(j), i.max(j))).or_insert(wettest);
+                *on = on.max(wettest);
+            }
+        }
+        let mut mids = BTreeMap::new();
+        let mut finer = Vec::with_capacity(triangles.len());
+        for &(t, n) in &triangles {
+            let mut cut = [None; 3];
+            for k in 0..3 {
+                let (i, j) = (t[k], t[(k + 1) % 3]);
+                let length = points[i].distance(points[j]);
+                let key = (i.min(j), i.max(j));
+                let wettest = damp[&key];
+                if !(length > 0.12 && wettest > -0.2 || length > 0.25 && wettest > -0.75) {
+                    continue;
+                }
+                if points.len() >= LIMIT {
+                    return Err("too many moss samples".into());
+                }
+                cut[k] = Some(*mids.entry(key).or_insert_with(|| {
+                    let mid = points.len();
+                    let (n, h) = match folds.get(&key).copied() {
+                        Some(fold) => {
+                            folds.insert((key.0, mid), fold);
+                            folds.insert((key.1, mid), fold);
+                            fold
+                        }
+                        None => (n, 0.),
+                    };
+                    let p = (points[key.0] + points[key.1]) * 0.5;
+                    points.push(p);
+                    normals.push(n);
+                    hollows.push(h);
+                    values.push(growth(p, n, h));
+                    mid
+                }));
+            }
+            // Four alike where every edge is cut, so none grows thinner.
+            let turned = |k: usize| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+            let whole = cut.iter().position(Option::is_none);
+            match (cut, whole) {
+                ([Some(ab), Some(bc), Some(ca)], _) => {
+                    let [a, b, c] = t;
+                    finer.extend(
+                        [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].map(|t| (t, n)),
+                    );
+                }
+                (_, Some(k)) => {
+                    // `k` is whole; the other two follow it round.
+                    let [a, b, c] = turned(k);
+                    match (cut[(k + 1) % 3], cut[(k + 2) % 3]) {
+                        (Some(bc), Some(ca)) => {
+                            finer.push(([ca, bc, c], n));
+                            let far =
+                                points[a].distance(points[bc]) < points[b].distance(points[ca]);
+                            finer.extend(if far {
+                                [([a, b, bc], n), ([a, bc, ca], n)]
+                            } else {
+                                [([a, b, ca], n), ([b, bc, ca], n)]
+                            });
+                        }
+                        (Some(bc), None) => finer.extend([([a, b, bc], n), ([a, bc, c], n)]),
+                        (None, Some(ca)) => finer.extend([([a, b, ca], n), ([b, c, ca], n)]),
+                        (None, None) => finer.push((t, n)),
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        triangles = finer;
+        if mids.is_empty() {
+            break;
+        }
+    }
+    // Damp spreads a hand's width out of a seam and over an edge.
+    for _ in 0..2 {
+        let mut sums: Vec<_> = normals
+            .iter()
+            .zip(&hollows)
+            .map(|(&n, &h)| (n.extend(h) * 0.1, 0.1))
+            .collect();
+        for &([a, b, c], _) in &triangles {
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                let w = (0.12 - points[i].distance(points[j])).max(0.);
+                sums[i].0 += normals[j].extend(hollows[j]) * w;
+                sums[j].0 += normals[i].extend(hollows[i]) * w;
+                sums[i].1 += w;
+                sums[j].1 += w;
+            }
+        }
+        for (i, (sum, w)) in sums.into_iter().enumerate() {
+            normals[i] = sum.truncate().normalize_or(normals[i]);
+            hollows[i] = sum.w / w;
+        }
+    }
+    for (i, v) in values.iter_mut().enumerate() {
+        *v = growth(points[i], normals[i], hollows[i]);
+    }
     let mut edges = BTreeMap::new();
     let first = out.positions.len() / 3;
     let start = out.indices.len();
-    let mut margins = Vec::new();
-    for [a, b, c] in triangles {
-        let mut parts = vec![[a, b, c]];
+    for ([a, b, c], _) in triangles {
+        let mut polygon = [0; 4];
+        let mut len = 0;
         for (i, j) in [(a, b), (b, c), (c, a)] {
-            if values[i].max(values[j]) <= -0.3
-                || points[i].distance_squared(points[j]) <= 0.04 * 0.04
+            let inside = values[i] > 0.;
+            for (u, v) in [
+                inside.then_some((i, i)),
+                (inside != (values[j] > 0.)).then_some((i.min(j), i.max(j))),
+            ]
+            .into_iter()
+            .flatten()
             {
-                continue;
-            }
-            let (u, v) = (i.min(j), i.max(j));
-            if points.len() >= LIMIT {
-                return Err("too many moss samples".into());
-            }
-            let mid = *mids.entry((u, v)).or_insert_with(|| {
-                let p = (points[u] + points[v]) * 0.5;
-                let n = (normals[u] + normals[v]).normalize_or_zero();
-                let h = (hollows[u] + hollows[v]) * 0.5;
-                points.push(p);
-                normals.push(n);
-                hollows.push(h);
-                values.push(growth(p, n, h));
-                points.len() - 1
-            });
-            for part in &mut parts {
-                if let Some(k) = (0..3).find(|&k| part[k] == i && part[(k + 1) % 3] == j) {
-                    let other = part[(k + 2) % 3];
-                    *part = [i, mid, other];
-                    parts.push([mid, j, other]);
-                    break;
-                }
+                polygon[len] = *edges.entry((u, v)).or_insert_with(|| {
+                    let t = if u == v {
+                        0.
+                    } else {
+                        values[u] / (values[u] - values[v])
+                    };
+                    let n = normals[u].lerp(normals[v], t).normalize_or_zero();
+                    let density = if u == v {
+                        (values[u] / 0.45).min(1.)
+                    } else {
+                        0.
+                    };
+                    let base = points[u].lerp(points[v], t);
+                    // Sample in rock space so adjacent UV charts share a silhouette.
+                    let tuft = perlin3(seed ^ 719, base.x * 7., base.y * 7., base.z * 7.);
+                    let fuzz = perlin3(seed ^ 53, base.x * 24., base.y * 24., base.z * 24.);
+                    let cushion = (0.036 + 0.014 * hollows[u] + 0.056 * tuft + 0.014 * fuzz)
+                        .clamp(0.012, 0.071);
+                    // It thins out to the rock: the shoots still standing
+                    // there are its edge, with no rim to catch the light.
+                    let thickness = 0.0005 + cushion * density * density * (3. - 2. * density);
+                    let p = base + n * thickness;
+                    // Coverage only, and slow to rise, so an alpha test finds
+                    // the tallest shoots alone well before the mat closes.
+                    // Drying follows the exposed shoot tips in the surface.
+                    colors.extend([0.92, 0.95, 0.93, density * density]);
+                    let index = (out.positions.len() / 3) as u32;
+                    out.positions.extend(p.to_array());
+                    out.normals.extend(n.to_array());
+                    index
+                });
+                len += 1;
             }
         }
-        for [a, b, c] in parts {
-            let mut polygon = [0; 4];
-            let mut len = 0;
-            for (i, j) in [(a, b), (b, c), (c, a)] {
-                let inside = values[i] > 0.;
-                for (u, v) in [
-                    inside.then_some((i, i)),
-                    (inside != (values[j] > 0.)).then_some((i.min(j), i.max(j))),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    polygon[len] = *edges.entry((u, v)).or_insert_with(|| {
-                        let t = if u == v {
-                            0.
-                        } else {
-                            values[u] / (values[u] - values[v])
-                        };
-                        let n = normals[u].lerp(normals[v], t).normalize_or_zero();
-                        let density = if u == v {
-                            (values[u] / 0.31).min(1.)
-                        } else {
-                            0.
-                        };
-                        let base = points[u].lerp(points[v], t);
-                        // Sample in rock space so adjacent UV charts share a silhouette.
-                        let tuft = perlin3(seed ^ 719, base.x * 7., base.y * 7., base.z * 7.);
-                        let fuzz = perlin3(seed ^ 53, base.x * 24., base.y * 24., base.z * 24.);
-                        let cushion = (0.036 + 0.014 * hollows[u] + 0.056 * tuft + 0.014 * fuzz)
-                            .clamp(0.012, 0.071);
-                        let thickness = 0.0005 + cushion * density * (2. - density);
-                        let p = base + n * thickness;
-                        // Density controls coverage only. Drying follows the
-                        // exposed shoot tips in the surface, not the cut edge.
-                        colors.extend([0.92, 0.95, 0.93, density]);
-                        let index = (out.positions.len() / 3) as u32;
-                        out.positions.extend(p.to_array());
-                        out.normals.extend(n.to_array());
-                        index
-                    });
-                    len += 1;
-                }
-            }
-            if out.positions.len() > LIMIT * 3 || out.indices.len() > LIMIT * 9 {
-                return Err("too much river moss".into());
-            }
-            if len >= 3 {
-                out.indices.extend_from_slice(&polygon[..3]);
-                for k in 0..len {
-                    let i = polygon[k] as usize;
-                    let j = polygon[(k + 1) % len] as usize;
-                    if colors[4 * i + 3] == 0. && colors[4 * j + 3] == 0. {
-                        margins.push((i, j));
-                    }
-                }
-            }
-            if len == 4 {
-                out.indices.extend([polygon[0], polygon[2], polygon[3]]);
-            }
+        if out.positions.len() > LIMIT * 3 || out.indices.len() > LIMIT * 9 {
+            return Err("too much river moss".into());
+        }
+        if len >= 3 {
+            out.indices.extend_from_slice(&polygon[..3]);
+        }
+        if len == 4 {
+            out.indices.extend([polygon[0], polygon[2], polygon[3]]);
         }
     }
     // The rock normals only describe the substrate. Light the rounded mat
@@ -510,53 +600,12 @@ fn skin(
                 og_shape::boolean::fracture::box_uv(p.as_dvec3(), normal.as_dvec3(), 1.35);
         }
     }
-    for (i, j) in margins {
-        fringe(out, colors, seed, i, j)?;
-    }
     Ok(())
 }
 
-// Directed cut edges have the cushion to their left. Grow short tapered
-// shoots out over the bare rock, rooted on the actual clipped contour.
-fn fringe(
-    out: &mut SplineMesh,
-    colors: &mut Vec<f32>,
-    seed: u32,
-    i: usize,
-    j: usize,
-) -> Result<(), String> {
-    let [a, b] = [i, j].map(|k| Vec3::from(out.positions.as_chunks::<3>().0[k]));
-    let edge = b - a;
-    let count = (edge.length() / 0.006).round() as usize;
-    if count == 0 {
-        return Ok(());
-    }
-    if count > (LIMIT - out.positions.len() / 3) / 3 {
-        return Err("too much river moss".into());
-    }
-    let [u, v] = [i, j].map(|k| Vec3::from(out.normals.as_chunks::<3>().0[k]));
-    let tangent = edge.normalize();
-    for k in 0..count {
-        let t = (k as f32 + 0.5) / count as f32;
-        let root = a.lerp(b, t);
-        let n = u.lerp(v, t).normalize_or_zero();
-        let side = tangent.cross(n).normalize_or_zero();
-        let noise = perlin3(seed ^ 73, root.x * 93., root.y * 93., root.z * 93.);
-        let length = (0.009 + 0.024 * noise).clamp(0.002, 0.021);
-        let tip = root + length * (0.8 * n + 0.69 * side + 1.4 * noise * tangent);
-        let width = tangent * (0.0035 + 0.0015 * noise);
-        let index = (out.positions.len() / 3) as u32;
-        for p in [root + width, root - width, tip] {
-            out.positions.extend(p.to_array());
-            out.normals.extend(n.to_array());
-            out.uvs.extend(og_shape::boolean::fracture::box_uv(
-                p.as_dvec3(),
-                n.as_dvec3(),
-                1.35,
-            ));
-            colors.extend([0.58, 0.64, 0.52, 1.]);
-        }
-        out.indices.extend([index, index + 1, index + 2]);
-    }
-    Ok(())
+/// The way a triangle faces.
+fn flat(points: &[Vec3], [a, b, c]: [usize; 3]) -> Vec3 {
+    (points[b] - points[a])
+        .cross(points[c] - points[a])
+        .normalize_or_zero()
 }
