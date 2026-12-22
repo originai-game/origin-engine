@@ -22,7 +22,7 @@ type Parcel = (usize, f32, [f32; 3]);
 
 enum Flow {
     Live(Arc<River>),
-    Saved(Vec3, u64, Vec<[f32; 3]>, Vec<Parcel>),
+    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>),
 }
 
 fn signature(r: &River) -> u64 {
@@ -155,8 +155,8 @@ impl StateBlock for Currents {
             let origin = r.vec3()?;
             let key = r.u64()?;
             let mut cells = Vec::new();
-            for _ in 0..r.count(12)? {
-                let cell = [r.f32()?, r.f32()?, r.f32()?];
+            for _ in 0..r.count(16)? {
+                let cell = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
                 if cell[0] < 0.0 || !cell.iter().all(|v| v.is_finite()) {
                     return Err(r.error("invalid water column"));
                 }

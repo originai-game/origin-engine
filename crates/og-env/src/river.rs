@@ -330,13 +330,14 @@ impl River {
             .any(|c| c.segments.end == lip && c.flight_time > 0.0)
     }
 
-    /// Conserved quantities in canonical reach and cell order. Bed geometry
-    /// is rebuilt from the course and terrain on restore.
-    pub fn columns(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
+    /// Conserved quantities in canonical reach and cell order: depth, what it
+    /// has yet to be given and momentum. Bed geometry is rebuilt from the
+    /// course and terrain on restore.
+    pub fn columns(&self) -> impl Iterator<Item = [f32; 4]> + '_ {
         self.channels
             .iter()
-            .flat_map(|c| c.grid.cells.iter())
-            .map(|c| [c.depth, c.momentum.x, c.momentum.y])
+            .flat_map(|c| c.grid.cells.iter().zip(&c.grid.owed))
+            .map(|(c, owed)| [c.depth, *owed, c.momentum.x, c.momentum.y])
     }
 
     /// (Reach, remaining flight seconds, volume and horizontal momentum).
@@ -351,7 +352,7 @@ impl River {
     /// A different grid cannot inherit this discharge.
     pub fn restore_columns(
         &mut self,
-        columns: &[[f32; 3]],
+        columns: &[[f32; 4]],
         airborne: &[(usize, f32, [f32; 3])],
     ) -> bool {
         if self
@@ -384,12 +385,13 @@ impl River {
                 },
             ));
         }
-        for (cell, &[depth, x, z]) in self
+        for ((cell, held), &[depth, owed, x, z]) in self
             .channels
             .iter_mut()
-            .flat_map(|c| c.grid.cells.iter_mut())
+            .flat_map(|c| c.grid.cells.iter_mut().zip(&mut c.grid.owed))
             .zip(columns)
         {
+            *held = owed;
             cell.depth = depth;
             cell.momentum = Vec2::new(x, z);
         }
