@@ -15,6 +15,74 @@ use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
 #[test]
+fn headwall_tracks_each_bank_without_moving_the_channel() {
+    use og_worldgen::{cliffs::headwall, terrain::RiverPoint};
+    let a = RiverPoint {
+        width: 2.,
+        bank: 3.,
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    let build = |offset: f32| {
+        headwall(&a, &b, 0, 17, |q| {
+            let edge = if q.x > 0. { offset } else { 0. };
+            if q.y < edge { 6. } else { 0. }
+        })
+    };
+    let original = build(0.);
+    let shifted = build(1.);
+    // A fracture may split the shading, never the physical surface.
+    let mut vertices = std::collections::BTreeMap::new();
+    let mut sharp = false;
+    for ((p, n), uv) in original
+        .positions
+        .iter()
+        .zip(&original.normals)
+        .zip(&original.uvs)
+    {
+        if let Some((other, normal)) = vertices.insert(uv.map(f32::to_bits), (*p, *n)) {
+            assert_eq!(*p, other);
+            sharp |= og_core::glam::Vec3::from(*n).dot(normal.into()) < 0.8;
+        }
+        assert!((og_core::glam::Vec3::from(*n).length() - 1.).abs() < 1e-5);
+    }
+    assert!(sharp);
+    let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
+        mesh.positions
+            .iter()
+            .filter(|p| (p[0] - x).abs() < 0.1)
+            .map(|p| p[2])
+            .reduce(f32::max)
+            .unwrap()
+    };
+    for x in [-4., 0., 4.] {
+        let shift = profile(&shifted, x) - profile(&original, x);
+        let expected = if x > 0. { 1. } else { 0. };
+        assert!((shift - expected).abs() < 0.05, "at {x}: {shift}");
+    }
+    // The entire outer bank can be higher than the upstream water.
+    // A contour fixed to the pool then misses the bank altogether.
+    let raised = headwall(&a, &b, 0, 17, |q| {
+        let rise = if q.x > 1.5 { 7. } else { 0. };
+        let edge = if q.x > 0. { 1. } else { 0. };
+        rise + if q.y < edge { 6. } else { 0. }
+    });
+    assert!(
+        raised
+            .positions
+            .iter()
+            .any(|&[x, y, z]| { (x - 5.).abs() < 0.1 && y > 11. && z > 1. })
+    );
+    assert_eq!(profile(&raised, -4.), profile(&original, -4.));
+}
+
+#[test]
 fn cliff_lips_stop_at_the_local_crest() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
