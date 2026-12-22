@@ -30,8 +30,7 @@ const CELLS: f32 = 96.0;
 /// The objects small enough for a grid to resolve their snow (m).
 const SIZES: std::ops::Range<f32> = 0.15..8.0;
 /// Neighbouring cells further apart than this many cells of height are a
-/// cliff the snow's surface does not hang across: little steeper than snow
-/// stands, or its edge hangs down a rim in teeth as long as a cell is deep.
+/// cliff the snow's surface does not hang across.
 const CLIFF: f32 = 1.8;
 /// The least of what lies round a cell that it takes to hold snow: a cell at
 /// a rim has at most this share on its own side, however the rim is turned.
@@ -273,7 +272,9 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
     // It rounds off towards the rim and has thinned to nothing in the last
     // cells before it, where a fifth of what lies round a cell is gone: the
     // surface ends on what it lies on along an even line, not where its faces
-    // do, which is along the cells the rim is cut into.
+    // do, which is along the cells the rim is cut into. What falls away
+    // beside it is gone by degrees, from as steep as snow stands to a cliff: a
+    // face near a cliff's slope broke up into the cells that passed for one.
     let column = |i: usize| (i % wide) as isize;
     for &i in &order {
         let mut held = 0.0;
@@ -286,8 +287,10 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
                 let within =
                     (0..w).contains(&(column(i) + dx)) && (0..ground.len() as isize).contains(&j);
                 let far = dx.abs().max(dz.abs()).max(1) as f32;
-                if within && (ground[i] - ground[j as usize]).abs() < CLIFF * step * far {
-                    held += share;
+                if within {
+                    let falls = (ground[i] - ground[j as usize]) / (step * far);
+                    let gone = ((falls - REPOSE) / (CLIFF - REPOSE)).clamp(0.0, 1.0);
+                    held += share * if falls > -CLIFF { 1.0 - gone } else { 0.0 };
                 }
             }
         }
