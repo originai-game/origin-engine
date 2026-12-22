@@ -72,8 +72,10 @@ fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, la
   let normal = cross(side, along);
   let half_width = side * (0.5 * pose[0].w * (1.0 - 0.95 * t * t));
   let color = vec4<f32>(pigment, 1.0);
-  output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, vec4<f32>(side, 1.0 + skin));
-  output[v + 1u] = Vertex(vec4<f32>(here + half_width, normal.x), vec4<f32>(normal.yz, 1.0, t), color, vec4<f32>(side, 1.0 + skin));
+  // As long as the strand is wide (shadow.wgsl).
+  let across = vec4<f32>(side * pose[0].w, 1.0 + skin);
+  output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, across);
+  output[v + 1u] = Vertex(vec4<f32>(here + half_width, normal.x), vec4<f32>(normal.yz, 1.0, t), color, across);
   return side;
 }
 

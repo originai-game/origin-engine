@@ -296,16 +296,20 @@ impl Renderer {
             } else {
                 let surface_shadow = batch.simulated && self.rw.cache.meshes[batch.mesh].simulated;
                 let shadow_dissolve = batch.shadow_cut() || surface_shadow;
-                pos_only = batch.shader.is_none() && !batch.array && !shadow_dissolve;
+                pos_only =
+                    batch.shader.is_none() && !batch.array && !shadow_dissolve && !batch.coat;
                 let key = (
-                    (batch.faces, false, shadow_dissolve),
+                    (batch.faces, false, shadow_dissolve, batch.coat),
                     batch.shader,
                     batch.compact,
                     batch.array,
                 );
                 if shadow_key != Some(key) {
                     let Some(set) = match batch.shader {
-                        Some(sh) => &self.rw.cache.hook_shadow_pipelines[&(sh, batch.faces, false)],
+                        Some(sh) => {
+                            &self.rw.cache.hook_shadow_pipelines
+                                [&(sh, batch.faces, false, batch.coat)]
+                        }
                         None if batch.array => {
                             &self.lit.array_maps.as_ref().expect("an array batch").shadow
                                 [&(batch.faces, batch.shadow_cut())]
@@ -467,9 +471,10 @@ impl Renderer {
                         let next_surface =
                             next.simulated && self.rw.cache.meshes[next.mesh].simulated;
                         let next_dissolve = next.shadow_cut() || next_surface;
-                        let next_pos_only = next.shader.is_none() && !next.array && !next_dissolve;
+                        let next_pos_only =
+                            next.shader.is_none() && !next.array && !next_dissolve && !next.coat;
                         let next_key = (
-                            (next.faces, false, next_dissolve),
+                            (next.faces, false, next_dissolve, next.coat),
                             next.shader,
                             next.compact,
                             next.array,

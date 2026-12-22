@@ -273,7 +273,7 @@ impl Renderer {
             self.lit.pbr_pipelines.insert(key, variants);
             return true;
         }
-        let key = (Side::Front.into(), false, false);
+        let key = (Side::Front.into(), false, false, false);
         if !self.shadows.shadow_pipelines.contains_key(&key) {
             let (d, layouts, module) = (
                 self.device.clone(),

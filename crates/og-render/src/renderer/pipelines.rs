@@ -716,17 +716,17 @@ fn prepass_variant_desc(
 }
 
 /// Owned descriptor for the shadow pipeline for casters drawn with (side,
-/// skinned, dissolve); `hooked`: with the module's material shader.
+/// skinned, dissolve, coat); `hooked`: with the module's material shader.
 pub(crate) fn shadow_pipeline_desc(
     device: &wgpu::Device,
     layouts: &[wgpu::PipelineLayout; 3],
     module: &wgpu::ShaderModule,
-    (faces, skinned, dissolve): ShadowKey,
+    (faces, skinned, dissolve, coat): ShadowKey,
     hooked: bool,
     compact: bool,
 ) -> crate::deferred::OwnedRenderPipelineDesc {
     use std::borrow::Cow;
-    let lean = !skinned && !dissolve && !hooked;
+    let lean = !skinned && !dissolve && !hooked && !coat;
     let compact = lean && compact;
     let plain = [
         Some(match (lean, compact) {
@@ -771,14 +771,26 @@ pub(crate) fn shadow_pipeline_desc(
                     .map(crate::deferred::OwnedVertexBufferLayout::from)
             })
             .collect(),
-        vertex_overrides: Vec::new(),
+        vertex_overrides: if coat {
+            vec![(Cow::Borrowed("OG_COAT"), 1.0)]
+        } else {
+            Vec::new()
+        },
         primitive: wgpu::PrimitiveState {
             unclipped_depth: device
                 .features()
                 .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
             ..faces.primitive(crate::caster_cull(faces.side))
         },
-        depth_stencil: Some(crate::caster_depth()),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            // Hair reads its shadow past the strand it is on (coat.wgsl).
+            bias: if coat {
+                Default::default()
+            } else {
+                crate::caster_depth().bias
+            },
+            ..crate::caster_depth()
+        }),
         multisample: Default::default(),
         fragment: fs_entry.map(|entry| crate::deferred::OwnedFragmentState {
             module: module.clone(),

@@ -167,7 +167,8 @@ pub(crate) struct SceneCache {
     pub(crate) hook_pipelines:
         HashMap<(usize, Faces, bool, bool, usize), Deferred<wgpu::RenderPipeline>>,
     /// Their shadow and prepass pipelines by (shader, side, skinned).
-    pub(crate) hook_shadow_pipelines: HashMap<(usize, Faces, bool), Deferred<wgpu::RenderPipeline>>,
+    pub(crate) hook_shadow_pipelines:
+        HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
         HashMap<(usize, Faces, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) surface_prepass_pipelines:
@@ -279,7 +280,8 @@ pub(crate) struct Batch {
     /// Drawn with the physical lit pipelines.
     pub(crate) physical: bool,
     /// A coat's strands with a physical material: its lit pipeline reads the
-    /// hair around each point (coat.wgsl `OG_COAT`).
+    /// hair around each point (coat.wgsl `OG_COAT`), and its shadow pipeline
+    /// turns them to the light (shadow.wgsl `OG_COAT`).
     pub(crate) coat: bool,
     /// Refracts the scene copy.
     pub(crate) transmissive: bool,
@@ -400,7 +402,7 @@ impl Cut {
 pub(crate) type PbrKey = (Faces, bool, bool, Cut);
 /// The shadow pipelines: (side, skinned, cutting texels:
 /// [`Batch::shadow_cut`], or a simulated surface's).
-pub(crate) type ShadowKey = (Faces, bool, bool);
+pub(crate) type ShadowKey = (Faces, bool, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, blended, effects,
 /// material shader, physical, lean, dissolve, compact, array, cut over the
 /// prepass's depth: [`Cut::Over`], a coat).
