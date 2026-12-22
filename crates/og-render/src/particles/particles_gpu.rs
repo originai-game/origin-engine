@@ -253,6 +253,9 @@ struct CompactDraw {
     index_count: u32,
     /// Raw Mega-Pool slice used if a mesh's index count changed after prepare.
     pool_fallback: PoolSlice,
+    /// Distant rain as the views and probes draw it, one quad a particle:
+    /// where its own particles and draw arguments start.
+    eyes: Option<(u64, u64)>,
 }
 
 /// Where a [`FrameSystem`]'s vertex data comes from when drawing.

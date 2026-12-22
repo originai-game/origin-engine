@@ -1026,7 +1026,31 @@ impl ParticleRenderer {
                 drew_impacts = true;
             }
 
-            if let VertexSource::Compact(c) = s.source {
+            // Distant rain is gathered for the main camera, and drawn drop by
+            // drop for it alone. The views and probes have their own, each
+            // particle one quad for all its drops: the one past them.
+            let far = og_render_data::PrecipitationLayer::DistantRain;
+            let rain = s.kind == DrawKind::Billboard
+                && self.draw_entries[s.draw_entry as usize].info[3] == far as u32;
+            let all = rain && part == ParticlePart::All;
+            let quads = match (rain, all) {
+                (false, _) => 0..1,
+                (_, false) => 0..far.drops(),
+                (_, true) => far.drops()..far.drops() + 1,
+            };
+            let source = match s.source {
+                VertexSource::Compact(c) if all => {
+                    let Some((particles, args)) = c.eyes else {
+                        continue;
+                    };
+                    pass.set_vertex_buffer(0, self.pool.compact_particles.slice(particles..));
+                    pass.draw_indirect(&self.pool.indirect_args, args);
+                    draws += 1;
+                    continue;
+                }
+                source => source,
+            };
+            if let VertexSource::Compact(c) = source {
                 if s.kind == DrawKind::Trail {
                     pass.set_vertex_buffer(
                         0,
@@ -1074,7 +1098,7 @@ impl ParticleRenderer {
                 continue;
             }
 
-            let (buffer, trails, base_p, base_t) = match s.source {
+            let (buffer, trails, base_p, base_t) = match source {
                 VertexSource::Cpu(_) => (&self.cpu_vertices, &self.cpu_vertices, 0u64, 0u64),
                 VertexSource::Pool(ps) => (
                     &self.pool.particles,
@@ -1085,7 +1109,7 @@ impl ParticleRenderer {
                 VertexSource::Compact(_) => unreachable!(),
             };
             let ranges = s.slots.iter().enumerate().filter(|(_, r)| !r.is_empty());
-            let ranges = ranges.map(|(i, r)| match s.source {
+            let ranges = ranges.map(|(i, r)| match source {
                 VertexSource::Cpu(p) => (p.particles[i], p.trails[i], 0..r.end - r.start),
                 VertexSource::Pool(_) => (base_p, base_t, r.clone()),
                 VertexSource::Compact(_) => unreachable!(),
@@ -1111,12 +1135,9 @@ impl ParticleRenderer {
                 }
                 Some(None) => continue,
                 None => {
-                    let layer = self.draw_entries[s.draw_entry as usize].info[3];
-                    let far = og_render_data::PrecipitationLayer::DistantRain;
-                    let drops = if layer == far as u32 { far.drops() } else { 1 };
                     for (at, _, r) in ranges {
                         pass.set_vertex_buffer(0, buffer.slice(at..));
-                        pass.draw(0..6 * drops, r);
+                        pass.draw(6 * quads.start..6 * quads.end, r);
                         draws += 1;
                     }
                 }

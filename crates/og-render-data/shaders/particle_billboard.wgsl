@@ -67,6 +67,9 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
       d.pos += rain_scatter(drop);
       if (!rain_in_view(d.pos, p.vel_life.xyz)) { return o; }
       p.misc.x /= kept;
+      // The quad past its drops stands for them all, as wide as they are
+      // together: what a view or a probe draws (particles_gpu/renderer.rs).
+      if (vi >= 6u * RAIN_DROPS) { p.misc.x *= f32(RAIN_DROPS); }
     }
   }
   let q = quad_corner(vi);

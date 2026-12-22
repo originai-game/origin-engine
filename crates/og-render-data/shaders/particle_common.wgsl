@@ -23,6 +23,8 @@ const RAIN_FAR: f32 = 92.0;
 // each axis): past the metres between the particles drawn in all but the
 // lightest rain, so no group of drops shows.
 const RAIN_SCATTER: f32 = 4.0;
+// The drops of a distant rain particle (og-render-data `drops`).
+const RAIN_DROPS: u32 = 10u;
 // The least of a pixel a distant streak covers: below it the eye sees the
 // rain's sum alone, and fewer streaks, each as much wider, make the same.
 const RAIN_FAINT: f32 = 0.1;

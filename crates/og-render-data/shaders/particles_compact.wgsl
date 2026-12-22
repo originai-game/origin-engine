@@ -18,7 +18,10 @@ struct CompactTile {
   end_tile: u32,
   live_count: u32,
   live_offset: u32,
-  rain: u32,            // 1: distant rain only one eye sees (`shows`)
+  // Distant rain (`shows`). Below 0: kept for the main camera. Above: for
+  // the views and probes, the finest of which spans a metre at depth 1 with
+  // so many pixels. 0: not that rain.
+  rain: f32,
 };
 
 @group(0) @binding(0) var<storage, read_write> compact_tiles: array<CompactTile>;
@@ -35,9 +38,11 @@ const TRAIL_POINTS: u32 = 8u;
 // Whether a particle is drawn: it lives, has a size, and as distant rain is
 // one of the share drawn (`rain_kept`) with a drop that can lie in the view.
 // Each such particle is ten quads, and most are beside or behind the eye.
-fn shows(p: Particle, rain: bool) -> bool {
+// The other eyes look anywhere: theirs are the most any of them draws.
+fn shows(p: Particle, rain: f32) -> bool {
   if (p.pos_age.w >= p.vel_life.w || p.misc.x <= 0.0) { return false; }
-  if (!rain) { return true; }
+  if (rain == 0.0) { return true; }
+  if (rain > 0.0) { return rain_drawn(p, rain_kept(0.0, rain, p.misc.x)); }
   let m = transpose(view.view_proj);
   let at = vec4<f32>(p.pos_age.xyz, 1.0);
   let lens = 0.5 * view.screen.y * abs(dot(m[1].xyz, view.cam_up.xyz));
@@ -80,7 +85,7 @@ fn count(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) li
   let slot = tile.slot_offset + lid.x;
   var alive = false;
   if (slot < tile.count) {
-    alive = shows(particles_pool[tile.src_base + slot], tile.rain != 0u);
+    alive = shows(particles_pool[tile.src_base + slot], tile.rain);
   }
   prefix_u32(select(0u, 1u, alive), lid.x);
   if (lid.x == 0u) { compact_tiles[tile_idx].live_count = wg_prefix[63]; }
@@ -135,7 +140,7 @@ fn compact(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) 
   var alive = false;
   if (valid) {
     p = particles_pool[tile.src_base + slot];
-    alive = shows(p, tile.rain != 0u);
+    alive = shows(p, tile.rain);
   }
   let local_end = prefix_u32(select(0u, 1u, alive), l);
   if (alive) {
