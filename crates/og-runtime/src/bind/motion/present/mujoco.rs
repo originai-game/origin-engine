@@ -25,6 +25,7 @@
 
 use super::*;
 use glam::Quat;
+use og_anim::motion::ogm::live::{Input, Live, Source};
 use og_anim::motion::ogm::{self, Onnx, Reference, Tracker, track::End, track::Tick};
 use og_mujoco::{Data, Joint, Model};
 use std::sync::Arc;
@@ -103,11 +104,17 @@ impl Rig {
     }
 }
 
+#[derive(Clone)]
+enum Playback {
+    Clips(Arc<Reference>),
+    Live(Box<Live>, f32),
+}
+
 /// A tracking policy following its reference on a body.
 #[derive(Clone)]
 struct Track {
     policy: Arc<Onnx>,
-    reference: Arc<Reference>,
+    reference: Playback,
     tracker: Tracker,
     /// Clips completed and fallen from; the last control tick.
     completed: u32,
@@ -145,7 +152,7 @@ impl MjBody {
         serial: u32,
         id: String,
         (anchor, heading): (Vec3, f32),
-        policy: Option<(Arc<Onnx>, Arc<Reference>)>,
+        policy: Option<(Arc<Onnx>, Arc<Source>, Input)>,
     ) -> Result<MjBody, String> {
         let mut data = Data::new(model.clone());
         // The servos hold the default pose.
@@ -157,9 +164,18 @@ impl MjBody {
         let forward = rotation(data.xquat()[root], frame()).inverse() * Vec3::Z;
         let track = match policy {
             None => None,
-            Some((policy, reference)) => {
-                let mut tracker = Tracker::new(&model, &policy, &reference)?;
-                tracker.start(&mut data, &reference, 0);
+            Some((policy, source, input)) => {
+                let mut tracker = source.tracker(&model, &policy)?;
+                let reference = match &*source {
+                    Source::Clips(r) => {
+                        tracker.start(&mut data, r, 0);
+                        Playback::Clips(r.clone())
+                    }
+                    Source::Live(db) => Playback::Live(
+                        Box::new(Live::start(db.clone(), &mut data, &mut tracker, input)),
+                        heading,
+                    ),
+                };
                 Some(Box::new(Track {
                     policy,
                     reference,
@@ -207,7 +223,7 @@ impl MjBody {
 
     /// `dt` s of physics: in control ticks of the policy's while it
     /// tracks, else in steps of the model's timestep.
-    pub(super) fn tick(&mut self, dt: f32) {
+    pub(super) fn tick(&mut self, dt: f32, command: impl FnOnce(f32) -> Input) {
         let ts = self.data.model().timestep();
         self.owed += f64::from(dt);
         let Some(t) = &mut self.track else {
@@ -218,17 +234,28 @@ impl MjBody {
             return;
         };
         let period = ts * t.tracker.substeps as f64;
+        let input = match &t.reference {
+            Playback::Live(_, initial) => command(*initial),
+            Playback::Clips(_) => Input::default(),
+        };
         // Within a step of rounding: 1/30 s is two 1/60 s ticks.
         while self.owed >= period - 0.5 * ts {
-            let tick = t.tracker.tick(&mut self.data, &t.reference, &t.policy);
+            let tick = match &mut t.reference {
+                Playback::Clips(r) => t.tracker.tick(&mut self.data, r, &t.policy),
+                Playback::Live(live, _) => {
+                    live.tick(&mut self.data, &mut t.tracker, &t.policy, input)
+                }
+            };
             self.owed -= period;
             if let Some(end) = tick.end {
                 match end {
                     End::Done => t.completed += 1,
                     End::Fell => t.falls += 1,
                 }
-                let next = (t.tracker.clip + 1) % t.reference.starts.len();
-                t.tracker.start(&mut self.data, &t.reference, next);
+                if let Playback::Clips(r) = &t.reference {
+                    let next = (t.tracker.clip + 1) % r.starts.len();
+                    t.tracker.start(&mut self.data, r, next);
+                }
             }
             t.last = Some(tick);
         }
@@ -273,9 +300,9 @@ impl MjBody {
             "heading": self.heading(),
             "resets": self.data.resets(),
             "tracking": self.track.as_ref().map(|t| serde_json::json!({
-                "clip": t.reference.names[t.tracker.clip],
+                "clip": match &t.reference {Playback::Clips(r)=>r.names[t.tracker.clip].as_str(),Playback::Live(..)=>"live"},
                 "clipIndex": t.tracker.clip,
-                "frame": t.tracker.frame,
+                "frame": match &t.reference {Playback::Clips(_)=>t.tracker.frame, Playback::Live(..)=>t.last.map_or(0,|l|l.frame)},
                 "completed": t.completed,
                 "falls": t.falls,
                 "rootError": t.last.map(|l| l.root_error),

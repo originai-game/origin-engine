@@ -727,6 +727,28 @@ pub(crate) fn step(
         let Some(family) = goals.agents.get(&a.entity).and_then(|g| g.family.as_ref()) else {
             continue;
         };
+        let heading = facing::heading(a.rotation);
+        let command = |initial: f32| {
+            let relative = f64::from(heading - initial);
+            let (velocity, face) = if let [x, z, s, c, ..] = family.trajectory.as_slice() {
+                (
+                    glam::DVec2::new(f64::from(*z), f64::from(*x)) * 5.,
+                    og_core::math::double::atan2(f64::from(*s), f64::from(*c)),
+                )
+            } else {
+                let (p, h) =
+                    super::family::ahead(a, goals.agents.get(&a.entity), (Vec3::ZERO, 0.))[0];
+                let v = facing::from_heading(-heading) * (p - a.position) * 5.;
+                (
+                    glam::DVec2::new(f64::from(v.z), f64::from(v.x)),
+                    f64::from(h - heading),
+                )
+            };
+            og_anim::motion::ogm::live::Input {
+                velocity: glam::DVec2::from_angle(relative).rotate(velocity),
+                facing: relative + face,
+            }
+        };
         // A MuJoCo body starts again when its body, policy or reference changes.
         let wanted = if family.body.is_empty() {
             family.policy.clone()
@@ -752,10 +774,14 @@ pub(crate) fn step(
                     let policy = if family.policy.is_empty() {
                         None
                     } else {
-                        Some((
-                            onnx(eng, &family.policy)?,
-                            reference_of(eng, &family.reference)?,
-                        ))
+                        let reference = reference_of(eng, &family.reference)?;
+                        let input =
+                            if matches!(&*reference, og_anim::motion::ogm::live::Source::Live(_)) {
+                                command(heading)
+                            } else {
+                                Default::default()
+                            };
+                        Some((onnx(eng, &family.policy)?, reference, input))
                     };
                     MjBody::new(
                         mjcf(eng, &family.body)?,
@@ -783,7 +809,7 @@ pub(crate) fn step(
             Body::Articulated(b) => b,
             Body::Mujoco(b) => {
                 if dt > 0.0 {
-                    b.tick(dt);
+                    b.tick(dt, command);
                 }
                 if a.skeleton.is_none() || family.preview {
                     b.segments(&mut points);

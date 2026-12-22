@@ -239,7 +239,11 @@ fn goal_style(names: &[String], agent: Option<&super::Agent>, moving: bool) -> V
 
 /// Where the goals will have the Transform at +0.2, +0.4 and +0.6 s, with
 /// its heading there: the mover run ahead (drive), else its velocity.
-fn ahead(a: &FamilySeen, agent: Option<&super::Agent>, velocity: (Vec3, f32)) -> [(Vec3, f32); 3] {
+pub(super) fn ahead(
+    a: &FamilySeen,
+    agent: Option<&super::Agent>,
+    velocity: (Vec3, f32),
+) -> [(Vec3, f32); 3] {
     let heading = facing::heading(a.rotation);
     let step = 1.0 / RATE;
     match agent {

@@ -5,7 +5,7 @@
 //! (`present::embodied`).
 
 use super::*;
-use og_anim::motion::ogm::{Handoff, Onnx, Policy, Reference, Skill, Tracker};
+use og_anim::motion::ogm::{Handoff, Onnx, Policy, Skill, live::Source};
 use og_physics::articulation::{Articulation, ArticulationDesc};
 
 /// A policy with the body it acts on.
@@ -27,7 +27,7 @@ pub(crate) struct Bodies {
     handoffs: Arc<Mutex<BTreeMap<String, Arc<Handoff>>>>,
     models: Arc<Mutex<BTreeMap<String, Arc<og_mujoco::Model>>>>,
     onnx: Arc<Mutex<BTreeMap<String, Arc<Onnx>>>>,
-    references: Arc<Mutex<BTreeMap<String, Arc<Reference>>>>,
+    references: Arc<Mutex<BTreeMap<String, Arc<Source>>>>,
 }
 
 fn motion_bytes(eng: &Engine, id: &str) -> Result<Vec<u8>, String> {
@@ -89,13 +89,13 @@ pub(crate) fn onnx(eng: &Engine, path: &str) -> Result<Arc<Onnx>, String> {
 }
 
 /// The reference motion at `path` (an asset id), read once per engine.
-pub(crate) fn reference_of(eng: &Engine, path: &str) -> Result<Arc<Reference>, String> {
+pub(crate) fn reference_of(eng: &Engine, path: &str) -> Result<Arc<Source>, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     let cache = eng.modules.motion.1.1.references.clone();
     if let Some(r) = lock(&cache).get(&id) {
         return Ok(r.clone());
     }
-    let r = Arc::new(Reference::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
+    let r = Arc::new(Source::parse(&motion_bytes(eng, &id)?).map_err(|e| format!("{id}: {e}"))?);
     lock(&cache).insert(id, r.clone());
     Ok(r)
 }
@@ -192,7 +192,7 @@ pub fn og_motion_embody(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<
             }
             if !d.policy.is_empty() {
                 let (p, r) = (onnx(&eng, &d.policy)?, reference_of(&eng, &d.reference)?);
-                Tracker::new(&model, &p, &r).map_err(|e| {
+                r.tracker(&model, &p).map_err(|e| {
                     format!("{} on {} following {}: {e}", d.policy, d.body, d.reference)
                 })?;
             }

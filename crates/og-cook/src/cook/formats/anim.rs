@@ -1867,16 +1867,20 @@ impl Job for MotionFileJob<'_> {
                 ),
             )
         } else if self.0.rel.ends_with(".npz") {
-            let r = og_anim::motion::ogm::Reference::parse(bytes).map_err(|e| bad(&e))?;
-            (
-                8,
-                format!(
+            use og_anim::motion::ogm::live::Source;
+            let description = match Source::parse(bytes).map_err(|e| bad(&e))? {
+                Source::Live(db) => format!(
+                    "live reference of {} frames, {} joints at 60 fps",
+                    db.frames, db.joints
+                ),
+                Source::Clips(r) => format!(
                     "reference motion of {} clips, {} frames at {} fps",
                     r.starts.len(),
                     r.frames,
                     r.fps
                 ),
-            )
+            };
+            (8, description)
         } else if format_of.as_deref() == Some(handoff::FORMAT) {
             Handoff::parse(bytes).map_err(|e| bad(&e))?;
             (5, format!("{} gate", handoff::FORMAT))

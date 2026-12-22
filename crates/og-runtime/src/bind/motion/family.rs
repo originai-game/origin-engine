@@ -345,11 +345,22 @@ pub fn og_motion_steer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
         agent_of(&eng, e)?;
         let d: wire::SteerDesc = wire::decode(desc, "desc")?;
         let family = agent_family(&eng, e)?;
-        if family.model.is_empty() {
+        let live = !family.reference.is_empty()
+            && matches!(
+                &*super::embodied::reference_of(&eng, &family.reference)?,
+                ogm::live::Source::Live(_)
+            );
+        if family.model.is_empty() && !live {
             return Err("og.motion.steer steers a model: the agent's family has none".into());
         }
-        let model = file(&eng, &family.model)?;
-        let names = &model.rig().styles;
+        let model = if live {
+            None
+        } else {
+            Some(file(&eng, &family.model)?)
+        };
+        let names = model
+            .as_ref()
+            .map_or(&[][..], |m| m.rig().styles.as_slice());
         let styles = if !d.styles.is_empty() {
             if d.styles.len() != names.len() || d.styles.iter().any(|w| !w.is_finite()) {
                 return Err(format!(
