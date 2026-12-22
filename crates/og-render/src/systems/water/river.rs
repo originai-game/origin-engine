@@ -618,3 +618,47 @@ impl RiverMesh {
         self.course = course.clone();
     }
 }
+
+#[test]
+fn scratch_ribbon_cost() {
+    for (name, length, w, fall) in [
+        ("160 m", 160.0f32, [5.0f32, 6.0], 1.0f32),
+        ("500 m", 500., [4., 9.], 3.),
+        ("2 km", 2000., [2.5, 20.], 12.),
+    ] {
+        let n = (length / 6.0) as usize;
+        let st: Vec<_> = (0..=n)
+            .map(|i| {
+                let t = i as f32 / n as f32;
+                let width = w[0] + (w[1] - w[0]) * t;
+                og_env::river::Station {
+                    at: Vec3::new(t * length, -fall * t, 15. * (t * length / 60.).sin()),
+                    width,
+                    speed: 1.2,
+                    white: 0.,
+                    depth: 0.08 * width.min(12.) + 0.2,
+                    flow: None,
+                }
+            })
+            .collect();
+        let river = River::over_bed(&st, Some(&|p| p.y - 0.8 + 0.1 * (p.z * 3.).sin())).unwrap();
+        let course = Course::of(&river, true);
+        let mut ms: Vec<f32> = (0..15)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                std::hint::black_box(ribbon(&river, &course));
+                t.elapsed().as_secs_f32() * 1e3
+            })
+            .collect();
+        ms.sort_by(f32::total_cmp);
+        let r = ribbon(&river, &course);
+        eprintln!(
+            "RIBBON {name}: rows {} vertices {} resample p50 {:.2} ms; upload {} KB a tick; GPU buffers {} KB",
+            course.points.len(),
+            r.vertices.len(),
+            ms[7],
+            (r.vertices.len() * size_of::<Vertex>() + r.flow.len() * 8) / 1024,
+            (r.vertices.len() * size_of::<Vertex>() + r.flow.len() * 8 + r.indices.len() * 4) / 1024
+        );
+    }
+}
