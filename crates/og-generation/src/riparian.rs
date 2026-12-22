@@ -57,6 +57,20 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
             return Err("invalid riparian river".into());
         }
     }
+    if d.sea.is_some_and(|y| !y.is_finite())
+        || d.lakes.iter().any(|lake| {
+            !lake.level.is_finite()
+                || !lake.positions.len().is_multiple_of(3)
+                || !lake.indices.len().is_multiple_of(3)
+                || lake.positions.iter().any(|v| !v.is_finite())
+                || lake
+                    .indices
+                    .iter()
+                    .any(|&i| i as usize >= lake.positions.len() / 3)
+        })
+    {
+        return Err("invalid riparian lake or sea".into());
+    }
     Ok(d)
 }
 
@@ -78,26 +92,45 @@ pub(super) fn sampler(d: &RiparianDesc) -> impl Fn(Vec2, &[f32]) -> (f32, Vec3) 
     }
 }
 
-/// Is `p` under a river's water? The level is that of the nearest point of the
-/// course, falls included, as `og_env::river::River` answers physics.
+/// Is `p` under the sea, a lake or a river? A river's level is that of the
+/// nearest point of the course, falls included, as `og_env::river::River`
+/// answers physics.
 fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
-    d.rivers.iter().any(|river| {
-        let stations = river.stations.as_chunks::<8>().0;
-        let nearest = stations
-            .windows(2)
-            .map(|w| {
-                let (a, b) = (w[0], w[1]);
-                let start = Vec2::new(a[0], a[2]);
-                let delta = Vec2::new(b[0], b[2]) - start;
-                let t =
-                    ((p.xz() - start).dot(delta) / delta.length_squared().max(1e-8)).clamp(0., 1.);
-                let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
-                let distance = p.xz().distance(start + t * delta);
-                (distance, 0.5 * lerp(3), lerp(1))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        nearest.is_some_and(|(distance, half, level)| distance <= half && p.y < level)
-    })
+    let sea = d.sea.is_some_and(|level| p.y < level);
+    let lake = || {
+        d.lakes.iter().any(|lake| {
+            let corner = |i: u32| {
+                let i = 3 * i as usize;
+                Vec2::new(lake.positions[i], lake.positions[i + 2]) - p.xz()
+            };
+            p.y < lake.level
+                && lake.indices.as_chunks::<3>().0.iter().any(|t| {
+                    let [a, b, c] = t.map(corner);
+                    let side = [a.perp_dot(b), b.perp_dot(c), c.perp_dot(a)];
+                    side.iter().all(|&s| s >= 0.) || side.iter().all(|&s| s <= 0.)
+                })
+        })
+    };
+    let river = || {
+        d.rivers.iter().any(|river| {
+            let stations = river.stations.as_chunks::<8>().0;
+            let nearest = stations
+                .windows(2)
+                .map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    let start = Vec2::new(a[0], a[2]);
+                    let delta = Vec2::new(b[0], b[2]) - start;
+                    let t = ((p.xz() - start).dot(delta) / delta.length_squared().max(1e-8))
+                        .clamp(0., 1.);
+                    let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
+                    let distance = p.xz().distance(start + t * delta);
+                    (distance, 0.5 * lerp(3), lerp(1))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            nearest.is_some_and(|(distance, half, level)| distance <= half && p.y < level)
+        })
+    };
+    sea || lake() || river()
 }
 
 pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, String> {
