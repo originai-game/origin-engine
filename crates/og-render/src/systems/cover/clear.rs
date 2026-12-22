@@ -14,9 +14,9 @@
 //! its eight neighbours': a surface reaches a texel past its own, and the
 //! ground's height, which the kernel compares the level with, draws the
 //! shore. A river is its course's level at each point (its slope
-//! followed), a lake its outline's, a pond or a bounded sea its plane; an
-//! og.WaterSurface's moving heights and a sea's waves are not read, so a
-//! cover is placed once.
+//! followed), a lake its outline's, a pond or a bounded sea its plane; the
+//! water running in a river, an og.WaterSurface's moving heights and a
+//! sea's waves are not read, so a cover is placed once.
 //!
 //! [`of`] builds a terrain's when its waters, clearings or place change and
 //! keeps the last few, so every reader in a frame shares one build.
@@ -92,7 +92,7 @@ impl PartialEq for RestingWater {
         match (self, other) {
             (Self::Plane(a), Self::Plane(b)) => a == b,
             (Self::Mesh(a), Self::Mesh(b)) => Arc::ptr_eq(a, b) || a == b,
-            (Self::River(a), Self::River(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Self::River(a), Self::River(b)) => Arc::ptr_eq(a, b) || a.same_course(b),
             _ => false,
         }
     }
@@ -192,7 +192,7 @@ fn level(transform: Mat4, form: &RestingWater, at: Vec2) -> Option<f32> {
     match form {
         RestingWater::Plane(size) => plane(*size),
         RestingWater::Mesh(field) => field.level(at.x, at.y),
-        RestingWater::River(course) => course.at(at).map(|p| p.level),
+        RestingWater::River(course) => course.course_level(at),
     }
 }
 
@@ -335,4 +335,40 @@ fn water(i: &Inputs) -> Water {
     );
     out.levels = levels.into();
     out
+}
+
+/// A river runs on every tick, and the cover beside it stays as it is.
+#[test]
+fn a_running_river_clears_what_its_course_does() {
+    use og_env::river::River;
+    let points = [Vec3::ZERO, Vec3::X * 8., Vec3::new(12., -0.4, 6.)];
+    let river = River::new(&points, 3., 2.).unwrap();
+    let mut later = river.clone();
+    for _ in 0..60 {
+        later.advance(1. / 60.);
+    }
+    assert_ne!(later, river);
+    let inputs = |river| Inputs {
+        model: Mat4::IDENTITY,
+        layout: TerrainLayout {
+            size: Vec2::splat(32.),
+            columns: 65,
+            rows: 65,
+            tile: 64,
+            control: 0,
+            levels: 1,
+            holes: false,
+            pages: 1,
+            halo: 0,
+            halo_control: false,
+            start: [0, 0],
+        },
+        waters: vec![(Mat4::IDENTITY, RestingWater::River(Arc::new(river)))],
+        clearings: Vec::new(),
+    };
+    let (first, second) = (inputs(river), inputs(later));
+    assert_eq!(first, second);
+    let clear = build(&first);
+    assert!(clear.water.levels.iter().any(|l| *l != DRY));
+    assert_eq!(clear, build(&second));
 }

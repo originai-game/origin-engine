@@ -486,6 +486,13 @@ impl River {
         self.on_reach(p, 0..self.points.len() - 1)
     }
 
+    /// How high the course itself runs over frame point `p` (xz), whatever
+    /// water is in it: None outside it.
+    pub fn course_level(&self, p: Vec2) -> Option<f32> {
+        let (_, point) = self.project(p, 0..self.points.len() - 1)?;
+        Some(point.level)
+    }
+
     /// Deposit horizontal impulse divided by water density (m⁴/s) at frame
     /// xz. Analytic reaches, falls and prescribed boundaries cannot react.
     pub fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
