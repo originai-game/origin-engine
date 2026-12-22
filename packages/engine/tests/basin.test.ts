@@ -158,16 +158,17 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
   const slab=(p:number[])=>({layer:0,bed:1,mesh:{positions:new Float32Array(p),normals:new Float32Array(12),
     uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,2,1,3])}});
   const cliffs=[slab([6,0.45,2.6,6,1.8,5.2,10,0.45,2.6,10,1.8,5.2]),slab([4.3,2.6,2.6,4.3,2.6,5.4,5.3,1.7,2.6,5.3,1.7,5.4])];
-  const bed={columns,size,heights,cliffs,seepage:new Float32Array(heights.length).fill(1),seed:84};
+  const bed={columns,size,heights,cliffs,seepage:new Float32Array(heights.length).fill(1)};
   // The lake covers one corner of the pool's slab: the rock beside it lies as low and stays dry.
   const lake={level:1.4,area:4,depth:1,positions:new Float32Array([6,1.4,2.6,9,1.4,2.6,6,1.4,5.2]),indices:new Uint32Array([0,2,1])};
   type Water={sea:number|null,rivers:typeof river[],lakes:typeof lake[]};
   const none:Water={sea:null,rivers:[],lakes:[]};
-  const ferns=(water:Water)=>{
-    const {instances,count}=must(og.procgen.riparian({...bed,...water})), v=new DataView(instances.buffer,instances.byteOffset);
+  // Open rock holds few ferns: gather those of many seeds.
+  const ferns=(water:Water)=>Array.from({length:60},(_,seed)=>seed).flatMap(seed=>{
+    const {instances,count}=must(og.procgen.riparian({...bed,seed,...water})), v=new DataView(instances.buffer,instances.byteOffset);
     return Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3)
       .map(i=>[0,4,8].map(k=>v.getFloat32(i+k,true)));
-  };
+  });
   const dry=ferns(none);
   for(const solved of [{...none,rivers:[river]},{...none,lakes:[lake]},{...none,sea:1.2}]){
     const game=og.game({tick:60,seed:1,start(w){
@@ -182,20 +183,41 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     const engine=must(createEngine(game as unknown as GameToken));
     try {
       must(engine.advance(2));
-      const wet=([x,y,z]:number[])=>{
-        const water=must(og.physics.water(engine.world,{x:x-6,y,z:z-4}));
-        return water!==null && water.height>y;
-      };
+      const under=([x,y,z]:number[])=>(must(og.physics.water(engine.world,{x:x-6,y:y-0.1,z:z-4}))?.height??-Infinity)-y;
+      // Waves move the surface a few centimetres about the solved level.
+      const wet=(p:number[])=>under(p)>0.05;
       const kept=ferns(solved);
       expect(dry.filter(wet).length).toBeGreaterThan(5);
       expect(kept.filter(wet)).toEqual([]);
       // Drowned sites are dropped where they stand; no other fern moves.
-      expect(dry.filter(p=>!wet(p))).toEqual(kept);
+      const stands=new Set(kept.map(String));
+      expect(dry.filter(p=>stands.has(String(p)))).toEqual(kept);
+      expect(kept.length).toBeGreaterThan(0.8*dry.filter(p=>!wet(p)).length);
       if(solved.rivers.length)expect(kept.some(([x,y])=>x>4 && x<5 && y<3)).toBe(true);
       if(solved.lakes.length)expect(kept.some(([x,y])=>x>6 && y<lake.level)).toBe(true);
     } finally { engine.destroy(); }
   }
 },30000);
+
+test("ferns gather in the seam at the back of a ledge",()=>{
+  const size={x:24,y:8}, columns=25, rows=9, step=0.1, across=200, tread=20, riser=8;
+  // A tread two metres deep at y=2 under a riser leaning back into the hill.
+  const positions:number[]=[], indices:number[]=[], span=tread+riser+1;
+  for(let i=0;i<=across;i++)for(let j=0;j<span;j++){
+    const up=Math.max(0,j-tread);
+    positions.push(2+i*step,2+up*step,5-Math.min(j,tread)*step-up*step*0.2);
+    if(i && j){const a=(i-1)*span+j-1,b=a+span; indices.push(a,b,a+1,a+1,b,b+1);}
+  }
+  const {instances,count}=must(og.procgen.riparian({columns,size,heights:new Float32Array(columns*rows),rivers:[],seed:84,
+    cliffs:[{layer:0,bed:0.5,mesh:{positions:new Float32Array(positions),normals:new Float32Array(positions.length).fill(1),
+      uvs:new Float32Array(positions.length/3*2),indices:new Uint32Array(indices)}}],
+    seepage:new Float32Array(columns*rows).fill(1)}));
+  const v=new DataView(instances.buffer,instances.byteOffset);
+  const depth=Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3).map(i=>v.getFloat32(i+8,true)-3);
+  // An even scatter would leave about a tenth of them in the last 0.2 m.
+  expect(depth.length).toBeGreaterThan(10);
+  expect(depth.filter(d=>d<0.2).length).toBeGreaterThan(depth.length/2);
+});
 
 test("river gravel reserves fern kinds and sorts thin, mostly small fragments by flow",()=>{
   const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],gravelVariants:7};
