@@ -90,6 +90,29 @@ test("growth rings differ in width and lie off centre", () => {
   expect(right.length).toBeGreaterThan(left.length * 1.2);
 });
 
+test("a cut round an outline continues the faces it meets and refuses a wrong length", () => {
+  // Two walls of a block, one bent image: each half is the flat cut of its wall.
+  const side = 129, half = 0.2, height = 0.1, at = { x: 3, y: 1, z: 2 };
+  const desc = { pattern: "metal", seed: 7, side, relief: 0.003, weathering: 0.7 } as const;
+  const bent = (x: number): SurfaceDesc => ({ ...desc, size: { x, y: height }, cut: {
+    corner: at, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 }, outline: [{ x: 0, y: 0 }, { x: half, y: 0 }, { x: half, y: half }] } });
+  const whole = bake(bent(2 * half));
+  // Anticlockwise from above the x axis: +x, then +y, with the rows along +z.
+  const walls = [
+    { corner: at, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 } },
+    { corner: { ...at, x: at.x + half }, u: { x: 0, y: 1, z: 0 }, v: { x: 0, y: 0, z: 1 } },
+  ].map(cut => bake({ ...desc, size: { x: half, y: height }, cut }));
+  let compared = 0;
+  for (const [k, wall] of walls.entries()) for (let y = 0; y < side; y++) for (let x = 0; x < 64; x++) {
+    // Twice as many texels cover the flat wall, so every second one coincides.
+    const a = 4 * (y * side + 64 * k + x), b = 4 * (y * side + 2 * x);
+    for (let c = 0; c < 4; c++) if (Math.abs(whole.albedo[a + c] - wall.albedo[b + c]) > 1) throw new Error(`wall ${k} at ${x}, ${y}`);
+    compared++;
+  }
+  expect(compared).toBe(2 * 64 * side);
+  expect(og.procgen.surface(bent(half)).ok).toBe(false);
+});
+
 test("a cut refuses patterns without a solid and an invalid frame", () => {
   expect(og.procgen.surface({ pattern: "soil", cut: {} }).ok).toBe(false);
   expect(og.procgen.surface({ pattern: "stone", cut: { v: { x: 1, y: 0, z: 0 } } }).ok).toBe(false);
