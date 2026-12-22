@@ -46,9 +46,11 @@ pub struct MainSplitInputs {
     /// Whether a copy split occurs after opaque+sky (water, 3D fluid, or transmission).
     pub post_opaque_copy: bool,
     pub has_water: bool,
+    pub has_fluid: bool,
     pub has_water_overlays: bool,
     pub has_volumetric_fog: bool,
-    /// Non-MRT fallback requiring a depth resolve before applying volumetric fog.
+    /// The air or the volumetric fog needs the depth drawn so far: over a 3D
+    /// fluid, or without a prepass.
     pub fog_needs_depth_resolve: bool,
     pub has_oit: bool,
     /// Non-OIT transparent lit meshes (blended_list or transparent skinned).
@@ -98,10 +100,16 @@ impl MainSplitPlan {
                 MainTargetConfig::HdrOnly { samples }
             };
             switch_to(&mut segments, &mut current, next);
+            // A fluid over water refracts the scene with the water in it,
+            // copied again between the two.
+            if inp.has_water && inp.has_fluid {
+                switch_to(&mut segments, &mut current, next);
+            }
         }
 
-        // 2. Non-MRT volumetric fog depth resolve (only when MRT is unavailable).
-        if inp.has_volumetric_fog && inp.fog_needs_depth_resolve {
+        // 2. The depth resolved for the air and the volumetric fog, where the
+        //    prepass's holds no fluid or there is none.
+        if inp.fog_needs_depth_resolve && (inp.has_volumetric_fog || inp.has_fluid) {
             let next = current;
             switch_to(&mut segments, &mut current, next);
         }
@@ -194,6 +202,7 @@ mod tests {
             samples: 1,
             post_opaque_copy: true,
             has_water: true,
+            has_fluid: false,
             has_water_overlays: true,
             has_volumetric_fog: true,
             fog_needs_depth_resolve: false,
@@ -220,11 +229,30 @@ mod tests {
     }
 
     #[test]
+    fn only_a_fluid_over_water_copies_the_scene_again() {
+        let count = |has_water, has_fluid| {
+            MainSplitPlan::plan(MainSplitInputs {
+                samples: 1,
+                post_opaque_copy: true,
+                has_water,
+                has_fluid,
+                reactive_attached: true,
+                ..Default::default()
+            })
+            .split_count()
+        };
+        assert_eq!(count(true, false), 2);
+        assert_eq!(count(false, true), 2);
+        assert_eq!(count(true, true), 3);
+    }
+
+    #[test]
     fn worst_case_water_oit_particles_distortion_stays_within_four_splits() {
         let plan = MainSplitPlan::plan(MainSplitInputs {
             samples: 1,
             post_opaque_copy: true,
             has_water: true,
+            has_fluid: false,
             has_water_overlays: true,
             has_volumetric_fog: true,
             fog_needs_depth_resolve: false,
