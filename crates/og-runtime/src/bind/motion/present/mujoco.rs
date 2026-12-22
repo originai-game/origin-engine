@@ -223,9 +223,35 @@ impl MjBody {
         og_core::math::atan2(f.x, f.z)
     }
 
+    pub(super) fn jump_report(&self) -> ogm::live::JumpReport {
+        if let Some(Playback::Live(live, _)) = self.track.as_ref().map(|t| &t.reference) {
+            let mut report = live.jump_report();
+            if let Some(a) = &mut report.attempt {
+                let dir = self.turn * facing::from_heading(a.heading as f32) * Vec3::Z;
+                a.heading = f64::from(og_core::math::atan2(dir.x, dir.z));
+            }
+            report
+        } else {
+            Default::default()
+        }
+    }
+
     /// `dt` s of physics: in control ticks of the policy's while it
     /// tracks, else in steps of the model's timestep.
-    pub(super) fn tick(&mut self, dt: f32, command: impl FnOnce(f32) -> Input, jump_serial: u32) {
+    pub(super) fn tick(
+        &mut self,
+        dt: f32,
+        command: impl FnOnce(f32) -> Input,
+        jump_serial: u32,
+        target: Option<ogm::live::JumpTarget>,
+    ) {
+        let heading = target
+            .filter(|_| {
+                self.track
+                    .as_ref()
+                    .is_some_and(|t| t.jump_serial != jump_serial)
+            })
+            .map(|_| self.own_heading());
         let ts = self.data.model().timestep();
         self.owed += f64::from(dt);
         let Some(t) = &mut self.track else {
@@ -247,11 +273,17 @@ impl MjBody {
                 Playback::Live(live, _) => {
                     let jump = jump_serial != t.jump_serial;
                     t.jump_serial = jump_serial;
+                    if jump && let (Some(goal), Some(yaw)) = (target, heading) {
+                        live.request_jump(&mut self.data, input, jump_serial, goal, f64::from(yaw));
+                    }
                     live.tick(
                         &mut self.data,
                         &mut t.tracker,
                         &t.policy,
-                        Input { jump, ..input },
+                        Input {
+                            jump: jump && target.is_none(),
+                            ..input
+                        },
                     )
                 }
             };

@@ -201,6 +201,7 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     gait: ogm::live::Gait::Auto,
                     crouch: false,
                     jump_serial: 0,
+                    jump_target: None,
                     serial,
                     layers: old.layers,
                     // A new family is drawn from its model until embodied again.
@@ -353,6 +354,18 @@ pub fn og_motion_steer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
                 &*super::embodied::reference_of(&eng, &family.reference)?,
                 ogm::live::Source::Live(_)
             );
+        let target = (d.jump_height.is_some() || d.jump_distance.is_some()).then_some(
+            ogm::live::JumpTarget {
+                height: d.jump_height,
+                distance: d.jump_distance,
+            },
+        );
+        if let Some(t) = target {
+            if !d.jump || !live {
+                return Err("jumpHeight and jumpDistance require jump: true on a live body".into());
+            }
+            t.validate()?;
+        }
         if family.model.is_empty() && !live {
             return Err("og.motion.steer steers a model: the agent's family has none".into());
         }
@@ -412,8 +425,9 @@ pub fn og_motion_steer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
             wire::MotionGait::Run => ogm::live::Gait::Run,
         };
         f.crouch = d.crouch;
-        if d.jump && !d.crouch {
+        if d.jump && (!d.crouch || target.is_some()) {
             f.jump_serial = f.jump_serial.wrapping_add(1);
+            f.jump_target = target;
         }
         Ok(())
     })()
