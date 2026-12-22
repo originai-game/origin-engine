@@ -265,6 +265,26 @@ pub const BLENDSHAPES: usize = 128;
 /// `influences`.
 pub const NAMED_BLENDSHAPES: usize = 8;
 
+/// One explicit post-constraint morph slot, independent of clip and component weights.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.PoseMorph")]
+pub struct PoseMorph {
+    pub skeleton: u64,
+    pub mesh: u32,
+    #[reflect(max = 127)]
+    pub target: u32,
+    pub joint: u32,
+    pub bone: Str64,
+    #[reflect(default = [1, 0, 0])]
+    pub axis: Vec3,
+    pub direction: Vec3,
+    #[reflect(unit = "rad")]
+    pub start: f32,
+    #[reflect(unit = "rad", default = 1)]
+    pub full: f32,
+    pub disabled: bool,
+}
+
 /// Morph-target weights of the skeleton entity's mesh, in the order of the
 /// glTF mesh's targets. With `source` clips the playing clips' weight
 /// channels write them; with `component` game code does. The renderer reads

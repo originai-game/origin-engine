@@ -410,9 +410,8 @@ impl Places<'_> {
         }) {
             return None;
         }
-        let targets = morph
-            .filter(|_| pose.mesh == og_anim::ALL_MESHES || pose.mesh == mesh as u32)
-            .map_or(&[][..], |m| m.positions.as_slice());
+        let targets = morph.map_or(&[][..], |m| m.positions.as_slice());
+        let weights = pose.weights_for(mesh as u32);
         let mut local = emitter.inverse() * self.world(ctx, source);
         if skin.is_none() {
             local *= *pose.nodes.get(node)?;
@@ -426,7 +425,7 @@ impl Places<'_> {
                 surface.positions[k],
                 k,
                 targets,
-                &pose.weights,
+                &weights,
                 &pose.palette,
                 skin.map(|s| (&s.joints[k], &s.weights[k])),
             );

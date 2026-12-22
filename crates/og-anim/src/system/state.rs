@@ -42,6 +42,7 @@ const SECTION_CONTACTS: u32 = 8;
 const SECTION_SUPPORTS: u32 = 9;
 /// og.GaitLeg feet's last steps.
 const SECTION_STEPS: u32 = 10;
+const SECTION_DRIVERS: u32 = 11;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -261,6 +262,24 @@ fn encode(
             }
         }
     }
+    let drivers = states
+        .iter()
+        .flat_map(|(&e, s)| s.drivers.iter().map(move |d| (e, d)));
+    let count = drivers.clone().count();
+    if count > 0 {
+        w.u32(SECTION_DRIVERS);
+        w.u32(count as u32);
+        for (e, d) in drivers {
+            w.u64(e);
+            w.u32(d.mesh);
+            w.u32(d.target);
+            w.u32(d.node);
+            w.vec3(d.axis);
+            w.vec3(d.direction);
+            w.f32(d.start);
+            w.f32(d.full);
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -338,6 +357,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 mesh,
                 pose,
                 weights,
+                drivers: Vec::new(),
                 visible,
                 player,
                 graph: GraphState { asset, layers },
@@ -563,10 +583,32 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     saved.steps.insert(e, step);
                 }
             }
+            SECTION_DRIVERS => {
+                for _ in 0..r.count(52)? {
+                    let e = r.u64()?;
+                    let s = saved.states.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim missing driver skeleton {e}"),
+                        )
+                    })?;
+                    let d = MorphDriver {
+                        mesh: r.u32()?,
+                        target: r.u32()?,
+                        node: r.u32()?,
+                        axis: r.vec3()?,
+                        direction: r.vec3()?,
+                        start: r.f32()?,
+                        full: r.f32()?,
+                    };
+                    d.check(s.pose.len())?;
+                    s.drivers.push(d);
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
-                    format!("og.anim state section {t}; this engine reads up to {SECTION_STEPS}"),
+                    format!("og.anim state section {t}; this engine reads up to {SECTION_DRIVERS}"),
                 ));
             }
         }

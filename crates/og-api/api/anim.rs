@@ -303,6 +303,36 @@ pub struct AnimationGraph {
     pub stateTime: f32,
 }
 
+/// Drive one glTF morph target from a joint after pose constraints. Put each driver on its own entity. Its smoothstep weight replaces just this mesh and target (including at zero), after og.Blendshapes and before og.LipSync. Remove or disable it to restore the base weight. Two active drivers for one slot are an error.
+#[og::component]
+pub struct PoseMorph {
+    /// Entity carrying og.Skeleton.
+    pub skeleton: Entity,
+    /// glTF mesh index, not a primitive or a broadcast.
+    pub mesh: u32,
+    /// Zero-based morph target on this mesh.
+    #[og::max(127)]
+    pub target: u32,
+    /// Index into Animation.nodes when bone is empty.
+    pub joint: u32,
+    /// Node name, taking precedence over joint.
+    pub bone: str<64>,
+    /// Unit axis in bind-local space. Measure signed twist about it (zero at the perpendicular half-turn singularity).
+    #[og::default(1, 0, 0)]
+    pub axis: Vector3,
+    /// For ball joints, set a unit target direction in bind-local space to measure the angle between the rotated axis and this direction instead. Zero selects twist.
+    pub direction: Vector3,
+    /// Angle giving zero weight.
+    #[og::unit(rad)]
+    pub start: f32,
+    /// Angle giving full weight. May be below start but not equal to it.
+    #[og::unit(rad)]
+    #[og::default(1)]
+    pub full: f32,
+    /// Release this target without removing the component.
+    pub disabled: bool,
+}
+
 /// Morph-target weights of the skeleton entity's mesh, in the order of the glTF mesh's targets, up to 128 targets (w0...w7, then `influences`). With `source` clips the playing clips' weight channels write them; with `component` game code does. Under TAA a morphing mesh has motion vectors from its previous weights, so a talking face does not ghost.
 #[og::aliases(
     "morph targets, shape keys, facial expression, face expression, smile, blend shapes, three.js morphTargetInfluences"

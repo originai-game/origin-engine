@@ -5,6 +5,8 @@
 
 mod constraints;
 mod gait;
+mod morph;
+pub use morph::{DrivenMorph, MorphDriver};
 mod playback;
 mod prefetch;
 mod sole;
@@ -145,6 +147,7 @@ pub trait PaletteSink {
     fn morph_weights(&mut self, entity: Entity, mesh: u32, weights: &[f32; BLENDSHAPES]) {
         let _ = (entity, mesh, weights);
     }
+    fn driven_morphs(&mut self, _entity: Entity, _driven: &[DrivenMorph]) {}
 }
 
 /// A palette as a plain list of matrices (the stand-in until og-render's
@@ -163,6 +166,7 @@ pub struct AnimOutput {
     /// The mesh the weights are for ([`NONE`] without `og.Blendshapes`).
     pub mesh: u32,
     pub weights: [f32; BLENDSHAPES],
+    pub driven: Vec<DrivenMorph>,
     /// Per skeleton node: whether it is drawn (it and every ancestor
     /// visible, [`SkeletonAsset::drawn`]). The renderer skips a node's
     /// primitives where this is false, so a hidden node costs no draw.
@@ -221,6 +225,7 @@ struct EntityState {
     pose: Vec<Trs>,
     /// The final blendshape weights of the last tick.
     weights: [f32; BLENDSHAPES],
+    drivers: Vec<MorphDriver>,
     /// The final per-node visible flags of the last tick.
     visible: Vec<bool>,
     player: PlayerState,
@@ -245,6 +250,7 @@ impl EntityState {
             mesh,
             pose,
             weights,
+            drivers: _,
             visible,
             player,
             graph,
@@ -287,6 +293,7 @@ impl AnimOutput {
             soles,
             mesh,
             weights,
+            driven: _,
             drawn,
             stepped,
             every,
@@ -311,6 +318,7 @@ impl AnimOutput {
             nodes: Vec::new(),
             soles: Vec::new(),
             mesh: NONE,
+            driven: Vec::new(),
             weights: [0.0; BLENDSHAPES],
             drawn: Vec::new(),
             stepped: false,
@@ -709,6 +717,8 @@ impl Shared {
                 let nodes = skel.model_matrices(&st.pose);
                 let mut palette = Vec::new();
                 skel.palette_from_model(st.skin, &nodes, &mut palette);
+                let mut driven = Vec::new();
+                morph::evaluate(skel, &st.drivers, &st.pose, &mut driven);
                 self.outputs.insert(
                     e,
                     AnimOutput {
@@ -717,6 +727,7 @@ impl Shared {
                         nodes,
                         soles: Vec::new(),
                         mesh: st.mesh,
+                        driven,
                         weights: st.weights,
                         drawn: skel.drawn(&st.visible),
                         stepped: false,
@@ -922,6 +933,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.register::<AnimationPlayer>()?;
     world.register::<AnimationGraph>()?;
     world.register::<Blendshapes>()?;
+    world.register::<PoseMorph>()?;
     world.register::<IkChain>()?;
     world.register::<LookAt>()?;
     world.register::<JointLimit>()?;
@@ -939,6 +951,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .write::<AnimationPlayer>()
         .write::<AnimationGraph>()
         .write::<Blendshapes>()
+        .read::<PoseMorph>()
         .write::<IkChain>()
         .write::<LookAt>()
         .read::<JointLimit>()
@@ -970,7 +983,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<Hang>())
         .query(QueryDesc::new().read::<MotionWarp>())
         .query(QueryDesc::new().read::<Skeleton>().read::<Gait>())
-        .query(QueryDesc::new().read::<GaitLeg>());
+        .query(QueryDesc::new().read::<GaitLeg>())
+        .query(QueryDesc::new().read::<PoseMorph>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -1282,6 +1296,29 @@ impl AnimationSystem {
         lock(&self.shared).outputs.get(&entity.to_bits()).cloned()
     }
 
+    /// Replace weights for a presentation-only pose without copying palettes or changing simulation.
+    pub fn drive_pose(
+        &self,
+        entity: Entity,
+        handle: u64,
+        local: &[Trs],
+        out: &mut Vec<DrivenMorph>,
+    ) {
+        out.clear();
+        let sh = lock(&self.shared);
+        if let Some(s) = sh
+            .states
+            .get(&entity.to_bits())
+            .filter(|s| s.skeleton == handle)
+            && let Some(asset) = sh
+                .skeletons
+                .get(&handle)
+                .filter(|a| a.nodes.len() == local.len())
+        {
+            morph::evaluate(asset, &s.drivers, local, out);
+        }
+    }
+
     /// Contact of a FootLock entity, including after a restore.
     pub fn foot_contact(&self, entity: Entity) -> Option<FootContact> {
         let sh = lock(&self.shared);
@@ -1324,6 +1361,9 @@ impl AnimationSystem {
             sink.node_pose(e, &out.nodes);
             if out.mesh != NONE {
                 sink.morph_weights(e, out.mesh, &out.weights);
+            }
+            if !out.driven.is_empty() {
+                sink.driven_morphs(e, &out.driven);
             }
         }
     }
@@ -1494,6 +1534,7 @@ fn gather(
             skin: skeleton.skin,
             mesh: NONE,
             pose: asset.rest_pose(),
+            drivers: Vec::new(),
             weights: [0.0; BLENDSHAPES],
             visible: asset.rest_visibility(),
             player: PlayerState::default(),
@@ -2201,6 +2242,31 @@ fn run(
             asset.palette_from_model(skeleton.skin, &output.nodes, &mut output.palette);
         }
     });
+    let mut owners = BTreeMap::new();
+    for w in &mut work {
+        w.state.drivers.clear();
+    }
+    for e in entities(ctx, 15)? {
+        let d: PoseMorph = ctx.get(e)?;
+        if d.disabled {
+            continue;
+        }
+        let Some(&i) = work_index.get(&d.skeleton) else {
+            continue;
+        };
+        let w = &mut work[i];
+        let driver = MorphDriver::bind(&d, &w.asset)?;
+        if let Some(first) = owners.insert((d.skeleton, d.mesh, d.target), e.to_bits()) {
+            return Err(invalid(format!(
+                "og.PoseMorph entities {first} and {} both drive skeleton {} mesh {} target {}",
+                e.to_bits(),
+                d.skeleton,
+                d.mesh,
+                d.target
+            )));
+        }
+        w.state.drivers.push(driver);
+    }
     let mut states = IdMap::new();
     let mut outputs = IdMap::new();
     let every = |w: &Work| w.skeleton.update_every.max(1);
@@ -2260,6 +2326,12 @@ fn run(
             w.output.weights = w.state.weights;
             w.asset.drawn_into(&w.state.visible, &mut w.output.drawn);
         }
+        morph::evaluate(
+            &w.asset,
+            &w.state.drivers,
+            &w.state.pose,
+            &mut w.output.driven,
+        );
         outputs.insert(key, w.output);
         states.insert(key, w.state);
     }

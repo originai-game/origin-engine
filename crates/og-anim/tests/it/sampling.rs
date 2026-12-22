@@ -130,6 +130,100 @@ fn switching_one_player_resets_missing_tracks_without_touching_its_peer() {
 }
 
 #[test]
+fn pose_morph_drives_only_its_slot_even_on_held_ticks() {
+    use og_core::math::{quat_from_axis_angle, quat_from_rotation_arc};
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    let asset = skeleton();
+    anim.add_skeleton(1, asset.clone()).unwrap();
+    let a = world
+        .spawn((
+            Skeleton {
+                asset: 1,
+                update_every: 10,
+                ..Default::default()
+            },
+            Blendshapes {
+                mesh: -1,
+                w0: 0.71,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let d = PoseMorph {
+        skeleton: a.to_bits(),
+        mesh: 0,
+        target: 0,
+        bone: og_core::Str64::new("arm.L").unwrap(),
+        joint: 99,
+        axis: Vec3::X,
+        direction: Vec3::Z,
+        start: 1.2,
+        full: 0.2,
+        disabled: false,
+    };
+    let driver = MorphDriver::bind(&d, &asset).unwrap();
+    assert_eq!(driver.node, 10);
+    let bind = quat_from_axis_angle(Vec3::Z, 0.4);
+    for (aim, expected) in [(Vec3::Z, 1.), (Vec3::Y, 0.), (Vec3::X, 0.)] {
+        let local =
+            bind * quat_from_rotation_arc(Vec3::X, aim) * quat_from_axis_angle(Vec3::X, 1.7);
+        assert_eq!(driver.weight(bind, local), expected);
+        assert_eq!(driver.weight(bind, -local), expected);
+    }
+    let twist = MorphDriver::bind(
+        &PoseMorph {
+            direction: Vec3::ZERO,
+            start: 0.,
+            full: -1.,
+            ..d
+        },
+        &asset,
+    )
+    .unwrap();
+    let half = bind * quat_from_axis_angle(Vec3::X, -0.5);
+    assert!((twist.weight(bind, half) - 0.5).abs() < 1e-5);
+    assert_eq!(twist.weight(bind, half), twist.weight(bind, -half));
+    assert_eq!(
+        twist.weight(
+            bind,
+            bind * quat_from_axis_angle(Vec3::Y, std::f32::consts::PI)
+        ),
+        0.
+    );
+    assert!(MorphDriver::bind(&PoseMorph { full: d.start, ..d }, &asset).is_err());
+    let first = world.spawn((d,)).unwrap();
+    world.step().unwrap();
+    let out = anim.output(a).unwrap();
+    assert_eq!(out.weights_for(0)[0], 0.);
+    assert_eq!(out.weights_for(1)[0], 0.71);
+    let mut local = asset.rest_pose();
+    local[10].rotation = quat_from_rotation_arc(Vec3::X, Vec3::Z);
+    let mut driven = vec![];
+    anim.drive_pose(a, 1, &local, &mut driven);
+    assert_eq!(driven[0].weight, 1.);
+    let snapshot = world.snapshot();
+    world
+        .insert(
+            first,
+            PoseMorph {
+                disabled: true,
+                ..d
+            },
+        )
+        .unwrap();
+    world.step().unwrap();
+    assert_eq!(anim.output(a).unwrap().weights_for(0)[0], 0.71);
+    world.restore(&snapshot).unwrap();
+    assert_eq!(anim.output(a).unwrap().driven, out.driven);
+    let second = world.spawn((d,)).unwrap();
+    let error = world.step().unwrap_err().to_string();
+    for e in [first, second] {
+        assert!(error.contains(&e.to_bits().to_string()), "{error}");
+    }
+}
+
+#[test]
 fn sampling_a_weight_prefix_advances_by_the_full_frame_stride() {
     let mut c = clip(
         "morph",

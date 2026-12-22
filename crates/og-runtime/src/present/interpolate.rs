@@ -139,7 +139,9 @@ impl Optics {
 struct Pose {
     palette: Vec<Mat4>,
     nodes: Vec<Mat4>,
+    mesh: u32,
     weights: Vec<f32>,
+    driven: Vec<og_anim::DrivenMorph>,
 }
 
 /// Collects og-anim's outputs into `new`, reusing `old`'s allocations.
@@ -169,6 +171,7 @@ impl og_anim::PaletteSink for Poses<'_> {
         p.palette.clear();
         p.palette.extend_from_slice(joints);
         p.weights.clear();
+        p.driven.clear();
         self.new.insert(bits, p);
     }
 
@@ -179,13 +182,20 @@ impl og_anim::PaletteSink for Poses<'_> {
         }
     }
 
+    fn driven_morphs(&mut self, entity: og_ecs::Entity, driven: &[og_anim::DrivenMorph]) {
+        if let Some(p) = self.new.get_mut(&entity.to_bits()) {
+            p.driven.extend_from_slice(driven);
+        }
+    }
+
     fn morph_weights(
         &mut self,
         entity: og_ecs::Entity,
-        _mesh: u32,
+        mesh: u32,
         weights: &[f32; og_anim::BLENDSHAPES],
     ) {
         if let Some(p) = self.new.get_mut(&entity.to_bits()) {
+            p.mesh = mesh;
             p.weights.clear();
             p.weights.extend_from_slice(weights);
         }
@@ -372,6 +382,8 @@ pub(crate) fn pose(
             Pose {
                 palette,
                 nodes,
+                mesh: output.mesh,
+                driven: Vec::new(),
                 weights: output.weights.to_vec(),
             }
         })
@@ -393,8 +405,15 @@ pub(crate) fn pose(
     } else {
         a
     };
-    for (w, &w0) in output.weights.iter_mut().zip(&p.weights) {
-        *w = w0 + (*w - w0) * a;
+    if p.mesh == output.mesh {
+        for (w, &w0) in output.weights.iter_mut().zip(&p.weights) {
+            *w = w0 + (*w - w0) * a;
+        }
+    }
+    for m in &mut output.driven {
+        if let Some(old) = p.driven.iter().find(|d| d.driver == m.driver) {
+            m.weight = old.weight + (m.weight - old.weight) * a;
+        }
     }
     if let Some(skeleton) = skeleton.filter(|_| p.nodes.len() == output.nodes.len()) {
         // Pose before inverse bind, just as sockets do. Interpolating

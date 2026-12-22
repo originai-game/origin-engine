@@ -302,6 +302,11 @@ pub(crate) fn posed_model(
     let mut nodes_match = true;
     let (matrices, origin) = match motion.drawn(entity, alpha) {
         Some(m) if m.len() == out.palette.len() => {
+            if !out.driven.is_empty()
+                && let Some(kin) = motion.families.get(&entity)
+            {
+                kin.apply_morphs(&mut out, alpha);
+            }
             if let Some(nodes) = motion.drawn_nodes(entity, alpha)
                 && nodes.len() == out.nodes.len()
             {
@@ -442,11 +447,12 @@ pub(crate) fn posed_model(
                     inst.deformed = Some(scene.objects.deformed_vertices.len() as u32);
                     scene.objects.deformed_vertices.push(vertices);
                     fx.deformed_keys.push(((entity, p), world_matrix));
-                } else if out.mesh == og_anim::ALL_MESHES
-                    || info.prim_mesh.get(p).copied() == Some(out.mesh)
+                } else if (out.mesh != og_anim::NONE || !out.driven.is_empty())
+                    && let Some(&mesh) = info.prim_mesh.get(p)
                 {
-                    let n = inst.morph_weights.len().min(out.weights.len());
-                    inst.morph_weights[..n].copy_from_slice(&out.weights[..n]);
+                    let weights = out.weights_for(mesh);
+                    let n = inst.morph_weights.len().min(weights.len());
+                    inst.morph_weights[..n].copy_from_slice(&weights[..n]);
                 }
                 // og.LipSync: the mouth on top of the pose's weights, on the
                 // instance only.
