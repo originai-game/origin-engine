@@ -89,23 +89,13 @@ fn plan(input: &PlaceInput, own: Area) -> Option<Plan> {
 /// Keep the job area and absolute cell coordinates: clipping the grids
 /// changes neither hashes nor the row/column tie break or emission order.
 fn chunk_grids(job: &mut Job, rules: &[og_cover::rules::Rule], own: Area, target: usize) {
-    let mut needed = [0; MAX_RULES];
-    needed[target] = 1; // same extra unit as the full job's halo
+    let halos = halos(rules, &job.order, target);
     job.cells = 0;
     for i in (0..job.grids.len()).rev() {
         let grid = &mut job.grids[i];
-        if needed[i] == 0 {
-            grid.size = [0; 2];
-        } else {
-            let rule = &rules[job.order[i]];
-            let halo = needed[i] + 2 * rule.rounds * rule.radius[1];
-            *grid = Grid::of(rule, own.grown(halo as i32));
-            for (j, margin) in needed[..i].iter_mut().enumerate() {
-                let gap = rule.footprint.max(rules[job.order[j]].footprint);
-                if gap > 0 {
-                    *margin = (*margin).max(halo + gap);
-                }
-            }
+        match halos[i] {
+            Some(halo) => *grid = Grid::of(&rules[job.order[i]], own.grown(halo)),
+            None => grid.size = [0; 2],
         }
         let gpu = &mut job.gpu.rules[i];
         gpu.grid = [
@@ -117,6 +107,56 @@ fn chunk_grids(job: &mut Job, rules: &[og_cover::rules::Rule], own: Area, target
         gpu.place[0] = job.cells as u32;
         job.cells += grid.cells();
     }
+}
+
+/// How far past a chunk each rule's cells are placed for it, in placement
+/// order (`None`: none are).
+fn halos(
+    rules: &[og_cover::rules::Rule],
+    order: &[usize],
+    target: usize,
+) -> [Option<i32>; MAX_RULES] {
+    let mut needed = [0; MAX_RULES];
+    let mut halos = [None; MAX_RULES];
+    needed[target] = 1; // same extra unit as the full job's halo
+    for i in (0..order.len()).rev() {
+        if needed[i] == 0 {
+            continue;
+        }
+        let rule = &rules[order[i]];
+        let halo = needed[i] + 2 * rule.rounds * rule.radius[1];
+        halos[i] = Some(halo as i32);
+        for (j, margin) in needed[..i].iter_mut().enumerate() {
+            let gap = rule.footprint.max(rules[order[j]].footprint);
+            if gap > 0 {
+                *margin = (*margin).max(halo + gap);
+            }
+        }
+    }
+    halos
+}
+
+/// The cells placing chunk `own` alone visits: its rules' grids, then the
+/// rows its copies are emitted from. The GPU's time follows their sum
+/// (0.11 to 0.12 ms a thousand on an RTX 3090), not the chunks' number.
+/// 0 for rules no job holds, which nothing places ([`plan`]).
+pub(crate) fn work(rules: &[og_cover::rules::Rule], own: Area) -> u64 {
+    if rules.is_empty()
+        || rules.len() > MAX_RULES
+        || rules.iter().any(|r| og_cover::grid::check(r).is_err())
+    {
+        return 0;
+    }
+    let order = og_cover::grid::order(rules);
+    let last = rules.len() - 1;
+    let Some(target) = order.iter().position(|&i| i == last) else {
+        return 0;
+    };
+    let halos = halos(rules, &order, target);
+    let grid = |i: usize| halos[i].map(|h| Grid::of(&rules[order[i]], own.grown(h)));
+    let placed: usize = (0..order.len()).filter_map(grid).map(|g| g.cells()).sum();
+    let stride = grid(target).map_or(0, |g| g.size[0]);
+    placed as u64 + u64::from(stride) * u64::from(Grid::of(&rules[last], own).size[1])
 }
 
 impl Plan {

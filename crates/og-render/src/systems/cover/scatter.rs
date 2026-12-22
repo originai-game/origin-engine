@@ -36,6 +36,8 @@ use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(test)]
+mod arrivals;
 mod draw;
 mod instanced;
 mod pipelines;
@@ -756,8 +758,50 @@ struct Placed {
     copies: Arc<std::sync::atomic::AtomicU32>,
 }
 
-/// Chunks a frame places on the GPU for a streamed terrain.
-const GPU_CHUNKS_PER_FRAME: usize = 128;
+/// The work ([`crate::cover_place::work`]) a frame spends on chunks that
+/// came into reach: a little over 2 ms of an RTX 3090.
+const ARRIVAL_WORK: u64 = 20_000;
+
+/// The chunks that came into reach, placed nearest first over the frames
+/// [`ARRIVAL_WORK`] spreads them on, whatever cover or terrain they are of.
+#[derive(Default)]
+struct Arrivals {
+    spent: u64,
+    /// How far from the camera a chunk is placed this frame (m).
+    within: f32,
+    /// The distance and work of those a frame left for the next.
+    waiting: Vec<(f32, u64)>,
+}
+
+impl Arrivals {
+    /// Starts a frame: it reaches as far as its work covers what the last
+    /// one left, and a quarter further, so a camera moving away from them
+    /// still has some in reach.
+    fn begin(&mut self) {
+        self.spent = 0;
+        self.within = f32::INFINITY;
+        self.waiting.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut sum = 0;
+        for (distance, work) in self.waiting.drain(..) {
+            sum += work;
+            if sum >= ARRIVAL_WORK {
+                self.within = self.within.min(distance * 1.25);
+            }
+        }
+    }
+
+    /// Whether a chunk `distance` away is placed this frame. The first is
+    /// whatever its work, so one larger than a frame's still comes.
+    fn admit(&mut self, distance: f32, work: u64) -> bool {
+        let fits = self.spent == 0 || self.spent + work <= ARRIVAL_WORK;
+        if distance <= self.within && fits {
+            self.spent += work;
+            return true;
+        }
+        self.waiting.push((distance, work));
+        false
+    }
+}
 
 /// One scatter's chunks to draw this frame.
 pub(crate) struct ScatterBatch {
@@ -952,6 +996,13 @@ pub(crate) struct ScatterRenderer {
     /// The covers of the last frame with ground in reach whose terrain had
     /// no room for it (`cover/limits.rs`).
     pub(crate) unheld: Vec<crate::CoverLimit>,
+    arrivals: Arrivals,
+    /// Whether any cover was placed yet: the chunks held do not say, as a
+    /// camera cut far away evicts them all.
+    planted: bool,
+    /// The chunks an edit of their ground took this frame: placed again in
+    /// it, so no cover goes and comes back under a brush.
+    uprooted: std::collections::HashSet<ChunkKey>,
     /// The wind field's lean (`wind_field.rs`) and the trample map.
     wind_field: wgpu::TextureView,
     trample: wgpu::TextureView,

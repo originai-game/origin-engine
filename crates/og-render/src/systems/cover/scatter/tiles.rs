@@ -8,8 +8,8 @@ use crate::{
 };
 
 /// Samples (of 1 m) a tile's side spans, and the tiles along each axis.
-const TILE: i64 = 64;
-const TILES: i64 = 2;
+pub(super) const TILE: i64 = 64;
+pub(super) const TILES: i64 = 2;
 /// The halo the covers need, in samples.
 const HALO: i64 = 48;
 
@@ -31,13 +31,13 @@ fn hole(c: i64, r: i64) -> u8 {
 
 /// A field's first sample in the world, and its samples' spacing (m).
 #[derive(Clone, Copy, Debug)]
-struct Field {
-    start: [i32; 2],
-    cell: f32,
+pub(super) struct Field {
+    pub start: [i32; 2],
+    pub cell: f32,
 }
 
 /// The ground of `n` cells from sample (`c0`, `r0`) of `field`.
-fn ground(c0: i64, r0: i64, n: i64, halo: i64, field: Field) -> TerrainData {
+pub(super) fn ground(c0: i64, r0: i64, n: i64, halo: i64, field: Field) -> TerrainData {
     fn grid<T>(n: i64, halo: i64, f: impl Fn(i64, i64) -> T) -> Vec<T> {
         (-halo..n + halo)
             .flat_map(|r| (-halo..n + halo).map(move |c| (c, r)))
@@ -106,7 +106,7 @@ fn covers() -> [TerrainScatter; 3] {
 
 /// `parts` (each a field and its first sample's place in the whole) under
 /// the covers, a clearing and a pond across the edges.
-fn scene(parts: Vec<(TerrainData, Vec2)>, cell: f32) -> RenderScene {
+pub(super) fn scene(parts: Vec<(TerrainData, Vec2)>, cell: f32) -> RenderScene {
     let mut scene = RenderScene::new();
     let mesh = scene.add_mesh(og_render_data::shapes::cuboid(Vec3::splat(6.0)));
     let material = scene.add_material(Default::default());
@@ -159,7 +159,7 @@ fn scene(parts: Vec<(TerrainData, Vec2)>, cell: f32) -> RenderScene {
 
 /// Every copy placed for `scene` on the GPU, as its pool holds it: its
 /// cover, then its place in the frame.
-fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, Vec3)> {
+pub(super) fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, Vec3)> {
     // The placement's pipelines are made beside the first frames.
     let mut held = (0, 0);
     while held.1 < 4 {
@@ -232,7 +232,7 @@ fn tiles(field: Field) -> Vec<(TerrainData, Vec2)> {
 }
 
 /// The copies of `a` with none of `b` within 2 mm.
-fn missing(a: &[(u64, Vec3)], b: &[(u64, Vec3)]) -> Vec<(u64, Vec3)> {
+pub(super) fn missing(a: &[(u64, Vec3)], b: &[(u64, Vec3)]) -> Vec<(u64, Vec3)> {
     const NEAR: f32 = 0.002;
     let mut b = b.to_vec();
     b.sort_by(|p, q| p.1.x.total_cmp(&q.1.x));
