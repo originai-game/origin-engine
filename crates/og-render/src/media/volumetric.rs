@@ -40,6 +40,13 @@
 //!   has no froxel grid to fill and no slice blur, at the cost of fewer
 //!   lights per sample and a per-pixel loop.
 //!
+//! The scene's fog lies in patches where it asks for them
+//! ([`crate::FogPatches`]): a density noise of mean 1 held by the air
+//! (volumetric.wgsl `air_density`), which og.Wind carries along and the
+//! simulated wind field's gusts, eddies and motors push about, thin and
+//! gather (`fields/wind_field.rs`). Near the volume's reach the patches
+//! settle to their mean, which is what the closed form draws past it.
+//!
 //! The froxel grid's inject also fills the light grid the effects' lit
 //! media read (froxel_light.rs) where the frame asks for it, alone where no
 //! fog is drawn.
@@ -54,7 +61,7 @@
 //! focus and whatever stands in the water shadows (volumetric.wgsl
 //! `water_in`), reaches the eye as light shafts.
 
-use glam::Vec3;
+use glam::{DVec2, DVec3, Vec3};
 
 /// How far the volume lights the scene's fog from the eye at least, in view
 /// depth: within it the sun's shafts and the local lights; past the frame's
@@ -300,7 +307,224 @@ struct VolUniform {
     /// Compact list of active spot light indices (4 x u8 packed per u32, up to
     /// 256 indices), eliminating per-pixel scans over non-spot lights.
     spot_indices: [[u32; 4]; 16],
+    air: AirGpu,
     volumes: [[[f32; 4]; 4]; FOG_VOLUMES],
+}
+
+/// The air the frame's fog lies in (volumetric.wgsl `Air`): the patches of
+/// each fog in it, those that show first, and the simulated field that
+/// pushes them about ([`crate::wind_field::WindGrid`]).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct AirGpu {
+    patches: [PatchesGpu; crate::FOG_KINDS],
+    grid: crate::wind_field::WindGrid,
+}
+
+/// volumetric.wgsl `Patches`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct PatchesGpu {
+    /// x: their share of the medium, y: their amount, z: cells per metre
+    /// along the ground, w: up.
+    shape: [f32; 4],
+    /// xyz: the cell the frame's origin lies in.
+    at: [f32; 4],
+    /// xy: their lean along the ground (x, z), per metre up.
+    lean: [f32; 4],
+}
+
+/// The patches' noise repeats after this many cells (volumetric.wgsl
+/// AIR_PERIOD): several times the volume's reach.
+const AIR_PERIOD: usize = 8;
+/// Its texels a cell.
+const AIR_TEXELS: usize = 4;
+/// Its values' standard deviation (volumetric.wgsl AIR_SPREAD squared).
+const AIR_SPREAD: f32 = 0.25;
+/// How long a patch takes to become another shape in still air (s).
+const AIR_TURNOVER: f64 = 40.0;
+
+/// Where one fog's patches are held. Their noise is a function of cells
+/// kilometres of wind away from the world's zero, so a change of their size
+/// or lean is taken about the eye: what is round it stays where it is.
+#[derive(Clone, Copy, Debug)]
+struct HeldPatches {
+    id: u32,
+    /// Metres a cell along the ground and up.
+    size: [f64; 2],
+    lean: DVec2,
+    /// The cells their changes have added up to.
+    base: DVec3,
+}
+
+impl HeldPatches {
+    /// The cell at the world point `p`, the wind having carried the air
+    /// `drift` metres.
+    fn cell(&self, p: DVec3, drift: DVec2) -> DVec3 {
+        let ground = (DVec2::new(p.x, p.z) - drift - self.lean * p.y) / self.size[0];
+        self.base + DVec3::new(ground.x, p.y / self.size[1], ground.y)
+    }
+}
+
+/// The patches held from frame to frame, by fog.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HeldAir(Vec<HeldPatches>);
+
+impl HeldAir {
+    /// The frame's air: `patches` seen from `eye` (world), the frame's
+    /// origin at `origin`, the wind's drift so far `drift` and the clock
+    /// `time` (s).
+    fn air(
+        &mut self,
+        patches: &[crate::FogPatches; crate::FOG_KINDS],
+        (eye, origin): (DVec3, DVec3),
+        drift: DVec2,
+        time: f64,
+        grid: crate::wind_field::WindGrid,
+    ) -> AirGpu {
+        let mut air: AirGpu = bytemuck::Zeroable::zeroed();
+        air.grid = grid;
+        let mut held = Vec::new();
+        let shown = patches.iter().filter(|p| p.shows());
+        for (p, gpu) in shown.zip(&mut air.patches) {
+            let size = f64::from(p.size.max(1.0));
+            let mut now = HeldPatches {
+                id: p.id,
+                size: [size, size * f64::from(p.tall.max(0.05))],
+                lean: p.lean.as_dvec2(),
+                base: DVec3::ZERO,
+            };
+            if let Some(was) = self.0.iter().find(|h| h.id == p.id) {
+                now.base = was.cell(eye, drift) - now.cell(eye, drift);
+            }
+            // (Turning over is a slow rise through the noise.)
+            let turned = DVec3::Y * (time / AIR_TURNOVER);
+            let at = now.cell(origin, drift) + turned;
+            let at = at
+                .to_array()
+                .map(|c| c.rem_euclid(AIR_PERIOD as f64) as f32);
+            *gpu = PatchesGpu {
+                shape: [
+                    p.share.min(1.0),
+                    p.amount.min(1.0),
+                    now.size[0].recip() as f32,
+                    now.size[1].recip() as f32,
+                ],
+                at: [at[0], at[1], at[2], 0.0],
+                lean: [p.lean.x, p.lean.y, 0.0, 0.0],
+            };
+            held.push(now);
+        }
+        self.0 = held;
+        air
+    }
+}
+
+/// The patches' noise: one octave of gradient noise, repeating every
+/// [`AIR_PERIOD`] cells, about 0 with [`AIR_SPREAD`]. Read from a texture:
+/// computed at each froxel it cost as much as the fog's light.
+fn air_noise() -> Vec<i8> {
+    const SIDE: usize = AIR_PERIOD * AIR_TEXELS;
+    let grad = |cell: [usize; 3]| {
+        let [x, y, z] = cell.map(|c| (c % AIR_PERIOD) as u32);
+        let h = og_core::hash::pcg(x | y << 8 | z << 16);
+        let up = 2.0 * og_core::hash::unit24(h) - 1.0;
+        let turn = std::f32::consts::TAU * og_core::hash::unit24(og_core::hash::pcg(h));
+        let flat = (1.0 - up * up).sqrt();
+        Vec3::new(flat * turn.cos(), up, flat * turn.sin())
+    };
+    let at = |x: usize, y: usize, z: usize| {
+        let texel = [x, y, z];
+        let f = Vec3::from_array(texel.map(|t| (t % AIR_TEXELS) as f32 + 0.5)) / AIR_TEXELS as f32;
+        let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        (0..8).fold(0.0, |sum, k| {
+            let corner = [k & 1, k >> 1 & 1, k >> 2];
+            let away = f - Vec3::from_array(corner.map(|c| c as f32));
+            let near =
+                Vec3::ONE - u + (2.0 * u - Vec3::ONE) * Vec3::from_array(corner.map(|c| c as f32));
+            let cell = std::array::from_fn(|i| texel[i] / AIR_TEXELS + corner[i]);
+            sum + grad(cell).dot(away) * near.element_product()
+        })
+    };
+    let values: Vec<f32> = (0..SIDE * SIDE * SIDE)
+        .map(|i| at(i % SIDE, i / SIDE % SIDE, i / SIDE / SIDE))
+        .collect();
+    let n = values.len() as f32;
+    let mean = values.iter().sum::<f32>() / n;
+    let spread = (values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / n).sqrt();
+    let scale = 127.0 * AIR_SPREAD / spread;
+    values.iter().map(|v| ((v - mean) * scale) as i8).collect()
+}
+
+/// What the patches are read from (volumetric.wgsl `air_density`): the
+/// simulated wind field's texture (`fields/wind_field.rs`), their noise and
+/// the sampler of both.
+struct AirMaps {
+    wind: wgpu::TextureView,
+    noise: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+}
+
+impl AirMaps {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, wind: wgpu::TextureView) -> AirMaps {
+        let side = (AIR_PERIOD * AIR_TEXELS) as u32;
+        let noise = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fog patches"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: side,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::R8Snorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        crate::traffic::write_texture(
+            queue,
+            noise.as_image_copy(),
+            bytemuck::cast_slice(&air_noise()),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side),
+                rows_per_image: Some(side),
+            },
+            noise.size(),
+        );
+        AirMaps {
+            wind,
+            noise: noise.create_view(&Default::default()),
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fog patches"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+
+    fn layout(stage: wgpu::ShaderStages) -> [wgpu::BindGroupLayoutEntry; 3] {
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        [
+            entry(9, stage, texture_ty(wgpu::TextureViewDimension::D2, true)),
+            entry(10, stage, texture_ty(wgpu::TextureViewDimension::D3, true)),
+            entry(11, stage, sampler),
+        ]
+    }
+
+    fn resources(&self) -> [(u32, wgpu::BindingResource<'_>); 3] {
+        [
+            (9, wgpu::BindingResource::TextureView(&self.wind)),
+            (10, wgpu::BindingResource::TextureView(&self.noise)),
+            (11, wgpu::BindingResource::Sampler(&self.sampler)),
+        ]
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -543,16 +767,22 @@ impl Froxels {
         });
         let inject_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("volumetric inject"),
-            entries: &[
-                entry(0, compute, uniform_ty()),
-                storage_3d(1),
-                entry(7, compute, texture_ty(wgpu::TextureViewDimension::D3, true)),
-                entry(
-                    8,
-                    compute,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-            ],
+            entries: &{
+                let [wind, noise, air_sampler] = AirMaps::layout(compute);
+                [
+                    entry(0, compute, uniform_ty()),
+                    storage_3d(1),
+                    entry(7, compute, texture_ty(wgpu::TextureViewDimension::D3, true)),
+                    entry(
+                        8,
+                        compute,
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ),
+                    wind,
+                    noise,
+                    air_sampler,
+                ]
+            },
         });
         let integrate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("volumetric integrate"),
@@ -646,13 +876,19 @@ impl Froxels {
 
 impl FogVolumes {
     /// The fog's volumes at `grid` and their groups.
-    fn new(device: &wgpu::Device, f: &Froxels, uniform: &wgpu::Buffer) -> FogVolumes {
+    fn new(
+        device: &wgpu::Device,
+        f: &Froxels,
+        uniform: &wgpu::Buffer,
+        air: &AirMaps,
+    ) -> FogVolumes {
         let scatter = [
             froxel_volume(device, "froxel scatter 0", f.grid),
             froxel_volume(device, "froxel scatter 1", f.grid),
         ];
         let sum = froxel_volume(device, "froxel sum", f.grid);
         let inject_group = std::array::from_fn(|p| {
+            let [wind, noise, air_sampler] = air.resources();
             bind_at(
                 device,
                 "volumetric inject",
@@ -662,6 +898,9 @@ impl FogVolumes {
                     (1, wgpu::BindingResource::TextureView(&scatter[p])),
                     (7, wgpu::BindingResource::TextureView(&scatter[1 - p])),
                     (8, wgpu::BindingResource::Sampler(&f.sampler)),
+                    wind,
+                    noise,
+                    air_sampler,
                 ],
             )
         });
@@ -710,7 +949,7 @@ fn froxel_volume(device: &wgpu::Device, label: &str, grid: [u32; 3]) -> wgpu::Te
         .create_view(&Default::default())
 }
 
-/// Saved froxel temporal histories for [`crate::Renderer::save_state`].
+/// Saved froxel temporal histories and the fog's held patches, for [`crate::Renderer::save_state`].
 #[derive(Default)]
 pub(crate) struct VolumetricSave {
     fog: Option<crate::GpuCopy>,
@@ -718,6 +957,7 @@ pub(crate) struct VolumetricSave {
     phase: usize,
     prev_distance: f32,
     light: Option<crate::GpuCopy>,
+    held: HeldAir,
 }
 
 impl VolumetricSave {
@@ -731,6 +971,11 @@ impl VolumetricSave {
 pub(crate) struct Volumetric {
     pub method: VolumetricMethod,
     uniform: wgpu::Buffer,
+    /// The simulated wind field's texture (`fields/wind_field.rs`).
+    wind: wgpu::TextureView,
+    /// Made with the module.
+    air: Option<AirMaps>,
+    held: HeldAir,
     froxels: Option<Froxels>,
     apply_layout: wgpu::BindGroupLayout,
     apply_cache: std::cell::RefCell<
@@ -864,6 +1109,7 @@ impl Volumetric {
         device: &wgpu::Device,
         method: VolumetricMethod,
         off: crate::pipeline_features::Features,
+        wind: wgpu::TextureView,
     ) -> Volumetric {
         let froxel = method == VolumetricMethod::Froxel;
         let fragment = wgpu::ShaderStages::FRAGMENT;
@@ -875,6 +1121,7 @@ impl Volumetric {
                 texture_ty(wgpu::TextureViewDimension::D2, false),
             ),
         ];
+        entries.extend(AirMaps::layout(fragment));
         if froxel {
             entries.push(entry(
                 5,
@@ -902,6 +1149,9 @@ impl Volumetric {
                     mapped_at_creation: false,
                 },
             ),
+            wind,
+            air: None,
+            held: HeldAir::default(),
             froxels: None,
             apply_layout,
             apply_cache: Default::default(),
@@ -922,6 +1172,22 @@ impl Volumetric {
         let f = self.froxels.as_ref()?;
         let fog = f.fog.as_ref()?;
         (self.froxel_distance > 0.0).then_some((&fog.sum, self.froxel_distance, f.grid[2]))
+    }
+
+    /// The air the scene's fog lies in this frame ([`HeldAir`]).
+    pub(crate) fn air(
+        &mut self,
+        scene: &crate::RenderScene,
+        previous: Option<crate::wind::WindSample>,
+        grid: crate::wind_field::WindGrid,
+    ) -> AirGpu {
+        let origin = scene.frame.origin.as_dvec3();
+        let eye = origin + scene.frame.camera.position.as_dvec3();
+        let even = [crate::FogPatches::NONE; crate::FOG_KINDS];
+        let patches = scene.atmosphere.fog.map_or(even, |f| f.patches);
+        let drift = crate::wind::WindSample::drawn(scene, previous).drift();
+        let time = scene.frame.render_time_s();
+        self.held.air(&patches, (eye, origin), drift, time, grid)
     }
 
     /// How far the last prepared frame's volume draws its medium, in view
@@ -965,7 +1231,10 @@ impl Volumetric {
         frame: u64,
     ) -> VolumetricSave {
         let Some(f) = &self.froxels else {
-            return VolumetricSave::default();
+            return VolumetricSave {
+                held: self.held.clone(),
+                ..Default::default()
+            };
         };
         let fog_water = f
             .fog_drawn
@@ -987,6 +1256,7 @@ impl Volumetric {
             phase: f.phase,
             prev_distance: f.prev_distance,
             light,
+            held: self.held.clone(),
         }
     }
 
@@ -999,6 +1269,7 @@ impl Volumetric {
         frame: u64,
     ) -> bool {
         self.reset();
+        self.held = saved.held.clone();
         let mut whole = true;
         if let Some(copy) = &saved.fog {
             if let Some(f) = &mut self.froxels
@@ -1035,7 +1306,7 @@ impl Volumetric {
     /// the lit frame group's.
     fn ensure(
         &mut self,
-        device: &wgpu::Device,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         frame_layout: &wgpu::BindGroupLayout,
         (medium, inject): (Option<bool>, Option<Inject>),
         samples: u32,
@@ -1054,6 +1325,8 @@ impl Volumetric {
                 bind_group_layouts: &[Some(frame_layout), Some(&self.apply_layout)],
                 immediate_size: 0,
             });
+            let air = AirMaps::new(device, queue, self.wind.clone());
+            self.air = Some(air);
             if froxel {
                 self.froxels = Some(Froxels::new(device, &module, &self.uniform, grid));
             }
@@ -1127,7 +1400,7 @@ impl Volumetric {
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
         (medium, light): (Option<&Medium>, bool),
-        (local, eye): (&[FogVolume], Vec3),
+        (local, eye, air): (&[FogVolume], Vec3, AirGpu),
         size: (u32, u32),
         samples: u32,
         (frame, turn): (u64, u64),
@@ -1140,7 +1413,13 @@ impl Volumetric {
         self.water = water == Some(true);
         let inject = Inject::of(water, light && self.method == VolumetricMethod::Froxel);
         let grid = froxel_grid(size, quality);
-        self.ensure(device, frame_layout, (water, inject), samples, grid);
+        self.ensure(
+            (device, queue),
+            frame_layout,
+            (water, inject),
+            samples,
+            grid,
+        );
         // Ask for every pipeline the frame's volume takes before touching
         // either temporal history. Until all are made it draws none of it
         // ([`Volumetric::reach`]), and the fog keeps its closed form from the
@@ -1184,7 +1463,8 @@ impl Volumetric {
             f.now = inject;
             if inject.is_some_and(Inject::fog) {
                 if f.fog.is_none() {
-                    let volumes = FogVolumes::new(device, f, &self.uniform);
+                    let air = self.air.as_ref().expect("made with the module");
+                    let volumes = FogVolumes::new(device, f, &self.uniform, air);
                     f.fog = Some(volumes);
                 }
                 if temporal_ok && f.fog_drawn == Some((frame.wrapping_sub(1), self.water)) {
@@ -1249,6 +1529,7 @@ impl Volumetric {
                 light_blend,
             ],
             spot_indices,
+            air,
             volumes,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
@@ -1368,6 +1649,7 @@ impl Volumetric {
                 (0, self.uniform.as_entire_binding()),
                 (4, wgpu::BindingResource::TextureView(depth)),
             ];
+            resources.extend(self.air.iter().flat_map(AirMaps::resources));
             if let Some((fog, sampler)) = froxels {
                 resources.push((5, wgpu::BindingResource::TextureView(&fog.sum)));
                 resources.push((6, wgpu::BindingResource::Sampler(sampler)));
@@ -1378,5 +1660,68 @@ impl Volumetric {
         pass.set_bind_group(0, frame_group, &[]);
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[test]
+fn a_fogs_patches_stay_round_the_eye_while_it_changes_shape() {
+    let wind = DVec2::new(5.4, -2.6);
+    let eye = DVec3::new(812.0, 31.0, -4_300.0);
+    let fog = |id, share, size: f32, lean: f32, tall| crate::FogPatches {
+        id,
+        share,
+        amount: 0.8,
+        size,
+        lean: glam::Vec2::new(lean, -0.3 * lean),
+        tall,
+    };
+    let none = crate::FogPatches::NONE;
+    // Half an hour of wind, then the eye's fog leans and grows as another
+    // comes in, the frame's origin moving under it.
+    let mut held = HeldAir::default();
+    let mut last: Option<DVec3> = None;
+    for frame in 0..240 {
+        let time = 1_800.0 + f64::from(frame) / 60.0;
+        let t = frame as f32 / 240.0;
+        let origin = if frame < 100 {
+            DVec3::ZERO
+        } else {
+            DVec3::new(1_024.0, 0.0, -4_096.0)
+        };
+        let shown = [
+            fog(7, 1.0 - 0.5 * t, 40.0 + 10.0 * t, t, 3.0),
+            fog(9, 0.5 * t, 90.0, 0.0, 0.4),
+            none,
+        ];
+        let air = held.air(
+            &shown,
+            (eye, origin),
+            wind * time,
+            time,
+            bytemuck::Zeroable::zeroed(),
+        );
+        let p = air.patches[0];
+        let rel = eye - origin;
+        let [_, _, along, up] = p.shape.map(f64::from);
+        let lean = DVec2::new(f64::from(p.lean[0]), f64::from(p.lean[1]));
+        let ground = (DVec2::new(rel.x, rel.z) - lean * rel.y) * along;
+        let at = DVec3::new(p.at[0].into(), p.at[1].into(), p.at[2].into())
+            + DVec3::new(ground.x, rel.y * up, ground.y);
+        // Metres of patch that went by the eye since the last frame.
+        let size = DVec3::new(along, up, along).recip();
+        if let Some(was) = last {
+            let period = AIR_PERIOD as f64;
+            let moved = (at - was)
+                .to_array()
+                .map(|c| c - period * (c / period).round());
+            let moved = DVec3::from_array(moved) * size;
+            let blown = -DVec3::new(wind.x, 0.0, wind.y) / 60.0;
+            let turned = DVec3::Y * size.y / (AIR_TURNOVER * 60.0);
+            assert!(
+                (moved - blown - turned).length() < 0.01,
+                "frame {frame}: {moved}"
+            );
+        }
+        last = Some(at);
     }
 }

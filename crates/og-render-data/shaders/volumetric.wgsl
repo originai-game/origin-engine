@@ -37,6 +37,20 @@ struct FogVolume {
 
 const FOG_VOLUMES: u32 = 16u;
 
+// One fog's patches (volumetric.rs `PatchesGpu`).
+struct Patches {
+  shape: vec4<f32>,    // x: their share of the medium (0: none, nor in any after), y: amount, z: cells per metre along the ground, w: up
+  at: vec4<f32>,       // xyz: the cell the frame's origin lies in
+  lean: vec4<f32>,     // xy: their lean (m along x and z per m up)
+};
+
+// The air the scene's fog lies in (volumetric.rs `AirGpu`).
+struct Air {
+  patches: array<Patches, 3>,
+  grid: vec4<f32>,     // the simulated field's levels (wind_common.wgsl WindField.grid, grid_outer)
+  grid_outer: vec4<f32>,
+};
+
 struct Vol {
   extent: vec4<f32>,   // x: distance, y: raymarch steps, zw: the target's size in pixels
   grid: vec4<f32>,     // xyz: froxels across, down and deep, w: the frame's noise seed
@@ -44,10 +58,82 @@ struct Vol {
   prev_view_proj: mat4x4<f32>, // previous frame unjittered view-projection (relative to current frame origin)
   temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: active spot light count, w: the light grid's history weight (volumetric_froxel.wgsl)
   spot_indices: array<vec4<u32>, 16>, // compact active spot light indices (4 x u8 per u32)
+  air: Air,
   volumes: array<FogVolume, FOG_VOLUMES>,
 };
 
 @group(1) @binding(0) var<uniform> vol: Vol;
+// The simulated wind field (wind_field.wgsl): its last two levels hold the air's displacement.
+@group(1) @binding(9) var wind_air: texture_2d<f32>;
+// The patches' noise, one octave of it, AIR_PERIOD cells a side (volumetric.rs `air_noise`).
+@group(1) @binding(10) var air_noise: texture_3d<f32>;
+@group(1) @binding(11) var air_sampler: sampler;
+
+// One level of the carried air at `rel` (x, z from the frame's origin): its displacement and density (wind_field.wgsl
+// `show_air`), and in w how much of it holds there (it fades over the level's outer eighth, so no read crosses into
+// the next level's rows).
+fn air_level(corner: vec2<f32>, cell: f32, n: f32, row: f32, rel: vec2<f32>) -> vec4<f32> {
+  let q = (rel - corner) / cell - 0.5;
+  let held = clamp(min(min(q.x, q.y), min(n - 1.0 - q.x, n - 1.0 - q.y)) / (0.125 * n), 0.0, 1.0);
+  if (held <= 0.0) { return vec4<f32>(0.0, 0.0, 1.0, 0.0); }
+  let uv = vec2<f32>(q.x + 0.5, row * n + q.y + 0.5) / vec2<f32>(n, 6.0 * n);
+  return vec4<f32>(textureSampleLevel(wind_air, air_sampler, uv, 0.0).xyz, held);
+}
+
+// The noise's cells before it repeats (volumetric.rs AIR_PERIOD).
+const AIR_PERIOD: f32 = 8.0;
+// The noise's variance (volumetric.rs AIR_SPREAD squared), and the log density a unit of it makes at amount 1: with
+// the octaves below, one place in twenty is under an eighth of the mean and one in twenty over three times it.
+const AIR_SPREAD: f32 = 0.0625;
+const AIR_CONTRAST: f32 = 5.4;
+
+// How dense the fog is at `p` against its mean, averaged over `width` metres. The air holds the patches: their noise
+// is read where the air at p came from, back along the wind's drift and off it by what the simulated field carried it
+// (gusts, eddies, a blast, a rotor), and gathers or thins as that air did. Three octaves, each leaving as a sample
+// grows past it, as a log-normal of mean 1, so patches move the fog about and add none. Each fog in the air keeps
+// patches of its own, for its share of it.
+fn air_density(p: vec3<f32>, width: f32) -> f32 {
+  let air = &vol.air;
+  if (air.patches[0].shape.x <= 0.0) { return 1.0; }
+  var carried = vec3<f32>(0.0, 0.0, 1.0);
+  if (air.grid.w > 0.5) {
+    let n = air.grid_outer.w;
+    let outer = air_level(air.grid_outer.xy, air.grid_outer.z, n, 5.0, p.xz);
+    let fine = air_level(air.grid.xy, air.grid.z, n, 4.0, p.xz);
+    carried = mix(mix(carried, outer.xyz, outer.w), fine.xyz, fine.w);
+  }
+  var density = 1.0;
+  for (var i = 0; i < 3; i++) {
+    let shape = air.patches[i].shape;
+    if (shape.x <= 0.0) { break; }
+    let ground = (p.xz - carried.xy - air.patches[i].lean.xy * p.y) * shape.z;
+    let q = air.patches[i].at.xyz + vec3<f32>(ground.x, p.y * shape.w, ground.y);
+    let cells = width * shape.z;
+    var n = 0.0;
+    var spread = 0.0;
+    for (var k = 0; k < 3; k++) {
+      let scale = f32(1 << u32(k));
+      let held = 1.0 - smoothstep(0.35, 0.9, cells * scale);
+      if (held <= 0.0) { break; }
+      // Whole multiples, so each octave repeats where `at` wraps; apart, so no two crests meet at the zero.
+      let a = held * 0.62 / scale;
+      n += a * textureSampleLevel(air_noise, air_sampler, (q * scale + vec3<f32>(2.7, 1.3, 4.1) * f32(k)) / AIR_PERIOD, 0.0).r;
+      spread += a * a;
+    }
+    let k = shape.y * AIR_CONTRAST;
+    density += shape.x * (carried.z * exp(k * n - 0.5 * k * k * AIR_SPREAD * spread) - 1.0);
+  }
+  return max(density, 0.0);
+}
+
+// air_density over a sample along the view ray `dir` between `span` metres from the eye, at `p` in it. The patches
+// settle to their mean towards the volume's reach, where the closed form takes over.
+fn patches_along(p: vec3<f32>, dir: vec3<f32>, span: vec2<f32>) -> f32 {
+  if (VOL_WATER) { return 1.0; }
+  let even = smoothstep(0.7, 1.0, 0.5 * (span.x + span.y) * dot(dir, frame.view_forward.xyz) / vol.extent.x);
+  if (even >= 1.0) { return 1.0; }
+  return mix(air_density(p, span.y - span.x), 1.0, even);
+}
 
 // How much of a fog volume reaches p: 1 inside, falling linearly to 0 over its fade past its surface
 // (og_env::volume::Volume::outside, term for term, then frame.wgsl's region_weight).
@@ -71,7 +157,8 @@ struct MediumAt {
 // span.xy: the sample's interval in metres from the eye; span.z: the length
 // its column is averaged over (one equal share of a froxel, or a march step).
 // The distance contribution uses interval overlap, not a jittered point test.
-fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>) -> MediumAt {
+// `dense`: the scene's fog there against its mean (`patches_along`).
+fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>, dense: f32) -> MediumAt {
   // The water's, below its surface: its extinction as the eye sees it (frame.fog_distance.x).
   if (VOL_WATER) {
     let sigma = select(0.0, max(frame.fog_distance.x, 1e-5), p.y < frame.fog_height.x);
@@ -79,7 +166,7 @@ fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>) -> MediumAt {
   }
   let y = frame.view_pos.y;
   let sigma = max(global_depth(y, dir.y, span.y) - global_depth(y, dir.y, span.x), 0.0) / max(span.z, 1e-20);
-  var m = MediumAt(frame.fog_color.rgb * sigma, sigma);
+  var m = MediumAt(frame.fog_color.rgb * (sigma * dense), sigma * dense);
   let count = min(vol.local.x, FOG_VOLUMES);
   for (var i = 0u; i < count; i++) {
     let row = &vol.volumes[i];
@@ -238,7 +325,8 @@ fn locals_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, scatter: 
       at += dir * mix(interval.x, interval.y, span.z);
       weight = (interval.y - interval.x) / (span.y - span.x);
       let along = dot(p - frame.view_pos.xyz, dir);
-      tint = vol_medium(at, dir, vec3<f32>(vec2<f32>(along) + interval, interval.y - interval.x)).scatter;
+      let part = vec2<f32>(along) + interval;
+      tint = vol_medium(at, dir, vec3<f32>(part, interval.y - interval.x), patches_along(at, dir, part)).scatter;
     }
     sum += tint * weight * local_in(light, at, dir);
   }

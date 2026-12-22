@@ -560,7 +560,6 @@ impl Renderer {
             light_tables,
             ltc,
             caustic_grid,
-            volumetric,
             reflection_light_tables,
             reflection_buffer,
             reflection_clusters,
@@ -636,6 +635,12 @@ impl Renderer {
             samples,
             pcss: info.tier == Tier::Full,
         });
+        let volumetric = volumetric::Volumetric::new(
+            &device,
+            info.volumetric,
+            info.without.features(),
+            sims.wind_field.lean_view.clone(),
+        );
         // Dual-slot video / camera plate bind group layout and uniforms (plate.wgsl).
         let plate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("plate"),

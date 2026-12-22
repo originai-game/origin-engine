@@ -80,6 +80,19 @@ pub struct Fog {
     #[og::max(0.95)]
     #[og::tunable]
     pub anisotropy: f32,
+    /// How unevenly it lies: 0 an even fog, 1 banks several times as dense as the clear air between them, the same fog on the whole. The wind carries them: og.Wind along its way, its gusts and eddies and every og.WindMotor off it (a blast opens a hole, a rotor stirs them). Where the device draws volumetric fog, as far as it draws it.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub patches: f32,
+    /// How large the patches are.
+    #[og::default(40)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub patchSize: f32,
 }
 
 /// Fog inside the og.Volume on its entity (none: everywhere), lit by the sun through its shadows, by the point, spot and rect lights and by the sky's light: mist in a hollow, smoke in a room, the haze a light shaft shows in. It needs no og.Fog and adds to one. Drawn for a perspective camera where the device draws volumetric fog; the 16 nearest the camera.
@@ -990,6 +1003,19 @@ pub struct WeatherForm {
     #[og::unit(ratio)]
     #[og::tunable]
     pub airSky: f32,
+    /// How unevenly its air lies (as og.Fog.patches): banks of mist, and for what falls curtains along its slant.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub airPatches: f32,
+    /// How large those patches are (as og.Fog.patchSize).
+    #[og::default(40)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub airPatchSize: f32,
     #[og::group("Fall", "What falls or blows in it as particles round the camera, as they are at intensity 1. Each Growth is the power of the amount drawn (over the amount at intensity 1) its number multiplies by; the amount is the precipitation, or for a weather with no precipitation how thick its air is.")]
     /// Particles a cubic metre. 0: nothing falls, its look is its clouds and its air.
     #[og::min(0)]

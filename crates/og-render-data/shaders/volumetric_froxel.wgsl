@@ -81,6 +81,9 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
   // slice thickness `deep`, which previously blurred underwater light shafts away).
   let across = length(view_ray(uv + vec2<f32>(1.0 / vol.grid.x, 0.0)) - dir);
   let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
+  // Once a froxel: no patch is as fine as its slices, and the jitter moves it.
+  let ends = vec2<f32>(slice_depth(f32(id.z) / vol.grid.z), slice_depth(f32(id.z + 1u) / vol.grid.z)) * stretch;
+  let dense = patches_along(frame.view_pos.xyz + dir * mix(ends.x, ends.y, jitter), dir, ends);
   var sigma_sum = 0.0;
   var light_sum = vec3<f32>(0.0);
   var even_albedo = vec3<f32>(0.0);
@@ -91,7 +94,7 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
     let p = frame.view_pos.xyz + dir * along;
     let edges = (vec2<f32>(f32(id.z)) + vec2<f32>(f32(t), f32(t + 1u)) / f32(INJECT_TAPS)) / vol.grid.z;
     let span = vec2<f32>(slice_depth(edges.x), slice_depth(edges.y)) * stretch;
-    let m = vol_medium(p, dir, vec3<f32>(span, deep));
+    let m = vol_medium(p, dir, vec3<f32>(span, deep), dense);
     sigma_sum += m.sigma;
     if (light) {
       let lit = tap_light(p, dir, uv * vol.extent.zw, select(vec3<f32>(0.0), m.scatter, m.sigma > 0.0));
@@ -342,7 +345,7 @@ fn spots_in(uv: vec2<f32>, d: f32) -> vec3<f32> {
       var edges = clamp(vec2<f32>(mid) + reach * tan(angles), vec2<f32>(span.x), vec2<f32>(span.y));
       if (t == 0u) { edges.x = span.x; }
       if (t + 1u == SPOT_TAPS) { edges.y = span.y; }
-      let m = vol_medium(p, dir, vec3<f32>(edges, edges.y - edges.x));
+      let m = vol_medium(p, dir, vec3<f32>(edges, edges.y - edges.x), patches_along(p, dir, edges));
       if (m.sigma <= 0.0) { continue; }
       let off = along - mid;
       let trans = froxel_at(uv, along * forward).a;
