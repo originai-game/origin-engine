@@ -4,7 +4,7 @@
 //! ends only where the sheet does.
 
 use super::*;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 /// The flattest a face can be turned from the sky and still carry snow.
 const UPWARD: f32 = 0.15;
@@ -55,8 +55,8 @@ impl Top {
             points: Vec::new(),
             faces: Vec::with_capacity(faces.len()),
         };
-        let mut ids = HashMap::new();
-        let mut edges = HashMap::<(u32, u32), u32>::new();
+        let mut ids = FxHashMap::default();
+        let mut edges = FxHashMap::<(u32, u32), u32>::default();
         for (p, n) in faces {
             let mut face = [0; 3];
             for k in 0..3 {
