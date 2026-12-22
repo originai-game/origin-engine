@@ -205,7 +205,7 @@ impl Bake {
         // whole number of eighths of the height (the Beer map's depths).
         let along = height * (1.0 + run.length_squared()).sqrt();
         let steps = ((along / (BAKE_STEP * scale) / 8.0).ceil() * 8.0).clamp(16.0, 64.0);
-        let mut block = clouds.gpu(0.0, 0.0, glam::DVec2::ZERO, quality);
+        let mut block = clouds.gpu(0.0, None, 0.0, glam::DVec2::ZERO, quality);
         super::block::still(&mut block);
         block[super::block::ROW_FLASH] = [0.0; 4];
         Bake {
