@@ -324,6 +324,23 @@ impl Clouds {
     }
 }
 
+/// Whether the clouds of `to` stand further from those of `from` than `far`:
+/// the light under them or the sky a layer covers, or a flash in them that
+/// has changed at all.
+pub(crate) fn leapt(
+    from: &[[f32; 4]; CLOUD_VEC4S],
+    to: &[[f32; 4]; CLOUD_VEC4S],
+    far: f32,
+) -> bool {
+    let apart = |row: usize, k: usize| (from[row][k] - to[row][k]).abs() > far;
+    let covers = [ROW_LAYER, ROW_LAYER + LAYER_ROWS, ROW_HIGH];
+    from[ROW_FLASH] != to[ROW_FLASH]
+        || from[ROW_LAYERS] != to[ROW_LAYERS]
+        || apart(ROW_ON, 2)
+        || apart(ROW_ON, 3)
+        || covers.iter().any(|&row| apart(row, 0))
+}
+
 /// The block with what moves with the clock and the eye left out (the
 /// layers' places and drifts, their life): the live sky's capture keys its
 /// refresh by the rest (media/sky_capture.rs).

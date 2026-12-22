@@ -14,10 +14,13 @@
 //! environment layer and the environment's harmonics (and the probe
 //! buffer's header) when they are complete, so a frame never samples a
 //! half-made sky and no binding is added. The work
-//! completes in the current frame by default: delayed daylight otherwise
-//! keeps terrain bright after sunset while the visible sky has darkened.
-//! Low quality may spread it over [`STEPS`] frames, trading lighting
-//! latency for peak GPU cost. The first capture always completes at once.
+//! completes in the current frame when the sky leaps: delayed daylight
+//! otherwise keeps terrain bright after sunset while the visible sky has
+//! darkened. A sky that changes a little every frame (a weather closing in, a
+//! fast day) is captured over four frames, over and over: at once, it drew
+//! the clouds seven times a frame for as long as it changed. Low quality may
+//! spread every capture over [`STEPS`] frames, trading lighting latency for
+//! peak GPU cost. The first capture always completes at once.
 //!
 //! Clouds use the current clear sky's ambient, not the previous capture,
 //! so their lighting does not feed back into itself.
@@ -43,6 +46,12 @@ const CLOUD_REFRESH_SECONDS: f32 = 1.0;
 /// one frozen snapshot + 6 filter frames + 1 copy frame).
 pub(crate) const STEPS: usize = 13;
 
+/// Where the frames of a capture end among its steps ([`step`]): all in one
+/// frame, over four for a sky that is changing, a step a frame.
+const WHOLE: &[usize] = &[STEPS];
+const CHANGING: &[usize] = &[2, 4, 6, STEPS];
+const DRIFTING: &[usize] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, STEPS];
+
 /// What one step draws: capture faces, the filter's passes, and whether
 /// it copies the filtered layer and harmonics into the bound ones.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,38 +59,37 @@ pub(crate) struct Step {
     pub faces: Range<u32>,
     pub filter: Range<usize>,
     pub copy: bool,
+    /// The step after it.
+    pub end: usize,
 }
 
-/// Step `k` of a capture whose radiance has `mips` levels and whose atlas
-/// layer `levels` (`None`: every step at once). The filter's passes are
-/// the probe filter's with harmonics: 6 copies, 6 per lower level, the
-/// harmonics, one per atlas level ([`ProbeFilter::len`]).
-pub(crate) fn step(k: Option<usize>, mips: u32, levels: u32) -> Step {
+/// Steps `at` of a capture whose radiance has `mips` levels and whose atlas
+/// layer `levels`. The filter's passes are the probe filter's with
+/// harmonics: 6 copies, 6 per lower level, the harmonics, one per atlas
+/// level ([`ProbeFilter::len`]).
+pub(crate) fn step(at: Range<usize>, mips: u32, levels: u32) -> Step {
     let p = 6 * mips as usize + 1;
     let all = p + levels as usize;
-    let s = |faces: Range<u32>, filter: Range<usize>, copy| Step {
-        faces,
-        filter,
-        copy,
+    // Where the filter stands before each step past the faces: the mip chain
+    // (6 copies and the downsamples); the harmonics; the atlas levels by
+    // their GGX samples (reflection_atlas.rs `level_samples`), level 0 (one
+    // sample a texel) with level 1, then level 2 alone, the smaller ones
+    // together.
+    let filtered = |k: usize| match k {
+        0..=6 => 0,
+        7 => p - 1,
+        8 => p,
+        9 => (p + 2).min(all),
+        10 => (p + 3).min(all),
+        _ => all,
     };
-    match k {
-        None => s(0..6, 0..all, true),
-        // Capture 1 face per frame using the single snapshot written into
-        // `self.uniforms` at step 0, avoiding both 6-face GPU spikes and
-        // temporal seams across cube edges.
-        Some(f @ 0..=5) => s(f as u32..f as u32 + 1, 0..0, false),
-        // Mip chain (6 copies + downsamples).
-        Some(6) => s(0..0, 0..6 * mips as usize, false),
-        // The harmonics.
-        Some(7) => s(0..0, 6 * mips as usize..p, false),
-        // The atlas levels by their GGX samples (reflection_atlas.rs
-        // `level_samples`): level 0 (one sample a texel) with level 1, then
-        // level 2 alone, the smaller ones together.
-        Some(8) => s(0..0, p..(p + 2).min(all), false),
-        Some(9) => s(0..0, (p + 2).min(all)..(p + 3).min(all), false),
-        Some(10) => s(0..0, (p + 3).min(all)..all, false),
-        Some(11) => s(0..0, 0..0, false),
-        Some(_) => s(0..0, 0..0, true),
+    Step {
+        // A face a step, each from the one snapshot written into
+        // `self.uniforms` at step 0: no seams across the cube's edges.
+        faces: at.start.min(6) as u32..at.end.min(6) as u32,
+        filter: filtered(at.start)..filtered(at.end),
+        copy: at.contains(&(STEPS - 1)),
+        end: at.end,
     }
 }
 
@@ -151,6 +159,26 @@ fn settled(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> AtmosphereGpu {
     a
 }
 
+/// Whether the sky went further in `now` than one that changes a little every
+/// frame does while a capture is spread over some: a tenth of its light, of
+/// a radian, of the sky covered.
+fn leapt(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> bool {
+    const FAR: f32 = 0.1;
+    // NaN is far.
+    let apart = |a: &[f32], b: &[f32]| !a.iter().zip(b).all(|(a, b)| (a - b).abs() <= FAR);
+    let share = |a: &[f32], b: &[f32]| {
+        !a.iter()
+            .zip(b)
+            .all(|(a, b)| (a - b).abs() <= FAR * a.abs().max(b.abs()))
+    };
+    let (a, b) = (captured, now);
+    apart(&a.sky[0], &b.sky[0])
+        || apart(&a.sky[3], &b.sky[3])
+        || share(&a.sky[1][..3], &b.sky[1][..3])
+        || share(&a.sky[4][..3], &b.sky[4][..3])
+        || crate::clouds::leapt(&a.clouds, &b.clouds, FAR)
+}
+
 /// The live sky's capture, filters and schedule.
 pub(crate) struct SkyCapture {
     /// One scratch attachment for all six faces. The shared sky pipeline
@@ -166,9 +194,10 @@ pub(crate) struct SkyCapture {
     /// The faces' frame uniforms, `stride` apart.
     uniforms: wgpu::Buffer,
     stride: u64,
-    /// The next step (`None`: all at once, the next frame); a cell, as the
-    /// frame's passes record with the renderer shared.
-    next: std::cell::Cell<Option<usize>>,
+    /// The next step and where the capture's frames end ([`WHOLE`] and on);
+    /// cells, as the frame's passes record with the renderer shared.
+    next: std::cell::Cell<usize>,
+    ends: std::cell::Cell<&'static [usize]>,
     /// A clear sky depends on its atmosphere and viewer, not the clock:
     /// those of the last capture.
     captured: std::cell::RefCell<Option<Captured>>,
@@ -226,7 +255,10 @@ impl SkyCapture {
             CAPTURE_SIZE,
             (layer.size, layer.levels()),
         );
-        debug_assert_eq!(filter.len(), step(None, mips, layer.levels()).filter.end);
+        debug_assert_eq!(
+            filter.len(),
+            step(0..STEPS, mips, layer.levels()).filter.end
+        );
         let faces = std::array::from_fn(|face| {
             capture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("live sky face"),
@@ -256,7 +288,8 @@ impl SkyCapture {
             mips,
             uniforms,
             stride,
-            next: std::cell::Cell::new(None),
+            next: std::cell::Cell::new(0),
+            ends: std::cell::Cell::new(WHOLE),
             captured: std::cell::RefCell::new(None),
             last_seconds: std::cell::Cell::new(f32::NAN),
             complete: std::cell::Cell::new(false),
@@ -278,7 +311,7 @@ impl SkyCapture {
     /// Draws every step at once the next frame (a new sky, or the bound
     /// cubes regenerated under it).
     pub fn restart(&mut self) {
-        self.next.set(None);
+        self.next.set(0);
         self.last_seconds.set(f32::NAN);
         self.complete.set(false);
         self.active.set(true);
@@ -287,8 +320,8 @@ impl SkyCapture {
     /// Cancels an in-flight sliced capture so a camera cut or scene switch
     /// does not finish committing faces captured from the previous shot.
     pub fn cancel_slice(&self) {
-        if !matches!(self.next.get(), None | Some(0)) {
-            self.next.set(None);
+        if self.next.get() != 0 {
+            self.next.set(0);
             self.captured.borrow_mut().take();
             self.last_seconds.set(f32::NAN);
             self.active.set(false);
@@ -301,17 +334,24 @@ impl SkyCapture {
 
     /// This frame's step.
     pub fn due(&self) -> Step {
-        step(self.next.get(), self.mips, self.layer.levels())
+        let from = self.next.get();
+        let to = self.ends.get().iter().find(|&&end| end > from);
+        step(
+            from..*to.expect("a capture ends at its last step"),
+            self.mips,
+            self.layer.levels(),
+        )
     }
 
     /// Writes one coherent snapshot for every face when a capture is due.
-    /// A sky that changed (sun, weather, flash, altitude in 10 m bands or,
+    /// A sky that leapt (sun, weather, a flash, altitude in 10 m bands or,
     /// under clouds, large horizontal travel), an aurora (it evolves
     /// rapidly) and a first capture are captured whole at once, unless the
-    /// quality slices every capture (`sliced`); clouds that only drift are
+    /// quality slices every capture (`sliced`); one that changed by less
+    /// ([`leapt`]) over four frames; clouds that only drift are
     /// captured again every [`CLOUD_REFRESH_SECONDS`] of the clock
-    /// (never while it is paused), sliced over [`STEPS`] frames, each
-    /// slice from the one snapshot taken at its start.
+    /// (never while it is paused), a step a frame. What one capture is
+    /// spread over draws the one snapshot taken at its start.
     pub fn write(
         &self,
         queue: &wgpu::Queue,
@@ -358,21 +398,38 @@ impl SkyCapture {
                 ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / band).floor() as i64;
             place[..2].copy_from_slice(bytemuck::cast_slice(&[y]));
         }
-        let changed = self.captured.borrow().as_ref().is_none_or(|c| {
-            c.place != place
-                || bytemuck::bytes_of(&settled(&c.atmosphere, &atmosphere))
-                    != bytemuck::bytes_of(&c.atmosphere)
-        });
+        let (changed, leapt) = match &*self.captured.borrow() {
+            Some(c) => (
+                c.place != place
+                    || bytemuck::bytes_of(&settled(&c.atmosphere, &atmosphere))
+                        != bytemuck::bytes_of(&c.atmosphere),
+                c.place != place || leapt(&c.atmosphere, &atmosphere),
+            ),
+            None => (true, true),
+        };
         // NaN after a restart: due.
         let since = seconds - self.last_seconds.get();
         let cloud_due = clouds_on && (since.is_nan() || since >= CLOUD_REFRESH_SECONDS);
         let urgent = aurora_on || changed || !self.complete.get();
-        if urgent && !sliced {
-            self.next.set(None);
-        } else if !matches!(self.next.get(), None | Some(0)) {
-            // Mid-way through a sliced capture: it keeps its snapshot.
-            return;
+        let ends = if sliced || !urgent {
+            DRIFTING
+        } else if aurora_on || leapt || !self.complete.get() {
+            WHOLE
+        } else {
+            CHANGING
+        };
+        if self.next.get() != 0 {
+            if ends != WHOLE {
+                // Part way through a capture: it keeps its snapshot, and
+                // hurries where the sky has begun to change.
+                if ends == CHANGING {
+                    self.ends.set(CHANGING);
+                }
+                return;
+            }
+            self.next.set(0);
         }
+        self.ends.set(ends);
         self.active.set(urgent || cloud_due);
         if !self.active.get() {
             return;
@@ -422,6 +479,7 @@ impl SkyCapture {
             faces,
             filter,
             copy,
+            end,
         } = self.due();
         for face in faces {
             let group = frame(wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -464,14 +522,13 @@ impl SkyCapture {
             self.sh.copy_into(encoder, &ibl.sh);
             self.sh.publish(encoder, probes);
         }
-        self.next
-            .set(Some(self.next.get().map_or(0, |k| (k + 1) % STEPS)));
+        self.next.set(end % STEPS);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AtmosphereGpu, settled};
+    use super::{AtmosphereGpu, CHANGING, DRIFTING, STEPS, WHOLE, leapt, settled, step};
 
     fn same(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> bool {
         bytemuck::bytes_of(&settled(captured, now)) == bytemuck::bytes_of(captured)
@@ -504,6 +561,40 @@ mod tests {
         // Drift that adds up past the bound, measured from the capture.
         now.sky[0][1] += 8e-4;
         assert!(!same(&captured, &now));
+    }
+
+    #[test]
+    fn however_a_capture_is_spread_it_draws_everything_once() {
+        let whole = step(0..STEPS, 8, 6);
+        assert_eq!((whole.faces, whole.filter, whole.copy), (0..6, 0..55, true));
+        for ends in [WHOLE, CHANGING, DRIFTING] {
+            let (mut from, mut faces, mut filter) = (0, 0, 0);
+            for &end in ends {
+                let s = step(from..end, 8, 6);
+                assert_eq!((s.faces.start, s.filter.start), (faces, filter));
+                assert!(s.filter.is_empty() || s.faces.end == 6);
+                assert_eq!(s.copy, end == STEPS);
+                (from, faces, filter) = (end, s.faces.end, s.filter.end);
+            }
+            assert_eq!((faces, filter), (6, 55));
+        }
+    }
+
+    #[test]
+    fn a_sky_leaps_past_a_tenth_of_its_light() {
+        let captured = night();
+        let mut now = captured;
+        now.sky[4][0] *= 1.05;
+        now.sky[0][1] += 0.05;
+        assert!(!leapt(&captured, &now));
+        now.sky[4][0] *= 1.1;
+        assert!(leapt(&captured, &now));
+        let mut now = captured;
+        now.clouds[2] = [3.0, 3.0, 3.0, 1.0]; // a flash
+        assert!(leapt(&captured, &now));
+        let mut now = captured;
+        now.sky[0][0] = f32::NAN;
+        assert!(leapt(&captured, &now));
     }
 
     #[test]
