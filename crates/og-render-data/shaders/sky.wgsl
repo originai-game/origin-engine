@@ -187,8 +187,8 @@ fn sky_ground(air: f32, d: vec3<f32>, h0: f32, sun: vec3<f32>, light: vec3<f32>,
   let t = scatter_sphere(h0, d, bottom).x;
   let p = vec3<f32>(0.0, bottom + max(h0, 0.001), 0.0) + d * t;
   let up = p / length(p);
-  let through = scatter_sun_transmittance(bottom, dot(up, -d))
-    / max(scatter_sun_transmittance(bottom + max(h0, 0.001), -d.y), vec3<f32>(1e-6));
+  let through = scatter_sun_lines(bottom, dot(up, -d))
+    / max(scatter_sun_lines(bottom + max(h0, 0.001), -d.y), vec3<f32>(1e-6));
   let ground = sky_ground_light(air, d, t);
   let mu = dot(up, sun);
   var lit = scatter_sun_transmittance(bottom, mu) * max(mu, 0.0) * light;

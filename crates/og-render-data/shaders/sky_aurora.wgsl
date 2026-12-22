@@ -337,7 +337,7 @@ fn aurora_cloud_light(k: i32) -> vec3<f32> {
 // Rayleigh extinction at sea level and a little haze.
 fn aurora_air(d: vec3<f32>, viewer: f32) -> vec3<f32> {
   if (scatter_on()) {
-    return scatter_sun_transmittance(frame.sky_scatter[3].x + sky_viewer_km(), d.y);
+    return scatter_sun_lines(frame.sky_scatter[3].x + sky_viewer_km(), d.y);
   }
   let radius = frame.aurora[0].z;
   let o = vec3<f32>(0.0, radius + viewer, 0.0);
