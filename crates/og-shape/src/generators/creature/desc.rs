@@ -63,7 +63,10 @@ pub struct Limb {
     /// Its bones' lengths and its sections' sizes over the description's.
     pub length: f64,
     pub girth: f64,
-    /// How far its flesh runs into its parent's (m).
+    /// How evenly it curves through its joints: 1 turns all along its bones,
+    /// 0 leaves a thin limb straight along each and turning near the joint.
+    pub curve: f64,
+    /// How far its flesh runs into its parent's while it is inside it (m).
     pub blend: f64,
     /// The surface it belongs to; empty is the body's. Flesh of one part is
     /// one continuous surface, another part's is a separate closed one.
@@ -88,6 +91,7 @@ impl Default for Limb {
             side: DVec3::X,
             length: 1.0,
             girth: 1.0,
+            curve: 0.0,
             blend: 0.0,
             part: String::new(),
             foot: false,
@@ -218,6 +222,7 @@ impl Limb {
         within(&format!("{who}: along"), self.along, 0.0, 1.0)?;
         within(&format!("{who}: length"), self.length, 0.05, 20.0)?;
         within(&format!("{who}: girth"), self.girth, 0.05, 20.0)?;
+        within(&format!("{who}: curve"), self.curve, 0.0, 1.0)?;
         within(&format!("{who}: blend"), self.blend, 0.0, 100.0)?;
         within(&format!("{who}: lay"), self.lay, -1.0, 1.0)?;
         if !self.offset.is_finite() || !self.side.is_finite() || self.side.length() < 1e-6 {
