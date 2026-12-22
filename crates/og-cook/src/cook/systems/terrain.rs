@@ -1367,6 +1367,7 @@ pub(crate) fn cook_terrain(
         heights: source.heights.into(),
         control,
         holes: source.holes.map(Into::into),
+        halo: None,
     };
     field.check().map_err(CookError)?;
     let layout = field.layout(doc.tile).map_err(CookError)?;

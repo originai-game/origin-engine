@@ -493,24 +493,27 @@ pub struct TerrainCreateDesc {
     #[og::default(64, 64)]
     #[og::unit(m)]
     pub size: Vector2,
-    /// Height samples along x (at least 2).
+    /// Height samples along x (at least 2), its halo not included.
     #[og::default(65)]
     #[og::min(2)]
     #[og::max(4097)]
     pub columns: u32,
-    /// Height samples along z (at least 2).
+    /// Height samples along z (at least 2), its halo not included.
     #[og::default(65)]
     #[og::min(2)]
     #[og::max(4097)]
     pub rows: u32,
-    /// Row-major heights in metres (`columns * rows` values, -z to +z, -x to +x).
+    /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike. Neither drawn nor collided with. og.terrain.edit's height brushes move it too: give each brush near an edge to both terrains. A stamp does not. 0: the ground ends at the edge.
+    #[og::max(4096)]
+    pub halo: u32,
+    /// Row-major heights in metres (`(columns + 2 * halo) * (rows + 2 * halo)` values, -z to +z, -x to +x).
     pub heights: Float32Array,
     /// Optional RGBA8 control map pages (`controlWidth * controlHeight * 4 * pages` bytes, 4 layers per page).
     pub control: Option<Uint8Array>,
-    /// Control map width in texels (0 defaults to `columns`).
+    /// Control map width in texels (0 defaults to `columns`; with both 0 the map holds the halo's texels too, as og.procgen.terrainTile answers it).
     #[og::max(4096)]
     pub controlWidth: u32,
-    /// Control map height in texels (0 defaults to `rows`).
+    /// Control map height in texels (0 defaults to `rows`, as controlWidth).
     #[og::max(4096)]
     pub controlHeight: u32,
     /// Optional per-cell hole mask (`(columns - 1) * (rows - 1)` bytes; non-zero cuts a hole).
@@ -569,7 +572,9 @@ pub fn sample(
 }
 
 /// Sample a grid for placement or navigation in one call, including edits and restores. Pass its heights to og.procgen.place.
-#[og::returns("Refused for an unknown terrain, invalid spacing or a grid outside 1 to 1048576 points.")]
+#[og::returns(
+    "Refused for an unknown terrain, invalid spacing or a grid outside 1 to 1048576 points."
+)]
 pub fn sampleGrid(
     /// The world.
     world: World,

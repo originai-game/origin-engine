@@ -44,6 +44,19 @@ impl TerrainControl {
     }
 }
 
+/// The ground past a field's edges, which its neighbours own: read for the
+/// normals and the coarser levels along the edge, so that two terrains
+/// sharing an edge shade it alike. Neither drawn nor collided with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerrainHalo {
+    /// Samples beyond the field on every side (at least 1).
+    pub samples: u32,
+    /// `(columns + 2 · samples)` × `(rows + 2 · samples)` heights at the
+    /// field's spacing, row-major; those over the field itself are never
+    /// read ([`TerrainData::at`]).
+    pub heights: Arc<[f32]>,
+}
+
 /// A terrain's geometry: `columns` × `rows` heights in metres over a
 /// `size` rectangle centred on the terrain's origin, row-major from -z to
 /// +z and -x to +x (sample `(c, r)` at `-size / 2 + (c, r) · cell`), an
@@ -60,6 +73,8 @@ pub struct TerrainData {
     /// -x, -z corner is sample `(c, r)`; non-zero is a hole. Neither drawn
     /// nor collided with (`None`: no holes).
     pub holes: Option<Arc<[u8]>>,
+    /// The ground past its edges (`None`: it ends there).
+    pub halo: Option<TerrainHalo>,
 }
 
 impl TerrainData {
@@ -72,7 +87,30 @@ impl TerrainData {
             heights: Arc::from(vec![0.0; (columns * rows) as usize]),
             control: None,
             holes: None,
+            halo: None,
         }
+    }
+
+    /// The height at sample (`c`, `r`), its halo's past its edges, clamped
+    /// to the last it knows.
+    pub fn at(&self, c: i64, r: i64) -> f32 {
+        let (w, d) = (i64::from(self.columns), i64::from(self.rows));
+        match &self.halo {
+            Some(h) if !(0..w).contains(&c) || !(0..d).contains(&r) => {
+                let s = i64::from(h.samples);
+                let (c, r) = (
+                    (c + s).clamp(0, w + 2 * s - 1),
+                    (r + s).clamp(0, d + 2 * s - 1),
+                );
+                h.heights[(r * (w + 2 * s) + c) as usize]
+            }
+            _ => self.heights[(r.clamp(0, d - 1) * w + c.clamp(0, w - 1)) as usize],
+        }
+    }
+
+    /// Samples it knows beyond its edges.
+    pub fn halo_samples(&self) -> u32 {
+        self.halo.as_ref().map_or(0, |h| h.samples)
     }
 
     /// Cells along x and z (the hole map's size).
@@ -125,6 +163,21 @@ impl TerrainData {
         }
         if self.heights.iter().any(|h| !h.is_finite()) {
             return Err("a terrain's heights must be finite".into());
+        }
+        if let Some(h) = &self.halo {
+            let side = |n: u32| n as usize + 2 * h.samples as usize;
+            if h.samples == 0 || h.heights.len() != side(self.columns) * side(self.rows) {
+                return Err(format!(
+                    "a {} × {} terrain's halo of {} samples holds {} heights",
+                    self.columns,
+                    self.rows,
+                    h.samples,
+                    h.heights.len()
+                ));
+            }
+            if h.heights.iter().any(|h| !h.is_finite()) {
+                return Err("a terrain's halo heights must be finite".into());
+            }
         }
         if let Some(h) = &self.holes {
             let (cx, cz) = self.cells();

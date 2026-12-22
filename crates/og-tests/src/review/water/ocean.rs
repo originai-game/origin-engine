@@ -448,6 +448,7 @@ fn beach(scene: &mut RenderScene, water: WaterBody) {
             rgba: Arc::from([0u8, 255, 255, 0].repeat(4)),
         }),
         holes: None,
+        halo: None,
     });
     let layers = crate::stage::island::island_layers(scene);
     scene.world.terrains.push(Terrain {

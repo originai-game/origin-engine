@@ -140,6 +140,7 @@ fn channel(
             heights: heights.into(),
             control: None,
             holes: None,
+            halo: None,
         },
         transform: glam::Mat4::from_cols(
             across.extend(0.0),

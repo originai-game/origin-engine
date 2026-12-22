@@ -121,6 +121,7 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
         heights: Arc::from(heights),
         control: None,
         holes: None,
+        halo: None,
     });
     let (grass, grass_normal) = kit::layer_maps(&mut scene, "grass");
     let (rock, rock_normal) = kit::layer_maps(&mut scene, "rock");

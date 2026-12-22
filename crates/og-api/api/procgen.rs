@@ -1,6 +1,10 @@
 //! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, WFC (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
-#![og::module(procgen, split(shape), core(NoiseKind, noise, noiseGrad, worley, noiseGrid))]
+#![og::module(
+    procgen,
+    split(shape),
+    core(NoiseKind, noise, noiseGrad, worley, noiseGrid)
+)]
 
 /// Which procedural noise basis or fractal shaping.
 pub enum NoiseKind {
@@ -160,7 +164,9 @@ pub fn worley(
 }
 
 /// Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step).
-#[og::returns("Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.")]
+#[og::returns(
+    "Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges."
+)]
 pub fn noiseGrid(
     /// The grid and its noise.
     desc: NoiseGridDesc,
@@ -681,7 +687,9 @@ pub struct CaveResult {
 }
 
 /// A cave map by cellular automaton, with its open regions labelled so the game can keep, join or fill them.
-#[og::aliases("cellular automata caves, cave generator, organic cave map, 4-5 rule, roguelike caves")]
+#[og::aliases(
+    "cellular automata caves, cave generator, organic cave map, 4-5 rule, roguelike caves"
+)]
 #[og::returns("Refused for more than 16,777,216 cells.")]
 pub fn caves(
     /// Where, how big, the fill, the steps and the rule.
@@ -1040,7 +1048,8 @@ pub struct ThermalErosionDesc {
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
-    pub rate: f32,    /// The bedrock the ground is cut from (none by default: all of it loose).
+    pub rate: f32,
+    /// The bedrock the ground is cut from (none by default: all of it loose).
     pub strata: StrataDesc,
 }
 
@@ -2106,22 +2115,24 @@ pub struct TerrainDesc {
 
 /// Generated procedural heightfield and optional material control map, ready for og.terrain.create.
 pub struct HeightmapResult {
-    /// Samples along x.
+    /// Samples along x, its halo not included.
     pub columns: u32,
-    /// Samples along z.
+    /// Samples along z, its halo not included.
     pub rows: u32,
-    /// Lowest generated height.
+    /// Samples beyond them on every side, its neighbours' own: og.procgen.terrainTile's halo, else 0. heights and control hold them too, laid out as og.terrain.create and og.procgen.place take them.
+    pub halo: u32,
+    /// Lowest generated height, its halo's not counted.
     #[og::unit(m)]
     pub minHeight: f32,
-    /// Highest generated height.
+    /// Highest generated height, its halo's not counted.
     #[og::unit(m)]
     pub maxHeight: f32,
     /// Total length of carved river channels.
     #[og::unit(m)]
     pub riverLength: f32,
-    /// Row-major heights in metres (`columns * rows`).
+    /// Row-major heights in metres (`(columns + 2 * halo) * (rows + 2 * halo)`).
     pub heights: Float32Array,
-    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
+    /// RGBA8 material control-map pages (four bytes a sample of `heights`, page after page) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
     pub control: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
@@ -2215,6 +2226,8 @@ pub fn heightmap(
 }
 
 /// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
+///
+/// A world's tiles agree only within one desc: the macro level is normalised and eroded over the whole extent, so adding tiles to it later moves the ground already made (detail.startX and startZ keep the noises in place, not the macro level). Fix the world's bounds before anyone builds in it, or make every tile again after growing it.
 #[og::aliases(
     "terrain tile, tiled terrain, large world, world tiles, chunked terrain, generate terrain chunk, terrain streaming"
 )]
@@ -2234,6 +2247,9 @@ pub fn terrainTile(
     /// The preserve stage's weights, columns × rows in 0..1.
     #[og::optional]
     preserve: Option<Float32Array>,
+    /// Samples more on every side (at most 4096), which the neighbours own, bit for bit as they make them. Hand the result to og.terrain.create whole and an edge shades as its neighbour's does, with 1 for a tile up to 128 cells across, 3 up to 256 and 7 up to 512 (a far tile is drawn from every second, fourth, … sample, each filtered; cells across a power of two keep those in step); hand it to og.procgen.place and plants keep their spacing across the edge, with PlaceResult.reach / spacing rounded up. 0: none, and nothing extra is made.
+    #[og::optional]
+    halo: u32,
 ) -> Result<HeightmapResult> {
 }
 
@@ -2296,6 +2312,9 @@ pub fn terrainStream(
     /// Optional preserve weights.
     #[og::optional]
     preserve: Option<Float32Array>,
+    /// Every tile's halo, as in terrainTile.
+    #[og::optional]
+    halo: u32,
 ) -> TerrainStream {
 }
 
@@ -2387,7 +2406,9 @@ pub struct OutcropDesc {
 }
 
 /// Trace exposed strata along the final relief, with a common bedding height and staggered joints. Draw with GroundCover.instances in the frame of landscape placements.
-#[og::returns("Refused for invalid fields, more than 4194304 samples, more than 65536 blocks or excessive contour crossings.")]
+#[og::returns(
+    "Refused for invalid fields, more than 4194304 samples, more than 65536 blocks or excessive contour crossings."
+)]
 pub fn outcrop(
     /// Surface and joint spacing.
     desc: OutcropDesc,
@@ -2504,7 +2525,9 @@ pub struct RiparianDesc {
 }
 
 /// Sort gravel by local flow and grow cover on wet ledges. GroundCover kinds: 0 gravel, 1 rounded boulders, 2 moss cushions (all centred unit diameters), 3 ferns (metre tall, rooted at zero). Decorative instances only, without collision or displacement of the bed.
-#[og::returns("Refused for invalid grids, channels, faces or seepage, over 4194304 samples, 16777216 candidate visits or 65536 instances.")]
+#[og::returns(
+    "Refused for invalid grids, channels, faces or seepage, over 4194304 samples, 16777216 candidate visits or 65536 instances."
+)]
 pub fn riparian(
     /// Carved terrain and drainage.
     desc: RiparianDesc,
@@ -2530,7 +2553,9 @@ pub struct RiverbedResult {
 }
 
 /// Grade the banks, seat collision rocks and grow a continuous moss skin. Use instead of riparian for physical terrain.
-#[og::returns("Riparian input limits apply. At most 4194304 bank samples, 16777216 bank visits and 1048576 vertices each for rock and moss output.")]
+#[og::returns(
+    "Riparian input limits apply. At most 4194304 bank samples, 16777216 bank visits and 1048576 vertices each for rock and moss output."
+)]
 pub fn riverbed(
     /// Original carved terrain, drainage and faces.
     desc: RiparianDesc,
@@ -4272,7 +4297,9 @@ pub struct GroundReliefDesc {
 }
 
 /// Add multiscale soil relief and a smoothly worn track before og.terrain.create.
-#[og::returns("Refused for malformed grids, nonfinite samples or invalid spacing, strength, depth or radius.")]
+#[og::returns(
+    "Refused for malformed grids, nonfinite samples or invalid spacing, strength, depth or radius."
+)]
 pub fn groundRelief(
     /// Source terrain and wear settings.
     desc: GroundReliefDesc,
@@ -4357,7 +4384,9 @@ pub struct SurfaceMaps {
 }
 
 /// Bake tileable PBR maps from the same microstructure at cook time or on demand, without a world.
-#[og::returns("Refused for invalid dimensions, negative relief, colour, moisture or weathering outside 0..1, or invalid bands.")]
+#[og::returns(
+    "Refused for invalid dimensions, negative relief, colour, moisture or weathering outside 0..1, or invalid bands."
+)]
 pub fn surface(
     /// Pattern, physical scale, pigment and water content.
     desc: SurfaceDesc,
@@ -4434,7 +4463,9 @@ pub struct LandscapeResult {
 }
 
 /// Reconstruct terrain, model instances and close ground geometry from a single recipe, without a world.
-#[og::returns("Refused for invalid terrain, placement or cover, more than 4194304 samples, 8192 tufts or 65536 stones in total. Split larger worlds into regions.")]
+#[og::returns(
+    "Refused for invalid terrain, placement or cover, more than 4194304 samples, 8192 tufts or 65536 stones in total. Split larger worlds into regions."
+)]
 pub fn landscape(
     /// Terrain and ecology rules.
     desc: LandscapeDesc,
@@ -4557,7 +4588,9 @@ pub struct GearDesc {
 }
 
 /// An involute profile with one tooth centred on +x. Extrude with shapes:[profile], bevelEnabled:false for nominal dimensions.
-#[og::returns("Refused for invalid teeth, module, pressure or sampling, or a bore reaching the root circle.")]
+#[og::returns(
+    "Refused for invalid teeth, module, pressure or sampling, or a bore reaching the root circle."
+)]
 pub fn gear(
     /// Gear pitch, contact angle and bore.
     desc: GearDesc,
@@ -4609,7 +4642,9 @@ pub struct CoatDesc {
 }
 
 /// Generate length, density and flow on the rest surface without binding it to a world.
-#[og::returns("Refused for incomplete or invalid vertices, zero normals, invalid strokes or over 32 million vertex visits.")]
+#[og::returns(
+    "Refused for incomplete or invalid vertices, zero normals, invalid strokes or over 32 million vertex visits."
+)]
 pub fn coat(
     /// Surface and local grooming strokes.
     desc: CoatDesc,
@@ -4657,7 +4692,9 @@ pub struct BarkMesh {
 }
 
 /// Refine long edges and displace a trunk along welded normals. Pass only the wood primitive.
-#[og::returns("Refused for invalid attributes, degenerate geometry, invalid settings or more than one million triangles.")]
+#[og::returns(
+    "Refused for invalid attributes, degenerate geometry, invalid settings or more than one million triangles."
+)]
 pub fn barkRelief(
     /// Trunk and displacement settings.
     desc: BarkReliefDesc,

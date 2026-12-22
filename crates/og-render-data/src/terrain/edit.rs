@@ -31,6 +31,8 @@ fn weight(d: f32, radius: f32, falloff: f32) -> f32 {
 }
 
 /// Applies one brush to checked terrain data, returning touched samples.
+/// A height brush moves the halo with the field and counts it not: two
+/// terrains sharing an edge keep alike when both take each brush near it.
 pub fn apply(d: &mut TerrainData, b: &Brush) -> u32 {
     let Brush {
         mode,
@@ -51,20 +53,22 @@ pub fn apply(d: &mut TerrainData, b: &Brush) -> u32 {
     let half = d.size * 0.5;
     let cell = d.cell();
     let (cols, rows) = (d.columns as i64, d.rows as i64);
+    let past = d.halo_samples() as i64;
     let to_grid = |p: Vec2| ((p + half) / cell).to_array();
     let [gx0, gz0] = to_grid(c - Vec2::splat(radius));
     let [gx1, gz1] = to_grid(c + Vec2::splat(radius));
     let (c0, c1) = (
-        (gx0.floor() as i64).max(0),
-        (gx1.ceil() as i64).min(cols - 1),
+        (gx0.floor() as i64).max(-past),
+        (gx1.ceil() as i64).min(cols - 1 + past),
     );
     let (r0, r1) = (
-        (gz0.floor() as i64).max(0),
-        (gz1.ceil() as i64).min(rows - 1),
+        (gz0.floor() as i64).max(-past),
+        (gz1.ceil() as i64).min(rows - 1 + past),
     );
     // Smoothing reads the unedited field, independent of visitation order.
-    let old = d.heights.clone();
+    let old = d.clone();
     let heights = Arc::make_mut(&mut d.heights);
+    let mut halo = d.halo.as_mut().map(|h| Arc::make_mut(&mut h.heights));
     let mut touched = 0;
     let target = center.y;
     for r in r0..=r1 {
@@ -74,22 +78,25 @@ pub fn apply(d: &mut TerrainData, b: &Brush) -> u32 {
             if w <= 0.0 {
                 continue;
             }
-            let k = (r * cols + col) as usize;
-            let h = old[k];
-            heights[k] = match mode {
+            let h = old.at(col, r);
+            let edited = match mode {
                 0 => h + strength * w,
                 1 => h - strength * w,
                 2 => h + (target - h) * (strength.min(1.0) * w),
                 _ => {
-                    let at = |c: i64, r: i64| {
-                        old[(r.clamp(0, rows - 1) * cols + c.clamp(0, cols - 1)) as usize]
-                    };
-                    let mean =
-                        (at(col - 1, r) + at(col + 1, r) + at(col, r - 1) + at(col, r + 1)) * 0.25;
-                    h + (mean - h) * (strength.min(1.0) * w)
+                    let around = old.at(col - 1, r)
+                        + old.at(col + 1, r)
+                        + old.at(col, r - 1)
+                        + old.at(col, r + 1);
+                    h + (around * 0.25 - h) * (strength.min(1.0) * w)
                 }
             };
-            touched += 1;
+            if (0..cols).contains(&col) && (0..rows).contains(&r) {
+                heights[(r * cols + col) as usize] = edited;
+                touched += 1;
+            } else if let Some(halo) = &mut halo {
+                halo[((r + past) * (cols + 2 * past) + col + past) as usize] = edited;
+            }
         }
     }
     touched

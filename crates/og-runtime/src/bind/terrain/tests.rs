@@ -284,3 +284,54 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
     let next = og_terrain_create_instances(world, &wire(json!(two))).unwrap();
     assert_ne!(next, set);
 }
+
+/// A terrain with a halo stands on its own samples alone, takes its edges'
+/// normals from its neighbours', and keeps an edit of them in a save.
+#[test]
+fn a_halo_shades_the_edge_and_is_edited_and_saved_with_the_terrain() {
+    let world = make_engine();
+    // Samples 1 m apart, h = c² + 3r, one more than the 3 × 3 on each side.
+    let around = |f: &dyn Fn(i32, i32) -> f32| -> Vec<f32> {
+        let at = |i: i32| (i % 5 - 1, i / 5 - 1);
+        (0..25).map(|i| f(at(i).0, at(i).1)).collect()
+    };
+    let heights = around(&|c, r| (c * c + 3 * r) as f32);
+    // The second layer on the first column alone.
+    let control: Vec<u8> = around(&|c, _| f32::from(u8::from(c == 0)))
+        .iter()
+        .flat_map(|&v| [255 - v as u8 * 255, v as u8 * 255, 0, 0])
+        .collect();
+    let desc = |heights: &[f32]| {
+        wire(json!({
+            "size": { "x": 2, "y": 2 }, "columns": 3, "rows": 3, "halo": 1,
+            "heights": heights, "control": control, "layers": [{}, {}],
+        }))
+    };
+    let t = og_terrain_create(world, Some(&desc(&heights))).unwrap();
+    assert!(og_terrain_create(world, Some(&desc(&heights[..9]))).is_err());
+    let at = |x: f32, z: f32| {
+        let at = wire(json!({ "data": t.data, "x": x, "z": z }));
+        let s = og_terrain_sample(world, Some(&at)).unwrap();
+        (s.height, -s.normal.x / s.normal.y, s.layer, s.inside)
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    for (x, z, height, slope, layer) in [(-1.0, -1.0, 0.0, 0.0, 1), (1.0, 0.0, 7.0, 4.0, 0)] {
+        let s = at(x, z);
+        assert!(s.0 == height && near(s.1, slope) && s.2 == layer, "{s:?}");
+    }
+    assert!(!at(2.0, 0.0).3);
+
+    // A brush over the halo alone: no sample of the terrain's own moves.
+    let raise = wire(json!({
+        "mode": "raise", "center": { "x": 2, "y": 0, "z": 0 },
+        "radius": 0.5, "strength": 1, "falloff": 0,
+    }));
+    let edit = og_terrain_edit(world, t.data as f64, Some(&raise)).unwrap();
+    assert_eq!((edit.samples, edit.max_height), (0, 10.0));
+    assert!(near(at(1.0, 0.0).1, 4.5));
+    let save = og_world_snapshot(world, None).unwrap();
+    og_terrain_edit(world, t.data as f64, Some(&raise)).unwrap();
+    assert!(near(at(1.0, 0.0).1, 5.0));
+    og_world_restore(world, save, None).unwrap();
+    assert!(near(at(1.0, 0.0).1, 4.5));
+}

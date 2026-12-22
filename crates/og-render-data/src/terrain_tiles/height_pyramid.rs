@@ -3,110 +3,121 @@
 use super::*;
 
 /// A field's coarser levels (1 up): each level's samples, the finer
-/// level's under a centred tent filter, clamped at the field's edges; and
-/// beside them the highest field height under each sample's footprint
-/// (the same 3 × 3 of the finer level), which the horizon reads.
+/// level's under a centred tent filter, clamped at the last the finer one
+/// knows; and beside them the highest field height under each sample's
+/// footprint (the same 3 × 3 of the finer level), which the horizon reads.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeightPyramid {
-    /// Level k + 1's samples along x and z and its heights, row-major.
-    pub levels: Vec<(u32, u32, Vec<f32>)>,
-    /// Level k + 1's maxima, laid out as its heights.
-    pub maxima: Vec<Vec<f32>>,
+    /// Level k + 1.
+    levels: Vec<Level>,
+}
+
+/// One coarser level.
+#[derive(Clone, Debug, PartialEq)]
+struct Level {
+    /// Its samples along x and z, its halo not included.
+    size: [i64; 2],
+    /// Samples it knows beyond them ([`TerrainLayout::halo_at`]).
+    halo: i64,
+    /// Its heights and its halo's, row-major.
+    heights: Vec<f32>,
+    /// Its samples' maxima (never its halo's), row-major.
+    maxima: Vec<f32>,
+}
+
+impl Level {
+    /// The height at (`x`, `z`), clamped to its halo.
+    fn at(&self, x: i64, z: i64) -> f32 {
+        let [w, d] = self.size.map(|n| n + 2 * self.halo);
+        let x = (x + self.halo).clamp(0, w - 1);
+        let z = (z + self.halo).clamp(0, d - 1);
+        self.heights[(z * w + x) as usize]
+    }
+
+    fn max(&self, x: i64, z: i64) -> f32 {
+        let [w, d] = self.size;
+        self.maxima[(z.clamp(0, d - 1) * w + x.clamp(0, w - 1)) as usize]
+    }
+
+    /// Filters the samples `lo`..=`hi` (its halo's too) again from the
+    /// finer level, `field` when that is the field itself.
+    fn filter(
+        &mut self,
+        layout: &TerrainLayout,
+        field: &impl Fn(i64, i64) -> f32,
+        finer: Option<&Level>,
+        lo: [i64; 2],
+        hi: [i64; 2],
+    ) {
+        let n = finer.map_or([layout.columns.into(), layout.rows.into()], |l| l.size);
+        let halo = finer.map_or(layout.halo.into(), |l| l.halo);
+        let height = |x: i64, z: i64| match finer {
+            None => field(
+                x.clamp(-halo, n[0] - 1 + halo),
+                z.clamp(-halo, n[1] - 1 + halo),
+            ),
+            Some(l) => l.at(x, z),
+        };
+        let max = |x: i64, z: i64| match finer {
+            None => field(x.clamp(0, n[0] - 1), z.clamp(0, n[1] - 1)),
+            Some(l) => l.max(x, z),
+        };
+        // The finer sample under one of this level's: every second and the
+        // last, and past an edge every second from it.
+        let under = |x: i64, axis: usize| {
+            let (end, last) = (n[axis] - 1, self.size[axis] - 1);
+            if x > last {
+                end + 2 * (x - last)
+            } else {
+                (2 * x).min(end)
+            }
+        };
+        const W: [f32; 3] = [0.25, 0.5, 0.25];
+        let [w, d] = self.size;
+        for z in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                let (ci, cj) = (under(x, 0), under(z, 1));
+                let mut v = 0.0;
+                for (b, wz) in W.iter().enumerate() {
+                    for (a, wx) in W.iter().enumerate() {
+                        v += wx * wz * height(ci + a as i64 - 1, cj + b as i64 - 1);
+                    }
+                }
+                let at = (z + self.halo) * (w + 2 * self.halo) + x + self.halo;
+                self.heights[at as usize] = v;
+                if (0..w).contains(&x) && (0..d).contains(&z) {
+                    let mut v = f32::NEG_INFINITY;
+                    for b in -1..=1 {
+                        for a in -1..=1 {
+                            v = v.max(max(ci + a, cj + b));
+                        }
+                    }
+                    self.maxima[(z * w + x) as usize] = v;
+                }
+            }
+        }
+    }
 }
 
 impl HeightPyramid {
-    /// The pyramid of a field read as `field(column, row)`, for `layout`.
-    pub fn new(layout: &TerrainLayout, field: impl Fn(u32, u32) -> f32) -> HeightPyramid {
-        let mut levels: Vec<(u32, u32, Vec<f32>)> = Vec::new();
-        let mut maxima: Vec<Vec<f32>> = Vec::new();
-        let (mut fx, mut fz) = (layout.columns as i64, layout.rows as i64);
+    /// The pyramid of a field read as `field(column, row)` (its halo's
+    /// samples too, [`TerrainData::at`]), for `layout`.
+    pub fn new(layout: &TerrainLayout, field: impl Fn(i64, i64) -> f32) -> HeightPyramid {
+        let mut levels: Vec<Level> = Vec::new();
         for k in 1..layout.levels {
             let (sx, sz) = layout.samples(k);
-            let samples = (0..sz as i64).flat_map(|z| (0..sx as i64).map(move |x| (x, z)));
-            let out = {
-                let at = Self::reader(&field, levels.last(), fx, fz);
-                samples
-                    .clone()
-                    .map(|(x, z)| Self::tent(&at, fx, fz, x, z))
-                    .collect()
+            let (size, halo) = ([i64::from(sx), i64::from(sz)], layout.halo_at(k));
+            let mut level = Level {
+                size,
+                halo,
+                heights: vec![0.0; ((size[0] + 2 * halo) * (size[1] + 2 * halo)) as usize],
+                maxima: vec![0.0; (size[0] * size[1]) as usize],
             };
-            let peaks = {
-                let finer = levels
-                    .last()
-                    .map(|(w, h, _)| (*w, *h, maxima.last().expect("beside")));
-                let at = Self::max_reader(&field, finer, fx, fz);
-                samples
-                    .map(|(x, z)| Self::peak(&at, fx, fz, x, z))
-                    .collect()
-            };
-            levels.push((sx, sz, out));
-            maxima.push(peaks);
-            (fx, fz) = (sx as i64, sz as i64);
+            let hi = size.map(|n| n - 1 + halo);
+            level.filter(layout, &field, levels.last(), [-halo; 2], hi);
+            levels.push(level);
         }
-        HeightPyramid { levels, maxima }
-    }
-
-    /// A finer level's maxima (the field's heights when `finer` is
-    /// `None`), clamped at its edges.
-    fn max_reader<'a>(
-        field: &'a impl Fn(u32, u32) -> f32,
-        finer: Option<(u32, u32, &'a Vec<f32>)>,
-        fx: i64,
-        fz: i64,
-    ) -> impl Fn(i64, i64) -> f32 + 'a {
-        move |i: i64, j: i64| {
-            let (i, j) = (i.clamp(0, fx - 1), j.clamp(0, fz - 1));
-            match finer {
-                None => field(i as u32, j as u32),
-                Some((w, _, h)) => h[(j * w as i64 + i) as usize],
-            }
-        }
-    }
-
-    /// The highest of the finer samples a coarser one's tent covers.
-    fn peak(at: &impl Fn(i64, i64) -> f32, fx: i64, fz: i64, x: i64, z: i64) -> f32 {
-        let ci = (2 * x).min(fx - 1);
-        let cj = (2 * z).min(fz - 1);
-        let mut v = f32::NEG_INFINITY;
-        for b in -1..=1 {
-            for a in -1..=1 {
-                v = v.max(at(ci + a, cj + b));
-            }
-        }
-        v
-    }
-
-    /// A finer level's heights (`fx` × `fz`; the field's when `finer` is
-    /// `None`), clamped at its edges.
-    fn reader<'a>(
-        field: &'a impl Fn(u32, u32) -> f32,
-        finer: Option<&'a (u32, u32, Vec<f32>)>,
-        fx: i64,
-        fz: i64,
-    ) -> impl Fn(i64, i64) -> f32 + 'a {
-        move |i: i64, j: i64| {
-            let (i, j) = (i.clamp(0, fx - 1), j.clamp(0, fz - 1));
-            match finer {
-                None => field(i as u32, j as u32),
-                Some((w, _, h)) => h[(j * *w as i64 + i) as usize],
-            }
-        }
-    }
-
-    /// A coarser sample (`x`, `z`): the finer level's (`at`, `fx` × `fz`)
-    /// under it (every second, and the last at the last) under a centred
-    /// tent.
-    fn tent(at: &impl Fn(i64, i64) -> f32, fx: i64, fz: i64, x: i64, z: i64) -> f32 {
-        const W: [f32; 3] = [0.25, 0.5, 0.25];
-        let ci = (2 * x).min(fx - 1);
-        let cj = (2 * z).min(fz - 1);
-        let mut v = 0.0;
-        for (b, wz) in W.iter().enumerate() {
-            for (a, wx) in W.iter().enumerate() {
-                v += wx * wz * at(ci + a as i64 - 1, cj + b as i64 - 1);
-            }
-        }
-        v
+        HeightPyramid { levels }
     }
 
     /// Filters again what field samples `lo`..=`hi` (column, row) reach on
@@ -115,61 +126,45 @@ impl HeightPyramid {
     pub fn update(
         &mut self,
         layout: &TerrainLayout,
-        field: impl Fn(u32, u32) -> f32,
-        lo: (u32, u32),
-        hi: (u32, u32),
+        field: impl Fn(i64, i64) -> f32,
+        lo: (i64, i64),
+        hi: (i64, i64),
     ) {
-        let (mut lo, mut hi) = ((lo.0 as i64, lo.1 as i64), (hi.0 as i64, hi.1 as i64));
-        let (mut fx, mut fz) = (layout.columns as i64, layout.rows as i64);
-        for k in 1..layout.levels as usize {
-            let (done, rest) = self.levels.split_at_mut(k - 1);
-            let (sx, sz, out) = &mut rest[0];
-            let (sx, sz) = (*sx as i64, *sz as i64);
-            let at = Self::reader(&field, done.last(), fx, fz);
-            let (peaks_done, peaks_rest) = self.maxima.split_at_mut(k - 1);
-            let finer = done
-                .last()
-                .map(|(w, h, _)| (*w, *h, peaks_done.last().expect("beside")));
-            let at_max = Self::max_reader(&field, finer, fx, fz);
-            let peaks = &mut peaks_rest[0];
-            // The samples whose tent (2x - 1 to 2x + 1 of the finer level,
-            // the last one's clamped) reads a changed finer one.
-            let reach = |a: i64, b: i64, n: i64| {
-                (
-                    (a - 1).div_euclid(2).clamp(0, n - 1),
-                    ((b + 2) / 2).clamp(0, n - 1),
-                )
-            };
-            let (x0, x1) = reach(lo.0, hi.0, sx);
-            let (z0, z1) = reach(lo.1, hi.1, sz);
-            for z in z0..=z1 {
-                for x in x0..=x1 {
-                    out[(z * sx + x) as usize] = Self::tent(&at, fx, fz, x, z);
-                    peaks[(z * sx + x) as usize] = Self::peak(&at_max, fx, fz, x, z);
-                }
-            }
-            (lo, hi, fx, fz) = ((x0, z0), (x1, z1), sx, sz);
+        let (mut lo, mut hi) = ([lo.0, lo.1], [hi.0, hi.1]);
+        for k in 0..self.levels.len() {
+            let (done, rest) = self.levels.split_at_mut(k);
+            let level = &mut rest[0];
+            let within =
+                |v: i64, axis: usize| v.clamp(-level.halo, level.size[axis] - 1 + level.halo);
+            // The samples whose tent (one finer sample either side of
+            // theirs, 2x, or up to one less from the last on) reads a
+            // changed finer one.
+            lo = std::array::from_fn(|a| within((lo[a] - 1).div_euclid(2), a));
+            hi = std::array::from_fn(|a| within((hi[a] + 2).div_euclid(2), a));
+            level.filter(layout, &field, done.last(), lo, hi);
         }
     }
 
-    /// Level `k`'s height at its sample (`x`, `z`), clamped; level 0 is
+    /// Level `k`'s height at its sample (`x`, `z`), clamped to the terrain
+    /// (its halo is not drawn); level 0 is
     /// `field`'s.
     fn at(
         &self,
-        field: &impl Fn(u32, u32) -> f32,
+        field: &impl Fn(i64, i64) -> f32,
         layout: &TerrainLayout,
         k: u32,
         x: i64,
         z: i64,
     ) -> f32 {
         if k == 0 {
-            let c = x.clamp(0, layout.columns as i64 - 1) as u32;
-            let r = z.clamp(0, layout.rows as i64 - 1) as u32;
-            return field(c, r);
+            return field(
+                x.clamp(0, i64::from(layout.columns) - 1),
+                z.clamp(0, i64::from(layout.rows) - 1),
+            );
         }
-        let (sx, sz, h) = &self.levels[k as usize - 1];
-        let (x, z) = (x.clamp(0, *sx as i64 - 1), z.clamp(0, *sz as i64 - 1));
-        h[(z * *sx as i64 + x) as usize]
+        let level = &self.levels[k as usize - 1];
+        let [sx, sz] = level.size;
+        level.at(x.clamp(0, sx - 1), z.clamp(0, sz - 1))
     }
 
     /// Level `k`'s height under field coordinates `s` (in field cells from
@@ -177,7 +172,7 @@ impl HeightPyramid {
     /// the last, whose cell may be shorter: `terrain.wgsl` `level_coord`).
     fn height_at(
         &self,
-        field: &impl Fn(u32, u32) -> f32,
+        field: &impl Fn(i64, i64) -> f32,
         layout: &TerrainLayout,
         k: u32,
         s: Vec2,
@@ -205,7 +200,7 @@ impl HeightPyramid {
     /// side of it), so a peak between two reads is never lowered.
     fn max_at(
         &self,
-        field: &impl Fn(u32, u32) -> f32,
+        field: &impl Fn(i64, i64) -> f32,
         layout: &TerrainLayout,
         k: u32,
         s: Vec2,
@@ -227,11 +222,7 @@ impl HeightPyramid {
         let u = Vec2::select(s.cmpgt(last), n - 2.0 + (s - last) / span, s / step)
             .clamp(Vec2::ZERO, n - 1.0);
         let (x, z) = (u.x.floor() as i64, u.y.floor() as i64);
-        let peaks = &self.maxima[k as usize - 1];
-        let at = |x: i64, z: i64| {
-            let (x, z) = (x.clamp(0, sx as i64 - 1), z.clamp(0, sz as i64 - 1));
-            peaks[(z * sx as i64 + x) as usize]
-        };
+        let at = |x: i64, z: i64| self.levels[k as usize - 1].max(x, z);
         at(x, z)
             .max(at(x + 1, z))
             .max(at(x, z + 1))
@@ -256,7 +247,7 @@ impl HeightPyramid {
         &self,
         layout: &TerrainLayout,
         index: u32,
-        field: impl Fn(u32, u32) -> f32,
+        field: impl Fn(i64, i64) -> f32,
     ) -> Vec<u32> {
         // The march's steps grow by 1/GROWTH of the distance.
         const GROWTH: f32 = 32.0;
@@ -340,27 +331,28 @@ impl HeightPyramid {
     }
 
     /// A tile's `(tile + 3)²` heights: its level's samples (the field's at
-    /// level 0), the border clamped at the terrain's edge.
+    /// level 0), the border its halo's past the terrain's edge, clamped
+    /// there without one.
     pub fn tile_heights(
         &self,
         layout: &TerrainLayout,
         index: u32,
-        field: impl Fn(u32, u32) -> f32,
+        field: impl Fn(i64, i64) -> f32,
     ) -> Vec<f32> {
         let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
         let t = layout.tile as i64;
         let side = layout.heights_side() as i64;
+        let (sx, sz) = layout.samples(k);
+        let past = layout.halo_at(k).min(1);
         let mut out = Vec::with_capacity((side * side) as usize);
         for j in 0..side {
             for i in 0..side {
                 let (gx, gz) = (tx as i64 * t + i - 1, tz as i64 * t + j - 1);
-                out.push(if k == 0 {
-                    let (sx, sz) = layout.samples(0);
-                    let c = layout.fine(0, gx.clamp(0, sx as i64 - 1), layout.columns);
-                    let r = layout.fine(0, gz.clamp(0, sz as i64 - 1), layout.rows);
-                    field(c, r)
-                } else {
-                    self.at(&field, layout, k, gx, gz)
+                let gx = gx.clamp(-past, i64::from(sx) - 1 + past);
+                let gz = gz.clamp(-past, i64::from(sz) - 1 + past);
+                out.push(match k {
+                    0 => field(gx, gz),
+                    _ => self.levels[k as usize - 1].at(gx, gz),
                 });
             }
         }
