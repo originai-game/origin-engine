@@ -269,10 +269,6 @@ fn shelter_plane(p: vec3f, geo: vec3f) -> ShelterAt {
 
 // Whether the receiver at `s` is open to the sky at the map's texel `at`
 // (its layer of the shadow atlas, compared at the texel's centre).
-fn shelter_open_at(s: ShelterAt, at: vec2<f32>) -> f32 {
-  return shelter_compare(s, at, 0u);
-}
-
 fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
   let ws = frame.weather_shelter;
   let t = clamp(floor(at), vec2<f32>(0.0), vec2<f32>(ws.z - 1.0));
