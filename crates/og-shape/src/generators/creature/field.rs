@@ -51,13 +51,20 @@ impl Strand {
         // The section plane a point lies in turns evenly from ring to ring
         // (the tangents interpolated), so the place it answers moves
         // smoothly round a bend. A point ahead of one ring and behind the
-        // next lies between them; the nearest such place, or an end's cap.
+        // next lies between them; or it is beside an end's cap.
         let ahead = |r: &Ring| (p - r.at).dot(r.tangent);
         let last = self.rings.len() - 1;
         let first = ahead(&self.rings[low]);
-        let mut best = (f64::INFINITY, low, 0.0);
+        let mut best: Option<Hit> = None;
+        // Of two places on a bend, the one whose flesh is nearer.
+        let mut take = |k: usize, t: f64| {
+            let h = self.place(p, k, t);
+            if best.is_none_or(|b| h.distance < b.distance) {
+                best = Some(h);
+            }
+        };
         if low == 0 && first < 0.0 {
-            best = ((p - self.rings[0].at).length_squared(), 0, 0.0);
+            take(0, 0.0);
         }
         let mut g0 = first;
         for (i, w) in self.rings[low..=high].windows(2).enumerate() {
@@ -75,20 +82,22 @@ impl Strand {
                     }
                     t = from + (to - from) * a / (a - b);
                 }
-                let e = place(t).length_squared();
-                if e < best.0 {
-                    best = (e, low + i, t);
-                }
+                take(low + i, t);
             }
             g0 = g1;
         }
         if high == last && g0 >= 0.0 {
-            let e = (p - self.rings[last].at).length_squared();
-            if e < best.0 {
-                best = (e, last - 1, 1.0);
-            }
+            take(last - 1, 1.0);
         }
-        let (off, k, t) = best;
+        best.unwrap_or_else(|| Hit {
+            distance: f64::INFINITY,
+            ..self.place(p, low, 0.0)
+        })
+    }
+
+    /// `p` against the section `t` of the way from ring `k` to the next.
+    fn place(&self, p: DVec3, k: usize, t: f64) -> Hit {
+        let last = self.rings.len() - 1;
         let ring = self.between(k, t);
         let v = p - ring.at;
         let end = (k == 0 && t == 0.0) || (k + 1 == last && t == 1.0);
@@ -99,17 +108,30 @@ impl Strand {
         );
         let r = DVec3::new(ring.width, ring.height, (ring.width * ring.height).sqrt());
         Hit {
-            distance: if off.is_finite() {
-                ellipsoid(local, r)
-            } else {
-                off
-            },
+            distance: ellipsoid(local, r),
             at: (k as f64 + t) / STEPS as f64,
             ring,
             across: local.x,
             through: local.y,
             past: local.z,
         }
+    }
+
+    /// How far it runs into its parent round `p`: every ring's share by how
+    /// near it is, so it changes evenly where the nearest place on a bent
+    /// limb jumps from one bone to the next.
+    pub fn blend_at(&self, p: DVec3) -> f64 {
+        if self.blend <= 0.0 {
+            return 0.0;
+        }
+        let (mut sum, mut total) = (0.0, 0.0);
+        for r in &self.rings {
+            let near = 1.0 / ((p - r.at).length_squared() + r.width * r.height);
+            let w = near * near * near;
+            sum += w * r.blend;
+            total += w;
+        }
+        sum / total
     }
 
     /// The rings whose flesh, with this limb's own ellipsoids, comes within
@@ -134,16 +156,6 @@ impl Strand {
             }
         }
         span
-    }
-
-    /// How far it runs into its parent `arc` metres from its root: its
-    /// blend there, none once clear of it, so two legs side by side stay two.
-    pub fn blend_at(&self, arc: f64) -> f64 {
-        if self.blend <= 0.0 {
-            return 0.0;
-        }
-        let t = (arc / (4.0 * self.blend)).clamp(0.0, 1.0);
-        self.blend * (1.0 - t * t * (3.0 - 2.0 * t))
     }
 }
 
@@ -268,7 +280,9 @@ impl<'a> Field<'a> {
         let mut f = f64::INFINITY;
         for (i, h, flesh) in self.hits(p) {
             f = if f.is_finite() {
-                smin(f, h.distance, self.strands[i].blend_at(h.ring.arc))
+                let s = self.strands[i];
+                let near = (f - h.distance).abs() < s.blend;
+                smin(f, h.distance, if near { s.blend_at(p) } else { 0.0 })
             } else {
                 h.distance
             };

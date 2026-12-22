@@ -1,7 +1,8 @@
 //! A description laid out in space: the skeleton, and each limb's
 //! centreline with its sections resolved along it, on both sides.
 
-use super::desc::{Creature, Limb, Mass};
+use super::desc::{Creature, Limb, Mass, MassKind};
+use super::field::blob;
 use glam::DVec3;
 use og_core::rng::Rng;
 
@@ -10,9 +11,10 @@ pub(super) const STEPS: usize = 8;
 
 /// How round a centreline turns at a joint: 1 is an even curve through it.
 /// A thin limb runs straight along its bones and turns near the joint; one
-/// about as thick as its bones are long (a trunk) curves all along.
-fn ease(radius: f64, bone: f64) -> f64 {
-    (0.4 + 1.2 * radius / bone).min(1.0)
+/// about as thick as its bones are long (a trunk) curves all along, and so
+/// does one described to.
+fn ease(radius: f64, bone: f64, curve: f64) -> f64 {
+    (0.4 + 1.2 * radius / bone).min(1.0).max(curve)
 }
 
 /// A bone at rest. Its axes are the creature's, so its rest rotation is
@@ -46,6 +48,10 @@ pub(super) struct Ring {
     pub height: f64,
     pub coat: f64,
     pub density: f64,
+    /// How far its middle stands off the bones' own line, along `up`.
+    pub lift: f64,
+    /// How far its flesh runs into its parent's here.
+    pub blend: f64,
 }
 
 /// An ellipsoid placed.
@@ -66,6 +72,7 @@ pub(super) struct Strand {
     pub limb: usize,
     pub reflected: bool,
     pub part: String,
+    /// The most any of its rings runs into its parent.
     pub blend: f64,
     /// The bone it hangs from.
     pub parent: Option<usize>,
@@ -85,7 +92,8 @@ pub(super) struct Body {
     pub strands: Vec<Strand>,
 }
 
-/// Monotone cubic through `(x, y)` at `at` (Fritsch and Butland 1984).
+/// Monotone cubic through `(x, y)` at `at` (Fritsch and Butland 1984), level
+/// at both ends so a limb runs into its round caps without a crease.
 fn along(points: &[(f64, f64)], at: f64) -> f64 {
     let n = points.len();
     if at <= points[0].0 {
@@ -98,7 +106,7 @@ fn along(points: &[(f64, f64)], at: f64) -> f64 {
     let slope = |i: usize| (points[i + 1].1 - points[i].1) / (points[i + 1].0 - points[i].0);
     let tangent = |i: usize| {
         if i == 0 || i == n - 1 {
-            return slope(if i == 0 { 0 } else { n - 2 });
+            return 0.0;
         }
         let (a, b) = (slope(i - 1), slope(i));
         if a * b <= 0.0 {
@@ -158,7 +166,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         let l = bone(i).length();
         let round = |i: usize| {
             let r = 0.5 * (along(&width, i as f64) + along(&height, i as f64)) * girth;
-            heading(i) * l * ease(r, l)
+            heading(i) * l * ease(r, l, limb.curve)
         };
         let (m0, m1) = (round(i), round(i + 1));
         let (t2, t3) = (t * t, t * t * t);
@@ -178,20 +186,49 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         arc += (at - last).length();
         last = at;
         let u = i as f64 + t;
-        let grown = along(&coat, u) * girth * fill;
         rings.push(Ring {
             at: at + up * along(&lift, u) * girth,
             tangent,
             side,
             up,
             arc,
-            width: along(&width, u) * girth + grown,
-            height: along(&height, u) * girth + grown,
+            width: along(&width, u) * girth,
+            height: along(&height, u) * girth,
             coat: along(&coat, u) * girth,
             density: along(&density, u),
+            lift: along(&lift, u) * girth,
+            blend: 0.0,
         });
     }
+    for r in &mut rings {
+        // Hair laid towards the tip closes to a point there; laid the other
+        // way it stands out evenly.
+        let left = ((arc - r.arc) / (3.0 * r.coat).max(1e-9)).min(1.0);
+        let closed = 1.0 - (1.0 - left) * (1.0 - left) * limb.lay.max(0.0);
+        let grown = r.coat * fill * closed;
+        r.width += grown;
+        r.height += grown;
+    }
     rings
+}
+
+/// How far a limb runs into its parent at each ring: all its blend while its
+/// middle is inside the parent's flesh, none once its own flesh stands clear,
+/// and none again after, so two limbs side by side stay two.
+fn sink(strand: &mut Strand, parent: &Strand) {
+    let mut most = strand.blend;
+    for r in &mut strand.rings {
+        let deep = parent
+            .blobs
+            .iter()
+            .filter(|b| b.mass.kind == MassKind::Flesh && b.mass.part == parent.part)
+            .map(|b| blob(b, r.at))
+            .fold(parent.hit(r.at).distance, f64::min);
+        let room = 0.5 * (r.width + r.height) + strand.blend;
+        let t = (deep / room.max(1e-9)).clamp(0.0, 1.0);
+        most = most.min(strand.blend * (1.0 - t * t * (3.0 - 2.0 * t)));
+        r.blend = most;
+    }
 }
 
 impl Strand {
@@ -215,6 +252,8 @@ impl Strand {
             height: mix(a.height, b.height),
             coat: mix(a.coat, b.coat),
             density: mix(a.density, b.density),
+            lift: mix(a.lift, b.lift),
+            blend: mix(a.blend, b.blend),
         }
     }
 
@@ -247,6 +286,12 @@ impl Strand {
     }
 }
 
+/// The strand a joint is a bone of.
+fn holder(strands: &[Strand], joint: usize) -> &Strand {
+    let after = strands.partition_point(|s| s.first_bone <= joint);
+    &strands[after - 1]
+}
+
 impl Body {
     /// Moves everything by `d`.
     pub fn shift(&mut self, d: DVec3) {
@@ -277,7 +322,10 @@ impl Body {
             let parent = found.iter().find(|f| f.0 == l.parent).copied();
             let mirrored = l.mirror || parent.is_some_and(|p| p.2.is_some());
             let root = parent.map_or(DVec3::ZERO, |(_, p, _)| {
-                joints[p].head.lerp(joints[p].tail, l.along) + l.offset * c.scale
+                // On the parent's own line, which rounds its joints.
+                let on: &Strand = holder(&strands, p);
+                let r = on.ring((p - on.first_bone) as f64 + l.along);
+                r.at - r.up * r.lift + l.offset * c.scale
             });
             let first = joints.len();
             let rings = centreline(l, root, length, girth, c.fill);
@@ -316,6 +364,9 @@ impl Body {
                     },
                     bone: first + (m.at as usize).min(l.bones.len() - 1),
                 });
+            }
+            if let Some((_, p, _)) = parent {
+                sink(&mut strand, holder(&strands, p));
             }
             let mut head = root;
             for (k, b) in l.bones.iter().enumerate() {
