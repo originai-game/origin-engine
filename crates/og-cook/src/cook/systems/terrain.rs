@@ -1190,6 +1190,7 @@ pub(crate) fn field(
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
         }
+        let sills = og_generation::sills(d, made.water.as_ref(), columns, &made.heights)?;
         // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
@@ -1221,7 +1222,7 @@ pub(crate) fn field(
             cliffs: Cliffs::of(
                 &[
                     made.cliffs.as_slice(),
-                    &og_generation::sills(d, made.water.as_ref())?,
+                    &sills,
                     &foundations(d, &made.plots)?,
                 ]
                 .concat(),
