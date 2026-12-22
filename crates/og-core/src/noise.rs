@@ -105,20 +105,26 @@ impl Coord for f64 {
     }
 }
 
+/// What each axis and the seed are multiplied by in a lattice corner's hash.
+const HASH_X: u32 = 73_856_093;
+const HASH_Y: u32 = 19_349_663;
+const HASH_Z: u32 = 83_492_791;
+const HASH_SEED: u32 = 0x9e37_79b9;
+
 #[inline]
 fn hash2i(x: i32, y: i32, seed: u32) -> u32 {
-    let h = (x as u32).wrapping_mul(73_856_093)
-        ^ (y as u32).wrapping_mul(19_349_663)
-        ^ seed.wrapping_mul(0x9e37_79b9);
+    let h = (x as u32).wrapping_mul(HASH_X)
+        ^ (y as u32).wrapping_mul(HASH_Y)
+        ^ seed.wrapping_mul(HASH_SEED);
     pcg(h)
 }
 
 #[inline]
 fn hash3i(x: i32, y: i32, z: i32, seed: u32) -> u32 {
-    let h = (x as u32).wrapping_mul(73_856_093)
-        ^ (y as u32).wrapping_mul(19_349_663)
-        ^ (z as u32).wrapping_mul(83_492_791)
-        ^ seed.wrapping_mul(0x9e37_79b9);
+    let h = (x as u32).wrapping_mul(HASH_X)
+        ^ (y as u32).wrapping_mul(HASH_Y)
+        ^ (z as u32).wrapping_mul(HASH_Z)
+        ^ seed.wrapping_mul(HASH_SEED);
     pcg(h)
 }
 
@@ -523,40 +529,114 @@ pub fn worley2(seed: u32, x: f32, y: f32) -> WorleySample {
 
 /// Seamless tileable 2D Worley noise with integer periods `(px, py)`.
 pub fn worley2_periodic(seed: u32, x: f32, y: f32, px: u32, py: u32) -> WorleySample {
-    worley2_of(seed, x, y, px, py)
+    worley2_of::<true, _>(seed, x, y, px, py)
 }
 
+/// One of the three cells along an axis a sample's nearest points may lie in.
+#[derive(Clone, Copy)]
+struct WorleySide {
+    /// The cell's share of the lattice hash.
+    hash: u32,
+    /// Where the cell's points start along the axis, from the sample's cell.
+    from: f32,
+    /// No point of the cell is nearer along the axis than this, squared. It
+    /// is rounded as a point's own distance is, and rounding keeps order, so
+    /// a cell it rules out holds no nearer point to the last bit.
+    bound: f32,
+    /// The cell's place from low to high: equal distances keep the lowest.
+    rank: u32,
+}
+
+/// The cells along one axis, nearest first, for a sample `l` into cell `i`.
 #[inline]
-fn worley2_of<T: Coord>(seed: u32, x: T, y: T, px: u32, py: u32) -> WorleySample {
-    let (fx, fy) = (x.floor(), y.floor());
-    let (xi, yi) = (fx.cell(), fy.cell());
-    let (lx, ly) = ((x - fx).to_f32(), (y - fy).to_f32());
-    let mut d1 = f32::MAX;
-    let mut d2 = f32::MAX;
-    let mut best_cell = 0u32;
-    for oy in -1..=1 {
-        let cy = wrap_coord(yi.wrapping_add(oy), py);
-        for ox in -1..=1 {
-            let cx = wrap_coord(xi.wrapping_add(ox), px);
-            let h0 = hash2i(cx, cy, seed);
-            let h1 = pcg(h0 ^ 0x6c8e_9cf5);
-            let px_off = ox as f32 + 0.075 + 0.85 * unit24(h0) - lx;
-            let py_off = oy as f32 + 0.075 + 0.85 * unit24(h1) - ly;
-            let dist2 = px_off * px_off + py_off * py_off;
-            if dist2 < d1 {
-                d2 = d1;
-                d1 = dist2;
-                best_cell = h0;
-            } else if dist2 < d2 {
-                d2 = dist2;
-            }
+fn worley_sides(i: i32, l: f32, period: u32, prime: u32) -> [WorleySide; 3] {
+    let side = |o: i32, reach: f32| {
+        let from = o as f32 + 0.075;
+        let gap = from + reach - l;
+        WorleySide {
+            hash: (wrap_coord(i.wrapping_add(o), period) as u32).wrapping_mul(prime),
+            from,
+            bound: if o == 0 { 0.0 } else { gap * gap },
+            rank: (o + 1) as u32,
+        }
+    };
+    let (low, own, high) = (side(-1, 0.85), side(0, 0.0), side(1, 0.0));
+    if low.bound <= high.bound {
+        [own, low, high]
+    } else {
+        [own, high, low]
+    }
+}
+
+/// The two nearest feature points met so far, as squared distances.
+struct WorleyNearest {
+    d1: f32,
+    d2: f32,
+    cell: u32,
+    rank: u32,
+}
+
+impl WorleyNearest {
+    const NONE: Self = Self {
+        d1: f32::MAX,
+        d2: f32::MAX,
+        cell: 0,
+        rank: 0,
+    };
+
+    #[inline]
+    fn meet(&mut self, dist2: f32, cell: u32, rank: u32) {
+        // Selects, not branches: which point is nearer is a coin toss.
+        let nearer = (dist2 < self.d1) | ((dist2 == self.d1) & (rank < self.rank));
+        let farther = if dist2 < self.d1 { self.d1 } else { dist2 };
+        self.d2 = if farther < self.d2 { farther } else { self.d2 };
+        self.d1 = if dist2 < self.d1 { dist2 } else { self.d1 };
+        self.cell = if nearer { cell } else { self.cell };
+        self.rank = if nearer { rank } else { self.rank };
+    }
+
+    /// Past this squared distance a point changes nothing: the second
+    /// nearest's, or the nearest's where `F2` is not asked for.
+    #[inline]
+    fn reach<const F2: bool>(&self) -> f32 {
+        if F2 { self.d2 } else { self.d1 }
+    }
+
+    #[inline]
+    fn sample(self) -> WorleySample {
+        WorleySample {
+            f1: self.d1.sqrt(),
+            f2: self.d2.sqrt(),
+            cell: self.cell,
         }
     }
-    WorleySample {
-        f1: d1.sqrt(),
-        f2: d2.sqrt(),
-        cell: best_cell,
+}
+
+/// `f2` is right only where `F2` asks for it.
+#[inline]
+fn worley2_of<const F2: bool, T: Coord>(seed: u32, x: T, y: T, px: u32, py: u32) -> WorleySample {
+    let (fx, fy) = (x.floor(), y.floor());
+    let (lx, ly) = ((x - fx).to_f32(), (y - fy).to_f32());
+    let xs = worley_sides(fx.cell(), lx, px, HASH_X);
+    let ys = worley_sides(fy.cell(), ly, py, HASH_Y);
+    let salt = seed.wrapping_mul(HASH_SEED);
+    let mut near = WorleyNearest::NONE;
+    for sy in ys {
+        if sy.bound > near.reach::<F2>() {
+            break;
+        }
+        for sx in xs {
+            if sx.bound + sy.bound > near.reach::<F2>() {
+                break;
+            }
+            let h0 = pcg(sx.hash ^ sy.hash ^ salt);
+            let h1 = pcg(h0 ^ 0x6c8e_9cf5);
+            let dx = sx.from + 0.85 * unit24(h0) - lx;
+            let dy = sy.from + 0.85 * unit24(h1) - ly;
+            near.meet(dx * dx + dy * dy, h0, sy.rank * 3 + sx.rank);
+        }
     }
+    near.sample()
 }
 
 /// 3D Worley (cellular) noise at `(x, y, z)`.
@@ -574,45 +654,47 @@ pub fn worley3_periodic(
     py: u32,
     pz: u32,
 ) -> WorleySample {
-    worley3_of(seed, [x, y, z], [px, py, pz])
+    worley3_of::<true, _>(seed, [x, y, z], [px, py, pz])
 }
 
+/// `f2` is right only where `F2` asks for it.
 #[inline]
-fn worley3_of<T: Coord>(seed: u32, [x, y, z]: [T; 3], [px, py, pz]: [u32; 3]) -> WorleySample {
+fn worley3_of<const F2: bool, T: Coord>(
+    seed: u32,
+    [x, y, z]: [T; 3],
+    [px, py, pz]: [u32; 3],
+) -> WorleySample {
     let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
-    let (xi, yi, zi) = (fx.cell(), fy.cell(), fz.cell());
     let (lx, ly, lz) = ((x - fx).to_f32(), (y - fy).to_f32(), (z - fz).to_f32());
-    let mut d1 = f32::MAX;
-    let mut d2 = f32::MAX;
-    let mut best_cell = 0u32;
-    for oz in -1..=1 {
-        let cz = wrap_coord(zi.wrapping_add(oz), pz);
-        for oy in -1..=1 {
-            let cy = wrap_coord(yi.wrapping_add(oy), py);
-            for ox in -1..=1 {
-                let cx = wrap_coord(xi.wrapping_add(ox), px);
-                let h0 = hash3i(cx, cy, cz, seed);
+    let xs = worley_sides(fx.cell(), lx, px, HASH_X);
+    let ys = worley_sides(fy.cell(), ly, py, HASH_Y);
+    let zs = worley_sides(fz.cell(), lz, pz, HASH_Z);
+    let salt = seed.wrapping_mul(HASH_SEED);
+    let mut near = WorleyNearest::NONE;
+    for sz in zs {
+        if sz.bound > near.reach::<F2>() {
+            break;
+        }
+        for sy in ys {
+            if sy.bound + sz.bound > near.reach::<F2>() {
+                break;
+            }
+            for sx in xs {
+                if sx.bound + sy.bound + sz.bound > near.reach::<F2>() {
+                    break;
+                }
+                let h0 = pcg(sx.hash ^ sy.hash ^ sz.hash ^ salt);
                 let h1 = pcg(h0 ^ 0x6c8e_9cf5);
                 let h2 = pcg(h1 ^ 0x94d0_49bb);
-                let px_off = ox as f32 + 0.075 + 0.85 * unit24(h0) - lx;
-                let py_off = oy as f32 + 0.075 + 0.85 * unit24(h1) - ly;
-                let pz_off = oz as f32 + 0.075 + 0.85 * unit24(h2) - lz;
-                let dist2 = px_off * px_off + py_off * py_off + pz_off * pz_off;
-                if dist2 < d1 {
-                    d2 = d1;
-                    d1 = dist2;
-                    best_cell = h0;
-                } else if dist2 < d2 {
-                    d2 = dist2;
-                }
+                let dx = sx.from + 0.85 * unit24(h0) - lx;
+                let dy = sy.from + 0.85 * unit24(h1) - ly;
+                let dz = sz.from + 0.85 * unit24(h2) - lz;
+                let rank = (sz.rank * 3 + sy.rank) * 3 + sx.rank;
+                near.meet(dx * dx + dy * dy + dz * dz, h0, rank);
             }
         }
     }
-    WorleySample {
-        f1: d1.sqrt(),
-        f2: d2.sqrt(),
-        cell: best_cell,
-    }
+    near.sample()
 }
 
 /// Divergence-free 2D curl noise from analytic Perlin derivatives: `[dN/dy, -dN/dx]`.
@@ -681,16 +763,16 @@ impl Fbm {
             (NoiseKind::Simplex, true) => simplex2_of(seed, x, y),
             (NoiseKind::Simplex, false) => simplex3_of(seed, x, y, z),
             (NoiseKind::Worley, true) => {
-                (1.0 - 2.0 * worley2_of(seed, x, y, 0, 0).f1).clamp(-1.0, 1.0)
+                (1.0 - 2.0 * worley2_of::<false, _>(seed, x, y, 0, 0).f1).clamp(-1.0, 1.0)
             }
             (NoiseKind::Worley, false) => {
-                (1.0 - 2.0 * worley3_of(seed, [x, y, z], [0; 3]).f1).clamp(-1.0, 1.0)
+                (1.0 - 2.0 * worley3_of::<false, _>(seed, [x, y, z], [0; 3]).f1).clamp(-1.0, 1.0)
             }
             (NoiseKind::WorleyEdge, true) => {
-                (2.0 * worley2_of(seed, x, y, 0, 0).edge() - 1.0).clamp(-1.0, 1.0)
+                (2.0 * worley2_of::<true, _>(seed, x, y, 0, 0).edge() - 1.0).clamp(-1.0, 1.0)
             }
             (NoiseKind::WorleyEdge, false) => {
-                (2.0 * worley3_of(seed, [x, y, z], [0; 3]).edge() - 1.0).clamp(-1.0, 1.0)
+                (2.0 * worley3_of::<true, _>(seed, [x, y, z], [0; 3]).edge() - 1.0).clamp(-1.0, 1.0)
             }
             (NoiseKind::Ridged, true) => 1.0 - 2.0 * simplex2_of(seed, x, y).abs(),
             (NoiseKind::Ridged, false) => 1.0 - 2.0 * simplex3_of(seed, x, y, z).abs(),
