@@ -641,11 +641,20 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     let volume = 1.0 / max(density, 1e-4);
     var pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
     if p.position.w < 0.0 {
-        // Von Neumann–Richtmyer bulk viscosity: dissipate the velocity
-        // jump across a compressing cell before the Tait pressure rebounds.
-        // Translation, shear, rotation and expansion contribute nothing.
-        let compression = max(0.0, -(p.C[0].x + p.C[1].y + p.C[2].z));
-        pressure += density * compression * compression;
+        // Bulk viscosity: von Neumann and Richtmyer's square of the closing
+        // speed across a cell dissipates an impact before the Tait pressure
+        // rebounds, and Landshoff's product of it with the speed of sound
+        // the pressure's own small waves, which this explicit step feeds: a
+        // pool nothing fell on threw itself up within seconds. That product
+        // takes from the pressure as much as it adds, so never more than
+        // there is: cut off at zero on one side alone it pushed on average,
+        // and drove a fall's first surge up the banks. Translation, shear
+        // and rotation contribute nothing.
+        let closing = -(p.C[0].x + p.C[1].y + p.C[2].z);
+        let packed = max(density / word(REST_DENSITY), 1.0);
+        let sound = sqrt(5.0 * word(STIFFNESS) / word(REST_DENSITY)) * packed * packed;
+        pressure += clamp(density * closing * sound, -pressure, pressure)
+            + density * closing * max(closing, 0.0);
     }
     var stress = mat3x3<f32>(-pressure, 0.0, 0.0, 0.0, -pressure, 0.0, 0.0, 0.0, -pressure);
     let affine = mat3x3f(p.C[0].xyz, p.C[1].xyz, p.C[2].xyz);

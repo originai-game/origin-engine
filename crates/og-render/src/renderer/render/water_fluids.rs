@@ -234,9 +234,14 @@ mod tests {
     use og_env::river::River;
     use std::sync::Arc;
 
-    #[test]
-    #[ignore = "requires GPU"]
-    fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
+    /// A fall 12 m high into its pool, `flows` telling at each tick whether
+    /// it runs: `look` is given the parcels, the spray and how many the
+    /// pool's lattice has at each of `samples`.
+    fn plunge(
+        flows: impl Fn(u64) -> bool,
+        samples: &[u64],
+        mut look: impl FnMut(u64, &[[f32; 16]], &[[f32; 16]], usize),
+    ) {
         use crate::visual_fluid::VisualFluids;
         use wgpu::BufferUsages as U;
         let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
@@ -259,8 +264,6 @@ mod tests {
             density: 1.0,
         };
         let n = slot.fluid.max_count;
-        // The pool's lattice less what would stand in the channel's banks.
-        let mut standing = 0;
         let bytes = u64::from(n + n.div_ceil(4)) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
         let buffer = |size, usage| {
             crate::traffic::create_buffer(
@@ -275,10 +278,9 @@ mod tests {
         };
         let instances = buffer(bytes, U::STORAGE | U::COPY_SRC);
         let read = buffer(bytes, U::MAP_READ | U::COPY_DST);
-        for tick in 0..=480 {
-            if tick == 200 {
-                Arc::make_mut(&mut slot.fluid).emit_rate = 0.0;
-            }
+        let rate = slot.fluid.emit_rate;
+        for tick in 0..=*samples.last().unwrap() {
+            Arc::make_mut(&mut slot.fluid).emit_rate = if flows(tick) { rate } else { 0.0 };
             solver.prepare(
                 device,
                 queue,
@@ -294,7 +296,7 @@ mod tests {
             let mut enc =
                 crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
             solver.encode(&mut enc);
-            let sample = matches!(tick, 2 | 75 | 135 | 480);
+            let sample = samples.contains(&tick);
             if sample {
                 enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
             }
@@ -309,6 +311,43 @@ mod tests {
                 let view = slice.get_mapped_range().unwrap();
                 let (parcels, spray) =
                     bytemuck::cast_slice::<_, [f32; 16]>(&view).split_at(n as usize);
+                look(tick, parcels, spray, slot.fluid.count as usize);
+            }
+            read.unmap();
+        }
+    }
+
+    #[test]
+    #[ignore = "requires GPU"]
+    fn a_pool_nothing_falls_on_lies_still() {
+        // Once it has settled. The pressure's own waves grew in it from the
+        // second second on and threw it half a metre up.
+        plunge(
+            |_| false,
+            &[140, 160, 180, 200, 300],
+            |tick, parcels, _, _| {
+                let pool = || parcels.iter().filter(|p| p[3] > 0.0);
+                let square = |p: &[f32; 16]| Vec3::new(p[12], p[13], p[14]).length_squared();
+                let speed = (pool().map(square).sum::<f32>() / pool().count() as f32).sqrt();
+                let top = pool().map(|p| p[1]).fold(f32::MIN, f32::max);
+                eprintln!("tick {tick}: {speed} m/s, up to {top} m");
+                assert!(
+                    speed < 0.2 && top < 0.1,
+                    "tick {tick}: {speed} m/s, {top} m"
+                );
+            },
+        );
+    }
+
+    #[test]
+    #[ignore = "requires GPU"]
+    fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
+        // The pool's lattice less what would stand in the channel's banks.
+        let mut standing = 0;
+        plunge(
+            |tick| tick < 200,
+            &[2, 75, 135, 480],
+            |tick, parcels, spray, lattice| {
                 let live = parcels.iter().filter(|p| p[3] > 0.0).count();
                 let underwater = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < -0.1);
                 let down = underwater.clone().filter(|p| p[13] < -1.0).count();
@@ -320,7 +359,6 @@ mod tests {
                 match tick {
                     2 => {
                         standing = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < 6.0).count();
-                        let lattice = slot.fluid.count as usize;
                         assert!(standing > lattice * 4 / 5 && standing < lattice);
                     }
                     75 => assert!(live > standing && down == 0 && bubbles == 0),
@@ -369,8 +407,7 @@ mod tests {
                         assert!(tilt.abs() < 0.35, "{tilt} m");
                     }
                 }
-            }
-            read.unmap();
-        }
+            },
+        );
     }
 }
