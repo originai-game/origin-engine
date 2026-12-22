@@ -63,18 +63,26 @@ const LIFE_STEPS: f64 = 512.0;
 /// ([`Rows::refresh`]): the march strides over the air the bounds say is
 /// clear, so maps of a deck since sunk below them drew none of it.
 const BAKE_BANDS: u32 = 32;
+/// How long the shadow on the world takes to come two thirds of the way to
+/// a new bake while the clouds change, in seconds. A weather that turns in
+/// seconds sweeps the edge of a deck over kilometres in a few frames, and a
+/// deck a hundred metres thick is as dark as a whole one: read as baked, the
+/// ground went from shade to full sun in one frame.
+const FOLLOW: f64 = 0.35;
 
 /// The maps the frame groups bind and the ones the sky group binds (each a
 /// texel of nothing until a frame's clouds cast a shadow), what bakes
 /// them, and what they hold.
 pub(crate) struct CloudShadow {
-    /// The layers' shadows.
+    /// The layers' shadows, as the world is lit by them.
     pub view: wgpu::TextureView,
     /// The Beer shadow maps and the skies.
     pub light: wgpu::TextureView,
     /// The layers' bounds.
     pub bounds: CloudBounds,
     pass: Option<BakePass>,
+    /// How `view` comes to the newest bake.
+    follow: Follow,
     /// What the map was last baked from.
     baked: Option<Bake>,
     /// The layers it was planned for.
@@ -142,6 +150,38 @@ impl Rows {
     }
 }
 
+/// How the shadow on the world follows the bakes: as they are while the
+/// clouds hold still or jump, over [`FOLLOW`] while they change.
+#[derive(Clone, Copy, Default)]
+struct Follow {
+    /// The last frame's time, and when the clouds last changed.
+    last: Option<f64>,
+    changed: Option<f64>,
+    /// The share of the way this frame brings it.
+    share: f32,
+}
+
+impl Follow {
+    /// A frame at `seconds` whose clouds moved `moved` ([`moved`]) since the
+    /// last.
+    fn step(&mut self, seconds: f64, moved: f32) {
+        let dt = self.last.map_or(-1.0, |last| seconds - last);
+        self.last = Some(seconds);
+        if dt < 0.0 || moved >= 1.0 {
+            self.changed = None;
+        } else if moved * (2 * BAKE_BANDS) as f32 > 1.0 {
+            self.changed = Some(seconds);
+        }
+        // (Within a hundredth of the bake five times that long after.)
+        self.changed = self.changed.filter(|at| seconds - at < 5.0 * FOLLOW);
+        self.share = if self.changed.is_some() {
+            (1.0 - (-dt / FOLLOW).exp()) as f32
+        } else {
+            1.0
+        };
+    }
+}
+
 /// How far the clouds' envelopes moved from `from` to `to`, 1 as far as the
 /// bounds' margin holds (cloud_shadow_bake.wgsl CLOUD_BOUNDS_MARGIN, less
 /// the clouds' life): 50 m up or down, 0.06 of the cover or of a form.
@@ -162,19 +202,24 @@ fn moved(from: &[CloudLayer; 2], to: &[CloudLayer; 2]) -> f32 {
             } else {
                 0.0
             }),
-        _ => 1.0,
+        _ => (if a.drawn() { a.coverage } else { b.coverage }) / 0.06,
     };
     layer(&from[0], &to[0]).max(layer(&from[1], &to[1]))
 }
 
 struct BakePass {
-    /// Compiling on a worker from the frame that makes it until its first
-    /// bake is recorded ([`CloudShadow::encode`]).
-    pipeline: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    /// The bake's and the following's ([`Follow`]), compiling on a worker
+    /// from the frame that makes them until the first bake is recorded
+    /// ([`CloudShadow::encode`]).
+    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>,
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     frame: wgpu::BindGroup,
     group_cache: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// The layers' shadows as the bake writes them.
+    baked: wgpu::TextureView,
+    follow: wgpu::BindGroup,
+    follow_uniform: wgpu::Buffer,
 }
 
 /// What a bake is a function of: the layers (as the frame uniform holds
@@ -238,6 +283,7 @@ impl CloudShadow {
             light: texture(device, 1, LIGHTS, LIGHT_FORMAT),
             bounds: CloudBounds::placeholder(device),
             pass: None,
+            follow: Follow::default(),
             baked: None,
             layers: None,
             pending: None,
@@ -293,12 +339,17 @@ impl CloudShadow {
             self.view = texture(device, SIDE, SHADOWS, FORMAT);
             self.light = texture(device, SIDE, LIGHTS, LIGHT_FORMAT);
             self.bounds = CloudBounds::new(device, queue);
-            self.pass = Some(BakePass::new(device, frame));
+            self.pass = Some(BakePass::new(device, frame, &self.view));
         }
         let pass = self.pass.as_ref().expect("made above");
         let layers = [clouds.low, clouds.middle];
-        let moved = self.layers.map_or(1.0, |was| moved(&was, &layers));
-        self.layers = Some(layers);
+        let was = self.layers.replace(layers);
+        let mut moved = was.map_or(1.0, |was| moved(&was, &layers));
+        self.follow.step(seconds, moved);
+        if was.is_some_and(|was| [0, 1].iter().any(|&k| was[k].drawn() != layers[k].drawn())) {
+            // The bounds hold nothing of a layer that has only now come.
+            moved = 1.0;
+        }
         if self.baked != Some(bake) {
             if self.baked.is_some_and(|prev| prev.seed != bake.seed) {
                 // Seed changed: invalidate stale maps until new noise + bake run.
@@ -321,10 +372,22 @@ impl CloudShadow {
             let uniform = [bake.ray, [first as f32, 0.0, 0.0, 0.0]];
             crate::traffic::write_buffer(queue, &pass.uniform, 0, bytemuck::cast_slice(&uniform));
         }
+        if !self.drawn {
+            self.follow.share = 1.0;
+        }
+        if self.follows() {
+            let share = [self.follow.share, 0.0, 0.0, 0.0];
+            crate::traffic::write_buffer(
+                queue,
+                &pass.follow_uniform,
+                0,
+                bytemuck::cast_slice(&share),
+            );
+        }
         // The maps hold a bake, or this frame's is recorded before its
         // passes (encode).
         let held = self.drawn
-            || (pass.pipeline.ready().is_some() && self.bounds.ready() && noise.drawing());
+            || (pass.pipelines.ready().is_some() && self.bounds.ready() && noise.drawing());
         let strength = if world && to_light.y > 1e-3 {
             clouds.shadow()
         } else {
@@ -344,86 +407,47 @@ impl CloudShadow {
         self.rows.is_some() && self.pending.is_some()
     }
 
-    /// Records the bake [`CloudShadow::update`] planned: nothing without one.
+    /// Whether it has work this frame: a bake, or the way to one.
+    pub(crate) fn has_work(&self) -> bool {
+        self.rows.is_some() && self.follows()
+    }
+
+    fn follows(&self) -> bool {
+        self.pending.is_some() || (self.follow.changed.is_some() && self.follow.share > 0.0)
+    }
+
+    /// Records the bake [`CloudShadow::update`] planned, and brings the
+    /// shadow on the world towards it.
     pub(crate) fn encode(
         &mut self,
         device: &wgpu::Device,
         noise: &CloudNoise,
         encoder: &mut crate::Encoder,
     ) {
-        let (Some(rows), Some(pass)) = (self.pending, self.pass.as_mut()) else {
+        let Some(pass) = self.pass.as_mut() else {
             return;
         };
         // Its pipelines are not ready, or the noise it reads is not drawn:
         // baked by a later frame (gpu/deferred.rs).
-        if pass.pipeline.ready().is_none() || !self.bounds.ready() || !noise.drawn() {
+        if pass.pipelines.ready().is_none() || !self.bounds.ready() || !noise.drawn() {
             return;
         }
-        let height = match rows {
-            Rows::Whole => SIDE,
-            Rows::Band { count, .. } => count * SIDE / BAKE_BANDS,
-        };
-        self.pending = rows.advance();
-        self.drawn = true;
-        if pass
-            .group_cache
-            .as_ref()
-            .is_none_or(|(v, _)| *v != noise.view)
-        {
-            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("cloud shadow"),
-                layout: &pass.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: pass.uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&noise.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&noise.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&self.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&self.light),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: wgpu::BindingResource::TextureView(&self.bounds.first),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 7,
-                        resource: wgpu::BindingResource::TextureView(&noise.detail),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 8,
-                        resource: wgpu::BindingResource::TextureView(&noise.map),
-                    },
-                ],
-            });
-            pass.group_cache = Some((noise.view.clone(), bg));
+        if let Some(rows) = self.pending {
+            self.pending = rows.advance();
+            self.drawn = true;
+            pass.bake(device, noise, &self.light, &self.bounds, rows, encoder);
+            // Rebuild bounds on every sweep, including the final partial one.
+            if self.pending.is_none() || matches!(self.pending, Some(Rows::Band { next: 0, .. })) {
+                self.bounds.encode(encoder);
+            }
         }
-        let group = &pass.group_cache.as_ref().expect("populated above").1;
         let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("cloud shadow"),
+            label: Some("cloud shadow follow"),
             timestamp_writes: None,
         });
-        compute.set_pipeline(pass.pipeline.wait());
-        compute.set_bind_group(0, &pass.frame, &[]);
-        compute.set_bind_group(1, group, &[]);
-        compute.dispatch_workgroups(SIDE / 8, height / 8, SHADOWS);
-        drop(compute);
-        // Rebuild bounds on every sweep, including the final partial one.
-        if self.pending.is_none() || matches!(self.pending, Some(Rows::Band { next: 0, .. })) {
-            self.bounds.encode(encoder);
-        }
+        compute.set_pipeline(&pass.pipelines.wait()[1]);
+        compute.set_bind_group(0, &pass.follow, &[]);
+        compute.dispatch_workgroups(SIDE / 8, SIDE / 8, SHADOWS);
     }
 
     /// The lit shaders' read of the shadows (the frame group's
@@ -479,7 +503,78 @@ fn texture(
 }
 
 impl BakePass {
-    fn new(device: &wgpu::Device, frame: &wgpu::Buffer) -> BakePass {
+    /// Records the bake of `rows`.
+    fn bake(
+        &mut self,
+        device: &wgpu::Device,
+        noise: &CloudNoise,
+        light: &wgpu::TextureView,
+        bounds: &CloudBounds,
+        rows: Rows,
+        encoder: &mut crate::Encoder,
+    ) {
+        let height = match rows {
+            Rows::Whole => SIDE,
+            Rows::Band { count, .. } => count * SIDE / BAKE_BANDS,
+        };
+        if self
+            .group_cache
+            .as_ref()
+            .is_none_or(|(v, _)| *v != noise.view)
+        {
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloud shadow"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&noise.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&noise.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&self.baked),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(light),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&bounds.first),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(&noise.detail),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::TextureView(&noise.map),
+                    },
+                ],
+            });
+            self.group_cache = Some((noise.view.clone(), bg));
+        }
+        let group = &self.group_cache.as_ref().expect("populated above").1;
+        let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cloud shadow"),
+            timestamp_writes: None,
+        });
+        compute.set_pipeline(&self.pipelines.wait()[0]);
+        compute.set_bind_group(0, &self.frame, &[]);
+        compute.set_bind_group(1, group, &[]);
+        compute.dispatch_workgroups(SIDE / 8, height / 8, SHADOWS);
+    }
+
+    /// `shown`: the shadow the world is lit by, which follows the bake's.
+    fn new(device: &wgpu::Device, frame: &wgpu::Buffer, shown: &wgpu::TextureView) -> BakePass {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -558,31 +653,88 @@ impl BakePass {
             bind_group_layouts: &[Some(&frame_layout), Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = {
+        let baked = texture(device, SIDE, SHADOWS, FORMAT);
+        let storage = |access| wgpu::BindingType::StorageTexture {
+            access,
+            format: FORMAT,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+        };
+        let follow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cloud shadow follow"),
+            entries: &[
+                entry(0, uniform_ty),
+                entry(1, storage(wgpu::StorageTextureAccess::ReadOnly)),
+                entry(2, storage(wgpu::StorageTextureAccess::ReadWrite)),
+            ],
+        });
+        let follow_uniform = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("cloud shadow follow"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        let follow = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud shadow follow"),
+            layout: &follow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: follow_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&baked),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(shown),
+                },
+            ],
+        });
+        let follow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("cloud shadow follow"),
+                bind_group_layouts: &[Some(&follow_layout)],
+                immediate_size: 0,
+            });
+        let pipelines = {
             let device = device.clone();
             crate::deferred::Deferred::anywhere(move || {
                 crate::deferred::note(|| "cloud shadow".into());
-                let module = crate::gpu::shader_module(
-                    &device,
-                    wgpu::ShaderModuleDescriptor {
-                        label: Some("cloud shadow"),
-                        source: wgpu::ShaderSource::Wgsl(bake_source().into()),
-                    },
-                );
-                crate::traffic::create_compute_pipeline(
-                    &device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("cloud shadow"),
-                        layout: Some(&pipeline_layout),
-                        module: &module,
-                        entry_point: Some("main"),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
+                [
+                    ("cloud shadow", bake_source(), &pipeline_layout),
+                    (
+                        "cloud shadow follow",
+                        FOLLOW_WGSL.to_string(),
+                        &follow_pipeline_layout,
+                    ),
+                ]
+                .map(|(label, source, layout)| {
+                    let module = crate::gpu::shader_module(
+                        &device,
+                        wgpu::ShaderModuleDescriptor {
+                            label: Some(label),
+                            source: wgpu::ShaderSource::Wgsl(source.into()),
+                        },
+                    );
+                    crate::traffic::create_compute_pipeline(
+                        &device,
+                        &wgpu::ComputePipelineDescriptor {
+                            label: Some(label),
+                            layout: Some(layout),
+                            module: &module,
+                            entry_point: Some("main"),
+                            compilation_options: Default::default(),
+                            cache: crate::pipeline_cache::of(&device).as_ref(),
+                        },
+                    )
+                })
             })
         };
-        crate::deferred::Start::start(&pipeline);
+        crate::deferred::Start::start(&pipelines);
         let uniform = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -601,14 +753,20 @@ impl BakePass {
             }],
         });
         BakePass {
-            pipeline,
+            pipelines,
             layout,
             uniform,
             frame,
             group_cache: None,
+            baked,
+            follow,
+            follow_uniform,
         }
     }
 }
+
+/// The following's compute shader.
+pub(crate) const FOLLOW_WGSL: &str = wgsl!("cloud_shadow_follow.wgsl");
 
 /// The bake's module: the frame, the clouds' shape and the high sheet's, the bake.
 pub(crate) fn bake_source() -> String {
@@ -664,4 +822,35 @@ fn maps_of_clouds_that_jump_are_baked_whole_and_of_drifting_ones_in_bands() {
         }
         assert!(baked.iter().all(|n| *n == 1), "{by}: {baked:?}");
     }
+}
+
+#[test]
+fn the_shadow_eases_through_a_change_and_cuts_with_a_jump() {
+    let mut follow = Follow::default();
+    let mut at = 0.0;
+    let mut frame = |moved: f32| {
+        follow.step(at, moved);
+        at += 1.0 / 60.0;
+        follow.share
+    };
+    assert_eq!(frame(1.0), 1.0, "the first bake");
+    assert_eq!(frame(0.001), 1.0, "clouds that drift");
+    // A deck sinking 2.5 km in ten seconds, and in one.
+    for moved in [0.085, 0.85] {
+        // From full shade to full sun on the ground: no frame jumps, and it
+        // is there within two seconds of the last change.
+        let mut left = 1.0;
+        for _ in 0..60 {
+            let share = frame(moved);
+            assert!(share < 0.1);
+            left *= 1.0 - share;
+        }
+        assert!(left < 0.1);
+        for _ in 0..120 {
+            left *= 1.0 - frame(0.0);
+        }
+        assert_eq!(left, 0.0);
+    }
+    frame(0.085);
+    assert_eq!(frame(8.0), 1.0, "a weather cut to");
 }

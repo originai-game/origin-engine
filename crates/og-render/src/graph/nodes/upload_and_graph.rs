@@ -306,7 +306,7 @@ impl Renderer {
                 gpu_trails_active: self.strips.gpu_trails.is_some()
                     && !scene.effects.trails.is_empty(),
                 sky_lut_pending: self.sky.sky_lut.is_pending(),
-                cloud_shadow_pending: self.sky.cloud_shadow.is_pending(),
+                cloud_shadow_pending: self.sky.cloud_shadow.has_work(),
                 visual_active: has_visual_meshes || self.world.visual_fluids.is_some(),
                 surfaces_active: has_deforming_surfaces
                     || (self.world.garments.is_some() && !prep.skinned.garments.is_empty())

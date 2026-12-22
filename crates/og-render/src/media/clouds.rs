@@ -87,7 +87,8 @@
 //! (clouds/temporal.rs). The shaders: clouds_noise.wgsl (the fields),
 //! clouds_shape.wgsl and clouds_cirrus.wgsl (the density), clouds_light.wgsl,
 //! clouds_march.wgsl, clouds_rain.wgsl, clouds_temporal.wgsl (the cloud
-//! pass), cloud_shadow_bake.wgsl and cloud_bounds.wgsl.
+//! pass), cloud_shadow_bake.wgsl, cloud_shadow_follow.wgsl and
+//! cloud_bounds.wgsl.
 
 mod block;
 mod bounds;
@@ -107,5 +108,5 @@ pub use kinds::{CirrusForm, CirrusKind, CloudForm, CloudKind};
 pub use layers::{CirrusLayer, CloudLayer, Clouds};
 pub(crate) use low::{CloudsDraw, CloudsLow, cloud_depth_format, low_size, quarter_size, texel_of};
 pub(crate) use noise::{CloudNoise, NOISE_WGSL};
-pub(crate) use shadow::{CloudShadow, bake_source};
+pub(crate) use shadow::{CloudShadow, FOLLOW_WGSL, bake_source};
 pub(crate) use temporal::{CloudsSave, CloudsTemporal};
