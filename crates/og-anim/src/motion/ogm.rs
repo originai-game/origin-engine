@@ -31,6 +31,7 @@ pub mod compose;
 pub mod embodied;
 pub mod file;
 pub mod handoff;
+pub mod live;
 pub mod lmm;
 pub mod onnx;
 pub mod reference;

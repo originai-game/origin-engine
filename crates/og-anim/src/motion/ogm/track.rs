@@ -102,7 +102,11 @@ pub struct Tracker {
 
 impl Tracker {
     /// The policy checked against its scene and reference.
-    pub fn new(model: &Model, policy: &Onnx, reference: &Reference) -> Result<Tracker, String> {
+    pub fn new<T>(
+        model: &Model,
+        policy: &Onnx,
+        reference: &Reference<T>,
+    ) -> Result<Tracker, String> {
         let physics = policy.numbers("physics_hz")?[0];
         let control = policy.numbers("control_hz")?[0];
         if (model.timestep() * physics - 1.0).abs() > 1e-6 {
@@ -263,7 +267,12 @@ impl Tracker {
     }
 
     /// The body on clip `clip`'s first frame, still.
-    pub fn start(&mut self, data: &mut Data, reference: &Reference, clip: usize) {
+    pub fn start<T: Copy + Into<f64>>(
+        &mut self,
+        data: &mut Data,
+        reference: &Reference<T>,
+        clip: usize,
+    ) {
         let t = reference.clip(clip).start;
         data.reset();
         let (p, q, v, w) = (
@@ -276,7 +285,7 @@ impl Tracker {
         qpos[..3].copy_from_slice(&p);
         qpos[3..7].copy_from_slice(&q);
         for (x, j) in qpos[7..].iter_mut().zip(reference.joint_pos(t)) {
-            *x = f64::from(*j);
+            *x = (*j).into();
         }
         // The world angular velocity in the root's frame: Rᵀ·w, by MuJoCo's
         // own routine as training computes it.
@@ -285,7 +294,7 @@ impl Tracker {
         qvel[..3].copy_from_slice(&v);
         qvel[3..6].copy_from_slice(&w);
         for (x, j) in qvel[6..].iter_mut().zip(reference.joint_vel(t)) {
-            *x = f64::from(*j);
+            *x = (*j).into();
         }
         data.forward();
         self.last.iter_mut().for_each(|a| *a = 0.0);
@@ -294,15 +303,32 @@ impl Tracker {
     }
 
     /// The observation toward frame `t`.
-    pub fn observe(&self, data: &Data, reference: &Reference, t: usize) -> Vec<f32> {
+    pub fn observe<T: Copy + Into<f64>>(
+        &self,
+        data: &Data,
+        reference: &Reference<T>,
+        t: usize,
+    ) -> Vec<f32> {
         // Rᵀ·v and Rᵀ·M by MuJoCo's own routines, as training computes them.
         let r = &data.xmat()[self.anchor];
         let mut out = Vec::with_capacity(4 * self.joints + 12);
         for term in &self.terms {
             match term {
                 Term::Command => {
-                    out.extend(reference.joint_pos(t).iter().map(|x| f64::from(*x)));
-                    out.extend(reference.joint_vel(t).iter().map(|x| f64::from(*x)));
+                    out.extend(
+                        reference
+                            .joint_pos(t)
+                            .iter()
+                            .copied()
+                            .map(Into::<f64>::into),
+                    );
+                    out.extend(
+                        reference
+                            .joint_vel(t)
+                            .iter()
+                            .copied()
+                            .map(Into::<f64>::into),
+                    );
                 }
                 Term::AnchorPos => {
                     let (p, x) = (reference.pos(t, 0), data.xpos()[self.anchor]);
@@ -329,13 +355,23 @@ impl Tracker {
                 Term::Actions => out.extend(&self.last),
                 Term::Ahead => {
                     let end = reference.clip(self.clip).end - 1;
-                    let later: Vec<usize> = self.ahead.iter().map(|k| (t + k).min(end)).collect();
+                    let later: Vec<usize> = self
+                        .ahead
+                        .iter()
+                        .map(|&k| t.saturating_add(k).min(end))
+                        .collect();
                     let (p, now) = (
                         reference.pos(t, 0),
                         og_mujoco::quat_to_mat(reference.quat(t, 0)),
                     );
                     for &u in &later {
-                        out.extend(reference.joint_pos(u).iter().map(|x| f64::from(*x)));
+                        out.extend(
+                            reference
+                                .joint_pos(u)
+                                .iter()
+                                .copied()
+                                .map(Into::<f64>::into),
+                        );
                     }
                     for &u in &later {
                         let q = reference.pos(u, 0);
@@ -359,12 +395,18 @@ impl Tracker {
 
     /// Acts `action` toward frame `t`: the targets, `substeps` physics
     /// steps, the state's derived quantities.
-    pub fn apply(&mut self, data: &mut Data, reference: &Reference, t: usize, action: &[f64]) {
+    pub fn apply<T: Copy + Into<f64>>(
+        &mut self,
+        data: &mut Data,
+        reference: &Reference<T>,
+        t: usize,
+        action: &[f64],
+    ) {
         self.last.copy_from_slice(action);
         let pose = reference.joint_pos(t);
         for (i, c) in data.ctrl_mut().iter_mut().enumerate() {
             let base = if self.residual {
-                f64::from(pose[i])
+                pose[i].into()
             } else {
                 self.default[i]
             };
@@ -377,7 +419,12 @@ impl Tracker {
     }
 
     /// Whether the body failed its limits at frame `t`.
-    pub fn failed(&self, data: &Data, reference: &Reference, t: usize) -> bool {
+    pub fn failed<T: Copy + Into<f64>>(
+        &self,
+        data: &Data,
+        reference: &Reference<T>,
+        t: usize,
+    ) -> bool {
         let (p, x) = (reference.pos(t, 0), data.xpos()[self.anchor]);
         let off = [p[0] - x[0], p[1] - x[1], p[2] - x[2]];
         let target = og_mujoco::quat_to_mat(reference.quat(t, 0));
@@ -395,7 +442,12 @@ impl Tracker {
 
     /// One control tick along the clip: the policy acts toward the next
     /// frame. At a clip's end (or a fall) the caller starts another.
-    pub fn tick(&mut self, data: &mut Data, reference: &Reference, policy: &Onnx) -> Tick {
+    pub fn tick<T: Copy + Into<f64>>(
+        &mut self,
+        data: &mut Data,
+        reference: &Reference<T>,
+        policy: &Onnx,
+    ) -> Tick {
         let t = self.frame + 1;
         let obs = self.observe(data, reference, t);
         let action: Vec<f64> = policy
@@ -412,7 +464,7 @@ impl Tracker {
         let joint_error = data.qpos()[7..]
             .iter()
             .zip(reference.joint_pos(t))
-            .map(|(q, r)| (f64::from(*r) - q).abs())
+            .map(|(q, r)| ((*r).into() - q).abs())
             .sum::<f64>()
             / self.joints as f64;
         let end = if self.failed(data, reference, t) {

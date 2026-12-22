@@ -14,30 +14,30 @@
 
 /// A reference motion's clips.
 #[derive(Clone, Debug, Default)]
-pub struct Reference {
+pub struct Reference<T = f32> {
     pub fps: f64,
     pub frames: usize,
     pub joints: usize,
     pub bodies: usize,
-    pub joint_pos: Vec<f32>,
-    pub joint_vel: Vec<f32>,
-    pub body_pos_w: Vec<f32>,
-    pub body_quat_w: Vec<f32>,
-    pub body_lin_vel_w: Vec<f32>,
-    pub body_ang_vel_w: Vec<f32>,
+    pub joint_pos: Vec<T>,
+    pub joint_vel: Vec<T>,
+    pub body_pos_w: Vec<T>,
+    pub body_quat_w: Vec<T>,
+    pub body_lin_vel_w: Vec<T>,
+    pub body_ang_vel_w: Vec<T>,
     /// Each clip's first frame, in order.
     pub starts: Vec<usize>,
     pub names: Vec<String>,
 }
 
 /// One `.npy` array: its shape and its numbers as f64 (or its strings).
-struct Array {
-    shape: Vec<usize>,
-    numbers: Vec<f64>,
-    strings: Vec<String>,
+pub(super) struct Array {
+    pub shape: Vec<usize>,
+    pub numbers: Vec<f64>,
+    pub strings: Vec<String>,
 }
 
-fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
+pub(super) fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
     let bad = |why: &str| format!("{name}: {why}");
     if !b.starts_with(b"\x93NUMPY") || b.len() < 10 {
         return Err(bad("not a .npy array"));
@@ -76,9 +76,13 @@ fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
         .filter(|s| !s.is_empty())
         .map(|s| s.parse().map_err(|_| bad("its shape")))
         .collect::<Result<_, _>>()?;
-    let n: usize = shape.iter().product();
+    let n = shape
+        .iter()
+        .copied()
+        .try_fold(1usize, usize::checked_mul)
+        .ok_or_else(|| bad("shape overflow"))?;
     let take = |size: usize| {
-        data.get(..n * size)
+        data.get(..n.checked_mul(size).ok_or_else(|| bad("size overflow"))?)
             .ok_or_else(|| bad("its data is shorter than its shape"))
     };
     let mut a = Array {
@@ -87,6 +91,15 @@ fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
         strings: Vec::new(),
     };
     match descr {
+        "|b1" => a.numbers = take(1)?.iter().map(|&x| f64::from(x)).collect(),
+        "<i4" => {
+            a.numbers = take(4)?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f64::from(i32::from_le_bytes(*c)))
+                .collect()
+        }
         "<f4" => {
             a.numbers = take(4)?
                 .as_chunks::<4>()
@@ -113,8 +126,12 @@ fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
         }
         d if d.starts_with("<U") => {
             let chars: usize = d[2..].parse().map_err(|_| bad("its string width"))?;
-            a.strings = take(4 * chars)?
-                .chunks_exact(4 * chars)
+            let width = chars
+                .checked_mul(4)
+                .filter(|&w| w > 0)
+                .ok_or_else(|| bad("invalid string width"))?;
+            a.strings = take(width)?
+                .chunks_exact(width)
                 .map(|s| {
                     s.as_chunks::<4>()
                         .0
@@ -132,7 +149,7 @@ fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
 }
 
 /// A zip's stored entries, by name (`np.savez` stores, never compresses).
-fn entries(b: &[u8]) -> Result<Vec<(String, &[u8])>, String> {
+pub(super) fn entries(b: &[u8]) -> Result<Vec<(String, &[u8])>, String> {
     let u16_at = |i: usize| {
         b.get(i..i + 2)
             .map(|x| usize::from(u16::from_le_bytes([x[0], x[1]])))
@@ -273,34 +290,36 @@ impl Reference {
             names,
         })
     }
+}
 
+impl<T: Copy + Into<f64>> Reference<T> {
     /// Clip `c`'s frames, `[first, end)`.
     pub fn clip(&self, c: usize) -> std::ops::Range<usize> {
         self.starts[c]..self.starts.get(c + 1).copied().unwrap_or(self.frames)
     }
 
-    pub fn joint_pos(&self, t: usize) -> &[f32] {
+    pub fn joint_pos(&self, t: usize) -> &[T] {
         &self.joint_pos[t * self.joints..(t + 1) * self.joints]
     }
-    pub fn joint_vel(&self, t: usize) -> &[f32] {
+    pub fn joint_vel(&self, t: usize) -> &[T] {
         &self.joint_vel[t * self.joints..(t + 1) * self.joints]
     }
     /// Body `b`'s (0, the anchor) position at frame `t`.
     pub fn pos(&self, t: usize, b: usize) -> [f64; 3] {
         let i = (t * self.bodies + b) * 3;
-        std::array::from_fn(|k| f64::from(self.body_pos_w[i + k]))
+        std::array::from_fn(|k| self.body_pos_w[i + k].into())
     }
     /// Body `b`'s rotation, `w, x, y, z`.
     pub fn quat(&self, t: usize, b: usize) -> [f64; 4] {
         let i = (t * self.bodies + b) * 4;
-        std::array::from_fn(|k| f64::from(self.body_quat_w[i + k]))
+        std::array::from_fn(|k| self.body_quat_w[i + k].into())
     }
     pub fn lin_vel(&self, t: usize, b: usize) -> [f64; 3] {
         let i = (t * self.bodies + b) * 3;
-        std::array::from_fn(|k| f64::from(self.body_lin_vel_w[i + k]))
+        std::array::from_fn(|k| self.body_lin_vel_w[i + k].into())
     }
     pub fn ang_vel(&self, t: usize, b: usize) -> [f64; 3] {
         let i = (t * self.bodies + b) * 3;
-        std::array::from_fn(|k| f64::from(self.body_ang_vel_w[i + k]))
+        std::array::from_fn(|k| self.body_ang_vel_w[i + k].into())
     }
 }

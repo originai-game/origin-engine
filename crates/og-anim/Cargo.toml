@@ -94,3 +94,7 @@ required-features = ["motion"]
 [[example]]
 name = "track_check"
 required-features = ["motion"]
+
+[[example]]
+name = "live_check"
+required-features = ["motion"]
