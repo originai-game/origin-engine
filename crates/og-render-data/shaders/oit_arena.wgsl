@@ -6,8 +6,9 @@
 // the engine's bounded allocation; notices in third_party/oit/.
 //
 // One arena of words: a header (width, height, packed sample limit and
-// pixel capacity, then the overflow count), one fragment count per
-// pixel, then each pixel's own nodes, five words each (20 bytes): window
+// pixel capacity, where the glass depths start (0: none), then the overflow
+// count and the pass's part, OIT_GLASS or OIT_BEHIND), one fragment count
+// per pixel, then each pixel's own nodes, five words each (20 bytes): window
 // depth, packed RGBA16F premultiplied colour and alpha (2 words), and the
 // fragment's key. With MSAA a compact key and mask share a word for
 // four words per fragment, up to two fragments per layer. If either the
@@ -15,9 +16,36 @@
 // resolve it whole from the weighted targets, never a subset of nodes.
 @group(0) @binding(14) var<storage, read_write> oit_arena: array<atomic<u32>>;
 
-const OIT_HEADER_WORDS: u32 = 4u;
+const OIT_HEADER_WORDS: u32 = 6u;
 const OIT_NODE_WORDS: u32 = 5u;
 override OIT_MSAA: bool = false;
+
+// What stands behind glass is composited before it: the transmissive
+// surfaces refract a copy of the scene and write their depth, so a blended
+// fragment behind one must be in the copy and one in front must not. The
+// glass marks its nearest depth in each pixel (OIT_GLASS, by the `*_oit_mark`
+// entries), the pass before the copy keeps what lies behind that depth
+// (OIT_BEHIND), and the pass after the glass has the rest by the depth test.
+const OIT_GLASS: u32 = 1u;
+const OIT_BEHIND: u32 = 2u;
+
+// The word of a pixel's glass depth; only read in the glass's two parts.
+fn oit_glass_word(position: vec4<f32>) -> u32 {
+  let px = min(vec2<u32>(position.xy), vec2<u32>(atomicLoad(&oit_arena[0]), atomicLoad(&oit_arena[1])) - 1u);
+  return atomicLoad(&oit_arena[3]) + px.y * atomicLoad(&oit_arena[0]) + px.x;
+}
+
+// Whether the pass's part takes a fragment.
+fn oit_shown(position: vec4<f32>) -> bool {
+  if (atomicLoad(&oit_arena[5]) != OIT_BEHIND) { return true; }
+  return bitcast<u32>(max(position.z, 0.0)) < atomicLoad(&oit_arena[oit_glass_word(position)]);
+}
+
+// Before a fragment's light: whether the pass leaves it out, which an
+// effect's fragment then ends at (its own discard) instead of being lit.
+fn oit_leave_out(position: vec4<f32>) {
+  oit_left_out = !oit_shown(position);
+}
 
 // A shared triangle edge can contribute two disjoint masks for just
 // one layer. Count the fragments (low seven bits, at most 64 nodes) and
@@ -42,7 +70,7 @@ fn oit_msaa_slot(counter: u32, budget: u32, capacity: u32, mask: u32) -> u32 {
     let result = atomicCompareExchangeWeak(&oit_arena[counter], old, value);
     if (result.exchanged) {
       if (overflow) {
-        atomicAdd(&oit_arena[3], 1u);
+        atomicAdd(&oit_arena[4], 1u);
         break;
       }
       return slot;
@@ -66,6 +94,8 @@ fn oit_store_fx(position: vec4<f32>, over: vec4<f32>, emit: vec3<f32>, mask: u32
 
 // A premultiplied fragment `p` into its pixel's nodes.
 fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key: vec2<u32>) {
+  oit_leave_out(position);
+  if (oit_left_out) { return; }
   let alpha = clamp(light.a, 0.0, 1.0);
   // What the weighted targets add nothing for is no fragment here either.
   if (!(alpha > 0.0 || any(light.rgb > vec3<f32>(0.0))) || mask == 0u) { return; }
@@ -89,7 +119,7 @@ fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key
   } else {
     let slot = atomicAdd(&oit_arena[OIT_HEADER_WORDS + p], 1u);
     if (slot >= budget) {
-      if (slot == budget) { atomicAdd(&oit_arena[3], 1u); }
+      if (slot == budget) { atomicAdd(&oit_arena[4], 1u); }
       return;
     }
     node = base + slot * OIT_NODE_WORDS;
@@ -136,6 +166,11 @@ fn oit_front_word(position: vec4<f32>) -> u32 {
 }
 
 fn oit_front_mark(position: vec4<f32>, alpha: f32) {
+  if (atomicLoad(&oit_arena[5]) == OIT_GLASS) {
+    atomicMax(&oit_arena[oit_glass_word(position)], bitcast<u32>(max(position.z, 0.0)));
+    return;
+  }
+  if (!oit_shown(position)) { return; }
   if (!(clamp(alpha, 0.0, 1.0) >= OIT_FRONT_ALPHA)) { return; }
   let w = oit_front_word(position);
   if (w == 0xffffffffu) { return; }
@@ -158,6 +193,7 @@ fn oit_front_of(position: vec4<f32>, alpha: f32) -> bool {
 
 // A fragment of the weighted mode with the front layer.
 fn oit_hybrid(color: vec4<f32>, position: vec4<f32>) -> OitOutput {
+  if (!oit_shown(position)) { return oit_nothing(); }
   if (oit_front_of(position, color.a)) {
     return oit_front(color);
   }
@@ -169,6 +205,7 @@ fn oit_hybrid(color: vec4<f32>, position: vec4<f32>) -> OitOutput {
 // cover in the tail and its light in front of the front layer (added to
 // the front target uncovered) or behind it (`emit`).
 fn oit_hybrid_fx(over: vec4<f32>, emit: vec3<f32>, position: vec4<f32>) -> OitOutput {
+  if (!oit_shown(position)) { return oit_nothing(); }
   if (oit_front_of(position, over.a)) {
     let alpha = clamp(over.a, 0.0, 1.0);
     return oit_front_premultiplied(vec4<f32>(over.rgb * alpha + emit, alpha));

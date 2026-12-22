@@ -210,8 +210,14 @@ impl Renderer {
             .any(|b| b.transparent && b.blend)
             .then(|| {
                 oit.then(|| {
-                    self.oit
-                        .frame_mode(&self.device, &self.queue, self.width, self.height, samples)
+                    self.oit.frame_mode(
+                        &self.device,
+                        &self.queue,
+                        self.width,
+                        self.height,
+                        samples,
+                        false,
+                    )
                 })
             })
             .flatten();

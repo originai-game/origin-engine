@@ -346,6 +346,11 @@ impl Renderer {
                     self.width,
                     self.height,
                     self.samples,
+                    blended_list
+                        .ranges
+                        .iter()
+                        .any(|r| batches[r.0 as usize].transmissive)
+                        || skinned_visible.iter().any(|b| b.transmissive),
                 )
             });
         PlanCameraListsOutputs {

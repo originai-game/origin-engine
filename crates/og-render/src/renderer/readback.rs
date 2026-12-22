@@ -207,6 +207,7 @@ impl Renderer {
             self.width,
             self.height,
             self.samples,
+            false,
         );
         let modes: &[crate::oit::Oit] = if mode == crate::oit::Oit::Front {
             &[crate::oit::Oit::Front, crate::oit::Oit::Mark]

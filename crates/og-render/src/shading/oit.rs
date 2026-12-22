@@ -303,9 +303,13 @@ pub(crate) fn arena_budget(limits: &wgpu::Limits) -> u64 {
         .min(limits.max_buffer_size)
 }
 
-/// `oit_arena.wgsl`'s layout: four header words, a fragment count per
-/// pixel, then each pixel's nodes of five words (four with MSAA).
-const HEADER_BYTES: u64 = 16;
+/// `oit_arena.wgsl`'s layout: six header words, a fragment count per
+/// pixel, then each pixel's nodes of five words (four with MSAA), then
+/// with glass a depth per pixel.
+const HEADER_BYTES: u64 = 24;
+/// The header's overflow count and, after it, the pass's part.
+const OVERFLOW_AT: u64 = 16;
+const PART_AT: u64 = 20;
 const COUNT_BYTES: u64 = 4;
 const NODE_BYTES: u64 = 20;
 const MSAA_NODE_BYTES: u64 = 16;
@@ -318,7 +322,19 @@ pub(crate) struct ArenaSize {
     /// Sort limit per sample, independent of split coverage.
     pub nodes_per_pixel: u32,
     capacity: u32,
+    /// Whether it keeps each pixel's glass depth ([`Arena::part`]).
+    glass: bool,
     pub bytes: u64,
+}
+
+/// The passes round the transmissive surfaces, which refract a copy of the
+/// scene (`oit_arena.wgsl` `OIT_GLASS`, `OIT_BEHIND`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GlassPart {
+    /// The surfaces mark their nearest depth.
+    Mark,
+    /// The blended fragments behind it, before the copy.
+    Behind,
 }
 
 impl ArenaSize {
@@ -362,6 +378,7 @@ impl ArenaSize {
             height,
             nodes_per_pixel,
             capacity,
+            glass: false,
             bytes: HEADER_BYTES + pixels * (COUNT_BYTES + node_bytes * u64::from(capacity)),
         })
     }
@@ -377,23 +394,48 @@ impl ArenaSize {
             height,
             nodes_per_pixel: 0,
             capacity: 0,
+            glass: false,
             bytes,
         })
     }
 
-    /// Width, height, sample limit (low) and pixel capacity (high),
-    /// then the overflowing pixels' count (cleared each frame).
-    pub fn header(self) -> [u32; 4] {
-        let limits = self.nodes_per_pixel | (self.capacity << 16);
-        [self.width, self.height, limits, 0]
+    /// The same with a glass depth a pixel, where `max_bytes` holds it.
+    pub fn with_glass(self, max_bytes: u64) -> Self {
+        let bytes = self.bytes + u64::from(self.width) * u64::from(self.height) * COUNT_BYTES;
+        if self.glass || bytes > max_bytes.min(u64::from(u32::MAX) * 4) {
+            return self;
+        }
+        ArenaSize {
+            glass: true,
+            bytes,
+            ..self
+        }
     }
 
-    /// What each frame clears before its OIT pass (byte offset, size): the
-    /// overflow count and every pixel's fragment count; the nodes are
+    /// Where the glass depths lie (byte offset, size).
+    fn glass_words(self) -> Option<(u64, u64)> {
+        let size = u64::from(self.width) * u64::from(self.height) * COUNT_BYTES;
+        self.glass.then(|| (self.bytes - size, size))
+    }
+
+    /// Width, height, sample limit (low) and pixel capacity (high), the
+    /// glass depths' first word, then what each pass clears: the
+    /// overflowing pixels' count and the pass's part.
+    pub fn header(self) -> [u32; 6] {
+        let limits = self.nodes_per_pixel | (self.capacity << 16);
+        let glass = self.glass_words().map_or(0, |(at, _)| (at / 4) as u32);
+        [self.width, self.height, limits, glass, 0, 0]
+    }
+
+    /// What is cleared before an OIT pass (byte offset, size): the overflow
+    /// count, the part and every pixel's fragment count; the nodes are
     /// overwritten as they are taken.
     pub fn cleared(self) -> (u64, u64) {
         let pixels = u64::from(self.width) * u64::from(self.height);
-        (HEADER_BYTES - 4, 4 + pixels * COUNT_BYTES)
+        (
+            OVERFLOW_AT,
+            HEADER_BYTES - OVERFLOW_AT + pixels * COUNT_BYTES,
+        )
     }
 }
 
@@ -404,6 +446,8 @@ impl ArenaSize {
 pub(crate) struct Arena {
     pub buffer: wgpu::Buffer,
     pub size: ArenaSize,
+    /// [`GlassPart`]'s numbers, copied into the header between passes.
+    parts: wgpu::Buffer,
     readbacks: RefCell<Vec<Readback>>,
     /// The newest overflow count read back, with its frame.
     latest: Cell<Option<(u64, u32)>>,
@@ -448,9 +492,20 @@ impl Arena {
                 unmapped: false,
             })
             .collect();
+        let parts = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("oit parts"),
+                size: 8,
+                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        crate::traffic::write_buffer(queue, &parts, 0, bytemuck::cast_slice(&[1_u32, 2]));
         Arena {
             buffer,
             size,
+            parts,
             readbacks: RefCell::new(readbacks),
             latest: Cell::new(None),
         }
@@ -462,12 +517,28 @@ impl Arena {
         encoder.clear_buffer(&self.buffer, offset, Some(size));
     }
 
+    /// Whether it can draw the glass's two parts.
+    pub fn glass(&self) -> bool {
+        self.size.glass
+    }
+
+    /// Begins a part of the glass's; [`Arena::clear`] ends them.
+    pub fn part(&self, encoder: &mut crate::Encoder, part: GlassPart) {
+        let (offset, size) = self.size.glass_words().expect("an arena with glass");
+        if part == GlassPart::Mark {
+            self.clear(encoder);
+            encoder.clear_buffer(&self.buffer, offset, Some(size));
+        }
+        let number = if part == GlassPart::Mark { 0 } else { 4 };
+        encoder.copy_buffer_to_buffer(&self.parts, number, &self.buffer, PART_AT, 4);
+    }
+
     /// After the OIT pass: copies the overflow count of `frame` into a free
     /// readback (none free: this frame's is not read).
     pub fn copy_count(&self, encoder: &mut crate::Encoder, frame: u64) {
         let mut readbacks = self.readbacks.borrow_mut();
         if let Some(r) = readbacks.iter_mut().find(|r| r.frame.is_none()) {
-            encoder.copy_buffer_to_buffer(&self.buffer, HEADER_BYTES - 4, &r.buffer, 0, 4);
+            encoder.copy_buffer_to_buffer(&self.buffer, OVERFLOW_AT, &r.buffer, 0, 4);
             r.frame = Some(frame);
             r.unmapped = true;
         }
@@ -583,10 +654,10 @@ impl Arena {
             width: words[0],
             height: words[1],
             layers: words[2] & 0xffff,
-            overflow_pixels: words[3],
+            overflow_pixels: words[4],
             // oit_msaa_slot tags packed counts; the low seven bits hold
             // the fragment count. Overflow and single-sample counts are plain.
-            counts: words[4..]
+            counts: words[6..]
                 .iter()
                 .map(|&n| if n >= 0x8000_0000 { n & 127 } else { n })
                 .collect(),
@@ -758,6 +829,8 @@ impl OitState {
         }
     }
 
+    /// The same with the arena made; `glass`: a drawn surface refracts the
+    /// scene, so the arena keeps its depth (once made with it, always).
     pub fn frame_mode(
         &mut self,
         device: &wgpu::Device,
@@ -765,11 +838,15 @@ impl OitState {
         width: u32,
         height: u32,
         samples: u32,
+        glass: bool,
     ) -> Oit {
-        let Some((size, mode)) = self.plan_arena(width, height, samples) else {
+        let Some((mut size, mode)) = self.plan_arena(width, height, samples) else {
             self.arena = None;
             return Oit::Weighted;
         };
+        if glass || self.arena.as_ref().is_some_and(Arena::glass) {
+            size = size.with_glass(self.budget);
+        }
         if self.arena.as_ref().is_none_or(|a| a.size != size) {
             self.arena = Some(Arena::new(device, queue, size));
         }
