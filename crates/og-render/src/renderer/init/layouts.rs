@@ -43,7 +43,7 @@ impl Renderer {
             // The shadow atlas and its comparison sampler (shadow_atlas.rs):
             // every light's shadows in one texture slot.
             crate::shadow_atlas::atlas_layout_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            crate::shadow_atlas::compare_layout_entry(2, wgpu::ShaderStages::FRAGMENT),
+            crate::shadow_atlas::compare_layout_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
             // The reflection atlas (reflection_atlas.rs): the environment's
             // and every reflection probe's light in one texture slot.
             reflection_atlas::layout_entry(3, wgpu::ShaderStages::FRAGMENT),
