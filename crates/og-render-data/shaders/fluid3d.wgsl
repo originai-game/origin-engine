@@ -620,13 +620,12 @@ fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
   let spray = white.x >= 2e-3 && d_w > 0.0 && d_w < scene;
   if ((!surfaced && !spray) || veil_only != (!surfaced && !faced)) { discard; }
 
-  // Premultiplied, nearest first. Behind the surface the veil can only show through the uncovered part of
-  // its outline; the clear body's refraction already includes the copied scene, not a foreground veil.
+  // Premultiplied, nearest first. The copied scene holds no white water, so the surface is given what stands
+  // behind it: left out, the surface cut dark holes in the fall wherever it lay before the drops.
   var color = vec4f(0.0);
+  var over = vec4f(0.0);
+  var under = vec4f(0.0);
   var nearest = d;
-  if (surfaced) {
-    color = vec4f(clear_color(in, d, here, slope, filled), 1.0) * edge;
-  }
   let in_front = !surfaced || d_w < d;
   if (spray) {
     let veil = white_color(in, white, d_w, faced);
@@ -636,10 +635,13 @@ fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
     if (surfaced) { ahead = select(saturate(0.5 + 0.5 * (d - d_w) / WHITE_DEEP), f32(in_front), faced); }
     // The aerated layer of water not yet torn is on its faces, over its clear core, whatever depth its drops
     // were added up at.
-    let over = veil * max(ahead, white_sheet_at(in.pos.xy).y);
-    color = over + color * (1.0 - over.a) + (veil - over) * (1.0 - edge);
+    over = veil * max(ahead, white_sheet_at(in.pos.xy).y);
+    // What of the veil is behind, as it is before `over` hides its share of it: the two make the veil again.
+    under = (veil - over) / max(1.0 - over.a, 1e-4);
     if (in_front) { nearest = d_w; }
   }
+  if (surfaced) { color = vec4f(clear_color(in, d, here, slope, filled, under), 1.0) * edge; }
+  color = over + (color + under * (1.0 - edge)) * (1.0 - over.a);
   let c = frame.view_proj * vec4f(frame.view_pos.xyz + from_eye(in.pos.xy, nearest), 1.0);
   var o: CompositeOut;
   o.color = finite_half(color);
@@ -648,7 +650,8 @@ fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
   return o;
 }
 
-fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool) -> vec3f {
+// `under`: the white water behind the surface (premultiplied, exposed).
+fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, under: vec4f) -> vec3f {
   let px = vec2i(in.pos.xy);
   let rel = from_eye(in.pos.xy, d);
   let p = frame.view_pos.xyz + rel;
@@ -704,7 +707,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool) -> 
   }
   let behind = textureLoad(scene_depth, clamp(vec2<i32>(ruv * fluid.screen.xy), vec2<i32>(0), vec2<i32>(fluid.screen.xy) - 1), 0).r;
   if (behind < d) { ruv = uv; }
-  let background = unexposed(textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb);
+  let background = unexposed(under.rgb + textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb * (1.0 - under.a));
   let through = background * transmit3;
 
   // Light scattered by the body: the sun, the image-based light, the local lights.
