@@ -233,16 +233,15 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let long = reach + in.streak.z;
   let at = vec2<f32>(dot(in.off, in.streak.xy) / long, dot(in.off, vec2<f32>(-in.streak.y, in.streak.x)) / reach);
   let q = dot(at, at);
-  let strand = ligament(in, reach, at.x);
-  let thin = vec2f(at.x, (at.y - strand.x) / strand.y);
   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
-  let core = max(exp(-WHITE_SIGMAS * dot(thin, thin)) - exp(-WHITE_SIGMAS), 0.0) / strand.y;
-  var kernel = mix(broad, core, strand.z);
+  var kernel = broad;
   let kind = parcel_kind(in.sheet.z);
-  if (kind.spray || (kind.jet && in.white.x > 0.5)) {
+  if (kind.spray || kind.jet) {
     // A parcel represents many drops. Divide its optical area between
     // velocity-aligned packets, resolving them only above a pixel: what is
-    // finer covers its share of one. A jet tears into clumps of them.
+    // finer covers its share of one. A jet's are its thread until it breaks,
+    // strung along it and overlapping, and leave it as clumps by the share
+    // of it the air has broken.
     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
     let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
     let seed = bitcast<u32>(in.sheet.z);
@@ -254,16 +253,17 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
     let travel = 0.577 * sqrt(max(1.0 - reach * reach / (long * long), 0.0));
     let widest = in.color_k.w;
     let count = in.white.y / (0.421 * widest * widest);
+    let strand = ligament(in, reach, at.x);
     var drops = 0.0;
     var apart = 0.0;
     const PACKETS = 48u;
     for (var j = 0u; j < PACKETS; j++) {
       if (kind.spray && f32(j) >= count) { break; }
       let sample = seed + 4u * j;
-      let offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
+      var offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
       let pick = hash_unit(sample + 2u);
       var span = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), pick);
-      var share = 0.42 / f32(PACKETS);
+      var share = mix(strand.z, 0.42, in.white.x) / f32(PACKETS);
       if (kind.spray) {
         // The j-th largest of `count`, in the largest's radius. A disc's
         // Gaussian reaches half as far again as its edge.
@@ -272,12 +272,17 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
         share = 2.0 * PI * wide * wide / (0.421 * count);
       }
       span = min(vec2f(1), max(span, pixel));
-      let delta = (at - offset * (1.0 - span)) / span;
+      offset *= 1.0 - span;
+      if (kind.jet) {
+        span = mix(vec2f(0.6, strand.y), span, in.white.x);
+        offset = mix(vec2f(0.4 * offset.x, strand.x), offset, in.white.x);
+      }
+      let delta = (at - offset) / span;
       drops += share * max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
       apart += share;
     }
     // Few drops can sum to a little more than their mean.
-    kernel = mix(kernel, broad * max(1.0 - apart, 0.0) + drops, smoothstep(0.5, 1.0, in.white.x));
+    kernel = broad * max(1.0 - apart, 0.0) + drops;
   }
   let bell = kernel / (WHITE_NORM * PI * reach * long);
   // The visible chord vanishes at the rim. A constant depth slab would
@@ -303,16 +308,14 @@ fn fs_front(in: SphereOut) -> DepthOut {
   // Metres along its way and across it.
   let off = vec2<f32>(dot(in.off, in.streak.xy), dot(in.off, vec2<f32>(-in.streak.y, in.streak.x)));
   let at = off / vec2<f32>(long, reach);
-  let strand = ligament(in, reach, at.x);
-  let across = (at.y - strand.x) / strand.y;
-  let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * across * across, 0.0));
-  // Neither spray nor detached packets have a continuous front face.
+  let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * at.y * at.y, 0.0));
+  // Neither spray nor a jet has a thread's face: a jet is the clear surface until it breaks and drops after.
   let kind = parcel_kind(in.sheet.z);
-  let loose = kind.secondary || (kind.jet && in.white.x > 0.5);
+  let loose = kind.secondary || kind.jet;
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);
-  let covers = (1.0 - exp(-through / (strand.y * WHITE_CLUMP))) * (1.0 - in.sheet.y);
+  let covers = (1.0 - exp(-through / WHITE_CLUMP)) * (1.0 - in.sheet.y);
   let on_quad = in.center + fluid.right.xyz * in.off.x + fluid.up.xyz * in.off.y;
   let front = on_quad - frame.view_forward.xyz * (reach * stands);
   let d = view_depth_of(front);

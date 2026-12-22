@@ -1055,7 +1055,8 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let pinch = select(0.0, smoothstep(0.5, 1.0, p.C[1].w * exp(p.C[0].w)), jet);
     // A detached clump no longer forms a continuous surface. It does
     // not inject its entire liquid volume as air when entering the pool.
-    let foam = max(pinch, clamp(abs(p.position.w) - 1.0, 0.0, 1.0));
+    let air = clamp(abs(p.position.w) - 1.0, 0.0, 1.0);
+    let foam = max(pinch, air);
     let phase = hash(head[SEED], i, 7u);
     let reach = 1.2 * word(H) * clamp(spacing, 0.6, limit) * mix(1.0, 0.28 + 0.44 * phase, pinch);
     // In a steady jet two parcels emitted Δt apart separate by v Δt.
@@ -1076,7 +1077,10 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     let area = word(WHITE) * word(DROP_RADIUS) / max(word(DROP_RADIUS), 1.89 * p.C[2].w);
     let disc = PI * reach * reach;
     let clump = disc * (1.0 - exp(-area / disc));
-    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), mix(word(WHITE), clump, pinch), reach * inverseSqrt(stretch), reach * stretch);
+    // What the air has torn is fine drops, what the thread has pinched off
+    // is of the thread's size, however far along either is.
+    let torn = mix(clump, word(WHITE), air / max(foam, 1e-6));
+    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), torn, reach * inverseSqrt(stretch), reach * stretch);
     // The pressure grid overlaps the river. The ribbon owns the liquid
     // surface and transported foam; only ejecta above it are extra water.
     let height = to_world(p.position.xyz).y - word(SINK_MAX + 1u);
