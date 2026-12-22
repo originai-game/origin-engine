@@ -1106,9 +1106,12 @@ impl ParticleRenderer {
                 }
                 Some(None) => continue,
                 None => {
+                    let layer = self.draw_entries[s.draw_entry as usize].info[3];
+                    let far = og_render_data::PrecipitationLayer::DistantRain;
+                    let drops = if layer == far as u32 { far.drops() } else { 1 };
                     for (at, _, r) in ranges {
                         pass.set_vertex_buffer(0, buffer.slice(at..));
-                        pass.draw(0..6, r);
+                        pass.draw(0..6 * drops, r);
                         draws += 1;
                     }
                 }

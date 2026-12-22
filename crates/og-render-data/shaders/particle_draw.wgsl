@@ -70,6 +70,10 @@ const NEAR_FADE_START: f32 = 0.3;
 // The most of the view's height one particle covers: a puff the eye comes
 // close to stays a puff in front of it, not a wall over the screen.
 const SCREEN_CAP: f32 = 0.5;
+// How far a distant rain particle's drops lie from it at most (m, along
+// each axis): past the metre or two between particles in all but the
+// lightest rain, so no group of drops shows.
+const RAIN_SCATTER: f32 = 2.0;
 
 // Corner `c` (-0.5 to 0.5) of frame `f` on a sheet of `columns` × `rows`.
 fn sheet_uv(f: f32, c: vec2<f32>, columns: f32, rows: f32) -> vec2<f32> {

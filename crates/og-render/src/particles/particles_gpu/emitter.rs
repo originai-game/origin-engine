@@ -201,7 +201,15 @@ pub(super) fn emitter_draw_gpu(
             e.sheet.blend as u32 as f32,
             local as u32 as f32,
         ],
-        render: [align, stretch, soft, f32::from(u8::from(cheap_light))],
+        render: [
+            align,
+            stretch,
+            soft,
+            // Rain far off is out under the open sky, whose mean lights it.
+            f32::from(u8::from(
+                cheap_light || e.precipitation == og_render_data::PrecipitationLayer::DistantRain,
+            )),
+        ],
         counts: [
             size_n,
             e.color_over_life.keys.len().min(MAX_CURVE_KEYS) as f32,

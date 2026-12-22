@@ -70,6 +70,7 @@ impl CompactPlanner<'_> {
         slots: &[std::ops::Range<u32>; 2],
         kind: DrawKind,
         mesh_index_count: u32,
+        drops: u32,
         pair_trail: bool,
     ) -> (CompactDraw, Option<CompactDraw>) {
         let total_scan: u32 = slots.iter().map(|r| r.end.saturating_sub(r.start)).sum();
@@ -86,7 +87,7 @@ impl CompactPlanner<'_> {
         let head_count = match kind {
             DrawKind::Mesh => mesh_index_count,
             DrawKind::Trail => TRAIL_POINTS as u32 * 6,
-            _ => 6,
+            _ => 6 * drops,
         };
         let first_tile = self.tiles.len();
         let compact_idx = self.indirect.len() as u32;
@@ -709,6 +710,7 @@ pub(super) fn plan_gpu_system(
                 &slots,
                 actual_kind,
                 cx.mesh_index_count,
+                e.precipitation.drops(),
                 pair_trail,
             );
             work.compact_particle_slots = planner.particle_slots;
@@ -801,7 +803,7 @@ pub(super) fn plan_gpu_system(
                 particle_slots: work.compact_particle_slots,
                 trail_slots: work.compact_trail_slots,
             };
-            let (hc, _) = planner.plan(gc.particle_base, None, &cslots, ckind, cmc, false);
+            let (hc, _) = planner.plan(gc.particle_base, None, &cslots, ckind, cmc, 1, false);
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
             if let Some(c) = &mut counted {
@@ -1062,6 +1064,7 @@ mod tests {
                 &[0..65, 96..128],
                 DrawKind::Billboard,
                 0,
+                1,
                 true,
             );
         }
