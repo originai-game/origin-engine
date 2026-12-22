@@ -56,6 +56,10 @@ pub struct Groom {
     previous: Vec<Vec3>,
     /// How far each edge gives way to a pull on every node past it (s²).
     give: Vec<f32>,
+    /// A single hair beside each guide, with nothing around it to hold it
+    /// ([`Groom::float`]), and where it was a substep ago.
+    loose: Vec<Vec3>,
+    loose_before: Vec<Vec3>,
     drag: f32,
     /// How soaked each guide is, 0 dry to 1.
     water: Vec<f32>,
@@ -117,6 +121,8 @@ impl Groom {
             lengths,
             guides: vec![Vec3::ZERO; nodes],
             previous: vec![Vec3::ZERO; nodes],
+            loose: vec![Vec3::ZERO; nodes],
+            loose_before: vec![Vec3::ZERO; nodes],
             separation: (style.separation > 0.0)
                 .then(|| Separation::new(nodes, coat.segments as usize + 1, style.separation)),
             coat: Arc::new(coat),
@@ -162,6 +168,11 @@ impl Groom {
     /// The guides' points from root to tip, `segments + 1` a guide.
     pub fn guides(&self) -> &[Vec3] {
         &self.guides
+    }
+
+    /// The single hairs' points beside the guides', as many.
+    pub fn loose(&self) -> &[Vec3] {
+        &self.loose
     }
 
     /// The scalp's vertices as last given.
@@ -241,6 +252,8 @@ impl Groom {
             }
         }
         self.previous.copy_from_slice(&self.guides);
+        self.loose.copy_from_slice(&self.guides);
+        self.loose_before.copy_from_slice(&self.guides);
         self.last_dt = 0.0;
         self.given = None;
         self.still = 0;
@@ -266,6 +279,8 @@ impl Groom {
             let moved = |p: &mut Vec3| *p = back.transform_point3(p.as_dvec3()).as_vec3();
             self.guides.iter_mut().for_each(moved);
             self.previous.iter_mut().for_each(moved);
+            self.loose.iter_mut().for_each(moved);
+            self.loose_before.iter_mut().for_each(moved);
             for c in &mut self.capsules {
                 moved(&mut c.a);
                 moved(&mut c.b);
@@ -331,7 +346,7 @@ impl Groom {
         }
         self.given = given;
         self.carry(frame);
-        let start = self.guides.clone();
+        let start = (self.guides.clone(), self.loose.clone());
         let before = std::mem::replace(&mut self.capsules, capsules);
         let before = if before.len() == self.capsules.len() {
             before
@@ -370,9 +385,10 @@ impl Groom {
                 // Every other sweep, the last too, keeps the edges out as well.
                 self.sweep(last, sweep % 2 == 1, &obstacles);
             }
+            self.float(keep, h, gravity, HAIR / size.powi(4), &push);
         }
         let near = (REST_SHARE * self.coat.width).powi(2);
-        let mut moves = self.guides.iter().zip(&start);
+        let mut moves = (self.guides.iter().zip(&start.0)).chain(self.loose.iter().zip(&start.1));
         let lies = moves.all(|(a, b)| a.distance_squared(*b) <= near);
         self.still = if lies { self.still + 1 } else { 0 };
         Ok(())
@@ -465,6 +481,41 @@ impl Groom {
                 at += e;
                 from = *free + from * *held;
                 *p = at + from;
+            }
+        }
+    }
+
+    /// One step of the single hairs: each hangs beside its guide as a
+    /// pendulum of its own length and springs back as the rod it is, so it
+    /// lags where the lock starts, swings past where it stops and gives way to
+    /// the wind the lock withstands. `spring` is a hair's [`HAIR`] here, `push`
+    /// the guides' ([`Groom::pushes`]).
+    fn float(&mut self, keep: f32, h: f32, gravity: Vec3, spring: f32, push: &[(Vec3, f32)]) {
+        let segments = self.coat.segments as usize;
+        let guides = self.guides.chunks_exact(segments + 1);
+        let loose = self.loose.chunks_exact_mut(segments + 1);
+        let before = self.loose_before.chunks_exact_mut(segments + 1);
+        let lengths = self.lengths.chunks_exact(segments);
+        let hairs = guides.zip(loose).zip(before).zip(lengths).zip(push);
+        for ((((guide, loose), before), lengths), (push, damping)) in hairs {
+            // (What gravity does to it is its pull back to where it hangs.)
+            let push = *push - gravity * (h * h * damping);
+            let keep = keep * damping;
+            (before[0], loose[0]) = (loose[0], guide[0]);
+            let mut hung = 0.0;
+            for j in 1..=segments {
+                hung += lengths[j - 1];
+                // The slowest a pendulum and a rod held at one end swing.
+                let pull = h * h * (gravity.length() / hung + 12.4 * spring / hung.powi(4));
+                let now = loose[j];
+                let free = now + (now - before[j]) * keep + push;
+                let at = (free + guide[j] * pull) / (1.0 + pull);
+                // Its length is kept from the root outwards, and what that
+                // moves its past moves too, as in the guides' last sweep.
+                let edge = (at - loose[j - 1]).normalize_or(guide[j] - guide[j - 1]);
+                let kept = loose[j - 1] + edge * lengths[j - 1];
+                before[j] = now + (kept - at);
+                loose[j] = kept;
             }
         }
     }
@@ -1001,6 +1052,30 @@ mod tests {
             groom.step(1.0 / 60.0, None, f).unwrap();
             assert_ne!(groom.guides(), before);
         }
+    }
+
+    /// The hairs beside a lock lie in it while the air is still, blow
+    /// further than it in a gust and come back, never longer than they are.
+    #[test]
+    fn single_hairs_blow_out_of_their_lock_and_fall_back_into_it() {
+        let mut groom = hair(0.4, 8, 0.3, 5.0);
+        let mut run = |seconds: f32, wind: f32| {
+            for _ in 0..(seconds * 60.0) as u32 {
+                let mut f = forces(None, vec![]);
+                f.air.wind = Vec3::X * wind;
+                groom.step(1.0 / 60.0, None, f).unwrap();
+            }
+            for e in groom.loose().windows(2) {
+                assert!((e[0].distance(e[1]) - 0.05).abs() < 1e-5);
+            }
+            (groom.guides()[8], groom.loose()[8])
+        };
+        let (lock, hair) = run(2.0, 0.0);
+        assert!(lock.distance(hair) < 1e-3, "{lock} {hair}");
+        let (lock, hair) = run(1.0, 1.5);
+        assert!(hair.x > lock.x + 0.03, "{lock} {hair}");
+        let (lock, hair) = run(4.0, 0.0);
+        assert!(lock.distance(hair) < 2e-3, "{lock} {hair}");
     }
 
     /// Gravity, wind and contacts given in the world pull a coat on a turned
