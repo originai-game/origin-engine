@@ -22,11 +22,6 @@ fn water_extinction() -> vec3<f32> {
   return max(water.body.absorption.rgb + water.body.scattering.rgb, vec3<f32>(1e-5));
 }
 
-// A direction in the air over a level surface, bent into the water (both towards what is seen or shines).
-fn water_bent(d: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(d.x / WATER_IOR, sqrt(1.0 - (1.0 - d.y * d.y) / (WATER_IOR * WATER_IOR)), d.z / WATER_IOR);
-}
-
 // The light endless water under an open sky sends up inside it at `up`, a direction in the water: what its surface
 // mirrors from under, and spread as it leaves (WATER_LEAVING) what a far wave's face shows.
 fn water_deep(up: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: vec3<f32>) -> vec3<f32> {

@@ -63,7 +63,7 @@ struct Frame {
   far_shadow: vec4<f32>,      // x: its texel in metres, y: in its normalized depth, z: its square's side in the atlas's uv (0: none), w: its layer
   cluster: vec4<f32>,         // x, y: clusters per pixel across and down, z, w: depth slice scale and bias (of log2 depth in perspective); x -1 in a cube face with a light list, y and z its first reference and count (clusters.rs frame_lights)
   // The atmosphere (`AtmosphereGpu` in atmosphere.rs).
-  fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (media.wgsl `underwater_path`: the fields then hold the water's)
+  fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (media.wgsl `water_path`: the fields then hold the water's)
   fog_distance: vec4<f32>,    // x: density, y: start, z: end, w: max opacity
   fog_height: vec4<f32>,      // x: height, y: falloff, z: height density, w: sky amount
   fog_sun: vec4<f32>,         // rgb: scattering colour, w: power

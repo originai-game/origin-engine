@@ -198,12 +198,10 @@ fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
 
 // The sun's light in the water at p scattered towards the eye (dir: the view ray), as a sample `width` metres
 // across holds it, per unit of the extinction the volume takes: the share of the sun's light still in its beam
-// (media.wgsl `underwater_sun`), on a level surface and fallen off with depth colour by colour as the water's path has
-// it (`water_path`), times the water's single scattering albedo colour by colour (the volume takes one
-// extinction, frame.fog_distance.x, and so the light it gathers over a long ray is the albedo's, as the path's is),
+// (media.wgsl `underwater_shafts`), scattered once on to the view ray as the water's path has it (`water_path`),
 // times what the waves make of the sun at p (caustics.wgsl `water_focus`, the light field that draws the caustics on
-// the bed), the sun's shadow there, and a Henyey-Greenstein phase about the sun's refracted direction over an even
-// one (water scatters forwards: brighter looking up the light). Summed along a view ray that is the light shafts:
+// the bed) and the sun's shadow there (water scatters forwards: brighter looking up the light). The volume takes one
+// extinction, frame.fog_distance.x, over the way to the eye; what each colour takes otherwise is made up here. Summed along a view ray that is the light shafts:
 // parallel beams along the refracted sun, each under the patch of surface that focuses it, cut where something
 // shadows them, converging on the sun's place in Snell's window only as perspective makes parallel lines converge.
 // (Light scattered once in a medium lit through a refracting surface: Nishita and Nakamae, "Method of displaying
@@ -215,12 +213,13 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   if (depth <= 0.0 || l.y <= 0.0) { return vec3<f32>(0.0); }
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED); }
-  let up_light = -refract(-l, vec3<f32>(0.0, 1.0, 0.0), 1.0 / 1.33);
-  let phase = 4.0 * PI * hg_phase(dot(dir, up_light), 0.35);
-  let fall = exp(-frame.fog_height.y * frame.fog_sun.rgb * depth);
-  let sun = frame.light_color.rgb * (l.y / PI * underwater_sun()) * fall;
-  let focus = phase * shadow * max(1.0 + water_focus(p, width), 0.0);
-  return frame.fog_color.rgb / max(frame.fog_sun.rgb, vec3<f32>(1e-5)) * sun * focus;
+  let sun = water_bent(l);
+  let b = frame.fog_color.rgb;
+  let m = water_light(max(frame.fog_sun.rgb - b, vec3<f32>(0.0)), b);
+  let seen = max(frame.fog_distance.x, 1e-5);
+  let arrives = exp(-m.taken * (depth / sun.y) + (seen - m.taken) * distance(p, frame.view_pos.xyz));
+  let once = b / seen * arrives * (hg_water(dot(dir, sun)) * water_entering(l.y, sun.y) * underwater_shafts());
+  return once * frame.light_color.rgb * (shadow * max(1.0 + water_focus(p, width), 0.0));
 }
 
 // The light scattered towards the eye at p (frag: its pixel; `most`: as `locals_in`), a sample `width` metres

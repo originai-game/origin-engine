@@ -16,7 +16,7 @@ pub const LIBRARY_WGSL: &str = concat!(
 /// The frame group (frame.wgsl) after the library ([`LIBRARY_WGSL`]), with
 /// the physical sky's scattering (sky_scatter.wgsl) and the air it puts
 /// between the eye and the scene (aerial.wgsl), what the air, the fog and
-/// the water do to a point's light (media.wgsl), the sky of a chosen look
+/// the water do to a point's light (water_light.wgsl, media.wgsl), the sky of a chosen look
 /// (sky_look.wgsl), the irradiance field's buffer and its sampling that
 /// `ambient_light` reads (field.rs), the sky's harmonics and the split-sum
 /// BRDF table in that buffer (sky_sh.wgsl, brdf_table.wgsl) and what
@@ -31,6 +31,7 @@ pub const FRAME_WGSL: &str = concat!(
     wgsl!("sky_scatter.wgsl"),
     wgsl!("aerial.wgsl"),
     wgsl!("fog_column.wgsl"),
+    wgsl!("water_light.wgsl"),
     wgsl!("media.wgsl"),
     wgsl!("sky_look.wgsl"),
     wgsl!("gi_common.wgsl"),
