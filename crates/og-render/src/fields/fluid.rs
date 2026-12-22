@@ -18,9 +18,9 @@ pub struct Fluid3d {
     pub colors: Option<Arc<[Vec3]>>,
     /// Linear colour of the body.
     pub color: Vec3,
-    /// The share of the light the body takes that it scatters back, linear
-    /// rgb (`None`: `color`, a fluid milky with what it carries). Clear
-    /// water absorbs nearly all of it.
+    /// Of water, the share of the light it takes that it scatters, by
+    /// water's phase function, linear rgb (`None`: `color`, evenly, a fluid
+    /// milky with what it carries).
     pub scattered: Option<Vec3>,
     /// How much of the light passing through one metre it takes (0: clear,
     /// towards 1: opaque).

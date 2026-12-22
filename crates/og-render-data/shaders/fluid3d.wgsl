@@ -20,7 +20,7 @@ struct FluidUniform {
   up: vec4<f32>,       // xyz: the camera's up, w: reflectivity
   screen: vec4<f32>,   // w, h, 1/w, 1/h
   look: vec4<f32>,     // x: refraction, y: 1 orthographic, z: optical density per metre of fluid, w: particle radius
-  scattered: vec4<f32>, // rgb: the share of the light it takes that it scatters back, w: 1 where it is told (0: its colour)
+  scattered: vec4<f32>, // rgb: the share of the light it takes that it scatters back, w: 1 where it is told, of water (0: its colour, evenly)
 };
 
 @group(1) @binding(0) var<uniform> fluid: FluidUniform;
@@ -712,7 +712,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
 
   // Light scattered by the body: the sun, the image-based light, the local lights.
   var s: Surface;
-  s.albedo = mix(color, fluid.scattered.rgb, fluid.scattered.w);
+  s.albedo = color * (1.0 - fluid.scattered.w);
   s.metallic = 0.0;
   s.roughness = 0.12;
   s.f0 = vec3<f32>(0.02);
@@ -735,6 +735,12 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   let at = ShadeAt(p, n, n, v, in.pos.xy, false, false, false);
   let lit = surface_shade(s, at, sun, n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
   var out = through + (lit.direct + lit.diffuse) * (1.0 - transmit);
+  // Water's own scattering, as the curtain's over the lip (water_light.wgsl), half of the light around it the sky's.
+  if (fluid.scattered.w > 0.5) {
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let around = surface_irradiance(ShadeAt(p, up, up, v, in.pos.xy, false, false, false), up, gi_sample_at(p, up)) * 0.5;
+    out += water_glow(fluid.scattered.rgb, 1.0 - transmit3, -dot(l, v), frame.light_color.rgb * shadow, around);
+  }
 
   // What the surface reflects of the light around it (the split sum at
   // water's reflectance) in place of what it lets through (Schlick).
