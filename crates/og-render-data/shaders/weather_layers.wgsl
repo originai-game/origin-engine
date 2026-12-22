@@ -35,13 +35,21 @@ fn no_deposit(s_in: Surface, n_in: vec3<f32>) -> Deposit {
 // so the flecks never alias into speckle or streaks far off; level open
 // ground holds it deep enough to hide every one.
 fn deposit_cover(lying: f32, pw: vec3<f32>, footprint: f32) -> vec2<f32> {
-  let coarse = mix(0.5, weather_fbm(pw.xz * 2.3 + 17.0), 1.0 - smoothstep(0.1, 0.3, footprint));
-  let fine = mix(0.5, weather_noise(pw.xz * 11.0 + 5.0), 1.0 - smoothstep(0.02, 0.06, footprint));
-  let needed = mix(0.05, 0.9, smoothstep(0.25, 0.75, coarse * 0.65 + fine * 0.35));
+  let needed = deposit_needed(pw, footprint);
   // Filtering can spread a threshold only within the depth range: an empty pixel stays bare and a full
   // one stays covered even kilometres away. An unbounded filter converges to half cover for both.
-  let soft = min(0.05 + 2.0 * footprint, min(needed, 1.0 - needed));
+  let soft = min(DEPOSIT_SOFT + 2.0 * footprint, min(needed, 1.0 - needed));
   return vec2<f32>(smoothstep(needed - soft, needed + soft, lying), smoothstep(0.45, 1.0, lying));
+}
+
+// How far either side of the depth that hides a point its edge spreads.
+const DEPOSIT_SOFT: f32 = 0.05;
+
+// How deep a layer must lie to hide half of the point.
+fn deposit_needed(pw: vec3<f32>, footprint: f32) -> f32 {
+  let coarse = mix(0.5, weather_fbm(pw.xz * 2.3 + 17.0), 1.0 - smoothstep(0.1, 0.3, footprint));
+  let fine = mix(0.5, weather_noise(pw.xz * 11.0 + 5.0), 1.0 - smoothstep(0.02, 0.06, footprint));
+  return mix(0.05, 0.9, smoothstep(0.25, 0.75, coarse * 0.65 + fine * 0.35));
 }
 
 // One octave of a layer's relief: gradient noise of `size` metres and
@@ -173,13 +181,18 @@ fn snow_column(p: vec3f, geo: vec3f) -> f32 {
   var s = shelter_plane(p, geo);
   if (!s.inside) { return 1.0; }
   s.depth += 0.9 * frame.weather_shelter.w;
-  // Compare at each texel's actual centre on the receiver plane, then
-  // interpolate visibility. A single level comparison stipples slopes.
-  let a = floor(s.texel - 0.5) + 0.5;
-  let f = s.texel - a;
-  let lo = mix(shelter_open_at(s, a), shelter_open_at(s, a + vec2f(1,0)), f.x);
-  let hi = mix(shelter_open_at(s, a + vec2f(0,1)), shelter_open_at(s, a + 1.0), f.x);
-  return mix(1.0, mix(lo, hi, f.y), shelter_weight(p));
+  // Each texel compared at its own centre on the receiver plane, over a tent
+  // three texels wide: what the cover's threshold cuts out of a narrower
+  // ramp has the map's own steps along its edge.
+  return mix(1.0, shelter_tent(s, 3.0, vec2f(0.0), 0u), shelter_weight(p));
+}
+
+// How much of the fall lies where the point is `open` to the sky (a filtered
+// comparison). The cover's threshold may fall anywhere in 0 to 1, and out in
+// a filter's tails its level lines are the map's own steps: only the smooth
+// middle of the ramp counts.
+fn snow_under(open: f32) -> f32 {
+  return smoothstep(0.2, 0.8, open);
 }
 
 // The macroscopic mask, shared by the snow shell and the grain shading.
@@ -212,22 +225,23 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   let depth = settled * (1.0 + 2.5 * around.x) * (0.75 + 0.6 * fall);
   // Hollows collect what falls; they cannot supply snow at zero exposure or zero settlement.
   let local_depth = depth + low * 0.15 * settled;
-  let hides = deposit_cover(local_depth * open, pw, footprint);
+  // The snow under an edge thins out as it does under a roof's drip line,
+  // before the threshold, not as a cut through what the threshold left.
+  var column = 1.0;
+  if (solid && up > 0.5 && frame.weather_depth.x > 0.0) {
+    let fade = smoothstep(19.0, 24.0, distance(p_frame, frame.view_pos.xyz));
+    if (fade < 1.0) { column = mix(snow_column(p_frame, geo), 1.0, fade); }
+  }
+  let hides = deposit_cover(local_depth * snow_under(open * column), pw, footprint);
   // The threshold for a grain to hide the ground must not sharpen the
   // shelter map's fade back into a line across a long roof.
   o.cover = hides.x;
   let weight = shelter_weight(p_frame);
   if (weight < 1.0 && open < 1.0) {
-    let full = deposit_cover(local_depth, pw, footprint);
+    let full = deposit_cover(local_depth * snow_under(column), pw, footprint);
     o.cover = mix(full.x * open, hides.x, weight);
   }
   o.thick = hides.y;
-  if (solid && up > 0.5 && frame.weather_depth.x > 0.0) {
-    let fade = smoothstep(19.0, 24.0, distance(p_frame, frame.view_pos.xyz));
-    if (fade < 1.0) {
-      o.cover *= mix(snow_column(p_frame, geo), 1.0, fade);
-    }
-  }
   // Its relief over the surface's: the surface's shows through thin snow,
   // thick snow lies smooth over it in drifts and lumps of its own, rising
   // towards what it heaps against.
