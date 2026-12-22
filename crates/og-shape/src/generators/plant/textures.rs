@@ -70,6 +70,15 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                 // response and the warm, dry edge registered with that loss.
                 let dry = (2.8 * (r - 0.81) + 0.85 * mottling + 0.23 * grain).clamp(0., 1.);
                 let tissue = 0.67 + 0.32 * mottling + 0.18 * grain - 0.09 * r;
+                // The lamina bulges between lateral veins. Break up the
+                // reflected sky at that scale as well as at the finer cells.
+                let pocket = (phase - phase.round()).abs() * 2.;
+                let bulge = pocket * (2. - pocket) * (1. - rib) * (1. - r);
+                let cuticle = f64::from(og_core::noise::perlin2(
+                    seed ^ 63,
+                    u as f32 * 9.,
+                    phase as f32 * 1.8,
+                ));
                 (
                     [
                         0.76 * tissue + 0.71 * vein + 0.55 * dry,
@@ -77,8 +86,12 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
                         tissue + 0.16 * vein - 0.26 * dry,
                     ],
                     0.08 + 0.06 * (1. - t) + 0.62 * vein,
-                    0.44 + 0.17 * vein + 0.26 * dry,
-                    0.0046 * vein + 0.00045 * grain + 0.0014 * mottling,
+                    0.57 + 0.11 * vein + 0.23 * dry + 0.24 * cuticle - 0.08 * bulge,
+                    0.0046 * vein
+                        + 0.0011 * grain
+                        + 0.0014 * mottling
+                        + 0.006 * bulge
+                        + 0.0028 * cuticle,
                 )
             } else {
                 let fan = u * (1. + 0.22 * t) + 0.025 * grain;
