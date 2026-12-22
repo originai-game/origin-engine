@@ -309,20 +309,25 @@ fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
 }
 
 fn shelter_tent(s: ShelterAt, edge: f32, wander: vec2f, layer: u32) -> f32 {
+  return shelter_tent_slope(s, edge, wander, layer).x;
+}
+
+// The tent's share open, and how that changes per texel (yz).
+fn shelter_tent_slope(s: ShelterAt, edge: f32, wander: vec2f, layer: u32) -> vec3f {
   let lattice = edge / 3.0;
   let q = (s.texel + wander * edge * 0.45) / lattice - 0.5;
   let base = floor(q);
   let f = q - base;
   let wx = array<f32, 3>(1.0 - f.x, 1.0, f.x);
   let wy = array<f32, 3>(1.0 - f.y, 1.0, f.y);
-  var open = 0.0;
+  var open = vec3f(0.0);
   for (var j = 0; j < 3; j++) {
-    var row = 0.0;
+    var row = vec2f(0.0);
     for (var i = 0; i < 3; i++) {
       let at = (base + vec2<f32>(f32(i), f32(j))) * lattice;
-      row += wx[i] * shelter_compare(s, at, layer);
+      row += vec2f(wx[i], f32(i - 1)) * shelter_compare(s, at, layer);
     }
-    open += wy[j] * row;
+    open += vec3f(wy[j] * row, f32(j - 1) * row.x);
   }
-  return open * 0.25;
+  return open * vec3f(1.0, vec2f(1.0 / lattice)) * 0.25;
 }
