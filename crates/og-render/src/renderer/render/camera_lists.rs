@@ -419,6 +419,7 @@ mod tests {
             effects: true,
             shader: None,
             physical: false,
+            coat: false,
             lean: false,
             dissolve: false,
             reveal: false,

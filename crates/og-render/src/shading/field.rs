@@ -24,7 +24,9 @@
 //! reflection probes' table (reflection_atlas.rs) and the split-sum BRDF
 //! table (brdf_table.rs)), then the baked
 //! regions' probes, then the live ones' ([`RECORD`] vec4 a probe: its
-//! state and three harmonics). A baked probe's state is the key of the
+//! state and three harmonics), then what else lit pipelines read of the
+//! space around them: the hair of each coat (systems/groom/density.rs), as
+//! the storage buffers a lit pipeline may bind are spent. A baked probe's state is the key of the
 //! cell its slot holds, as a traced one's, so the sampling is the same;
 //! its entry has no visibility tiles, so the gather leaves its test out.
 //! The live probes' visibility is in the moments atlas
@@ -153,9 +155,11 @@ fn flat(s: IVec3, counts: IVec3) -> usize {
 }
 
 /// The field's header rows for `entries`: the regions (the smallest box
-/// first), then the cascades in their order.
-fn header(entries: &[Entry]) -> Vec<[f32; 4]> {
+/// first), then the cascades in their order; and where the volumes a
+/// compute pass keeps after the probes start (0: none).
+fn header(entries: &[Entry], volumes: usize) -> Vec<[f32; 4]> {
     let mut rows = vec![[0.0; 4]; HEADER_ROWS];
+    rows[1][1] = volumes as f32;
     let mut order: Vec<&Entry> = entries.iter().filter(|e| e.region).collect();
     order.sort_by(|a, b| a.grid.volume().total_cmp(&b.grid.volume()));
     let regions = order.len();
@@ -165,7 +169,7 @@ fn header(entries: &[Entry]) -> Vec<[f32; 4]> {
         return rows;
     }
     rows[0] = [order.len() as f32, 0.0, NORMAL_BIAS, VIEW_BIAS];
-    rows[1] = [regions as f32, 0.0, 0.0, 0.0];
+    rows[1][0] = regions as f32;
     for (k, e) in order.iter().enumerate() {
         let at = 2 + ENTRY_ROWS * k;
         rows[at] = e.grid.start.as_vec3().extend(e.grid.spacing).to_array();
@@ -256,6 +260,8 @@ pub(crate) struct Field {
     written: Vec<[f32; 4]>,
     /// Monotonic revision bumped whenever probe data or header changes.
     revision: u64,
+    /// Counts the times the buffer lost what others keep in it.
+    remade: u64,
 }
 
 /// The frame layout's entry for the buffer.
@@ -281,12 +287,19 @@ impl Field {
             baked: Vec::new(),
             written: Vec::new(),
             revision: 1,
+            remade: 0,
         }
     }
 
     /// Monotonic revision bumped whenever probe data, buffer allocation, or header changes.
     pub(crate) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Changes when the buffer is made again or restored: what lies after
+    /// the probes must be written anew.
+    pub(crate) fn remade(&self) -> u64 {
+        self.remade
     }
 
     /// Marks the GPU irradiance field modified (e.g. after live probe relight).
@@ -380,6 +393,7 @@ impl Field {
         if vec4s > self.capacity {
             self.capacity = vec4s.next_power_of_two();
             self.buffer = Self::made(device, queue, self.capacity);
+            self.remade += 1;
             self.written.clear();
             for region in &mut self.baked {
                 region.dirty = true;
@@ -418,20 +432,22 @@ impl Field {
     /// Match the CPU cache to the field buffer restored with the live probes.
     pub fn restore(&mut self, baked: &[BakedRegion]) {
         self.baked = baked.to_vec();
+        self.remade += 1;
         self.written.clear();
         self.bump();
     }
 
-    /// Writes the field's header for the baked regions and `live` (the
-    /// probe GI's live regions and cascades), when it changed.
-    pub fn write_header(&mut self, queue: &wgpu::Queue, live: &[Entry]) {
+    /// Writes the field's header for the baked regions, `live` (the probe
+    /// GI's live regions and cascades) and the `volumes` after them, when
+    /// it changed.
+    pub fn write_header(&mut self, queue: &wgpu::Queue, live: &[Entry], volumes: usize) {
         let entries: Vec<Entry> = self
             .baked
             .iter()
             .map(|r| r.entry)
             .chain(live.iter().copied())
             .collect();
-        let rows = header(&entries);
+        let rows = header(&entries, volumes);
         if rows == self.written {
             return;
         }
@@ -452,7 +468,7 @@ mod tests {
 
     #[test]
     fn header_marks_probe_presence() {
-        let empty = header(&[]);
+        let empty = header(&[], 0);
         assert_eq!(empty[0][0], 0.0);
 
         let entry = Entry {
@@ -462,7 +478,11 @@ mod tests {
             region: true,
             bounce: 1.0,
         };
-        let populated = header(&[entry]);
+        let populated = header(&[entry], 0);
         assert_eq!(populated[0][0], 1.0);
+
+        // The coats' volumes are found with probes and without.
+        assert_eq!(header(&[], 640)[1][1], 640.0);
+        assert_eq!(header(&[entry], 640)[1][..2], [1.0, 640.0]);
     }
 }
