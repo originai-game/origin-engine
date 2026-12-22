@@ -134,8 +134,13 @@ fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: ve
     let hf = (q_h - base) / max(top_h - base, 1.0);
     if (hf < 1.0) {
       let run = frame.clouds[CLOUD_SHADOW].xy;
-      // The ray's own length through a height over the baked ray's.
-      let slant = min(1.0 / max(to_light.y, 0.05), 20.0) / sqrt(1.0 + dot(run, run));
+      // The ray's own length through a height over the baked ray's. The
+      // layer curves with the planet: a level ray crosses a kilometre of it
+      // in some 113, and one from under the horizon comes up through it as
+      // far off as one that falls as steeply. (A flat layer's length, held at
+      // twenty, let a setting sun redden an overcast's base through it.)
+      let grazing = radius * abs(dot(normalize(q), to_light));
+      let slant = 2.0 * radius / (sqrt(grazing * grazing + 2.0 * radius * max(top_h - base, 1.0)) + grazing) / sqrt(1.0 + dot(run, run));
       let far = cloud_beer_past(layer, cloud_field_at(layer, ray, q, q_h).xz - run * (q_h - base), max(hf, 0.0)) * slant;
       od += far.x;
       deep += far.y;
