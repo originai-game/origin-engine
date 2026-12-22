@@ -59,6 +59,7 @@ pub(super) struct CompactTileGpu {
     pub end_tile: u32,
     pub live_count: u32,
     pub live_offset: u32,
+    pub rain: u32,
 }
 
 /// `struct EmitterDraw` in particle_draw_common.wgsl (dynamic uniform buffer).
@@ -201,7 +202,18 @@ pub(super) fn emitter_draw_gpu(
             e.sheet.blend as u32 as f32,
             local as u32 as f32,
         ],
-        render: [align, stretch, soft, f32::from(u8::from(cheap_light))],
+        render: [
+            align,
+            stretch,
+            soft,
+            // fx_light.wgsl AROUND_*: the sky alone, distant rain's open
+            // air, or the whole field.
+            match e.precipitation {
+                _ if cheap_light => 1.0,
+                og_render_data::PrecipitationLayer::DistantRain => 2.0,
+                _ => 0.0,
+            },
+        ],
         counts: [
             size_n,
             e.color_over_life.keys.len().min(MAX_CURVE_KEYS) as f32,

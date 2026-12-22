@@ -3,6 +3,23 @@
 // and coloured by the emitter's curves, animated through a sprite sheet,
 // no larger than SCREEN_CAP of the view.
 
+// Where a drop of a distant rain particle lies from it, by the drop's own
+// random number: the same all its life.
+fn rain_scatter(drop: u32) -> vec3<f32> {
+  let b = pcg(drop);
+  return (2.0 * vec3<f32>(hash_to_unit(drop), hash_to_unit(b), hash_to_unit(pcg(b))) - 1.0) * RAIN_SCATTER;
+}
+
+// Whether any of a distant drop's streak can show: most of the rain round
+// the eye is beside or behind the view, and ends here.
+fn rain_in_view(at: vec3<f32>, vel: vec3<f32>) -> bool {
+  let range = distance(at, view.cam_pos.xyz);
+  if (range <= RAIN_NEAR || range >= RAIN_FAR) { return false; }
+  let clip = view.view_proj * vec4<f32>(at, 1.0);
+  let reach = view.view_proj * vec4<f32>(vel * max(emitter.render.y, 0.0), 0.0);
+  return all(abs(clip.xy) <= vec2<f32>(1.02 * clip.w) + abs(reach.xy) + abs(reach.w));
+}
+
 fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   var o: ParticleOut;
   o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
@@ -10,7 +27,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   var splash = 1.0;
   let ws = frame.weather_shelter;
   var d: Drawn;
-  if (vi >= 6u) {
+  if (vi >= 6u && emitter.info.w == 2u) {
     // The extra draw after the ordinary quad's six indices. A 19.2 m
     // square covers the 6 m ball sheared by up to 45 degrees of wind.
     if (ws.x < 0.5 || frame.weather.w <= 0.0) { return o; }
@@ -42,6 +59,15 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   } else {
     d = drawn_particle(p.pos_age, p.vel_life);
     if (!d.alive) { return o; }
+    if (emitter.info.w == 3u) {
+      let lens = 0.5 * view.screen.y * abs((view.view_proj * vec4<f32>(view.cam_up.xyz, 0.0)).y);
+      let kept = rain_kept((view.view_proj * vec4<f32>(p.pos_age.xyz, 1.0)).w, lens, p.misc.x);
+      if (!rain_drawn(Particle(p.pos_age, p.vel_life, p.misc), kept)) { return o; }
+      let drop = pcg(bitcast<u32>(p.misc.w) + vi / 6u);
+      d.pos += rain_scatter(drop);
+      if (!rain_in_view(d.pos, p.vel_life.xyz)) { return o; }
+      p.misc.x /= kept;
+    }
   }
   let q = quad_corner(vi);
   let c = vec2<f32>(
@@ -60,7 +86,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   }
   // A drop may be born under a roof. Test its world position, not
   // just crossings, against the first surface along the fall.
-  if (vi < 6u && emitter.info.w != 0u && ws.x > 0.5) {
+  if ((vi < 6u || emitter.info.w == 3u) && emitter.info.w != 0u && ws.x > 0.5) {
     let clip = frame.weather_view_proj * vec4f(center, 1.0);
     let outer = p.misc.w >= shelter_weight(center);
     let uv = clip.xy * vec2f(0.5, -0.5) * select(1.0, 0.25, outer) + 0.5;
@@ -188,7 +214,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   if (emitter.info.w == 3u) {
     let range = distance(center, view.cam_pos.xyz);
     // Keep the first 80 m populated, then fade before the emitter ends at 92 m.
-    coverage *= smoothstep(7.0, 14.0, range) * (1.0 - smoothstep(80.0, 92.0, range));
+    coverage *= smoothstep(RAIN_NEAR, 14.0, range) * (1.0 - smoothstep(80.0, RAIN_FAR, range));
   }
   o.color.a *= coverage * splash;
   let r = 0.5 * max(size.x, size.y);

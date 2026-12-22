@@ -137,7 +137,7 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_MEDIUM) {
-    let light = medium_light(in.world, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), puff_chord(in), in.depth.y, emitter.render.w > 0.5);
+    let light = medium_light(in.world, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), puff_chord(in), in.depth.y, u32(emitter.render.w));
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
@@ -155,7 +155,7 @@ fn mesh_fx(in: ParticleOut, front: bool) -> FxOut {
   if (kind == FX_SURFACE) {
     o = surface_look(in.clip.xy, in.world, n, c, emitter.look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, emitter.render.w > 0.5), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, u32(emitter.render.w)), c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
   }

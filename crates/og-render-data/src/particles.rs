@@ -540,6 +540,17 @@ pub enum PrecipitationLayer {
     DistantRain,
 }
 
+impl PrecipitationLayer {
+    /// The drops each of its particles draws, a quad each: a distant rain
+    /// particle is that many, scattered round it (particle_billboard.wgsl).
+    pub const fn drops(self) -> u32 {
+        match self {
+            Self::DistantRain => 10,
+            _ => 1,
+        }
+    }
+}
+
 /// The emitter description: an asset. `[min, max]` pairs are uniform random
 /// ranges per particle. The default is a small fountain of soft white
 /// points of lit spray.

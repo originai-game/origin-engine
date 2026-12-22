@@ -62,6 +62,8 @@ pub(super) struct CompactPlanner<'a> {
 impl CompactPlanner<'_> {
     /// Plans compaction for one GPU system (and optionally its paired trail
     /// when `e.trail.is_some_and(|t| t.head)`), returning `(head, trail)`.
+    /// `drops`: the quads a particle draws; `rain`: whether only what the
+    /// main camera sees of it is kept (particles_compact.wgsl `shows`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn plan(
         &mut self,
@@ -70,6 +72,7 @@ impl CompactPlanner<'_> {
         slots: &[std::ops::Range<u32>; 2],
         kind: DrawKind,
         mesh_index_count: u32,
+        (drops, rain): (u32, bool),
         pair_trail: bool,
     ) -> (CompactDraw, Option<CompactDraw>) {
         let total_scan: u32 = slots.iter().map(|r| r.end.saturating_sub(r.start)).sum();
@@ -86,7 +89,7 @@ impl CompactPlanner<'_> {
         let head_count = match kind {
             DrawKind::Mesh => mesh_index_count,
             DrawKind::Trail => TRAIL_POINTS as u32 * 6,
-            _ => 6,
+            _ => 6 * drops,
         };
         let first_tile = self.tiles.len();
         let compact_idx = self.indirect.len() as u32;
@@ -122,6 +125,7 @@ impl CompactPlanner<'_> {
                     end_tile: 0,
                     live_count: 0,
                     live_offset: 0,
+                    rain: u32::from(rain),
                 });
                 off += 64;
             }
@@ -259,6 +263,8 @@ pub(super) struct GpuSystemCtx<'a> {
     pub to_colliders: bool,
     pub collide_depth: bool,
     pub indirect: bool,
+    /// Whether the main camera alone draws the particles.
+    pub one_eye: bool,
     pub main_oit_capable: bool,
 }
 
@@ -696,6 +702,8 @@ pub(super) fn plan_gpu_system(
         };
         let pair_trail = has_trail && head_drawn;
         let can_compact = cx.indirect && (actual_kind != DrawKind::Mesh || cx.mesh_index_count > 0);
+        let far = og_render_data::PrecipitationLayer::DistantRain;
+        let rain = cx.one_eye && e.precipitation == far;
         let (head_source, trail_source) = if can_compact {
             let mut planner = CompactPlanner {
                 tiles: &mut pool.compact_tiles_cpu,
@@ -709,10 +717,15 @@ pub(super) fn plan_gpu_system(
                 &slots,
                 actual_kind,
                 cx.mesh_index_count,
+                (e.precipitation.drops(), rain),
                 pair_trail,
             );
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
+            if rain {
+                // Its indirect draw counts what is in view.
+                counted = None;
+            }
             if let Some(c) = &mut counted {
                 c.push((hc.indirect_offset / INDIRECT_STRIDE) as u32);
             }
@@ -801,7 +814,15 @@ pub(super) fn plan_gpu_system(
                 particle_slots: work.compact_particle_slots,
                 trail_slots: work.compact_trail_slots,
             };
-            let (hc, _) = planner.plan(gc.particle_base, None, &cslots, ckind, cmc, false);
+            let (hc, _) = planner.plan(
+                gc.particle_base,
+                None,
+                &cslots,
+                ckind,
+                cmc,
+                (1, false),
+                false,
+            );
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
             if let Some(c) = &mut counted {
@@ -1062,6 +1083,7 @@ mod tests {
                 &[0..65, 96..128],
                 DrawKind::Billboard,
                 0,
+                (1, false),
                 true,
             );
         }

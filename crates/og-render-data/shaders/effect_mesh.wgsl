@@ -155,7 +155,7 @@ fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
   if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, in.fx_look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, false), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD), c.a);
   }
   o = fx_aired(o, kind, in.world, in.clip.xy);
   if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }
