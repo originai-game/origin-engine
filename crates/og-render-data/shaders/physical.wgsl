@@ -124,7 +124,7 @@ fn subsurface_reach(k: Lobes) -> f32 {
 // strands coat.wgsl counts, so they do not shade it twice; along the light,
 // as a ribbon's normal only follows the eye.
 fn coat_visibility(source: ShadowLight, p: vec3<f32>, l: vec3<f32>, far: f32) -> f32 {
-  if (coat_spent(coat_ahead.x)) { return 0.0; }
+  if (coat_spent(coat_ahead.x) || coat_ahead.z <= 0.0) { return 0.0; }
   return coat_ahead.z * coat_clear(p, l, far) * light_visibility(source, p + l * coat_ahead.y, l, OFF_SURFACE);
 }
 
@@ -971,7 +971,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let shadowed = frame.light_dir.w > 0.5 && receives;
   if (OG_COAT) {
     n_dot_l = length(cross(k.strand, l));
-    coat_ahead = coat_along(SUN_LIGHT, shadowed && cascade_index(in.world_pos) < CASCADES, in.world_pos, l, 1e9);
+    coat_ahead = coat_sun(shadowed && cascade_index(in.world_pos) < CASCADES, in.world_pos, l);
   }
   var shadow = 1.0;
   if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
@@ -1029,7 +1029,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var coat_way = vec3<f32>(0.0, 1.0, 0.0);
   if (OG_COAT) {
     coat_way = safe_normalize(coat_here.way, coat_way);
-    around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, gi_sample_side(at.p, coat_way, coat_way));
+    around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, coat_gi(at.p));
   } else {
     around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));
   }

@@ -1,10 +1,10 @@
 // The hair around a point of a coat (og.groom): the strands between it and
-// the hair's edge along ±x, ±y, ±z and along a ray, and the skin they grow
-// from, from the grids strands_density.wgsl leaves after the irradiance
-// field's probes; and the contacts under it. After gi_probes.wgsl.
+// the hair's edge along its coat's axes and along a ray, and how much of the
+// light around it the skin and the contacts leave, from the grids
+// strands_density.wgsl fills after the irradiance field's probes
+// (coat_grid.wgsl). After gi_probes.wgsl.
 //
-// systems/groom/density.rs `table` lays out how a point finds its coats. A
-// coat's grid, box and contacts are in its own space, where each of its
+// A coat's grid, box and contacts are in its own space, where each of its
 // instances looks them up; what they hold counts strands, so a scaled
 // instance reads the same.
 
@@ -13,59 +13,29 @@
 override OG_COAT: bool = false;
 
 struct Coat {
-  up: vec3<f32>,          // strands crossed along +x, +y, +z
-  down: vec3<f32>,        // and along -x, -y, -z
   lit: vec3<f32>,         // what the strand gives back of an even light around
   glint: f32,             // how much of that light meets it before any other
   way: vec3<f32>,         // where most of it comes from; shorter the more even
   spent: vec3<f32>,       // what a light loses in each strand it crosses
   on: vec3<f32>,          // what each scatters on, away from the light
-  skin: vec3<f32>,        // the way to the skin, as long as it is near (to 1)
 };
 
 // The fragment's, for every light on it.
 var<private> coat_here: Coat;
 // Between it and the light being shaded (`coat_along`).
 var<private> coat_ahead: vec3<f32>;
-// Where the table is (0: no hair) and the rows of the coats whose box holds
-// the fragment: its own, and what overlaps it (a beard under hair).
-var<private> coat_table: u32;
+// The rows of the coats whose box holds the fragment: its own, and what
+// overlaps it (a beard under hair).
 var<private> coat_rows: array<u32, 3>;
 var<private> coat_count: u32;
 // The hairs a light crosses in one strand, a lock of them drawn as one.
 var<private> coat_hairs: f32;
-
-// strands_density.wgsl `packed`.
-fn coat_cell(v: f32) -> vec3<f32> {
-  let q = floor(vec3<f32>(v, v / 256.0, v / 65536.0));
-  let root = (q - 256.0 * vec3<f32>(q.yz, 0.0)) / 255.0;
-  return 16.0 * root * root;
-}
-
-fn coat_row(at: u32, i: u32) -> vec4<f32> { return probe_data.v[coat_table + at + i]; }
-
-// A world point (w 1) or way (w 0) in the space of the coat at `row`.
-fn coat_local(row: u32, p: vec4<f32>) -> vec3<f32> {
-  return vec3<f32>(dot(coat_row(row, 0u), p), dot(coat_row(row, 1u), p), dot(coat_row(row, 2u), p));
-}
 
 // density.rs `bucket`.
 fn coat_bucket(p: vec3<f32>, blocks: f32, buckets: u32) -> u32 {
   let c = vec3<i32>(floor(p * blocks));
   let h = bitcast<u32>((c.x * 73856093) ^ (c.y * 19349663) ^ (c.z * 83492791));
   return (h ^ (h >> 15u)) & (buckets - 1u);
-}
-
-// strands_density.wgsl `shares`.
-fn coat_shares(v: f32) -> vec3<f32> {
-  let q = floor(vec3<f32>(v, v / 256.0, v / 65536.0));
-  return (q - 256.0 * vec3<f32>(q.yz, 0.0)) / 255.0;
-}
-
-// How much of the light that goes into this much of the skin is lost: all of
-// it from half on, as a strand on the skin has half of its cell's behind it.
-fn coat_hidden(skin: vec3<f32>) -> vec3<f32> {
-  return smoothstep(vec3<f32>(0.1), vec3<f32>(0.5), skin);
 }
 
 // Finds the coats around the fragment at `p`; before all that follows.
@@ -87,167 +57,111 @@ fn coat_find(p: vec3<f32>) {
   }
 }
 
-// The strands around `p` on the world's axes: along any way, the shares of
-// the coat's own axes in it.
-fn coat_at(p: vec3<f32>) -> Coat {
-  var o: Coat;
-  for (var k = 0u; k < coat_count; k++) {
-    let row = coat_rows[k];
-    let lo = coat_row(row, 3u);
-    let info = coat_row(row, 4u);
-    let first = u32(info.x);
-    let side = u32(info.y);
-    let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / lo.w - 0.5;
-    let base = clamp(floor(g), vec3<f32>(0.0), vec3<f32>(info.y - 2.0));
-    let f = clamp(g - base, vec3<f32>(0.0), vec3<f32>(1.0));
-    var up = vec3<f32>(0.0);
-    var down = vec3<f32>(0.0);
-    var into_up = vec3<f32>(0.0);
-    var into_down = vec3<f32>(0.0);
-    // Between the corners of the tetrahedron `f` is in: along the axis it is
-    // furthest on, then the next, then the last.
-    let most = select(select(vec3<u32>(0u, 0u, 1u), vec3<u32>(0u, 1u, 0u), f.y >= f.z), vec3<u32>(1u, 0u, 0u), f.x >= f.y && f.x >= f.z);
-    let least = select(select(vec3<u32>(0u, 0u, 1u), vec3<u32>(0u, 1u, 0u), f.y < f.z), vec3<u32>(1u, 0u, 0u), f.x < f.y && f.x < f.z);
-    let on = vec3<f32>(dot(f, vec3<f32>(most)), 0.0, dot(f, vec3<f32>(least)));
-    let mid = f.x + f.y + f.z - on.x - on.z;
-    let share = vec4<f32>(1.0 - on.x, on.x - mid, mid - on.z, on.z);
-    var corners = array<vec3<u32>, 4>(vec3<u32>(0u), most, vec3<u32>(1u) - least, vec3<u32>(1u));
-    for (var c = 0u; c < 4u; c++) {
-      let at = vec3<u32>(base) + corners[c];
-      let i = first + 2u * ((at.z * side + at.y) * side + at.x);
-      let above = probe_data.v[i];
-      let below = probe_data.v[i + 1u];
-      up += above.xyz * share[c];
-      down += below.xyz * share[c];
-      into_up += coat_shares(above.w) * share[c];
-      into_down += coat_shares(below.w) * share[c];
-    }
-    let x = coat_row(row, 0u);
-    let y = coat_row(row, 1u);
-    let z = coat_row(row, 2u);
-    let skin = (coat_hidden(into_up) - coat_hidden(into_down)) * info.z;
-    o.skin += x.xyz * skin.x + y.xyz * skin.y + z.xyz * skin.z;
-    for (var a = 0u; a < 3u; a++) {
-      let way = vec3<f32>(x[a], y[a], z[a]) * info.z;
-      o.up[a] += dot(way * way, select(down, up, way > vec3<f32>(0.0)));
-      o.down[a] += dot(way * way, select(up, down, way > vec3<f32>(0.0)));
-    }
-  }
-  return o;
-}
-
 // Whether light that crossed `count` strands is spent: under 0.3% is left.
 fn coat_spent(count: f32) -> bool {
   let s = coat_here.spent;
   return count * min(s.x, min(s.y, s.z)) > 6.0;
 }
 
-// How much of a light has met something before it is `metres` from `p` (the
-// sun: on `ray`).
-fn coat_met(source: ShadowLight, ray: SunRay, p: vec3<f32>, l: vec3<f32>, metres: f32) -> f32 {
-  if (source.sun) { return 1.0 - sun_ray_open(ray, metres); }
-  return 1.0 - light_visibility(source, p + l * metres, l, INTEGRATED);
-}
-
-// A cell knows the skin's place to about this much of itself.
-const COAT_UNDER: f32 = 0.1;
-
 // The strands the light of `source` (towards `l`, `far` away) crosses on its
 // way to `p`, how far from `p` it enters the hair (m) and how much of it the
 // skin on its way leaves: the shadow map cannot tell skin from hair, and is
-// read past both. Summed slice by slice of the grid across the ray's main
-// axis. A cell is coarser than the hair's edge: where the light has a shadow
-// map (`mapped`), a slice counts as far as the map holds something before it,
-// the first strands the light meets. Without one the sum starts half a cell
-// on, as a cell cannot tell which strands are ahead of the one at `p`.
+// read past both. A cell is coarser than the hair's edge: where the light has
+// a shadow map (`mapped`), strands count as far as the map holds something
+// before them, the first the light meets. Without one the sum starts half a
+// cell on, as a cell cannot tell which strands are ahead of the one at `p`.
 fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec3<f32> {
   var o = vec3<f32>(0.0, 0.0, -1.0);
-  var ray: SunRay;
-  if (mapped && source.sun) { ray = sun_ray(p); }
   for (var k = 0u; k < coat_count; k++) {
-    let row = coat_rows[k];
-    let lo = coat_row(row, 3u);
-    let info = coat_row(row, 4u);
-    let side = u32(info.y);
-    let cells = u32(info.x) + 2u * side * side * side;
-    // In the coat's space, where a metre of the world is 1 / info.z.
-    let q = coat_local(row, vec4<f32>(p, 1.0));
-    let way = coat_local(row, vec4<f32>(l, 0.0)) * info.z;
-    let size = abs(way);
-    var a = 0u;
-    if (size.y > size.x) { a = 1u; }
-    if (size.z > size[a]) { a = 2u; }
-    let b = (a + 1u) % 3u;
-    let c = (a + 2u) % 3u;
-    let ahead = sign(way[a]);
-    let slope = way / size[a];
-    let over = 1.0 / select(way, vec3<f32>(1e-9), size < vec3<f32>(1e-9));
-    // In and out of the box round the strands.
-    let near_side = (coat_row(row, 5u).xyz - q) * over;
-    let far_side = (coat_row(row, 6u).xyz - q) * over;
-    let enter = min(near_side, far_side);
-    let leave = max(near_side, far_side);
-    let g = (q - lo.xyz) / lo.w - 0.5;
-    // Slices are counted along the ray from the grid's corner.
-    let here = g[a] * ahead;
-    let slice = lo.w / size[a];
-    let metres = slice * info.z;
-    let start = here + max(max(enter.x, max(enter.y, enter.z)) / slice, select(0.5, 0.0, mapped));
-    let out = min(min(leave.x, min(leave.y, leave.z)), far / info.z) / slice;
-    let edge = out * metres;
-    let end = here + out;
-    let first = floor(start + 0.5);
+    let r = coat_ray(coat_rows[k], p, l, far);
     var met = 1.0;
     var past = 0u;
     var last = -1.0;
-    for (var j = 0u; j < side; j++) {
+    let start = r.start + select(0.5, 0.0, mapped);
+    let first = floor(start + 0.5);
+    for (var j = 0u; j < r.side; j++) {
       let i = first + f32(j);
-      let from_here = max(i - 0.5, start) - here;
-      let share = min(i + 0.5, end) - here - from_here;
+      let from_here = max(i - 0.5, start) - r.here;
+      let share = min(i + 0.5, r.end) - r.here - from_here;
       if (share <= 0.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
       if (mapped && met > 0.0) {
-        met = coat_met(source, ray, p, l, (from_here + 0.5 * share) * metres);
-        // Nothing from here to the light, or something past all the hair.
-        if (met <= 0.0 || (j == 1u && coat_met(source, ray, p, l, edge) >= 1.0)) {
-          o.y = max(o.y, edge);
-          if (met > 0.0) { break; }
-        }
+        met = 1.0 - light_visibility(source, p + l * ((from_here + 0.5 * share) * r.metres), l, INTEGRATED);
+        // Nothing from here to the light.
+        if (met <= 0.0) { o.y = max(o.y, (r.end - r.here) * r.metres); }
       }
-      let at = g + slope * (i - here);
-      let base = clamp(floor(at), vec3<f32>(0.0), vec3<f32>(info.y - 2.0));
-      let f = clamp(at - base, vec3<f32>(0.0), vec3<f32>(1.0));
-      var corner = vec3<u32>(base);
-      corner[a] = u32(clamp(round(at[a]), 0.0, info.y - 1.0));
-      var own = vec3<f32>(0.0);
-      var under = 0.0;
-      // Between three of the slice's cells, as in `coat_at`.
-      let most = max(f[b], f[c]);
-      let least = min(f[b], f[c]);
-      let parts = vec3<f32>(1.0 - most, most - least, least);
-      for (var n = 0u; n < 3u; n++) {
-        let i = (corner.z * side + corner.y) * side + corner.x;
-        let two = probe_data.v[cells + i / 2u];
-        let cell = select(two.xy, two.zw, i % 2u == 1u);
-        own += coat_cell(cell.x) * parts[n];
-        under += cell.y * parts[n];
-        corner[select(c, b, (f[b] >= f[c]) == (n == 0u))] += 1u;
-      }
-      let crossed = dot(way * way, own) / size[a];
-      if (crossed > 0.02) { o.y = max(o.y, (from_here + share) * metres); }
-      o.x += crossed * share * met;
+      let slice = coat_slice(r, i);
+      if (slice.x > 0.02) { o.y = max(o.y, (from_here + share) * r.metres); }
+      o.x += slice.x * share * met;
       // The slice nearest `p` may lie behind it.
-      if (i <= here) { continue; }
-      o.z = max(o.z, under);
+      if (i <= r.here) { continue; }
+      o.z = max(o.z, slice.y);
       // The casters' bias has the map clear up to a few slices before a skin
       // the light grazes: on for as long as it nears one.
       if (met <= 0.0) {
         past++;
-        if (under <= last || past == 3u) { break; }
+        if (slice.y <= last || past == 3u) { break; }
       }
-      last = under;
+      last = slice.y;
     }
   }
-  return vec3<f32>(o.xy, 1.0 - smoothstep(-COAT_UNDER, COAT_UNDER, o.z));
+  return vec3<f32>(o.xy, coat_bare(o.z));
+}
+
+// `coat_along` for the sun, whose way through a coat coat_light.wgsl has
+// followed from every cell: the strands in the first slice of the grid, in
+// the next two and past them, how far the last ones are, and how far under the
+// skin the way comes. That is read between cells before it is judged: what the
+// skin leaves of each cell's light would blur its edge over a cell.
+fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+  var o = vec3<f32>(0.0, 0.0, 1.0);
+  var ray: SunRay;
+  if (mapped) { ray = sun_ray(p); }
+  for (var k = 0u; k < coat_count; k++) {
+    let row = coat_rows[k];
+    let lo = coat_row(row, 3u);
+    let info = coat_row(row, 4u);
+    let lit = coat_row(row, 7u);
+    let side = u32(lit.y);
+    let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * info.y / lit.y) - 0.5;
+    let cells = coat_corners(g, lit.y);
+    var strands = vec3<f32>(0.0);
+    var way = vec3<f32>(0.0);
+    for (var c = 0u; c < 4u; c++) {
+      let at = cells.at[c];
+      let i = (at.z * side + at.y) * side + at.x;
+      let two = probe_data.v[u32(lit.x) + i / 2u];
+      let cell = select(two.xy, two.zw, i % 2u == 1u);
+      strands += shares_of(cell.x) * cells.share[c];
+      way += shares_of(cell.y) * cells.share[c];
+    }
+    strands = counts_of(strands);
+    let size = abs(coat_local(row, vec4<f32>(l, 0.0)) * info.z);
+    let metres = lo.w / max(size.x, max(size.y, size.z)) * info.z;
+    let last = 64.0 * way.x + 1.0;
+    o.y = max(o.y, last * metres);
+    let bare = coat_bare(way.y - 0.5);
+    if (!mapped) {
+      o.x += dot(strands, vec3<f32>(0.5, 1.0, 1.0));
+      o.z = min(o.z, bare);
+      continue;
+    }
+    let near = 1.0 - sun_ray_open(ray, 0.5 * metres);
+    if (near > 0.0) {
+      o.x += strands.x * near;
+      let next = 1.0 - sun_ray_open(ray, 2.0 * metres);
+      if (next > 0.0) {
+        o.x += strands.y * next;
+        // As many of the far ones as lie before where the map clears, halfway
+        // on from the last read that holds something.
+        if (strands.z > 0.02) {
+          let held = 1.0 - sun_ray_open(ray, 0.5 * (3.0 + max(last, 3.0)) * metres);
+          o.x += strands.z * (0.25 * next + 0.5 * held);
+        }
+      }
+    }
+    o.z = min(o.z, bare);
+  }
+  return o;
 }
 
 // How much of a light towards `l`, `far` away, the coats' contacts leave a
@@ -334,54 +248,60 @@ fn coat_scatter(color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32
 }
 
 // What the strand at `p` is given by the light around it, after coat_find: an
-// even light, by eighths. The hair's edge is taken for the plane through
-// where the three axes of an eighth leave the hair; the skin near the strand
-// hides the ways into it, and each contact those within its outline.
+// even light, by eighths on its coat's axes. The hair's edge is taken for the
+// plane through where the three axes of an eighth leave the hair.
 fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>) {
-  coat_here = coat_at(p);
   coat_here.spent = coat_loss(color, COAT_BEAM);
   coat_here.on = 1.0 - coat_here.spent;
-  let around = coat_loss(color, COAT_AROUND);
-  var clear: array<f32, 8>;
-  for (var e = 0u; e < 8u; e++) { clear[e] = 1.0; }
-  for (var c = 0u; c < coat_count; c++) {
-    let row = coat_rows[c];
-    let first = u32(coat_row(row, 5u).w);
-    let count = u32(coat_row(row, 6u).w);
+  // By itself where no coat is laid out round it.
+  var o = Around(vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(1.0), vec4<f32>(1.0));
+  var axes = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+  if (coat_count > 0u) {
+    let row = coat_rows[0];
     let scale = coat_row(row, 4u).z;
-    let at = coat_local(row, vec4<f32>(p, 1.0));
-    for (var k = 0u; k < count; k++) {
-      let a = coat_row(first, 2u * k);
-      let b = coat_row(first, 2u * k + 1u);
-      let axis = b.xyz - a.xyz;
-      let t = clamp(dot(at - a.xyz, axis) / max(dot(axis, axis), 1e-12), 0.0, 1.0);
-      let to = a.xyz + axis * t - at;
-      let away = max(length(to), 1e-6);
-      let q = min(mix(a.w, b.w, t) / away, 1.0);
-      let edge = sqrt(1.0 - q * q);
-      for (var e = 0u; e < 8u; e++) {
-        let along = dot(coat_local(row, vec4<f32>(eighth(e), 0.0)) * scale, to) / away;
-        clear[e] *= 1.0 - smoothstep(edge - 0.5, edge + 0.5, along);
-      }
+    axes = mat3x3<f32>(coat_row(row, 0u).xyz * scale, coat_row(row, 1u).xyz * scale, coat_row(row, 2u).xyz * scale);
+    o = coat_around(row, p);
+    for (var k = 1u; k < coat_count; k++) {
+      let more = coat_turned(coat_around(coat_rows[k], p), coat_rows[k], row);
+      o = Around(o.up + more.up, o.down + more.down, o.even * more.even, o.odd * more.odd);
     }
   }
-  let near = length(coat_here.skin);
-  let inward = coat_here.skin / max(near, 1e-6);
+  let strand = root * axes;
+  let eye = v * axes;
+  let around = coat_loss(color, COAT_AROUND);
+  let up = 1.0 / max(o.up, vec3<f32>(1e-3));
+  let down = 1.0 / max(o.down, vec3<f32>(1e-3));
+  var way = vec3<f32>(0.0);
   for (var e = 0u; e < 8u; e++) {
     let l = eighth(e);
-    // A contact may be the same skin.
-    clear[e] = min(clear[e], 1.0 - min(near, 1.0) * smoothstep(-0.5, 0.5, dot(inward, l)));
-    let out = max(select(coat_here.down, coat_here.up, l > vec3<f32>(0.0)), vec3<f32>(1e-3));
-    let count = sqrt(3.0) / dot(1.0 / out, vec3<f32>(1.0));
-    let light = exp(-count * around) * clear[e];
+    let count = sqrt(3.0) / dot(select(down, up, l > vec3<f32>(0.0)), vec3<f32>(1.0));
+    let open = coat_open(o, e);
+    let light = exp(-count * around) * open;
     // Each is an eighth of all ways, PI / 2 of them.
-    coat_here.lit += 0.5 * PI * light * coat_scatter(color, front, root, v, l);
-    coat_here.glint += 0.125 * exp(-count) * clear[e];
-    coat_here.way += 0.25 * l * dot(light, vec3<f32>(1.0 / 3.0));
+    coat_here.lit += 0.5 * PI * light * coat_scatter(color, front, strand, eye, l);
+    coat_here.glint += 0.125 * exp(-count) * open;
+    way += 0.25 * l * dot(light, vec3<f32>(1.0 / 3.0));
   }
+  coat_here.way = axes * way;
 }
 
-// The middle of an eighth of all ways.
-fn eighth(e: u32) -> vec3<f32> {
-  return (vec3<f32>(vec3<u32>(e, e >> 1u, e >> 2u) & vec3<u32>(1u)) * 2.0 - 1.0) / sqrt(3.0);
+// The irradiance field's light round `p` in a coat: its gather, made for the
+// middles of a few cells of each coat (coat_light.wgsl) and read between them.
+fn coat_gi(p: vec3<f32>) -> GiSample {
+  var o = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+  if (!OG_GI || coat_count == 0u || probe_data.v[GI_HEADER_AT].x < 0.5) { return o; }
+  let row = coat_rows[0];
+  let lo = coat_row(row, 3u);
+  let lit = coat_row(row, 7u);
+  let side = u32(lit.w);
+  let cells = coat_corners((coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * coat_row(row, 4u).y / lit.w) - 0.5, lit.w);
+  for (var c = 0u; c < 4u; c++) {
+    let at = cells.at[c];
+    let i = u32(lit.z) + 4u * ((at.z * side + at.y) * side + at.x);
+    o.r += probe_data.v[i] * cells.share[c];
+    o.g += probe_data.v[i + 1u] * cells.share[c];
+    o.b += probe_data.v[i + 2u] * cells.share[c];
+    o.w += probe_data.v[i + 3u].x * cells.share[c];
+  }
+  return o;
 }
