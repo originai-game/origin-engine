@@ -156,6 +156,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 particles: Arc::from(Vec::new()),
                 colors: None,
                 color: rgb(&v.color),
+                scattered: None,
                 opacity: v.opacity,
                 radius: if count > 0 {
                     (radius * v.draw_scale).max(0.9 * volume.cbrt())
@@ -186,6 +187,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             particles: Arc::from(particles),
             colors,
             color: rgb(&v.color),
+            scattered: None,
             opacity: v.opacity,
             radius: radius * v.draw_scale,
             // The share of the volume each particle stands for: at rest
