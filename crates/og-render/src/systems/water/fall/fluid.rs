@@ -13,8 +13,8 @@
 //! like any collider of the scene.
 
 use super::jet::Jet;
+use crate::fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
 use crate::systems::water::body::{WaterBody, WaterForm};
-use crate::visual_fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
 use crate::{Fluid3d, SceneCollider, VisualFluid};
 use glam::{Vec3, Vec3Swizzles};
 use og_env::river::River;
@@ -317,146 +317,7 @@ mod tests {
         assert!(shape.open && (shape.max_count - shape.count) as f32 >= shape.emit_rate * jet.time);
         let grid = Grid::of(shape, 1.0 / 60.0);
         assert!((grid.spawn_step.element_product() - fluids[0].volume).abs() < 1e-7);
-        assert!(crate::visual_fluid::at_rest(shape).is_empty());
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    #[ignore = "requires GPU"]
-    fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
-        use crate::visual_fluid::VisualFluids;
-        use wgpu::BufferUsages as U;
-        let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
-        let (device, queue) = (renderer.device(), renderer.queue());
-        let mut solver = VisualFluids::new(device);
-        let mut body = river();
-        let WaterForm::River(r) = &mut body.form else {
-            unreachable!()
-        };
-        let points = [Vec3::Y * 12.0, Vec3::Z * 0.2, Vec3::Z * 18.0];
-        r.course = Arc::new(River::new(&points, 5.0, 2.0).unwrap());
-        let f = fall_fluids(&body, -Vec3::Y * 9.81).remove(0);
-        let mut slot = crate::fluid3d::VisualSlot {
-            fluid: f.visual.unwrap(),
-            first: 0,
-            radius: f.radius,
-            color: f.color,
-            density: 1.0,
-        };
-        let n = slot.fluid.max_count;
-        // The pool's lattice less what would stand in the channel's banks.
-        let mut standing = 0;
-        let bytes = u64::from(n + n.div_ceil(4)) * u64::from(crate::fluid3d::INSTANCE_VEC4S) * 16;
-        let buffer = |size, usage| {
-            crate::traffic::create_buffer(
-                device,
-                &wgpu::BufferDescriptor {
-                    label: Some("plunge test"),
-                    size,
-                    usage,
-                    mapped_at_creation: false,
-                },
-            )
-        };
-        let instances = buffer(bytes, U::STORAGE | U::COPY_SRC);
-        let read = buffer(bytes, U::MAP_READ | U::COPY_DST);
-        for tick in 0..=480 {
-            if tick == 200 {
-                Arc::make_mut(&mut slot.fluid).emit_rate = 0.0;
-            }
-            solver.prepare(
-                device,
-                queue,
-                std::slice::from_ref(&slot),
-                &[],
-                &[],
-                &Default::default(),
-                tick,
-                60.0,
-                Vec3::ZERO,
-                &instances,
-            );
-            let mut enc =
-                crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
-            solver.encode(&mut enc);
-            let sample = matches!(tick, 2 | 75 | 135 | 480);
-            if sample {
-                enc.copy_buffer_to_buffer(&instances, 0, &read, 0, bytes);
-            }
-            queue.submit([enc.finish()]);
-            if !sample {
-                continue;
-            }
-            let slice = read.slice(..);
-            crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
-            renderer.wait_idle().unwrap();
-            {
-                let view = slice.get_mapped_range().unwrap();
-                let (parcels, spray) =
-                    bytemuck::cast_slice::<_, [f32; 16]>(&view).split_at(n as usize);
-                let live = parcels.iter().filter(|p| p[3] > 0.0).count();
-                let underwater = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < -0.1);
-                let down = underwater.clone().filter(|p| p[13] < -1.0).count();
-                let up = underwater.filter(|p| p[13] > 0.25).count();
-                let bubbles = spray.iter().filter(|p| p[3] > 0.0 && p[1] < -0.05).count();
-                eprintln!(
-                    "tick {tick}: standing {standing}, live {live}, down {down}, up {up}, bubbles {bubbles}"
-                );
-                match tick {
-                    2 => {
-                        standing = parcels.iter().filter(|p| p[3] > 0.0 && p[1] < 6.0).count();
-                        let lattice = slot.fluid.count as usize;
-                        assert!(standing > lattice * 4 / 5 && standing < lattice);
-                    }
-                    75 => assert!(live > standing && down == 0 && bubbles == 0),
-                    135 => {
-                        assert!(down > 0 && up > 0 && bubbles > 0);
-                        // A fresh sheet still has a liquid core. In flight,
-                        // some parcels have pinched off before first contact.
-                        let jet = parcels.iter().filter(|p| p[15] < 0.);
-                        assert!(jet.clone().any(|p| p[1] > 11. && p[8] < 0.1));
-                        assert!(jet.clone().any(|p| p[1] > 1. && p[1] < 6. && p[8] == 1.));
-                        // Bulk water must not bounce back above two pool depths.
-                        let rebound = parcels
-                            .iter()
-                            .filter(|p| p[3] > 0.0 && p[1] > 1.0 && p[13] > 0.0)
-                            .count();
-                        assert!(rebound < standing / 100, "{rebound} rising parcels");
-                    }
-                    _ => {
-                        assert_eq!((live, bubbles), (standing, 0));
-                        // The pool lies in the river's channel, 5 m wide
-                        // and half a metre deep mid-stream: a quarter of a
-                        // metre from a bank its bed is 0.33 m down, and no
-                        // water stands under it or beyond the banks.
-                        let astray = parcels
-                            .iter()
-                            .filter(|p| p[3] > 0.0)
-                            .filter(|p| p[0].abs() > 2.6 || (p[0].abs() > 2.25 && p[1] < -0.4))
-                            .count();
-                        assert_eq!(astray, 0);
-                        // Water finds its level: 4.7 s after the lip
-                        // stops, the surface at the rock and at the outlet
-                        // 8 m on are within a wave of each other. With the
-                        // grid's sums cut towards zero the pool stood half
-                        // a metre higher at the rock, like sand.
-                        let surface = |from: f32, to: f32| {
-                            parcels
-                                .iter()
-                                .filter(|p| {
-                                    p[3] > 0.0 && p[0].abs() < 1.5 && p[2] > from && p[2] < to
-                                })
-                                .map(|p| p[1])
-                                .fold(f32::MIN, f32::max)
-                        };
-                        let tilt = surface(0.0, 1.5) - surface(6.5, 8.0);
-                        eprintln!("tilt {tilt}");
-                        assert!(tilt.abs() < 0.35, "{tilt} m");
-                    }
-                }
-            }
-            read.unmap();
-        }
+        assert!(crate::fluid::at_rest(shape).is_empty());
     }
 
     #[test]

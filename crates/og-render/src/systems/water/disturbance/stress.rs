@@ -77,7 +77,7 @@ pub(super) fn raster(
     pipelines: &super::WaterPipelines,
     wind: &wgpu::BindGroup,
     bodies: &[(wgpu::BindGroup, Shape, Vec<u64>)],
-    fluids: Option<&crate::visual_fluid::VisualFluids>,
+    fluids: Option<&impl crate::fluid::FluidWater>,
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("water wind"),

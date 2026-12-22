@@ -9,7 +9,8 @@
 //! field, the trample, the visual bodies and fluids). The scene's
 //! colliders as a compute kernel reads them ([`scene_colliders`]) are
 //! shared by every GPU visual simulation: particles, debris, visual
-//! bodies and fluids. Two maps keep a
+//! bodies and fluids. A fluid itself ([`fluid`]) is described here by what
+//! pours it and read here by the water it falls into. Two maps keep a
 //! schedule of their own because their steps are not the world's ticks:
 //! the water's foam field steps the tick's time at fixed steps and holds
 //! on a step back (`systems/water/foam/schedule.rs`), and its disturbance
@@ -25,6 +26,7 @@
 pub(crate) mod catch_up;
 pub(crate) mod cover_field;
 pub(crate) mod cover_ground;
+pub(crate) mod fluid;
 pub(crate) mod ground;
 pub(crate) mod scene_colliders;
 pub mod trample;

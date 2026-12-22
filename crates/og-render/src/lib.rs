@@ -258,10 +258,12 @@ use systems::cover::scatter_cull;
 pub use systems::cover::scatter_cull::{ScatterCounts, ScatterDrawn, ScatterList};
 mod scene;
 pub use caps::{Caps, Tier};
+use fields::fluid;
 use fields::ground;
 use fields::ground::terrain_tiles;
 use fields::scene_colliders;
 use fields::wind;
+pub use fluid::{Fluid3d, FluidLip, LIP_THREADS, VisualFluid, at_rest as visual_fluid_at_rest};
 use frame::timing;
 use frame::views;
 pub use garment::{GarmentDeformation, GarmentProxy, GarmentTopology};
@@ -313,7 +315,6 @@ use systems::stylise::stylise_object;
 use systems::terrain;
 use systems::water;
 use visibility::upload;
-pub use visual_fluid::{FluidLip, LIP_THREADS, VisualFluid, at_rest as visual_fluid_at_rest};
 pub use visual_sim::{VisualBody, VisualCapsule, VisualGarment};
 pub use water::fall::fall_fluids;
 
@@ -352,7 +353,6 @@ pub use environment::{
     EnvironmentMapData, EnvironmentSun, EquirectIrradiance, face_direction, rgb9e5, rgb9e5_decode,
     sh9,
 };
-pub use fluid3d::Fluid3d;
 pub use graph::{
     BarrierGuard, BarrierOp, BufferAccess, GraphBuffer, GraphError, GraphPlan, GraphTarget,
     PassBarriers, PassKey, PassKind, PreGraphPredicates, RenderGraph, TargetDesc,

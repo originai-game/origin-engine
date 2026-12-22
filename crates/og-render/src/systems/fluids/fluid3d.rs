@@ -39,39 +39,10 @@
 //! where a polygonised surface needs a density grid and a mesh rebuilt
 //! every frame.
 
+use crate::Fluid3d;
 use crate::deferred::{AsModule, Deferred};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
-
-/// A 3D particle fluid to draw. See the module documentation.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Fluid3d {
-    /// The particles' world positions.
-    pub particles: Arc<[Vec3]>,
-    /// Each particle's linear colour (`None`, or a different length:
-    /// `color` for all).
-    pub colors: Option<Arc<[Vec3]>>,
-    /// Linear colour of the body.
-    pub color: Vec3,
-    /// How much of the light passing through one metre it takes (0: clear,
-    /// towards 1: opaque).
-    pub opacity: f32,
-    /// The radius each particle is drawn with (m).
-    pub radius: f32,
-    /// The volume each particle stands for (m³): with `opacity` it gives
-    /// the optical depth of a column of fluid.
-    pub volume: f32,
-    /// How much it reflects (scales the Fresnel term).
-    pub reflectivity: f32,
-    /// How far refraction shifts what is seen through it.
-    pub refraction: f32,
-    /// How much the surface is smoothed (times the drawn radius; 0: the
-    /// spheres).
-    pub smoothing: f32,
-    /// Simulated by the renderer (og.Fluid3D's SIMULATION_VISUAL):
-    /// `particles` is then empty and the GPU's are drawn.
-    pub visual: Option<Arc<crate::VisualFluid>>,
-}
 
 /// A visual fluid's place among the frame's instances, and its draw.
 pub(crate) struct VisualSlot {
@@ -82,23 +53,6 @@ pub(crate) struct VisualSlot {
     pub color: Vec3,
     /// Optical density per metre of chord (the instances' `color_k.w`).
     pub density: f32,
-}
-
-impl Default for Fluid3d {
-    fn default() -> Self {
-        Fluid3d {
-            particles: Arc::from(Vec::new()),
-            colors: None,
-            color: Vec3::new(0.2, 0.55, 0.9),
-            opacity: 0.6,
-            radius: 0.12,
-            volume: 0.001,
-            reflectivity: 1.0,
-            refraction: 1.0,
-            smoothing: 1.0,
-            visual: None,
-        }
-    }
 }
 
 /// `FluidUniform` in fluid3d.wgsl.
@@ -645,7 +599,7 @@ impl Fluid3dRenderer {
                     continue;
                 }
                 Some(v) => {
-                    rest = crate::visual_fluid::at_rest(v);
+                    rest = crate::fluid::at_rest(v);
                     &rest
                 }
                 None => &f.particles,
@@ -670,7 +624,7 @@ impl Fluid3dRenderer {
         let mut count = self.scratch.len() as u64;
         self.visual.clear();
         for (fluid, radius, color, density) in visual {
-            let n = crate::visual_fluid::Grid::of(&fluid, 1.0 / 60.0).n;
+            let n = crate::fluid::Grid::of(&fluid, 1.0 / 60.0).n;
             let spray = if fluid.lip.is_some() {
                 n.div_ceil(4)
             } else {
