@@ -150,13 +150,19 @@ fn settled(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> AtmosphereGpu {
         &captured.clouds[shadow][..2],
         unit,
     );
-    // The height fog's base: a shift its falloff turns into a thousandth
-    // of its density at most (fog_column.wgsl `fog_depth`).
-    let falloff = captured.fog_height[1].max(1e-4);
-    hold(&mut a.fog_height[..1], &captured.fog_height[..1], |_, _| {
-        DRIFT / falloff
-    });
     a
+}
+
+/// `a` without its fog, as every face draws the sky and as captures are
+/// compared: the source of sky_mean must be incident sky light. The camera's
+/// fog here would light the fog from its own previous capture, then attenuate
+/// the result again on every refresh; compared, a fog still thickening
+/// captured the sky it is not drawn in again every few frames.
+fn no_fog(a: &mut AtmosphereGpu) {
+    a.fog_color = [0.0; 4];
+    a.fog_distance = [0.0; 4];
+    a.fog_height = [0.0; 4];
+    a.fog_sun = [0.0; 4];
 }
 
 /// Whether the sky went further in `now` than one that changes a little every
@@ -369,6 +375,7 @@ impl SkyCapture {
         // follows the camera: no face reads them (sky.wgsl, frame.wgsl).
         atmosphere.weather = [[0.0; 4]; 4];
         atmosphere.shelter = [[0.0; 4]; 5];
+        no_fog(&mut atmosphere);
         if clouds_on {
             crate::clouds::still(&mut atmosphere.clouds);
         }
@@ -387,15 +394,9 @@ impl SkyCapture {
             place[4..].copy_from_slice(bytemuck::cast_slice(&base.origin));
         } else {
             // A clear sky reads the eye's height alone: the physical sky's
-            // altitude and the height fog's in 10 m bands, the depth the
-            // water's light falls off with (underwater fog) in finer ones.
-            let band = if atmosphere.fog_color[3] > 1.5 {
-                0.5
-            } else {
-                10.0
-            };
+            // altitude, in 10 m bands.
             let y =
-                ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / band).floor() as i64;
+                ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / 10.0).floor() as i64;
             place[..2].copy_from_slice(bytemuck::cast_slice(&[y]));
         }
         // Nothing to go on from: a restart, or a cut that ended a capture.
@@ -449,10 +450,7 @@ impl SkyCapture {
             let mut u = crate::probes::face_uniform(base, &frames[face as usize], camera.position);
             // Keep the cube-face flag, but light the ground from the clear sky.
             u.drawn[1] = 2;
-            // The source of sky_mean must be incident sky light. Applying
-            // camera fog here would light the fog from its own previous
-            // capture, then attenuate the result again on every refresh.
-            u.atmosphere.fog_color[3] = 0.0;
+            no_fog(&mut u.atmosphere);
             // No stars (and no sun disc, already zeroed by `face_uniform`):
             // they would add noise or double-count the analytic sun.
             u.view_up[3] = 0.0;
@@ -538,11 +536,9 @@ mod tests {
         bytemuck::bytes_of(&settled(captured, now)) == bytemuck::bytes_of(captured)
     }
 
-    /// A moonlit night under fog: the sun below the horizon, the moon up.
+    /// A moonlit night: the sun below the horizon, the moon up.
     fn night() -> AtmosphereGpu {
         let mut a: AtmosphereGpu = bytemuck::Zeroable::zeroed();
-        a.fog_color = [0.5, 0.5, 0.5, 1.0];
-        a.fog_height = [2.5, 0.35, 0.05, 1.0];
         a.sky[0] = [0.0, -0.6, 0.8, 1.0];
         a.sky[1] = [20.0, 19.0, 18.0, 0.0047];
         a.sky[3] = [0.0, 0.6, -0.8, 0.0045];
@@ -560,7 +556,6 @@ mod tests {
         now.sky[3][1] -= 4e-4;
         now.sky[4][0] *= 1.0005;
         now.clouds[crate::clouds::CLEAR_SKY_ROW][2] *= 0.9995;
-        now.fog_height[0] += 0.001;
         assert!(same(&captured, &now));
         // Drift that adds up past the bound, measured from the capture.
         now.sky[0][1] += 8e-4;
@@ -617,9 +612,7 @@ mod tests {
     #[test]
     fn switches_packed_words_and_flashes_are_exact() {
         let captured = night();
-        let edits: [fn(&mut AtmosphereGpu); 6] = [
-            |a| a.fog_color[3] = 0.0,                            // fog off
-            |a| a.fog_height[2] += 1e-6,                         // its density
+        let edits: [fn(&mut AtmosphereGpu); 4] = [
             |a| a.sky[1][3] += 1e-7,                             // the sun's disc
             |a| a.sky[4][3] += 1e-4,                             // the moon's phase
             |a| a.clouds[2] = [3.0, 3.0, 3.0, 1.0],              // a flash
