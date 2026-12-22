@@ -212,6 +212,13 @@ fn snow_settled(fall: f32, up: f32, low: f32, drift: f32) -> f32 {
   return settles * smoothstep(0.0, 0.08, fall);
 }
 
+// The snow's colour where its relief stands `relief` metres high and
+// `corner` of what lies round it stands over it (snow_surroundings).
+fn snow_color(relief: f32, corner: f32) -> vec3<f32> {
+  let shade = clamp(0.35 * clamp(-relief / 0.1, 0.0, 1.0) + 2.0 * corner, 0.0, 0.7);
+  return frame.weather_look.rgb * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.82, 0.94), shade) * (1.0 - 0.6 * corner);
+}
+
 // The snow on a surface (`s_in` its material, `n_in` its shading normal,
 // `geo` its geometric normal, `p_frame` its point and `pw` the same in the
 // world): `fall` how much snow the weather has laid (0..1: from the
@@ -257,9 +264,7 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   // Its colour: the weather's snow, dimmer and bluer down in its own
   // hollows and in the corners round what stands in it, and over thin
   // snow a little of the surface's own.
-  let trough = clamp(-relief.x / 0.1, 0.0, 1.0) * o.thick;
-  let shade = clamp(0.35 * trough + 2.0 * around.x, 0.0, 0.7);
-  let snow = frame.weather_look.rgb * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.82, 0.94), shade) * (1.0 - 0.6 * around.x);
+  let snow = snow_color(relief.x * o.thick, around.x);
   o.albedo = mix(mix(snow, s_in.albedo, 0.3), snow, o.thick);
   o.roughness = 0.7;
   // The glints, over the snow's own facets.
