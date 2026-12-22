@@ -42,17 +42,55 @@ fn max_distance(d: f32) -> Result<f32> {
     Ok(if d == 0.0 { f32::MAX } else { d })
 }
 
+/// The simulation as rays see it while it is held ([`PhysicsQuery::with_rays`]).
+pub struct Rays<'a> {
+    #[cfg(feature = "dim3")]
+    sim3: Option<&'a dim3::Sim>,
+    #[cfg(feature = "dim2")]
+    sim2: Option<&'a dim2::Sim>,
+}
+
+impl Rays<'_> {
+    /// The nearest collider along a ray.
+    pub fn cast(&self, desc: &RaycastDesc) -> Result<Option<RaycastHit>> {
+        let max = max_distance(desc.max_distance)?;
+        #[cfg(feature = "dim3")]
+        if let Some(q) = self.sim3 {
+            return q.raycast(desc.origin, desc.direction, max, desc.solid, &desc.filter);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(q) = self.sim2 {
+            return q.raycast(desc.origin, desc.direction, max, desc.solid, &desc.filter);
+        }
+        Ok(None)
+    }
+}
+
 impl PhysicsQuery {
     /// The nearest collider along a ray.
     pub fn raycast(&self, desc: &RaycastDesc) -> Result<Option<RaycastHit>> {
-        let max = max_distance(desc.max_distance)?;
-        query_sim!(self, |q| q.raycast(
-            desc.origin,
-            desc.direction,
-            max,
-            desc.solid,
-            &desc.filter
-        ))
+        outside(|| self.with_rays(|rays| rays.cast(desc)))
+    }
+
+    /// Holds the simulation while `run` casts rays into it: many rays for one
+    /// lock, and from several lanes at once. No other query, nor a step, may
+    /// be made inside `run`.
+    pub fn with_rays<R>(&self, run: impl FnOnce(&Rays<'_>) -> R) -> R {
+        #[cfg(feature = "dim3")]
+        let sim3 = lock(&self.shared).sim3.clone();
+        #[cfg(feature = "dim2")]
+        let sim2 = lock(&self.shared).sim2.clone();
+        // Neither is locked before both are taken from the shared state.
+        #[cfg(feature = "dim3")]
+        let sim3 = sim3.as_ref().map(|s| lock(s));
+        #[cfg(feature = "dim2")]
+        let sim2 = sim2.as_ref().map(|s| lock(s));
+        run(&Rays {
+            #[cfg(feature = "dim3")]
+            sim3: sim3.as_ref().map(|s| &***s),
+            #[cfg(feature = "dim2")]
+            sim2: sim2.as_ref().map(|s| &***s),
+        })
     }
 
     /// Every collider a ray meets within its reach, nearest first (ties by
