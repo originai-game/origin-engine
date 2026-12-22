@@ -257,14 +257,16 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
     let strand = ligament(in, reach, at.x);
     var drops = 0.0;
     var apart = 0.0;
-    const PACKETS = 48u;
-    for (var j = 0u; j < PACKETS; j++) {
-      if (kind.spray && f32(j) >= count) { break; }
+    const PACKETS = 48.0;
+    // A thread's lie over each other along it, so a few draw it whole; it
+    // takes the rest on as it breaks, the last by its share of one.
+    let many = select(clamp(2.0 * PACKETS * in.white.x, 12.0, PACKETS), min(count, PACKETS), kind.spray);
+    for (var j = 0u; f32(j) < many; j++) {
       let sample = seed + 4u * j;
       var offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
       let pick = hash_unit(sample + 2u);
       var span = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), pick);
-      var share = mix(strand.z, 0.42, in.white.x) / f32(PACKETS);
+      var share = mix(strand.z, 0.42, in.white.x) * min(many - f32(j), 1.0) / many;
       if (kind.spray) {
         // The j-th largest of `count`, in the largest's radius. A disc's
         // Gaussian reaches half as far again as its edge.
