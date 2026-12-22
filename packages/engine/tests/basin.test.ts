@@ -345,8 +345,8 @@ test("a wet wall retains more moss facing away from sun and repeats by seed",()=
 test("jointed beds cross a signed scarp in metres; seepage changes only material kinds", () => {
   const desc = { columns: 3, spacing: { x: 2, y: 3 }, heights: new Float32Array([-2,-2,4,-2,-2,4]),
     joint: 1, bed: 2, variants: 5, seed: 33 };
-  const dry = must(og.procgen.outcrop(desc));
-  const wet = must(og.procgen.outcrop({ ...desc, seepage: new Float32Array(6).fill(1) }));
+  const dry = must(og.procgen.outcrop(desc)).placement;
+  const wet = must(og.procgen.outcrop({ ...desc, seepage: new Float32Array(6).fill(1) })).placement;
   expect(dry.count).toBe(6);
   expect(wet.count).toBe(dry.count);
   const points = new Set<string>();
@@ -360,9 +360,29 @@ test("jointed beds cross a signed scarp in metres; seepage changes only material
     expect(wet.instances.slice(32*i, 32*i+26)).toEqual(dry.instances.slice(32*i, 32*i+26));
   }
   expect(points).toEqual(new Set(["-1/0", "0/0", "1/0", "-1/3", "0/3", "1/3"]));
-  expect(must(og.procgen.outcrop({ ...desc, slope: 80 })).count).toBe(0);
+  expect(must(og.procgen.outcrop({ ...desc, slope: 80 })).placement.count).toBe(0);
   expect(og.procgen.outcrop({ ...desc, seepage: new Float32Array(5) }).ok).toBe(false);
   expect(og.procgen.outcrop({ ...desc, bed: 0 }).ok).toBe(false);
+});
+
+test("an outcrop's prototypes come in the sizes its blocks have, so none stretches its texture far",()=>{
+  const columns=41, joint=1.5, bed=0.5, variants=7, heights=new Float32Array(columns*columns).map((_,i)=>i%columns*2);
+  const {placement:{instances,count},sizes}=must(og.procgen.outcrop({columns,heights,joint,bed,variants,seed:5}));
+  expect(sizes.length).toBe(3*variants);
+  expect(count).toBeGreaterThan(500);
+  const v=new DataView(instances.buffer,instances.byteOffset), used=new Set<number>();
+  // A block is 1.08 to 1.86 joints wide, 1.18 to 1.83 beds high and 0.66 to 1.38 joints deep.
+  const least=[1.08*joint,1.18*bed,0.66*joint], most=[1.86*joint,1.83*bed,1.38*joint];
+  for(let i=0;i<count;i++){
+    const kind=v.getUint16(32*i+26,true); used.add(kind);
+    for(let a=0;a<3;a++){
+      const half=v.getUint16(32*i+20+2*a,true), scale=(1+(half&1023)/1024)*2**((half>>10)-15), size=scale*sizes[3*kind+a];
+      expect(size).toBeGreaterThan(least[a]-0.01);
+      expect(size).toBeLessThan(most[a]+0.01);
+      expect(Math.max(scale,1/scale)).toBeLessThan(1.5);
+    }
+  }
+  expect(used.size).toBe(variants);
 });
 
 test("a basin keeps cut ground, channel stations, fall landings and shores in the same frame", () => {

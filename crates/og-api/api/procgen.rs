@@ -2339,7 +2339,7 @@ pub struct OutcropDesc {
     #[og::default(42)]
     #[og::unit(deg)]
     pub slope: f32,
-    /// Number of distinct rockGeometry prototypes. Use unit size in all axes, with the bottom at y zero.
+    /// Number of distinct rockGeometry prototypes, each as large as OutcropBlocks.sizes says, with the bottom at y zero.
     #[og::default(6)]
     pub variants: u32,
     /// Joint and prototype variation.
@@ -2348,14 +2348,22 @@ pub struct OutcropDesc {
     pub seepage: Option<Float32Array>,
 }
 
-/// Trace exposed strata along the final relief, with a common bedding height and staggered joints. Draw with GroundCover.instances in the frame of landscape placements.
+/// What og.procgen.outcrop laid.
+pub struct OutcropBlocks {
+    /// The blocks: kind is the variant, or the variant plus variants on the moss line, and scale is about 1.
+    pub placement: PlaceResult,
+    /// Each variant's width, height and depth in metres, one after another: its rockGeometry's size. A block takes the variant nearest its own size, so a texture in metres keeps its grain.
+    pub sizes: Float32Array,
+}
+
+/// Trace exposed strata along the final relief, with a common bedding height and staggered joints. Draw placement with GroundCover.instances in the frame of landscape placements.
 #[og::returns(
     "Refused for invalid fields, more than 4194304 samples, more than 65536 blocks or excessive contour crossings."
 )]
 pub fn outcrop(
     /// Surface and joint spacing.
     desc: OutcropDesc,
-) -> Result<PlaceResult> {
+) -> Result<OutcropBlocks> {
 }
 
 /// One bedded rock face, in metres from the terrain's negative x,z corner.
