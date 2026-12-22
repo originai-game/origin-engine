@@ -81,6 +81,8 @@ shim! {
     fn og_mj_delete_data(d: *mut MjData);
     fn og_mj_step(m: *const MjModel, d: *mut MjData);
     fn og_mj_forward(m: *const MjModel, d: *mut MjData);
+    fn og_mj_com(m: *const MjModel, d: *mut MjData, pos: *mut f64, vel: *mut f64);
+    fn og_mj_sphere_low(m: *const MjModel, d: *const MjData, body: c_int) -> f64;
     fn og_mj_round_low(m: *const MjModel, d: *mut MjData) -> f64;
     fn og_mj_reset(m: *const MjModel, d: *mut MjData);
     fn og_mj_dims_of(m: *const MjModel) -> Dims;
@@ -444,6 +446,28 @@ impl Data {
     pub fn forward(&mut self) {
         // SAFETY: as step.
         unsafe { og_mj_forward(self.model.raw(), self.ptr.as_ptr()) }
+    }
+
+    /// Whole model centre of mass and linear velocity after `forward`.
+    pub fn centre_of_mass(&mut self) -> ([f64; 3], [f64; 3]) {
+        let (mut p, mut v) = ([0.; 3], [0.; 3]);
+        // SAFETY: the two outputs each hold three doubles, data belongs to this model.
+        unsafe {
+            og_mj_com(
+                self.model.raw(),
+                self.ptr.as_ptr(),
+                p.as_mut_ptr(),
+                v.as_mut_ptr(),
+            )
+        };
+        (p, v)
+    }
+
+    /// Lowest sphere surface on this body after `forward`, or infinity if none.
+    pub fn sphere_low(&self, body: usize) -> f64 {
+        assert!(body < self.model.nbody());
+        // SAFETY: the body index is in this model and data belongs to it.
+        unsafe { og_mj_sphere_low(self.model.raw(), self.ptr.as_ptr(), body as c_int) }
     }
 
     /// Run kinematics and return the minimum world z of spheres and capsules,
