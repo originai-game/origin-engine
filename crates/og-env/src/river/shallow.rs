@@ -70,6 +70,9 @@ pub struct Grid {
     beds: Arc<[Bed]>,
     faces: Arc<[Face]>,
     kinds: Vec<Kind>,
+    /// Which way the bank by each cell faces, out of the water: unit, zero by
+    /// none.
+    banks: Arc<[Vec2]>,
     /// Integrated outlet volume per transverse strip, reset every step.
     pub(super) escaped: Vec<f32>,
 }
@@ -108,20 +111,26 @@ impl Grid {
     /// A dry cell over each of `beds`, joined at `faces`.
     pub fn new(beds: Vec<Bed>, faces: Vec<Face>) -> Self {
         assert!(beds.iter().all(|b| b.size.is_finite() && b.size > 0.0));
-        Self {
+        let mut grid = Self {
             cells: vec![Cell::default(); beds.len()],
             kinds: vec![Kind::Fluid; beds.len()],
             beds: beds.into(),
             faces: faces.into(),
+            banks: Arc::default(),
             escaped: Vec::new(),
-        }
+        };
+        grid.face_banks();
+        grid
     }
 
-    /// Replace a column with a slip wall, removing its water.
-    pub fn set_wall(&mut self, index: usize) {
-        self.kinds[index] = Kind::Wall;
-        self.cells[index].depth = 0.0;
-        self.cells[index].momentum = Vec2::ZERO;
+    /// Replace columns with slip walls, removing their water.
+    pub fn set_walls(&mut self, walls: impl IntoIterator<Item = usize>) {
+        for index in walls {
+            self.kinds[index] = Kind::Wall;
+            self.cells[index].depth = 0.0;
+            self.cells[index].momentum = Vec2::ZERO;
+        }
+        self.face_banks();
     }
 
     /// Exchange water with neighbours but hold this cell's prescribed
@@ -243,10 +252,10 @@ impl Grid {
             match (kind(face.low), kind(face.high)) {
                 (Kind::Wall | Kind::Outfall(_), Kind::Wall | Kind::Outfall(_)) => {}
                 (Kind::Wall, _) => {
-                    changes[j].momentum -= face.length * reflection(self.cells[j], -n, g);
+                    changes[j].momentum -= face.length * reflection(self.cells[j], -n, self.banks[j], g);
                 }
                 (_, Kind::Wall) => {
-                    changes[i].momentum -= face.length * reflection(self.cells[i], n, g);
+                    changes[i].momentum -= face.length * reflection(self.cells[i], n, self.banks[i], g);
                 }
                 (Kind::Outfall(strip), Kind::Fluid) => {
                     self.escaped[usize::from(strip)] +=
@@ -272,6 +281,35 @@ impl Grid {
                 }
             }
         }
+    }
+
+    /// Find the way the walls about each cell face together, once its kinds
+    /// are set. The cells' own edges make a staircase of a bank that runs
+    /// across them, and water along it would lose its way at every step. What
+    /// closes a reach behind the cells held or drained at its ends is no bank.
+    pub(super) fn face_banks(&mut self) {
+        let fluid = |i: u32| self.kinds.get(i as usize) == Some(&Kind::Fluid);
+        let wall = |i: u32| self.kinds.get(i as usize).is_none_or(|k| *k == Kind::Wall);
+        let mut banks = vec![Vec2::ZERO; self.cells.len()];
+        for face in &*self.faces {
+            let n = face.length * if face.along_y { Vec2::Y } else { Vec2::X };
+            if wall(face.low) && fluid(face.high) {
+                banks[face.high as usize] -= n;
+            } else if fluid(face.low) && wall(face.high) {
+                banks[face.low as usize] += n;
+            }
+        }
+        for _ in 0..2 {
+            let mut sum = banks.clone();
+            for face in &*self.faces {
+                if fluid(face.low) && fluid(face.high) {
+                    sum[face.low as usize] += banks[face.high as usize];
+                    sum[face.high as usize] += banks[face.low as usize];
+                }
+            }
+            banks = sum;
+        }
+        self.banks = banks.iter().map(|b| b.normalize_or_zero()).collect();
     }
 
     fn steepen(&self, work: &mut Work) {
@@ -325,12 +363,20 @@ impl Transfer {
     }
 }
 
-// Rusanov flux against a ghost with reversed normal velocity. Mass and
-// tangential flux vanish; omit the cell's own static pressure as in across().
-fn reflection(cell: Cell, outward: Vec2, g: f32) -> Vec2 {
-    let u = cell.velocity().dot(outward);
+// Rusanov flux against a ghost with reversed velocity across the `bank`, as
+// long as the edge facing `outward` lies along it. Mass and tangential flux
+// vanish; omit the cell's own static pressure as in across().
+fn reflection(cell: Cell, outward: Vec2, bank: Vec2, g: f32) -> Vec2 {
+    let facing = bank.dot(outward);
+    // Between banks that face each other it is the edge itself.
+    let (bank, facing) = if facing > 0.0 {
+        (bank, facing)
+    } else {
+        (outward, 1.0)
+    };
+    let u = cell.velocity().dot(bank);
     let speed = u.abs() + (g * cell.depth).sqrt();
-    outward * (cell.depth * u * (u + speed))
+    bank * (facing * cell.depth * u * (u + speed))
 }
 
 /// Between two cells, each with its velocity at the edge they share.
@@ -428,7 +474,7 @@ mod tests {
                 });
                 for i in 0..9 {
                     if i != 4 {
-                        grid.set_wall(i);
+                        grid.set_walls([i]);
                     }
                 }
                 grid.escaped.resize(1, 0.0);
@@ -468,7 +514,7 @@ mod tests {
             c.bed = (i % 13 + 2 * (i / 13)) as f32 / 16.0;
             c.depth = (1.0 - c.bed).max(0.0);
         }
-        grid.set_wall(30);
+        grid.set_walls([30]);
         let before = grid.clone();
         grid.step(1.0, 9.81);
         assert_eq!(grid, before);
@@ -484,7 +530,7 @@ mod tests {
                 }
             }
             if y < 9 {
-                grid.set_wall(y * 19 + 6);
+                grid.set_walls([y * 19 + 6]);
             }
         }
         let (volume, _) = totals(&grid);

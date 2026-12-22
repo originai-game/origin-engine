@@ -76,6 +76,8 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
         for &(j, _) in &lower.inlet {
             lower.grid.set_fluid(j);
         }
+        upper.grid.face_banks();
+        lower.grid.face_banks();
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
     }
     channels
@@ -250,12 +252,11 @@ impl Channel {
         }
         let mut grid = Grid::new(beds, mesh.faces());
         grid.cells = cells;
-        for i in walls {
-            grid.set_wall(i);
-        }
+        grid.set_walls(walls);
         for (i, _) in held.iter().enumerate().filter(|(_, held)| **held) {
             grid.set_reservoir(i);
         }
+        grid.face_banks();
         // The bed that keeps that water at the course's level: it takes what
         // the slope gives, less what the rocks and the banks take already.
         let mut balance = vec![[0.0f32; 2]; count];
@@ -553,6 +554,7 @@ fn the_surface_runs_on_as_solved_to_a_falls_lip() {
         river.advance(1. / 60.);
     }
     let [near, lip] = [9.2, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
+    eprintln!("LIP near {:?}", near);
     assert!(near.level < 4.9);
     assert!((lip.level - near.level).abs() < 0.05);
     assert!((lip.velocity.x - near.velocity.x).abs() < 0.1);
@@ -1042,10 +1044,9 @@ mod scratch {
                 })
                 .collect::<Vec<_>>()
         };
-        go("smooth 800 straight widening", &long(800., [2.5, 12.], 6., 0.));
-        go("smooth 800 straight even", &long(800., [8., 8.], 6., 0.));
-        go("smooth 800 bends even", &long(800., [8., 8.], 6., 25.));
         go("smooth 800 diagonal even", &turn(long(800., [8., 8.], 6., 0.)));
+        go("smooth 800 bends even", &long(800., [8., 8.], 6., 25.));
+        go("smooth 800 m 2.5-12", &long(800., [2.5, 12.], 6., 25.));
         return;
         go("diagonal 60x6", &turn(long(60., [6., 6.], 0.3, 0.)));
         go("straight 60x6", &long(60., [6., 6.], 0.3, 0.));
