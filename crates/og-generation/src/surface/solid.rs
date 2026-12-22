@@ -193,8 +193,8 @@ pub(super) fn sample(d: &SurfaceDesc, p: DVec3) -> Grain {
             let pit = pit * age * (1. - edge);
             let polish = 0.98 + 0.22 * brush - 0.3 * pit;
             // A thin young stain is orange, the thick scale behind it brown.
-            let young = [0.33, 0.135, 0.052];
-            let scale = [0.105, 0.044, 0.026];
+            let young = [0.235, 0.112, 0.055];
+            let scale = [0.085, 0.046, 0.032];
             // The stain colours the metal before it hides it. Turning both at
             // once would ring each patch with a pale, bright dielectric.
             let stain = smoothstep(0., 0.5, oxide);
@@ -222,7 +222,8 @@ pub(super) fn sample(d: &SurfaceDesc, p: DVec3) -> Grain {
             let aperture = smoothstep(-0.12, 0.62, noise(28, p * 6.7) + 0.3 * noise(29, p * 23.));
             let seam = (noise(19, p * 5.9) + 0.37 * drift + 0.06 * grain + 0.02 * fine).abs();
             let hair = (noise(30, p * 17.) + 0.09 * grain).abs();
-            let width = 0.004 + 0.06 * aperture * aperture;
+            // A wide lens would show as a blob where it meets the face at a low angle.
+            let width = 0.004 + 0.022 * aperture * aperture;
             let vein = smoothstep(0., 0.16, aperture)
                 * (1. - smoothstep(0.35 * width, width, seam))
                 + 0.35 * smoothstep(0.1, 0.45, drift) * (1. - smoothstep(0.004, 0.022, hair));
