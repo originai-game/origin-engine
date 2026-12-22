@@ -212,7 +212,7 @@ const STRIP_SUBTRACT: vec4<f32> = vec4<f32>(5.0, 0.0, 0.0, 0.0);
 fn ribbon_fx(in: RibbonOut, look: vec4<f32>, front: bool) -> FxOut {
   let kind = fx_kind(look);
   let c = ribbon_color(in, front);
-  if (c.a <= 0.0) { discard; }
+  if (c.a <= 0.0 || oit_left_out) { discard; }
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, look);
@@ -245,12 +245,14 @@ fn ribbon_weighted(in: RibbonOut, look: vec4<f32>, front: bool) -> OitOutput {
 }
 
 fn ribbon_listed(in: RibbonOut, look: vec4<f32>, mask: u32, front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = ribbon_fx(in, look, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 fn ribbon_hybrid(in: RibbonOut, look: vec4<f32>, front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = ribbon_fx(in, look, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }

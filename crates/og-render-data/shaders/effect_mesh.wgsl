@@ -149,7 +149,7 @@ fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
 // The mesh's fragment as its look draws it.
 fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
   let c = effect_mesh_surface(in, front);
-  if (c.a <= 0.0) { discard; }
+  if (c.a <= 0.0 || oit_left_out) { discard; }
   let kind = fx_kind(in.fx_look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) {
@@ -189,6 +189,7 @@ fn fs_effect_mesh_oit(in: EffectMeshOut, @builtin(front_facing) front: bool) -> 
 
 @fragment
 fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = effect_mesh_fx(in, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
@@ -196,6 +197,7 @@ fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32, @
 
 @fragment
 fn fs_effect_mesh_oit_front(in: EffectMeshOut, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = effect_mesh_fx(in, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }

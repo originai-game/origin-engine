@@ -18,6 +18,10 @@
 // not its own (pbr_fs.wgsl, physical.wgsl, lib.rs `screen_ao`).
 var<private> oit_pass: bool;
 
+// Set by the arena (oit_arena.wgsl `oit_leave_out`) for a fragment the pass
+// leaves out: the weighted targets take nothing of it either.
+var<private> oit_left_out: bool;
+
 // 1 only in the linked-list pipelines (oit.rs `pipeline` with Oit::List),
 // the only fragments that read the vertex stages' `oit_key`. Every other
 // pipeline of a module leaves the key's per-vertex hash out: drivers kept it
@@ -66,10 +70,16 @@ fn oit_depth_sum(weight: f32, depth: f32) -> vec2<f32> {
   return vec2<f32>(weight, weight * depth * 64.0);
 }
 
+// A fragment that adds nothing.
+fn oit_nothing() -> OitOutput {
+  return OitOutput(vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
 // A fragment's straight colour `color` (as the sorted blending drew it,
 // src alpha over the scene) into the weighted tail, its premultiplied
 // colour limited to OIT_MOST_LIGHT.
 fn oit_weighted(color: vec4<f32>, depth: f32) -> OitOutput {
+  if (oit_left_out) { return oit_nothing(); }
   let alpha = clamp(color.a, 0.0, 1.0);
   let premultiplied = oit_limit(color.rgb * alpha, OIT_MOST_LIGHT);
   var front = vec4<f32>(0.0);
@@ -100,6 +110,7 @@ fn oit_front(color: vec4<f32>) -> OitOutput {
 // the weighted tail: its cover weighted as any fragment's, its light added
 // whole, which the resolve dims by the tail's transmittance.
 fn oit_weighted_fx(over: vec4<f32>, emit: vec3<f32>, depth: f32) -> OitOutput {
+  if (oit_left_out) { return oit_nothing(); }
   var o = oit_weighted(over, depth);
   o.emit = vec4<f32>(oit_limit(emit, OIT_MOST_LIGHT), 0.0);
   if (OIT_KEY) {

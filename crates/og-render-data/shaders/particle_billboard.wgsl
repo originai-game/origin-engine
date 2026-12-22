@@ -119,6 +119,10 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   let v2 = vec2<f32>(dot(vel, right), dot(vel, up));
   let speed = length(v2);
   let align = particle_align();
+  // Behind glass (oit_arena.wgsl OIT_BEHIND), what stands whole before the
+  // nearest pane ends here and not fragment by fragment. A quad that faces
+  // the camera, streaks included, is as deep as its centre throughout.
+  if (at.w + select(0.0, max(size.x, size.y), align >= 2u) < view.cam_right.w) { return o; }
   // A subpixel quad can fall between sample centres. Widen its footprint
   // in target pixels and preserve its integrated coverage, not its peak.
   let pixel = view_height * res_scale / view.screen.y;

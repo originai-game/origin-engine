@@ -951,6 +951,11 @@ impl SortedInstances {
         self.order.get(k).copied().filter(|&i| i != u32::MAX)
     }
 
+    /// The transforms of the `count` sorted instances from `first`.
+    pub fn transforms_of(&self, first: u32, count: u32) -> &[Mat4] {
+        &self.matrices[first as usize..(first + count) as usize]
+    }
+
     /// Hidden instances whose pipelines are warmed ahead.
     pub fn ahead(&self) -> &[Ahead] {
         &self.ahead
