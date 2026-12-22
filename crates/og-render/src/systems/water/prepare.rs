@@ -349,6 +349,8 @@ impl WaterRenderer {
                 .then(|| surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin))
                 .flatten()
                 .unwrap_or(0.0);
+            let within = surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin)
+                .is_some_and(|height| eye.y < height);
             let mut body_foam = foam.gpu.for_body(sea == Some(i));
             if let WaterForm::River(r) = &body.form
                 && let Some(end) = r.course.points().last()
@@ -364,7 +366,7 @@ impl WaterRenderer {
                 body,
                 w,
                 &look,
-                (planar.is_some(), frame.traced, level),
+                (planar.is_some(), frame.traced, level, within),
                 body_foam,
                 frame.mesh_buffers,
             );
