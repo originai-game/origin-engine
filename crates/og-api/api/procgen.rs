@@ -4313,7 +4313,37 @@ pub enum SurfacePattern {
     moss,
 }
 
-/// One material repeat. Set size to the physical extent of the UV square, e.g. a blade's width and length.
+/// Absolute metres, including WorldOrigin. Keep both points in double precision until subtraction.
+#[og::desc]
+pub struct MaterialPoint {
+    /// East.
+    pub x: f64,
+    /// Up.
+    pub y: f64,
+    /// World Z.
+    pub z: f64,
+}
+
+/// A face of a solid. Share anchor, quaternion and seed across every cut and region.
+#[og::desc]
+pub struct MaterialCut {
+    /// Stable material origin, e.g. the centre of the log at its base.
+    pub anchor: MaterialPoint,
+    /// Material to world rotation. Wood grows along material Y. Brick beds lie in XZ.
+    pub quaternion: Quaternion,
+    /// World position of UV (0,0).
+    pub corner: MaterialPoint,
+    /// Unit world direction of increasing column.
+    #[og::default(1, 0, 0)]
+    pub u: Vector3,
+    /// Unit world direction of increasing row, perpendicular to u.
+    #[og::default(0, 1, 0)]
+    pub v: Vector3,
+    /// Half dimensions of the original rectangular metal stock in material axes, centred on anchor. Wear follows its edges, never a new cut or a tile border.
+    pub stock: Option<Vector3>,
+}
+
+/// A material repeat or solid cut. Set size to the physical extent of the UV square, e.g. a blade's width and length.
 #[og::desc]
 pub struct SurfaceDesc {
     /// The structure of the surface.
@@ -4338,6 +4368,8 @@ pub struct SurfaceDesc {
     pub weathering: f32,
     /// Pigment value steps, 2..32, or zero for continuous reflectance. Leaves physical maps unchanged.
     pub bands: u32,
+    /// Nonrepeating stone, wood, metal or brick section. Requires continuous pigment. The first and last texel centres lie on the face's edges, so clamp the images and inset the UVs by half a texel. For a quad ordered corner, +u, +u+v, +v: `const a = 0.5 / maps.side, b = 1 - a; const uvs = new Float32Array([a, a, b, a, b, b, a, b]);`
+    pub cut: Option<MaterialCut>,
 }
 
 /// Three side × side RGBA8 images, rows from the top. Pass each to og.load.imagePixels.
@@ -4346,14 +4378,14 @@ pub struct SurfaceMaps {
     pub side: u32,
     /// sRGB colour with linear height in alpha for terrain blending and displacement. Use kind color.
     pub albedo: Uint8Array,
-    /// Tangent-space normal derived from the repeating heightfield, opaque. Use kind linear.
+    /// Tangent-space normal derived from the heightfield, opaque. Use kind linear.
     pub normal: Uint8Array,
     /// Ambient occlusion in red, roughness in green, metalness in blue, opaque. Use kind linear for aoMap, roughnessMap and metalnessMap.
     pub orm: Uint8Array,
 }
 
-/// Bake tileable PBR maps from the same microstructure at cook time or on demand, without a world.
-#[og::returns("Refused for invalid dimensions, negative relief, colour, moisture or weathering outside 0..1, or invalid bands.")]
+/// Bake PBR maps from the same microstructure at cook time or on demand, without a world.
+#[og::returns("Refused for invalid dimensions, relief, colour, moisture, weathering, bands or cuts.")]
 pub fn surface(
     /// Pattern, physical scale, pigment and water content.
     desc: SurfaceDesc,

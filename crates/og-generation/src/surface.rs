@@ -1,5 +1,5 @@
-//! Periodic material fields. Sample once for colour, relief and finish; differentiate
-//! the unquantized field across the wrap before packing the tangent-space normals.
+//! Differentiate unquantized relief across the wrap of a tile or beyond a cut's edges.
+mod solid;
 use og_api::wire::{self, SurfaceDesc, SurfaceMaps, SurfacePattern};
 use og_core::color::{linear_to_srgb8, srgb8_to_linear};
 use og_core::math::{sin, smoothstep};
@@ -308,17 +308,27 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
         return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering and moisture in 0..1".into());
     }
     let n = d.side as usize;
-    let mut height = Vec::with_capacity(n * n);
+    let cut = d
+        .cut
+        .as_ref()
+        .map(|c| solid::Section::new(c, &d))
+        .transpose()?;
+    let mut height = vec![0.; (n + 2) * (n + 2)];
+    let stride = n + 2;
     let mut albedo = Vec::with_capacity(n * n * 4);
     let mut normal = Vec::with_capacity(n * n * 4);
     let mut orm = Vec::with_capacity(n * n * 4);
     let uv = |i: usize| (i as f32 + 0.5) / n as f32;
     for y in 0..n {
         for x in 0..n {
-            let grain = sample(d.pattern, d.seed, uv(x), uv(y), d.weathering);
+            let grain = if let Some(section) = &cut {
+                solid::sample(&d, section.point(x as f64, y as f64))
+            } else {
+                sample(d.pattern, d.seed, uv(x), uv(y), d.weathering)
+            };
             let h = grain.height.clamp(0., 1.);
             let wet = smoothstep(0., 1., d.moisture * (2. - h));
-            height.push(h);
+            height[(y + 1) * stride + x + 1] = h;
             for (color, tint) in base.into_iter().zip(grain.tint) {
                 let value = color * tint.max(0.) * (1. - 0.52 * wet);
                 albedo.push(linear_to_srgb8(value));
@@ -359,22 +369,40 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
             p[..3].copy_from_slice(&color);
         }
     }
+    for j in 1..=n {
+        for (x, y, source) in [
+            (0, j, j * stride + n),
+            (n + 1, j, j * stride + 1),
+            (j, 0, n * stride + j),
+            (j, n + 1, stride + j),
+        ] {
+            height[y * stride + x] = if let Some(section) = &cut {
+                solid::sample(&d, section.point(x as f64 - 1., y as f64 - 1.))
+                    .height
+                    .clamp(0., 1.)
+            } else {
+                height[source]
+            };
+        }
+    }
     // f64 keeps even extreme finite metre/texel ratios normalizable.
-    let slope = |extent: f32| f64::from(d.relief) * n as f64 / (2. * f64::from(extent));
+    let intervals = n - usize::from(cut.is_some());
+    let slope = |extent: f32| f64::from(d.relief) * intervals as f64 / (2. * f64::from(extent));
     let (sx, sy) = (slope(d.size.x), slope(d.size.y));
     for i in 0..n * n {
         let (x, y) = (i % n, i / n);
-        let l = height[y * n + (x + n - 1) % n];
-        let r = height[y * n + (x + 1) % n];
-        let t = height[((y + n - 1) % n) * n + x];
-        let b = height[((y + 1) % n) * n + x];
+        let p = (y + 1) * stride + x + 1;
+        let l = height[p - 1];
+        let r = height[p + 1];
+        let t = height[p - stride];
+        let b = height[p + stride];
         let dx = f64::from(l - r) * sx;
         let dy = f64::from(t - b) * sy;
         let length = (dx * dx + dy * dy + 1.).sqrt();
         normal.extend([dx, dy, 1.].map(|v| byte(0.5 + 0.5 * (v / length) as f32)));
         normal.push(255);
-        let cavity = (f64::from(l + r - 2. * height[i]) * sx
-            + f64::from(t + b - 2. * height[i]) * sy)
+        let cavity = (f64::from(l + r - 2. * height[p]) * sx
+            + f64::from(t + b - 2. * height[p]) * sy)
             .max(0.);
         orm[4 * i] = byte((1. / (1. + 0.65 * cavity)) as f32);
     }

@@ -10,6 +10,91 @@ function bake(desc: SurfaceDesc) {
   return result.value;
 }
 
+test("solid sections agree across a cut and use the actual neighbours beyond each edge", () => {
+  for (const pattern of ["stone", "wood", "metal", "brick"] as const) {
+    const desc = { pattern, side: 33, weathering: 0.67, seed: 0xabc00007, size: { x: 0.25, y: 0.125 } };
+    const face = (x: number, origin = 0, turn = false) => bake({ ...desc, cut: {
+      anchor: { x: origin, y: 0, z: 0 }, corner: { x: origin + x, y: -0.0625, z: 0.03125 },
+      u: turn ? { x: 0, y: 0, z: -1 } : { x: 1, y: 0, z: 0 },
+    } });
+    const a = face(-0.375), b = face(-0.125), c = face(-0.125, 0, true);
+    expect(face(-0.375, -4_000_000)).toEqual(a);
+    expect(face(-0.125, 4_000_000)).toEqual(b);
+    expect(a.albedo).not.toEqual(b.albedo);
+    for (let row = 0; row < 33; row++) {
+      const i = 4 * row * 33, j = i + 128;
+      for (const key of ["albedo", "orm", "normal"] as const) {
+        expect(a[key].slice(j, j + 4)).toEqual(b[key].slice(i, i + 4));
+      }
+      // The tangent plane changes at a corner, but pigment, height and finish do not.
+      expect(b.albedo.slice(i, i + 4)).toEqual(c.albedo.slice(i, i + 4));
+      expect(b.orm.slice(i + 1, i + 3)).toEqual(c.orm.slice(i + 1, i + 3));
+    }
+  }
+});
+
+test("wear polishes the original stock edge, not the edge of a new slice", () => {
+  const desc = { pattern: "metal", side: 65, weathering: 1, seed: 361, size: { x: 0.25, y: 0.25 } } as const;
+  const corner = { x: 0, y: -0.125, z: 0.25 };
+  const stock = { x: 0.25, y: 0.25, z: 0.25 };
+  const worn = bake({ ...desc, cut: { corner, stock } });
+  const raw = bake({ ...desc, cut: { corner } });
+  let bright = 0, rusted = 0;
+  for (let row = 0; row < desc.side; row++) {
+    const i = row * 4 * desc.side;
+    expect(worn.orm.slice(i, i + 4)).toEqual(raw.orm.slice(i, i + 4));
+    // Handling is patchy: the ridge is bright metal in stretches, rust between.
+    if (worn.orm[i + 258] === 255 && worn.orm[i + 257] < raw.orm[i + 257]) bright++;
+    if (worn.orm[i + 258] === 0) rusted++;
+  }
+  expect(bright).toBeGreaterThan(0);
+  expect(rusted).toBeGreaterThan(0);
+});
+
+test("a cut far from its anchor keeps the grain of one beside it", () => {
+  // Rounding a distant position would hold a texel's value over its neighbours.
+  const held = (pattern: "stone" | "wood" | "metal" | "brick", x: number) => {
+    const { albedo, normal } = bake({ pattern, side: 128, seed: 97, relief: 0.004, size: { x: 0.03, y: 0.03 },
+      cut: { corner: { x, y: x, z: x }, u: { x: 0, y: 0, z: 1 } } });
+    let same = 0;
+    for (let i = 4; i < albedo.length; i += 4)
+      if (albedo[i] === albedo[i - 4] && albedo[i + 3] === albedo[i - 1] && normal[i] === normal[i - 4]) same++;
+    return same / (128 * 128);
+  };
+  for (const pattern of ["stone", "wood", "metal", "brick"] as const)
+    expect(held(pattern, 500_000)).toBeLessThan(held(pattern, 0.4) + 0.1);
+  expect(og.procgen.surface({ pattern: "stone", cut: { corner: { x: 2e6, y: 0, z: 0 } } }).ok).toBe(false);
+});
+
+test("growth rings differ in width and lie off centre", () => {
+  // Read the end grain along a line through the pith, both ways out.
+  const side = 512, extent = 0.2;
+  const line = (turn: number) => {
+    const { albedo } = bake({ pattern: "wood", side, seed: 97, weathering: 0, size: { x: extent, y: extent },
+      cut: { corner: { x: 0, y: 0, z: 0 }, u: { x: turn, y: 0, z: 0 }, v: { x: 0, y: 0, z: 1 } } });
+    // Average a few fibres, then find the sharp winter edges.
+    const value = Array.from({ length: side }, (_, x) => {
+      let sum = 0;
+      for (let y = 0; y < 8; y++) sum += albedo[4 * (y * side + x)];
+      return sum / 8;
+    });
+    const edges: number[] = [];
+    for (let x = 20; x < side - 3; x++)
+      if (value[x + 3] - value[x] > 12 && x - (edges.at(-1) ?? -10) > 6) edges.push(x);
+    return edges;
+  };
+  const right = line(1), left = line(-1);
+  const widths = right.slice(1).map((x, i) => x - right[i]).sort((a, b) => a - b);
+  expect(widths.length).toBeGreaterThan(8);
+  expect(widths.at(-2)!).toBeGreaterThan(widths[1] * 1.5);
+  expect(right.length).toBeGreaterThan(left.length * 1.2);
+});
+
+test("a cut refuses patterns without a solid and an invalid frame", () => {
+  expect(og.procgen.surface({ pattern: "soil", cut: {} }).ok).toBe(false);
+  expect(og.procgen.surface({ pattern: "stone", cut: { v: { x: 1, y: 0, z: 0 } } }).ok).toBe(false);
+});
+
 test("moss weathering changes exposed tips without tinting the low mat", () => {
   const desc = { pattern: "moss", side: 128, seed: 413 } as const;
   const fresh = bake({ ...desc, weathering: 0 }).albedo;
