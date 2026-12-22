@@ -310,8 +310,61 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
             }
         }
     }
+    let ridges = ridges(faces, &ground, low, step, wide, deep);
+    let mut ground = ground;
+    for &i in &order {
+        ground[i] += ridges[i] * (snow[i] / (0.1 * FULL)).min(1.0);
+    }
     let bed = surface(&ground, &snow, step, wide);
     Some((bed, low))
+}
+
+/// How far the faces stand over the grid's own surface round each of its
+/// points: the snow's surface is straight between them, and a ridge that runs
+/// there came up through it in a row of teeth.
+fn ridges(
+    faces: &[[Vec3; 3]],
+    ground: &[f32],
+    low: Vec3,
+    step: f32,
+    wide: usize,
+    deep: usize,
+) -> Vec<f32> {
+    const PARTS: usize = 4;
+    let across = (wide - 1) * PARTS + 1;
+    let part = step / PARTS as f32;
+    let fine = upper_surface(faces, low, part, across, (deep - 1) * PARTS + 1);
+    let mut over = vec![0.0_f32; ground.len()];
+    for z in 0..deep - 1 {
+        for x in 0..wide - 1 {
+            let at = z * wide + x;
+            let round = [at, at + 1, at + wide, at + wide + 1];
+            let h = round.map(|i| ground[i]);
+            let apart = h.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+                - h.iter().copied().fold(f32::INFINITY, f32::min);
+            // (Nor across a cliff, which the surface does not hang over.)
+            if h.iter().any(|h| !h.is_finite()) || apart >= 2.0 * CLIFF * step {
+                continue;
+            }
+            let mut most = 0.0_f32;
+            for v in 0..=PARTS {
+                for u in 0..=PARTS {
+                    let (s, t) = (u as f32 / PARTS as f32, v as f32 / PARTS as f32);
+                    // The two triangles `surface` cuts the cell into.
+                    let flat = if s > t {
+                        h[0] + s * (h[1] - h[0]) + t * (h[3] - h[1])
+                    } else {
+                        h[0] + t * (h[2] - h[0]) + s * (h[3] - h[2])
+                    };
+                    most = most.max(fine[(z * PARTS + v) * across + x * PARTS + u] - flat);
+                }
+            }
+            for i in round {
+                over[i] = over[i].max(most.min(0.5 * CLIFF * step));
+            }
+        }
+    }
+    over
 }
 
 /// The highest point of the faces over each cell of the grid; minus
@@ -426,6 +479,31 @@ mod tests {
         let (steep, _) = settle(&gable(1.0, 1.0)).unwrap();
         let most = steep.points.iter().map(|p| p.2).fold(0.0, f32::max);
         assert!(most < 0.5 * FULL, "{most}");
+    }
+
+    #[test]
+    fn a_ridge_between_the_grids_points_stays_under_its_snow() {
+        // The ridge runs across the grid at an angle, and little snow lies yet.
+        let turn = Mat3::from_rotation_y(0.3);
+        let roof = gable(1.0, 0.45);
+        let roof: Vec<_> = roof.iter().map(|f| f.map(|p| turn * p)).collect();
+        let (bed, low) = settle(&roof).unwrap();
+        let mut checked = 0;
+        for face in bed.indices.as_chunks::<3>().0 {
+            let p = face.map(|i| bed.points[i as usize]);
+            if p.iter().any(|p| p.2 < 0.1 * FULL) {
+                continue;
+            }
+            for (s, t) in [(0.5, 0.5), (0.5, 0.0), (0.0, 0.5), (0.33, 0.33), (0.2, 0.6)] {
+                let top = |k: usize| p[k].0 + Vec3::Y * 0.02 * p[k].2;
+                let at = top(0) + s * (top(1) - top(0)) + t * (top(2) - top(0)) + low;
+                let x = (turn.transpose() * at).x;
+                let roof = 0.45 * (1.0 - 2.0 * (x - 0.5).abs());
+                assert!(at.y > roof - 0.001, "{at} under the roof's {roof}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 1000, "{checked}");
     }
 
     #[test]
