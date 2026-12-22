@@ -363,10 +363,14 @@ fn weight(span: &Span, x: i64) -> f32 {
 }
 
 /// Fluvial erosion of `height` on the lattice's blocks, each sample's
-/// drainage area `area` (m²) given ([`FluvialBlocks`]).
+/// drainage area `area` (m²) given ([`FluvialBlocks`]), the part of it
+/// `cutting` its own ground, and how firmly `hold` keeps it as it is (0 not
+/// at all, 1 fixed).
 pub fn fluvial_blocks(
     height: &Field<f32>,
     area: &Field<f32>,
+    cutting: &Field<f32>,
+    hold: &Field<f32>,
     lattice: &Lattice,
     p: &Fluvial,
 ) -> (Erosion, Field<f32>) {
@@ -381,12 +385,19 @@ pub fn fluvial_blocks(
     let at = spacing(lattice);
     let solved = og_lanes::map(og_lanes::Site::Worldgen, &blocks, 1, |(x, z)| {
         let (w, h) = (x.last - x.first + 1, z.last - z.first + 1);
-        let (mut data, mut given) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h));
-        for r in z.first..=z.last {
-            data.extend_from_slice(&height.data[r * cols + x.first..=r * cols + x.last]);
-            given.extend_from_slice(&area.data[r * cols + x.first..=r * cols + x.last]);
-        }
-        solve(data, w, h, at, p, Some(&given))
+        let block = |f: &Field<f32>| {
+            let mut out = Vec::with_capacity(w * h);
+            for r in z.first..=z.last {
+                out.extend_from_slice(&f.data[r * cols + x.first..=r * cols + x.last]);
+            }
+            out
+        };
+        let given = Given {
+            area: block(area),
+            cutting: block(cutting),
+            hold: block(hold),
+        };
+        solve(block(height), w, h, at, p, Some(&given))
     });
     let zero = || Field {
         region,
@@ -433,17 +444,28 @@ struct Solved {
     sediment: Vec<f32>,
 }
 
+/// What a block's solve is given per sample ([`fluvial_blocks`]).
+struct Given {
+    /// Its drainage area (m²): what carries its sediment on.
+    area: Vec<f32>,
+    /// The part of that area whose water cuts it.
+    cutting: Vec<f32>,
+    /// The share of each step's change kept off it.
+    hold: Vec<f32>,
+}
+
 /// The stream-power solve over one grid, its edge and the sea fixed; the
-/// drainage area gathered on the grid, or `given` (m² per sample).
+/// drainage area gathered on the grid, or `given`.
 fn solve(
     mut h: Vec<f32>,
     cols: usize,
     rows: usize,
     at: [f32; 2],
     p: &Fluvial,
-    given: Option<&[f32]>,
+    given: Option<&Given>,
 ) -> Solved {
     let n = cols * rows;
+    let free = |i: usize| given.map_or(1.0, |g| 1.0 - g.hold[i].clamp(0.0, 1.0));
     let sea = p.sea.unwrap_or(f32::NEG_INFINITY);
     let cell = at[0] * at[1];
     let dist = distances(at);
@@ -481,7 +503,7 @@ fn solve(
     for _ in 0..p.steps {
         d.solve(&h, cols, rows, at, &outlet, None);
         match given {
-            Some(g) => area.copy_from_slice(g),
+            Some(g) => area.copy_from_slice(&g.area),
             None => {
                 for (a, &g) in area.iter_mut().zip(&d.gathered) {
                     *a = g * cell;
@@ -500,13 +522,14 @@ fn solve(
             if outlet[i] {
                 continue;
             }
-            let lifted = h[i] + p.uplift;
+            let lifted = h[i] + p.uplift * free(i);
             if wet(i) {
                 h[i] = lifted;
                 continue;
             }
             let [ra, rb] = d.to[i];
-            let k = p.erosion * area[i].sqrt();
+            let cutting = given.map_or(area[i], |g| g.cutting[i]);
+            let k = p.erosion * cutting.sqrt() * free(i);
             let (mut pull, mut sum) = (0.0f32, 0.0f32);
             for (r, s) in [(ra, d.share[i]), (rb, 1.0 - d.share[i])] {
                 if r == NONE || s <= 0.0 {
@@ -556,7 +579,8 @@ fn solve(
                     .fold(f32::INFINITY, |m, &j| m.min(h[j as usize]));
                 let dep = (p.deposition * inflow / area[i])
                     .min(inflow / cell)
-                    .min((top - h[i]).max(0.0));
+                    .min((top - h[i]).max(0.0))
+                    * free(i);
                 h[i] += dep;
                 sediment[i] += dep;
                 out = (out - dep * cell).max(0.0);
@@ -589,7 +613,7 @@ fn solve(
                 }
                 let lap_x = prev[i - 1] + prev[i + 1] - 2.0 * prev[i];
                 let lap_z = prev[i - cols] + prev[i + cols] - 2.0 * prev[i];
-                let dh = creep[0] * lap_x + creep[1] * lap_z;
+                let dh = (creep[0] * lap_x + creep[1] * lap_z) * free(i);
                 h[i] += dh;
                 if dh < 0.0 {
                     wear[i] -= dh;
@@ -601,7 +625,7 @@ fn solve(
     }
     if p.steps == 0 {
         match given {
-            Some(g) => area.copy_from_slice(g),
+            Some(g) => area.copy_from_slice(&g.area),
             None => area.fill(cell),
         }
     }
@@ -702,8 +726,9 @@ fn crop(f: Field<f32>, region: Region, halo: u32) -> Layer {
     Layer::F32(Field::from_fn(region, |c, r| f.at(c + h, r + h)))
 }
 
-/// [`fluvial_blocks`] as a detail stage: the heights and the macro
-/// drainage under them (`gathered`, macro samples of `cell` m² each).
+/// [`fluvial_blocks`] as a detail stage: the heights, the macro drainage
+/// under them (`gathered`, macro samples of `cell` m² each), the part of it
+/// that cuts each sample and its hold.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FluvialBlocks {
     pub fluvial: Fluvial,
@@ -724,7 +749,7 @@ impl Stage for FluvialBlocks {
         "erode.fluvial"
     }
     fn reads(&self) -> &'static [&'static str] {
-        &["height", "gathered"]
+        &["height", "gathered", "cutting", "hold"]
     }
     fn writes(&self) -> &'static [&'static str] {
         &["height", "wear", "sediment", "flow"]
@@ -740,12 +765,16 @@ impl Stage for FluvialBlocks {
     }
     fn run(&self, cx: &Context, inputs: &[&Layer]) -> Result<Vec<Layer>, String> {
         self.fluvial.check()?;
-        let g = inputs[1].f32()?;
-        let area = Field {
-            region: g.region,
-            data: g.data.iter().map(|&a| a.max(0.0) * self.cell).collect(),
+        let area = |k: usize| -> Result<Field<f32>, String> {
+            let g = inputs[k].f32()?;
+            Ok(Field {
+                region: g.region,
+                data: g.data.iter().map(|&a| a.max(0.0) * self.cell).collect(),
+            })
         };
-        let (e, flow) = fluvial_blocks(inputs[0].f32()?, &area, cx.lattice, &self.fluvial);
+        let (height, hold) = (inputs[0].f32()?, inputs[3].f32()?);
+        let (area, cutting) = (area(1)?, area(2)?);
+        let (e, flow) = fluvial_blocks(height, &area, &cutting, hold, cx.lattice, &self.fluvial);
         let r = Self::reach();
         Ok([e.height, e.wear, e.sediment, flow]
             .map(|f| crop(f, cx.region, r))

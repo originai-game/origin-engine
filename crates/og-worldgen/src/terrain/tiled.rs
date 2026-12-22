@@ -130,6 +130,12 @@ pub struct Macro {
     heights: Arc<Field<f32>>,
     /// Macro samples gathered through each macro sample (none: no flow).
     gathered: Option<Arc<Field<f32>>>,
+    /// `gathered` without the rivers' water, which runs in their channels:
+    /// a sample a river runs over or beside carries its own alone. What cuts
+    /// the ground past a waterline: read off `gathered`, the spacing between
+    /// macro samples spread a river's water over its banks, and they were
+    /// cut deeper than its bed (none: no rivers).
+    beside: Option<Arc<Field<f32>>>,
     /// The macro heights' node key: a tile's cache key covers it.
     key: u64,
     /// The macro rivers' length in metres.
@@ -475,7 +481,7 @@ impl Tiled {
             None => None,
         };
         let mut carve = Carve::default();
-        let mut lakes = None;
+        let (mut lakes, mut beside) = (None, None);
         if let Some(w) = &water {
             let region = heights.region;
             // Lakes: graded to their macro basin, each sample's level.
@@ -513,10 +519,25 @@ impl Tiled {
             let l = m.lattice();
             let small = l.spacing[0].min(l.spacing[1]) as f32;
             carve = Carve::new(&w.rivers, rise, small);
+            let source = m.steps.iter().find_map(|s| match s {
+                Step::Water(w) => Some(w.source),
+                _ => None,
+            });
+            if let (Some(g), Some(shore), Some(source)) = (&gathered, &shore, source) {
+                let [dx, dz] = l.spacing;
+                let (most, near) = (source / (dx * dz) as f32, 2.0 * dx.max(dz) as f32);
+                beside = Some(Arc::new(Field::from_fn(region, |c, r| {
+                    let (x, z) = ((c as f64 * dx) as f32, (r as f64 * dz) as f32);
+                    let reached = carve.at(x, z, 0.0, false).edge.is_finite();
+                    let carried = g.at(c, r) >= most && shore.at(c, r) <= near;
+                    if reached || carried { 1.0 } else { g.at(c, r) }
+                })));
+            }
         }
         Ok(Macro {
             heights,
             gathered,
+            beside,
             key,
             river_length,
             graded,
@@ -550,7 +571,7 @@ impl Tiled {
         )?;
         let mut h = g.port(src, "heights")?;
         let (source, hold) = (h, g.port(src, "hold")?);
-        let gathered = g.port(src, "gathered")?;
+        let (gathered, cutting) = (g.port(src, "gathered")?, g.port(src, "cutting")?);
         let shore = m
             .shore
             .is_some()
@@ -593,7 +614,7 @@ impl Tiled {
                         fluvial: Fluvial { sea, ..*e },
                         cell: macro_cell,
                     };
-                    let n = g.add(stage, &[h, gathered])?;
+                    let n = g.add(stage, &[h, gathered, cutting, hold])?;
                     g.port(n, "height")?
                 }
                 DetailStep::Gullies(filter) => {
@@ -990,10 +1011,10 @@ impl Stage for SourceStage {
     }
     fn writes(&self) -> &'static [&'static str] {
         match (self.m.shore.is_some(), self.m.scree.is_some()) {
-            (false, false) => &["heights", "gathered", "hold"],
-            (true, false) => &["heights", "gathered", "hold", "shore"],
-            (false, true) => &["heights", "gathered", "hold", "scree"],
-            (true, true) => &["heights", "gathered", "hold", "shore", "scree"],
+            (false, false) => &["heights", "gathered", "cutting", "hold"],
+            (true, false) => &["heights", "gathered", "cutting", "hold", "shore"],
+            (false, true) => &["heights", "gathered", "cutting", "hold", "scree"],
+            (true, true) => &["heights", "gathered", "cutting", "hold", "shore", "scree"],
         }
     }
     fn reach(&self) -> Reach {
@@ -1058,6 +1079,7 @@ impl Stage for SourceStage {
         });
         let mut heights = Vec::with_capacity(r.len());
         let mut gathered = Vec::with_capacity(r.len());
+        let mut cutting = Vec::with_capacity(r.len());
         let mut hold = Vec::with_capacity(r.len());
         let mut shore = self.m.shore.as_ref().map(|_| Vec::with_capacity(r.len()));
         let mut scree = self.m.scree.as_ref().map(|_| Vec::with_capacity(r.len()));
@@ -1160,16 +1182,17 @@ impl Stage for SourceStage {
                 if let (Some(macro_scree), Some(out)) = (&self.m.scree, &mut scree) {
                     out.push(upsample(macro_scree, u, v).max(0.0));
                 }
-                gathered.push(
-                    self.m
-                        .gathered
-                        .as_ref()
-                        .map_or(0.0, |g| upsample(g, u, v).max(0.0)),
-                );
+                let flow =
+                    |f: &Option<Arc<Field<f32>>>| f.as_ref().map(|g| upsample(g, u, v).max(0.0));
+                let all = flow(&self.m.gathered).unwrap_or(0.0);
+                gathered.push(all);
+                // Under a river's water its own; past it the ground's.
+                let own = flow(&self.m.beside).filter(|_| c.edge > 0.0);
+                cutting.push(own.map_or(all, |v| v.min(all)));
             }
         }
         let field = |data| Layer::F32(Field { region: r, data });
-        let mut out = vec![field(heights), field(gathered), field(hold)];
+        let mut out = vec![field(heights), field(gathered), field(cutting), field(hold)];
         if let Some(shore) = shore {
             out.push(field(shore));
         }
@@ -1405,6 +1428,68 @@ mod tests {
             made.scree.is_none(),
             "no thermal stage must yield scree: None"
         );
+    }
+
+    #[test]
+    fn detail_erosion_cuts_no_trench_beside_a_river() {
+        // A valley running down x, its floor bent, 8 m a macro sample.
+        let (cols, rows) = (65u32, 65u32);
+        let height = |i: u32| {
+            let (x, z) = ((i % cols) as f32 * 8.0, (i / cols) as f32 * 8.0);
+            let bend = (x - 256.0) * (x - 256.0) / 2048.0;
+            60.0 - 0.04 * x + 0.5 * (z - 230.0 - bend).abs()
+        };
+        let water = Water {
+            source: 8000.0,
+            ..Water::default()
+        };
+        let erosion = Fluvial {
+            steps: 40,
+            erosion: 0.004,
+            ..Fluvial::default()
+        };
+        let mut tiled = base_tiled(
+            vec![Step::Water(water)],
+            vec![DetailStep::Erosion(erosion)],
+            None,
+        );
+        let heights: Vec<f32> = (0..cols * rows).map(height).collect();
+        tiled.macro_level.columns = cols;
+        tiled.macro_level.rows = rows;
+        tiled.macro_level.size = [512.0; 2];
+        tiled.macro_level.source = Source::Heights(heights.into());
+        tiled.detail.samples = 129;
+        let made = tiled.run(&mut NoStore, &mut |_, _| {}).unwrap();
+        // What erosion took beside the river, and what it took further off.
+        let mut bare = tiled.clone();
+        bare.detail.steps.clear();
+        let before = bare.run(&mut NoStore, &mut |_, _| {}).unwrap().heights;
+        let shore = made.shore.as_ref().unwrap();
+        let side = tiled.columns() as usize;
+        let (mut beside, mut off) = (Vec::new(), Vec::new());
+        for r in 20..side - 20 {
+            for c in 20..side - 20 {
+                let i = r * side + c;
+                let cut = before[i] - made.heights[i];
+                match shore[i] {
+                    d if d > 0.0 && d < 24.0 => beside.push(cut),
+                    d if d > 48.0 => off.push(cut),
+                    _ => {}
+                }
+            }
+        }
+        let least = |v: &[f32]| v.iter().copied().fold(f32::INFINITY, f32::min);
+        let most = |v: &[f32]| v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!(beside.len() > 1000 && off.len() > 1000);
+        // The river's own water runs in its channel: it neither digs a trench
+        // beside it nor leaves its load there.
+        assert!(
+            most(&beside) <= most(&off),
+            "{} against {}",
+            most(&beside),
+            most(&off)
+        );
+        assert!(least(&beside) >= -1.0, "raised by {}", -least(&beside));
     }
 
     #[test]
