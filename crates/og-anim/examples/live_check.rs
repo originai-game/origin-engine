@@ -7,7 +7,7 @@
 #![allow(clippy::disallowed_methods)]
 use og_anim::motion::ogm::{
     Onnx,
-    live::{Generator, Input, Live, Source},
+    live::{Gait, Generator, Input, Live, Source},
     reference::arrays,
 };
 use og_mujoco::{Data, Model};
@@ -70,6 +70,7 @@ fn main() {
         .iter()
         .zip(get("facing"))
         .map(|(v, &facing)| Input {
+            gait: Gait::Unrestricted,
             velocity: glam::DVec2::from_slice(v),
             facing,
             ..Default::default()
@@ -202,6 +203,7 @@ fn closed_loop(
             get("push"),
         );
         let input = |t: usize| Input {
+            gait: Gait::Unrestricted,
             velocity: glam::DVec2::from_slice(&velocity[t * 2..]),
             facing: facing[t],
             crouch: crouch[t] != 0.,
@@ -397,6 +399,7 @@ fn trace(initial: Generator, joints: usize, model: Arc<Model>, bytes: &[u8]) {
                 break;
             }
             let input = Input {
+                gait: Gait::Unrestricted,
                 velocity: glam::DVec2::from_slice(&stream("velocity")[t * 2..]),
                 facing: stream("facing")[t],
                 crouch: stream("crouch")[t] != 0.,
@@ -440,6 +443,7 @@ fn trace(initial: Generator, joints: usize, model: Arc<Model>, bytes: &[u8]) {
             compare(&g, get("recover_qpos"), i, 2);
             if t < 420 {
                 g.step(Input {
+                    gait: Gait::Unrestricted,
                     velocity: glam::DVec2::X,
                     ..Default::default()
                 });

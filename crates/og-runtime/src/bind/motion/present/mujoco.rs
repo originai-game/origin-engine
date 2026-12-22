@@ -311,6 +311,7 @@ impl MjBody {
             "tracking": self.track.as_ref().map(|t| serde_json::json!({
                 "clip": match &t.reference {Playback::Clips(r)=>r.names[t.tracker.clip].as_str(),Playback::Live(..)=>"live"},
                 "clipIndex": t.tracker.clip,
+                "gait": match &t.reference {Playback::Clips(_)=>None,Playback::Live(live,_)=>Some(live.gait_report())},
                 "frame": match &t.reference {Playback::Clips(_)=>t.tracker.frame, Playback::Live(..)=>t.last.map_or(0,|l|l.frame)},
                 "completed": t.completed,
                 "falls": t.falls,

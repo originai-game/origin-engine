@@ -198,6 +198,7 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     clips: old.clips,
                     styles: Vec::new(),
                     trajectory: Vec::new(),
+                    gait: ogm::live::Gait::Auto,
                     crouch: false,
                     jump_serial: 0,
                     serial,
@@ -405,6 +406,11 @@ pub fn og_motion_steer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
             .expect("checked above");
         f.styles = styles;
         f.trajectory = d.trajectory;
+        f.gait = match d.gait {
+            wire::MotionGait::Auto => ogm::live::Gait::Auto,
+            wire::MotionGait::Walk => ogm::live::Gait::Walk,
+            wire::MotionGait::Run => ogm::live::Gait::Run,
+        };
         f.crouch = d.crouch;
         if d.jump && !d.crouch {
             f.jump_serial = f.jump_serial.wrapping_add(1);

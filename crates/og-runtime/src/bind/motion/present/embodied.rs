@@ -747,6 +747,7 @@ pub(crate) fn step(
             og_anim::motion::ogm::live::Input {
                 velocity: glam::DVec2::from_angle(relative).rotate(velocity),
                 facing: relative + face,
+                gait: family.gait,
                 crouch: family.crouch,
                 jump: false,
             }

@@ -209,6 +209,8 @@ pub(crate) struct Family {
     /// The trajectory asked for (12 numbers), in place of the goals' (empty: the goals').
     pub trajectory: Vec<f32>,
     #[serde(default)]
+    pub gait: og_anim::motion::ogm::live::Gait,
+    #[serde(default)]
     pub crouch: bool,
     /// A command can outlive a control tick. Each jump is consumed once.
     #[serde(default)]
