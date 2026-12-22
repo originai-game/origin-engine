@@ -1,13 +1,17 @@
 //! Authored model inputs. Declaration order is retained for named materials and
 //! parent-first pivots; geometry and Transform are the existing shared schemas.
 use super::{
-    super::{ContentRef, reflected::Reflected},
+    super::{
+        ContentRef,
+        desc::{Cooked, Desc},
+        reflected::Reflected,
+    },
     geometry::{Geometry, Transform},
     materials::Material,
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
-use std::sync::OnceLock;
+use std::{collections::BTreeMap, sync::OnceLock};
 
 // Source descriptors are closed and camelCase throughout this domain. The
 // macro adds only those invariants; constraints/docs stay on their Rust fields.
@@ -96,7 +100,19 @@ pub enum ItemInput {
     Pivot(Pivot),
     Part(Box<Part>),
     Plant(Box<plant::Plant>),
+    /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
+    Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
 }
+
+input!(CreatureLook {
+    /// The body's material, declared above it.
+    material: Option<String>,
+    /// Its other parts' (an eye, a hoof), by part name.
+    #[serde(default)]
+    materials: BTreeMap<String, String>,
+});
+
+impl Cooked for CreatureLook {}
 
 input!(Pivot {
     /// Previously declared pivot. Positive scale and nonsingular rotation are
@@ -118,7 +134,7 @@ input!(Part {
 input!(Placement {
     transform: Option<Reflected<Transform>>,
     /// Reflections bake into geometry with corrected triangle winding.
-    mirror: Option<super::super::desc::Desc<og_api::wire::MirrorAxis>>,
+    mirror: Option<Desc<og_api::wire::MirrorAxis>>,
 });
 
 impl ModelInput {
