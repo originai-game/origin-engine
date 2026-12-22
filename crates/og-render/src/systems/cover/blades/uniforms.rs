@@ -28,6 +28,10 @@ pub(super) struct FillGpu {
     pub(super) shape: [f32; 4],
     pub(super) clump: [f32; 4],
     pub(super) maps: [f32; 4],
+    pub(super) first: [i32; 4],
+    pub(super) into: [f32; 4],
+    pub(super) clumps: [i32; 4],
+    pub(super) swales: [f32; 4],
 }
 
 /// `GrassUniform` in cover_blades_view.wgsl.

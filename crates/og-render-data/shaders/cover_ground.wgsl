@@ -2,8 +2,11 @@
 // (c, r) of the whole field's raster `raster`, read from the finest
 // resident tile at or above pyramid level `cover_lod` (0: the field's own
 // samples; a coarser level answers the prefiltered texel that covers it).
-// Needs terrain.wgsl's group; the reader defines
-// `cover_texel_extra(raster, c, r)` for its own rasters.
+// A terrain with a halo has its rasters `terrain.ring.y` texels wider on
+// every side, those read from the ring after the tiles' slots
+// (terrain_tiles/ring.rs), so that a decision near an edge reads the
+// ground its neighbour's reads. Needs terrain.wgsl's group; the reader
+// defines `cover_texel_extra(raster, c, r)` for its own rasters.
 
 // The pyramid level the kernel reads at (the cover field sets it per level).
 var<private> cover_lod: u32 = 0u;
@@ -13,6 +16,30 @@ const COVER_RASTER_HOLE: u32 = 1u;
 
 fn cover_ground_layers() -> u32 {
   return min(u32(terrain.origin.w), 16u);
+}
+
+// The place of halo point `p` (from the halo's corner) of an `n` grid with
+// `terrain.ring.y` around it among the points that lie past the grid, or
+// COVER_NONE for one of the grid's own.
+fn ring_at(p: vec2<u32>, n: vec2<u32>) -> u32 {
+  let h = terrain.ring.y;
+  let w = n.x + 2u * h;
+  if (p.y < h) { return p.y * w + p.x; }
+  let ends = 2u * h;
+  if (p.y >= h + n.y) { return h * w + n.y * ends + (p.y - h - n.y) * w + p.x; }
+  let row = h * w + (p.y - h) * ends;
+  if (p.x < h) { return row + p.x; }
+  if (p.x >= h + n.x) { return row + p.x - n.x; }
+  return COVER_NONE;
+}
+
+// Byte `k` of the ring's cell `at`: its control channels, then its hole.
+fn ring_byte(at: u32, k: u32) -> u32 {
+  let h = terrain.ring.y;
+  let n = vec2<u32>(terrain.extent.zw);
+  let heights_in = (n.x + 2u * h) * (n.y + 2u * h) - n.x * n.y;
+  let i = at * (terrain.ring.z + select(0u, 1u, terrain.params.z > 0.5)) + k;
+  return (u32(heights[terrain.ring.x + heights_in + i / 3u]) >> (8u * (i % 3u))) & 255u;
 }
 
 // A control channel: layer `layer`'s byte at level-0 control texel `g`.
@@ -50,16 +77,37 @@ fn cover_ground_height(s: vec2<f32>) -> f32 {
 
 fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
   let layers = cover_ground_layers();
+  // The texel's place on the field, past its halo's.
+  let h = terrain.ring.y;
+  let p = vec2<u32>(c, r);
   if (raster == COVER_RASTER_HEIGHT) {
-    let o = resident_from(cover_lod, vec2<f32>(f32(c), f32(r)));
-    if (o.r.slot < 0.0) { return 0u; }
-    return bitcast<u32>(i32(floor(slot_height(o.r, o.u) * 1024.0)));
-  }
-  if (raster == COVER_RASTER_HOLE) {
-    return select(0u, 255u, terrain_hole_from(resident_from(cover_lod, vec2<f32>(f32(c), f32(r)) + 0.5)));
+    var y = 0.0;
+    var ring = COVER_NONE;
+    if (h > 0u) { ring = ring_at(p, vec2<u32>(terrain.extent.zw)); }
+    if (ring != COVER_NONE) {
+      y = heights[terrain.ring.x + ring];
+    } else {
+      let o = resident_from(cover_lod, vec2<f32>(p - h));
+      if (o.r.slot < 0.0) { return 0u; }
+      y = slot_height(o.r, o.u);
+    }
+    return bitcast<u32>(i32(floor(y * 1024.0)));
   }
   if (raster < 2u + layers) {
-    return cover_ground_control(raster - 2u, vec2<u32>(c, r));
+    // A map without the halo's texels ends at the field's edges.
+    let hole = raster == COVER_RASTER_HOLE;
+    if (h > 0u && (hole || terrain.ring.z > 0u)) {
+      let ring = ring_at(p, vec2<u32>(terrain.extent.zw) - 1u);
+      if (ring != COVER_NONE) {
+        let k = select(raster - 2u, terrain.ring.z, hole);
+        if (!hole && k >= terrain.ring.z) { return 255u; }
+        return ring_byte(ring, k);
+      }
+    }
+    if (hole) {
+      return select(0u, 255u, terrain_hole_from(resident_from(cover_lod, vec2<f32>(p - h) + 0.5)));
+    }
+    return cover_ground_control(raster - 2u, p - select(0u, h, terrain.ring.z > 0u));
   }
   return cover_texel_extra(raster - 2u - layers, c, r);
 }

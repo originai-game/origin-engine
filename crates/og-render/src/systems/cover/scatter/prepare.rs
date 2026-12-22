@@ -500,12 +500,17 @@ impl ScatterRenderer {
                 let cell = s.cell();
                 let span = cell * crate::cover_place::CHUNK_CELLS as f32;
                 let half = layout.size * 0.5;
+                let laid = crate::systems::cover::ground::CoverFrame::of(&layout);
+                // Its chunks are the world's: the first begins before the
+                // terrain's corner, `half` and that much more from its centre.
+                let (first, into) = laid.grid(Vec2::splat(span));
+                let from = half + into;
                 let (nx, nz) = (
-                    (layout.size.x / span).ceil() as u32,
-                    (layout.size.y / span).ceil() as u32,
+                    ((half.x + from.x) / span).ceil() as u32,
+                    ((half.y + from.y) / span).ceil() as u32,
                 );
-                let lo = ((eye - reach + half) / span).floor().max(Vec2::ZERO);
-                let hi = ((eye + reach + half) / span).ceil();
+                let lo = ((eye - reach + from) / span).floor().max(Vec2::ZERO);
+                let hi = ((eye + reach + from) / span).ceil();
                 let (x0, z0) = (lo.x as u32, lo.y as u32);
                 let (x1, z1) = (
                     (hi.x.max(0.0) as u32).min(nx),
@@ -513,8 +518,7 @@ impl ScatterRenderer {
                 );
                 let ctx = ScatterContext::of(&placing, canopies, slots[si], t.layers.len());
                 // The terrain's water and clearings (cover/clear.rs).
-                let clear =
-                    crate::systems::cover::clear::of(scene, model, layout.size, layout.cell());
+                let clear = crate::systems::cover::clear::of(scene, model, &layout);
                 let mut params: Vec<u32> = std::iter::once(&s)
                     .chain(&ctx.before)
                     .flat_map(|o| o.placement_bits())
@@ -607,7 +611,7 @@ impl ScatterRenderer {
                     .flat_map(|z| (x0..x1).map(move |x| (x, z)))
                     .collect();
                 let centre = |(x, z): (u32, u32)| {
-                    (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - half - eye).length()
+                    (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - from - eye).length()
                 };
                 og_core::sort::sort_by(&mut order, |a, b| {
                     centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
@@ -616,21 +620,22 @@ impl ScatterRenderer {
                 let mut admitted = Vec::new();
                 for (cx, cz) in order {
                     // The chunk's rectangle in the terrain's space: past the reach, nothing.
-                    let a = Vec2::new(cx as f32, cz as f32) * span - half;
-                    let b = (a + span).min(half);
+                    let edge = |x: u32, z: u32| {
+                        (Vec2::new(x as f32, z as f32) * span - from).clamp(-half, half)
+                    };
+                    let (a, b) = (edge(cx, cz), edge(cx + 1, cz + 1));
                     if (eye.clamp(a, b) - eye).length() > reach {
                         continue;
                     }
                     let Some((k, terrain_layout)) = gpu else {
                         continue;
                     };
-                    let own = og_cover::grid::Area {
-                        lo: crate::systems::cover::ground::units(a, layout.size),
-                        hi: crate::systems::cover::ground::units(b, layout.size),
-                    };
+                    let own = laid.square([first[0] + cx as i32, first[1] + cz as i32], span);
+                    if own.lo[0] >= own.hi[0] || own.lo[1] >= own.hi[1] {
+                        continue;
+                    }
                     let area = own.grown(halo);
-                    let [lo, hi] =
-                        [area.lo, area.hi].map(|p| crate::cover_place::metres(p, layout.size));
+                    let [lo, hi] = [area.lo, area.hi].map(|p| laid.metres(p));
                     let Some(under) = terrain.level0_slots(di, &layout.level0_under(lo, hi)) else {
                         continue;
                     };
@@ -686,7 +691,7 @@ impl ScatterRenderer {
                 {
                     let input = crate::cover_place::PlaceInput {
                         model: turned,
-                        size: layout.size,
+                        frame: laid,
                         ground: &ground,
                         rules: &rules,
                         clear: &clear,
@@ -732,7 +737,12 @@ impl ScatterRenderer {
                     let heights = &ground.rasters[crate::systems::cover::ground::HEIGHT as usize];
                     let low = heights.under(own.lo[0], own.lo[1]);
                     let last = heights.under(own.hi[0], own.hi[1]);
-                    let high = [0, 1].map(|k| (last[k] + 1).min(heights.size[k] - 1));
+                    // The rasters' texels past the field are its halo's.
+                    let own_samples = [layout.columns - 1, layout.rows - 1];
+                    let on_field =
+                        |v: u32, k: usize| v.saturating_sub(layout.halo).min(own_samples[k]);
+                    let low = [0, 1].map(|k| on_field(low[k], k));
+                    let high = [0, 1].map(|k| on_field(last[k] + 1, k));
                     let (h0, h1) = terrain
                         .heights_in(di, low, high)
                         .unwrap_or_else(|| source.range());
@@ -741,8 +751,7 @@ impl ScatterRenderer {
                         std::f32::consts::SQRT_2 * og_cover::raster::STEEPEST as f32 / 4096.0;
                     let sink = s.sink * scale * (1.0 + grade);
                     let pad = Vec3::splat(mesh_r * scale);
-                    let [a, b] =
-                        [own.lo, own.hi].map(|p| crate::cover_place::metres(p, layout.size));
+                    let [a, b] = [own.lo, own.hi].map(|p| laid.metres(p));
                     let (center, radius) = crate::visibility::bounds::world_sphere(
                         turned,
                         Vec3::new(a.x, h0 - sink.max(0.0), a.y) - pad,

@@ -237,6 +237,7 @@ pub fn island() -> TerrainData {
         }),
         holes: None,
         halo: None,
+        start: [0, 0],
     }
 }
 

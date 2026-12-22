@@ -50,6 +50,7 @@ fn meadow() -> RenderScene {
         }),
         holes: None,
         halo: None,
+        start: [0, 0],
     });
     let layers = island_layers(&mut scene);
     scene.world.terrains.push(Terrain {

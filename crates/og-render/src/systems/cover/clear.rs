@@ -7,8 +7,8 @@
 //! same clearings.
 //!
 //! **The water raster.** Over the waters' bounds on the terrain, texels as
-//! wide as the terrain's cells (twice as wide while it would pass
-//! [`MAX_TEXELS`]), one texel of dry border round it. A texel holds the
+//! wide as the terrain's cells (twice as wide while it, or all the ground
+//! of a terrain with a halo, would pass [`MAX_TEXELS`]), one texel of dry border round it. A texel holds the
 //! highest resting level of any surface over its square (sampled at its
 //! corners, the middles of its sides and its centre), then the highest of
 //! its eight neighbours': a surface reaches a texel past its own, and the
@@ -21,6 +21,8 @@
 //! [`of`] builds a terrain's when its waters, clearings or place change and
 //! keeps the last few, so every reader in a frame shares one build.
 
+use super::ground::CoverFrame;
+use crate::terrain_tiles::TerrainLayout;
 use glam::{Mat4, Vec2, Vec3};
 use og_cover::fixed::UNITS;
 use og_cover::raster::{FORMAT_HEIGHT, Raster, height_of};
@@ -41,7 +43,7 @@ pub(crate) struct Clear {
 
 /// A box of the terrain's space (`to_box` maps it to the box's frame,
 /// centred at its origin, `half` its half extents there) as the kernel's.
-pub(crate) fn box_of(to_box: Mat4, half: Vec3, size: Vec2) -> Box {
+pub(crate) fn box_of(to_box: Mat4, half: Vec3, frame: &CoverFrame) -> Box {
     let from = to_box.inverse();
     let centre = from.transform_point3(Vec3::ZERO);
     let axis = from.transform_vector3(Vec3::X);
@@ -52,7 +54,7 @@ pub(crate) fn box_of(to_box: Mat4, half: Vec3, size: Vec2) -> Box {
         from.transform_vector3(Vec3::Y).length(),
         from.transform_vector3(Vec3::Z).length(),
     );
-    let [x, z] = super::ground::units(Vec2::new(centre.x, centre.z), size);
+    let [x, z] = frame.units(Vec2::new(centre.x, centre.z));
     let units = |v: f32| (v * UNITS as f32).clamp(0.0, (1 << 30) as f32) as i32;
     Box {
         centre: [x, height_of(centre.y), z],
@@ -69,10 +71,9 @@ pub(crate) fn box_of(to_box: Mat4, half: Vec3, size: Vec2) -> Box {
 /// change anywhere builds it again.
 #[derive(Clone, Debug, PartialEq)]
 struct Inputs {
-    /// The terrain's space to the frame's, its extent and its cells.
+    /// The terrain's space to the frame's and how it is laid out.
     model: Mat4,
-    size: Vec2,
-    cell: Vec2,
+    layout: TerrainLayout,
     /// Each water's place and form (its moving parts left out).
     waters: Vec<(Mat4, RestingWater)>,
     clearings: Vec<crate::ScatterClearing>,
@@ -97,17 +98,17 @@ impl PartialEq for RestingWater {
     }
 }
 
-/// The builds kept: a frame's readers of each drawn terrain share one.
+/// The builds kept beside one for each of the scene's terrains: a frame's
+/// readers of each share one.
 const KEPT: usize = 8;
 static BUILT: Mutex<Vec<(Inputs, Arc<Clear>)>> = Mutex::new(Vec::new());
 
-/// What clears the terrain at `model` (its space to the frame's) of
-/// `size` metres and `cell`-metre cells in `scene`.
-pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, size: Vec2, cell: Vec2) -> Arc<Clear> {
+/// What clears the terrain at `model` (its space to the frame's) laid out
+/// as `layout` in `scene`, its halo's ground too.
+pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, layout: &TerrainLayout) -> Arc<Clear> {
     let inputs = Inputs {
         model,
-        size,
-        cell,
+        layout: *layout,
         waters: scene
             .world
             .water
@@ -140,19 +141,22 @@ pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, size: Vec2, cell: Vec2
         return clear;
     }
     let clear = Arc::new(build(&inputs));
-    if built.len() >= KEPT {
-        built.remove(0);
+    let kept = KEPT + scene.world.terrains.len();
+    if built.len() >= kept {
+        let over = built.len() + 1 - kept;
+        built.drain(..over);
     }
     built.push((inputs, clear.clone()));
     clear
 }
 
 fn build(i: &Inputs) -> Clear {
+    let frame = CoverFrame::of(&i.layout);
     let clearings: Vec<Box> = i
         .clearings
         .iter()
         .filter_map(|c| c.local())
-        .map(|(m, half)| box_of(m * i.model, half, i.size))
+        .map(|(m, half)| box_of(m * i.model, half, &frame))
         .collect();
     let water = water(i);
     let mut h = std::hash::DefaultHasher::new();
@@ -216,6 +220,7 @@ fn bounds(transform: Mat4, form: &RestingWater) -> Option<(Vec2, Vec2)> {
 /// rasterised over their bounds on it.
 fn water(i: &Inputs) -> Water {
     let to_terrain = i.model.inverse();
+    let size = i.layout.size;
     // A frame height over terrain point (x, z) in the terrain's heights.
     let rise = i.model.transform_vector3(Vec3::Y).y;
     let height = |p: Vec3, y: f32| height_of((y - p.y) / rise.max(1e-6));
@@ -228,8 +233,8 @@ fn water(i: &Inputs) -> Water {
             out.sea = out.sea.max(height(p, y));
         }
     }
-    // The bounded waters' extent in the cover frame (metres from the
-    // terrain's -x, -z corner), held to the terrain's.
+    // The bounded waters' extent (metres from the terrain's -x, -z
+    // corner), held to the terrain's and its halo's.
     let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
     for (m, form) in &i.waters {
         let Some((a, b)) = bounds(*m, form) else {
@@ -237,38 +242,52 @@ fn water(i: &Inputs) -> Water {
         };
         for c in [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b] {
             let t = to_terrain.transform_point3(Vec3::new(c.x, 0.0, c.y));
-            let at = Vec2::new(t.x, t.z) + i.size * 0.5;
+            let at = Vec2::new(t.x, t.z) + size * 0.5;
             lo = lo.min(at);
             hi = hi.max(at);
         }
     }
-    let lo = lo.max(Vec2::ZERO);
-    let hi = hi.min(i.size);
+    let mut step = i.layout.cell().max_element().max(0.25);
+    // Its halo's levels are dilated like the field's own: two texels more.
+    let past = match i.layout.halo {
+        0 => Vec2::ZERO,
+        h => i.layout.cell() * h as f32 + 2.0 * step,
+    };
+    let lo = lo.max(-past);
+    let hi = hi.min(size + past);
     if !(lo.x < hi.x && lo.y < hi.y) {
         return out;
     }
-    let mut step = i.cell.max_element().max(0.25);
+    // One of several cut from a field takes the step its whole ground
+    // needs, whatever waters reach it, so that its neighbour's is the same.
+    let span = match i.layout.halo {
+        0 => hi - lo,
+        _ => size + 2.0 * past,
+    };
     let texels = |step: f32| {
-        let n = ((hi - lo) / step).ceil() + 3.0;
+        let n = (span / step).ceil() + 3.0;
         (n.x as u64) * (n.y as u64)
     };
     while texels(step) > MAX_TEXELS {
         step *= 2.0;
     }
-    // One dry texel each side of the waters' bounds.
+    // The texels are the world's grid of `step` squares, the terrain's
+    // corner `into` metres into square `square`. One dry texel each side
+    // of the waters' bounds.
+    let (square, into) = CoverFrame::of(&i.layout).grid(Vec2::splat(step));
     let first = [
-        (lo.x / step).floor() as i32 - 1,
-        (lo.y / step).floor() as i32 - 1,
+        ((lo.x + into.x) / step).floor() as i32 - 1,
+        ((lo.y + into.y) / step).floor() as i32 - 1,
     ];
     let last = [
-        (hi.x / step).floor() as i32 + 1,
-        (hi.y / step).floor() as i32 + 1,
+        ((hi.x + into.x) / step).floor() as i32 + 1,
+        ((hi.y + into.y) / step).floor() as i32 + 1,
     ];
-    let size = [
+    let texels = [
         (last[0] - first[0] + 1) as u32,
         (last[1] - first[1] + 1) as u32,
     ];
-    let (w, d) = (size[0] as usize, size[1] as usize);
+    let (w, d) = (texels[0] as usize, texels[1] as usize);
     let mut own = vec![DRY; w * d];
     for r in 1..d - 1 {
         for c in 1..w - 1 {
@@ -278,7 +297,7 @@ fn water(i: &Inputs) -> Water {
                 .into_iter()
                 .chain([(1.0, 0.5), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)])
             {
-                let local = (corner + Vec2::new(a, b)) * step - i.size * 0.5;
+                let local = (corner + Vec2::new(a, b)) * step - into - size * 0.5;
                 let p = i.model.transform_point3(Vec3::new(local.x, 0.0, local.y));
                 for (m, form) in &i.waters {
                     if matches!(form, RestingWater::Plane(None)) {
@@ -308,8 +327,8 @@ fn water(i: &Inputs) -> Water {
         return out;
     }
     out.raster = Raster::new(
-        first,
-        size,
+        [square[0] + first[0], square[1] + first[1]],
+        texels,
         [f64::from(step), f64::from(step)],
         [0.0, 0.0],
         FORMAT_HEIGHT,

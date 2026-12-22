@@ -1368,6 +1368,7 @@ pub(crate) fn cook_terrain(
         control,
         holes: source.holes.map(Into::into),
         halo: None,
+        start: [0, 0],
     };
     field.check().map_err(CookError)?;
     let layout = field.layout(doc.tile).map_err(CookError)?;

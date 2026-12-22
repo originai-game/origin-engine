@@ -12,7 +12,7 @@
 
 use crate::scatter::TerrainScatter;
 use crate::scatter_cull::{COPY_BYTES, MAX_CHUNK_COPIES};
-use glam::{Mat4, Vec2};
+use glam::Mat4;
 use og_cover::fixed::UNITS;
 use og_cover::gpu::{Job, MAX_RULES, PASS_DARTS, PASS_EMIT, PASS_RESOLVE, WORKGROUP};
 use og_cover::grid::{Area, Grid};
@@ -23,8 +23,9 @@ use og_cover::grid::{Area, Grid};
 pub(crate) const TAIL: u64 = MAX_CHUNK_COPIES as u64 * COPY_BYTES;
 /// A placed chunk's copies and draws (its slot in the cull's pool).
 pub(crate) const CHUNK_BYTES: u64 = TAIL + 48;
-/// Cells per chunk side, in its own rule's grid: one copy at most a cell,
-/// so a chunk holds at most [`MAX_CHUNK_COPIES`].
+/// Cells per chunk side, in its own rule's grid. A chunk may begin part
+/// way into a cell; its copies stand their radius (√2 cells) apart, so it
+/// holds far fewer than [`MAX_CHUNK_COPIES`].
 pub(crate) const CHUNK_CELLS: u32 = 32;
 /// A step's slot in the step buffer (a dynamic offset's alignment).
 const STEP_SLOT: u64 = 256;
@@ -45,7 +46,7 @@ pub(crate) struct PlaceInput<'a> {
     /// The terrain's space to the frame's, less its place, and its ground
     /// as the kernel reads it (`cover/ground.rs`).
     pub model: Mat4,
-    pub size: Vec2,
+    pub frame: super::ground::CoverFrame,
     pub ground: &'a super::ground::CoverGround,
     /// The rules of the covers placed before it, first placed first, then
     /// its own (`ScatterContext::rules`).
@@ -57,11 +58,6 @@ pub(crate) struct PlaceInput<'a> {
 struct Plan {
     job: Job,
     target: usize,
-}
-
-/// A cover coordinate back in the terrain's space, in metres.
-pub(super) fn metres(u: [i32; 2], size: Vec2) -> Vec2 {
-    Vec2::new(u[0] as f32, u[1] as f32) / UNITS as f32 - size * 0.5
 }
 
 /// Plans `input`'s job (`None`: its chain is longer than a job holds, which
@@ -344,7 +340,7 @@ impl CoverPlace {
                 let mut emit = steps.pop().expect("target emits");
                 for &([x, z], own) in chunks.iter() {
                     let (gpu, cells) = p.emission(input.rules.last().unwrap(), own);
-                    let origin = metres(own.lo, input.size);
+                    let origin = input.frame.metres(own.lo);
                     let chunk = ChunkGpu {
                         model: input.model.to_cols_array_2d(),
                         origin: [origin.x, 0., origin.y, 0.],

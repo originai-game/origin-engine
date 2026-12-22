@@ -296,13 +296,12 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
     fn texel(&self, raster: u32, c: u32, r: u32) -> u32 {
         match raster {
             0 => {
-                // HEIGHT
+                // HEIGHT: a field's rasters begin at its halo's corner.
                 let h = match self.field {
-                    Some(d) => d
-                        .heights
-                        .get((r * d.columns + c) as usize)
-                        .copied()
-                        .unwrap_or(0.0),
+                    Some(d) => d.at(
+                        i64::from(c) - i64::from(self.layout.halo),
+                        i64::from(r) - i64::from(self.layout.halo),
+                    ),
                     None => (self.heights)(self.terrain_idx, c, r).map_or(0.0, |(h, _)| h),
                 };
                 og_cover::raster::height_of(h) as u32
@@ -313,8 +312,8 @@ impl og_cover::raster::Texels for IdCoverTexels<'_> {
                     Some(d) => {
                         let lo = -self.layout.size * 0.5;
                         let cell = self.layout.cell();
-                        let xz =
-                            lo + Vec2::new((c as f32 + 0.5) * cell.x, (r as f32 + 0.5) * cell.y);
+                        let past = self.layout.halo as f32;
+                        let xz = lo + (Vec2::new(c as f32, r as f32) + 0.5 - past) * cell;
                         d.hole(xz)
                     }
                     None => (self.heights)(self.terrain_idx, c, r).is_some_and(|(_, hole)| hole),
@@ -466,9 +465,10 @@ pub(super) fn append_scatters<'a>(
         if lo_local.x >= hi_local.x || lo_local.y >= hi_local.y {
             continue;
         }
+        let frame = crate::fields::cover_ground::CoverFrame::of(&layout);
         let own = og_cover::grid::Area {
-            lo: crate::fields::cover_ground::units(lo_local, layout.size),
-            hi: crate::fields::cover_ground::units(hi_local, layout.size),
+            lo: frame.units(lo_local),
+            hi: frame.units(hi_local),
         };
         let margin = og_cover::grid::reach(&rules);
         let area = own.grown(margin.min(i32::MAX as u32) as i32);
@@ -480,7 +480,7 @@ pub(super) fn append_scatters<'a>(
         let scale_lo = sd.scatter.scale[0].min(sd.scatter.scale[1]).max(1e-3);
         let scale_hi = sd.scatter.scale[0].max(sd.scatter.scale[1]).max(scale_lo);
         for c in copies.into_iter().take(max_copies_per_scatter) {
-            let xz = Vec2::new(c.x as f32, c.z as f32) / og_cover::fixed::UNITS as f32 - half;
+            let xz = frame.metres([c.x, c.z]);
             let y = match field {
                 Some(d) => d.height(xz),
                 None => {

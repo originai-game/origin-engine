@@ -119,7 +119,7 @@ impl ControlPyramid {
 
     /// Level 0's texel (`i`, `j`) of one page's map: bilinear between the
     /// map's texel centres.
-    fn base(layout: &TerrainLayout, map: &TerrainControl, i: i64, j: i64) -> [u8; 4] {
+    pub(super) fn base(layout: &TerrainLayout, map: &TerrainControl, i: i64, j: i64) -> [u8; 4] {
         let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
         let texel = |x: i64, y: i64, k: usize| {
             let x = x.clamp(0, map.width as i64 - 1) as usize;

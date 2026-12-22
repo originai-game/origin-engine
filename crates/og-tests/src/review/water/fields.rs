@@ -84,6 +84,7 @@ fn basins(scene: &mut RenderScene, pools: &[Vec2], radius: f32) {
         }),
         holes: None,
         halo: None,
+        start: [0, 0],
     });
     let layers = crate::stage::island::island_layers(scene);
     scene.world.terrains.push(Terrain {

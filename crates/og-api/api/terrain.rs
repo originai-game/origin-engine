@@ -503,9 +503,13 @@ pub struct TerrainCreateDesc {
     #[og::min(2)]
     #[og::max(4097)]
     pub rows: u32,
-    /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike; the control map's texels there blend the layers across it. Neither drawn nor collided with. og.terrain.edit's height and paint brushes move it too: give each brush near an edge to both terrains. A stamp does not. 0: the ground ends at the edge.
+    /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike; the control map's texels there blend the layers across it. og.GroundCover near an edge decides by them where it grows, so plants keep their spacing across it: that takes about four times a cover's spacing and footprint, added over the covers placed before it, and a warning names the halo wanted when this one is short. Neither drawn nor collided with. og.terrain.edit's brushes move it too: give each brush to every terrain whose edge lies within its radius and the halo. A stamp does not. 0: the ground ends at the edge.
     #[og::max(4096)]
     pub halo: u32,
+    /// The world's column of the first sample, for a terrain that is one tile of a larger ground: its og.GroundCover counts from the world's sample 0, so tiles grow what one terrain over them all would. Give tile x of og.procgen.terrainTile `detail.startX + x * (columns - 1)`; it may be negative. It follows the data, not the entity: og.WorldOrigin moves neither. Whole, at most 4,000,000 samples and metres from 0.
+    pub startX: f64,
+    /// The world's row of the first sample, as startX.
+    pub startZ: f64,
     /// Row-major heights in metres (`(columns + 2 * halo) * (rows + 2 * halo)` values, -z to +z, -x to +x).
     pub heights: Float32Array,
     /// Optional RGBA8 control map pages (`controlWidth * controlHeight * 4 * pages` bytes, 4 layers per page). With a texel per sample, each lies on its sample; any other size is stretched over the terrain.
@@ -516,7 +520,7 @@ pub struct TerrainCreateDesc {
     /// Control map height in texels (0 defaults to `rows`, as controlWidth).
     #[og::max(4096)]
     pub controlHeight: u32,
-    /// Optional per-cell hole mask (`(columns - 1) * (rows - 1)` bytes; non-zero cuts a hole).
+    /// Optional per-cell hole mask (`(columns - 1 + 2 * halo) * (rows - 1 + 2 * halo)` bytes, the halo's cells too; non-zero cuts a hole).
     pub holes: Option<Uint8Array>,
     /// Material layers (up to 16; empty draws the engine's default ground: turf on gentle slopes, bare earth from about 25°, rock from about 40°).
     pub layers: List<TerrainLayerDesc>,
@@ -682,14 +686,14 @@ pub fn setLayer(
 /// Replace a terrain's hole map whole: one byte per cell, row by row from -z, each row from -x; non-zero cuts the cell out of the surface, the collider and og.terrain.sample. World state like og.terrain.edit's (a snapshot keeps it, the world hash covers it, a restore replays it in order with the brushes and stamps). The renderer and physics see it from the next frame and tick.
 #[og::aliases("cave entrance, cut hole, terrain holes, tunnel mouth, Unity TerrainData.SetHoles")]
 #[og::returns(
-    "Refused for an unknown terrain or a map that is not `(columns - 1) * (rows - 1)` bytes. TerrainEdit.samples counts the cells that changed."
+    "Refused for an unknown terrain or a map that is not `(columns - 1 + 2 * halo) * (rows - 1 + 2 * halo)` bytes. TerrainEdit.samples counts the cells that changed."
 )]
 pub fn setHoles(
     /// The world.
     world: World,
     /// The terrain.
     data: TerrainData,
-    /// The hole map, `(columns - 1) * (rows - 1)` bytes.
+    /// The hole map, `(columns - 1 + 2 * halo) * (rows - 1 + 2 * halo)` bytes: the halo it was made with, 0 without one.
     holes: Uint8Array,
 ) -> Result<TerrainEdit> {
 }

@@ -102,30 +102,48 @@ pub fn apply(d: &mut TerrainData, b: &Brush) -> u32 {
     touched
 }
 
-/// Cut or fill cells whose centres weigh at least half.
+/// Cut or fill cells whose centres weigh at least half, its halo's with
+/// the field's; the halo's are not counted.
 fn cut(d: &mut TerrainData, c: Vec2, radius: f32, falloff: f32, strength: f32, hole: bool) -> u32 {
     let (cx, cz) = d.cells();
-    let mut holes = d
-        .holes
-        .as_ref()
-        .map_or_else(|| vec![0u8; (cx * cz) as usize], |h| h.to_vec());
+    let past = d.halo_samples();
+    let (wx, wz) = (cx + 2 * past, cz + 2 * past);
+    let blank = |map: &Option<Arc<[u8]>>, n: u32| {
+        map.as_ref()
+            .map_or_else(|| vec![0u8; n as usize], |h| h.to_vec())
+    };
+    let mut holes = blank(&d.holes, cx * cz);
+    let mut around = d.halo.as_ref().map(|h| blank(&h.holes, wx * wz));
     let cell = d.cell();
     let half = d.size * 0.5;
+    let from = half + cell * past as f32;
     let mut touched = 0;
-    let (c0, c1) = under(c.x - radius, c.x + radius, half.x, cell.x, cx);
-    let (r0, r1) = under(c.y - radius, c.y + radius, half.y, cell.y, cz);
+    let (c0, c1) = under(c.x - radius, c.x + radius, from.x, cell.x, wx);
+    let (r0, r1) = under(c.y - radius, c.y + radius, from.y, cell.y, wz);
     for r in r0..r1 {
         for col in c0..c1 {
-            let p = (Vec2::new(col as f32, r as f32) + 0.5) * cell - half;
+            let (x, z) = (
+                i64::from(col) - i64::from(past),
+                i64::from(r) - i64::from(past),
+            );
+            let p = (Vec2::new(x as f32, z as f32) + 0.5) * cell - half;
             if weight((p - c).length(), radius, falloff) * strength < 0.5 {
                 continue;
             }
-            holes[(r * cx + col) as usize] = u8::from(hole);
-            touched += 1;
+            if (0..i64::from(cx)).contains(&x) && (0..i64::from(cz)).contains(&z) {
+                holes[(z * i64::from(cx) + x) as usize] = u8::from(hole);
+                touched += 1;
+            } else if let Some(around) = &mut around {
+                around[(r * wx + col) as usize] = u8::from(hole);
+            }
         }
     }
     // Any non-zero byte cuts its cell (og.terrain.setHoles takes them all).
-    d.holes = holes.iter().any(|b| *b != 0).then(|| holes.into());
+    let kept = |m: Vec<u8>| m.iter().any(|b| *b != 0).then(|| m.into());
+    d.holes = kept(holes);
+    if let (Some(halo), Some(around)) = (&mut d.halo, around) {
+        halo.holes = kept(around);
+    }
     touched
 }
 
