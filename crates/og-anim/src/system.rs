@@ -2002,6 +2002,7 @@ fn run(
                 Some(env) => env.body(ctx, g)?,
                 None => g,
             },
+            rate: 0.0,
             failed: None,
         });
     }
