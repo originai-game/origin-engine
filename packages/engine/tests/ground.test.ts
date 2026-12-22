@@ -106,3 +106,14 @@ test("ground meshes repeat by seed, stay on site and reject incomplete sites", (
     expect(build({ sites: d.sites.slice(1) }).ok).toBe(false);
   }
 });
+
+test("gravel tints its material instead of blackening it", () => {
+  const n = 256, sites = new Float32Array(4 * n).map((_, i) => i % 4 === 3 ? 0.2 : i % 4 === 0 ? i : 0);
+  for (const dry of [0, 1]) {
+    const { colors } = must(og.procgen.gravel({ sites, seed: 271, dry }));
+    // A mean near one leaves a stone's map as bright as it was made.
+    const mean = [0, 1, 2].map(k => colors.reduce((v, c, i) => i % 3 === k ? v + c : v, 0) / (colors.length / 3));
+    expect(mean[0]).toBeGreaterThan(0.7);
+    expect(Math.max(...mean)).toBeLessThan(1.1);
+  }
+});

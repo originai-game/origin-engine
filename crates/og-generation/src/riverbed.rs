@@ -57,41 +57,6 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     })
 }
 
-// Abrade the closed fracture mesh with one Loop subdivision step. Shared
-// edges have two opposite corners, each contributing an eighth of the new
-// point. Use the same weights for colour and UV to keep the grain attached.
-fn abrade(m: &mut GroundMesh) {
-    let mut edges = BTreeMap::new();
-    let mut rings = vec![Vec::new(); m.positions.len() / 3];
-    let mut triangles = Vec::with_capacity(m.indices.len() * 4);
-    for &[a, b, c] in m.indices.as_chunks::<3>().0 {
-        let [x, y, z] = [(a, b, c), (b, c, a), (c, a, b)].map(|(u, v, w)| {
-            rings[u as usize].push(v);
-            let next = (rings.len() + edges.len()) as u32;
-            let (id, opposite) = edges.entry((u.min(v), u.max(v))).or_insert((next, [w; 2]));
-            opposite[1] = w;
-            *id
-        });
-        triangles.extend([a, x, z, x, b, y, z, y, c, x, y, z]);
-    }
-    for (data, width) in [(&mut m.positions, 3), (&mut m.colors, 3), (&mut m.uvs, 2)] {
-        let mut out = vec![0.; (rings.len() + edges.len()) * width];
-        for k in 0..width {
-            let at = |i: u32| data[i as usize * width + k];
-            for (i, ring) in rings.iter().enumerate() {
-                let weight = if ring.len() == 3 { 0.5625 } else { 0.375 };
-                let mean = ring.iter().copied().map(at).sum::<f32>() / ring.len() as f32;
-                out[i * width + k] = (1. - weight) * at(i as u32) + weight * mean;
-            }
-            for (&(a, b), &(i, [c, d])) in &edges {
-                out[i as usize * width + k] = 0.375 * (at(a) + at(b)) + 0.125 * (at(c) + at(d));
-            }
-        }
-        *data = out;
-    }
-    m.indices = triangles;
-}
-
 // Undo its burial and aspect here: river instances carry those in metres.
 fn pebble(seed: u32) -> Result<GroundMesh, String> {
     let mut m = crate::ground::gravel(
@@ -102,7 +67,7 @@ fn pebble(seed: u32) -> Result<GroundMesh, String> {
         },
         0.88,
     )?;
-    abrade(&mut m);
+    crate::ground::abrade(&mut m);
     let vertices = m.positions.as_chunks_mut::<3>().0;
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;

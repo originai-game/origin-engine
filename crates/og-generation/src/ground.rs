@@ -3,6 +3,7 @@
 use og_api::wire::{self, GroundMesh, GroundReliefDesc, GroundSitesDesc};
 use og_core::math::{exp, pow, sin_cos};
 use og_core::rng::Rng;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 fn ease(t: f32) -> f32 {
@@ -271,6 +272,41 @@ pub fn og_procgen_gravel(desc: Option<&[u8]>) -> Result<GroundMesh, String> {
     gravel(wire::decode(desc, "desc")?, 0.)
 }
 
+// Abrade the closed fracture mesh with one Loop subdivision step. Shared
+// edges have two opposite corners, each contributing an eighth of the new
+// point. Use the same weights for colour and UV to keep the grain attached.
+pub(crate) fn abrade(m: &mut GroundMesh) {
+    let mut edges = BTreeMap::new();
+    let mut rings = vec![Vec::new(); m.positions.len() / 3];
+    let mut triangles = Vec::with_capacity(m.indices.len() * 4);
+    for &[a, b, c] in m.indices.as_chunks::<3>().0 {
+        let [x, y, z] = [(a, b, c), (b, c, a), (c, a, b)].map(|(u, v, w)| {
+            rings[u as usize].push(v);
+            let next = (rings.len() + edges.len()) as u32;
+            let (id, opposite) = edges.entry((u.min(v), u.max(v))).or_insert((next, [w; 2]));
+            opposite[1] = w;
+            *id
+        });
+        triangles.extend([a, x, z, x, b, y, z, y, c, x, y, z]);
+    }
+    for (data, width) in [(&mut m.positions, 3), (&mut m.colors, 3), (&mut m.uvs, 2)] {
+        let mut out = vec![0.; (rings.len() + edges.len()) * width];
+        for k in 0..width {
+            let at = |i: u32| data[i as usize * width + k];
+            for (i, ring) in rings.iter().enumerate() {
+                let weight = if ring.len() == 3 { 0.5625 } else { 0.375 };
+                let mean = ring.iter().copied().map(at).sum::<f32>() / ring.len() as f32;
+                out[i * width + k] = (1. - weight) * at(i as u32) + weight * mean;
+            }
+            for (&(a, b), &(i, [c, d])) in &edges {
+                out[i as usize * width + k] = 0.375 * (at(a) + at(b)) + 0.125 * (at(c) + at(d));
+            }
+        }
+        *data = out;
+    }
+    m.indices = triangles;
+}
+
 pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, String> {
     sites(&d, 65536)?;
     let mut rng = Rng::new(d.seed);
@@ -278,8 +314,10 @@ pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, 
     for &[x, y, z, r] in d.sites.as_chunks::<4>().0 {
         let rock = rng.range_f32(0., 1.) >= d.dry;
         let tone = rng.range_f32(0., 1.);
-        let shade = 0.036 + 0.15 * tone * tone;
-        let depth = r * rng.range_f32(0.18, 0.67);
+        // A tint about one: the pigment is the material's, whose map this
+        // multiplies.
+        let shade = 0.95 + 0.4 * tone * tone;
+        let depth = r * rng.range_f32(0.32, 0.78);
         let yaw = rng.range_f32(0., TAU);
         let (dz, dx) = sin_cos(yaw);
         let start = (m.positions.len() / 3) as u32;
@@ -322,12 +360,12 @@ pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, 
                 m.uvs
                     .extend([0.5 + 0.28 * dx + u * 4., 0.5 + 0.28 * dz + v * 4.]);
                 let c = shade
-                    * (0.45 + 0.55 * ease((exposure + 0.2).clamp(0., 1.)))
+                    * (0.6 + 0.4 * ease((exposure + 0.2).clamp(0., 1.)))
                     * rng.range_f32(0.78, 1.12);
                 m.colors.extend(if rock {
-                    [c, c * 0.87, c * 0.67]
+                    [c * 1.03, c, c * 0.94]
                 } else {
-                    [c, c * 0.64, c * 0.37]
+                    [c * 1.05, c * 0.82, c * 0.62]
                 });
                 let ring = start + layer as u32 * SIDES;
                 let p = ring + k as u32;

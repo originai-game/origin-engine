@@ -4399,7 +4399,7 @@ pub struct SurfaceDesc {
     pub weathering: f32,
     /// Pigment value steps, 2..32, or zero for continuous reflectance. Leaves physical maps unchanged.
     pub bands: u32,
-    /// Nonrepeating stone, wood, metal or brick section. Requires continuous pigment. The first and last texel centres lie on the face's edges, so clamp the images and inset the UVs by half a texel. For a quad ordered corner, +u, +u+v, +v: `const a = 0.5 / maps.side, b = 1 - a; const uvs = new Float32Array([a, a, b, a, b, b, a, b]);`
+    /// Nonrepeating stone, wood, metal or brick section. Requires continuous pigment. Bake it in the cook and ship the images: a face costs up to four times a repeat, seconds for metal at 1024 texels. The first and last texel centres lie on the face's edges, so clamp the images and inset the UVs by half a texel. For a quad ordered corner, +u, +u+v, +v: `const a = 0.5 / maps.side, b = 1 - a; const uvs = new Float32Array([a, a, b, a, b, b, a, b]);`
     pub cut: Option<MaterialCut>,
 }
 
@@ -4444,7 +4444,7 @@ pub struct LandscapeCover {
     pub model: Option<String>,
     /// Alternative prototype for this source kind, chosen by position. Reserve a distinct, otherwise unused kind for each alternative. Both entries must be prototypes of the same shape and size.
     pub variantOf: Option<u32>,
-    /// Generate one local mesh at unit instance scale for CoverMesh, instead of expanding all copies. Gravel still banks the terrain at each placement.
+    /// Generate one local mesh at unit instance scale for CoverMesh, instead of expanding all copies. Its gravel has worn edges, at four times the triangles, and still banks the terrain at each placement.
     pub prototype: bool,
     /// PlaceLayer kind to expand.
     #[og::max(65535)]
@@ -4526,7 +4526,7 @@ pub struct GroundSitesDesc {
 pub struct GroundMesh {
     /// xyz in metres.
     pub positions: Float32Array,
-    /// Linear RGB per vertex.
+    /// Linear RGB per vertex, multiplied by the material's color and map. Grass, litter and twigs carry their pigment: leave the material white. Gravel is a tint about one: give the material the stone's color or map.
     pub colors: Float32Array,
     /// uv per vertex.
     pub uvs: Float32Array,

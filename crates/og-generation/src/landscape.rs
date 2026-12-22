@@ -361,7 +361,7 @@ pub fn og_procgen_landscape(
             seed: c.seed,
             dry: c.dry,
         };
-        cover.push(if input.sites.is_empty() {
+        let mut mesh = if input.sites.is_empty() {
             wire::GroundMesh::default()
         } else {
             match c.shape {
@@ -371,7 +371,12 @@ pub fn og_procgen_landscape(
                     ground::debris(input, c.shape == CoverShape::Twig)?
                 }
             }
-        });
+        };
+        // One mesh stands for every copy, so it can afford worn edges.
+        if c.prototype && c.shape == CoverShape::Gravel {
+            ground::abrade(&mut mesh);
+        }
+        cover.push(mesh);
     }
     Ok(LandscapeResult {
         models,
