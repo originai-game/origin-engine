@@ -20,6 +20,7 @@ const DT: f64 = 1. / 60.;
 mod gait;
 mod jumps;
 pub use gait::Gait;
+pub use jumps::{JumpAttempt, JumpDecision, JumpReport, JumpTarget};
 
 pub enum Source {
     Clips(Arc<Reference>),
@@ -529,7 +530,7 @@ impl Generator {
         self.mode
     }
 
-    fn search(&self, input: Input, mode: Mode, gait: Gait) -> Option<usize> {
+    fn query(&self, input: Input) -> Vec<f32> {
         let db = &self.db;
         let mut q = db.row(self.i).to_vec();
         let mut path = self.path;
@@ -545,6 +546,12 @@ impl Generator {
                 }
             }
         }
+        q
+    }
+
+    fn search(&self, input: Input, mode: Mode, gait: Gait) -> Option<usize> {
+        let db = &self.db;
+        let q = self.query(input);
         // Prune by direct distance, allowing for dot product rounding near
         // the threshold. Only score rows that can still beat the incumbent.
         let norm = q.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
@@ -954,6 +961,7 @@ impl Settling {
 #[derive(Clone)]
 pub struct Live {
     generator: Generator,
+    jumps: jumps::Attempts,
     settling: Option<Settling>,
     failed: bool,
     target: Vec<f64>,
@@ -972,6 +980,7 @@ impl Live {
         let frames = HORIZON + 2;
         let mut live = Self {
             generator: Generator::new(db),
+            jumps: jumps::Attempts::default(),
             settling: None,
             failed: false,
             target: Vec::with_capacity(7 + joints),
@@ -1155,6 +1164,7 @@ impl Live {
         result.frame = self.elapsed;
         self.retry = self.retry.saturating_sub(1);
         self.failed = result.end == Some(End::Fell);
+        self.jumps.observe(data, self.elapsed, self.failed);
         if self.failed {
             if self.generator.db.fallen.is_none() {
                 self.reset(data, tracker, Some(&previous));
