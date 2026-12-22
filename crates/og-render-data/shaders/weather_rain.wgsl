@@ -105,6 +105,26 @@ fn rain_near(p: vec3f) -> f32 {
   return (1.0 - smoothstep(4.0, 6.0, distance(p, frame.view_pos.xyz))) * shelter_weight(p);
 }
 
+// Whether `depth` along the fall is open to the sky at the map's texel
+// `at`: the atlas answers comparisons alone (frame.wgsl).
+fn shelter_reached(at: vec2f, layer: u32, depth: f32) -> bool {
+  let ws = frame.weather_shelter;
+  let uv = (floor(at) + 0.5) / ws.z;
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, u32(ws.x - 0.5) + layer, depth) > 0.5;
+}
+
+// The depth of what lies nearest the sky there, between `from` and `to`
+// (the end it lies past, outside them), to one part in 2^`steps`.
+fn shelter_depth(at: vec2f, layer: u32, from_depth: f32, to_depth: f32, steps: i32) -> f32 {
+  var near = from_depth;
+  var far = to_depth;
+  for (var i = 0; i < steps; i++) {
+    let mid = 0.5 * (near + far);
+    if (shelter_reached(at, layer, mid)) { near = mid; } else { far = mid; }
+  }
+  return 0.5 * (near + far);
+}
+
 struct RainImpact {
   pos: vec3f,
   age: f32,
@@ -131,13 +151,16 @@ fn rain_impact(cell: vec2i, layer: i32, fall: vec3f, billboard: bool) -> RainImp
   if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return hit; }
   let ws = frame.weather_shelter;
   let texel = uv * ws.z;
-  let depth = textureLoad(shadow_atlas, vec2i(texel), i32(ws.x - 0.5), 0);
-  if (depth >= 1.0) { return hit; }
+  // Only a hit within 6 m of the eye is drawn (rain_near): the first
+  // surface along the fall counts between the ends of that ball alone.
+  let dz = (m * vec4f(fall, 0.0)).z;
+  let reach = 6.0 / -fall.y * dz;
+  if (!shelter_reached(texel, 0u, clip.z - reach) || shelter_reached(texel, 0u, clip.z + reach)) { return hit; }
+  let depth = shelter_depth(texel, 0u, clip.z - reach, clip.z + reach, 12);
   // Undo the caster's two-texel slope bias for level ground, and move
   // its sampled depth from the texel centre onto this ray. The map is
   // orthographic: a displacement on its plane has to be cancelled in y
   // by travelling along the fall.
-  let dz = (m * vec4f(fall, 0.0)).z;
   let sx = vec3f(m[0].x, m[1].x, m[2].x);
   let slope = m[1].xy * vec2f(-2.0, 2.0) * dz / (ws.z * dot(sx, sx) * fall.y);
   let plane = depth - 2.0 * max(abs(slope.x), abs(slope.y)) + dot(slope, fract(texel) - 0.5);

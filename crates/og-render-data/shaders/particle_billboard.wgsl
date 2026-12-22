@@ -65,13 +65,19 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
     let outer = p.misc.w >= shelter_weight(center);
     let uv = clip.xy * vec2f(0.5, -0.5) * select(1.0, 0.25, outer) + 0.5;
     if (all(uv >= vec2f(0.0)) && all(uv < vec2f(1.0)) && clip.z <= 1.0) {
-      let depth = textureLoad(shadow_atlas, vec2i(uv * ws.z), i32(ws.x - 0.5) + i32(outer), 0);
-      if (clip.z > depth && p.misc.w < shelter_far(center)) { return o; }
+      let at = uv * ws.z;
+      let layer = u32(outer);
+      let open = shelter_reached(at, layer, clip.z);
+      if (!open && p.misc.w < shelter_far(center)) { return o; }
       // The resolved drops take over the last metre above a close hit.
-      if (emitter.info.w == 2u && frame.weather.w > 0.0 && depth < 1.0) {
+      if (open && emitter.info.w == 2u && frame.weather.w > 0.0) {
         let fall = rain_fall();
-        let gap = (depth - clip.z) / (frame.weather_view_proj * vec4f(fall, 0.0)).z;
-        splash -= rain_near(center + fall * gap) * (1.0 - smoothstep(0.45, 1.0, -gap * fall.y));
+        let dz = (frame.weather_view_proj * vec4f(fall, 0.0)).z;
+        let end = clip.z - dz / fall.y;
+        if (!shelter_reached(at, layer, end)) {
+          let gap = (shelter_depth(at, layer, clip.z, end, 7) - clip.z) / dz;
+          splash -= rain_near(center + fall * gap) * (1.0 - smoothstep(0.45, 1.0, -gap * fall.y));
+        }
       }
     }
   }
