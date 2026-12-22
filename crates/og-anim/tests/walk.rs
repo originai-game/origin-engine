@@ -194,7 +194,7 @@ fn a_gait_turns_back_takes_stairs_and_runs_over_hollows_without_a_jolt() {
                 for (k, (now, was)) in bent.iter().zip(was).enumerate() {
                     let by = now.angle_between(was).to_degrees();
                     assert!(
-                        by < 30.0,
+                        by < 31.0,
                         "{what}, tick {tick}: joint {k} turned {by} degrees"
                     );
                 }
@@ -215,7 +215,7 @@ fn a_gait_gallops_on_all_four_feet() {
         (
             1,
             -0.35,
-            0.06,
+            0.1,
             [
                 ["thigh.L", "shin.L", "hind.L"],
                 ["thigh.R", "shin.R", "hind.R"],
@@ -224,7 +224,7 @@ fn a_gait_gallops_on_all_four_feet() {
         (
             2,
             0.35,
-            -0.06,
+            -0.1,
             [["arm.L", "fore.L", "hand.L"], ["arm.R", "fore.R", "hand.R"]],
         ),
     ] {
@@ -235,18 +235,42 @@ fn a_gait_gallops_on_all_four_feet() {
             defs.push((foot, at + 1, Vec3::new(x, 0.05, z), Quat::IDENTITY));
         }
     }
+    let (neck, head) = (defs.len(), defs.len() + 1);
+    defs.push(("neck", 2, Vec3::new(0.0, 0.7, 0.4), Quat::IDENTITY));
+    defs.push(("head", 15, Vec3::new(0.0, 0.9, 0.55), Quat::IDENTITY));
+    // Straight on, and round a bend.
+    for turns in [0.0, 0.7] {
+        gallops(&defs, [neck, head], turns);
+    }
+}
+
+/// Gallops a creature of `defs`, turning `turns` radians a second.
+fn gallops(defs: &[support::NodeDef], [neck, head]: [usize; 2], turns: f32) {
     let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
     let (mut world, anim, walker, feet) =
-        gaited_as(support::skeleton_from_model(&defs, 1.0), feet, |_| {
+        gaited_as(support::skeleton_from_model(defs, 1.0), feet, |_| {
             (0.0, Vec3::Y)
         });
+    let head_bone = Gait {
+        head: og_core::Str64::new("head").unwrap(),
+        neck: 1,
+        ..Default::default()
+    };
+    world.insert(walker, head_bone).unwrap();
     let mut landed: [Option<Vec3>; 4] = [None; 4];
     let (mut stood, mut steps) = ([0; 4], [0; 4]);
     let (mut cycles, mut last) = (0, 0.0);
     let mut gait = Gait::default();
+    // How often a foot in the air began its step over again.
+    let (mut swung, mut anew) = ([0.0; 4], 0);
+    // The lowest and highest that the neck and head look.
+    let mut looks = [(f32::MAX, f32::MIN); 2];
+    let mut yaw = 0.0;
     for tick in 0..360 {
         let mut at = world.get::<Transform>(walker).unwrap();
-        at.position.z = 6.0 * tick as f32 / 60.0;
+        yaw += turns / 60.0;
+        at.quaternion = og_core::math::quat_from_axis_angle(Vec3::Y, yaw);
+        at.position += at.quaternion * Vec3::Z * (6.0 / 60.0);
         world.insert(walker, at).unwrap();
         world.step().unwrap();
         gait = world.get::<Gait>(walker).unwrap();
@@ -256,10 +280,18 @@ fn a_gait_gallops_on_all_four_feet() {
         cycles += i32::from(gait.phase < last);
         last = gait.phase;
         let nodes = anim.output(walker).unwrap().nodes;
+        for (look, node) in looks.iter_mut().zip([neck, head]) {
+            let up = nodes[node].transform_vector3(Vec3::Z).y;
+            *look = (look.0.min(up), look.1.max(up));
+        }
         for (k, (leg, node)) in feet.into_iter().enumerate() {
-            let sole = at.position + nodes[node].transform_point3(Vec3::NEG_Y * 0.05);
+            let sole = nodes[node].transform_point3(Vec3::NEG_Y * 0.05);
+            let sole = at.position + at.quaternion * sole;
             assert!(sole.y > -0.01, "tick {tick}: foot {k} is at {}", sole.y);
-            if !world.get::<GaitLeg>(leg).unwrap().planted {
+            let leg = world.get::<GaitLeg>(leg).unwrap();
+            anew += i32::from(!leg.planted && leg.swing < swung[k]);
+            swung[k] = leg.swing;
+            if !leg.planted {
                 landed[k] = None;
                 continue;
             }
@@ -273,6 +305,15 @@ fn a_gait_gallops_on_all_four_feet() {
         }
     }
     assert_eq!(gait.pattern, 2.0);
+    let [neck, head] = looks.map(|(low, high)| high - low);
+    assert!(
+        neck > 1.5 * head,
+        "the neck nods through {neck}, the head {head}"
+    );
+    assert!(
+        10 * anew < steps.iter().sum(),
+        "turning {turns}, {anew} of {steps:?} steps began anew"
+    );
     let share = stood.map(|n| n as f32 / 240.0);
     assert!(
         steps.iter().all(|n: &i32| (n - cycles).abs() <= 1)

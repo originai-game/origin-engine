@@ -453,9 +453,13 @@ struct StepState {
     wish: Vec3,
     land: Vec3,
     normal: Vec3,
-    /// The way there, level, and how high the ground lies on it in even
-    /// stretches, from the heel where it stood to the toes where it lands.
+    /// How far out of its leg's reach that place lay when it was chosen.
+    lack: f32,
+    /// The level way it looked along for that, and how high the ground lies
+    /// there in stretches of `gap`, from the heel where it stood to beyond the
+    /// toes where it lands.
     along: Vec3,
+    gap: f32,
     ground: [f32; gait::PROBES + 1],
 }
 
@@ -2022,11 +2026,13 @@ fn run(
             continue;
         }
         let Shared { stances, steps, .. } = &mut *sh;
+        let gait: Gait = ctx.get(g)?;
         let stance = stances.entry(w.skeleton.asset);
         let stance = stance.or_insert_with(|| gait::Stance::new(&w.asset));
         w.stride = Some(gait::Stride {
-            gait: ctx.get(g)?,
             legs: stance.legs(w, found, steps)?,
+            neck: stance.neck(w, &gait)?,
+            gait,
             rest: stance.rest(),
             body: match &sh.environment {
                 Some(env) => env.body(ctx, g)?,

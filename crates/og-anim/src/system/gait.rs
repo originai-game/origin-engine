@@ -38,6 +38,17 @@ const STRAIGHT: f32 = 0.95;
 const DIP: f32 = 0.05;
 /// And in a gallop. Tuned.
 const CROUCH: f32 = 0.1;
+/// How far the neck nods either way at a walk and at a trot (radians), and in
+/// a gallop for each leg length the shoulders rise. Horses' necks pitch
+/// through 10 to 18, 9 and 14 degrees: lowest at a walk as both forefeet
+/// stand, else in the middle of their stance (Dunbar et al. 2008; Equine Vet.
+/// J. 48, S49, 2016).
+const NODS: [f32; 3] = [0.15, 0.11, 2.0];
+/// How much of that, and of the ground's slope, the head goes along with.
+/// Tuned.
+const GAZE: f32 = 0.4;
+/// The most a joint of the neck turns for all this (radians).
+const NECK: f32 = 0.35;
 /// The most it comes down for one on even ground, or goes up; into a hollow or
 /// down a step up to twice that.
 const DEEP: f32 = 0.13;
@@ -59,16 +70,22 @@ pub(super) const PROBES: usize = 24;
 /// How far the place a rising foot makes for moves, in leg lengths, before it
 /// looks at the ground anew.
 const STRAY: f32 = 0.04;
+/// How much farther than its place it looks at the ground, in leg lengths, for
+/// that to move on.
+const SPARE: f32 = 0.15;
 /// How far it moves before a falling foot does.
 const HOLDS: f32 = 0.2;
+/// How much farther out of its leg's reach that place gets, in leg lengths,
+/// before it looks for a nearer one.
+const SLIPS: f32 = 0.01;
 /// In how many cuts a step that would not reach the ground is shortened.
 const CUTS: usize = 6;
 /// How short a standing leg folds, as a share of that length, before the body
 /// goes up for it.
 const FOLDED: f32 = 0.8;
-/// How promptly the body comes down for a leg, as a share of how slowly it
-/// comes up again.
-const DROP: f32 = 0.2;
+/// How promptly the body comes down for a leg: how many times over it closes
+/// the gap in the time a leg would take to fall its own length. Tuned.
+const GIVES: f32 = 5.0;
 /// How fast a joint of a swinging leg turns at most (radians), in the time
 /// its leg would take to fall its own length. Tuned by how late feet land and
 /// how suddenly joints turn, not taken from measured animals.
@@ -77,8 +94,8 @@ const QUICK: f32 = 4.5;
 const HURRY: f32 = 1.25;
 /// Seconds of its travel a foot stands short of a riser. Tuned.
 const LIFTS: f32 = 0.02;
-/// A joint without an og.JointLimit bends this far either way (radians): a
-/// leg of two bones folds its knee past a right angle to step.
+/// A joint without an og.JointLimit bends this far (radians), a leg's first
+/// either way: one of two bones folds its knee past a right angle to step.
 const FREE: f32 = 2.0;
 
 /// A leg's bones, the same for every creature of a skeleton.
@@ -142,6 +159,8 @@ struct Foothold {
 pub(super) struct Stride {
     pub gait: Gait,
     pub legs: Vec<Leg>,
+    /// Its neck, from the trunk up, then its head; empty without.
+    pub neck: Vec<u32>,
     /// Its rest pose in model space.
     pub rest: Arc<Vec<Trs>>,
     /// Whose colliders it does not stand on.
@@ -244,6 +263,22 @@ impl Stance {
         };
         self.rigs.push((key, rig.clone()));
         Ok(rig)
+    }
+
+    /// The bones of `w`'s neck and its head, as `gait` names them.
+    pub(super) fn neck(&self, w: &Work, gait: &Gait) -> Result<Vec<u32>> {
+        if gait.head.as_str().is_empty() {
+            return Ok(Vec::new());
+        }
+        let head = resolve_bone(w, &gait.head, 0, "og.Gait.head")?;
+        let above = ik::chain(&w.asset, head, gait.neck + 1);
+        let neck = above.map(|chain| chain[1..].to_vec());
+        neck.ok_or_else(|| {
+            invalid(format!(
+                "og.Gait: no more than {} bones above '{}'",
+                gait.neck, w.asset.nodes[head as usize].name
+            ))
+        })
     }
 
     /// Reads the legs of `w`'s gait and where they stand at rest.
@@ -535,6 +570,15 @@ fn borne(since: f32, stand: f32) -> f32 {
     (1..=6).map(|n| wave(n as f32)).sum()
 }
 
+/// What is left after `dt` seconds of the way `left` to go, taken up from the
+/// `speed` it has, as a spring takes it that never swings over.
+fn ease(left: f32, speed: &mut f32, pull: f32, dt: f32) -> f32 {
+    let gone = exp(-pull * dt);
+    let push = (*speed + pull * left) * dt;
+    *speed = (*speed - pull * push) * gone;
+    (left + push) * gone
+}
+
 /// How the body lies on the ground's slope.
 fn lay(gait: &Gait) -> Quat {
     quat_from_axis_angle(Vec3::X, -0.85 * gait.lean.x)
@@ -581,10 +625,11 @@ impl Path {
     /// lies under the foot from heel to toe (`long` either side of its
     /// middle) as it passes, over the plane it is held to.
     fn over(from: Vec3, step: &StepState, long: f32, lift: f32, length: f32, run: f32) -> Path {
-        let (land, along) = (step.land, step.along);
-        let far = (land - from).with_y(0.0).length();
+        let land = step.land;
+        let to = (land - from).with_y(0.0);
+        let (far, along) = (to.length(), to.try_normalize().unwrap_or(step.along));
         let plane = -step.normal.dot(along) / step.normal.y.max(0.2);
-        let gap = (far + 2.0 * long) / PROBES as f32;
+        let gap = step.gap;
         let probe = |k: usize| Vec2::new(k as f32 * gap - long, step.ground[k]);
         let mut arc = Vec::with_capacity(WAY + 1);
         let mut way = Vec::with_capacity(WAY + 3);
@@ -717,6 +762,8 @@ fn walk(
     // placement, not a step.
     let moved = origin - gait.place;
     let start = !gait.started || moved.length() > (60.0 * length * dt).max(length);
+    // How fast its way bends, as far as it turns along (radians a second).
+    let mut veer = 0.0;
     if start {
         gait = Gait {
             started: true,
@@ -726,16 +773,23 @@ fn walk(
             pattern: 0.0,
             lean: Vec3::ZERO,
             sink: 0.0,
+            sinks: 0.0,
+            climbs: 0.0,
             ..gait
         };
     } else if dt > 0.0 {
         let k = 1.0 - exp(-dt / SETTLE);
-        gait.velocity += (moved / dt - gait.velocity) * k;
+        let was = gait.velocity;
+        gait.velocity += (moved / dt - was) * k;
         gait.turn += (wrap_angle(heading - gait.heading) / dt - gait.turn) * k;
+        let (a, b) = (was.with_y(0.0), gait.velocity.with_y(0.0));
+        let veers = atan2(a.cross(b).y, a.dot(b)) / dt;
+        veer = veers.clamp(gait.turn.min(0.0), gait.turn.max(0.0));
     }
     gait.place = origin;
     gait.heading = heading;
-    let velocity = gait.velocity.with_y(0.0);
+    // Settling, it comes round as late as that takes.
+    let velocity = quat_from_axis_angle(Vec3::Y, veer * SETTLE) * gait.velocity.with_y(0.0);
 
     let (rank, rows) = pairs(legs, model_length);
     let half_body = legs
@@ -842,7 +896,15 @@ fn walk(
     let uphill = Vec3::new(sin(up.0.z), 0.0, sin(up.0.x)) * 0.5 * model_length;
     let place = |l: &Leg, ahead: f32| {
         let turned = quat_from_axis_angle(Vec3::Y, up.1 * ahead);
-        origin + velocity * ahead + turned * frame.transform_vector3(l.sole + uphill)
+        // The chord of the arc it goes on along.
+        let half = 0.5 * veer * ahead;
+        let short = if half.abs() < 1e-3 {
+            1.0
+        } else {
+            sin(half) / half
+        };
+        let goes = quat_from_axis_angle(Vec3::Y, half) * velocity * (short * ahead);
+        origin + goes + turned * frame.transform_vector3(l.sole + uphill)
     };
 
     // The ground the body stands over: its height and slopes. A galloping one
@@ -875,8 +937,12 @@ fn walk(
     } else {
         // The body keeps its height in the world and climbs with its slope,
         // so an entity that is set a whole stair up at once does not jolt it.
+        // It never sets off or stops at once, however suddenly the ground rises.
         gait.lean.y += ((1.0 - run) * climb * dt - moved.y) / size;
+        let left = gait.lean.y - lean.y;
         gait.lean += (lean - gait.lean) * (1.0 - exp(-dt / settle));
+        let left = ease(left, &mut gait.climbs, 2.0 / settle, dt);
+        gait.lean.y = lean.y + left;
     }
 
     // Steps: cycles go on while the entity moves or a foot stands off its
@@ -967,11 +1033,12 @@ fn walk(
                 None => ground(at)?.1,
             };
         } else {
-            // Down again as its part of the cycle ends.
+            // Down again as its part of the cycle ends, also when it was let
+            // go before that began.
+            let early = phase > 0.5 * p.stand && l.state.swing < arrive(&gait);
             let left = if airborne >= 0.0 {
                 lasts(l, (1.0 - airborne) * (1.0 - p.stand))
-            } else if phase > 0.5 * p.stand && l.state.swing < arrive(&gait) {
-                // Early, let go before its turn.
+            } else if early {
                 lasts(l, 1.0 - phase)
             } else {
                 // Late, as the pattern changed under it or its leg did not
@@ -984,7 +1051,7 @@ fn walk(
                 l.state.swing + (1.0 - l.state.swing) * dt / left
             };
             // It comes down as far ahead as it is left behind when it lifts.
-            let lifts = if airborne >= 0.0 {
+            let lifts = if airborne >= 0.0 || early {
                 left + p.stand / rate
             } else {
                 left.max((p.stand - phase) / rate)
@@ -1003,15 +1070,16 @@ fn walk(
                     .sqrt();
                 to.y - high - l.dips(to.y / size, model_length) * size
             };
-            // It keeps to the place it makes for until that moves away or out
-            // of its leg's reach, and holds to it more as it comes down, or it
-            // would hop to another stair at the last moment.
+            // It keeps to the place it makes for until that moves away or
+            // farther out of its leg's reach than it was, and holds to it more
+            // as it comes down, or it would hop to another stair at the last
+            // moment.
             let wish = here + step;
             let apart = |a: Vec3, b: Vec3| (a - b).with_y(0.0).length() / length;
             let falls = l.state.swing > 0.5;
             let kept = l.step.filter(|s| {
                 let far = if falls { HOLDS } else { STRAY };
-                apart(s.wish, wish) <= far && lacks(s.land) <= 0.0
+                apart(s.wish, wish) <= far && lacks(s.land) <= s.lack.max(0.0) + SLIPS * length
             });
             let lift = length * (0.07 + 0.09 * (froude * 0.4).min(1.0));
             let (mut from, mut t) = (l.state.at, t);
@@ -1038,18 +1106,35 @@ fn walk(
                         from = path.at((l.state.swing / arrive(&gait)).min(1.0));
                         t = 0.0;
                     }
-                    let along = (land - from).with_y(0.0).try_normalize().unwrap_or(flat);
+                    let to = (land - from).with_y(0.0);
                     let long = toes(l);
-                    let gap = ((land - from).with_y(0.0).length() + 2.0 * long) / PROBES as f32;
-                    let mut heights = [0.0; PROBES + 1];
-                    for (k, high) in heights.iter_mut().enumerate() {
-                        *high = ground(from + along * (k as f32 * gap - long))?.0.y;
-                    }
+                    // It has seen the ground on its way to a place beside the
+                    // one it made for.
+                    let seen = l.step.filter(|s| {
+                        from == l.state.at
+                            && to.dot(s.along) > 0.0
+                            && to.cross(s.along).length() <= STRAY * length
+                            && to.length() + 2.0 * long <= PROBES as f32 * s.gap
+                    });
+                    let (along, gap, heights) = match seen {
+                        Some(s) => (s.along, s.gap, s.ground),
+                        None => {
+                            let along = to.try_normalize().unwrap_or(flat);
+                            let gap = (to.length() + 2.0 * long + SPARE * length) / PROBES as f32;
+                            let mut heights = [0.0; PROBES + 1];
+                            for (k, high) in heights.iter_mut().enumerate() {
+                                *high = ground(from + along * (k as f32 * gap - long))?.0.y;
+                            }
+                            (along, gap, heights)
+                        }
+                    };
                     StepState {
                         wish,
                         land,
                         normal: slant,
+                        lack: least,
                         along,
+                        gap,
                         ground: heights,
                     }
                 }
@@ -1100,6 +1185,7 @@ fn pose(
     let Stride {
         gait,
         legs,
+        neck,
         rest,
         rate,
         ..
@@ -1168,15 +1254,13 @@ fn pose(
     });
     let ask = pow(most.x, 1.0 / 6.0) - pow(most.y, 1.0 / 6.0);
     // It gives way promptly and comes back as slowly as its legs would swing,
-    // so it stays low over a run of quick steps instead of dropping at each.
-    // In a gallop it keeps one height over a whole cycle, to fall freely.
+    // so it stays low over a run of quick steps instead of dropping at each,
+    // and never sets off or stops at once. In a gallop it keeps one height
+    // over a whole cycle, to fall freely.
     let slow = (length * size / GRAVITY).sqrt() * (1.0 + run);
-    let settle = if ask > gait.sink.max(0.0) || ask < gait.sink.min(0.0) {
-        mix(DROP, 1.0, run) * slow
-    } else {
-        slow
-    };
-    gait.sink += (ask - gait.sink) * (1.0 - exp(-w.step / settle));
+    let prompt = ask > gait.sink.max(0.0) || ask < gait.sink.min(0.0);
+    let pull = if prompt { mix(GIVES, 2.0, run) } else { 2.0 } / slow;
+    gait.sink = ask + ease(gait.sink - ask, &mut gait.sinks, pull, w.step);
     let rise = Vec3::Y * (rise - gait.sink);
     let root = {
         let mut top = legs[0].rig.chain[0];
@@ -1232,6 +1316,12 @@ fn pose(
     }
 
     let bases: Vec<Trs> = legs.iter().map(|l| model(w, parent(l))).collect();
+    // The forefeet are in the middle of their stance twice a cycle.
+    let first = legs.iter().find(|l| ahead(l)).map_or(0.0, |l| l.offset);
+    let stands = cos(2.0 * (carried - TAU * first));
+    let paced = mix(-NODS[0], NODS[1], gait.pattern.min(1.0)) * (1.0 - run) * stands;
+    let nod = (paced - NODS[2] * front / length) * moving;
+    carry(w, gait, neck, rest, nod);
     let none = BTreeMap::new();
     let limits = limits.get(&w.entity.to_bits()).unwrap_or(&none);
     for ((l, f), &base) in legs.iter_mut().zip(&mut feet).zip(&bases) {
@@ -1258,6 +1348,32 @@ fn pose(
             l.step = None;
         }
     }
+}
+
+/// Turns `w`'s `neck` and the head at its end against its trunk's pitch, and
+/// nods the neck by `nod`.
+fn carry(w: &mut Work, gait: &Gait, neck: &[u32], rest: &[Trs], nod: f32) {
+    let Some((&head, bones)) = neck.split_last() else {
+        return;
+    };
+    // How far a turn takes what faces ahead down.
+    let falls = |turn: Quat| {
+        let ahead = turn * Vec3::Z;
+        atan2(-ahead.y, ahead.with_y(0.0).length())
+    };
+    let trunk = w.asset.nodes[neck[0] as usize].parent;
+    let trunk = falls(model(w, trunk).rotation * rest[trunk as usize].rotation.conjugate());
+    let level = GAZE * falls(lay(gait));
+    let mut turn = |node: u32, by: f32| {
+        let above = model(w, w.asset.nodes[node as usize].parent).rotation;
+        let by = by.clamp(-NECK, NECK);
+        let node = &mut w.pose.nodes[node as usize];
+        node.rotation = unit(quat_from_axis_angle(above.conjugate() * Vec3::X, by) * node.rotation);
+        by
+    };
+    let share = (level + nod - trunk) / (bones.len() as f32).max(1.0);
+    let now = bones.iter().fold(trunk, |now, &b| now + turn(b, share));
+    turn(head, level + GAZE * nod - now);
 }
 
 /// The middle of the first joints of `w`'s hinder legs and of its fore ones.
@@ -1353,23 +1469,50 @@ fn plant(
             }
         })
         .collect();
+    // A knee without a limit folds that way alone, from where it is straight,
+    // or a leg that stood straight could bend it backward.
+    for k in 1..bends.len() {
+        if limits.contains_key(&turning[k]) {
+            continue;
+        }
+        let next = bends.get(k + 1).map_or(rest(last).translation, |n| n.at);
+        let b = &mut bends[k];
+        let above = b.rest.conjugate() * b.at;
+        let straight = atan2(b.hinge.dot(next.cross(above)), next.dot(above));
+        if fold[k] > 0.0 {
+            b.low = straight.clamp(b.low, 0.0);
+        } else {
+            b.high = straight.clamp(0.0, b.high);
+        }
+    }
     // A leg folds each joint the way it folds farthest, by as much as it has
     // to shorten, and a little more in the air.
     let hip = base.transform_point(rest(turning[0]).translation);
     let short = 1.0 - goal.distance(hip) / l.sole.distance(l.rig.hip).max(1e-6);
     let deep = (2.2 * short.max(0.0) + 0.15 * folded).min(0.9);
+    let on = if l.state.swing < 0.5 {
+        1.0 - folded
+    } else {
+        0.0
+    };
     for (k, (b, &n)) in bends.iter_mut().zip(turning).enumerate() {
         if k > 0 {
             b.ease = deep * fold[k];
         }
         match last_pose {
-            // A standing leg bends on from where it was; one in the air from
-            // its fold, or it could stay straight and fold only its foot.
-            Some(p) if l.state.planted => {
+            // A standing leg bends on from where it was. One in the air sets
+            // out from its fold, or it could stay straight and fold only its
+            // foot, or bend the wrong way; as it lifts it still tends to where
+            // it was.
+            Some(p) => {
                 b.take(p[n as usize].rotation);
-                b.ease = mix(b.ease, b.bend, 0.6);
+                let fold = b.ease;
+                b.ease = mix(fold, b.bend, 0.6 * on);
+                if !l.state.planted {
+                    b.turn(fold, 0.0);
+                }
             }
-            _ => b.turn(b.ease, 0.0),
+            None => b.turn(b.ease, 0.0),
         }
     }
     let mut toe = joint(last);
