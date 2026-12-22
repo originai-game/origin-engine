@@ -223,52 +223,155 @@ fn weights(diff: vec3<f32>) -> array<vec3<f32>, 3> {
 // them to the open, and the nearest solid's velocity there (cells a time
 // unit).
 const SOLID_BAND: f32 = 2.0;
+// How deep under a solid's face the water's stencil reaches (cells).
+const LEAF: f32 = 1.5;
 // The fastest a solid's velocity is kept: past what water can follow.
 const SOLID_SPEED: f32 = 4.0;
 
 struct Solid { d: f32, n: vec3<f32>, v: vec3<f32> }
+// What a node holds: its nearest solid, and its nearest leaf, a solid whose
+// other face is within reach of the same stencil (LEAF). Where a leaf meets a
+// wall, the water must know of both.
+struct Node { near: Solid, leaf: Solid }
 
-fn solid_word(node: u32) -> u32 { return head[arrayLength(&head) - 6u] + node * 4u; }
+fn octahedral(n: vec3<f32>) -> vec2<f32> {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    return select((1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0)), p, n.z >= 0.0);
+}
+
+fn from_octahedral(p: vec2<f32>) -> vec3<f32> {
+    let n = vec3<f32>(p, 1.0 - abs(p.x) - abs(p.y));
+    let fold = max(-n.z, 0.0);
+    return normalize(vec3<f32>(n.xy + select(vec2<f32>(fold), vec2<f32>(-fold), n.xy >= vec2<f32>(0.0)), n.z));
+}
+
+fn solid_word(node: u32) -> u32 { return head[arrayLength(&head) - 6u] + node * 6u; }
 
 fn solid_node(node: u32) -> Solid {
     let at = solid_word(node);
-    let a = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 1u])));
+    let n = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 1u])));
     let b = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 2u])));
     let c = unpack2x16snorm(bitcast<u32>(atomicLoad(&cells[at + 3u])));
-    return Solid(bitcast<f32>(atomicLoad(&cells[at])), vec3<f32>(a, c.y), vec3<f32>(b, c.x) * SOLID_SPEED);
+    return Solid(bitcast<f32>(atomicLoad(&cells[at])), from_octahedral(n), vec3<f32>(b, c.x) * SOLID_SPEED);
 }
 
-// The field at `x` (cells), between its eight nodes: a solid within
-// `reach` of it, or only that there is none.
-fn solid(x: vec3<f32>, reach: f32) -> Solid {
+fn leaf_node(node: u32) -> Solid {
+    let at = solid_word(node);
+    let a = unpack4x8snorm(bitcast<u32>(atomicLoad(&cells[at + 4u])));
+    let b = unpack4x8snorm(bitcast<u32>(atomicLoad(&cells[at + 5u])));
+    return Solid(a.x * SOLID_BAND, from_octahedral(a.yz), b.xyz * SOLID_SPEED);
+}
+
+// Whether a leaf parts two nodes `to` apart, `a` and `b` what each knows of
+// it: the way from one to the other goes in through the face the first is
+// nearest and out through the one the second is.
+fn parted(a: Solid, b: Solid, to: vec3<f32>) -> bool {
+    if a.d >= SOLID_BAND || b.d >= SOLID_BAND || dot(a.n, b.n) > -0.3 { return false; }
+    let enters = -dot(a.n, to);
+    let leaves = dot(b.n, to);
+    if enters <= 0.0 || leaves <= 0.0 { return false; }
+    // Its distances are kept to a sixty-fourth of a cell.
+    return a.d / enters <= 1.0 - b.d / leaves + 0.03;
+}
+
+// Which side of a leaf `x` (cells) is on, and with it what it shares the
+// grid with: the leaf's face as a node on that side knows it, and a bit for
+// each of the 27 nodes about it that is on that side too. Water on one side
+// of a leaf never meets the water on the other (after Hu et al., "A
+// Moving Least Squares Material Point Method with Displacement
+// Discontinuity and Two-Way Rigid Body Coupling", SIGGRAPH 2018).
+struct Side { face: Solid, at: vec3<f32>, open: u32 }
+const ALL_OPEN: u32 = 0x7ffffffu;
+
+fn stencil_bit(g: vec3<i32>) -> u32 { return 1u << u32(g.x * 9 + g.y * 3 + g.z); }
+
+fn side_of(x: vec3<f32>) -> Side {
+    let base = floor(x);
+    let own = leaf_node(cell_index(base) / 4u);
+    var side = Side(own, base + 0.5, ALL_OPEN);
+    if own.d >= SOLID_BAND { return side; }
+    // Beyond its own node's face, it is on the side of the node across
+    // whose face it is the least behind.
+    var least = face_clear(side, x);
+    if least < 0.0 {
+        for (var k = 0; k < 27; k++) {
+            let c = base + vec3<f32>(vec3<i32>(k / 9, k / 3 % 3, k % 3)) - 0.5;
+            let other = Side(leaf_node(cell_index(c) / 4u), c, ALL_OPEN);
+            let clear = face_clear(other, x);
+            if clear > least && parted(own, other.face, c - (base + 0.5)) {
+                least = clear;
+                side = other;
+            }
+        }
+    }
+    for (var k = 0; k < 27; k++) {
+        let g = vec3<i32>(k / 9, k / 3 % 3, k % 3);
+        let c = base + vec3<f32>(g) - 0.5;
+        if parted(side.face, leaf_node(cell_index(c) / 4u), c - side.at) { side.open &= ~stencil_bit(g); }
+    }
+    return side;
+}
+
+// How far `x` is clear of the side's face.
+fn face_clear(side: Side, x: vec3<f32>) -> f32 { return side.face.d + dot(side.face.n, x - side.at); }
+
+// The velocity water has beyond its side's face: its own, less what would
+// take it through.
+fn beyond(side: Side, v: vec3<f32>) -> vec3<f32> {
+    return v - side.face.n * min(dot(v - side.face.v, side.face.n), 0.0);
+}
+
+// The field at `x` (cells), between its eight nodes, for what comes from
+// `side`: a solid within `reach` of it, or only that there is none. A node
+// across a leaf tells of its other face: there the side's own is carried on.
+fn solid(x: vec3<f32>, reach: f32, side: Side) -> Solid {
     let base = floor(x - 0.5);
     let f = x - 0.5 - base;
+    let leafy = side.open != ALL_OPEN;
     var d: array<f32, 8>;
     for (var k = 0u; k < 8u; k++) {
         let corner = base + vec3<f32>(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u));
         d[k] = bitcast<f32>(atomicLoad(&cells[solid_word(cell_index(corner) / 4u)]));
+        if leafy && across(side, corner) { d[k] = face_clear(side, corner + 0.5); }
     }
     let along_x = vec4<f32>(mix(d[0], d[1], f.x), mix(d[2], d[3], f.x), mix(d[4], d[5], f.x), mix(d[6], d[7], f.x));
     let dist = mix(mix(along_x.x, along_x.y, f.y), mix(along_x.z, along_x.w, f.y), f.z);
+    // The leaf's own face, wherever a nearer wall hides it from the nodes.
+    if leafy {
+        let clear = face_clear(side, x);
+        if clear < min(dist, reach) { return Solid(clear, side.face.n, side.face.v); }
+    }
     if dist >= reach { return Solid(dist, vec3<f32>(0.0), vec3<f32>(0.0)); }
     // The nearest node's solid: where two meet (a wall on a floor), the
     // water answers each in turn, never a blend that is neither.
-    let node = solid_node(cell_index(base + step(vec3<f32>(0.5), f)) / 4u);
+    let near = base + step(vec3<f32>(0.5), f);
+    if leafy && across(side, near) { return Solid(dist, side.face.n, side.face.v); }
+    let node = solid_node(cell_index(near) / 4u);
     return Solid(dist, node.n, node.v);
 }
 
+// Whether the node of cell `c` is across the side's leaf and has that leaf
+// for its nearest solid.
+fn across(side: Side, c: vec3<f32>) -> bool {
+    let node = cell_index(c) / 4u;
+    let leaf = leaf_node(node);
+    return parted(side.face, leaf, c + 0.5 - side.at) && dot(solid_node(node).n, leaf.n) > 0.9;
+}
+
 // The solid nearest `c` (cells), each taken on its own: the container's
-// walls, then the colliders.
-fn nearest_solid(c: vec3<f32>) -> Solid {
-    var out = Solid(SOLID_BAND, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0));
+// walls, then the colliders. With it the nearest leaf.
+fn nearest_solids(c: vec3<f32>) -> Node {
+    let none = Solid(SOLID_BAND, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0));
+    var out = Node(none, none);
     if head[OPEN] == 0u {
         // The container: solid outside its box.
         let lo = c - vec(CONTAINER_MIN);
         let hi = vec(CONTAINER_MAX) - c;
         for (var k = 0; k < 3; k++) {
             var n = vec3<f32>(0.0);
-            if lo[k] < out.d { n[k] = 1.0; out = Solid(lo[k], n, vec3<f32>(0.0)); }
-            if hi[k] < out.d { n[k] = -1.0; out = Solid(hi[k], n, vec3<f32>(0.0)); }
+            n[k] = 1.0;
+            if lo[k] < out.near.d { out.near = Solid(lo[k], n, vec3<f32>(0.0)); }
+            if hi[k] < out.near.d { out.near = Solid(hi[k], -n, vec3<f32>(0.0)); }
         }
     }
     let h = word(H);
@@ -279,7 +382,13 @@ fn nearest_solid(c: vec3<f32>) -> Solid {
         let hit = push_collider(r, p, SOLID_BAND * h);
         if !hit.hit { continue; }
         let d = SOLID_BAND - dot(hit.p - p, hit.n) / h;
-        if d < out.d { out = Solid(d, hit.n, collider_velocity(r, p) * word(METRE_SPEED)); }
+        let s = Solid(d, hit.n, collider_velocity(r, p) * word(METRE_SPEED));
+        if d < out.near.d { out.near = s; }
+        if d < out.leaf.d && d > -LEAF {
+            // On through its face: what is out of the far side is a leaf's.
+            let through = push_collider(r, p - hit.n * ((d + LEAF) * h), SOLID_BAND * h);
+            if !through.hit || dot(through.n, hit.n) < -0.3 { out.leaf = s; }
+        }
     }
     return out;
 }
@@ -293,9 +402,9 @@ fn store_solid(node: u32, s: Solid) {
     let v = clamp(s.v / SOLID_SPEED, vec3<f32>(-1.0), vec3<f32>(1.0));
     let at = solid_word(node);
     atomicStore(&cells[at], bitcast<i32>(s.d));
-    atomicStore(&cells[at + 1u], bitcast<i32>(pack2x16snorm(s.n.xy)));
+    atomicStore(&cells[at + 1u], bitcast<i32>(pack2x16snorm(octahedral(s.n))));
     atomicStore(&cells[at + 2u], bitcast<i32>(pack2x16snorm(v.xy)));
-    atomicStore(&cells[at + 3u], bitcast<i32>(pack2x16snorm(vec2<f32>(v.z, s.n.z))));
+    atomicStore(&cells[at + 3u], bitcast<i32>(pack2x16snorm(vec2<f32>(v.z, 0.0))));
 }
 
 // Writes the solids to the grid: on a frame whose solids or grid moved,
@@ -303,7 +412,12 @@ fn store_solid(node: u32, s: Solid) {
 @compute @workgroup_size(64)
 fn write_solids(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
-    store_solid(id.x, nearest_solid(node_centre(id.x)));
+    let node = nearest_solids(node_centre(id.x));
+    store_solid(id.x, node.near);
+    let at = solid_word(id.x);
+    let leaf = vec4<f32>(node.leaf.d / SOLID_BAND, octahedral(node.leaf.n), 0.0);
+    atomicStore(&cells[at + 4u], bitcast<i32>(pack4x8snorm(leaf)));
+    atomicStore(&cells[at + 5u], bitcast<i32>(pack4x8snorm(vec4<f32>(node.leaf.v / SOLID_SPEED, 0.0))));
 }
 
 // A node this far from every solid is in the open.
@@ -322,7 +436,7 @@ fn join_solids(@builtin(global_invocation_id) id: vec3<u32>) {
     // Deeper than water gets, there is nothing to mend.
     if own.d > SOLID_FREE || own.d < -(SOLID_BAND + 1.0) { return; }
     let c = node_centre(id.x);
-    if nearest_solid(c + own.n * (0.5 - own.d)).d > 0.0 { return; }
+    if nearest_solids(c + own.n * (0.5 - own.d)).near.d > 0.0 { return; }
     // The shortest way that is sure to end in the open: to an open node,
     // less the distance that node is clear all round.
     let dim = dims();
@@ -446,7 +560,7 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         // No water stands where a solid does: the slot stays free.
         let born = in_grid(to_cells(at));
-        let alive = select(0.0, select(1.0, -1.0, head[LIP] != 0u), solid(born, 0.0).d >= 0.0);
+        let alive = select(0.0, select(1.0, -1.0, head[LIP] != 0u), solid(born, 0.0, side_of(born)).d >= 0.0);
         particles[i].position = vec4<f32>(born, alive);
         particles[i].v = vec4<f32>(0.0, 0.0, 0.0, 1.0);
         particles[i].C = mat3x4f();
@@ -470,9 +584,11 @@ fn p2g_1(@builtin(global_invocation_id) id: vec3<u32>) {
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
+    let open = side_of(p.position.xyz).open;
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
+                if (open & stencil_bit(vec3<i32>(gx, gy, gz))) == 0u { continue; }
                 let weight = w[gx].x * w[gy].y * w[gz].z;
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
                 let q = (p.C * ((cell_x + 0.5) - p.position.xyz)).xyz;
@@ -498,19 +614,29 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
+    let open = side_of(p.position.xyz).open;
     var density = 0.0;
     var gradient = vec3f(0.0);
+    // What of the stencil is across a leaf.
+    var beyond_leaf = vec4f(0.0);
     for (var gx = 0; gx < 3; gx++) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
                 let weight = w[gx].x * w[gy].y * w[gz].z;
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
+                if (open & stencil_bit(vec3<i32>(gx, gy, gz))) == 0u {
+                    beyond_leaf += weight * vec4f((cell_x + 0.5) - p.position.xyz, 1.0);
+                    continue;
+                }
                 let mass = grid_value(cell_index(cell_x) + 3u) * weight;
                 density += mass;
                 gradient += mass * ((cell_x + 0.5) - p.position.xyz);
             }
         }
     }
+    // Against a solid the water is as dense as beside it, and has no surface.
+    density /= max(1.0 - beyond_leaf.w, 0.1);
+    gradient += density * beyond_leaf.xyz;
     particles[id.x].v.w = density / word(REST_DENSITY);
     let volume = 1.0 / max(density, 1e-4);
     var pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
@@ -540,6 +666,7 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
         for (var gy = 0; gy < 3; gy++) {
             for (var gz = 0; gz < 3; gz++) {
                 let weight = w[gx].x * w[gy].y * w[gz].z;
+                if (open & stencil_bit(vec3<i32>(gx, gy, gz))) == 0u { continue; }
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
                 let momentum = term * weight * ((cell_x + 0.5) - p.position.xyz);
                 let c = cell_index(cell_x);
@@ -638,6 +765,8 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
+    let side = side_of(p.position.xyz);
+    let held = beyond(side, p.v.xyz + vec(GRAVITY) * DT);
     var v = vec3<f32>(0.0);
     var B = mat3x3<f32>();
     var second = 0.0;
@@ -650,15 +779,17 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
                 let cell_x = cell_idx + vec3<f32>(f32(gx), f32(gy), f32(gz)) - 1.0;
                 let dist = (cell_x + 0.5) - p.position.xyz;
                 let c = cell_index(cell_x);
-                let grid_v = vec3<f32>(
-                    grid_value(c),
-                    grid_value(c + 1u),
-                    grid_value(c + 2u),
-                );
+                let open = (side.open & stencil_bit(vec3<i32>(gx, gy, gz))) != 0u;
+                var grid_v = held;
+                if open { grid_v = vec3<f32>(grid_value(c), grid_value(c + 1u), grid_value(c + 2u)); }
                 let wv = grid_v * weight;
                 second += dot(grid_v, wv);
-                if head[LIP] != 0u { inward += dist * (weight * grid_value(c + 3u)); }
-                if head[LIP] != 0u && p.position.w > 0.0 {
+                if head[LIP] != 0u {
+                    var mass = p.v.w * word(REST_DENSITY);
+                    if open { mass = grid_value(c + 3u); }
+                    inward += dist * (weight * mass);
+                }
+                if head[LIP] != 0u && open && p.position.w > 0.0 {
                     submerged += weight * f32(atomicLoad(&cells[pool_mass(c / 4u)])) / 4096.0;
                 }
                 B += mat3x3<f32>(wv * dist.x, wv * dist.y, wv * dist.z);
@@ -771,8 +902,10 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // The solids: out of them, with none of its speed into them relative
     // to them, so one that moves carries the water it meets.
     let reach = word(RADIUS) / h;
-    let wall = solid(x, reach);
-    if wall.d < reach {
+    // Where a leaf meets a wall, each in turn.
+    for (var k = 0; k < select(1, 2, side.open != ALL_OPEN); k++) {
+        let wall = solid(x, reach, side);
+        if wall.d >= reach { break; }
         let closing = dot(v - wall.v, wall.n);
         let strike = -closing * per_ms;
         x = in_grid(x + wall.n * min(reach - wall.d, 1.0));
@@ -970,10 +1103,11 @@ fn advance_drop(s: Secondary) -> Secondary {
             }
         }
         let v = (p.velocity + (a + drag * flow) * dt) / (1.0 + drag * dt);
+        let side = side_of(in_grid(p.position));
         p.position += (p.velocity + v) * (0.5 * dt / word(H));
         p.velocity = v;
         let after = to_world(p.position);
-        if solid(in_grid(p.position), 0.0).d < 0.0 { return Secondary(); }
+        if solid(in_grid(p.position), 0.0, side).d < 0.0 { return Secondary(); }
         // The same interface as g2p. Fast re-entry entrains air.
         let wet = immersed || (head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u));
         if bubble && !wet && head[COUNT] == 0u { return Secondary(); }
