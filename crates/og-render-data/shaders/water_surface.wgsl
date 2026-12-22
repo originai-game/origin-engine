@@ -418,6 +418,12 @@ struct WaterShade {
 // The share of the foam's coverage it marks: half (its pattern drifts slowly against the surface).
 const FOAM_REACTIVE: f32 = 0.5;
 
+// How high a mesh's water laps what stands in it (m), `speed` its current there: a still water's meniscus and lap and a
+// share of the stream's velocity head, the film it leaves on its bank (shore.rs bank_film).
+fn lap_height(speed: f32) -> f32 {
+  return 0.03 + 0.2 * speed * speed / (2.0 * 9.81);
+}
+
 // Whether a river's surface is seen from below by an eye that is not in it: through the open end of a reach over a
 // fall. What closes that end is the falling water, which is drawn as itself.
 fn through_open_end(in: WaterOut) -> bool {
@@ -553,10 +559,17 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let a = f.opacity * (1.0 - exp(-4.0 * max(f.thickness, 0.08))) / (1.0 - exp(-4.0));
   let lit_spec = spec * (1.0 - a * (1.0 - 0.6 * f.wet));
   color = mix(color, foam_c, a) + lit_spec;
+  // A mesh's waves are its pixels' alone: its edge stands still where theirs would lap over it. Water shallower than
+  // the lap covers the ground for a share of the time, and the ground shows for the rest.
+  var held = 1.0;
+  if (water_is(FORM_RIVER) || water_is(FORM_LAKE_MESH)) {
+    held = smoothstep(0.0, lap_height(length(flow)), depth_under);
+    if (held < 1.0) { color = mix(refracted_color(uv, 0.0, 0.0, pw.footprint), color, held); }
+  }
 
   // 7. The air between the surface and the eye, into the frame's exposure (which holds a glint within the half-float
   // target's range: stored as infinity, the bloom and the temporal resolve would spread it as NaN).
-  return WaterShade(apply_fog(color, p), vec2<f32>(a * FOAM_REACTIVE, luma(exposed(lit_spec))));
+  return WaterShade(apply_fog(color, p), held * vec2<f32>(a * FOAM_REACTIVE, luma(exposed(lit_spec))));
 }
 
 @fragment
