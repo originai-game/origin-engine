@@ -83,12 +83,15 @@ impl ScatterRenderer {
             return;
         }
         let regions = crate::systems::cover::edits::since(scene, data, last, 0.0);
-        self.retain_chunks(|k, c| {
+        let keeps = |k: &ChunkKey, c: &Chunk| {
             k.scatter.key.data != data
                 || regions.as_ref().is_some_and(|r| {
                     !crate::systems::cover::edits::touches(r, c.reads.0, c.reads.1)
                 })
-        });
+        };
+        let gone = self.chunks.iter().filter(|(k, c)| !keeps(k, c));
+        self.uprooted.extend(gone.map(|(k, _)| k.clone()));
+        self.retain_chunks(keeps);
         for (k, c) in &mut self.chunks {
             if k.scatter.key.data == data {
                 c.under = None;
@@ -98,7 +101,7 @@ impl ScatterRenderer {
 
     /// Keeps the chunks `keep` answers true for, the others' slots given
     /// back to the cull's pool.
-    fn retain_chunks(&mut self, keep: impl Fn(&ChunkKey, &Chunk) -> bool) {
+    pub(super) fn retain_chunks(&mut self, keep: impl Fn(&ChunkKey, &Chunk) -> bool) {
         let cull = &mut self.cull;
         self.chunks.retain(|k, c| {
             let kept = keep(k, c);
@@ -241,12 +244,18 @@ impl ScatterRenderer {
         (terrain, terrain_draws): (&dyn GroundGpu, &[impl GroundDraw]),
         canopies: &[u32],
         start_passes: Option<(bool, bool)>,
+        capturing: bool,
     ) -> ScatterBatches {
         self.frame += 1;
         self.card_depth_cache.get_mut().begin_frame();
         self.built = 0;
         self.placement_pending = false;
         self.unheld.clear();
+        self.arrivals.begin();
+        self.uprooted.clear();
+        // The scene's first cover, one still loading and a capture's are
+        // placed whole; what comes into reach later is spread.
+        let whole = capturing || scene.frame.loading || !self.planted;
         // A frame that recorded jobs and failed before encoding them: their
         // chunks are placed again.
         if self.place.as_ref().is_some_and(|p| p.pending()) {
@@ -381,7 +390,6 @@ impl ScatterRenderer {
         }
         let (sources, revisions) = scene.terrain_sources();
         let focal = crate::scatter_cull::lod_distance(view_proj, height);
-        let mut gpu_budget = GPU_CHUNKS_PER_FRAME;
         let mut placements = HashMap::new();
         self.shared.resize(scene.world.scatters.len(), None);
         self.stood.resize(scene.world.scatters.len(), None);
@@ -567,6 +575,10 @@ impl ScatterRenderer {
                     .as_ref()
                     .filter(|k| *k.key == scatter_key)
                     .cloned();
+                // Placed by other parameters the frame before: its copies
+                // are replaced in one frame.
+                let replanted =
+                    kept.is_none() && self.shared[si].as_ref().is_some_and(|k| k.key.data == di);
                 let shared = match kept {
                     Some(k) => k,
                     None => {
@@ -575,7 +587,7 @@ impl ScatterRenderer {
                         k
                     }
                 };
-                let settle = !t.fade_in;
+                let settle = whole || replanted || !t.fade_in;
                 let streamed = matches!(source, TerrainSource::Stream { .. });
                 // Placed on the GPU where compute runs and the terrain is
                 // drawn: its terrain draw and that draw's layout.
@@ -625,7 +637,8 @@ impl ScatterRenderer {
                         (Vec2::new(x as f32, z as f32) * span - from).clamp(-half, half)
                     };
                     let (a, b) = (edge(cx, cz), edge(cx + 1, cz + 1));
-                    if (eye.clamp(a, b) - eye).length() > reach {
+                    let distance = (eye.clamp(a, b) - eye).length();
+                    if distance > reach {
                         continue;
                     }
                     let Some((k, terrain_layout)) = gpu else {
@@ -679,18 +692,28 @@ impl ScatterRenderer {
                         keys.push(key);
                         continue;
                     }
-                    if streamed && !settle && admitted.len() >= gpu_budget {
-                        self.placement_pending = true;
-                        continue;
-                    }
                     let place = self.place.as_mut().expect("planned with it");
                     if !place.ready(device, terrain_layout) {
                         continue;
                     }
                     // Same terrain draw, placing scatter and chunk this frame:
-                    // the mesh changes reach and bounds, not the roots. Keep
-                    // budgeting, caching and drawing each part independently.
-                    if !placements.contains_key(&(k, slots[si], cx, cz)) {
+                    // the mesh changes reach and bounds, not the roots. Cache
+                    // and draw each part independently, but bring a model's
+                    // parts in together: the first pays for the placement.
+                    let placed = placements.contains_key(&(k, slots[si], cx, cz));
+                    let replaces = self.uprooted.contains(&key)
+                        || (!streamed && self.chunks.contains_key(&key));
+                    if !settle
+                        && !placed
+                        && !replaces
+                        && !self
+                            .arrivals
+                            .admit(distance * along, crate::cover_place::work(&rules, own))
+                    {
+                        self.placement_pending = true;
+                        continue;
+                    }
+                    if !placed {
                         fresh.push(([cx, cz], own));
                     }
                     admitted.push((k, key.clone(), own, under, lo, hi));
@@ -720,7 +743,6 @@ impl ScatterRenderer {
                         continue;
                     };
                     let place = self.place.as_mut().unwrap();
-                    gpu_budget = gpu_budget.saturating_sub(1);
                     self.built += 1;
                     // Placement runs with compute, as the cull does.
                     let cull = self.cull.as_mut().expect("with the placement");
@@ -1109,6 +1131,7 @@ impl ScatterRenderer {
             });
         }
         if let Some(place) = &mut self.place {
+            self.planted |= place.pending();
             place.upload(device, queue);
         }
         // Cull readiness gates draws, not the descriptors those draws need.

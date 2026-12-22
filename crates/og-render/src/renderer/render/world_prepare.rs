@@ -108,6 +108,7 @@ impl Renderer {
                     &canopies,
                     (cfg!(not(target_arch = "wasm32")) || self.awaiting_display)
                         .then_some((prepass, secondary)),
+                    self.capturing,
                 )
             }
             _ => scatter::ScatterBatches::default(),
