@@ -303,7 +303,18 @@ mod graph {
             },
             cell: 40.0,
         };
-        let inputs = [g.port(a, "height").unwrap(), g.port(m, "height").unwrap()];
+        // Part of it cuts, and the ground is held in places.
+        let mut part = |amplitude: f32, offset: f32| {
+            let fbm = area.fbm;
+            let noise = Noise {
+                fbm,
+                amplitude,
+                offset,
+            };
+            g.add(Source(noise), &[]).unwrap()
+        };
+        let (cutting, held) = (part(300.0, 600.0), part(1.0, 0.2));
+        let inputs = [a, m, cutting, held].map(|n| g.port(n, "height").unwrap());
         let b = g.add(fluvial, &inputs).unwrap();
         // Bedrock tilted across the tiles: each sample's rock is read
         // from its own place, so the edges still agree.
