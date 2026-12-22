@@ -2504,7 +2504,7 @@ pub struct RiparianDesc {
     pub size: Vector2,
     /// Channels from basin.water, including fall landings.
     pub rivers: List<BasinRiver>,
-    /// Faces from basin.cliffs to receive moss and ferns.
+    /// Faces from basin.cliffs to receive moss and ferns. Ferns root above the rivers' level.
     pub cliffs: List<BasinCliff>,
     /// Long-term seepage at each bed sample, 0..1. No plants when absent.
     pub seepage: Option<Float32Array>,

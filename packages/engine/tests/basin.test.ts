@@ -145,6 +145,50 @@ test("physical bars grade the toe, displace water and intercept rays without dup
   expect(rocks.water).not.toEqual(bare.water);
 },30000);
 
+test("ferns on rock that dips into a river all root above its solved water",()=>{
+  const size={x:12,y:8}, columns=49, rows=33;
+  // The fall at x=4 lands in a pool two metres lower.
+  const stations=[[0,3],[2,3],[4,3],[5,1],[8,1],[12,1]].flatMap(([x,level])=>[x,level,4,3,0.6,1,0,1]);
+  const river={stations:new Float32Array(stations),falls:new Uint32Array([2]),discharge:1,lake:null};
+  const heights=Float32Array.from({length:columns*rows},(_,i)=>{
+    const x=i%columns/4, z=Math.floor(i/columns)/4, level=x<4.25?3:1;
+    return Math.abs(z-4)<1.6 ? level-0.6 : level+0.3;
+  });
+  // One slab climbs out of the pool, the other hangs over the jet, below the lip's level.
+  const slab=(p:number[])=>({layer:0,bed:1,mesh:{positions:new Float32Array(p),normals:new Float32Array(12),
+    uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,2,1,3])}});
+  const cliffs=[slab([6,0.45,2.6,6,1.8,5.2,10,0.45,2.6,10,1.8,5.2]),slab([4.3,2.6,2.6,4.3,2.6,5.4,5.3,1.7,2.6,5.3,1.7,5.4])];
+  const bed={columns,size,heights,cliffs,seepage:new Float32Array(heights.length).fill(1),seed:84};
+  const ferns=(rivers:typeof river[])=>{
+    const {instances,count}=must(og.procgen.riparian({...bed,rivers})), v=new DataView(instances.buffer,instances.byteOffset);
+    return Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3)
+      .map(i=>[0,4,8].map(k=>v.getFloat32(i+k,true)));
+  };
+  const game=og.game({tick:60,seed:1,start(w){
+    const info=must(og.terrain.create(w,{columns,rows,size,heights,cliffs,collision:true,water:{size,sea:null,rivers:[river],lakes:[]}}));
+    const ground=must(w.spawn({}));
+    must(w.insert(ground,og.Terrain,{data:info.data}));
+    must(w.insert(ground,og.Collider,{shape:"heightfield",mesh:info.geometry}));
+    const water=must(w.spawn({}));
+    must(w.insert(water,og.Water,{}));
+    must(w.insert(water,og.TerrainWater,{terrain:ground}));
+  }});
+  const engine=must(createEngine(game as unknown as GameToken));
+  try {
+    must(engine.advance(2));
+    const wet=([x,y,z]:number[])=>{
+      const water=must(og.physics.water(engine.world,{x:x-6,y,z:z-4}));
+      return water!==null && water.height>y;
+    };
+    const dry=ferns([]), kept=ferns([river]);
+    expect(dry.filter(wet).length).toBeGreaterThan(5);
+    expect(kept.filter(wet)).toEqual([]);
+    // Drowned sites are dropped where they stand; no other fern moves.
+    expect(dry.filter(p=>!wet(p))).toEqual(kept);
+    expect(kept.some(([x,y])=>x>4 && x<5 && y<3)).toBe(true);
+  } finally { engine.destroy(); }
+},30000);
+
 test("river gravel reserves fern kinds and sorts thin, mostly small fragments by flow",()=>{
   const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],gravelVariants:7};
   const sample=(speed:number)=>{
