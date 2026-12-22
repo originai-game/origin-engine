@@ -1,7 +1,7 @@
 // The cover field's update (cover/field.rs): sites, growth and colour per
 // level and terrain, each visiting the texels that came into
-// its window since the last frame, the rows of this frame's refresh band,
-// or every one (a full update). Needs terrain.wgsl's group (1), the
+// its window since the last frame and the rows of this frame's refresh band,
+// or those of one rectangle of the window (a changed terrain's). Needs terrain.wgsl's group (1), the
 // kernel's rules (the job at group 2 binding 0, cover_ground.wgsl's host)
 // and foliage_season.wgsl's year.
 //
@@ -16,11 +16,13 @@
 struct CoverFieldUpdate {
   to_terrain: mat4x4<f32>,  // the frame to the terrain's space
   window: vec4<i32>,        // xy: the window's first world texel (x, z), zw: last frame's
-  shape: vec4<f32>,         // x: texel (m), y: texels per side, z: level, w: 1 for a full update
+  shape: vec4<f32>,         // x: texel (m), y: texels per side, z: level, w: 0
   rows: vec4<u32>,          // x: the refresh band's first row, y: its rows, z: 1 for the frame's first terrain (it clears what no terrain covers), w: covers
   corner: vec4<f32>,        // xy: the window's -x, -z corner in the frame (m), zw: the terrain's size (m)
   ground: vec4<f32>,        // x: the pyramid level read, zw: the terrain's sample spacing (m)
   start: vec4<i32>,         // xy: the terrain's corner in the cover frame (units)
+  part: vec4<i32>,          // the rectangle written: xy its first world texel, zw its texels (z 0: the entering ones and the band's)
+  stale: vec4<i32>,         // the world texels the band writes: xy the first, zw past the last
   year: array<vec4<f32>, 2>,  // LeafYear (foliage_season.wgsl)
 };
 
@@ -91,40 +93,48 @@ fn field_write(slot: vec2<u32>, level: i32, ground: vec4<f32>, canopy: vec4<f32>
 
 @compute @workgroup_size(64)
 fn cover_field_sites(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-  field_texel(id, groups.y, true);
+  field_texel(id, groups.xy, true);
 }
 
 @compute @workgroup_size(64)
 fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-  field_texel(id, groups.y, false);
+  field_texel(id, groups.xy, false);
 }
 
-fn field_texel(id: vec3<u32>, lines: u32, locate: bool) {
+fn field_texel(id: vec3<u32>, groups: vec2<u32>, locate: bool) {
   let n = i32(update.shape.y);
-  let slot = id.y * u32(n) + id.x;
+  let lines = groups.y;
+  let slot = id.y * groups.x * 64u + id.x;
   if (locate) { field_sites[slot] = vec4<u32>(COVER_NONE); }
   let lo = update.window.xy;
-  let old = update.window.zw;
-  var dst = id.xy;
-  let refresh = id.y < update.rows.y;
-  var column = false;
-  if (lines < u32(n)) {
-    // The slots that leave one edge enter the opposite edge. Visit
-    // refresh rows first, then new rows, then columns, skipping overlaps.
-    let first = vec2<u32>(min(lo, old));
-    let line = id.y - update.rows.y;
-    let rows = u32(abs(lo.y - old.y));
-    column = !refresh && line >= rows;
-    dst.y = select(first.y + line, update.rows.x + id.y, refresh);
-    if (column) { dst = vec2<u32>(first.x + line - rows, id.x); }
-    dst %= vec2<u32>(u32(n));
+  var w = update.part.xy + vec2<i32>(id.xy);
+  if (update.part.z > 0) {
+    if (any(vec2<i32>(id.xy) >= update.part.zw)) { return; }
+  } else {
+    let old = update.window.zw;
+    var dst = id.xy;
+    let refresh = id.y < update.rows.y;
+    var column = false;
+    if (lines < u32(n)) {
+      // The slots that leave one edge enter the opposite edge. Visit
+      // refresh rows first, then new rows, then columns, skipping overlaps.
+      let first = vec2<u32>(min(lo, old));
+      let line = id.y - update.rows.y;
+      let rows = u32(abs(lo.y - old.y));
+      column = !refresh && line >= rows;
+      dst.y = select(first.y + line, update.rows.x + id.y, refresh);
+      if (column) { dst = vec2<u32>(first.x + line - rows, id.x); }
+      dst %= vec2<u32>(u32(n));
+    }
+    w = lo + (((vec2<i32>(dst) - lo) % n) + n) % n;
+    let fresh = any(w < old) || any(w >= old + n);
+    let row = (dst.y + u32(n) - update.rows.x) % u32(n) < update.rows.y;
+    if (lines < u32(n) && ((!refresh && row) || (column && (w.y < old.y || w.y >= old.y + n)))) { return; }
+    let band = row && all(w >= update.stale.xy) && all(w < update.stale.zw);
+    if (!fresh && !band) { return; }
   }
-  let w = lo + (((vec2<i32>(dst) - lo) % n) + n) % n;
   let rel = w - lo;
-  let fresh = update.shape.w > 0.5 || any(w < old) || any(w >= old + n);
-  let band = (dst.y + u32(n) - update.rows.x) % u32(n) < update.rows.y;
-  if (lines < u32(n) && ((!refresh && band) || (column && (w.y < old.y || w.y >= old.y + n)))) { return; }
-  if (!fresh && !band) { return; }
+  let dst = vec2<u32>(((w % n) + n) % n);
   let level = i32(update.shape.z);
   let texel = update.shape.x;
   let p = update.corner.xy + (vec2<f32>(rel) + 0.5) * texel;
@@ -167,7 +177,7 @@ fn field_texel(id: vec3<u32>, lines: u32, locate: bool) {
     let row = &field_covers.covers[min(i, 7u)];
     let c = CoverFieldCover((*row).color, (*row).dry, (*row).shape, (*row).far, (*row).look);
     let rule = u32(c.shape.w);
-    let pair = field_sites[slot + (1u + rule / 2u) * u32(n) * lines];
+    let pair = field_sites[slot + (1u + rule / 2u) * groups.x * 64u * lines];
     let habitat = select(pair.xy, pair.zw, (rule & 1u) != 0u);
     var chance = f32(habitat.x) / 65536.0;
     if (c.far.z >= 0.0) { chance *= field_density(i32(c.far.z), uv, texel, size); }

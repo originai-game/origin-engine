@@ -9,8 +9,10 @@
 //! texel `w` lives in slot `w mod side`, so as the camera moves only the
 //! texels that come into a level's window are written, and a reader
 //! reads it at the world position's place on the torus. Changes to the year
-//! or terrain refresh [`BAND_ROWS`] rows per frame until the torus is current;
-//! changes to the covers refresh it all at once.
+//! or a terrain's tiles refresh [`BAND_ROWS`] rows per frame until the torus
+//! is current; a terrain that comes, goes or changes, or its covers, refresh
+//! what it lies under at once. What a terrain lies under none of costs it
+//! nothing.
 //!
 //! **Texels** (cover_field_update.wgsl): each cover's chance there by the
 //! kernel's rules (the same `cover_growth` the copies and blades grow by,
@@ -121,6 +123,8 @@ struct UpdateGpu {
     corner: [f32; 4],
     ground: [f32; 4],
     start: [i32; 4],
+    part: [i32; 4],
+    stale: [i32; 4],
     year: [[f32; 4]; 2],
 }
 
@@ -145,6 +149,8 @@ struct Update {
 /// A drawn terrain's part of the update.
 struct Planned {
     model: Mat4,
+    /// The ground it lies over.
+    over: Rect,
     size: glam::Vec2,
     cell: glam::Vec2,
     corner: [i32; 2],
@@ -162,12 +168,87 @@ struct Job {
 /// A job's density maps, a texture and its revision each.
 type Maps = [Option<(crate::TextureHandle, u64)>; MAX_DENSITY_MAPS];
 
-/// A frame's update: the terrain draw and job index, line count and
-/// uniform offset per dispatch.
+/// A frame's update: per dispatch the terrain draw and job index, its
+/// workgroups across and down, and its uniform's offset.
 #[derive(Default)]
 pub(crate) struct CoverFieldFrame {
-    dispatches: Vec<(usize, u32, u32)>,
-    groups: u32,
+    dispatches: Vec<(usize, [u32; 2], u32)>,
+}
+
+/// A rectangle of the world along its axes: metres, or a level's texels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rect<T = f64> {
+    lo: [T; 2],
+    hi: [T; 2],
+}
+
+impl Rect {
+    /// What a ground `size` metres across lies over, placed by `model` in a
+    /// frame whose origin is at `origin` in the world.
+    fn of(model: Mat4, size: glam::Vec2, origin: Vec3) -> Rect {
+        let (h, at) = (size * 0.5, model.w_axis);
+        let reach = [
+            model.x_axis.x.abs() * h.x + model.z_axis.x.abs() * h.y,
+            model.x_axis.z.abs() * h.x + model.z_axis.z.abs() * h.y,
+        ];
+        let middle = [
+            f64::from(at.x) + f64::from(origin.x),
+            f64::from(at.z) + f64::from(origin.z),
+        ];
+        let side = |s: f64| std::array::from_fn(|k| middle[k] + s * f64::from(reach[k]));
+        Rect {
+            lo: side(-1.0),
+            hi: side(1.0),
+        }
+    }
+
+    /// The texels of `texel` metres it touches, and one more around.
+    fn texels(&self, texel: f32) -> Rect<i32> {
+        let t = f64::from(texel);
+        Rect {
+            lo: self.lo.map(|v| (v / t).floor() as i32 - 1),
+            hi: self.hi.map(|v| (v / t).ceil() as i32 + 1),
+        }
+    }
+}
+
+impl Rect<i32> {
+    fn window(lo: [i32; 2], side: i32) -> Rect<i32> {
+        Rect {
+            lo,
+            hi: lo.map(|v| v + side),
+        }
+    }
+
+    /// What both hold (`None`: nothing).
+    fn meet(&self, o: &Rect<i32>) -> Option<Rect<i32>> {
+        let r = Rect {
+            lo: std::array::from_fn(|k| self.lo[k].max(o.lo[k])),
+            hi: std::array::from_fn(|k| self.hi[k].min(o.hi[k])),
+        };
+        (r.lo[0] < r.hi[0] && r.lo[1] < r.hi[1]).then_some(r)
+    }
+
+    fn area(&self) -> i64 {
+        i64::from(self.hi[0] - self.lo[0]) * i64::from(self.hi[1] - self.lo[1])
+    }
+}
+
+/// What a drawn terrain gave the field, and the ground it lay over.
+type Given = (u64, Rect);
+
+/// The grounds a frame writes again, `new` in place of `old`, in the order
+/// they are drawn (the last over a texel gives it): of those that came,
+/// went or changed. `None`: everything (those that stay changed order).
+fn changed(old: &[Given], new: &[Given]) -> Option<Vec<Rect>> {
+    let stay = |a: &[Given], b: &[Given]| -> (Vec<Given>, Vec<Rect>) {
+        let (stay, go): (Vec<Given>, Vec<Given>) = a.iter().partition(|g| b.contains(g));
+        (stay, go.into_iter().map(|g| g.1).collect())
+    };
+    let (kept, mut gone) = stay(old, new);
+    let (still, come) = stay(new, old);
+    gone.extend(come);
+    (kept == still).then_some(gone)
 }
 
 impl CoverFieldFrame {
@@ -185,8 +266,14 @@ pub(crate) struct CoverField {
     windows: [Option<[i32; 2]>; MAX_LEVELS],
     band: u32,
     remaining: u32,
-    ground_and_year: u64,
-    inputs: u64,
+    /// What the rolling refresh was started by: the year, and each drawn
+    /// terrain's tiles.
+    year: u64,
+    contents: Vec<(u64, u64)>,
+    /// What the refresh under way writes (`None`: everything).
+    stale: Option<Rect>,
+    /// What the texels were written from.
+    given: Vec<Given>,
     update: Option<Update>,
     looks: MeshLooks,
     limits: Vec<super::limits::CoverLimit>,
@@ -256,8 +343,10 @@ impl CoverField {
             windows: [None; MAX_LEVELS],
             band: 0,
             remaining: 0,
-            ground_and_year: 0,
-            inputs: 0,
+            year: 0,
+            contents: Vec::new(),
+            stale: None,
+            given: Vec::new(),
             update: None,
             looks: MeshLooks::default(),
             limits: Vec::new(),
@@ -378,7 +467,7 @@ impl CoverField {
         }
         self.looks.keep(scene);
         // Each drawn terrain's covers as the kernel's job and the field's table.
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut given: Vec<Given> = Vec::new();
         let mut jobs: Vec<Option<Planned>> = Vec::new();
         update.jobs.truncate(draws.len());
         for (i, d) in draws.iter().enumerate() {
@@ -436,6 +525,7 @@ impl CoverField {
             clear.key.hash(&mut data);
             bytemuck::cast_slice::<_, u8>(&table).hash(&mut data);
             let fingerprint = data.finish();
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
             fingerprint.hash(&mut hasher);
             // Brush strokes must change the ground tint with the blades.
             // The rolling refresh for arriving tiles can lag by a full sweep.
@@ -445,6 +535,8 @@ impl CoverField {
                 .map(f32::to_bits)
                 .hash(&mut hasher);
             maps.hash(&mut hasher);
+            let over = Rect::of(t.transform, layout.size, origin);
+            given.push((hasher.finish(), over));
             if update.jobs.len() <= i {
                 update.jobs.push(Job::new(device));
             }
@@ -476,25 +568,54 @@ impl CoverField {
             let quads = glam::Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
             jobs.push(Some(Planned {
                 model: t.transform,
+                over,
                 size: layout.size,
                 cell: layout.size / quads,
                 corner: super::ground::CoverFrame::of(&layout).corner(),
                 covers: covers.len() as u32,
             }));
         }
-        let inputs = hasher.finish();
-        let full = inputs != self.inputs;
-        self.inputs = inputs;
+        let changes = changed(&self.given, &given);
+        self.given = given;
         let year = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
-        let mut changes = std::collections::hash_map::DefaultHasher::new();
-        bytemuck::bytes_of(&year).hash(&mut changes);
-        for d in draws {
-            d.content().hash(&mut changes);
-        }
-        let key = changes.finish();
-        if key != self.ground_and_year {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytemuck::bytes_of(&year).hash(&mut hasher);
+        let key = hasher.finish();
+        // A terrain's tiles that came or faded: of those drawn before, what
+        // they lie over. One that came is written whole.
+        let contents: Vec<(u64, u64)> = draws
+            .iter()
+            .map(|d| {
+                let t = &scene.world.terrains[d.terrain()];
+                (t.terrain.index() as u64, d.content())
+            })
+            .collect();
+        let moved: Vec<Rect> = contents
+            .iter()
+            .zip(&jobs)
+            .filter(|(c, _)| self.contents.iter().any(|o| o.0 == c.0 && o.1 != c.1))
+            .filter_map(|(_, j)| Some(j.as_ref()?.over))
+            .collect();
+        self.contents = contents;
+        if key != self.year {
+            self.year = key;
             self.remaining = want.side;
-            self.ground_and_year = key;
+            self.stale = None;
+        } else if !moved.is_empty() {
+            let under_way = (self.remaining > 0).then_some(self.stale);
+            // Everything stays everything; else what they span together.
+            self.stale = match under_way {
+                Some(None) => None,
+                before => before
+                    .flatten()
+                    .into_iter()
+                    .chain(moved)
+                    .reduce(|a, b| Rect {
+                        lo: std::array::from_fn(|k| a.lo[k].min(b.lo[k])),
+                        hi: std::array::from_fn(|k| a.hi[k].max(b.hi[k])),
+                    }),
+            };
+            self.remaining = want.side;
         }
         let band_rows = self.remaining.min(BAND_ROWS);
         let side = want.side as i32;
@@ -506,10 +627,7 @@ impl CoverField {
                 (f64::from(world.x) / f64::from(t)).floor() as i32 - side / 2,
                 (f64::from(world.z) / f64::from(t)).floor() as i32 - side / 2,
             ];
-            let old = self.windows[l as usize]
-                .filter(|_| !full)
-                .unwrap_or([i32::MIN / 2; 2]);
-            self.windows[l as usize] = Some(lo);
+            let old = self.windows[l as usize].replace(lo);
             let span = f64::from(want.side) * f64::from(t);
             let inv = 1.0 / span;
             let half = span as f32 * 0.5;
@@ -524,33 +642,92 @@ impl CoverField {
                 0.0,
                 0.0,
             ];
-            if old == lo && band_rows == 0 {
-                continue;
+            let window = Rect::window(lo, side);
+            let whole = [side.unsigned_abs(); 2];
+            // What is written at once: a texel two changes hold is written
+            // twice alike, unless the window whole costs less.
+            let mut parts: Vec<Rect<i32>> = match (&changes, old) {
+                (Some(c), Some(_)) => {
+                    let under = c.iter().filter_map(|r| r.texels(t).meet(&window));
+                    under.collect()
+                }
+                _ => vec![window],
+            };
+            if parts.iter().map(Rect::area).sum::<i64>() >= window.area() {
+                parts = vec![window];
             }
-            // One line per entering row, column or refresh row. When they
-            // would cost a full level, visit the torus in storage order.
-            let lines = (band_rows
-                + lo[0].abs_diff(old[0]).min(want.side)
-                + lo[1].abs_diff(old[1]).min(want.side))
-            .min(want.side);
-            let mut first = true;
-            for (k, j) in jobs.iter().enumerate() {
-                let Some(p) = j else { continue };
-                // The pyramid level whose samples are as far apart as the texels.
-                let along = crate::ground::horizontal_scale(p.model).max(1e-6);
-                let lod = (t / (p.cell.x * along).max(1e-3)).log2().floor().max(0.0);
-                rows.push(UpdateGpu {
-                    to_terrain: p.model.inverse().to_cols_array_2d(),
-                    window: [lo[0], lo[1], old[0], old[1]],
-                    shape: [t, want.side as f32, l as f32, f32::from(u8::from(full))],
-                    rows: [self.band % want.side, band_rows, u32::from(first), p.covers],
-                    corner: [corner[0], corner[1], p.size.x, p.size.y],
-                    ground: [lod, 0.0, p.cell.x, p.cell.y],
-                    start: [p.corner[0], p.corner[1], 0, 0],
-                    year,
+            let stale = self
+                .stale
+                .map_or(Some(window), |r| r.texels(t).meet(&window));
+            let band_rows = if stale.is_some() { band_rows } else { 0 };
+            let old = old.unwrap_or(lo);
+            let mut passes: Vec<(Rect<i32>, [u32; 2], bool)> = parts
+                .iter()
+                .map(|p| {
+                    (
+                        *p,
+                        std::array::from_fn(|k| (p.hi[k] - p.lo[k]) as u32),
+                        true,
+                    )
+                })
+                .collect();
+            if parts != [window] && (old != lo || band_rows > 0) {
+                // One line per entering row, column or refresh row. When they
+                // would cost a full level, visit the torus in storage order.
+                let lines = (band_rows
+                    + lo[0].abs_diff(old[0]).min(want.side)
+                    + lo[1].abs_diff(old[1]).min(want.side))
+                .min(want.side);
+                let reach = if old == lo {
+                    stale.unwrap_or(window)
+                } else {
+                    window
+                };
+                passes.push((reach, [whole[0], lines], false));
+            }
+            for (reach, [across, lines], part) in passes {
+                let over = |j: &Planned| j.over.texels(t).meet(&reach).is_some();
+                let drawn = |only: bool| {
+                    let kept = move |j: &&Planned| !only || over(j);
+                    jobs.iter()
+                        .enumerate()
+                        .filter_map(move |(k, j)| Some((k, j.as_ref().filter(kept)?)))
+                };
+                // With no terrain over it, any one clears it.
+                let mut on: Vec<(usize, &Planned)> = drawn(true).collect();
+                if on.is_empty() {
+                    on.extend(drawn(false).next());
+                }
+                let stale = stale.filter(|_| band_rows > 0).unwrap_or(Rect {
+                    lo: [0; 2],
+                    hi: [0; 2],
                 });
-                first = false;
-                frame.dispatches.push((k, lines, 0));
+                for (n, (k, p)) in on.into_iter().enumerate() {
+                    // The pyramid level whose samples are as far apart as the texels.
+                    let along = crate::ground::horizontal_scale(p.model).max(1e-6);
+                    let lod = (t / (p.cell.x * along).max(1e-3)).log2().floor().max(0.0);
+                    rows.push(UpdateGpu {
+                        to_terrain: p.model.inverse().to_cols_array_2d(),
+                        window: [lo[0], lo[1], old[0], old[1]],
+                        shape: [t, want.side as f32, l as f32, 0.0],
+                        rows: [
+                            self.band % want.side,
+                            band_rows,
+                            u32::from(n == 0),
+                            p.covers,
+                        ],
+                        corner: [corner[0], corner[1], p.size.x, p.size.y],
+                        ground: [lod, 0.0, p.cell.x, p.cell.y],
+                        start: [p.corner[0], p.corner[1], 0, 0],
+                        part: match part {
+                            true => [reach.lo[0], reach.lo[1], across as i32, lines as i32],
+                            false => [0; 4],
+                        },
+                        stale: [stale.lo[0], stale.lo[1], stale.hi[0], stale.hi[1]],
+                        year,
+                    });
+                    frame.dispatches.push((k, [across.div_ceil(64), lines], 0));
+                }
             }
         }
         self.remaining -= band_rows;
@@ -566,7 +743,6 @@ impl CoverField {
             );
             frame.dispatches[n].2 = (n as u64 * SLOT) as u32;
         }
-        frame.groups = want.side / 64;
         frame
     }
 
@@ -589,7 +765,7 @@ impl CoverField {
             label: Some("cover field"),
             timestamp_writes: None,
         });
-        for &(draw, lines, offset) in &frame.dispatches {
+        for &(draw, [across, lines], offset) in &frame.dispatches {
             let Some((_, group, growth_group)) = &u.jobs[draw].group else {
                 continue;
             };
@@ -597,13 +773,13 @@ impl CoverField {
             pass.set_bind_group(1, draws[draw].group(), &[0]);
             pass.set_bind_group(2, group, &[]);
             pass.set_pipeline(sites);
-            pass.dispatch_workgroups(frame.groups, lines, 1);
+            pass.dispatch_workgroups(across, lines, 1);
             pass.set_bind_group(0, growth_group, &[0]);
             pass.set_pipeline(growth);
-            pass.dispatch_workgroups(frame.groups, lines, 1);
+            pass.dispatch_workgroups(across, lines, 1);
             pass.set_bind_group(0, &u.out_group, &[offset]);
             pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(frame.groups, lines, 1);
+            pass.dispatch_workgroups(across, lines, 1);
         }
     }
 }
@@ -920,5 +1096,120 @@ impl Job {
             layout,
             entries: &entries,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        Camera, Grass, GrassDraw, RenderScene, Renderer, Terrain, TerrainData, TerrainLayer,
+    };
+    use glam::{Mat4, Vec2, Vec3};
+    use std::sync::Arc;
+
+    /// Grounds of 128 m under grass, each at its place and as high as it says.
+    fn scene(grounds: &[(Vec3, f32)], eye: Vec3) -> RenderScene {
+        let mut s = RenderScene::new();
+        for &(at, height) in grounds {
+            add(&mut s, at, height);
+        }
+        look(&mut s, eye);
+        s
+    }
+
+    fn add(s: &mut RenderScene, at: Vec3, height: f32) {
+        let h = s.add_terrain(field(height));
+        s.world.grass.push(GrassDraw {
+            terrain: s.world.terrains.len(),
+            grass: Grass {
+                density: 60.0,
+                noise_scale: 25.0,
+                noise_threshold: 0.4,
+                ..Default::default()
+            },
+        });
+        s.world.terrains.push(Terrain {
+            layers: vec![TerrainLayer::default(); 2],
+            transform: Mat4::from_translation(at),
+            ..Terrain::new(h)
+        });
+    }
+
+    fn field(height: f32) -> TerrainData {
+        let mut d = TerrainData::flat(Vec2::splat(128.0), 65, 65);
+        for (i, h) in Arc::make_mut(&mut d.heights).iter_mut().enumerate() {
+            *h = height
+                * og_core::math::sin((i % 65) as f32 * 0.4)
+                * og_core::math::cos((i / 65) as f32 * 0.3);
+        }
+        d
+    }
+
+    fn look(s: &mut RenderScene, eye: Vec3) {
+        s.frame.camera = Camera {
+            position: eye,
+            target: Vec3::new(eye.x + 90.0, 0.0, 10.0),
+            far: 2000.0,
+            ..Default::default()
+        };
+        s.frame.reference = true;
+    }
+
+    fn frames(r: &mut Renderer, s: &RenderScene, n: usize) {
+        for _ in 0..n {
+            r.render(s, &crate::RenderTarget::Offscreen).unwrap();
+        }
+    }
+
+    fn picture(r: &mut Renderer, s: &RenderScene) -> Vec<u8> {
+        let shot = r.capture_frame(s, 0, 0).unwrap().1;
+        let wait = std::time::Duration::from_secs(60);
+        shot.wait(r, wait).unwrap().pixels
+    }
+
+    fn renderer() -> Renderer {
+        Renderer::new_blocking(&crate::RenderDesc {
+            width: 320,
+            height: 180,
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn grounds_that_come_go_and_change_leave_the_field_a_fresh_one_has() {
+        let (near, far) = (Vec3::ZERO, Vec3::new(128.0, 0.0, 0.0));
+        let (side, off) = (Vec3::new(0.0, 0.0, 128.0), Vec3::new(5000.0, 0.0, 0.0));
+        let eye = Vec3::new(-40.0, 45.0, 0.0);
+        let mut r = renderer();
+        let mut s = scene(&[(near, 3.0), (side, 2.0), (off, 1.0)], eye);
+        frames(&mut r, &s, 12);
+        let before = picture(&mut r, &s);
+        // One comes, one goes (its draw and its grass), one is another ground.
+        add(&mut s, far, 4.0);
+        frames(&mut r, &s, 3);
+        s.world.terrains.remove(1);
+        s.world.grass.remove(1);
+        for (i, g) in s.world.grass.iter_mut().enumerate() {
+            g.terrain = i;
+        }
+        s.set_terrain(s.world.terrains[0].terrain, field(6.0));
+        frames(&mut r, &s, 3);
+        // And the camera has moved on, in both axes.
+        let on = eye + Vec3::new(17.0, 0.0, -23.0);
+        look(&mut s, on);
+        frames(&mut r, &s, 12);
+        let after = picture(&mut r, &s);
+        let fresh_scene = scene(&[(near, 6.0), (off, 1.0), (far, 4.0)], on);
+        let mut fresh = renderer();
+        frames(&mut fresh, &fresh_scene, 12);
+        assert!(after != before);
+        let differ = after
+            .iter()
+            .zip(&picture(&mut fresh, &fresh_scene))
+            .filter(|(a, b)| a.abs_diff(**b) > 1)
+            .count();
+        assert_eq!(differ, 0, "of {} channels", after.len());
     }
 }
