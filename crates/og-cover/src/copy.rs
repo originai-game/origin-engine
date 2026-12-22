@@ -1,10 +1,11 @@
-//! A kept copy's shape: its height on the ground, its turn and lean and
-//! its scale (smaller towards its edge). Its draws are integers from the copy's own hash (the same
+//! A kept copy's shape: its sink into the ground, its turn and lean and
+//! its scale (smaller towards its edge). The host stands it on the ground
+//! it draws: the rules' bilinear height is not the drawn triangles'. Its draws are integers from the copy's own hash (the same
 //! bits everywhere); turning them into a rotation and scales is float
 //! arithmetic (`wgsl/copy.wgsl` `cover_shape` agrees to the last few
 //! bits, which never decide whether a copy grows).
 
-use crate::fixed::{HEIGHT_UNITS, ONE, disc, draw16, skewed};
+use crate::fixed::{ONE, disc, draw16, skewed};
 use crate::grid::Copy;
 use crate::raster::Rasters;
 use crate::rules::{Ground, Rule};
@@ -12,7 +13,7 @@ use crate::rules::{Ground, Rule};
 /// A copy stood on the ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shaped {
-    /// The ground's height under it, less its sink (metres).
+    /// Metres above the drawn ground under it: less than 0, its sink.
     pub y: f32,
     /// A unit quaternion (x, y, z, w): a turn about y, up along the
     /// ground's normal by the rule's align, then its lean.
@@ -42,10 +43,7 @@ pub fn edge_scale(rule: &Rule, edge: u32) -> f32 {
 /// `c` (a copy of `rule`) stood on `ground`.
 pub fn shape(rule: &Rule, ground: &Ground, r: &Rasters, c: &Copy) -> Shaped {
     let s = &rule.shape;
-    let (h, g) = match ground.height {
-        Some(id) => (r.sample(id, c.x, c.z), r.gradient(id, c.x, c.z)),
-        None => (0, [0, 0]),
-    };
+    let g = ground.height.map_or([0; 2], |id| r.gradient(id, c.x, c.z));
     let (gx, gz) = (g[0] as f32 / 4096.0, g[1] as f32 / 4096.0);
     let t = share(rule, r, c) as f32 / ONE as f32;
     let uniform = (s.scale[0] + (s.scale[1] - s.scale[0]) * t) * edge_scale(rule, c.edge);
@@ -89,7 +87,7 @@ pub fn shape(rule: &Rule, ground: &Ground, r: &Rasters, c: &Copy) -> Shaped {
     }
     let grade = (gx * gx + gz * gz).sqrt();
     Shaped {
-        y: h as f32 / HEIGHT_UNITS as f32 - s.sink * scale[1] * (1.0 + grade),
+        y: -s.sink * scale[1] * (1.0 + grade),
         rotation: q,
         scale,
     }

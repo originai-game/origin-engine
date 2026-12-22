@@ -38,6 +38,16 @@ fn cover_ground_control(layer: u32, g: vec2<u32>) -> u32 {
   return 0u;
 }
 
+// The drawn ground's height at field coordinates `s`, on the triangles its
+// samples span where they are resident. A copy keeps its place while tiles
+// fade in, so it takes no part of a parent's.
+fn cover_ground_height(s: vec2<f32>) -> f32 {
+  let o = resident_from(cover_lod, s);
+  if (o.r.slot < 0.0) { return 0.0; }
+  if (o.lvl > 0u) { return slot_height(o.r, o.u); }
+  return slot_height_zigzag(o.r, o.u);
+}
+
 fn cover_texel(raster: u32, c: u32, r: u32) -> u32 {
   let layers = cover_ground_layers();
   if (raster == COVER_RASTER_HEIGHT) {

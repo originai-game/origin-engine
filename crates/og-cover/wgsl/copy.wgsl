@@ -2,8 +2,8 @@
 // CPU's bits; the rotation and scales are float (to the last few bits).
 
 struct CoverShaped {
-  // Metres from the job's own.lo along x and z; y the ground's height
-  // less the sink.
+  // Metres from the job's own.lo along x and z; y metres above the drawn
+  // ground there (its sink, less than 0), which the host adds.
   at: vec3<f32>,
   rotation: vec4<f32>,
   scale: vec3<f32>,
@@ -31,10 +31,8 @@ fn cover_shape(k: u32, rec: vec4<u32>) -> CoverShaped {
   let rule = cover_job.rules[k];
   let x = i32(rec.x);
   let z = i32(rec.y);
-  var h = 0;
   var g = vec2<i32>(0, 0);
   if (cover_job.ground.x != COVER_NONE) {
-    h = cover_sample(cover_job.ground.x, x, z);
     g = cover_gradient(cover_job.ground.x, x, z);
   }
   let gx = f32(g.x) / 4096.0;
@@ -72,7 +70,7 @@ fn cover_shape(k: u32, rec: vec4<u32>) -> CoverShaped {
   var o: CoverShaped;
   o.at = vec3<f32>(
     f32(x - cover_job.own.x) / 256.0,
-    f32(h) / COVER_HEIGHT_UNITS - sink * scale.y * (1.0 + sqrt(gx * gx + gz * gz)),
+    -sink * scale.y * (1.0 + sqrt(gx * gx + gz * gz)),
     f32(z - cover_job.own.y) / 256.0);
   o.rotation = q;
   o.scale = scale;
