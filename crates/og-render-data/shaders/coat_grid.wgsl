@@ -167,7 +167,9 @@ fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
     under += cell.y * parts[n];
     corner[select(c, b, (f[b] >= f[c]) == (n == 0u))] += 1u;
   }
-  return vec2<f32>(dot(r.way * r.way, own) / abs(r.way[r.axis]), under);
+  // Exact for strands along an axis: a light down hanging hair crosses few, but
+  // as the sine of the angle between them, not its square.
+  return vec2<f32>(length(r.way * own) / abs(r.way[r.axis]), under);
 }
 
 // A cell knows the skin's place to about this much of itself.
