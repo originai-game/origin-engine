@@ -676,6 +676,18 @@ impl StandardMaterial {
                 || self.dispersion > 0.0)
     }
 
+    /// Whether it is strands of hair through and through, with no layer over
+    /// or under them: what else it sets (its anisotropy, its reflectance) hair
+    /// does not show.
+    pub fn is_only_hair(&self) -> bool {
+        self.hair >= 1.0
+            && self.clearcoat <= 0.0
+            && self.sheen <= 0.0
+            && self.transmission <= 0.0
+            && self.iridescence <= 0.0
+            && self.subsurface <= 0.0
+    }
+
     /// Whether it sets a `MeshPhysicalMaterial` lobe: a clear coat or any
     /// field [`StandardMaterial::is_physical`] draws through the physical
     /// pipelines. The scene's toon passes such a material by

@@ -34,7 +34,7 @@ use std::collections::HashMap;
 
 use crate::material::StandardMaterial;
 use crate::scene::TextureHandle;
-use crate::{PbrKey, sampler_entry, tex2d, texture_entry, uniform_entry};
+use crate::{Coat, PbrKey, sampler_entry, tex2d, texture_entry, uniform_entry};
 
 pub(crate) mod volume;
 
@@ -313,7 +313,7 @@ pub(crate) struct PhysicalPipelines {
     /// The physical shader with the built-in hooks.
     pub module: wgpu::ShaderModule,
     /// By `(PbrKey, shadow_filter_index, coat)` so changing `shadow_filter` never clears.
-    pub pipelines: HashMap<(PbrKey, usize, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    pub pipelines: HashMap<(PbrKey, usize, Coat), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     /// A pack for a material without packed maps (one layer).
     pub empty_pack: wgpu::TextureView,
     /// No captured exit (also bound while the real exit buffer is written).

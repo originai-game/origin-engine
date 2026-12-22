@@ -128,6 +128,15 @@ fn coat_visibility(source: ShadowLight, p: vec3<f32>, l: vec3<f32>, far: f32) ->
   return coat_ahead.z * coat_clear(p, l, far) * light_visibility(source, p + l * coat_ahead.y, l, OFF_SURFACE);
 }
 
+// What a strand of a coat gives of a light from `l`, after `coat_ahead`.
+fn coat_shade(s: Surface, k: Lobes, v: vec3<f32>, l: vec3<f32>) -> Shade {
+  var o: Shade;
+  o.diffuse = coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * coat_light(coat_ahead.x);
+  let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, vec3<f32>(0.0));
+  o.specular = hair.front * (coat_ahead.w * coat_lock(k.strand, v, l));
+  return o;
+}
+
 // What one light gives: the diffuse part (which transmission replaces),
 // the rest, and what comes through the surface from a light behind it,
 // which is shadowed where that light enters: `enters` towards the light
@@ -255,6 +264,7 @@ fn schlick_to_f0(f: vec3<f32>, cos_theta: f32) -> vec3<f32> {
 // and the diffuse base, or hair's lobes in their place, the sheen over
 // them and the coat over all.
 fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> Shade {
+  if (OG_ONLY_HAIR) { return coat_shade(s, k, v, l); }
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -306,9 +316,9 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   if (OG_COAT) {
-    let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, vec3<f32>(0.0));
-    o.diffuse = mix(o.diffuse, coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * coat_light(coat_ahead.x), k.hair);
-    o.specular = mix(o.specular, hair.front * (coat_ahead.w * coat_lock(k.strand, v, l)), k.hair);
+    let strand = coat_shade(s, k, v, l);
+    o.diffuse = mix(o.diffuse, strand.diffuse, k.hair);
+    o.specular = mix(o.specular, strand.specular, k.hair);
   } else if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
     let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, k.fibre.scatter);
@@ -900,7 +910,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.iridescence_thickness = mix(physical.iridescence.z, physical.iridescence.w, aniso_maps.a);
   k.iridescence_fresnel = vec3<f32>(0.0);
   var f0_ibl = s.f0;
-  if (physical.iridescence.x > 0.0) {
+  if (!OG_ONLY_HAIR && physical.iridescence.x > 0.0) {
     let outside_ior = mix(1.0, 1.5, s.coat);
     k.iridescence_fresnel = eval_iridescence(outside_ior, k.iridescence_ior, n_dot_v, k.iridescence_thickness, s.f0);
     f0_ibl = mix(s.f0, schlick_to_f0(k.iridescence_fresnel, n_dot_v), k.iridescence);
@@ -909,7 +919,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.alpha_t = s.roughness * s.roughness;
   k.aniso_t = t;
   k.aniso_b = bt;
-  k.hair = physical.anisotropy.w;
+  k.hair = select(physical.anisotropy.w, 1.0, OG_ONLY_HAIR);
   k.strand = -bt;
   if (physical.anisotropy.x > 0.0 || k.hair > 0.0) {
     var dir = physical.anisotropy.yz;
@@ -935,7 +945,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
 
   // Light that spreads under the surface (subsurface.wgsl).
-  k.subsurface = physical.subsurface.w;
+  k.subsurface = select(physical.subsurface.w, 0.0, OG_ONLY_HAIR);
   k.scatter = physical.subsurface.rgb;
   k.curvature = curvature;
   // (`thickness` is in the mesh's own units: by its scale, the mean of the three.)
@@ -995,7 +1005,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     diffuse *= keep;
     specular *= keep;
   }
-  if (any(sun.through > vec3<f32>(0.0))) {
+  if (!OG_ONLY_HAIR && any(sun.through > vec3<f32>(0.0))) {
     // The sun through it from behind: shadowed where it enters.
     var open = 1.0;
     if (shadowed) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
@@ -1054,7 +1064,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var coat_keep = 1.0;
   var coat_ibl = vec3<f32>(0.0);
   var coat_spec_scale = spec_scale;
-  if (material.coat.x > 0.0) {
+  if (!OG_ONLY_HAIR && material.coat.x > 0.0) {
     let c_dot_v = max(dot(s.coat_normal, v), 1e-4);
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
     // The base's gather, evaluated along the coat's ray.
@@ -1097,13 +1107,18 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       }
       var glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
       if (OG_COAT) { glint *= coat_here.glint; }
-      ibl_diffuse = mix(ibl_diffuse, kept * fibre_light, k.hair);
-      ibl_specular = mix(ibl_specular, glint, k.hair);
+      if (OG_ONLY_HAIR) {
+        ibl_diffuse = kept * fibre_light;
+        ibl_specular = glint;
+      } else {
+        ibl_diffuse = mix(ibl_diffuse, kept * fibre_light, k.hair);
+        ibl_specular = mix(ibl_specular, glint, k.hair);
+      }
     }
   }
   // The sheen over the base (the lights' share is in physical_brdf).
   var sheen_keep = 1.0;
-  if (any(k.sheen_color > vec3<f32>(0.0))) {
+  if (!OG_ONLY_HAIR && any(k.sheen_color > vec3<f32>(0.0))) {
     // The fibres scatter back and to the sides, never along the mirror
     // direction, so they see the environment's irradiance (the specular
     // reflection's prefiltered light drew a blurred sun on cotton), times
@@ -1119,7 +1134,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // (`thickness` along the refracted ray, in object space), blurred by
   // the roughness and tinted by the base and the volume's absorption,
   // takes the diffuse light's place.
-  if (physical.transmission.x > 0.0) {
+  if (!OG_ONLY_HAIR && physical.transmission.x > 0.0) {
     let amount = physical.transmission.x * coat_maps.b;
     let thickness = physical.transmission.y * coat_maps.a;
     let refr_in = refract(-v, n, 1.0 / ior);
