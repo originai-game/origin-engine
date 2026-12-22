@@ -159,71 +159,36 @@ fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
 }
 
 // The clouds along unit `d` (before the fog), truncated at `max_dist` metres
-// (1e9 for sky rays). Under an overcast on sky rays, a ray under the lowest
-// elevation whose march reaches the deck within the march's reach fades from
-// its own column's march into the deck far off: the march of the strip at
-// the lowest elevation along its azimuth, its gaps filled by the analytical
-// deck (`cloud_deck`) through the air in front of it, and the rain in front
-// of it marched. Towards the horizon the ray runs under ever more
-// of the deck and its gaps close: the cover it sees rises from the deck's
-// at the lowest elevation to whole a little over the horizon. (Seen through
-// the deck's own gaps at every elevation, the clear horizon behind a
-// closing deck drew a bright band under it.)
+// (1e9 for sky rays). Under an overcast, a sky ray under the lowest
+// elevation whose march reaches the deck runs, towards the horizon, under
+// ever more of a deck that goes on past the march's reach: what its own
+// clouds leave open closes into that deck, from the deck's cover at the
+// lowest elevation to whole a little over the horizon. (Seen through the
+// deck's own gaps at every elevation, the clear horizon behind a closing
+// deck drew a bright band under it. Filled instead with the clouds one ray
+// a column marched at the lowest elevation, every billow and gap there was
+// drawn out upright down to the horizon.)
 fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: bool, max_dist: f32) -> CloudMarch {
   let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   if (!clouds_on()) { return CloudMarch(clear, 0.0, 1e9, clear); }
   let ortho = cloud_ortho_offset(ndc);
   let viewer = cloud_viewer() + ortho.y;
+  let own = clouds_march(d, pixel, ortho, temporal_dither, max_dist);
   let dk = cloud_deck(d);
   let cover = dk.a;
   let base = cloud_low_base();
   let lowest = clamp((base - viewer) / 24000.0, 0.002, 0.2);
-  let low = max_dist >= 1e8 && cover > 0.0 && viewer <= base && d.y < lowest;
+  if (max_dist < 1e8 || cover <= 0.0 || viewer > base || d.y >= lowest) { return own; }
   let blend = smoothstep(0.0, 0.55, (lowest - d.y) / lowest);
   // (From nothing at the lowest elevation: taking the deck's cover there at
   // once, the rays just under it drew a line where they began.)
   let seen = (1.0 - pow(1.0 - min(cover, 1.0), 1.0 + 8.0 * blend)) * smoothstep(0.0, 0.2, blend);
-  // Both marches in one loop (one copy of the march's code: DXC inlines
-  // every call): under the deck's strip the deck along this column's
-  // azimuth at the lowest elevation, undithered (k 0); then the column's
-  // own (1), only its rain where the deck covers it.
-  let rains = cloud_rain_span(viewer, d, cloud_radius()).y > 0.0;
-  var own = CloudMarch(vec4<f32>(0.0), 0.0, 1e9, clear);
-  var column = CloudMarch(clear, 0.0, 1e9, clear);
-  for (var k = 0u; k < 2u; k++) {
-    if (k == 0u && !low) { continue; }
-    if (k == 1u && low && seen >= 0.999 && !rains) { break; }
-    var ray = d;
-    var at = pixel;
-    var td = temporal_dither;
-    if (k == 0u) {
-      let flat_d = normalize(vec3<f32>(d.x, 0.0, d.z) + vec3<f32>(1e-6, 0.0, 0.0));
-      ray = flat_d * sqrt(1.0 - lowest * lowest) + vec3<f32>(0.0, lowest, 0.0);
-      at = vec2<f32>(-1.0);
-      td = false;
-    }
-    let m = clouds_march(ray, at, ortho, td, max_dist, k == 1u && low && seen >= 0.999);
-    if (k == 0u) { own = m; } else { column = m; }
-  }
-  if (!low) { return column; }
-  // The deck far off is the strip's own cloud, its mean light along the
-  // strip's ray (the analytical deck's where that ray found little cloud),
-  // seen through the air out to 60 km. (The analytical deck's own light,
-  // lit apart from the march, drew a band of another colour under the
-  // marched deck, its top a bright line where the two met.)
+  // The deck beyond is lit as this ray's own cloud is (the analytical
+  // deck's light where it met little), seen through the air out to 60 km.
   let marched = smoothstep(0.05, 0.5, 1.0 - own.own.a);
   let light = mix(dk.rgb, own.own.rgb / max(1.0 - own.own.a, 1e-3), marched);
-  let far = cloud_view_light(light, d, 60000.0);
-  // The deck far off: the strip's march, its gaps filled by that deck,
-  // giving way to it towards the horizon (the strip's own billows held down
-  // to it drew upright streaks).
-  let deck = vec4<f32>(mix(own.layer.rgb + own.layer.a * far, far, blend), 0.0);
-  let deck_depth = mix(mix(own.depth, 60000.0, own.layer.a), 60000.0, blend);
-  if (seen >= 0.999) {
-    // The rain in front of the deck.
-    return CloudMarch(vec4<f32>(column.layer.rgb + column.layer.a * deck.rgb, 0.0), mix(deck_depth, column.depth, 1.0 - column.layer.a), 1e9, column.own);
-  }
-  return CloudMarch(mix(column.layer, deck, seen), mix(column.depth, deck_depth, seen), column.limit, column.own);
+  let filled = own.layer.a * seen;
+  return CloudMarch(vec4<f32>(own.layer.rgb + filled * cloud_view_light(light, d, 60000.0), own.layer.a - filled), mix(own.depth, 60000.0, filled), own.limit, own.own);
 }
 
 // The volumetric layers' bounds (clouds/bounds.rs, cloud_bounds.wgsl): over
@@ -681,7 +646,7 @@ fn cloud_composite(behind: vec4<f32>, span: CloudSpan, start: f32, ray: CloudRay
 // front to back and stops once the ones in front hide what is behind
 // (CLOUD_OPAQUE); then they are drawn back to front over the far deck,
 // each through the air in front of it.
-fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dither: bool, max_dist: f32, rain_only: bool) -> CloudMarch {
+fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dither: bool, max_dist: f32) -> CloudMarch {
   let empty = CloudMarch(vec4<f32>(0.0, 0.0, 0.0, 1.0), 0.0, 1e9, vec4<f32>(0.0, 0.0, 0.0, 1.0));
   if (!clouds_on()) { return empty; }
   let radius = cloud_radius();
@@ -744,7 +709,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   var n = 0u;
   var truncated = false;
   for (var l = 0u; l < 2u; l++) {
-    if (!cloud_layer_on(l) || rain_only) { continue; }
+    if (!cloud_layer_on(l)) { continue; }
     let s = cloud_shell(l, viewer, d, radius);
     if (s.y <= 0.0 || (earth.x > 0.0 && s.x >= earth.x)) { continue; }
     if (s.x >= max_dist) {
@@ -764,7 +729,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
       n++;
     }
   }
-  if (cloud_layer_on(2u) && !rain_only) {
+  if (cloud_layer_on(2u)) {
     let tc = cloud_sheet_hit(viewer, d, radius, earth.x);
     if (tc > 0.0) {
       if (tc >= max_dist) {
