@@ -30,7 +30,7 @@
 //! sheet is strands and drops ([`Jet::torn`]), drops alone by twice it.
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
-use og_env::river::{Fall, bank_profile};
+use og_env::river::{Fall, RiverPoint, bank_profile};
 
 pub(super) const G: f32 = 9.81;
 /// How far a falling jet's faces open per metre fallen, either side.
@@ -52,6 +52,14 @@ const DRAWDOWN: f32 = 4.0;
 /// weir's crest, so the water goes over it in threads of unequal depth and
 /// here and there not at all.
 const CREST: f32 = 2.0;
+
+/// How high (m, the course's frame) the surface of the `water` a river is
+/// solved to at its lip leaves it, over the bed it has there.
+pub(crate) fn brink_level(water: &RiverPoint) -> f32 {
+    let q = water.depth * water.velocity.length();
+    let brink = (BRINK * (q * q / G).cbrt()).min(water.depth);
+    water.level - water.depth + brink
+}
 
 /// One fall's jet. See the module documentation.
 #[derive(Clone, Copy, Debug)]

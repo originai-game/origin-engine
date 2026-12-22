@@ -42,12 +42,15 @@ impl WaterRenderer {
                 _ => None,
             })
             .collect();
-        self.rivers.retain(|m| courses.iter().any(|c| m.fits(c)));
+        let fluid = self.falls_frame.fluid;
+        self.rivers
+            .retain(|m| m.fluid == fluid && courses.iter().any(|c| m.fits(c)));
         for c in courses {
             if let Some(mesh) = self.rivers.iter_mut().find(|m| m.fits(c)) {
                 mesh.refresh(queue, c);
             } else {
-                self.rivers.push(RiverMesh::new(device, queue, c.clone()));
+                self.rivers
+                    .push(RiverMesh::new(device, queue, c.clone(), fluid));
             }
         }
     }

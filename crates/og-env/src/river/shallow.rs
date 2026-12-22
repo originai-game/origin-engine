@@ -91,6 +91,10 @@ impl Grid {
         self.kinds[index] = Kind::Fluid;
     }
 
+    pub(super) fn is_outfall(&self, i: usize) -> bool {
+        matches!(self.kinds.get(i), Some(Kind::Outfall(_)))
+    }
+
     pub(super) fn accepts_impulse(&self, i: usize) -> bool {
         self.kinds.get(i) == Some(&Kind::Fluid) && self.cells[i].depth > DRY
     }
