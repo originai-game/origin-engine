@@ -4683,6 +4683,273 @@ pub fn coat(
 ) -> Result<CoatMaps> {
 }
 
+/// One bone of a CreatureLimb, from its joint to its end, where the next bone's joint is.
+#[og::desc]
+pub struct CreatureBone {
+    /// A name of its own in the creature; a mirrored limb's bones become `name.L` and `name.R`.
+    pub name: String,
+    /// From its joint to its end at rest, before the limb's `length`.
+    #[og::unit(m)]
+    pub reach: Vector3,
+    /// The axis it bends about, in the creature's frame. About +x a leg's bone swings its end back and a spine's bone turns its end down.
+    #[og::default(1, 0, 0)]
+    pub hinge: Vector3,
+    /// How far it bends the negative way from rest, at most 0.
+    #[og::min(-180)]
+    #[og::max(0)]
+    #[og::unit(deg)]
+    pub min: f32,
+    /// How far it bends the positive way from rest, at least 0.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub max: f32,
+    /// How far it swings off its hinge.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub swing: f32,
+}
+
+/// An elliptic cross-section of a limb. Between sections every number follows a monotone curve.
+#[og::desc]
+pub struct CreatureSection {
+    /// Where, in bones: 0 the limb's root, 1.5 the middle of its second bone. A longer bone keeps its sections.
+    #[og::min(0)]
+    pub at: f32,
+    /// Half its size along the limb's `side`.
+    #[og::unit(m)]
+    pub width: f32,
+    /// Half its size through the limb: along the way the limb runs crossed with `side` (up for a trunk running to +z, forwards for a leg running down).
+    #[og::unit(m)]
+    pub height: f32,
+    /// How far its middle stands off the bones, through the limb.
+    #[og::unit(m)]
+    pub lift: f32,
+    /// The length of the coat there; 0 bare.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub coat: f32,
+    /// How much of the skin there grows the coat.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub density: f32,
+}
+
+/// What a CreatureMass does to the flesh round it.
+pub enum CreatureMassKind {
+    /// Adds an ellipsoid of flesh: a muscle, a cheek, a toe.
+    flesh,
+    /// Takes one away: an eye's socket, an ear's cup.
+    hollow,
+}
+
+/// An ellipsoid on a limb. Its offset and radii run across (`side`), through and along the limb there.
+#[og::desc]
+pub struct CreatureMass {
+    /// Where, in bones, as CreatureSection.at.
+    #[og::min(0)]
+    pub at: f32,
+    /// Its middle off the limb's.
+    #[og::unit(m)]
+    pub offset: Vector3,
+    /// Its radii.
+    #[og::unit(m)]
+    pub radius: Vector3,
+    /// Flesh added or taken.
+    pub kind: CreatureMassKind,
+    /// How far it runs into the flesh round it.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub blend: f32,
+    /// The separate surface it makes (an eyeball, a hoof), with a material of the game's own; empty: its limb's.
+    pub part: String,
+}
+
+/// A chain of bones and the flesh round it: a trunk, a neck, a leg, an ear, an antler.
+#[og::desc]
+pub struct CreatureLimb {
+    /// A name of its own.
+    pub name: String,
+    /// The bone it hangs from, of a limb above it in the list; empty for the first, the trunk. A limb on a mirrored limb's bone is mirrored with it.
+    pub parent: String,
+    /// Where along that bone.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub along: f32,
+    /// Its root from there.
+    #[og::unit(m)]
+    pub offset: Vector3,
+    /// Grow it on both sides: as described at the creature's left (+x), reflected at its right.
+    pub mirror: bool,
+    /// The way its sections' widths run.
+    #[og::default(1, 0, 0)]
+    pub side: Vector3,
+    /// Its bones' lengths over what is written, sizes round it kept: longer legs, a longer trunk or tail.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(20)]
+    #[og::unit(ratio)]
+    pub length: f32,
+    /// Its sections, masses and coat over what is written, lengths kept.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(20)]
+    #[og::unit(ratio)]
+    pub girth: f32,
+    /// How far its flesh runs into its parent's at its root.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub blend: f32,
+    /// The separate surface it makes (`antler`); empty: the body's.
+    pub part: String,
+    /// The creature stands on its last bone. Such a limb needs three bones or more.
+    pub foot: bool,
+    /// Which way the coat lies: 1 towards its tip, -1 towards its root.
+    #[og::default(1)]
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub lay: f32,
+    /// From root to tip.
+    pub bones: List<CreatureBone>,
+    /// From root to tip, two or more.
+    pub sections: List<CreatureSection>,
+    /// Muscles, toes, eyes and sockets.
+    pub masses: List<CreatureMass>,
+}
+
+/// A body plan as numbers: the engine knows no species. y is up, the creature faces +z and its left is +x.
+#[og::desc]
+pub struct CreatureDesc {
+    /// The individual: `world.resource(og.Rng)`'s value `.fork("fox").seed`.
+    #[og::default(1)]
+    pub seed: u32,
+    /// How far each limb's length and girth stray from the description by the seed, a share either way.
+    #[og::min(0)]
+    #[og::max(0.3)]
+    #[og::unit(ratio)]
+    pub variation: f32,
+    /// Everything's size over what is written.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::max(1000)]
+    pub scale: f32,
+    /// The body surface's sample spacing, before `scale`: about the smallest toe's radius. A body thinner than it anywhere is refused; parts of their own are sampled as finely as they need.
+    #[og::default(0.005)]
+    #[og::unit(m)]
+    pub cell: f32,
+    /// How much of the coat's length the surface is grown out by: 0 the skin og.groom grows from, above it the coat's outline as one solid (a far level, a hit shape).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fill: f32,
+    /// Hair roots spread over each part that has a coat, by its density.
+    #[og::max(1048576)]
+    pub roots: u32,
+    /// Parents before children, the trunk first; at most 128 with both sides counted.
+    pub limbs: List<CreatureLimb>,
+}
+
+/// One closed surface of a creature, for og.render.bufferGeometry, with its skin and coat.
+pub struct CreaturePart {
+    /// Its CreatureLimb.part or CreatureMass.part; empty for the body, which comes first.
+    pub name: String,
+    /// xyz per vertex in metres.
+    pub positions: Float32Array,
+    /// Unit normals xyz per vertex.
+    pub normals: Float32Array,
+    /// u v per vertex: a chart per limb, in one texel density, cut along the side its sections' height turns from.
+    pub uvs: Float32Array,
+    /// Counter-clockwise triangles.
+    pub indices: Uint32Array,
+    /// Four indices into CreatureResult.bones per vertex, heaviest first.
+    pub joints: Uint32Array,
+    /// Their weights, summing to 1.
+    pub weights: Float32Array,
+    /// The longest coat on it, for og.groom.create's length; 0: bare.
+    #[og::unit(m)]
+    pub coatLength: f32,
+    /// The coat's lay, length over coatLength and density, for og.groom.create.
+    pub coat: CoatMaps,
+    /// Root anchors as og.groom.create takes them: a triangle, then the shares of its second and third vertex.
+    pub roots: Float32Array,
+}
+
+/// A creature's bone at rest. Rest rotations are none, so an axis reads the same in its frame and the creature's.
+pub struct CreatureJoint {
+    /// Its CreatureBone.name, with `.L` or `.R` on a mirrored limb.
+    pub name: String,
+    /// Its parent's index, or -1.
+    pub parent: i32,
+    /// Its joint.
+    #[og::unit(m)]
+    pub head: Vector3,
+    /// Its end.
+    #[og::unit(m)]
+    pub tail: Vector3,
+    /// Its hinge, for og.JointLimit.axis.
+    pub axis: Vector3,
+    /// For og.JointLimit.twistMin.
+    #[og::unit(rad)]
+    pub twistMin: f32,
+    /// For og.JointLimit.twistMax.
+    #[og::unit(rad)]
+    pub twistMax: f32,
+    /// For og.JointLimit.swing.
+    #[og::unit(rad)]
+    pub swing: f32,
+}
+
+/// A bone's flesh as a capsule at rest: a hit shape, a ragdoll's body, what a coat must not pass.
+pub struct CreatureCapsule {
+    /// The bone it moves with.
+    pub bone: u32,
+    /// One end's centre.
+    pub a: Vector3,
+    /// The other's.
+    pub b: Vector3,
+    /// Its radius.
+    #[og::unit(m)]
+    pub radius: f32,
+}
+
+/// A limb the creature stands on.
+pub struct CreatureLeg {
+    /// Its bones, from the body to the one that stands.
+    pub bones: List<u32>,
+    /// The lowest point under its last bone at rest.
+    #[og::unit(m)]
+    pub sole: Vector3,
+}
+
+/// What og.procgen.creature grew, standing on y = 0.
+pub struct CreatureResult {
+    /// The body, then its parts as they are first described.
+    pub parts: List<CreaturePart>,
+    /// The skeleton, parents before children.
+    pub bones: List<CreatureJoint>,
+    /// One per bone, in bone order.
+    pub capsules: List<CreatureCapsule>,
+    /// The limbs with `foot`, left before right.
+    pub legs: List<CreatureLeg>,
+}
+
+/// Grow a body from a description of its limbs: closed surfaces with uvs, a skeleton with joint ranges, skin weights, capsules and a coat's lay and roots. The same description and seed give the same creature on every host.
+#[og::aliases(
+    "procedural animal, creature generator, quadruped, fox, deer, monster, skinned mesh, body plan, Spore creature"
+)]
+#[og::returns(
+    "Refused, naming the limb or bone, for a parent that is not above it, a bone without length, a joint that rests outside its own range, a foot with too few bones, sections out of order, or flesh that comes apart at this cell."
+)]
+pub fn creature(
+    /// The body plan, its individual and its detail.
+    desc: CreatureDesc,
+) -> Result<CreatureResult> {
+}
+
 /// A static indexed trunk with optional wrapped UVs and a signed relief map.
 #[og::desc]
 pub struct BarkReliefDesc {
