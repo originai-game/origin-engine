@@ -273,7 +273,7 @@ impl Renderer {
                 transforms[i.mesh.index()].push(i.transform);
             }
         }
-        let coats: Vec<_> = (self.rw.cache.strands.iter().zip(transforms).enumerate())
+        let mut coats: Vec<_> = (self.rw.cache.strands.iter().zip(transforms).enumerate())
             .filter_map(|(i, (s, transforms))| {
                 let draw = scene.mesh_strands[i].as_ref()?;
                 Some(crate::systems::groom::CoatAt {
@@ -285,6 +285,7 @@ impl Renderer {
                 })
             })
             .collect();
+        crate::systems::groom::keep_largest(&mut coats, scene.frame.camera.position, room);
         pipelines.prepare_volumes(
             &self.device,
             &self.queue,
