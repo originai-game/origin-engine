@@ -140,7 +140,7 @@ pub struct Terrain {
     pub moistureBank: f32,
 }
 
-/// Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.
+/// Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), a layer without a slope rule only where the control map paints it, never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.
 #[og::component]
 pub struct TerrainStamp {
     /// The terrain (og.terrain.load's TerrainInfo.data).

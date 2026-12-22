@@ -663,19 +663,20 @@ fn moisture(
 /// The inputs of a materials step over the final heights: each one a band
 /// reads, as a field (None for the rest). `given` holds, when a band reads
 /// them, the latest flow's samples gathered through each sample, the
-/// distance to water, scree and signed ridge map; `longer` the
+/// distance to water, scree, signed ridge map and the slope of the cliffs
+/// drawn over the ground, which stands for the ground's own; `longer` the
 /// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    given: [Option<&Field<f32>>; 4],
+    given: [Option<&Field<f32>>; 5],
     longer: f32,
     seed: u32,
 ) -> Result<[Option<Field<f32>>; Input::ALL.len()], String> {
     use crate::analyse;
-    let [gathered, water, talus, ridges] = given;
+    let [gathered, water, talus, ridges, walls] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
@@ -688,7 +689,19 @@ pub(crate) fn material_inputs(
         }
         let f = match input {
             Input::Height => height.clone(),
-            Input::Slope => analyse::slope(lattice, height),
+            Input::Slope => {
+                let mut slope = analyse::slope(lattice, height);
+                for (s, &w) in slope
+                    .data
+                    .iter_mut()
+                    .zip(walls.iter().flat_map(|w| &w.data))
+                {
+                    if w >= 0.0 {
+                        *s = w;
+                    }
+                }
+                slope
+            }
             Input::Convexity => convexity(height, cell, m.convexity),
             Input::Wetness => {
                 let a = flow("wetness")?;

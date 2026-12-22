@@ -201,6 +201,7 @@ pub fn cliffs(
     let before = field.clone();
     let mut out = Vec::new();
     let mut aprons = vec![0.0f32; w * h];
+    let mut walls = vec![-1.0f32; w * h];
     for (id, cells) in bands.iter().enumerate() {
         let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
         ys.sort_by(f32::total_cmp);
@@ -226,6 +227,7 @@ pub fn cliffs(
                 &before,
                 field,
                 &mut aprons,
+                &mut walls,
                 owned,
                 &xz,
                 p,
@@ -235,16 +237,23 @@ pub fn cliffs(
             }
         }
     }
-    Ok(Built { faces: out, aprons })
+    Ok(Built {
+        faces: out,
+        aprons,
+        walls,
+    })
 }
 
 /// What a cliffs stage builds: its faces and, per sample, how much of it
 /// is a talus apron (0 to 1), which the stage paints with
-/// [`Cliffs::apron`].
+/// [`Cliffs::apron`], and the slope of the rock drawn over it (degrees, -1
+/// where none is): the ground is level under a steep face and steep under
+/// the level return over its top.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Built {
     pub faces: Vec<CliffMesh>,
     pub aprons: Vec<f32>,
+    pub walls: Vec<f32>,
 }
 
 /// The beds the faces of one terrain cut: from a fixed origin, so every
@@ -428,6 +437,7 @@ fn face(
     before: &Field<f32>,
     field: &mut Field<f32>,
     aprons: &mut [f32],
+    walls: &mut [f32],
     owned: &[bool],
     xz: &[[f32; 2]],
     p: &Cliffs,
@@ -591,6 +601,10 @@ fn face(
             let [_, lo, _, hi] = ends[k];
             let (apron, front, behind) = reach_of(k);
             let now = field.data[i];
+            if weight[k] >= 0.5 && d > -back - 2.0 * cell && d <= wall(k, lo) + 2.0 * p.relief {
+                let face = d > wall(k, hi) - 0.5 * p.relief;
+                walls[i] = walls[i].max(if face { 90.0 - p.batter } else { 0.0 });
+            }
             let to = if d > -back && d <= front {
                 // Scree from the foot to the apron's toe, thinning out.
                 let run = (front - wall(k, lo)).max(1e-3);
