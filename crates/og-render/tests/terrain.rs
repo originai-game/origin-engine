@@ -1,6 +1,8 @@
 use glam::{Vec2, Vec3};
 use og_render::terrain_edit::{Brush, apply};
-use og_render::{RenderScene, Terrain, TerrainData, TerrainHalo, TerrainView};
+use og_render::{
+    ControlPyramid, RenderScene, Terrain, TerrainControl, TerrainData, TerrainHalo, TerrainView,
+};
 
 #[test]
 fn an_offshore_view_keeps_a_ridge_the_next_ring_would_miss() {
@@ -133,4 +135,69 @@ fn terrains_sharing_an_edge_draw_it_alike_as_far_as_their_halo_reaches() {
         assert_eq!(pyramid, east.height_pyramid(&layout));
     }
     alike(&west, &east, &south);
+}
+
+#[test]
+fn terrains_cut_from_one_field_blend_its_layers_as_the_whole_does() {
+    let painted = |c0: i64, r0: i64, quads: u32| {
+        let mut d = ground(c0, r0, quads, 7);
+        let side = quads + 1 + 14;
+        let rgba = (0..side * side).flat_map(|i| {
+            let (x, z) = (c0 + i64::from(i % side) - 7, r0 + i64::from(i / side) - 7);
+            let v = (x * 37 + z * 101 + x * z * 5).rem_euclid(256) as u8;
+            [255 - v, v, v / 2, 0]
+        });
+        d.control = Some(TerrainControl {
+            width: side,
+            height: side,
+            rgba: rgba.collect(),
+        });
+        d
+    };
+    let mut whole = painted(0, 0, 128);
+    let mut parts = [(0, 0), (64, 0), (0, 64), (64, 64)].map(|(c, r)| (c, r, painted(c, r, 64)));
+    let layout = whole.layout(16).unwrap();
+    let mut pyramid = ControlPyramid::new(&layout, whole.control.as_ref().unwrap()).unwrap();
+    let alike = |whole: &ControlPyramid, parts: &[(i64, i64, TerrainData)]| {
+        for (c, r, part) in parts {
+            let own = part.layout(16).unwrap();
+            let p = ControlPyramid::new(&own, part.control.as_ref().unwrap()).unwrap();
+            for level in 0..own.levels {
+                let (tx, tz) = own.tiles(level);
+                let (x0, z0) = ((*c as u32 / 16) >> level, (*r as u32 / 16) >> level);
+                for (x, z) in (0..tz).flat_map(|z| (0..tx).map(move |x| (x, z))) {
+                    let there = layout.index(level, x0 + x, z0 + z);
+                    // Every texel, those drawn past the edge included.
+                    assert_eq!(
+                        p.tile(&own, own.index(level, x, z)),
+                        whole.tile(&layout, there)
+                    );
+                }
+            }
+        }
+    };
+    alike(&pyramid, &parts);
+    // A brush over the corner all four share.
+    let paint = |d: &mut TerrainData, x: f32, z: f32| {
+        let brush = Brush {
+            mode: 4,
+            center: Vec3::new(x, 0.0, z),
+            radius: 5.0,
+            falloff: 1.0,
+            strength: 0.75,
+            layer: 1,
+            pages: 1,
+        };
+        apply(d, &brush)
+    };
+    paint(&mut whole, 1.0, -2.0);
+    for (c, r, part) in &mut parts {
+        // Field sample (65, 62), from the part's own centre.
+        paint(part, 65.0 - (*c as f32 + 32.0), 62.0 - (*r as f32 + 32.0));
+    }
+    let c = Vec2::new(1.0, -2.0);
+    pyramid.update(&layout, whole.control.as_ref().unwrap(), c - 5.0, c + 5.0);
+    let anew = ControlPyramid::new(&layout, whole.control.as_ref().unwrap());
+    assert_eq!(Some(&pyramid), anew.as_ref());
+    alike(&pyramid, &parts);
 }

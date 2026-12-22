@@ -381,12 +381,13 @@ impl LoadedTerrain {
             && ctrl.width > 0
             && ctrl.height > 0
         {
-            let size = self.layout.size;
-            let u = (p.x / size.x.max(1e-6) + 0.5).clamp(0.0, 1.0);
-            let v = (p.y / size.y.max(1e-6) + 0.5).clamp(0.0, 1.0);
-            let cx = ((u * ctrl.width.saturating_sub(1) as f32).round() as u32).min(ctrl.width - 1);
-            let cy =
-                ((v * ctrl.height.saturating_sub(1) as f32).round() as u32).min(ctrl.height - 1);
+            // The nearest texel, where the renderer lays it.
+            let l = &self.layout;
+            let half = l.size * 0.5;
+            let (per, first) = ctrl.placed(l.columns, l.rows, l.halo);
+            let t = ((p.clamp(-half, half) + half) / l.cell() * per + first).round();
+            let cx = (t.x.max(0.0) as u32).min(ctrl.width - 1);
+            let cy = (t.y.max(0.0) as u32).min(ctrl.height - 1);
             let page_bytes = ctrl.width as usize * ctrl.height as usize * 4;
             let px = (cy as usize * ctrl.width as usize + cx as usize) * 4;
             let pages = ctrl.pages() as usize;
@@ -807,14 +808,13 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
 }
 
 /// The `columns` × `rows` samples inside a halo of `halo` more on every
-/// side, of each page of `n` values a sample.
-fn interior<T: Copy>(v: &[T], columns: u32, rows: u32, halo: u32, n: usize) -> Vec<T> {
-    let (w, h) = (columns as usize * n, halo as usize);
-    let across = w + 2 * h * n;
-    let page = across * (rows as usize + 2 * h);
-    v.chunks_exact(page)
-        .flat_map(|p| p.chunks_exact(across).skip(h).take(rows as usize))
-        .flat_map(|row| &row[h * n..][..w])
+/// side.
+fn interior(v: &[f32], columns: u32, rows: u32, halo: u32) -> Vec<f32> {
+    let (w, h) = (columns as usize, halo as usize);
+    v.chunks_exact(w + 2 * h)
+        .skip(h)
+        .take(rows as usize)
+        .flat_map(|row| &row[h..][..w])
         .copied()
         .collect()
 }
@@ -911,16 +911,14 @@ pub fn og_terrain_create(
     let (control, ctrl_side, pages) = match d.control {
         None => (None, 0u32, 1u32),
         Some(bytes) if bytes.is_empty() => (None, 0u32, 1u32),
-        Some(mut bytes) => {
+        Some(bytes) => {
             let mut cw = d.control_width;
             let mut ch = d.control_height;
             if (cw, ch) == (0, 0) {
                 // A texel per sample, the halo's too: the map is the field's.
-                (cw, ch) = (d.columns, d.rows);
+                (cw, ch) = (across, down);
                 let texels = across as usize * down as usize;
-                if d.halo > 0 && bytes.len().is_multiple_of(texels * 4) {
-                    bytes = interior(&bytes, d.columns, d.rows, d.halo, 4);
-                } else if d.halo > 0 {
+                if d.halo > 0 && !bytes.len().is_multiple_of(texels * 4) {
                     return Err(format!(
                         "desc.control has {} bytes; expected a multiple of {} ({across} x {down} x 4, the halo's texels included)",
                         bytes.len(),
@@ -997,7 +995,7 @@ pub fn og_terrain_create(
         }),
         heights: match d.halo {
             0 => Arc::from(d.heights),
-            h => Arc::from(interior(&d.heights, d.columns, d.rows, h, 1)),
+            h => Arc::from(interior(&d.heights, d.columns, d.rows, h)),
         },
         control,
         holes,
