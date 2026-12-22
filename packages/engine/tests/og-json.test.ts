@@ -502,15 +502,19 @@ gpuTest("og render records its whole frame grid through New game's snapshot rewi
   const project = join(root, "render-rewind");
   const made = og("create", project, "--form", "2d", "--look", "pixel", "--no-prompt");
   expect(made.code, made.stderr).toBe(0);
+  // What the game prints stays out of the frames' stream.
+  const main = join(project, "src", "main.ts");
+  writeFileSync(main, `${readFileSync(main, "utf8")}\nconsole.log("printed by the game");\nconsole.table([1]);\n`);
   const out = join(root, "render-frames");
   const script = join(root, "render-commands.txt");
   writeFileSync(script, ['# Restore during the recording', '',
     '1:intent:GameCommand:{"action":"start","value":""}', '  # Commands retain their original recording times',
     '2:dump_world:after#\\;new.json', '3:quit'].join("\n"));
   const r = Bun.spawnSync([ogBin(), "render", project, "--commands-file", script,
-    "--to", "2.5", "--fps", "30", "--size", "160x90", "--frames", "png", "--out", out, "--json"],
+    "--to", "2.5", "--fps", "30", "--size", "160x90", "--frames", "png", "--out", out, "--json", "--no-check"],
     { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
   expect(r.exitCode, new TextDecoder().decode(r.stderr)).toBe(0);
+  expect(new TextDecoder().decode(r.stderr)).toContain("printed by the game");
   const frames = JSON.parse(readFileSync(join(out, "frames.json"), "utf8"));
   expect(frames.frames).toHaveLength(75);
   expect(frames.frames.map((f: { index: number; time: number }) => [f.index, f.time])).toEqual(

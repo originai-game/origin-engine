@@ -29,6 +29,7 @@
 // steps (screenshot, dump_*) are written under --out.
 
 import { mkdirSync, writeFileSync, writeSync } from "node:fs";
+import { Console } from "node:console";
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -129,6 +130,9 @@ function writeAll(bytes: Uint8Array): void {
     }
   }
 }
+
+// Stdout is the records': what the game prints goes to stderr with the log.
+globalThis.console = new Console({ stdout: process.stderr, stderr: process.stderr });
 
 loadNativeHost();
 const extras = native();

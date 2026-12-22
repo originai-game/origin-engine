@@ -120,15 +120,10 @@ declare module "node:readline" {
   export function createInterface(options: { input: typeof process.stdin }): AsyncIterable<string>;
 }
 
-declare module "node:stream" {
-  export class Writable {
-    constructor(options: { write(chunk: Uint8Array, encoding: string, done: () => void): void });
-  }
-}
-
 declare module "node:console" {
+  type Sink = { write(text: string): boolean };
   export const Console: {
-    new(options: { stdout: import("node:stream").Writable; stderr: import("node:stream").Writable; ignoreErrors: boolean }): typeof globalThis.console;
+    new(options: { stdout: Sink; stderr: Sink }): typeof globalThis.console;
   };
 }
 
