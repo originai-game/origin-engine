@@ -320,11 +320,11 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   expect(wet.positions.length).toBe(alpha.length*3);
   expect(new Set(wet.indices).size).toBe(alpha.length);
   // On a level slab only raised cushions can tilt the mat's normals. The
-  // fringe must reach from the stone to visible tips even at full alpha.
+  // mat thins out to the stone, so its edge has no rim.
   expect(wet.normals.some((v,i)=>i%3!==1 && Math.abs(v)>0.02)).toBe(true);
-  const solid=Array.from(alpha.keys()).filter(i=>alpha[i]===1).map(i=>wet.positions[3*i+1]);
-  expect(Math.min(...solid)).toBeLessThan(0.001);
-  expect(Math.max(...solid)).toBeGreaterThan(0.012);
+  const thick=(from:number,to:number)=>Array.from(alpha.keys()).filter(i=>alpha[i]!>=from && alpha[i]!<=to).map(i=>wet.positions[3*i+1]!);
+  expect(Math.max(...thick(0,0.1))).toBeLessThan(0.004);
+  expect(Math.max(...thick(1,1))).toBeGreaterThan(0.012);
   expect(must(og.procgen.riverbed({...d,seepage:new Float32Array(4)})).moss.indices.length).toBe(0);
   mesh.indices[4]=6;
   expect(og.procgen.riverbed(d).ok).toBe(false);
