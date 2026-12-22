@@ -55,6 +55,10 @@ const PBR_LEAN_WGSL: &str = wgsl!("pbr_lean.wgsl");
 const PHYSICAL_WGSL: &str = wgsl!("physical.wgsl");
 const SUBSURFACE_WGSL: &str = wgsl!("subsurface.wgsl");
 const HAIR_WGSL: &str = wgsl!("hair.wgsl");
+/// How a coat's grids hold their numbers, and how they are read (og-render's
+/// `systems::groom::density`): for its compute and the coats' pipelines.
+pub const COAT_CODE_WGSL: &str = wgsl!("coat_code.wgsl");
+pub const COAT_GRID_WGSL: &str = wgsl!("coat_grid.wgsl");
 const COAT_WGSL: &str = wgsl!("coat.wgsl");
 const EYE_WGSL: &str = wgsl!("eye.wgsl");
 use crate::ibl::SHEEN_WGSL;
@@ -196,6 +200,8 @@ pub fn physical_source(hooks: &str) -> String {
             SHEEN_WGSL,
             SUBSURFACE_WGSL,
             HAIR_WGSL,
+            COAT_CODE_WGSL,
+            COAT_GRID_WGSL,
             COAT_WGSL,
             EYE_WGSL,
             PHYSICAL_WGSL,

@@ -262,8 +262,8 @@ impl Renderer {
     }
 
     /// Lays the hair of every coat the scene draws out in the field's buffer
-    /// from its vec4 `at`, for the frame's compute to fill.
-    pub(crate) fn prepare_coats(&mut self, scene: &RenderScene, at: usize) {
+    /// from its vec4 `at`, `room` of them, for the frame's compute to fill.
+    pub(crate) fn prepare_coats(&mut self, scene: &RenderScene, at: usize, room: usize) {
         let Some(pipelines) = &mut self.world.strands else {
             return;
         };
@@ -285,31 +285,40 @@ impl Renderer {
                 })
             })
             .collect();
-        let made = self.rw.cache.strands.iter().flatten().count();
         pipelines.prepare_volumes(
             &self.device,
             &self.queue,
             &self.lights.field,
-            at,
-            made,
+            at..at + room,
+            scene
+                .lighting
+                .light
+                .direction_to_light
+                .normalize_or(glam::Vec3::Y),
             &coats,
         );
     }
 
-    /// How many coats the renderer holds, how often the scene draws one and
-    /// their contacts.
+    /// How many coats the scene draws, how often in all and their contacts.
     pub(crate) fn count_coats(&self, scene: &RenderScene) -> [usize; 3] {
         let strands = &self.rw.cache.strands;
-        let held = |i: usize| strands.get(i).is_some_and(Option::is_some);
-        let made = strands.iter().flatten().count();
-        if made == 0 {
+        if strands.iter().all(Option::is_none) {
             return [0; 3];
         }
-        let drawn = (scene.objects.instances.iter()).filter(|i| held(i.mesh.index()));
-        let contacts = (scene.mesh_strands.iter().enumerate())
-            .filter(|(i, _)| held(*i))
-            .filter_map(|(_, d)| Some(d.as_ref()?.capsules.len()));
-        [made, drawn.count(), contacts.sum()]
+        let mut drawn = vec![0; strands.len()];
+        for i in &scene.objects.instances {
+            if let Some(Some(_)) = strands.get(i.mesh.index()) {
+                drawn[i.mesh.index()] += 1;
+            }
+        }
+        let contacts = (drawn.iter().zip(&scene.mesh_strands))
+            .filter(|(n, _)| **n > 0)
+            .filter_map(|(_, draw)| Some(draw.as_ref()?.capsules.len()));
+        [
+            drawn.iter().filter(|n| **n > 0).count(),
+            drawn.iter().sum(),
+            contacts.sum(),
+        ]
     }
 
     /// Use the same conservative box for CPU sorting and every GPU cull pass.

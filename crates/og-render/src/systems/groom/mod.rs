@@ -18,5 +18,6 @@ pub use strands::StrandCoat;
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("strands", strands::WGSL.to_string());
-    add("strands density", density::WGSL.to_string());
+    add("strands density", density::source());
+    add("coat light", density::light_source());
 }
