@@ -17,7 +17,7 @@ struct Coat {
   glint: f32,             // how much of that light meets it before any other
   way: vec3<f32>,         // where most of it comes from; shorter the more even
   spent: vec3<f32>,       // what a light loses in each strand it crosses
-  on: vec3<f32>,          // what each scatters on, away from the light
+  on: vec3<f32>,          // what each scatters on, past its highlights
 };
 
 // The fragment's, for every light on it.
@@ -202,23 +202,25 @@ fn coat_clear(p: vec3<f32>, l: vec3<f32>, far: f32) -> f32 {
 // leaves a coat after many hairs, so each takes far less of it than the coat
 // does (Chiang et al., 2016, at a hair's mean roughness round itself): a hair
 // that took the coat's colour would leave the coat a fifth as bright.
-fn coat_pigment(color: vec3<f32>) -> vec3<f32> {
+fn coat_pigment(color: vec3<f32>) -> vec3<f32> { return exp(-4.0 * coat_absorbs(color)); }
+
+// What such a hair absorbs a radius of the way through it.
+fn coat_absorbs(color: vec3<f32>) -> vec3<f32> {
   let depth = log(clamp(color, vec3<f32>(1e-5), vec3<f32>(1.0))) / 5.888;
-  return exp(-4.0 * depth * depth);
+  return depth * depth;
 }
 
-// What a light loses in each strand of `coat_hairs` hairs it crosses in a coat
-// of `color`: the less, the lighter the hair, as most of what meets it goes on
-// to the next. Both rates are fitted to light traced through locks of real
-// hairs. One way (`BEAM`) meets the hairs across; of the light from all around
-// (`AROUND`) much runs along them and goes deeper.
-const COAT_BEAM: f32 = 0.16;
-const COAT_AROUND: f32 = 0.025;
+// What a light loses in each strand of `coat_hairs` hairs it crosses, that
+// absorb `absorbed` of it, and what the strand scatters on. The rates are
+// fitted to light traced through the real hairs of heads and pelts, of six
+// colours: of one way (`BEAM`), which other strands send back to a lit one, and
+// from all around (`AROUND`).
+const COAT_BEAM: vec2<f32> = vec2<f32>(20.0, 12.0);
+const COAT_AROUND: vec2<f32> = vec2<f32>(1.0, 4.2);
 
-fn coat_loss(color: vec3<f32>, rate: f32) -> vec3<f32> {
-  let c = clamp(color, vec3<f32>(1e-3), vec3<f32>(1.0));
-  return 1.0 - exp(-rate * pow(coat_hairs, 0.75) * (1.0 - c) / c);
-}
+fn coat_loss(absorbed: vec3<f32>, rate: vec2<f32>) -> vec3<f32> { return 1.0 - exp(-rate.x * coat_hairs * absorbed); }
+
+fn coat_on(absorbed: vec3<f32>, rate: vec2<f32>) -> vec3<f32> { return exp(-rate.y * absorbed); }
 
 // What light that crossed `count` strands is on the way to the next: x..z
 // what they scattered on and w what met none of them. `count` is a mean: the
@@ -229,30 +231,35 @@ fn coat_light(count: f32) -> vec4<f32> {
   return vec4<f32>(max(exp(-count * coat_here.spent) - straight, vec3<f32>(0.0)), straight);
 }
 
-// How far forward a lock scatters light on (Henyey and Greenstein's g).
-const COAT_FORWARD: f32 = 0.68;
+// What a strand (`root`) gives back towards `v` of a light from `l` that
+// crossed `count` others, past the highlights off its surface. Light leaves a
+// hair leaning along it as it came, and hairs that lie side by side keep it so
+// from one to the next, only spread wider: a sun that shines down hanging hair
+// is not seen from beside it.
+fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, count: f32) -> vec3<f32> {
+  let width = 2.6 * roughness * roughness * sqrt(1.0 + count);
+  // One over all ways, however wide.
+  let cone = hair_gauss(width, dot(root, l + v)) * sqrt(1.0 + 0.5 * PI * width * width) / (2.0 * PI);
+  return coat_here.on * cone;
+}
 
-// What a strand (`root`) in a coat of `color` gives back towards `v` of a
-// light from `l`, past the highlights off its surface (`front`): the coat's
-// colour on the side it is lit from, and what its lock scatters on, mostly the
-// way the light goes.
-fn coat_scatter(color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+// What a strand (`root`) of albedo `scatter` gives back towards `v` of the light
+// around it that comes from `l`, on the side it comes from.
+fn coat_back(scatter: vec3<f32>, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
   let across = cross(root, v);
   let beside = cross(root, l);
   let size = length(across) * length(beside);
   let turn = dot(across, beside) / max(size, 1e-6) * smoothstep(0.0, HAIR_TILT, size);
-  let g = COAT_FORWARD;
-  let bend = 1.0 + g * g + 2.0 * g * dot(l, v);
-  return hair_scatter(color * (1.0 - front), clamp(dot(root, l), -1.0, 1.0), turn)
-    + coat_here.on * ((1.0 - g * g) / (4.0 * PI * bend * sqrt(bend)));
+  return hair_scatter(scatter, clamp(dot(root, l), -1.0, 1.0), turn);
 }
 
 // What the strand at `p` is given by the light around it, after coat_find: an
 // even light, by eighths on its coat's axes. The hair's edge is taken for the
 // plane through where the three axes of an eighth leave the hair.
 fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>) {
-  coat_here.spent = coat_loss(color, COAT_BEAM);
-  coat_here.on = 1.0 - coat_here.spent;
+  let absorbed = coat_absorbs(color);
+  coat_here.spent = coat_loss(absorbed, COAT_BEAM);
+  coat_here.on = 1.33 * coat_on(absorbed, COAT_BEAM);
   // By itself where no coat is laid out round it.
   var o = Around(vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(1.0), vec4<f32>(1.0));
   var axes = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
@@ -268,7 +275,12 @@ fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>,
   }
   let strand = root * axes;
   let eye = v * axes;
-  let around = coat_loss(color, COAT_AROUND);
+  let around = coat_loss(absorbed, COAT_AROUND);
+  // What it neither reflects nor gives back in the coat's colour.
+  let on = coat_on(absorbed, COAT_AROUND) * (1.0 - front) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)));
+  // How much of what is scattered on towards the eye comes from the far side
+  // of each axis: the eighths' shares, their products, come to one.
+  let past = smoothstep(vec3<f32>(-1.0), vec3<f32>(1.0), -eye);
   let up = 1.0 / max(o.up, vec3<f32>(1e-3));
   let down = 1.0 / max(o.down, vec3<f32>(1e-3));
   var way = vec3<f32>(0.0);
@@ -277,12 +289,16 @@ fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>,
     let count = sqrt(3.0) / dot(select(down, up, l > vec3<f32>(0.0)), vec3<f32>(1.0));
     let open = coat_open(o, e);
     let light = exp(-count * around) * open;
+    let share = select(1.0 - past, past, l > vec3<f32>(0.0));
     // Each is an eighth of all ways, PI / 2 of them.
-    coat_here.lit += 0.5 * PI * light * coat_scatter(color, front, strand, eye, l);
+    let given = light * (0.5 * PI * coat_back(color * (1.0 - front), strand, eye, l) + on * (share.x * share.y * share.z));
+    coat_here.lit += given;
     coat_here.glint += 0.125 * exp(-count) * open;
-    way += 0.25 * l * dot(light, vec3<f32>(1.0 / 3.0));
+    way += l * dot(given, vec3<f32>(1.0));
   }
-  coat_here.way = axes * way;
+  // The irradiance along this is the mean of the eighths' radiance, each by
+  // what it gives, of light that varies with the cosine.
+  coat_here.way = axes * way * (1.5 / max(dot(coat_here.lit, vec3<f32>(1.0)), 1e-6));
 }
 
 // The irradiance field's light round `p` in a coat: its gather, made for the
