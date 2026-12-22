@@ -21,6 +21,7 @@ pub(crate) fn build(
     let mut written = BTreeMap::new();
     let mut drawn = 0;
     let mut planted = false;
+    let mut skins = Vec::new();
     // The textures the plant paints, set once the authored images are
     // counted.
     let mut embedded = Vec::new();
@@ -171,10 +172,41 @@ pub(crate) fn build(
                 drawn += d;
                 add_node(n, None, &mut nodes, &mut children, &mut roots);
             }
+            input::ItemInput::Creature(c) => {
+                let grown = super::creature_model::grow(name, c)?;
+                let first = nodes.len();
+                for j in &grown.skeleton {
+                    let (n, parent) = super::creature_model::joint(&grown, j);
+                    add_node(
+                        n,
+                        parent.map(|p| first + p),
+                        &mut nodes,
+                        &mut children,
+                        &mut roots,
+                    );
+                }
+                skins.push(super::creature_model::skin(name, &grown, first, &mut bin));
+                meshes.push(super::creature_model::mesh(
+                    name,
+                    &grown,
+                    &c.1,
+                    &material_index,
+                    &mut bin,
+                )?);
+                drawn += grown
+                    .parts
+                    .iter()
+                    .map(|p| p.mesh.triangle_count())
+                    .sum::<usize>();
+                let mut n = node(name, &Placement::default());
+                n["mesh"] = (meshes.len() - 1).into();
+                n["skin"] = (skins.len() - 1).into();
+                add_node(n, None, &mut nodes, &mut children, &mut roots);
+            }
         }
     }
     if meshes.is_empty() {
-        return Err("a model needs at least one part or a plant".into());
+        return Err("a model needs at least one part, a plant or a creature".into());
     }
     for m in &mut meshes {
         for p in m["primitives"].as_array_mut().into_iter().flatten() {
@@ -189,6 +221,9 @@ pub(crate) fn build(
         }
     }
     let mut json = serde_json::json!({"asset":{"version":"2.0","generator":"og-cook file.model"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes});
+    if !skins.is_empty() {
+        json["skins"] = skins.into();
+    }
     if !materials.is_empty() {
         json["materials"] = materials.into();
     }
