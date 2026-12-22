@@ -46,7 +46,8 @@ struct CloudTemporalKey {
     high: [CirrusForm; 2],
     seed: u32,
     flash_on: bool,
-    /// Each layer's (low, middle, high) cover, density, base, thickness.
+    /// Each layer's (low, middle, high) cover, density, base and
+    /// mean height.
     layers: [[f32; 4]; 3],
     mixes: [f32; 3],
     weather: [f32; 4],
@@ -58,7 +59,11 @@ struct CloudTemporalKey {
 
 impl CloudTemporalKey {
     fn of(c: &Clouds, sun_dir: Vec3) -> Self {
-        let layer = |l: &CloudLayer| [l.coverage, l.density, l.base, l.thickness];
+        let layer = |l: &CloudLayer| {
+            let (share, room) = (l.second(), l.thickness.max(1.0));
+            let height = l.form.top(room) * (1.0 - share) + l.mix_form.top(room) * share;
+            [l.coverage, l.density, l.base, height]
+        };
         Self {
             forms: [c.low.form, c.low.mix_form, c.middle.form, c.middle.mix_form],
             high: [c.high.form, c.high.mix_form],
@@ -78,6 +83,11 @@ impl CloudTemporalKey {
         }
     }
 
+    /// Volumetric layer `l`'s two forms and the second's share.
+    fn kinds(&self, l: usize) -> (&[CloudForm], f32) {
+        (&self.forms[2 * l..2 * l + 2], self.mixes[l])
+    }
+
     fn continuous(&self, prev: &Self) -> bool {
         let near = |a: &[f32; 4], b: &[f32; 4]| {
             (a[0] - b[0]).abs() <= 0.06
@@ -85,7 +95,7 @@ impl CloudTemporalKey {
                 && (a[2] - b[2]).abs() <= 100.0
                 && (a[3] - b[3]).abs() <= 200.0
         };
-        (self.forms.iter().zip(&prev.forms)).all(|(a, b)| a.apart(b) <= 1.0)
+        [0, 1].iter().all(|&l| turned(self.kinds(l), prev.kinds(l)))
             && self.high == prev.high
             && self.seed == prev.seed
             && self.flash_on == prev.flash_on
@@ -101,14 +111,22 @@ impl CloudTemporalKey {
                 .iter()
                 .zip(&prev.layers)
                 .all(|(a, b)| near(a, b))
-            && self
-                .mixes
-                .iter()
-                .zip(&prev.mixes)
-                .all(|(a, b)| (a - b).abs() <= 0.06)
+            && (self.mixes[2] - prev.mixes[2]).abs() <= 0.06
             && (self.scale - prev.scale).abs() <= self.scale.max(500.0) * 0.1
             && self.sun_dir.dot(prev.sun_dir) >= 0.985
     }
+}
+
+/// Whether a layer's clouds in `now` are `prev`'s a frame on: its forms
+/// where they are any of it, and the second's share; or its second form, all
+/// of it, become the first ([`Clouds::storm`]).
+fn turned((now, share): (&[CloudForm], f32), (prev, was): (&[CloudForm], f32)) -> bool {
+    let near = |a: &CloudForm, b: &CloudForm| a.apart(b) <= 1.0;
+    let none = |a: f32, b: f32| a.max(b) <= 0.06;
+    ((share - was).abs() <= 0.06
+        && (none(1.0 - share, 1.0 - was) || near(&now[0], &prev[0]))
+        && (none(share, was) || near(&now[1], &prev[1])))
+        || (none(1.0 - was, share) && near(&now[0], &prev[1]))
 }
 
 /// Previous frame's temporal state for cloud reprojection.
@@ -372,5 +390,37 @@ impl CloudsTemporal {
             }
             (Some(_), _, _) => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::kinds::CloudKind;
+    use super::*;
+
+    #[test]
+    fn a_weather_that_turns_the_clouds_keeps_their_history() {
+        let follows = |from: &Clouds, to: &Clouds| {
+            let key = |c| CloudTemporalKey::of(c, Vec3::Y);
+            key(to).continuous(&key(from))
+        };
+        // A rain's closed deck, before a storm's first towers and with them.
+        let mut deck = Clouds::default();
+        deck.low.mix_form = CloudKind::Nimbostratus.form();
+        deck.low.mix = 1.0;
+        deck.low.coverage = 1.0;
+        let mut storm = deck;
+        storm.storm(0.005, &CloudKind::Cumulonimbus.form());
+        assert!(follows(&deck, &storm));
+        // One deck turning into another, over the middle of its way, where
+        // the billows are gone and come back finer.
+        let to = CloudKind::Stratocumulus.form();
+        let turning = |share| {
+            let mut c = deck;
+            c.low.mix_form = deck.low.mix_form.turned(&to, share);
+            c
+        };
+        assert!(follows(&turning(0.497), &turning(0.503)));
+        assert!(!follows(&deck, &turning(1.0)));
     }
 }
