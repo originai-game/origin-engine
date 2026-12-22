@@ -131,7 +131,9 @@ impl Renderer {
         } else {
             &scene.lighting.baked.volumes[..]
         };
-        let [made, drawn, contacts] = self.count_coats(scene);
+        let coats = self.count_coats(scene);
+        let limits = self.device.limits();
+        let most = (limits.max_storage_buffer_binding_size).min(limits.max_buffer_size) / 16;
         let field = &mut self.lights.field;
         let live_at = field.plan_baked(baked, relit);
         let live = trace.map_or(0, |(t, r)| crate::gi_probes::live_probes(&t, r));
@@ -139,7 +141,7 @@ impl Renderer {
         // as much for each, so a coat that moves never makes the buffer again.
         let volumes_at = live_at + live * crate::field::RECORD;
         let volumes = match &self.world.strands {
-            Some(s) => s.volume_vec4s(made, drawn, contacts),
+            Some(s) => s.volume_vec4s(coats, (most as usize).saturating_sub(volumes_at)),
             None => 0,
         };
         if field.ensure(&self.device, &self.queue, volumes_at + volumes, live) {
@@ -185,7 +187,7 @@ impl Renderer {
             .field
             .write_header(&self.queue, live, if volumes > 0 { volumes_at } else { 0 });
         if volumes > 0 {
-            self.prepare_coats(scene, volumes_at);
+            self.prepare_coats(scene, volumes_at, volumes);
         }
     }
 }

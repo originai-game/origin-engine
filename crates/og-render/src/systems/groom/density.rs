@@ -2,13 +2,22 @@
 //! into a grid on its own axes whenever they move and summed along ±x, ±y
 //! and ±z (strands_density.wgsl). The coats' own pipelines read it
 //! (coat.wgsl) for how much light comes through the hair and how it scatters
-//! on its way. Every instance of a coat reads the one grid of its mesh.
+//! on its way. Beside them, for every block of eight cells, is how open each
+//! eighth of all ways is between the skin and the contacts. Every instance of
+//! a coat reads the one grid of its mesh.
+//!
+//! What reaches a coat differs by instance, and is found for its cells rather
+//! than at each pixel (coat_light.wgsl): how many strands the sun crosses on
+//! its way there, whenever they or it move, and the irradiance field's light
+//! in a few of them, each frame.
 //!
 //! The grids lie in the irradiance field's buffer after its probes, as the
 //! storage buffers a lit pipeline may bind are spent: a table ([`table`]),
-//! then each coat's cells ([`records`]). The more coats a scene has, the
-//! coarser all their grids ([`side`]): none goes without. A grid's cell grows
-//! in steps with the coat, so hair that moves does not shimmer.
+//! then the cells of each coat the scene draws ([`records`]), then the light
+//! of each instance. The more it
+//! draws, and the less the device binds at once, the coarser all their grids
+//! ([`side`]): none goes without. A grid's cell grows in steps with the coat,
+//! so hair that moves does not shimmer.
 
 use super::strands::{StrandMesh, StrandPipelines};
 use crate::field::Field;
@@ -19,8 +28,28 @@ use std::cell::Cell;
 
 pub(super) const WGSL: &str = wgsl!("strands_density.wgsl");
 
+/// The grids' own compute.
+pub(super) fn source() -> String {
+    [crate::COAT_CODE_WGSL, WGSL].concat()
+}
+
+/// What reaches each instance.
+pub(super) fn light_source() -> String {
+    [
+        wgsl!("common.wgsl"),
+        wgsl!("gi_common.wgsl"),
+        wgsl!("gi_sample.wgsl"),
+        crate::COAT_CODE_WGSL,
+        crate::COAT_GRID_WGSL,
+        wgsl!("coat_light.wgsl"),
+    ]
+    .concat()
+}
+
 /// The vec4 an instance has in the table (coat.wgsl `coat_row`).
-const ROWS: usize = 7;
+const ROWS: usize = 8;
+/// Where its contacts start.
+const FIRST_CONTACT: usize = 1;
 
 /// The hairs a light crosses in a metre across a drawn strand, which stands
 /// for a lock of them as wide: each 80 µm across (hair.wgsl), half filling
@@ -39,20 +68,67 @@ pub(crate) struct CoatAt<'a> {
     pub transforms: Vec<Mat4>,
 }
 
-/// A grid's side in cells with `coats` of them: a multiple of 8.
-fn side(coats: usize) -> usize {
-    match coats {
-        0..=8 => 64,
-        9..=64 => 32,
-        65..=512 => 16,
-        _ => 8,
+/// The sides in cells of what is kept for `coats` coats drawn `instances`
+/// times: a coat's grid, and an instance's of the sun and of the irradiance
+/// field's light. The first two are multiples of 8.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sides {
+    coat: usize,
+    sun: usize,
+    light: usize,
+}
+
+impl Sides {
+    /// The finest that fit `room` vec4.
+    fn fitting([coats, instances]: [usize; 2], room: usize) -> Sides {
+        let of = |many: usize| match many {
+            0..=8 => 64,
+            9..=64 => 32,
+            65..=512 => 16,
+            _ => 8,
+        };
+        let coat = of(coats);
+        let mut sides = Sides {
+            coat,
+            sun: coat.min(of(instances)),
+            light: if instances <= 64 { 8 } else { 4 },
+        };
+        while sides.coat > 8 && sides.vec4s(coats, instances) > room {
+            sides.coat /= 2;
+            sides.sun = sides.sun.min(sides.coat);
+        }
+        sides
+    }
+
+    fn vec4s(self, coats: usize, instances: usize) -> usize {
+        coats * records(self.coat) + instances * (self.sunlight() + self.gathered())
+    }
+
+    /// The vec4 an instance has of the sun: one for two cells.
+    fn sunlight(self) -> usize {
+        self.sun.pow(3) / 2
+    }
+
+    /// And of the field's light: a gather a cell.
+    fn gathered(self) -> usize {
+        4 * self.light.pow(3)
     }
 }
 
-/// The vec4 a grid takes: two a cell for the sums, then two numbers a cell for
-/// the strands it holds itself and how far under the skin it is.
+/// The vec4 a grid takes: one a cell for the strands crossed from it, those it
+/// holds itself and how far under the skin it is, then one a block for how
+/// open the ways from it are.
 fn records(side: usize) -> usize {
-    2 * side.pow(3) + side.pow(3) / 2
+    side.pow(3) + side.pow(3) / 8
+}
+
+/// The shares the blocks of a grid of 64 are sheltered in.
+const SHARES: u32 = 8;
+
+/// What a grid's cells tell of its blocks: how many hold skin, then whether
+/// each holds a strand (strands_density.wgsl `told`).
+fn told_bytes(side: usize) -> usize {
+    (4 + side.pow(3) / 2).next_multiple_of(16)
 }
 
 fn buckets(instances: usize) -> usize {
@@ -84,13 +160,16 @@ struct Placed {
     hairs: f32,
     /// Its contacts' first row among all and how many it has.
     contacts: (usize, usize),
+    /// Its sunlight's first record and side, and its gathered light's.
+    lit: [f32; 4],
 }
 
 /// What coat.wgsl finds a coat by: how many buckets there are, where they
-/// start and how many blocks of the world a metre holds; [`ROWS`] rows an
-/// instance; the buckets (how many instances reach a block, and where they
-/// are listed); the lists, four a row; the contacts, two rows each in their
-/// coat's space. Rows are counted from the table's own.
+/// start, how many blocks of the world a metre holds and where the first
+/// instance's rows are; the contacts, two
+/// rows each in their coat's space; [`ROWS`] rows an instance; the buckets
+/// (how many instances reach a block, and where they are listed); the lists,
+/// four a row. Rows are counted from the table's own.
 fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
     let boxes: Vec<_> = placed
         .iter()
@@ -114,7 +193,8 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
             }
         }
     }
-    let first_bucket = 1 + ROWS * placed.len();
+    let first_row = FIRST_CONTACT + contacts.len();
+    let first_bucket = first_row + ROWS * placed.len();
     let mut lists: Vec<[f32; 4]> = Vec::new();
     let mut heads = Vec::with_capacity(buckets);
     for list in &held {
@@ -123,13 +203,18 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
         for four in list.chunks(4) {
             let mut row = [0.0; 4];
             for (r, k) in row.iter_mut().zip(four) {
-                *r = (1 + ROWS * k) as f32;
+                *r = (first_row + ROWS * k) as f32;
             }
             lists.push(row);
         }
     }
-    let first_contact = first_bucket + buckets + lists.len();
-    let mut rows = vec![[buckets as f32, first_bucket as f32, blocks, 0.0]];
+    let mut rows = vec![[
+        buckets as f32,
+        first_bucket as f32,
+        blocks,
+        first_row as f32,
+    ]];
+    rows.extend(contacts);
     for p in placed {
         let inverse = p.transform.inverse();
         rows.extend([0, 1, 2].map(|i| inverse.row(i).to_array()));
@@ -141,33 +226,75 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
         let (at, count) = p.contacts;
         rows.push(
             (centre - half)
-                .extend((first_contact + at) as f32)
+                .extend((FIRST_CONTACT + at) as f32)
                 .to_array(),
         );
         rows.push((centre + half).extend(count as f32).to_array());
+        rows.push(p.lit);
     }
     rows.append(&mut heads);
     rows.append(&mut lists);
-    rows.extend(contacts);
     rows
 }
 
 pub(super) struct Density {
     layout: wgpu::BindGroupLayout,
-    /// The strands counted, then the three axes summed.
-    passes: [Deferred<wgpu::ComputePipeline>; 4],
+    /// The strands counted, the three axes summed, the skin found and what it
+    /// hides.
+    passes: [Deferred<wgpu::ComputePipeline>; 6],
     /// The cells of the grid being filled, and its side.
-    crossings: Option<(usize, wgpu::Buffer)>,
+    scratch: Option<(usize, wgpu::Buffer)>,
+    /// The number of each share, for `shelter` to be told which.
+    shares: wgpu::Buffer,
     /// Where the grids lie: the field's `remade`, the table's vec4 and the
     /// table.
     laid: (u64, usize, Vec<[f32; 4]>),
     coats: Vec<Laid>,
+    light: Light,
+}
+
+/// What finds the light of every instance (coat_light.wgsl).
+struct Light {
+    layout: wgpu::BindGroupLayout,
+    follow_sun: Deferred<wgpu::ComputePipeline>,
+    gather: Deferred<wgpu::ComputePipeline>,
+    sampler: wgpu::Sampler,
+    /// Towards the sun, and what `sun` holds.
+    toward: Vec3,
+    sun: wgpu::Buffer,
+    /// Where both are written, and its vec4.
+    lit: Option<(usize, wgpu::Buffer)>,
+    /// This frame's, if the scene draws a coat.
+    frame: Option<LitFrame>,
+    /// Whether the strands, their place or the sun moved since it was
+    /// followed.
+    moved: Cell<bool>,
+}
+
+struct LitFrame {
+    group: wgpu::BindGroup,
+    field: wgpu::Buffer,
+    instances: usize,
+    sides: Sides,
+    /// Where the instances' records start in `field`.
+    at: usize,
+    /// Whether the field has any light to gather.
+    gathers: bool,
 }
 
 /// A coat's grid, laid out in the field's buffer.
 struct Laid {
     slot: usize,
     rows: Vec<[f32; 4]>,
+    /// Its skin.
+    skins: wgpu::Buffer,
+    /// Whether the scene has just come to draw it. What hides its strands is
+    /// found a share of blocks a frame, as it is of one that moves; the whole
+    /// of it only of one that is laid out anew.
+    new: bool,
+    /// The shares of blocks left to find it for, and the next.
+    due: Cell<u32>,
+    next: Cell<u32>,
     /// The strands' vertices `group` binds.
     output: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -177,12 +304,19 @@ struct Laid {
 }
 
 impl Density {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
-        let entries = [true, true, false, false].map(|read_only| wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        });
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let shares: Vec<u32> = (0..SHARES).collect();
+        let shares = wgpu::util::BufferInitDescriptor {
+            label: Some("strands shares"),
+            contents: bytemuck::cast_slice(&shares),
+            usage: wgpu::BufferUsages::COPY_SRC,
+        };
+        let entries =
+            [true, true, false, false, false].map(|read_only| wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            });
         let entries: Vec<_> = (0..)
             .zip(entries)
             .map(|(binding, ty)| wgpu::BindGroupLayoutEntry {
@@ -196,40 +330,208 @@ impl Density {
             label: Some("strands density"),
             entries: &entries,
         });
-        let passes = ["deposit", "sweep_x", "sweep_y", "sweep_z"].map(|entry| {
-            let (device, layout) = (device.clone(), layout.clone());
-            Deferred::new(move || {
-                traffic::create_compute_pipeline(
-                    &device,
-                    &wgpu::ComputePipelineDescriptor {
-                        label: Some("strands density"),
-                        layout: Some(&device.create_pipeline_layout(
-                            &wgpu::PipelineLayoutDescriptor {
-                                label: Some("strands density"),
-                                bind_group_layouts: &[Some(&layout)],
-                                immediate_size: 0,
-                            },
-                        )),
-                        module: &crate::gpu::shader_module(
-                            &device,
-                            wgpu::ShaderModuleDescriptor {
-                                label: Some("strands density"),
-                                source: wgpu::ShaderSource::Wgsl(WGSL.into()),
-                            },
-                        ),
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        cache: crate::pipeline_cache::of(&device).as_ref(),
-                    },
-                )
-            })
-        });
+        let passes = [
+            "deposit",
+            "sweep_x",
+            "sweep_y",
+            "sweep_z",
+            "find_skin",
+            "shelter",
+        ]
+        .map(|entry| pipeline(device, &layout, source, entry));
         Self {
             layout,
             passes,
-            crossings: None,
+            scratch: None,
+            shares: crate::buffer_init(device, queue, &shares),
             laid: (0, 0, Vec::new()),
             coats: Vec::new(),
+            light: Light::new(device),
+        }
+    }
+}
+
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    source: fn() -> String,
+    entry: &'static str,
+) -> Deferred<wgpu::ComputePipeline> {
+    let (device, layout) = (device.clone(), layout.clone());
+    Deferred::new(move || {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("strands density"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let module = crate::gpu::shader_module(
+            &device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("strands density"),
+                source: wgpu::ShaderSource::Wgsl(source().into()),
+            },
+        );
+        traffic::create_compute_pipeline(
+            &device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("strands density"),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: crate::pipeline_cache::of(&device).as_ref(),
+            },
+        )
+    })
+}
+
+impl Light {
+    fn new(device: &wgpu::Device) -> Self {
+        let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("coat light"),
+            entries: &[
+                buffer(0, storage(true)),
+                crate::field_moments::layout_entry(1, wgpu::ShaderStages::COMPUTE),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                buffer(3, wgpu::BufferBindingType::Uniform),
+                buffer(4, storage(false)),
+            ],
+        });
+        Self {
+            follow_sun: pipeline(device, &layout, light_source, "follow_sun"),
+            gather: pipeline(device, &layout, light_source, "gather"),
+            layout,
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("coat light"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            toward: Vec3::ZERO,
+            sun: traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("coat light sun"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ),
+            lit: None,
+            frame: None,
+            moved: Cell::new(true),
+        }
+    }
+
+    /// Turns the sun `toward`, unless it is within a tenth of a degree of it.
+    fn face(&mut self, queue: &wgpu::Queue, toward: Vec3) {
+        if self.toward.distance(toward) > 2e-3 {
+            self.toward = toward;
+            let row = toward.extend(0.0).to_array();
+            traffic::write_buffer(queue, &self.sun, 0, bytemuck::cast_slice(&row));
+            self.moved.set(true);
+        }
+    }
+
+    /// Readies this frame's: `instances` of them, whose records start at the
+    /// vec4 `at` of `field`.
+    fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        field: &Field,
+        at: usize,
+        instances: usize,
+        sides: Sides,
+    ) {
+        let vec4s = instances * sides.sunlight().max(sides.gathered());
+        if self.lit.as_ref().is_none_or(|l| l.0 < vec4s) {
+            let descriptor = wgpu::BufferDescriptor {
+                label: Some("coat light"),
+                size: vec4s as u64 * 16,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            };
+            self.lit = Some((vec4s, traffic::create_buffer(device, &descriptor)));
+        }
+        let lit = &self.lit.as_ref().expect("made above").1;
+        let entries = [
+            field.buffer.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&field.moments.view),
+            wgpu::BindingResource::Sampler(&self.sampler),
+            self.sun.as_entire_binding(),
+            lit.as_entire_binding(),
+        ];
+        let entries: Vec<_> = (0..)
+            .zip(entries)
+            .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+            .collect();
+        self.frame = Some(LitFrame {
+            group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("coat light"),
+                layout: &self.layout,
+                entries: &entries,
+            }),
+            field: field.buffer.clone(),
+            instances,
+            sides,
+            at,
+            gathers: field.has_probes(),
+        });
+    }
+
+    fn encode(&self, encoder: &mut crate::Encoder) {
+        let (Some(f), Some((_, lit))) = (&self.frame, &self.lit) else {
+            return;
+        };
+        let sunlight = f.instances * f.sides.sunlight();
+        // Two cells of the sun an invocation, 64 invocations a group.
+        let [sun, light] = [f.sides.sun as u32, f.sides.light as u32].map(|side| side / 4);
+        let many = f.instances as u32;
+        let passes = [
+            (
+                self.moved.take(),
+                &self.follow_sun,
+                [sun / 2, sun, sun * many],
+                f.at,
+                sunlight,
+            ),
+            (
+                f.gathers,
+                &self.gather,
+                [light, light, light * many],
+                f.at + sunlight,
+                f.instances * f.sides.gathered(),
+            ),
+        ];
+        for (due, pipeline, [x, y, z], at, vec4s) in passes {
+            if !due {
+                continue;
+            }
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("coat light"),
+                timestamp_writes: None,
+            });
+            pass.set_bind_group(0, &f.group, &[]);
+            pass.set_pipeline(pipeline.wait());
+            pass.dispatch_workgroups(x, y, z);
+            drop(pass);
+            encoder.copy_buffer_to_buffer(lit, 0, &f.field, at as u64 * 16, vec4s as u64 * 16);
         }
     }
 }
@@ -243,71 +545,123 @@ fn boxed(bounds: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
 }
 
 /// The corner and the cell of the grid of `side` cells that holds the box
-/// `bounds` (centre, half extent): the cell one of eight steps an octave, the
-/// corner on a whole cell.
-fn grid((centre, half): (Vec3, Vec3), side: usize) -> (Vec3, f32) {
+/// `bounds` (centre, half extent): `held`, while it does and is no coarser
+/// than it need be, else the cell one of eight steps an octave, the corner on
+/// a whole cell.
+fn grid((centre, half): (Vec3, Vec3), side: usize, held: Option<(Vec3, f32)>) -> (Vec3, f32) {
     let widest = half.max_element().max(1e-4);
-    // A cell to spare on each side, and one for the corner's rounding.
-    let step = (8.0 * (2.0 * widest / (side as f32 - 3.0)).log2()).ceil();
+    let side = side as f32;
+    // A cell to spare on each side, one for the corner's rounding, and room
+    // for hair to swing in.
+    let step = (8.0 * (2.0 * widest / (0.94 * side - 3.0)).log2()).ceil();
     let cell = (step / 8.0).exp2();
-    let corner = ((centre - half) / cell).floor() - Vec3::ONE;
+    if let Some((corner, held)) = held {
+        let lo = (centre - half - corner) / held;
+        let hi = (centre + half - corner) / held;
+        let holds = lo.min_element() >= 0.5 && hi.max_element() <= side - 0.5;
+        if holds && held < 1.2 * cell {
+            return (corner, held);
+        }
+    }
+    let corner = (centre / cell - 0.5 * side).round();
     (corner * cell, cell)
 }
 
 impl StrandPipelines {
-    /// The vec4 the field's buffer keeps for `coats` coats drawn `instances`
-    /// times in all with `contacts` contacts.
-    pub(crate) fn volume_vec4s(&self, coats: usize, instances: usize, contacts: usize) -> usize {
-        match coats {
-            0 => 0,
-            n => table_vec4s(instances, contacts) + n * records(side(n)),
-        }
+    /// The GPU memory the grids are filled in, in bytes: they themselves are
+    /// the field's.
+    pub(crate) fn bytes(&self) -> u64 {
+        let d = &self.density;
+        let skins = d.coats.iter().map(|c| c.skins.size()).sum::<u64>();
+        skins
+            + d.scratch.as_ref().map_or(0, |(_, b)| b.size())
+            + d.light.lit.as_ref().map_or(0, |(_, b)| b.size())
     }
 
-    /// Writes the table of `coats`, of the `made` the renderer holds, at the
-    /// vec4 `at` of `field` and what [`Self::encode_volumes`] fills their
-    /// grids from.
+    /// The vec4 the field's buffer keeps for `coats` coats drawn `instances`
+    /// times in all with `contacts` contacts, of the `room` it has.
+    pub(crate) fn volume_vec4s(
+        &self,
+        [coats, instances, contacts]: [usize; 3],
+        room: usize,
+    ) -> usize {
+        if coats == 0 {
+            return 0;
+        }
+        let table = table_vec4s(instances, contacts);
+        let sides = Sides::fitting([coats, instances], room.saturating_sub(table));
+        table + sides.vec4s(coats, instances)
+    }
+
+    /// Writes the table of `coats` at the start of `room`, the vec4 of `field`
+    /// kept for them, and what [`Self::encode_volumes`] fills their grids
+    /// from and lights them by, under the sun `toward`.
     pub(crate) fn prepare_volumes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         field: &Field,
-        at: usize,
-        made: usize,
+        room: std::ops::Range<usize>,
+        toward: Vec3,
         coats: &[CoatAt],
     ) {
         let d = &mut self.density;
-        let side = side(made);
+        let (at, room) = (room.start, room.len());
         let instances = coats.iter().map(|c| c.transforms.len()).sum();
         let capsules = coats.iter().map(|c| c.capsules.len()).sum();
-        let grids = at + table_vec4s(instances, capsules);
+        let table_size = table_vec4s(instances, capsules);
+        let grids = at + table_size;
+        let count = [coats.len(), instances];
+        let sides = Sides::fitting(count, room.saturating_sub(table_size));
+        let side = sides.coat;
+        let lit = grids + coats.len() * records(side);
         let mut placed = Vec::with_capacity(instances);
         let mut contacts = Vec::with_capacity(2 * capsules);
         let mut kept = std::mem::take(&mut d.coats);
+        let held: Vec<_> = (kept.iter())
+            .map(|l| (l.slot, l.rows[1][3], l.rows[0]))
+            .collect();
         if d.laid.0 != field.remade() {
             kept.clear();
         }
         for (k, coat) in coats.iter().enumerate() {
-            let (corner, cell) = grid(coat.bounds, side);
+            let was = held.iter().find(|h| h.0 == coat.slot);
+            let fits = was.filter(|h| h.1 == side as f32);
+            let fits = fits.map(|h| (Vec3::from_slice(&h.2), h.2[3]));
+            let (corner, cell) = grid(coat.bounds, side, fits);
             let first = (grids + k * records(side)) as f32;
             let own = (contacts.len(), coat.capsules.len());
             for c in coat.capsules {
                 contacts.push(c.a.extend(c.radius_a).to_array());
                 contacts.push(c.b.extend(c.radius_b).to_array());
             }
-            placed.extend(coat.transforms.iter().map(|&transform| Placed {
-                transform,
-                bounds: coat.bounds,
-                grid: [corner.x, corner.y, corner.z, cell, first, side as f32],
-                hairs: (coat.mesh.coat.width * HAIRS_PER_METRE).max(1.0),
-                contacts: own,
-            }));
+            for &transform in &coat.transforms {
+                let i = placed.len();
+                placed.push(Placed {
+                    transform,
+                    bounds: coat.bounds,
+                    grid: [corner.x, corner.y, corner.z, cell, first, side as f32],
+                    hairs: (coat.mesh.coat.width * HAIRS_PER_METRE).max(1.0),
+                    contacts: own,
+                    lit: [
+                        (lit + i * sides.sunlight()) as f32,
+                        sides.sun as f32,
+                        (lit + instances * sides.sunlight() + i * sides.gathered()) as f32,
+                        sides.light as f32,
+                    ],
+                });
+            }
             let hairs = coat.mesh.coat.hairs.len() as u32;
             let segments = coat.mesh.coat.segments as f32;
             let rows = vec![
                 corner.extend(cell).to_array(),
                 [first, hairs as f32, segments, side as f32],
-                [coat.mesh.coat.skin, 0.0, 0.0, 0.0],
+                [
+                    coat.mesh.coat.skin,
+                    (at + FIRST_CONTACT + own.0) as f32,
+                    own.1 as f32,
+                    0.0,
+                ],
             ];
             let output = &coat.mesh.output;
             if let Some(i) = (kept.iter())
@@ -325,18 +679,25 @@ impl StrandPipelines {
                     usage: wgpu::BufferUsages::STORAGE,
                 },
             );
-            if d.crossings.as_ref().is_none_or(|c| c.0 != side) {
+            let made = |label, size: usize| {
                 let descriptor = wgpu::BufferDescriptor {
-                    label: Some("strands crossings"),
-                    size: (side * side * side * 32) as u64,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    label: Some(label),
+                    size: size as u64,
+                    usage: wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 };
-                d.crossings = Some((side, traffic::create_buffer(device, &descriptor)));
+                traffic::create_buffer(device, &descriptor)
+            };
+            if d.scratch.as_ref().is_none_or(|c| c.0 != side) {
+                let size = side.pow(3) * 32 + told_bytes(side);
+                d.scratch = Some((side, made("strands crossings", size)));
             }
-            let crossings = &d.crossings.as_ref().expect("made above").1;
+            let crossings = &d.scratch.as_ref().expect("made above").1;
+            let skins = made("strands skin", 16 + 4 * side.pow(3) + told_bytes(side));
             let entries: Vec<_> = (0..)
-                .zip([&buffer, output, crossings, &field.buffer])
+                .zip([&buffer, output, crossings, &field.buffer, &skins])
                 .map(|(binding, b)| wgpu::BindGroupEntry {
                     binding,
                     resource: b.as_entire_binding(),
@@ -354,6 +715,10 @@ impl StrandPipelines {
                 group,
                 groups: hairs.div_ceil(64),
                 filled: Cell::new(0),
+                skins,
+                new: was.is_none(),
+                due: Cell::new(0),
+                next: Cell::new(0),
             });
         }
         let laid = (field.remade(), at, table(&placed, &contacts));
@@ -365,11 +730,18 @@ impl StrandPipelines {
                 bytemuck::cast_slice(&laid.2),
             );
             d.laid = laid;
+            d.light.moved.set(true);
         }
+        if instances == 0 {
+            d.light.frame = None;
+            return;
+        }
+        d.light.face(queue, toward);
+        d.light.prepare(device, field, lit, instances, sides);
     }
 
     /// Fills the grids whose strands (`strands`, by slot) moved or that were
-    /// laid out anew, after the strands are expanded.
+    /// laid out anew, after the strands are expanded, and lights them.
     pub(crate) fn encode_volumes(
         &self,
         encoder: &mut crate::Encoder,
@@ -377,24 +749,57 @@ impl StrandPipelines {
     ) {
         let d = &self.density;
         for laid in &d.coats {
+            let (side, crossings) = d.scratch.as_ref().expect("made with the coat's group");
+            let groups = *side as u32 / 8;
+            let run = |encoder: &mut crate::Encoder, passes: &[(usize, [u32; 3])]| {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("strands density"),
+                    timestamp_writes: None,
+                });
+                pass.set_bind_group(0, &laid.group, &[]);
+                for &(at, [x, y, z]) in passes {
+                    pass.set_pipeline(d.passes[at].wait());
+                    pass.dispatch_workgroups(x, y, z);
+                }
+            };
             let pose = strands[laid.slot].as_ref().map_or(0, |s| s.drawn.get());
-            if laid.filled.replace(pose) == pose {
-                continue;
+            let was = laid.filled.replace(pose);
+            let mut shares = 1;
+            if was != pose {
+                d.light.moved.set(true);
+                encoder.clear_buffer(crossings, 0, None);
+                let sweep = [groups, groups, 1];
+                run(
+                    encoder,
+                    &[
+                        (0, [laid.groups.min(65535), laid.groups.div_ceil(65535), 1]),
+                        (1, sweep),
+                        (2, sweep),
+                        (3, sweep),
+                        (4, [groups; 3]),
+                    ],
+                );
+                let (cells, told) = (side.pow(3), told_bytes(*side));
+                let at = [cells * 32, 16 + 4 * cells].map(|b| b as u64);
+                encoder.copy_buffer_to_buffer(crossings, at[0], &laid.skins, at[1], told as u64);
+                laid.due.set(groups);
+                if was == 0 && laid.new {
+                    let blocks = (laid.rows[1][0] as u64 + cells as u64) * 16;
+                    let field = &d.light.frame.as_ref().expect("of the coats laid").field;
+                    encoder.clear_buffer(field, blocks, Some(2 * cells as u64));
+                } else if was == 0 {
+                    shares = groups;
+                }
             }
-            let (side, crossings) = d.crossings.as_ref().expect("made with the coat's group");
-            encoder.clear_buffer(crossings, 0, None);
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("strands density"),
-                timestamp_writes: None,
-            });
-            pass.set_bind_group(0, &laid.group, &[]);
-            pass.set_pipeline(d.passes[0].wait());
-            pass.dispatch_workgroups(laid.groups.min(65535), laid.groups.div_ceil(65535), 1);
-            for sweep in &d.passes[1..] {
-                pass.set_pipeline(sweep.wait());
-                pass.dispatch_workgroups(*side as u32 / 8, *side as u32 / 8, 1);
+            for _ in 0..shares.min(laid.due.get()) {
+                let share = laid.next.get();
+                encoder.copy_buffer_to_buffer(&d.shares, u64::from(share) * 4, &laid.skins, 0, 4);
+                run(encoder, &[(5, [groups, groups, 1])]);
+                laid.next.set((share + 1) % groups);
+                laid.due.set(laid.due.get() - 1);
             }
         }
+        d.light.encode(encoder);
     }
 }
 
@@ -409,8 +814,8 @@ mod tests {
             let centre = Vec3::new(0.02 * k, -0.1, 0.31 * k);
             let half = Vec3::new(0.12, 0.31, 0.08) * (0.1 + 0.37 * k);
             for coats in [1, 9, 65, 513] {
-                let side = side(coats);
-                let (corner, cell) = grid((centre, half), side);
+                let side = Sides::fitting([coats, coats], usize::MAX).coat;
+                let (corner, cell) = grid((centre, half), side, None);
                 // Half a cell in from the faces: a strand there is counted whole.
                 let lo = (centre - half - corner) / cell;
                 let hi = (centre + half - corner) / cell;
@@ -418,6 +823,22 @@ mod tests {
                 assert!(hi.max_element() <= side as f32 - 0.5, "{hi}");
             }
         }
+    }
+
+    /// However little a device binds at once, the grids fit it.
+    #[test]
+    fn grids_fit_the_room_they_have() {
+        for (coats, instances) in [(1, 1), (8, 8), (9, 40), (64, 64), (1, 600), (512, 512)] {
+            for room in [1 << 23, 1 << 21, 3 << 18] {
+                let sides = Sides::fitting([coats, instances], room);
+                let taken = sides.vec4s(coats, instances);
+                assert!(
+                    taken <= room,
+                    "{coats} drawn {instances} times in {room}: {taken}"
+                );
+            }
+        }
+        assert_eq!(Sides::fitting([8, 8], 1 << 23).coat, 64);
     }
 
     /// Every instance is listed for the block of any point in its box, however
@@ -437,6 +858,7 @@ mod tests {
                     grid: [0.0; 6],
                     hairs: 1.0,
                     contacts: (k, 1),
+                    lit: [0.0; 4],
                 }
             })
             .collect();
@@ -453,7 +875,9 @@ mod tests {
                 let [count, start, ..] = rows[first as usize + b];
                 let listed = (0..count as usize).map(|n| rows[start as usize + n / 4][n % 4]);
                 assert!(
-                    listed.into_iter().any(|r| r as usize == 1 + ROWS * k),
+                    listed
+                        .into_iter()
+                        .any(|r| r as usize == FIRST_CONTACT + 300 + ROWS * k),
                     "{k}"
                 );
             }

@@ -49,7 +49,7 @@ impl Renderer {
             .then(|| surface::SurfacePipelines::new(device));
         let strands = surfaces
             .as_ref()
-            .map(|_| strands::StrandPipelines::new(device));
+            .map(|_| strands::StrandPipelines::new(device, queue));
         let garments = surfaces
             .as_ref()
             .map(|_| crate::garment_gpu::Pipelines::new(device));

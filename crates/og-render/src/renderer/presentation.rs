@@ -356,6 +356,11 @@ impl Renderer {
                 .map(strands::StrandMesh::bytes)
                 .sum::<u64>()
             + self
+                .world
+                .strands
+                .as_ref()
+                .map_or(0, strands::StrandPipelines::bytes)
+            + self
                 .rw
                 .cache
                 .mesh_allocator

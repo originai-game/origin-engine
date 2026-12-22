@@ -262,7 +262,7 @@ pub(crate) struct StrandMesh {
 }
 
 impl StrandPipelines {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let entries: Vec<_> = (0..3)
             .map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
@@ -310,7 +310,7 @@ impl StrandPipelines {
             })
         };
         Self {
-            density: super::density::Density::new(device),
+            density: super::density::Density::new(device, queue),
             poses: Cell::new(0),
             layout,
             expand,

@@ -391,7 +391,13 @@ impl Field {
     ) -> bool {
         let made = self.moments.fit(device, tiles);
         if vec4s > self.capacity {
-            self.capacity = vec4s.next_power_of_two();
+            // Room to grow by a quarter, of what a pipeline may bind.
+            let limits = device.limits();
+            let most = limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size)
+                / 16;
+            self.capacity = (vec4s + vec4s / 4).min(most as usize).max(vec4s);
             self.buffer = Self::made(device, queue, self.capacity);
             self.remade += 1;
             self.written.clear();
