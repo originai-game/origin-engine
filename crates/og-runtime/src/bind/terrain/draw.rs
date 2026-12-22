@@ -26,7 +26,10 @@ pub(crate) fn id_heights(rs: &RenderState) -> impl Fn(usize, u32, u32) -> Option
     move |k, c, r| {
         let t = (*loaded.get(k)?)?;
         t.cooked.as_ref()?;
-        Some(((t.tile_sampler().sample)(c, r), t.hole_at(c, r)))
+        Some((
+            (t.tile_sampler().sample)(c.into(), r.into()),
+            t.hole_at(c, r),
+        ))
     }
 }
 

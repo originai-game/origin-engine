@@ -49,6 +49,7 @@ fn meadow() -> RenderScene {
             rgba: Arc::from([255u8, 0, 0, 0].repeat(4)),
         }),
         holes: None,
+        halo: None,
     });
     let layers = island_layers(&mut scene);
     scene.world.terrains.push(Terrain {

@@ -446,6 +446,7 @@ macro_rules! __og_host_bindings_assets {
                 z: u32,
                 heights: Option<Self::Bytes>,
                 preserve: Option<Self::Bytes>,
+                halo: Option<u32>,
             ) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_terrain_tile(
                     &desc,
@@ -453,6 +454,7 @@ macro_rules! __og_host_bindings_assets {
                     z,
                     heights.as_deref(),
                     preserve.as_deref(),
+                    halo,
                 ))
             }
             fn og_procgen_terrain_volume(&self, desc: Option<Self::Bytes>) -> Self::Bytes {

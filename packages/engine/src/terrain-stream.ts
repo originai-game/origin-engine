@@ -24,7 +24,7 @@ function pack(data: HeightmapResult) {
 
 function unpack({ rest, bits }: ReturnType<typeof pack>): HeightmapResult {
   if (bits instanceof Float32Array) return { ...rest, heights: bits };
-  const words = new Uint32Array(rest.columns * rest.rows);
+  const words = new Uint32Array((rest.columns + 2 * rest.halo) * (rest.rows + 2 * rest.halo));
   let prev = 0, shift = 0, i = 0;
   for (const byte of bits) {
     prev ^= (byte & 127) << shift;
@@ -40,7 +40,7 @@ function unpack({ rest, bits }: ReturnType<typeof pack>): HeightmapResult {
 const within = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
 
 export function terrainStream(desc: TerrainDesc, radius: number, cacheBytes: number,
-  heights?: Float32Array | null, preserve?: Float32Array | null): TerrainStream {
+  heights?: Float32Array | null, preserve?: Float32Array | null, halo = 0): TerrainStream {
   const width = desc.detail?.tilesX ?? 1, depth = desc.detail?.tilesZ ?? 1;
   if (!desc.detail || !within(width - 1, 63) || !within(depth - 1, 63) || !within(radius, 63) || !within(cacheBytes, 0xffffffff)) {
     throw new RangeError("terrainStream needs tiled detail, radius 0..63 and a byte budget");
@@ -73,7 +73,7 @@ export function terrainStream(desc: TerrainDesc, radius: number, cacheBytes: num
           cache.set(id, old);
           return { ...p, data: unpack(old) };
         }
-        const r = tile(desc, p.x, p.z, heights, preserve);
+        const r = tile(desc, p.x, p.z, heights, preserve, halo);
         if (!r.ok) throw new Error(r.reason);
         const result = { ...p, data: r.value };
         if (r.value.heights.length > cacheBytes) return result;

@@ -351,20 +351,26 @@ fn heightmap_result(
     d: &wire::TerrainDesc,
     columns: u32,
     rows: u32,
+    halo: u32,
     out: og_worldgen::terrain::Generated,
 ) -> Result<wire::HeightmapResult, String> {
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
-    for &h in &out.heights {
+    let across = (columns + 2 * halo) as usize;
+    let own = |i: usize, n: u32| (halo as usize..(halo + n) as usize).contains(&i);
+    for (i, &h) in out.heights.iter().enumerate() {
         if !h.is_finite() {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
         }
-        lo = lo.min(h);
-        hi = hi.max(h);
+        if own(i % across, columns) && own(i / across, rows) {
+            lo = lo.min(h);
+            hi = hi.max(h);
+        }
     }
     let settlement = settlement(d, &out);
     Ok(wire::HeightmapResult {
         columns,
         rows,
+        halo,
         min_height: lo,
         max_height: hi,
         river_length: out.river_length,
@@ -381,6 +387,7 @@ pub fn og_procgen_terrain_tile(
     z: u32,
     heights: Option<&[u8]>,
     preserve: Option<&[u8]>,
+    halo: Option<u32>,
 ) -> Result<wire::HeightmapResult, String> {
     use og_worldgen::graph::NoStore;
     use std::cell::RefCell;
@@ -412,6 +419,10 @@ pub fn og_procgen_terrain_tile(
         None => h.write(&[0]),
     }
     let cache_key = h.finish();
+    let halo = halo.unwrap_or(0);
+    if halo > 4096 {
+        return Err(format!("halo is {halo}: at most 4096"));
+    }
     let d: wire::TerrainDesc = wire::decode(Some(desc), "desc")?;
     let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
@@ -443,7 +454,7 @@ pub fn og_procgen_terrain_tile(
             m
         }
     };
-    let t = tiled.tile(&m, [x, z], &mut NoStore)?;
+    let t = tiled.tile_with_halo(&m, [x, z], halo, &mut NoStore)?;
     let side = t.region.size[0];
     let (sites, plots) = tiled.owned(&m, [x, z]);
     let out = og_worldgen::terrain::Generated {
@@ -462,7 +473,7 @@ pub fn og_procgen_terrain_tile(
         volumes: Vec::new(),
         volume_envelopes: Vec::new(),
     };
-    heightmap_result(&d, side, side, out)
+    heightmap_result(&d, side, side, halo, out)
 }
 
 pub fn og_procgen_heightmap(
@@ -480,7 +491,7 @@ pub(crate) fn heightmap(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     let (out, columns, rows) = generate(d, heights, preserve)?;
-    heightmap_result(d, columns, rows, out)
+    heightmap_result(d, columns, rows, 0, out)
 }
 
 fn generate(
@@ -579,7 +590,7 @@ pub fn og_procgen_basin(
         lake_map: water.lake_map,
         shore: out.shore.take(),
         scree: out.scree.take(),
-        terrain: heightmap_result(&d, columns, rows, out)?,
+        terrain: heightmap_result(&d, columns, rows, 0, out)?,
     })
 }
 

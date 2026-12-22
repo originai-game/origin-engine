@@ -281,6 +281,7 @@ impl CookedTerrain {
             heights: heights.into(),
             control: None,
             holes: l.holes.then(|| holes.into()),
+            halo: None,
         };
         data.check().map_err(|e| self.bad(e))?;
         Ok(data)

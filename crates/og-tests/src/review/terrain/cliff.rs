@@ -189,6 +189,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
         heights: Arc::from(heights),
         control: None,
         holes: None,
+        halo: None,
     });
     let (grass, grass_normal) = kit::layer_maps(&mut scene, "grass");
     let (rock, rock_normal) = kit::layer_maps(&mut scene, "rock");

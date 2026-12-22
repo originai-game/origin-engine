@@ -258,7 +258,7 @@ pub fn rust(ix: &Index<'_>) -> String {
             let expression = match (p.wire, p.optional) {
                 (Wire::Binary, true) => get,
                 (Wire::Binary, false) => format!("{get}.unwrap_or(&[])"),
-                (w @ (Wire::Bool | Wire::I32 | Wire::U32 | Wire::F64 | Wire::Text), false) => {
+                (w @ (Wire::Bool | Wire::I32 | Wire::U32 | Wire::F64 | Wire::Text), optional) => {
                     let ty = match w {
                         Wire::Bool => "bool",
                         Wire::I32 => "i32",
@@ -266,10 +266,18 @@ pub fn rust(ix: &Index<'_>) -> String {
                         Wire::F64 => "f64",
                         _ => "String",
                     };
-                    format!(
-                        "{{ let mut r = WireReader::new({required}); <{ty} as FromWire>::from_wire(&mut r).map_err(|e| format!(\"{}: {{e}}\"))? }}",
-                        p.name
-                    )
+                    let read = |ty: &str, bytes: &str| {
+                        format!(
+                            "{{ let mut r = WireReader::new({bytes}); <{ty} as FromWire>::from_wire(&mut r).map_err(|e| format!(\"{}: {{e}}\"))? }}",
+                            p.name
+                        )
+                    };
+                    if optional {
+                        let some = read(&format!("Option<{ty}>"), "b");
+                        format!("match {get} {{ Some(b) => {some}, None => None }}")
+                    } else {
+                        read(ty, &required)
+                    }
                 }
                 _ => panic!("{} is not a pure binary-callable signature", b.path),
             };
