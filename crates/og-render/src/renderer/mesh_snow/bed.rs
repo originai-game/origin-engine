@@ -32,13 +32,16 @@ const SIZES: std::ops::Range<f32> = 0.15..8.0;
 /// Neighbouring cells further apart than this many cells of height are a
 /// cliff the snow's surface does not hang across.
 const CLIFF: f32 = 1.8;
-/// The least of what lies round a cell that it takes to hold snow: a cell at
-/// a rim has at most this share on its own side, however the rim is turned.
-const RIM: f32 = 0.8;
+/// What lies round a point at a straight rim: the snow ends where less does.
+const RIM: f32 = 0.5;
+/// How many times finer than the grid the object's own surface is looked at,
+/// for what the grid steps over: its rims and its ridges.
+const PARTS: usize = 4;
 
 pub(super) struct Bed {
     /// From the object's lowest corner: the surface under the snow, the
-    /// snow's own normal and its depth.
+    /// snow's own normal and its depth, below 0 past the snow's edge: that
+    /// passes between the points.
     pub points: Vec<(Vec3, Vec3, f32)>,
     pub indices: Vec<u32>,
 }
@@ -253,13 +256,25 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
             }
         }
     }
+    // Whether the surface goes from a cell to one beside it that stands `rise` higher.
+    let near = |i: usize, j: usize, rise: f32| {
+        let straight = i.abs_diff(j) == 1 || i.abs_diff(j) == wide;
+        rise.abs()
+            < CLIFF
+                * step
+                * if straight {
+                    1.0
+                } else {
+                    std::f32::consts::SQRT_2
+                }
+    };
     // And its edge is as smooth as a grain is small, whatever steps the grid cuts the rim into.
     for _ in 0..2 {
         let was = snow.clone();
         for &i in &order {
             let beside = |d: &isize| {
                 let j = i.wrapping_add_signed(*d);
-                was[if (ground[i] - ground[j]).abs() < CLIFF * step {
+                was[if near(i, j, ground[i] - ground[j]) {
                     j
                 } else {
                     i
@@ -269,71 +284,115 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
             snow[i] = 0.5 * was[i] + around / 16.0;
         }
     }
-    // It rounds off towards the rim and has thinned to nothing in the last
-    // cells before it, where a fifth of what lies round a cell is gone: the
-    // surface ends on what it lies on along an even line, not where its faces
-    // do, which is along the cells the rim is cut into. What falls away
-    // beside it is gone by degrees, from as steep as snow stands to a cliff: a
-    // face near a cliff's slope broke up into the cells that passed for one.
-    let column = |i: usize| (i % wide) as isize;
-    for &i in &order {
-        let mut held = 0.0;
-        let mut whole = 0.0;
-        for dz in -2..=2_isize {
-            for dx in -2..=2_isize {
-                let share = ((3 - dx.abs()) * (3 - dz.abs())) as f32;
-                whole += share;
-                let j = i as isize + dz * w + dx;
-                let within =
-                    (0..w).contains(&(column(i) + dx)) && (0..ground.len() as isize).contains(&j);
-                let far = dx.abs().max(dz.abs()).max(1) as f32;
-                if within {
-                    let falls = (ground[i] - ground[j as usize]) / (step * far);
-                    let gone = ((falls - REPOSE) / (CLIFF - REPOSE)).clamp(0.0, 1.0);
-                    held += share * if falls > -CLIFF { 1.0 - gone } else { 0.0 };
-                }
+    let across = (wide - 1) * PARTS + 1;
+    let part = step / PARTS as f32;
+    let fine = upper_surface(faces, low, part, across, (deep - 1) * PARTS + 1);
+    // It rounds off towards the rim over the last cells before it and ends
+    // there, where half of what lies round a point is gone. The rim is looked
+    // for between the grid's points and the depth goes on below 0 past it, so
+    // the edge is an even line and not the cells the rim is cut into. What
+    // falls away beside it is gone by degrees, from as steep as snow stands to
+    // a cliff: a face near a cliff's slope broke up into the cells that passed
+    // for one. What climbs away as steeply neither holds snow nor lets it go.
+    // `held`: of the point `i` at `height`, 1 well inside to -1 well past it.
+    let held = |i: usize, height: f32| {
+        let (mut held, mut whole) = (0.0, 0.0);
+        let steep = |rise: f32| ((rise - REPOSE) / (CLIFF - REPOSE)).clamp(0.0, 1.0);
+        let at = [i % wide, i / wide].map(|c| (c * PARTS) as isize);
+        // (Half a cell apart, out to two and a half.)
+        for dz in -5..=5_isize {
+            for dx in -5..=5_isize {
+                let share = ((6 - dx.abs()) * (6 - dz.abs())) as f32;
+                let x = at[0] + dx * PARTS as isize / 2;
+                let z = at[1] + dz * PARTS as isize / 2;
+                let within = (0..across as isize).contains(&x) && z >= 0;
+                let under = within.then(|| fine.get(z as usize * across + x as usize));
+                let under = under.flatten().unwrap_or(&f32::NEG_INFINITY);
+                let far = (dx.abs().max(dz.abs()) as f32 * 0.5).max(1.0);
+                let falls = (height - under) / (step * far);
+                whole += share * (1.0 - steep(-falls));
+                held += share * (1.0 - steep(falls)) * (1.0 - steep(-falls));
             }
         }
-        let t = ((held / whole - RIM) / (1.0 - RIM)).clamp(0.0, 1.0);
-        snow[i] *= t * (2.0 - t);
+        if whole <= 0.0 {
+            return -1.0;
+        }
+        ((held / whole - RIM) / (1.0 - RIM)).clamp(-1.0, 1.0)
+    };
+    // Where the object falls too steeply across the cell for any two beside
+    // each other down it to join.
+    let sheer: Vec<bool> = (0..ground.len())
+        .map(|i| {
+            let (at, half) = ((i / wide * across + i % wide) * PARTS, PARTS / 2);
+            let row = across;
+            let across = |by: usize| {
+                let ends = (at.checked_sub(by), fine.get(at + by));
+                let (Some(a), Some(b)) = (ends.0.map(|a| fine[a]), ends.1) else {
+                    return 0.0;
+                };
+                (a - b) / step
+            };
+            Vec2::new(across(half), across(half * row)).length() >= CLIFF * std::f32::consts::SQRT_2
+        })
+        .collect();
+    let mut inside = vec![0.0_f32; ground.len()];
+    for &i in &order {
+        inside[i] = held(i, ground[i]);
+        // (What the slides left of a grain or two is none: the edge runs
+        // between the points there too.)
+        snow[i] -= 0.02 * FULL;
+        if snow[i] > 0.0 {
+            snow[i] *= inside[i].max(0.0) * (2.0 - inside[i].max(0.0));
+        }
     }
     // It climbs from there no steeper than packed snow holds at an edge.
     for sweep in 0..4 {
         for n in 0..order.len() {
-            let i = order[if sweep % 2 == 0 { n } else { order.len() - 1 - n }];
+            let i = order[if sweep % 2 == 0 {
+                n
+            } else {
+                order.len() - 1 - n
+            }];
             for (k, d) in round.iter().enumerate() {
                 let j = i.wrapping_add_signed(*d);
-                if (ground[i] - ground[j]).abs() < CLIFF * step {
-                    let most = ground[j] + snow[j] + EDGE * stands(k) - ground[i];
+                if snow[i] > 0.0 && near(i, j, ground[i] - ground[j]) {
+                    let most = ground[j] + snow[j].max(0.0) + EDGE * stands(k) - ground[i];
                     snow[i] = snow[i].min(most.max(0.0));
                 }
             }
         }
     }
-    let ridges = ridges(faces, &ground, low, step, wide, deep);
+    // Past the rim it falls below 0 as it came: between a point inside and one
+    // outside it is 0 where the rim passes, however deep it is inside.
+    let falls = |snow: &[f32], t: f32, from: &[usize]| {
+        let from = from.iter().filter(|&&f| snow[f] > 0.0 && inside[f] > 0.0);
+        let (sum, count) = from.fold((0.0, 0.0), |(sum, count), &f| {
+            (sum + snow[f] / inside[f], count + 1.0)
+        });
+        t.min(0.0) * sum / f32::max(count, 1.0)
+    };
+    let was = snow.clone();
+    for &i in &order {
+        if inside[i] <= 0.0 {
+            let beside = round.map(|d| i.wrapping_add_signed(d));
+            snow[i] = falls(&was, inside[i], &beside);
+        }
+    }
+    let ridges = ridges(&fine, &ground, step, wide, deep);
     let mut ground = ground;
     for &i in &order {
-        ground[i] += ridges[i] * (snow[i] / (0.1 * FULL)).min(1.0);
+        ground[i] += ridges[i] * (snow[i] / (0.1 * FULL)).clamp(0.0, 1.0);
     }
-    let bed = surface(&ground, &snow, step, wide);
+    let past = |j: usize, height: f32, feet: &[usize]| falls(&snow, held(j, height), feet);
+    let bed = surface(&ground, &snow, step, wide, &sheer, near, past);
     Some((bed, low))
 }
 
 /// How far the faces stand over the grid's own surface round each of its
 /// points: the snow's surface is straight between them, and a ridge that runs
 /// there came up through it in a row of teeth.
-fn ridges(
-    faces: &[[Vec3; 3]],
-    ground: &[f32],
-    low: Vec3,
-    step: f32,
-    wide: usize,
-    deep: usize,
-) -> Vec<f32> {
-    const PARTS: usize = 4;
+fn ridges(fine: &[f32], ground: &[f32], step: f32, wide: usize, deep: usize) -> Vec<f32> {
     let across = (wide - 1) * PARTS + 1;
-    let part = step / PARTS as f32;
-    let fine = upper_surface(faces, low, part, across, (deep - 1) * PARTS + 1);
     let mut over = vec![0.0_f32; ground.len()];
     for z in 0..deep - 1 {
         for x in 0..wide - 1 {
@@ -396,13 +455,29 @@ fn upper_surface(faces: &[[Vec3; 3]], low: Vec3, step: f32, wide: usize, deep: u
 }
 
 /// The snow's surface over the cells it lies in and the bare ones round
-/// them, where it thins to nothing.
-fn surface(ground: &[f32], snow: &[f32], step: f32, wide: usize) -> Bed {
-    let top = |i: usize| ground[i] + snow[i];
-    // (Or by the snow's surface: a crack it has filled does not part it.)
+/// them, where it thins to nothing. It runs on a cell further than what it lies
+/// on: past a rim, so that its depth passes 0 at the rim itself (`past`: the
+/// depth at a cell, for the height the snow's ground would have there and the
+/// cells it comes from), and level into a wall, which hides its end. Stopped
+/// at the last cell before either, it ended in a row of teeth.
+fn surface(
+    ground: &[f32],
+    snow: &[f32],
+    step: f32,
+    wide: usize,
+    sheer: &[bool],
+    near: impl Fn(usize, usize, f32) -> bool,
+    past: impl Fn(usize, f32, &[usize]) -> f32,
+) -> Bed {
+    let top = |i: usize| ground[i] + snow[i].max(0.0);
+    // (Or by the snow's surface: a crack it has filled does not part it.) A
+    // cliff's own cells join nothing: here and there one stands near enough the
+    // rim to join it, and the edge ran down the cliff to each of those.
     let joined = |i: usize, j: usize| {
-        let apart = (ground[i] - ground[j]).abs();
-        apart.min((top(i) - top(j)).abs()) < CLIFF * step
+        ground[i].is_finite()
+            && ground[j].is_finite()
+            && ((near(i, j, ground[i] - ground[j]) && !sheer[i] && !sheer[j])
+                || (snow[i].min(snow[j]) > 0.0 && near(i, j, top(i) - top(j))))
     };
     let mut bed = Bed {
         points: Vec::new(),
@@ -431,20 +506,77 @@ fn surface(ground: &[f32], snow: &[f32], step: f32, wide: usize) -> Bed {
         }
         ids[i]
     };
+    // The corner `j` of the surface that `from` is on. Where the cells round `j`
+    // join the two, however far round, that is the cell itself; else the snow
+    // round it gone on to `j`, one point for all that is joined there. Told
+    // from each triangle's own cell, triangles side by side ended apart.
+    let mut ends = HashMap::new();
+    let mut corner = |bed: &mut Bed, j: usize, from: usize| {
+        if j == from || joined(j, from) {
+            return id(bed, j);
+        }
+        let (x, z) = (j % wide, j / wide);
+        let cell =
+            |x: usize, z: usize| (x < wide && z * wide < ground.len()).then_some(z * wide + x);
+        let round = [0, 1, 2, 3, 5, 6, 7, 8]
+            .map(|k| cell((x + k % 3).checked_sub(1)?, (z + k / 3).checked_sub(1)?));
+        let mut feet = vec![from];
+        let mut next = 0;
+        while let Some(&at) = feet.get(next) {
+            next += 1;
+            for f in round.into_iter().flatten() {
+                let beside = (f % wide)
+                    .abs_diff(at % wide)
+                    .max((f / wide).abs_diff(at / wide))
+                    == 1;
+                if beside && !feet.contains(&f) && joined(f, at) {
+                    feet.push(f);
+                }
+            }
+        }
+        if feet.iter().any(|&f| joined(f, j)) {
+            return id(bed, j);
+        }
+        // (In one order whichever of them asks.)
+        feet.sort_unstable();
+        *ends.entry((j, feet[0])).or_insert_with(|| {
+            let count = feet.len() as f32;
+            let wall = ground[j] > feet.iter().map(|&f| ground[f]).sum::<f32>() / count;
+            let height = feet.iter().map(|&f| {
+                // On past a rim it falls or climbs as it came there.
+                let back = cell(
+                    (2 * (f % wide)).wrapping_sub(x),
+                    (2 * (f / wide)).wrapping_sub(z),
+                );
+                let back = back.filter(|&b| !wall && joined(b, f));
+                ground[f] + back.map_or(0.0, |b| ground[f] - ground[b])
+            });
+            let height = height.sum::<f32>() / count;
+            let depth = if wall {
+                feet.iter().map(|&f| snow[f]).sum::<f32>() / count
+            } else {
+                past(j, height, &feet)
+            };
+            let at = Vec3::new(x as f32 * step, height, z as f32 * step);
+            bed.points.push((at, Vec3::Y, depth));
+            bed.points.len() as u32 - 1
+        })
+    };
     for i in wide + 1..ground.len() {
         if i % wide == 0 {
             continue;
         }
         for face in [[i - wide - 1, i - 1, i], [i - wide - 1, i, i - wide]] {
-            let [a, b, c] = face;
-            if face.iter().all(|&j| ground[j].is_finite())
-                && face.iter().any(|&j| snow[j] > 0.0)
-                && joined(a, b)
-                && joined(b, c)
-                && joined(c, a)
-            {
-                let face = face.map(|j| id(&mut bed, j));
-                bed.indices.extend(face);
+            // Snow at two heights beside a cliff has a face each.
+            let first = bed.indices.len();
+            for from in face {
+                if !ground[from].is_finite() || snow[from] <= 0.0 {
+                    continue;
+                }
+                let at = face.map(|j| corner(&mut bed, j, from));
+                if !bed.indices[first..].as_chunks::<3>().0.contains(&at) {
+                    bed.indices.extend(at);
+                }
             }
         }
     }
@@ -464,6 +596,21 @@ mod tests {
             slab(p(0.5, 1., 0.), p(0.5, 1., 1.), p(1., 0., 1.), p(1., 0., 0.)),
         ]
         .concat()
+    }
+
+    /// The most snow the bed has over `at` below `under`, from its lowest corner.
+    fn over(bed: &Bed, at: Vec3, under: f32) -> f32 {
+        let faces = bed.indices.as_chunks::<3>().0.iter();
+        let depths = faces.filter_map(|face| {
+            let [a, b, c] = face.map(|i| bed.points[i as usize]);
+            let [u, v, q] = [b.0 - a.0, c.0 - a.0, at - a.0].map(|p| p.xz());
+            let s = q.perp_dot(v) / u.perp_dot(v);
+            let t = u.perp_dot(q) / u.perp_dot(v);
+            let of = |a: f32, b: f32, c: f32| a + s * (b - a) + t * (c - a);
+            let inside = s >= -1e-3 && t >= -1e-3 && s + t <= 1.001;
+            (inside && of(a.0.y, b.0.y, c.0.y) < under).then_some(of(a.2, b.2, c.2))
+        });
+        depths.fold(f32::NEG_INFINITY, f32::max)
     }
 
     #[test]
@@ -507,29 +654,67 @@ mod tests {
     }
 
     #[test]
-    fn a_bed_thins_to_nothing_before_its_surface_ends() {
-        // A flat top turned against the grid, its side falling away.
+    fn snow_at_the_foot_of_a_wall_reaches_the_wall() {
+        // A floor against a block, turned against the grid.
         let turn = Mat3::from_rotation_y(0.4);
         let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
-        let faces = [
-            [p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)],
-            [p(0., 1., 0.), p(1., 1., 1.), p(1., 1., 0.)],
-            [p(1., 1., 0.), p(1., 1., 1.), p(1.2, 0., 1.)],
-            [p(1., 1., 0.), p(1.2, 0., 1.), p(1.2, 0., 0.)],
-        ];
-        let (bed, _) = settle(&faces).unwrap();
-        let mut edges = HashMap::new();
-        for &[a, b, c] in bed.indices.as_chunks::<3>().0 {
-            for (i, j) in [(a, b), (b, c), (c, a)] {
-                *edges.entry((i.min(j), i.max(j))).or_insert(0) += 1;
-            }
+        let flat = |from: f32, to: f32, y: f32| {
+            [
+                [p(from, y, 0.), p(from, y, 1.), p(to, y, 1.)],
+                [p(from, y, 0.), p(to, y, 1.), p(to, y, 0.)],
+            ]
+        };
+        let (bed, low) = settle(&[flat(0., 1., 0.), flat(1., 1.6, 0.5)].concat()).unwrap();
+        for n in 0..200 {
+            let at = p(0.999, 0.0, 0.2 + 0.003 * n as f32) - low;
+            let most = over(&bed, at, 0.25);
+            assert!(most > 0.5 * FULL, "{at}: {most}");
         }
-        let depth = |i: u32| bed.points[i as usize].2;
-        let most = bed.points.iter().map(|p| p.2).fold(0.0, f32::max);
-        assert!(most > 0.9 * FULL, "{most}");
-        for ((i, j), _) in edges.into_iter().filter(|(_, count)| *count == 1) {
-            let left = depth(i).max(depth(j));
-            assert!(left < 0.15 * FULL, "{left}");
+    }
+
+    #[test]
+    fn a_bed_thins_to_nothing_at_the_rim() {
+        // A flat top turned against the grid, its side falling away: from as
+        // steep as a face the grid still joins to the top, to a cliff.
+        for run in [0.5, 0.33, 0.2] {
+            let turn = Mat3::from_rotation_y(0.4);
+            let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
+            let faces = [
+                [p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)],
+                [p(0., 1., 0.), p(1., 1., 1.), p(1., 1., 0.)],
+                [p(1., 1., 0.), p(1., 1., 1.), p(1.0 + run, 0., 1.)],
+                [p(1., 1., 0.), p(1.0 + run, 0., 1.), p(1.0 + run, 0., 0.)],
+            ];
+            let (bed, low) = settle(&faces).unwrap();
+            let most = bed.points.iter().map(|p| p.2).fold(0.0, f32::max);
+            assert!(most > 0.9 * FULL, "{most}");
+            // An edge of one face alone, by where it lies.
+            let mut edges = HashMap::new();
+            let place = |i: u32| {
+                (bed.points[i as usize].0.xz() * 1e4)
+                    .round()
+                    .as_ivec2()
+                    .to_array()
+            };
+            for &[a, b, c] in bed.indices.as_chunks::<3>().0 {
+                for (i, j) in [(a, b), (b, c), (c, a)] {
+                    let key = (place(i).min(place(j)), place(i).max(place(j)));
+                    let depth = bed.points[i as usize].2.max(bed.points[j as usize].2);
+                    edges.entry(key).or_insert((0, depth)).0 += 1;
+                }
+            }
+            for (count, left) in edges.into_values() {
+                assert!(count > 1 || left < 1e-4, "{run}: {left}");
+            }
+            // (A cell is 16 mm.)
+            for n in 0..200 {
+                let z = 0.2 + 0.003 * n as f32;
+                let [on, off] = [0.99, 1.03].map(|x| over(&bed, p(x, 1., z) - low, f32::INFINITY));
+                assert!(
+                    on > 0.0 && off <= 0.0,
+                    "{run}, {z}: {on} on the rim, {off} past it"
+                );
+            }
         }
     }
 
@@ -558,7 +743,7 @@ mod tests {
         };
         assert!(at(0.4).2 > 1.05 * FULL, "{}", at(0.4).2);
         for (_, n, depth) in &bed.points {
-            assert!(*depth >= 0.0 && *depth < 1.0);
+            assert!(depth.abs() < 1.0);
             assert!(*depth < 0.02 || n.xz().length() / n.y < 2.0 * REPOSE);
         }
     }

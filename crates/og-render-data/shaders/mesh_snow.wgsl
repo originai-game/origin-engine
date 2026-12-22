@@ -2,7 +2,8 @@
 // is complete, build one shell vertex stream for depth, light and shadow.
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
-  // Normal; for a settled bed the share of the full depth lying there, for a
+  // Normal; for a settled bed the share of the full depth lying there (below 0
+  // past its edge, which passes between the points), for a
   // draped surface how far from the eye it reaches (m). Once accumulated,
   // how much of what lies round it stands over it (snow_surroundings).
   geo: vec4f,
@@ -80,7 +81,8 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       over = mix(over, select(t, t * t * (3.0 - 2.0 * t), t > 0.0), deep);
     }
     let left = (base.geo.w - distance(p, frame.view_pos.xyz)) / max(0.2 * base.geo.w, 0.1);
-    let share = select(clamp(left, 0.0, 1.0), base.geo.w, bed);
+    let share = select(clamp(left, 0.0, 1.0), abs(base.geo.w), bed);
+    if (bed && base.geo.w < 0.0) { over = -abs(over); }
     let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
     rise = height * over * select(1.0, reach, over > 0.0);
     if (over > 0.0) { normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9); }
@@ -122,7 +124,9 @@ struct ShellFinish {
 };
 
 fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> ShellFinish {
-  let n = select(normalize(normal), face, skirt > 0.0 || dot(normal, face) < 0.45);
+  // (A bed's own normal holds everywhere: where it dips at its edge, single
+  // faces turned away from the light stood out as dark triangles.)
+  let n = select(normalize(normal), face, skirt > 0.0 || (skirt > -0.95 && dot(normal, face) < 0.45));
   let footprint = length(fwidthFine(p));
   let world = p + frame.origin.xyz;
   // Fixed world projections keep the relief still as the eye moves.
