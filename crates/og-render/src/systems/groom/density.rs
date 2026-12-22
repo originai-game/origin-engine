@@ -680,6 +680,13 @@ impl StrandPipelines {
         coats: &[CoatAt],
     ) {
         let d = &mut self.density;
+        if coats.is_empty() {
+            // Their part of the buffer may be the probes' by now.
+            d.coats.clear();
+            d.light.frame = None;
+            d.laid = Default::default();
+            return;
+        }
         let (at, room) = (room.start, room.len());
         let instances = coats.iter().map(|c| c.transforms.len()).sum();
         let capsules = coats.iter().map(|c| c.capsules.len()).sum();
@@ -805,10 +812,6 @@ impl StrandPipelines {
             );
             d.laid = laid;
             d.light.moved.set(true);
-        }
-        if instances == 0 {
-            d.light.frame = None;
-            return;
         }
         d.light.face(queue, toward);
         d.light.prepare(device, field, lit, instances, sides);

@@ -186,8 +186,6 @@ impl Renderer {
         self.lights
             .field
             .write_header(&self.queue, live, if volumes > 0 { volumes_at } else { 0 });
-        if volumes > 0 {
-            self.prepare_coats(scene, volumes_at, volumes);
-        }
+        self.prepare_coats(scene, volumes_at, volumes);
     }
 }
