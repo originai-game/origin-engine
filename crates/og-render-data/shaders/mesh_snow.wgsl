@@ -2,8 +2,11 @@
 // is complete, build one shell vertex stream for depth, light and shadow.
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
-  geo: vec4f,   // normal, radial fade
-  previous: vec4f, // xyz previous position; w 0 skirt, 1 cap, 2 upper envelope
+  geo: vec4f,   // normal, share of the full depth lying there (fading with distance)
+  // xyz previous position; w 0 the foot of a skirt, from 1 a draped surface,
+  // past it how far apart its points lie (m), from 2 a settled bed (bed.rs),
+  // past it how far its surface may lie off the object's (m)
+  previous: vec4f,
 };
 @group(0) @binding(24) var<storage, read_write> snow_points: array<SnowPoint>;
 
@@ -18,6 +21,25 @@ fn bank_open(p: vec3f, clearance: f32) -> f32 {
   return mix(1.0, open, shelter_weight(p));
 }
 
+fn snow_drift(pw: vec3f) -> f32 {
+  return weather_fbm(pw.xz * 0.6 + pw.y * 0.7) * 0.6 + weather_noise(pw.xz * 7.1 + pw.y * 5.3 + 7.0) * 0.4;
+}
+
+// How far the snow over a face looking `up` at the world point `pw` outgrows
+// what hides the surface there, 0 to 1: nothing stands where the surface's
+// own dusting (weather_layers.wgsl) does not already hide it whole, so a
+// shell only ever ends on snow.
+fn snow_over(pw: vec3f, up: f32, fall: f32, open: f32) -> f32 {
+  let lying = snow_settled(fall, up, 0.0, snow_drift(pw)) * (0.75 + 0.6 * fall) * open;
+  let t = clamp((lying - deposit_needed(pw, 0.0) - 1.6 * DEPOSIT_SOFT) / 0.35, 0.0, 1.0);
+  return t * (2.0 - t);
+}
+
+// How much of the fall lies at `p`, as the surface's dusting has it.
+fn snow_open(p: vec3f, n: vec3f, bed: bool) -> f32 {
+  return snow_under(weather_open(p, n) * select(snow_column(p, n), bank_open(p, 0.035), bed));
+}
+
 @compute @workgroup_size(64)
 fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&snow_points)) { return; }
@@ -27,24 +49,34 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   let fall = frame.weather.z * base.point.w;
   var lift = 0.0;
   if (fall > 0.0) {
-    let drift = weather_fbm(pw.xz * 0.6 + pw.y * 0.7) * 0.6 + weather_noise(pw.xz * 7.1 + pw.y * 5.3 + 7.0) * 0.4;
-    let settled = snow_settled(fall, base.geo.y, 0.0, drift);
-    if (settled > 0.0) {
-      let n = base.geo.xyz;
-      let crown = base.previous.w > 1.5;
-      let open = select(snow_column(p, n), bank_open(p, 0.035), crown);
-      let depth = settled * (0.75 + 0.6 * fall);
-      let thick = deposit_cover(depth, pw, 0.0).y;
-      // A dusting is resolved by the surface shader. Raising even one
-      // corner would paint the entire coarse triangle opaque white.
-      let continuous = smoothstep(0.32, 0.7, fall);
-      let height = min(frame.weather_depth.x, 0.1) * continuous * thick * base.geo.w;
+    let n = base.geo.xyz;
+    let bed = base.previous.w >= 2.0;
+    // A bed has already slid off what is too steep for it, and evens out
+    // facets the thin snow of the surface's own dusting still follows.
+    let deep = smoothstep(0.5, 0.9, fall);
+    let up = select(n.y, mix(n.y - 0.15, 1.0, deep), bed);
+    var over = snow_over(pw, up, fall, snow_open(p, n, bed));
+    // The least of what stands round the point as far as the next ones, so
+    // that no flat face between them spans a bare patch or a sheltered one.
+    let r = select(base.previous.w - 1.0, 0.03, bed);
+    let round = orthonormal_basis(n);
+    for (var k = 0; k < 6 && over > 0.0; k++) {
+      let a = (f32(k) + 0.25) * (PI / 3.0);
+      let away = (round[0] * cos(a) + round[1] * sin(a)) * r;
+      over = min(over, snow_over(pw + away, up, fall, snow_open(p + away, n, bed)));
+    }
+    // Deep, a bed stands over faces too steep for any dusting.
+    if (bed) {
+      let lying = snow_settled(fall, up, 0.0, snow_drift(pw)) * (0.75 + 0.6 * fall) * snow_open(p, n, bed);
+      over = mix(over, deposit_cover(lying, pw, 0.0).y, deep);
+    }
+    if (over > 0.0) {
+      let height = min(frame.weather_depth.x, 0.1) * over * base.geo.w;
       // A bank rolls off over a few snow depths. Keep the centre test
       // so averaging never raises a fully sheltered point.
-      let span = orthonormal_basis(n);
-      let r = height * (1.2 + 2.0 * weather_fbm(pw.xz * 1.7));
-      let dx = span[0] * r;
-      let dz = span[1] * r;
+      let roll = height * (1.2 + 2.0 * weather_fbm(pw.xz * 1.7));
+      let dx = round[0] * roll;
+      let dz = round[1] * roll;
       let clearance = 0.05 + 3.0 * height;
       let left = bank_open(p - dx, clearance);
       let right = bank_open(p + dx, clearance);
@@ -53,8 +85,8 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       let bank = (left + right + back + front) * 0.25;
       let inner = bank_open(p - dx * 0.55, clearance) + bank_open(p + dx * 0.55, clearance)
                 + bank_open(p - dz * 0.55, clearance) + bank_open(p + dz * 0.55, clearance);
-      lift = height * open * bank * (inner * 0.25) * select(smoothstep(0.12, 0.85, n.y), 1.0, crown);
-      let slope = span[0] * (right - left) + span[1] * (front - back);
+      lift = height * bank * (inner * 0.25) * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
+      let slope = round[0] * (right - left) + round[1] * (front - back);
       snow_points[id.x].geo = vec4f(normalize(n - slope * 0.35), base.geo.w);
     }
   }
@@ -100,11 +132,24 @@ fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> vec4f {
   return vec4f(normalize(mix(snow_n, glint.xyz, glint.w)), mix(0.7, 0.15, glint.w));
 }
 
+// Whether the snow here is too thin to stand over the surface, whose own
+// dusting carries on past the edge. A settled bed ends where it thins to its
+// lumps, or to what its grid may be off the object by: thinner, the two
+// would cross.
+fn shell_bare(in: SnowOut, footprint: f32) -> bool {
+  let lift = in.point.w;
+  if (in.skirt > -0.95) { return lift <= 0.002 * clamp(1.0 - in.skirt, 0.0, 1.0); }
+  let world = in.point.xyz + frame.origin.xyz - vec3f(0.0, lift, 0.0);
+  let lumps = weather_noise(world.xz * 23.0 + world.y * 11.0) * 0.6 + weather_noise(world.xz * 71.0 + world.y * 29.0) * 0.4;
+  return lift <= 0.002 - 1.0 - in.skirt + 0.009 * lumps * smoothstep(0.02, 0.002, footprint);
+}
+
 @fragment
 fn depth_snow(in: SnowOut) -> PrepassTargets {
   let p = in.point.xyz;
   let finish = shell_finish(p, in.normal, snow_face(p, in.normal), in.skirt);
-  if (in.point.w <= 0.0) { discard; }
+  let bare = shell_bare(in, length(fwidthFine(p)));
+  if (bare) { discard; }
   let md = pack_motion_depth(in.cur, in.prev);
   var o: PrepassTargets;
   o.gbuffer = vec4f(oct_encode(finish.xyz), md.xy);
@@ -119,6 +164,7 @@ fn lit_snow(in: SnowOut) -> @location(0) vec4f {
   let p = in.point.xyz;
   let face = snow_face(p, in.normal);
   let finish = shell_finish(p, in.normal, face, in.skirt);
+  let bare = shell_bare(in, length(fwidthFine(p)));
   let n = finish.xyz;
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
@@ -129,7 +175,7 @@ fn lit_snow(in: SnowOut) -> @location(0) vec4f {
   let shadow = sun_visibility(p, face, true);
   let under = max(dot(n, l), 0.0) * shadow;
   let sun = style_sun(s, n, v, l, shadow, style_edge(under));
-  if (in.point.w <= 0.0) { discard; }
+  if (bare) { discard; }
   let at = ShadeAt(p, n, face, v, in.clip.xy, true, true, true);
   let lit = surface_shade(s, at, sun, under, vec3f(0.0), 1.0, 1.0);
   return vec4f(apply_fog(shaded_color(lit), p), 1.0);

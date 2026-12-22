@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::gpu::bundle::Encode;
+mod bed;
 mod geometry;
+mod top;
 
 pub(super) fn source() -> String {
     let shading = crate::Shading::lit().rain().effects(2).decals();
@@ -179,7 +181,7 @@ impl Pipelines {
             geometry::MAX_POINTS as u64 * VERTICES.array_stride,
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
         );
-        // Each cap has fewer than two triangles per point, including its skirts.
+        // A surface has about two triangles a point, its skirts included.
         let indices = buffer(
             (geometry::MAX_POINTS * 6 * size_of::<u32>()) as u64,
             wgpu::BufferUsages::INDEX,
