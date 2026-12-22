@@ -15,6 +15,10 @@
 //! on its first frame, as the first renderer did. What lived only on the
 //! GPU starts over: the adapted exposure (metered again), TAA's history,
 //! GPU particles, and render targets until their views draw again.
+//!
+//! A device given up because it refused the engine's own work (a wgpu error)
+//! is replaced once: the scene is the same, so a new device that refuses its
+//! first frame too would refuse every one, and [`Successor::make`] says so.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,17 +31,24 @@ pub const MAX_RENDER_SCALE: f32 = 2.0;
 /// Why the device was lost, once it was: set by the device-lost callback
 /// (any thread), read by the renderer with a lock-free atomic fast path.
 #[derive(Clone, Default)]
-pub(crate) struct LostFlag(Arc<(AtomicBool, Mutex<Option<String>>)>);
+pub(crate) struct LostFlag(Arc<(AtomicBool, Mutex<Option<Loss>>)>);
+
+#[derive(Clone)]
+struct Loss {
+    why: String,
+    /// The device refused the engine's work, rather than going away itself.
+    refused: bool,
+}
 
 impl LostFlag {
-    fn set(&self, reason: String) {
+    fn set(&self, why: String, refused: bool) {
         if let Ok(mut l) = self.0.1.lock() {
-            l.get_or_insert(reason);
+            l.get_or_insert(Loss { why, refused });
         }
         self.0.0.store(true, Ordering::Release);
     }
 
-    fn get(&self) -> Option<String> {
+    fn get(&self) -> Option<Loss> {
         if !self.0.0.load(Ordering::Acquire) {
             return None;
         }
@@ -56,11 +67,12 @@ impl LostFlag {
                 wgpu::DeviceLostReason::Destroyed => "destroyed",
                 wgpu::DeviceLostReason::Unknown => "lost",
             };
-            lost.set(if message.is_empty() {
+            let why = if message.is_empty() {
                 why.to_string()
             } else {
                 format!("{why}: {message}")
-            });
+            };
+            lost.set(why, false);
         });
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -75,7 +87,7 @@ impl LostFlag {
                         }
                         _ => {
                             log::error!("og-render: uncaptured wgpu error: {e}");
-                            lost.set(e.to_string());
+                            lost.set(e.to_string(), true);
                         }
                     }
                 }
@@ -129,6 +141,10 @@ pub struct Successor {
     keep_frame: bool,
     texture_slots: usize,
     mesh_slots: usize,
+    /// The old device refused the engine's work.
+    refused: bool,
+    /// It did so in its first frame, as the device before it had.
+    hopeless: bool,
 }
 
 impl Successor {
@@ -150,6 +166,11 @@ impl Successor {
         self,
         surface: Option<(&wgpu::Instance, wgpu::Surface<'static>)>,
     ) -> Result<Renderer, RenderError> {
+        if self.hopeless {
+            return Err(RenderError::NoDevice(
+                "the last two refused to draw this scene, so a third would too".into(),
+            ));
+        }
         let mut result = match surface {
             Some((instance, surface)) => {
                 Box::pin(Renderer::with_surface(&self.desc, instance, surface)).await
@@ -162,6 +183,7 @@ impl Successor {
             renderer.render_scale = self.render_scale;
             renderer.restoring_slots = self.texture_slots;
             renderer.restoring_mesh_slots = self.mesh_slots;
+            renderer.after_refusal = self.refused;
             renderer.set_pass_clock(self.clock, self.gpu_pass_timing);
             if self.keep_frame {
                 let _ = renderer.set_keep_frame(true);
@@ -212,7 +234,7 @@ impl Renderer {
     /// ([`RenderError::DeviceLost`]) and the host makes a new renderer
     /// ([`Renderer::recreate`]).
     pub fn lost(&self) -> Option<String> {
-        self.lost.get()
+        self.lost.get().map(|l| l.why)
     }
 
     /// The web's frames the GPU has not finished (none on a lost device,
@@ -241,7 +263,7 @@ impl Renderer {
     /// on the web the browser reports the loss a moment later.
     pub fn lose_device(&self) {
         #[cfg(target_arch = "wasm32")]
-        self.lost.set("destroyed".into());
+        self.lost.set("destroyed".into(), false);
         self.device.destroy();
         #[cfg(not(target_arch = "wasm32"))]
         let _ = crate::traffic::poll(&self.device, wgpu::PollType::Poll);
@@ -260,6 +282,7 @@ impl Renderer {
     /// keeping. Plain data, so a host can make the new renderer in a task
     /// of its own (the web's device is asked for asynchronously).
     pub fn successor(&self) -> Successor {
+        let refused = self.lost.get().is_some_and(|l| l.refused);
         Successor {
             desc: RenderDesc {
                 width: self.out_width,
@@ -272,6 +295,8 @@ impl Renderer {
             keep_frame: self.keep_frame,
             texture_slots: self.rw.cache.textures.len().max(self.restoring_slots),
             mesh_slots: self.rw.cache.meshes.len().max(self.restoring_mesh_slots),
+            refused,
+            hopeless: refused && self.after_refusal && self.temporal.frame_index <= 1,
         }
     }
 
@@ -444,5 +469,39 @@ impl Renderer {
             crowd_workspace: crowd.crowd_workspace,
             buffers,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{RenderDesc, RenderScene, RenderTarget, Renderer};
+
+    #[test]
+    #[ignore = "requires GPU"]
+    fn a_scene_two_devices_refuse_in_a_row_gets_no_third() {
+        let scene = RenderScene::new();
+        let refuse = |r: &Renderer| r.lost.set("Validation Error".into(), true);
+        let draw = |r: &mut Renderer| r.render(&scene, &RenderTarget::Offscreen).map(|_| ());
+        let mut first = Renderer::new_blocking(&RenderDesc::default()).unwrap();
+        draw(&mut first).unwrap();
+        refuse(&first);
+
+        // One that drew on for a while met something new: replaced again.
+        let mut second = first.recreate_blocking().unwrap();
+        draw(&mut second).unwrap();
+        draw(&mut second).unwrap();
+        refuse(&second);
+        let mut third = second.recreate_blocking().unwrap();
+
+        // One lost by itself is replaced however soon.
+        draw(&mut third).unwrap();
+        third.lose_device();
+        let fourth = third.recreate_blocking().unwrap();
+        refuse(&fourth);
+
+        let mut fifth = fourth.recreate_blocking().unwrap();
+        draw(&mut fifth).unwrap();
+        refuse(&fifth);
+        assert!(fifth.recreate_blocking().is_err());
     }
 }

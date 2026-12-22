@@ -278,6 +278,10 @@ impl Renderer {
         // 5. Pre-graph compute, bindings, graph execution & frame submission.
         let stats =
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
+        // A device lost while the frame was made drew none of it.
+        if let Some(reason) = self.lost() {
+            return Err(RenderError::DeviceLost(reason));
+        }
         if scene.frame.display && crate::deferred::skipped_now() == 0 {
             self.awaiting_display = false;
             if visible && aurora == 0 && crate::deferred::compiler_idle() {

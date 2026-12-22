@@ -54,18 +54,28 @@ impl Drop for ReturnFrames {
 }
 
 impl OffscreenBackend {
-    /// The frame drawn offscreen, where the probe reads it. A lost device
-    /// (a driver reset, out of memory, `lose_device`) is replaced first: a
-    /// renderer on a new device from the same description, which uploads
-    /// the scene again on this frame, so the game goes on.
-    fn draw(&mut self, scene: &og_render::RenderScene) -> Result<(), String> {
+    /// `draw` on the renderer. A lost device (a driver reset, out of
+    /// memory, `lose_device`) is replaced first: a renderer on a new device
+    /// from the same description, which uploads the scene again on this
+    /// frame, so the game goes on. One lost while drawing is replaced and
+    /// the frame drawn again, once, since the probe or a recording reads it.
+    fn on_a_device<T>(
+        &mut self,
+        mut draw: impl FnMut(&mut og_render::Renderer) -> Result<T, og_render::RenderError>,
+    ) -> Result<T, String> {
         self.recreate()?;
-        self.renderer
-            .render(scene, &og_render::RenderTarget::Offscreen)
-            .map(|s| {
-                self.stats = s;
-            })
-            .map_err(|e| e.to_string())
+        let mut drawn = draw(&mut self.renderer);
+        if matches!(drawn, Err(og_render::RenderError::DeviceLost(_))) {
+            self.recreate()?;
+            drawn = draw(&mut self.renderer);
+        }
+        drawn.map_err(|e| e.to_string())
+    }
+
+    /// The frame drawn offscreen, where the probe reads it.
+    fn draw(&mut self, scene: &og_render::RenderScene) -> Result<(), String> {
+        self.stats = self.on_a_device(|r| r.render(scene, &og_render::RenderTarget::Offscreen))?;
+        Ok(())
     }
 
     /// A lost device replaced by a renderer on a new one from the same
@@ -256,6 +266,8 @@ impl RenderBackend for OffscreenBackend {
                 self.stats = s;
                 Ok(())
             }
+            // The next frame is drawn on a new one (`recover`).
+            Err(og_render::RenderError::DeviceLost(_)) => Ok(()),
             Err(e) => Err(e.to_string()),
         };
         (scene, outcome)
@@ -365,16 +377,14 @@ impl RenderBackend for OffscreenBackend {
         height: u32,
     ) -> Option<og_render::RgbaImage> {
         // og-render's `capture_frame`, waited for.
-        let image = self
-            .renderer
-            .capture_frame(scene, width, height)
-            .and_then(|(stats, req)| {
-                self.stats = stats;
-                req.wait(&self.renderer, og_render::capture_timeouts().0)
-            })
-            .map_err(|e| e.to_string());
+        let image = self.on_a_device(|r| {
+            let (stats, req) = r.capture_frame(scene, width, height)?;
+            Ok((stats, req.wait(r, og_render::capture_timeouts().0)?))
+        });
         self.capture_error = image.as_ref().err().cloned();
-        image.ok()
+        let (stats, image) = image.ok()?;
+        self.stats = stats;
+        Some(image)
     }
     fn capture_error(&self) -> Option<String> {
         self.capture_error.clone()

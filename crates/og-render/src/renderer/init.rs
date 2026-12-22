@@ -986,6 +986,7 @@ impl Renderer {
             marking: crate::post::reactive::Marking::None,
             capturing: false,
             uploads_whole: false,
+            after_refusal: false,
             restoring_slots: 0,
             restoring_mesh_slots: 0,
             prepass: Box::new(PrepassState::new()),

@@ -496,6 +496,9 @@ pub struct Renderer {
     taau: bool,
     /// Set once the device is lost ([`Renderer::lost`]).
     lost: renderer::LostFlag,
+    /// It replaced a renderer whose device refused the engine's work
+    /// ([`Successor::make`]).
+    after_refusal: bool,
     /// The size the scene is drawn at: the output's, or the stylisation's
     /// logical pixel grid ([`Stylise::pixel`](crate::Stylise::pixel)),
     /// scaled up to the output by the last post pass.
