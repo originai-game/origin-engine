@@ -157,6 +157,7 @@ fn channel(
             control: None,
             holes: None,
             halo: None,
+            start: [0, 0],
         },
         transform: glam::Mat4::from_cols(
             across.extend(0.0),

@@ -1,0 +1,320 @@
+//! Copies placed on the GPU over one terrain and over the tiles it is cut
+//! into ([`crate::TerrainData::start`], [`crate::TerrainData::halo`]).
+
+use super::*;
+use crate::terrain_edit::{Brush, apply};
+use crate::{
+    Camera, RenderScene, Renderer, Terrain, TerrainControl, TerrainData, TerrainHalo, TerrainLayer,
+};
+
+/// Samples (of 1 m) a tile's side spans, and the tiles along each axis.
+const TILE: i64 = 64;
+const TILES: i64 = 2;
+/// The halo the covers need, in samples.
+const HALO: i64 = 48;
+
+fn height(c: i64, r: i64) -> f32 {
+    let (x, z) = (c as f32, r as f32);
+    6.0 * (x * 0.031).sin() * (z * 0.027).cos() + 1.5 * (x * 0.21 + z * 0.17).sin()
+}
+
+/// How much sample (`c`, `r`) is of the first of two layers: patches that
+/// cross every tile's edges.
+fn weight(c: i64, r: i64) -> u8 {
+    let (x, z) = (c as f32, r as f32);
+    (127.5 + 127.5 * ((x * 0.13).sin() * (z * 0.11).cos() * 1.6).clamp(-1.0, 1.0)) as u8
+}
+
+fn hole(c: i64, r: i64) -> u8 {
+    u8::from((c - TILE).pow(2) + (r - 30).pow(2) < 16)
+}
+
+/// A field's first sample in the world, and its samples' spacing (m).
+#[derive(Clone, Copy, Debug)]
+struct Field {
+    start: [i32; 2],
+    cell: f32,
+}
+
+/// The ground of `n` cells from sample (`c0`, `r0`) of `field`.
+fn ground(c0: i64, r0: i64, n: i64, halo: i64, field: Field) -> TerrainData {
+    fn grid<T>(n: i64, halo: i64, f: impl Fn(i64, i64) -> T) -> Vec<T> {
+        (-halo..n + halo)
+            .flat_map(|r| (-halo..n + halo).map(move |c| (c, r)))
+            .map(|(c, r)| f(c, r))
+            .collect()
+    }
+    let side = (n + 1 + 2 * halo) as u32;
+    let texels = grid(n + 1, halo, |c, r| {
+        let w = weight(c0 + c, r0 + r);
+        [w, 255 - w, 0, 0]
+    });
+    let cut = |halo| Arc::from(grid(n, halo, |c, r| hole(c0 + c, r0 + r)));
+    let heights = |halo| Arc::from(grid(n + 1, halo, |c, r| height(c0 + c, r0 + r)));
+    TerrainData {
+        heights: heights(0),
+        control: Some(TerrainControl {
+            width: side,
+            height: side,
+            rgba: texels.concat().into(),
+        }),
+        holes: Some(cut(0)),
+        halo: (halo > 0).then(|| TerrainHalo {
+            samples: halo as u32,
+            heights: heights(halo),
+            holes: Some(cut(halo)),
+        }),
+        start: [field.start[0] + c0 as i32, field.start[1] + r0 as i32],
+        ..TerrainData::flat(
+            Vec2::splat(n as f32 * field.cell),
+            n as u32 + 1,
+            n as u32 + 1,
+        )
+    }
+}
+
+/// Three covers: one that keeps the others out of its footprint, one on a
+/// painted layer, one in patches.
+fn covers() -> [TerrainScatter; 3] {
+    let base = TerrainScatter::default();
+    [
+        TerrainScatter {
+            density: 0.02,
+            layers: 0,
+            priority: 2,
+            footprint: 1.5,
+            seed: 3,
+            ..base
+        },
+        TerrainScatter {
+            density: 0.3,
+            layers: 1,
+            priority: 1,
+            seed: 5,
+            ..base
+        },
+        TerrainScatter {
+            density: 0.5,
+            layers: 0,
+            noise_scale: 9.0,
+            noise_threshold: 0.45,
+            seed: 7,
+            ..base
+        },
+    ]
+}
+
+/// `parts` (each a field and its first sample's place in the whole) under
+/// the covers, a clearing and a pond across the edges.
+fn scene(parts: Vec<(TerrainData, Vec2)>, cell: f32) -> RenderScene {
+    let mut scene = RenderScene::new();
+    let mesh = scene.add_mesh(og_render_data::shapes::cuboid(Vec3::splat(6.0)));
+    let material = scene.add_material(Default::default());
+    let middle = Vec2::splat((TILE * TILES) as f32 * 0.5 * cell);
+    for (d, corner) in parts {
+        let at = corner + d.size * 0.5 - middle;
+        let h = scene.add_terrain(d);
+        let terrain = scene.world.terrains.len();
+        scene.world.terrains.push(Terrain {
+            layers: vec![TerrainLayer::default(); 2],
+            transform: Mat4::from_translation(Vec3::new(at.x, 0.0, at.y)),
+            fade_in: false,
+            ..Terrain::new(h)
+        });
+        for (id, scatter) in covers().into_iter().enumerate() {
+            scene.world.scatters.push(ScatterDraw {
+                id: id as u64,
+                terrain,
+                mesh,
+                material,
+                scatter,
+                impostor: None,
+                with: None,
+                lods: Default::default(),
+                lod_materials: Default::default(),
+                instances: None,
+            });
+        }
+    }
+    scene.world.scatter_clearings.push(crate::ScatterClearing {
+        transform: Mat4::from_translation(Vec3::new(1.0, 0.0, 21.0)),
+        size: Vec3::new(10.0, 40.0, 6.0),
+    });
+    scene.world.water.push(crate::WaterBody {
+        transform: Mat4::from_translation(Vec3::new(-20.0, 0.5, 2.0)),
+        form: crate::WaterForm::Lake(crate::LakeForm {
+            outline: crate::LakeOutline::Rect(Vec2::new(30.0, 24.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 60.0, 1.0),
+        target: Vec3::ZERO,
+        far: 1000.0,
+        ..Default::default()
+    };
+    scene
+}
+
+/// Every copy placed for `scene` on the GPU, as its pool holds it: its
+/// cover, then its place in the frame.
+fn placed(renderer: &mut Renderer, scene: &RenderScene) -> Vec<(u64, Vec3)> {
+    // The placement's pipelines are made beside the first frames.
+    let mut held = (0, 0);
+    while held.1 < 4 {
+        renderer
+            .render(scene, &crate::RenderTarget::Offscreen)
+            .unwrap();
+        renderer.wait_idle().unwrap();
+        let r = renderer.world.scatter.get().unwrap();
+        let n = r.chunks.len();
+        held = (n, if n > 0 && n == held.0 { held.1 + 1 } else { 0 });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let r = renderer.world.scatter.get().unwrap();
+    let (device, queue) = (renderer.device(), renderer.queue());
+    let mut out = Vec::new();
+    for (key, chunk) in &r.chunks {
+        // Chunks of a scene drawn before are kept a while.
+        let Some(d) = r
+            .shared
+            .iter()
+            .position(|k| k.as_ref() == Some(&key.scatter))
+            .map(|i| &scene.world.scatters[i])
+        else {
+            continue;
+        };
+        let at = scene.world.terrains[d.terrain].transform.w_axis.truncate();
+        let Some(buffer) = &chunk.buffer else {
+            continue;
+        };
+        let read = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("placed copies"),
+                size: crate::cover_place::CHUNK_BYTES,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(buffer, chunk.offset, &read, 0, read.size());
+        queue.submit([enc.finish()]);
+        let slice = read.slice(..);
+        crate::traffic::map_async(&slice, wgpu::MapMode::Read, |r| r.unwrap());
+        renderer.wait_idle().unwrap();
+        let bytes = slice.get_mapped_range().unwrap();
+        let words: &[f32] = bytemuck::cast_slice(&bytes);
+        let count = words[crate::cover_place::TAIL as usize / 4 + 1].to_bits() as usize;
+        for c in words.as_chunks::<16>().0.iter().take(count) {
+            out.push((d.id, at + Vec3::new(c[9], c[10], c[11])));
+        }
+    }
+    out
+}
+
+/// The whole, its own halo the ground the outer tiles' lie on.
+fn whole(field: Field) -> Vec<(TerrainData, Vec2)> {
+    vec![(ground(0, 0, TILE * TILES, HALO, field), Vec2::ZERO)]
+}
+
+fn tiles(field: Field) -> Vec<(TerrainData, Vec2)> {
+    (0..TILES * TILES)
+        .map(|i| {
+            let (c, r) = (i % TILES * TILE, i / TILES * TILE);
+            (
+                ground(c, r, TILE, HALO, field),
+                Vec2::new(c as f32, r as f32) * field.cell,
+            )
+        })
+        .collect()
+}
+
+/// The copies of `a` with none of `b` within 2 mm.
+fn missing(a: &[(u64, Vec3)], b: &[(u64, Vec3)]) -> Vec<(u64, Vec3)> {
+    const NEAR: f32 = 0.002;
+    let mut b = b.to_vec();
+    b.sort_by(|p, q| p.1.x.total_cmp(&q.1.x));
+    a.iter()
+        .filter(|(cover, p)| {
+            let from = b.partition_point(|(_, q)| q.x < p.x - NEAR);
+            !b[from..]
+                .iter()
+                .take_while(|(_, q)| q.x <= p.x + NEAR)
+                .any(|(c, q)| c == cover && q.distance(*p) <= NEAR)
+        })
+        .copied()
+        .collect()
+}
+
+/// Brushes over the tiles' shared edges and corner: ground raised, a layer
+/// painted, cells cut. Each terrain takes those that reach it or its halo.
+fn edit(scene: &mut RenderScene) {
+    for (mode, x, z, radius) in [
+        (0, 3.0, -9.0, 8.0),
+        (4, -4.0, 30.0, 9.0),
+        (5, -30.0, 1.5, 3.0),
+    ] {
+        for t in 0..scene.world.terrains.len() {
+            let terrain = &scene.world.terrains[t];
+            let (handle, at) = (terrain.terrain, terrain.transform.w_axis);
+            let mut d = scene.terrain(handle).unwrap().clone();
+            let centre = Vec2::new(x - at.x, z - at.z);
+            let known = d.size * 0.5 + d.cell() * d.halo_samples() as f32;
+            if (centre.abs() - radius).cmpgt(known).any() {
+                continue;
+            }
+            apply(
+                &mut d,
+                &Brush {
+                    mode,
+                    center: Vec3::new(centre.x, 0.0, centre.y),
+                    radius,
+                    falloff: 0.5,
+                    strength: 1.0,
+                    layer: 0,
+                    pages: 1,
+                },
+            );
+            assert!(scene.edit_terrain(handle, d, centre - radius, centre + radius));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+fn tiles_grow_the_copies_the_whole_grows() {
+    for (start, cell) in [
+        ([0, 0], 1.0),
+        ([-97, 31], 0.83),
+        ([1_000_003, -999_999], 0.83),
+    ] {
+        let field = Field { start, cell };
+        let mut renderer = Renderer::new_blocking(&crate::RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .unwrap();
+        let (mut one, mut cut) = (scene(whole(field), cell), scene(tiles(field), cell));
+        for edited in [false, true] {
+            if edited {
+                edit(&mut one);
+                edit(&mut cut);
+            }
+            let (a, b) = (placed(&mut renderer, &one), placed(&mut renderer, &cut));
+            assert!(a.len() > 1000, "{} copies", a.len());
+            let (missing, extra) = (missing(&a, &b), missing(&b, &a));
+            assert!(
+                missing.is_empty() && extra.is_empty() && a.len() == b.len(),
+                "{field:?}, edited {edited}: {} of {} missing, {} extra: {:?} {:?}",
+                missing.len(),
+                a.len(),
+                extra.len(),
+                missing.first(),
+                extra.first()
+            );
+        }
+    }
+}

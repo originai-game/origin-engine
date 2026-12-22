@@ -300,6 +300,7 @@ pub(super) fn terrain(g: &mut GfxScene) -> Result<(), String> {
         control: None,
         holes: None,
         halo: None,
+        start: [0, 0],
     };
     let (grass, grass_normal) = crate::stage::kit::layer_maps(&mut scene, "grass");
     let handle = scene.add_terrain(data.clone());

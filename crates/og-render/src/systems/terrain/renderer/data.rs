@@ -44,10 +44,12 @@ impl TerrainRenderer {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("terrain heights"),
+                // The slots, then the field's halo.
                 size: u64::from(layout.heights_side())
                     * u64::from(layout.heights_rows())
                     * u64::from(layers)
-                    * 4,
+                    * 4
+                    + u64::from(layout.ring_words()) * 4,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -100,6 +102,7 @@ impl TerrainRenderer {
             holes: None,
             height_pyramid: None,
             holes_of: None,
+            ring_current: false,
             range,
             streamed,
             drawn: false,
@@ -347,7 +350,17 @@ impl TerrainRenderer {
             // panic.)
             let height_bytes =
                 u64::from(layout.heights_side()) * u64::from(layout.heights_rows()) * 4;
-            let height_slots = device.limits().max_storage_buffer_binding_size / height_bytes;
+            let height_slots = device
+                .limits()
+                .max_storage_buffer_binding_size
+                .saturating_sub(u64::from(layout.ring_words()) * 4)
+                / height_bytes;
+            if height_slots == 0 {
+                return Err(crate::RenderError::InvalidData(format!(
+                    "terrain {i}: its halo of {} samples does not fit this device's buffers",
+                    layout.halo
+                )));
+            }
             let max_slots = (self.max_layers / layout.pages.max(1)).max(1) as u64;
             let capacity = (t.lod.budget() / layout.slot_bytes().max(1))
                 .max(8)
@@ -387,7 +400,11 @@ impl TerrainRenderer {
                     // stale, and the pyramids only there.
                     g.revision = revisions[i];
                     let field = |c, r| d.at(c, r);
+                    let half = layout.size * 0.5;
                     for (lo, hi) in edits {
+                        if lo.cmple(-half).any() || hi.cmpge(half).any() {
+                            g.ring_current = false;
+                        }
                         if let Some(p) = &mut g.height_pyramid {
                             let (a, b) = layout.samples_in(lo, hi);
                             p.update(&layout, field, a, b);
@@ -422,6 +439,7 @@ impl TerrainRenderer {
                     g.holes = None;
                     g.holes_of = None;
                     g.height_pyramid = None;
+                    g.ring_current = false;
                     g.streamed = streamed;
                     g
                 }
@@ -435,6 +453,22 @@ impl TerrainRenderer {
                 ),
             };
             gpu.range = source.range();
+            if !gpu.ring_current {
+                if let TerrainSource::Data(d, ..) = source
+                    && layout.halo > 0
+                {
+                    let slots = u64::from(layout.heights_side())
+                        * u64::from(layout.heights_rows())
+                        * u64::from(capacity);
+                    crate::traffic::write_buffer(
+                        queue,
+                        &gpu.heights,
+                        slots * 4,
+                        bytemuck::cast_slice(&d.ring(&layout)),
+                    );
+                }
+                gpu.ring_current = true;
+            }
             // The tiles to hold, best first: every one after its parent.
             let mut target: Vec<(u32, Arc<TerrainTile>)> = Vec::new();
             let mut chosen = std::collections::HashSet::new();

@@ -4,6 +4,21 @@
 use super::cache::{Chunk, fill_key};
 use super::*;
 
+/// Where a terrain's corner, `corner` clumps from the world's first, lies in
+/// the two noises its swales are read from (cover_blades_fill.wgsl), whole
+/// repeats of them dropped.
+fn swales(corner: glam::DVec2) -> [f32; 4] {
+    // wind_common.wgsl WIND_GUST_PERIOD.
+    let wrap = |v: f64| v.rem_euclid(256.0) as f32;
+    let (x, z) = (corner.x, corner.y);
+    [
+        wrap(x / 6.0),
+        wrap(z / 6.0),
+        wrap((0.8 * x - 0.6 * z) / 2.0),
+        wrap((0.6 * x + 0.8 * z) / 2.0),
+    ]
+}
+
 impl GrassRenderer {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn start_draw(&mut self, device: &wgpu::Device, prepass: bool) {
@@ -122,6 +137,12 @@ impl GrassRenderer {
             let visible = |lo: Vec3, hi: Vec3| {
                 frustum.intersects_box(lo.min(lo + shadow), hi.max(hi + shadow))
             };
+            let along = horizontal_scale(t.transform);
+            let layout = FieldLayout::new(blades, along);
+            // Its chunks are the world's: the terrain's corner lies `into`
+            // the first of them.
+            let place = crate::systems::cover::ground::CoverFrame::of(&tiles);
+            let (first, into) = place.grid(Vec2::splat(layout.chunk));
             let views = chunks(
                 &g,
                 blades,
@@ -129,14 +150,13 @@ impl GrassRenderer {
                 &PlanView {
                     model: t.transform,
                     size,
+                    into,
                     range,
                     camera: view.camera,
                     orthographic: view.frame.orthographic,
                     visible: &visible,
                 },
             );
-            let along = horizontal_scale(t.transform);
-            let layout = FieldLayout::new(blades, along);
             let lod = DistanceLod::for_radius(distance);
             let cells = layout.tiles_per_side * layout.tiles_per_side;
             // The share of the tile's points the densest spot keeps.
@@ -178,6 +198,9 @@ impl GrassRenderer {
             let low = range.0 - 1.0;
             let span = range.1 - range.0 + 2.0;
             let variants = g.variants.clamp(1, 16);
+            let clump = g.clump_size.max(0.05) / along;
+            let (clumps, clump_into) = place.grid(Vec2::splat(clump));
+            let corner = place.corner();
             let mut fill = FillGpu {
                 counts: [0; 4],
                 field: base,
@@ -188,25 +211,24 @@ impl GrassRenderer {
                     variants as f32,
                     f32::from(u8::from(g.variant_by_clump)),
                 ],
-                clump: [
-                    g.clump_size.max(0.05) / along,
-                    g.tufts.clamp(0.0, 1.0),
-                    low,
-                    span,
-                ],
+                clump: [clump, g.tufts.clamp(0.0, 1.0), low, span],
                 maps: [
                     f32::from(u8::from(g.density_map.is_some())),
                     f32::from(u8::from(g.height_map.is_some())),
                     0.0,
                     0.0,
                 ],
+                first: [first[0], first[1], corner[0], corner[1]],
+                into: [into.x, into.y, clump_into.x / clump, clump_into.y / clump],
+                clumps: [clumps[0], clumps[1], 0, 0],
+                swales: swales(place.corner_in(clump)),
             };
             // Where blades grow: the placement kernel's chance (og-cover),
             // the same rule the cover field weighs this field by.
             let cover = crate::systems::cover::ground::ground_of(&tiles, &t.layers, t.moisture);
             // The clearings and the water the fill keeps blades out of
             // (cover/clear.rs): a chunk keeps what it was filled with.
-            let clear = crate::systems::cover::clear::of(scene, t.transform, size, tiles.cell());
+            let clear = crate::systems::cover::clear::of(scene, t.transform, &tiles);
             let ground = og_cover::rules::Ground {
                 clearings: clear.clearings.clone(),
                 water: clear.water.clone(),
@@ -284,13 +306,15 @@ impl GrassRenderer {
                 cache.key = key;
                 cache.revision = revisions[di];
             }
+            // From the terrain's centre to its first chunk's corner.
+            let from = size * 0.5 + into;
             // An edit of the terrain in place refills only the chunks whose
             // ground it changed.
             if cache.revision != revisions[di] {
                 let chunk = layout.chunk;
                 match crate::systems::cover::edits::since(scene, di, cache.revision, margin) {
                     Some(regions) => cache.edited(&regions, |at| {
-                        let a = Vec2::new(at[0] as f32, at[1] as f32) * chunk - size * 0.5;
+                        let a = Vec2::new(at[0] as f32, at[1] as f32) * chunk - from;
                         (a, a + chunk)
                     }),
                     None => cache.flush(),
@@ -316,14 +340,13 @@ impl GrassRenderer {
             // The chunks to fill, nearest first, within the frame's budget.
             let mut jobs: Vec<[[u32; 4]; 2]> = Vec::new();
             let mut slices: Vec<[u32; 4]> = Vec::new();
-            let half = size * 0.5;
             for c in views.iter().filter(|c| c.drawn) {
                 let share = share_at(c.near) * density;
                 if share <= 0.0 {
                     continue;
                 }
                 let level = level_of(share);
-                let a = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - half;
+                let a = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - from;
                 let Some(under) =
                     terrain.level0_slots(di, &tiles.level0_under(a, a + layout.chunk))
                 else {
@@ -412,7 +435,7 @@ impl GrassRenderer {
                     break;
                 }
                 let held_points = level_points(held.level, keep);
-                let corner = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - half;
+                let corner = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - from;
                 let record = records.len() as u32;
                 let mut points = 0;
                 for l in 0..3u32 {

@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 mod control_pyramid;
 mod height_pyramid;
+mod ring;
 
 pub use control_pyramid::ControlPyramid;
 pub use height_pyramid::HeightPyramid;
@@ -84,6 +85,11 @@ pub struct TerrainLayout {
     pub pages: u32,
     /// Field samples known beyond every edge ([`TerrainData::halo`]).
     pub halo: u32,
+    /// The control map holds the halo's texels too, a texel per sample.
+    pub halo_control: bool,
+    /// Where the field's first sample lies on the world's grid
+    /// ([`TerrainData::start`]).
+    pub start: [i32; 2],
 }
 
 fn ceil_log2(n: u32) -> u32 {
@@ -134,6 +140,8 @@ impl TerrainLayout {
             holes: false,
             pages: 1,
             halo: 0,
+            halo_control: false,
+            start: [0, 0],
         };
         if levels > MAX_TERRAIN_PYRAMID || layout.tile_count() > MAX_TERRAIN_TILES {
             return Err(format!(
@@ -694,9 +702,15 @@ impl TerrainData {
                 }
             }),
         )?;
-        layout.holes = self.holes.is_some();
+        layout.holes = self.has_holes();
         layout.pages = self.control.as_ref().map_or(1, TerrainControl::pages);
         layout.halo = self.halo_samples();
+        layout.halo_control = layout.halo > 0
+            && layout.control == layout.tile
+            && self.control.as_ref().is_some_and(|c| {
+                c.per_sample(self.columns, self.rows, layout.halo) == Some(layout.halo)
+            });
+        layout.start = self.start;
         Ok(layout)
     }
 

@@ -63,6 +63,7 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
         control: None,
         holes: None,
         halo: None,
+        start: [0, 0],
     });
     let (grass, grass_normal) = kit::layer_maps(&mut scene, "grass");
     let (rock, rock_normal) = kit::layer_maps(&mut scene, "rock");

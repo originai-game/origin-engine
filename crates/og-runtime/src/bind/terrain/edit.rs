@@ -98,17 +98,17 @@ fn whole_field(t: &mut LoadedTerrain) -> Result<&mut TerrainData, String> {
     Ok(t.field.as_mut().expect("decoded above"))
 }
 
-/// Replaces a field's hole map whole; answers the cells that changed.
+/// A map that cuts nothing is no map, as a terrain made without one.
+fn cutting(m: Arc<[u8]>) -> Option<Arc<[u8]>> {
+    m.iter().any(|b| *b != 0).then_some(m)
+}
+
+/// Replaces a field's hole map whole, its halo's with it; answers the
+/// field's cells that changed.
 fn set_holes(d: &mut TerrainData, holes: &Arc<[u8]>) -> Result<u32, String> {
-    let cells = (d.columns as usize - 1) * (d.rows as usize - 1);
-    if holes.len() != cells {
-        return Err(format!(
-            "holes has {} bytes; ({} - 1) x ({} - 1) cells take {cells}",
-            holes.len(),
-            d.columns,
-            d.rows
-        ));
-    }
+    let (own, around) = split_holes(holes.to_vec(), d.columns, d.rows, d.halo_samples())
+        .map_err(|e| format!("holes {e}"))?;
+    let holes = own.expect("a map was given");
     let changed = match &d.holes {
         Some(old) => old
             .iter()
@@ -117,8 +117,10 @@ fn set_holes(d: &mut TerrainData, holes: &Arc<[u8]>) -> Result<u32, String> {
             .count(),
         None => holes.iter().filter(|b| **b != 0).count(),
     };
-    // A map that cuts nothing is no map, as a terrain made without one.
-    d.holes = holes.iter().any(|b| *b != 0).then(|| holes.clone());
+    d.holes = cutting(holes);
+    if let Some(h) = &mut d.halo {
+        h.holes = around.and_then(cutting);
+    }
     Ok(changed as u32)
 }
 

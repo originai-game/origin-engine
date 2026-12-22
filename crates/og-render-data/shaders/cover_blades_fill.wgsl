@@ -48,6 +48,12 @@ struct GrassFill {
   shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: variant count (1..16), w: 1 variant by clump
   clump: vec4<f32>,     // x: clump size (the terrain's space), y: tufts, z: the lowest root height stored (the terrain's space), w: the range above it
   maps: vec4<f32>,      // 1 where the field has x a density map, y a height map
+  // The world's grids at the terrain's corner (cover_ground.rs CoverFrame):
+  // what is drawn from a hash counts from the world's first sample.
+  first: vec4<i32>,     // xy: the world's chunk the terrain's first is, zw: its corner in the cover frame (units)
+  into: vec4<f32>,      // xy: how far into that chunk its corner lies (m), zw: into its clump (clumps)
+  clumps: vec4<i32>,    // xy: the world's clump at its corner
+  swales: vec4<f32>,    // its corner in the swales' two noises
 };
 
 @group(0) @binding(0) var<uniform> fill: GrassFill;
@@ -86,18 +92,19 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   let point = index / cells;
   let cell = index % cells;
   let seed_bits = u32(fill.chunk.z);
-  let cell_hash = wind_hash2(wind_hash2(job.x, job.y), wind_hash2(cell, seed_bits));
+  let world = bitcast<vec2<u32>>(fill.first.xy + vec2<i32>(job.xy));
+  let cell_hash = wind_hash2(wind_hash2(world.x, world.y), wind_hash2(cell, seed_bits));
   let offset = vec2<f32>(hash_to_unit(cell_hash), hash_to_unit(pcg(cell_hash)));
   let pair = tile[point / 2u];
   let tp = select(pair.xy, pair.zw, (point & 1u) == 1u);
   let p = fract(tp + offset);
-  let corner = vec2<f32>(f32(job.x), f32(job.y)) * fill.chunk.x;
+  let corner = vec2<f32>(f32(job.x), f32(job.y)) * fill.chunk.x - fill.into.xy;
   var rel = corner + (vec2<f32>(f32(cell % tiles), f32(cell / tiles)) + p) * fill.field.z;
   // Neighbouring tussocks interleave. Jitter membership, not the blue-noise
   // roots: lean and pull still use the real offset to the chosen centre.
   let seed = wind_hash2(cell_hash, point);
   let jitter = (vec2<f32>(hash_to_unit(pcg(seed ^ 0x32u)), hash_to_unit(pcg(seed ^ 0x83u))) - 0.5) * (0.38 * fill.clump.x);
-  let site = grass_clump(rel + jitter, fill.clump.x, seed_bits);
+  let site = grass_clump(rel + jitter, fill.clump.x, seed_bits, fill.clumps.xy, fill.into.zw);
   let clump = vec4<f32>(site.xy, site.zw - jitter);
   let pull = clump.zw * min(fill.clump.y * (0.6 + 0.8 * clump.y), 0.95);
   // Ease outward pulls to zero at the storage boundary rather than
@@ -112,12 +119,11 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // Where the field grows: the placement kernel's chance at the point
   // (og-cover rules.wgsl `cover_chance`: holes, clearings, water, the
   // layers' lead with its edge, its shade and moisture), in the cover
-  // frame (cover/ground.rs: the terrain's space from its corner, in
-  // 1/256 m). The field's rule is the job's last: the covers that hold a
+  // frame (cover_ground.rs: from the world's first sample, in 1/256 m). The field's rule is the job's last: the covers that hold a
   // canopy over it are placed before it.
   let rule = cover_job.counts.x - 1u;
   let clump_hash = pcg(bitcast<u32>(clump.x) ^ (bitcast<u32>(clump.y) * 0x9e3779b9u) ^ seed_bits);
-  let at = vec2<i32>(floor(rel * 256.0));
+  let at = fill.first.zw + vec2<i32>(floor(rel * 256.0));
   if (locate) { return vec4<u32>(vec2<u32>(at), rule, 0u); }
   let chance = scratch[slot].zw;
   if (chance.x == 0u) { return none; }
@@ -152,8 +158,8 @@ fn grass_evaluate(j: u32, index: u32, slot: u32, locate: bool) -> vec4<u32> {
   // contrast lost by averaging, keeping the canopy's midpoint at 0.5.
   let q = rel / fill.clump.x;
   let across = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
-  let wave = 0.6 * wind_noise(q / 6.0 + vec2f(17.0, 31.0))
-    + 0.4 * wind_noise(across / 2.0 + vec2f(53.0, 11.0));
+  let wave = 0.6 * wind_noise(q / 6.0 + vec2f(17.0, 31.0) + fill.swales.xy)
+    + 0.4 * wind_noise(across / 2.0 + vec2f(53.0, 11.0) + fill.swales.zw);
   let growth = smoothstep(0.15, 0.85, wave);
   let patch_short = 0.2 * clump.y + 0.6 * (1.0 - growth);
   let short = 0.2 * hash_to_unit(pcg(seed ^ 0x68u)) + patch_short;

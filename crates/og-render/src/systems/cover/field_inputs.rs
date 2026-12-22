@@ -163,9 +163,17 @@ pub(crate) fn covers_of(
                 );
                 let rules = ctx.rules(&s);
                 // A canopy has no cured colour. Its dry row describes
-                // the placement job's chunk and the ground it reads.
-                c.dry.x = s.cell() * super::place::CHUNK_CELLS as f32;
+                // the placement job's chunk, the ground it reads and how
+                // far into a chunk the terrain begins.
+                let span = s.cell() * super::place::CHUNK_CELLS as f32;
+                c.dry.x = span;
                 c.dry.y = (og_cover::grid::reach(&rules) + 1) as f32 / UNITS as f32;
+                if let Some(layout) = scene.terrain_layout(scene.world.terrains[t].terrain) {
+                    let into = super::ground::CoverFrame::of(&layout)
+                        .grid(glam::Vec2::splat(span))
+                        .1;
+                    (c.dry.z, c.dryness) = (into.x, into.y);
+                }
             }
             out.push(c);
         }

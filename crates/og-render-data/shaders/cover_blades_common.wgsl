@@ -28,11 +28,12 @@ const GRASS_LOD_STRIDE: u32 = 64u;
 // Local vertex offset of the second orthogonal plane in a crossed blade.
 const GRASS_PLANE_STRIDE: u32 = 32u;
 
-// The clump (a Voronoi cell of side `size`) at point `p` of the terrain's
-// space: x its tint, y another value of it (its height and dryness), both
+// The clump (a Voronoi cell of side `size`) at point `p` metres from the
+// terrain's corner, which lies `into` of a cell into cell `first` of the
+// world's: x its tint, y another value of it (its height and dryness), both
 // in [0, 1); zw the point's offset from the clump's centre.
-fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
-  let q = p / size;
+fn grass_clump(p: vec2<f32>, size: f32, seed: u32, first: vec2<i32>, into: vec2<f32>) -> vec4<f32> {
+  let q = p / size + into;
   let base = floor(q);
   var best = 1e9;
   var id = 0u;
@@ -40,7 +41,7 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
   for (var dz = -1; dz <= 1; dz++) {
     for (var dx = -1; dx <= 1; dx++) {
       let c = base + vec2<f32>(f32(dx), f32(dz));
-      let ci = vec2<i32>(c);
+      let ci = first + vec2<i32>(c);
       let h = wind_hash2(wind_hash2(bitcast<u32>(ci.x), bitcast<u32>(ci.y)), seed);
       let site = c + vec2<f32>(hash_to_unit(h), hash_to_unit(pcg(h)));
       let d = dot(site - q, site - q);

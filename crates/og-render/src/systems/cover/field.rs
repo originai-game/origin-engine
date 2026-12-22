@@ -120,6 +120,7 @@ struct UpdateGpu {
     rows: [u32; 4],
     corner: [f32; 4],
     ground: [f32; 4],
+    start: [i32; 4],
     year: [[f32; 4]; 2],
 }
 
@@ -146,6 +147,7 @@ struct Planned {
     model: Mat4,
     size: glam::Vec2,
     cell: glam::Vec2,
+    corner: [i32; 2],
     covers: u32,
 }
 
@@ -392,7 +394,7 @@ impl CoverField {
             let mut cg = ground_of(&layout, &t.layers, t.moisture);
             // What keeps every cover out (cover/clear.rs): the terrain's
             // clearings and water, as the copies and the blades read them.
-            let clear = super::clear::of(scene, t.transform, layout.size, layout.cell());
+            let clear = super::clear::of(scene, t.transform, &layout);
             cg.ground.clearings = clear.clearings.clone();
             cg.ground.water = clear.water.clone();
             // The job's rules: the copies' in their order, then the
@@ -476,6 +478,7 @@ impl CoverField {
                 model: t.transform,
                 size: layout.size,
                 cell: layout.size / quads,
+                corner: super::ground::CoverFrame::of(&layout).corner(),
                 covers: covers.len() as u32,
             }));
         }
@@ -543,6 +546,7 @@ impl CoverField {
                     rows: [self.band % want.side, band_rows, u32::from(first), p.covers],
                     corner: [corner[0], corner[1], p.size.x, p.size.y],
                     ground: [lod, 0.0, p.cell.x, p.cell.y],
+                    start: [p.corner[0], p.corner[1], 0, 0],
                     year,
                 });
                 first = false;

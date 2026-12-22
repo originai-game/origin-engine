@@ -42,6 +42,8 @@ mod pipelines;
 mod prepare;
 mod renderer;
 mod source;
+#[cfg(test)]
+mod tiles;
 use crate::crowd_card::{CARD_LAYOUT, CardBatch, CardInput, CardSource};
 use pipelines::{CARD_BUFFERS, LitDesc};
 pub(crate) use source::{scatter_lit_source, scatter_shadow_source};

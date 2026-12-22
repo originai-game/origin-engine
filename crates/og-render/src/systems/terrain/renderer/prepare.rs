@@ -283,6 +283,12 @@ impl TerrainRenderer {
                     };
                     [level, 0.0, 0.0, 0.0]
                 },
+                ring: [
+                    data.capacity * lay.heights_side() * lay.heights_rows(),
+                    lay.halo,
+                    lay.ring_channels(),
+                    0,
+                ],
             };
             let slot = &mut self.slots[ti];
             let uniform_bytes = bytemuck::bytes_of(&gpu);

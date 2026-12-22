@@ -2232,7 +2232,7 @@ pub fn heightmap(
 ) -> Result<HeightmapResult> {
 }
 
-/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
+/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Give og.terrain.create startX and startZ `detail.startX + x * (samples - 1)` and `detail.startZ + z * (samples - 1)`, so what grows on the tiles is one world's. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
 ///
 /// A world's tiles agree only within one desc: the macro level is normalised and eroded over the whole extent, so adding tiles to it later moves the ground already made (detail.startX and startZ keep the noises in place, not the macro level). Fix the world's bounds before anyone builds in it, or make every tile again after growing it.
 #[og::aliases(
@@ -2254,7 +2254,7 @@ pub fn terrainTile(
     /// The preserve stage's weights, columns × rows in 0..1.
     #[og::optional]
     preserve: Option<Float32Array>,
-    /// Samples more on every side (at most 4096), which the neighbours own, bit for bit as they make them. Hand the result to og.terrain.create whole and an edge shades as its neighbour's does, with 1 for a tile up to 128 cells across, 3 up to 256 and 7 up to 512 (a far tile is drawn from every second, fourth, … sample, each filtered; cells across a power of two keep those in step); hand it to og.procgen.place and plants keep their spacing across the edge, with PlaceResult.reach / spacing rounded up. 0: none, and nothing extra is made.
+    /// Samples more on every side (at most 4096), which the neighbours own, bit for bit as they make them. Hand the result to og.terrain.create whole and an edge shades as its neighbour's does, with 1 for a tile up to 128 cells across, 3 up to 256 and 7 up to 512 (a far tile is drawn from every second, fourth, … sample, each filtered; cells across a power of two keep those in step); hand it to og.procgen.place and plants keep their spacing across the edge, with PlaceResult.reach / spacing rounded up. og.GroundCover grows across the edge as on one ground with a wider one: a warning names it. 0: none, and nothing extra is made.
     #[og::optional]
     halo: u32,
 ) -> Result<HeightmapResult> {

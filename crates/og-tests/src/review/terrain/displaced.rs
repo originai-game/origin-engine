@@ -191,6 +191,7 @@ fn displaced_way() -> RenderScene {
         control: None,
         holes: None,
         halo: None,
+        start: [0, 0],
     });
     let albedo = scene.add_texture(texture(COBBLE_TEXELS, ColorSpace::Srgb, |u, v| {
         let c = cobble_at(u, v);

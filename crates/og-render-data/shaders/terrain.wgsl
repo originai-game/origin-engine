@@ -58,6 +58,10 @@ struct TerrainUniform {
   far: vec2<f32>,
   expose_soil: f32,     // 1: meadow tint only as the ribbons fade out
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
+  // Its halo past the tiles' slots in `heights` (terrain_tiles/ring.rs): x
+  // its first word, y how many samples wide (0: none), z the control
+  // channels each of its cells holds (cover_ground.wgsl).
+  ring: vec4<u32>,
 };
 
 // A terrain stamp's draw (terrain.rs TerrainStampDraw; bound as group 2

@@ -182,6 +182,9 @@ struct TerrainGpu {
     far_pad: f32,
     /// x: the standing water's level in the layers' relief ([`flood`]).
     water: [f32; 4],
+    /// Its halo after the tiles' slots: its first word, its samples and
+    /// the control channels its cells hold (`cover_ground.wgsl`).
+    ring: [u32; 4],
 }
 
 /// `TerrainLevel` in terrain.wgsl.
@@ -375,6 +378,8 @@ struct GpuData {
     holes_of: Option<Arc<[u8]>>,
     /// A field in memory's coarser levels (its tiles past level 0).
     height_pyramid: Option<crate::terrain_tiles::HeightPyramid>,
+    /// Its halo's words after the slots are its data's.
+    ring_current: bool,
     range: (f32, f32),
     streamed: bool,
     /// Drawn in an earlier frame: tiles arriving now fade in.

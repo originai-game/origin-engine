@@ -125,6 +125,8 @@ pub struct PlanView<'a> {
     /// The terrain's placement (frame coordinates), size and height range.
     pub model: Mat4,
     pub size: Vec2,
+    /// How far into a chunk of the world's grid its -x, -z corner lies (m).
+    pub into: Vec2,
     pub range: (f32, f32),
     pub camera: Vec3,
     pub orthographic: bool,
@@ -136,7 +138,8 @@ pub struct PlanView<'a> {
 /// A chunk within the field's distance of the camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChunkView {
-    /// Its column and row in the terrain's chunk grid.
+    /// Its column and row among the terrain's chunks (the first holds its
+    /// -x, -z corner).
     pub at: [u32; 2],
     /// How far its nearest and farthest ground lie from the camera (m; 0
     /// orthographic).
@@ -153,10 +156,12 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
     let along = horizontal_scale(v.model);
     let layout = FieldLayout::new(density, along);
     let local = v.model.inverse().transform_point3(v.camera);
-    let half = v.size * 0.5;
-    let eye = Vec2::new(local.x, local.z) + half;
+    // From the first chunk's corner, which the terrain's lies `into`.
+    let from = v.size * 0.5 + v.into;
+    let end = v.size + v.into;
+    let eye = Vec2::new(local.x, local.z) + from;
     let reach = distance / along;
-    let n = (v.size / layout.chunk).ceil();
+    let n = (end / layout.chunk).ceil();
     let lo = ((eye - reach) / layout.chunk).floor().max(Vec2::ZERO);
     let hi = ((eye + reach) / layout.chunk).ceil().min(n).max(Vec2::ZERO);
     let tall = g.tallest() * (1.0 + g.lean.abs() + g.clump_lean.abs());
@@ -164,7 +169,8 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
     for cz in lo.y as u32..hi.y as u32 {
         for cx in lo.x as u32..hi.x as u32 {
             let a = Vec2::new(cx as f32, cz as f32) * layout.chunk;
-            let b = (a + layout.chunk).min(v.size);
+            let b = (a + layout.chunk).min(end);
+            let a = a.max(v.into);
             let near = if v.orthographic {
                 0.0
             } else {
@@ -175,8 +181,8 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
             }
             let (lo, hi) = world_box(
                 v.model,
-                Vec3::new(a.x - half.x, v.range.0, a.y - half.y),
-                Vec3::new(b.x - half.x, v.range.1 + tall, b.y - half.y),
+                Vec3::new(a.x - from.x, v.range.0, a.y - from.y),
+                Vec3::new(b.x - from.x, v.range.1 + tall, b.y - from.y),
             );
             // grass_kept uses 3D distance. A camera above the chunk can
             // see a higher LOD number than its horizontal span suggests.

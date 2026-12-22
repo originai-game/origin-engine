@@ -47,6 +47,7 @@ fn ground(c0: i64, r0: i64, quads: u32, halo: u32) -> TerrainData {
         halo: (halo > 0).then(|| TerrainHalo {
             samples: halo,
             heights: grid(halo.into()),
+            holes: None,
         }),
         ..TerrainData::flat(Vec2::splat(quads as f32), n, n)
     }

@@ -20,13 +20,14 @@ struct CoverFieldUpdate {
   rows: vec4<u32>,          // x: the refresh band's first row, y: its rows, z: 1 for the frame's first terrain (it clears what no terrain covers), w: covers
   corner: vec4<f32>,        // xy: the window's -x, -z corner in the frame (m), zw: the terrain's size (m)
   ground: vec4<f32>,        // x: the pyramid level read, zw: the terrain's sample spacing (m)
+  start: vec4<i32>,         // xy: the terrain's corner in the cover frame (units)
   year: array<vec4<f32>, 2>,  // LeafYear (foliage_season.wgsl)
 };
 
 // One cover as the field weighs it (field_inputs.rs CoverGpu).
 struct CoverFieldCover {
   color: vec4<f32>,  // rgb: mean linear albedo; w: blade cover or summed projected crown area per unit ground area
-  dry: vec4<f32>,    // rgb: its cured colour, w: its dryness
+  dry: vec4<f32>,    // rgb: its cured colour, w: its dryness; a canopy: x its placement's chunk (m), y how far a chunk reads past itself, zw how far into a chunk the terrain begins
   shape: vec4<f32>,  // x: 0 blades, 1 canopy, 2 copies on the ground; y: how far it follows the year (0..1); z: its height (m); w: its rule's place in the job
   far: vec4<f32>,    // x: its copies' reach (cover_field.wgsl cover_reach's code), y: a canopy's crowns' depth over radius, z: its density map's slot (-1: none), w: the sky its blades leave their roots
   look: vec4<f32>,   // blades: x: their patches' size (m), y: how much the patches' tone varies (0..1)
@@ -134,7 +135,7 @@ fn field_texel(id: vec3<u32>, lines: u32, locate: bool) {
     return;
   }
   if (locate) {
-    let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
+    let units = update.start.xy + vec2<i32>(floor((local + size * 0.5) * 256.0));
     field_sites[slot] = vec4<u32>(vec2<u32>(units), COVER_NONE, u32(update.ground.x));
     return;
   }
@@ -207,7 +208,7 @@ fn field_texel(id: vec3<u32>, lines: u32, locate: bool) {
       var resident = fine;
       if (resident > 0.0 && any(terrain.pyramid[0].yz > vec2<f32>(1.0))) {
         let cell = update.ground.zw;
-        let start = floor((local + size * 0.5) / c.dry.x) * c.dry.x;
+        let start = floor((local + size * 0.5 + c.dry.zw) / c.dry.x) * c.dry.x - c.dry.zw;
         let lo = (start - c.dry.y) / cell - 1.0;
         let hi = (min(start + c.dry.x, size) + c.dry.y) / cell + 1.0;
         resident = min(resident, min(tile_ref(0u, lo).fade, tile_ref(0u, hi).fade));

@@ -809,7 +809,7 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
 
 /// The `columns` × `rows` samples inside a halo of `halo` more on every
 /// side.
-fn interior(v: &[f32], columns: u32, rows: u32, halo: u32) -> Vec<f32> {
+fn interior<T: Copy>(v: &[T], columns: u32, rows: u32, halo: u32) -> Vec<T> {
     let (w, h) = (columns as usize, halo as usize);
     v.chunks_exact(w + 2 * h)
         .skip(h)
@@ -818,6 +818,43 @@ fn interior(v: &[f32], columns: u32, rows: u32, halo: u32) -> Vec<f32> {
         .copied()
         .collect()
 }
+
+type Holes = Option<Arc<[u8]>>;
+
+/// A hole map of `columns` × `rows` samples' cells and `halo` more on every
+/// side: the terrain's own, and with a halo the whole.
+fn split_holes(
+    bytes: Vec<u8>,
+    columns: u32,
+    rows: u32,
+    halo: u32,
+) -> Result<(Holes, Holes), String> {
+    let (across, down) = (columns - 1 + 2 * halo, rows - 1 + 2 * halo);
+    let cells = across as usize * down as usize;
+    if bytes.len() != cells {
+        return Err(format!(
+            "has {} bytes; {across} x {down} cells{} take {cells}",
+            bytes.len(),
+            if halo > 0 {
+                " (the terrain's and its halo's on every side)"
+            } else {
+                ""
+            }
+        ));
+    }
+    if halo == 0 {
+        return Ok((Some(bytes.into()), None));
+    }
+    Ok((
+        Some(interior(&bytes, columns - 1, rows - 1, halo).into()),
+        Some(bytes.into()),
+    ))
+}
+
+/// The most samples or metres a terrain may begin from its world's first:
+/// what the cover's 32-bit places (1/256 m, 1/256 of a sample) hold with
+/// room for a halo's reach.
+const FURTHEST: f64 = 4_000_000.0;
 
 /// `og.terrain.create`: creates a live procedural terrain from TypedArrays.
 pub fn og_terrain_create(
@@ -838,6 +875,21 @@ pub fn og_terrain_create(
     if d.halo > 4096 {
         return Err(format!("desc.halo is {}: at most 4096", d.halo));
     }
+    let start = {
+        let along = |v: f64, size: f32, n: u32, name: &str| {
+            let metres = v.abs() * f64::from(size) / f64::from(n - 1);
+            if v.fract() != 0.0 || v.is_nan() || v.abs().max(metres) > FURTHEST {
+                return Err(format!(
+                    "desc.{name} is {v}: a whole number of samples, at most {FURTHEST} samples and metres from 0"
+                ));
+            }
+            Ok(v as i32)
+        };
+        [
+            along(d.start_x, d.size.x, d.columns, "startX")?,
+            along(d.start_z, d.size.y, d.rows, "startZ")?,
+        ]
+    };
     // The samples as given, the halo's included.
     let (across, down) = (d.columns + 2 * d.halo, d.rows + 2 * d.halo);
     let expected_heights = (across as usize) * (down as usize);
@@ -960,20 +1012,11 @@ pub fn og_terrain_create(
             )
         }
     };
-    let holes = match d.holes {
-        None => None,
-        Some(bytes) if bytes.is_empty() => None,
+    let (holes, around) = match d.holes {
+        None => (None, None),
+        Some(bytes) if bytes.is_empty() => (None, None),
         Some(bytes) => {
-            let expected_cells = (d.columns as usize - 1) * (d.rows as usize - 1);
-            if bytes.len() != expected_cells {
-                return Err(format!(
-                    "desc.holes has {} bytes; ({} - 1) x ({} - 1) requires {expected_cells}",
-                    bytes.len(),
-                    d.columns,
-                    d.rows
-                ));
-            }
-            Some(Arc::from(bytes))
+            split_holes(bytes, d.columns, d.rows, d.halo).map_err(|e| format!("desc.holes {e}"))?
         }
     };
     let layers: Vec<TerrainLayer> = if d.layers.is_empty() {
@@ -992,10 +1035,12 @@ pub fn og_terrain_create(
         halo: (d.halo > 0).then(|| TerrainHalo {
             samples: d.halo,
             heights: Arc::from(d.heights.as_slice()),
+            holes: around,
         }),
+        start,
         heights: match d.halo {
             0 => Arc::from(d.heights),
-            h => Arc::from(interior(&d.heights, d.columns, d.rows, h)),
+            h => interior(&d.heights, d.columns, d.rows, h).into(),
         },
         control,
         holes,
@@ -1016,9 +1061,11 @@ pub fn og_terrain_create(
         tile: 64,
         control: ctrl_side,
         levels: 1,
-        holes: data.holes.is_some(),
+        holes: data.has_holes(),
         pages,
         halo: d.halo,
+        halo_control: false,
+        start,
     };
     let mut rs = eng.render.borrow_mut();
     let render = rs.scene.add_terrain(data.clone());

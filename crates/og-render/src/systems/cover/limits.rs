@@ -2,7 +2,9 @@
 //! the covers a terrain's field weighs ([`MAX_COVERS`]) and the density
 //! maps it reads ([`MAX_DENSITY_MAPS`]), and the rules one placement job
 //! holds ([`MAX_RULES`]). Each place that bounds asks here what it keeps,
-//! so what is left out is what [`of`] names.
+//! so what is left out is what [`of`] names. It names too, for each of the
+//! terrains that make up a larger ground, the cover that reads furthest
+//! past the halo it was given ([`short_halo`]).
 
 use super::field_inputs::{MAX_COVERS, MAX_DENSITY_MAPS};
 use crate::scatter::{ScatterContext, ScatterDraw};
@@ -52,6 +54,70 @@ pub(crate) fn grown_on(scene: &crate::RenderScene, terrain: usize) -> Vec<Grown>
     blades.chain(copies.collect::<Vec<_>>()).collect()
 }
 
+/// The cover on terrain `t`, one of several cut from one field, that
+/// decides by ground furthest past its halo: it is drawn all the same, and
+/// may crowd or miss its neighbour's across the edge.
+fn short_halo(
+    scene: &crate::RenderScene,
+    t: usize,
+    grown: &[Grown],
+    placing: &[(usize, crate::scatter::TerrainScatter)],
+    canopies: &[u32],
+) -> Option<(Grown, String)> {
+    let terrain = &scene.world.terrains[t];
+    let layout = scene.terrain_layout(terrain.terrain)?;
+    if layout.start == [0, 0] && layout.halo == 0 {
+        return None;
+    }
+    let ground = super::ground::ground_of(&layout, &terrain.layers, terrain.moisture);
+    let cell = layout.cell().min_element();
+    let has = |rules: &[og_cover::rules::Rule]| {
+        // Layers past the edge are known only where the map holds them.
+        let painted = layout.control > 0 && rules.iter().any(|r| r.presence.is_some());
+        if painted && !layout.halo_control {
+            0
+        } else {
+            layout.halo
+        }
+    };
+    // How many samples `rules` need, past what they read apart from it.
+    let needs = |rules: &[og_cover::rules::Rule], apart: u32| {
+        let margin = super::edits::read_margin(rules, &ground.ground, &ground.rasters);
+        ((apart as f32 / og_cover::fixed::UNITS as f32 + margin) / cell).ceil() as u32
+    };
+    let (g, needs, has) = grown
+        .iter()
+        .map(|&g| match g {
+            Grown::Blades(i) => {
+                let rules = [scene.world.grass[i].grass.rule()];
+                (g, needs(&rules, 0), has(&rules))
+            }
+            Grown::Copies(p) => {
+                let ctx = ScatterContext::of(placing, canopies, p, terrain.layers.len());
+                let rules = ctx.rules(&placing[p].1);
+                (
+                    g,
+                    needs(&rules, og_cover::grid::reach(&rules) + 1),
+                    has(&rules),
+                )
+            }
+        })
+        .filter(|(_, needs, has)| needs > has)
+        .max_by_key(|(_, needs, has)| needs - has)?;
+    let metres = |n: u32| n as f32 * cell;
+    Some((
+        g,
+        format!(
+            "its terrain, from sample ({}, {}) of its world, knows {:.1} m of the ground past its edges and this cover decides by {:.1} m of it, {:.1} m short: plants may crowd or miss each other across an edge. Give og.procgen.terrainTile and og.terrain.create a halo of {needs}",
+            layout.start[0],
+            layout.start[1],
+            metres(has),
+            metres(needs),
+            metres(needs - has),
+        ),
+    ))
+}
+
 /// The covers of `scene` the renderer's bounds leave out of something,
 /// and of what (`canopies`: each placing scatter's canopy,
 /// `cover/canopy.rs`).
@@ -75,6 +141,12 @@ pub(crate) fn of(scene: &crate::RenderScene, canopies: &[u32]) -> Vec<CoverLimit
                 what: format!(
                     "its terrain's far field weighs {MAX_COVERS} covers and this one is past them: beyond its blades or copies the ground takes none of its colour and it holds no canopy"
                 ),
+            });
+        }
+        if let Some((g, what)) = short_halo(scene, t, &grown, &placing, canopies) {
+            out.push(CoverLimit {
+                cover: name(g),
+                what,
             });
         }
         // The field reads the density maps of the first covers that
