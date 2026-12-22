@@ -954,7 +954,7 @@ pub(crate) fn fracture_glb(
     }
     // The interior's own maps, read beside the model, each a repeating
     // texture after the model's.
-    let mut read = g.external.clone();
+    let mut read = g.external_files();
     if !maps.is_empty() {
         let sampler = json["samplers"].as_array().map_or(0, Vec::len);
         let mut samplers = json["samplers"].as_array().cloned().unwrap_or_default();

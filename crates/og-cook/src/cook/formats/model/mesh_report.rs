@@ -41,7 +41,7 @@ pub(crate) fn report(
         gltf.external
             .iter()
             .find(|(path, _)| path == uri)
-            .map(|(_, bytes)| bytes.clone())
+            .map(|(_, bytes)| bytes.to_vec())
             .ok_or_else(|| format!("{uri}: not among the model's files"))
     };
     let imported =
