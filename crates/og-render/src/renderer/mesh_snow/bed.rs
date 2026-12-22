@@ -34,9 +34,8 @@ const CLIFF: f32 = 1.8;
 
 pub(super) struct Bed {
     /// From the object's lowest corner: the surface under the snow, the
-    /// snow's own normal, its depth, and how far off the object the grid's
-    /// flat faces round the point may lie (m).
-    pub points: Vec<(Vec3, Vec3, f32, f32)>,
+    /// snow's own normal and its depth.
+    pub points: Vec<(Vec3, Vec3, f32)>,
     pub indices: Vec<u32>,
 }
 
@@ -330,22 +329,6 @@ fn surface(ground: &[f32], snow: &[f32], step: f32, wide: usize) -> Bed {
     };
     let mut ids = vec![u32::MAX; ground.len()];
     let top = |i: usize| ground[i] + snow[i];
-    // How far the ground bends between a cell and those on either side.
-    let bend = |i: usize| {
-        // (The grid's outermost cells hold nothing.)
-        if !ground[i].is_finite() {
-            return 0.0;
-        }
-        let along = |d: usize| {
-            let (a, b) = (i - d, i + d);
-            if joined(i, a) && joined(i, b) {
-                (0.5 * (ground[a] + ground[b]) - ground[i]).abs()
-            } else {
-                0.0
-            }
-        };
-        along(1).max(along(wide))
-    };
     let mut id = |bed: &mut Bed, i: usize| {
         if ids[i] == u32::MAX {
             ids[i] = bed.points.len() as u32;
@@ -364,9 +347,7 @@ fn surface(ground: &[f32], snow: &[f32], step: f32, wide: usize) -> Bed {
             let n = Vec3::new(slope(i - 1, i + 1), 1.0, slope(i - wide, i + wide));
             let (x, z) = ((i % wide) as f32, (i / wide) as f32);
             let at = Vec3::new(x * step, ground[i], z * step);
-            let off = [i, i - 1, i + 1, i - wide, i + wide].map(bend);
-            let off = off.into_iter().fold(0.0, f32::max);
-            bed.points.push((at, n.normalize(), snow[i], off));
+            bed.points.push((at, n.normalize(), snow[i]));
         }
         ids[i]
     };
@@ -409,9 +390,8 @@ mod tests {
     fn snow_lies_on_what_it_can_stand_on_and_slides_off_the_rest() {
         let (gentle, _) = settle(&gable(1.0, 0.25)).unwrap();
         let ridge = |bed: &Bed| {
-            let mid = |p: &&(Vec3, Vec3, f32, f32)| {
-                (p.0.x - 0.5).abs() < 0.1 && (p.0.z - 0.5).abs() < 0.2
-            };
+            let mid =
+                |p: &&(Vec3, Vec3, f32)| (p.0.x - 0.5).abs() < 0.1 && (p.0.z - 0.5).abs() < 0.2;
             let held: Vec<f32> = bed.points.iter().filter(mid).map(|p| p.2).collect();
             held.iter().sum::<f32>() / held.len().max(1) as f32
         };
@@ -445,7 +425,7 @@ mod tests {
             .unwrap()
         };
         assert!(at(0.4).2 > 1.05 * FULL, "{}", at(0.4).2);
-        for (_, n, depth, _) in &bed.points {
+        for (_, n, depth) in &bed.points {
             assert!(*depth >= 0.0 && *depth < 1.0);
             assert!(*depth < 0.02 || n.xz().length() / n.y < 2.0 * REPOSE);
         }

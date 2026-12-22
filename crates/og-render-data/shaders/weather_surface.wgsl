@@ -198,8 +198,8 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // is blown in under it, thinner. The shore's wet reaches under one.
   var open = 1.0;
   if (max(max(max(w.x, w.y), w.z), dust) > 0.0) { open = weather_open(p_frame, geo); }
-  // (How much snow the weather has laid, open to the sky or not: the snow
-  // thins towards the drip line, snow_layer.)
+  // (How much snow the weather has laid, open to the sky or not: how much
+  // of it reaches here is snow_layer's.)
   let fall = w.z;
   w *= open;
   dust *= mix(0.45, 1.0, open);
@@ -212,7 +212,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // and the height mixed in so a curved face's edge wanders too. Evaluated
   // only when dust or snow uses it.
   var cover = 0.5;
-  if (dust > 0.0 || (w.z > 0.0 && standing >= -0.5)) {
+  if (dust > 0.0 || (fall > 0.0 && standing >= -0.5)) {
     cover = weather_fbm(p.xz * 0.6 + p.y * 0.7) * 0.6 + weather_noise(p.xz * 7.1 + p.y * 5.3 + 7.0) * 0.4;
   }
 
@@ -243,7 +243,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   var layer: Deposit;
   if (w.z > 0.0 && standing < -0.5) {
     snow = 0.7 * w.z * smoothstep(0.25, 1.0, up);
-  } else if (w.z > 0.0) {
+  } else if (fall > 0.0 && standing >= -0.5) {
     layer = snow_layer(o.s, o.n, geo, p_frame, p, fall, open, up, low, cover, footprint, standing > 0.5);
     snow = layer.cover;
   }
