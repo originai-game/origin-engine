@@ -17,7 +17,7 @@ pub const ACROSS: f32 = 16.0;
 const COARSE: f32 = 4.0;
 /// How many cells a reach is refined to. One so long that it has more at
 /// [`COARSE`] across keeps those.
-const BUDGET: usize = 4096;
+pub const BUDGET: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mesh {

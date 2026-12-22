@@ -906,6 +906,33 @@ mod scratch {
         }
     }
     #[test]
+    fn scratch_world() {
+        // 300 rivers, 60 km: lengths from 60 m to about 2 km, 2.5 m wide at the source.
+        let raw: Vec<f32> = (0..300).map(|i| 60. * (2000f32 / 60.).powf((i as f32 / 299.).powi(3))).collect();
+        let scale = 60000. / raw.iter().sum::<f32>();
+        let t = std::time::Instant::now();
+        let mut rivers: Vec<River> = raw.iter().map(|l| {
+            let l = (l * scale).max(40.);
+            let st = long(l, [2.5, (2.5 * (1. + l / 150.).sqrt()).min(40.)], l * 0.006, 15.);
+            River::over_bed(&st, Some(&|p| p.y - 0.8 + 0.1 * (p.z * 3.).sin())).unwrap()
+        }).collect();
+        let made = t.elapsed();
+        let cells: usize = rivers.iter().flat_map(|r| &r.channels).map(|c| c.mesh.len()).sum();
+        let faces: usize = rivers.iter().flat_map(|r| &r.channels).map(|c| c.mesh.faces().len()).sum();
+        let km = rivers.iter().map(|r| r.length()).sum::<f64>() / 1e3;
+        let kb = (cells * (8 + 1 + std::mem::size_of::<Bed>() + 4 + std::mem::size_of::<Cell>() + 4) + faces * 16) / 1024;
+        let mut ms: Vec<f32> = (0..60).map(|_| { let t = std::time::Instant::now(); for r in &mut rivers { r.advance(1. / 60.); } t.elapsed().as_secs_f32() * 1e3 }).collect();
+        ms.sort_by(f32::total_cmp);
+        eprintln!("WORLD budget {} km {km:.1} unsolved {} cells {cells} faces {faces} made {made:?} tick p50 {:.2} p95 {:.2} ms fixed+live {kb} KB saved {} KB", super::super::mesh::BUDGET, rivers.iter().filter(|r| r.channels.is_empty()).count(), ms[30], ms[57], cells * 12 / 1024);
+        // How long the shorter ones take to come to rest.
+        for k in [0usize, 100, 200] {
+            let r = &mut rivers[k];
+            let mut n = 0;
+            while n < 36000 && r.channels[0].still.is_none() { r.advance(1. / 60.); n += 1; }
+            eprintln!("REST river {k} {:.0} m cells {} ticks {n} still {}", r.length(), r.channels[0].mesh.len(), r.channels[0].still.is_some());
+        }
+    }
+    #[test]
     fn scratch_cost() {
         for (name, length, w, fall) in [("160 m", 160., [5., 6.], 1.), ("500 m", 500., [4., 9.], 3.), ("2 km", 2000., [2.5, 20.], 12.)] {
             let st = long(length, w, fall, 15.);
