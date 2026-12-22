@@ -92,11 +92,7 @@ fn spline(
     let ground = match &d.ground {
         None => None,
         Some(g) => {
-            let index = |v: f64, name: &str| {
-                (v.is_finite() && v.fract() == 0.0 && v.abs() <= 9.0e15)
-                    .then_some(v as i64)
-                    .ok_or_else(|| format!("ground.{name} must be a whole lattice index, got {v}"))
-            };
+            let index = |v, name| crate::place::index(v, &format!("ground.{name}"));
             if !(g.spacing_x.is_finite()
                 && g.spacing_x > 0.0
                 && g.spacing_z.is_finite()
