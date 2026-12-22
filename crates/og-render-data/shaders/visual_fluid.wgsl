@@ -116,10 +116,9 @@ const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
 const LIP_BRINK: u32 = 68u;
-const LIP_RISE: u32 = 69u;
-const LIP_TABLE: u32 = 70u;
+const LIP_TABLE: u32 = 69u;
 const LIP_THREADS: u32 = 64u;
-const ALIVE: u32 = LIP_TABLE + 2u * (LIP_THREADS + 1u);
+const ALIVE: u32 = LIP_TABLE + 3u * (LIP_THREADS + 1u);
 // A frame's emission quotas follow its alive counts (header supplies offset).
 const QUOTAS: u32 = 59u;
 // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
@@ -372,10 +371,10 @@ fn at_emitter(i: u32, n: u32) {
         var lane = 0u;
         for (var bit = LIP_THREADS / 2u; bit > 0u; bit >>= 1u) {
             let next = lane + bit;
-            if word(LIP_TABLE + 2u * next) <= k.x { lane = next; }
+            if word(LIP_TABLE + 3u * next) <= k.x { lane = next; }
         }
-        let base = LIP_TABLE + 2u * lane;
-        let f = (k.x - word(base)) / max(word(base + 2u) - word(base), 1e-12);
+        let base = LIP_TABLE + 3u * lane;
+        let f = (k.x - word(base)) / max(word(base + 3u) - word(base), 1e-12);
         let across = 2.0 * (f32(lane) + f) / f32(LIP_THREADS) - 1.0;
         let depth = word(base + 1u);
         // Carry transverse eddies over the lip. The normal discharge and
@@ -388,7 +387,7 @@ fn at_emitter(i: u32, n: u32) {
         let eddy = grad_noise2(vec2f(lane_m * 3.8, seconds * 5.0), s);
         let own = launch + vec(LIP_ACROSS) * length(launch) * (0.25 * eddy + 0.12 * j.x);
         let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (across * word(LIP_HALF))
-            + vec3<f32>(0.0, (1.0 - depth) * word(LIP_RISE) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
+            + vec3<f32>(0.0, word(base + 2u) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
         let run = own * (DT * f32(head[SUBSTEPS]) * k.z);
         particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN);
         particles[i].v = vec4<f32>(own, 1.0);

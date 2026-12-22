@@ -114,9 +114,8 @@ mod h {
     pub const LIP_ACROSS: usize = 64;
     pub const LIP_HALF: usize = 67;
     pub const LIP_BRINK: usize = 68;
-    pub const LIP_RISE: usize = 69;
-    pub const LIP_TABLE: usize = 70;
-    pub const ALIVE: usize = LIP_TABLE + 2 * (super::LIP_THREADS + 1);
+    pub const LIP_TABLE: usize = 69;
+    pub const ALIVE: usize = LIP_TABLE + 3 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     /// The solid field's first word in the grid's buffer.
     pub const SOLID: usize = QUOTA_TABLE + crate::fields::MAX_CATCH_UP as usize;
@@ -260,10 +259,12 @@ fn header(
         put3(&mut w, h::LIP_ACROSS, lip.across.normalize_or(Vec3::X));
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
-        put(&mut w, h::LIP_RISE, lip.rise);
-        for (k, [fraction, depth]) in lip.threads.iter().enumerate() {
-            put(&mut w, h::LIP_TABLE + 2 * k, *fraction);
-            put(&mut w, h::LIP_TABLE + 2 * k + 1, depth.max(0.0));
+        for (k, [fraction, depth, rise]) in lip.threads.iter().enumerate() {
+            put3(
+                &mut w,
+                h::LIP_TABLE + 3 * k,
+                Vec3::new(*fraction, depth.max(0.0), *rise),
+            );
         }
     }
     // The alive counts: before the frame's first tick, then after each.

@@ -8,8 +8,9 @@
 //!   thinned by continuity and opened by the air it takes; shaded as
 //!   aerated water, clear and refracting over the brink, whitening as the
 //!   air eats into it, torn into strands past its break-up length; where
-//!   the device simulates visual fluids, only its brink, the water from
-//!   the lip on a fluid ([`fluid`]) the host draws with the scene's;
+//!   the device simulates visual fluids, only its brink, and not that
+//!   where the river solves it ([`River::resolves`]), the water from the
+//!   lip on a fluid ([`fluid`]) the host draws with the scene's;
 //! - its **mist** ([`mist`], `water_mist.wgsl`): soft clouds of droplets
 //!   over its pool, on every quality;
 //! - its **drops and spray** ([`spray`]): emitters of the engine's particle
@@ -54,6 +55,8 @@ pub(crate) struct FallsFrame {
     pub draws: Vec<FallDraw>,
     pub impacts: Vec<FoamImpact>,
     pub spray: Vec<InternalSystem>,
+    /// Whether the water from the lips on is fluids.
+    pub fluid: bool,
 }
 
 /// One course's falls as made for a body.
@@ -94,7 +97,13 @@ impl Course {
         fluid: bool,
     ) -> Course {
         let jets: Vec<Jet> = course.falls().into_iter().map(Jet::new).collect();
-        let (vertices, indices) = curtain::curtains(&jets, fluid);
+        // The river's own surface runs to a lip it is solved to.
+        let drawn: Vec<Jet> = jets
+            .iter()
+            .filter(|j| !(fluid && course.resolves(j.fall.point)))
+            .copied()
+            .collect();
+        let (vertices, indices) = curtain::curtains(&drawn, fluid);
         // Simulated falls generate spray, mist and pressure from contacts.
         // Only the mesh fallback needs predicted emitters and impacts.
         let jets = if fluid { &[][..] } else { jets.as_slice() };
@@ -240,7 +249,10 @@ impl Falls {
             }));
         }
         self.courses.retain(|c| c.used);
-        let mut frame = FallsFrame::default();
+        let mut frame = FallsFrame {
+            fluid,
+            ..FallsFrame::default()
+        };
         for (body, slot) in slots {
             let Some(slot) = moved[slot] else {
                 continue;
@@ -305,6 +317,8 @@ impl Falls {
 pub(crate) fn brink_run(fall: &og_env::river::Fall) -> f32 {
     Jet::new(*fall).brink_run()
 }
+
+pub(crate) use jet::brink_level;
 
 pub(super) fn key(fall: og_env::river::Fall) -> u64 {
     Jet::new(fall).hash

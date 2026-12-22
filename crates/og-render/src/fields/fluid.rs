@@ -115,14 +115,12 @@ pub struct FluidLip {
     /// Along the lip (unit), and half its length (m).
     pub across: Vec3,
     pub half_width: f32,
-    /// The water's depth at the brink mid-stream (m), and how much higher a
-    /// thread with no depth leaves than the mid-stream's middle (m): one
-    /// of depth `d` of the mid-stream's leaves `(1 - d)` of it higher.
+    /// The water's depth at the brink mid-stream (m).
     pub brink: f32,
-    pub rise: f32,
-    /// Cumulative discharge fraction at the left edge and relative depth
-    /// of each strip. The final entry is the right bank.
-    pub threads: [[f32; 2]; LIP_THREADS + 1],
+    /// Of each strip the cumulative discharge fraction at its left edge,
+    /// its depth over the mid-stream's, and how far over the emitter its
+    /// middle leaves (m). The final entry is the right bank.
+    pub threads: [[f32; 3]; LIP_THREADS + 1],
 }
 
 impl Default for VisualFluid {

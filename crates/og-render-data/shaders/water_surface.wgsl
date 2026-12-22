@@ -47,7 +47,7 @@ struct BodyBlock {
   // significant height (m), z: a river's fastest current (m/s), w: unused.
   agitation: vec4<f32>,
   // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), z: over a mesh, the surface's level at
-  // the eye (world y; the waterline's), w unused.
+  // the eye (world y; the waterline's), w: 1 with the eye under it.
   clock: vec4<f32>,
   // w, h, 1/w, 1/h of the target.
   screen: vec4<f32>,
@@ -418,6 +418,13 @@ struct WaterShade {
 // The share of the foam's coverage it marks: half (its pattern drifts slowly against the surface).
 const FOAM_REACTIVE: f32 = 0.5;
 
+// Whether a river's surface is seen from below by an eye that is not in it: through the open end of a reach over a
+// fall. What closes that end is the falling water, which is drawn as itself.
+fn through_open_end(in: WaterOut) -> bool {
+  let lie = vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y);
+  return water_is(FORM_RIVER) && water.body.clock.w < 0.5 && dot(lie, toward_eye(in.world)) < 0.0;
+}
+
 fn water_shade(in: WaterOut) -> WaterShade {
   if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
@@ -554,7 +561,9 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
 @fragment
 fn fs(in: WaterOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(water_shade(in).color, 1.0);
+  let color = water_shade(in).color;
+  if (through_open_end(in)) { discard; }
+  return vec4<f32>(color, 1.0);
 }
 
 // The surface with its marks beside it (post/reactive.rs: location 1, r the coverage, g the light; kept by max).
@@ -566,6 +575,7 @@ struct MarkedOut {
 @fragment
 fn fs_marked(in: WaterOut) -> MarkedOut {
   let s = water_shade(in);
+  if (through_open_end(in)) { discard; }
   return MarkedOut(vec4<f32>(s.color, 1.0), vec4<f32>(s.mark, 0.0, 0.0));
 }
 
@@ -582,6 +592,7 @@ fn fs_prepass(in: WaterOut) -> PrepassTargets {
   let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
   let below = dot(toward_eye(in.world), vec3<f32>(0.0, 1.0, 0.0)) < 0.0;
   let md = pack_motion_depth(in.now, in.prev);
+  if (through_open_end(in)) { discard; }
   var o: PrepassTargets;
   o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), md.xy);
   let reflectivity = select(reflectivity_bits(water_roughness(pw.cov), 0.0), 0.0, below);

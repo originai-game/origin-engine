@@ -111,6 +111,9 @@ pub struct RiverPoint {
     pub level: f32,
     /// Depth above the channel bed (m).
     pub depth: f32,
+    /// The ground's height where there is no water, None where there is.
+    /// `level` is then the course's, no higher than the ground.
+    pub dry: Option<f32>,
     /// Surface gradient along x and z, including the transverse slope in a bend.
     pub slope: Vec2,
     /// The current (m/s, xz).
@@ -283,6 +286,14 @@ impl River {
     pub fn outflow(&self, lip: usize) -> Option<(f32, &[f32])> {
         let c = self.channels.iter().find(|c| c.segments.end == lip)?;
         Some((c.discharge?, &c.grid.escaped))
+    }
+
+    /// Whether the water is solved over the channel's own bed up to `lip`,
+    /// where it falls ([`River::outflow`]).
+    pub fn resolves(&self, lip: usize) -> bool {
+        self.channels
+            .iter()
+            .any(|c| c.segments.end == lip && c.flight_time > 0.0)
     }
 
     /// Conserved quantities in canonical reach and cell order. Bed geometry
@@ -474,11 +485,8 @@ impl River {
     pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {
         let (i, mut point) = self.project(p, segments)?;
         if let Some(channel) = self.channels.iter().find(|c| c.segments.contains(&i)) {
-            channel.sample(
-                p - self.grid_origin,
-                self.points[channel.segments.start].y,
-                &mut point,
-            );
+            let datum = self.points[channel.segments.start].y;
+            channel.sample(p - self.grid_origin, datum, &mut point);
         }
         Some(point)
     }
@@ -522,6 +530,7 @@ impl River {
             RiverPoint {
                 level: a.y + (b.y - a.y) * t,
                 depth: lerp(&self.depths) * bank_profile(across),
+                dry: None,
                 slope: ab * ((b.y - a.y) / ab.length_squared()),
                 velocity: tangent * (lerp(&self.speeds) * bank_profile(across)),
                 tangent,
