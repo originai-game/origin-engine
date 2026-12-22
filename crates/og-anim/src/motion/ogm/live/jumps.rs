@@ -173,5 +173,8 @@ impl Database {
     }
 }
 
+mod attempt;
+pub(super) use attempt::Attempts;
+pub use attempt::{JumpAttempt, JumpDecision, JumpReport, JumpTarget};
 #[cfg(test)]
 mod tests;

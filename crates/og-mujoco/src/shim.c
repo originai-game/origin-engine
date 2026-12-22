@@ -30,6 +30,7 @@
   X(void, mj_deleteData, (mjData*))                                        \
   X(void, mj_step, (const mjModel*, mjData*))                              \
   X(void, mj_forward, (const mjModel*, mjData*))                           \
+  X(void, mj_subtreeVel, (const mjModel*, mjData*))                        \
   X(void, mj_kinematics, (const mjModel*, mjData*))                        \
   X(void, mj_resetData, (const mjModel*, mjData*))                         \
   X(const char*, mj_id2name, (const mjModel*, int, int))                   \
@@ -133,6 +134,19 @@ mjData* og_mj_copy_data(const mjModel* m, const mjData* d) {
 void og_mj_delete_data(mjData* d) { p_mj_deleteData(d); }
 void og_mj_step(const mjModel* m, mjData* d) { p_mj_step(m, d); }
 void og_mj_forward(const mjModel* m, mjData* d) { p_mj_forward(m, d); }
+void og_mj_com(const mjModel* m, mjData* d, double* pos, double* vel) {
+  p_mj_subtreeVel(m, d);
+  memcpy(pos, d->subtree_com, 3*sizeof(double));
+  memcpy(vel, d->subtree_linvel, 3*sizeof(double));
+}
+double og_mj_sphere_low(const mjModel* m, const mjData* d, int body) {
+  double low = INFINITY;
+  for (int i = m->body_geomadr[body], end = i + m->body_geomnum[body]; i < end; ++i) {
+    if (m->geom_type[i] == mjGEOM_SPHERE)
+      low = fmin(low, d->geom_xpos[3*i+2] - m->geom_size[3*i]);
+  }
+  return low;
+}
 double og_mj_round_low(const mjModel* m, mjData* d) {
   p_mj_kinematics(m, d);
   double low = INFINITY;
