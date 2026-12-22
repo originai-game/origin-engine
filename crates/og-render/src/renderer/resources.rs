@@ -50,6 +50,8 @@ pub(crate) struct GpuMaterial {
     pub(crate) transmissive: bool,
     /// Positive thickness marks a volume; thin walls need no exit capture.
     pub(crate) volumetric: bool,
+    /// Strands of hair ([`StandardMaterial::hair`]).
+    pub(crate) hair: bool,
     /// Discards pixels (shadows draw it with the material).
     pub(crate) dissolve: bool,
     /// Turns its alpha test into sample coverage (`alphaToCoverage`): its
@@ -172,10 +174,10 @@ pub(crate) struct SceneCache {
         HashMap<(Option<usize>, Faces, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
-    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index).
+    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat).
     pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
     pub(crate) physical_hook_pipelines:
-        HashMap<(usize, PbrKey, usize), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, PbrKey, usize, bool), Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
     pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
@@ -276,6 +278,9 @@ pub(crate) struct Batch {
     pub(crate) blend: bool,
     /// Drawn with the physical lit pipelines.
     pub(crate) physical: bool,
+    /// A coat's strands with a physical material: its lit pipeline reads the
+    /// hair around each point (coat.wgsl `OG_COAT`).
+    pub(crate) coat: bool,
     /// Refracts the scene copy.
     pub(crate) transmissive: bool,
     pub(crate) dissolve: bool,
@@ -398,9 +403,10 @@ pub(crate) type PbrKey = (Faces, bool, bool, Cut);
 pub(crate) type ShadowKey = (Faces, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, blended, effects,
 /// material shader, physical, lean, dissolve, compact, array, cut over the
-/// prepass's depth: [`Cut::Over`]).
+/// prepass's depth: [`Cut::Over`], a coat).
 pub(crate) type LitDrawKey = (
     Faces,
+    bool,
     bool,
     bool,
     Option<usize>,

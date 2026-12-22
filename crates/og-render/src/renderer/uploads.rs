@@ -261,6 +261,57 @@ impl Renderer {
         }
     }
 
+    /// Lays the hair of every coat the scene draws out in the field's buffer
+    /// from its vec4 `at`, for the frame's compute to fill.
+    pub(crate) fn prepare_coats(&mut self, scene: &RenderScene, at: usize) {
+        let Some(pipelines) = &mut self.world.strands else {
+            return;
+        };
+        let mut transforms = vec![Vec::new(); self.rw.cache.strands.len()];
+        for i in &scene.objects.instances {
+            if let Some(Some(_)) = self.rw.cache.strands.get(i.mesh.index()) {
+                transforms[i.mesh.index()].push(i.transform);
+            }
+        }
+        let coats: Vec<_> = (self.rw.cache.strands.iter().zip(transforms).enumerate())
+            .filter_map(|(i, (s, transforms))| {
+                let draw = scene.mesh_strands[i].as_ref()?;
+                Some(crate::systems::groom::CoatAt {
+                    slot: i,
+                    mesh: s.as_ref()?,
+                    capsules: &draw.capsules,
+                    bounds: self.rw.cache.meshes[i].bounds?,
+                    transforms: Some(transforms).filter(|t| !t.is_empty())?,
+                })
+            })
+            .collect();
+        let made = self.rw.cache.strands.iter().flatten().count();
+        pipelines.prepare_volumes(
+            &self.device,
+            &self.queue,
+            &self.lights.field,
+            at,
+            made,
+            &coats,
+        );
+    }
+
+    /// How many coats the renderer holds, how often the scene draws one and
+    /// their contacts.
+    pub(crate) fn count_coats(&self, scene: &RenderScene) -> [usize; 3] {
+        let strands = &self.rw.cache.strands;
+        let held = |i: usize| strands.get(i).is_some_and(Option::is_some);
+        let made = strands.iter().flatten().count();
+        if made == 0 {
+            return [0; 3];
+        }
+        let drawn = (scene.objects.instances.iter()).filter(|i| held(i.mesh.index()));
+        let contacts = (scene.mesh_strands.iter().enumerate())
+            .filter(|(i, _)| held(*i))
+            .filter_map(|(_, d)| Some(d.as_ref()?.capsules.len()));
+        [made, drawn.count(), contacts.sum()]
+    }
+
     /// Use the same conservative box for CPU sorting and every GPU cull pass.
     /// A shared mesh takes the largest current/previous sway of its instances;
     /// this avoids adding a per-instance cull stream just for the margin.
@@ -724,10 +775,12 @@ impl Renderer {
 /// Where the scene draws a coat: its strands turn towards the eye as its
 /// first instance sees it.
 fn strands_transform(scene: &RenderScene, mesh: usize) -> Mat4 {
-    scene
-        .objects
-        .instances
-        .iter()
-        .find(|i| i.mesh.index() == mesh)
-        .map_or(Mat4::IDENTITY, |i| i.transform)
+    drawn_at(scene, mesh).unwrap_or(Mat4::IDENTITY)
+}
+
+/// Where the scene draws a mesh's first instance, if any.
+fn drawn_at(scene: &RenderScene, mesh: usize) -> Option<Mat4> {
+    let mut instances = scene.objects.instances.iter();
+    let first = instances.find(|i| i.mesh.index() == mesh)?;
+    Some(first.transform)
 }

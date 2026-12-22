@@ -5,10 +5,12 @@
 //! the GPU, which expands the strands towards the eye and keeps the last
 //! frame's for motion vectors. Nothing is read back.
 
+mod density;
 mod grow;
 mod solve;
 pub(crate) mod strands;
 
+pub(crate) use density::CoatAt;
 pub use grow::{GroomStyle, Scalp};
 pub use solve::{Groom, GroomForces};
 pub use strands::StrandCoat;
@@ -16,4 +18,5 @@ pub use strands::StrandCoat;
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("strands", strands::WGSL.to_string());
+    add("strands density", density::WGSL.to_string());
 }
