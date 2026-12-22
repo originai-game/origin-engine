@@ -2400,8 +2400,9 @@ pub struct OutcropDesc {
     /// Horizontal distance between joints in metres.
     #[og::default(1.6)]
     pub joint: f32,
-    /// Minimum slope in degrees.
+    /// Minimum slope.
     #[og::default(42)]
+    #[og::unit(deg)]
     pub slope: f32,
     /// Number of distinct rockGeometry prototypes. Use unit size in all axes, with the bottom at y zero.
     #[og::default(6)]
