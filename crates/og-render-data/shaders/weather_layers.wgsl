@@ -219,6 +219,105 @@ fn snow_color(relief: f32, corner: f32) -> vec3<f32> {
   return frame.weather_look.rgb * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.82, 0.94), shade) * (1.0 - 0.6 * corner);
 }
 
+// How much the face at `p` looks up once what lies SNOW_FACE either side of it
+// is counted in, from the shelter map: `up`, or less where the ground falls
+// away round it. Snow holds to a slope, not to one facet of it: a ledge a hand
+// across on a steep side holds no more than the side, and taken facet by facet
+// a rock's sides wore pointed scraps. Each side's fall is measured from level
+// ground in the tilted map and the gentler one kept, so a rock at the edge of
+// flat ground, or the ground at a rock's foot, is not taken for a slope.
+fn snow_face_up(p: vec3f, geo: vec3f, up: f32) -> f32 {
+  let held = shelter_weight(p);
+  let s = shelter_plane(p, geo);
+  if (!s.inside || held <= 0.0) { return up; }
+  let m = frame.weather_view_proj;
+  let x = vec3f(m[0].x, m[1].x, m[2].x);
+  let side = 0.5 * frame.weather_shelter.z;
+  let r = max(SNOW_FACE * side * length(x), 1.5);
+  let level = shelter_plane(p, vec3f(0.0, 1.0, 0.0)).slope;
+  // Open level ground is most of what is asked: a look each way tells it.
+  let gentle = SNOW_LEVEL * abs(m[1].z) / (side * length(x)) * r;
+  if ((snow_level(s, level, vec2f(r, 0.0), gentle) || snow_level(s, level, vec2f(-r, 0.0), gentle))
+    && (snow_level(s, level, vec2f(0.0, r), gentle) || snow_level(s, level, vec2f(0.0, -r), gentle))) { return up; }
+  // (Twice as far down as along is steeper than any snow holds.)
+  let steep = 2.0 * abs(m[1].z) / (side * length(x));
+  let g = (level + vec2f(snow_leans(s, level, vec2f(r, 0.0), steep), snow_leans(s, level, vec2f(0.0, r), steep))) * side;
+  let face = normalize(vec3f(m[0].z, m[1].z, m[2].z) - x * g.x + vec3f(m[0].y, m[1].y, m[2].y) * g.y);
+  return mix(up, min(up, abs(face.y)), held);
+}
+
+// How far either side of a point its slope is taken (m).
+const SNOW_FACE: f32 = 0.25;
+
+// The rise over run below which a side counts as level: its slope with the
+// other is at most twice this, which takes nothing off what looks up.
+const SNOW_LEVEL: f32 = 0.08;
+
+// Whether the four texels round `to` lie within `apart` of level ground. Read
+// from the corner between them, so level ground's own slope puts all four as
+// near: from anywhere between, it failed along lines a texel apart.
+fn snow_level(s: ShelterAt, level: vec2f, to: vec2f, apart: f32) -> bool {
+  let ws = frame.weather_shelter;
+  let at = floor(s.texel + to + 0.5);
+  let uv = at / ws.z;
+  let layer = u32(ws.x - 0.5);
+  let lean = abs(level);
+  // (Level ground is drawn two texels of its slope deeper, caster_depth.)
+  let flat = s.depth + dot(level, at - s.texel) + 2.0 * max(lean.x, lean.y);
+  let reach = apart + 0.5 * (lean.x + lean.y);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, layer, flat - reach) > 0.999
+    && textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, layer, flat + reach) < 0.001;
+}
+
+// The slope across `to` that both its sides share, half as far out as well as
+// at its end: a ledge wider than SNOW_FACE is ground of its own, however steep
+// the stairs it is one of.
+fn snow_leans(s: ShelterAt, level: vec2f, to: vec2f, steep: f32) -> f32 {
+  let half = to * max(0.5, 1.5 / length(to));
+  let near = snow_gentler(snow_falls(s, level, half, steep), -snow_falls(s, level, -half, steep));
+  if (near == 0.0) { return 0.0; }
+  let far = snow_gentler(snow_falls(s, level, to, steep), -snow_falls(s, level, -to, steep));
+  return select(0.0, sign(near) * min(abs(near), abs(far)), near * far > 0.0);
+}
+
+// The slope two sides share: their harmonic mean, none where they lean apart.
+fn snow_gentler(a: f32, b: f32) -> f32 {
+  if (a * b <= 0.0) { return 0.0; }
+  return 2.0 * a * b / (a + b);
+}
+
+// How much deeper than level ground (`level`, its depth per texel) the map
+// lies a texel towards `to`, up to `steep`. Between the four texels round it,
+// as a filtered texture is: read from the nearest alone, snow ended along the
+// map's texels.
+fn snow_falls(s: ShelterAt, level: vec2f, to: vec2f, steep: f32) -> f32 {
+  let q = s.texel + to - 0.5;
+  let base = floor(q);
+  let f = q - base;
+  var sum = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let corner = vec2f(f32(k & 1), f32(k >> 1u));
+    let w = mix(1.0 - f, f, corner);
+    sum += w.x * w.y * snow_falls_at(s, level, base + corner + 0.5, normalize(to), steep);
+  }
+  return sum;
+}
+
+fn snow_falls_at(s: ShelterAt, level: vec2f, at: vec2f, along: vec2f, steep: f32) -> f32 {
+  let away = at - s.texel;
+  let run = dot(away, along);
+  let flat = s.depth + dot(level, away);
+  let falls = shelter_reached(at, 0u, flat);
+  let turn = select(-1.0, 1.0, falls);
+  var near = 0.0;
+  var far = steep * run;
+  for (var i = 0; i < 8; i++) {
+    let mid = 0.5 * (near + far);
+    if (shelter_reached(at, 0u, flat + turn * mid) == falls) { near = mid; } else { far = mid; }
+  }
+  return turn * 0.5 * (near + far) / run;
+}
+
 // The snow on a surface (`s_in` its material, `n_in` its shading normal,
 // `geo` its geometric normal, `p_frame` its point and `pw` the same in the
 // world): `fall` how much snow the weather has laid (0..1: from the
@@ -230,7 +329,9 @@ fn snow_color(relief: f32, corner: f32) -> vec3<f32> {
 fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, pw: vec3<f32>, fall: f32, open: f32, up: f32, low: f32, drift: f32, footprint: f32, solid: bool) -> Deposit {
   // Where it settles: on faces flatter than the cover's reach (more snow,
   // steeper faces), the hollows first, the noise breaking the line.
-  let settled = snow_settled(fall, up, low, drift);
+  var lies = up;
+  if (solid) { lies = snow_face_up(p_frame, geo, up); }
+  let settled = snow_settled(fall, lies, low, drift);
   if (settled <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   // It heaps against what stands round it, in the corner it makes (the
