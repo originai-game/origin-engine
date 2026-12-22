@@ -45,10 +45,12 @@ impl SkySh {
             dimension: wgpu::TextureDimension::D2,
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-            texture_binding_view_dimension: None,
+            // As an atlas layer is bound (sky_ease.wgsl).
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let target = texture.create_view(&Default::default());
         let staging = crate::traffic::create_buffer(

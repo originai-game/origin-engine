@@ -13,7 +13,8 @@
 //! harmonics of its own, and copied into the reflection atlas's
 //! environment layer and the environment's harmonics (and the probe
 //! buffer's header) when they are complete, so a frame never samples a
-//! half-made sky and no binding is added. The work
+//! half-made sky and no binding is added; what a leap did not bring is eased
+//! in over the frames until the next capture ([`Ease`]). The work
 //! completes in the current frame when the sky leaps: delayed daylight
 //! otherwise keeps terrain bright after sunset while the visible sky has
 //! darkened. A sky that changes a little every frame (a weather closing in, a
@@ -26,6 +27,7 @@
 //! so their lighting does not feed back into itself.
 
 use crate::atmosphere::AtmosphereGpu;
+use crate::deferred::Deferred;
 use crate::frame::FrameUniform;
 use crate::ibl::{IblGenerator, ProbeFilter};
 use crate::reflection_atlas::AtlasLayers;
@@ -51,6 +53,12 @@ pub(crate) const STEPS: usize = 13;
 const WHOLE: &[usize] = &[STEPS];
 const CHANGING: &[usize] = &[2, 4, 6, STEPS];
 const DRIFTING: &[usize] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, STEPS];
+
+/// The frames a capture's light is eased in over: a changing sky's captures
+/// complete as many apart, so its light never stands still between two.
+/// (Bound as each completed, a weather's change lit the world in steps, four
+/// frames apart.)
+const EASE_STEPS: u32 = CHANGING.len() as u32;
 
 /// What one step draws: capture faces, the filter's passes, and whether
 /// it copies the filtered layer and harmonics into the bound ones.
@@ -185,6 +193,174 @@ fn leapt(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> bool {
         || crate::clouds::leapt(&a.clouds, &b.clouds, FAR)
 }
 
+/// The easing's module (sky_ease.wgsl).
+pub(crate) fn ease_source() -> String {
+    format!("{}{}", crate::LIBRARY_WGSL, wgsl!("sky_ease.wgsl"))
+}
+
+/// The bound light on its way to a completed capture's, [`EASE_STEPS`]
+/// frames long: over before the next capture's filter writes the layer it
+/// reads, unless that sky leapt, which ends it.
+struct Ease {
+    /// The bound layer and harmonics as the capture completed.
+    layer: AtlasLayers,
+    sh: SkySh,
+    /// Into a layer's level, into the harmonics.
+    pipelines: [Deferred<wgpu::RenderPipeline>; 2],
+    /// (last, next) of each level, then of the harmonics.
+    groups: Vec<wgpu::BindGroup>,
+    /// The next step; [`EASE_STEPS`]: none.
+    step: std::cell::Cell<u32>,
+}
+
+impl Ease {
+    /// From what is bound to `layer` and `sh`.
+    fn new(device: &wgpu::Device, layer: &AtlasLayers, sh: &SkySh) -> Ease {
+        let entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2Array,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sky ease"),
+            entries: &[entry(0), entry(1)],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sky ease"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let shader = crate::deferred::module(device, "sky ease", ease_source());
+        let pipelines = [HDR_FORMAT, crate::sky_sh::FORMAT].map(|format| {
+            let (device, pipeline_layout, shader) =
+                (device.clone(), pipeline_layout.clone(), shader.clone());
+            Deferred::anywhere(move || {
+                crate::traffic::create_render_pipeline(
+                    &device,
+                    &wgpu::RenderPipelineDescriptor {
+                        label: Some("sky ease"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs"),
+                            compilation_options: Default::default(),
+                            buffers: &[],
+                        },
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: None,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs"),
+                            compilation_options: wgpu::PipelineCompilationOptions {
+                                constants: &[("EASE_STEPS", f64::from(EASE_STEPS))],
+                                ..Default::default()
+                            },
+                            targets: &[Some(format.into())],
+                        }),
+                        multiview_mask: None,
+                        cache: crate::pipeline_cache::of(&device).as_ref(),
+                    },
+                )
+            })
+        });
+        for p in &pipelines {
+            crate::deferred::Start::start(p);
+        }
+        let last = AtlasLayers::new(device, "live sky last layer", 1, layer.size);
+        let last_sh = SkySh::new(device, "live sky last harmonics");
+        let level = |texture: &wgpu::Texture, level: u32| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("sky ease"),
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let group = |last: &wgpu::Texture, next: &wgpu::Texture, at: u32| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sky ease"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&level(last, at)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&level(next, at)),
+                    },
+                ],
+            })
+        };
+        let groups = (0..layer.levels())
+            .map(|at| group(&last.texture, &layer.texture, at))
+            .chain([group(&last_sh.texture, &sh.texture, 0)])
+            .collect();
+        Ease {
+            layer: last,
+            sh: last_sh,
+            pipelines,
+            groups,
+            step: std::cell::Cell::new(EASE_STEPS),
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.step.get() < EASE_STEPS
+    }
+
+    fn end(&self) {
+        self.step.set(EASE_STEPS);
+    }
+
+    /// Sets out from what `atlas` and `sh` hold; false while its pipelines
+    /// are not ready.
+    fn begin(&self, encoder: &mut Encoder, atlas: &AtlasLayers, sh: &SkySh) -> bool {
+        if !self.pipelines.iter().all(|p| p.ready().is_some()) {
+            return false;
+        }
+        atlas.copy_layer(encoder, 0, &self.layer, 0);
+        sh.copy_into(encoder, &self.sh);
+        self.step.set(0);
+        true
+    }
+
+    /// Draws this frame's step into `atlas`'s environment layer and `sh`.
+    fn record(&self, encoder: &mut Encoder, atlas: &AtlasLayers, sh: &SkySh) {
+        let step = self.step.get();
+        let targets = atlas.layer(0).iter().map(|t| (t, 0));
+        for ((target, pipeline), group) in targets.chain([(&sh.target, 1)]).zip(&self.groups) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sky ease"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(self.pipelines[pipeline].wait());
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(3 * step..3 * step + 3, 0..1);
+        }
+        self.step.set(step + 1);
+    }
+}
+
 /// The live sky's capture, filters and schedule.
 pub(crate) struct SkyCapture {
     /// One scratch attachment for all six faces. The shared sky pipeline
@@ -195,6 +371,7 @@ pub(crate) struct SkyCapture {
     /// environment layer and the environment's harmonics when complete.
     layer: AtlasLayers,
     sh: SkySh,
+    ease: Ease,
     filter: ProbeFilter,
     mips: u32,
     /// The faces' frame uniforms, `stride` apart.
@@ -285,11 +462,13 @@ impl SkyCapture {
                 mapped_at_creation: false,
             },
         );
+        let ease = Ease::new(device, &layer, &sh);
         SkyCapture {
             depth,
             faces,
             layer,
             sh,
+            ease,
             filter,
             mips,
             uniforms,
@@ -310,6 +489,7 @@ impl SkyCapture {
         self._textures
             .iter()
             .chain([self.depth.texture(), &self.layer.texture, &self.sh.texture])
+            .chain([&self.ease.layer.texture, &self.ease.sh.texture])
             .map(texture_bytes)
             .sum()
     }
@@ -321,6 +501,7 @@ impl SkyCapture {
         self.last_seconds.set(f32::NAN);
         self.complete.set(false);
         self.active.set(true);
+        self.ease.end();
     }
 
     /// Cancels an in-flight sliced capture so a camera cut or scene switch
@@ -335,7 +516,7 @@ impl SkyCapture {
     }
 
     pub fn active(&self) -> bool {
-        self.active.get()
+        self.active.get() || self.ease.active()
     }
 
     /// This frame's step.
@@ -463,11 +644,11 @@ impl SkyCapture {
         crate::traffic::write_buffer(queue, &self.uniforms, 0, &bytes);
     }
 
-    /// Records this frame's step: its faces (each with `frame(uniform)`,
-    /// the frame group over the face's uniform, and the sky group), its
-    /// filter passes and its copy into the `atlas`'s environment layer,
-    /// `ibl`'s harmonics and the probe buffer `probes`' header; then moves
-    /// to the next.
+    /// Records this frame's step of a capture, if one is under way: its
+    /// faces (each with `frame(uniform)`, the frame group over the face's
+    /// uniform, and the sky group) and its filter passes; then the light a completed one gives into the `atlas`'s
+    /// environment layer, `ibl`'s harmonics and the probe buffer `probes`'
+    /// header, at once where the sky leapt, else eased in.
     pub fn record(
         &self,
         encoder: &mut Encoder,
@@ -477,12 +658,42 @@ impl SkyCapture {
         frame: impl Fn(wgpu::BindingResource) -> wgpu::BindGroup,
         sky_group: &wgpu::BindGroup,
     ) {
+        let leap = self.ends.get() == WHOLE;
+        let mut copied = false;
+        if self.active.get() {
+            let step = self.due();
+            copied = step.copy;
+            self.record_step(encoder, pipeline, ibl, step, frame, sky_group);
+        }
+        if copied {
+            let eased = self.complete.replace(true) && !leap;
+            if !eased || !self.ease.begin(encoder, atlas, &ibl.sh) {
+                self.ease.end();
+                self.layer.copy_layer(encoder, 0, atlas, 0);
+                self.sh.copy_into(encoder, &ibl.sh);
+            }
+        }
+        if self.ease.active() {
+            self.ease.record(encoder, atlas, &ibl.sh);
+            copied = true;
+        }
+        if copied {
+            ibl.sh.publish(encoder, probes);
+        }
+    }
+
+    fn record_step(
+        &self,
+        encoder: &mut Encoder,
+        pipeline: &wgpu::RenderPipeline,
+        ibl: &IblGenerator,
+        step: Step,
+        frame: impl Fn(wgpu::BindingResource) -> wgpu::BindGroup,
+        sky_group: &wgpu::BindGroup,
+    ) {
         let Step {
-            faces,
-            filter,
-            copy,
-            end,
-        } = self.due();
+            faces, filter, end, ..
+        } = step;
         for face in faces {
             let group = frame(wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                 buffer: &self.uniforms,
@@ -518,12 +729,6 @@ impl SkyCapture {
             pass.draw(0..3, 0..1);
         }
         ibl.record_filter_range(encoder, &self.filter, filter, self.layer.layer(0));
-        if copy {
-            self.complete.set(true);
-            self.layer.copy_layer(encoder, 0, atlas, 0);
-            self.sh.copy_into(encoder, &ibl.sh);
-            self.sh.publish(encoder, probes);
-        }
         self.next.set(end % STEPS);
     }
 }
