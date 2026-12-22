@@ -370,7 +370,7 @@ const CLOUD_LAYERS: u32 = 10u;
 //   +2 xy the shear (horizontal metres per metre up), z the second
 //      kind's share, w the rain;
 //   +3 x the world height of its tallest clouds' tops, yz the rain's run
-//      per metre it falls;
+//      per metre it falls, w what its clouds let through of the sky's light;
 //   +4 xy its waves: whole waves across the wind to the field's period;
 //   +5..+9 its kind's numbers (cloud_kind), +10..+14 its second kind's.
 const CLOUD_LAYER: u32 = 11u;

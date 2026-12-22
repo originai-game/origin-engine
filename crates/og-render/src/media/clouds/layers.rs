@@ -144,10 +144,26 @@ impl CloudLayer {
         }
     }
 
+    /// `of` its forms, each by its share of the layer.
+    fn mean(&self, of: impl Fn(&CloudForm) -> f32) -> f32 {
+        let second = self.second();
+        of(&self.form) * (1.0 - second) + of(&self.mix_form) * second
+    }
+
     /// How much of the sun and the sky it hides when it covers the sky:
     /// its depth against a cumulus layer's (0 to 1.5).
     pub(super) fn thick(&self) -> f32 {
-        (self.density / 0.04).clamp(0.0, 1.5) * (self.height() / 1800.0).clamp(0.0, 1.5)
+        let height = self.mean(|form| form.top(self.thickness.max(1.0)));
+        (self.density / 0.04).clamp(0.0, 1.5) * (height / 1800.0).clamp(0.0, 1.5)
+    }
+
+    /// How much of the sky's light its clouds let through: a diffusing slab
+    /// of their depth, 1 / (1 + 0.75 (1 - g) τ).
+    pub(super) fn through(&self) -> f32 {
+        self.mean(|form| {
+            let height = form.top(self.thickness.max(1.0));
+            1.0 / (1.0 + 0.1125 * self.density.max(0.0) * height * 0.7 * form.density)
+        })
     }
 }
 
