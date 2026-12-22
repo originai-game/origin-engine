@@ -284,6 +284,19 @@ fn extend_reference_entries(
     let behaviors = crate::ui_components::behaviors(root)?;
     let runtime_ui = crate::ui_components::runtime(root)?;
     let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
+    extra.push(Entry {
+        name: "ogMaterial".into(), kind: "member".into(), module: "reference".into(),
+        summary: "Set skin, hair and iris shading in a glTF material's extras.ogMaterial.".into(),
+        body: r#"### glTF `materials[].extras.ogMaterial`
+
+Set `subsurface` and `hair` from 0 (off) to 1. `subsurfaceRadius` is three nonnegative scattering distances in metres, in linear RGB order. `irisRadius` is 0 (off) to 0.5 in UV space, centred at (0.5, 0.5); `irisDepth` is 0 to 2 iris radii. `thickness` is a nonnegative distance in metres; it overrides `KHR_materials_volume.thicknessFactor` and exports as that field. Values clamp to these ranges.
+
+```json
+{"extras":{"ogMaterial":{"subsurface":0.6,"subsurfaceRadius":[0.004,0.002,0.001]}}}
+```
+
+Re-cook existing GLB and glTF sources with `og cook` when upgrading. Sources without these extras need no edits."#.into(),
+    });
     for (name, summary, id, fields) in [
         (
             "crowdAtlas",

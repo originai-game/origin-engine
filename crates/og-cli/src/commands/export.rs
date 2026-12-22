@@ -386,7 +386,18 @@ pub fn to_glb(
             leaf.insert("seasonShift".into(), m.season.shift.into());
         }
         if !leaf.is_empty() {
-            j["extras"] = json!({ "ogFoliage": leaf });
+            j["extras"]["ogFoliage"] = leaf.into();
+        }
+        // Thickness already travels in KHR_materials_volume above.
+        let surface = m.surface;
+        if surface.subsurface > 0.0 || surface.hair > 0.0 || surface.iris_radius > 0.0 {
+            j["extras"]["ogMaterial"] = json!({
+                "subsurface": surface.subsurface,
+                "subsurfaceRadius": surface.subsurface_radius,
+                "hair": surface.hair,
+                "irisRadius": surface.iris_radius,
+                "irisDepth": surface.iris_depth,
+            });
         }
         materials.push(j);
     }

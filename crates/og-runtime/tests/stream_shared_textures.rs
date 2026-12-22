@@ -21,7 +21,11 @@ impl Hooks for Assets {
 }
 
 /// The textures of the last frame's scene.
-struct Textures(Rc<Cell<usize>>);
+struct Textures(
+    Rc<Cell<usize>>,
+    Rc<Cell<bool>>,
+    Vec<og_render::StandardMaterial>,
+);
 impl RenderBackend for Textures {
     fn tier(&self) -> String {
         "none".into()
@@ -31,6 +35,11 @@ impl RenderBackend for Textures {
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
         self.0.set(scene.texture_count());
+        self.1.set(self.2.iter().all(|expected| {
+            scene
+                .material_handles()
+                .any(|h| scene.standard_material(h) == Some(expected))
+        }));
         Ok(())
     }
     fn texture_uploaded(&self, _: &RenderScene, _: og_render::TextureHandle) -> bool {
@@ -92,9 +101,27 @@ fn a_groups_models_that_embed_one_image_share_one_texture() {
         )
         .unwrap();
     }
+    // Separate primitives: no physical extension may mask a missing
+    // standard-material conversion on any of these paths.
+    let source=json!({
+        "asset":{"version":"2.0"},
+        "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA","byteLength":36}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "materials":[
+            {"extras":{"ogMaterial":{"subsurface":0.61,"subsurfaceRadius":[0.004,0.002,0.001],"hair":0.32,"irisRadius":0.19,"irisDepth":1.25}}},
+            {"extensions":{"KHR_materials_unlit":{}}},
+            {"doubleSided":true},
+            {"extensions":{"KHR_materials_diffuse_transmission":{"diffuseTransmissionFactor":0.73}}}
+        ],
+        "meshes":[{"primitives":(0..4).map(|i|json!({"attributes":{"POSITION":0},"material":i})).collect::<Vec<_>>()}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
+    }).to_string();
+    std::fs::write(root.join("assets/surfaces.gltf"), &source).unwrap();
+    std::fs::write(root.join("content/surfaces.ts"),"import {file} from '@origingame/engine/author'; export default file.import({kind:'model',source:'assets/surfaces.gltf',conform:'off'});").unwrap();
     std::fs::write(
         root.join("content/scene.ts"),
-        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{keep:{assets:[ref('base/wall'),ref('base/tower')]}}});",
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{keep:{assets:[ref('base/wall'),ref('base/tower'),ref('base/surfaces')]}}});",
     )
     .unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
@@ -109,14 +136,51 @@ fn a_groups_models_that_embed_one_image_share_one_texture() {
         .collect();
     assert_eq!(packed.len(), 1, "one texture for both models: {packed:?}");
 
+    let raw = og_bundle::runtime::UncookedGltf::read("surfaces", source.as_bytes()).unwrap();
+    let prims = (0..raw.primitive_count())
+        .map(|i| raw.primitive(i).unwrap())
+        .collect();
+    let direct = raw.finish(prims);
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let full = bundle.load_model("base/surfaces").unwrap();
+    let expected: Vec<_> = (0..4).map(|i| direct.standard_material(i, &[])).collect();
+    assert_eq!(
+        expected[0].subsurfaceRadius.to_array(),
+        [0.004, 0.002, 0.001]
+    );
+    assert_eq!(
+        [
+            expected[0].subsurface,
+            expected[0].hair,
+            expected[0].irisRadius,
+            expected[0].irisDepth
+        ],
+        [0.61, 0.32, 0.19, 1.25]
+    );
+    assert_eq!(expected[1].unlit, 1);
+    assert_eq!(expected[2].side, og_render::Side::Double as u32);
+    assert_eq!(expected[3].foliage, 0.73);
+    for (i, m) in expected.iter().enumerate() {
+        assert_eq!(&full.standard_material(i, &[]), m);
+    }
+
     set_hooks(Rc::new(Assets));
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));
     let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
     let textures = Rc::new(Cell::new(0));
-    set_render_backend(engine, Some(Box::new(Textures(textures.clone())))).unwrap();
-    for piece in ["base/wall", "base/tower"] {
+    let retained = Rc::new(Cell::new(false));
+    set_render_backend(
+        engine,
+        Some(Box::new(Textures(
+            textures.clone(),
+            retained.clone(),
+            expected,
+        ))),
+    )
+    .unwrap();
+    for piece in ["base/wall", "base/tower", "base/surfaces"] {
         let model = og_load_gltf(engine, piece.into(), None).unwrap();
         og_world_instantiate(engine, model as f64, None).unwrap();
     }
@@ -141,6 +205,7 @@ fn a_groups_models_that_embed_one_image_share_one_texture() {
             before + 1,
             "load {load}: both models draw from one texture"
         );
+        assert!(retained.get(), "load {load} lost a standard material");
         og_stream_release(engine, "keep".into()).unwrap();
         frames(3);
         assert!(matches!(state(), wire::StreamState::Unloaded));

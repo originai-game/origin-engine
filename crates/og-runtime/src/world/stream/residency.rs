@@ -401,7 +401,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                 let r = &mut *rs;
                 crate::present::fx::forget_skinned(&mut r.scene, &mut r.fx, &model.id);
                 for (i, (h, _)) in materials.iter().enumerate().take(model.materials.len()) {
-                    if model.materials[i].physical.present == 0 {
+                    if !model.materials[i].needs_standard() {
                         rs.scene.set_material(*h, model.material(i, textures));
                     } else {
                         rs.scene
