@@ -2,7 +2,8 @@
 //! has its own bed and end stages: never put the lip and the pool in one
 //! column. Physics advances the grid; drawing reads a tick snapshot.
 
-use super::shallow::{Cell, Grid, Transfer};
+use super::mesh::{ACROSS, Mesh};
+use super::shallow::{Bed, Cell, Grid, Transfer};
 use super::{River, RiverPoint};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
@@ -12,21 +13,31 @@ use std::sync::Arc;
 /// the ground it drains from.
 const FILM: f32 = 1e-3;
 
+/// A bed's drag at the least, a smooth channel's under a metre of water, and
+/// at the most, a boulder cascade's (Manning's 0.018 and 0.32 s/m^⅓).
+const DRAG: [f32; 2] = [0.003, 1.0];
+
+/// The stretches either side that a stretch's drag is found together with.
+const SHARED: usize = 4;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
     pub segments: Range<usize>,
-    first: Vec2,
-    spacing: f32,
-    columns: usize,
+    mesh: Arc<Mesh>,
     pub(super) grid: Grid,
-    initial_depth: Arc<[Option<f32>]>,
+    initial_depth: Arc<[f32]>,
     terrain: bool,
     inlet: Vec<(usize, f32)>,
     outlet: Vec<(usize, f32)>,
     pub(super) flight_time: f32,
     pub(super) airborne: Vec<(f32, Transfer)>,
     pub(super) discharge: Option<f32>,
+    /// What a tick that moved nothing took and gave: so does the next.
+    pub(super) still: Option<(f32, Transfer)>,
 }
+
+/// A cell that reads at a point, how it weighs in and how that changes there.
+pub(super) type Share = (usize, f32, Vec2);
 
 /// One cell as the water over it is read.
 #[derive(Clone, Copy, Debug)]
@@ -68,18 +79,43 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
             continue;
         }
         let lip = upper.segments.end;
-        let strips = (river.widths[lip] / upper.spacing).round() as usize;
+        let strips = upper
+            .outlet
+            .iter()
+            .map(|&(j, _)| river.widths[lip] / upper.mesh.size(j))
+            .fold(1.0, f32::max)
+            .round() as usize;
         upper.grid.escaped.resize(strips, 0.0);
-        for &(j, across) in &upper.outlet {
-            let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
-            upper.grid.set_outfall(j, strip.min(strips - 1));
-        }
-        for &(j, _) in &lower.inlet {
-            lower.grid.set_fluid(j);
-        }
+        upper
+            .grid
+            .set_outfalls(upper.outlet.iter().map(|&(j, across)| {
+                let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
+                (j, strip.min(strips - 1))
+            }));
+        lower.grid.set_fluid(lower.inlet.iter().map(|&(j, _)| j));
+        lower.initial_depth = gather(&mut lower.grid, &lower.mesh, &lower.initial_depth);
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
     }
     channels
+}
+
+/// Gather the cells too small to be solved ([`Grid::gather`]), and the depth
+/// each began with as their water is.
+fn gather(grid: &mut Grid, mesh: &Mesh, depth: &[f32]) -> Arc<[f32]> {
+    let areas: Vec<f32> = (0..mesh.len()).map(|i| grid.area(i)).collect();
+    grid.gather(|i| mesh.size(i) * mesh.size(i));
+    let mut sums = vec![[0.0f32; 2]; mesh.len()];
+    for (i, (depth, area)) in depth.iter().zip(&areas).enumerate() {
+        let sum = &mut sums[grid.owner(i)];
+        sum[0] += depth * area;
+        sum[1] += area;
+    }
+    (0..mesh.len())
+        .map(|i| {
+            let [volume, area] = sums[grid.owner(i)];
+            if area > 0.0 { volume / area } else { depth[i] }
+        })
+        .collect()
 }
 
 impl Channel {
@@ -113,107 +149,241 @@ impl Channel {
         {
             return None;
         }
-        let mut lo = Vec2::splat(f32::INFINITY);
-        let mut hi = -lo;
-        let mut width = f32::INFINITY;
-        for i in a..=b {
-            let p = river.points[i].xz() - river.grid_origin;
-            let half = Vec2::splat(0.5 * river.widths[i]);
-            lo = lo.min(p - half);
-            hi = hi.max(p + half);
-            width = width.min(river.widths[i]);
-        }
-        // Keep the solve bounded even for terrain-scale rivers. Do not
-        // model a channel as disconnected puddles below four cells across.
-        let size = hi - lo;
-        let spacing = (width / 16.0)
-            .max(size.max_element() / 256.0)
-            .max((size.x * size.y / 16384.0).sqrt());
-        if spacing > width * 0.25 || spacing <= 0.0 {
-            return None;
-        }
-        let columns = (size.x / spacing).ceil() as usize + 2;
-        let rows = (size.y / spacing).ceil() as usize + 2;
-        let first = lo - Vec2::splat(0.5 * spacing);
-        let mut grid = Grid::new(columns, rows, spacing);
-        let mut inlet = Vec::new();
-        let mut outlet = Vec::new();
-        let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(spacing);
-        let mut initial_depth = Vec::with_capacity(grid.cells.len());
-        let mut speed = 0.0_f32;
-        for i in 0..grid.cells.len() {
-            let offset = Vec2::new((i % columns) as f32, (i / columns) as f32);
-            let p = river.grid_origin + (first + offset * spacing);
-            let Some((_, water)) = river.project(p, segments.clone()) else {
-                grid.set_wall(i);
-                initial_depth.push(None);
-                continue;
-            };
-            let level = water.level - points[0].y;
+        let width = river.widths[a..=b]
+            .iter()
+            .copied()
+            .fold(f32::INFINITY, f32::min);
+        // The bed's height and the water's depth over it, None beyond the
+        // channel's edge.
+        let column = |p: Vec2| {
+            let (i, water) = river.project(p, segments.clone())?;
             let ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
             let depth = ground.map_or(water.depth, |ground| (water.level - ground).max(0.0));
+            Some((i, water, ground, depth))
+        };
+        let mesh = Mesh::new(river, segments.clone(), &|p| {
+            let (i, water, ground, depth) = column(p)?;
+            Some(ground.unwrap_or(water.level - depth) / river.depths[i].max(FILM))
+        });
+        // Where the course's water lies, and the bed under it from the datum.
+        let open = |p: Vec2| {
+            let (_, water, _, depth) = column(p + river.grid_origin)?;
+            (depth > 0.0).then_some(water.level - depth - points[0].y)
+        };
+        let ends = river.widths[a].max(river.widths[b]) / ACROSS;
+        let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(ends);
+        let mut cells = Vec::with_capacity(mesh.len());
+        let mut beds = Vec::with_capacity(mesh.len());
+        let mut initial_depth = Vec::with_capacity(mesh.len());
+        let mut inlet = Vec::new();
+        let mut outlet = Vec::new();
+        let mut walls = Vec::new();
+        let mut held = vec![false; mesh.len()];
+        let mut within = Vec::new();
+        let mut speed = 0.0_f32;
+        for (i, held) in held.iter_mut().enumerate() {
+            let size = mesh.size(i);
+            let part = mesh.part(i, &open);
+            let at = part.map_or_else(
+                || mesh.within(i, &|p| column(p + river.grid_origin).is_some()),
+                |p| p.at,
+            );
+            let (at, water, ground, _) =
+                column(at + river.grid_origin).expect("a cell lies in the channel");
+            let level = water.level - points[0].y;
+            let depth = part.map_or(0.0, |part| (level - part.bed).max(0.0));
+            initial_depth.push(depth);
+            beds.push(Bed {
+                area: part.map_or(0.0, |p| p.area),
+                middle: part.map_or(mesh.centre(i), |p| p.middle),
+                span: part.map_or(Vec2::ZERO, |p| p.span),
+                drag: 0.0,
+                gain: 0.0,
+            });
+            within.push(at);
             if depth == 0.0 {
-                grid.set_wall(i);
-                grid.cells[i].bed = ground.map_or(level, |ground| ground - points[0].y);
-                initial_depth.push(Some(0.0));
+                walls.push(i);
+                cells.push(Cell {
+                    bed: ground.map_or(level, |ground| ground - points[0].y),
+                    ..Cell::default()
+                });
                 continue;
             }
-            grid.cells[i] = Cell {
+            cells.push(Cell {
                 bed: level - depth,
                 depth,
                 momentum: water.velocity * depth,
-            };
-            if water.along - river.along[a] < f64::from(spacing) {
-                grid.set_reservoir(i);
+            });
+            if water.along - river.along[a] < f64::from(size) {
+                *held = true;
                 if resolved {
                     inlet.push((i, depth));
                 }
-            } else if river.along[b] - water.along < f64::from(spacing) {
-                grid.set_reservoir(i);
+            } else if river.along[b] - water.along < f64::from(size) {
+                *held = true;
                 if resolved {
                     outlet.push((i, water.across));
                 }
             }
-            initial_depth.push(Some(depth));
             speed = speed.max(water.velocity.length() + (9.81 * depth).sqrt());
         }
-        // Advance one transverse characteristic crossing. This is an
+        // Stretches about as long as the river is wide, each with cells.
+        let mut stretch = Vec::with_capacity(b - a);
+        let mut from = 0.0;
+        let mut count = 0;
+        for i in a..b {
+            if river.along[i] - from > f64::from(river.widths[i]) || i == a {
+                from = river.along[i];
+                count += 1;
+            }
+            stretch.push(count - 1);
+        }
+        let tangent = |i: usize| (river.points[i + 1] - river.points[i]).xz().normalize();
+        let area = |i: usize| beds[i].area;
+        // Where the water it carries is known, it is that water at the
+        // course's level, however fast it has to run.
+        if river.flows[a..=b].iter().all(Option::is_some) {
+            let flow = |i: usize| river.flows[i].unwrap_or(0.0);
+            let mut carried = vec![[0.0f32; 2]; count];
+            for i in a..b {
+                let length = (river.along[i + 1] - river.along[i]) as f32;
+                carried[stretch[i - a]][0] += 0.5 * (flow(i) + flow(i + 1)) * length;
+            }
+            for (i, cell) in cells.iter().enumerate() {
+                let at = within[i];
+                carried[stretch[at - a]][1] += cell.momentum.dot(tangent(at)) * area(i);
+            }
+            for (i, cell) in cells.iter_mut().enumerate() {
+                let [asked, laid] = carried[stretch[within[i] - a]];
+                if laid > 0.0 {
+                    cell.momentum *= (asked / laid).clamp(0.0, 4.0);
+                }
+            }
+        }
+        // What it gains along each stretch rises through the water there, or
+        // in the next that has any.
+        let mut rises = vec![[0.0f32; 2]; count];
+        let gained = |i: usize| match (river.flows[i], river.flows[i + 1]) {
+            (Some(p), Some(q)) => (q - p).max(0.0),
+            _ => 0.0,
+        };
+        for i in a..b {
+            rises[stretch[i - a]][0] += gained(i);
+        }
+        if a > 0 {
+            rises[0][0] += gained(a - 1);
+        }
+        let runs = |i: usize| cells[i].depth > 0.0 && !held[i];
+        for i in (0..cells.len()).filter(|&i| runs(i)) {
+            rises[stretch[within[i] - a]][1] += area(i);
+        }
+        let mut owed = 0.0;
+        for [rise, area] in &mut rises {
+            owed += *rise;
+            *rise = if *area > 0.0 {
+                std::mem::take(&mut owed) / *area
+            } else {
+                0.0
+            };
+        }
+        let gains: Vec<f32> = (0..cells.len())
+            .map(|i| {
+                if runs(i) {
+                    rises[stretch[within[i] - a]][0]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        for (bed, gain) in beds.iter_mut().zip(gains) {
+            bed.gain = gain;
+        }
+        let mut grid = Grid::new(beds, mesh.faces(&open));
+        grid.cells = cells;
+        grid.set_walls(walls);
+        grid.set_reservoirs((0..held.len()).filter(|&i| held[i]));
+        let initial_depth = gather(&mut grid, &mesh, &initial_depth);
+        // The bed that keeps that water at the course's level: it takes what
+        // the course's fall gives, segment by segment, and what is left once
+        // the rocks, the banks and the cells have had theirs. That is found
+        // over a few stretches together: what one end of a stretch takes too
+        // much of the next has too little of, most where the cells change size.
+        let mut falls = vec![[0.0f32; 2]; b - a];
+        let mut left = vec![[0.0f32; 2]; count];
+        for (i, pull) in grid.pull(9.81).into_iter().enumerate() {
+            if grid.accepts_impulse(i) {
+                let at = within[i];
+                let along = tangent(at);
+                let cell = grid.cells[i];
+                let u = cell.velocity();
+                let run = (river.points[at + 1] - river.points[at]).xz().length();
+                let slope = (river.points[at].y - river.points[at + 1].y) / run;
+                let fall = 9.81 * slope * cell.depth * grid.area(i);
+                let square = u.length() * u.dot(along) * grid.area(i);
+                falls[at - a][0] += fall;
+                falls[at - a][1] += square;
+                left[stretch[at - a]][0] += pull.dot(along) - fall;
+                left[stretch[at - a]][1] += square;
+            }
+        }
+        let share = |[pull, square]: [f32; 2]| if square > 0.0 { pull / square } else { 0.0 };
+        let left: Vec<f32> = (0..count)
+            .map(|k| {
+                let near = k.saturating_sub(SHARED)..(k + SHARED + 1).min(count);
+                share(near.fold([0.0; 2], |sum, j| {
+                    let weight = (SHARED + 1 - k.abs_diff(j)) as f32;
+                    [0, 1].map(|n| sum[n] + weight * left[j][n])
+                }))
+            })
+            .collect();
+        grid.set_drag(|i| {
+            let at = within[i] - a;
+            (share(falls[at]) + left[stretch[at]]).clamp(DRAG[0], DRAG[1])
+        });
+        // Advance two transverse characteristic crossings. This is an
         // initial condition, not a claim of steady-state convergence.
         if speed > 0.0 {
-            for _ in 0..2 {
+            for _ in 0..4 {
                 grid.step(0.5 * width / speed, 9.81);
             }
         }
-        let receiving_volume =
-            inlet.iter().map(|(_, depth)| depth).sum::<f32>() * spacing * spacing;
-        for (_, weight) in &mut inlet {
-            *weight /= receiving_volume;
+        let receiving_volume: f32 = inlet.iter().map(|&(i, depth)| depth * grid.area(i)).sum();
+        for (i, weight) in &mut inlet {
+            *weight *= grid.area(*i) / receiving_volume;
         }
         Some(Self {
             segments,
-            first,
-            columns,
-            spacing,
+            mesh: Arc::new(mesh),
             grid,
-            initial_depth: initial_depth.into(),
+            initial_depth,
             terrain: bed.is_some(),
             inlet,
             outlet,
             flight_time: 0.0,
             airborne: Vec::new(),
             discharge: None,
+            still: None,
         })
     }
 
     pub(super) fn advance(&mut self, dt: f32, incoming: Transfer) -> Transfer {
         if incoming.volume > 0.0 {
             for &(i, weight) in &self.inlet {
+                let i = self.grid.owner(i);
+                let area = self.grid.area(i);
                 let cell = &mut self.grid.cells[i];
-                cell.depth += incoming.volume * weight;
-                cell.momentum += incoming.momentum * weight;
+                cell.depth += incoming.volume * weight / area;
+                cell.momentum += incoming.momentum * weight / area;
             }
         }
-        let out = self.grid.step(dt, 9.81);
+        let out = match self.still {
+            Some((same, out)) if same == dt && incoming.volume == 0.0 => out,
+            _ => {
+                let (out, moved) = self.grid.step(dt, 9.81);
+                self.still = (!moved && incoming.volume == 0.0).then_some((dt, out));
+                out
+            }
+        };
         if self.flight_time == 0.0 {
             return Transfer::default();
         }
@@ -236,44 +406,35 @@ impl Channel {
         landed
     }
 
-    /// The first of the four cells about `p` and how far `p` is past its
-    /// middle, in cells.
-    pub(super) fn among(&self, p: Vec2) -> (usize, Vec2) {
-        let g = (p - self.first) / self.spacing;
-        let base = g.floor();
-        (base.y as usize * self.columns + base.x as usize, g - base)
-    }
-
-    fn stencil(&self, (first, f): (usize, Vec2)) -> [(usize, f32, Vec2); 4] {
-        std::array::from_fn(|k| {
-            let (x, y) = (k % 2, k / 2);
-            let wx = [1.0 - f.x, f.x][x];
-            let wy = [1.0 - f.y, f.y][y];
-            let i = first + y * self.columns + x;
-            let grad = Vec2::new(if x == 0 { -wy } else { wy }, if y == 0 { -wx } else { wx });
-            (i, wx * wy, grad)
-        })
+    /// The cells that read at `p`, and how each weighs in.
+    pub(super) fn among(&self, p: Vec2) -> Vec<Share> {
+        let mut among = Vec::with_capacity(4);
+        self.mesh
+            .stencil(p, &mut |i, w, grad| among.push((i, w, grad)));
+        among
     }
 
     pub(super) fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
         // The transpose of sampling, renormalised over wet, mobile cells.
         // Grid momentum is per unit area and density, not velocity.
-        let mut stencil = self.stencil(self.among(p));
         let mut weight = 0.0;
-        for (i, w, _) in &mut stencil {
-            if !self.grid.accepts_impulse(*i) {
-                *w = 0.0;
+        self.mesh.stencil(p, &mut |i, w, _| {
+            if self.grid.accepts_impulse(self.grid.owner(i)) {
+                weight += w;
             }
-            weight += *w;
+        });
+        if weight <= 0.0 || !impulse.is_finite() {
+            return;
         }
-        let density = impulse / (self.spacing * self.spacing);
-        if weight > 0.0 && density.is_finite() {
-            for (i, w, _) in stencil {
-                if w > 0.0 {
-                    self.grid.cells[i].momentum += density * (w / weight);
-                }
+        self.still = None;
+        let grid = &mut self.grid;
+        self.mesh.stencil(p, &mut |i, w, _| {
+            let i = grid.owner(i);
+            if w > 0.0 && grid.accepts_impulse(i) {
+                let area = grid.area(i);
+                grid.cells[i].momentum += impulse * (w / weight) / area;
             }
-        }
+        });
     }
 
     /// The water in cell `i`. A cell a fall drains into holds none of its
@@ -285,8 +446,7 @@ impl Channel {
         }
         let mut wet = 0.0;
         let mut sum = Cell::default();
-        let up = i.wrapping_sub(self.columns);
-        for j in [i.wrapping_sub(1), i + 1, up, i + self.columns] {
+        for j in self.mesh.beside(i, 4) {
             if self.grid.accepts_impulse(j) {
                 let c = self.grid.cells[j];
                 wet += 1.0;
@@ -317,27 +477,21 @@ impl Channel {
         if cell.depth > FILM {
             return Some(cell.bed + cell.depth);
         }
-        let (x, y) = (i % self.columns, i / self.columns);
         let (mut sum, mut wet) = (0.0, 0.0);
-        for row in y.saturating_sub(1)..=(y + 1).min(cells.len() / self.columns - 1) {
-            for column in x.saturating_sub(1)..=(x + 1).min(self.columns - 1) {
-                let near = cells[row * self.columns + column];
-                if near.depth > FILM {
-                    sum += near.bed + near.depth;
-                    wet += 1.0;
-                }
+        for j in self.mesh.beside(i, 8) {
+            let near = cells[j];
+            if near.depth > FILM {
+                sum += near.bed + near.depth;
+                wet += 1.0;
             }
         }
         (wet > 0.0).then(|| (sum / wet).min(cell.bed + cell.depth))
     }
 
-    /// What cell `i` reads as, None outside the channel.
-    pub(super) fn reading(&self, i: usize) -> Option<Reading> {
-        let &Some(depth) = self.initial_depth.get(i)? else {
-            return None;
-        };
+    /// What cell `i` reads as.
+    pub(super) fn reading(&self, i: usize) -> Reading {
         let cell = self.water(i);
-        Some(Reading {
+        Reading {
             bed: cell.bed,
             depth: cell.depth,
             velocity: cell.velocity(),
@@ -347,13 +501,13 @@ impl Channel {
             rise: if self.terrain {
                 self.stage(i)
             } else {
-                Some(cell.depth - depth)
+                Some(cell.depth - self.initial_depth[i])
             },
-        })
+        }
     }
 
     /// What every cell reads as.
-    pub(super) fn readings(&self) -> Vec<Option<Reading>> {
+    pub(super) fn readings(&self) -> Vec<Reading> {
         (0..self.grid.cells.len())
             .map(|i| self.reading(i))
             .collect()
@@ -363,8 +517,8 @@ impl Channel {
     /// the course's there, the cells read by `read`.
     pub(super) fn sample(
         &self,
-        among: (usize, Vec2),
-        read: impl Fn(usize) -> Option<Reading>,
+        among: &[Share],
+        read: impl Fn(usize) -> Reading,
         datum: f32,
         water: &mut RiverPoint,
     ) {
@@ -376,8 +530,8 @@ impl Channel {
         let mut grad_weight = Vec2::ZERO;
         let mut grad_rise = Vec2::ZERO;
         let mut velocity = Vec2::ZERO;
-        for (i, w, grad) in self.stencil(among) {
-            let Some(cell) = read(i) else { continue };
+        for &(i, w, grad) in among {
+            let cell = read(i);
             total += w;
             ground += w * cell.bed;
             column += w * cell.depth;
@@ -411,7 +565,7 @@ impl Channel {
             }
             // Differentiate the same interpolant, including the changing
             // weight where one or more neighbours are solid banks.
-            water.slope += (grad_rise - grad_weight * (rise / weight)) / (weight * self.spacing);
+            water.slope += (grad_rise - grad_weight * (rise / weight)) / weight;
             water.velocity = if water.depth > 0.0 {
                 velocity / total
             } else {
@@ -435,7 +589,7 @@ fn impulse_conserves_momentum_at_a_bank_without_changing_depth() {
         if a != b {
             assert!(c.grid.accepts_impulse(i));
             changed += 1;
-            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.spacing * c.spacing;
+            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.grid.area(i);
         }
     }
     assert_eq!(changed, 2);
@@ -451,6 +605,7 @@ fn a_blocked_half_lip_only_exports_from_the_open_bank() {
         depth: 1.,
         speed: 2.,
         white: 0.,
+        flow: None,
     });
     let bed = |p: Vec3| {
         if p.x >= 9. && p.z > 0. && p.y > 1. {
@@ -482,6 +637,7 @@ fn the_surface_runs_on_as_solved_to_a_falls_lip() {
         depth: 1.,
         speed: 1.,
         white: 0.,
+        flow: None,
     });
     // Water pouring over a sill runs lower and faster below it than the
     // course says.
@@ -506,6 +662,7 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
         depth: 0.75,
         speed: 1.5,
         white: 0.,
+        flow: None,
     };
     let mut river = River::stations(&[
         station(0., 4.905, 4.),
@@ -518,18 +675,14 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
     let [a, b] = river.channels.as_mut_slice() else {
         panic!("two reaches")
     };
-    for &(i, _) in &a.inlet {
-        a.grid.set_fluid(i);
-    }
-    for &(i, _) in &b.outlet {
-        b.grid.set_fluid(i);
-    }
+    a.grid.set_fluid(a.inlet.iter().map(|&(i, _)| i));
+    b.grid.set_fluid(b.outlet.iter().map(|&(i, _)| i));
     let volume = |c: &Channel| {
-        let spacing = f64::from(c.spacing);
         c.grid
             .cells
             .iter()
-            .map(|cell| f64::from(cell.depth) * spacing * spacing)
+            .enumerate()
+            .map(|(i, cell)| f64::from(cell.depth) * f64::from(c.grid.area(i)))
             .sum::<f64>()
     };
     let lower = volume(b);
@@ -561,6 +714,7 @@ fn a_solved_pool_does_not_inherit_the_authored_chute_edge() {
         depth: 1.,
         speed: 1.,
         white: 0.,
+        flow: None,
     });
     let mut river = River::over_bed(&stations, Some(&|p| 4. + 0.1 * p.z)).unwrap();
     // At rest the free surface is level over an asymmetric bed, even
@@ -591,6 +745,7 @@ fn water_beside_a_dry_rock_lies_at_its_own_level() {
         depth: 1.,
         speed: 1.,
         white: 0.,
+        flow: None,
     });
     // A rock stands out of the right half of the channel.
     let bed = |p: Vec3| {
@@ -626,6 +781,7 @@ fn a_raised_bed_diverts_flow_and_fixed_ticks_replay() {
         depth: 1.,
         speed: 2.,
         white: 0.,
+        flow: None,
     });
     let bed = |p: Vec3| {
         if p.x.abs() < 1. && p.z.abs() < 1. {
@@ -669,4 +825,68 @@ fn current_turns_before_the_corner_and_survives_a_rebase() {
     let moved = river.translated(shift).at(p + shift.xz()).unwrap();
     assert_eq!(water.velocity, moved.velocity);
     assert_eq!(water.level + shift.y, moved.level);
+}
+
+#[test]
+fn a_river_stands_at_its_level_whichever_way_it_runs() {
+    use super::Station;
+    // A smooth trough that falls 0.75 in 100, as fast as Manning's 0.035
+    // has it run, laid at 0, 15, 30 and 45 degrees.
+    let (length, width, depth, slope, speed) = (160.0f32, 8.0f32, 0.84f32, 0.0075f32, 2.203);
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let ways = [
+        (1., 0.),
+        (0.965_926, 0.258_819),
+        (0.866_025, 0.5),
+        (half, half),
+    ];
+    for way in ways.map(Vec2::from) {
+        let stations: Vec<Station> = (0..=20)
+            .map(|i| {
+                let along = length * i as f32 / 20.;
+                let p = way * along;
+                Station {
+                    at: Vec3::new(p.x, -slope * along, p.y),
+                    width,
+                    depth,
+                    speed,
+                    white: 0.,
+                    flow: None,
+                }
+            })
+            .collect();
+        let bed = |p: Vec3| {
+            let off = way.perp_dot(p.xz()) / (0.5 * width);
+            -slope * way.dot(p.xz()) - depth * (1. - off * off)
+        };
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        for _ in 0..60 * 90 {
+            river.advance(1. / 60.);
+        }
+        // Over each tenth of it, how far off its level it lies, and what
+        // it carries (m³/s), as near as readings between cells give that.
+        let tenths: Vec<[f32; 2]> = (1..9)
+            .map(|k| {
+                let (mut off, mut flow, mut count) = (0., 0., 0.);
+                for run in 0..8 {
+                    let along = length * (k as f32 + run as f32 / 8.) / 10.;
+                    for j in 0..160 {
+                        let side = width * ((j as f32 + 0.5) / 160. - 0.5);
+                        let p = way * along + way.perp() * side;
+                        let water = river.at(p).unwrap();
+                        flow += water.velocity.dot(way) * water.depth * width / 160. / 8.;
+                        if water.depth > 0.05 {
+                            off += water.level + slope * along;
+                            count += 1.;
+                        }
+                    }
+                }
+                [off / count, flow]
+            })
+            .collect();
+        for [off, flow] in &tenths {
+            assert!(off.abs() < 0.05, "{way}: {tenths:?}");
+            assert!((flow / tenths[0][1] - 1.).abs() < 0.06, "{way}: {tenths:?}");
+        }
+    }
 }
