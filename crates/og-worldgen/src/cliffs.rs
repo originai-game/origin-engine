@@ -18,8 +18,8 @@
 //! is reshaped as the face needs it: in front of the traced line it is cut
 //! to the foot, under an apron that stands [`Cliffs::talus`] of the drop
 //! against the face and runs out at [`TALUS`] degrees; behind it, it is
-//! filled to the top. The step between lies a cell and a half behind the
-//! traced line, so the 2 m lattice's ramp across it is always behind the
+//! filled to the top. The step lies a cell and a half behind the recessed
+//! lip, so the lattice's ramp across it stays behind the
 //! rock, and the ground stays the collision surface, stepping where the
 //! rock does.
 //!
@@ -549,12 +549,14 @@ fn face(
     let (w, h) = (region.columns(), region.rows());
     let [sx, sz] = lattice.spacing;
     let cell = sx.max(sz) as f32;
-    let back = 1.5 * cell;
+    // The lip leans into the hillside; on fine lattices its setback can
+    // exceed the cell diagonal. Leave room for the recessed beds as well.
+    let setback = |i: usize| 1.5 * cell + p.relief - wall(i, ends[i][3]);
     let reach_of = |i: usize| {
         let [df, lo, dt, hi] = ends[i];
         let apron = p.talus * (hi - lo);
         let front = df.max(wall(i, lo) + apron / repose) + cell;
-        let behind = dt.min(-back) - 2.0 * cell;
+        let behind = dt.min(-setback(i)) - 2.0 * cell;
         (apron, front, behind)
     };
     let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
@@ -590,6 +592,7 @@ fn face(
             let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
             let [_, lo, _, hi] = ends[k];
             let (apron, front, behind) = reach_of(k);
+            let back = setback(k);
             let now = field.data[i];
             let to = if d > -back && d <= front {
                 // Scree from the foot to the apron's toe, thinning out.
@@ -681,6 +684,7 @@ fn face(
         }
         // Back over the top: its lip, then the filled ground, then into it.
         let top = wall(i, hi);
+        let back = setback(i);
         for (by, lift) in [
             (top - 0.4, 0.05f32),
             (-(back + 1.0), 0.03),
