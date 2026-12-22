@@ -65,6 +65,33 @@ impl CloudForm {
         ]
     }
 
+    /// This form turned towards `to` by `share`, every number on its way.
+    /// The billows' frequency has to divide the field, so it changes at
+    /// once, halfway, where the billows have sunk into the cloud.
+    pub fn turned(&self, to: &CloudForm, share: f32) -> CloudForm {
+        let share = share.clamp(0.0, 1.0);
+        let (a, b) = (self.rows(), to.rows());
+        let mut r: [[f32; 4]; 5] =
+            std::array::from_fn(|i| std::array::from_fn(|k| a[i][k] + (b[i][k] - a[i][k]) * share));
+        if self.billow_frequency != to.billow_frequency {
+            r[3][1] *= ((share - 0.5).abs() / 0.25).min(1.0);
+            r[3][3] = if share < 0.5 { a[3][3] } else { b[3][3] };
+        }
+        form(r[0], r[1], r[2], r[3], r[4])
+    }
+
+    /// How far apart two forms stand, 1 a change just too small to see from
+    /// one frame to the next: 50 m of height, 0.06 of any other number.
+    pub(super) fn apart(&self, other: &CloudForm) -> f32 {
+        let (a, b) = (self.rows(), other.rows());
+        let mut most = 0.0f32;
+        for (i, (a, b)) in a.iter().flatten().zip(b.iter().flatten()).enumerate() {
+            let unit = if i < 2 { 50.0 } else { 0.06 };
+            most = most.max((a - b).abs() / unit);
+        }
+        most
+    }
+
     /// How far over the layer's base its tallest clouds' tops stand in a
     /// layer `room` metres tall.
     pub fn top(&self, room: f32) -> f32 {

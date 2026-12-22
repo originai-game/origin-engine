@@ -23,9 +23,11 @@ pub struct WeatherLook {
     pub fog: Option<Fog>,
     /// The share of the sky its clouds cover.
     pub cover: f32,
-    /// The deck its clouds close into, its rain shafts, how far it has
-    /// grown storm towers (0..1, by the lightning) and their form.
+    /// The deck its clouds close into, how much of its veil stands over it
+    /// (0..1), its rain shafts, how far it has grown storm towers (0..1, by
+    /// the lightning) and their form.
     deck: Option<Deck>,
+    veil: f32,
     shafts: f32,
     storm: f32,
     towers: Option<CloudForm>,
@@ -140,9 +142,18 @@ pub fn weather(
         patches,
         ..Fog::default()
     });
-    // The deck and the towers: the building weather's, else the fading
-    // one's.
-    let deck = bodies[0].deck.or(bodies[1].deck);
+    // The deck: the fading weather's turning into the building one's as it
+    // takes over; the only one's where the other has none, which its cover
+    // clears. The towers: the building weather's, else the fading one's.
+    let deck = match (bodies[1].deck, bodies[0].deck) {
+        (Some(from), Some(to)) => Some(from.turned(&to, w)),
+        (from, to) => to.or(from),
+    };
+    let veiled = |d: Option<Deck>| d.map(|d| f32::from(u8::from(d.veil.is_some())));
+    let veil = match (veiled(bodies[1].deck), veiled(bodies[0].deck)) {
+        (Some(from), Some(to)) => from + (to - from) * w,
+        (from, to) => to.or(from).unwrap_or(0.0),
+    };
     let towers = bodies[0].towers.or(bodies[1].towers);
     let liquid = facts.precipitation * drawn.fall(|f| f.wet);
     WeatherLook {
@@ -150,6 +161,7 @@ pub fn weather(
         fog,
         cover: facts.cover,
         deck,
+        veil,
         shafts: (liquid / 8.0).clamp(0.0, 1.0),
         storm: (facts.lightning / 6.0).clamp(0.0, 1.0),
         towers,
@@ -240,8 +252,8 @@ impl WeatherLook {
             low.rain = low.rain.max(self.shafts * share);
             if let Some(veil) = deck.veil {
                 let middle = &mut clouds.middle;
-                middle.coverage = middle.coverage.max(0.8 * cover);
-                turn(middle, veil, share);
+                middle.coverage = middle.coverage.max(0.8 * cover * self.veil);
+                turn(middle, veil, share * self.veil);
             }
         }
         if let Some(towers) = &self.towers {
@@ -261,4 +273,72 @@ fn turn(layer: &mut CloudLayer, form: CloudForm, share: f32) {
         layer.mix = 0.0;
     }
     layer.mix = layer.mix.max(share);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_env::weather::{WeatherFacts, WeatherKind};
+
+    /// The clouds a weather that changes from `from` to `to` closes, tick by
+    /// tick.
+    fn change(from: WeatherKind, to: WeatherKind) -> Vec<Clouds> {
+        let none = WeatherFacts::default();
+        let mut drawn = DrawnWeather::now(&from.form(), 1.0, &none);
+        let mut clouds = Vec::new();
+        for _ in 0..25 * 60 {
+            let body = |form: &WeatherForm| {
+                let kind = WeatherKind::ALL.into_iter().find(|k| k.index() == form.id);
+                WeatherBody::of(kind.unwrap())
+            };
+            let bodies = [body(&drawn.kind), body(&drawn.fading_kind)];
+            let look = weather(
+                &drawn,
+                [&bodies[0], &bodies[1]],
+                Vec3::ZERO,
+                Vec3::ZERO,
+                20.0,
+                None,
+            );
+            let mut sky = Clouds::default();
+            look.close(&mut sky);
+            clouds.push(sky);
+            drawn = drawn.follow(&to.form(), 1.0, &none, 10.0, 1.0 / 60.0);
+        }
+        clouds
+    }
+
+    #[test]
+    fn a_change_of_weather_moves_its_clouds_without_a_jump() {
+        use WeatherKind::{Fog, Overcast, Rain, Snow, Storm};
+        for (from, to) in [(Rain, Fog), (Fog, Snow), (Overcast, Rain), (Rain, Storm)] {
+            let clouds = change(from, to);
+            for (i, pair) in clouds.windows(2).enumerate() {
+                let [a, b] = pair else { unreachable!() };
+                for (a, b) in [(a.low, b.low), (a.middle, b.middle)] {
+                    let step = (a.coverage - b.coverage).abs().max((a.mix - b.mix).abs());
+                    let sunk = (a.base - b.base).abs();
+                    // (A storm's towers take the first place at once, from none.)
+                    let handed = a.mix > 0.9 && b.mix < 0.1;
+                    assert!(
+                        (step < 0.03 || handed) && sunk < 5.0,
+                        "{from:?} to {to:?}, tick {i}: {a:?} then {b:?}"
+                    );
+                }
+            }
+            let mut settled = Clouds::default();
+            let body = WeatherBody::of(to);
+            let now = DrawnWeather::now(&to.form(), 1.0, &WeatherFacts::default());
+            weather(
+                &now,
+                [&body, &WeatherBody::CLEAR],
+                Vec3::ZERO,
+                Vec3::ZERO,
+                20.0,
+                None,
+            )
+            .close(&mut settled);
+            assert_eq!(clouds.last(), Some(&settled), "{from:?} to {to:?}");
+        }
+    }
 }

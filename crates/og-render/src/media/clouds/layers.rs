@@ -232,24 +232,24 @@ impl Clouds {
     /// A storm `share` strong (0 none, 1 and more a full storm): the low
     /// layer's second form turns to `towers` (cumulonimbus: up to 11 km,
     /// their tops spreading into anvils) in that share of it, the layer
-    /// given the room they stand in. A second form that had taken half
-    /// the layer or more (a deck rain closed into nimbostratus) takes the
-    /// first place.
+    /// given the room they stand in. The first form turns to a second one
+    /// that had taken most of the layer (a deck rain closed into
+    /// nimbostratus).
     pub fn storm(&mut self, share: f32, towers: &CloudForm) {
         let share = share.clamp(0.0, 1.0);
         if share <= 0.0 {
             return;
         }
+        // The first towers grow in over a fifth of it.
+        let grown = (share / 0.2).min(1.0);
         let low = &mut self.low;
         if low.mix_form != *towers {
-            if low.mix >= 0.5 {
-                low.form = low.mix_form;
-            }
+            low.form = low.form.turned(&low.mix_form, 2.0 * low.second() - 0.5);
             low.mix_form = *towers;
             low.mix = 0.0;
         }
-        low.mix = low.mix.max(0.25 + 0.5 * share);
+        low.mix = low.mix.max(grown * (0.25 + 0.5 * share));
         low.thickness = low.thickness.max(towers.lift + towers.height);
-        low.coverage = low.coverage.max(0.35 + 0.3 * share);
+        low.coverage = low.coverage.max(grown * (0.35 + 0.3 * share));
     }
 }
