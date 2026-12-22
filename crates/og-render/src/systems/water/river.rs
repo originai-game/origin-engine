@@ -193,9 +193,20 @@ struct Sweep {
     indices: Vec<u32>,
     /// Where each vertex reads the water: None on the skirts and off the
     /// channel.
-    places: Vec<Option<Place>>,
+    spots: Vec<Option<Spot>>,
     reaches: Vec<Reach>,
 }
+
+/// Where a vertex reads the water.
+struct Spot {
+    at: Place,
+    /// Up and down the course from it, as many [`RUN_STEP`]s away as the
+    /// water was last deep: found again only once that changes.
+    beside: Option<(u32, [Option<Place>; 2])>,
+}
+
+/// What the distance to a spot's two sides is rounded to (m).
+const RUN_STEP: f32 = 0.02;
 
 /// A reach's first vertex and row, the last row's end and the river's
 /// segments it lies on.
@@ -223,10 +234,10 @@ fn each_reach_has_one_section_per_flow_row() {
         2.,
     )
     .unwrap();
-    let sweep = sweep(&river, Course::of(&river, false));
+    let mut sweep = sweep(&river, Course::of(&river, false));
+    let mesh = ribbon(&river, &mut sweep);
     let course = &sweep.course;
     assert_eq!(course.reaches.len(), 2);
-    let mesh = ribbon(&river, &sweep);
     assert_eq!(
         mesh.vertices.len(),
         course.points.len() * (ACROSS as usize + 2)
@@ -247,9 +258,9 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
         2.,
     )
     .unwrap();
-    let sweep = sweep(&river, Course::of(&river, false));
+    let mut sweep = sweep(&river, Course::of(&river, false));
+    let mesh = ribbon(&river, &mut sweep);
     let course = &sweep.course;
-    let mesh = ribbon(&river, &sweep);
     let row = ACROSS as usize + 2;
     let pool = course.reaches[1];
     let (behind, rest) = mesh.vertices[pool * row..].split_at(row);
@@ -271,7 +282,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
 #[test]
 fn straight_channel_has_no_cross_current_or_bank_drift() {
     let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
-    let map = ribbon(&river, &sweep(&river, Course::of(&river, false))).flow;
+    let map = ribbon(&river, &mut sweep(&river, Course::of(&river, false))).flow;
     for row in map.as_chunks::<{ ACROSS as usize }>().0 {
         let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
         assert_eq!(velocity(0)[0], 0.0);
@@ -295,7 +306,7 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         1.,
     )
     .unwrap();
-    let mesh = ribbon(&river, &sweep(&river, Course::of(&river, false)));
+    let mesh = ribbon(&river, &mut sweep(&river, Course::of(&river, false)));
     let mut shoulders = 0;
     for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
         let v = &row[row.len() / 2];
@@ -348,7 +359,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
     let last_row = (n.max(2) - 1) as f64;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    let mut places = Vec::new();
+    let mut spots = Vec::new();
     let mut reaches = Vec::new();
     let u: Vec<_> = std::iter::once(-0.15)
         .chain((0..ACROSS).map(|k| k as f32 / (ACROSS - 1) as f32))
@@ -429,11 +440,12 @@ fn sweep(river: &River, course: Course) -> Sweep {
                 } else {
                     Vec2::ZERO
                 };
-            places.push(
+            spots.push(
                 (1..=ACROSS as usize)
                     .contains(&k)
                     .then(|| river.place(at, segments.clone()))
-                    .flatten(),
+                    .flatten()
+                    .map(|at| Spot { at, beside: None }),
             );
             vertices.push(vertex(
                 p,
@@ -452,43 +464,46 @@ fn sweep(river: &River, course: Course) -> Sweep {
         course,
         vertices,
         indices,
-        places,
+        spots,
         reaches,
     }
 }
 
 /// `sweep` with the water of `river` in it: at the water's height, and what
 /// the surface reads of its flow.
-fn ribbon(river: &River, sweep: &Sweep) -> Ribbon {
-    let course = &sweep.course;
-    let mut vertices = sweep.vertices.clone();
+fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
+    let Sweep {
+        course,
+        vertices,
+        spots,
+        reaches,
+        ..
+    } = sweep;
+    let course = &*course;
+    let mut vertices = vertices.clone();
     let mut flow = vec![[0; 4]; ACROSS as usize * course.points.len().max(1)];
     let top = river.top_speed().max(1.0);
     let depth = deepest(river);
     let surface = river.surface();
-    let ends = sweep.reaches.iter().skip(1).map(|r| r.base);
-    for (reach, end) in sweep.reaches.iter().zip(ends.chain([vertices.len()])) {
+    let ends = reaches.iter().skip(1).map(|r| r.base);
+    for (reach, end) in reaches.iter().zip(ends.chain([vertices.len()])) {
         let Range {
             start: from,
             end: to,
         } = reach.rows;
-        let beside = |p| {
-            river
-                .place(p, reach.segments.clone())
-                .map(|place| surface.at(&place))
-                .filter(|water| water.dry.is_none())
-        };
-        let places = sweep.places[reach.base..end].as_chunks::<SECTION>().0;
+        let spots = spots[reach.base..end].as_chunks_mut::<SECTION>().0;
         let rows = vertices[reach.base..end].as_chunks_mut::<SECTION>().0;
-        for (i, (row, places)) in (from..).zip(rows.iter_mut().zip(places)) {
+        for (i, (row, spots)) in (from..).zip(rows.iter_mut().zip(spots)) {
             let mut sampled = [false; SECTION];
             let mut ground = [None; SECTION];
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
-            for (k, (vertex, place)) in row.iter_mut().zip(places).enumerate() {
-                let water = place.as_ref().map(|place| surface.at(place));
+            for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
+                let water = spot.as_ref().map(|spot| surface.at(&spot.at));
                 ground[k] = water.and_then(|water| water.dry);
-                if let Some(water) = water.filter(|water| water.dry.is_none()) {
+                if let Some((water, spot)) =
+                    water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
+                {
                     sampled[k] = true;
                     vertex.position[1] = if lip {
                         super::fall::brink_level(&water)
@@ -498,11 +513,23 @@ fn ribbon(river: &River, sweep: &Sweep) -> Ribbon {
                     // A station on a pool lip inherits whichever segment won
                     // the projection tie. Average the longitudinal grade over
                     // a water depth instead, keeping the bend's transverse tilt.
-                    let run = (water.depth * 0.5).clamp(0.12, 0.6);
-                    let offset = water.tangent * run;
+                    let steps = ((water.depth * 0.5).clamp(0.12, 0.6) / RUN_STEP).round();
+                    let run = steps * RUN_STEP;
                     let mut slope = water.slope;
-                    let p = Vec3::from(vertex.position).xz();
-                    if let (Some(before), Some(after)) = (beside(p - offset), beside(p + offset)) {
+                    if spot.beside.as_ref().is_none_or(|b| b.0 != steps as u32) {
+                        let p = Vec3::from(vertex.position).xz();
+                        let find = |way: f32| {
+                            river.place(p + water.tangent * (way * run), reach.segments.clone())
+                        };
+                        spot.beside = Some((steps as u32, [find(-1.0), find(1.0)]));
+                    }
+                    let [before, after] = spot.beside.as_ref().map_or([None; 2], |(_, beside)| {
+                        beside.each_ref().map(|place| {
+                            let water = surface.at(place.as_ref()?);
+                            water.dry.is_none().then_some(water)
+                        })
+                    });
+                    if let (Some(before), Some(after)) = (before, after) {
                         let grade = (after.level - before.level) / (2. * run);
                         slope += water.tangent * (grade - slope.dot(water.tangent));
                     }
@@ -593,8 +620,8 @@ impl RiverMesh {
         fluid: bool,
     ) -> RiverMesh {
         use wgpu::util::DeviceExt;
-        let sweep = sweep(&course, Course::of(&course, fluid));
-        let Ribbon { vertices, flow } = ribbon(&course, &sweep);
+        let mut sweep = sweep(&course, Course::of(&course, fluid));
+        let Ribbon { vertices, flow } = ribbon(&course, &mut sweep);
         let rows = sweep.course.points.len().max(1) as u32;
         let buffer = |contents: &[u8], usage| {
             crate::buffer_init(
@@ -657,7 +684,7 @@ impl RiverMesh {
         if Arc::ptr_eq(&self.course, course) {
             return;
         }
-        let data = ribbon(course, &self.sweep);
+        let data = ribbon(course, &mut self.sweep);
         crate::traffic::write_buffer(
             queue,
             &self.vertices,
