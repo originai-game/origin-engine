@@ -411,7 +411,12 @@ fn clear(
             break;
         };
         if held {
-            // Turn the edge about its near end, as far as it reaches.
+            // Turn the edge about its near end, as far as it reaches. How
+            // deep that end lies (a root on the scalp) no turn can change.
+            let depth = depth + o.end.surface(to[0], clearance).0.min(0.0);
+            if depth <= 1e-6 {
+                break;
+            }
             let length = to[0].distance(to[1]);
             let goal = to[0].lerp(to[1], s).dot(normal) + depth;
             for _ in 0..4 {
@@ -614,6 +619,27 @@ mod tests {
             }
             assert!(guide[4].x > 0.02, "y {y}: {guide:?}");
         }
+    }
+
+    /// A root lies on the head it grows from: its hair hangs over the head,
+    /// it does not stand on it.
+    #[test]
+    fn hair_lies_on_the_head_it_grows_from() {
+        let mut groom = lock(8, 5.0);
+        let head = Capsule {
+            a: Vec3::new(-0.1, 0.0, 0.0),
+            b: Vec3::new(-0.1, 0.0, 0.0),
+            radius_a: 0.1,
+            radius_b: 0.1,
+        };
+        for _ in 0..240 {
+            let mut f = forces(None, vec![head]);
+            f.gravity = Vec3::new(-9.81, -0.5, 0.0);
+            groom.step(1.0 / 60.0, None, f).unwrap();
+        }
+        let off = groom.guides()[1].distance(head.a) - head.radius_a;
+        // An edge of 5 cm that leaves the head along it ends 1.2 cm off it.
+        assert!((0.0..0.014).contains(&off), "{off}");
     }
 
     /// A lock on a head that starts to move stays behind, and one on a head
