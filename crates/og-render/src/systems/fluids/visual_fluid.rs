@@ -23,10 +23,11 @@
 //! they or the grid change, and the solver meets a solid nowhere else.
 //! They are one solid, not several: where two touch or overlap, a node
 //! inside them holds the way to the open, not the way out of the nearer
-//! one into the other (`join_solids`). A solid thinner than a cell is not
-//! resolved. What is not a solid stays an
-//! open boundary of its own: the emitter, the sink, a fall's outlet and the
-//! edge of a container without walls.
+//! one into the other (`join_solids`). One too thin for the grid to hold its
+//! inside, a leaf, parts the water on its two sides: each shares only the
+//! nodes on its own (`side_of`). What is not a solid stays an open boundary
+//! of its own: the emitter, the sink, a fall's outlet and the edge of a
+//! container without walls.
 //!
 //! Pressure and secondary drops sample the particle's last contact. The
 //! foam field instead drains a queue of water crossings, independent of
@@ -132,12 +133,12 @@ impl Grid {
 
     /// The grid's buffer in words: a node's four values in two words each,
     /// for a fall the outstanding discharge and a pool mass per node, then
-    /// the solid field (visual_fluid.wgsl `write_solids`), four words a
+    /// the solid field (visual_fluid.wgsl `write_solids`), six words a
     /// node, from the word returned second.
     fn words(&self, fall: bool) -> (u64, u32) {
         let cells = self.cells();
         let solid = if fall { cells * 9 + 1 } else { cells * 8 };
-        (u64::from(solid) + u64::from(cells) * 4, solid)
+        (u64::from(solid) + u64::from(cells) * 6, solid)
     }
 }
 
@@ -1099,4 +1100,50 @@ fn solids_hold_water_wherever_the_frame_stands() {
     );
     assert_eq!(past, 0);
     assert!(followed > x.len() / 20, "{followed} of {}", x.len());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn a_solid_thinner_than_a_cell_holds_water() {
+    // A block of water let fall a quarter of a metre onto a shelf across the
+    // whole tank: halfway between two nodes and on one, level and tilted,
+    // from a cell thick to a twenty-fifth of one.
+    for (thick, rise, tilt) in [
+        (0.05, 0.0, 0.0),
+        (0.02, 0.0, 0.0),
+        (0.02, 0.025, 0.0),
+        (0.02, 0.01, 0.3),
+        (0.002, 0.0, 0.0),
+        (0.002, 0.01, 0.3),
+    ] {
+        let fluid = VisualFluid {
+            key: 1,
+            count: 20_000,
+            centre: Vec3::new(0.0, 0.65, 0.0),
+            size: Vec3::new(0.9, 0.3, 0.9),
+            bounds: Vec3::new(1.0, 2.0, 1.0),
+            cell: 0.05,
+            max_count: 20_000,
+            ..Default::default()
+        };
+        let turn = glam::Mat4::from_rotation_z(tilt);
+        let shelf = Vec3::Y * rise;
+        let parcels = parcels_after(
+            fluid,
+            90,
+            |_| Vec3::ZERO,
+            |_| {
+                let shelf = SceneCollider::Box {
+                    transform: glam::Mat4::from_translation(shelf) * turn,
+                    half_extents: Vec3::new(1.0, 0.5 * thick, 1.0),
+                };
+                (vec![shelf], Vec::new())
+            },
+        );
+        let up = turn.transform_vector3(Vec3::Y);
+        let above = |p: &[f32; 16]| up.dot(Vec3::new(p[0], p[1], p[2]) - shelf);
+        let under = parcels.iter().filter(|p| above(p) < 0.0).count();
+        assert_eq!(under, 0, "{thick} m thick at {tilt}, of {}", parcels.len());
+    }
 }
