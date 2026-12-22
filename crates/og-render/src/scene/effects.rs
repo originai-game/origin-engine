@@ -328,6 +328,15 @@ impl Default for LensDistortion {
     }
 }
 
+/// Rain on the camera's lens (`post/lens_rain.rs`): the drops of the
+/// weather's rain that strike the glass, sit on it, join and run down it,
+/// each bending the lit image as the small lens it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LensRain {
+    /// How much of the rain falling at the lens lands on it.
+    pub amount: f32,
+}
+
 /// Which way [`ScreenBlur`] smears the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenBlurKind {

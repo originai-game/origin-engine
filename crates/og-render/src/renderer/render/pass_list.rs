@@ -115,6 +115,7 @@ impl Renderer {
                 dof: effects.dof.is_some(),
                 motion_blur: effects.motion_blur.is_some(),
                 screen_blur: effects.screen_blur.is_some(),
+                lens_rain: effects.lens_rain.is_some(),
                 custom_posts: effects.custom_posts.len() as u32,
                 auto_exposure,
                 #[cfg(not(feature = "publish"))]
