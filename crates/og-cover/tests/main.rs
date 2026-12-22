@@ -75,6 +75,37 @@ fn areas_whose_margin_covers_the_reach_place_what_one_area_does() {
     }
 }
 
+/// Every bit of a rule's seed places, and a seed below 65536 places what it
+/// did before the high bits counted (the sum recorded then).
+#[test]
+fn a_rules_whole_seed_places_and_small_seeds_keep_their_copies() {
+    let s = Scene::new();
+    let own = Area {
+        lo: [-60 * 256, -60 * 256],
+        hi: [60 * 256, 60 * 256],
+    };
+    let placed = |seed: u32| {
+        let rules: Vec<_> = s
+            .rules
+            .iter()
+            .map(|r| og_cover::rules::Rule { seed, ..r.clone() })
+            .collect();
+        let area = own.grown(grid::reach(&rules) as i32);
+        let copies = grid::place(&s.ground, &rules, &s.rasters(), area, own).unwrap();
+        copies.iter().fold(copies.len() as u32, |h, c| {
+            [c.rule, c.x as u32, c.z as u32, c.radius, c.edge, c.draw]
+                .into_iter()
+                .fold(h, og_cover::fixed::mix)
+        })
+    };
+    assert_eq!(
+        [0, 7, 65_535].map(placed),
+        [377_954_243, 3_860_208_439, 2_488_948_658]
+    );
+    assert_ne!(placed(0x1234_0007), placed(0xabcd_0007));
+    assert_ne!(placed(0x1234_0007), placed(7));
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn the_gpu_places_what_the_cpu_does_to_the_bit() {
