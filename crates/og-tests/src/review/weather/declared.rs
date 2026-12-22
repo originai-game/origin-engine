@@ -59,6 +59,8 @@ pub(super) fn hail(g: &mut GfxScene) -> Result<(), String> {
             ground: 0.0,
             depth: 0.0,
             sky: 0.6,
+            patches: 0.4,
+            patch_size: 50.0,
         },
         fall: Some(WeatherFall {
             count: 6.0,
@@ -141,6 +143,8 @@ pub(super) fn ash(g: &mut GfxScene) -> Result<(), String> {
             ground: 0.2,
             depth: 200.0,
             sky: 0.95,
+            patches: 0.5,
+            patch_size: 60.0,
         },
         fall: Some(WeatherFall {
             count: 1.2,

@@ -63,12 +63,21 @@ impl Pass for VolumetricPass {
                 .then_some(gpu_idx as u8)
             })
             .collect();
+        let air = r.volumetric.air(
+            scene,
+            r.temporal.history.previous_wind,
+            r.world.wind_field.grids()[0],
+        );
         r.volumetric.prepare(
             &r.device,
             &r.queue,
             &r.shared.frame_layout,
             (medium, light),
-            (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
+            (
+                &scene.atmosphere.fog_volumes,
+                scene.frame.camera.position,
+                air,
+            ),
             (r.width, r.height),
             samples,
             (r.temporal.frame_index, r.phase()),
