@@ -442,6 +442,16 @@ struct Saved {
     steps: IdMap<u64, StepState>,
 }
 
+/// What a tick's joint limits were read from. They are the same again while
+/// all of it is: a stamp is given once ([`og_ecs::ArchetypeView::written`]).
+#[derive(PartialEq)]
+struct Limited {
+    /// The stamps of the og.JointLimit columns.
+    written: Vec<u64>,
+    /// Each skeleton entity with its asset and skin.
+    skeletons: Vec<(Entity, u64, u32)>,
+}
+
 /// The registered assets and the world state.
 #[derive(Default)]
 pub(crate) struct Shared {
@@ -453,6 +463,9 @@ pub(crate) struct Shared {
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
     /// The rest poses in model space of skeletons with an og.Gait.
     stances: BTreeMap<u64, Arc<Vec<Trs>>>,
+    /// The joint limits as last read, and what from.
+    limits: Arc<Limits>,
+    limited: Option<Limited>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
     /// Caches pre-resolved sequentially in `gather` (0 locks in `og_lanes`).
     bindings: RwLock<Bindings>,
@@ -628,6 +641,7 @@ impl Shared {
         self.solved
             .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         self.stances.retain(|&k, _| Some(k) != skeleton);
+        self.limited = None;
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         write_cache(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -1723,7 +1737,6 @@ fn run(
     let (players, graphs, blends, transforms) = (with(1)?, with(2)?, with(3)?, with(4)?);
     let chains = entities(ctx, 5)?;
     let looks = entities(ctx, 6)?;
-    let joint_limits = entities(ctx, 7)?;
     let foot_locks = entities(ctx, 8)?;
     let spring_bones = entities(ctx, 9)?;
     let spring_colliders = entities(ctx, 10)?;
@@ -1895,14 +1908,27 @@ fn run(
 
     // Joint limits, by (skeleton entity, node); a later one for the same
     // joint replaces an earlier one.
-    let mut limits: Limits = BTreeMap::new();
-    for &l in &joint_limits {
-        let limit: JointLimit = ctx.get(l)?;
-        if let Some(&wi) = work_index.get(&limit.skeleton) {
-            let node = joint(&work[wi], limit.joint, "og.JointLimit.joint")?;
-            limits.insert((limit.skeleton, node), limit);
+    let id = ctx.id::<JointLimit>()?;
+    let written: Option<Vec<u64>> = ctx.query(7)?.map(|a| a.written(id)).collect();
+    let of = |w: &Work| (w.entity, w.skeleton.asset, w.skeleton.skin);
+    let limited = written.map(|written| Limited {
+        written,
+        skeletons: work.iter().map(of).collect(),
+    });
+    if limited.is_none() || sh.limited != limited {
+        sh.limited = None;
+        let mut limits: Limits = BTreeMap::new();
+        for l in entities(ctx, 7)? {
+            let limit: JointLimit = ctx.get(l)?;
+            if let Some(&wi) = work_index.get(&limit.skeleton) {
+                let node = joint(&work[wi], limit.joint, "og.JointLimit.joint")?;
+                limits.insert((limit.skeleton, node), limit);
+            }
         }
+        sh.limits = Arc::new(limits);
+        sh.limited = limited;
     }
+    let limits = sh.limits.clone();
 
     // Reusable scratch for all constraints this tick (zero per-constraint Vec allocs
     // and incremental dirty-subtree FK).

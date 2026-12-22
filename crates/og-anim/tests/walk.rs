@@ -224,6 +224,49 @@ fn a_gait_restored_in_mid_step_goes_on_the_same() {
 }
 
 #[test]
+fn a_joint_limit_holds_as_it_was_last_written_and_no_longer_than_it_lives() {
+    let (mut world, anim, walker, _) = gaited(|_| (0.0, Vec3::Y));
+    let knee = |most: f32| JointLimit {
+        skeleton: walker.to_bits(),
+        joint: support::J_SHIN_L,
+        axis: Vec3::X,
+        swing: 0.0,
+        twist_min: 0.0,
+        twist_max: most,
+    };
+    // The most the left knee bends in a second, half a second on.
+    let mut z = 0.0;
+    let mut bends = |world: &mut World| {
+        let mut most = 0.0f32;
+        for tick in 0..90 {
+            z += 1.2 / 60.0;
+            let mut at = world.get::<Transform>(walker).unwrap();
+            at.position = Vec3::Z * z;
+            world.insert(walker, at).unwrap();
+            world.step().unwrap();
+            let nodes = anim.output(walker).unwrap().nodes;
+            let along = |n: usize| nodes[n].transform_vector3(Vec3::Y).normalize();
+            if tick >= 30 {
+                most = most.max(og_core::math::acos(along(4).dot(along(5)).min(1.0)));
+            }
+        }
+        most
+    };
+    let limit = world.spawn((knee(0.05),)).unwrap();
+    let stiff = bends(&mut world);
+    assert!(stiff < 0.06, "held to 0.05, bent {stiff}");
+    world.insert(limit, knee(2.0)).unwrap();
+    let wide = bends(&mut world);
+    assert!(wide > 0.3, "let go to 2.0, bent {wide}");
+    world.insert(limit, knee(0.05)).unwrap();
+    let stiff = bends(&mut world);
+    assert!(stiff < 0.06, "held to 0.05 again, bent {stiff}");
+    world.despawn(limit).unwrap();
+    let free = bends(&mut world);
+    assert!(free > 0.3, "without its limit, bent {free}");
+}
+
+#[test]
 fn gait_blends_the_same_swing_across_different_clip_origins() {
     let mut world = World::new(&Default::default()).unwrap();
     let anim = install(&mut world).unwrap();
