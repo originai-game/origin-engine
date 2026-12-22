@@ -27,7 +27,7 @@ use crate::host::wire::{
     TerrainGridDesc, TerrainInfo, TerrainLayerDesc, TerrainPointsDesc, TerrainSample,
     TerrainSampleDesc, TerrainStampDesc, ToJson, record,
 };
-use crate::present::extract::{Hierarchy, RenderState};
+use crate::present::extract::{Hierarchy, RenderState, SolidMesh};
 use crate::present::fx::{f, kept_rows};
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use og_core::IdMap;
@@ -69,6 +69,8 @@ pub(crate) struct LoadedTerrain {
     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
     pub water: Option<Arc<og_bundle::runtime::TerrainWater>>,
     cliffs: Arc<Vec<og_bundle::runtime::TerrainCliff>>,
+    /// The cliffs as one solid, made when something first meets them.
+    solid: std::cell::OnceCell<Option<SolidMesh>>,
     /// Scene meshes created on the terrain's first draw, released with it.
     cliff_meshes: std::cell::OnceCell<Vec<CliffMesh>>,
     pub(super) lake_meshes: std::cell::OnceCell<Vec<og_render::MeshHandle>>,
@@ -289,21 +291,39 @@ impl LoadedTerrain {
         f(&|p| sampler.height(p))
     }
 
+    /// The terrain's cliffs and boulders (about its centre, as its field
+    /// is) as one solid; `None` when it has none.
+    pub(crate) fn solid(&self) -> Option<&SolidMesh> {
+        self.solid
+            .get_or_init(|| {
+                let positions = self.cliffs.iter().flat_map(|c| &c.positions);
+                let positions = positions.map(|&p| Vec3::from_array(p)).collect();
+                let mut first = 0;
+                let faces = self.cliffs.iter().flat_map(|c| {
+                    let base = first;
+                    first += c.positions.len() as u32;
+                    let faces = c.indices.as_chunks::<3>().0.iter();
+                    faces.map(move |t| t.map(|i| base + i))
+                });
+                SolidMesh::new(positions, faces)
+            })
+            .as_ref()
+    }
+
     /// The nearest face above the reach distinguishes a buried channel
     /// (a crest facing up) from water under an overhang (a soffit).
     pub(super) fn river_bed(&self) -> impl Fn(Vec3, f32) -> f32 + use<> {
-        use og_core::bvh::{TraversalStack, build, slab, triangle};
-        let faces = stamps_of(&self.cliffs);
-        let (nodes, order) = build(&faces);
+        use og_core::bvh::{TraversalStack, slab, triangle};
+        let solid = self.solid().cloned();
         move |p, ground| {
-            if nodes.is_empty() || ground >= p.y {
+            let Some(solid) = solid.as_ref().filter(|_| ground < p.y) else {
                 return ground;
-            }
+            };
             let trace = |dir: Vec3, mut depth: f32| {
                 let mut stack = TraversalStack::with_root(0);
                 let mut upward = false;
                 while let Some(i) = stack.pop() {
-                    let node = nodes[i as usize];
+                    let node = solid.nodes[i as usize];
                     if slab(node.min, node.max, p, dir.recip(), depth).is_none() {
                         continue;
                     }
@@ -313,12 +333,13 @@ impl LoadedTerrain {
                         continue;
                     }
                     for j in node.first..node.first + node.count {
-                        let face = &faces[order[j as usize] as usize];
-                        if let Some((t, _, _)) = triangle(face, p, dir)
+                        let face = solid.indices[solid.order[j as usize] as usize]
+                            .map(|i| solid.positions[i as usize]);
+                        if let Some((t, _, _)) = triangle(&face, p, dir)
                             && t < depth
                         {
                             depth = t;
-                            let [a, b, c] = *face;
+                            let [a, b, c] = face;
                             upward = (b - a).cross(c - a).y > 0.;
                         }
                     }
@@ -552,11 +573,16 @@ fn stamps(eng: &Engine, geometry: u64) -> Stamps {
         .unwrap_or_default()
 }
 
-/// The height field a SHAPE_HEIGHTFIELD collider's `mesh` names (a
-/// collision terrain's TerrainInfo.geometry), as physics has it.
-pub(crate) fn field_of_geometry(t: &TerrainState, geometry: u64) -> Option<TerrainData> {
+/// The solids a SHAPE_HEIGHTFIELD collider's `mesh` names (a collision
+/// terrain's TerrainInfo.geometry), as physics has them: its height field,
+/// and its cliffs and boulders.
+pub(crate) fn solids_of_geometry(
+    t: &TerrainState,
+    geometry: u64,
+) -> Option<(TerrainData, Option<&SolidMesh>)> {
     let index = geometry.checked_sub(GEOMETRY_BASE)?;
-    t.loaded.get(index as usize)?.field.clone()
+    let loaded = t.loaded.get(index as usize)?;
+    Some((loaded.field.clone()?, loaded.solid()))
 }
 
 /// Registers a terrain's height field with physics and remembers it, so
@@ -698,6 +724,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         cooked: Some(cooked.clone()),
         water: Some(cooked.water.clone()),
         cliffs: cooked.cliffs.clone(),
+        solid: Default::default(),
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: None,
@@ -959,6 +986,7 @@ pub fn og_terrain_create(
         cooked: None,
         water,
         cliffs: Arc::new(cliffs),
+        solid: Default::default(),
         cliff_meshes: Default::default(),
         lake_meshes: Default::default(),
         initial: Some(data.clone()),

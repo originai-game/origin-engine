@@ -1,9 +1,9 @@
 //! The scene's colliders ([`crate::RenderScene::colliders`]) as a
-//! compute kernel reads them: [`pack`] writes each collider near one of a
-//! set of boxes as a record, with a list per box of the records near it,
-//! and `shaders/scene_colliders.wgsl` pushes a point out of a list's
-//! colliders. GPU visual simulations that never touch the simulation
-//! (the debris layer, `debris.rs`) collide with the world through it.
+//! compute kernel reads them: [`ColliderBuffer::write`] writes each
+//! collider near one of a set of boxes as a record, with a list per box of
+//! the records near it, and `shaders/scene_colliders.wgsl` pushes a point
+//! out of a list's colliders. Particles, debris, visual bodies and visual
+//! fluids each keep one and meet the world only through it.
 //!
 //! The format (the GPU visual-body solver's, `gpu/visual-cloth-softbody`,
 //! which this module is shared with):
@@ -20,28 +20,278 @@
 //! half-height); kind 6 a local convex (inverse rows, tail plane offset
 //! and count). The tail's planes are outward (normal, offset). Kind 7 is a
 //! local triangle mesh BVH (inverse rows, forward rows, inv_scale/tri_count,
-//! tail BVH node offset and leaf-ordered triangle offset).
+//! BVH node offset and leaf-ordered triangle offset).
 //!
-//! When a packed collider moves, a table follows everything else, three
+//! A triangle mesh is written as the part of its tree about a box
+//! ([`Crop`]): a terrain's cliffs and boulders are most of a million
+//! faces, of which a body meets a few. The crops stand after everything
+//! else and stay there: a frame that meets the same ones writes only what
+//! comes before them.
+//!
+//! When a packed collider moves, a table follows the samples, three
 //! vec4s a record (a point of the collider, that point's velocity, the
 //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
 //! bits; 0 without the table). Only the fluid solver reads it.
 
 use crate::particles::{ColliderMotion, SceneCollider};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
+use og_core::bvh::BvhNode;
+use std::sync::Arc;
 
 /// The most samples a height field's patch has a side.
 const PATCH: u32 = 64;
+/// A mesh of no more faces than this is written whole.
+const WHOLE: usize = 1024;
 
-/// `colliders` near each of `bounds` (world boxes, min and max), packed
-/// as the module docs say, and each box's list (its first word: a count
-/// then record indices; `u32::MAX` when nothing is near it). `motion`
-/// names the colliders that move, in their order.
-pub(crate) fn pack<'a>(
+/// A triangle mesh's tree about a box of its own space: the nodes that
+/// meet the box, then the corners of their leaves' faces.
+struct Crop {
+    /// The mesh's nodes, which tell it from any other while they are held.
+    mesh: Arc<[BvhNode]>,
+    about: (Vec3, Vec3),
+    nodes: u32,
+    faces: u32,
+    words: Vec<f32>,
+}
+
+impl Crop {
+    /// The box a crop for the world box `lo`..`hi` is taken about: grown to
+    /// a coarse lattice, so a body that drifts keeps its crop.
+    fn about(mesh: &[BvhNode], faces: usize, to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+        let root = mesh[0];
+        if faces <= WHOLE {
+            return (root.min, root.max);
+        }
+        let (centre, half) = local_box(to_local, lo, hi);
+        // A step between an eighth and a quarter of the box, and never
+        // less than a quarter step to spare.
+        let step = (half.max_element().max(1e-3) * 0.25).log2().ceil().exp2();
+        let spare = Vec3::splat(step * 0.25);
+        let lo = ((centre - half - spare) / step).floor() * step;
+        let hi = ((centre + half + spare) / step).ceil() * step;
+        (lo.max(root.min), hi.min(root.max))
+    }
+
+    fn new(
+        mesh: &Arc<[BvhNode]>,
+        order: &[u32],
+        face: impl Fn(u32) -> [Vec3; 3],
+        about: (Vec3, Vec3),
+    ) -> Crop {
+        let mut kept = Vec::new();
+        let mut faces = Vec::new();
+        if any_leaf(mesh, 0, about) {
+            keep(mesh, order, 0, about, &mut kept, &mut faces);
+        }
+        let mut words = Vec::with_capacity(kept.len() * 8 + faces.len() * 9);
+        for n in &kept {
+            words.extend(n.min.to_array());
+            words.push(f32::from_bits(n.first));
+            words.extend(n.max.to_array());
+            words.push(f32::from_bits(n.count));
+        }
+        for &f in &faces {
+            words.extend(face(f).iter().flat_map(|p| p.to_array()));
+        }
+        Crop {
+            mesh: mesh.clone(),
+            about,
+            nodes: kept.len() as u32,
+            faces: faces.len() as u32,
+            words,
+        }
+    }
+}
+
+/// The box in another space about the box `lo`..`hi` of this one: its
+/// centre and half its size.
+fn local_box(to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    let half = (hi - lo) * 0.5;
+    let reach = (0..3)
+        .map(|k| to_local.col(k).truncate().abs() * half[k])
+        .fold(Vec3::ZERO, |s, v| s + v);
+    (to_local.transform_point3((lo + hi) * 0.5), reach)
+}
+
+/// Whether a leaf under node `i` meets the box.
+fn any_leaf(nodes: &[BvhNode], i: u32, (lo, hi): (Vec3, Vec3)) -> bool {
+    let n = nodes[i as usize];
+    n.min.cmple(hi).all()
+        && n.max.cmpge(lo).all()
+        && (n.count > 0 || any_leaf(nodes, i + 1, (lo, hi)) || any_leaf(nodes, n.first, (lo, hi)))
+}
+
+/// Writes the tree under node `i`, which has a leaf in the box, less what
+/// does not meet the box: depth first as it was, and never deeper.
+fn keep(
+    nodes: &[BvhNode],
+    order: &[u32],
+    mut i: u32,
+    about: (Vec3, Vec3),
+    kept: &mut Vec<BvhNode>,
+    faces: &mut Vec<u32>,
+) {
+    loop {
+        let n = nodes[i as usize];
+        if n.count > 0 {
+            let first = faces.len() as u32;
+            faces.extend(&order[n.first as usize..(n.first + n.count) as usize]);
+            kept.push(BvhNode { first, ..n });
+            return;
+        }
+        match (
+            any_leaf(nodes, i + 1, about),
+            any_leaf(nodes, n.first, about),
+        ) {
+            (true, true) => {
+                let at = kept.len();
+                kept.push(n);
+                keep(nodes, order, i + 1, about, kept, faces);
+                kept[at].first = kept.len() as u32;
+                i = n.first;
+            }
+            // A node with one child left is that child.
+            (true, false) => i += 1,
+            _ => i = n.first,
+        }
+    }
+}
+
+/// The buffer a system's kernels read the scene's colliders from.
+pub(crate) struct ColliderBuffer {
+    buffer: wgpu::Buffer,
+    label: &'static str,
+    /// Bumped when `buffer` is made again (its bind groups with it).
+    pub generation: u64,
+    /// The crops of the last write's bodies (one may be empty, so that it is
+    /// not looked for again), in their order in the buffer, and the
+    /// vec4 the first stands at (0: none written yet).
+    crops: Vec<Crop>,
+    crops_at: usize,
+    /// Bumped when the crops are written again.
+    crops_written: u64,
+}
+
+impl ColliderBuffer {
+    pub(crate) fn new(device: &wgpu::Device, label: &'static str) -> Self {
+        ColliderBuffer {
+            buffer: Self::make(device, label, 4096),
+            label,
+            generation: 1,
+            crops: Vec::new(),
+            crops_at: 0,
+            crops_written: 0,
+        }
+    }
+
+    fn make(device: &wgpu::Device, label: &'static str, size: u64) -> wgpu::Buffer {
+        crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )
+    }
+
+    pub(crate) fn buffer(&self) -> &wgpu::Buffer {
+        &self.buffer
+    }
+
+    /// Writes `colliders` near each of `bounds` (world boxes, min and max)
+    /// as the module docs say; each box's list (`u32::MAX` when nothing is
+    /// near it) and a hash of all that is in the buffer. `motion` names the
+    /// colliders that move, in their order.
+    pub(crate) fn write<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        colliders: impl IntoIterator<Item = &'a SceneCollider>,
+        motion: &[ColliderMotion],
+        bounds: &[(Vec3, Vec3)],
+    ) -> Result<(Vec<u32>, u64), crate::RenderError> {
+        let Packed {
+            words: mut front,
+            lists,
+            meshes,
+            changed,
+        } = pack(&mut self.crops, colliders, motion, bounds);
+        let cropped: usize = self.crops.iter().map(|c| c.words.len()).sum();
+        // Room for the front to grow without moving the crops.
+        let moved = front.len() > self.crops_at;
+        if moved {
+            self.crops_at = front.len().next_power_of_two();
+        }
+        let mut starts = Vec::with_capacity(self.crops.len());
+        let mut at = self.crops_at * 4;
+        for c in &self.crops {
+            starts.push(at as u32);
+            at += c.words.len();
+        }
+        for (record, crop) in meshes {
+            let head = &mut front[1 + record as usize * 8];
+            let nodes = starts[crop];
+            head[1] = f32::from_bits(nodes);
+            head[2] = f32::from_bits(nodes + self.crops[crop].nodes * 8);
+        }
+        let bytes = if cropped == 0 {
+            front.len() * 16
+        } else {
+            (self.crops_at * 4 + cropped).next_multiple_of(4) * 4
+        } as u64;
+        let mut stale = changed || moved;
+        if bytes > self.buffer.size() {
+            let limit = device.limits().max_storage_buffer_binding_size;
+            if bytes > limit {
+                return Err(crate::RenderError::InvalidData(format!(
+                    "{} need {bytes} bytes, device limit is {limit}",
+                    self.label
+                )));
+            }
+            self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
+            self.generation += 1;
+            stale = true;
+        }
+        crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
+        if stale && cropped > 0 {
+            self.crops_written += 1;
+            for (c, at) in self.crops.iter().zip(starts) {
+                crate::traffic::write_buffer(
+                    queue,
+                    &self.buffer,
+                    u64::from(at) * 4,
+                    bytemuck::cast_slice(&c.words),
+                );
+            }
+        }
+        let stamp = og_core::hash::hash_words([
+            og_core::hash::hash_bytes(bytemuck::cast_slice(&front)),
+            self.crops_written,
+        ]);
+        Ok((lists, stamp))
+    }
+}
+
+/// What a write lays before the crops.
+struct Packed {
+    words: Vec<[f32; 4]>,
+    lists: Vec<u32>,
+    /// The records of triangle meshes, and which crop each reads.
+    meshes: Vec<(u32, usize)>,
+    /// The crops are not the last write's.
+    changed: bool,
+}
+
+/// `colliders` near each of `bounds`, less where the crops stand. `crops`
+/// is the last write's and becomes this one's.
+fn pack<'a>(
+    crops: &mut Vec<Crop>,
     colliders: impl IntoIterator<Item = &'a SceneCollider>,
     motion: &[ColliderMotion],
     bounds: &[(Vec3, Vec3)],
-) -> (Vec<[f32; 4]>, Vec<u32>) {
+) -> Packed {
     let meets = |c: &SceneCollider, (lo, hi): (Vec3, Vec3)| -> bool {
         match c {
             SceneCollider::Plane { .. } => true,
@@ -78,13 +328,7 @@ pub(crate) fn pack<'a>(
                 if planes.is_empty() {
                     return false;
                 }
-                let inv = transform.inverse();
-                let wc = (lo + hi) * 0.5;
-                let wr = (hi - lo) * 0.5;
-                let lc = inv.transform_point3(wc);
-                let lr = (0..3)
-                    .map(|k| inv.col(k).truncate().abs() * wr[k])
-                    .fold(Vec3::ZERO, |s, v| s + v);
+                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
                 planes
                     .iter()
                     .all(|pl| pl.truncate().dot(lc) - pl.truncate().abs().dot(lr) <= pl.w)
@@ -104,13 +348,7 @@ pub(crate) fn pack<'a>(
                 (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
             }
             SceneCollider::HeightField { data, transform } => {
-                let inv = transform.inverse();
-                let wc = (lo + hi) * 0.5;
-                let wr = (hi - lo) * 0.5;
-                let lc = inv.transform_point3(wc);
-                let lr = (0..3)
-                    .map(|k| inv.col(k).truncate().abs() * wr[k])
-                    .fold(Vec3::ZERO, |s, v| s + v);
+                let (lc, lr) = local_box(&transform.inverse(), lo, hi);
                 let half = data.size * 0.5;
                 lc.x - lr.x <= half.x
                     && lc.x + lr.x >= -half.x
@@ -124,16 +362,37 @@ pub(crate) fn pack<'a>(
     let mut moving: Vec<Option<&ColliderMotion>> = Vec::new();
     let mut heights: Vec<f32> = Vec::new();
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); bounds.len()];
+    let held = crops.len();
+    let mut met = vec![false; held];
+    let mut meshes: Vec<(u32, usize)> = Vec::new();
     for (at, c) in colliders.into_iter().enumerate() {
         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
         if near.is_empty() {
             continue;
         }
         // A separate terrain patch per body, never a union across distant bodies.
-        let groups = if matches!(c, SceneCollider::HeightField { .. }) {
-            near.into_iter().map(|b| vec![b]).collect::<Vec<_>>()
-        } else {
-            vec![near]
+        // A mesh is one record for the bodies that share its crop.
+        let groups = match c {
+            SceneCollider::HeightField { .. } => near.into_iter().map(|b| vec![b]).collect(),
+            SceneCollider::TriMesh {
+                transform,
+                nodes,
+                order,
+                ..
+            } => {
+                let inv = transform.inverse();
+                let mut groups: Vec<((Vec3, Vec3), Vec<usize>)> = Vec::new();
+                for b in near {
+                    let (lo, hi) = bounds[b];
+                    let about = Crop::about(nodes, order.len(), &inv, lo, hi);
+                    match groups.iter_mut().find(|(a, _)| *a == about) {
+                        Some((_, near)) => near.push(b),
+                        None => groups.push((about, vec![b])),
+                    }
+                }
+                groups.into_iter().map(|(_, near)| near).collect()
+            }
+            _ => vec![near],
         };
         for near in groups {
             let mut r = [[0.0f32; 4]; 8];
@@ -287,38 +546,27 @@ pub(crate) fn pack<'a>(
                         .min(transform.y_axis.truncate().length())
                         .min(transform.z_axis.truncate().length());
                     let inv_scale = 1.0 / min_axis.max(1e-6);
-                    let nodes_at = heights.len() as u32;
-                    for node in nodes.iter() {
-                        heights.extend_from_slice(&[
-                            node.min.x,
-                            node.min.y,
-                            node.min.z,
-                            f32::from_bits(node.first),
-                            node.max.x,
-                            node.max.y,
-                            node.max.z,
-                            f32::from_bits(node.count),
-                        ]);
+                    let (lo, hi) = bounds[near[0]];
+                    let about = Crop::about(nodes, order.len(), &inv, lo, hi);
+                    let is = |c: &Crop| Arc::ptr_eq(&c.mesh, nodes) && c.about == about;
+                    let crop = crops.iter().position(is).unwrap_or_else(|| {
+                        let face = |f: u32| indices[f as usize].map(|i| positions[i as usize]);
+                        crops.push(Crop::new(nodes, order, face, about));
+                        met.push(true);
+                        crops.len() - 1
+                    });
+                    met[crop] = true;
+                    if crops[crop].nodes == 0 {
+                        continue;
                     }
-                    let tris_at = heights.len() as u32;
-                    for &tri_idx in order.iter() {
-                        let [ia, ib, ic] = indices[tri_idx as usize];
-                        let a = positions[ia as usize];
-                        let b = positions[ib as usize];
-                        let c = positions[ic as usize];
-                        heights.extend_from_slice(&[a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
-                    }
-                    r[0] = [
-                        kind(7),
-                        f32::from_bits(nodes_at),
-                        f32::from_bits(tris_at),
-                        f32::from_bits(nodes.len() as u32),
-                    ];
+                    meshes.push((records.len() as u32, crop));
+                    r[0][0] = kind(7);
+                    r[0][3] = f32::from_bits(crops[crop].nodes);
                     let inv_rows = inv.transpose().to_cols_array_2d();
                     let fwd_rows = transform.transpose().to_cols_array_2d();
                     r[1..4].copy_from_slice(&inv_rows[..3]);
                     r[4..7].copy_from_slice(&fwd_rows[..3]);
-                    r[7] = [inv_scale, 0.0, 0.0, f32::from_bits(order.len() as u32)];
+                    r[7] = [inv_scale, 0.0, 0.0, f32::from_bits(crops[crop].faces)];
                 }
             }
             let index = records.len() as u32;
@@ -360,14 +608,11 @@ pub(crate) fn pack<'a>(
     ]);
     for mut r in records {
         let k = r[0][0].to_bits();
-        if matches!(k, 4 | 6 | 7) {
+        if matches!(k, 4 | 6) {
             r[0][1] = f32::from_bits(r[0][1].to_bits() + heights_at);
         }
         if k == 4 {
             r[0][3] = f32::from_bits(r[0][3].to_bits() + heights_at);
-        }
-        if k == 7 {
-            r[0][2] = f32::from_bits(r[0][2].to_bits() + heights_at);
         }
         out.extend(r);
     }
@@ -385,5 +630,278 @@ pub(crate) fn pack<'a>(
             out.extend([about, linear, angular].map(|v| v.extend(0.0).to_array()));
         }
     }
-    (out, lists)
+    // The crops no body is about go; the others close up in their order.
+    let changed = crops.len() != held || met.contains(&false);
+    if changed {
+        let to: Vec<usize> = met
+            .iter()
+            .scan(0, |n, &m| {
+                *n += usize::from(m);
+                Some(*n - usize::from(m))
+            })
+            .collect();
+        for (_, crop) in &mut meshes {
+            *crop = to[*crop];
+        }
+        let mut met = met.into_iter();
+        crops.retain(|_| met.next().unwrap());
+    }
+    Packed {
+        words: out,
+        lists,
+        meshes,
+        changed,
+    }
+}
+
+/// Points about a closed mesh and an open sheet, told apart by the CPU's
+/// particles over the whole mesh and by the kernels over crops of it. The
+/// expected sides are the shapes' own.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn the_cpu_and_the_kernels_agree_on_what_is_inside_a_mesh() {
+    // A grid of `n` cells a side over the unit square of `u` and `v`.
+    fn sheet(n: u32, at: impl Fn(f32, f32) -> Vec3) -> Vec<[Vec3; 3]> {
+        let p = |i: u32, j: u32| at(i as f32 / n as f32, j as f32 / n as f32);
+        let cells = (0..n * n).map(|k| (k % n, k / n));
+        cells
+            .flat_map(|(i, j)| {
+                let (a, b) = (p(i, j), p(i + 1, j));
+                let (c, d) = (p(i + 1, j + 1), p(i, j + 1));
+                [[a, b, c], [a, c, d]]
+            })
+            .collect()
+    }
+    fn mesh(faces: &[[Vec3; 3]], transform: Mat4) -> SceneCollider {
+        let (nodes, order) = og_core::bvh::build(faces);
+        SceneCollider::TriMesh {
+            transform,
+            positions: faces.iter().flatten().copied().collect(),
+            indices: (0..faces.len() as u32)
+                .map(|f| [f * 3, f * 3 + 1, f * 3 + 2])
+                .collect(),
+            nodes: nodes.into(),
+            order: order.into(),
+        }
+    }
+    // A box 4 by 2 by 2 m and a roof 8 m square falling 1 in 2 along x,
+    // both of far more faces than are written whole.
+    let half = Vec3::new(2.0, 1.0, 1.0);
+    let block: Vec<_> = (0..6)
+        .flat_map(|side| {
+            let (k, out) = (side / 2, if side % 2 == 0 { 1.0 } else { -1.0 });
+            sheet(24, move |u, v| {
+                let mut p = Vec3::ZERO;
+                p[k] = out;
+                p[(k + 1) % 3] = (2.0 * u - 1.0) * out;
+                p[(k + 2) % 3] = 2.0 * v - 1.0;
+                p * half
+            })
+        })
+        .collect();
+    let roof = |u: f32, v: f32| Vec3::new(8.0 * v - 4.0, 2.0 - 4.0 * v, 8.0 * u - 4.0);
+    let up = Vec3::new(1.0, 2.0, 0.0).normalize();
+    let placed = [
+        Mat4::from_scale_rotation_translation(
+            Vec3::new(1.5, 1.0, 1.0),
+            glam::Quat::from_euler(glam::EulerRot::YXZ, 0.7, 0.3, -0.2),
+            Vec3::new(20.0, 3.0, -5.0),
+        ),
+        // Turned inside out by a mirror, it is as solid as it was.
+        Mat4::from_scale_rotation_translation(
+            Vec3::new(-1.0, 1.0, 1.0),
+            glam::Quat::from_rotation_y(0.4),
+            Vec3::new(-20.0, 1.0, 4.0),
+        ),
+    ];
+    let solids = [mesh(&block, placed[0]), mesh(&sheet(40, roof), placed[1])];
+    // Every point with whether it is inside and whether it is held off,
+    // where the shape alone tells.
+    type Sides = Option<(bool, bool)>;
+    let mut points: Vec<(usize, Vec3, Sides)> = Vec::new();
+    for k in 0..3 {
+        for s in [1.0, -1.0] {
+            let mut face = Vec3::new(0.3, 0.21, -0.37);
+            face[k] = s * half[k];
+            let n = Vec3::AXES[k] * s;
+            for (off, want) in [
+                (-0.01, (true, true)),
+                (0.01, (false, true)),
+                (0.1, (false, false)),
+            ] {
+                points.push((0, face + n * off, Some(want)));
+            }
+        }
+    }
+    // Past the box's edges and corners, nearer one of the faces that meet.
+    points.push((0, half + Vec3::new(0.012, 0.004, -0.4), Some((false, true))));
+    points.push((
+        0,
+        half + Vec3::new(0.012, -0.004, -0.4),
+        Some((false, true)),
+    ));
+    points.push((
+        0,
+        half + Vec3::new(-0.004, -0.009, -0.4),
+        Some((true, true)),
+    ));
+    points.push((0, half + Vec3::new(0.01, 0.003, 0.006), Some((false, true))));
+    let on = roof(0.43, 0.61);
+    for (off, want) in [
+        (-0.01, (true, true)),
+        (0.01, (false, true)),
+        // Far behind an open sheet is the open, not rock.
+        (-0.2, (false, false)),
+        (-3.0, (false, false)),
+        (0.2, (false, false)),
+    ] {
+        points.push((1, on + up * off, Some(want)));
+    }
+    // Beyond its rim, level with it.
+    let rim = roof(1.0, 0.61);
+    points.push((1, rim + Vec3::Z * 0.01, Some((false, true))));
+    points.push((1, rim + Vec3::Z * 0.1, Some((false, false))));
+    // And many the CPU alone answers for.
+    let mut state = 7u32;
+    let mut unit = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32
+    };
+    for _ in 0..4000 {
+        let k = (unit() * 3.0) as usize % 3;
+        let mut p = Vec3::from_array(std::array::from_fn(|_| 2.0 * unit() - 1.0)) * half;
+        p[k] = half[k] * p[k].signum() + 0.1 * (unit() - 0.5);
+        points.push((0, p, None));
+        let q = roof(unit(), unit()) + up * (0.1 * (unit() - 0.5));
+        points.push((1, q, None));
+    }
+    let points: Vec<_> = points
+        .into_iter()
+        .map(|(m, p, want)| (m, placed[m].transform_point3(p), want))
+        .collect();
+    // Small boxes along the shapes, so each mesh is met through many crops.
+    let mut boxes: Vec<(Vec3, Vec3)> = Vec::new();
+    let mut entries: Vec<[f32; 4]> = Vec::new();
+    for &(_, p, _) in &points {
+        let corner = p.floor();
+        let b = (corner, corner + 1.0);
+        let i = boxes.iter().position(|x| *x == b).unwrap_or_else(|| {
+            boxes.push(b);
+            boxes.len() - 1
+        });
+        entries.push(p.extend(f32::from_bits(i as u32)).to_array());
+    }
+    // One in the hollow of the box meets no face of it.
+    let hollow = placed[0].transform_point3(Vec3::ZERO);
+    boxes.push((hollow - 0.05, hollow + 0.05));
+
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let (device, queue) = (renderer.device(), renderer.queue());
+    let mut packed = ColliderBuffer::new(device, "collider test");
+    let (lists, first) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
+    let (again, second) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
+    assert_eq!((&lists, first), (&again, second), "nothing moved");
+    assert_eq!(lists.last(), Some(&u32::MAX));
+    let faces: u32 = packed.crops.iter().map(|c| c.faces).max().unwrap();
+    assert!(faces < 2000, "crops of {faces} faces are the whole mesh");
+    for e in &mut entries {
+        e[3] = f32::from_bits(lists[e[3].to_bits() as usize]);
+    }
+    let source = format!(
+        "@group(0) @binding(0) var<storage, read> colliders: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read> points: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> pushed: array<vec4<f32>>;
+{}
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
+  if (id.x >= arrayLength(&points)) {{ return; }}
+  let p = points[id.x];
+  let list = collider_list(bitcast<u32>(p.w));
+  var out = vec4<f32>(p.xyz, 0.0);
+  for (var k = 0u; k < list.x; k++) {{
+    let h = push_collider(bitcast<u32>(collider_word(list.y + k)), p.xyz, 0.0);
+    if (h.hit) {{ out = vec4<f32>(h.p, select(1.0, 2.0, h.inside)); }}
+  }}
+  pushed[id.x] = out;
+}}",
+        wgsl!("scene_colliders.wgsl")
+    );
+    use wgpu::BufferUsages as U;
+    let bytes = entries.len() as u64 * 16;
+    let buffer = |usage| {
+        crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("collider test"),
+                size: bytes,
+                usage,
+                mapped_at_creation: false,
+            },
+        )
+    };
+    let asked = buffer(U::STORAGE | U::COPY_DST);
+    crate::traffic::write_buffer(queue, &asked, 0, bytemuck::cast_slice(&entries));
+    let pushed = buffer(U::STORAGE | U::COPY_SRC);
+    let read = buffer(U::MAP_READ | U::COPY_DST);
+    let pipeline = crate::traffic::create_compute_pipeline(
+        device,
+        &wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: None,
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            }),
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        },
+    );
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[packed.buffer(), &asked, &pushed]
+            .iter()
+            .enumerate()
+            .map(|(i, b)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: b.as_entire_binding(),
+            })
+            .collect::<Vec<_>>(),
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(entries.len().div_ceil(64) as u32, 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&pushed, 0, &read, 0, bytes);
+    queue.submit([enc.finish()]);
+    let slice = read.slice(..);
+    crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
+    renderer.wait_idle().unwrap();
+    let told = slice.get_mapped_range().unwrap();
+    let told: &[[f32; 4]] = bytemuck::cast_slice(&told);
+    for (&(m, p, want), t) in points.iter().zip(told) {
+        let solid = &solids[m];
+        let cpu = (solid.inside(p), solid.push_out(p));
+        let gpu = (
+            t[3] == 2.0,
+            (t[3] > 0.0).then(|| Vec3::new(t[0], t[1], t[2])),
+        );
+        if let Some((inside, held)) = want {
+            assert_eq!(
+                (cpu.0, cpu.1.is_some()),
+                (inside, held),
+                "CPU, mesh {m} at {p}"
+            );
+        }
+        assert_eq!(cpu.0, gpu.0, "inside mesh {m} at {p}");
+        match (cpu.1, gpu.1) {
+            (Some(a), Some(b)) => assert!((a - b).length() < 1e-3, "{p} to {a} or {b}"),
+            (a, b) => assert_eq!(a, b, "held off mesh {m} at {p}"),
+        }
+    }
 }

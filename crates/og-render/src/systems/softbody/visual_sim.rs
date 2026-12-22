@@ -732,9 +732,7 @@ pub(crate) struct VisualPipelines {
     garment: Deferred<wgpu::ComputePipeline>,
     freeze: Deferred<wgpu::ComputePipeline>,
     separate: Deferred<wgpu::ComputePipeline>,
-    colliders: wgpu::Buffer,
-    /// Bumped when `colliders` is made again (its bind groups with it).
-    generation: u64,
+    colliders: crate::scene_colliders::ColliderBuffer,
     /// This frame's collider list of each visual garment, by its key.
     pub(crate) garment_lists: std::collections::HashMap<u64, u32>,
 }
@@ -818,23 +816,10 @@ impl VisualPipelines {
             garment: pipeline("visual garment", garment_source(), "solve"),
             freeze: pipeline("garment contact grid", garment_source(), "freeze_contacts"),
             separate: pipeline("garment contact", garment_source(), "separate"),
-            colliders: Self::collider_buffer(device, 4096),
-            generation: 0,
+            colliders: crate::scene_colliders::ColliderBuffer::new(device, "visual colliders"),
             garment_lists: Default::default(),
             layout,
         }
-    }
-
-    fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
-        crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: Some("visual colliders"),
-                size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        )
     }
 
     /// Writes the frame's colliders for bodies with world boxes `bounds`;
@@ -846,15 +831,10 @@ impl VisualPipelines {
         colliders: &[SceneCollider],
         bounds: &[(Vec3, Vec3)],
     ) -> Vec<u32> {
-        let (data, lists) = crate::scene_colliders::pack(colliders, &[], bounds);
-        let bytes: &[u8] = bytemuck::cast_slice(&data);
-        if bytes.len() as u64 > self.colliders.size() {
-            self.colliders =
-                Self::collider_buffer(device, (bytes.len() as u64).next_power_of_two());
-            self.generation += 1;
-        }
-        crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
-        lists
+        self.colliders
+            .write(device, queue, colliders, &[], bounds)
+            .expect("the colliders about the visual bodies fit a buffer")
+            .0
     }
 
     fn body_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
@@ -1099,11 +1079,11 @@ impl VisualPipelines {
         if mesh
             .group
             .as_ref()
-            .is_none_or(|(g, _)| *g != self.generation)
+            .is_none_or(|(g, _)| *g != self.colliders.generation)
         {
             mesh.group = Some((
-                self.generation,
-                self.group(device, mesh, output, &self.colliders, &mesh.grid),
+                self.colliders.generation,
+                self.group(device, mesh, output, self.colliders.buffer(), &mesh.grid),
             ));
         }
     }

@@ -815,6 +815,69 @@ fn a_step_bounces_off_what_it_enters_through_the_face_it_came_in_by() {
     assert!(p.pos_age[0] <= -0.5 + 1e-4, "outside the box: {p:?}");
 }
 
+/// A triangle mesh with its tree, as extraction hands one over.
+fn mesh(faces: &[[Vec3; 3]]) -> SceneCollider {
+    let (nodes, order) = og_core::bvh::build(faces);
+    SceneCollider::TriMesh {
+        transform: Mat4::IDENTITY,
+        positions: faces.iter().flatten().copied().collect(),
+        indices: (0..faces.len() as u32)
+            .map(|f| [f * 3, f * 3 + 1, f * 3 + 2])
+            .collect(),
+        nodes: nodes.into(),
+        order: order.into(),
+    }
+}
+
+/// A particle dropped on a sloping sheet of triangles comes down on it and
+/// slides off along it, never through it nor thrown off it; one behind the
+/// sheet is in the open and flies on out through its back.
+#[test]
+fn a_particle_slides_down_a_sheet_and_passes_out_through_its_back() {
+    let forces = Forces::default();
+    // Falling 1 in 2 along x, 8 m long: y = -x / 2.
+    let at = |x: f32, z: f32| Vec3::new(x, -0.5 * x, z);
+    let up = Vec3::new(1.0, 2.0, 0.0).normalize();
+    let sheet = [mesh(&[
+        [at(-4.0, -4.0), at(-4.0, 4.0), at(4.0, 4.0)],
+        [at(-4.0, -4.0), at(4.0, 4.0), at(4.0, -4.0)],
+    ])];
+    let mut falling = one(0.0, Vec3::new(0.0, -10.0, 0.0));
+    falling.collision = Some(ParticleCollision {
+        bounce: 0.0,
+        friction: 0.0,
+        ..Default::default()
+    });
+    falling.looping = false;
+    let start = Mat4::from_translation(Vec3::new(-2.0, 2.0, 0.3));
+    let mut cpu = CpuParticles::default();
+    let mut landed = false;
+    for t in 0..85 {
+        let s = ParticleSystem::new(12, EmitterHandle(0), start, 1, t);
+        cpu.advance(&falling, &s, 60.0, &[], &sheet, &[], None, None, &forces);
+        let [x, y, z, _] = cpu.slots[0].pos_age;
+        let off = Vec3::new(x, y, z).dot(up);
+        assert!(off > 0.0, "through the sheet at tick {t}: {off}");
+        landed |= off < 0.05;
+        assert!(!landed || off < 0.05, "thrown off it at tick {t}: {off}");
+    }
+    let x = cpu.slots[0].pos_age[0];
+    assert!(landed && x > 0.0, "slid down it: {x}");
+    // Thrown up from under it.
+    let mut cpu = CpuParticles::default();
+    let rising = one(6.0, Vec3::ZERO);
+    let start = Mat4::from_translation(Vec3::new(0.0, -1.0, 0.0));
+    for t in 0..30 {
+        let s = ParticleSystem::new(13, EmitterHandle(0), start, 1, t);
+        cpu.advance(&rising, &s, 60.0, &[], &sheet, &[], None, None, &forces);
+    }
+    let y = cpu.slots[0].pos_age[1];
+    assert!(
+        (y - (-1.0 + 6.0 * 0.5)).abs() < 0.2,
+        "stopped behind it: {y}"
+    );
+}
+
 /// A local-space particle meets the colliders where it is drawn: its
 /// emitter's space carried into the world, scale and all.
 #[test]

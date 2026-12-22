@@ -33,16 +33,6 @@ pub(crate) struct QueuedText {
 /// transform within the model.
 pub(crate) type Parts = Vec<(MeshHandle, MaterialHandle, Mat4)>;
 
-/// Cached triangle mesh BVH payload per geometry handle.
-pub(crate) type CachedTrimeshBvh = (
-    MeshHandle,
-    u64,
-    std::sync::Arc<[glam::Vec3]>,
-    std::sync::Arc<[[u32; 3]]>,
-    std::sync::Arc<[og_core::bvh::BvhNode]>,
-    std::sync::Arc<[u32]>,
-);
-
 /// The coarser levels a scattered mesh draws (`og_render::ScatterDraw::lods`).
 pub(crate) type ScatterLods = [Option<(MeshHandle, f32)>; 2];
 
@@ -233,7 +223,7 @@ pub(crate) struct RenderState {
     /// Visual convex planes by geometry, rebuilt only when its mesh changes.
     pub convex_planes: BTreeMap<u64, (MeshHandle, u64, std::sync::Arc<[glam::Vec4]>)>,
     /// Visual trimesh BVHs by geometry, rebuilt only when its mesh changes.
-    pub trimesh_bvhs: BTreeMap<u64, CachedTrimeshBvh>,
+    pub trimesh_bvhs: BTreeMap<u64, (MeshHandle, u64, super::frame::SolidMesh)>,
     /// How the colliders the frame collides with moved over the last tick.
     pub collider_history: super::frame::ColliderHistory,
     /// Model parts by asset handle bits.

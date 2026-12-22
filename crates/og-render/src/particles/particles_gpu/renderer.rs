@@ -400,9 +400,8 @@ impl ParticleRenderer {
             cpu_bytes: Vec::new(),
             cpu_written: Vec::new(),
             view_buffer,
-            colliders: collider_buffer(device, 256),
-            colliders_gen: 1,
-            fields: collider_buffer(device, 256),
+            colliders: crate::scene_colliders::ColliderBuffer::new(device, "particle colliders"),
+            fields: field_buffer(device, 256),
             fields_gen: 1,
             systems: HashMap::new(),
             scene_id: 0,
@@ -441,7 +440,7 @@ impl ParticleRenderer {
                     depth.clone(),
                     gbuffer.clone(),
                     self.pool.sim_dispatch_gen,
-                    self.colliders_gen,
+                    self.colliders.generation,
                     self.fields_gen,
                 );
                 let fg = if let Some((k, g)) = &cache.sim_frame
@@ -477,7 +476,7 @@ impl ParticleRenderer {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 4,
-                                resource: self.colliders.as_entire_binding(),
+                                resource: self.colliders.buffer().as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
                                 binding: 5,
