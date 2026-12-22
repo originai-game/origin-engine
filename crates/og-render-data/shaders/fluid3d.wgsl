@@ -123,7 +123,9 @@ fn vs_sphere(
   let emerged = kind.emerged;
   let c = quad_corner(vi) * 2.0 - 1.0;
   let air = clamp(white.x, 0.0, 1.0);
-  let r = center_radius.w * pow(emerged * (1.0 - air), 1.0 / 3.0);
+  // A particle leaves the surface as it breaks, and is none of it once half is drops: cut off there at its size,
+  // the last whole ones stood among the drops as discs, and the gaps between them as dark stars.
+  let r = center_radius.w * pow(emerged * saturate(1.0 - 2.0 * air), 1.0 / 3.0);
   // Its drops as the eye holds them: drawn out along their way by what they move while it does (WHITE_SHUTTER).
   let across_view = vec2<f32>(dot(flow.xyz, fluid.right.xyz), dot(flow.xyz, fluid.up.xyz));
   let speed = length(across_view);
@@ -186,8 +188,7 @@ fn fs_depth(in: SphereOut) -> DepthOut {
   let front = on_quad - frame.view_forward.xyz * (in.radius * z);
   let d = view_depth_of(front);
   let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).r;
-  // A particle more than half drops is none of the surface.
-  if (rr > 1.0 || d > scene || in.white.x > 0.5) { discard; }
+  if (rr > 1.0 || d > scene) { discard; }
   let c = frame.view_proj * vec4<f32>(front, 1.0);
   var o: DepthOut;
   o.depth = vec4<f32>(d, 1.0, 0.0, 0.0);
