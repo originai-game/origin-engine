@@ -129,7 +129,7 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
   let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw), dl, dpx, dpy);
-  return terrain_shade(in.clip.xy, p, first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, 1.0);
+  return terrain_shade(in.clip.xy, p, first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, p);
 }
 
 // The terrain's shading of a fragment at world `p` (the ground or one of
@@ -142,10 +142,10 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
 // the surface's normal for weathering, `n_shadow` the geometry's own for
 // the shadow lookup's offset (a stamp's blended foot takes the ground's
 // normal, but its wall still faces out: offset along the ground's, the
-// wall shadowed itself in a dark strip along its foot); `open` the sky
-// the height field leaves it before the horizon map (1 for the ground,
-// `stamp_sky` for a stamp's own faces).
-fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
+// wall shadowed itself in a dark strip along its foot); `stands` the
+// fragment in the terrain's space, whose sky a stamp's own faces see
+// (`stamp_sky`; unread for the ground).
+fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, stands: vec3<f32>) -> vec4<f32> {
   var n = normalize(normal - vec3<f32>(cover.slope.x, 0.0, cover.slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
@@ -209,7 +209,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // reads) widened to half the spread of the four texels the point lies
   // between, so the terminator fades over the bake's footprint instead of
   // following its bilinear facets; and the sky its horizon hides.
-  var sky = open;
+  var sky = 1.0;
   if (terrain.params.w > 0.5) {
     let h = terrain_horizon_from(reads);
     if (h.ok) {
@@ -228,7 +228,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
         far = smoothstep(0.9 * last, last, cascade_distance(p));
       }
       shadow *= mix(1.0, sun, far);
-      sky *= mix(1.0, horizon_occlusion(h), ground);
+      sky = mix(1.0, horizon_occlusion(h), ground);
     }
   }
   // What grows on it (terrain_cover): the light its cover keeps from the
@@ -257,6 +257,9 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // already the light that comes past them (a cave's walls see the lamp's
   // bounce, not the shut sky's nothing). The cover's share stays: the
   // probes trace no blades and no far canopy (gi_scene.rs).
+  // A stamp's own faces see the sky the height field leaves them. That
+  // takes tens of reads, so only where the probes leave some of it to see.
+  if (ground < 1.0 && around.gi.w < 1.0) { sky *= mix(stamp_sky(stands), 1.0, ground); }
   let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
