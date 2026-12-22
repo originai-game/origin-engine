@@ -1,0 +1,443 @@
+//! What a creature's surface carries: bone weights, uvs, the coat's lay and
+//! roots, and each bone's flesh as a capsule. All of it is read from where a
+//! vertex falls on the limbs, so it follows any description.
+
+use super::body::{Body, Ring, STEPS, Strand};
+use super::desc::{Creature, Limb};
+use super::field::{Field, Hit, Tiles, blob};
+use super::surface::Net;
+use super::{Capsule, Coat, Leg, Part};
+use crate::generators::finish;
+use glam::{DVec2, DVec3};
+use og_core::math::double::{acos, atan2, exp};
+use og_core::rng::Rng;
+use std::collections::BTreeMap;
+
+/// Rounds of smoothing the weights and the coat over the surface.
+const SMOOTH: usize = 6;
+
+/// A vertex's share of each strand near it.
+struct Near {
+    strand: usize,
+    share: f64,
+    hit: Hit,
+}
+
+/// What is smoothed over the surface.
+#[derive(Clone, Default)]
+struct Bound {
+    bones: Vec<(u16, f64)>,
+    flow: DVec3,
+    length: f64,
+    density: f64,
+}
+
+/// The strands whose flesh a vertex is on, nearest first.
+fn near(field: &Field<'_>, p: DVec3, cell: f64) -> Vec<Near> {
+    let mut all: Vec<(usize, Hit, f64, f64)> = field
+        .hits(p)
+        .map(|(i, h, flesh)| {
+            let d = flesh.iter().map(|b| blob(b, p)).fold(h.distance, f64::min);
+            let blend = field.strands[i].blend_at(h.ring.arc);
+            (field.ids[i], h, d, blend)
+        })
+        .collect();
+    all.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+    let least = all[0].2;
+    let shares: Vec<f64> = all
+        .iter()
+        .map(|(_, _, d, blend)| exp(-(d - least) / (0.3 * blend + 0.5 * cell)))
+        .collect();
+    let total: f64 = shares.iter().sum();
+    all.into_iter()
+        .zip(shares)
+        .filter(|(_, w)| *w > 1e-3 * total)
+        .map(|((strand, hit, ..), w)| Near {
+            strand,
+            share: w / total,
+            hit,
+        })
+        .collect()
+}
+
+/// A strand's bones at `arc` metres along: each hands over to the next
+/// across its joint, over about the flesh's own radius there.
+fn bones(s: &Strand, arc: f64, share: f64, out: &mut Vec<(u16, f64)>) {
+    let joint = |k: usize| &s.rings[k * STEPS];
+    let past = |k: usize| {
+        if k == 0 {
+            return 1.0;
+        }
+        if k == s.bones {
+            return 0.0;
+        }
+        let r = joint(k);
+        let room = (r.arc - joint(k - 1).arc).min(joint(k + 1).arc - r.arc);
+        let half = (0.5 * (r.width + r.height)).min(0.48 * room);
+        let t = ((arc - r.arc) / (2.0 * half) + 0.5).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for k in 0..s.bones {
+        let w = past(k) - past(k + 1);
+        if w > 1e-6 {
+            out.push(((s.first_bone + k) as u16, w * share));
+        }
+    }
+}
+
+fn gather(list: impl IntoIterator<Item = (u16, f64)>) -> Vec<(u16, f64)> {
+    let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
+    for (b, w) in list {
+        *sum.entry(b).or_insert(0.0) += w;
+    }
+    sum.into_iter().filter(|p| p.1 > 1e-5).collect()
+}
+
+fn smooth(bound: &mut Vec<Bound>, triangles: &[[u32; 3]]) {
+    let mut around: Vec<Vec<u32>> = vec![Vec::new(); bound.len()];
+    for t in triangles {
+        for k in 0..3 {
+            around[t[k] as usize].push(t[(k + 1) % 3]);
+        }
+    }
+    for _ in 0..SMOOTH {
+        *bound = around
+            .iter()
+            .zip(bound.iter())
+            .map(|(ring, own)| {
+                if ring.is_empty() {
+                    return own.clone();
+                }
+                let w = 0.5 / ring.len() as f64;
+                let each = |f: &dyn Fn(&Bound) -> f64| {
+                    0.5 * f(own) + ring.iter().map(|&i| w * f(&bound[i as usize])).sum::<f64>()
+                };
+                Bound {
+                    bones: gather(own.bones.iter().map(|&(b, x)| (b, 0.5 * x)).chain(
+                        ring.iter().flat_map(|&i| {
+                            bound[i as usize]
+                                .bones
+                                .iter()
+                                .map(move |&(b, x)| (b, w * x))
+                        }),
+                    )),
+                    flow: DVec3::new(
+                        each(&|b| b.flow.x),
+                        each(&|b| b.flow.y),
+                        each(&|b| b.flow.z),
+                    ),
+                    length: each(&|b| b.length),
+                    density: each(&|b| b.density),
+                }
+            })
+            .collect();
+    }
+}
+
+/// The four heaviest, summing to 1.
+fn four(mut list: Vec<(u16, f64)>) -> ([u16; 4], [f32; 4]) {
+    list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    list.truncate(4);
+    let total: f64 = list.iter().map(|p| p.1).sum();
+    let (mut joints, mut weights) = ([0; 4], [0.0; 4]);
+    for (k, (b, w)) in list.into_iter().enumerate() {
+        joints[k] = b;
+        weights[k] = (w / total) as f32;
+    }
+    (joints, weights)
+}
+
+/// Where a point lies on an unrolled tube: the angle round it from its
+/// `up`, its radius there and the way along, over the caps too.
+fn unroll(h: &Hit, end: f64) -> (f64, f64, f64) {
+    let round = (h.across * h.across + h.through * h.through).sqrt();
+    let cap = (0.5 * (h.ring.width + h.ring.height) - round).max(0.0) + h.past.abs();
+    let v = if h.past == 0.0 {
+        h.ring.arc
+    } else if h.at <= 0.0 {
+        -cap
+    } else {
+        end + cap
+    };
+    (atan2(h.across, h.through), round, v)
+}
+
+/// Binds a net to the skeleton and lays its uvs out: a chart per limb, cut
+/// along the side its `up` turns from.
+pub(super) fn bind(
+    name: &str,
+    field: &Field<'_>,
+    net: &Net,
+    limbs: &[Limb],
+    cell: f64,
+) -> Result<Part, String> {
+    let mut bound: Vec<Bound> = Vec::with_capacity(net.points.len());
+    // The limb (or, past them, the loose ellipsoid) each vertex is on most.
+    let mut most: Vec<usize> = Vec::with_capacity(net.points.len());
+    // Shares fade out within about twice the longest blend.
+    let tiles = Tiles::of(field, &net.points, 8.0 * cell, field.band);
+    for &p in &net.points {
+        if field.strands.is_empty() {
+            let (k, b) = field
+                .loose
+                .iter()
+                .enumerate()
+                .min_by(|a, b| blob(a.1, p).total_cmp(&blob(b.1, p)))
+                .ok_or_else(|| format!("part '{name}' has no flesh"))?;
+            most.push(k);
+            bound.push(Bound {
+                bones: vec![(b.bone as u16, 1.0)],
+                ..Bound::default()
+            });
+            continue;
+        }
+        let close = near(tiles.at(p), p, cell);
+        let mut b = Bound::default();
+        for n in &close {
+            let s = field.strands[n.strand];
+            bones(s, n.hit.ring.arc, n.share, &mut b.bones);
+            b.flow += n.hit.ring.tangent * (limbs[s.limb].lay * n.share);
+            b.length += n.hit.ring.coat * n.share;
+            b.density += n.hit.ring.density * n.share;
+        }
+        b.bones = gather(b.bones);
+        most.push(close[0].strand);
+        bound.push(b);
+    }
+    smooth(&mut bound, &net.triangles);
+
+    let flat = |chart: usize, p: DVec3| -> (f64, f64, f64) {
+        if field.strands.is_empty() {
+            let b = field.loose[chart];
+            let v = (p - b.at).normalize_or(b.axes[2]);
+            let [x, y, z] = b.axes.map(|a| v.dot(a));
+            let r = b.radius.max_element();
+            let round = (x * x + y * y).sqrt() * r;
+            // Reflected axes are left-handed: turn the other way.
+            let hand = b.axes[0].cross(b.axes[1]).dot(b.axes[2]).signum();
+            return (hand * atan2(x, y), round, acos(-z.clamp(-1.0, 1.0)) * r);
+        }
+        let s = field.strands[chart];
+        let (a, r, v) = unroll(&s.hit(p), s.rings[s.rings.len() - 1].arc);
+        (if s.reflected { -a } else { a }, r, v)
+    };
+    let charts = field.strands.len().max(field.loose.len());
+    let mut made: BTreeMap<(u32, usize, bool), u32> = BTreeMap::new();
+    let mut from: Vec<(u32, usize)> = Vec::new();
+    let mut unrolled: Vec<DVec2> = Vec::new();
+    let mut indices: Vec<u32> = Vec::with_capacity(net.triangles.len() * 3);
+    let pi = core::f64::consts::PI;
+    for t in &net.triangles {
+        let own = t.map(|i| most[i as usize]);
+        let chart = if own[1] == own[2] { own[1] } else { own[0] };
+        let at = t.map(|i| flat(chart, net.points[i as usize]));
+        let turns = at.map(|a| a.0);
+        let across = turns.iter().fold(f64::NEG_INFINITY, |m, &a| m.max(a))
+            - turns.iter().fold(f64::INFINITY, |m, &a| m.min(a))
+            > pi;
+        for (&i, (a, r, v)) in t.iter().zip(at) {
+            let wrapped = across && a < 0.0;
+            let turn = if wrapped { a + 2.0 * pi } else { a };
+            let k = *made.entry((i, chart, wrapped)).or_insert_with(|| {
+                from.push((i, chart));
+                unrolled.push(DVec2::new(turn * r, v));
+                from.len() as u32 - 1
+            });
+            indices.push(k);
+        }
+    }
+    let uvs = pack(&unrolled, &from, charts, cell);
+
+    let mut part = Part {
+        name: name.to_string(),
+        mesh: finish(
+            &from
+                .iter()
+                .map(|f| net.points[f.0 as usize])
+                .collect::<Vec<_>>(),
+            &from
+                .iter()
+                .map(|f| net.normals[f.0 as usize])
+                .collect::<Vec<_>>(),
+            &uvs,
+            indices,
+        ),
+        joints: Vec::with_capacity(from.len()),
+        weights: Vec::with_capacity(from.len()),
+        coat: Coat::default(),
+    };
+    for (i, _) in &from {
+        let b = &bound[*i as usize];
+        let (joints, weights) = four(b.bones.clone());
+        part.joints.push(joints);
+        part.weights.push(weights);
+        let n = net.normals[*i as usize];
+        let flow = (b.flow - n * b.flow.dot(n)).normalize_or_zero();
+        part.coat.flow.push(flow.as_vec3().to_array());
+        part.coat.length.push(b.length as f32);
+        part.coat.density.push(b.density as f32);
+    }
+    Ok(part)
+}
+
+/// Charts in metres laid on shelves in one square, a gutter between them.
+fn pack(at: &[DVec2], from: &[(u32, usize)], charts: usize, cell: f64) -> Vec<[f64; 2]> {
+    let gutter = 2.0 * cell;
+    let mut boxes = vec![(DVec2::INFINITY, DVec2::NEG_INFINITY); charts];
+    for (p, (_, c)) in at.iter().zip(from) {
+        boxes[*c] = (boxes[*c].0.min(*p), boxes[*c].1.max(*p));
+    }
+    let size = |c: usize| (boxes[c].1 - boxes[c].0).max(DVec2::ZERO) + DVec2::splat(gutter);
+    let mut order: Vec<usize> = (0..charts).filter(|&c| boxes[c].0.is_finite()).collect();
+    order.sort_by(|&a, &b| size(b).y.total_cmp(&size(a).y).then(a.cmp(&b)));
+    let area: f64 = order.iter().map(|&c| size(c).x * size(c).y).sum();
+    let widest = order.iter().map(|&c| size(c).x).fold(0.0, f64::max);
+    let mut side = area.sqrt().max(widest);
+    let mut corner = vec![DVec2::ZERO; charts];
+    loop {
+        let (mut pen, mut shelf) = (DVec2::ZERO, 0.0);
+        for &c in &order {
+            let s = size(c);
+            if pen.x + s.x > side {
+                pen = DVec2::new(0.0, pen.y + shelf);
+                shelf = 0.0;
+            }
+            corner[c] = pen;
+            pen.x += s.x;
+            shelf = s.y.max(shelf);
+        }
+        if pen.y + shelf <= side {
+            break;
+        }
+        side *= 1.03;
+    }
+    at.iter()
+        .zip(from)
+        .map(|(p, (_, c))| {
+            let q = (*p - boxes[*c].0 + corner[*c] + DVec2::splat(0.5 * gutter)) / side;
+            [q.x, q.y]
+        })
+        .collect()
+}
+
+/// Spreads `n` roots over the skin by its density.
+pub(super) fn plant(part: &mut Part, seed: u32, n: u32) {
+    let p = |i: u32| DVec3::from(part.mesh.positions[i as usize].map(f64::from));
+    let mut total = 0.0;
+    let sums: Vec<f64> = part
+        .mesh
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| {
+            let area = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length();
+            let grown = |i: u32| {
+                let i = i as usize;
+                if part.coat.length[i] > 0.0 {
+                    f64::from(part.coat.density[i])
+                } else {
+                    0.0
+                }
+            };
+            total += area * (grown(t[0]) + grown(t[1]) + grown(t[2]));
+            total
+        })
+        .collect();
+    if total <= 0.0 {
+        return;
+    }
+    let mut rng = Rng::new(seed).fork("roots").fork(&part.name);
+    part.coat.roots = (0..n)
+        .map(|i| {
+            let at = (f64::from(i) + rng.next_f64()) / f64::from(n) * total;
+            let t = sums.partition_point(|&s| s <= at).min(sums.len() - 1);
+            let r = rng.next_f64().sqrt();
+            let s = rng.next_f64();
+            (t as u32, [(r * (1.0 - s)) as f32, (r * s) as f32])
+        })
+        .collect();
+}
+
+fn segment(p: DVec3, a: DVec3, b: DVec3) -> (f64, f64) {
+    let d = b - a;
+    let t = (p - a).dot(d) / d.length_squared().max(1e-18);
+    ((p - a - d * t.clamp(0.0, 1.0)).length(), t)
+}
+
+/// Each bone's flesh as a capsule along its sections' middles, as wide as
+/// the skin bound to it is far from there.
+pub(super) fn capsules(parts: &[Part], body: &Body) -> Vec<Capsule> {
+    let mut out = Vec::with_capacity(body.joints.len());
+    for s in &body.strands {
+        for k in 0..s.bones {
+            let (a, b): (Ring, Ring) = (s.rings[k * STEPS], s.rings[(k + 1) * STEPS]);
+            out.push((
+                Capsule {
+                    bone: s.first_bone + k,
+                    a: a.at,
+                    b: b.at,
+                    radius: 0.25 * (a.width + a.height + b.width + b.height),
+                },
+                (0.0, 0u32),
+                k + 1 == s.bones,
+            ));
+        }
+    }
+    out.sort_by_key(|c| c.0.bone);
+    for part in parts {
+        for (i, p) in part.mesh.positions.iter().enumerate() {
+            if part.weights[i][0] < 0.5 {
+                continue;
+            }
+            let (c, sum, _) = &mut out[usize::from(part.joints[i][0])];
+            let (d, t) = segment(DVec3::from(p.map(f64::from)), c.a, c.b);
+            if (0.0..=1.0).contains(&t) {
+                sum.0 += d;
+                sum.1 += 1;
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(mut c, (sum, n), last)| {
+            if n > 0 {
+                c.radius = sum / f64::from(n);
+            }
+            // A last bone's flesh ends about where the bone does.
+            if last {
+                let l = (c.b - c.a).length();
+                c.b =
+                    c.a.lerp(c.b, (1.0 - c.radius / l.max(1e-9)).clamp(0.05, 1.0));
+            }
+            c
+        })
+        .collect()
+}
+
+/// The limbs it stands on, and the lowest flesh round each one's last bone.
+pub(super) fn legs(c: &Creature, nets: &[Net], body: &Body) -> Vec<Leg> {
+    body.strands
+        .iter()
+        .filter(|s| c.limbs[s.limb].foot)
+        .map(|s| {
+            let last = s.first_bone + s.bones - 1;
+            let j = &body.joints[last];
+            let reach = s.rings[(s.bones - 1) * STEPS..]
+                .iter()
+                .map(|r| r.width.max(r.height))
+                .fold(0.0, f64::max)
+                * 1.6;
+            let middle = j.head.lerp(j.tail, 0.5);
+            let low = nets
+                .iter()
+                .flat_map(|n| &n.points)
+                .filter(|p| segment(**p, j.head, j.tail).0 < reach)
+                .map(|p| p.y)
+                .fold(middle.y, f64::min);
+            Leg {
+                bones: (s.first_bone..s.first_bone + s.bones).collect(),
+                sole: DVec3::new(middle.x, low, middle.z),
+            }
+        })
+        .collect()
+}
