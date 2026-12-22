@@ -1,14 +1,21 @@
 //! Intersect horizontal beds with the two families of lattice edges. Select
 //! one crossing per staggered joint cell, facing down the local gradient.
 use crate::place::pack;
-use og_api::wire::{self, OutcropDesc, PlaceResult};
+use og_api::wire::{self, OutcropBlocks, OutcropDesc};
 use og_core::glam::Vec2;
 use og_core::math::{atan2, sin_cos};
 use og_core::rng::Rng;
 use og_worldgen::place::Placed;
 use std::collections::BTreeSet;
 
-pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
+/// A block's least and most width, height and depth, as shares of the joint,
+/// the bed and the joint.
+const BLOCK: [[f32; 2]; 3] = [[1.08, 1.86], [1.18, 1.83], [0.66, 1.38]];
+/// The steps that spread points evenly over a cube: the powers of the root of
+/// x⁴ = x + 1 (Roberts 2018, the R3 sequence).
+const SPREAD: [f32; 3] = [0.819_172_5, 0.671_043_6, 0.549_700_5];
+
+pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> {
     let d: OutcropDesc = wire::decode(desc, "desc")?;
     let h = &d.heights;
     let cols = d.columns as usize;
@@ -28,6 +35,15 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     {
         return Err("invalid outcrop grid, bedding, slope, variants or seepage".into());
     }
+    let module = [d.joint, d.bed, d.joint];
+    let sizes: Vec<[f32; 3]> = (1..=d.variants)
+        .map(|i| {
+            std::array::from_fn(|k| {
+                let [low, high] = BLOCK[k];
+                module[k] * (low + (high - low) * (0.5 + i as f32 * SPREAD[k]).fract())
+            })
+        })
+        .collect();
     let (s, c) = sin_cos(d.slope.to_radians());
     let mut cells = BTreeSet::new();
     let mut blocks = Vec::new();
@@ -86,18 +102,26 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
                         .seepage
                         .as_ref()
                         .is_some_and(|m| m[i] + (m[j] - m[i]) * t > 0.5);
-                    let kind = rng.next_u32() % d.variants + u32::from(wet) * d.variants;
+                    // The turn and the size keep their places in the sequence.
+                    rng.next_u32();
                     let angle = atan2(-gradient.x, -gradient.y) + rng.range_f32(-0.31, 0.31);
                     let (s, c) = sin_cos(0.5 * angle);
-                    let scale = [
-                        d.joint * rng.range_f32(1.08, 1.86),
-                        d.bed * rng.range_f32(1.18, 1.83),
-                        d.joint * rng.range_f32(0.66, 1.38),
-                    ];
+                    let size: [f32; 3] = std::array::from_fn(|k| {
+                        module[k] * rng.range_f32(BLOCK[k][0], BLOCK[k][1])
+                    });
+                    // The prototype it stretches least: its texture stretches with it.
+                    let stretch = |k: usize| {
+                        let by = |a: usize| (size[a] / sizes[k][a]).max(sizes[k][a] / size[a]);
+                        by(0).max(by(1)).max(by(2))
+                    };
+                    let variant = (0..sizes.len())
+                        .min_by(|&a, &b| stretch(a).total_cmp(&stretch(b)))
+                        .unwrap_or(0);
+                    let kind = variant as u32 + u32::from(wet) * d.variants;
                     blocks.push(Placed {
-                        at: [point.x.into(), (y - scale[1] * 0.54).into(), point.y.into()],
+                        at: [point.x.into(), (y - size[1] * 0.54).into(), point.y.into()],
                         rotation: [0., s, 0., c],
-                        scale,
+                        scale: std::array::from_fn(|k| size[k] / sizes[variant][k]),
                         kind: kind as u16,
                         tags: k as u32,
                     });
@@ -105,5 +129,8 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             }
         }
     }
-    Ok(pack(&blocks, [0.; 3], 0.))
+    Ok(OutcropBlocks {
+        placement: pack(&blocks, [0.; 3], 0.),
+        sizes: sizes.concat(),
+    })
 }
