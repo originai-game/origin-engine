@@ -878,13 +878,14 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
 fn parcels_after(
     fluid: VisualFluid,
     ticks: u64,
+    origin: impl Fn(u64) -> Vec3,
     solids: impl Fn(u64) -> (Vec<SceneCollider>, Vec<crate::ColliderMotion>),
 ) -> Vec<[f32; 16]> {
     use wgpu::BufferUsages as U;
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let (device, queue) = (renderer.device(), renderer.queue());
-    let slot = crate::fluid3d::VisualSlot {
-        fluid: Arc::new(fluid),
+    let mut slot = crate::fluid3d::VisualSlot {
+        fluid: Arc::new(fluid.clone()),
         first: 0,
         radius: 0.03,
         color: Vec3::ONE,
@@ -907,6 +908,10 @@ fn parcels_after(
     let mut solver = VisualFluids::new(device);
     for tick in 0..=ticks {
         let (colliders, motion) = solids(tick);
+        slot.fluid = Arc::new(VisualFluid {
+            centre: fluid.centre - origin(tick),
+            ..fluid.clone()
+        });
         solver.prepare(
             device,
             queue,
@@ -916,7 +921,7 @@ fn parcels_after(
             &Default::default(),
             tick,
             60.0,
-            Vec3::ZERO,
+            origin(tick),
             &instances,
         );
         let mut enc = crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
@@ -955,22 +960,27 @@ fn a_moving_collider_carries_the_water_it_meets() {
     let centre = |tick: u64| Vec3::X * (-1.6 + tick.saturating_sub(settle) as f32 * speed / 60.0);
     let face = centre(settle + push).x + 0.1;
     let slack = 0.5 * fluid.cell;
-    let parcels = parcels_after(fluid, settle + push, |tick| {
-        let wall = SceneCollider::Box {
-            transform: glam::Mat4::from_translation(centre(tick)),
-            half_extents: Vec3::new(0.1, 2.0, 1.0),
-        };
-        let motion = crate::ColliderMotion {
-            collider: 0,
-            about: centre(tick),
-            linear: Vec3::X * speed,
-            angular: Vec3::ZERO,
-        };
-        (
-            vec![wall],
-            Vec::from(&[motion][..usize::from(tick > settle)]),
-        )
-    });
+    let parcels = parcels_after(
+        fluid,
+        settle + push,
+        |_| Vec3::ZERO,
+        |tick| {
+            let wall = SceneCollider::Box {
+                transform: glam::Mat4::from_translation(centre(tick)),
+                half_extents: Vec3::new(0.1, 2.0, 1.0),
+            };
+            let motion = crate::ColliderMotion {
+                collider: 0,
+                about: centre(tick),
+                linear: Vec3::X * speed,
+                angular: Vec3::ZERO,
+            };
+            (
+                vec![wall],
+                Vec::from(&[motion][..usize::from(tick > settle)]),
+            )
+        },
+    );
     // The trough's own walls and the wall pushed along it are one field of
     // solids: no water is left outside the trough or inside the wall.
     let (mut low, mut high, mut inside) = (Vec3::MAX, Vec3::MIN, 0);
@@ -1021,18 +1031,71 @@ fn water_does_not_pass_where_solids_meet() {
         ..Default::default()
     };
     let slack = 0.5 * fluid.cell;
-    let parcels = parcels_after(fluid, 20, |_| {
+    let parcels = parcels_after(
+        fluid,
+        20,
+        |_| Vec3::ZERO,
+        |_| {
+            let floor = SceneCollider::Plane {
+                normal: Vec3::Y,
+                offset: 0.0,
+            };
+            let wall = SceneCollider::Box {
+                transform: glam::Mat4::from_translation(Vec3::new(-1.56, 0.45, 0.0)),
+                half_extents: Vec3::new(0.06, 0.45, 1.12),
+            };
+            (vec![floor, wall], Vec::new())
+        },
+    );
+    let past = parcels.iter().filter(|p| p[0] < -1.5 - slack).count();
+    let under = parcels.iter().filter(|p| p[1] < -slack).count();
+    assert_eq!((past, under), (0, 0), "of {} parcels", parcels.len());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn solids_hold_water_wherever_the_frame_stands() {
+    // A column of water on a floor against a wall. The frame first moves half a metre
+    // and the wall with it (a ship's own, whose colliders stay the same
+    // bytes): the water runs after it. Then the frame leaves for a
+    // kilometre off and the wall stays: the water stays behind it.
+    let fluid = VisualFluid {
+        key: 1,
+        count: 60_000,
+        centre: Vec3::new(-1.0, 0.45, 0.0),
+        size: Vec3::new(1.0, 0.9, 2.0),
+        bounds: Vec3::new(5.0, 3.0, 2.0),
+        cell: 0.05,
+        max_count: 60_000,
+        ..Default::default()
+    };
+    let slack = 0.5 * fluid.cell;
+    let (with_wall, alone, end) = (10, 52, 62);
+    let origin = |tick: u64| match tick {
+        t if t < with_wall => Vec3::ZERO,
+        t if t < alone => Vec3::X * -0.5,
+        _ => Vec3::new(1023.5, 0.0, 512.0),
+    };
+    let parcels = parcels_after(fluid, end, origin, |tick| {
         let floor = SceneCollider::Plane {
             normal: Vec3::Y,
             offset: 0.0,
         };
+        let centre = Vec3::new(if tick < with_wall { -1.56 } else { -2.06 }, 1.5, 0.0);
         let wall = SceneCollider::Box {
-            transform: glam::Mat4::from_translation(Vec3::new(-1.56, 0.45, 0.0)),
-            half_extents: Vec3::new(0.06, 0.45, 1.12),
+            transform: glam::Mat4::from_translation(centre - origin(tick)),
+            half_extents: Vec3::new(0.06, 1.5, 1.12),
         };
         (vec![floor, wall], Vec::new())
     });
-    let past = parcels.iter().filter(|p| p[0] < -1.5 - slack).count();
-    let under = parcels.iter().filter(|p| p[1] < -slack).count();
-    assert_eq!((past, under), (0, 0), "of {} parcels", parcels.len());
+    let x: Vec<f32> = parcels.iter().map(|p| p[0] + origin(end).x).collect();
+    let past = x.iter().filter(|x| **x < -2.0 - slack).count();
+    let followed = x.iter().filter(|x| **x < -1.6).count();
+    eprintln!(
+        "{past} past the wall, {followed} followed it, of {}",
+        x.len()
+    );
+    assert_eq!(past, 0);
+    assert!(followed > x.len() / 20, "{followed} of {}", x.len());
 }
