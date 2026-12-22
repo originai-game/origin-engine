@@ -17,12 +17,12 @@ impl Renderer {
         let scene_water: &[crate::WaterBody] = &scene.world.water;
         let main_oit_capable = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
             && scene.frame.debug == DebugView::None;
-        let oit_order_free = main_oit_capable
-            && scene.frame.views.is_empty()
-            && scene.lighting.reflection_probes.is_empty();
+        // No view or probe draws the effects beside the main camera.
+        let one_eye = scene.frame.views.is_empty() && scene.lighting.reflection_probes.is_empty();
+        let oit_order_free = main_oit_capable && one_eye;
         let simulate_particles = self.particles.simulation == ParticleSimulation::Auto
             && self.runs(FramePass::Particles);
-        let focal = if scene.frame.views.is_empty() && scene.lighting.reflection_probes.is_empty() {
+        let focal = if one_eye {
             crate::scatter_cull::lod_distance(prep.cam.view_proj, self.height)
         } else {
             f32::INFINITY
@@ -51,6 +51,7 @@ impl Renderer {
             scene,
             simulate_particles,
             self.info.caps.contains(Caps::INDIRECT),
+            one_eye,
             main_oit_capable,
             oit_order_free,
             textures.len(),

@@ -16,6 +16,31 @@ struct Particle {
   misc: vec4<f32>,         // start size, start rotation, angular velocity, random
 };
 
+// Where the distant rain is drawn (m from the eye).
+const RAIN_NEAR: f32 = 7.0;
+const RAIN_FAR: f32 = 92.0;
+// How far a distant rain particle's drops lie from it at most (m, along
+// each axis): past the metres between the particles drawn in all but the
+// lightest rain, so no group of drops shows.
+const RAIN_SCATTER: f32 = 4.0;
+// The least of a pixel a distant streak covers: below it the eye sees the
+// rain's sum alone, and fewer streaks, each as much wider, make the same.
+const RAIN_FAINT: f32 = 0.1;
+
+// Of the distant rain particles `width` metres wide and `depth` into the
+// view, where a metre spans `lens` pixels at depth 1, the share drawn, each
+// as much wider: so many hide as much. A longer lens or a finer screen
+// parts the streaks, and draws more.
+fn rain_kept(depth: f32, lens: f32, width: f32) -> f32 {
+  return clamp(width * lens / (RAIN_FAINT * max(depth, RAIN_NEAR)), 0.1, 1.0);
+}
+
+// Whether a distant rain particle is of that share.
+fn rain_drawn(p: Particle, kept: f32) -> bool {
+  let h = bitcast<u32>(p.misc.w) * 747796405u;
+  return f32((h ^ (h >> 15u)) & 0xffffffu) < kept * 16777216.0;
+}
+
 fn key4(a: array<vec4<f32>, 2>, i: u32) -> f32 {
   let v = a[i / 4u];
   let j = i % 4u;

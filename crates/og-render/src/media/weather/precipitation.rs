@@ -31,7 +31,8 @@ pub struct Precipitation {
 
 impl Precipitation {
     /// A second, world-space population beyond the individual close streaks.
-    /// A wider streak represents a cluster of drops with the same wind and fall.
+    /// Each particle is several drops with the same wind and fall, scattered
+    /// round it wider than particles lie apart (particle_billboard.wgsl).
     pub(super) fn distant_rain(&self) -> Self {
         let mut far = self.clone();
         far.id |= 1 << 32;
@@ -39,15 +40,24 @@ impl Precipitation {
         far.offset.y = 14.0;
         let e = &mut far.emitter;
         e.precipitation = PrecipitationLayer::DistantRain;
+        let volume = |shape| match shape {
+            EmitterShape::Box { half_extents } => 8.0 * half_extents.element_product(),
+            _ => unreachable!("rain falls from a box"),
+        };
+        let near = e.max_particles as f32 / volume(e.shape);
         e.shape = EmitterShape::Box {
             half_extents: Vec3::new(56., 24., 56.),
         };
-        // The far box covers 602,112 m³. At the 200 mm/h ceiling even
-        // seven drops per streak need more than one full emitter. Keep
-        // the same birth fraction as the near rain across rate changes.
+        // One full emitter holds fewer particles a cubic metre than the
+        // near rain. Its drops make up all but the last of the difference
+        // and their width the rest, so the rain hides as much of what is
+        // behind it at every range. Keep the same birth fraction as the near
+        // rain across rate changes.
         e.max_particles = og_render_data::particles::MAX_EMITTER_PARTICLES;
         e.rate = e.max_particles as f32 / e.lifetime[1];
-        e.size = e.size.map(|width| width * 7.0);
+        let drops = near * volume(e.shape) / e.max_particles as f32;
+        let wider = drops / e.precipitation.drops() as f32;
+        e.size = e.size.map(|width| width * wider);
         far
     }
 
