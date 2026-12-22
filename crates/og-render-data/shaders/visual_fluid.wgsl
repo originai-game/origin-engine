@@ -41,6 +41,7 @@ struct Secondary {
     remaining: f32, // seconds; zero is free
     velocity: vec3f, // m/s
     radius: f32, // metres; negative for an entrained bubble
+    water: f32, // m³ in drops (or bubbles) of that radius
 }
 
 struct Particle {
@@ -110,8 +111,7 @@ const ACCEL_SCALE: u32 = 58u;
 // Without walls: a particle that leaves the container is recycled.
 const OPEN: u32 = 62u;
 // The emitter as a lip (visual_fluid.rs FluidLip): whether, along it, its half length, the brink depth mid-stream,
-// a thread's rise,
-// and cumulative discharge and relative depth at equal-width intervals.
+// and cumulative discharge, relative depth and rise at equal-width intervals.
 const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
@@ -852,7 +852,7 @@ fn next_tick() { atomicAdd(&cursor.tick, 1u); atomicStore(&cursor.births, 0u); }
 // spawn ages all contacts before g2p; only this tick's have age zero. No
 // ordering between invocations, and reusing a parent cannot evict a drop.
 fn eject(i: u32) -> Secondary {
-    var strike = 1.0;
+    var strike = sqrt(CROWN_WEBER * CAPILLARY / (2.0 * word(DROP_RADIUS)));
     var source = head[N];
     for (var j = i; j < head[N]; j += arrayLength(&secondary)) {
         let hit = particles[j].incoming;
@@ -871,17 +871,36 @@ fn eject(i: u32) -> Secondary {
     // Sample the air fraction transported by the impacting parcel. Gas
     // trapped in the jet enters with it, before any spray falls back.
     let parent = particles[source];
+    let water = abs(incoming.w) * CROWN / (1.0 + CROWDING * saturate(parent.v.w));
     if incoming.w > 0.0 && parent.position.w < 0.0 && hash(seed, source, 14u) < -parent.position.w - 1.0 {
-        return Secondary(parent.position.xyz, 0.8, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u));
+        return Secondary(parent.position.xyz, BUBBLE_LIFE, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u), water);
     }
     let fine = hash(seed, source, 12u) < 0.2 && word(arrayLength(&head) - 1u) > 0.0;
-    let radius = select(mix(0.002, 0.006, u), mix(0.00003, 0.0001, u), fine);
+    let radius = select(mix(0.0005, 0.0025, u), mix(0.00003, 0.0001, u), fine);
     let v = min(strike, 24.0) * (axis * (0.1 + 0.25 * u) + side * (0.26 - 0.18 * u));
     let at = particles[source].contact.xyz + radius * axis;
-    return Secondary(to_cells(at), 1.2 + hash(seed, source, 13u), v, radius);
+    return Secondary(to_cells(at), select(SPLASH_LIFE, 1.2 + hash(seed, source, 13u), fine), v, radius, water);
 }
 
-fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.001; }
+// The splash. A slot is a parcel of it, not one drop: the water one striking
+// parcel throws back up. A drop that strikes still water at a Weber number
+// over CROWN_WEBER throws 0.013 D³ of it up off its crown's rim, however much
+// faster it is (arXiv 2608.29762: 0.025 of the drop); a parcel is torn into
+// such drops, but one that lands inside the crown of another throws none.
+// Within a crown's life (4 D of the fall's length) and its width (4 D) there
+// land CROWDING times as many as the water's share of the air it falls in: a
+// dense stream throws little and a scattered one the most.
+const CROWN_WEBER: f32 = 318.0;
+const CROWN: f32 = 0.025;
+const CROWDING: f32 = 96.0;
+// How long a parcel of drops flies at most (s), and one of bubbles.
+const SPLASH_LIFE: f32 = 2.0;
+const BUBBLE_LIFE: f32 = 0.8;
+// What its drops leave the strike with apart from the parcel (m/s), so how
+// fast it opens as it flies.
+const SPLASH_SPREAD: f32 = 0.3;
+
+fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.0002; }
 
 // Interpolate momentum and mass together so empty nodes at the free
 // surface contribute neither fictitious drag nor a velocity towards air.
@@ -949,7 +968,7 @@ fn advance_drop(s: Secondary) -> Secondary {
         if wet && !bubble {
             if fine || v.y > -1.0 { return Secondary(); }
             p.radius = -p.radius;
-            p.remaining = 0.8;
+            p.remaining = BUBBLE_LIFE;
         }
         if any(p.position < vec3f(0.0)) || any(p.position >= vec3f(dims())) { return Secondary(); }
     }
@@ -975,13 +994,17 @@ fn draw_secondary(i: u32) {
     // Its optical area stays fixed as its projected kernel expands.
     let speed = length(p.velocity);
     let cloud = mix(0.06, 0.21, 1.0 - smoothstep(0.35, 2.5, speed));
-    let reach = select(abs(p.radius), cloud, fine);
+    // The rest open from the size of the water that struck, and have the
+    // cross-section of the drops (or bubbles) of their size it makes.
+    let age = select(SPLASH_LIFE, BUBBLE_LIFE, p.radius < 0.0) - p.remaining;
+    let thrown = 0.5 * word(H) + SPLASH_SPREAD * age;
+    let reach = select(0.0, select(thrown, cloud, fine), p.remaining > 0.0);
     let mist = word(arrayLength(&head) - 1u);
-    let area = select(2.0 * PI * reach * reach, 0.012 * mist * word(WHITE), fine);
+    let area = 1.5 * p.water / max(abs(p.radius), 1e-6) * select(1.0, mist, fine);
     instances[out] = vec4f(to_world(p.position), reach);
     instances[out + 1u] = vec4f(0.0);
     instances[out + 2u] = vec4f(1.0, area * smoothstep(0.0, 0.15, p.remaining), reach, 0.0);
-    instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine));
+    instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine) + 0.99 * hash(head[SEED], i, 8u));
 }
 
 // The particles as the screen-space fluid's instances: world position and
