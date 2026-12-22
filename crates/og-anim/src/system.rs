@@ -4,6 +4,7 @@
 //! leaves for the renderer; and the state block that saves it all.
 
 mod constraints;
+mod gait;
 mod playback;
 mod prefetch;
 mod sole;
@@ -866,6 +867,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.register::<JointLimit>()?;
     world.register::<FootLock>()?;
     world.register::<MotionWarp>()?;
+    world.register::<Gait>()?;
+    world.register::<GaitLeg>()?;
     world.register::<Hang>()?;
     world.register::<SpringBone>()?;
     world.register::<SpringCollider>()?;
@@ -881,6 +884,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .read::<JointLimit>()
         .write::<FootLock>()
         .read::<MotionWarp>()
+        .write::<Gait>()
+        .write::<GaitLeg>()
         .write::<Hang>()
         .write::<SpringBone>()
         .read::<SpringCollider>()
@@ -903,7 +908,9 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<SpringBone>())
         .query(QueryDesc::new().read::<SpringCollider>())
         .query(QueryDesc::new().read::<Hang>())
-        .query(QueryDesc::new().read::<MotionWarp>());
+        .query(QueryDesc::new().read::<MotionWarp>())
+        .query(QueryDesc::new().read::<Skeleton>().read::<Gait>())
+        .query(QueryDesc::new().read::<GaitLeg>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -1689,6 +1696,8 @@ fn run(
     let spring_colliders = entities(ctx, 10)?;
     let hangs = entities(ctx, 11)?;
     let motion_warps = entities(ctx, 12)?;
+    let gaits = entities(ctx, 13)?;
+    let gait_legs = entities(ctx, 14)?;
     let mut warps: IdMap<u64, MotionWarp> = IdMap::new();
     for &mw_e in &motion_warps {
         let mw: MotionWarp = ctx.get(mw_e)?;
@@ -1878,6 +1887,31 @@ fn run(
             hold(&mut work[wi], &mut hang, &mut reaches, &mut scratch)?;
         }
         hung.push((h, hang));
+    }
+
+    // Gaits, before foot locks and IK chains, each with its legs in query
+    // order. A held pose keeps its feet: the next posed tick steps for it.
+    let mut stepped: Vec<(Entity, Gait)> = Vec::with_capacity(gaits.len());
+    let mut stood: Vec<(Entity, GaitLeg)> = Vec::with_capacity(gait_legs.len());
+    let mut legs: BTreeMap<u64, Vec<(Entity, GaitLeg)>> = BTreeMap::new();
+    for &l in &gait_legs {
+        let leg: GaitLeg = ctx.get(l)?;
+        legs.entry(leg.skeleton).or_default().push((l, leg));
+    }
+    for &g in &gaits {
+        let (Some(&wi), Some(found)) = (work_index.get(&g.to_bits()), legs.get(&g.to_bits()))
+        else {
+            continue;
+        };
+        let w = &mut work[wi];
+        if !w.posed {
+            continue;
+        }
+        let mut gait: Gait = ctx.get(g)?;
+        let mut found = gait::legs(w, found)?;
+        gait::walk(ctx, &sh, w, &mut gait, &mut found, &limits)?;
+        stepped.push((g, gait));
+        stood.extend(found.iter().map(|l| (l.entity, l.state)));
     }
 
     // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the
@@ -2118,6 +2152,12 @@ fn run(
     }
     for (h, hang) in hung {
         ctx.set(h, hang)?;
+    }
+    for (g, gait) in stepped {
+        ctx.set(g, gait)?;
+    }
+    for (l, leg) in stood {
+        ctx.set(l, leg)?;
     }
     for (s, sb) in swung {
         ctx.set(s, sb)?;
