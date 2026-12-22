@@ -567,24 +567,31 @@ fn face(
         )
     };
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let stations: Vec<_> = (0..n)
+    type Station = ([f32; 2], [f32; 2], f32, f32);
+    let blend = |a: Station, b: Station, t: f32| -> Station {
+        let v = [mix(a.1[0], b.1[0], t), mix(a.1[1], b.1[1], t)];
+        let l = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1e-6);
+        (
+            [mix(a.0[0], b.0[0], t), mix(a.0[1], b.0[1], t)],
+            [v[0] / l, v[1] / l],
+            mix(a.2, b.2, t),
+            mix(a.3, b.3, t),
+        )
+    };
+    let stations: Vec<Station> = (0..n)
         .map(|i| {
             let (a, b, t) = between(i);
-            let (a, b) = (stations[a], stations[b]);
-            let v = [mix(a.1[0], b.1[0], t), mix(a.1[1], b.1[1], t)];
-            let l = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1e-6);
-            (
-                [mix(a.0[0], b.0[0], t), mix(a.0[1], b.0[1], t)],
-                [v[0] / l, v[1] / l],
-                mix(a.2, b.2, t),
-                mix(a.3, b.3, t),
-            )
+            blend(stations[a], stations[b], t)
         })
         .collect();
     let ends: Vec<[f32; 4]> = (0..n)
         .map(|i| {
             let (a, b, t) = between(i);
-            std::array::from_fn(|j| mix(ends[a][j], ends[b][j], t))
+            let mut e: [f32; 4] = std::array::from_fn(|j| mix(ends[a][j], ends[b][j], t));
+            // The crest has lost blocks here and there.
+            let lost = crumble(p, salt ^ 0x6b, stations[i].3, 0.0);
+            e[3] -= (1.2 * lost * p.bed).min(0.3 * (e[3] - e[1]).max(0.0));
+            e
         })
         .collect();
     let weight: Vec<f32> = (0..n)
@@ -593,11 +600,6 @@ fn face(
             mix(weight[a], weight[b], t)
         })
         .collect();
-    // The face's way out from its middle at height `y` of station `i`
-    // (leaning back by the batter), its foot's and its top's.
-    let mid = |i: usize| 0.5 * (ends[i][1] + ends[i][3]);
-    let wall = |i: usize, y: f32| (mid(i) - y) * lean;
-
     let tallest_lo = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min);
     let tallest_hi = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max);
     let rock = Cliffs {
@@ -605,6 +607,36 @@ fn face(
         ..*p
     };
     let relief = bed_relief(&rock, salt, tallest_lo, tallest_hi, length);
+    // The columns stand as far apart on the rock as it is drawn: evenly
+    // along the strike, a joint's side would hang between two of them.
+    let columns = spread(n, |i, t| {
+        let (o, out, _, s) = stations[i];
+        let y = mix(ends[i][1], ends[i][3], t);
+        let [rock, section] = relief(y, s);
+        let d = rock + section;
+        [o[0] + out[0] * d, o[1] + out[1] * d]
+    });
+    let (stations, ends, weight): (Vec<Station>, Vec<[f32; 4]>, Vec<f32>) = {
+        let next = |i: usize| (i + 1).min(n - 1);
+        (
+            columns
+                .iter()
+                .map(|&(i, t)| blend(stations[i], stations[next(i)], t))
+                .collect(),
+            columns
+                .iter()
+                .map(|&(i, t)| std::array::from_fn(|j| mix(ends[i][j], ends[next(i)][j], t)))
+                .collect(),
+            columns
+                .iter()
+                .map(|&(i, t)| mix(weight[i], weight[next(i)], t))
+                .collect(),
+        )
+    };
+    // The face's way out from its middle at height `y` of station `i`
+    // (leaning back by the batter), its foot's and its top's.
+    let mid = |i: usize| 0.5 * (ends[i][1] + ends[i][3]);
+    let wall = |i: usize, y: f32| (mid(i) - y) * lean;
 
     // The ground: cut to the foot in front of the step, under the apron,
     // and filled to the top behind it. The step lies `back` behind the
@@ -614,9 +646,11 @@ fn face(
     let (w, h) = (region.columns(), region.rows());
     let [sx, sz] = lattice.spacing;
     let cell = sx.max(sz) as f32;
+    // How far the lip may break back.
+    let broken = 0.9 * p.bed.min(1.5 * p.relief);
     // The lip leans into the hillside; on fine lattices its setback can
     // exceed the cell diagonal. Leave room for the recessed beds as well.
-    let setback = |i: usize| 1.5 * cell + p.relief - wall(i, ends[i][3]);
+    let setback = |i: usize| 1.5 * cell + p.relief + broken - wall(i, ends[i][3]);
     let reach_of = |i: usize| {
         let [df, lo, dt, hi] = ends[i];
         let apron = p.talus * (hi - lo);
@@ -721,6 +755,7 @@ fn face(
     let mut previous = 0;
     let mut facing = 0.;
     let mut stands = Vec::new();
+    let mut hold = Vec::new();
     for (i, &(o, out, _, s)) in stations.iter().enumerate() {
         let wk = weight[i];
         let [_, lo, _, hi] = ends[i];
@@ -737,7 +772,9 @@ fn face(
         let stand = |y: f32| {
             let [rock, section] = relief(y, s);
             let worn = |over: f32| smooth(0., over * p.relief + step, hi - y);
-            wall(i, y) + worn(0.8) * rock + worn(0.3) * section
+            // The broken lip steps back, never past the ground filled behind.
+            let lost = p.bed * crumble(p, salt, s, hi - y);
+            wall(i, y) + worn(0.8) * rock + worn(0.3) * section - lost.min(broken)
         };
         let mut col = Vec::with_capacity(MAX_ROWS + 5);
         let (foot, mut limit) = cross(i, lo, REACH);
@@ -755,7 +792,7 @@ fn face(
             col.push(lerp(q, place(stand(y), y)));
         }
         // Back over the top: its lip, then the filled ground, then into it.
-        let top = wall(i, hi);
+        let top = stand(hi);
         let back = setback(i);
         for (by, lift) in [
             (top - 0.4, 0.05f32),
@@ -780,9 +817,14 @@ fn face(
             col.push(lerp(nat, [q[0], y, q[2]]));
         }
         let start = m.positions.len() as u32;
-        for v in &col {
+        for (k, v) in col.iter().enumerate() {
             m.positions.push(*v);
             m.uvs.push([s, v[1]]);
+            hold.push(if k == 0 || k + 3 >= col.len() {
+                0.0
+            } else {
+                wk
+            });
         }
         if i > 0 {
             m.indices.extend_from_slice(&[
@@ -810,6 +852,7 @@ fn face(
             t.swap(1, 2);
         }
     }
+    weather(&mut m, &rock, salt, &hold);
     crease(&mut m);
     // The samples the face takes its material from have the rock's slope.
     for tri in stands
@@ -938,7 +981,9 @@ pub fn headwall(
         bed: p.bed,
         ..Default::default()
     };
-    let columns = ((2. * reach / p.step).ceil() as usize).clamp(32, MAX_STATIONS);
+    let columns = ((2. * reach / p.step).ceil() as usize)
+        .clamp(32, MAX_STATIONS)
+        .next_multiple_of(2);
     // Two scours under the divided flow. Their depth is limited by the
     // plunge and channel width, so a small step cannot hollow out its banks.
     let scour = (a.level - b.level).max(0.).min(half * 3.) * 0.16;
@@ -983,28 +1028,24 @@ pub fn headwall(
         }
         profile.push([back, high, low, edge]);
     }
-    // The beds run up through the banks, however far above the lip they stand.
-    let crown = profile.iter().map(|v| v[1] - a.level).fold(1., f32::max);
-    let relief = bed_relief(&p, salt, -height.min(512.), crown.min(512.), 2. * reach);
     // Round short re-entrants across a joint's width. Averaging alone
     // buries the face at a projecting bank, so retain its outer envelope.
     let radius = (2. * p.joint * columns as f32 / (2. * reach)).ceil() as usize;
-    let mut previous = 0;
+    let mut rounded: Vec<[f32; 6]> = Vec::with_capacity(columns + 1);
     for i in 0..=columns {
-        let x = station(i);
-        let origin = Vec2::new(a.x, a.z) + along * x;
-        let s = x + core;
-        // The upstream section sets the crest. Only blend in the scarp
-        // beyond the waterline, even when a high bank stands beside it.
-        let bank = smooth(half, half + p.joint, x.abs());
-        let rim = smooth(0.72 * half, 1.18 * half, x.abs());
-        let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
         let mut mean = [0.; 4];
         let mut weight = 0.;
         let mut outer = -run.max(1.);
         let mut rubble = f32::MIN;
-        let start = i.saturating_sub(radius);
-        for (j, &sample) in profile.iter().enumerate().take(i + radius + 1).skip(start) {
+        // Each bank is rounded on its own side of the channel.
+        let (first, last) = if i < columns / 2 {
+            (0, columns / 2)
+        } else {
+            (columns / 2, columns)
+        };
+        let start = i.saturating_sub(radius).max(first);
+        let end = (i + radius).min(last);
+        for (j, &sample) in profile.iter().enumerate().take(end + 1).skip(start) {
             let t = i.abs_diff(j) as f32 / radius as f32;
             let w = 1. - smooth(0., 1., t);
             for (sum, v) in mean.iter_mut().zip(sample) {
@@ -1015,6 +1056,72 @@ pub fn headwall(
             rubble = rubble.max(sample[2]);
         }
         let [back, high, low, edge] = mean.map(|v| v / weight);
+        // The envelope must clear the unsmoothed terrain at convex bends.
+        let shoulder = (0.5 * (back + outer)).max(profile[i][0] - 0.08) + 0.44;
+        let flank = shoulder * (1. - edge) - edge * run.max(1.);
+        rounded.push([high, low, edge, rubble, flank, core]);
+    }
+    // The strike runs along the wall as it turns: across the channel alone,
+    // a bank that follows the water would draw out its rock. It is measured
+    // from the middle of the channel, so neither bank moves the other's beds.
+    let turned = |i: usize, from: f32, to: f32| {
+        let bank = smooth(half, half + p.joint, station(i).abs());
+        Vec2::new(2. * reach / columns as f32, bank * (to - from)).length()
+    };
+    for i in columns / 2 + 1..=columns {
+        let run = turned(i, rounded[i - 1][4], rounded[i][4]);
+        rounded[i][5] = rounded[i - 1][5] + run;
+    }
+    for i in (0..columns / 2).rev() {
+        let run = turned(i, rounded[i + 1][4], rounded[i][4]);
+        rounded[i][5] = rounded[i + 1][5] - run;
+    }
+    let read = |at: f32| -> [f32; 6] {
+        let at = at.clamp(0., columns as f32);
+        let i = (at as usize).min(columns - 1);
+        let t = at - i as f32;
+        std::array::from_fn(|k| rounded[i][k] + (rounded[i + 1][k] - rounded[i][k]) * t)
+    };
+    // The beds run up through the banks, however far above the lip they stand.
+    let crown = profile.iter().map(|v| v[1] - a.level).fold(1., f32::max);
+    let relief = bed_relief(
+        &p,
+        salt,
+        -height.min(512.),
+        crown.min(512.),
+        rounded[columns][5],
+    );
+    let surface = |i: usize, t: f32| {
+        let [high, low, .., flank, s] = rounded[i];
+        let x = station(i);
+        let bank = smooth(half, half + p.joint, x.abs());
+        let [rock, section] = relief(low + (high - low) * t - a.level, s);
+        [x, bank * (flank + rock + section)]
+    };
+    // The channel keeps its columns; each wing spaces its own.
+    let right = (0..=columns)
+        .find(|&i| station(i) >= half)
+        .unwrap_or(columns);
+    let left = columns - right;
+    let mut places = spread(left + 1, surface);
+    places.extend((left + 1..right).map(|i| (i, 0.)));
+    places.extend(
+        spread(columns - right + 1, |i, t| surface(right + i, t))
+            .into_iter()
+            .map(|(i, t)| (right + i, t)),
+    );
+    let mut hold = Vec::new();
+    let mut previous = 0;
+    for (i, &(at, t)) in places.iter().enumerate() {
+        let at = at as f32 + t;
+        let x = 2. * reach * at / columns as f32 - reach;
+        let origin = Vec2::new(a.x, a.z) + along * x;
+        let [high, low, edge, rubble, flank, s] = read(at);
+        // The upstream section sets the crest. Only blend in the scarp
+        // beyond the waterline, even when a high bank stands beside it.
+        let bank = smooth(half, half + p.joint, x.abs());
+        let rim = smooth(0.72 * half, 1.18 * half, x.abs());
+        let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
         let lip =
             a.level + a.depth * (-0.97 + 1.08 * rib + 0.84 * rim + 0.13 * value(s * 2., 0., salt));
         // Hard caps leave shelves across the approach rather than one
@@ -1022,9 +1129,6 @@ pub fn headwall(
         let cap = 0.62 * bank + 0.38 * smooth(0.35, 0.57, bank);
         let top = lip + cap * (high - lip - 0.2 - edge);
         let foot = base + bank * (low.min(top - 0.2) - 1.65 - base);
-        // The envelope must clear the unsmoothed terrain at convex bends.
-        let shoulder = (0.5 * (back + outer)).max(profile[i][0] - 0.08) + 0.44;
-        let flank = shoulder * (1. - edge) - edge * run.max(1.);
         let place = |d: f32, y: f32, inset: f32| {
             let q = origin + flow * d - along * (x.signum() * inset);
             [q.x, y, q.y]
@@ -1078,11 +1182,14 @@ pub fn headwall(
                     * ((1.16 - 0.42 * wear) * rough
                         + (1. - wear) * section
                         + (1. - t) * run * 0.25);
-            let d = (1. - bend) * sill + bend * wing;
+            let lost = bank * (1. - edge) * p.bed * crumble(&p, salt, s, below);
+            let d = (1. - bend) * sill + bend * wing - lost.min(0.6);
             crest = d;
             crest_inset = inset;
             m.positions.push(place(d, y, inset));
             m.uvs.push([s, y]);
+            // The water has worn its own channel smooth.
+            hold.push(bank * (1. - edge));
         }
         for (back, lower) in [(0.32, 0.04), (0.8, 0.52), (1.4, 1.55)] {
             m.positions.push(place(
@@ -1091,14 +1198,149 @@ pub fn headwall(
                 crest_inset * (1. - back / 1.4),
             ));
             m.uvs.push([s, top + back]);
+            hold.push(0.);
         }
         if i > 0 {
             stitch(&mut m, previous, start, start - 4);
         }
         previous = start;
     }
+    weather(&mut m, &p, salt, &hold);
     crease(&mut m);
     m
+}
+
+/// The places of `n` columns, as `(sample, share of the way to the next)`,
+/// about evenly far apart over the rock `at` gives at each sample and share
+/// of its height. Half the spacing stays even, so no plain wall goes bare.
+fn spread(n: usize, at: impl Fn(usize, f32) -> [f32; 2]) -> Vec<(usize, f32)> {
+    const LEVELS: usize = 8;
+    let mut run = vec![0.0f32; n];
+    for level in 0..LEVELS {
+        let t = (level as f32 + 0.5) / LEVELS as f32;
+        let mut last = at(0, t);
+        for (i, sum) in run.iter_mut().enumerate().skip(1) {
+            let p = at(i, t);
+            *sum += og_core::glam::Vec2::from(p).distance(last.into());
+            last = p;
+        }
+    }
+    let even = run.iter().sum::<f32>() / (n - 1) as f32;
+    for i in 1..n {
+        run[i] = run[i - 1] + run[i] + even;
+    }
+    let total = run[n - 1].max(1e-6);
+    (0..n)
+        .map(|k| {
+            let want = total * k as f32 / (n - 1) as f32;
+            let i = run.partition_point(|&v| v <= want).clamp(1, n - 1) - 1;
+            let t = (want - run[i]) / (run[i + 1] - run[i]).max(1e-9);
+            (i, t.clamp(0.0, 1.0))
+        })
+        .collect()
+}
+
+/// How far a wall's lip has broken back `below` metres under its top at `s`
+/// along the strike, in beds: whole blocks are gone from it, each stepping
+/// back bed by bed.
+fn crumble(p: &Cliffs, salt: u64, s: f32, below: f32) -> f32 {
+    let hash = |a: i64, b: i64| {
+        unit24_of64(mix64(
+            (a as u64) << 32 ^ (b as u64 & 0xffff_ffff) ^ mix64(salt ^ u64::from(p.seed) ^ 0x51),
+        ))
+    };
+    let u = s / (0.8 * p.joint);
+    let k = u.floor() as i64;
+    let k = if u - (k as f32) < 0.5 * hash(k, 0) {
+        k - 1
+    } else {
+        k
+    };
+    let step = 0.45 * p.bed;
+    let bed = (below / step + hash(k, 1)).floor();
+    let deep = 0.25 + 1.5 * hash(k, 2);
+    (deep - 0.4 * bed).max(0.0) * (0.5 + 0.5 * hash(k, 4 + bed as i64))
+}
+
+/// Breaks a wall's surface where it stands: slabs half a joint across
+/// have come off along its joints, and cracks part those that have not.
+/// It is cut in space, not along the strike, so the rock is broken alike
+/// whichever way it faces. `hold` is how much of it each vertex takes.
+fn weather(m: &mut CliffMesh, p: &Cliffs, salt: u64, hold: &[f32]) {
+    use og_core::glam::{Vec2, Vec3};
+    normals(m);
+    // It comes off the wall square to the wall, not to each ledge and joint
+    // on it, or the sides of a corner would be driven through each other.
+    let mut out: Vec<Vec3> = m.normals.iter().map(|&n| n.into()).collect();
+    for _ in 0..6 {
+        let mut sums = out.clone();
+        for t in m.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| i as usize);
+            let sum = out[a] + out[b] + out[c];
+            for i in [a, b, c] {
+                sums[i] += sum;
+            }
+        }
+        for (n, sum) in out.iter_mut().zip(sums) {
+            *n = sum.normalize_or(*n);
+        }
+    }
+    // Level, so every bed keeps its height along the wall.
+    for n in &mut out {
+        *n = Vec3::new(n.x, 0.0, n.z).normalize_or_zero();
+    }
+    let salt = mix64(salt ^ u64::from(p.seed) ^ 0x77);
+    let size = (0.5 * p.joint).max(3.5 * p.step);
+    let (turn_s, turn_c) = og_core::math::sin_cos(unit24_of64(salt) * 1.5);
+    let turn = Vec2::new(turn_c, turn_s);
+    let scars = |at: Vec3, size: f32, salt: u64| {
+        let q = turn.rotate(Vec2::new(at.x, at.z));
+        // Slabs lie along the beds, wider than they are thick.
+        let q = Vec3::new(q.x, at.y * 1.5, q.y) / size;
+        let base = q.floor();
+        let mut near = (f32::MAX, 0u64, Vec3::ZERO);
+        let mut next = near;
+        for k in 0..27 {
+            let cell = base + Vec3::new((k % 3) as f32, (k / 3 % 3) as f32, (k / 9) as f32) - 1.0;
+            let [x, y, z] = cell.to_array().map(|v| v as i64 as u64 & 0x1f_ffff);
+            let id = mix64(x << 42 ^ y << 21 ^ z ^ salt);
+            let jitter = |n: u64| unit24_of64(mix64(id ^ n));
+            let d = q - cell - Vec3::new(jitter(1), jitter(2), jitter(3));
+            // Flat sides, as joints leave.
+            let far = d.abs().max_element() + 0.25 * d.length();
+            if far < near.0 {
+                next = near;
+                near = (far, id, d);
+            } else if far < next.0 {
+                next = (far, id, d);
+            }
+        }
+        let depth = |(_, id, d): (f32, u64, Vec3)| {
+            let unit = |n: u64| unit24_of64(mix64(id ^ n));
+            let lean = Vec3::new(unit(5), unit(6), unit(7)) - 0.5;
+            // Most of a sound face still stands; what has gone left a flat scar.
+            smooth(0.45, 0.6, unit(4)) * (0.45 + 0.55 * unit(8)) + 0.6 * lean.dot(d)
+        };
+        // A scar's side slopes over a column or two: any steeper, the mesh
+        // would tear it into teeth.
+        let gap = next.0 - near.0;
+        let share = 0.5 + 0.5 * smooth(0.0, 0.3, gap);
+        depth(near) * share + depth(next) * (1.0 - share) + 0.2 * (1.0 - smooth(0.0, 0.24, gap))
+    };
+    let depth = 0.42 * p.relief;
+    for ((v, n), &hold) in m.positions.iter_mut().zip(&out).zip(hold) {
+        if hold <= 0.0 {
+            continue;
+        }
+        let at = Vec3::from(*v);
+        // Some of a wall is sound, some shattered.
+        let sound = value((at.x + at.z) / 2.3, at.y / 1.9, salt ^ 3)
+            + 0.6 * value((at.x - at.z) / 1.1, at.y / 0.9, salt ^ 4);
+        let broken = 0.35 + 0.65 * smooth(-0.3, 0.5, sound);
+        let cut =
+            scars(at, size, salt) + 0.3 * smooth(0.0, 0.6, sound) * scars(at, 0.5 * size, salt ^ 9);
+        *v = (at - *n * (hold * broken * depth * cut)).to_array();
+    }
 }
 
 fn crease(m: &mut CliffMesh) {
@@ -1338,7 +1580,7 @@ fn bed_relief(
         // Weather has yet to open the beds of a massive panel, so no ledge
         // runs the length of a wall.
         let opened = smooth(0.15, 0.75, hash(left as i64, package ^ -32));
-        let opened = 1.0 + (0.2 + 0.8 * opened - 1.0) * rim;
+        let opened = 1.0 + (0.45 + 0.55 * opened - 1.0) * rim;
         let bedding = opened * (stand_bed * hard * stand * fallen * (1.0 - 0.45 * gap) + soft);
         // Buttresses and gullies metres wide, so the wall's line wanders.
         let broad =

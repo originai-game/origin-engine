@@ -455,24 +455,23 @@ test("material rules lay snow on a cliff's level top and none on its face",()=>{
   ]},heights));
   const snow=(b:ReturnType<typeof build>,low:number,high:number)=>{
     let on=0,all=0;
-    for(const {mesh:{positions:p}} of b.cliffs)for(let i=0;i<p.length;i+=3){
-      if(p[i+1]<low||p[i+1]>high||p[i+2]<5||p[i+2]>11)continue;
+    for(const {mesh:{positions:p,normals:n}} of b.cliffs)for(let i=0;i<p.length;i+=3){
+      // Steeper than the rule's 40 degrees: a lost block's level top does hold snow.
+      if(p[i+1]<low||p[i+1]>high||p[i+2]<5||p[i+2]>11||n[i+1]>Math.cos(40*Math.PI/180))continue;
       all++;
-      if(b.terrain.control![4*(Math.round(p[i+2]*2)*columns+Math.round(p[i]*2))+1]>127)on++;
+      // The sample the renderer reads: a cell and a half out along the normal.
+      const at=(k:number)=>Math.round(p[i+k]*2+1.5*n[i+k]);
+      if(b.terrain.control![4*(at(2)*columns+at(0))+1]>127)on++;
     }
     expect(all).toBeGreaterThan(20);
     return on/all;
   };
   const own=build();
   expect(snow(own,12,19)).toBe(0);
-  // Behind the lip the rock lies level, though the ground under it is steep.
-  const crest=own.cliffs[0].mesh.positions;
+  // Behind the lip the rock lies level, though the ground under it is cut to the foot.
   for(let row=10;row<=22;row++){
-    let lip=Infinity;
-    for(let i=0;i<crest.length;i+=3)
-      if(Math.abs(crest[i+2]-row/2)<0.3&&Math.abs(crest[i+1]-20)<0.01)lip=Math.min(lip,crest[i]);
-    const c=Math.floor(2*(lip-0.5));
-    for(const at of [c,c-1,c-2])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
+    expect(own.terrain.heights[row*columns+26]).toBeLessThan(12);
+    for(const at of [26,25,24])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
   }
   // A face with its own layer leaves the ground's look alone.
   expect(snow(build(0),12,19)).toBeGreaterThan(0);
