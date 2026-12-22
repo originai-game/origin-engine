@@ -41,7 +41,7 @@ use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(crate) const WGSL: &str = wgsl_library!("visual_fluid.wgsl");
+pub(crate) const WGSL: &str = wgsl_library!("water_white.wgsl", "visual_fluid.wgsl");
 const COLLIDERS: &str = wgsl!("scene_colliders.wgsl");
 
 /// The solver's source: the colliders, then the fluid.

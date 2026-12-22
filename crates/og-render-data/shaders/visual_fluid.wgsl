@@ -97,8 +97,10 @@ const DRAW_RADIUS: u32 = 49u;
 const COLOR: u32 = 50u;
 const DENSITY_K: u32 = 53u;
 const OUT: u32 = 54u;
-// A particle's `position.w` on the step the emitter made it: alive, and with no foam yet.
+// A particle's `position.w` on the step the emitter made it: alive, and what is over this is the air it brought.
 const NEWBORN: f32 = 0.5;
+// The air in white water running off a lip, by volume (water_curtain.wgsl).
+const BRINK_AIR: f32 = 0.08;
 // What is left of a particle's foam after a step.
 const FOAM_KEEP: u32 = 55u;
 // Cells a time unit in one metre a second.
@@ -389,7 +391,11 @@ fn at_emitter(i: u32, n: u32) {
         let leaves = vec(EMIT_AT) + vec(LIP_ACROSS) * (across * word(LIP_HALF))
             + vec3<f32>(0.0, word(base + 2u) + (k.y - 0.5) * word(LIP_BRINK) * depth, 0.0);
         let run = own * (DT * f32(head[SUBSTEPS]) * k.z);
-        particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN);
+        // It leaves as white as the river breaks at the speed and depth it
+        // has over the lip, in streaks along the flow.
+        let white = river_white(own.xz / word(METRE_SPEED), word(LIP_BRINK) * depth, 0.0);
+        let streak = saturate(0.4 + 1.2 * grad_noise2(vec2f(lane_m * 13.0, seconds * 1.5), s ^ 77u));
+        particles[i].position = vec4<f32>(in_grid(to_cells(leaves) + run), NEWBORN + BRINK_AIR * white * streak);
         particles[i].v = vec4<f32>(own, 1.0);
         // The initial neck is set by the local sheet thickness, not the
         // grid spacing. Neighbouring parcels share the lip disturbance.
@@ -729,7 +735,7 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         let drag = 0.000225 * exposed * foam / word(DROP_RADIUS);
         v /= 1.0 + drag * length(v) * word(H) * DT;
     }
-    if born { foam = 0.0; }
+    if born { foam = max(abs(p.position.w) - NEWBORN, 0.0); }
     let d = vec3<f32>(dims());
     var x = in_grid(p.position.xyz + v * DT);
     let h = word(H);
