@@ -44,6 +44,9 @@ const STEP: f32 = 1.0;
 /// curtain's edges.
 const LIP_NARROW: f32 = 0.5 / 0.65;
 const SKIRT_DEPTH: f32 = 0.35;
+/// Water this deep where its section ends (m) has met no bank yet: from the
+/// first on its skirt sinks less, and at the second it runs on level.
+const UNMET: [f32; 2] = [0.02, 0.06];
 
 /// The course sampled for the ribbon: per point its place, where it lies
 /// between the river's own points (the segment and how far along it, for
@@ -496,6 +499,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         for (i, (row, spots)) in (from..).zip(rows.iter_mut().zip(spots)) {
             let mut sampled = [false; SECTION];
             let mut ground = [None; SECTION];
+            let mut depths = [0.0; SECTION];
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
             for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
@@ -505,6 +509,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                     water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
                 {
                     sampled[k] = true;
+                    depths[k] = water.depth;
                     vertex.position[1] = if lip {
                         super::fall::brink_level(&water)
                     } else {
@@ -549,7 +554,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                     vertex.position[1] = ground - SKIRT_DEPTH;
                 }
             }
-            extend_banks(row, &sampled, &ground, lip);
+            extend_banks(row, &sampled, &depths, &ground, lip);
         }
         // Behind a fall's foot the pool stands as it does there, still.
         if course.station[from].1 == 1.0 {
@@ -573,9 +578,16 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
 // into the rock that rises there and to the skirt, instead of climbing back
 // to the authored level. Where the ground (known on the dry section) falls
 // away below it the ribbon goes under that, and at a `lip`, whose rock ends
-// in the open, under both.
+// in the open, under both. Where the water still stands deep at the end of its
+// section it runs on level, until the ground there rises through it.
 // Keep the current zero outside the section and never bridge a dry row.
-fn extend_banks(row: &mut [Vertex], sampled: &[bool], ground: &[Option<f32>], lip: bool) {
+fn extend_banks(
+    row: &mut [Vertex],
+    sampled: &[bool],
+    depths: &[f32],
+    ground: &[Option<f32>],
+    lip: bool,
+) {
     let last = row.len() - 1;
     for k in (0..=last).filter(|&k| !sampled[k]) {
         let Some(edge) = (0..=last)
@@ -586,8 +598,16 @@ fn extend_banks(row: &mut [Vertex], sampled: &[bool], ground: &[Option<f32>], li
         };
         let level = row[edge].position[1];
         let under = ground[k].map_or(level, |ground| ground.min(level));
-        let sinks = lip || under < level || k == 0 || k == last;
-        row[k].position[1] = under - if sinks { SKIRT_DEPTH } else { 0.0 };
+        let sinks = if lip || under < level {
+            1.0
+        } else if k != 0 && k != last {
+            0.0
+        } else if edge.abs_diff(k) == 1 {
+            1.0 - ((depths[edge] - UNMET[0]) / (UNMET[1] - UNMET[0])).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        row[k].position[1] = under - SKIRT_DEPTH * sinks;
         row[k].normal = row[edge].normal;
     }
 }
