@@ -1,0 +1,469 @@
+//! A wall of jointed rock, built of its blocks.
+//!
+//! Rock parts along planes: its beds and its joints. So the wall is a
+//! partition of its face, height by strike, into blocks: panels between
+//! joints that run through the beds, beds across each panel, blocks along a
+//! bed, and, where the wall is shattered, pieces of pieces, each smaller and
+//! sunk deeper than the one it broke from. A block's face is one plane. The
+//! strips between neighbours are the ledges, undersides and joint sides, and
+//! every edge is straight because the mesh runs along it. No row or column
+//! of a grid crosses a face, so a sound wall costs few triangles.
+
+use super::{CliffMesh, Cliffs, Strata, smooth, value};
+use og_core::glam::{Vec2, Vec3};
+use og_core::hash::{mix64, unit24_of64};
+use std::collections::BTreeMap;
+
+/// The wall before its rock parts: where it stands at a place along the
+/// strike and a height, the level way out of it, and how much of the
+/// blocks' relief stands there (0 where it eases into the ground).
+pub(super) struct Sheet {
+    pub at: Vec3,
+    pub out: Vec3,
+    pub hold: f32,
+    /// How far its joints and beds may bend (0 to 1).
+    pub bend: f32,
+}
+
+/// A stretch of wall whose blocks are counted from `from` towards `to`.
+/// Moving `to` moves none but the last of them.
+pub(super) struct Arm {
+    pub from: f32,
+    pub to: f32,
+    pub salt: u64,
+}
+
+/// Places in the partition, in 1/1024 m: neighbours share them exactly.
+type Place = [i32; 2];
+const FINE: f32 = 1024.0;
+
+#[derive(Clone, Copy)]
+pub(super) struct Block {
+    lo: Place,
+    hi: Place,
+    /// How far its middle stands out (m), and its face's slope along the
+    /// strike and up the wall.
+    out: f32,
+    lean: Vec2,
+    id: u64,
+}
+
+fn unit(id: u64, k: u64) -> f32 {
+    unit24_of64(mix64(id ^ mix64(k)))
+}
+
+/// The slopes of a block's face: one of the few planes the rock is cut by,
+/// so faces along a wall repeat each other's bearing.
+const SETS: [[f32; 2]; 6] = [
+    [0.0, 0.0],
+    [0.04, -0.06],
+    [0.34, 0.02],
+    [-0.27, -0.05],
+    [0.06, -0.38],
+    [-0.12, 0.16],
+];
+
+fn lean(id: u64) -> Vec2 {
+    Vec2::from(SETS[(unit(id, 31) * SETS.len() as f32) as usize % SETS.len()])
+        * (0.6 + 0.6 * unit(id, 32))
+}
+
+/// Where a place of the partition lies on the wall. Joints dip and beds
+/// roll, so few blocks are square; `loose` is 0 where the wall must keep to
+/// its line.
+fn dipped(p: &Cliffs, salt: u64, q: Vec2, loose: f32) -> Vec2 {
+    let (s, y) = (q.x / (2.6 * p.joint), q.y / (2.4 * p.bed));
+    let joint = value(s, y, salt ^ 21) + 0.5 * value(2.3 * s, 2.1 * y, salt ^ 22);
+    let bed = value(0.8 * s, 0.4 * y, salt ^ 23);
+    q + Vec2::new(0.42 * p.joint * joint, 0.45 * p.bed * bed) * loose
+}
+
+impl Block {
+    fn size(&self) -> Vec2 {
+        Vec2::new(
+            (self.hi[0] - self.lo[0]) as f32,
+            (self.hi[1] - self.lo[1]) as f32,
+        ) / FINE
+    }
+
+    /// Its middle: along the strike, and its height.
+    pub(super) fn middle(&self) -> [f32; 2] {
+        std::array::from_fn(|k| (self.lo[k] + self.hi[k]) as f32 / (2.0 * FINE))
+    }
+
+    /// Cuts it off at heights `foot` and `top`; `None` where nothing is left.
+    pub(super) fn within(mut self, foot: f32, top: f32) -> Option<Block> {
+        self.lo[1] = self.lo[1].max((foot * FINE) as i32);
+        self.hi[1] = self.hi[1].min((top * FINE) as i32);
+        (self.hi[1] - self.lo[1] > 32).then_some(self)
+    }
+
+    /// Stands it out about `out` at least.
+    pub(super) fn carried(mut self, out: f32) -> Block {
+        self.out = self.out.max(out + 0.6 * self.out);
+        self
+    }
+
+    /// Breaks it in two and those again, while pieces of its size break.
+    fn shatter(self, p: &Cliffs, salt: u64, depth: u32, into: &mut Vec<Block>) {
+        let size = self.size();
+        let [s, y] = self.middle();
+        let broken = value(s / 2.9, y / 2.3, salt ^ 3) + 0.5 * value(s / 1.1, y, salt ^ 4);
+        // The least piece, and how readily a block this size breaks: large
+        // ones have more flaws to break at.
+        let least = 0.14 * p.joint.min(1.6 * p.bed);
+        let large = smooth(least, 8.0 * least, size.max_element());
+        let chance = 0.45 * large + smooth(-0.2, 0.45, broken) * (0.5 + 0.4 * large);
+        let axis = usize::from(size.y > 0.8 * size.x);
+        // No block outlasts the joints it lies between.
+        let whole = size.x < 1.3 * p.joint && size.y < 1.7 * p.bed;
+        if depth == 7 || size[axis] < 2.0 * least || (whole && unit(self.id, 40) > chance) {
+            into.push(self);
+            return;
+        }
+        let cut = 0.28 + 0.44 * unit(self.id, 41);
+        let at = self.lo[axis] + ((self.hi[axis] - self.lo[axis]) as f32 * cut) as i32;
+        for k in 0..2 {
+            let mut piece = self;
+            if k == 0 {
+                piece.hi[axis] = at;
+            } else {
+                piece.lo[axis] = at;
+            }
+            piece.id = mix64(self.id ^ 0x9e37 ^ k);
+            // It lies in its parent's plane until it has come loose.
+            let [ms, my] = piece.middle();
+            piece.out += self.lean.dot(Vec2::new(ms - s, my - y));
+            if unit(piece.id, 42) < 0.55 {
+                piece.out -= (0.1 + 0.9 * unit(piece.id, 43)) * 0.42 * piece.size().min_element();
+                piece.lean = lean(piece.id);
+            }
+            piece.shatter(p, salt, depth + 1, into);
+        }
+    }
+}
+
+/// Parts the wall along `arms`, between heights `span`, into blocks.
+pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<Block> {
+    let strata = Strata::new(p, span[0] - 2.0 * p.bed, span[1] + 2.0 * p.bed);
+    let salt = mix64(salt ^ u64::from(p.seed));
+    let fine = |v: f32| (v * FINE).round() as i32;
+    let floor = fine(span[0]);
+    let roof = fine(span[1]);
+    let mut blocks = Vec::new();
+    for arm in arms {
+        let way = (arm.to - arm.from).signum();
+        let length = (arm.to - arm.from).abs();
+        let salt = mix64(salt ^ arm.salt);
+        // Two to four panels make a section, stepped forward or back.
+        let (mut at, mut k, mut section, mut left) = (0.0f32, 0u64, 0u64, 0u32);
+        while at < length - 1e-3 {
+            let id = mix64(salt ^ k);
+            let mut end = at + p.joint * (0.8 + 2.4 * unit(id, 1) * unit(id, 2));
+            if length - end < 0.6 * p.joint {
+                end = length;
+            }
+            if left == 0 {
+                section += 1;
+                left = 1 + (3.0 * unit(id, 3)) as u32;
+            }
+            left -= 1;
+            let sid = mix64(salt ^ 0x5ec ^ section << 20);
+            let ahead = if section % 2 == 0 { 0.75 } else { 0.0 } + 0.75 * unit(sid, 4);
+            let ends = [arm.from + way * at, arm.from + way * end];
+            let (lo, hi) = (fine(ends[0].min(ends[1])), fine(ends[0].max(ends[1])));
+            // The beds of two sections step across the fault between them.
+            let throw = (unit(sid, 5) - 0.5) * 0.7 * p.bed;
+            let mut row = floor;
+            let mut under = f32::MAX;
+            for (j, &(bottom, thick, hard, stand)) in strata.beds.iter().enumerate() {
+                let bed = strata.first + j as i64;
+                let bid = mix64(id ^ (bed as u64).rotate_left(17));
+                let top = fine(bottom + thick + throw).min(roof);
+                // A thin bed goes with the next; so do some of a massive panel's.
+                let whole = unit(mix64(id ^ bed.div_euclid(3) as u64), 6) < 0.3;
+                let last = top == roof;
+                if !last
+                    && ((top - row) < fine(0.22 * p.bed)
+                        || (whole && bed.rem_euclid(3) != 2 && (top - row) < fine(0.8 * p.bed)))
+                {
+                    continue;
+                }
+                if top <= row {
+                    continue;
+                }
+                // The front of a section has fallen away between two beds.
+                let gone = unit(mix64(sid ^ bed.div_euclid(5) as u64), 7) < 0.3;
+                let panel = 0.5 * unit(id, 8);
+                let ledge = if hard > 0.0 { 0.42 * stand } else { -0.3 };
+                let base = if gone { 0.3 * ahead } else { ahead } + panel + ledge;
+                // A bed carries no more past the one below than it can bear.
+                let bears = 0.45 * (top - row) as f32 / FINE / p.relief;
+                let base = base.min(under + bears.min(0.7));
+                under = base;
+                let long = p.joint * (0.55 + 1.1 * unit(bid, 9));
+                let count = (((hi - lo) as f32 / FINE / long).round() as i32).max(1);
+                let mut from = lo;
+                for i in 0..count {
+                    let id = mix64(bid ^ mix64(i as u64 ^ 0xb10c));
+                    let to = if i + 1 == count {
+                        hi
+                    } else {
+                        lo + ((hi - lo) as f32 * (i as f32 + 0.75 + 0.5 * unit(id, 10))
+                            / count as f32) as i32
+                    };
+                    // Now and then one has dropped out whole.
+                    let fallen = if unit(id, 11) < 0.12 { 0.6 } else { 0.0 };
+                    Block {
+                        lo: [from, row],
+                        hi: [to, top],
+                        out: p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen),
+                        lean: lean(id),
+                        id,
+                    }
+                    .shatter(p, salt, 0, &mut blocks);
+                    from = to;
+                }
+                row = top;
+                if last {
+                    break;
+                }
+            }
+            at = end;
+            k += 1;
+        }
+    }
+    blocks
+}
+
+/// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
+/// stands on, run `back` metres to the `ground` behind and then into it. Returns how
+/// many indices make up the wall itself, before those.
+pub(super) fn build(
+    m: &mut CliffMesh,
+    p: &Cliffs,
+    blocks: &[Block],
+    sheet: &impl Fn(f32, f32) -> Sheet,
+    back: &impl Fn(f32) -> f32,
+    ground: &impl Fn(Vec3) -> Option<f32>,
+) -> usize {
+    // Every corner, by the line of the partition it lies on.
+    let mut upright: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+    let mut level: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+    for b in blocks {
+        for s in [b.lo[0], b.hi[0]] {
+            for y in [b.lo[1], b.hi[1]] {
+                upright.entry(s).or_default().push(y);
+                level.entry(y).or_default().push(s);
+            }
+        }
+    }
+    for line in upright.values_mut().chain(level.values_mut()) {
+        line.sort_unstable();
+        line.dedup();
+    }
+    let between = |line: &[i32], lo: i32, hi: i32| {
+        let (a, b) = (
+            line.partition_point(|&v| v <= lo),
+            line.partition_point(|&v| v < hi),
+        );
+        line[a..b].to_vec()
+    };
+    // The block in each quarter round a place, counterclockwise from up and
+    // along, and the vertex it has there; and who has each edge on its left.
+    let mut corners: BTreeMap<Place, [Option<u32>; 4]> = BTreeMap::new();
+    let mut edges: BTreeMap<(Place, Place), [u32; 2]> = BTreeMap::new();
+    let mut inward: Vec<Vec3> = Vec::new();
+    let sheet_at = |q: Vec2, loose: f32| {
+        let q = dipped(p, u64::from(p.seed), q, loose);
+        sheet(q.x, q.y)
+    };
+    for b in blocks {
+        let ([s0, y0], [s1, y1]) = (b.lo, b.hi);
+        let mut round = vec![[s0, y0]];
+        round.extend(between(&level[&y0], s0, s1).into_iter().map(|s| [s, y0]));
+        round.push([s1, y0]);
+        round.extend(between(&upright[&s1], y0, y1).into_iter().map(|y| [s1, y]));
+        round.push([s1, y1]);
+        round.extend(
+            between(&level[&y1], s0, s1)
+                .into_iter()
+                .rev()
+                .map(|s| [s, y1]),
+        );
+        round.push([s0, y1]);
+        round.extend(
+            between(&upright[&s0], y0, y1)
+                .into_iter()
+                .rev()
+                .map(|y| [s0, y]),
+        );
+        let size = b.size();
+        let short = size.min_element();
+        let [ms, my] = b.middle();
+        // Its corners have worn in by a little, and some have come off.
+        let corner = |k: u64| -> (Vec3, Vec2, Sheet) {
+            let chip = |n: u64| {
+                let wear = 0.02 + 0.07 * unit(b.id, 50 + n);
+                let off = if unit(b.id, 60 + k) < 0.16 {
+                    0.12 + 0.2 * unit(b.id, 70 + n)
+                } else {
+                    0.0
+                };
+                ((wear + off) * short).max(0.006)
+            };
+            let q = Vec2::new(
+                if k & 1 == 0 {
+                    s0 as f32 / FINE + chip(2 * k)
+                } else {
+                    s1 as f32 / FINE - chip(2 * k)
+                },
+                if k & 2 == 0 {
+                    y0 as f32 / FINE + chip(2 * k + 1)
+                } else {
+                    y1 as f32 / FINE - chip(2 * k + 1)
+                },
+            );
+            let loose = sheet(q.x, q.y).bend;
+            let on = sheet_at(q, loose);
+            let out = b.out + b.lean.dot(q - Vec2::new(ms, my));
+            (on.at + on.out * (out * on.hold), q, on)
+        };
+        let mut four: [(Vec3, Vec2, Sheet); 4] = std::array::from_fn(|k| corner(k as u64));
+        // One plane through the four, whatever the wall behind it does.
+        let normal = (four[3].0 - four[0].0)
+            .cross(four[2].0 - four[1].0)
+            .normalize_or_zero();
+        let centre = four.iter().map(|c| c.0).sum::<Vec3>() * 0.25;
+        for c in &mut four {
+            let along = c.2.out.dot(normal);
+            if along.abs() > 0.4 && c.2.hold > 0.0 {
+                let off = (centre - c.0).dot(normal) / along;
+                c.0 += c.2.out * off.clamp(-0.3 * short, 0.3 * short);
+            }
+        }
+        let first = m.positions.len() as u32;
+        for at in &round {
+            let u = (at[0] - s0) as f32 / (s1 - s0) as f32;
+            let v = (at[1] - y0) as f32 / (y1 - y0) as f32;
+            let mix = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| a.lerp(b, u).lerp(c.lerp(d, u), v);
+            let q = four[0]
+                .1
+                .lerp(four[1].1, u)
+                .lerp(four[2].1.lerp(four[3].1, u), v);
+            m.positions
+                .push(mix(four[0].0, four[1].0, four[2].0, four[3].0).to_array());
+            m.uvs.push(q.to_array());
+            inward.push(-mix(
+                four[0].2.out,
+                four[1].2.out,
+                four[2].2.out,
+                four[3].2.out,
+            ));
+        }
+        let count = round.len() as u32;
+        // Zip its lower right side to its upper left one.
+        let far = round.iter().position(|&r| r == [s1, y1]).unwrap_or(2) as u32;
+        let (mut a, mut b) = (1, count - 1);
+        m.indices.extend([first, first + a, first + b]);
+        while a + 1 < b {
+            let ahead = |k: u32| Vec2::from(round[k as usize].map(|v| v as f32));
+            let near = ahead(a + 1).distance(ahead(b)) < ahead(b - 1).distance(ahead(a));
+            if a < far && (near || b == far) || b == far {
+                m.indices.extend([first + a, first + a + 1, first + b]);
+                a += 1;
+            } else {
+                m.indices.extend([first + a, first + b - 1, first + b]);
+                b -= 1;
+            }
+        }
+        for (k, &here) in round.iter().enumerate() {
+            let next = (k + 1) % round.len();
+            edges.insert((here, round[next]), [first + k as u32, first + next as u32]);
+            let quarters = corners.entry(here).or_default();
+            for (q, [up, along]) in [[true, true], [true, false], [false, false], [false, true]]
+                .into_iter()
+                .enumerate()
+            {
+                let inside_s = if along { here[0] < s1 } else { here[0] > s0 };
+                let inside_y = if up { here[1] < y1 } else { here[1] > y0 };
+                if inside_s && inside_y {
+                    quarters[q] = Some(first + k as u32);
+                }
+            }
+        }
+    }
+    let mut open: Vec<[u32; 2]> = Vec::new();
+    for (&(a, b), &[l0, l1]) in &edges {
+        match edges.get(&(b, a)) {
+            Some(&[r1, r0]) if a < b => {
+                m.indices.extend([l1, l0, r0, l1, r0, r1]);
+            }
+            Some(_) => {}
+            None => open.push([l0, l1]),
+        }
+    }
+    for quarters in corners.values() {
+        // Runs of blocks round the place; a whole ring is one run.
+        let gap = quarters.iter().position(Option::is_none);
+        let start = gap.map_or(0, |g| g + 1);
+        let mut run: Vec<u32> = Vec::new();
+        let mut close = |run: &mut Vec<u32>, m: &mut CliffMesh, ring: bool| {
+            if ring && run.len() > 1 && run.first() == run.last() {
+                run.pop();
+            }
+            for k in 2..run.len() {
+                m.indices.extend([run[0], run[k - 1], run[k]]);
+            }
+            if !ring && run.len() > 1 {
+                open.push([run[run.len() - 1], run[0]]);
+            }
+            run.clear();
+        };
+        for k in 0..4 {
+            match quarters[(start + k) % 4] {
+                Some(v) if run.last() != Some(&v) => run.push(v),
+                Some(_) => {}
+                None => close(&mut run, m, false),
+            }
+        }
+        close(&mut run, m, gap.is_none());
+    }
+    // Where a chip has met its neighbour a strip has no width.
+    let width = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
+        (b - a).cross(c - a).length_squared() > 1e-12
+    };
+    m.indices = m
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|t| width(t))
+        .flatten()
+        .copied()
+        .collect();
+    let wall = m.indices.len();
+    let mut behind: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
+    for [a, b] in open {
+        let [[a1, a2], [b1, b2]] = [a, b].map(|v| {
+            *behind.entry(v).or_insert_with(|| {
+                let at = Vec3::from(m.positions[v as usize]);
+                let [s, y] = m.uvs[v as usize];
+                let run = back(s);
+                let first = m.positions.len() as u32;
+                for (run, drop) in [(run, 0.0), (run + 1.0, 1.2)] {
+                    let mut q = at + inward[v as usize] * run;
+                    // Down to the hill where it lies lower than the crest.
+                    q.y = q.y.min(ground(q).map_or(q.y, |g| g + 0.03)) - drop;
+                    m.positions.push(q.to_array());
+                    m.uvs.push([s, y + run + drop]);
+                }
+                [first, first + 1]
+            })
+        });
+        m.indices.extend([b, a, a1, b, a1, b1]);
+        m.indices.extend([b1, a1, a2, b1, a2, b2]);
+    }
+    wall
+}
