@@ -4324,6 +4324,8 @@ pub struct MaterialCut {
     /// Unit world direction of increasing row, perpendicular to u.
     #[og::default(0, 1, 0)]
     pub v: Vector3,
+    /// The line the columns follow round a bent face, such as a gear's rim or a shaft's barrel: points in metres from corner, x along u and y along v × u. Walk it anticlockwise in those axes for a face that looks out, and set size.x to its length; the columns are spaced evenly along it. Empty: straight along u.
+    pub outline: List<Vector2>,
     /// Half dimensions of the original rectangular metal stock in material axes, centred on anchor. Wear follows its edges, never a new cut or a tile border.
     pub stock: Option<Vector3>,
 }
