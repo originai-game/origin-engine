@@ -3893,6 +3893,7 @@ dependencies = [
  "og-ui-paint",
  "og-worldgen",
  "pollster",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
  "uds_windows",

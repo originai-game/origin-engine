@@ -2,7 +2,9 @@
 // is complete, build one shell vertex stream for depth, light and shadow.
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
-  geo: vec4f,   // normal, share of the full depth lying there (fading with distance)
+  // Normal; for a settled bed the share of the full depth lying there, for a
+  // draped surface how far from the eye it reaches (m).
+  geo: vec4f,
   // xyz previous position; w 0 the foot of a skirt, from 1 a draped surface,
   // past it how far apart its points lie (m), 2 a settled bed (bed.rs)
   previous: vec4f,
@@ -67,7 +69,9 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
     // Deep, a bed stands over faces too steep for any dusting.
     if (bed) { over = mix(over, deposit_cover(snow_lying(pw, up, fall, reach), pw, 0.0).y, deep); }
     if (over > 0.0) {
-      let height = min(frame.weather_depth.x, 0.1) * base.geo.w * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
+      let left = (base.geo.w - distance(p, frame.view_pos.xyz)) / max(0.2 * base.geo.w, 0.1);
+      let share = select(clamp(left, 0.0, 1.0), base.geo.w, bed);
+      let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
       lift = height * over * reach;
       snow_points[id.x].geo = vec4f(normalize(n - slope * height), base.geo.w);
     }
