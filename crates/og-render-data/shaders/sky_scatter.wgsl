@@ -69,20 +69,53 @@ fn scatter_ozone_column(r: f32, mu: f32, bottom: f32) -> f32 {
   return above * min(slant, 40.0);
 }
 
-// The sunlight reaching radius `r` with the sun at zenith cosine `mu`.
-fn scatter_sun_transmittance(r: f32, mu_in: f32) -> vec3<f32> {
+// What the air takes from the sunlight reaching radius `r` with the sun at
+// zenith cosine `mu`: its optical depth at the three wavelengths the
+// coefficients are given at (680, 550, 440 nm), and in w how much of the sun
+// the planet leaves in sight.
+fn scatter_sun_depth(r: f32, mu_in: f32) -> vec4<f32> {
   let bottom = scatter_row(3).x;
   let k = min(bottom / r, 1.0);
   let horizon = -sqrt(max(1.0 - k * k, 0.0));
   let lit = smoothstep(horizon - 0.006, horizon + 0.003, mu_in);
-  if (lit <= 0.0) { return vec3<f32>(0.0); }
+  if (lit <= 0.0) { return vec4<f32>(0.0); }
   let mu = max(mu_in, horizon + 0.003);
   let hr = 1.0 / scatter_row(1).z;
   let hm = 1.0 / scatter_row(1).w;
   let depth = scatter_row(0).rgb * (hr * scatter_chapman(r, mu, hr, bottom))
     + vec3<f32>(scatter_row(1).y * hm * scatter_chapman(r, mu, hm, bottom))
     + scatter_row(2).rgb * scatter_ozone_column(r, mu, bottom);
-  return exp(-depth) * lit;
+  return vec4<f32>(depth, lit);
+}
+
+// That sunlight at the three wavelengths.
+fn scatter_sun_lines(r: f32, mu: f32) -> vec3<f32> {
+  let depth = scatter_sun_depth(r, mu);
+  return exp(-depth.xyz) * depth.w;
+}
+
+// The same in the frame's red, green and blue, each the light of a band and
+// not of one wavelength: SUN_BANDS of the three lines and a fourth in the
+// orange, SUN_ORANGE of their depths (sky_physical.rs, the same numbers). A
+// band's light through a long path is that of its clearest wavelengths, so
+// the lines taken as the colours themselves drew a setting sun twice as red
+// as it is.
+fn scatter_sun_transmittance(r: f32, mu: f32) -> vec3<f32> {
+  let depth = scatter_sun_depth(r, mu);
+  let orange = max(dot(depth.xyz, vec3<f32>(-0.348, 1.678, -0.330)), min(depth.x, depth.y));
+  let l = exp(-vec4<f32>(depth.xyz, orange)) * depth.w;
+  return max(vec3<f32>(
+    dot(l, vec4<f32>(0.332, -0.600, -0.036, 1.304)),
+    dot(l, vec4<f32>(0.042, 1.264, -0.108, -0.198)),
+    dot(l, vec4<f32>(0.029, 0.691, 0.808, -0.528)),
+  ), vec3<f32>(0.0));
+}
+
+// What the air scatters in the frame's colours, from its Rayleigh scattering
+// at the three wavelengths: the red band reaches down towards the green, where
+// air scatters more than at 680 nm (sky_physical.rs RED_BAND, the same number).
+fn scatter_bands(sr: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(mix(sr.r, sr.g, 0.097), sr.gb);
 }
 
 // Ψ_ms at height `h` km and sun zenith cosine `mu`.
@@ -125,8 +158,9 @@ fn scatter_at(p: vec3<f32>, sun: vec3<f32>, phases: vec2<f32>) -> ScatterSample 
   let oz = max(1.0 - abs(h - 25.0) / 15.0, 0.0);
   var o: ScatterSample;
   o.ext = max(sr + vec3<f32>(scatter_row(1).y * dm) + scatter_row(2).rgb * oz, vec3<f32>(1e-7));
-  o.sun = (sr * phases.x + vec3<f32>(sm * phases.y)) * scatter_sun_transmittance(max(r, bottom), mu);
-  o.sky = (sr + vec3<f32>(sm)) * scatter_ms(h, mu);
+  let bands = scatter_bands(sr);
+  o.sun = (bands * phases.x + vec3<f32>(sm * phases.y)) * scatter_sun_transmittance(max(r, bottom), mu);
+  o.sky = (bands + vec3<f32>(sm)) * scatter_ms(h, mu);
   return o;
 }
 

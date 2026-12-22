@@ -14,7 +14,7 @@
 //! Function"), so neither side needs a lookup texture: the shader keeps to
 //! the frame uniform and the sky pass's existing bindings.
 
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 use std::f32::consts::PI;
 
 /// The multiple-scattering table's entries per height (over the sun's
@@ -30,6 +30,34 @@ pub(crate) const SCATTER_VEC4S: usize = 6 + 2 * MS_ENTRIES;
 /// the key light's at the sun's own strength (`Sky::sunlight`: about 3 at
 /// noon through the air), so the land and the sky are lit by one sun.
 pub const SUN_ILLUMINANCE: f32 = 3.5;
+
+/// The frame's red, green and blue of sunlight that comes through the air,
+/// from its share at the coefficients' three wavelengths (680, 550 and
+/// 440 nm) and at a fourth in the orange ([`SUN_ORANGE`]), white light
+/// staying white: each colour is a band, and through a long path a band keeps
+/// the light of its clearest wavelengths, which one line does not. Fitted by
+/// least squares to the spectrum (a 5778 K sun through this model's paths of
+/// air, haze and ozone every 10 nm from 385 to 775, seen by the CIE 1931
+/// observer, in linear sRGB) for suns from the horizon to overhead and eyes
+/// from the ground to 8 km: red over green within 0.4 % from 1 degree up,
+/// where the lines as they are make the sun on the horizon twice as red as
+/// it is and a matrix of the three alone leaves it up to 13 % off.
+const SUN_BANDS: [Vec4; 3] = [
+    Vec4::new(0.332, -0.600, -0.036, 1.304),
+    Vec4::new(0.042, 1.264, -0.108, -0.198),
+    Vec4::new(0.029, 0.691, 0.808, -0.528),
+];
+
+/// The orange line's optical depth from the three lines': most of what the
+/// red band sees lies there, where ozone takes the most. Never clearer than
+/// both its neighbours, whatever the air.
+const SUN_ORANGE: Vec3 = Vec3::new(-0.348, 1.678, -0.330);
+
+/// How far the red band's Rayleigh scattering lies from the 680 nm line's
+/// towards the 550 nm line's: 1.13 times the line's for Earth's air, fitted
+/// to the same spectrum's skies (without it every sky was a sixth too green).
+/// What the air takes from a ray stays at the lines, as [`SUN_BANDS`] has it.
+const RED_BAND: f32 = 0.097;
 
 /// The ozone layer: a tent from 10 to 40 km peaking at 25 km (15 km of
 /// column at peak density).
@@ -315,7 +343,7 @@ impl Model {
 
     /// The sunlight reaching radius `r` with the sun at zenith cosine `mu`:
     /// the planet's shadow (softened over the sun's half-degree) times the
-    /// air's transmittance.
+    /// air's transmittance, in the frame's colours ([`SUN_BANDS`]).
     fn sun_transmittance(&self, r: f32, mu: f32) -> Vec3 {
         // The horizon's zenith cosine at r.
         let horizon = -(1.0 - (self.bottom / r).min(1.0).powi(2)).max(0.0).sqrt();
@@ -329,7 +357,9 @@ impl Model {
         let depth = self.rayleigh * (self.hr * chapman(r, mu, self.hr, self.bottom))
             + Vec3::splat(self.mie_ext * self.hm * chapman(r, mu, self.hm, self.bottom))
             + self.ozone * ozone_column(r, mu, self.bottom);
-        (-depth).exp() * lit
+        let orange = SUN_ORANGE.dot(depth).max(depth.x.min(depth.y));
+        let lines = (-depth.extend(orange)).exp() * lit;
+        Vec3::from(SUN_BANDS.map(|band| band.dot(lines))).max(Vec3::ZERO)
     }
 
     /// Integrates along a ray from altitude `h0` km in unit
@@ -376,9 +406,10 @@ impl Model {
             let mu = p.dot(sun) / r;
             let (sr, sm, ext) = self.coefficients(self.density(h));
             let ts = self.sun_transmittance(r, mu);
-            let mut s = (sr * pr + Vec3::splat(sm * pm)) * ts;
+            let bands = Vec3::new(sr.x + (sr.y - sr.x) * RED_BAND, sr.y, sr.z);
+            let mut s = (bands * pr + Vec3::splat(sm * pm)) * ts;
             if let Some(ms) = ms {
-                s += (sr + Vec3::splat(sm)) * ms.at(h, mu);
+                s += (bands + Vec3::splat(sm)) * ms.at(h, mu);
             }
             let seg = (-ext * dt).exp();
             let ext = ext.max(Vec3::splat(1e-7));
