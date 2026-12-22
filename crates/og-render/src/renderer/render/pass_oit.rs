@@ -8,12 +8,14 @@ use oit::{Oit, Source};
 
 /// A part of the main camera's transparent surfaces, in the order the
 /// main pass draws them with OIT: the transmissive meshes (opaque
-/// pipelines over the scene copy, depth written) before the OIT pass, the
+/// pipelines over the scene copy, depth written) before the OIT pass (and
+/// before the copy their nearest depth, `oit::GlassPart::Mark`), the
 /// blended surfaces in it, the billboards it cannot take after its
 /// resolve, back to front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BlendedPart {
     Transmissive,
+    Glass,
     Oit(Oit),
     /// `marked`: in the main pass's part with the reactive target
     /// (post/reactive.rs).
@@ -123,10 +125,26 @@ impl Renderer {
             }
             wanted.push(src);
         }
-        for (source, &mode) in wanted
+        let mut wanted: Vec<(Source, Oit)> = wanted
             .iter()
-            .flat_map(|&s| modes.iter().map(move |m| (s, m)))
-        {
+            .flat_map(|&s| modes.iter().map(move |&m| (s, m)))
+            .collect();
+        // What refracts the scene marks where it stands.
+        if mode.arena() {
+            let glass = |b: &&Batch| b.transparent && b.transmissive;
+            for b in batches.iter().filter(glass) {
+                let physical = b.physical && self.lit.physical.is_some();
+                wanted.push((Self::oit_lit_source(b, false, physical), Oit::Mark));
+                if let Some(f) = Self::lightmap_family(&self.lights.lightmaps, b, physical) {
+                    wanted.push((Source::Lightmap(f, b.faces), Oit::Mark));
+                }
+            }
+            for b in skinned.iter().filter(glass) {
+                let physical = b.physical && self.lit.physical.is_some();
+                wanted.push((Self::oit_lit_source(b, true, physical), Oit::Mark));
+            }
+        }
+        for (source, mode) in wanted {
             if self.oit.pipelines.contains_key(&(source, mode, samples)) {
                 continue;
             }

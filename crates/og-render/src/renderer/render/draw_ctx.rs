@@ -164,9 +164,13 @@ impl<'f> DrawCtx<'f> {
         }
     }
 
-    /// The blended skinned batches' OIT pipelines (oit.rs), the rest as
-    /// `lit_skinned` (not drawn by the OIT pass).
-    pub(super) fn oit_skinned(&self, mode: oit::Oit) -> Vec<Option<&'f wgpu::RenderPipeline>> {
+    /// The blended (or, without `blend`, the transmissive) skinned batches'
+    /// OIT pipelines (oit.rs), the rest as `lit_skinned` (not drawn with them).
+    pub(super) fn oit_skinned(
+        &self,
+        mode: oit::Oit,
+        blend: bool,
+    ) -> Vec<Option<&'f wgpu::RenderPipeline>> {
         let &DrawCtx {
             r,
             skinned_visible,
@@ -181,7 +185,7 @@ impl<'f> DrawCtx<'f> {
                 let physical = b.physical && physical_fx.is_some();
                 b.transparent
                     .then_some(())
-                    .filter(|_| b.blend)
+                    .filter(|_| b.blend == blend)
                     .map(|_| r.oit_pipeline(Renderer::oit_lit_source(b, true, physical), mode))
                     .unwrap_or(sorted)
             })
@@ -240,6 +244,7 @@ impl<'f> DrawCtx<'f> {
         };
         let mode = match part {
             BlendedPart::Transmissive => None,
+            BlendedPart::Glass => Some(oit::Oit::Mark),
             BlendedPart::Oit(m) => Some(m),
             BlendedPart::Rest { marked } => {
                 let runs = billboard_runs(false);
@@ -260,11 +265,12 @@ impl<'f> DrawCtx<'f> {
                 return n;
             }
         };
+        let blend = matches!(part, BlendedPart::Oit(_));
         let part_list = DrawList {
             ranges: blended_list
                 .ranges
                 .iter()
-                .filter(|r| batches[r.0 as usize].blend == mode.is_some())
+                .filter(|r| batches[r.0 as usize].blend == blend)
                 .copied()
                 .collect(),
             indirect: blended_list.indirect,
@@ -288,11 +294,11 @@ impl<'f> DrawCtx<'f> {
             pass,
             list: skinned_visible,
             transparent: true,
-            blended: Some(mode.is_some()),
+            blended: Some(blend),
             material_group: 1,
             palette_at: 3,
             pipelines: &match mode {
-                Some(m) => self.oit_skinned(m),
+                Some(m) => self.oit_skinned(m, blend),
                 None => lit_skinned.to_vec(),
             },
             physical_fx,
@@ -305,7 +311,7 @@ impl<'f> DrawCtx<'f> {
             // Crowds take this path only when every part is opaque.
             crowds: None,
         });
-        if let Some(mode) = mode {
+        if let (true, Some(mode)) = (blend, mode) {
             draws += r.frame_draw_oit_billboards(
                 pass,
                 &billboard_runs(true),
