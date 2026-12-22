@@ -51,7 +51,6 @@ impl Renderer {
             scene,
             simulate_particles,
             self.info.caps.contains(Caps::INDIRECT),
-            one_eye,
             main_oit_capable,
             oit_order_free,
             textures.len(),
