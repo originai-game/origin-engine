@@ -657,6 +657,7 @@ impl Tiled {
                         water: m.reads(Input::Water),
                         talus: m.reads(Input::Talus),
                         ridges: m.reads_gullies(),
+                        walls: false,
                         longer: sx.max(sz),
                         reach: if m.reads(Input::Convexity) {
                             half(l.spacing[0]).max(half(l.spacing[1]))

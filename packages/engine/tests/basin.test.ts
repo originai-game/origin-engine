@@ -401,3 +401,38 @@ test("runtime terrain accepts basin water and rejects partial reaches and invali
     engine.destroy();
   }
 });
+
+test("material rules lay snow on a cliff's level top and none on its face",()=>{
+  const columns=65,rows=33,size={x:32,y:16};
+  const heights=new Float32Array(columns*rows).map((_,i)=>20-9*Math.min(1,Math.max(0,(i%columns/2-14)/3)));
+  const build=(layer?:number)=>must(og.procgen.basin({columns,rows,size,seed:8,stages:[
+    {kind:"cliffs",slope:50,height:4,step:0.5,bed:0.8,joint:1.2,relief:0.5,talus:0,...(layer===undefined?{}:{layer})},
+    {kind:"materials",rules:[
+      {layer:0,bands:[{input:"slope",min:40}]},
+      {layer:1,bands:[{input:"slope",max:40}]},
+    ]},
+  ]},heights));
+  const snow=(b:ReturnType<typeof build>,low:number,high:number)=>{
+    let on=0,all=0;
+    for(const {mesh:{positions:p}} of b.cliffs)for(let i=0;i<p.length;i+=3){
+      if(p[i+1]<low||p[i+1]>high||p[i+2]<5||p[i+2]>11)continue;
+      all++;
+      if(b.terrain.control![4*(Math.round(p[i+2]*2)*columns+Math.round(p[i]*2))+1]>127)on++;
+    }
+    expect(all).toBeGreaterThan(20);
+    return on/all;
+  };
+  const own=build();
+  expect(snow(own,12,19)).toBe(0);
+  // Behind the lip the rock lies level, though the ground under it is steep.
+  const crest=own.cliffs[0].mesh.positions;
+  for(let row=10;row<=22;row++){
+    let lip=Infinity;
+    for(let i=0;i<crest.length;i+=3)
+      if(Math.abs(crest[i+2]-row/2)<0.3&&Math.abs(crest[i+1]-20)<0.01)lip=Math.min(lip,crest[i]);
+    const c=Math.floor(2*(lip-0.5));
+    for(const at of [c,c-1,c-2])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
+  }
+  // A face with its own layer leaves the ground's look alone.
+  expect(snow(build(0),12,19)).toBeGreaterThan(0);
+});

@@ -1919,7 +1919,7 @@ pub struct CliffsDesc {
     #[og::max(0.6)]
     #[og::unit(ratio)]
     pub talus: f32,
-    /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the rules decide on the face too.
+    /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the layers' slope rules decide by the face's slope, and a layer without one shows where the materials stage, which reads that slope too, or paint lays it.
     pub layer: Option<u32>,
     /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
     pub apron: Option<u32>,

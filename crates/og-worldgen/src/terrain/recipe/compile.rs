@@ -92,6 +92,8 @@ impl Recipe {
         let mut ridges = None;
         // Every cliffs step's aprons.
         let mut aprons: Vec<Port> = Vec::new();
+        // The slope of the cliffs whose look the materials decide.
+        let mut walls: Option<Port> = None;
         let sea = self.sea;
         let lattice = self.lattice();
         // Edits are metres about the terrain's centre.
@@ -203,6 +205,10 @@ impl Recipe {
                     ));
                     let w = g.port(at, "apron")?;
                     aprons.push(w);
+                    if c.layer.is_none() {
+                        let wall = g.port(at, "wall")?;
+                        walls = Some(union(&mut g, walls, wall)?);
+                    }
                     if let Some(l) = c.apron {
                         overlay = paint_step(&mut g, w, l, &overlay)?;
                     }
@@ -296,6 +302,7 @@ impl Recipe {
                         water: m.reads(Input::Water),
                         talus: m.reads(Input::Talus),
                         ridges: m.reads_gullies(),
+                        walls: walls.is_some() && m.reads(Input::Slope),
                         longer: size[0].max(size[1]),
                         reach: {
                             let l = self.lattice();
@@ -331,6 +338,9 @@ impl Recipe {
                             ridges
                                 .ok_or("materials: ridge and drainage require a gullies stage")?,
                         );
+                    }
+                    if stage.walls {
+                        inputs.extend(walls);
                     }
                     let at = g.add(stage, &inputs)?;
                     for port in &PAGES[..pages] {

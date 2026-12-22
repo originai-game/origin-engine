@@ -80,22 +80,32 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   // over patches a metre or two along the foot (the terrain's own
   // metres), so the ground climbs the mesh unevenly instead of standing
   // round it as a level skirt.
-  let band = stamp.params.x;
-  let top = band * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
-  o.ground = select(0.0, 1.0 - smoothstep(top / 3.0, top, abs(above)), band > 0.0);
+  let reach = stamp.params.x;
+  let top = reach * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
+  o.ground = select(0.0, 1.0 - smoothstep(top / 3.0, top, abs(above)), reach > 0.0);
   let along = smoothstep(0.5, 0.9, dot(n_mesh, n_ground));
   o.normal = normalize(mix(n_mesh, n_ground, o.ground * along));
   // Past the band: the stamp's own layer alone where it names one (a
-  // cliff's rock, whatever the slope rules lay at that normal), else all
-  // channels open; within it the ground's rule, its weights blended in.
+  // cliff's rock, whatever the slope rules lay at that normal), else what
+  // its normal and the paint give: a layer with a slope rule is open, one
+  // without goes only where it is painted. Where that leaves nothing, all
+  // are open. Within the band the ground's rule, its weights blended in.
   let own = i32(stamp.params.z) - 1;
-  var past: array<vec4<f32>, 4>;
-  for (var k = 0u; k < 4u; k++) {
-    past[k] = vec4<f32>(1.0);
+  var past = m.control;
+  var open: array<vec4<f32>, 4>;
+  let angle = rule_angle(n_mesh);
+  var shown = 0.0;
+  for (var i = 0u; i < min(u32(terrain.origin.w), 16u); i++) {
+    let slope = terrain.layers[i].slope;
+    open[i / 4u][i % 4u] = 1.0;
     if (own >= 0) {
-      past[k] = select(vec4<f32>(0.0), vec4<f32>(1.0), vec4<i32>(i32(k) * 4) + vec4<i32>(0, 1, 2, 3) == vec4<i32>(own));
+      past[i / 4u][i % 4u] = select(0.0, 1.0, i32(i) == own);
+    } else if (slope.x > 0.0 || slope.y < 90.0) {
+      past[i / 4u][i % 4u] = 1.0;
     }
+    shown += past[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z);
   }
+  if (own < 0 && shown < 1e-3) { past = open; }
   o.rule = Rule(n_mesh, past, n_ground, m.control, o.ground);
   o.under = select(0.0, 1.0 - o.ground, above < 0.0);
   o.local = local;

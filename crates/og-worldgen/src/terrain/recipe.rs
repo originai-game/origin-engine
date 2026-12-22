@@ -739,7 +739,7 @@ impl Stage for CliffsStage {
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "vertices", "triangles", "apron"]
+        &["heights", "vertices", "triangles", "apron", "wall"]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -807,6 +807,7 @@ impl Stage for CliffsStage {
                 region: cx.region,
                 data: built.aprons,
             }),
+            heights(cx, built.walls),
         ])
     }
 }
@@ -1133,6 +1134,8 @@ pub(super) struct MaterialsStage {
     /// Whether a band reads the latest thermal step's scree.
     pub(super) talus: bool,
     pub(super) ridges: bool,
+    /// Whether a band reads the slope where cliffs are drawn over the ground.
+    pub(super) walls: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
     pub(super) longer: f32,
     /// Samples the local inputs read around each one: the gradients' 1,
@@ -1146,29 +1149,30 @@ impl Stage for MaterialsStage {
         "materials"
     }
     fn reads(&self) -> &'static [&'static str] {
-        // heights, then gathered, shore, scree and ridges when read, in that order.
-        const READS: [&[&str]; 16] = [
-            &["heights"],
-            &["heights", "gathered"],
-            &["heights", "shore"],
-            &["heights", "gathered", "shore"],
-            &["heights", "scree"],
-            &["heights", "gathered", "scree"],
-            &["heights", "shore", "scree"],
-            &["heights", "gathered", "shore", "scree"],
-            &["heights", "ridges"],
-            &["heights", "gathered", "ridges"],
-            &["heights", "shore", "ridges"],
-            &["heights", "gathered", "shore", "ridges"],
-            &["heights", "scree", "ridges"],
-            &["heights", "gathered", "scree", "ridges"],
-            &["heights", "shore", "scree", "ridges"],
-            &["heights", "gathered", "shore", "scree", "ridges"],
-        ];
-        READS[usize::from(self.flow)
+        // heights, then each of these when read, in this order.
+        const GIVEN: [&str; 5] = ["gathered", "shore", "scree", "ridges", "wall"];
+        static READS: [[&str; 6]; 32] = {
+            let mut reads = [["heights"; 6]; 32];
+            let mut set = 0;
+            while set < 32 {
+                let (mut n, mut k) = (1, 0);
+                while k < GIVEN.len() {
+                    if set >> k & 1 == 1 {
+                        reads[set][n] = GIVEN[k];
+                        n += 1;
+                    }
+                    k += 1;
+                }
+                set += 1;
+            }
+            reads
+        };
+        let set = usize::from(self.flow)
             | usize::from(self.water) << 1
             | usize::from(self.talus) << 2
-            | usize::from(self.ridges) << 3]
+            | usize::from(self.ridges) << 3
+            | usize::from(self.walls) << 4;
+        &READS[set][..=set.count_ones() as usize]
     }
     fn writes(&self) -> &'static [&'static str] {
         &PAGES[..self.pages]
@@ -1228,7 +1232,13 @@ impl Stage for MaterialsStage {
             &self.materials,
             cx.lattice,
             i[0].f32()?,
-            [gathered, water, talus, read(self.ridges)?],
+            [
+                gathered,
+                water,
+                talus,
+                read(self.ridges)?,
+                read(self.walls)?,
+            ],
             self.longer,
             cx.seed,
         )?;
