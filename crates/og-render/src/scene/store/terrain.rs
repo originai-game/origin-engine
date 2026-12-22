@@ -79,46 +79,71 @@ impl RenderScene {
         true
     }
 
-    /// Hands a streamed terrain one of its tiles (`None`: drops it). The
+    /// Hands a terrain one of its tiles (`None`: drops it): a streamed one,
+    /// or a field in memory's whose tiles are handed over
+    /// ([`RenderScene::hand_terrain_tiles`]). The
     /// renderer draws what it holds of the tiles it wants. `false` for a
-    /// handle of another scene, a terrain in memory, a tile index beyond
-    /// its layout or a tile whose heights, normals or control texels are not
-    /// the lengths its layout uploads (the tile is not taken).
+    /// handle of another scene, a field whose tiles the renderer makes, a
+    /// tile index beyond its layout or a tile whose heights, normals or
+    /// control texels are not the lengths its layout uploads (the tile is
+    /// not taken).
     pub fn set_terrain_tile(
         &mut self,
         handle: TerrainHandle,
         index: u32,
         tile: Option<std::sync::Arc<crate::TerrainTile>>,
     ) -> bool {
-        match self.terrain_data.get_mut(handle.index()) {
-            Some(crate::ground::TerrainSource::Stream { layout, tiles, .. })
-                if index < layout.tile_count() =>
-            {
-                match tile {
-                    Some(t) if !t.fits(layout) => return false,
-                    Some(t) => {
-                        tiles.insert(index, t);
-                    }
-                    None => {
-                        tiles.remove(&index);
-                    }
-                }
-                true
+        let (layout, tiles) = match self.terrain_data.get_mut(handle.index()) {
+            Some(crate::ground::TerrainSource::Stream { layout, tiles, .. }) => (*layout, tiles),
+            Some(crate::ground::TerrainSource::Data(_, _, Ok(field), Some(tiles))) => {
+                (*field.layout(), tiles)
             }
-            _ => false,
+            _ => return false,
+        };
+        if index >= layout.tile_count() || tile.as_ref().is_some_and(|t| !t.fits(&layout)) {
+            return false;
+        }
+        match tile {
+            Some(t) => tiles.insert(index, t),
+            None => tiles.remove(&index),
+        };
+        true
+    }
+
+    /// From now on a field in memory draws the tiles it is handed, as a
+    /// streamed terrain does, and the renderer makes none of them in the
+    /// frame. A field set whole after it is drawn by the renderer's own
+    /// again.
+    pub fn hand_terrain_tiles(&mut self, handle: TerrainHandle) {
+        if let Some(crate::ground::TerrainSource::Data(.., handed @ None)) =
+            self.terrain_data.get_mut(handle.index())
+        {
+            *handed = Some(Default::default());
         }
     }
 
-    /// The tiles a streamed terrain holds now (`None` for a terrain in
-    /// memory).
+    /// What makes a field in memory's tiles, away from the frame too, and
+    /// its height range (`None` for a streamed terrain or a field that
+    /// cannot be drawn).
+    pub fn terrain_field_tiles(
+        &self,
+        handle: TerrainHandle,
+    ) -> Option<(crate::FieldTiles, (f32, f32))> {
+        match self.terrain_data.get(handle.index())? {
+            crate::ground::TerrainSource::Data(_, range, Ok(field), _) => {
+                Some(((**field).clone(), *range))
+            }
+            _ => None,
+        }
+    }
+
+    /// The tiles handed to a terrain that it holds now (`None`: the
+    /// renderer makes them).
     pub fn terrain_tiles(
         &self,
         handle: TerrainHandle,
     ) -> Option<&og_core::IdMap<u32, std::sync::Arc<crate::TerrainTile>>> {
-        match self.terrain_data.get(handle.index())? {
-            crate::ground::TerrainSource::Stream { tiles, .. } => Some(tiles),
-            crate::ground::TerrainSource::Data(..) => None,
-        }
+        self.terrain_data.get(handle.index())?.handed()
     }
 
     /// The layout a terrain is drawn with (a field in memory's is chosen
@@ -214,11 +239,11 @@ impl RenderScene {
                             })
                     }
                 };
-                *s = if same {
-                    s.edited(data, lo, hi)
+                if same {
+                    s.edit(data, lo, hi);
                 } else {
-                    crate::ground::TerrainSource::data(data)
-                };
+                    *s = crate::ground::TerrainSource::data(data);
+                }
                 same
             }
             None => return false,

@@ -26,7 +26,7 @@ pub(crate) use sample::*;
 pub(crate) use source::*;
 
 use crate::scene::TerrainHandle;
-use crate::terrain_tiles::{TERRAIN_TILE, TerrainLayout, TerrainTile};
+use crate::terrain_tiles::{FieldTiles, TERRAIN_TILE, TerrainLayout, TerrainTile};
 use glam::{Mat4, UVec2, Vec2, Vec3};
 /// How damp a terrain's ground is, as what grows over it reads it.
 pub use og_cover::rules::Moisture as GroundMoisture;

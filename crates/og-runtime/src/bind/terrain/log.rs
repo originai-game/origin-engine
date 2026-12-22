@@ -372,7 +372,8 @@ pub(super) fn replay(
                     rs.scene.set_terrain(render, field);
                 }
             }
-            rs.terrain.streamer.forget(i);
+            let RenderState { scene, terrain, .. } = &mut *rs;
+            terrain.streamer.edited(i, scene.terrain_tiles(render));
         }
     }
     for (i, field) in fields {

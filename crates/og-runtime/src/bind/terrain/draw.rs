@@ -1,6 +1,7 @@
 //! What the renderer draws of the terrains: their extraction, diagnostics and the seabed grid.
 
 use super::*;
+use crate::bind::terrain_stream::Tiles;
 
 /// Presentation-only diagnostics of the extracted terrain, from the same
 /// clipmap layout the renderer uploads. Never stored in the ECS.
@@ -89,14 +90,60 @@ fn rgb(c: &Color) -> Vec3 {
     Vec3::new(c.r, c.g, c.b)
 }
 
+/// Terrain `t` as an og.Terrain draws it at `transform`.
+fn placed(
+    t: &LoadedTerrain,
+    v: &record::Terrain,
+    transform: glam::Mat4,
+    budget: u64,
+    fade_in: bool,
+) -> og_render::Terrain {
+    og_render::Terrain {
+        terrain: t.render,
+        transform,
+        layers: t.layers.clone(),
+        height_blend: t.height_blend,
+        cast_shadows: v.cast_shadows && t.cast_shadows,
+        lod: TerrainLod {
+            spacing: if v.lod_spacing > 0.0 {
+                v.lod_spacing
+            } else {
+                t.lod.spacing
+            },
+            ring: if v.lod_ring > 0 {
+                v.lod_ring
+            } else {
+                t.lod.ring
+            },
+            budget: if budget > 0 { budget } else { t.lod.budget },
+            error: v.lod_error.max(0.0),
+        },
+        fade_in,
+        visible: v.visible,
+        horizon_shadows: v.horizon_shadows,
+        expose_soil: v.expose_soil,
+        displacement_distance: v.displacement_distance.max(0.0),
+        moisture: og_render::GroundMoisture::of(
+            v.moisture,
+            v.moisture_slope,
+            v.moisture_canopy,
+            v.moisture_patches,
+            v.moisture_patch_size,
+            v.moisture_bank,
+        ),
+    }
+}
+
 /// og.Terrain components into `rs.scene.terrains`: each terrain placed by
 /// its entity's world transform with its layers; og.GroundCover components
 /// into the scene's covers by their form; then the streamed terrains' tiles.
-/// The first frame that draws a streamed terrain settles its tiles as a
-/// capture does, so no frame draws a terrain before any of its tiles
-/// arrived (web findings #5: Lantern Vale's first frame drew no ground, on
-/// one host at tick 0 and on the other at tick 1, and auto exposure
-/// started from that frame's metering).
+/// A frame whose terrains are all new settles their tiles as a capture
+/// does, so no frame draws a terrain before any of its tiles arrived (web
+/// findings #5: Lantern Vale's first frame drew no ground, on one host at
+/// tick 0 and on the other at tick 1, and auto exposure started from that
+/// frame's metering). One that joins a terrain already shown is not drawn,
+/// nor its cover, until its tiles are made (`terrain_stream.rs`); an entity
+/// that takes other data shows what it had until then.
 // A guarded entry into the 3D world's engine module (wasm-modules.json).
 #[inline(never)]
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Vec<(u64, u32)> {
@@ -108,6 +155,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let mut streamed = Vec::new();
     // The drawn terrains with cooked cliffs: their load and draw indices.
     let mut cliffed = Vec::new();
+    // The data each entity shows, and the draw indices of the terrains that
+    // wait for their tiles with those that stand in for them.
+    let mut showing = BTreeMap::new();
+    let mut stands: BTreeMap<usize, usize> = BTreeMap::new();
     for (e, v) in crate::bind::physics_ext::Reader::World(world)
         .typed_rows::<record::Terrain>(layout.as_ref())
         .unwrap_or_default()
@@ -121,51 +172,63 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             continue;
         };
         let world = h.world_of(e);
-        let spacing = v.lod_spacing;
-        let ring = v.lod_ring;
-        rs.scene.world.terrains.push(og_render::Terrain {
-            terrain: t.render,
-            transform: world,
-            layers: t.layers.clone(),
-            height_blend: t.height_blend,
-            cast_shadows: v.cast_shadows && t.cast_shadows,
-            lod: TerrainLod {
-                spacing: if spacing > 0.0 {
-                    spacing
-                } else {
-                    t.lod.spacing
-                },
-                ring: if ring > 0 { ring } else { t.lod.ring },
-                budget: if budget > 0 { budget } else { t.lod.budget },
-                error: v.lod_error.max(0.0),
-            },
-            fade_in: !settle,
-            visible: v.visible,
-            horizon_shadows: v.horizon_shadows,
-            expose_soil: v.expose_soil,
-            displacement_distance: v.displacement_distance.max(0.0),
-            moisture: og_render::GroundMoisture::of(
-                v.moisture,
-                v.moisture_slope,
-                v.moisture_canopy,
-                v.moisture_patches,
-                v.moisture_patch_size,
-                v.moisture_bank,
-            ),
-        });
+        rs.scene
+            .world
+            .terrains
+            .push(placed(t, &v, world, budget, !settle));
         rs.ids.terrains.push(e);
-        if t.cooked.is_some() && !t.edited {
+        // A field's tiles are made for a renderer only.
+        if (t.cooked.is_some() && !t.edited) || rs.backend.is_some() {
             streamed.push((i, rs.scene.world.terrains.len() - 1));
         }
         if !t.cliffs.is_empty() {
             cliffed.push((i, rs.scene.world.terrains.len() - 1, e));
         }
+        let k = rs.scene.world.terrains.len() - 1;
+        let st = &mut rs.terrain;
+        let waits = streamed.last().is_some_and(|s| s.1 == k)
+            && (!st.drawn.contains(&i) || st.streamer.arriving(i));
+        let before = st.showing.get(&e).copied().filter(|&b| b != i);
+        let Some(before) = before.filter(|_| waits && !settle) else {
+            showing.insert(e, i);
+            continue;
+        };
+        let Some(old) = st.loaded.get(before) else {
+            // What it showed was freed: the new one is made in this frame.
+            // It waits no longer, if it did.
+            st.drawn.insert(i);
+            st.streamer.remove(i);
+            st.streamer.edited(i, None);
+            showing.insert(e, i);
+            continue;
+        };
+        rs.scene
+            .world
+            .terrains
+            .push(placed(old, &v, world, budget, true));
+        rs.ids.terrains.push(e);
+        showing.insert(e, before);
+        streamed.push((before, k + 1));
+        if !old.cliffs.is_empty() {
+            cliffed.push((before, k + 1, e));
+        }
+        stands.insert(k, k + 1);
     }
-    if streamed.iter().any(|(i, _)| !rs.terrain.drawn.contains(i)) {
-        settle = true;
-        for &(i, k) in &streamed {
-            rs.terrain.drawn.insert(i);
+    rs.terrain.showing = showing;
+    // With no other terrain to show, a new one is shown whole at once.
+    let st = &mut rs.terrain;
+    st.streamer.by_tick = !rs.display.kind.displayed();
+    for i in st.streamer.leave(&streamed.iter().map(|s| s.0).collect()) {
+        st.drawn.remove(&i);
+    }
+    let shown = |st: &TerrainState, i| st.drawn.contains(&i) && !st.streamer.arriving(i);
+    settle |= !streamed.is_empty() && !streamed.iter().any(|&(i, _)| shown(st, i));
+    for &(i, k) in &streamed {
+        if settle && !shown(st, i) {
             rs.scene.world.terrains[k].fade_in = false;
+        }
+        if st.drawn.insert(i) {
+            st.streamer.arrive(i);
         }
     }
     // og.GroundCover: what grows over the drawn terrain of the same data,
@@ -237,7 +300,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             else {
                 continue;
             };
-            terrain
+            stands.get(&terrain).copied().unwrap_or(terrain)
         };
         let density_map = crate::world::assets::index_of(v.density_map as f64)
             .and_then(|i| rs.textures.get(i).copied());
@@ -326,6 +389,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         else {
             continue;
         };
+        let terrain = stands.get(&terrain).copied().unwrap_or(terrain);
         let geometry = (v.geometry & 0xffff_ffff) as usize;
         let Some(&mesh) = rs.geometries.get(geometry) else {
             continue;
@@ -404,7 +468,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 size: v.size,
             });
     }
-    // The unedited terrains' tiles, as the camera needs them.
+    // The terrains' tiles, as the camera needs them.
     if !streamed.is_empty() {
         let height = match rs.backend.as_ref().map(|b| b.size()) {
             Some((_, ht)) if ht > 0 => ht,
@@ -419,11 +483,19 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         let drawn: Vec<crate::bind::terrain_stream::Drawn> = streamed
             .iter()
             .filter_map(|&(i, k)| {
-                let cooked = st.loaded[i].cooked.as_ref()?;
+                let t = &st.loaded[i];
+                let (tiles, range) = match &t.cooked {
+                    Some(c) if !t.edited => (Tiles::Cooked(c.clone()), c.range),
+                    _ => {
+                        let (field, range) = rs.scene.terrain_field_tiles(t.render)?;
+                        (Tiles::Field(field), range)
+                    }
+                };
                 Some(crate::bind::terrain_stream::Drawn {
                     index: i,
-                    render: st.loaded[i].render,
-                    cooked,
+                    render: t.render,
+                    tiles,
+                    range,
                     terrain: &terrains[k],
                     detail: details[k],
                 })
@@ -438,6 +510,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             hooks.as_deref(),
             &mut rs.notes,
         );
+        for &(i, k) in &streamed {
+            rs.scene.world.terrains[k].visible &=
+                !st.streamer.arriving(i) && !stands.contains_key(&k);
+        }
     }
     Vec::new()
 }

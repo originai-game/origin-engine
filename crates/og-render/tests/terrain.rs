@@ -1,7 +1,8 @@
 use glam::{Vec2, Vec3};
 use og_render::terrain_edit::{Brush, apply};
 use og_render::{
-    ControlPyramid, RenderScene, Terrain, TerrainControl, TerrainData, TerrainHalo, TerrainView,
+    ControlPyramid, FieldTiles, RenderScene, Terrain, TerrainControl, TerrainData, TerrainHalo,
+    TerrainView,
 };
 
 #[test]
@@ -201,4 +202,41 @@ fn terrains_cut_from_one_field_blend_its_layers_as_the_whole_does() {
     let anew = ControlPyramid::new(&layout, whole.control.as_ref().unwrap());
     assert_eq!(Some(&pyramid), anew.as_ref());
     alike(&pyramid, &parts);
+}
+
+#[test]
+fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
+    let mut d = ground(0, 0, 64, 7);
+    d.control = Some(TerrainControl {
+        width: 65,
+        height: 65,
+        rgba: (0..65 * 65 * 4).map(|i| (i * 31 % 251) as u8).collect(),
+    });
+    d.holes = Some((0..64 * 64).map(|i| u8::from(i % 97 == 0)).collect());
+    let layout = d.layout(16).unwrap();
+    let all = |f: &FieldTiles| -> Vec<_> { (0..layout.tile_count()).map(|i| f.tile(i)).collect() };
+    let mut tiles = FieldTiles::new(d.clone(), layout);
+    let before = all(&tiles);
+    let old = tiles.clone();
+    // Raised, painted and cut, away from the middle and unalike in x and z.
+    for (mode, x, z) in [(0, 9.0, -21.0), (4, -17.0, 6.0), (5, 20.0, 11.0)] {
+        let brush = Brush {
+            mode,
+            center: Vec3::new(x, 0.0, z),
+            radius: 4.0,
+            falloff: 1.0,
+            strength: 1.0,
+            layer: 1,
+            pages: 1,
+        };
+        apply(&mut d, &brush);
+        let c = Vec2::new(x, z);
+        tiles.edit(d.clone(), c - 4.0, c + 4.0);
+    }
+    let after = all(&tiles);
+    assert_eq!(after, all(&FieldTiles::new(d.clone(), layout)));
+    assert_eq!(tiles.errors(), FieldTiles::new(d, layout).errors());
+    assert_ne!(before, after);
+    // A clone a thread still works from keeps its own field.
+    assert_eq!(all(&old), before);
 }

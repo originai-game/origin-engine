@@ -85,8 +85,8 @@ use crate::deferred::{AsModule, Deferred};
 use crate::pipeline_features::{Features, Variants};
 use crate::scene::TextureHandle;
 use crate::terrain_tiles::{
-    ControlPyramid, MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TerrainLayout, TerrainTile,
-    TerrainView, terrain_tiles_wanted,
+    MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TerrainLayout, TerrainTile, TerrainView,
+    terrain_tiles_wanted,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -369,15 +369,6 @@ struct GpuData {
     last_settled: Option<bool>,
     slots: Vec<Option<SlotTile>>,
     by_tile: std::collections::HashMap<u32, usize>,
-    /// A field in memory's control map resampled for its tiles.
-    pyramid: Option<ControlPyramid>,
-    /// A field in memory's hole counts (its tiles' hole flags).
-    holes: Option<crate::terrain_tiles::HoleCounts>,
-    /// The hole map `holes` counts (an in-place edit counts again only a
-    /// changed one).
-    holes_of: Option<Arc<[u8]>>,
-    /// A field in memory's coarser levels (its tiles past level 0).
-    height_pyramid: Option<crate::terrain_tiles::HeightPyramid>,
     /// Its halo's words after the slots are its data's.
     ring_current: bool,
     range: (f32, f32),

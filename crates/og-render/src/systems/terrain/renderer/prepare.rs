@@ -38,7 +38,11 @@ impl TerrainRenderer {
         // with in the index buffer (built again, all of them one after
         // another, when a new size is needed: rarely, ring sizes being few).
         let clipmaps: Vec<Option<TerrainClipmap>> = (0..scene.world.terrains.len())
-            .map(|i| scene.terrain_clipmap(i, &view))
+            .map(|i| {
+                // One not shown yet may still be measured beside the frame.
+                let shown = scene.world.terrains[i].visible;
+                shown.then(|| scene.terrain_clipmap(i, &view)).flatten()
+            })
             .collect();
         let missing = |have: &[(u32, RingRanges)]| {
             clipmaps

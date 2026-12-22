@@ -98,10 +98,6 @@ impl TerrainRenderer {
             last_settled: None,
             slots: (0..capacity).map(|_| None).collect(),
             by_tile: Default::default(),
-            pyramid: None,
-            holes: None,
-            height_pyramid: None,
-            holes_of: None,
             ring_current: false,
             range,
             streamed,
@@ -383,7 +379,7 @@ impl TerrainRenderer {
         for (i, (list, capacity)) in wanted {
             let source = &sources[i];
             let layout = source.layout().map_err(crate::RenderError::InvalidData)?;
-            let streamed = matches!(source, TerrainSource::Stream { .. });
+            let streamed = source.handed().is_some();
             let keep = self.datas[i]
                 .take()
                 .filter(|g| g.layout == layout && g.capacity == capacity);
@@ -393,39 +389,22 @@ impl TerrainRenderer {
                     g
                 }
                 Some(mut g)
-                    if let TerrainSource::Data(d, ..) = source
+                    if matches!(source, TerrainSource::Data(..))
                         && let Some(edits) = scene.terrain_edits_since(i, g.revision) =>
                 {
                     // Edited in place: only the tiles the edits reach are
-                    // stale, and the pyramids only there.
+                    // stale.
                     g.revision = revisions[i];
-                    let field = |c, r| d.at(c, r);
                     let half = layout.size * 0.5;
                     for (lo, hi) in edits {
                         if lo.cmple(-half).any() || hi.cmpge(half).any() {
                             g.ring_current = false;
-                        }
-                        if let Some(p) = &mut g.height_pyramid {
-                            let (a, b) = layout.samples_in(lo, hi);
-                            p.update(&layout, field, a, b);
-                        }
-                        if let (Some(p), Some(c)) = (&mut g.pyramid, &d.control) {
-                            p.update(&layout, c, lo, hi);
                         }
                         crate::terrain_tiles::edited_tiles(&layout, lo, hi, |t| {
                             if let Some(s) = g.by_tile.remove(&t) {
                                 g.slots[s] = None;
                             }
                         });
-                    }
-                    let same_holes = match (&g.holes_of, &d.holes) {
-                        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                        (None, None) => true,
-                        _ => false,
-                    };
-                    if !same_holes {
-                        g.holes = None;
-                        g.holes_of = None;
                     }
                     g.streamed = streamed;
                     g
@@ -435,10 +414,6 @@ impl TerrainRenderer {
                     g.revision = revisions[i];
                     g.slots.iter_mut().for_each(|s| *s = None);
                     g.by_tile.clear();
-                    g.pyramid = None;
-                    g.holes = None;
-                    g.holes_of = None;
-                    g.height_pyramid = None;
                     g.ring_current = false;
                     g.streamed = streamed;
                     g
@@ -478,35 +453,18 @@ impl TerrainRenderer {
                 {
                     continue;
                 }
-                let data = match source {
-                    TerrainSource::Stream { tiles, .. } => match tiles.get(&tile) {
+                let data = match (source, source.handed()) {
+                    (_, Some(tiles)) => match tiles.get(&tile) {
                         Some(t) => t.clone(),
                         None => continue,
                     },
-                    TerrainSource::Data(d, ..) => match gpu.by_tile.get(&tile) {
-                        Some(&s) => gpu.slots[s].as_ref().expect("held").data.clone(),
-                        None => {
-                            if gpu.pyramid.is_none()
-                                && let Some(c) = &d.control
-                            {
-                                gpu.pyramid = ControlPyramid::new(&layout, c);
-                            }
-                            if gpu.holes.is_none() {
-                                gpu.holes = d.hole_counts();
-                                gpu.holes_of = d.holes.clone();
-                            }
-                            let heights = gpu
-                                .height_pyramid
-                                .get_or_insert_with(|| d.height_pyramid(&layout));
-                            Arc::new(d.tile(
-                                &layout,
-                                tile,
-                                heights,
-                                gpu.pyramid.as_ref(),
-                                gpu.holes.as_ref(),
-                            ))
+                    (TerrainSource::Data(_, _, Ok(field), _), None) => {
+                        match gpu.by_tile.get(&tile) {
+                            Some(&s) => gpu.slots[s].as_ref().expect("held").data.clone(),
+                            None => Arc::new(field.tile(tile)),
                         }
-                    },
+                    }
+                    _ => continue,
                 };
                 chosen.insert(tile);
                 target.push((tile, data));
@@ -638,7 +596,8 @@ impl TerrainRenderer {
                 }
             }
             gpu.last_settled = Some(self.settled);
-            gpu.drawn = true;
+            // A terrain handed no tile yet shows none: its first do not fade in.
+            gpu.drawn |= !gpu.by_tile.is_empty();
             self.resident += gpu.by_tile.len() as u32;
             self.datas[i] = Some(gpu);
         }

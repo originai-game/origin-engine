@@ -1,62 +1,76 @@
 use super::*;
 
-/// Where a terrain's tiles come from: a whole field in memory (its tiles
-/// made when drawn), or tiles handed over one by one (streaming).
+/// The tiles handed over for a terrain, by index.
+pub(crate) type Handed = og_core::IdMap<u32, Arc<TerrainTile>>;
+
+/// Where a terrain's tiles come from: a whole field in memory, or tiles
+/// handed over one by one (streaming).
 #[derive(Clone, Debug)]
 pub(crate) enum TerrainSource {
     /// The field, its height range (measured once, when it was set), its
-    /// height errors (`terrain_error.rs`; built when first asked for) and
-    /// its layout, or why it cannot be drawn: checked once, when the field
-    /// was set, since every frame asks for it ([`Self::layout`]).
+    /// tiles, or why it cannot be drawn (checked once, when the field was
+    /// set, since every frame asks for its layout: [`Self::layout`]), and
+    /// those handed over (`None`: the renderer makes what it draws).
     Data(
         TerrainData,
         (f32, f32),
-        FieldErrors,
-        Result<TerrainLayout, String>,
+        Result<Box<FieldTiles>, String>,
+        Option<Handed>,
     ),
     Stream {
         layout: TerrainLayout,
         range: (f32, f32),
-        tiles: og_core::IdMap<u32, Arc<TerrainTile>>,
+        tiles: Handed,
     },
 }
-
-/// A field's height errors, built when first asked for.
-pub(crate) type FieldErrors = Arc<std::sync::OnceLock<Arc<crate::terrain_error::Decimation>>>;
 
 impl TerrainSource {
     /// A field in memory, its range measured.
     pub(crate) fn data(d: TerrainData) -> TerrainSource {
         let range = d.range();
-        let layout = field_layout(&d);
-        TerrainSource::Data(d, range, FieldErrors::default(), layout)
+        let tiles = field_layout(&d).map(|layout| Box::new(FieldTiles::new(d.clone(), layout)));
+        TerrainSource::Data(d, range, tiles, None)
     }
 
-    /// `d`, a field of the same shape as this one's edited inside `lo`..`hi`
-    /// (the terrain's space): its errors built again only there, when this
-    /// one's were built.
-    pub(crate) fn edited(&self, d: TerrainData, lo: Vec2, hi: Vec2) -> TerrainSource {
-        let errors = FieldErrors::default();
-        if let TerrainSource::Data(_, _, old, _) = self
-            && let Some(old) = old.get()
-        {
-            let top = Vec2::new((d.columns - 1) as f32, (d.rows - 1) as f32);
-            let sample = |v: Vec2| ((v + d.size * 0.5) / d.cell()).clamp(Vec2::ZERO, top);
-            let (a, b) = (sample(lo).floor(), sample(hi).ceil());
-            let lo = (a.x as u32, a.y as u32);
-            let hi = (b.x as u32, b.y as u32);
-            let mut e = (**old).clone();
-            e.update(&|x, z| d.heights[(z * d.columns + x) as usize], lo, hi);
-            let _ = errors.set(Arc::new(e));
-        }
+    /// Takes `d`, a field of the same shape as this one's edited inside
+    /// `lo`..`hi` (the terrain's space): what was made of the old one stays
+    /// but there.
+    pub(crate) fn edit(&mut self, d: TerrainData, lo: Vec2, hi: Vec2) {
         // A decoded stream may use a different grid from the default field.
         // Changing it invalidates every resident tile and its cover on a brush stroke.
-        let layout = match self.layout() {
-            Ok(layout) => d.check().map(|_| layout),
-            Err(_) => field_layout(&d),
-        };
+        let whole = self
+            .layout()
+            .or_else(|_| field_layout(&d))
+            .and_then(|layout| d.check().map(|_| layout));
         let range = d.range();
-        TerrainSource::Data(d, range, errors, layout)
+        let (tiles, mut handed) = match self {
+            TerrainSource::Data(_, _, tiles, handed) => {
+                if let (Ok(t), Ok(_)) = (&mut *tiles, &whole) {
+                    t.edit(d.clone(), lo, hi);
+                } else {
+                    *tiles = whole.map(|layout| Box::new(FieldTiles::new(d.clone(), layout)));
+                }
+                (tiles.clone(), handed.take())
+            }
+            TerrainSource::Stream { tiles, .. } => (
+                whole.map(|layout| Box::new(FieldTiles::new(d.clone(), layout))),
+                Some(std::mem::take(tiles)),
+            ),
+        };
+        if let (Some(handed), Ok(t)) = (&mut handed, &tiles) {
+            crate::terrain_tiles::edited_tiles(t.layout(), lo, hi, |i| {
+                handed.remove(&i);
+            });
+        }
+        *self = TerrainSource::Data(d, range, tiles, handed);
+    }
+
+    /// The tiles handed over (`None`: the renderer makes them).
+    pub(crate) fn handed(&self) -> Option<&Handed> {
+        match self {
+            TerrainSource::Data(.., handed) => handed.as_ref(),
+            TerrainSource::Stream { tiles, .. } => Some(tiles),
+        }
     }
 
     /// Its height errors' blocks for `layout` (`terrain_error.rs`): a
@@ -71,23 +85,17 @@ impl TerrainSource {
         let half = layout.size * 0.5;
         let metres = |x: u32, z: u32| Vec2::new(x as f32, z as f32) * cell - half;
         match self {
-            TerrainSource::Data(d, _, errors, _) => {
-                let e = errors.get_or_init(|| {
-                    let n = (d.columns.max(d.rows) - 1).max(2);
-                    let levels = 32 - (n - 1).leading_zeros();
-                    Arc::new(Decimation::new(d.columns, d.rows, levels, &|x, z| {
-                        d.heights[(z * d.columns + x) as usize]
-                    }))
-                });
-                e.blocks()
-                    .map(|(lo, hi, step, error)| ErrorBlock {
-                        lo: metres(lo.0, lo.1),
-                        hi: metres(hi.0, hi.1),
-                        step,
-                        error,
-                    })
-                    .collect()
-            }
+            TerrainSource::Data(_, _, Ok(field), _) => field
+                .errors()
+                .blocks()
+                .map(|(lo, hi, step, error)| ErrorBlock {
+                    lo: metres(lo.0, lo.1),
+                    hi: metres(hi.0, hi.1),
+                    step,
+                    error,
+                })
+                .collect(),
+            TerrainSource::Data(..) => Vec::new(),
             TerrainSource::Stream { tiles, .. } => {
                 let t = layout.tile;
                 let mut out = Vec::new();
@@ -127,7 +135,9 @@ impl TerrainSource {
     pub(crate) fn layout(&self) -> Result<TerrainLayout, String> {
         match self {
             TerrainSource::Stream { layout, .. } => Ok(*layout),
-            TerrainSource::Data(.., layout) => layout.clone(),
+            TerrainSource::Data(_, _, tiles, _) => {
+                tiles.as_ref().map(|t| *t.layout()).map_err(String::clone)
+            }
         }
     }
 
