@@ -320,6 +320,10 @@ pub fn terrain_tiled(
         detail: Detail {
             tiles: [t.tiles_x, t.tiles_z],
             samples: t.samples,
+            start: [
+                crate::place::index(t.start_x, "detail.startX")?,
+                crate::place::index(t.start_z, "detail.startZ")?,
+            ],
             noise,
             steps,
             breakup: t.breakup.as_ref().map(|b| DetailBreakup {

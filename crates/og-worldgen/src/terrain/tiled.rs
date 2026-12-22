@@ -105,6 +105,11 @@ pub struct Detail {
     pub tiles: [u32; 2],
     /// Samples along each side of a tile, its edges shared.
     pub samples: u32,
+    /// The lattice index of the world's -x, -z corner sample: where the
+    /// noises, the strata and erosion's blocks stand under it. A world
+    /// grown by samples on its -x or -z side starts that many lower and
+    /// keeps them where they were.
+    pub start: [i64; 2],
     pub noise: Option<DetailNoise>,
     pub steps: Vec<DetailStep>,
     /// Run after the last step that changes the ground, before the materials.
@@ -217,7 +222,7 @@ impl Tiled {
     }
 
     /// The fine lattice the tiles stand on: the world's extent over its
-    /// samples, from its -x, -z corner.
+    /// samples, its -x, -z corner at index [`Detail::start`].
     pub fn lattice(&self) -> Lattice {
         let [sx, sz] = self.extent();
         Lattice {
@@ -233,11 +238,13 @@ impl Tiled {
         [s[0].max(1e-3), s[1].max(1e-3)]
     }
 
-    /// Tile `at`'s samples.
+    /// Tile `at`'s samples on the lattice, the world's first at
+    /// [`Detail::start`].
     pub fn region(&self, at: [u32; 2]) -> Region {
         let q = self.detail.samples - 1;
+        let [x, z] = self.detail.start;
         Region {
-            start: [i64::from(at[0] * q), i64::from(at[1] * q)],
+            start: [x + i64::from(at[0] * q), z + i64::from(at[1] * q)],
             size: [self.detail.samples; 2],
             halo: 0,
         }
@@ -535,6 +542,7 @@ impl Tiled {
             SourceStage {
                 m: m.clone(),
                 fine: [self.columns(), self.rows()],
+                start: self.detail.start,
                 noise: self.detail.noise,
                 seed: self.macro_level.seed,
             },
@@ -819,13 +827,14 @@ impl Tiled {
     fn under(&self, region: Region, f: impl Fn(f64, f64) -> f32) -> Vec<f32> {
         let mc = self.macro_level.region();
         let fine = [self.columns(), self.rows()];
+        let [x, z] = self.detail.start;
         let mut out = Vec::with_capacity(region.len());
         for row in 0..region.rows() {
             for col in 0..region.columns() {
                 let [i, j] = region.index(col, row);
                 out.push(f(
-                    ratio(i, mc.size[0], fine[0]),
-                    ratio(j, mc.size[1], fine[1]),
+                    ratio(i - x, mc.size[0], fine[0]),
+                    ratio(j - z, mc.size[1], fine[1]),
                 ));
             }
         }
@@ -857,10 +866,10 @@ impl Tiled {
         let mut control: Option<Vec<u8>> = None;
         let mut shore: Option<Vec<f32>> = None;
         let mut scree: Option<Vec<f32>> = None;
-        for tile in tiles {
+        for ((at, _), tile) in jobs.iter().zip(tiles) {
             let tile = tile?;
             let side = tile.region.size[0] as usize;
-            let [c0, r0] = tile.region.start.map(|v| v as usize);
+            let [c0, r0] = at.map(|v| v as usize * (side - 1));
             let stitch = |dst: &mut [f32], src: &[f32]| {
                 for j in 0..side {
                     let at = (r0 + j) * cols + c0;
@@ -952,6 +961,8 @@ struct SourceStage {
     m: Macro,
     /// The world's fine samples along x and z.
     fine: [u32; 2],
+    /// [`Detail::start`]: the macro level's index 0 stands there.
+    start: [i64; 2],
     noise: Option<DetailNoise>,
     seed: u32,
 }
@@ -981,6 +992,8 @@ impl Stage for SourceStage {
         h.write_u32(u32::from(self.m.scree.is_some()));
         h.write_u32(self.fine[0]);
         h.write_u32(self.fine[1]);
+        h.write_u64(self.start[0] as u64);
+        h.write_u64(self.start[1] as u64);
         match &self.noise {
             None => h.write_u32(0),
             Some(n) => {
@@ -1031,10 +1044,13 @@ impl Stage for SourceStage {
         let mut hold = Vec::with_capacity(r.len());
         let mut shore = self.m.shore.as_ref().map(|_| Vec::with_capacity(r.len()));
         let mut scree = self.m.scree.as_ref().map(|_| Vec::with_capacity(r.len()));
+        // Metres from the world's corner, as the macro level lays things.
+        let local = |[i, j]: [i64; 2]| [i - self.start[0], j - self.start[1]];
         // The pads that reach this region (with its halo).
         let (lo, hi) = (
-            cx.lattice.position(r.index(0, 0)),
-            cx.lattice.position(r.index(r.columns() - 1, r.rows() - 1)),
+            cx.lattice.position(local(r.index(0, 0))),
+            cx.lattice
+                .position(local(r.index(r.columns() - 1, r.rows() - 1))),
         );
         let pads: Vec<&Pad> = self
             .m
@@ -1049,7 +1065,8 @@ impl Stage for SourceStage {
             .collect();
         for row in 0..r.rows() {
             for col in 0..r.columns() {
-                let [i, j] = r.index(col, row);
+                let index = r.index(col, row);
+                let [i, j] = local(index);
                 let (u, v) = (
                     ratio(i, mc.size[0], self.fine[0]),
                     ratio(j, mc.size[1], self.fine[1]),
@@ -1058,7 +1075,7 @@ impl Stage for SourceStage {
                 let mut h = base;
                 let p = cx.lattice.position([i, j]);
                 if let Some((n, wx, wz)) = &noise {
-                    let [x, z] = p;
+                    let [x, z] = cx.lattice.position(index);
                     let (x, z) = if n.warp > 0.0 {
                         (
                             x + f64::from(n.warp * wx.at_world(x, z)),
@@ -1328,6 +1345,7 @@ mod tests {
             detail: Detail {
                 tiles: [2, 2],
                 samples: 17,
+                start: [0; 2],
                 noise: None,
                 steps: detail_steps,
                 breakup: None,
