@@ -216,7 +216,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let sigma = 0.08 + 0.2 * air;
   let fresnel = water_fresnel(dot(n, v), sigma);
   let rough = clamp(sqrt(sigma), 0.0, 1.0);
-  let reflected = water_environment(reflect(-v, n), p, rough);
+  let reflected = water_environment(reflect(-v, n), p, rough, gi);
   let clear = mix(behind * through + scattered, reflected, fresnel);
   // The highlight in the face's own frame (its normal up): its facets' slopes spread by the turbulence finer than
   // the face holds.

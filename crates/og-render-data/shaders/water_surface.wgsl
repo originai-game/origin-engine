@@ -512,7 +512,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   if (water.body.look.x > 0.5) {
     reflected = water_planar(vec2f(1.0 - uv.x, uv.y), planar, planar_dx, planar_dy);
   } else {
-    reflected = water_reflected(r, p, rough, sigma, deep, at_n, px);
+    reflected = water_reflected(r, p, rough, sigma, deep, at_n, px, gi);
   }
   var color = mix(body, reflected, fresnel);
 
