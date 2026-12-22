@@ -923,6 +923,118 @@ fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
     }
 }
 
+/// A world grown on its -x and -z sides, its start as many samples lower,
+/// keeps the ground and the paint it had: every noise stays on its place.
+#[test]
+fn a_world_grown_before_its_start_keeps_its_ground() {
+    use og_core::noise::{Fbm, NoiseKind};
+    use og_worldgen::graph::NoStore;
+    use og_worldgen::simulate::Thermal;
+    use og_worldgen::terrain::{
+        Band, Breakup, Detail, DetailBreakup, DetailNoise, DetailStep, Input, MaterialRule,
+        Materials, Moisture, Recipe, Source, Tiled,
+    };
+    let fbm = |seed, wavelength: f32| Fbm {
+        seed,
+        kind: NoiseKind::Ridged,
+        octaves: 3,
+        frequency: 1.0 / wavelength,
+        lacunarity: 2.0,
+        gain: 0.5,
+    };
+    let rule = |layer, bands| MaterialRule {
+        layer,
+        weight: 1.0,
+        bands,
+    };
+    // Tiles of 32 cells of 2 m over macro cells of 8 m, `first` tiles from
+    // where the ungrown world starts; that starts at sample -40, 24.
+    let world = |first: [i64; 2], tiles: [u32; 2], start: [i64; 2]| {
+        let [columns, rows] = tiles.map(|t| t * 8 + 1);
+        let mut heights = Vec::new();
+        for r in 0..rows {
+            for c in 0..columns {
+                let x = (first[0] * 8 + i64::from(c)) as f32;
+                let z = (first[1] * 8 + i64::from(r)) as f32;
+                heights.push(0.05 * x * x + 3.0 * z - 0.1 * x * z);
+            }
+        }
+        Tiled {
+            macro_level: Recipe {
+                columns,
+                rows,
+                size: tiles.map(|t| t as f32 * 64.0),
+                seed: 5,
+                sea: None,
+                control: None,
+                holes: None,
+                source: Source::Heights(heights.into()),
+                steps: Vec::new(),
+            },
+            detail: Detail {
+                tiles,
+                samples: 33,
+                start,
+                noise: Some(DetailNoise {
+                    fbm: fbm(3, 90.0),
+                    amplitude: 6.0,
+                    warp: 9.0,
+                    altitude: [0.0, 0.0],
+                    floor: 1.0,
+                }),
+                steps: vec![
+                    DetailStep::Thermal(Thermal {
+                        iterations: 4,
+                        ..Default::default()
+                    }),
+                    DetailStep::Materials(Materials {
+                        moisture: Moisture::default(),
+                        convexity: 12.0,
+                        exposure: [0.0, 1.0, 0.0],
+                        breakup: Breakup {
+                            wavelength: 24.0,
+                            octaves: 3,
+                        },
+                        rules: vec![
+                            rule(0, vec![]),
+                            rule(
+                                1,
+                                vec![Band {
+                                    input: Input::Slope,
+                                    range: [20.0, 90.0],
+                                    fade: 6.0,
+                                    breakup: 4.0,
+                                }],
+                            ),
+                        ],
+                    }),
+                ],
+                breakup: Some(DetailBreakup {
+                    fbm: fbm(6, 20.0),
+                    amplitude: 1.5,
+                    soil: 0.3,
+                    slope: [15.0, 40.0],
+                    scour: 0.5,
+                }),
+            },
+        }
+    };
+    let tile = |w: &Tiled, at| {
+        w.check().unwrap();
+        let m = w.run_macro(&mut NoStore).unwrap();
+        w.tile(&m, at, &mut NoStore).unwrap()
+    };
+    let before = tile(&world([0, 0], [3, 3], [-40, 24]), [1, 1]);
+    let grown = [5, 4];
+    let after = tile(&world([-2, -1], grown, [-40 - 64, 24 - 32]), [3, 2]);
+    assert_eq!(after.region, before.region);
+    assert_eq!(after.heights, before.heights);
+    assert_eq!(after.control, before.control);
+    let moved = tile(&world([-2, -1], grown, [-40, 24]), [3, 2]);
+    assert_ne!(moved.heights, before.heights);
+    assert_ne!(moved.control, before.control);
+}
+
 /// A tiled terrain: drainage on the macro map, detail on each tile with
 /// the halo its steps reach. Neighbouring tiles made on their own share
 /// their edge samples and control texels bit for bit, and the joined
@@ -1000,6 +1112,7 @@ fn tiles_agree_at_their_edges() {
         detail: Detail {
             tiles: [3, 2],
             samples: 41,
+            start: [0; 2],
             noise: Some(DetailNoise {
                 fbm: Fbm {
                     seed: 3,
@@ -1202,6 +1315,7 @@ fn tiles_agree_at_their_edges() {
         detail: Detail {
             tiles: [2, 2],
             samples: 81,
+            start: [0; 2],
             noise: Some(DetailNoise {
                 fbm: Fbm {
                     seed: 4,

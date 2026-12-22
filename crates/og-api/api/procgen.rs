@@ -2003,6 +2003,10 @@ pub struct TerrainDetailDesc {
     #[og::min(17)]
     #[og::max(4097)]
     pub samples: u32,
+    /// The lattice column of the world's first fine sample, a whole number: where the detail noise, the breakups, the strata and detail erosion's blocks stand along x, startX × the fine spacing metres from noise's zero. A world grown by n tiles on its -x side keeps them on the ground they were on with startX lower by n × (samples - 1). The source, moisture's noise and the macro stages stay relative to the whole world's extent.
+    pub startX: f64,
+    /// The lattice row of the world's first fine sample, as startX along z.
+    pub startZ: f64,
     /// Noise added to the macro heights; absent, none.
     pub noise: Option<TerrainDetailNoiseDesc>,
     /// The detail steps, in order.

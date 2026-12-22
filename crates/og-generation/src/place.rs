@@ -65,16 +65,18 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
     ))
 }
 
+/// A lattice index given as a number.
+pub(crate) fn index(v: f64, name: &str) -> Result<i64, String> {
+    (v.is_finite() && v.fract() == 0.0 && v.abs() <= 9.0e15)
+        .then_some(v as i64)
+        .ok_or_else(|| format!("{name} must be a whole lattice index, got {v}"))
+}
+
 pub(crate) fn place_sites(
     d: &wire::PlaceDesc,
 ) -> Result<(Vec<og_worldgen::place::Placed>, f64), String> {
     use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
     use og_worldgen::{Field, Lattice, Region};
-    let index = |v: f64, name: &str| {
-        (v.is_finite() && v.fract() == 0.0 && v.abs() <= 9.0e15)
-            .then_some(v as i64)
-            .ok_or_else(|| format!("{name} must be a whole lattice index, got {v}"))
-    };
     let region = Region {
         start: [index(d.start_x, "startX")?, index(d.start_z, "startZ")?],
         size: [d.columns, d.rows],
