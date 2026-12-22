@@ -86,8 +86,8 @@ fn low_sky_light(n: vec3<f32>) -> vec3<f32> {
 
 // An overcast deck's base seen far off along `d`, as the sky's march lights a base (sky.wgsl clouds_over): its grey
 // ambient from the clear sky's low light (clear_sky_light) and a little of the sun through it. a: how much of the sky
-// the deck closes (none under a broken sky), the weight the distant sky, what lies under the horizon and a mirror of
-// the sky take it by.
+// the deck closes (none under a broken sky), the weight the distant sky, a map's lower half and a mirror
+// of the sky take it by.
 fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   if (!cloud_layer_active()) { return vec4<f32>(0.0); }
   let low = cloud_row(cloud_lowest(), 0u);

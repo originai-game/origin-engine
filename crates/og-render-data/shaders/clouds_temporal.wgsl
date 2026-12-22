@@ -57,6 +57,11 @@ fn cloud_grounded(d: vec3<f32>, ndc: vec2<f32>) -> bool {
   return viewer <= cloud_low_base() && cloud_sphere_h(viewer, d, -cloud_sea(), cloud_radius()).x > 0.0;
 }
 
+// Whether it meets a ground lit as the cover lets it be: the physical sky's own (sky.wgsl sky_ground_light).
+fn cloud_lands(d: vec3<f32>, ndc: vec2<f32>) -> bool {
+  return frame.sky_sun_dir.w > 0.5 && cloud_grounded(d, ndc);
+}
+
 // The cloud history's step (clouds.rs `CloudsTemporal::prepare`): the march and the resolve of a frame that reprojects.
 struct CloudsTemporal {
   // The previous march's view-projection, including its raster jitter.
@@ -412,10 +417,10 @@ fn clouds_history_tent(uv: vec2<f32>) -> vec4<f32> {
 }
 
 // The cloud layer the cloud pass left in `clouds_low` along view ray `dir`
-// through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but the
-// deck an overcast closes into (clouds_over), which has no edge there.
+// through the pixel at `ndc`, as radiance (the target holds it exposed). Under the horizon there are no clouds but
+// the deck an overcast draws on over a map's lower half (clouds_over), which has no edge there.
 fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
-  if (cloud_grounded(dir, ndc) && cloud_deck(dir).a <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  if (cloud_lands(dir, ndc) || (cloud_grounded(dir, ndc) && cloud_deck(dir).a <= 0.0)) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let uv = vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
   let c = textureSampleLevel(clouds_low, ibl_sampler, uv, 0.0);
   return vec4<f32>(unexposed(c.rgb), c.a);

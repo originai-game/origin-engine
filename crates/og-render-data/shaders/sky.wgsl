@@ -127,6 +127,21 @@ fn sky_air_under(d: vec3<f32>) -> f32 {
   let rise = max(cloud_low_base() - cloud_viewer(), 0.0);
   return 1.0 - exp(-rise / (max(d.y, 1e-4) * 50000.0));
 }
+// The sun's or the moon's light that the clouds spread onto the ground under them (irradiance over pi): what falls on
+// their tops times the share of cloud_under that comes through cloud and not through its gaps. (Lit by the clear sky's
+// light alone, the ground a deck's capture saw was the blue of the sky over it, a twelfth as bright: a metal ball in the
+// rain mirrored a dark blue land.)
+fn cloud_diffused() -> vec3<f32> {
+  var gaps = 1.0;
+  for (var l = 0u; l < 2u; l++) {
+    if (cloud_layer_on(l)) { gaps *= 1.0 - cloud_row(l, 0u).x; }
+  }
+  let share = max(sky_air_light() - mix(gaps, 1.0, cloud_above_factor()), 0.0);
+  let key = cloud_key();
+  let base = cloud_low_base();
+  let sun = cloud_sun(vec3<f32>(0.0, cloud_radius() + base, 0.0), base, key.dir, key.light, true);
+  return sun * (max(key.dir.y, 0.0) / PI * share);
+}
 // The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`) where unit `d` meets it `t` km
 // out, as the world's own ground takes it, times what the land there does to its albedo (`sky_land`): the drawn sky's
 // light from overhead, clouds and all (sky_sh.wgsl, the image-based light's harmonics; in the sky's units before its
@@ -141,9 +156,10 @@ fn sky_ground_light(air: f32, d: vec3<f32>, t: f32) -> vec4<f32> {
   var sky: vec3<f32>;
   // The atlas being replaced is not an input to its own illumination.
   // At capture time use the current sky over the cloud deck and its
-  // transmittance; the main view then has the new, measured harmonics.
+  // transmittance, and the sun the clouds spread; the main view then has
+  // the new, measured harmonics.
   if (frame.drawn.y == 2u) {
-    sky = frame.clouds[CLOUD_CLEAR].rgb * air;
+    sky = frame.clouds[CLOUD_CLEAR].rgb * air + cloud_diffused();
   } else {
     sky = sky_irradiance(up);
   }
