@@ -38,8 +38,7 @@ fn near(field: &Field<'_>, p: DVec3, cell: f64) -> Vec<Near> {
         .hits(p)
         .map(|(i, h, flesh)| {
             let d = flesh.iter().map(|b| blob(b, p)).fold(h.distance, f64::min);
-            let blend = field.strands[i].blend_at(h.ring.arc);
-            (field.ids[i], h, d, blend)
+            (field.ids[i], h, d, field.strands[i].blend_at(p))
         })
         .collect();
     all.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
@@ -246,6 +245,7 @@ pub(super) fn bind(
             indices.push(k);
         }
     }
+    settle(&mut unrolled, &indices);
     let uvs = pack(&unrolled, &from, charts, cell);
 
     let mut part = Part {
@@ -278,6 +278,61 @@ pub(super) fn bind(
         part.coat.density.push(b.density as f32);
     }
     Ok(part)
+}
+
+/// Turns the triangles an unrolled chart folded over (an ear's cup, a toe, a
+/// limb's root) back: the vertices round them move to their neighbours'
+/// middle, those on a chart's edge along the edge, until none is folded or
+/// `ROUNDS` have passed.
+fn settle(at: &mut [DVec2], indices: &[u32]) {
+    const ROUNDS: usize = 400;
+    let triangles = indices.as_chunks::<3>().0;
+    // Each side's count tells the edge of a chart from its inside.
+    let mut sides: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for t in triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *sides.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    let mut around: Vec<Vec<u32>> = vec![Vec::new(); at.len()];
+    let mut edge: Vec<Vec<u32>> = vec![Vec::new(); at.len()];
+    for (&(a, b), &n) in &sides {
+        for (a, b) in [(a, b), (b, a)] {
+            around[a as usize].push(b);
+            if n == 1 {
+                edge[a as usize].push(b);
+            }
+        }
+    }
+    // Unrolled, a face seen from outside turns clockwise.
+    let folded = |at: &[DVec2], t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| at[i as usize]);
+        (b - a).perp_dot(c - a) >= 0.0
+    };
+    for _ in 0..ROUNDS {
+        let mut moved: Vec<u32> = triangles
+            .iter()
+            .filter(|t| folded(at, t))
+            .flatten()
+            .copied()
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        moved.sort_unstable();
+        moved.dedup();
+        for i in moved {
+            let i = i as usize;
+            let ring = match edge[i].len() {
+                0 => &around[i],
+                2 => &edge[i],
+                _ => continue,
+            };
+            let sum: DVec2 = ring.iter().map(|&j| at[j as usize]).sum();
+            at[i] = sum / ring.len() as f64;
+        }
+    }
 }
 
 /// Charts in metres laid on shelves in one square, a gutter between them.
