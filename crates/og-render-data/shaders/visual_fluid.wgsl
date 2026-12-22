@@ -712,12 +712,18 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         let strain = (extension * fraction + breakup + folding) * DT * exposed;
         foam = 1.0 - (1.0 - kept) * exp(-strain);
         if !pooled {
-            // Rayleigh–Plateau fastest mode, in seconds. Axial extension
-            // thins the neck at constant volume and accelerates growth.
+            // The fastest mode's growth, in seconds: Rayleigh–Plateau, and
+            // the air's pressure on the waves of a jet moving through it
+            // (Weber 1931, its air term by the 0.175 Sterling & Sleicher,
+            // J. Fluid Mech. 68, 1975, measured), fitted over the gas Weber
+            // number to 16. Axial extension thins the neck at constant
+            // volume and accelerates growth.
             let radius = max(word(DROP_RADIUS), p.C[2].w * exp(-0.5 * extension * DT));
             let dt = DT * word(H) * word(METRE_SPEED);
             p.C[2].w = radius;
-            p.C[0].w = min(12.0, p.C[0].w + exposed * dt * 0.343 * sqrt(CAPILLARY / (radius * radius * radius)));
+            let gas = min(AIR_TO_WATER * dot(v, v) * per_ms * per_ms * radius / CAPILLARY, 16.0);
+            let growth = 0.354 * exp(0.1 * gas) * sqrt(CAPILLARY / (radius * radius * radius));
+            p.C[0].w = min(12.0, p.C[0].w + exposed * dt * growth);
         }
         // Quadratic drag on the exposed fraction. Integrate the speed
         // analytically for a stationary atmosphere, without reversing it.
