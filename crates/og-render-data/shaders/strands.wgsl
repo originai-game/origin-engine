@@ -23,6 +23,8 @@ fn perpendicular(n: vec3<f32>) -> vec3<f32> {
 
 fn number(i: u32) -> f32 { return bitcast<f32>(coat[i]); }
 fn guide(i: u32) -> vec3<f32> { return pose[2u + i].xyz; }
+// The single hair beside it.
+fn single(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) / 2u + i].xyz; }
 fn scalp(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) + i].xyz; }
 
 // solve.rs `outside`, og-core's `Capsule::surface`.
@@ -95,6 +97,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let cut = number(w + 11u);
   let phase = number(w + 12u);
   let flyaway = number(w + 13u);
+  let loose = number(w + 17u);
   let pigment = vec3<f32>(number(w + 14u), number(w + 15u), number(w + 16u));
 
   let root = a * (1.0 - u - v) + b * u + c * v;
@@ -117,7 +120,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
     var at = root + offset * gather;
     for (var k = 0u; k < 3u; k++) {
       let share = weights[k] * (1.0 - gather) + select(0.0, gather, k == 0u);
-      if (share > 0.0) { at += (guide(guides[k] + j) - guide(guides[k])) * (share * cut); }
+      if (share > 0.0) { at += (mix(guide(guides[k] + j), single(guides[k] + j), loose) - guide(guides[k])) * (share * cut); }
     }
     // Carry the flyaway around the local shaft instead of scattering in
     // world XZ. Its curl follows the moving surface.
