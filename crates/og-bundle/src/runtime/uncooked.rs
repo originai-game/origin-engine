@@ -122,6 +122,80 @@ pub fn leaf_season(og_foliage: &Value) -> og_render_data::foliage::LeafSeason {
     }
 }
 
+/// The StandardMaterial fields glTF has no extension for, from a glTF
+/// material's `extras.ogMaterial`: `subsurface` (0..1), `subsurfaceRadius`
+/// (metres per linear channel, skin's by default), `hair` (0..1),
+/// `irisRadius` (uv, 0..0.5), `irisDepth` (iris radii, 0..2) and
+/// `thickness` (metres, the `KHR_materials_volume` thickness a backlit
+/// ear, hair card or leaf passes light through), each its
+/// StandardMaterial default where absent and clamped to its range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfaceExtras {
+    pub subsurface: f32,
+    pub subsurface_radius: [f32; 3],
+    pub hair: f32,
+    pub iris_radius: f32,
+    pub iris_depth: f32,
+    /// Only read: the cook folds it into the physical extensions.
+    pub thickness: Option<f32>,
+}
+
+impl SurfaceExtras {
+    /// StandardMaterial's defaults: none of them.
+    pub const NONE: SurfaceExtras = SurfaceExtras {
+        subsurface: 0.0,
+        subsurface_radius: og_render_data::material::SKIN_RADIUS.to_array(),
+        hair: 0.0,
+        iris_radius: 0.0,
+        iris_depth: 0.4,
+        thickness: None,
+    };
+
+    pub fn read(og_material: &Value) -> SurfaceExtras {
+        let d = SurfaceExtras::NONE;
+        let n = |k: &str, d: f32, max: f32| {
+            let v = num(og_material, k, d);
+            if v.is_finite() { v.clamp(0.0, max) } else { d }
+        };
+        SurfaceExtras {
+            subsurface: n("subsurface", d.subsurface, 1.0),
+            subsurface_radius: floats(og_material, "subsurfaceRadius", d.subsurface_radius)
+                .map(|r| if r.is_finite() { r.max(0.0) } else { 0.0 }),
+            hair: n("hair", d.hair, 1.0),
+            iris_radius: n("irisRadius", d.iris_radius, 0.5),
+            iris_depth: n("irisDepth", d.iris_depth, 2.0),
+            thickness: og_material
+                .get("thickness")
+                .and_then(Value::as_f64)
+                .map(|t| t as f32)
+                .filter(|t| t.is_finite())
+                .map(|t| t.max(0.0)),
+        }
+    }
+
+    /// Folds `thickness` into `physical` (as `KHR_materials_volume`'s).
+    pub fn fold_thickness<T>(&self, physical: &mut PhysicalExtensions<T>) {
+        if let Some(t) = self.thickness {
+            physical.present |= PhysicalExtensions::<T>::VOLUME;
+            physical.thickness = t;
+        }
+    }
+
+    /// Sets `m`'s fields; a radius or depth only with its lobe, so a
+    /// material without them keeps StandardMaterial's defaults.
+    pub fn apply(&self, m: &mut og_render_data::StandardMaterial) {
+        if self.subsurface > 0.0 {
+            m.subsurface = self.subsurface;
+            m.subsurfaceRadius = glam::Vec3::from(self.subsurface_radius);
+        }
+        m.hair = self.hair;
+        if self.iris_radius > 0.0 {
+            m.irisRadius = self.iris_radius;
+            m.irisDepth = self.iris_depth;
+        }
+    }
+}
+
 fn floats<const N: usize>(v: &Value, k: &str, default: [f32; N]) -> [f32; N] {
     let mut out = default;
     if let Some(a) = v.get(k).and_then(Value::as_array) {
@@ -459,7 +533,11 @@ impl UncookedGltf {
                 normal_texture: tex(self, &m["normalTexture"], NORMAL)?,
                 emissive_texture: tex(self, &m["emissiveTexture"], COLOR)?,
                 occlusion_texture: tex(self, &m["occlusionTexture"], LINEAR)?,
-                physical: PhysicalExtensions::default(),
+                physical: {
+                    let mut p = PhysicalExtensions::default();
+                    SurfaceExtras::read(&m["extras"]["ogMaterial"]).fold_thickness(&mut p);
+                    p
+                },
                 unlit: ext.get("KHR_materials_unlit").is_some(),
                 // A leaf, as the cook reads one.
                 translucency: ext
@@ -474,6 +552,7 @@ impl UncookedGltf {
                 stochastic: num(&m["extras"]["ogVariation"], "stochastic", 0.0).clamp(0.0, 1.0),
                 season: leaf_season(&m["extras"]["ogFoliage"]),
                 uv_transforms: [og_render_data::UvTransform::IDENTITY; 5],
+                surface: SurfaceExtras::read(&m["extras"]["ogMaterial"]),
             };
             self.materials.push(material);
         }
@@ -504,6 +583,7 @@ impl UncookedGltf {
             stochastic: 0.0,
             season: og_render_data::foliage::LeafSeason::EVERGREEN,
             uv_transforms: [og_render_data::UvTransform::IDENTITY; 5],
+            surface: SurfaceExtras::NONE,
         });
         Ok(())
     }
