@@ -49,6 +49,62 @@ const GRAD3: [[f32; 3]; 12] = [
     [0.0, -1.0, -1.0],
 ];
 
+/// A coordinate noise is sampled at: `f32`, or `f64` where the world is large.
+/// Each noise finds its cell and the place within it at this precision; the
+/// rest is `f32`.
+trait Coord:
+    Copy + std::ops::Add<Output = Self> + std::ops::Sub<Output = Self> + std::ops::Mul<Output = Self>
+{
+    /// The 2D and 3D simplex skews and unskews.
+    const F2: Self;
+    const G2: Self;
+    const F3: Self;
+    const G3: Self;
+    fn floor(self) -> Self;
+    /// A whole coordinate as the cell its corner hashes by.
+    fn cell(self) -> i32;
+    fn to_f32(self) -> f32;
+}
+
+impl Coord for f32 {
+    const F2: f32 = 0.366_025_42;
+    const G2: f32 = 0.211_324_87;
+    const F3: f32 = 1.0 / 3.0;
+    const G3: f32 = 1.0 / 6.0;
+    #[inline]
+    fn floor(self) -> f32 {
+        self.floor()
+    }
+    #[inline]
+    fn cell(self) -> i32 {
+        self as i32
+    }
+    #[inline]
+    fn to_f32(self) -> f32 {
+        self
+    }
+}
+
+impl Coord for f64 {
+    const F2: f64 = 0.366_025_403_784_438_65;
+    const G2: f64 = 0.211_324_865_405_187_1;
+    const F3: f64 = 1.0 / 3.0;
+    const G3: f64 = 1.0 / 6.0;
+    #[inline]
+    fn floor(self) -> f64 {
+        self.floor()
+    }
+    /// Its low 32 bits: cells past an `i32` repeat every 2^32.
+    #[inline]
+    fn cell(self) -> i32 {
+        self as i64 as i32
+    }
+    #[inline]
+    fn to_f32(self) -> f32 {
+        self as f32
+    }
+}
+
 #[inline]
 fn hash2i(x: i32, y: i32, seed: u32) -> u32 {
     let h = (x as u32).wrapping_mul(73_856_093)
@@ -118,9 +174,14 @@ pub fn perlin2(seed: u32, x: f32, y: f32) -> f32 {
 /// Seamless tileable 2D Perlin noise with integer lattice periods `(px, py)`.
 /// A period of `0` disables wrapping on that axis.
 pub fn perlin2_periodic(seed: u32, x: f32, y: f32, px: u32, py: u32) -> f32 {
+    perlin2_of(seed, x, y, px, py)
+}
+
+#[inline]
+fn perlin2_of<T: Coord>(seed: u32, x: T, y: T, px: u32, py: u32) -> f32 {
     let (fx, fy) = (x.floor(), y.floor());
-    let (xi, yi) = (fx as i32, fy as i32);
-    let (dx, dy) = (x - fx, y - fy);
+    let (xi, yi) = (fx.cell(), fy.cell());
+    let (dx, dy) = ((x - fx).to_f32(), (y - fy).to_f32());
     let (u, v) = (fade(dx), fade(dy));
 
     let x0 = wrap_coord(xi, px);
@@ -194,9 +255,14 @@ pub fn perlin3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
 /// Seamless tileable 3D Perlin noise with integer periods `(px, py, pz)`.
 /// A period of `0` disables wrapping on that axis.
 pub fn perlin3_periodic(seed: u32, x: f32, y: f32, z: f32, px: u32, py: u32, pz: u32) -> f32 {
+    perlin3_of(seed, [x, y, z], [px, py, pz])
+}
+
+#[inline]
+fn perlin3_of<T: Coord>(seed: u32, [x, y, z]: [T; 3], [px, py, pz]: [u32; 3]) -> f32 {
     let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
-    let (xi, yi, zi) = (fx as i32, fy as i32, fz as i32);
-    let (dx, dy, dz) = (x - fx, y - fy, z - fz);
+    let (xi, yi, zi) = (fx.cell(), fy.cell(), fz.cell());
+    let (dx, dy, dz) = ((x - fx).to_f32(), (y - fy).to_f32(), (z - fz).to_f32());
     let (u, v, w) = (fade(dx), fade(dy), fade(dz));
 
     let x0 = wrap_coord(xi, px);
@@ -309,16 +375,21 @@ pub fn perlin3_deriv_periodic(
 /// 2D Simplex noise at `(x, y)` (Gustavson's construction with isotropic unit
 /// gradients), normalised to `[-1, 1]`.
 pub fn simplex2(seed: u32, x: f32, y: f32) -> f32 {
-    const F2: f32 = 0.366_025_42;
-    const G2: f32 = 0.211_324_87;
-    let s = (x + y) * F2;
+    simplex2_of(seed, x, y)
+}
+
+#[inline]
+fn simplex2_of<T: Coord>(seed: u32, x: T, y: T) -> f32 {
+    const G2: f32 = <f32 as Coord>::G2;
+    // Skewed before it is split: a cell is a cell of the skewed lattice.
+    let s = (x + y) * T::F2;
     let (i, j) = ((x + s).floor(), (y + s).floor());
-    let tt = (i + j) * G2;
-    let (x0, y0) = (x - (i - tt), y - (j - tt));
+    let tt = (i + j) * T::G2;
+    let (x0, y0) = ((x - (i - tt)).to_f32(), (y - (j - tt)).to_f32());
     let (i1, j1) = if x0 > y0 { (1, 0) } else { (0, 1) };
     let (x1, y1) = (x0 - i1 as f32 + G2, y0 - j1 as f32 + G2);
     let (x2, y2) = (x0 - 1.0 + 2.0 * G2, y0 - 1.0 + 2.0 * G2);
-    let (ii, jj) = (i as i32, j as i32);
+    let (ii, jj) = (i.cell(), j.cell());
     let corner = |dx: f32, dy: f32, cx: i32, cy: i32| {
         let r = 0.5 - dx * dx - dy * dy;
         if r <= 0.0 {
@@ -338,12 +409,20 @@ pub fn simplex2(seed: u32, x: f32, y: f32) -> f32 {
 /// 3D Simplex noise at `(x, y, z)` with exact `r = 0.5` support radius
 /// (eliminating the C0 face discontinuity of `r = 0.6`), normalised to `[-1, 1]`.
 pub fn simplex3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
-    const F3: f32 = 1.0 / 3.0;
-    const G3: f32 = 1.0 / 6.0;
-    let s = (x + y + z) * F3;
+    simplex3_of(seed, x, y, z)
+}
+
+#[inline]
+fn simplex3_of<T: Coord>(seed: u32, x: T, y: T, z: T) -> f32 {
+    const G3: f32 = <f32 as Coord>::G3;
+    let s = (x + y + z) * T::F3;
     let (i, j, k) = ((x + s).floor(), (y + s).floor(), (z + s).floor());
-    let tt = (i + j + k) * G3;
-    let (x0, y0, z0) = (x - (i - tt), y - (j - tt), z - (k - tt));
+    let tt = (i + j + k) * T::G3;
+    let (x0, y0, z0) = (
+        (x - (i - tt)).to_f32(),
+        (y - (j - tt)).to_f32(),
+        (z - (k - tt)).to_f32(),
+    );
     let (i1, j1, k1, i2, j2, k2) = if x0 >= y0 {
         if y0 >= z0 {
             (1, 0, 0, 1, 1, 0)
@@ -365,7 +444,7 @@ pub fn simplex3(seed: u32, x: f32, y: f32, z: f32) -> f32 {
         (i2, j2, k2, 2.0 * G3),
         (1, 1, 1, 3.0 * G3),
     ];
-    let (ii, jj, kk) = (i as i32, j as i32, k as i32);
+    let (ii, jj, kk) = (i.cell(), j.cell(), k.cell());
     let mut n = 0.0;
     for (oi, oj, ok, g) in offs {
         let (dx, dy, dz) = (x0 - oi as f32 + g, y0 - oj as f32 + g, z0 - ok as f32 + g);
@@ -444,9 +523,14 @@ pub fn worley2(seed: u32, x: f32, y: f32) -> WorleySample {
 
 /// Seamless tileable 2D Worley noise with integer periods `(px, py)`.
 pub fn worley2_periodic(seed: u32, x: f32, y: f32, px: u32, py: u32) -> WorleySample {
+    worley2_of(seed, x, y, px, py)
+}
+
+#[inline]
+fn worley2_of<T: Coord>(seed: u32, x: T, y: T, px: u32, py: u32) -> WorleySample {
     let (fx, fy) = (x.floor(), y.floor());
-    let (xi, yi) = (fx as i32, fy as i32);
-    let (lx, ly) = (x - fx, y - fy);
+    let (xi, yi) = (fx.cell(), fy.cell());
+    let (lx, ly) = ((x - fx).to_f32(), (y - fy).to_f32());
     let mut d1 = f32::MAX;
     let mut d2 = f32::MAX;
     let mut best_cell = 0u32;
@@ -490,9 +574,14 @@ pub fn worley3_periodic(
     py: u32,
     pz: u32,
 ) -> WorleySample {
+    worley3_of(seed, [x, y, z], [px, py, pz])
+}
+
+#[inline]
+fn worley3_of<T: Coord>(seed: u32, [x, y, z]: [T; 3], [px, py, pz]: [u32; 3]) -> WorleySample {
     let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
-    let (xi, yi, zi) = (fx as i32, fy as i32, fz as i32);
-    let (lx, ly, lz) = (x - fx, y - fy, z - fz);
+    let (xi, yi, zi) = (fx.cell(), fy.cell(), fz.cell());
+    let (lx, ly, lz) = ((x - fx).to_f32(), (y - fy).to_f32(), (z - fz).to_f32());
     let mut d1 = f32::MAX;
     let mut d2 = f32::MAX;
     let mut best_cell = 0u32;
@@ -585,24 +674,28 @@ impl Default for Fbm {
 
 impl Fbm {
     #[inline]
-    fn sample_one(&self, seed: u32, x: f32, y: f32, z: f32, flat: bool) -> f32 {
+    fn sample_one<T: Coord>(&self, seed: u32, x: T, y: T, z: T, flat: bool) -> f32 {
         match (self.kind, flat) {
-            (NoiseKind::Perlin, true) => perlin2(seed, x, y),
-            (NoiseKind::Perlin, false) => perlin3(seed, x, y, z),
-            (NoiseKind::Simplex, true) => simplex2(seed, x, y),
-            (NoiseKind::Simplex, false) => simplex3(seed, x, y, z),
-            (NoiseKind::Worley, true) => (1.0 - 2.0 * worley2(seed, x, y).f1).clamp(-1.0, 1.0),
-            (NoiseKind::Worley, false) => (1.0 - 2.0 * worley3(seed, x, y, z).f1).clamp(-1.0, 1.0),
+            (NoiseKind::Perlin, true) => perlin2_of(seed, x, y, 0, 0),
+            (NoiseKind::Perlin, false) => perlin3_of(seed, [x, y, z], [0; 3]),
+            (NoiseKind::Simplex, true) => simplex2_of(seed, x, y),
+            (NoiseKind::Simplex, false) => simplex3_of(seed, x, y, z),
+            (NoiseKind::Worley, true) => {
+                (1.0 - 2.0 * worley2_of(seed, x, y, 0, 0).f1).clamp(-1.0, 1.0)
+            }
+            (NoiseKind::Worley, false) => {
+                (1.0 - 2.0 * worley3_of(seed, [x, y, z], [0; 3]).f1).clamp(-1.0, 1.0)
+            }
             (NoiseKind::WorleyEdge, true) => {
-                (2.0 * worley2(seed, x, y).edge() - 1.0).clamp(-1.0, 1.0)
+                (2.0 * worley2_of(seed, x, y, 0, 0).edge() - 1.0).clamp(-1.0, 1.0)
             }
             (NoiseKind::WorleyEdge, false) => {
-                (2.0 * worley3(seed, x, y, z).edge() - 1.0).clamp(-1.0, 1.0)
+                (2.0 * worley3_of(seed, [x, y, z], [0; 3]).edge() - 1.0).clamp(-1.0, 1.0)
             }
-            (NoiseKind::Ridged, true) => 1.0 - 2.0 * simplex2(seed, x, y).abs(),
-            (NoiseKind::Ridged, false) => 1.0 - 2.0 * simplex3(seed, x, y, z).abs(),
-            (NoiseKind::Billow, true) => 2.0 * simplex2(seed, x, y).abs() - 1.0,
-            (NoiseKind::Billow, false) => 2.0 * simplex3(seed, x, y, z).abs() - 1.0,
+            (NoiseKind::Ridged, true) => 1.0 - 2.0 * simplex2_of(seed, x, y).abs(),
+            (NoiseKind::Ridged, false) => 1.0 - 2.0 * simplex3_of(seed, x, y, z).abs(),
+            (NoiseKind::Billow, true) => 2.0 * simplex2_of(seed, x, y).abs() - 1.0,
+            (NoiseKind::Billow, false) => 2.0 * simplex3_of(seed, x, y, z).abs() - 1.0,
         }
     }
 
@@ -621,15 +714,16 @@ impl Fbm {
     }
 
     /// The 2D fractal sum at world position `(x, y)`, `frequency` in cycles
-    /// per unit. Each octave's coordinate is formed in `f64` and rounded to
-    /// `f32` once, so a sample depends on its world position alone: two
-    /// tiles that sample one position get the same value.
+    /// per unit. Each octave finds its cell and the place within it in `f64`,
+    /// so detail far from the origin is as fine as beside it, and a sample
+    /// depends on its world position alone: two tiles that sample one
+    /// position get the same value.
     pub fn at_world(&self, x: f64, y: f64) -> f32 {
         let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
         let mut f = f64::from(self.frequency);
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let n = self.sample_one(s, (x * f) as f32, (y * f) as f32, 0.0, true);
+            let n = self.sample_one(s, x * f, y * f, 0.0, true);
             sum += n * amp;
             norm += amp;
             amp *= self.gain;
@@ -639,14 +733,13 @@ impl Fbm {
     }
 
     /// The 3D fractal sum at world position `(x, y, z)`, formed as
-    /// [`Fbm::at_world`] is: each octave's coordinate in `f64`, rounded to
-    /// `f32` once, so a sample depends on its world position alone.
+    /// [`Fbm::at_world`] is, so a sample depends on its world position alone.
     pub fn at_world3(&self, x: f64, y: f64, z: f64) -> f32 {
         let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
         let mut f = f64::from(self.frequency);
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let n = self.sample_one(s, (x * f) as f32, (y * f) as f32, (z * f) as f32, false);
+            let n = self.sample_one(s, x * f, y * f, z * f, false);
             sum += n * amp;
             norm += amp;
             amp *= self.gain;
