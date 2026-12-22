@@ -1042,6 +1042,55 @@ mod scratch {
             t.elapsed() / 600
         );
     }
+    /// The acceptance case: one smooth 800 m river, 8 m wide, laid at four angles.
+    #[test]
+    fn scratch_angles() {
+        let seconds: usize = std::env::var("SECONDS_RUN").map_or(600, |v| v.parse().unwrap());
+        for degrees in [0.0f32, 15., 30., 45.] {
+            let turn = Vec2::from_angle(degrees.to_radians());
+            let st: Vec<Station> = long(800., [8., 8.], 6., 0.)
+                .into_iter()
+                .map(|s| {
+                    let p = turn.rotate(s.at.xz());
+                    Station { at: Vec3::new(p.x, s.at.y, p.y), ..s }
+                })
+                .collect();
+            let (start, way) = (st[0].at.xz(), (st[1].at - st[0].at).xz().normalize());
+            let bed = |p: Vec3| {
+                let along = (p.xz() - start).dot(way);
+                let off = (p.xz() - start).perp_dot(way) / (0.5 * st[0].width);
+                st[0].at.y - 6. * along / 800. - st[0].depth * (1. - off * off)
+            };
+            let mut r = River::over_bed(&st, Some(&bed)).unwrap();
+            let clock = std::time::Instant::now();
+            for _ in 0..seconds * 60 {
+                r.advance(1. / 60.);
+            }
+            let tick = clock.elapsed().as_secs_f32() * 1e3 / (seconds * 60) as f32;
+            let c = &r.channels[0];
+            let mut bins = vec![[0.0f64; 2]; 100];
+            for i in 0..c.mesh.len() {
+                if !c.grid.accepts_impulse(i) {
+                    continue;
+                }
+                let Some((_, w)) = r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone()) else { continue };
+                let cell = c.grid.cells[i];
+                let area = f64::from(c.mesh.size(i).powi(2));
+                let b = &mut bins[(w.along / 8.0) as usize % 100];
+                b[0] += area * f64::from(cell.bed + cell.depth + r.points[0].y - w.level);
+                b[1] += area;
+            }
+            let worst = bins.iter().enumerate().filter(|(_, b)| b[1] > 0.)
+                .map(|(k, b)| (b[0] / b[1], k * 8))
+                .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs())).unwrap();
+            let q: Vec<f32> = (1..10).map(|k| {
+                let mark = f64::from(k as f32 * 80.);
+                c.grid.through(9.81, |i| r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone()).map(|(_, w)| w.along > mark))
+            }).collect();
+            eprintln!("ANGLE {degrees} cells {} tick {tick:.3} ms still {} worst level {:+.3} m at {} m, want {:.2} flow {q:.2?} down/up {:.4}",
+                c.mesh.len(), c.still.is_some(), worst.0, worst.1, st[0].flow.unwrap(), q[8] / q[0]);
+        }
+    }
     #[test]
     fn scratch_long() {
         let turn = |st: Vec<Station>| {
@@ -1058,6 +1107,7 @@ mod scratch {
         };
         go("smooth 800 diagonal even", &turn(long(800., [8., 8.], 6., 0.)));
         go("smooth 800 bends even", &long(800., [8., 8.], 6., 25.));
+        go("800 m 2.5-12", &long(800., [2.5, 12.], 6., 25.));
         go("smooth 800 m 2.5-12", &long(800., [2.5, 12.], 6., 25.));
         return;
         go("diagonal 60x6", &turn(long(60., [6., 6.], 0.3, 0.)));
