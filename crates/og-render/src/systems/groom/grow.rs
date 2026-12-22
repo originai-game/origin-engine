@@ -385,6 +385,8 @@ fn weave(
             pigment: pigment * shade,
         });
     }
+    // The furthest `Hair::flyaway`, and half the ribbon.
+    let stray = 8.5 * style.width;
     StrandCoat {
         skin: sampler.skin() / style.strands as f32,
         guides: style.guides,
@@ -393,7 +395,8 @@ fn weave(
         clump: style.clump,
         // A strand leaves its guides by its root's distance from theirs,
         // twice where it gathers, more on a stretched scalp.
-        margin: 3.0 * reach + 8.0 * style.width,
+        margin: 3.0 * reach + stray,
+        stray,
         hairs,
     }
 }
