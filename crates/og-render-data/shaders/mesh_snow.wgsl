@@ -21,8 +21,8 @@ fn snow_drift(pw: vec3f) -> f32 {
 // nothing stands where the surface's own dusting (weather_layers.wgsl) does
 // not already hide it whole, so a shell only ever ends on snow.
 fn snow_over(pw: vec3f, up: f32, fall: f32, reach: f32) -> f32 {
-  let t = clamp((snow_lying(pw, up, fall, reach) - deposit_needed(pw, 0.0) - 1.6 * DEPOSIT_SOFT) / 0.35, 0.0, 1.0);
-  return t * (2.0 - t);
+  let t = clamp((snow_lying(pw, up, fall, reach) - deposit_needed(pw, 0.0) - 1.6 * DEPOSIT_SOFT) / 0.35, -1.0, 1.0);
+  return t * (2.0 - max(t, 0.0));
 }
 
 // As snow_layer has it.
@@ -43,7 +43,9 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   let p = base.point.xyz;
   let pw = p + frame.origin.xyz;
   let fall = frame.weather.z * base.point.w;
-  var lift = 0.0;
+  // How high the snow stands there, below 0 where none does: the edge is where
+  // it passes 0 between the points, not along the triangles that end at 0.
+  var rise = 0.0;
   var normal = base.geo.xyz;
   // It heaps in a corner as the dusting beside it does.
   var around = vec3f(0.0);
@@ -69,20 +71,22 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       let beside = snow_landing(p + away * r, n, bed);
       let stands = snow_over(pw + away * r, up, fall, beside);
       over = min(over, stands);
-      slope += away * (stands * beside / (3.0 * r));
+      slope += away * (max(stands, 0.0) * beside / (3.0 * r));
     }
     // Deep, a bed stands over faces too steep for any dusting.
-    if (bed) { over = mix(over, deposit_cover(snow_lying(pw, up, fall, reach), pw, 0.0).y, deep); }
-    if (over > 0.0) {
-      let left = (base.geo.w - distance(p, frame.view_pos.xyz)) / max(0.2 * base.geo.w, 0.1);
-      let share = select(clamp(left, 0.0, 1.0), base.geo.w, bed);
-      let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
-      lift = height * over * reach;
-      normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9);
+    if (bed) {
+      let t = clamp((snow_lying(pw, up, fall, reach) - 0.45) / 0.55, -1.0, 1.0);
+      over = mix(over, select(t, t * t * (3.0 - 2.0 * t), t > 0.0), deep);
     }
+    let left = (base.geo.w - distance(p, frame.view_pos.xyz)) / max(0.2 * base.geo.w, 0.1);
+    let share = select(clamp(left, 0.0, 1.0), base.geo.w, bed);
+    let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
+    rise = height * over * select(1.0, reach, over > 0.0);
+    if (over > 0.0) { normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9); }
   }
   snow_points[id.x].geo = vec4f(normal, around.x);
-  snow_points[id.x].point = vec4f(p.x, p.y + lift, p.z, lift);
+  let lift = max(rise, 0.0);
+  snow_points[id.x].point = vec4f(p.x, p.y + lift, p.z, rise);
   snow_points[id.x].previous.y += lift;
 }
 
