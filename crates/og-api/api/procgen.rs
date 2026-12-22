@@ -4706,7 +4706,7 @@ pub struct CreatureBone {
     /// The axis it bends about, in the creature's frame. About +x a leg's bone swings its end back and a spine's bone turns its end down.
     #[og::default(1, 0, 0)]
     pub hinge: Vector3,
-    /// How far it bends the negative way from rest, at most 0.
+    /// How far it bends the negative way from rest, at most 0. The limit is the game's to choose, and the skin is only as good as the flesh allows: a bone whose flesh is one surface with its neighbour's stretches it, so a jaw grown shut (lips one skin with the muzzle) opens about 6 degrees before its corners tear into folds; for a mouth that opens, describe it open or as a part of its own.
     #[og::min(-180)]
     #[og::max(0)]
     #[og::unit(deg)]
@@ -4812,7 +4812,12 @@ pub struct CreatureLimb {
     #[og::max(20)]
     #[og::unit(ratio)]
     pub girth: f32,
-    /// How far its flesh runs into its parent's at its root.
+    /// How evenly it curves through its joints: 1 turns all along its bones (an antler, a bushy tail), 0 leaves a thin limb straight along each bone and turning near the joint. A trunk as thick as its bones are long always curves.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub curve: f32,
+    /// How far its flesh runs into its parent's, all along where it lies inside it: a shoulder's or a thigh's is about its own thickness, so the skin runs over it. It fades out where the limb stands clear, so two limbs side by side stay two.
     #[og::min(0)]
     #[og::unit(m)]
     pub blend: f32,
