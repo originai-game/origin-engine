@@ -876,7 +876,11 @@ fn eject(i: u32) -> Secondary {
         return Secondary(parent.position.xyz, BUBBLE_LIFE, parent.v.xyz / word(METRE_SPEED), -mix(0.002, 0.006, u), water);
     }
     let fine = hash(seed, source, 12u) < 0.2 && word(arrayLength(&head) - 1u) > 0.0;
-    let radius = select(mix(0.0005, 0.0025, u), mix(0.00003, 0.0001, u), fine);
+    // The drop that struck: what its thread broke into, no wider than the air
+    // it falls through leaves whole (a gas Weber number of 12).
+    let whole = 6.0 * CAPILLARY / (AIR_TO_WATER * strike * strike);
+    let struck = max(word(DROP_RADIUS), min(1.89 * parent.C[2].w, whole));
+    let radius = select(CROWN_SAUTER * CROWN_WIDEST * struck, mix(0.00003, 0.0001, u), fine);
     let v = min(strike, 24.0) * (axis * (0.1 + 0.25 * u) + side * (0.26 - 0.18 * u));
     let at = particles[source].contact.xyz + radius * axis;
     return Secondary(to_cells(at), select(SPLASH_LIFE, 1.2 + hash(seed, source, 13u), fine), v, radius, water);
@@ -887,12 +891,20 @@ fn eject(i: u32) -> Secondary {
 // over CROWN_WEBER throws 0.013 D³ of it up off its crown's rim, however much
 // faster it is (arXiv 2608.29762: 0.025 of the drop); a parcel is torn into
 // such drops, but one that lands inside the crown of another throws none.
-// Within a crown's life (4 D of the fall's length) and its width (4 D) there
-// land CROWDING times as many as the water's share of the air it falls in: a
-// dense stream throws little and a scattered one the most.
+// CROWDING times the water's share of the air it falls in is how many land so
+// for each that does not: drops dropped at random, each lost that falls inside
+// the crown of one that was not, its rim as wide over its life as measured
+// (Murphy et al., J. Fluid Mech. 780, 2015: 1.7 D at the most, closed after
+// 26 D of fall), give 180 at a tenth water and 160 at four tenths. A dense
+// stream throws little and a scattered one the most.
 const CROWN_WEBER: f32 = 318.0;
 const CROWN: f32 = 0.025;
-const CROWDING: f32 = 96.0;
+const CROWDING: f32 = 165.0;
+// A crown's drops: as many over a radius as its -3/2 power, up to CROWN_WIDEST
+// of the striking drop's and down to a tenth of that (arXiv 2604.10491). Their
+// Sauter mean radius over the largest.
+const CROWN_WIDEST: f32 = 0.24;
+const CROWN_SAUTER: f32 = 0.472;
 // How long a parcel of drops flies at most (s), and one of bubbles.
 const SPLASH_LIFE: f32 = 2.0;
 const BUBBLE_LIFE: f32 = 0.8;
@@ -900,7 +912,7 @@ const BUBBLE_LIFE: f32 = 0.8;
 // fast it opens as it flies.
 const SPLASH_SPREAD: f32 = 0.3;
 
-fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.0002; }
+fn is_mist(radius: f32) -> bool { return radius > 0.0 && radius < 0.00012; }
 
 // Interpolate momentum and mass together so empty nodes at the free
 // surface contribute neither fictitious drag nor a velocity towards air.
@@ -1002,7 +1014,8 @@ fn draw_secondary(i: u32) {
     let mist = word(arrayLength(&head) - 1u);
     let area = 1.5 * p.water / max(abs(p.radius), 1e-6) * select(1.0, mist, fine);
     instances[out] = vec4f(to_world(p.position), reach);
-    instances[out + 1u] = vec4f(0.0);
+    // It has no clear surface to colour: w is the radius of its largest drops.
+    instances[out + 1u] = vec4f(vec3f(0.0), abs(p.radius) / CROWN_SAUTER);
     instances[out + 2u] = vec4f(1.0, area * smoothstep(0.0, 0.15, p.remaining), reach, 0.0);
     instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine) + 0.99 * hash(head[SEED], i, 8u));
 }
