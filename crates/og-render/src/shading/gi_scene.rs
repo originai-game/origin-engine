@@ -38,6 +38,11 @@ use std::ops::Range;
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
 /// A terrain's samples a side in its bottom level, at most.
 pub(crate) const TERRAIN_SAMPLES: u32 = 129;
+/// And at least, where the scene would not fit the device's buffer
+/// ([`GiScene::fit`]).
+const LEAST_TERRAIN_SAMPLES: u32 = 17;
+/// The most vec4 the top level takes an instance: its record and two nodes.
+const TOP_STRIDE: usize = INSTANCE_STRIDE + 4;
 /// The most instances the top level holds (the nearest the camera).
 pub(crate) const MAX_INSTANCES: usize = 16384;
 /// Deepest TLAS / BLAS tree depths; `gi_trace.wgsl` shares one unified stack
@@ -396,10 +401,10 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3
 }
 
 /// A terrain's triangles in its own space: its heights at no more than
-/// [`TERRAIN_SAMPLES`] a side, holes left out, wound to face up.
-pub(crate) fn terrain_triangles(t: &crate::TerrainData) -> Vec<[Vec4; 3]> {
+/// `samples` a side, holes left out, wound to face up.
+pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Vec4; 3]> {
     let (cols, rows) = (t.columns.max(2), t.rows.max(2));
-    let step = ((cols.max(rows) - 1).div_ceil(TERRAIN_SAMPLES - 1)).max(1);
+    let step = ((cols.max(rows) - 1).div_ceil(samples - 1)).max(1);
     let cell = t.size / Vec2::new(cols as f32 - 1.0, rows as f32 - 1.0);
     let half = t.size * 0.5;
     let at = |c: u32, r: u32| {
@@ -443,7 +448,26 @@ pub(crate) fn terrain_triangles(t: &crate::TerrainData) -> Vec<[Vec4; 3]> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Source {
     Mesh(usize, u64),
-    Terrain(usize, u64),
+    /// And its samples a side, at most.
+    Terrain(usize, u64, u32),
+}
+
+impl Source {
+    /// It with a terrain at `samples` a side.
+    fn at(self, samples: u32) -> Source {
+        match self {
+            Source::Terrain(i, revision, _) => Source::Terrain(i, revision, samples),
+            mesh => mesh,
+        }
+    }
+}
+
+/// What `placed` is made of, each once, in order.
+fn sources(placed: &[Placed]) -> Vec<Source> {
+    let mut sources: Vec<Source> = placed.iter().map(|p| p.source).collect();
+    sources.sort();
+    sources.dedup();
+    sources
 }
 
 /// One instance the top level holds.
@@ -481,6 +505,10 @@ const COMPACT_ABOVE: usize = 4096;
 #[derive(Default)]
 pub(crate) struct GiScene {
     levels: HashMap<Source, Level>,
+    /// The vec4 each source [`Self::fit`] weighed takes.
+    sizes: HashMap<Source, usize>,
+    /// The most vec4 the buffer holds, once [`Self::fit`] was told.
+    limit: Option<usize>,
     /// Where each bottom level is.
     slots: HashMap<Source, BlasSlot>,
     /// The free spans among the slots as (offset, length), by offset, no
@@ -593,6 +621,86 @@ impl GiScene {
         self.static_dirty = true;
     }
 
+    /// The vec4 `s` takes, built if it was never weighed.
+    fn size(&mut self, s: Source, triangles: &impl Fn(Source) -> Vec<[Vec4; 3]>) -> usize {
+        if let Some(&words) = self.sizes.get(&s) {
+            return words;
+        }
+        let level = Level::new(triangles(s));
+        let words = level.words();
+        self.levels.entry(s).or_insert(level);
+        self.sizes.insert(s, words);
+        words
+    }
+
+    /// Makes `placed` (its terrains at [`TERRAIN_SAMPLES`]) fit a buffer of
+    /// `limit` vec4: every terrain at half the samples, and half again, until
+    /// it does; past [`LEAST_TERRAIN_SAMPLES`], what is nearest `eye`. Whether
+    /// any was left out. A function of its arguments alone, so a replay
+    /// traces the same scene.
+    pub fn fit(
+        &mut self,
+        placed: &mut Vec<Placed>,
+        limit: usize,
+        eye: Vec3,
+        triangles: &impl Fn(Source) -> Vec<[Vec4; 3]>,
+    ) -> bool {
+        self.limit = Some(limit);
+        let all = sources(placed);
+        self.sizes
+            .retain(|s, _| all.binary_search(&s.at(TERRAIN_SAMPLES)).is_ok());
+        let terrain = all.iter().any(|s| matches!(s, Source::Terrain(..)));
+        let mut samples = TERRAIN_SAMPLES;
+        let fits = loop {
+            let levels: usize = (all.iter())
+                .map(|s| self.size(s.at(samples), triangles))
+                .sum();
+            if levels + TOP_STRIDE * placed.len().max(1) <= limit {
+                break true;
+            }
+            if !terrain || samples <= LEAST_TERRAIN_SAMPLES {
+                break false;
+            }
+            samples = samples / 2 + 1;
+        };
+        if fits && samples == TERRAIN_SAMPLES {
+            return false;
+        }
+        for p in placed.iter_mut() {
+            p.source = p.source.at(samples);
+        }
+        if !fits {
+            let mut order: Vec<(f32, usize)> = (placed.iter().enumerate())
+                .map(|(i, p)| (p.transform.w_axis.truncate().distance_squared(eye), i))
+                .collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let mut room = limit;
+            let mut held = std::collections::HashSet::new();
+            let mut kept = vec![false; placed.len()];
+            for (_, i) in order {
+                let source = placed[i].source;
+                let level = if held.contains(&source) {
+                    0
+                } else {
+                    self.sizes[&source]
+                };
+                if level + TOP_STRIDE <= room {
+                    room -= level + TOP_STRIDE;
+                    held.insert(source);
+                    kept[i] = true;
+                }
+            }
+            let mut kept = kept.into_iter();
+            placed.retain(|_| kept.next() == Some(true));
+        }
+        // Those weighed and not taken.
+        let taken = sources(placed);
+        let slots = &self.slots;
+        self.levels
+            .retain(|s, _| slots.contains_key(s) || taken.binary_search(s).is_ok());
+        !fits
+    }
+
     /// Builds what `placed` needs that is not built yet (`triangles` makes a
     /// source's triangles) into a slot of its own, frees the slots of the
     /// sources no instance draws any more (a mesh revised is another
@@ -606,9 +714,7 @@ impl GiScene {
         if !self.words.is_empty() && self.last_placed == placed {
             return;
         }
-        let mut sources: Vec<Source> = placed.iter().map(|p| p.source).collect();
-        sources.sort();
-        sources.dedup();
+        let sources = sources(placed);
         // The top level goes: it is packed again below.
         self.words.truncate(self.blas_end);
         let mut gone: Vec<Source> = self
@@ -627,7 +733,7 @@ impl GiScene {
             if self.slots.contains_key(s) {
                 continue;
             }
-            let level = Level::new(triangles(*s));
+            let level = (self.levels.remove(s)).unwrap_or_else(|| Level::new(triangles(*s)));
             let slot = self.allocate(level.words());
             let span = slot.offset..slot.offset + slot.len;
             if self.words.len() < span.end {
@@ -639,7 +745,9 @@ impl GiScene {
             self.slots.insert(*s, slot);
         }
         let free: usize = self.free_list.iter().map(|f| f.1).sum();
-        if self.blas_end > COMPACT_ABOVE && 2 * free > self.blas_end {
+        let over = (self.limit)
+            .is_some_and(|limit| self.blas_end + TOP_STRIDE * placed.len().max(1) > limit);
+        if free > 0 && over || self.blas_end > COMPACT_ABOVE && 2 * free > self.blas_end {
             self.compact();
         }
         // What was written past the end of the slots is the top level's now.
@@ -837,6 +945,56 @@ mod tests {
     fn span(scene: &GiScene, s: Source) -> Range<usize> {
         let slot = scene.slots[&s];
         slot.offset..slot.offset + slot.len
+    }
+
+    #[test]
+    fn a_scene_too_large_for_the_buffer_takes_coarser_terrain_then_the_nearest() {
+        let ground = |s: Source| {
+            let Source::Terrain(_, _, samples) = s else {
+                return triangles(s);
+            };
+            let data = crate::TerrainData::flat(Vec2::splat(128.0), 129, 129);
+            terrain_triangles(&data, samples)
+        };
+        let world = |n: usize| -> Vec<Placed> {
+            (0..n)
+                .map(|i| Placed {
+                    transform: Mat4::from_translation(Vec3::X * 128.0 * i as f32),
+                    ..place(Source::Terrain(i, 0, TERRAIN_SAMPLES))
+                })
+                .collect()
+        };
+        let traced = |scene: &mut GiScene, n: usize, limit: usize, eye: Vec3| {
+            let mut placed = world(n);
+            let left_out = scene.fit(&mut placed, limit, eye, &ground);
+            scene.update(&placed, ground);
+            assert!(scene.words.len() <= limit, "{}", scene.words.len());
+            (placed, left_out)
+        };
+        let mut scene = GiScene::default();
+        let (all, left_out) = traced(&mut scene, 4, usize::MAX, Vec3::ZERO);
+        assert_eq!((&all, left_out), (&world(4), false));
+        let whole = scene.words.len();
+
+        // Room for half of it: every terrain stays, coarser.
+        let (coarse, left_out) = traced(&mut scene, 4, whole / 2, Vec3::ZERO);
+        assert!(!left_out && coarse.len() == 4);
+        assert!(
+            coarse
+                .iter()
+                .all(|p| matches!(p.source, Source::Terrain(_, _, 65)))
+        );
+
+        // Room for less than all at the coarsest: those nearest the eye.
+        let least = Level::new(ground(Source::Terrain(0, 0, LEAST_TERRAIN_SAMPLES))).words();
+        let eye = Vec3::X * 128.0 * 3.0;
+        let (near, left_out) = traced(&mut scene, 4, 2 * (least + TOP_STRIDE), eye);
+        assert!(left_out);
+        let kept: Vec<f32> = near.iter().map(|p| p.transform.w_axis.x).collect();
+        assert_eq!(kept, [256.0, 384.0]);
+
+        // And whole again where there is room.
+        assert_eq!(traced(&mut scene, 4, usize::MAX, eye), (world(4), false));
     }
 
     #[test]

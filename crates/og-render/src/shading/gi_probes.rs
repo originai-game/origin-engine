@@ -468,7 +468,11 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
         }
         let index = t.terrain.index();
         out.push(Placed {
-            source: Source::Terrain(index, scene.terrain_revision(index)),
+            source: Source::Terrain(
+                index,
+                scene.terrain_revision(index),
+                crate::gi_scene::TERRAIN_SAMPLES,
+            ),
             transform: t.transform,
             albedo,
             foliage: 0.0,
@@ -731,7 +735,14 @@ struct GiParams {
     tiles: [u32; 4],
 }
 
-/// A storage buffer grown to fit (in bytes, to a power of two).
+/// The most bytes one storage buffer binds whole.
+fn storage_limit(device: &wgpu::Device) -> u64 {
+    let limits = device.limits();
+    (limits.max_storage_buffer_binding_size).min(limits.max_buffer_size) & !15
+}
+
+/// A storage buffer grown to fit (in bytes, to a power of two the device
+/// binds).
 struct Grown {
     label: &'static str,
     usage: wgpu::BufferUsages,
@@ -759,7 +770,9 @@ impl Grown {
             device,
             &wgpu::BufferDescriptor {
                 label: Some(self.label),
-                size: bytes.max(256).next_power_of_two(),
+                size: (bytes.max(256).next_power_of_two())
+                    .min(storage_limit(device))
+                    .max(bytes),
                 usage: self.usage,
                 mapped_at_creation: false,
             },
@@ -833,6 +846,8 @@ pub(crate) struct GiProbes {
     /// blend's alone: the lit passes read them from the moments atlas.
     history: Grown,
     scene: GiScene,
+    /// Whether it was said that the scene does not fit the device's buffer.
+    warned: bool,
     /// What the probes were traced with (another starts them again): the
     /// trace, the live regions and where their probes start.
     trace_desc: Option<Trace>,
@@ -1098,6 +1113,7 @@ impl GiProbes {
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             ),
             scene: GiScene::default(),
+            warned: false,
             trace_desc: None,
             sky_light: None,
             regions: Vec::new(),
@@ -1206,9 +1222,8 @@ impl GiProbes {
             false
         } else {
             let near = self.standing.near(cell);
-            let (placed, over_limit) = placed(scene, &mut self.scene, near, cell);
-            let over_limit = over_limit || self.standing.near.is_some();
-            self.scene.update(&placed, |s| match s {
+            let (mut placed, over_limit) = placed(scene, &mut self.scene, near, cell);
+            let triangles = |s| match s {
                 Source::Mesh(i, _) => scene
                     .mesh_handle(i)
                     .and_then(|h| scene.mesh(h))
@@ -1216,15 +1231,27 @@ impl GiProbes {
                         crate::gi_scene::mesh_triangles(m, crate::gi_scene::MAX_BLAS_TRIANGLES)
                     })
                     .unwrap_or_default(),
-                Source::Terrain(i, _) => scene
+                Source::Terrain(i, _, samples) => scene
                     .world
                     .terrains
                     .iter()
                     .find(|t| t.terrain.index() == i)
                     .and_then(|t| scene.terrain(t.terrain))
-                    .map(crate::gi_scene::terrain_triangles)
+                    .map(|t| crate::gi_scene::terrain_triangles(t, samples))
                     .unwrap_or_default(),
-            });
+            };
+            let limit = (storage_limit(device) / 16) as usize;
+            let left_out = self.scene.fit(&mut placed, limit, cell, &triangles);
+            if left_out && !self.warned {
+                self.warned = true;
+                log::warn!(
+                    "og-render: the scene og.GlobalIllumination traces is larger than the \
+                     {} MiB this device binds, so only what is nearest the camera is traced",
+                    limit >> 16
+                );
+            }
+            let over_limit = over_limit || left_out || self.standing.near.is_some();
+            self.scene.update(&placed, triangles);
             let words = &self.scene.words;
             // A new buffer, or the bottom levels laid out again: all of it.
             // Else the slots written since, and the top level after them.
