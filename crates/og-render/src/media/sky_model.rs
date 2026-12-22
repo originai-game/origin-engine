@@ -51,8 +51,9 @@ impl Default for Sky {
 /// The sun's angular radius seen from the Earth, its mean semi-diameter
 /// (16′), in degrees.
 pub const SUN_SIZE: f32 = 0.2666;
-/// The sun's colour above the air: a 5800 K white.
-pub const SUN_WHITE: Vec3 = Vec3::new(1.0, 0.97, 0.93);
+/// The sun's colour above the air: a 5778 K black body's in linear sRGB,
+/// what [`PhysicalAtmosphere`] takes the air's colours out of.
+pub const SUN_WHITE: Vec3 = Vec3::new(1.078, 0.951, 0.889);
 /// The vec4s of the frame uniform's sky block ([`ProceduralSky::gpu`]).
 pub(crate) const SKY_VEC4S: usize = 5;
 /// The sun disc's radiance per unit of its light above the air at the real
