@@ -85,7 +85,7 @@ struct SphereOut {
   @location(5) streak: vec3<f32>,
   // x how much it is falling water (fast, and down or up more than across), y the share of its white water that is
   // spread evenly, not torn into threads (WHITE_TORN), z the packed parcel tag
-  @location(6) @interpolate(flat) sheet: vec3<f32>,
+  @location(6) @interpolate(flat, either) sheet: vec3<f32>,
 };
 
 // visual_fluid.draw and draw_secondary: negative phase for a jet,
@@ -276,7 +276,7 @@ fn fs_front(in: SphereOut) -> DepthOut {
   let stands = sqrt(max(1.0 - at.x * at.x - WHITE_SLIM * WHITE_SLIM * across * across, 0.0));
   // Neither spray nor detached packets have a continuous front face.
   let kind = parcel_kind(in.sheet.z);
-  if (kind.secondary || (kind.jet && in.white.x > 0.5)) { discard; }
+  let loose = kind.secondary || (kind.jet && in.white.x > 0.5);
   // Its clumps cover the share of it they do of a pixel through its middle (the composite's cover): so much of
   // it is face, from its middle out, the rest left to what is behind it.
   let through = in.white.x * in.white.y * (1.0 - exp(-WHITE_SIGMAS)) / (WHITE_NORM * PI * reach * long);
@@ -284,7 +284,7 @@ fn fs_front(in: SphereOut) -> DepthOut {
   let on_quad = in.center + fluid.right.xyz * in.off.x + fluid.up.xyz * in.off.y;
   let front = on_quad - frame.view_forward.xyz * (reach * stands);
   let d = view_depth_of(front);
-  if (stands <= 1.0 - covers || d > scene) { discard; }
+  if (loose || stands <= 1.0 - covers || d > scene) { discard; }
   let c = frame.view_proj * vec4<f32>(front, 1.0);
   var o: DepthOut;
   o.depth = vec4<f32>(d, 1.0, 0.0, 0.0);
