@@ -17,6 +17,8 @@ use std::{
 };
 
 const DT: f64 = 1. / 60.;
+mod gait;
+pub use gait::Gait;
 
 pub enum Source {
     Clips(Arc<Reference>),
@@ -110,6 +112,8 @@ pub struct Database {
     yaw: Vec<f32>,
     features: Vec<f32>,
     bounds: Vec<Bounds>,
+    labels: Vec<gait::Label>,
+    entry_gaits: Vec<u8>,
     scale: Vec<f32>,
     modes: [usize; 5],
     until: Vec<usize>,
@@ -290,7 +294,9 @@ impl Database {
         if local.iter().any(|q| (q.length_squared() - 1.).abs() > 1e-4) {
             return Err("invalid root rotation".into());
         }
-        Ok(Self {
+        let mut db = Self {
+            labels: Vec::new(),
+            entry_gaits: Vec::new(),
             limits,
             frames: n,
             joints,
@@ -319,7 +325,17 @@ impl Database {
                 .into_iter()
                 .map(|v| v as f32)
                 .collect(),
-        })
+        };
+        if width >= 24
+            && slices["foot_pos"] == serde_json::json!([12, 18])
+            && slices["foot_vel"] == serde_json::json!([18, 24])
+            && db.scale[12..24].iter().all(|&s| s > 0.)
+            && db.z[start] > 0.
+        {
+            db.labels = gait::classify(&db);
+            db.entry_gaits = gait::blocks(&db.labels);
+        }
+        Ok(db)
     }
 
     fn rate(&self, i: usize) -> (usize, usize) {
@@ -349,6 +365,7 @@ fn log(q: DQuat) -> DVec3 {
 /// Player command in the generator's ground plane, m/s and radians.
 #[derive(Clone, Copy, Default)]
 pub struct Input {
+    pub gait: Gait,
     pub velocity: DVec2,
     pub facing: f64,
     pub crouch: bool,
@@ -435,6 +452,11 @@ struct Offsets {
 #[derive(Clone)]
 pub struct Generator {
     db: Arc<Database>,
+    gait: Gait,
+    turning: bool,
+    searches: u64,
+    fallbacks: u64,
+    fallback: bool,
     mode: Mode,
     hold: usize,
     blend: f64,
@@ -472,6 +494,11 @@ impl Generator {
         assert!(start < db.modes[1] && db.valid[start]);
         Self {
             i: start,
+            gait: Gait::Auto,
+            turning: false,
+            searches: 0,
+            fallbacks: 0,
+            fallback: false,
             mode: Mode::Stand,
             hold: 0,
             blend: 0.1,
@@ -494,7 +521,7 @@ impl Generator {
         self.mode
     }
 
-    fn search(&self, input: Input, mode: Mode) -> usize {
+    fn search(&self, input: Input, mode: Mode, gait: Gait) -> Option<usize> {
         let db = &self.db;
         let mut q = db.row(self.i).to_vec();
         let mut path = self.path;
@@ -533,7 +560,11 @@ impl Generator {
         };
         let mut best = self.i;
         let same = self.mode == mode;
-        let mut score = if same && db.valid[self.i] && self.i + 2 < db.ends[self.i] {
+        let mut score = if same
+            && db.valid[self.i]
+            && self.i + 2 < db.ends[self.i]
+            && (gait == Gait::Auto || db.labels[self.i].through == gait)
+        {
             0.6 * search_cost(db.row(self.i), &q, norm)
         } else {
             f64::INFINITY
@@ -541,12 +572,21 @@ impl Generator {
         let mut limit = bound(score);
         let start = db.modes[mode as usize];
         let end = db.modes[mode as usize + 1];
+        // When changing gait we lose the continuation bound. Skip blocks
+        // with no entry in the requested gait before reading their bounds.
+        let required = 1 << gait as u8;
         for b in start / BLOCK..end.div_ceil(BLOCK) {
+            if gait != Gait::Auto && db.entry_gaits[b] & required == 0 {
+                continue;
+            }
             if db.bounds[b].distance(&query) >= limit {
                 continue;
             }
             for i in start.max(b * BLOCK)..end.min((b + 1) * BLOCK) {
-                if db.valid[i] && (!same || self.i.abs_diff(i) > 20) {
+                if db.valid[i]
+                    && (!same || self.i.abs_diff(i) > 20)
+                    && (gait == Gait::Auto || db.labels[i].enter == gait)
+                {
                     if distance(db.row(i), limit) >= limit {
                         continue;
                     }
@@ -559,7 +599,7 @@ impl Generator {
                 }
             }
         }
-        best
+        score.is_finite().then_some(best)
     }
 
     fn jump(&mut self, b: usize) {
@@ -610,11 +650,43 @@ impl Generator {
             } else {
                 Mode::Stand
             };
+            let speed2 = input.velocity.length_squared();
+            let gait = if !self.db.labels.is_empty()
+                && want == Mode::Stand
+                && self.mode == Mode::Stand
+                && speed2 > 0.
+                && input.gait != Gait::Unrestricted
+            {
+                input
+                    .gait
+                    .select(self.gait, speed2 / (9.81 * self.db.z[self.db.start]))
+            } else {
+                Gait::Auto
+            };
+            // During a reversal the path must brake and pivot before it
+            // can follow the new command. Keep its intent across the pivot.
+            let turning = gait != Gait::Auto
+                && (self.path.vel.dot(input.velocity) < 0.
+                    || wrap(input.facing - self.path.yaw).abs() > PI / 4.);
             if want != self.mode
+                || gait != self.gait
+                || turning != self.turning
                 || self.ticks.is_multiple_of(6)
                 || self.i + 2 >= self.db.ends[self.i]
             {
-                let b = self.search(input, want);
+                self.gait = gait;
+                self.turning = turning;
+                let gait = if turning { Gait::Auto } else { gait };
+                self.searches += u64::from(gait != Gait::Auto);
+                let candidate = self.search(input, want, gait);
+                self.fallback = candidate.is_none() && gait != Gait::Auto;
+                let b = if self.fallback {
+                    self.fallbacks += 1;
+                    self.search(input, want, Gait::Auto)
+                } else {
+                    candidate
+                }
+                .unwrap_or(self.i);
                 if b != self.i {
                     self.jump(b);
                     self.blend = if want == self.mode { 0.1 } else { 0.15 };
@@ -934,6 +1006,29 @@ impl Live {
         &self.committed[0]
     }
 
+    pub fn gait_report(&self) -> serde_json::Value {
+        let g = &self.generator;
+        let actual =
+            g.db.labels
+                .get(g.i)
+                .map(|l| l.actual)
+                .filter(|&v| v != Gait::Auto);
+        let reason = if self.settling.is_some() || g.mode != Mode::Stand {
+            "mode"
+        } else if g.db.labels.is_empty() {
+            "unsupported"
+        } else if g.turning {
+            "turning"
+        } else if g.gait == Gait::Auto {
+            "unfiltered"
+        } else if g.fallback {
+            "noCandidate"
+        } else {
+            "matched"
+        };
+        serde_json::json!({"desired":g.gait,"actual":actual,"searches":g.searches,"fallbacks":g.fallbacks,"reason":reason})
+    }
+
     /// Cursor and motor phase at the last step, before scheduling recovery.
     pub fn status(&self) -> (usize, Mode, Option<usize>, bool) {
         let ticks = self
@@ -1070,7 +1165,11 @@ impl Live {
             } else {
                 result.end = None;
             }
-        } else if self.generator.db.fallen.is_some() {
+        } else if self.generator.db.fallen.is_some()
+            || (!self.generator.db.labels.is_empty() && input.gait != Gait::Unrestricted)
+        {
+            // A biped can lag a conditioned turn even without rise clips.
+            // Keep the target within reach without moving the physics body.
             self.wait(data);
         }
         result

@@ -327,6 +327,16 @@ pub struct LayerDesc {
     pub additive: bool,
 }
 
+/// How an upright live biped selects its steps.
+pub enum MotionGait {
+    /// Choose by requested speed, keeping the current gait near the crossover.
+    auto,
+    /// Prefer walking captures, even at a running speed.
+    walk,
+    /// Prefer running captures, even at a walking speed.
+    run,
+}
+
 /// What a skeleton family's model is asked each step besides its goals (og.motion.steer). An empty desc releases it.
 #[og::desc]
 pub struct SteerDesc {
@@ -336,6 +346,8 @@ pub struct SteerDesc {
     pub styles: List<f32>,
     /// The trajectory asked for, in place of the one the goals and the Transform's motion make: 12 numbers, at +0.2, +0.4 and +0.6 s each the character's own x and z (m) and the sine and cosine of its turn. The model then integrates its own root (og.motion.skeleton's root), which the drawn pose follows.
     pub trajectory: List<f32>,
+    /// Step selection on a moving live biped. Omitted resets to auto. Does not move the root or affect quadrupeds, clips, jumps, crouching or recovery.
+    pub gait: MotionGait,
     /// Hold a crouch on a live generator with crouch captures. Release with false or an empty desc.
     pub crouch: bool,
     /// Request one jump on this control tick. Only upright live agents with jump captures can start one. Crouch takes precedence. Input during a jump or rise is not queued.
