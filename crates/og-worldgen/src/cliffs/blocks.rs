@@ -131,7 +131,9 @@ impl Block {
     }
 
     /// Breaks it in two and those again, while pieces of its size break.
-    fn shatter(self, p: &Cliffs, salt: u64, depth: u32, into: &mut Vec<Block>) {
+    /// However many times it breaks, no piece sinks past `deep`: the hill
+    /// stands close behind.
+    fn shatter(self, p: &Cliffs, salt: u64, depth: u32, deep: f32, into: &mut Vec<Block>) {
         let size = self.size();
         let [s, y] = self.middle();
         let broken = value(s / 2.9, y / 2.3, salt ^ 3) + 0.5 * value(s / 1.1, y, salt ^ 4);
@@ -141,13 +143,24 @@ impl Block {
         let large = smooth(least, 8.0 * least, size.max_element());
         let chance = 0.45 * large + smooth(-0.2, 0.45, broken) * (0.5 + 0.4 * large);
         let axis = usize::from(size.y > 0.8 * size.x);
-        // No block outlasts the joints it lies between.
-        let whole = size.x < 1.3 * p.joint && size.y < 1.7 * p.bed;
+        // No block outlasts the joints it lies between, and no face is left
+        // blank over more than half the rock between two of them.
+        let sound = (0.22 + 0.3 * unit(self.id, 44)) * p.joint * 1.6 * p.bed;
+        let blank = size.x * size.y > sound;
+        let whole = !blank && size.x < 1.3 * p.joint && size.y < 1.7 * p.bed;
         if depth == 7 || size[axis] < 2.0 * least || (whole && unit(self.id, 40) > chance) {
             into.push(self);
             return;
         }
-        let cut = 0.28 + 0.44 * unit(self.id, 41);
+        // A blank face loses a corner or a slab off one side rather than half.
+        let side = unit(self.id, 41);
+        let cut = if !blank {
+            0.28 + 0.44 * side
+        } else if side < 0.5 {
+            0.2 + 0.3 * side
+        } else {
+            0.5 + 0.3 * side
+        };
         let at = self.lo[axis] + ((self.hi[axis] - self.lo[axis]) as f32 * cut) as i32;
         for k in 0..2 {
             let mut piece = self;
@@ -160,12 +173,99 @@ impl Block {
             // It lies in its parent's plane until it has come loose.
             let [ms, my] = piece.middle();
             piece.out += self.lean.dot(Vec2::new(ms - s, my - y));
-            if unit(piece.id, 42) < 0.55 {
-                piece.out -= (0.1 + 0.9 * unit(piece.id, 43)) * 0.42 * piece.size().min_element();
+            if blank || unit(piece.id, 42) < 0.55 {
+                let sunk = (0.1 + 0.9 * unit(piece.id, 43)) * 0.42 * piece.size().min_element();
+                piece.out = (piece.out - sunk).max(deep.min(piece.out));
                 piece.lean = lean(piece.id);
             }
-            piece.shatter(p, salt, depth + 1, into);
+            piece.shatter(p, salt, depth + 1, deep, into);
         }
+    }
+}
+
+/// A corner of a block's face that has spalled: the line it broke along, from
+/// one side of the face to the next, and how steeply the rock falls away
+/// past it.
+struct Spall {
+    line: [Place; 2],
+    slope: f32,
+}
+
+impl Block {
+    /// The corners its face has lost, counted along the strike and then up:
+    /// one, and now and then the one across from it. Four would round it.
+    /// The larger the face, the fewer have kept theirs.
+    fn spalls(&self, p: &Cliffs) -> [Option<Spall>; 4] {
+        let size = self.size();
+        let large = smooth(0.1, 0.4, size.x * size.y / (p.joint * 1.6 * p.bed));
+        let roll = |n: u64| unit(self.id, 80 + n);
+        let spall = |k: usize, share: [f32; 2], steep: f32| {
+            let corner = [
+                [self.lo[0], self.hi[0]][k & 1],
+                [self.lo[1], self.hi[1]][k >> 1],
+            ];
+            let along = |axis: usize| {
+                let other = self.lo[axis] + self.hi[axis] - corner[axis];
+                let mut at = corner;
+                at[axis] += ((other - corner[axis]) as f32 * share[axis]) as i32;
+                at
+            };
+            // How far the corner itself lies from the line.
+            let legs = size * Vec2::from(share);
+            let far = legs.x * legs.y / legs.length();
+            Spall {
+                line: [along(0), along(1)],
+                slope: (0.3 + 0.6 * steep).min(0.4 * size.min_element() / far),
+            }
+        };
+        let mut all = [None, None, None, None];
+        if roll(0) < 0.9 * large {
+            let k = (4.0 * roll(1)) as usize % 4;
+            let share = [0.2 + 0.7 * roll(2), 0.2 + 0.7 * roll(3)];
+            all[k] = Some(spall(k, share, roll(4)));
+            // Short of the first along the strike, so the two never cross.
+            if roll(5) < 0.4 * large && share[0] < 0.7 {
+                let across = [
+                    (1.0 - share[0]) * (0.5 + 0.45 * roll(6)),
+                    0.2 + 0.7 * roll(7),
+                ];
+                all[3 - k] = Some(spall(3 - k, across, roll(8)));
+            }
+        }
+        all
+    }
+}
+
+/// Fills the convex loop `ring` of vertices standing at `at`, shortest
+/// diagonal first. Places in line with their neighbours leave no triangle
+/// without an area.
+fn fill(indices: &mut Vec<u32>, first: u32, at: &[Place], mut ring: Vec<usize>) {
+    let twice = |a: usize, b: usize, c: usize| {
+        let d = |k: usize, i: usize| i64::from(at[k][i]) - i64::from(at[a][i]);
+        d(b, 0) * d(c, 1) - d(b, 1) * d(c, 0)
+    };
+    let mut left: i64 = (2..ring.len())
+        .map(|k| twice(ring[0], ring[k - 1], ring[k]))
+        .sum();
+    while ring.len() > 2 {
+        let n = ring.len();
+        let ear = |k: usize| [ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]];
+        let cut = (0..n)
+            .filter(|&k| {
+                let [a, b, c] = ear(k);
+                let area = twice(a, b, c);
+                area > 0 && (n == 3 || area < left)
+            })
+            .min_by_key(|&k| {
+                let [a, _, c] = ear(k);
+                let d = |i: usize| i64::from(at[a][i]) - i64::from(at[c][i]);
+                d(0) * d(0) + d(1) * d(1)
+            });
+        let Some(k) = cut else { return };
+        let [a, b, c] = ear(k);
+        left -= twice(a, b, c);
+        indices.extend([a, b, c].map(|v| first + v as u32));
+        ring.remove(k);
     }
 }
 
@@ -240,14 +340,15 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                     };
                     // Now and then one has dropped out whole.
                     let fallen = if unit(id, 11) < 0.12 { 0.6 } else { 0.0 };
+                    let out = p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen);
                     Block {
                         lo: [from, row],
                         hi: [to, top],
-                        out: p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen),
+                        out,
                         lean: lean(id),
                         id,
                     }
-                    .shatter(p, salt, 0, &mut blocks);
+                    .shatter(p, salt, 0, out - 0.45 * p.relief, &mut blocks);
                     from = to;
                 }
                 row = top;
@@ -282,6 +383,11 @@ pub(super) fn build(
                 upright.entry(s).or_default().push(y);
                 level.entry(y).or_default().push(s);
             }
+        }
+        for Spall { line, .. } in b.spalls(p).into_iter().flatten() {
+            let [[s, y], [side, height]] = line;
+            level.entry(y).or_default().push(s);
+            upright.entry(side).or_default().push(height);
         }
     }
     for line in upright.values_mut().chain(level.values_mut()) {
@@ -369,7 +475,28 @@ pub(super) fn build(
             }
         }
         let first = m.positions.len() as u32;
-        for at in &round {
+        // Each spalled corner is a plane of its own; the rest is the face.
+        let mut sunk = vec![0.0f32; round.len()];
+        let mut kept = vec![true; round.len()];
+        for (k, spall) in b.spalls(p).into_iter().enumerate() {
+            let Some(Spall { line, slope }) = spall else {
+                continue;
+            };
+            let [i, j] = line.map(|q| round.iter().position(|&r| r == q).unwrap_or(0));
+            // Counterclockwise round the corner.
+            let (from, to) = if k == 1 || k == 2 { (i, j) } else { (j, i) };
+            let n = round.len();
+            let ring: Vec<usize> = (0..=(to + n - from) % n).map(|k| (from + k) % n).collect();
+            let [a, c] = [round[from], round[to]].map(|q| Vec2::new(q[0] as f32, q[1] as f32));
+            let along = (c - a).normalize_or_zero();
+            for &v in &ring[1..ring.len() - 1] {
+                let q = Vec2::new(round[v][0] as f32, round[v][1] as f32);
+                sunk[v] = slope * along.perp_dot(q - a).abs() / FINE;
+                kept[v] = false;
+            }
+            fill(&mut m.indices, first, &round, ring);
+        }
+        for (at, sunk) in round.iter().zip(sunk) {
             let u = (at[0] - s0) as f32 / (s1 - s0) as f32;
             let v = (at[1] - y0) as f32 / (y1 - y0) as f32;
             let mix = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| a.lerp(b, u).lerp(c.lerp(d, u), v);
@@ -377,32 +504,14 @@ pub(super) fn build(
                 .1
                 .lerp(four[1].1, u)
                 .lerp(four[2].1.lerp(four[3].1, u), v);
-            m.positions
-                .push(mix(four[0].0, four[1].0, four[2].0, four[3].0).to_array());
+            let back = -mix(four[0].2.out, four[1].2.out, four[2].2.out, four[3].2.out);
+            let on = mix(four[0].0, four[1].0, four[2].0, four[3].0) + back * sunk;
+            m.positions.push(on.to_array());
             m.uvs.push(q.to_array());
-            inward.push(-mix(
-                four[0].2.out,
-                four[1].2.out,
-                four[2].2.out,
-                four[3].2.out,
-            ));
+            inward.push(back);
         }
-        let count = round.len() as u32;
-        // Zip its lower right side to its upper left one.
-        let far = round.iter().position(|&r| r == [s1, y1]).unwrap_or(2) as u32;
-        let (mut a, mut b) = (1, count - 1);
-        m.indices.extend([first, first + a, first + b]);
-        while a + 1 < b {
-            let ahead = |k: u32| Vec2::from(round[k as usize].map(|v| v as f32));
-            let near = ahead(a + 1).distance(ahead(b)) < ahead(b - 1).distance(ahead(a));
-            if a < far && (near || b == far) || b == far {
-                m.indices.extend([first + a, first + a + 1, first + b]);
-                a += 1;
-            } else {
-                m.indices.extend([first + a, first + b - 1, first + b]);
-                b -= 1;
-            }
-        }
+        let face = (0..round.len()).filter(|&v| kept[v]).collect();
+        fill(&mut m.indices, first, &round, face);
         for (k, &here) in round.iter().enumerate() {
             let next = (k + 1) % round.len();
             edges.insert((here, round[next]), [first + k as u32, first + next as u32]);
