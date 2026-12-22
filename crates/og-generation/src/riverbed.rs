@@ -266,15 +266,17 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
     Ok(rocks)
 }
 
-// Weld UV and crease splits before interpolating the growth boundary.
-// Box projection may split UVs again, but not the position or normal.
-fn skin(
-    src: &SplineMesh,
-    out: &mut SplineMesh,
-    colors: &mut Vec<f32>,
-    seed: u32,
-    growth: impl Fn(Vec3, Vec3, f32) -> f32,
-) -> Result<(), String> {
+/// A face's rock as one surface: which point each vertex is, the points and
+/// their normals, and how hollow the rock is about each (-1 to 1).
+/// UV and crease splits are welded.
+pub(super) struct Surface {
+    pub ids: Vec<usize>,
+    pub points: Vec<Vec3>,
+    pub normals: Vec<Vec3>,
+    pub hollows: Vec<f32>,
+}
+
+pub(super) fn surface(src: &SplineMesh) -> Surface {
     let mut weld = BTreeMap::new();
     let mut points = Vec::new();
     let mut normals = Vec::new();
@@ -312,10 +314,39 @@ fn skin(
             bends[j] += Vec2::new(-e.dot(normals[j]), len);
         }
     }
-    let mut hollows: Vec<_> = bends
+    let hollows = bends
         .into_iter()
         .map(|v| (4. * v.x / v.y.max(1e-6)).clamp(-1., 1.))
         .collect();
+    Surface {
+        ids,
+        points,
+        normals,
+        hollows,
+    }
+}
+
+// Interpolate the growth boundary over the welded surface.
+// Box projection may split UVs again, but not the position or normal.
+fn skin(
+    src: &SplineMesh,
+    out: &mut SplineMesh,
+    colors: &mut Vec<f32>,
+    seed: u32,
+    growth: impl Fn(Vec3, Vec3, f32) -> f32,
+) -> Result<(), String> {
+    let Surface {
+        ids,
+        mut points,
+        mut normals,
+        mut hollows,
+    } = surface(src);
+    let triangles = src
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| ids[i as usize]));
     let mut values: Vec<_> = (0..points.len())
         .map(|i| growth(points[i], normals[i], hollows[i]))
         .collect();
