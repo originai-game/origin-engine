@@ -18,8 +18,6 @@ const SPLIT: f32 = 0.1;
 const SPLIT_PER_METRE: f32 = 0.04;
 /// How far the eye goes before a surface near it is split anew (m).
 const STRIDE: f32 = 0.5;
-/// How near a settled bed is drawn, fading over the last metre and a half.
-const BED_RADIUS: f32 = 14.0;
 
 #[derive(Default)]
 pub(super) struct Shell {
@@ -145,7 +143,8 @@ impl Shell {
                 let origin = model.w_axis.truncate();
                 match lies {
                     Lies::InBed(bed, low) => {
-                        let fade = ((BED_RADIUS - distance.sqrt()) / 1.5).clamp(0.0, 1.0);
+                        // (It thins away over the last fifth, as a draped surface does.)
+                        let fade = (5.0 * (1.0 - distance.sqrt() / RADIUS)).clamp(0.0, 1.0);
                         if fade > 0.0 {
                             self.lay(&bed, origin + low, prev, amount, fade);
                         }
