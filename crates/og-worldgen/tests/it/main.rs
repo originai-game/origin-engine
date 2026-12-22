@@ -61,11 +61,14 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
             .reduce(f32::max)
             .unwrap()
     };
-    for x in [-4., 0., 4.] {
-        let shift = profile(&shifted, x) - profile(&original, x);
-        let expected = if x > 0. { 1. } else { 0. };
-        assert!((shift - expected).abs() < 0.05, "at {x}: {shift}");
+    let shift = |x: f32| profile(&shifted, x) - profile(&original, x);
+    for x in [-4., 0.] {
+        assert!(shift(x).abs() < 0.05, "at {x}: {}", shift(x));
     }
+    // The moved bank's wing goes with it. Its rock breaks where it now
+    // stands, so any one place differs by a few centimetres.
+    let wing = (0..30).map(|k| shift(2.2 + 0.1 * k as f32)).sum::<f32>() / 30.;
+    assert!((wing - 1.).abs() < 0.03, "the wing moved {wing}");
     // The entire outer bank can be higher than the upstream water.
     // A contour fixed to the pool then misses the bank altogether.
     let raised = headwall(&a, &b, 0, 17, |q| {
