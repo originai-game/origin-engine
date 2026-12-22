@@ -40,6 +40,8 @@ const SECTION_INERTIALIZE: u32 = 7;
 /// Last pre-IK foot samples used to distinguish support from a low swing.
 const SECTION_CONTACTS: u32 = 8;
 const SECTION_SUPPORTS: u32 = 9;
+/// og.GaitLeg feet's last steps.
+const SECTION_STEPS: u32 = 10;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -54,6 +56,7 @@ fn encode(
     states: &IdMap<u64, EntityState>,
     locks: &IdMap<u64, LockState>,
     springs: &IdMap<u64, SpringState>,
+    steps: &IdMap<u64, StepState>,
     out: &mut Vec<u8>,
 ) {
     let mut w = ByteWriter::new(out);
@@ -243,6 +246,19 @@ fn encode(
         for (e, body) in supports {
             w.u64(e);
             w.u64(body.to_bits());
+        }
+    }
+    if !steps.is_empty() {
+        w.u32(SECTION_STEPS);
+        w.u32(steps.len() as u32);
+        for (&e, s) in steps {
+            w.u64(e);
+            for v in [s.wish, s.land, s.normal, s.along] {
+                w.vec3(v);
+            }
+            for v in s.ground {
+                w.f32(v);
+            }
         }
     }
 }
@@ -531,12 +547,26 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     l.body = Some(Entity::from_bits(r.u64()?));
                 }
             }
+            SECTION_STEPS => {
+                for _ in 0..r.count(56 + 4 * (gait::PROBES + 1))? {
+                    let e = r.u64()?;
+                    let mut step = StepState {
+                        wish: r.vec3()?,
+                        land: r.vec3()?,
+                        normal: r.vec3()?,
+                        along: r.vec3()?,
+                        ground: [0.0; gait::PROBES + 1],
+                    };
+                    for v in &mut step.ground {
+                        *v = r.f32()?;
+                    }
+                    saved.steps.insert(e, step);
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
-                    format!(
-                        "og.anim state section {t}; this engine reads up to {SECTION_SUPPORTS}"
-                    ),
+                    format!("og.anim state section {t}; this engine reads up to {SECTION_STEPS}"),
                 ));
             }
         }
@@ -554,7 +584,7 @@ impl StateBlock for AnimState {
         let mut buf = Vec::new();
         let write_into = |out: &mut Vec<u8>| {
             let sh = lock(&self.0);
-            encode(&sh.states, &sh.locks, &sh.springs, out);
+            encode(&sh.states, &sh.locks, &sh.springs, &sh.steps, out);
         };
         write_into(&mut buf);
         writer
@@ -574,6 +604,7 @@ impl StateBlock for AnimState {
         sh.states = saved.states;
         sh.locks = saved.locks;
         sh.springs = saved.springs;
+        sh.steps = saved.steps;
         sh.recompute_outputs();
         sh.serial += 1;
     }
@@ -596,6 +627,7 @@ impl StateBlock for AnimState {
             let mut states = IdMap::new();
             let mut locks = IdMap::new();
             let mut springs = IdMap::new();
+            let mut steps = IdMap::new();
             if let Some(s) = sh.states.get(&k) {
                 states.insert(k, s.clone());
             }
@@ -605,11 +637,14 @@ impl StateBlock for AnimState {
             if let Some(sp) = sh.springs.get(&k) {
                 springs.insert(k, sp.clone());
             }
-            if states.is_empty() && locks.is_empty() && springs.is_empty() {
+            if let Some(s) = sh.steps.get(&k) {
+                steps.insert(k, *s);
+            }
+            if states.is_empty() && locks.is_empty() && springs.is_empty() && steps.is_empty() {
                 continue;
             }
             let mut buf = Vec::new();
-            encode(&states, &locks, &springs, &mut buf);
+            encode(&states, &locks, &springs, &steps, &mut buf);
             out.push((e, buf));
         }
         Ok(out)
@@ -639,6 +674,9 @@ impl StateBlock for AnimState {
                 sh.springs.insert(k, sp);
                 changed = true;
             }
+            for (_, step) in saved.steps {
+                sh.steps.insert(k, step);
+            }
         }
         if changed {
             sh.recompute_outputs();
@@ -652,7 +690,8 @@ impl StateBlock for AnimState {
     /// and seconds it has been held), a `player`
     /// record and a `layer` record per graph layer (by index, the graph's
     /// handle in the `pose` record); per og.FootLock entity a `lock`, per
-    /// og.SpringBone entity a `spring`, each naming its skeleton entity.
+    /// og.SpringBone entity a `spring`, each naming its skeleton entity; per
+    /// og.GaitLeg entity that has lifted its foot a `step`.
     fn form(&self, bytes: &[u8]) -> Result<BlockForm> {
         let saved = decode(bytes)?;
         let mut entities = Vec::new();
@@ -730,6 +769,16 @@ impl StateBlock for AnimState {
                     .field("space", Field::of(&s.space))
                     .field("root", Field::of(&s.root.to_array()))
                     .field("tails", Field::of(&tails)),
+            );
+        }
+        for (&e, s) in &saved.steps {
+            entities.push(
+                Record::new(e, "step")
+                    .field("wish", Field::of(&s.wish.to_array()))
+                    .field("land", Field::of(&s.land.to_array()))
+                    .field("normal", Field::of(&s.normal.to_array()))
+                    .field("along", Field::of(&s.along.to_array()))
+                    .field("ground", Field::of(&&s.ground[..])),
             );
         }
         Ok(BlockForm::Entities(Records {
