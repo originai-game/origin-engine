@@ -843,7 +843,7 @@ pub fn headwall(
     }
     // Round short re-entrants across a joint's width. Averaging alone
     // buries the face at a projecting bank, so retain its outer envelope.
-    let radius = (1.4 * p.joint * columns as f32 / (2. * reach)).ceil() as usize;
+    let radius = (2.0 * p.joint * columns as f32 / (2. * reach)).ceil() as usize;
     for i in 0..=columns {
         let x = station(i);
         let origin = Vec2::new(a.x, a.z) + along * x;
@@ -861,19 +861,22 @@ pub fn headwall(
                 *sum += w * v;
             }
             weight += w;
-            outer = outer.max(sample[0] - t * t * p.joint - t * (sample[0] - profile[i][0]).abs());
+            outer = outer.max(sample[0] - t * t * p.joint);
         }
         let [back, high, low, edge] = mean.map(|v| v / weight);
         let lip = a.level + a.depth * (-0.97 + 1.08 * rib + 0.13 * value(s * 2., 0., salt));
-        let top = lip + bank * (high.min(a.level + 2.) - lip - 0.2 - edge);
+        // Hard caps leave shelves across the approach rather than one
+        // inclined plane from the stream bed to the rim.
+        let cap = 0.62 * bank + 0.38 * smooth(0.35, 0.57, bank);
+        let top = lip + cap * (high.min(a.level + 2.) - lip - 0.2 - edge);
         let foot = base + bank * (low.min(top - 0.2) - 1.65 - base);
-        let shoulder = 0.45 * back + 0.55 * outer + 0.5;
-        let front = run * 0.34 * (1. - bank) + bank * (shoulder * (1. - edge) - edge * run.max(1.));
+        let shoulder = 0.35 * back + 0.65 * outer + 0.36;
+        let flank = shoulder * (1. - edge) - edge * run.max(1.);
         let place = |d: f32, y: f32| {
             let q = origin + flow * d;
             [q.x, y, q.y]
         };
-        let mut crest = front;
+        let mut crest = 0.;
         for k in 0..=rows {
             let t = k as f32 / rows as f32;
             let y = foot + (top - foot).max(0.1) * t;
@@ -886,17 +889,29 @@ pub fn headwall(
             let splash = 1. - smooth(0., b.depth.max(0.35), (y - b.level).abs());
             let erosion = smooth(0., 0.38, below) * (1. - bank);
             let cut = scour * erosion * (0.57 * chute + splash * (0.46 + 0.55 * chute));
-            let rough = relief(y - a.level, joint)
+            // Narrow beds are worn down at the bends, where the strike
+            // turns downstream and an unfiltered ledge would form a fin.
+            let bed = |dy| relief(y - a.level + dy, joint);
+            let wear = bank * (1. - smooth(half, core, x.abs()));
+            let rough = bed(0.) * (1. - 0.6 * wear)
+                + 0.3 * wear * (bed(-0.09) + bed(0.09))
                 + 0.09 * value(joint * 3., y * 8., salt ^ 51)
                 + 0.036 * value(s * 8., y * 17., salt ^ 53);
             // Pin the spill crest, then expose the same beds under the jet
             // as on the banks. The return at the ends sinks below ground.
+            // Water undercuts the turn at the weaker beds. At the foot,
+            // spread the turn over the bank instead of extruding the lip.
+            let turn = bank * (1. - bank) * smooth(0., 0.8, below);
+            let bend = bank - turn * (0.75 + 0.65 * value(x, y * 0.84, salt ^ 83));
+            let front = run * 0.44 * (1. - bend) + bend * flank;
             let exposed = bank + (1. - bank) * smooth(0., 1.25, below);
             let d = (1. - exposed) * (run * 0.03 + 0.36 * rough)
                 + exposed
                     * (front
                         + (1. - edge * bank)
-                            * ((0.72 + 0.46 * bank) * rough + (1. - t) * run * 0.25)
+                            * ((1.04 - 0.36 * wear) * rough
+                                + (1. - t) * run * 0.25
+                                + turn * 0.34 * value(s * 3., y * 3., salt ^ 82))
                         - 0.5 * cut);
             crest = d;
             m.positions.push(place(d, y));
@@ -1015,11 +1030,13 @@ fn bed_relief(
             1.0
         };
         let groove = 1.0 - 0.45 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
-        // Through-joints cross several beds. Jitter their boundaries, not
-        // individual rows, so the same plane breaks every ledge it meets.
+        // Some fractures arrest at a bedding plane. The two panels meet
+        // at their mean stand where the fissure closes.
         let span = 2.4 * p.joint;
         let u = (s + (hash(0, -17) - 0.5) * 0.55 * y) / span;
-        let boundary = |k: i64| k as f32 + (hash(k, -18) - 0.5) * 0.7;
+        let package = bed.div_euclid(3);
+        let boundary =
+            |k: i64| k as f32 + (hash(k, -18) - 0.5) * 0.6 + (hash(k, package ^ -21) - 0.5) * 0.22;
         let nearest = u.round() as i64;
         let panel = if u < boundary(nearest) {
             nearest - 1
@@ -1028,10 +1045,18 @@ fn bed_relief(
         };
         let left = u - boundary(panel);
         let right = boundary(panel + 1) - u;
-        let rim = smooth(0., (p.step / span).clamp(0.05, 0.2), left.min(right));
-        let facet =
-            0.28 + 0.55 * hash(panel, -19) + (hash(panel, -20) - 0.5) * (left - right) * 0.48;
-        let mass = rim * (facet + 0.22) - 0.22;
+        let (joint, distance) = if left < right {
+            (panel, left)
+        } else {
+            (panel + 1, right)
+        };
+        let width = (p.step / span).max(0.04 + 0.09 * hash(joint, -22));
+        let open = smooth(0.2, 0.55, hash(joint, package ^ -23));
+        let rim = smooth(0., width, distance);
+        let offset = |k| 0.28 + 0.55 * hash(k, -19);
+        let facet = offset(panel) + (hash(panel, -20) - 0.5) * (left - right) * 0.48;
+        let seam = 0.5 * (offset(joint - 1) + offset(joint));
+        let mass = rim * facet + (1. - rim) * (seam - open * (seam + 0.22));
         // Buttresses and gullies metres wide, so the wall's line wanders.
         let broad =
             value(s / 7.0, y / 9.0, salt ^ 3) * 0.35 + value(s / 19.0, y / 23.0, salt ^ 5) * 0.25;
