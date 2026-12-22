@@ -523,8 +523,7 @@ pub(crate) struct ParticleRenderer {
     cpu_written: Vec<u8>,
     pub view_buffer: wgpu::Buffer,
     /// The scene's colliders as `scene_colliders.rs` packs them.
-    colliders: wgpu::Buffer,
-    colliders_gen: u64,
+    colliders: crate::scene_colliders::ColliderBuffer,
     /// The og.ForceFields as `pack_fields` lays them out.
     fields: wgpu::Buffer,
     fields_gen: u64,
@@ -789,11 +788,11 @@ fn cpu_vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     )
 }
 
-fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+fn field_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     crate::traffic::create_buffer(
         device,
         &wgpu::BufferDescriptor {
-            label: Some("particle colliders"),
+            label: Some("particle force fields"),
             size,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

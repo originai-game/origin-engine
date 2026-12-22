@@ -295,7 +295,9 @@ pub enum SceneCollider {
         data: crate::TerrainData,
         transform: Mat4,
     },
-    /// A triangle mesh placed by `transform` with a local-space SAH BVH.
+    /// A triangle mesh placed by `transform` with a local-space SAH BVH:
+    /// solid behind its faces (counter-clockwise from outside), open or
+    /// closed.
     TriMesh {
         transform: Mat4,
         positions: std::sync::Arc<[Vec3]>,
@@ -320,6 +322,10 @@ pub struct ColliderMotion {
     /// Its spin about that point (rad/s).
     pub angular: Vec3,
 }
+
+/// How far off a triangle mesh's faces a point is held, and how far behind
+/// one it is still inside (m).
+const SHELL: f32 = 0.03;
 
 fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     let q = p.clamp(lo, hi);
@@ -374,6 +380,18 @@ enum PreparedCollider<'a> {
         order: &'a [u32],
         inv_scale: f32,
     },
+}
+
+impl SceneCollider {
+    /// Whether `p` is in the solid, as a particle that starts there is.
+    pub fn inside(&self, p: Vec3) -> bool {
+        PreparedCollider::of(self).hit(p, p).is_some()
+    }
+
+    /// Where a particle at `p` is held off the solid; `None` clear of it.
+    pub fn push_out(&self, p: Vec3) -> Option<Vec3> {
+        PreparedCollider::of(self).push_out(p)
+    }
 }
 
 impl<'a> PreparedCollider<'a> {
@@ -565,58 +583,79 @@ impl<'a> PreparedCollider<'a> {
                 };
                 Some(inv_t.transform_vector3(n).normalize_or(Vec3::Y))
             }
-            PreparedCollider::TriMesh {
-                inv,
-                inv_t,
-                positions,
-                indices,
-                nodes,
-                order,
-                inv_scale,
-                ..
-            } => {
-                if nodes.is_empty() || from == p {
-                    return None;
-                }
-                let l = inv.transform_point3(p);
-                let thick = 0.03 * *inv_scale;
-                let mut best_d2 = thick * thick;
-                let mut best_n = None;
-                let mut stack = og_core::bvh::TraversalStack::with_root(0);
-                while let Some(idx) = stack.pop() {
-                    let idx = idx as usize;
-                    let node = nodes[idx];
-                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
-                        continue;
-                    }
-                    if node.count > 0 {
-                        let start = node.first as usize;
-                        let end = start + node.count as usize;
-                        for &tri_idx in &order[start..end] {
-                            let [ia, ib, ic] = indices[tri_idx as usize];
-                            let (a, b, c) = (
-                                positions[ia as usize],
-                                positions[ib as usize],
-                                positions[ic as usize],
-                            );
-                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
-                            let d = l - q;
-                            let d2 = d.length_squared();
-                            if d2 < best_d2 {
-                                best_d2 = d2;
-                                let face_n = (b - a).cross(c - a).normalize_or(Vec3::Y);
-                                let n = if d2 > 1e-12 { d / d2.sqrt() } else { face_n };
-                                best_n = Some(n);
-                            }
-                        }
-                    } else {
-                        stack.push(node.first);
-                        stack.push((idx + 1) as u32);
-                    }
-                }
-                best_n.map(|n| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
+            PreparedCollider::TriMesh { inv, inv_t, .. } => {
+                let (_, n, behind) = self.surface(inv.transform_point3(p))?;
+                // In front of a face, within the shell a particle rests on,
+                // is not inside: only a step that ends there meets it.
+                (behind || from != p).then(|| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
             }
         }
+    }
+
+    /// The triangle mesh near `l` (its own space): the nearest point within
+    /// [`SHELL`], the outward normal there and whether `l` is behind the
+    /// face. A mesh is solid behind its faces, as physics' oriented meshes
+    /// are, but no deeper than the shell: an open sheet has no inside to
+    /// tell a far point by (`mesh_surface` in scene_colliders.wgsl).
+    fn surface(&self, l: Vec3) -> Option<(Vec3, Vec3, bool)> {
+        let PreparedCollider::TriMesh {
+            positions,
+            indices,
+            nodes,
+            order,
+            inv_scale,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if nodes.is_empty() {
+            return None;
+        }
+        // Faces meeting at the nearest edge or corner are as near as one
+        // another: the one seen most squarely tells the side.
+        const TIE: f32 = 1e-5;
+        let reach = SHELL * *inv_scale;
+        let mut best_d2 = reach * reach;
+        let mut best: Option<(Vec3, Vec3, f32)> = None;
+        let mut stack = og_core::bvh::TraversalStack::with_root(0);
+        while let Some(idx) = stack.pop() {
+            let node = nodes[idx as usize];
+            if point_aabb_dist_sq(l, node.min, node.max) > best_d2 * (1.0 + TIE) {
+                continue;
+            }
+            if node.count == 0 {
+                stack.push(node.first);
+                stack.push(idx + 1);
+                continue;
+            }
+            let start = node.first as usize;
+            for &tri in &order[start..start + node.count as usize] {
+                let c = indices[tri as usize].map(|i| positions[i as usize]);
+                let q = og_core::bvh::closest_on_triangle(&c, l).0;
+                let d = l - q;
+                let d2 = d.length_squared();
+                if d2 > best_d2 * (1.0 + TIE) || (best.is_none() && d2 >= best_d2) {
+                    continue;
+                }
+                let face = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
+                let facing = if d2 > 1e-12 {
+                    d.dot(face) / d2.sqrt()
+                } else {
+                    1.0
+                };
+                if d2 < best_d2 * (1.0 - TIE) || best.is_none_or(|(_, _, f)| facing.abs() > f.abs())
+                {
+                    let n = if d2 > 1e-12 { d / d2.sqrt() } else { face };
+                    best = Some((q, n, facing));
+                }
+                best_d2 = best_d2.min(d2);
+            }
+        }
+        let (q, n, facing) = best?;
+        // Past the rim of an open sheet a point sees its face edge on.
+        let behind = facing < -0.5;
+        Some((q, if behind { -n } else { n }, behind))
     }
 
     /// Analytic segment sweep from `from` to `to`, returning earliest `(t, normal)` in `[0, 1]`.
@@ -787,14 +826,15 @@ impl<'a> PreparedCollider<'a> {
                                 positions[ib as usize],
                                 positions[ic as usize],
                             ];
+                            // From behind, the step leaves the solid.
+                            let n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
+                            if n.dot(rd) >= 0.0 {
+                                continue;
+                            }
                             if let Some((t, _, _)) = og_core::bvh::triangle(&c, ro, rd)
                                 && t <= best_t
                             {
                                 best_t = t;
-                                let mut n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
-                                if n.dot(rd) > 0.0 {
-                                    n = -n;
-                                }
                                 best_n = Some(n);
                             }
                         }
@@ -956,59 +996,11 @@ impl<'a> PreparedCollider<'a> {
             PreparedCollider::TriMesh {
                 transform,
                 inv,
-                positions,
-                indices,
-                nodes,
-                order,
                 inv_scale,
                 ..
             } => {
-                if nodes.is_empty() {
-                    return None;
-                }
-                let l = inv.transform_point3(p);
-                let thick = 0.03 * *inv_scale;
-                let mut best_d2 = thick * thick;
-                let mut best_q = None;
-                let mut best_face = Vec3::Y;
-                let mut stack = og_core::bvh::TraversalStack::with_root(0);
-                while let Some(idx) = stack.pop() {
-                    let idx = idx as usize;
-                    let node = nodes[idx];
-                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
-                        continue;
-                    }
-                    if node.count > 0 {
-                        let start = node.first as usize;
-                        let end = start + node.count as usize;
-                        for &tri_idx in &order[start..end] {
-                            let [ia, ib, ic] = indices[tri_idx as usize];
-                            let (a, b, c) = (
-                                positions[ia as usize],
-                                positions[ib as usize],
-                                positions[ic as usize],
-                            );
-                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
-                            let d2 = (l - q).length_squared();
-                            if d2 < best_d2 {
-                                best_d2 = d2;
-                                best_q = Some(q);
-                                best_face = (b - a).cross(c - a).normalize_or(Vec3::Y);
-                            }
-                        }
-                    } else {
-                        stack.push(node.first);
-                        stack.push((idx + 1) as u32);
-                    }
-                }
-                let q = best_q?;
-                let d = l - q;
-                let n = if d.length_squared() > 1e-12 {
-                    d.normalize()
-                } else {
-                    best_face
-                };
-                Some(transform.transform_point3(q + n * thick))
+                let (q, n, _) = self.surface(inv.transform_point3(p))?;
+                Some(transform.transform_point3(q + n * (SHELL * *inv_scale)))
             }
         }
     }

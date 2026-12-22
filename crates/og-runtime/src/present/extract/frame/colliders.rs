@@ -2,6 +2,7 @@
 //! fields particles are accelerated by.
 
 use super::*;
+use std::sync::Arc;
 
 /// Where each collider was when a tick last placed it, and the rigid
 /// motion that tick gave it: what a visual fluid it meets is carried by.
@@ -20,6 +21,48 @@ struct Placed {
     /// m/s and rad/s over the ticks up to `tick`.
     linear: Vec3,
     angular: Vec3,
+}
+
+/// A triangle mesh as colliders meet it, with its tree: solid behind its
+/// faces (counter-clockwise from outside).
+#[derive(Clone)]
+pub(crate) struct SolidMesh {
+    pub positions: Arc<[Vec3]>,
+    pub indices: Arc<[[u32; 3]]>,
+    pub nodes: Arc<[og_core::bvh::BvhNode]>,
+    pub order: Arc<[u32]>,
+}
+
+impl SolidMesh {
+    /// `None` without a face; a face with no area has no side and is none.
+    pub(crate) fn new(positions: Vec<Vec3>, faces: impl Iterator<Item = [u32; 3]>) -> Option<Self> {
+        let corners = |t: &[u32; 3]| t.map(|i| positions[i as usize]);
+        let indices: Vec<[u32; 3]> = faces
+            .filter(|t| {
+                t.iter().all(|&i| (i as usize) < positions.len()) && {
+                    let [a, b, c] = corners(t);
+                    (b - a).cross(c - a).length() > 1e-12
+                }
+            })
+            .collect();
+        let (nodes, order) = og_core::bvh::build(&indices.iter().map(corners).collect::<Vec<_>>());
+        (!order.is_empty()).then(|| SolidMesh {
+            positions: positions.into(),
+            indices: indices.into(),
+            nodes: nodes.into(),
+            order: order.into(),
+        })
+    }
+
+    fn placed(&self, transform: Mat4) -> og_render::SceneCollider {
+        og_render::SceneCollider::TriMesh {
+            transform,
+            positions: self.positions.clone(),
+            indices: self.indices.clone(),
+            nodes: self.nodes.clone(),
+            order: self.order.clone(),
+        }
+    }
 }
 
 /// The velocity and spin that take a pose to another in `seconds`.
@@ -85,8 +128,9 @@ impl ColliderHistory {
 /// The colliders CPU-simulated particles bounce off, visual bodies meet and
 /// the debris layer's pieces land on (`RenderScene::colliders`): every
 /// solid, nonzero-layer og.Collider that is a box, sphere, capsule,
-/// cylinder, convex hull or terrain height field, placed as physics
-/// places it, while the frame has debris, a visual body or fluid, or a
+/// cylinder, convex hull, triangle mesh or terrain (its height field, and
+/// its cliffs and boulders as a triangle mesh), placed as physics places
+/// it, while the frame has debris, a visual body or fluid, or a
 /// particle system with collision. Compute particles
 /// read these where their emitter names them (`collision ... colliders`)
 /// and in sprite mode, the depth buffer otherwise; the CPU path always
@@ -169,6 +213,8 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
             .0
             .abs()
             .max_element();
+        // A terrain's cliffs and boulders: the solid its field cannot hold.
+        let mut stamps = None;
         let collider = 'shape: {
             Some(match shape {
                 "box" => og_render::SceneCollider::Box {
@@ -245,77 +291,36 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
                         break 'shape None;
                     };
                     let revision = rs.scene.mesh_revision(handle.index());
-                    if let Some((old, rev, positions, indices, nodes, order)) =
-                        rs.trimesh_bvhs.get(&geometry)
+                    if let Some((old, rev, mesh)) = rs.trimesh_bvhs.get(&geometry)
                         && *old == handle
                         && *rev == revision
                     {
-                        break 'shape Some(og_render::SceneCollider::TriMesh {
-                            transform: m,
-                            positions: positions.clone(),
-                            indices: indices.clone(),
-                            nodes: nodes.clone(),
-                            order: order.clone(),
-                        });
+                        break 'shape Some(mesh.placed(m));
                     }
                     let Some(mesh) = rs.scene.mesh(handle) else {
                         break 'shape None;
                     };
-                    let positions: Vec<Vec3> = mesh
-                        .vertices
-                        .iter()
-                        .map(|v| Vec3::from(v.position))
-                        .collect();
-                    let indices: Vec<[u32; 3]> = mesh
-                        .indices
-                        .as_chunks::<3>()
-                        .0
-                        .iter()
-                        .copied()
-                        .filter(|t| {
-                            t.iter().all(|&i| (i as usize) < positions.len())
-                                && t[0] != t[1]
-                                && t[1] != t[2]
-                                && t[2] != t[0]
-                        })
-                        .collect();
-                    if indices.is_empty() {
+                    let Some(mesh) = SolidMesh::new(
+                        mesh.vertices
+                            .iter()
+                            .map(|v| Vec3::from(v.position))
+                            .collect(),
+                        mesh.indices.as_chunks::<3>().0.iter().copied(),
+                    ) else {
                         break 'shape None;
-                    }
-                    let corners: Vec<[Vec3; 3]> = indices
-                        .iter()
-                        .map(|t| t.map(|i| positions[i as usize]))
-                        .collect();
-                    let (nodes, order) = og_core::bvh::build(&corners);
-                    let positions: std::sync::Arc<[Vec3]> = positions.into();
-                    let indices: std::sync::Arc<[[u32; 3]]> = indices.into();
-                    let nodes: std::sync::Arc<[og_core::bvh::BvhNode]> = nodes.into();
-                    let order: std::sync::Arc<[u32]> = order.into();
-                    rs.trimesh_bvhs.insert(
-                        geometry,
-                        (
-                            handle,
-                            revision,
-                            positions.clone(),
-                            indices.clone(),
-                            nodes.clone(),
-                            order.clone(),
-                        ),
-                    );
-                    og_render::SceneCollider::TriMesh {
-                        transform: m,
-                        positions,
-                        indices,
-                        nodes,
-                        order,
-                    }
+                    };
+                    let collider = mesh.placed(m);
+                    rs.trimesh_bvhs.insert(geometry, (handle, revision, mesh));
+                    collider
                 }
                 "heightfield" => {
                     let geometry = v.uint(&mesh_s).unwrap_or(0);
-                    let Some(data) = super::terrain::field_of_geometry(&rs.terrain, geometry)
+                    let Some((data, cliffs)) =
+                        super::terrain::solids_of_geometry(&rs.terrain, geometry)
                     else {
                         break 'shape None;
                     };
+                    stamps = cliffs.map(|c| c.placed(m));
                     og_render::SceneCollider::HeightField { data, transform: m }
                 }
                 _ => break 'shape None,
@@ -332,18 +337,18 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
             (at.as_dvec3() + zero, turn),
             (rs.interp.snapped(e, tick), snap),
         );
-        if linear != Vec3::ZERO || angular != Vec3::ZERO {
-            rs.scene
-                .world
-                .collider_motion
-                .push(og_render::ColliderMotion {
-                    collider: rs.scene.world.colliders.len() as u32,
+        let world = &mut rs.scene.world;
+        for collider in std::iter::once(collider).chain(stamps) {
+            if linear != Vec3::ZERO || angular != Vec3::ZERO {
+                world.collider_motion.push(og_render::ColliderMotion {
+                    collider: world.colliders.len() as u32,
                     about: at,
                     linear,
                     angular,
                 });
+            }
+            world.colliders.push(collider);
         }
-        rs.scene.world.colliders.push(collider);
     }
     // A collider that is gone starts from rest when it comes back.
     rs.collider_history.placed.retain(|_, p| p.tick == tick);

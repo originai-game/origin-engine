@@ -25,7 +25,6 @@
 //! each other or with the simulation's convex chunks.
 
 use crate::RenderScene;
-use crate::particles::SceneCollider;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 
@@ -321,7 +320,7 @@ struct Gpu {
     bodies: wgpu::Buffer,
     hull: wgpu::Buffer,
     lists: wgpu::Buffer,
-    colliders: wgpu::Buffer,
+    colliders: crate::scene_colliders::ColliderBuffer,
     writes: wgpu::Buffer,
     /// Bound where a target keeps no previous transforms.
     empty: wgpu::Buffer,
@@ -437,7 +436,7 @@ impl DebrisLayer {
                 ),
                 hull: buffer("debris hulls", n * DEBRIS_POINTS as u64 * 16, s),
                 lists: buffer("debris colliders' lists", n * 4, s),
-                colliders: buffer("debris colliders", 16 * 64, s),
+                colliders: crate::scene_colliders::ColliderBuffer::new(device, "debris colliders"),
                 writes: buffer(
                     "debris writes",
                     std::mem::size_of::<WriteGpu>() as u64 * 64,
@@ -608,26 +607,15 @@ impl DebrisLayer {
                     owners.push(s);
                 }
             }
-            let colliders: &[SceneCollider] = &scene.world.colliders;
-            let (words, lists) = crate::scene_colliders::pack(colliders, &[], &bounds);
+            let gpu = self.gpu.as_mut().expect("made above");
+            let (lists, _) = gpu
+                .colliders
+                .write(device, queue, &scene.world.colliders, &[], &bounds)
+                .expect("the colliders about the debris fit a buffer");
             let mut by_slot = vec![u32::MAX; self.count as usize];
             for (s, l) in owners.iter().zip(lists) {
                 by_slot[*s as usize] = l;
             }
-            let gpu = self.gpu.as_mut().expect("made above");
-            let bytes: &[u8] = bytemuck::cast_slice(&words);
-            if bytes.len() as u64 > gpu.colliders.size() {
-                gpu.colliders = crate::traffic::create_buffer(
-                    device,
-                    &wgpu::BufferDescriptor {
-                        label: Some("debris colliders"),
-                        size: (bytes.len() as u64).next_power_of_two(),
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    },
-                );
-            }
-            crate::traffic::write_buffer(queue, &gpu.colliders, 0, bytes);
             if !by_slot.is_empty() {
                 crate::traffic::write_buffer(queue, &gpu.lists, 0, bytemuck::cast_slice(&by_slot));
             }
@@ -704,7 +692,7 @@ impl DebrisLayer {
                 crate::traffic::write_buffer(queue, &gpu.params, slot, bytemuck::bytes_of(&p));
                 let prev_buf = t.previous.unwrap_or(&gpu.empty);
                 let key = (
-                    gpu.colliders.clone(),
+                    gpu.colliders.buffer().clone(),
                     gpu.writes.clone(),
                     t.instances.clone(),
                     prev_buf.clone(),
@@ -735,7 +723,7 @@ impl DebrisLayer {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 3,
-                                resource: gpu.colliders.as_entire_binding(),
+                                resource: gpu.colliders.buffer().as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
                                 binding: 4,

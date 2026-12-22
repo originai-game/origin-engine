@@ -820,7 +820,7 @@ impl ParticleRenderer {
         if !out.gpu_plan.waves.is_empty() {
             let bytes: &[u8] = bytemuck::cast_slice(&work.fields);
             if bytes.len() as u64 > self.fields.size() {
-                self.fields = collider_buffer(
+                self.fields = field_buffer(
                     device,
                     buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
                 );
@@ -829,8 +829,9 @@ impl ParticleRenderer {
             crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
             if !work.colliding.is_empty() {
                 let bounds: Vec<(Vec3, Vec3)> = work.colliding.iter().map(|(_, b)| *b).collect();
-                let (words, lists) =
-                    crate::scene_colliders::pack(&scene.world.colliders, &[], &bounds);
+                let (lists, _) =
+                    self.colliders
+                        .write(device, queue, &scene.world.colliders, &[], &bounds)?;
                 for ((entries, _), list) in work.colliding.iter().zip(lists) {
                     for &ei in entries {
                         let g = &mut self.pool.sim_entries_cpu[ei as usize];
@@ -838,15 +839,6 @@ impl ParticleRenderer {
                         g.info[2] = list;
                     }
                 }
-                let bytes: &[u8] = bytemuck::cast_slice(&words);
-                if bytes.len() as u64 > self.colliders.size() {
-                    self.colliders = collider_buffer(
-                        device,
-                        buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
-                    );
-                    self.colliders_gen += 1;
-                }
-                crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
             }
         }
 

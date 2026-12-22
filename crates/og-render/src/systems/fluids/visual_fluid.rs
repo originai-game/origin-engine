@@ -741,7 +741,7 @@ struct Job {
 pub(crate) struct VisualFluids {
     layout: wgpu::BindGroupLayout,
     pipelines: Vec<Deferred<wgpu::ComputePipeline>>,
-    colliders: wgpu::Buffer,
+    colliders: crate::scene_colliders::ColliderBuffer,
     fields: wgpu::Buffer,
     sims: HashMap<u64, Sim>,
     jobs: Vec<Job>,
@@ -816,7 +816,10 @@ impl VisualFluids {
         VisualFluids {
             layout,
             pipelines,
-            colliders: collider_buffer(device, 4096),
+            colliders: crate::scene_colliders::ColliderBuffer::new(
+                device,
+                "visual fluid colliders",
+            ),
             fields: field_buffer(device, 64),
             sims: HashMap::new(),
             jobs: Vec::new(),
@@ -826,7 +829,9 @@ impl VisualFluids {
 
     /// GPU memory its fluids hold.
     pub(crate) fn bytes(&self) -> u64 {
-        self.sims.values().map(Sim::bytes).sum::<u64>() + self.colliders.size() + self.fields.size()
+        self.sims.values().map(Sim::bytes).sum::<u64>()
+            + self.colliders.buffer().size()
+            + self.fields.size()
     }
 
     /// Plans the frame's fluids (`slots`: each with its draw and the first
@@ -914,13 +919,9 @@ impl VisualFluids {
             let solids = colliders
                 .iter()
                 .chain(slots.iter().flat_map(|slot| &slot.fluid.solids));
-            let (data, lists) = crate::scene_colliders::pack(solids, motion, &bounds);
-            let bytes: &[u8] = bytemuck::cast_slice(&data);
-            if bytes.len() as u64 > self.colliders.size() {
-                self.colliders = collider_buffer(device, (bytes.len() as u64).next_power_of_two());
-            }
-            crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
-            (lists, og_core::hash::hash_bytes(bytes))
+            self.colliders
+                .write(device, queue, solids, motion, &bounds)
+                .expect("the colliders about the fluids fit a buffer")
         } else {
             (vec![u32::MAX; slots.len()], 0)
         };
@@ -952,14 +953,14 @@ impl VisualFluids {
                 crate::traffic::write_buffer(queue, &sim.cursor, 0, &[0; 8]);
             }
             let key = (
-                self.colliders.clone(),
+                self.colliders.buffer().clone(),
                 self.fields.clone(),
                 instances.clone(),
             );
             let _ = sim.group.get_or_insert_with(key, || {
                 let entries: Vec<_> = [
                     &sim.head,
-                    &self.colliders,
+                    self.colliders.buffer(),
                     &sim.particles,
                     &sim.cells,
                     &sim.cursor,
@@ -1067,18 +1068,6 @@ impl VisualFluids {
             run(8, particles);
         }
     }
-}
-
-fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
-    crate::traffic::create_buffer(
-        device,
-        &wgpu::BufferDescriptor {
-            label: Some("visual fluid colliders"),
-            size,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        },
-    )
 }
 
 fn field_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {

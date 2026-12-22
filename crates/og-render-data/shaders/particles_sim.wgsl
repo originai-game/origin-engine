@@ -357,7 +357,7 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    if (kind != 7u && push_collider(r, before, 0.0).hit) { continue; }
+    if (push_collider(r, before, 0.0).inside) { continue; }
     var sw = sweep_collider(r, before, pos);
     if (!sw.hit) {
       let h = push_collider(r, pos, 0.0);
