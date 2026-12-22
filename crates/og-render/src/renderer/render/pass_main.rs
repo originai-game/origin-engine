@@ -145,6 +145,19 @@ impl Renderer {
                     target,
                 );
         };
+        let copy_scene = |encoder: &mut crate::Encoder, target: GraphTarget| {
+            if let Some(copy) = self.graph.try_view(target) {
+                encoder.copy_texture_to_texture(
+                    hdr.texture().as_image_copy(),
+                    copy.texture().as_image_copy(),
+                    wgpu::Extent3d {
+                        width: self.width,
+                        height: self.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        };
         // Each part of the pass stores what a later part loads again: the
         // part before the water's copy, volumetric apply, OIT, or distortion
         // (`keep`). The parts after the opaque surfaces carry the reactive
@@ -703,12 +716,8 @@ impl Renderer {
                 height: self.height,
                 depth_or_array_layers: 1,
             };
-            if water_copy && let Some(copy) = self.graph.try_view(GraphTarget::SceneCopy) {
-                encoder.copy_texture_to_texture(
-                    hdr.texture().as_image_copy(),
-                    copy.texture().as_image_copy(),
-                    size,
-                );
+            if water_copy {
+                copy_scene(encoder, GraphTarget::SceneCopy);
             }
             // Without the water's prepass, the view depth under the water
             // from the depth drawn so far (systems/water/under_depth.rs).
@@ -748,10 +757,12 @@ impl Renderer {
                 || oit.is_some()
                 || distort
                 || (reactive_attached && !marked);
+            let over_water =
+                fluid_frame.is_some() && self.graph.try_view(GraphTarget::WaterCopy).is_some();
             pass = begin(
                 encoder,
                 false,
-                keep,
+                keep || over_water,
                 if serial || !water_draws.is_empty() {
                     "main: water"
                 } else {
@@ -765,6 +776,17 @@ impl Renderer {
             stats.draw_calls += self.world.water.get().map_or(Default::default(), |x| {
                 x.draw(&mut pass, water_draws, self.frame_features, marked)
             });
+            // A fluid over a body of water is seen through onto its surface.
+            // Refracting the copy the water itself refracted, it would show
+            // the bed there: a hole in the water, cut to its outline. The
+            // curtains, drawn after it, keep the copy without the water.
+            if over_water {
+                drop(pass);
+                copy_scene(encoder, GraphTarget::WaterCopy);
+                pass = begin(encoder, false, keep, "main (fluid)", target_config);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+                pass.set_bind_group(2, fx_group, &[]);
+            }
             if let Some(f) = fluid_frame {
                 stats.draw_calls += self
                     .world
@@ -1165,17 +1187,7 @@ impl Renderer {
         // behind the shockwave instead of erasing water and smoke.
         if distort {
             drop(pass);
-            if let Some(copy) = self.graph.try_view(GraphTarget::SceneCopy) {
-                encoder.copy_texture_to_texture(
-                    hdr.texture().as_image_copy(),
-                    copy.texture().as_image_copy(),
-                    wgpu::Extent3d {
-                        width: self.width,
-                        height: self.height,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
+            copy_scene(encoder, GraphTarget::SceneCopy);
             pass = begin(encoder, false, false, "main (distortion)", target_config);
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);

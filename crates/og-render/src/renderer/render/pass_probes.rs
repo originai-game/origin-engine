@@ -372,15 +372,14 @@ impl Renderer {
                     .map(|t| t.copy.as_ref().expect("made with the water"));
                 let view = s.msaa.as_ref().unwrap_or(&s.faces[face]);
                 // The face's pass; with water it ends after the
-                // sky (`first`), keeping its colour and depth,
-                // and goes on over the face's copy.
-                let begin = |encoder: &mut Encoder, first: bool| {
-                    // Resolve straight into the water's copy. The final
-                    // resolve alone writes the cube face.
-                    let keep = copy.is_some() && first;
+                // sky (`first`), keeping its colour and depth
+                // (`keep`), and goes on over the face's copy.
+                let begin = |encoder: &mut Encoder, first: bool, keep: bool| {
+                    // Resolve straight into the water's copy. The later
+                    // parts, which may read that copy, write the cube face.
                     let resolve_target = if s.msaa.is_none() {
                         None
-                    } else if keep {
+                    } else if first && keep {
                         copy
                     } else {
                         Some(&s.faces[face])
@@ -429,7 +428,7 @@ impl Renderer {
                         })
                         .forget_lifetime()
                 };
-                let mut pass = begin(encoder, true);
+                let mut pass = begin(encoder, true, copy.is_some());
                 pass.set_bind_group(0, &face_groups[k], &[]);
                 pass.set_bind_group(2, fx_group, &[]);
                 ctx.draw_list(&mut pass, list, true, &mut None, None, Some(fx_group));
@@ -496,7 +495,7 @@ impl Renderer {
                 // drawn so far.
                 if let Some(copy) = copy {
                     drop(pass);
-                    if s.msaa.is_none() {
+                    let copy_face = |encoder: &mut Encoder| {
                         encoder.copy_texture_to_texture(
                             wgpu::TexelCopyTextureInfo {
                                 texture: &s.capture,
@@ -515,8 +514,12 @@ impl Renderer {
                                 depth_or_array_layers: 1,
                             },
                         );
+                    };
+                    if s.msaa.is_none() {
+                        copy_face(encoder);
                     }
-                    pass = begin(encoder, false);
+                    let over_water = water.is_some() && fluid.is_some();
+                    pass = begin(encoder, false, over_water);
                     pass.set_bind_group(0, &face_groups[k], &[]);
                     if let Some(water) = water {
                         stats.draw_calls +=
@@ -524,6 +527,13 @@ impl Renderer {
                                 x.draw(&mut pass, water, self.frame_features, false)
                                     + x.draw_over(&mut pass, water, false)
                             });
+                    }
+                    // The fluid sees the water through it (pass_main.rs).
+                    if over_water {
+                        drop(pass);
+                        copy_face(encoder);
+                        pass = begin(encoder, false, false);
+                        pass.set_bind_group(0, &face_groups[k], &[]);
                     }
                     if let Some(f) = fluid {
                         stats.draw_calls += self

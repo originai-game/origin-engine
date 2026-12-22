@@ -84,17 +84,18 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
                 },
             ),
         );
+    let copy = desc(
+        w,
+        h,
+        HDR_FORMAT,
+        1,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+    );
     if cfg.water {
-        g.transient(
-            GraphTarget::SceneCopy,
-            desc(
-                w,
-                h,
-                HDR_FORMAT,
-                1,
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            ),
-        );
+        g.transient(GraphTarget::SceneCopy, copy);
+    }
+    if cfg.water_bodies && has(FramePass::Fluid3d) {
+        g.transient(GraphTarget::WaterCopy, copy);
     }
     if msaa {
         g.transient(

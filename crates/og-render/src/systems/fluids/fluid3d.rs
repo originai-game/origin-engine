@@ -114,7 +114,9 @@ pub(crate) fn views<'a>(
     use crate::graph::GraphTarget;
     Some(Fluid3dViews {
         scene_depth,
-        scene_color: graph.try_view(GraphTarget::SceneCopy)?,
+        scene_color: graph
+            .try_view(GraphTarget::WaterCopy)
+            .or_else(|| graph.try_view(GraphTarget::SceneCopy))?,
         depth: graph.try_view(GraphTarget::FluidDepth)?,
         zbuf: graph.try_view(GraphTarget::FluidZbuf)?,
         thick: graph.try_view(GraphTarget::FluidThick)?,

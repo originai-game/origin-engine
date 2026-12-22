@@ -435,6 +435,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if cfg.water {
                 writes.push(GraphTarget::SceneCopy);
             }
+            if cfg.water_bodies && has(FramePass::Fluid3d) {
+                writes.push(GraphTarget::WaterCopy);
+            }
             if cfg.water_bodies && !has(FramePass::WaterPrepass) {
                 writes.push(GraphTarget::UnderDepth);
             }
