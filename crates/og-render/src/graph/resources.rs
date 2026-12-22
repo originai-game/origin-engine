@@ -32,6 +32,9 @@ pub enum GraphTarget {
     // Core HDR / depth / prepass transients
     Hdr,
     SceneCopy,
+    /// The scene with the bodies of water in it: what a 3D fluid over them is
+    /// seen through onto.
+    WaterCopy,
     HdrMsaa,
     FogDepth,
     OitAccum,
@@ -133,6 +136,7 @@ impl GraphTarget {
             Self::Exposure => "exposure".into(),
             Self::Hdr => "hdr".into(),
             Self::SceneCopy => "scene-copy".into(),
+            Self::WaterCopy => "water-copy".into(),
             Self::HdrMsaa => "hdr-msaa".into(),
             Self::FogDepth => "fog-depth".into(),
             Self::OitAccum => "oit.accum".into(),
