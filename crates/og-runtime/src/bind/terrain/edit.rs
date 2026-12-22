@@ -27,7 +27,9 @@ pub(crate) fn apply(t: &mut LoadedTerrain, b: &TerrainBrush) -> Result<(u32, Vec
     }
     let size = t.size();
     let c = Vec2::new(center.x, center.z);
-    let half = size * 0.5;
+    // The halo is ground too: a neighbour's edit beside the edge reaches it.
+    let halo = t.layout.cell() * t.layout.halo as f32;
+    let half = size * 0.5 + halo;
     let (lo, hi) = (c - Vec2::splat(radius), c + Vec2::splat(radius));
     if c.x + radius < -half.x
         || c.x - radius > half.x

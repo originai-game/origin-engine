@@ -82,6 +82,8 @@ pub struct TerrainLayout {
     /// The control map's pages of four channels (1 to 4; one per four
     /// layers): each tile's control texels hold them one after the other.
     pub pages: u32,
+    /// Field samples known beyond every edge ([`TerrainData::halo`]).
+    pub halo: u32,
 }
 
 fn ceil_log2(n: u32) -> u32 {
@@ -128,6 +130,7 @@ impl TerrainLayout {
             levels: levels.min(MAX_TERRAIN_PYRAMID),
             holes: false,
             pages: 1,
+            halo: 0,
         };
         if levels > MAX_TERRAIN_PYRAMID || layout.tile_count() > MAX_TERRAIN_TILES {
             return Err(format!(
@@ -210,6 +213,28 @@ impl TerrainLayout {
     /// field samples.
     pub fn fine(&self, level: u32, j: i64, n: u32) -> u32 {
         (j.max(0) as u64 * self.step(level) as u64).min(n as u64 - 1) as u32
+    }
+
+    /// Samples of `level` known beyond every edge: a coarser sample's tent
+    /// reads one finer sample to either side of it, so each level knows
+    /// less than half as many, and level `k` has its edges' normals from
+    /// a field halo of `2^(k + 1) - 1`.
+    pub fn halo_at(&self, level: u32) -> i64 {
+        (0..level).fold(i64::from(self.halo), |h, _| ((h - 1) / 2).max(0))
+    }
+
+    /// The field sample under sample `j` of `level` along an axis of `n`
+    /// field samples, `j` in its halo too: a whole number of the level's
+    /// steps from the edge it lies past.
+    fn fine_past(&self, level: u32, j: i64, n: u32) -> i64 {
+        let step = i64::from(self.step(level));
+        let end = i64::from(n) - 1;
+        let last = i64::from((n - 1).div_ceil(self.step(level)));
+        if j > last {
+            end + (j - last) * step
+        } else {
+            (j * step).min(end)
+        }
     }
 
     /// The rectangle a tile covers in the terrain's space (metres from its
@@ -481,7 +506,7 @@ impl TerrainTile {
     /// clamped at the terrain's edge), horizon ([`HeightPyramid::horizon`]),
     /// hole mask ([`HoleCounts::tile_mask`]) and control texels: builds the
     /// normal map (central differences,
-    /// one-sided at the terrain's edge, as the collider's surface) and the
+    /// one-sided at an edge no halo is known past) and the
     /// mips.
     pub fn build(
         layout: &TerrainLayout,
@@ -496,26 +521,31 @@ impl TerrainTile {
         let ns = layout.normals_side() as usize;
         let t = layout.tile as i64;
         let (sx, sz) = layout.samples(k);
+        let (last_x, last_z) = (sx as i64 - 1, sz as i64 - 1);
+        let past = layout.halo_at(k).min(1);
         let cell = layout.cell();
         let h = |i: i64, j: i64| heights[(j + 1) as usize * side + (i + 1) as usize];
         let mut xz = vec![Vec3::Y; ns * ns];
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for j in 0..ns as i64 {
             for i in 0..ns as i64 {
-                let (gx, gz) = (tx as i64 * t + i, tz as i64 * t + j);
-                // The neighbours on this level, clamped to the terrain.
-                let (x0, x1) = ((gx - 1).max(0), (gx + 1).min(sx as i64 - 1));
-                let (z0, z1) = ((gz - 1).max(0), (gz + 1).min(sz as i64 - 1));
-                let gx = gx.min(sx as i64 - 1);
-                let gz = gz.min(sz as i64 - 1);
+                let (mut gx, mut gz) = (tx as i64 * t + i, tz as i64 * t + j);
+                if past > 0 {
+                    // Texels past the edge repeat its normal into the mips.
+                    (gx, gz) = (gx.min(last_x), gz.min(last_z));
+                }
+                // The neighbours on this level, clamped to what it knows.
+                let (x0, x1) = ((gx - 1).max(-past), (gx + 1).min(last_x + past));
+                let (z0, z1) = ((gz - 1).max(-past), (gz + 1).min(last_z + past));
+                let (gx, gz) = (gx.min(last_x), gz.min(last_z));
                 let local = |g: i64, base: i64| (g - base).clamp(-1, t + 1);
                 let (bx, bz) = (tx as i64 * t, tz as i64 * t);
-                let span_x = (layout.fine(k, x1, layout.columns) as f32
-                    - layout.fine(k, x0, layout.columns) as f32)
+                let span_x = (layout.fine_past(k, x1, layout.columns) as f32
+                    - layout.fine_past(k, x0, layout.columns) as f32)
                     .max(1.0)
                     * cell.x;
-                let span_z = (layout.fine(k, z1, layout.rows) as f32
-                    - layout.fine(k, z0, layout.rows) as f32)
+                let span_z = (layout.fine_past(k, z1, layout.rows) as f32
+                    - layout.fine_past(k, z0, layout.rows) as f32)
                     .max(1.0)
                     * cell.y;
                 let hx =
@@ -523,7 +553,7 @@ impl TerrainTile {
                 let hz =
                     (h(local(gx, bx), local(z1, bz)) - h(local(gx, bx), local(z0, bz))) / span_z;
                 xz[j as usize * ns + i as usize] = Vec3::new(-hx, 1.0, -hz).normalize();
-                let v = h(i, j);
+                let v = h(local(gx, bx), local(gz, bz));
                 lo = lo.min(v);
                 hi = hi.max(v);
             }
@@ -628,7 +658,10 @@ impl TerrainTile {
         let t = layout.tile;
         let levels = 31 - t.max(2).leading_zeros();
         let error = crate::terrain_error::Decimation::new(t + 1, t + 1, levels, &|x, z| {
-            heights[(z as usize + 1) * side + x as usize + 1]
+            // Of the terrain alone: its halo is not drawn.
+            let x = i64::from(x).min(last_x - i64::from(tx * layout.tile));
+            let z = i64::from(z).min(last_z - i64::from(tz * layout.tile));
+            h(x, z)
         })
         .flat();
         TerrainTile {
@@ -655,6 +688,7 @@ impl TerrainData {
         )?;
         layout.holes = self.holes.is_some();
         layout.pages = self.control.as_ref().map_or(1, TerrainControl::pages);
+        layout.halo = self.halo_samples();
         Ok(layout)
     }
 
@@ -666,7 +700,7 @@ impl TerrainData {
 
     /// Its coarser levels for `layout` ([`HeightPyramid`]).
     pub fn height_pyramid(&self, layout: &TerrainLayout) -> HeightPyramid {
-        HeightPyramid::new(layout, |c, r| self.heights[(r * self.columns + c) as usize])
+        HeightPyramid::new(layout, |c, r| self.at(c, r))
     }
 
     /// A tile's `(tile + 3)²` heights: its level's samples of `pyramid`
@@ -677,9 +711,7 @@ impl TerrainData {
         index: u32,
         pyramid: &HeightPyramid,
     ) -> Vec<f32> {
-        pyramid.tile_heights(layout, index, |c, r| {
-            self.heights[(r * self.columns + c) as usize]
-        })
+        pyramid.tile_heights(layout, index, |c, r| self.at(c, r))
     }
 
     /// A tile ready to draw (`pyramid`: this field's height pyramid;
@@ -706,9 +738,7 @@ impl TerrainData {
     /// A tile's horizon over this field ([`HeightPyramid::horizon`];
     /// `pyramid`: its height pyramid).
     pub fn horizon(&self, layout: &TerrainLayout, index: u32, pyramid: &HeightPyramid) -> Vec<u32> {
-        pyramid.horizon(layout, index, |c, r| {
-            self.heights[(r * self.columns + c) as usize]
-        })
+        pyramid.horizon(layout, index, |c, r| self.at(c, r))
     }
 }
 
@@ -739,11 +769,12 @@ pub fn edited_tiles(layout: &TerrainLayout, lo: Vec2, hi: Vec2, mut f: impl FnMu
 
 impl TerrainLayout {
     /// The field samples (column, row) inside `lo`..`hi` (the terrain's
-    /// space), rounded outwards and clamped to the field.
-    pub fn samples_in(&self, lo: Vec2, hi: Vec2) -> ((u32, u32), (u32, u32)) {
+    /// space), rounded outwards and clamped to the field and its halo.
+    pub fn samples_in(&self, lo: Vec2, hi: Vec2) -> ((i64, i64), (i64, i64)) {
         let to = |p: Vec2| (p + self.size * 0.5) / self.cell();
         let (a, b) = (to(lo).floor(), to(hi).ceil());
-        let c = |v: f32, n: u32| (v.max(0.0) as u32).min(n - 1);
+        let halo = i64::from(self.halo);
+        let c = |v: f32, n: u32| (v as i64).clamp(-halo, i64::from(n) - 1 + halo);
         (
             (c(a.x, self.columns), c(a.y, self.rows)),
             (c(b.x, self.columns), c(b.y, self.rows)),

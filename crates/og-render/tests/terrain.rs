@@ -1,5 +1,6 @@
 use glam::{Vec2, Vec3};
-use og_render::{RenderScene, Terrain, TerrainData, TerrainView};
+use og_render::terrain_edit::{Brush, apply};
+use og_render::{RenderScene, Terrain, TerrainData, TerrainHalo, TerrainView};
 
 #[test]
 fn an_offshore_view_keeps_a_ridge_the_next_ring_would_miss() {
@@ -23,4 +24,113 @@ fn an_offshore_view_keeps_a_ridge_the_next_ring_would_miss() {
     let first = &clip.levels[0];
     assert_eq!(first.step, 2.0);
     assert!(first.morph && first.morph_start * 2.0 >= 86.0);
+}
+
+/// Ground of 1 m samples about (`c0`, `r0`) of one endless field.
+fn ground(c0: i64, r0: i64, quads: u32, halo: u32) -> TerrainData {
+    let field = |c: i64, r: i64| {
+        let (x, z) = ((c0 + c) as f32, (r0 + r) as f32);
+        6.0 * (x * 0.31).sin() + 4.0 * (z * 0.47 + x * 0.13).cos() + 0.02 * x * (z * 1.7).sin()
+    };
+    let n = quads + 1;
+    let grid = |h: i64| {
+        let range = -h..i64::from(n) + h;
+        range
+            .clone()
+            .flat_map(|r| range.clone().map(move |c| field(c, r)))
+            .collect()
+    };
+    TerrainData {
+        heights: grid(0),
+        halo: (halo > 0).then(|| TerrainHalo {
+            samples: halo,
+            heights: grid(halo.into()),
+        }),
+        ..TerrainData::flat(Vec2::splat(quads as f32), n, n)
+    }
+}
+
+/// The height and packed normal bits of every sample of `level`'s column or
+/// row on one edge of `d`, in 16-quad tiles.
+fn edge(d: &TerrainData, level: u32, along_z: bool, far: bool) -> Vec<(u32, u32)> {
+    let layout = d.layout(16).unwrap();
+    let pyramid = d.height_pyramid(&layout);
+    let (tiles, _) = layout.tiles(level);
+    let across = if far { tiles - 1 } else { 0 };
+    let mut out = Vec::new();
+    for t in 0..tiles {
+        let (x, z) = if along_z { (across, t) } else { (t, across) };
+        let tile = d.tile(&layout, layout.index(level, x, z), &pyramid, None, None);
+        for i in 0..17 {
+            let e = if far { 16 } else { 0 };
+            let (c, r) = if along_z { (e, i) } else { (i, e) };
+            out.push((
+                tile.heights[(r + 1) * 19 + c + 1].to_bits(),
+                tile.normals[r * 17 + c],
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn terrains_sharing_an_edge_draw_it_alike_as_far_as_their_halo_reaches() {
+    // 64 quads in tiles of 16: three levels, whose coarsest needs 7 samples.
+    let mut west = ground(0, 0, 64, 7);
+    let mut east = ground(64, 0, 64, 7);
+    let mut south = ground(0, 64, 64, 7);
+    let alike = |west: &TerrainData, east: &TerrainData, south: &TerrainData| {
+        for level in 0..3 {
+            assert_eq!(
+                edge(west, level, true, true),
+                edge(east, level, true, false)
+            );
+            assert_eq!(
+                edge(west, level, false, true),
+                edge(south, level, false, false)
+            );
+        }
+        for i in -32..=32 {
+            let z = i as f32;
+            let (a, b) = (Vec2::new(32.0, z), Vec2::new(-32.0, z));
+            assert_eq!(west.normal(a), east.normal(b));
+        }
+    };
+    alike(&west, &east, &south);
+    // Without the halo the same edge is lit two ways.
+    let bare = |c0| ground(c0, 0, 64, 0);
+    assert_ne!(
+        edge(&bare(0), 0, true, true),
+        edge(&bare(64), 0, true, false)
+    );
+
+    // A brush beside the edge, over the west terrain alone or both, moves
+    // what each knows of the other; the pyramid follows the halo's edits.
+    let layout = west.layout(16).unwrap();
+    let mut pyramid = east.height_pyramid(&layout);
+    for (x, mode) in [(60.0, 0), (62.0, 3), (68.0, 1)] {
+        for (d, at) in [
+            (&mut west, Vec3::new(x - 32.0, 0.0, 28.0)),
+            (&mut east, Vec3::new(x - 96.0, 0.0, 28.0)),
+            (&mut south, Vec3::new(x - 32.0, 0.0, -36.0)),
+        ] {
+            apply(
+                d,
+                &Brush {
+                    mode,
+                    center: at,
+                    radius: 3.0,
+                    falloff: 1.0,
+                    strength: 0.75,
+                    layer: 0,
+                    pages: 1,
+                },
+            );
+        }
+        let c = Vec2::new(x - 96.0, 28.0);
+        let (lo, hi) = layout.samples_in(c - 3.0, c + 3.0);
+        pyramid.update(&layout, |c, r| east.at(c, r), lo, hi);
+        assert_eq!(pyramid, east.height_pyramid(&layout));
+    }
+    alike(&west, &east, &south);
 }

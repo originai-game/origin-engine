@@ -58,7 +58,7 @@ impl TileGround<'_> {
         t: &'b TerrainTile,
         x: u32,
         z: u32,
-    ) -> crate::TerrainSampler<impl Fn(u32, u32) -> f32 + 'b> {
+    ) -> crate::TerrainSampler<impl Fn(i64, i64) -> f32 + 'b> {
         let l = self.layout;
         let side = l.heights_side() as i64;
         let (bx, bz) = ((x * l.tile) as i64, (z * l.tile) as i64);
@@ -66,9 +66,10 @@ impl TileGround<'_> {
             size: l.size,
             columns: l.columns,
             rows: l.rows,
-            sample: move |c: u32, r: u32| {
-                let i = (c as i64 - bx + 1).clamp(0, side - 1);
-                let j = (r as i64 - bz + 1).clamp(0, side - 1);
+            halo: 0,
+            sample: move |c, r| {
+                let i = (c - bx + 1).clamp(0, side - 1);
+                let j = (r - bz + 1).clamp(0, side - 1);
                 t.heights[(j * side + i) as usize]
             },
         }

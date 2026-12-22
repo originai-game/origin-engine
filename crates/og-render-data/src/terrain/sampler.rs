@@ -1,31 +1,35 @@
 use super::*;
 
 /// [`TerrainData::height`] and [`TerrainData::normal`] over a field read
-/// sample by sample (`sample(column, row)`, both in range): the runtime
+/// sample by sample (`sample(column, row)`, each at most `halo`
+/// samples out of range): the runtime
 /// samples a streamed terrain's decoded tiles with it, and gets the same
 /// answers as from the whole field.
-pub struct TerrainSampler<F: Fn(u32, u32) -> f32> {
+pub struct TerrainSampler<F: Fn(i64, i64) -> f32> {
     pub size: Vec2,
     pub columns: u32,
     pub rows: u32,
+    /// Samples known beyond the edges ([`TerrainData::halo`]).
+    pub halo: u32,
     pub sample: F,
 }
 
-impl TerrainSampler<fn(u32, u32) -> f32> {
+impl TerrainSampler<fn(i64, i64) -> f32> {
     /// A sampler over a field in memory.
-    pub fn of(d: &TerrainData) -> TerrainSampler<impl Fn(u32, u32) -> f32 + '_> {
+    pub fn of(d: &TerrainData) -> TerrainSampler<impl Fn(i64, i64) -> f32 + '_> {
         TerrainSampler {
             size: d.size,
             columns: d.columns,
             rows: d.rows,
-            sample: move |c: u32, r: u32| d.heights[(r * d.columns + c) as usize],
+            halo: d.halo_samples(),
+            sample: move |c, r| d.at(c, r),
         }
     }
 }
 
-impl<F: Fn(u32, u32) -> f32> TerrainSampler<F> {
+impl<F: Fn(i64, i64) -> f32> TerrainSampler<F> {
     fn at(&self, c: u32, r: u32) -> f32 {
-        (self.sample)(c.min(self.columns - 1), r.min(self.rows - 1))
+        (self.sample)(c.min(self.columns - 1).into(), r.min(self.rows - 1).into())
     }
 
     fn cell(&self) -> Vec2 {
@@ -78,10 +82,14 @@ impl<F: Fn(u32, u32) -> f32> TerrainSampler<F> {
 
     fn sample_normal(&self, c: u32, r: u32) -> Vec3 {
         let cell = self.cell();
-        let (c0, c1) = (c.saturating_sub(1), (c + 1).min(self.columns - 1));
-        let (r0, r1) = (r.saturating_sub(1), (r + 1).min(self.rows - 1));
-        let hx = (self.at(c1, r) - self.at(c0, r)) / ((c1 - c0).max(1) as f32 * cell.x);
-        let hz = (self.at(c, r1) - self.at(c, r0)) / ((r1 - r0).max(1) as f32 * cell.y);
+        // Central differences, one-sided at an edge nothing is known past.
+        let past = i64::from(self.halo.min(1));
+        let (c, r) = (i64::from(c), i64::from(r));
+        let around = |i: i64, n: u32| ((i - 1).max(-past), (i + 1).min(i64::from(n) - 1 + past));
+        let ((c0, c1), (r0, r1)) = (around(c, self.columns), around(r, self.rows));
+        let at = &self.sample;
+        let hx = (at(c1, r) - at(c0, r)) / ((c1 - c0).max(1) as f32 * cell.x);
+        let hz = (at(c, r1) - at(c, r0)) / ((r1 - r0).max(1) as f32 * cell.y);
         Vec3::new(-hx, 1.0, -hz).normalize()
     }
 

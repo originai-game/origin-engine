@@ -236,6 +236,7 @@ pub fn island() -> TerrainData {
             rgba: Arc::from(rgba.as_slice()),
         }),
         holes: None,
+        halo: None,
     }
 }
 

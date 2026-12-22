@@ -209,6 +209,7 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
             rgba: Arc::from(control),
         }),
         holes: None,
+        halo: None,
     });
     let (grass, grass_n) = crate::stage::kit::layer_maps(scene, "grass");
     let (rock, rock_n) = crate::stage::kit::layer_maps(scene, "rock");

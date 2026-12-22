@@ -32,7 +32,9 @@ use crate::present::fx::{f, kept_rows};
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use og_core::IdMap;
 use og_ecs::World;
-use og_render::{TerrainControl, TerrainData, TerrainLayer, TerrainLayout, TerrainLod};
+use og_render::{
+    TerrainControl, TerrainData, TerrainHalo, TerrainLayer, TerrainLayout, TerrainLod,
+};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -466,14 +468,15 @@ impl LoadedTerrain {
     }
 
     /// The level-0 tiles as a sampler, decoded as they are read.
-    fn tile_sampler(&self) -> og_render::TerrainSampler<impl Fn(u32, u32) -> f32 + '_> {
+    fn tile_sampler(&self) -> og_render::TerrainSampler<impl Fn(i64, i64) -> f32 + '_> {
         let l = self.layout;
         og_render::TerrainSampler {
             size: l.size,
             columns: l.columns,
             rows: l.rows,
-            sample: move |c: u32, r: u32| {
-                let ((heights, _), at) = self.sampled(c, r);
+            halo: 0,
+            sample: move |c, r| {
+                let ((heights, _), at) = self.sampled(c as u32, r as u32);
                 heights[at]
             },
         }
@@ -803,6 +806,19 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
     })
 }
 
+/// The `columns` × `rows` samples inside a halo of `halo` more on every
+/// side, of each page of `n` values a sample.
+fn interior<T: Copy>(v: &[T], columns: u32, rows: u32, halo: u32, n: usize) -> Vec<T> {
+    let (w, h) = (columns as usize * n, halo as usize);
+    let across = w + 2 * h * n;
+    let page = across * (rows as usize + 2 * h);
+    v.chunks_exact(page)
+        .flat_map(|p| p.chunks_exact(across).skip(h).take(rows as usize))
+        .flat_map(|row| &row[h * n..][..w])
+        .copied()
+        .collect()
+}
+
 /// `og.terrain.create`: creates a live procedural terrain from TypedArrays.
 pub fn og_terrain_create(
     world: u32,
@@ -819,13 +835,21 @@ pub fn og_terrain_create(
     if !(d.size.x.is_finite() && d.size.x > 0.0 && d.size.y.is_finite() && d.size.y > 0.0) {
         return Err("desc.size components must be finite and > 0".into());
     }
-    let expected_heights = (d.columns as usize) * (d.rows as usize);
+    if d.halo > 4096 {
+        return Err(format!("desc.halo is {}: at most 4096", d.halo));
+    }
+    // The samples as given, the halo's included.
+    let (across, down) = (d.columns + 2 * d.halo, d.rows + 2 * d.halo);
+    let expected_heights = (across as usize) * (down as usize);
     if d.heights.len() != expected_heights {
         return Err(format!(
-            "desc.heights has {} values; {} x {} requires {expected_heights}",
+            "desc.heights has {} values; {across} x {down} requires {expected_heights}{}",
             d.heights.len(),
-            d.columns,
-            d.rows
+            if d.halo > 0 {
+                " (columns and rows with desc.halo on every side)"
+            } else {
+                ""
+            }
         ));
     }
     if d.heights.iter().any(|h| !h.is_finite()) {
@@ -887,17 +911,29 @@ pub fn og_terrain_create(
     let (control, ctrl_side, pages) = match d.control {
         None => (None, 0u32, 1u32),
         Some(bytes) if bytes.is_empty() => (None, 0u32, 1u32),
-        Some(bytes) => {
-            let cw = if d.control_width > 0 {
-                d.control_width
-            } else {
-                d.columns
-            };
-            let ch = if d.control_height > 0 {
-                d.control_height
-            } else {
-                d.rows
-            };
+        Some(mut bytes) => {
+            let mut cw = d.control_width;
+            let mut ch = d.control_height;
+            if (cw, ch) == (0, 0) {
+                // A texel per sample, the halo's too: the map is the field's.
+                (cw, ch) = (d.columns, d.rows);
+                let texels = across as usize * down as usize;
+                if d.halo > 0 && bytes.len().is_multiple_of(texels * 4) {
+                    bytes = interior(&bytes, d.columns, d.rows, d.halo, 4);
+                } else if d.halo > 0 {
+                    return Err(format!(
+                        "desc.control has {} bytes; expected a multiple of {} ({across} x {down} x 4, the halo's texels included)",
+                        bytes.len(),
+                        texels * 4
+                    ));
+                }
+            }
+            if cw == 0 {
+                cw = d.columns;
+            }
+            if ch == 0 {
+                ch = d.rows;
+            }
             let page_bytes = (cw as usize)
                 .checked_mul(ch as usize)
                 .and_then(|n| n.checked_mul(4))
@@ -955,7 +991,14 @@ pub fn og_terrain_create(
         size: d.size,
         columns: d.columns,
         rows: d.rows,
-        heights: Arc::from(d.heights),
+        halo: (d.halo > 0).then(|| TerrainHalo {
+            samples: d.halo,
+            heights: Arc::from(d.heights.as_slice()),
+        }),
+        heights: match d.halo {
+            0 => Arc::from(d.heights),
+            h => Arc::from(interior(&d.heights, d.columns, d.rows, h, 1)),
+        },
         control,
         holes,
     };
@@ -977,6 +1020,7 @@ pub fn og_terrain_create(
         levels: 1,
         holes: data.holes.is_some(),
         pages,
+        halo: d.halo,
     };
     let mut rs = eng.render.borrow_mut();
     let render = rs.scene.add_terrain(data.clone());

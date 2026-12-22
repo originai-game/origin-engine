@@ -715,6 +715,19 @@ impl Tiled {
     /// Tile `at` over the macro level `m`, reading and keeping its stages
     /// in `store`.
     pub fn tile(&self, m: &Macro, at: [u32; 2], store: &mut dyn Store) -> Result<Tile, String> {
+        self.tile_with_halo(m, at, 0, store)
+    }
+
+    /// [`Self::tile`] and `halo` samples more on every side: its
+    /// neighbours' own, bit for bit, and past the world's edges the same
+    /// ground continued.
+    pub fn tile_with_halo(
+        &self,
+        m: &Macro,
+        at: [u32; 2],
+        halo: u32,
+        store: &mut dyn Store,
+    ) -> Result<Tile, String> {
         let [tx, tz] = self.detail.tiles;
         if at[0] >= tx || at[1] >= tz {
             return Err(format!(
@@ -722,7 +735,7 @@ impl Tiled {
             ));
         }
         let (g, out) = self.graph(m)?;
-        let region = self.region(at);
+        let region = self.region(at).with_halo(halo);
         let mut wanted = vec![out.heights];
         wanted.extend(out.shore);
         wanted.extend(out.scree);

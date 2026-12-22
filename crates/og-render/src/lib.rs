@@ -416,8 +416,8 @@ pub use crowd::{
 };
 pub use ground::{
     DEFAULT_HEIGHT_BLEND, DEFAULT_TERRAIN_BUDGET, GroundMoisture, MAX_TERRAIN_LAYERS,
-    MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap, TerrainControl, TerrainData, TerrainLayer,
-    TerrainLevel, TerrainLod, TerrainSampler,
+    MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap, TerrainControl, TerrainData, TerrainHalo,
+    TerrainLayer, TerrainLevel, TerrainLod, TerrainSampler,
 };
 pub use scatter::TerrainScatter;
 pub use scene::*;

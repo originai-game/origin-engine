@@ -386,7 +386,7 @@ impl TerrainRenderer {
                     // Edited in place: only the tiles the edits reach are
                     // stale, and the pyramids only there.
                     g.revision = revisions[i];
-                    let field = |c: u32, r: u32| d.heights[(r * d.columns + c) as usize];
+                    let field = |c, r| d.at(c, r);
                     for (lo, hi) in edits {
                         if let Some(p) = &mut g.height_pyramid {
                             let (a, b) = layout.samples_in(lo, hi);
