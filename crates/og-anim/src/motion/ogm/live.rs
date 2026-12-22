@@ -45,6 +45,41 @@ struct Limits {
     top: f64,
 }
 
+// Adjacent capture frames tend to share a trajectory. Keep capture order
+// so equal costs still select the first frame.
+const BLOCK: usize = 32;
+
+struct Bounds {
+    low: [Vec4; 3],
+    high: [Vec4; 3],
+}
+
+impl Bounds {
+    fn new(rows: &[f32], width: usize) -> Self {
+        let mut low = [Vec4::INFINITY; 3];
+        let mut high = [Vec4::NEG_INFINITY; 3];
+        for row in rows.chunks_exact(width) {
+            for j in 0..3 {
+                let v = Vec4::from_slice(&row[4 * j..]);
+                low[j] = low[j].min(v);
+                high[j] = high[j].max(v);
+            }
+        }
+        Self { low, high }
+    }
+
+    // Distance to the box cannot exceed any row's trajectory distance.
+    // Accumulate in the same lane order as the per-row rejection test.
+    fn distance(&self, query: &[Vec4; 3]) -> f32 {
+        let mut sum = Vec4::ZERO;
+        for (j, &v) in query.iter().enumerate() {
+            let d = v.clamp(self.low[j], self.high[j]) - v;
+            sum += d * d;
+        }
+        sum.element_sum()
+    }
+}
+
 pub struct Database {
     limits: Limits,
     pub frames: usize,
@@ -58,6 +93,7 @@ pub struct Database {
     step: Vec<DVec2>,
     yaw: Vec<f32>,
     features: Vec<f32>,
+    bounds: Vec<Bounds>,
     scale: Vec<f32>,
 }
 
@@ -186,6 +222,10 @@ impl Database {
             z,
             local,
             angles,
+            bounds: features
+                .chunks(BLOCK * width)
+                .map(|rows| Bounds::new(rows, width))
+                .collect(),
             features,
             scale,
             step: numbers("step_xy", &[n, 2])?
@@ -378,10 +418,11 @@ impl Generator {
         let bound = |score: f64| {
             score as f32 + 4. * q.len() as f32 * f32::EPSILON * (norm as f32 + score.abs() as f32)
         };
+        let query = std::array::from_fn(|j| Vec4::from_slice(&q[4 * j..]));
         let distance = |row: &[f32], limit: f32| {
             let mut sum = Vec4::ZERO;
-            for j in [0, 4, 8] {
-                let d = Vec4::from_slice(&row[j..]) - Vec4::from_slice(&q[j..]);
+            for (j, &v) in query.iter().enumerate() {
+                let d = Vec4::from_slice(&row[4 * j..]) - v;
                 sum += d * d;
             }
             let mut cost = sum.element_sum();
@@ -399,8 +440,16 @@ impl Generator {
             f64::INFINITY
         };
         let mut limit = bound(score);
-        for (i, (row, &valid)) in db.features.chunks_exact(q.len()).zip(&db.valid).enumerate() {
-            if valid && self.i.abs_diff(i) > 20 {
+        for (block, bounds) in db.bounds.iter().enumerate() {
+            if bounds.distance(&query) >= limit {
+                continue;
+            }
+            let start = block * BLOCK;
+            for i in start..(start + BLOCK).min(db.frames) {
+                if !db.valid[i] || self.i.abs_diff(i) <= 20 {
+                    continue;
+                }
+                let row = db.row(i);
                 if distance(row, limit) >= limit {
                     continue;
                 }
