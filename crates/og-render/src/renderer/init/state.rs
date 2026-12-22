@@ -528,6 +528,7 @@ impl history::FrameHistory {
             prev_view_proj: None,
             previous_time: None,
             previous_wind: None,
+            cloud_drift: None,
             taa_history: None,
             taa_history_frames: 0,
             drawn_origin: Vec3::ZERO,

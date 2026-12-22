@@ -663,5 +663,6 @@ impl Renderer {
         self.rw.instances.last_changed_valid = false;
         self.rw.phases.foliage_sway_key = None;
         self.temporal.history.previous_wind = None;
+        self.temporal.history.cloud_drift = None;
     }
 }
