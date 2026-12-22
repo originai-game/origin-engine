@@ -94,49 +94,26 @@ fn sand_relief(xz: vec2<f32>, footprint: f32) -> vec3<f32> {
     + sand_ripples(xz, 0.09, 0.004, 3.0, footprint);
 }
 
-// What stands round a point of snow, from the shelter map: the share of
-// its sky the things round it hide (x, 0..1), and the horizontal direction
-// away from them, weighted by how much each hides (yz). Four directions
-// at each of two distances in the receiver's own plane, each compared with
-// what the map holds nearest the sky there: what stands higher than the
-// snow hides sky up to its elevation's sine, if it stands no more than a
-// few metres higher. (At 25 and 60 cm: the corner where snow meets a barrel, a
-// post or a wall's foot.)
+// What stands round a point of snow, from the shelter map: how much of its
+// surroundings stand over it (x, 0..1), and the horizontal direction away
+// from them, weighted by how much each hides (yz). What stands more than
+// SNOW_CORNER higher is no corner the snow lies in (a crown's branches, a
+// roof). The map is blurred over half a metre, the reach of the corner where
+// snow meets a barrel, a post or a wall's foot: single comparisons drew its
+// texels as teeth.
 fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
-  let ws = frame.weather_shelter;
-  if (ws.x < 0.5) { return vec3<f32>(0.0); }
-  // The corner probes resolve only on the near map. Never extrapolate its last caster across the world.
+  // The corner reads only the near map. Never extrapolate its last caster across the world.
   let held = shelter_weight(p);
-  if (held <= 0.0) { return vec3f(0.0); }
-  let span = orthonormal_basis(geo);
-  let layer = shelter_layer(0u);
-  // The map's depth per metre along the fall (ws.w: 5 cm in it).
-  let per_metre = ws.w / 0.05;
-  var hidden = 0.0;
-  var away = vec2<f32>(0.0);
-  for (var k = 0; k < 8; k++) {
-    let a = f32(k & 3) * (PI / 2.0) + select(0.39, 1.18, k >= 4);
-    let r = select(0.25, 0.6, k >= 4);
-    let dir = span[0] * cos(a) + span[1] * sin(a);
-    let c = frame.weather_view_proj * vec4<f32>(p + dir * r, 1.0);
-    let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || c.z < 0.0 || c.z > 1.0) { continue; }
-    // How high what stands over that point rises above it, read as which
-    // of a few heights it passes (a comparison each: 1 where it stands
-    // higher): from a third of the distance to it, the distance, three
-    // times it; and none of it if it stands more than 3.5 m higher (a
-    // crown's branches, a roof are no corner the snow lies in). The
-    // elevation's sine those heights give, summed.
-    let over = vec4<f32>(0.3 * r, r, 3.0 * r, 3.5) + 0.05;
-    var above = vec4<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-      above[j] = 1.0 - textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, layer, c.z - over[j] * per_metre);
-    }
-    let e = (0.29 * above.x + 0.42 * above.y + 0.24 * above.z) * (1.0 - above.w);
-    hidden += e;
-    away -= dir.xz * e;
-  }
-  return vec3<f32>(hidden, away) * (held / 8.0);
+  let s = shelter_plane(p, geo);
+  if (!s.inside || held <= 0.0) { return vec3<f32>(0.0); }
+  let edge = frame.weather_shelter.y;
+  let kept = snow_kept_slope(s, 3.0 * edge, SNOW_LOW) - snow_kept_slope(s, 3.0 * edge, SNOW_CORNER);
+  // The map's axes along the ground.
+  let m = frame.weather_view_proj;
+  let x = safe_normalize(vec3<f32>(m[0].x, m[1].x, m[2].x), vec3<f32>(1.0, 0.0, 0.0));
+  let y = safe_normalize(vec3<f32>(m[0].y, m[1].y, m[2].y), vec3<f32>(0.0, 0.0, 1.0));
+  let away = -(x.xz * kept.y - y.xz * kept.z) * edge;
+  return vec3<f32>(0.5 * clamp(kept.x, 0.0, 1.0), away) * held;
 }
 
 // The sun's glints on the snow's grains (`n` the snow's normal, `pw` the
@@ -175,24 +152,55 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
   return vec4<f32>(best.xyz, best.w * fade);
 }
 
-// A column of snow cannot grow through stacked surfaces. Keep a 5 mm
-// clearance, not the broad drip edge used for rain and surface stains.
-fn snow_column(p: vec3f, geo: vec3f) -> f32 {
-  var s = shelter_plane(p, geo);
-  if (!s.inside) { return 1.0; }
-  s.depth += 0.9 * frame.weather_shelter.w;
-  // Each texel compared at its own centre on the receiver plane, over a tent
-  // three texels wide: what the cover's threshold cuts out of a narrower
-  // ramp has the map's own steps along its edge.
-  return mix(1.0, shelter_tent(s, 3.0, vec2f(0.0), 0u), shelter_weight(p));
+// The share of the snow that reaches `p`, 0 to 1. Flakes fall slowly and the
+// air turns them: they come from a cone about the fall, so what stands over
+// a point keeps off less the higher it stands. A stone's lee fills in, and
+// under a roof the snow thins out over metres. What the map holds is taken
+// in three bands of height, each blurred about as far as it is high (whole
+// steps of the drip line's lattice, so the blur stays put on the ground).
+// `clear` is how near above the point things count (m); `open` answers
+// beyond the near map.
+fn snow_reach(p: vec3f, geo: vec3f, clear: f32, open: f32) -> f32 {
+  let near = shelter_weight(p);
+  let s = shelter_plane(p, geo);
+  if (!s.inside || near <= 0.0) { return open; }
+  let edge = frame.weather_shelter.y;
+  let kept = snow_kept_off(s, edge, clear) - snow_kept_off(s, edge, SNOW_LOW)
+    + snow_kept_off(s, 3.0 * edge, SNOW_LOW) - snow_kept_off(s, 3.0 * edge, SNOW_HIGH)
+    + snow_kept_off(s, 6.0 * edge, SNOW_HIGH);
+  return mix(open, clamp(1.0 - kept, 0.0, 1.0), near);
 }
 
-// How much of the fall lies where the point is `open` to the sky (a filtered
-// comparison). The cover's threshold may fall anywhere in 0 to 1, and out in
-// a filter's tails its level lines are the map's own steps: only the smooth
-// middle of the ramp counts.
-fn snow_under(open: f32) -> f32 {
-  return smoothstep(0.2, 0.8, open);
+// Where one band of height gives way to the next (m).
+const SNOW_LOW: f32 = 0.25;
+const SNOW_HIGH: f32 = 1.0;
+const SNOW_CORNER: f32 = 3.5;
+
+// How much of the map within `edge` texels stands over `height` metres above
+// the receiver.
+fn snow_kept_off(s: ShelterAt, edge: f32, height: f32) -> f32 {
+  return 1.0 - shelter_tent(snow_over_at(s, height), edge, vec2f(0.0), 0u);
+}
+
+// That, and how it changes per texel across the map (yz).
+fn snow_kept_slope(s: ShelterAt, edge: f32, height: f32) -> vec3f {
+  let open = shelter_tent_slope(snow_over_at(s, height), edge, vec2f(0.0), 0u);
+  return vec3f(1.0, 0.0, 0.0) - open;
+}
+
+fn snow_over_at(s: ShelterAt, height: f32) -> ShelterAt {
+  var at = s;
+  // (The comparison itself allows 5 cm, frame.weather_shelter.w.)
+  at.depth += (1.0 - height / 0.05) * frame.weather_shelter.w;
+  return at;
+}
+
+// How much of its cover the snow keeps where the share `reach` of it lands:
+// about a centimetre and a half hides the ground, so deep snow covers what a
+// dusting leaves bare.
+fn snow_hiding(reach: f32) -> f32 {
+  let t = min(reach * (1.0 + frame.weather_depth.x / 0.015), 1.0);
+  return t * (2.0 - t);
 }
 
 // The macroscopic mask, shared by the snow shell and the grain shading.
@@ -216,7 +224,7 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   // Where it settles: on faces flatter than the cover's reach (more snow,
   // steeper faces), the hollows first, the noise breaking the line.
   let settled = snow_settled(fall, up, low, drift);
-  if (settled * open <= 0.0) { return no_deposit(s_in, n_in); }
+  if (settled <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   // It heaps against what stands round it, in the corner it makes (the
   // drift fills the corner the slanting fall leaves short, weather_open).
@@ -225,20 +233,17 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   let depth = settled * (1.0 + 2.5 * around.x) * (0.75 + 0.6 * fall);
   // Hollows collect what falls; they cannot supply snow at zero exposure or zero settlement.
   let local_depth = depth + low * 0.15 * settled;
-  // The snow under an edge thins out as it does under a roof's drip line,
-  // before the threshold, not as a cut through what the threshold left.
-  var column = 1.0;
-  if (solid && up > 0.5 && frame.weather_depth.x > 0.0) {
-    let fade = smoothstep(19.0, 24.0, distance(p_frame, frame.view_pos.xyz));
-    if (fade < 1.0) { column = mix(snow_column(p_frame, geo), 1.0, fade); }
-  }
-  let hides = deposit_cover(local_depth * snow_under(open * column), pw, footprint);
+  // It thins out under what stands over it before the threshold, not as a
+  // cut through what the threshold left.
+  var reach = open;
+  if (solid) { reach = mix(open, snow_reach(p_frame, geo, 0.005, open), smoothstep(0.3, 0.6, up)); }
+  let hides = deposit_cover(local_depth * snow_hiding(reach), pw, footprint);
   // The threshold for a grain to hide the ground must not sharpen the
   // shelter map's fade back into a line across a long roof.
   o.cover = hides.x;
   let weight = shelter_weight(p_frame);
   if (weight < 1.0 && open < 1.0) {
-    let full = deposit_cover(local_depth * snow_under(column), pw, footprint);
+    let full = deposit_cover(local_depth, pw, footprint);
     o.cover = mix(full.x * open, hides.x, weight);
   }
   o.thick = hides.y;
