@@ -599,8 +599,6 @@ impl VisualFluids {
             sim.shape.centre += shift;
             sim.shape.emit_at += shift;
             sim.shape.sink = sim.shape.sink.map(|(lo, hi)| (lo + shift, hi + shift));
-            // The grid and its solids moved together.
-            sim.solids = None;
         }
         self.sims
             .retain(|key, _| slots.iter().any(|s| s.fluid.key == *key));
