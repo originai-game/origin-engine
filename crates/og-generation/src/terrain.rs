@@ -598,7 +598,8 @@ pub fn og_procgen_basin(
 ) -> Result<wire::BasinResult, String> {
     let d = wire::decode(desc, "desc")?;
     let (mut out, columns, rows) = generate(&d, heights, preserve)?;
-    out.cliffs.extend(sills(&d, out.water.as_ref())?);
+    out.cliffs
+        .extend(sills(&d, out.water.as_ref(), columns, &out.heights)?);
     let cliffs = out
         .cliffs
         .drain(..)
@@ -747,6 +748,8 @@ pub fn settlement(
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
+    columns: u32,
+    heights: &[f32],
 ) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
     use og_core::glam::{DVec3, Mat3, Quat, Vec2, Vec3};
     let layer = d.stages.iter().find_map(|s| match s {
@@ -760,6 +763,7 @@ pub fn sills(
         return Err(format!("water: rock is a layer, 0 to 15; got {layer}"));
     }
     let unit = |h: u64| og_core::hash::unit24_of64(og_core::hash::mix64(h));
+    let sample = crate::riparian::sampler(columns, d.size);
     let mut out = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
         for (i, w) in line.stations.windows(2).enumerate() {
@@ -775,6 +779,7 @@ pub fn sills(
                     b,
                     layer,
                     d.seed ^ salt as u32,
+                    |q| sample(q, heights).0,
                 ));
                 continue;
             }

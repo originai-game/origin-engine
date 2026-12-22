@@ -15,6 +15,212 @@ use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
 #[test]
+fn headwall_tracks_each_bank_without_moving_the_channel() {
+    use og_worldgen::{
+        cliffs::headwall,
+        terrain::{Bank, RiverPoint},
+    };
+    let a = RiverPoint {
+        width: 2.,
+        banks: [Bank { run: 3., rise: 1. }; 2],
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    let build = |offset: f32| {
+        headwall(&a, &b, 0, 17, |q| {
+            let edge = if q.x > 0. { offset } else { 0. };
+            if q.y < edge { 6. } else { 0. }
+        })
+    };
+    let original = build(0.);
+    let shifted = build(1.);
+    // A fracture may split the shading, never the physical surface.
+    let mut vertices = std::collections::BTreeMap::new();
+    let mut sharp = false;
+    for ((p, n), uv) in original
+        .positions
+        .iter()
+        .zip(&original.normals)
+        .zip(&original.uvs)
+    {
+        if let Some((other, normal)) = vertices.insert(uv.map(f32::to_bits), (*p, *n)) {
+            assert_eq!(*p, other);
+            sharp |= og_core::glam::Vec3::from(*n).dot(normal.into()) < 0.8;
+        }
+        assert!((og_core::glam::Vec3::from(*n).length() - 1.).abs() < 1e-5);
+    }
+    assert!(sharp);
+    let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
+        mesh.positions
+            .iter()
+            .filter(|p| (p[0] - x).abs() < 0.1)
+            .map(|p| p[2])
+            .reduce(f32::max)
+            .unwrap()
+    };
+    for x in [-4., 0., 4.] {
+        let shift = profile(&shifted, x) - profile(&original, x);
+        let expected = if x > 0. { 1. } else { 0. };
+        assert!((shift - expected).abs() < 0.05, "at {x}: {shift}");
+    }
+    // The entire outer bank can be higher than the upstream water.
+    // A contour fixed to the pool then misses the bank altogether.
+    let raised = headwall(&a, &b, 0, 17, |q| {
+        let rise = if q.x > 1.5 { 7. } else { 0. };
+        let edge = if q.x > 0. { 1. } else { 0. };
+        rise + if q.y < edge { 6. } else { 0. }
+    });
+    assert!(
+        raised
+            .positions
+            .iter()
+            .any(|&[x, y, z]| { (x - 5.).abs() < 0.1 && y > 11. && z > 1. })
+    );
+    assert_eq!(profile(&raised, -4.), profile(&original, -4.));
+
+    // Moving either shoulder cannot change the spillway, including the
+    // submerged return. The jet needs room below the lip as well as at it.
+    let channel = |m: &og_worldgen::cliffs::CliffMesh| {
+        let mut points: Vec<_> = m
+            .positions
+            .iter()
+            .copied()
+            .filter(|p| p[0].abs() < a.width * 0.5)
+            .map(|p| p.map(f32::to_bits))
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        points
+    };
+    assert_eq!(channel(&original), channel(&raised));
+    let throat: Vec<_> = raised
+        .positions
+        .iter()
+        .filter(|p| p[0].abs() < a.width * 0.32 && (p[1] - (a.level - 2.)).abs() < 0.05)
+        .collect();
+    assert!(!throat.is_empty());
+    assert!(throat.iter().all(|p| p[2] < (b.z - a.z) * 0.4));
+}
+
+#[test]
+fn a_headwall_is_bedded_to_the_top_of_a_high_bank() {
+    use og_worldgen::{
+        cliffs::headwall,
+        terrain::{Bank, RiverPoint},
+    };
+    let a = RiverPoint {
+        width: 2.,
+        banks: [Bank { run: 3., rise: 1. }; 2],
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    let wall = headwall(&a, &b, 0, 17, |q| if q.y < 0. { 15. } else { 0. });
+    // Up each column of the wings, the steepest step between two rows.
+    let ledges = |low: f32, high: f32| {
+        let mut columns = std::collections::BTreeMap::<u32, Vec<[f32; 2]>>::new();
+        for (p, uv) in wall.positions.iter().zip(&wall.uvs) {
+            if (3.5..6.).contains(&p[0].abs()) && (low..high).contains(&p[1]) {
+                columns
+                    .entry(uv[0].to_bits())
+                    .or_default()
+                    .push([p[1], p[2]]);
+            }
+        }
+        let steps: Vec<f32> = columns
+            .into_values()
+            .map(|mut c| {
+                c.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                c.windows(2)
+                    .map(|w| (w[1][1] - w[0][1]).abs())
+                    .fold(0., f32::max)
+            })
+            .collect();
+        steps.iter().filter(|&&s| s > 0.2).count() as f32 / steps.len() as f32
+    };
+    assert!(ledges(11., 14.) > 0.5 * ledges(6., 9.));
+}
+
+#[test]
+fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 161],
+        halo: 0,
+    };
+    for (seed, amplitude, frequency) in [(51, 3.5, 0.1), (5, 2., 0.1)] {
+        let mut field = og_worldgen::Field::from_fn(region, |c, r| {
+            let bend = 20. + amplitude * og_core::math::sin_cos(r as f32 * frequency).0;
+            10. * (1. - ((c as f32 * 0.25 - bend) / 3.).clamp(0., 1.))
+        });
+        let built = cliffs(
+            &Lattice { spacing: [0.25; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            &Cliffs {
+                slope: 50.,
+                height: 3.,
+                step: 0.5,
+                relief: 0.6,
+                bed: 0.9,
+                hard: 0.5,
+                joint: 1.5,
+                batter: 6.,
+                talus: 0.,
+                layer: None,
+                apron: None,
+                seed,
+            },
+        )
+        .unwrap();
+        // The renderer takes a face's material from the ground a cell and a
+        // half out along its normal.
+        let (mut level, mut all) = (0, 0);
+        for face in &built.faces {
+            for t in face.indices.as_chunks::<3>().0 {
+                let mean = |of: &[[f32; 3]]| {
+                    t.iter().map(|&k| Vec3::from(of[k as usize])).sum::<Vec3>() / 3.
+                };
+                let (at, n) = (
+                    mean(&face.positions),
+                    mean(&face.normals).normalize_or_zero(),
+                );
+                if n.y.abs() > 0.45 || !(1. ..9.).contains(&at.y) || !(6. ..34.).contains(&at.z) {
+                    continue;
+                }
+                let i = (at.z * 4. + 1.5 * n.z) as usize * 161 + (at.x * 4. + 1.5 * n.x) as usize;
+                all += 4;
+                level += [i, i + 1, i + 161, i + 162]
+                    .iter()
+                    .filter(|&&i| built.walls[i] < 60.)
+                    .count();
+            }
+        }
+        assert!(all > 1000);
+        assert_eq!(level, 0, "of {all} samples read, seed {seed}");
+        // Half a metre back from the edge the top is no rock face.
+        for i in 24 * 161..136 * 161 {
+            if field.data[i..i + 3].iter().all(|&h| h > 9.99) {
+                assert!(built.walls[i] < 60., "bare top at {i}, seed {seed}");
+            }
+        }
+    }
+}
+
+#[test]
 fn cliff_lips_stop_at_the_local_crest() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
@@ -25,7 +231,7 @@ fn cliff_lips_stop_at_the_local_crest() {
     // The smoothed top of the wall stands above the saddle. Following
     // that elevation across the ridge would stretch the lip into space.
     let mut field = og_worldgen::Field::from_fn(region, |c, r| {
-        let crest = if r < 3 { 14.0 } else { 18.0 };
+        let crest = if r < 3 { 14.0 } else { 16.0 + r as f32 / 16. };
         (20.0 - (c as f32 - 80.0).abs() * 2.0).clamp(0.0, crest)
     });
     let built = cliffs(
@@ -50,6 +256,20 @@ fn cliff_lips_stop_at_the_local_crest() {
     .unwrap();
     assert!(!built.faces.is_empty());
     for face in built.faces {
+        // Between the tapered ends the same bed must cross the varying
+        // crest at a common elevation, with no staircase of diagonals.
+        let mut checked = 0;
+        for tri in face.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|k| face.positions[k as usize]);
+            if [a, b, c]
+                .iter()
+                .all(|p| (8.0..24.0).contains(&p[2]) && (5.0..12.0).contains(&p[1]))
+            {
+                assert!(a[1] == b[1] || b[1] == c[1] || a[1] == c[1]);
+                checked += 1;
+            }
+        }
+        assert!(checked > 0);
         for [x, _, _] in face.positions {
             assert!((x - 80.0).abs() < 16.0, "lip at {x}");
         }
