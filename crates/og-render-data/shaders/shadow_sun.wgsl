@@ -185,27 +185,11 @@ fn sun_visibility(p: vec3f, geo: vec3f, wide: bool) -> f32 {
 // growing distances measure how much stands between p and the sun (a
 // canopy's thickness for its Beer-Lambert falloff).
 fn sun_open_beyond(p: vec3<f32>, metres: f32) -> f32 {
-  return sun_ray_open(sun_ray(p), metres);
-}
-
-// The way from a point towards the sun in its finest cascade, for several
-// distances along it (`cascade` CASCADES: nothing holds it).
-struct SunRay { uv: vec2<f32>, depth: f32, per_metre: f32, cascade: u32 };
-
-fn sun_ray(p: vec3<f32>) -> SunRay {
-  var o: SunRay;
-  o.cascade = cascade_index(p);
-  if (o.cascade >= CASCADES) { return o; }
-  let bias = frame.cascade_bias[o.cascade];
-  let sp = frame.cascade_view_proj[o.cascade] * vec4<f32>(p, 1.0);
-  o.uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5);
-  o.depth = sp.z;
-  o.per_metre = bias.y / max(bias.x, 1e-9);
-  if (sp.z > 1.0 || any(o.uv < vec2<f32>(0.0)) || any(o.uv > vec2<f32>(1.0))) { o.cascade = CASCADES; }
-  return o;
-}
-
-fn sun_ray_open(r: SunRay, metres: f32) -> f32 {
-  if (r.cascade >= CASCADES) { return 1.0; }
-  return shadow_read(cascade_rect(r.cascade), r.uv, r.depth - metres * r.per_metre);
+  let c = cascade_index(p);
+  if (c >= CASCADES) { return 1.0; }
+  let bias = frame.cascade_bias[c];
+  let sp = frame.cascade_view_proj[c] * vec4<f32>(p, 1.0);
+  let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5);
+  if (sp.z > 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
+  return shadow_read(cascade_rect(c), uv, sp.z - metres * bias.y / max(bias.x, 1e-9));
 }

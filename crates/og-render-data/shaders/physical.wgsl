@@ -306,10 +306,9 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   if (OG_COAT) {
-    let ahead = coat_light(coat_ahead.x);
     let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, vec3<f32>(0.0));
-    o.diffuse = mix(o.diffuse, coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * (ahead.xyz + ahead.w), k.hair);
-    o.specular = mix(o.specular, hair.front * ahead.w, k.hair);
+    o.diffuse = mix(o.diffuse, coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * coat_light(coat_ahead.x), k.hair);
+    o.specular = mix(o.specular, hair.front * (coat_ahead.w * coat_lock(k.strand, v, l)), k.hair);
   } else if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
     let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, k.fibre.scatter);
@@ -374,11 +373,10 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
       let l = safe_normalize(away, n);
       let side = safe_normalize(l - k.strand * dot(k.strand, l), l);
       coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, l, length(away));
-      let ahead = coat_light(coat_ahead.x);
       let a = area_shade(light, s, p, side, side, v);
       let lit = select(1.0, coat_visibility(ShadowLight(light, false), p, l, length(away)), receives);
-      o.diffuse = a.diffuse * (ahead.xyz + ahead.w) * lit;
-      o.specular = a.specular * ahead.w * lit;
+      o.diffuse = a.diffuse * coat_light(coat_ahead.x) * lit;
+      o.specular = a.specular * coat_ahead.w * coat_lock(k.strand, v, l) * lit;
       return o;
     }
     let a = area_shade(light, s, p, n, geo, v);

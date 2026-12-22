@@ -116,9 +116,9 @@ impl Sides {
         coats * records(self.coat) + instances * (self.sunlight() + self.gathered())
     }
 
-    /// The vec4 an instance has of the sun: one for two cells.
+    /// The vec4 an instance has of the sun: one for four cells.
     fn sunlight(self) -> usize {
-        self.sun.pow(3) / 2
+        self.sun.pow(3) / 4
     }
 
     /// And of the field's light: a gather a cell.
@@ -572,14 +572,14 @@ impl Light {
             return;
         };
         let sunlight = f.instances * f.sides.sunlight();
-        // Two cells of the sun an invocation, 64 invocations a group.
+        // Four cells of the sun an invocation, 64 invocations a group.
         let [sun, light] = [f.sides.sun as u32, f.sides.light as u32].map(|side| side / 4);
         let many = f.instances as u32;
         let passes = [
             (
                 self.moved.take(),
                 &self.follow_sun,
-                [sun / 2, sun, sun * many],
+                [sun.div_ceil(4), sun, sun * many],
                 f.at,
                 sunlight,
             ),
@@ -913,7 +913,7 @@ mod tests {
             (64, 1, 0),
             (1, 600, 0),
             (512, 1, 0),
-            (1, 1600, 1 << 21),
+            (1, 2400, 1 << 21),
             (1600, 1, 1 << 21),
             (3, 7000, 1 << 24),
             (40_000, 1, usize::MAX),

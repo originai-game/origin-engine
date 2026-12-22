@@ -21,13 +21,14 @@ fn row_of(i: u32) -> u32 {
   return u32(coat_row(0u, 0u).w) + 8u * i;
 }
 
-// The strands from `here` on to a cell's first slice, to its third and to the
-// hair's edge; then the last slice that holds any and how far under the skin
-// the way comes, from half a cell over it to half a cell under.
-fn followed(row: u32, q: vec3<f32>) -> vec2<f32> {
+// The strands from `q` on to the hair's edge, half of those in the first slice
+// (a cell cannot tell which are ahead); the last slice that holds any; and how
+// far under the skin the way comes, from half a cell over it to half a cell
+// under.
+fn followed(row: u32, q: vec3<f32>) -> f32 {
   let scale = coat_row(row, 4u).z;
   let r = coat_ray_in(row, q, coat_local(row, vec4<f32>(sun.xyz, 0.0)) * scale, 1e9);
-  var strands = vec3<f32>(0.0);
+  var strands = 0.0;
   var last = 0.0;
   var under = -1.0;
   let first = floor(r.start + 0.5);
@@ -37,27 +38,27 @@ fn followed(row: u32, q: vec3<f32>) -> vec2<f32> {
     let b = min(i + 0.5, r.end) - r.here;
     if (b <= a) { break; }
     let slice = coat_slice(r, i);
-    let ends = vec4<f32>(0.0, 1.0, 3.0, 1e9);
-    strands += slice.x * max(min(vec3<f32>(b), ends.yzw) - max(vec3<f32>(a), ends.xyz), vec3<f32>(0.0));
+    strands += slice.x * (b - a - 0.5 * max(min(b, 1.0) - max(a, 0.0), 0.0));
     if (slice.x > 0.02) { last = b; }
     // The slice nearest the cell may lie behind it.
     if (i > r.here) { under = max(under, slice.y); }
   }
-  return vec2<f32>(counted(strands), shares(vec3<f32>(last / 64.0, 0.5 + clamp(under, -0.5, 0.5), 0.0)));
+  return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / 64.0, 0.5 + clamp(under, -0.5, 0.5)));
 }
 
-// Two cells an invocation, which share a vec4.
+// Four cells an invocation, which share a vec4.
 @compute @workgroup_size(4, 4, 4)
 fn follow_sun(@builtin(global_invocation_id) id: vec3<u32>) {
   let row = row_of(0u);
   let side = u32(coat_row(row, 7u).y);
+  if (4u * id.x >= side) { return; }
   let own = row_of(id.z / side);
   let lo = coat_row(own, 3u);
   let cell = lo.w * coat_row(own, 4u).y / f32(side);
-  let at = vec3<f32>(vec3<u32>(2u * id.x, id.y, id.z % side)) + 0.5;
-  let a = followed(own, lo.xyz + at * cell);
-  let b = followed(own, lo.xyz + (at + vec3<f32>(1.0, 0.0, 0.0)) * cell);
-  lit[(id.z * side + id.y) * side / 2u + id.x] = vec4<f32>(a, b);
+  let at = vec3<f32>(vec3<u32>(4u * id.x, id.y, id.z % side)) + 0.5;
+  var four = vec4<f32>(0.0);
+  for (var k = 0u; k < 4u; k++) { four[k] = followed(own, lo.xyz + (at + vec3<f32>(f32(k), 0.0, 0.0)) * cell); }
+  lit[(id.z * side + id.y) * side / 4u + id.x] = four;
 }
 
 @compute @workgroup_size(4, 4, 4)
