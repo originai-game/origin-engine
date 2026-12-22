@@ -79,6 +79,7 @@ pub(crate) struct FrameSave {
     prev_view_proj: Option<Mat4>,
     previous_time: Option<f32>,
     previous_wind: Option<crate::wind::WindSample>,
+    cloud_drift: Option<crate::clouds::CloudDrift>,
     previous_sway: Vec<f32>,
     drawn_origin: Vec3,
     stylise_chain: Option<u16>,
@@ -221,6 +222,7 @@ impl Renderer {
             prev_view_proj: self.temporal.history.prev_view_proj,
             previous_time: self.temporal.history.previous_time,
             previous_wind: self.temporal.history.previous_wind,
+            cloud_drift: self.temporal.history.cloud_drift,
             previous_sway: self.rw.instances.previous_sway.clone(),
             drawn_origin: self.temporal.history.drawn_origin,
             stylise_chain: self.temporal.stylise_chain,
@@ -292,6 +294,7 @@ impl Renderer {
         self.temporal.history.prev_view_proj = s.prev_view_proj;
         self.temporal.history.previous_time = s.previous_time;
         self.temporal.history.previous_wind = s.previous_wind;
+        self.temporal.history.cloud_drift = s.cloud_drift;
         self.rw.instances.previous_sway.clone_from(&s.previous_sway);
         self.rw.instances.sway_serial = None;
         self.rw.instances.sway_rev = None;
@@ -392,6 +395,8 @@ pub(crate) struct FrameHistory {
     pub(crate) previous_time: Option<f32>,
     /// The last drawn wind, tick and tick rate, including paused frames.
     pub(crate) previous_wind: Option<crate::wind::WindSample>,
+    /// How far the wind had carried the clouds in the last frame.
+    pub(crate) cloud_drift: Option<crate::clouds::CloudDrift>,
     /// The previous frame's unjittered view-projection, when TAA history is valid.
     pub(crate) taa_history: Option<Mat4>,
     /// Frames TAA has accumulated into its history since it was last

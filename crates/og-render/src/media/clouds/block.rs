@@ -113,6 +113,49 @@ pub(super) fn heading(wind: Vec2) -> Vec2 {
     }
 }
 
+/// How far the wind has carried each layer (low, middle, high): the
+/// distance travelled, not today's wind times the whole session, which
+/// tore the sky over the land when a change of weather raised the wind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CloudDrift {
+    seconds: f64,
+    metres: [glam::DVec2; 3],
+}
+
+impl CloudDrift {
+    /// `clouds` at `seconds` of the clock, blown on from `previous` (none,
+    /// or a later one: blown by their wind since the clock began).
+    pub(crate) fn at(clouds: &Clouds, seconds: f64, previous: Option<Self>) -> Self {
+        let from = previous
+            .filter(|p| p.seconds <= seconds)
+            .unwrap_or(CloudDrift {
+                seconds: 0.0,
+                metres: [glam::DVec2::ZERO; 3],
+            });
+        let winds = [clouds.low.wind, clouds.middle.wind, clouds.high.wind];
+        CloudDrift {
+            seconds,
+            metres: std::array::from_fn(|i| {
+                from.metres[i] + winds[i].as_dvec2() * (seconds - from.seconds)
+            }),
+        }
+    }
+
+    /// The scene's clouds' ([`CloudDrift::at`]); without any, where the last
+    /// ones were left.
+    pub(crate) fn drawn(scene: &crate::RenderScene, previous: Option<Self>) -> Option<Self> {
+        let clouds = scene.atmosphere.clouds.as_ref();
+        clouds.map_or(previous, |c| {
+            Some(Self::at(c, scene.frame.render_time_s(), previous))
+        })
+    }
+
+    /// How far each layer went since `earlier`, in metres.
+    pub(super) fn since(&self, earlier: &Self) -> [Vec2; 3] {
+        std::array::from_fn(|i| (self.metres[i] - earlier.metres[i]).as_vec2())
+    }
+}
+
 impl Clouds {
     /// The clouds' life phase at `seconds` of the clock (0 to 1; 0 when
     /// they never change).
@@ -129,23 +172,22 @@ impl Clouds {
         self.scale.clamp(500.0, 200_000.0)
     }
 
-    /// Each layer's (low, middle, high) wind offset at `seconds`, wrapped
+    /// Each layer's (low, middle, high) offset by its `drift`, wrapped
     /// at the field's period, and the salt that puts it at a place of its
     /// own in the field: what is added to a world point's xz for its point
     /// of the layer's field.
-    fn drifts(&self, seconds: f64) -> [glam::DVec2; 3] {
+    fn drifts(&self, drift: Option<&CloudDrift>) -> [glam::DVec2; 3] {
         let period = f64::from(self.scale()) * 4.0;
         let salts = [(0.0, 0.0), (0.37, 0.61), (0.13, 0.79)];
-        let winds = [self.low.wind, self.middle.wind, self.high.wind];
         std::array::from_fn(|i| {
-            let w = winds[i].as_dvec2();
+            let gone = drift.map_or(glam::DVec2::ZERO, |d| d.metres[i]);
             let s = glam::DVec2::new(salts[i].0, salts[i].1) * period;
-            (s - w * seconds).rem_euclid(glam::DVec2::splat(period))
+            (s - gone).rem_euclid(glam::DVec2::splat(period))
         })
     }
 
     /// The frame uniform's block (frame.wgsl CLOUD_*) at `seconds` of the
-    /// clock, the planet of `radius` metres, the eye at `eye` (its x and z
+    /// clock, the wind having carried them `drift`, the planet of `radius` metres, the eye at `eye` (its x and z
     /// in the world: the clouds stand over the world, not over the eye),
     /// drawn at `quality`. The clear sky's rows are left for
     /// [`crate::atmosphere::AtmosphereGpu::new`] and the shadow's for
@@ -155,6 +197,7 @@ impl Clouds {
     pub(crate) fn gpu(
         &self,
         seconds: f64,
+        drift: Option<&CloudDrift>,
         radius: f32,
         eye: glam::DVec2,
         quality: CloudQuality,
@@ -205,7 +248,7 @@ impl Clouds {
             f32::from(u8::from(on[2])),
             lowest,
         ];
-        let drifts = self.drifts(seconds);
+        let drifts = self.drifts(drift);
         let place = |drift: glam::DVec2| {
             let p = (eye + drift).rem_euclid(glam::DVec2::splat(period));
             [p.x as f32, p.y as f32, drift.x as f32, drift.y as f32]
@@ -279,12 +322,6 @@ impl Clouds {
         b[ROW_LIGHT] = light_samples(quality.step_scale, scale);
         b
     }
-
-    /// Each layer's (low, middle, high) wind, as the frame's history
-    /// reprojects them (`CloudsTemporal`).
-    pub(crate) fn winds(&self) -> [Vec2; 3] {
-        [self.low.wind, self.middle.wind, self.high.wind]
-    }
 }
 
 /// The block with what moves with the clock and the eye left out (the
@@ -341,4 +378,16 @@ pub(crate) fn shift_viewer_xz(clouds: &mut [[f32; 4]; CLOUD_VEC4S], delta_xz: gl
         clouds[at][0] = (f64::from(clouds[at][0]) + delta_xz.x).rem_euclid(period) as f32;
         clouds[at][1] = (f64::from(clouds[at][1]) + delta_xz.y).rem_euclid(period) as f32;
     }
+}
+
+#[test]
+fn a_rising_wind_carries_the_clouds_on_from_where_they_are() {
+    let blown = |speed: f32| {
+        let mut clouds = Clouds::default();
+        clouds.low.wind = Vec2::new(speed, 0.0);
+        clouds
+    };
+    let calm = CloudDrift::at(&blown(4.0), 3600.0, None);
+    let gale = CloudDrift::at(&blown(30.0), 3601.0, Some(calm));
+    assert_eq!(gale.since(&calm)[0], Vec2::new(30.0, 0.0));
 }

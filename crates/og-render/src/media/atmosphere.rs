@@ -242,12 +242,14 @@ impl AtmosphereGpu {
     /// `sky`: the sky drawn behind the scene (`None`: a map or a colour).
     /// `clouds`: with whether the live sky captures them
     /// (RenderScene::sky_captured) and the quality they are drawn at.
+    /// `drift`: how far the wind has carried them.
     /// `eye`: the camera's x and z in the world, which the clouds stand over.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         fog: Option<&Fog>,
         sky: Option<&crate::ProceduralSky>,
         clouds: Option<(&crate::Clouds, bool, &crate::RenderQuality)>,
+        drift: Option<&crate::clouds::CloudDrift>,
         aurora: Option<&crate::Aurora>,
         weather: Option<&crate::SurfaceWeather>,
         tick: u64,
@@ -276,6 +278,7 @@ impl AtmosphereGpu {
             let altitude = air.altitude.max(0.0);
             a.clouds = c.gpu(
                 render_time_s,
+                drift,
                 radius + altitude,
                 eye,
                 crate::clouds::CloudQuality::of(quality),

@@ -242,6 +242,7 @@ impl Renderer {
                 scene.frame.origin,
                 seconds,
                 clouds,
+                crate::clouds::CloudDrift::at(clouds, seconds, self.temporal.history.cloud_drift),
                 sun_dir,
                 scene.frame.camera_cut,
             );

@@ -253,6 +253,8 @@ impl Renderer {
             scene,
             self.temporal.history.previous_wind,
         ));
+        self.temporal.history.cloud_drift =
+            crate::clouds::CloudDrift::drawn(scene, self.temporal.history.cloud_drift);
         self.temporal.frame_index += 1;
         // The first frame made the scene's pipelines: keep them now, not
         // only when the renderer is dropped (a killed process never is).

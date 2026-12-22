@@ -3,6 +3,7 @@
 //! marches, the last frame's clouds reprojected by each layer's own wind,
 //! and what breaks the history.
 
+use super::block::CloudDrift;
 use super::kinds::{CirrusForm, CloudForm};
 use super::layers::{CloudLayer, Clouds};
 use super::low::low_size;
@@ -48,7 +49,6 @@ struct CloudTemporalKey {
     /// Each layer's (low, middle, high) cover, density, base, thickness.
     layers: [[f32; 4]; 3],
     mixes: [f32; 3],
-    winds: [glam::Vec2; 3],
     weather: [f32; 4],
     color: Vec3,
     lifetime: f32,
@@ -70,7 +70,6 @@ impl CloudTemporalKey {
                 [c.high.coverage, c.high.opacity, c.high.altitude, 0.0],
             ],
             mixes: [c.low.mix, c.middle.mix, c.high.mix],
-            winds: c.winds(),
             weather: [c.low.rain, c.middle.rain, c.low.shear, c.middle.shear],
             color: c.color,
             lifetime: c.lifetime,
@@ -79,7 +78,7 @@ impl CloudTemporalKey {
         }
     }
 
-    fn continuous(&self, prev: &Self, previous_seconds: f64) -> bool {
+    fn continuous(&self, prev: &Self) -> bool {
         let near = |a: &[f32; 4], b: &[f32; 4]| {
             (a[0] - b[0]).abs() <= 0.06
                 && (a[1] - b[1]).abs() <= 0.02
@@ -97,11 +96,6 @@ impl CloudTemporalKey {
                 .iter()
                 .zip(prev.weather)
                 .all(|(a, b)| (a - b).abs() <= 0.06)
-            // The field uses wind * absolute time. Even a small change in
-            // speed can move the field kilometres late in a game.
-            && self.winds.iter().zip(prev.winds).all(|(a, b)| {
-                f64::from((*a - b).length()) * previous_seconds.abs() <= 100.0
-            })
             && self
                 .layers
                 .iter()
@@ -126,6 +120,7 @@ struct DrawnTemporal {
     view_proj: glam::Mat4,
     origin: Vec3,
     seconds: f64,
+    drift: CloudDrift,
     key: CloudTemporalKey,
 }
 
@@ -216,7 +211,7 @@ impl CloudsTemporal {
     /// Writes the step of the frame of `phase` at `frame_size` (its cloud
     /// texel `texel` pixels each way), using the same jittered `view_proj`
     /// that generated the rays through the stored texels,
-    /// plus `origin`, `seconds`, `clouds`, and `sun_dir` to account for camera
+    /// plus `origin`, `seconds`, `clouds`, their `drift`, and `sun_dir` to account for camera
     /// translation, world-origin shifts, wind drift, and discontinuous jumps.
     /// Does not commit `drawn` until [`CloudsTemporal::commit`] is called after
     /// the cloud pass actually encodes (preventing reprojection against black
@@ -233,6 +228,7 @@ impl CloudsTemporal {
         origin: Vec3,
         seconds: f64,
         clouds: &Clouds,
+        drift: CloudDrift,
         sun_dir: Vec3,
         cut: bool,
     ) {
@@ -273,17 +269,15 @@ impl CloudsTemporal {
             prev.phase + 1 == phase
                 && !cut
                 && (seconds - prev.seconds).abs() <= 1.0
-                && key.continuous(&prev.key, prev.seconds)
+                && key.continuous(&prev.key)
         });
         self.reproject = previous.is_some();
         let reprojected = previous.map_or(0, |prev| prev.reprojected.saturating_add(1));
         let [x, y] = block_offset(phase);
         let shift = std::array::from_fn(|i| match previous {
             Some(prev) => {
-                let drift = (key.winds[i].as_dvec2() * seconds
-                    - prev.key.winds[i].as_dvec2() * prev.seconds)
-                    .as_vec2();
-                let wind_delta = Vec3::new(drift.x, 0.0, drift.y);
+                let gone = drift.since(&prev.drift)[i];
+                let wind_delta = Vec3::new(gone.x, 0.0, gone.y);
                 let delta = (origin - prev.origin) - wind_delta;
                 [delta.x, delta.y, delta.z, 1.0]
             }
@@ -313,6 +307,7 @@ impl CloudsTemporal {
             view_proj,
             origin,
             seconds,
+            drift,
             key,
         }));
     }

@@ -220,6 +220,7 @@ impl Renderer {
             }
             self.temporal.history.previous_time = None;
             self.temporal.history.previous_wind = None;
+            self.temporal.history.cloud_drift = None;
             self.shadows.shadow_cache = Default::default();
             self.shadows.shadow_hashes = Default::default();
             self.probes.forget_layers();
