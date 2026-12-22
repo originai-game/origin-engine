@@ -25,13 +25,26 @@ fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
 }
 
 // The environment along `r` from `p` for a surface of `rough`, as bright as the sky is drawn (the reflection atlas:
-// the probes holding `p` and the sky). Not occluded by the probe GI's harmonics as the lit surfaces' reflections are
-// (surface_shade.wgsl `surface_reflection`): their second order cannot tell the horizon from the water under it,
-// where nothing they trace stands, and the water mirrors mostly the low sky; a body under a roof mirrors the probes.
-fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32) -> vec3<f32> {
+// the probes holding `p` and the sky), the sky as far as it is open (`water_open_sky`) and for the rest the field's own
+// light along `r`, from its gather `gi` there.
+fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32, gi: GiSample) -> vec3<f32> {
   let mip = prefilter_lod(rough);
   let o = reflection_at(off_sun(r, mip), p, mip);
-  return o.probes + o.sky;
+  return o.probes + mix(gi_eval(gi, r) * o.left, o.sky, water_open_sky(r, gi));
+}
+
+// How much of the sky towards `r` stands open over the water: the field's light that way over the sky's. The field's
+// harmonics cannot tell the low sky, which water mirrors most, from the water under it, where nothing they trace
+// stands (so not surface_shade.wgsl `surface_reflection`): they are read 45° up at least, and against the share of a
+// cosine lobe tilted so that lies over the horizon, which is all an open sea sees. Without it a pool under a cliff
+// mirrors the sky behind the rock, a pale line along its far edge.
+fn water_open_sky(r: vec3<f32>, gi: GiSample) -> f32 {
+  if (gi.w <= 0.0) { return 1.0; }
+  let side = safe_normalize2(r.xz, vec2<f32>(1.0, 0.0));
+  let up = max(r.y, 0.70711);
+  let d = vec3<f32>(side * sqrt(max(1.0 - up * up, 0.0)), up).xzy;
+  let sky = 0.5 * (1.0 + up) * dot(sky_irradiance(d), LUMA) * frame.params.x;
+  return mix(1.0, saturate(dot(gi_eval(gi, d), LUMA) / max(sky, 1e-20)), gi.w);
 }
 
 // The scene mirrored in this surface by the planar reflection pass (its frame flipped left to right), read where the
@@ -89,7 +102,7 @@ fn under_horizon(a: f32, sigma: f32) -> f32 {
 // (the middle one and one either side, a binomial filter), each at most of roughness 0.25. A single read prefiltered
 // over the whole lobe would average the ground under the horizon into a grazing view's mirror and darken the far
 // water against the sky over it.
-fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32) -> vec3<f32> {
+fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32, gi: GiSample) -> vec3<f32> {
   let h = safe_normalize2(vec2<f32>(r.x, r.z), vec2<f32>(1.0, 0.0));
   let el = asin(clamp(r.y, -1.0, 1.0));
   let spread = 1.6 * sigma;
@@ -98,7 +111,7 @@ fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32) -> vec3<f32> {
   for (var k = -1; k <= 1; k++) {
     let e = clamp(el + f32(k) * spread, 0.02, 1.55);
     let d = vec3<f32>(h.x * cos(e), sin(e), h.y * cos(e));
-    sum += water_environment(d, p, sharp) * select(0.25, 0.5, k == 0);
+    sum += water_environment(d, p, sharp, gi) * select(0.25, 0.5, k == 0);
   }
   return sum;
 }
@@ -110,13 +123,14 @@ fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32) -> vec3<f32> {
 // the ray's incidence on a facet turned to it, about its depression plus the slopes' spread).
 fn water_reflected(
   r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32, deep: vec3<f32>, at: ShadeAt, frag: vec2<f32>,
+  gi: GiSample,
 ) -> vec3<f32> {
-  var sky = water_sky(r, p, rough, sigma);
+  var sky = water_sky(r, p, rough, sigma, gi);
   if (water.body.look.y > 0.5) { sky = ssr_reflected(sky, p, frag); }
   let share = under_horizon(max(dot(at.n, at.v), 0.0), sigma);
   if (share <= 1e-4) { return sky; }
   let up = normalize(vec3<f32>(r.x, abs(r.y), r.z));
   let back = water_fresnel(clamp(-r.y + 2.0 * sigma, 0.05, 1.0), 0.0);
-  let under = (1.0 - back) * deep + back * water_environment(up, p, rough);
+  let under = (1.0 - back) * deep + back * water_environment(up, p, rough, gi);
   return mix(sky, under, share);
 }
