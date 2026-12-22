@@ -20,7 +20,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut moss = SplineMesh::default();
     let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
-        let sample = riparian::sampler(&d);
+        let sample = riparian::sampler(d.columns, d.size);
         let (east, south) = og_core::math::sin_cos(d.drying_azimuth.to_radians());
         for face in d.cliffs.iter().chain(&boulders) {
             skin(
