@@ -185,17 +185,17 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   // What grows on the ground stands only at the very foot: it fades out
   // over the blend's lower part, the ground's own layers on above it.
   let lush = g.ground * g.ground;
-  var cover = terrain_cover(look.albedo, p, g.normal, max(length(dpx), length(dpy)));
-  cover.albedo = mix(look.albedo, cover.albedo, lush);
-  cover.light = mix(vec2<f32>(1.0), cover.light, lush);
-  cover.sky_tint = mix(vec3f(1.0), cover.sky_tint, lush);
-  cover.through *= lush;
-  cover.blades *= lush;
-  cover.slope *= lush;
-  // Its own faces see the sky the height field leaves them (`stamp_sky`;
-  // within the band the ground's horizon map, terrain_shade).
-  let open = mix(stamp_sky(g.local), 1.0, g.ground);
-  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, open);
+  var cover = TerrainCover(look.albedo, vec2<f32>(1.0), vec3f(1.0), vec3<f32>(0.0), vec2<f32>(0.0), vec2<f32>(0.0));
+  if (lush > 0.0) {
+    let foot = terrain_cover(look.albedo, p, g.normal, max(length(dpx), length(dpy)));
+    cover.albedo = mix(look.albedo, foot.albedo, lush);
+    cover.light = mix(vec2<f32>(1.0), foot.light, lush);
+    cover.sky_tint = mix(vec3f(1.0), foot.sky_tint, lush);
+    cover.through = foot.through * lush;
+    cover.blades = foot.blades * lush;
+    cover.slope = foot.slope * lush;
+  }
+  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
 }
 
 @fragment
