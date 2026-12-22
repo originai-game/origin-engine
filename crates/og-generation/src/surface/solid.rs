@@ -23,6 +23,8 @@ pub(super) struct Section {
     start: DVec3,
     du: DVec3,
     dv: DVec3,
+    /// A bent face's corners, each with the columns walked to it.
+    outline: Vec<(f64, DVec3)>,
 }
 
 impl Section {
@@ -57,7 +59,29 @@ impl Section {
         }
         let r = c.quaternion.as_dquat().normalize().conjugate();
         let intervals = f64::from(d.side - 1);
+        let (x, y) = (r * c.u.as_dvec3(), r * c.v.as_dvec3().cross(c.u.as_dvec3()));
+        let mut outline: Vec<(f64, DVec3)> = Vec::with_capacity(c.outline.len());
+        for q in &c.outline {
+            let q = x * f64::from(q.x) + y * f64::from(q.y);
+            let walked = outline.last().map_or(0., |&(s, p)| s + p.distance(q));
+            if outline.last().is_some_and(|&(s, _)| walked <= s) || !walked.is_finite() {
+                return Err("a cut's outline must not repeat a point".into());
+            }
+            outline.push((walked, q));
+        }
+        if let Some(&(length, _)) = outline.last() {
+            let width = f64::from(d.size.x);
+            if (length - width).abs() > 1e-3 * width {
+                return Err(format!(
+                    "a cut's size.x must be its outline's length, {length:.4} m"
+                ));
+            }
+            for (s, _) in &mut outline {
+                *s *= intervals / length;
+            }
+        }
         Ok(Self {
+            outline,
             start: r * offset,
             du: r * c.u.as_dvec3() * f64::from(d.size.x) / intervals,
             dv: r * c.v.as_dvec3() * f64::from(d.size.y) / intervals,
@@ -65,7 +89,18 @@ impl Section {
     }
 
     pub(super) fn point(&self, x: f64, y: f64) -> DVec3 {
-        self.start + self.du * x + self.dv * y
+        // Beyond either end a bent face runs on straight.
+        let along = if self.outline.is_empty() {
+            self.du * x
+        } else {
+            let i = self
+                .outline
+                .partition_point(|p| p.0 <= x)
+                .clamp(1, self.outline.len() - 1);
+            let ((s, p), (t, q)) = (self.outline[i - 1], self.outline[i]);
+            p.lerp(q, (x - s) / (t - s))
+        };
+        self.start + along + self.dv * y
     }
 }
 
