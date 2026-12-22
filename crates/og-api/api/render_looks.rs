@@ -1684,7 +1684,7 @@ pub enum PowerPreference {
     lowPower,
 }
 
-/// The player's graphics settings, as a settings page shows them and og.render.setDisplay sets them: the graphics preset, the frame cap, battery saver, render scale and automatic quality, fullscreen and the GPU's power preference. Presentation only: none of it is in the world, so hashes, snapshots, saves and replays never see it. A native run draws every frame at render scale 1 whatever it says, though it draws the preset. og.render.display(world).settings is the whole object to save.
+/// The player's graphics settings, as a settings page shows them and og.render.setDisplay sets them: the graphics preset, the frame cap, battery saver, render scale and automatic quality, fullscreen and the GPU's power preference. Presentation only: none of it is in the world, so hashes, snapshots, saves and replays never see it. A headless run draws at scale 1. A connected shared-frame window applies the render scale to the 3D scene and keeps the output and UI at the window size. og.render.display(world).settings is the whole object to save.
 #[og::desc]
 pub struct DisplaySettings {
     #[og::group("Preset and frame rate")]
@@ -1755,7 +1755,7 @@ pub struct GpuMemory {
 pub struct DisplayInfo {
     /// The settings og.render.setDisplay last set (the defaults before).
     pub settings: DisplaySettings,
-    /// Whether this host presents to a display (the web canvas): false on a native run, where nothing below moves from its default.
+    /// Whether the host presents to a display, including a connected shared-frame window. False for headless runs.
     pub presenting: bool,
     /// The frame cap resolved: 30, 60, or 0 for the display's rate.
     pub maxFps: u32,
@@ -1775,7 +1775,7 @@ pub struct DisplayInfo {
     pub deviceLosses: u32,
     /// The GPU memory the renderer holds; null without a renderer.
     pub gpu: Option<GpuMemory>,
-    /// Frames are presented on the display's refresh (no tearing): always on a presenting host, since a browser has no switch for it; a settings page shows V-Sync as on and fixed. False on a native run, which presents nothing.
+    /// Whether the host synchronizes presentation with the display refresh. True for a browser canvas. A shared-frame producer reports false because the receiving window controls its own swapchain.
     pub vsync: bool,
     /// The page is fullscreen now, as the host last reported it.
     pub fullscreen: bool,

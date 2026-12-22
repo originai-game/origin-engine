@@ -111,6 +111,22 @@ impl RenderBackend for OffscreenBackend {
     fn size(&self) -> (u32, u32) {
         self.renderer.size()
     }
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    fn presents(&self) -> bool {
+        // Only a window with a live set of shared textures is a display.
+        // A socket path on its own can also name a disconnected consumer.
+        self.frames.as_ref().is_some_and(|link| link.connected())
+    }
+    fn vsync(&self) -> bool {
+        // The consumer owns the swapchain. FrameLink does not wait for vblank.
+        false
+    }
+    fn set_render_scale(&mut self, scale: f32) {
+        self.renderer.set_render_scale(scale);
+    }
+    fn scene_size(&self) -> (u32, u32) {
+        self.renderer.scene_size_drawn()
+    }
     fn antialias(&self) -> String {
         og_runtime::antialias_name(self.renderer.info().antialias).into()
     }

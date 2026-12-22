@@ -10,8 +10,8 @@
 //! Presentation only. The settings live in the engine's render state, not
 //! in the world, so the world's hash, snapshots, saves and replays never
 //! see them; and only a host that presents to a display
-//! (`RenderBackend::presents`: the web canvas) applies the render scale and
-//! automatic quality, so a native run (`og run --commands`, `og test`, the
+//! (`RenderBackend::presents`) applies the render scale and automatic
+//! quality, so a headless run (`og run --commands`, `og test`, the
 //! reference captures) draws every frame at its fixed size and scale 1.
 //! The frame cap is kept by the engine's pacer (`present/pacing.rs`), which
 //! a presenting host hands every display frame (`og_present_frame`); the
@@ -383,6 +383,17 @@ pub(crate) fn before_render(rs: &mut RenderState) {
         return;
     };
     if !presents {
+        // A shared display may disconnect while the renderer lives on.
+        // Drop its timing history and restore native-sized headless draws.
+        let d = &mut rs.display;
+        d.auto = None;
+        d.step = 0;
+        if d.scale != 1.0 {
+            d.scale = 1.0;
+            if let Some(b) = rs.backend.as_mut() {
+                b.set_render_scale(1.0);
+            }
+        }
         return;
     }
     let phone = phone(rs);
@@ -629,13 +640,77 @@ pub fn og_render_display(world: u32) -> Option<wire::DisplayInfo> {
         frame_ms: d.auto.as_ref().map_or(0.0, |a| a.cost_ms()) as f32,
         device_losses: rs.backend.as_ref().map_or(0, |b| b.device_losses()),
         gpu: gpu(&rs),
-        // A browser presents every frame on the display's refresh and has
-        // no switch for it; a native run presents nothing.
-        vsync: presenting,
+        vsync: rs.backend.as_ref().is_some_and(|b| b.vsync()),
         fullscreen: d.fullscreen,
         power_preference: power(d.booted_low_power.unwrap_or(false)),
         restart_needed: d
             .booted_low_power
             .is_some_and(|b| b != d.settings.low_power),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RenderBackend;
+    use og_render::{RenderScene, RgbaImage};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Window {
+        connected: Rc<Cell<bool>>,
+        scale: Rc<Cell<f32>>,
+    }
+
+    impl RenderBackend for Window {
+        fn tier(&self) -> String {
+            "dx12".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (1920, 1080)
+        }
+        fn presents(&self) -> bool {
+            self.connected.get()
+        }
+        fn set_render_scale(&mut self, scale: f32) {
+            self.scale.set(scale);
+        }
+        fn render(&mut self, _: &RenderScene) -> Result<(), String> {
+            unreachable!()
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+            None
+        }
+    }
+
+    #[test]
+    fn scale_tracks_the_display_without_leaking_into_headless_frames() {
+        let connected = Rc::new(Cell::new(false));
+        let scale = Rc::new(Cell::new(1.0));
+        let mut rs = RenderState::new(json!({}));
+        rs.backend = Some(Box::new(Window {
+            connected: connected.clone(),
+            scale: scale.clone(),
+        }));
+        rs.display.kind = FrameKind::Display;
+        rs.display.settings.render_scale = 0.75;
+        rs.display.settings.auto_quality = false;
+        before_render(&mut rs);
+        assert_eq!(scale.get(), 1.0);
+        connected.set(true);
+        before_render(&mut rs);
+        assert_eq!(scale.get(), 0.75);
+        rs.display.settings.auto_quality = true;
+        before_render(&mut rs);
+        assert!(rs.display.auto.is_some());
+        connected.set(false);
+        before_render(&mut rs);
+        assert_eq!(scale.get(), 1.0);
+        assert!(rs.display.auto.is_none());
+        assert_eq!(rs.display.step, 0);
+        connected.set(true);
+        rs.display.settings.auto_quality = false;
+        before_render(&mut rs);
+        assert_eq!(scale.get(), 0.75);
+    }
 }
