@@ -25,6 +25,8 @@ fn perpendicular(n: vec3<f32>) -> vec3<f32> {
 
 fn number(i: u32) -> f32 { return bitcast<f32>(coat[i]); }
 fn guide(i: u32) -> vec3<f32> { return pose[2u + i].xyz; }
+// The single hair beside it.
+fn single(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) / 2u + i].xyz; }
 fn scalp(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) + i].xyz; }
 
 // solve.rs `outside`, og-core's `Capsule::surface`.
@@ -134,6 +136,8 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let turn = (1.5 + phase) / f32(n);
   let water = pose[2u + guides.x].w;
   let clump = gathers(drawn_in(pose[1].x, water), weights);
+  // Water holds a single hair to its lock.
+  let loose = number(w + 17u) * (1.0 - water);
   let row = hair * 2u * (n + 1u);
 
   // The strand before the flyaway, and as drawn: the last two points.
@@ -147,7 +151,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
     var at = root + offset * gather;
     for (var k = 0u; k < 3u; k++) {
       let share = weights[k] * (1.0 - gather) + select(0.0, gather, k == 0u);
-      if (share > 0.0) { at += (guide(guides[k] + j) - guide(guides[k])) * (share * cut); }
+      if (share > 0.0) { at += (mix(guide(guides[k] + j), single(guides[k] + j), loose) - guide(guides[k])) * (share * cut); }
     }
     // Carry the flyaway around the local shaft instead of scattering in
     // world XZ. Its curl follows the moving surface.
