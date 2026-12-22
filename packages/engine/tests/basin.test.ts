@@ -478,6 +478,8 @@ test("material rules lay snow on a cliff's level top and none on its face",()=>{
     for(const {mesh:{positions:p,normals:n}} of b.cliffs)for(let i=0;i<p.length;i+=3){
       // Steeper than the rule's 40 degrees: a lost block's level top does hold snow.
       if(p[i+1]<low||p[i+1]>high||p[i+2]<5||p[i+2]>11||n[i+1]>Math.cos(40*Math.PI/180))continue;
+      // Where an open edge runs back under the filled ground nothing shows.
+      if(b.terrain.heights[Math.round(p[i+2]*2)*columns+Math.round(p[i]*2)]>p[i+1])continue;
       all++;
       // The sample the renderer reads: a cell and a half out along the normal.
       const at=(k:number)=>Math.round(p[i+k]*2+1.5*n[i+k]);
