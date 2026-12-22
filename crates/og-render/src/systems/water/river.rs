@@ -9,8 +9,10 @@
 //! The ribbon breaks at each of the river's falls ([`River::falls`]): the
 //! reach above ends where the water starts to draw down over the brink
 //! ([`super::fall::brink_run`] upstream of the lip), where the fall's
-//! curtain takes it, and the one below starts where the jet lands. The
-//! foam field adds pool outflow at the impacts, not at the reach start.
+//! curtain takes it, and the one below starts under that lip: the pool the
+//! jet lands in lies on behind it, level, to the rock the water fell from,
+//! which rises through it as a bank does. The foam field adds pool outflow
+//! at the impacts, not at the reach start.
 //!
 //! The flow map ([`FLOW_FORMAT`], [`ACROSS`] texels across and a row per
 //! point of the sampled course, read with textureLoad): rg the current in
@@ -52,11 +54,14 @@ struct Course {
 impl Course {
     /// `river` every metre at most (a course longer than [`MAX_ROWS`]
     /// metres more coarsely), each reach above a fall ending its brink's
-    /// run upstream of the lip, each one below starting at the foot.
+    /// run upstream of the lip, each one below starting under the lip with
+    /// a section of its foot's own station.
     fn of(river: &River) -> Course {
         let points = river.points();
         let falls = river.falls();
-        let budget = (MAX_ROWS - 1).saturating_sub(points.len() - 1).max(1);
+        let budget = (MAX_ROWS - 1)
+            .saturating_sub(points.len() - 1 + falls.len())
+            .max(1);
         let budget_step = river.length() as f32 / budget as f32;
         // Each reach: its points and their stations.
         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
@@ -86,9 +91,15 @@ impl Course {
             along: Vec::new(),
             reaches: Vec::new(),
         };
-        for reach in reaches {
+        for mut reach in reaches {
             if reach.len() < 2 {
                 continue;
+            }
+            // A fall's foot: the end of the segment that drops to it.
+            let (foot, station) = reach[0];
+            if station.1 == 1.0 {
+                let lip = points[station.0];
+                reach.insert(0, (Vec3::new(lip.x, foot.y, lip.z), station));
             }
             let start = out.points.len();
             if start + 1 >= MAX_ROWS {
@@ -187,6 +198,40 @@ fn each_reach_has_one_section_per_flow_row() {
         mesh.vertices.len(),
         course.points.len() * (ACROSS as usize + 2)
     );
+}
+
+#[test]
+fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
+    // The jet lands 3 m out.
+    let river = River::new(
+        &[
+            Vec3::Y * 6.,
+            Vec3::new(12., 6., 0.),
+            Vec3::X * 15.,
+            Vec3::X * 27.,
+        ],
+        3.,
+        2.,
+    )
+    .unwrap();
+    let course = Course::of(&river);
+    let mesh = ribbon(&river, &course);
+    let row = ACROSS as usize + 2;
+    let pool = course.reaches[1];
+    let (behind, rest) = mesh.vertices[pool * row..].split_at(row);
+    let middle = |row: &[Vertex]| {
+        0.5 * (Vec3::from(row[1].position) + Vec3::from(row[ACROSS as usize].position))
+    };
+    assert!(middle(behind).xz().distance(Vec2::X * 12.) < 1e-3);
+    assert!(middle(rest).xz().distance(Vec2::X * 15.) < 1e-3);
+    for (a, b) in behind.iter().zip(rest) {
+        assert_eq!(a.position[1], b.position[1]);
+    }
+    let texels = &mesh.flow[pool * ACROSS as usize..][..2 * ACROSS as usize];
+    let (still, foot) = texels.split_at(ACROSS as usize);
+    for (a, b) in still.iter().zip(foot) {
+        assert_eq!((a[0], a[1], a[3]), (0, 0, b[3]));
+    }
 }
 
 #[test]
@@ -385,6 +430,19 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                 let start = vertices.len() - u.len();
                 extend_banks(&mut vertices[start..], &sampled);
                 sampled.fill(false);
+            }
+        }
+        // Behind a fall's foot the pool stands as it does there, still.
+        if t == 1.0 {
+            let (behind, rest) = vertices[base as usize..].split_at_mut(u.len());
+            for (v, foot) in behind.iter_mut().zip(rest) {
+                v.position[1] = foot.position[1];
+                v.normal = foot.normal;
+            }
+            let across = ACROSS as usize;
+            for k in from * across..(from + 1) * across {
+                let [_, _, white, depth] = flow[k + across];
+                flow[k] = [0, 0, white, depth];
             }
         }
         indices.extend(mesh.indices.iter().map(|i| i + base));
