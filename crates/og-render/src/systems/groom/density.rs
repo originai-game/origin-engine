@@ -16,8 +16,10 @@
 //! then the cells of each coat the scene draws ([`records`]), then the light
 //! of each instance. The more it
 //! draws, and the less the device binds at once, the coarser all their grids
-//! ([`side`]): none goes without. A grid's cell grows in steps with the coat,
-//! so hair that moves does not shimmer.
+//! ([`Sides`]). Where even the coarsest do not fit, the coats that look
+//! largest keep theirs ([`keep_largest`]) and the rest are lit as if no hair
+//! were round them. A grid's cell grows in steps with the coat, so hair that
+//! moves does not shimmer.
 
 use super::strands::{StrandMesh, StrandPipelines};
 use crate::field::Field;
@@ -79,7 +81,14 @@ struct Sides {
 }
 
 impl Sides {
-    /// The finest that fit `room` vec4.
+    /// The coarsest there are.
+    const LEAST: Sides = Sides {
+        coat: 8,
+        sun: 8,
+        light: 4,
+    };
+
+    /// The finest that fit `room` vec4; the coarsest if none do.
     fn fitting([coats, instances]: [usize; 2], room: usize) -> Sides {
         let of = |many: usize| match many {
             0..=8 => 64,
@@ -96,6 +105,9 @@ impl Sides {
         while sides.coat > 8 && sides.vec4s(coats, instances) > room {
             sides.coat /= 2;
             sides.sun = sides.sun.min(sides.coat);
+        }
+        if sides.vec4s(coats, instances) > room {
+            sides = Sides::LEAST;
         }
         sides
     }
@@ -140,6 +152,66 @@ fn table_vec4s(instances: usize, contacts: usize) -> usize {
     (1 + (ROWS + 8) * instances + buckets(instances) + 2 * contacts)
         .next_power_of_two()
         .max(256)
+}
+
+/// The most vec4 the table and the grids take: the table numbers them in
+/// floats.
+const MOST: usize = 1 << 24;
+
+/// The least vec4 `coats` coats drawn `instances` times with `contacts`
+/// contacts take.
+fn least([coats, instances, contacts]: [usize; 3]) -> usize {
+    table_vec4s(instances, contacts) + Sides::LEAST.vec4s(coats, instances)
+}
+
+/// Leaves out of `coats` the instances whose grids `room` vec4 do not hold at
+/// their coarsest, those that look smallest from `eye` first.
+pub(crate) fn keep_largest(coats: &mut Vec<CoatAt>, eye: Vec3, room: usize) {
+    let sizes: Vec<_> = (coats.iter())
+        .map(|c| {
+            let size = |m: &Mat4| {
+                let (centre, half) = boxed(c.bounds, *m);
+                half.length() / centre.distance(eye).max(1e-3)
+            };
+            (c.transforms.iter().map(size).collect(), c.capsules.len())
+        })
+        .collect();
+    for (coat, kept) in coats.iter_mut().zip(largest(&sizes, room)) {
+        let mut kept = kept.into_iter();
+        coat.transforms.retain(|_| kept.next() == Some(true));
+    }
+    coats.retain(|c| !c.transforms.is_empty());
+}
+
+/// Which instances of `coats` (how large each looks, and the coat's contacts)
+/// `room` vec4 hold: all of them, or the largest.
+fn largest(coats: &[(Vec<f32>, usize)], room: usize) -> Vec<Vec<bool>> {
+    let room = room.min(MOST);
+    let instances = coats.iter().map(|c| c.0.len()).sum();
+    let contacts = coats.iter().map(|c| c.1).sum();
+    let all = least([coats.len(), instances, contacts]) <= room;
+    let mut kept: Vec<_> = coats.iter().map(|c| vec![all; c.0.len()]).collect();
+    if all {
+        return kept;
+    }
+    let mut order: Vec<_> = (coats.iter().enumerate())
+        .flat_map(|(k, c)| c.0.iter().enumerate().map(move |(i, size)| (*size, k, i)))
+        .collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut taken = [0; 3];
+    let mut held = vec![false; coats.len()];
+    for (_, k, i) in order {
+        taken[1] += 1;
+        if !std::mem::replace(&mut held[k], true) {
+            taken[0] += 1;
+            taken[2] += coats[k].1;
+        }
+        if least(taken) > room {
+            break;
+        }
+        kept[k][i] = true;
+    }
+    kept
 }
 
 /// Which bucket holds the coats round the world's block `c` (coat.wgsl).
@@ -579,18 +651,20 @@ impl StrandPipelines {
     }
 
     /// The vec4 the field's buffer keeps for `coats` coats drawn `instances`
-    /// times in all with `contacts` contacts, of the `room` it has.
+    /// times in all with `contacts` contacts, of the `room` it has: all of it
+    /// where they do not fit ([`keep_largest`]).
     pub(crate) fn volume_vec4s(
         &self,
         [coats, instances, contacts]: [usize; 3],
         room: usize,
     ) -> usize {
-        if coats == 0 {
+        let room = room.min(MOST);
+        if coats == 0 || least([1, 1, 0]) > room {
             return 0;
         }
         let table = table_vec4s(instances, contacts);
         let sides = Sides::fitting([coats, instances], room.saturating_sub(table));
-        table + sides.vec4s(coats, instances)
+        (table + sides.vec4s(coats, instances)).min(room)
     }
 
     /// Writes the table of `coats` at the start of `room`, the vec4 of `field`
@@ -825,17 +899,46 @@ mod tests {
         }
     }
 
-    /// However little a device binds at once, the grids fit it.
+    /// However little a device binds at once and however many coats there are,
+    /// what is laid out fits: all of them, or those that look largest.
     #[test]
     fn grids_fit_the_room_they_have() {
-        for (coats, instances) in [(1, 1), (8, 8), (9, 40), (64, 64), (1, 600), (512, 512)] {
-            for room in [1 << 23, 1 << 21, 3 << 18] {
-                let sides = Sides::fitting([coats, instances], room);
-                let taken = sides.vec4s(coats, instances);
-                assert!(
-                    taken <= room,
-                    "{coats} drawn {instances} times in {room}: {taken}"
-                );
+        for (coats, each, all_from) in [
+            (1, 1, 0),
+            (8, 1, 0),
+            (10, 4, 0),
+            (64, 1, 0),
+            (1, 600, 0),
+            (512, 1, 0),
+            (1, 1600, 1 << 21),
+            (1600, 1, 1 << 21),
+            (3, 7000, 1 << 24),
+            (40_000, 1, usize::MAX),
+        ] {
+            for room in [1 << 25, 1 << 23, 1 << 21, 3 << 18] {
+                let size = |k: usize, i: usize| ((k * each + i) * 7919 % 100_003) as f32;
+                let flock: Vec<_> = (0..coats)
+                    .map(|k| ((0..each).map(|i| size(k, i)).collect(), 2))
+                    .collect();
+                let kept = largest(&flock, room);
+                let drawn = kept.iter().filter(|c| c.contains(&true)).count();
+                let instances = kept.iter().flatten().filter(|k| **k).count();
+                let table = table_vec4s(instances, 2 * drawn);
+                let sides = Sides::fitting([drawn, instances], room.min(MOST) - table);
+                let taken = table + sides.vec4s(drawn, instances);
+                let what = format!("{instances} of {coats} x {each} in {room}: {taken}");
+                assert!(taken <= room.min(MOST), "{what}");
+                assert_eq!(instances == coats * each, room >= all_from, "{what}");
+                let full = taken > room.min(MOST) / 10 * 8;
+                assert!(full || instances == coats * each, "{what}");
+                let sizes = |of: bool| {
+                    let held = kept.iter().enumerate().flat_map(|(k, c)| {
+                        c.iter().enumerate().map(move |(i, h)| (*h, size(k, i)))
+                    });
+                    held.filter(move |h| h.0 == of).map(|h| h.1)
+                };
+                let least_kept = sizes(true).fold(f32::INFINITY, f32::min);
+                assert!(sizes(false).all(|s| s <= least_kept), "{what}");
             }
         }
         assert_eq!(Sides::fitting([8, 8], 1 << 23).coat, 64);
