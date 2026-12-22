@@ -941,11 +941,9 @@ pub(crate) fn diagnose_models(cx: &Cx, reports: &mut [AssetReport], threads: usi
                 }) && source.path.is_file();
             if source.kind.name == "model" && authored && !libraries.contains(&source.rel) {
                 let file = source.path.strip_prefix(root).unwrap_or(&source.path);
-                notes.extend(model::mesh_report::report(
-                    &source.bytes,
-                    gltf,
-                    &file.display().to_string(),
-                )?);
+                notes.extend(cx.index.mesh_warning(file, source.hash, || {
+                    model::mesh_report::report(&source.bytes, gltf, &file.display().to_string())
+                })?);
             }
             Ok(notes)
         }))

@@ -106,8 +106,20 @@ struct Entry {
     hash: String,
 }
 
+/// The topology check depends on a model's bytes (including external
+/// buffers), its displayed path and this engine build. Rig, material and
+/// project-level checks still run with the current project every time.
+#[derive(Serialize, Deserialize)]
+struct MeshCheck {
+    engine: String,
+    source: u64,
+    warning: Option<String>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
+    #[serde(default)]
+    mesh_checks: BTreeMap<PathBuf, MeshCheck>,
     options: String,
     video_tools: Option<String>,
     headers: BTreeMap<String, Option<u64>>,
@@ -510,6 +522,34 @@ impl Index {
         ))
     }
 
+    /// Cache both a clean bill of health and a concrete diagnostic. Never
+    /// keep an inspection error or hold the index lock during inspection.
+    /// The source hash includes the glTF's external files (stage::source_hash).
+    pub(super) fn mesh_warning(
+        &self,
+        file: &Path,
+        source: u64,
+        inspect: impl FnOnce() -> Result<Option<String>, String>,
+    ) -> Result<Option<String>, String> {
+        let engine = og_core::build_identity::engine();
+        if let Some(check) = self.saved.lock().expect("index lock").mesh_checks.get(file)
+            && check.engine == engine
+            && check.source == source
+        {
+            return Ok(check.warning.clone());
+        }
+        let warning = inspect()?;
+        self.saved.lock().expect("index lock").mesh_checks.insert(
+            file.to_owned(),
+            MeshCheck {
+                engine: engine.to_owned(),
+                source,
+                warning: warning.clone(),
+            },
+        );
+        Ok(warning)
+    }
+
     /// Checkpoint only if the inputs stayed stable throughout the cook.
     pub fn save(&self, report: &Report, before_code: BeforeCode) {
         let mut saved = self.saved.lock().expect("index lock");
@@ -537,6 +577,9 @@ impl Index {
             saved.options.clone_from(&self.options);
             saved.video_tools = video_tools(report);
             saved.headers = headers(report);
+            saved
+                .mesh_checks
+                .retain(|file, _| before.contains_key(&self.root.join(file)));
             saved.inputs.clone_from(before);
             saved.racy = racy;
             saved.outputs = outputs;
@@ -546,5 +589,34 @@ impl Index {
         if let Ok(bytes) = serde_json::to_vec(&*saved) {
             let _ = cache::atomic_write(&self.path, &bytes);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mesh_checks_reuse_success_only_for_the_same_file_and_source() {
+        let root = PathBuf::from("absent-project");
+        let idx = Index::open(&root, &CookOptions::default());
+        let path = Path::new("assets/railing.gltf");
+        let check = |hash, value| idx.mesh_warning(path, hash, || value);
+        assert_eq!(check(1, Ok(None)), Ok(None));
+        assert_eq!(check(1, Err("repeated".into())), Ok(None));
+        assert!(check(2, Err("not available".into())).is_err());
+        let note = Some("mesh: 3 duplicateTriangles".to_owned());
+        assert_eq!(check(2, Ok(note.clone())), Ok(note.clone()));
+        assert_eq!(check(2, Ok(None)), Ok(note));
+        let other = Path::new("assets/replacement.gltf");
+        assert_eq!(idx.mesh_warning(other, 2, || Ok(None)), Ok(None));
+        idx.saved
+            .lock()
+            .unwrap()
+            .mesh_checks
+            .get_mut(path)
+            .unwrap()
+            .engine = "other build".into();
+        assert_eq!(check(2, Ok(None)), Ok(None));
     }
 }
