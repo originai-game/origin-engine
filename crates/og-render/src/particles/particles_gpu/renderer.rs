@@ -240,6 +240,7 @@ impl ParticleRenderer {
                 storage_entry(4, false),
                 storage_entry(5, false),
                 uniform_entry(6, wgpu::ShaderStages::COMPUTE, false),
+                uniform_entry(7, wgpu::ShaderStages::COMPUTE, false),
             ],
         });
         let compact_pipeline = {
@@ -611,6 +612,10 @@ impl ParticleRenderer {
                             wgpu::BindGroupEntry {
                                 binding: 6,
                                 resource: self.pool.compact_info.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 7,
+                                resource: self.view_buffer.as_entire_binding(),
                             },
                         ],
                     });
@@ -1106,9 +1111,12 @@ impl ParticleRenderer {
                 }
                 Some(None) => continue,
                 None => {
+                    let layer = self.draw_entries[s.draw_entry as usize].info[3];
+                    let far = og_render_data::PrecipitationLayer::DistantRain;
+                    let drops = if layer == far as u32 { far.drops() } else { 1 };
                     for (at, _, r) in ranges {
                         pass.set_vertex_buffer(0, buffer.slice(at..));
-                        pass.draw(0..6, r);
+                        pass.draw(0..6 * drops, r);
                         draws += 1;
                     }
                 }

@@ -25,20 +25,26 @@ fn lit_face(v: vec3<f32>, l: vec3<f32>) -> f32 {
 //   side towards the sun;
 // - the diffuse light around it from every side evenly: the mean of what
 //   arrives from above and from below (one gather of the probe GI);
-// `cheap` (a low effects budget: particles/budget.rs) takes one shadow
-// lookup at the point and the sky's light around it without the GI.
+// `around`: AROUND_SKY (a low effects budget: particles/budget.rs) takes
+// one shadow lookup at the point and the sky's light around it without the
+// GI; AROUND_OPEN the same with the GI's mean from the probes round it,
+// untested for walls between: distant rain, all of it in the open.
 // - the local lights of the pixel's cluster through their shadows,
 //   scattered as the sun is, each light's falloff taken over the ball (its
 //   distance squared plus the radius squared), so a puff drifting through
 //   a fire's light is lit as a volume round it, never as the light's
 //   singular point.
-fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, toward: f32, chord: f32, radius: f32, cheap: bool) -> vec3<f32> {
+const AROUND_FIELD: u32 = 0u;
+const AROUND_SKY: u32 = 1u;
+const AROUND_OPEN: u32 = 2u;
+
+fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, toward: f32, chord: f32, radius: f32, around: u32) -> vec3<f32> {
   let t = clamp(thin, 0.0, 1.0);
   let dense = (1.0 - t) / PI;
   let l = normalize(frame.light_dir.xyz);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) {
-    if (chord > 0.0 && !cheap) {
+    if (chord > 0.0 && around == AROUND_FIELD) {
       let d = v * (0.25 * chord);
       shadow = 0.5 * (light_visibility(SUN_LIGHT, p + d, l, INTEGRATED) + light_visibility(SUN_LIGHT, p - d, l, INTEGRATED));
     } else {
@@ -47,8 +53,13 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
   }
   let sun_phase = dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + t * hg_phase(dot(-v, l), g);
   var light = sun_radiance_at(p) * shadow * sun_phase;
-  if (cheap) {
-    light += sky_mean() * frame.params.x;
+  if (around != AROUND_FIELD) {
+    var mean = sky_mean() * frame.params.x;
+    if (OG_GI && around == AROUND_OPEN) {
+      let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), false);
+      mean = mix(mean, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
+    }
+    light += mean;
   } else {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let gi = gi_sample_at(p, up);

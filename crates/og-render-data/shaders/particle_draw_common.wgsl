@@ -18,7 +18,7 @@ struct EmitterDraw {
   color2_v: array<vec4<f32>, 8>,
   sheet: vec4<f32>,              // columns, rows, frames, mode (0 off, 1 over life, 2 fps, 3 random)
   sheet2: vec4<f32>,             // x: cycles or fps, y: textured, z: blend frames, w: local space (1 local, 0 world)
-  render: vec4<f32>,             // x: align, y: stretch, z: soft distance (below 0: half of each particle's radius), w: 1 to light a medium cheaply (FxBudget::cheap_medium)
+  render: vec4<f32>,             // x: align, y: stretch, z: soft distance (below 0: half of each particle's radius), w: the light around a medium (fx_light.wgsl AROUND_*)
   counts: vec4<f32>,             // x: size keys, y: colour keys, z: height keys, w: second colour keys
   counts2: vec4<f32>,            // x: spin keys, y: hue turn (rad), z: trail newest sample age (s), w: size scale (1/sqrt of the quality's thinning)
   look: vec4<f32>,               // its FxLook (fx_look.wgsl: x kind, yzw parameters)
