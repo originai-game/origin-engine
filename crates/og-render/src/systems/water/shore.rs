@@ -147,12 +147,11 @@ pub(crate) fn shores(
     rows
 }
 
-/// How far past a river's edge its bank is wet (m): the water it throws
-/// and what the bank draws up reach no farther from it.
-const BANK_REACH: f32 = 1.5;
+/// How high a river's bank draws its water up through its pores (m).
+const WICK: f32 = 0.04;
 
 /// The share of a stream's velocity head its surface stands up by against
-/// what it meets: the film on a bank is the lap plus this.
+/// what it meets.
 const HEAD_SHARE: f32 = 0.2;
 
 /// How far a course's points may stand off a reach's straight line (m):
@@ -160,11 +159,15 @@ const HEAD_SHARE: f32 = 0.2;
 /// as run straight within this.
 const REACH_BEND: f32 = 0.1;
 
-/// The film a stream of `speed` (m/s) leaves on its bank (m): a still
-/// water's lap plus a share of its velocity head.
-fn bank_film(speed: f32) -> f32 {
-    LAP + HEAD_SHARE * speed * speed / (2.0 * 9.81)
+/// How high a stream of `speed` (m/s) stands up against what it meets (m).
+fn run_up(speed: f32) -> f32 {
+    HEAD_SHARE * speed * speed / (2.0 * 9.81)
 }
+
+/// How high above the water a river's bank is damp and glossed (m), where
+/// the stream has slowed to nothing: what a still water laps, and over the
+/// damp of it what the bank draws up.
+const BANK: [f32; 2] = [0.5 * LAP * DAMP_OVER_FILM + WICK, 0.5 * LAP];
 
 /// A reach of a river's course as the frame carries it ([`river_shores`]).
 type Reach = [[f32; 4]; 3];
@@ -208,20 +211,20 @@ fn reaches_of(course: &River) -> Vec<Reach> {
             let (lip, foot) = (points[a], points[a + 1]);
             if a + 2 < points.len() && !lips.contains(&(a + 1)) {
                 let still = level(a + 1, a + 1);
-                let film = bank_film(speeds[a + 1]);
+                let head = run_up(speeds[a + 1]);
                 found.push([
                     [lip.x, lip.z, foot.x, foot.z],
-                    [still, still, 0.5 * widths[a + 1], BANK_REACH],
-                    [film * DAMP_OVER_FILM, film, depths[a + 1], 0.0],
+                    [still, still, 0.5 * widths[a + 1], head],
+                    [BANK[0], BANK[1], depths[a + 1], 0.0],
                 ]);
             }
             a += 1;
             continue;
         }
-        let film = bank_film(speeds[a]);
+        let film = LAP + run_up(speeds[a]);
         let mut b = a + 1;
         while b + 1 < points.len() && !lips.contains(&b) {
-            let alike = (bank_film(speeds[b + 1]) - film).abs() <= 0.25 * film
+            let alike = (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
                 && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
             let (across, bend) = off(a, b + 1);
             if !alike || across > REACH_BEND || bend > 0.25 * film {
@@ -230,7 +233,6 @@ fn reaches_of(course: &River) -> Vec<Reach> {
             b += 1;
         }
         let over = |of: &[f32]| of[a..=b].iter().copied().fold(0.0, f32::max);
-        let film = bank_film(over(speeds));
         let (from, to) = (points[a], points[b]);
         found.push([
             [from.x, from.z, to.x, to.z],
@@ -238,9 +240,9 @@ fn reaches_of(course: &River) -> Vec<Reach> {
                 level(a, a),
                 level(b, b - 1),
                 0.5 * over(widths) + off(a, b).0,
-                BANK_REACH,
+                run_up(over(speeds)),
             ],
-            [film * DAMP_OVER_FILM, film, over(depths), 0.0],
+            [BANK[0], BANK[1], over(depths), 0.0],
         ]);
         a = b;
     }
@@ -275,11 +277,11 @@ fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
 /// [`RIVER_SHORES`] reaches of the rivers' courses ([`reaches_of`]) nearest
 /// `eye` (frame). Three rows each: where it starts and ends (xz); the
 /// water's level at both, half its width (with what its points stand off
-/// its line) and how far past the water's edge its bank is wet; how high
-/// over the water the bank is damp and how high the water's film glosses
-/// it, the water's depth, and how far from the eye the nearest reach left
-/// out is (0: none is), before which the wet fades out. The film is
-/// [`bank_film`], so a fast reach wets its bank higher. Zero rows past
+/// its line) and how high its middle runs up what stands in it
+/// ([`run_up`], less to the banks as the current is); how high over the
+/// water the bank itself is damp and how high the water's film glosses it
+/// ([`BANK`]), the water's depth, and how far from the eye the nearest reach left
+/// out is (0: none is), before which the wet fades out. Zero rows past
 /// them.
 pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
     let mut found: Vec<(f32, Reach)> = Vec::new();
@@ -529,9 +531,9 @@ fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
     assert!((rows[7][0] - 12.0).abs() < 0.01 && (rows[7][1] - 12.0).abs() < 0.01);
     assert_eq!(rows[7][2], 2.0);
     assert_eq!(rows[10][2], 0.0);
-    // The film is over a still water's lap by the stream's speed, the damp
-    // band over the film.
-    assert!(rows[2][1] > LAP && rows[2][0] > rows[2][1]);
+    // What stands in the stream is wet higher than its bank, and the damp
+    // band is over the film.
+    assert!(rows[1][3] > 0.0 && rows[2][1] > 0.0 && rows[2][0] > rows[2][1]);
 }
 
 /// A course has a point every metre, as the runtime samples a path: its
