@@ -56,7 +56,8 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
     // A bed has already slid off what is too steep for it, and evens out
     // facets the thin snow of the surface's own dusting still follows.
     let deep = smoothstep(0.5, 0.9, fall);
-    let up = select(n.y, mix(n.y - 0.15, 1.0, deep), bed);
+    var up = mix(n.y - 0.15, 1.0, deep);
+    if (!bed) { up = snow_face_up(p, n, n.y); }
     let reach = snow_landing(p, n, bed);
     var over = snow_over(pw, up, fall, reach);
     // The least of what stands round the point as far as the next ones, so
