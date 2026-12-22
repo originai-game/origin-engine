@@ -219,15 +219,13 @@ fn cloud_air_share() -> f32 {
 }
 
 // How much of the sky's light reaches under the clouds: all of it through
-// the gaps of each volumetric layer, and through its clouds what a slab of
-// its depth lets through.
+// the gaps of each volumetric layer, and through its clouds what they let
+// through (og-render `CloudLayer::through`).
 fn cloud_under() -> f32 {
   var under = 1.0;
   for (var l = 0u; l < 2u; l++) {
     if (!cloud_layer_on(l)) { continue; }
-    let l0 = cloud_row(l, 0u);
-    let through = 1.0 / (1.0 + CLOUD_DIFFUSION * l0.y * (cloud_row(l, 3u).x - l0.z) * 0.7);
-    under *= 1.0 - l0.x * (1.0 - through);
+    under *= 1.0 - cloud_row(l, 0u).x * (1.0 - cloud_row(l, 3u).w);
   }
   return under;
 }

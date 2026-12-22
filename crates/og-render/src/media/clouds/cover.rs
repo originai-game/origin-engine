@@ -44,18 +44,15 @@ impl Clouds {
     }
 
     /// How much of the sky's light reaches under the volumetric layers: all
-    /// of it through each one's gaps, and through its clouds what a
-    /// diffusing slab of their depth lets through, 1 / (1 + 0.75 (1 - g) τ)
-    /// (sky.wgsl `cloud_under`, the light the clouds' bases and the air under
+    /// of it through each one's gaps, and through its clouds what they let
+    /// through ([`through`](super::CloudLayer::through); clouds_light.wgsl `cloud_under`, the light the clouds' bases and the air under
     /// them are lit by): under a closed deck of nimbostratus a fifth, of
     /// fair cumulus nine tenths.
     pub(crate) fn under(&self) -> f32 {
         let mut under = 1.0;
         for layer in [&self.low, &self.middle] {
             if layer.drawn() {
-                let depth = layer.density.max(0.0) * layer.height() * 0.7 * layer.form.density;
-                let through = 1.0 / (1.0 + 0.1125 * depth);
-                under *= 1.0 - layer.coverage.clamp(0.0, 1.0) * (1.0 - through);
+                under *= 1.0 - layer.coverage.clamp(0.0, 1.0) * (1.0 - layer.through());
             }
         }
         under

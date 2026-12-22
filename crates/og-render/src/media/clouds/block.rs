@@ -282,7 +282,7 @@ impl Clouds {
                 layer.second(),
                 layer.rain.clamp(0.0, 1.0),
             ];
-            b[at + 3] = [base + layer.height(), fall.x, fall.y, 0.0];
+            b[at + 3] = [base + layer.height(), fall.x, fall.y, layer.through()];
             b[at + 4] = [waves.x, waves.y, 0.0, 0.0];
             b[at + 5..at + 10].copy_from_slice(&layer.form.rows());
             b[at + 10..at + 15].copy_from_slice(&layer.mix_form.rows());

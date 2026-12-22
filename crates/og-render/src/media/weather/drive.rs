@@ -278,6 +278,7 @@ fn turn(layer: &mut CloudLayer, form: CloudForm, share: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec2;
     use og_env::weather::{WeatherFacts, WeatherKind};
 
     /// The clouds a weather that changes from `from` to `to` closes, tick by
@@ -315,6 +316,13 @@ mod tests {
             let clouds = change(from, to);
             for (i, pair) in clouds.windows(2).enumerate() {
                 let [a, b] = pair else { unreachable!() };
+                let dimmed = Vec2::from(a.light()) - Vec2::from(b.light());
+                assert!(
+                    dimmed.abs().max_element() < 0.015,
+                    "{from:?} to {to:?}, tick {i}: light {:?} then {:?}",
+                    a.light(),
+                    b.light()
+                );
                 for (a, b) in [(a.low, b.low), (a.middle, b.middle)] {
                     let step = (a.coverage - b.coverage).abs().max((a.mix - b.mix).abs());
                     let sunk = (a.base - b.base).abs();
