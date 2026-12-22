@@ -51,7 +51,13 @@ fn incident_light_and_depth_follow_their_own_inputs() {
     scene.lighting.environment.sky.sun_light = light * 1.0006;
     assert_eq!(draw(&scene), [false; 3]);
     scene.lighting.environment.sky.sun_light = light * 1.0012;
-    assert_eq!(draw(&scene), [true, false, false]);
+    // Spread over some frames, then at rest.
+    let spread = (0..32)
+        .map(|_| draw(&scene))
+        .take_while(|drawn| *drawn != [false; 3])
+        .inspect(|drawn| assert_eq!(*drawn, [true, false, false]))
+        .count();
+    assert!((2..32).contains(&spread), "{spread} frames");
     assert_eq!(draw(&scene), [false; 3]);
     scene.lighting.environment.sky.sun_light = light * 0.01;
     assert_eq!(draw(&scene), [true, true, false]);
