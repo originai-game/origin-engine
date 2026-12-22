@@ -4,7 +4,9 @@
 use crate::place::pack;
 use og_api::wire::{self, PlaceResult, RiparianDesc};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
-use og_core::math::{heightfield_triangle, quat_from_axis_angle, quat_from_rotation_arc};
+use og_core::math::{
+    heightfield_triangle, quat_from_axis_angle, quat_from_rotation_arc, smoothstep,
+};
 use og_core::noise::{perlin2, perlin3};
 use og_core::rng::Rng;
 use og_worldgen::place::Placed;
@@ -282,8 +284,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                         let variant = (key % u64::from(d.gravel_variants)) as u16;
                         let wetness = if kind == 0 && !cushions {
                             let freeboard = 0.59 * normal.y * thick - depth;
-                            (255. * (1. - og_core::math::smoothstep(0., 0.19, freeboard))).round()
-                                as u32
+                            (255. * (1. - smoothstep(0., 0.19, freeboard))).round() as u32
                         } else {
                             0
                         };
@@ -319,7 +320,9 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             return Err("invalid riparian face".into());
         }
         let Some(wet) = &d.seepage else { continue };
+        let rock = crate::riverbed::surface(&c.mesh);
         for tri in tris {
+            let hollow = tri.map(|i| rock.hollows[rock.ids[i as usize]]);
             let [a, b, c] = tri.map(|i| Vec3::from(vertices[i as usize]));
             let cross = (b - a).cross(c - a);
             let Some(normal) = cross.try_normalize() else {
@@ -332,7 +335,8 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
             reserve(count)?;
             for _ in 0..count {
                 let u = rng.range_f32(0., 1.).sqrt();
-                let p = a.lerp(b.lerp(c, rng.range_f32(0., 1.)), u);
+                let v = rng.range_f32(0., 1.);
+                let p = a.lerp(b.lerp(c, v), u);
                 if p.xz().min_element() < 0.
                     || p.xz().cmpgt(d.size).any()
                     || p.y + 0.045 < sample(p.xz(), h).0
@@ -353,7 +357,14 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                 if rng.range_f32(0., 1.) > growth {
                     continue;
                 }
-                if normal.y > 0.42 && rng.range_f32(0., 1.) < 0.016 {
+                // Ferns root where soil gathers: in the seams at the back of
+                // a ledge, thinly on its open top, and in stands, as spores
+                // take where one plant already keeps the rock damp.
+                let seam = hollow[0] + u * (hollow[1] + v * (hollow[2] - hollow[1]) - hollow[0]);
+                let soil = smoothstep(0.05, 0.4, seam) + 0.02 * smoothstep(0.6, 0.95, normal.y);
+                let stand = smoothstep(-0.05, 0.3, perlin3(d.seed ^ 57, p.x * 0.8, p.y, p.z * 0.8));
+                let chance = 0.18 * soil * (0.08 + 0.92 * stand);
+                if normal.y > 0.42 && rng.range_f32(0., 1.) < chance {
                     let up = normal.lerp(Vec3::Y, 0.62).normalize();
                     let root = p - normal * 0.015;
                     // Draw first: a drowned site must not move the others.
