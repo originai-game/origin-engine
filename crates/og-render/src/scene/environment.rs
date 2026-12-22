@@ -679,6 +679,8 @@ pub struct PostEffects {
     /// A zoom, spin or directional blur of the lit frame (an HDR pass
     /// after motion blur).
     pub screen_blur: Option<crate::ScreenBlur>,
+    /// Rain on the lens (`None`: a dry lens, no pass recorded).
+    pub lens_rain: Option<crate::LensRain>,
     pub film_grain: Option<FilmGrain>,
     /// Contrast-adaptive sharpening of the display image (three.js-style CAS
     /// over the graded, sRGB-encoded colour), its strength 0 to 1.
@@ -714,6 +716,7 @@ impl Default for PostEffects {
             chromatic_aberration: None,
             lens_distortion: None,
             screen_blur: None,
+            lens_rain: None,
             film_grain: None,
             sharpen: None,
             flash: None,

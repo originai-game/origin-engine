@@ -328,6 +328,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::present::fx::LENS_FLARE,
         enable: |_, _| Ok(()),
     },
+    // Rain on the lens, read by extraction alone.
+    Lazy {
+        name: crate::present::fx::LENS_RAIN,
+        enable: |_, _| Ok(()),
+    },
     // R12: the runtime's before-tick hook reads and writes them
     // (crate::world::origin); og.physics.env reads zero for sea wave coordinates.
     Lazy {

@@ -479,6 +479,7 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
         (FramePass::DofComposite, GraphTarget::HdrDof),
         (FramePass::MotionBlur, GraphTarget::HdrMb),
         (FramePass::ScreenBlur, GraphTarget::HdrBlur),
+        (FramePass::LensRain, GraphTarget::HdrLensRain),
     ] {
         if has(pass) {
             let (tw, th) = if pass.after_taa() { (pw, ph) } else { (w, h) };

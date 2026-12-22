@@ -511,6 +511,20 @@ pub struct PostEffects {
     pub custom: List<Post, 8>,
 }
 
+/// Rain on the camera's lens: where the weather's rain reaches the camera, its drops land on the front glass, sit until they are too heavy, join and run down it, each showing the scene upside down as the small lens it is. None land under a roof, few on a lens turned from the rain; they dry in minutes. A perspective 3D camera's, on a full renderer.
+/// Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
+#[og::resource]
+pub struct LensRain {
+    /// Let the rain wet the lens. Turning it off dries the glass at once.
+    pub enabled: bool,
+    /// How much of the rain falling at the lens lands on it: 1 a bare lens, less one under a hood.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub amount: f32,
+}
+
 /// Lens flare, as Filament's screen-space flare (after John Chapman): ghosts and a halo of the bright parts of the bloom chain's first level mirrored through the frame's centre, plus ghosts of the sun and up to seven point and spot lights weighted by how much of each the depth shows, added before the tone curve in exposed light, after bloom and TAA, at a quarter of the frame.
 /// Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
 #[og::resource]

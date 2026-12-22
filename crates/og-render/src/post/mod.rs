@@ -17,6 +17,7 @@ pub(crate) mod gi_denoise;
 pub(crate) mod glass;
 mod graph;
 pub(crate) mod incident;
+pub(crate) mod lens_rain;
 mod passes;
 pub(crate) mod plan;
 pub(crate) mod post_custom;
@@ -688,6 +689,8 @@ pub(crate) struct PostPasses {
     fx: HashMap<&'static str, Deferred<wgpu::RenderPipeline>>,
     /// The lens flare's passes (`flare.rs`).
     pub flare: FlarePasses,
+    /// Rain on the camera's lens (`lens_rain.rs`).
+    pub lens_rain: lens_rain::LensRainPasses,
     /// FSR 3.1's upscaler (`fsr.rs`): the `taa` pass's resolve when the
     /// frame's quality asks for it.
     pub fsr: fsr::FsrPasses,
@@ -866,11 +869,13 @@ pub(crate) fn post_sources() -> Vec<(&'static str, String)> {
         ("stylise", STYLISE_WGSL),
         ("fx post", fx.as_str()),
         ("lens flare", FLARE_WGSL),
+        ("lens rain", lens_rain::DRAW_WGSL),
     ]
     .into_iter()
     .map(|(label, body)| (label, fullscreen_source(body)))
     .chain([
         ("contact", contact::source()),
+        ("lens rain step", lens_rain::step_source()),
         ("depth mips", depth_mips::source()),
         ("color mips", depth_mips::color_source()),
         ("gi denoise", gi_denoise::source(false)),
