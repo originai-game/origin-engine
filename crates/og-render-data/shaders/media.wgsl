@@ -56,24 +56,27 @@ fn media_ambient(p: vec3f, dir: vec3f) -> MediaAmbient {
   return MediaAmbient(mix(mean, even, s.w), mix(sky, max(even + phase * band, vec3f(0.0)), s.w));
 }
 
-fn underwater_daylight(sun: f32) -> vec3<f32> {
-  let sky = sky_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * frame.params.x;
-  return frame.light_color.rgb * (max(media_light_dir().y, 0.0) / PI * (1.0 - sun)) + sky;
-}
-fn underwater_sun() -> f32 {
+// The share of the sun's light scattered once in the water that the water volume draws, as shafts.
+fn underwater_shafts() -> f32 {
   return frame.fog_sun.w * smoothstep(0.0, 0.15, media_light_dir().y);
 }
 
-// Water retains spectral extinction and depth-dependent illumination. The
-// near-plane waterline and a submerged eye evaluate the same integral.
-fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, diffuse: f32, daylight: vec3<f32>) -> MediaPath {
-  let k = diffuse * c;
+// The view in water whose surface lies at `level`, which scatters `b` and takes out `c` per metre (water_light.wgsl),
+// less the share `shafts` of what it scatters of the sun's light once. The near-plane waterline and a submerged eye
+// evaluate the same integral. What is seen through it is dimmed by the water over it too.
+fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, shafts: f32) -> MediaPath {
+  let m = water_light(c - b, b);
   let depth = max(level - ray.origin.y, 0.0);
   var d = ray.d;
   if (ray.dir.y > 0.0) { d = min(d, depth / max(ray.dir.y, 1e-20)); }
-  let slant = max(c - k * ray.dir.y, 0.2 * c);
-  let light = b * daylight * exp(-k * depth) * (1.0 - exp(-slant * d)) / slant;
-  return MediaPath(light, exp(-k * max(depth - ray.dir.y * d, 0.0) - c * d));
+  var light = water_sky_within(m, depth, ray.dir.y, d) * (sky_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * frame.params.x);
+  let l = media_light_dir();
+  if (l.y > 0.0) {
+    let sun = water_bent(l);
+    let r = water_within(m, depth, ray.dir.y, d, sun.y);
+    light += (r.once * (hg_water(dot(ray.dir, sun)) * (1.0 - shafts)) + r.more) * water_entering(l.y, sun.y) * frame.light_color.rgb;
+  }
+  return MediaPath(light, exp(-c * d - m.taken * (max(depth - ray.dir.y * d, 0.0) / WATER_SKY_COS)));
 }
 
 fn global_depth(y: f32, dy: f32, t: f32) -> f32 {
@@ -106,7 +109,7 @@ fn scattered_at(ray: FogRay, start: f32, before: f32, tau: f32) -> f32 {
 // independent application of the sky weight. No reciprocal elevation.
 fn media_between(ray: FogRay, start: f32, share: f32, air: vec4<f32>) -> MediaPath {
   if (frame.fog_color.w > 1.5) {
-    return water_path(ray, frame.fog_height.x, frame.fog_color.rgb, max(frame.fog_sun.rgb, vec3<f32>(1e-5)), frame.fog_height.y, underwater_daylight(underwater_sun()));
+    return water_path(ray, frame.fog_height.x, frame.fog_color.rgb, max(frame.fog_sun.rgb, vec3<f32>(1e-5)), underwater_shafts());
   }
   var m = MediaPath(air.rgb, vec3<f32>(air.a));
   if (frame.fog_color.w < 0.5 || ray.d <= start || share <= 0.0) { return m; }
