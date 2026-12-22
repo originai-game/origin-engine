@@ -149,7 +149,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     };
     let stride = (1.0 / detail).round().max(1.0) as usize;
     let mut grown = PlantMesh::default();
-    let spans = leaves::grow_leaves(&mut grown, p, &sk, false);
+    let spans = leaves::grow_leaves(&mut grown, p, &sk, leaves::Detail::Full);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let mut full = match p.canopy {
         Canopy::Leaves => levels::wood_of(&sk, |_| true, stride, detail),
@@ -162,16 +162,19 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
             full.take_leaves(masses::masses(&sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
-    let (levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
-    // With cards, the full level's leaves read the atlas too (its own
+    let (mut levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    // With cards, the leaves drawn as leaves read the atlas too (its own
     // tile: a blade, needles or white), so one material draws them all.
     let atlas = atlas.map(
         |levels::Atlas {
              rgba,
              own: [u0, v0, u1, v1],
          }| {
-            if full.leaf_kind == LeafKind::Leaves {
-                for uv in &mut full.leaves.uvs {
+            for m in std::iter::once(&mut full).chain(&mut levels) {
+                if m.leaf_kind != LeafKind::Leaves {
+                    continue;
+                }
+                for uv in &mut m.leaves.uvs {
                     *uv = [
                         u0 + (u1 - u0) * uv[0].clamp(0.0, 1.0),
                         v0 + (v1 - v0) * uv[1].clamp(0.0, 1.0),
@@ -259,6 +262,41 @@ mod tests {
             assert_eq!(joints(far), joints(full));
             assert!(far.leaves.triangle_count() < full.leaves.triangle_count());
             assert!(far.wood.triangle_count() <= grown.levels[0].wood.triangle_count());
+        }
+    }
+
+    #[test]
+    fn a_botanical_plant_keeps_its_leaves_where_they_grew_on_its_first_level() {
+        for kind in [Kind::Fern, Kind::Shrub] {
+            let (mut p, _) = kind.plant();
+            p.botanical = true;
+            let grown = plant(&p, 1.).unwrap();
+            let (full, near) = (&grown.full, &grown.levels[0]);
+            assert_eq!(near.leaf_kind, LeafKind::Leaves);
+            assert_eq!(near.leaf_count, full.leaf_count);
+            assert_eq!(near.wood, full.wood);
+            assert!(near.leaves.triangle_count() * 8 < full.leaves.triangle_count());
+            let size = p.leaves.unwrap().size;
+            assert!(
+                near.error > 0. && near.error < 0.25 * size,
+                "{}",
+                near.error
+            );
+            assert!(grown.levels[1..].iter().all(|l| l.error > near.error));
+            // Both read the same part of the leaves' texture.
+            let span = |m: &PlantMesh| {
+                m.leaves.uvs.iter().fold([1f32, 1., 0., 0.], |b, u| {
+                    [
+                        b[0].min(u[0]),
+                        b[1].min(u[1]),
+                        b[2].max(u[0]),
+                        b[3].max(u[1]),
+                    ]
+                })
+            };
+            for (a, b) in span(near).into_iter().zip(span(full)) {
+                assert!((a - b).abs() < 1e-5);
+            }
         }
     }
 

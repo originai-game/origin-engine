@@ -1,7 +1,8 @@
 //! A plant's levels of detail, finest first, each kept only when it draws
 //! fewer triangles than the one before:
 //!
-//! - a realistic crown ([`Canopy::Leaves`]): every leaf; then near
+//! - a realistic crown ([`Canopy::Leaves`]): every leaf; then, of
+//!   botanical ones, every leaf on fewer cells ([`Detail::Bent`]); then near
 //!   leaf-cluster cards on the wood without its last level of twigs, at
 //!   half its sections and sides; then far cards on the trunk and its
 //!   limbs alone, at a quarter. The cook bakes the impostor past them.
@@ -13,7 +14,7 @@ use super::PlantMesh;
 use super::clusters::cards;
 use super::desc::{Canopy, LeafShape, Plant};
 use super::grow::Skeleton;
-use super::leaves::FoliageSpans;
+use super::leaves::{Detail, FoliageSpans, grow_leaves};
 use super::masses::masses;
 use super::wood::wood;
 use crate::generators::Mesh;
@@ -88,7 +89,7 @@ pub(super) fn chain(
                 && p.leaves.is_none_or(|l| l.shape == LeafShape::Blade)
             {
                 let mut spray = wood_of(sk, |_| true, 4, 0.25);
-                super::leaves::grow_leaves(&mut spray, p, sk, true);
+                grow_leaves(&mut spray, p, sk, Detail::Outline);
                 spray.error = p
                     .leaves
                     .map_or(0., |l| l.size * l.width)
@@ -106,6 +107,21 @@ pub(super) fn chain(
             coarse.take_leaves(masses(sk, &spans.leaves, leaves, count, 14));
             coarse.error = sk.envelope.map_or(0.5, |e| 0.04 * e.height());
             levels.push(coarse);
+        }
+    }
+    if p.botanical {
+        let mut grown = PlantMesh::default();
+        grow_leaves(&mut grown, p, sk, Detail::Bent);
+        if levels.first().is_none_or(|l| grown.error < l.error) {
+            let mut bent = PlantMesh {
+                wood: full.wood.clone(),
+                wood_wind: full.wood_wind.clone(),
+                branches: full.branches,
+                error: grown.error,
+                ..PlantMesh::default()
+            };
+            bent.take_leaves(grown);
+            levels.insert(0, bent);
         }
     }
     let mut drawn = tris(full);

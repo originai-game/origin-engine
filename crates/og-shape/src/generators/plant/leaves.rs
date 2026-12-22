@@ -49,14 +49,34 @@ struct Frame {
     dome: Option<DVec3>,
 }
 
-/// Both levels use the same turns, colours and wind attachments.
+/// How finely [`grow_leaves`] draws each leaf and petal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Detail {
+    /// As written: a botanical lamina's veins and torn margin are its mesh.
+    Full,
+    /// A botanical lamina's bend, fold and twist on [`BENT`]'s grid, its
+    /// veins left to the normal map, and a flower's disk without its
+    /// florets; [`PlantMesh::error`] is how far that lies from the full
+    /// one. Any other leaf as in full.
+    Bent,
+    /// Flat pieces of the leaf's area.
+    Outline,
+}
+
+/// A lamina's cells along it and across it.
+const LAMINA: [u32; 2] = [16, 8];
+const BENT: [u32; 2] = [6, 2];
+
+/// Every detail uses the same turns, colours and wind attachments.
 pub(super) fn grow_leaves(
     out: &mut PlantMesh,
     p: &Plant,
     sk: &Skeleton,
-    coarse: bool,
+    detail: Detail,
 ) -> FoliageSpans {
+    let coarse = detail == Detail::Outline;
     let blade = if coarse { silhouette } else { blade };
+    let cells = if detail == Detail::Bent { BENT } else { LAMINA };
     let rng = Rng::new(p.seed);
     let mut colour = rng.fork("plant colour");
     let mut rolling = rng.fork("plant leaf roll");
@@ -91,6 +111,7 @@ pub(super) fn grow_leaves(
                 lamina(
                     out,
                     &f,
+                    cells,
                     len,
                     width,
                     false,
@@ -154,6 +175,7 @@ pub(super) fn grow_leaves(
                         lamina(
                             out,
                             &petal,
+                            cells,
                             flower.size * (1. + jitter * 0.09),
                             flower.size * fl.width * (1. + 0.15 * variation.range(-1., 1.)),
                             true,
@@ -174,8 +196,11 @@ pub(super) fn grow_leaves(
                     );
                 }
                 centre(out, &f, flower.size, fl.center_color, wind);
-                if p.botanical && !coarse {
+                if p.botanical && detail == Detail::Full {
                     florets(out, &f, flower.size, fl.center_color, wind);
+                } else if p.botanical && detail == Detail::Bent {
+                    // How far the florets' tips stand over the disk.
+                    out.error = out.error.max(0.08 * flower.size);
                 }
             }
             out.flower_count += 1;
@@ -202,10 +227,13 @@ pub(super) fn grow_leaves(
 
 /// The centreline bends under its own weight. Across it, the two halves
 /// fold around the midrib and twist with increasing leverage towards the tip.
+/// On fewer cells than [`LAMINA`]'s it grows `out.error` to the furthest any
+/// of the full one's vertices lies from it.
 #[allow(clippy::too_many_arguments)]
 fn lamina(
     out: &mut PlantMesh,
     f: &Frame,
+    [rows, columns]: [u32; 2],
     len: f64,
     width: f64,
     petal: bool,
@@ -259,15 +287,29 @@ fn lamina(
         let z = len * arch + w * (fold + 0.14 * twist * t * u + wave * 0.034 * u * u);
         DVec3::new(x, y, z)
     };
-    for j in 0..=16u32 {
-        let t = f64::from(j) / 16.;
-        for i in 0..=8u32 {
-            let mut u = f64::from(i) / 4. - 1.;
-            // Resolve both sides of the raised midrib without adding a
-            // second mesh or changing the wind anchors and cluster budget.
-            if !petal && u.abs() == 0.25 {
-                u *= 0.32;
-            }
+    let across = |i: u32, columns: u32| {
+        let u = 2. * f64::from(i) / f64::from(columns) - 1.;
+        // Resolve both sides of the raised midrib without adding a
+        // second mesh or changing the wind anchors and cluster budget.
+        if !petal && u.abs() == 0.25 {
+            u * 0.32
+        } else {
+            u
+        }
+    };
+    // Fewer rows crowd towards the ends, where the outline closes fastest.
+    let up_to = |j: u32, rows: u32| {
+        let t = f64::from(j) / f64::from(rows);
+        if rows == LAMINA[0] {
+            t
+        } else {
+            0.5 - 0.5 * double::sin_cos(double::PI * t).1
+        }
+    };
+    for j in 0..=rows {
+        let t = up_to(j, rows);
+        for i in 0..=columns {
+            let u = across(i, columns);
             let dx = point(u + 0.01, t) - point(u - 0.01, t);
             let dy = point(u, (t + 0.005).min(1.)) - point(u, (t - 0.005).max(0.));
             verts.push((
@@ -276,9 +318,34 @@ fn lamina(
                 [(0.5 + 0.5 * u) as f32, (1. - t) as f32],
                 (0.68 + 0.42 * t + 0.48 * t * (1. - t)) as f32,
             ));
-            if j < 16 && i < 8 {
-                let a = j * 9 + i;
-                tris.extend([a, a + 1, a + 9, a + 9, a + 1, a + 10]);
+            if j < rows && i < columns {
+                let a = j * (columns + 1) + i;
+                let b = a + columns + 1;
+                tris.extend([a, a + 1, b, b, a + 1, b + 1]);
+            }
+        }
+    }
+    if [rows, columns] != LAMINA {
+        for j in 0..=LAMINA[0] {
+            for i in 0..=LAMINA[1] {
+                let (u, along) = (across(i, LAMINA[1]), up_to(j, LAMINA[0]));
+                // The point of the drawn triangle with the same place on
+                // the leaf.
+                let gx = (0.5 + 0.5 * u) * f64::from(columns);
+                let c = (gx as u32).min(columns - 1);
+                let r = (1..rows).take_while(|&r| up_to(r, rows) <= along).count() as u32;
+                let (from, to) = (up_to(r, rows), up_to(r + 1, rows));
+                let (s, t) = (gx - f64::from(c), (along - from) / (to - from));
+                let at = |c: u32, r: u32| verts[(r * (columns + 1) + c) as usize].0;
+                let (right, up) = (at(c + 1, r), at(c, r + 1));
+                let drawn = if s + t <= 1. {
+                    let own = at(c, r);
+                    own + (right - own) * s + (up - own) * t
+                } else {
+                    let far = at(c + 1, r + 1);
+                    far + (up - far) * (1. - s) + (right - far) * (1. - t)
+                };
+                out.error = out.error.max(drawn.distance(point(u, along)));
             }
         }
     }
