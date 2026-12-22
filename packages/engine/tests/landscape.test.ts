@@ -120,7 +120,8 @@ test("one local prototype replaces all stone copies without changing sediment or
   const a = build(false), b = build(true);
   expect(b.placement).toEqual(a.placement);
   expect(b.terrain.heights).toEqual(a.terrain.heights);
-  expect(b.cover[0].indices.length * 2).toBe(a.cover[0].indices.length);
+  // One copy of two, with its edges worn by one subdivision.
+  expect(b.cover[0].indices.length * 2).toBe(a.cover[0].indices.length * 4);
   expect(b.cover[0].positions.every(x => Math.abs(x) < 0.2)).toBe(true);
 });
 
