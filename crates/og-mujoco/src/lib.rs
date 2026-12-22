@@ -147,10 +147,10 @@ fn candidates() -> Vec<PathBuf> {
     // Beside the module og-mujoco is linked into (og, or the engine's
     // native addon inside whatever program hosts it), then beside the
     // program.
-    // SAFETY: a NUL-terminated path from dladdr, or null.
+    // SAFETY: a NUL-terminated module path, or null.
     let module = unsafe { og_mj_self() };
     if !module.is_null() {
-        // SAFETY: checked not null; dladdr's string lives with the module.
+        // SAFETY: we checked for null and copy the path before another call.
         let path = PathBuf::from(
             unsafe { CStr::from_ptr(module) }
                 .to_string_lossy()

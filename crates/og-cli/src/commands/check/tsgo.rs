@@ -516,7 +516,7 @@ impl Checker {
                 Tool::Tsgo => Stdio::piped(),
             });
         if let Some(path) = build_info {
-            c.arg("--tsBuildInfoFile").arg(path);
+            c.arg("--tsBuildInfoFile").arg(typescript_path(path));
         }
         c
     }
