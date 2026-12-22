@@ -1076,7 +1076,7 @@ fn camera_uniforms(
 /// renderer compiles it: the shared shading reads no screen occlusion here.
 pub(crate) fn fluid_source(shared: &str) -> String {
     crate::assemble(
-        &[shared, wgsl!("water_light.wgsl"), wgsl!("fluid3d.wgsl")],
+        &[shared, wgsl!("fluid3d.wgsl")],
         &[crate::Capability::ScreenAo],
     )
 }
