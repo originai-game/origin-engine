@@ -139,7 +139,11 @@ fn paint(
     pages: usize,
 ) -> u32 {
     let control = d.control.get_or_insert_with(|| {
-        let (w, h) = (d.columns.clamp(2, 1024), d.rows.clamp(2, 1024));
+        let past = 2 * d.halo.as_ref().map_or(0, |h| h.samples);
+        let (w, h) = (
+            (d.columns + past).clamp(2, 1024),
+            (d.rows + past).clamp(2, 1024),
+        );
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
         for _ in 0..w * h {
             rgba.extend_from_slice(&[255, 0, 0, 0]);
@@ -154,14 +158,19 @@ fn paint(
     let page = (control.width * control.height * 4) as usize;
     let pages = pages.max(control.pages() as usize);
     rgba.resize(page * pages, 0);
-    let px = d.size / Vec2::new(control.width as f32, control.height as f32);
+    let halo = d.halo.as_ref().map_or(0, |h| h.samples);
+    let (per, first) = control.placed(d.columns, d.rows, halo);
+    let quads = Vec2::new((d.columns - 1) as f32, (d.rows - 1) as f32);
+    let px = d.size / quads / per;
     let half = d.size * 0.5;
     let mut touched = 0;
-    let (x0, x1) = under(c.x - radius, c.x + radius, half.x, px.x, control.width);
-    let (y0, y1) = under(c.y - radius, c.y + radius, half.y, px.y, control.height);
+    // Where the map's first texel begins, half a texel before its centre.
+    let from = half + (first + 0.5) * px;
+    let (x0, x1) = under(c.x - radius, c.x + radius, from.x, px.x, control.width);
+    let (y0, y1) = under(c.y - radius, c.y + radius, from.y, px.y, control.height);
     for y in y0..y1 {
         for x in x0..x1 {
-            let p = (Vec2::new(x as f32, y as f32) + 0.5) * px - half;
+            let p = (Vec2::new(x as f32, y as f32) - first) * px - half;
             let w = weight((p - c).length(), radius, falloff) * strength;
             if w <= 0.0 {
                 continue;
@@ -173,7 +182,8 @@ fn paint(
                 let to = if ch == layer { 1.0 } else { 0.0 };
                 rgba[at] = ((v + (to - v) * w) * 255.0).round().clamp(0.0, 255.0) as u8;
             }
-            touched += 1;
+            // The halo is a neighbour's: painted, not counted.
+            touched += u32::from(p.abs().cmple(half * 1.000001).all());
         }
     }
     control.rgba = rgba.into();
