@@ -18,8 +18,8 @@
 //! is reshaped as the face needs it: in front of the traced line it is cut
 //! to the foot, under an apron that stands [`Cliffs::talus`] of the drop
 //! against the face and runs out at [`TALUS`] degrees; behind it, it is
-//! filled to the top. The step between lies a cell and a half behind the
-//! traced line, so the 2 m lattice's ramp across it is always behind the
+//! filled to the top. The step lies a cell and a half behind the recessed
+//! lip, so the lattice's ramp across it stays behind the
 //! rock, and the ground stays the collision surface, stepping where the
 //! rock does.
 //!
@@ -55,7 +55,7 @@ pub struct Cliffs {
     pub slope: f32,
     /// The least drop of a band to be a cliff (m).
     pub height: f32,
-    /// Metres between stations along a face.
+    /// Metres between the ground's stations along a face.
     pub step: f32,
     /// How far a hard bed stands out of the soft rock under it (m).
     pub relief: f32,
@@ -101,9 +101,10 @@ pub const TALUS: f32 = 35.0;
 /// The most stations a face has, and rows up it.
 const MAX_STATIONS: usize = 4096;
 const MAX_ROWS: usize = 160;
-/// Metres between rows up a face: a sixth of the thinnest bed's ledge
-/// still shows as a step.
+/// The most metres between rows up a face, and the columns across a block
+/// and rows up a bed that keep their edges.
 const ROW: f32 = 0.2;
+const BLOCK: f32 = 6.0;
 /// The longest walk from a station to a face's foot or top (m).
 const REACH: f32 = 60.0;
 /// The metres over which a face's relief and the ground's cut and fill
@@ -262,8 +263,8 @@ pub struct Built {
 /// weak (Selby 1993). Bed thicknesses are log-normal, not uniform (Bokman
 /// 1957; Carlson & Grotzinger 2001: their spread spans an order of
 /// magnitude), and come in packages: runs of thin flaggy beds between
-/// massive ones, each package its own scale (0.45 to 1.8), each bed 0.3 to
-/// 2.6 times [`Cliffs::bed`] within it. An even spacing drew a cliff as a
+/// massive ones, each package its own scale (0.4 to 1.6), each bed 0.2 to
+/// 2.2 times [`Cliffs::bed`] within it. An even spacing drew a cliff as a
 /// stack of pancakes.
 struct Strata {
     /// The bottom of each bed from the first, its thickness, hard share
@@ -285,12 +286,12 @@ impl Strata {
         let mut first = 0;
         while y < hi.max(Self::ORIGIN) {
             // A package a few beds long: its own scale, the beds in it
-            // log-normal about it (`e^(0.6 z)`, z from the sum of two
+            // log-normal about it (`e^(1.5 z)`, z from the sum of two
             // uniforms, so most beds near the scale, a few thin or massive).
-            let package = 0.45 + 1.35 * unit(k.div_euclid(5), 6);
+            let package = 0.4 + 1.2 * unit(k.div_euclid(4), 6);
             let z = unit(k, 1) + unit(k, 7) - 1.0;
             let thick =
-                (p.bed * package * og_core::math::exp(1.2 * z)).clamp(0.3 * p.bed, 2.6 * p.bed);
+                (p.bed * package * og_core::math::exp(1.5 * z)).clamp(0.2 * p.bed, 2.2 * p.bed);
             if y + thick >= lo {
                 if beds.is_empty() {
                     first = k;
@@ -543,9 +544,52 @@ fn face(
                 * smooth(0.5 * p.height, p.height, hi - lo)
         })
         .collect();
-    if weight.iter().all(|&k| k <= 0.0) {
+    // A band nowhere half a scarp keeps its ground: eased part way, its face
+    // would be a slab leaning out of the slope.
+    if weight.iter().all(|&k| k < 0.5) {
         return None;
     }
+    // The ground is read at the stations; the rock between them is cut as
+    // finely as its joints need, or a block would be three posts wide.
+    let split = ((p.step * BLOCK / p.joint).ceil() as usize)
+        .min((MAX_STATIONS - 1) / (n - 1))
+        .max(1);
+    let n = (n - 1) * split + 1;
+    let between = |i: usize| {
+        let a = i / split;
+        (
+            a,
+            (a + 1).min((n - 1) / split),
+            (i % split) as f32 / split as f32,
+        )
+    };
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let stations: Vec<_> = (0..n)
+        .map(|i| {
+            let (a, b, t) = between(i);
+            let (a, b) = (stations[a], stations[b]);
+            let v = [mix(a.1[0], b.1[0], t), mix(a.1[1], b.1[1], t)];
+            let l = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1e-6);
+            (
+                [mix(a.0[0], b.0[0], t), mix(a.0[1], b.0[1], t)],
+                [v[0] / l, v[1] / l],
+                mix(a.2, b.2, t),
+                mix(a.3, b.3, t),
+            )
+        })
+        .collect();
+    let ends: Vec<[f32; 4]> = (0..n)
+        .map(|i| {
+            let (a, b, t) = between(i);
+            std::array::from_fn(|j| mix(ends[a][j], ends[b][j], t))
+        })
+        .collect();
+    let weight: Vec<f32> = (0..n)
+        .map(|i| {
+            let (a, b, t) = between(i);
+            mix(weight[a], weight[b], t)
+        })
+        .collect();
     // The face's way out from its middle at height `y` of station `i`
     // (leaning back by the batter), its foot's and its top's.
     let mid = |i: usize| 0.5 * (ends[i][1] + ends[i][3]);
@@ -559,12 +603,14 @@ fn face(
     let (w, h) = (region.columns(), region.rows());
     let [sx, sz] = lattice.spacing;
     let cell = sx.max(sz) as f32;
-    let back = 1.5 * cell;
+    // The lip leans into the hillside; on fine lattices its setback can
+    // exceed the cell diagonal. Leave room for the recessed beds as well.
+    let setback = |i: usize| 1.5 * cell + p.relief - wall(i, ends[i][3]);
     let reach_of = |i: usize| {
         let [df, lo, dt, hi] = ends[i];
         let apron = p.talus * (hi - lo);
         let front = df.max(wall(i, lo) + apron / repose) + cell;
-        let behind = dt.min(-back) - 2.0 * cell;
+        let behind = dt.min(-setback(i)) - 2.0 * cell;
         (apron, front, behind)
     };
     let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
@@ -600,6 +646,7 @@ fn face(
             let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
             let [_, lo, _, hi] = ends[k];
             let (apron, front, behind) = reach_of(k);
+            let back = setback(k);
             let now = field.data[i];
             if weight[k] >= 0.5 && d > -back - 2.0 * cell && d <= wall(k, lo) + 2.0 * p.relief {
                 let face = d > wall(k, hi) - 0.5 * p.relief;
@@ -626,7 +673,11 @@ fn face(
 
     let tallest_lo = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min);
     let tallest_hi = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max);
-    let relief = bed_relief(p, salt, tallest_lo, tallest_hi);
+    let rock = Cliffs {
+        step: p.step / split as f32,
+        ..*p
+    };
+    let relief = bed_relief(&rock, salt, tallest_lo, tallest_hi);
     // Ease the face into the original terrain at either end.
     let cross = |i: usize, y: f32, limit: f32| -> ([f32; 3], f32) {
         let (o, out, _, _) = stations[i];
@@ -653,7 +704,10 @@ fn face(
         ([o[0] + out[0] * d, g - SUNK, o[1] + out[1] * d], d)
     };
     let tallest = (0..n).map(|i| ends[i][3] - ends[i][1]).fold(0.0, f32::max);
-    let rows = ((tallest / ROW).ceil() as usize + 1).clamp(4, MAX_ROWS);
+    let step = ROW
+        .min(p.bed / BLOCK)
+        .min(tallest / 3.)
+        .max(tallest / (MAX_ROWS - 1) as f32);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
@@ -661,7 +715,8 @@ fn face(
     };
     // Columns: a skirt under the foot, the face, the roll over the top
     // back into the filled ground.
-    let cols = rows + 4;
+    let mut previous = 0;
+    let mut facing = 0.;
     for (i, &(o, out, _, s)) in stations.iter().enumerate() {
         let wk = weight[i];
         let [_, lo, _, hi] = ends[i];
@@ -673,7 +728,7 @@ fn face(
                 a[2] + (b[2] - a[2]) * wk,
             ]
         };
-        let mut col: Vec<[f32; 3]> = Vec::with_capacity(cols);
+        let mut col = Vec::with_capacity(MAX_ROWS + 5);
         let (foot, mut limit) = cross(i, lo, REACH);
         col.push(lerp(
             [
@@ -683,14 +738,18 @@ fn face(
             ],
             place(wall(i, lo) - 0.2, lo - 0.8),
         ));
-        for k in 0..rows {
-            let y = lo + (hi - lo) * k as f32 / (rows - 1) as f32;
+        for y in elevations(lo, hi, 0., step) {
             let (q, d) = cross(i, y, limit);
             limit = d;
-            col.push(lerp(q, place(wall(i, y) + relief(y, s), y)));
+            // Return into the skirt and cap before turning back. A deep
+            // recess at either endpoint would fold the return over itself.
+            let margin = (hi - y).min(y - lo);
+            let exposed = smooth(0., 0.8 * p.relief + step, margin);
+            col.push(lerp(q, place(wall(i, y) + exposed * relief(y, s), y)));
         }
         // Back over the top: its lip, then the filled ground, then into it.
         let top = wall(i, hi);
+        let back = setback(i);
         for (by, lift) in [
             (top - 0.4, 0.05f32),
             (-(back + 1.0), 0.03),
@@ -713,36 +772,71 @@ fn face(
             };
             col.push(lerp(nat, [q[0], y, q[2]]));
         }
+        let start = m.positions.len() as u32;
         for v in &col {
             m.positions.push(*v);
             m.uvs.push([s, v[1]]);
         }
-    }
-    let stride = cols as u32;
-    for i in 0..(n - 1) as u32 {
-        for k in 0..stride - 1 {
-            let a = i * stride + k;
-            let (b, c, d) = (a + stride, a + 1, a + stride + 1);
-            m.indices.extend_from_slice(&[a, c, b, c, d, b]);
+        if i > 0 {
+            m.indices.extend_from_slice(&[
+                previous,
+                start,
+                previous + 1,
+                previous + 1,
+                start,
+                start + 1,
+            ]);
+            let face = stitch(&mut m, previous + 1, start + 1, start - 4);
+            for tri in m.indices[face].as_chunks::<3>().0 {
+                let t = face_normal(&m, tri);
+                facing += t[0] * out[0] + t[2] * out[1];
+            }
         }
+        previous = start;
     }
     // Outward winding: flip where the face's middle faces into the rock.
-    let facing: f32 = (0..n - 1)
-        .flat_map(|i| (1..rows).map(move |k| (i, k)))
-        .map(|(i, k)| {
-            let q = (i * (cols - 1) + k) * 6;
-            let t = face_normal(&m, &m.indices[q..]);
-            let out = stations[i].1;
-            t[0] * out[0] + t[2] * out[1]
-        })
-        .sum();
     if facing < 0.0 {
         for t in m.indices.chunks_mut(3) {
             t.swap(1, 2);
         }
     }
-    normals(&mut m);
+    crease(&mut m);
     Some(m)
+}
+
+// Sample the same elevations across the scarp. Stretching a fixed row
+// count between uneven banks saws teeth into every ledge.
+fn elevations(foot: f32, top: f32, base: f32, step: f32) -> impl Iterator<Item = f32> {
+    let first = ((foot - base) / step + 0.35).ceil();
+    let interior = (0..MAX_ROWS - 1)
+        .map(move |k| base + (first + k as f32) * step)
+        .take_while(move |&y| y < top - 0.35 * step);
+    [foot].into_iter().chain(interior).chain([top])
+}
+
+// Zip adjacent profiles up to their crests, then join the three return
+// strips. Only the upright part determines the cliff's outward winding.
+fn stitch(m: &mut CliffMesh, mut l: u32, mut r: u32, left_top: u32) -> std::ops::Range<usize> {
+    let right_top = m.positions.len() as u32 - 4;
+    let start = m.indices.len();
+    while l < left_top || r < right_top {
+        let advance_left = r == right_top
+            || (l < left_top && m.positions[l as usize + 1][1] <= m.positions[r as usize + 1][1]);
+        if advance_left {
+            m.indices.extend_from_slice(&[l, r, l + 1]);
+            l += 1;
+        } else {
+            m.indices.extend_from_slice(&[l, r, r + 1]);
+            r += 1;
+        }
+    }
+    let face = start..m.indices.len();
+    for _ in 0..3 {
+        m.indices.extend_from_slice(&[l, r, l + 1, l + 1, r, r + 1]);
+        l += 1;
+        r += 1;
+    }
+    face
 }
 
 fn face_normal(m: &CliffMesh, t: &[u32]) -> og_core::glam::Vec3 {
@@ -777,13 +871,15 @@ pub fn headwall(
     b: &crate::terrain::RiverPoint,
     layer: u32,
     seed: u32,
+    ground: impl Fn(og_core::glam::Vec2) -> f32,
 ) -> CliffMesh {
     use og_core::glam::Vec2;
     let delta = Vec2::new(b.x - a.x, b.z - a.z);
     let flow = delta.normalize_or(Vec2::X);
     let along = Vec2::new(flow.y, -flow.x);
     let half = a.width * 0.5;
-    let reach = half + WATER_CLEAR + 0.8;
+    let core = half + WATER_CLEAR + 0.8;
+    let reach = core + (a.bank + a.level - b.level).clamp(0., 11.);
     let run = delta.length().min(3.);
     let base = b.level - b.depth - 0.3;
     let height = (a.level - base).max(0.2);
@@ -803,77 +899,171 @@ pub fn headwall(
         talus: 0.,
         apron: None,
     };
-    let relief = bed_relief(&p, salt, -height.min(512.), 1.);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
         ..Default::default()
     };
     let columns = ((2. * reach / p.step).ceil() as usize).clamp(32, MAX_STATIONS);
-    let rows = ((height / 0.065).ceil() as usize).clamp(8, MAX_ROWS);
     // Two scours under the divided flow. Their depth is limited by the
     // plunge and channel width, so a small step cannot hollow out its banks.
     let scour = (a.level - b.level).max(0.).min(half * 3.) * 0.16;
+    let station = |i: usize| 2. * reach * (i as f32 / columns as f32) - reach;
+    // Trace a single contour across the channel and both banks. The
+    // downstream toe can stand well past the pool on a winding scarp.
+    let mut profile = Vec::with_capacity(columns + 1);
     for i in 0..=columns {
-        let s = 2. * reach * (i as f32 / columns as f32);
-        let x = s - reach;
-        let bank = smooth(0.72, 1.18, x.abs() / half);
+        let x = station(i);
+        let origin = Vec2::new(a.x, a.z) + along * x;
+        let mut back = -run.max(1.);
+        let mut far = run + WATER_CLEAR + a.bank.min(4.) + (x.abs() - core).max(0.) * 0.6;
+        let high = ground(origin + flow * back);
+        // Beyond the channel the entire scarp may stand above pool level.
+        let mid =
+            0.5 * (a.level + b.level) + smooth(half, core, x.abs()) * (high - a.level).max(0.);
+        // Stop at the first descent, not a second ridge across the ravine.
+        let mut low = high;
+        let mut d = back;
+        while d < far {
+            d = (d + 0.25).min(far);
+            let h = ground(origin + flow * d);
+            if h < low {
+                low = h;
+                if low < mid - 0.6 {
+                    far = d;
+                    break;
+                }
+            }
+        }
+        let overlap = (high - mid).min(mid - low);
+        let edge = 1. - smooth(0., 1.8, reach - x.abs()) * smooth(0., 0.6, overlap);
+        if overlap > 0. {
+            for _ in 0..10 {
+                let d = 0.5 * (back + far);
+                if ground(origin + flow * d) > mid {
+                    back = d;
+                } else {
+                    far = d;
+                }
+            }
+        }
+        profile.push([back, high, low, edge]);
+    }
+    // The beds run up through the banks, however far above the lip they stand.
+    let crown = profile.iter().map(|v| v[1] - a.level).fold(1., f32::max);
+    let relief = bed_relief(&p, salt, -height.min(512.), crown.min(512.));
+    // Round short re-entrants across a joint's width. Averaging alone
+    // buries the face at a projecting bank, so retain its outer envelope.
+    let radius = (2. * p.joint * columns as f32 / (2. * reach)).ceil() as usize;
+    let mut previous = 0;
+    for i in 0..=columns {
+        let x = station(i);
+        let origin = Vec2::new(a.x, a.z) + along * x;
+        let s = x + core;
+        // The upstream section sets the crest. Only blend in the scarp
+        // beyond the waterline, even when a high bank stands beside it.
+        let bank = smooth(half, half + p.joint, x.abs());
+        let rim = smooth(0.72 * half, 1.18 * half, x.abs());
         let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
-        let edge = smooth(half + 0.9, reach, x.abs());
-        let top =
-            a.level + a.depth * (-0.97 + 1.08 * rib + 0.84 * bank + 0.13 * value(s * 2., 0., salt));
-        let front = run * (0.03 + bank * (0.73 + 0.18 * value(s, 0., salt)) - 1.15 * edge);
-        let place = |d: f32, y: f32| {
-            let q = Vec2::new(a.x, a.z) + along * x + flow * d;
+        let mut mean = [0.; 4];
+        let mut weight = 0.;
+        let mut outer = -run.max(1.);
+        let start = i.saturating_sub(radius);
+        for (j, &sample) in profile.iter().enumerate().take(i + radius + 1).skip(start) {
+            let t = i.abs_diff(j) as f32 / radius as f32;
+            let w = 1. - smooth(0., 1., t);
+            for (sum, v) in mean.iter_mut().zip(sample) {
+                *sum += w * v;
+            }
+            weight += w;
+            outer = outer.max(sample[0] - t * t * p.joint);
+        }
+        let [back, high, low, edge] = mean.map(|v| v / weight);
+        let lip =
+            a.level + a.depth * (-0.97 + 1.08 * rib + 0.84 * rim + 0.13 * value(s * 2., 0., salt));
+        // Hard caps leave shelves across the approach rather than one
+        // inclined plane from the stream bed to the rim.
+        let cap = 0.62 * bank + 0.38 * smooth(0.35, 0.57, bank);
+        let top = lip + cap * (high - lip - 0.2 - edge);
+        let foot = base + bank * (low.min(top - 0.2) - 1.65 - base);
+        // The envelope must clear the unsmoothed terrain at convex bends.
+        let shoulder = (0.5 * (back + outer)).max(profile[i][0] - 0.08) + 0.44;
+        let flank = shoulder * (1. - edge) - edge * run.max(1.);
+        let place = |d: f32, y: f32, inset: f32| {
+            let q = origin + flow * d - along * (x.signum() * inset);
             [q.x, y, q.y]
         };
-        let mut crest = front;
-        for k in 0..=rows {
-            let t = k as f32 / rows as f32;
-            let y = base + (top - base).max(0.1) * t;
+        let mut crest = 0.;
+        let mut crest_inset = 0.;
+        let start = m.positions.len() as u32;
+        let foot = foot.min(top - 0.1);
+        let step = (height / 8.)
+            .min(0.065)
+            .max((top - foot) / (MAX_ROWS - 1) as f32);
+        for y in elevations(foot, top, base, step) {
+            let t = (y - foot) / (top - foot);
             let below = top - y;
             let meander = 0.09 * value(s * 1.4, below * 0.65, salt ^ 71);
-            let joint = s + 0.21 * (y - a.level) + 0.13 * value(s, y, salt ^ 71);
+            let joint = s + 0.09 * (y - a.level) + 0.05 * value(s, y, salt ^ 71);
             let channel = (x - spur + meander) / half.max(0.01);
             let thalweg = if channel < 0. { -0.51 } else { 0.43 };
             let chute = 1. - smooth(0.05, 0.43, (channel - thalweg).abs());
             let splash = 1. - smooth(0., b.depth.max(0.35), (y - b.level).abs());
             let erosion = smooth(0., 0.38, below) * (1. - bank);
             let cut = scour * erosion * (0.57 * chute + splash * (0.46 + 0.55 * chute));
-            let rough = relief(y - a.level, joint)
-                + 0.09 * value(joint * 3., y * 8., salt ^ 51)
-                + 0.036 * value(s * 8., y * 17., salt ^ 53);
-            let d = front
-                + rough * (0.36 + bank + erosion * (0.26 - 0.34 * chute))
-                + (1. - t) * run * (0.54 - 0.25 * bank)
+            // Keep bedding continuous around the turn. On a steep bank
+            // the exposed face points into the channel, not downstream.
+            let wear = bank * (1. - smooth(half, core, x.abs()));
+            let rock = relief(y - a.level, joint);
+            let side = relief(y - a.level, core + x.signum() * half);
+            let inset = (wear * (0.08 + side).clamp(0., 0.45) * 0.44).min((x.abs() - half).max(0.));
+            let rough = rock + 0.025 * value(joint * 2., y * 8., salt ^ 51);
+            // Pin the spill crest, then expose the same beds under the jet
+            // as on the banks. The return at the ends sinks below ground.
+            // Water undercuts the turn at the weaker beds. At the foot,
+            // spread the turn over the bank instead of extruding the lip.
+            let turn = bank * (1. - bank) * smooth(0., 0.8, below);
+            let bend = bank - turn * (0.4 + 0.35 * value(x, y * 0.84, salt ^ 83));
+            let sill = run * (0.03 + rim * (0.73 + 0.18 * value(s, 0., salt)))
+                + rough * (0.36 + rim + erosion * (0.26 - 0.34 * chute))
+                + (1. - t) * run * (0.54 - 0.25 * rim)
                 - cut;
+            let wing = flank + (1. - edge) * ((1.16 - 0.42 * wear) * rough + (1. - t) * run * 0.25);
+            let d = (1. - bend) * sill + bend * wing;
             crest = d;
-            m.positions.push(place(d, y));
+            crest_inset = inset;
+            m.positions.push(place(d, y, inset));
             m.uvs.push([s, y]);
         }
         for (back, lower) in [(0.32, 0.04), (0.8, 0.52), (1.4, 1.55)] {
-            m.positions.push(place(crest - back, top - lower * a.depth));
+            m.positions.push(place(
+                crest - back,
+                top - lower * a.depth,
+                crest_inset * (1. - back / 1.4),
+            ));
             m.uvs.push([s, top + back]);
         }
-    }
-    let stride = rows as u32 + 4;
-    for i in 0..columns as u32 {
-        for j in 0..stride - 1 {
-            let k = i * stride + j;
-            m.indices
-                .extend_from_slice(&[k, k + stride, k + 1, k + 1, k + stride, k + stride + 1]);
+        if i > 0 {
+            stitch(&mut m, previous, start, start - 4);
         }
+        previous = start;
     }
-    // Keep bedding breaks sharp without breaking the continuous collider.
+    crease(&mut m);
+    m
+}
+
+fn crease(m: &mut CliffMesh) {
+    // Hard breaks split shading only. A smooth turn across the shoulder
+    // still shares its normal, and both sides retain the same position.
     use og_core::math::crease::{crease_cos, crease_groups};
     let tris = m.indices.as_chunks::<3>().0;
-    let faces: Vec<_> = tris.iter().map(|t| face_normal(&m, t).as_dvec3()).collect();
+    let faces: Vec<_> = tris.iter().map(|t| face_normal(m, t).as_dvec3()).collect();
     let groups = crease_groups(
         tris,
         &faces,
         &vec![[0; 3]; tris.len()],
         m.positions.len(),
-        crease_cos(0.68),
+        crease_cos(0.84),
     );
     let count = groups.iter().flatten().copied().max().unwrap_or(0) as usize + 1;
     let mut positions = vec![[0.; 3]; count];
@@ -885,8 +1075,7 @@ pub fn headwall(
     m.positions = positions;
     m.uvs = uvs;
     m.indices = groups.into_iter().flatten().collect();
-    normals(&mut m);
-    m
+    normals(m);
 }
 
 fn bed_relief(
@@ -908,16 +1097,16 @@ fn bed_relief(
     // How far the rock stands out at height `y` and `s` along the strike.
     // The bed lines wave along the strike (a bed is never a ruled line);
     // each bed is its own thickness, hard share and relief (`Strata`); a
-    // bed's blocks blend into each other over the last fifth of their
-    // length, and their grooves are never narrower than the stations can
-    // draw, so a ledge's outline runs on instead of stepping.
+    // bed's blocks part at grooves never narrower than the stations can
+    // draw.
     let wave_amp = 0.35 * p.bed;
-    let groove_w = (0.6 * p.step / p.joint).clamp(0.06, 0.3);
-    // Small faults across the strike, some 12 to 40 m apart: the beds
+    // Small faults across the strike, some 3 to 14 joints apart: the beds
     // between two step up or down by up to a bed's thickness, sheared over
-    // a few decimetres, with crushed rock recessed along the fault.
+    // a few decimetres, with crushed rock recessed along the fault. The
+    // rock between them stands out its own amount, so no ledge runs the
+    // length of a wall.
     let fault = move |s: f32| {
-        let cell = |k: f32| 12.0 + 28.0 * hash(k as i64, -11);
+        let cell = |k: f32| p.joint * (3.0 + 11.0 * hash(k as i64, -11));
         // The faults' places: a walk from the face's start, each cell its
         // own length (a fixed grid ruled the faults evenly).
         let (mut at, mut k) = (-hash(0, -12) * cell(0.0), 0.0f32);
@@ -929,11 +1118,13 @@ fn bed_relief(
         let into = s - at;
         let shear = smooth(0.0, 0.35, into);
         let lift = throw(k - 1.0) + (throw(k) - throw(k - 1.0)) * shear;
-        let crushed = 1.0 - smooth(0.0, 0.6, into.min(cell(k) - into).abs());
-        (lift, crushed)
+        let crushed = 1.0 - smooth(0.0, 0.4, into.min(cell(k) - into).abs());
+        let out = |k: f32| (hash(k as i64, -14) - 0.5) * 0.9;
+        let panel = out(k - 1.0) + (out(k) - out(k - 1.0)) * shear;
+        (lift, crushed, panel)
     };
     move |y: f32, s: f32| {
-        let (lift, crushed) = fault(s);
+        let (lift, crushed, stands) = fault(s);
         let yw = y
             + lift
             + wave_amp
@@ -969,13 +1160,32 @@ fn bed_relief(
             (1.0 - t * t).sqrt()
         };
         let hard = nose * (0.75 + 0.25 * round) * (1.0 - 0.25 * smooth(1.0 - edge, 1.0, f));
-        let off = hash(bed, -7) * p.joint;
-        let jb = (s + off) / p.joint;
-        let block = jb.floor();
-        let jf = jb - block;
+        // Each bed is jointed at its own spacing, thick beds more widely,
+        // no two of its blocks the same length.
+        let length = p.joint * (0.5 + 0.5 * hash(bed, -8) + 0.35 * (thick / p.bed).min(2.0));
+        let at = (s + hash(bed, -7) * 7.0 * length) / length;
+        let cut = |k: f32| k + 0.6 * (hash(bed, k as i64 ^ 0x2f) - 0.5);
+        let block = if at < cut(at.round()) {
+            at.round() - 1.0
+        } else {
+            at.round()
+        };
+        let long = cut(block + 1.0) - cut(block);
+        let jf = (at - cut(block)) / long;
+        let groove_w = (0.6 * p.step / (long * length)).clamp(0.02, 0.3);
         let stand_of = |k: f32| 0.45 + 0.55 * hash(bed, k as i64);
-        let stand =
-            stand_of(block) + (stand_of(block + 1.0) - stand_of(block)) * smooth(0.8, 1.0, jf);
+        let stand = stand_of(block);
+        // A block parts from its neighbours along flat, turned faces: weak
+        // beds break as strong ones do, only shallower.
+        let face_of = |block: f32, jf: f32| {
+            let turn = |salt: i64| hash(bed ^ salt << 20, block as i64) - 0.5;
+            1.05 * turn(1) + 0.7 * turn(2) * (jf - 0.5) + 0.5 * turn(3) * (f - 0.5)
+        };
+        let face = face_of(block, jf);
+        // The joint between two blocks lies behind both: one that stood out
+        // past the farther one would edge it with a fin.
+        let joint_of = |k: f32| face_of(k - 1.0, 1.0).min(face_of(k, 0.0)) - 0.22;
+        let parted = joint_of(if jf < 0.5 { block } else { block + 1.0 });
         // A joint opens into a groove, deeper on a hard bed, and now and
         // then a block has broken out of it.
         let fallen = if hash(bed, block as i64 ^ 0x51) < 0.12 {
@@ -983,7 +1193,43 @@ fn bed_relief(
         } else {
             1.0
         };
-        let groove = 1.0 - 0.45 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
+        // Some fractures arrest at a bedding plane. The two panels meet
+        // at their mean stand where the fissure closes.
+        let span = 2.4 * p.joint;
+        let u = (s + (hash(0, -17) - 0.5) * 0.55 * y) / span;
+        let package = bed.div_euclid(2);
+        let boundary =
+            |k: i64| k as f32 + (hash(k, -18) - 0.5) * 0.6 + (hash(k, package ^ -21) - 0.5) * 0.24;
+        let nearest = u.round() as i64;
+        let panel = if u < boundary(nearest) {
+            nearest - 1
+        } else {
+            nearest
+        };
+        let left = u - boundary(panel);
+        let right = boundary(panel + 1) - u;
+        let (joint, distance) = if left < right {
+            (panel, left)
+        } else {
+            (panel + 1, right)
+        };
+        let width = (p.step / span).max(0.035) * (0.85 + 1.65 * hash(joint, package ^ -22));
+        // One joint takes up another beside it: two would cut the rock
+        // between them to a blade.
+        let clear = smooth(width, width + 0.5 / span, distance);
+        let gap = clear * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
+        let groove = 1.0 - 0.45 * gap;
+        // Weak layers fill fractures. A joint can end within a thick bed
+        // rather than cutting every layer in its package to the same depth.
+        let arrest = smooth(0.08, 0.42, f + 0.28 * hash(joint, bed ^ -25));
+        let open = smooth(0.38, 0.74, hash(joint, package ^ -23))
+            * arrest
+            * (0.3 + 0.7 * smooth(0.15, 0.65, hash(joint, bed ^ -26)));
+        let rim = smooth(0., width, distance);
+        let offset = |k| 0.28 + 0.55 * hash(k, -19);
+        let facet = offset(panel) + (hash(panel, -20) - 0.5) * (left - right) * 0.48;
+        let seam = 0.5 * (offset(joint - 1) + offset(joint));
+        let mass = rim * facet + (1. - rim) * (seam - open * (seam + 0.22));
         // Buttresses and gullies metres wide, so the wall's line wanders.
         let broad =
             value(s / 7.0, y / 9.0, salt ^ 3) * 0.35 + value(s / 19.0, y / 23.0, salt ^ 5) * 0.25;
@@ -992,9 +1238,14 @@ fn bed_relief(
             + value(s * 4.3, y * 3.7, salt ^ 9) * 0.04
             + value(s * 11.0, y * 9.0, salt ^ 13) * 0.015;
         // The soft beds recess as far as they are weak, each its own.
-        let soft = -0.15 * (1.0 - hard) * (0.5 + hash(bed, -9));
-        p.relief * (stand_bed * hard * stand * groove * fallen + soft + broad - 0.4 * crushed)
-            + fine * p.relief.max(0.2)
+        let recess = 1. - smooth(0., 0.24, f);
+        let soft = -(0.13 + 0.32 * recess) * (1.0 - hard) * (0.35 + hash(bed, -9));
+        let bedding = stand_bed * hard * stand * groove * fallen + soft;
+        let broken = face * (1.0 - gap) + parted * gap;
+        let out = 0.96 * bedding + 0.8 * mass + broken + stands + broad - 0.4 * crushed;
+        // A block hung far past the bed under it breaks off.
+        let out = out.min(1.0 + 0.3 * (out - 1.0));
+        p.relief * out + fine * p.relief.max(0.2)
     }
 }
 fn smooth(a: f32, b: f32, x: f32) -> f32 {

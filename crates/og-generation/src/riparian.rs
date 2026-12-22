@@ -60,12 +60,11 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     Ok(d)
 }
 
-pub(super) fn sampler(d: &RiparianDesc) -> impl Fn(Vec2, &[f32]) -> (f32, Vec3) + use<> {
-    let n = d.columns as usize;
-    let h = &d.heights;
-    let cells = Vec2::new((n - 1) as f32, (h.len() / n - 1) as f32);
-    let step = d.size / cells;
+pub(super) fn sampler(columns: u32, size: Vec2) -> impl Fn(Vec2, &[f32]) -> (f32, Vec3) {
+    let n = columns as usize;
     move |p: Vec2, field: &[f32]| {
+        let cells = Vec2::new((n - 1) as f32, (field.len() / n - 1) as f32);
+        let step = size / cells;
         let q = (p / step).clamp(Vec2::ZERO, cells);
         let a = q.floor().min(cells - Vec2::ONE);
         let i = a.y as usize * n + a.x as usize;
@@ -102,7 +101,7 @@ fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
 
 pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, String> {
     let h = &d.heights;
-    let sample = sampler(d);
+    let sample = sampler(d.columns, d.size);
     let mut sites = Vec::new();
     let mut visits = 0u64;
     let mut reserve = |count: u64| {
