@@ -25,7 +25,12 @@
 //! inside them holds the way to the open, not the way out of the nearer
 //! one into the other (`join_solids`). One too thin for the grid to hold its
 //! inside, a leaf, parts the water on its two sides: each shares only the
-//! nodes on its own (`side_of`). What is not a solid stays an open boundary
+//! nodes on its own (`side_of`). A gap is only as good as the cells across
+//! it: two or more pass about the water they should (within a third of an
+//! orifice's at one alignment or another), one passes from a fifth of it to
+//! half as much again by where it falls on the grid, and under one none.
+//! What must flow through a narrower one takes a finer [`VisualFluid::cell`].
+//! What is not a solid stays an open boundary
 //! of its own: the emitter, the sink, a fall's outlet and the edge of a
 //! container without walls.
 //!
