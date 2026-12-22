@@ -1,5 +1,6 @@
 //! The guides' motion: Verlet steps at 120 Hz or finer with pinned roots,
-//! then sweeps of length, shape, contact and self-contact constraints. The
+//! each guide bends as the springy rod it is, then sweeps of length, contact
+//! and self-contact constraints. The
 //! same inputs give the same guides on every host; the solver never sees
 //! the camera. Contacts are swept: a guide meets what crossed its nodes or
 //! its edges within a substep, however thin or fast.
@@ -19,6 +20,10 @@ const SWEEPS: usize = 6;
 const REST_STEPS: u32 = 8;
 const REST_SHARE: f32 = 0.02;
 
+/// How a human hair of 80 µm resists bending: its bending stiffness over its
+/// mass a metre (m⁴/s²), E r² / 4 ρ of 4 GPa and 1300 kg/m³.
+const HAIR: f32 = 1.23e-3;
+
 /// A coat: its guides, simulated by [`Groom::step`], and the strands
 /// around them ([`Groom::coat`]).
 #[derive(Clone, Debug)]
@@ -32,7 +37,8 @@ pub struct Groom {
     surface: Vec<Vec3>,
     guides: Vec<Vec3>,
     previous: Vec<Vec3>,
-    stiffness: f32,
+    /// How far each edge gives way to a pull on every node past it (s²).
+    give: Vec<f32>,
     drag: f32,
     separation: Option<Separation>,
     /// The contacts where the last step left them, in the scalp's space.
@@ -76,9 +82,13 @@ impl Groom {
         style: &GroomStyle,
     ) -> Result<Groom, String> {
         let nodes = roots.len() * (coat.segments as usize + 1);
+        let lengths: Vec<_> = edges.iter().map(|e| e.length()).collect();
         let mut groom = Groom {
             rest: edges.clone(),
-            lengths: edges.iter().map(|e| e.length()).collect(),
+            give: (lengths.chunks_exact(coat.segments as usize))
+                .flat_map(|guide| give(guide, style.stiffness))
+                .collect(),
+            lengths,
             guides: vec![Vec3::ZERO; nodes],
             previous: vec![Vec3::ZERO; nodes],
             separation: (style.separation > 0.0)
@@ -87,7 +97,6 @@ impl Groom {
             roots,
             edges,
             surface,
-            stiffness: style.stiffness,
             drag: style.drag,
             capsules: Vec::new(),
             frame: None,
@@ -217,12 +226,14 @@ impl Groom {
         }) {
             return Err("a capsule needs finite ends and a radius of at least 0".into());
         }
+        let mut size = 1.0;
         if let Some(frame) = frame {
             let inverse = frame.inverse();
             if !frame.is_finite() || !inverse.is_finite() {
                 return Err("the entity's world matrix is not finite or has no size".into());
             }
             let scale = frame.to_scale_rotation_translation().0.abs().max_element() as f32;
+            size = scale;
             let vector = |v: Vec3| inverse.transform_vector3(v.as_dvec3()).as_vec3();
             let point = |p: Vec3| inverse.transform_point3(p.as_dvec3()).as_vec3();
             (gravity, wind) = (vector(gravity), vector(wind));
@@ -261,6 +272,8 @@ impl Groom {
             self.last_dt = h;
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
             self.advance(keep, push, 1.0 / (steps - tick as f32));
+            // A rod's sag grows with the fourth power of its length.
+            self.bend(size.powi(4) / (h * h));
             if let Some(s) = &mut self.separation {
                 s.gather(&self.guides);
             }
@@ -294,6 +307,39 @@ impl Groom {
                 let now = *p;
                 *p = now + (now - *q) * keep + push;
                 *q = now;
+            }
+        }
+    }
+
+    /// Springs every guide back towards its groomed shape, all of its nodes at
+    /// once: the implicit step of a chain whose edges give way by `give`,
+    /// `rate` of it in this step. Solved from the tip to the root and back.
+    fn bend(&mut self, rate: f32) {
+        let segments = self.coat.segments as usize;
+        let mut chain = vec![(0.0, Vec3::ZERO); segments];
+        let guides = self.guides.chunks_exact_mut(segments + 1);
+        let rest = self.rest.chunks_exact(segments);
+        for ((guide, rest), give) in guides.zip(rest).zip(self.give.chunks_exact(segments)) {
+            // From here on nodes are ways from where the groomed shape has them.
+            let mut at = guide[0];
+            for (p, e) in guide[1..].iter_mut().zip(rest) {
+                at += *e;
+                *p -= at;
+            }
+            // What an edge carries: how many nodes past it follow it, and
+            // the sum of their ways.
+            let (mut mass, mut way) = (0.0, Vec3::ZERO);
+            for j in (0..segments).rev() {
+                (mass, way) = (mass + 1.0, way + guide[j + 1]);
+                let held = 1.0 / (1.0 + give[j] * rate * mass);
+                chain[j] = (held, way * ((1.0 - held) / mass));
+                (mass, way) = (mass * held, way * held);
+            }
+            let (mut at, mut from) = (guide[0], Vec3::ZERO);
+            for ((p, e), (held, free)) in guide[1..].iter_mut().zip(rest).zip(&chain) {
+                at += *e;
+                from = *free + from * *held;
+                *p = at + from;
             }
         }
     }
@@ -342,14 +388,9 @@ impl Groom {
             for j in 1..=segments {
                 let (a, b) = (guide[j - 1], guide[j]);
                 let rest = rest[j - 1];
-                // Groom attraction falls off toward the free end. The last
-                // sweep propagates exact lengths outward from the pinned root.
-                let bend = if last {
-                    0.0
-                } else {
-                    self.stiffness * if j == 1 { 1.0 } else { 0.16 / j as f32 }
-                };
-                let edge = (b - a).lerp(rest, bend);
+                // The last sweep propagates exact lengths outward from the
+                // pinned root.
+                let edge = b - a;
                 let length = edge.length();
                 let edge = if length > 0.0 {
                     edge * (lengths[j - 1] / length)
@@ -382,6 +423,22 @@ impl Groom {
             }
         }
     }
+}
+
+/// How far each edge of a guide gives way to a pull on every node past it, a
+/// node's mass being 1: as much as a rod of its length, held at the root and
+/// bent by its own weight, has turned there. So a hair sags as far in 4 edges
+/// as in 40, a short one hardly and a long one until it hangs.
+fn give(lengths: &[f32], stiffness: f32) -> impl Iterator<Item = f32> {
+    let whole: f32 = lengths.iter().sum();
+    let count = lengths.len();
+    let soft = (1.0 - stiffness) / (3.0 * stiffness * HAIR);
+    let mut passed = 0.0;
+    lengths.iter().enumerate().map(move |(j, length)| {
+        let left = whole - passed - 0.5 * length;
+        passed += length;
+        length * (whole.powi(3) - left.powi(3)) * soft / (6.0 * (count - j) as f32)
+    })
 }
 
 /// The box around an edge that went from `from` to `to`.
@@ -570,6 +627,11 @@ mod tests {
 
     /// One guide hanging 0.4 m down from the origin in `segments` edges.
     fn lock(segments: u32, drag: f32) -> Groom {
+        hair(0.4, segments, 0.0, drag)
+    }
+
+    /// One guide of `length` standing down from the origin.
+    fn hair(length: f32, segments: u32, stiffness: f32, drag: f32) -> Groom {
         let scalp = Scalp {
             positions: vec![Vec3::ZERO, Vec3::X, Vec3::Z],
             indices: vec![0, 1, 2],
@@ -580,7 +642,7 @@ mod tests {
             guides: 1,
             strands: 1,
             segments,
-            length: 0.4,
+            length,
             width: 0.001,
             clump: 0.0,
             curl: 0.0,
@@ -590,8 +652,8 @@ mod tests {
             lengths: vec![],
             density: vec![],
             roots: vec![Vec3::new(0.0, 0.0, 0.0)],
-            edges: vec![Vec3::new(0.0, 0.0, 0.4 / segments as f32); segments as usize],
-            stiffness: 0.0,
+            edges: vec![Vec3::new(0.0, 0.0, length / segments as f32); segments as usize],
+            stiffness,
             drag,
             separation: 0.0,
         };
@@ -667,6 +729,42 @@ mod tests {
         let off = groom.guides()[1].distance(head.a) - head.radius_a;
         // An edge of 5 cm that leaves the head along it ends 1.2 cm off it.
         assert!((0.0..0.014).contains(&off), "{off}");
+    }
+
+    /// A hair held level sags as the elastic rod it is: how far its tip falls,
+    /// as a share of its length, is the elastica's for a human hair. It is the
+    /// same in few edges as in many, at any tick and on a scaled entity.
+    #[test]
+    fn a_hair_sags_as_far_as_a_rod_of_its_length() {
+        let sag = |length: f32, stiffness: f32, segments: u32, rate: f32, scale: f64| {
+            let mut groom = hair(length / scale as f32, segments, stiffness, 5.0);
+            let frame = Some(DMat4::from_scale(DVec3::splat(scale)));
+            for _ in 0..(4.0 * rate) as u32 {
+                let mut f = forces(frame, vec![]);
+                f.gravity = Vec3::X * 9.81;
+                groom.step(1.0 / rate, None, f).unwrap();
+            }
+            groom.guides()[segments as usize].x * scale as f32 / length
+        };
+        for (length, rod) in [
+            (0.006, 0.0),
+            (0.05, 0.12),
+            (0.065, 0.26),
+            (0.1, 0.64),
+            (0.3, 0.96),
+        ] {
+            for (segments, rate, scale) in [
+                (8, 60.0, 1.0),
+                (4, 60.0, 1.0),
+                (24, 200.0, 1.0),
+                (8, 60.0, 0.01),
+            ] {
+                let fell = sag(length, 0.25, segments, rate, scale);
+                assert!((fell - rod).abs() < 0.05, "{length} in {segments}: {fell}");
+            }
+        }
+        assert!(sag(0.3, 1.0, 8, 60.0, 1.0) < 1e-3);
+        assert!(sag(0.006, 0.0, 8, 60.0, 1.0) > 0.99);
     }
 
     /// A lock on a head that starts to move stays behind, and one on a head
