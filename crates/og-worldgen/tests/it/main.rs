@@ -15,6 +15,74 @@ use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
 #[test]
+fn headwall_tracks_each_bank_without_moving_the_channel() {
+    use og_worldgen::{cliffs::headwall, terrain::RiverPoint};
+    let a = RiverPoint {
+        width: 2.,
+        bank: 3.,
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    let build = |offset: f32| {
+        headwall(&a, &b, 0, 17, |q| {
+            let edge = if q.x > 0. { offset } else { 0. };
+            if q.y < edge { 6. } else { 0. }
+        })
+    };
+    let original = build(0.);
+    let shifted = build(1.);
+    // A fracture may split the shading, never the physical surface.
+    let mut vertices = std::collections::BTreeMap::new();
+    let mut sharp = false;
+    for ((p, n), uv) in original
+        .positions
+        .iter()
+        .zip(&original.normals)
+        .zip(&original.uvs)
+    {
+        if let Some((other, normal)) = vertices.insert(uv.map(f32::to_bits), (*p, *n)) {
+            assert_eq!(*p, other);
+            sharp |= og_core::glam::Vec3::from(*n).dot(normal.into()) < 0.8;
+        }
+        assert!((og_core::glam::Vec3::from(*n).length() - 1.).abs() < 1e-5);
+    }
+    assert!(sharp);
+    let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
+        mesh.positions
+            .iter()
+            .filter(|p| (p[0] - x).abs() < 0.1)
+            .map(|p| p[2])
+            .reduce(f32::max)
+            .unwrap()
+    };
+    for x in [-4., 0., 4.] {
+        let shift = profile(&shifted, x) - profile(&original, x);
+        let expected = if x > 0. { 1. } else { 0. };
+        assert!((shift - expected).abs() < 0.05, "at {x}: {shift}");
+    }
+    // The entire outer bank can be higher than the upstream water.
+    // A contour fixed to the pool then misses the bank altogether.
+    let raised = headwall(&a, &b, 0, 17, |q| {
+        let rise = if q.x > 1.5 { 7. } else { 0. };
+        let edge = if q.x > 0. { 1. } else { 0. };
+        rise + if q.y < edge { 6. } else { 0. }
+    });
+    assert!(
+        raised
+            .positions
+            .iter()
+            .any(|&[x, y, z]| { (x - 5.).abs() < 0.1 && y > 11. && z > 1. })
+    );
+    assert_eq!(profile(&raised, -4.), profile(&original, -4.));
+}
+
+#[test]
 fn cliff_lips_stop_at_the_local_crest() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
@@ -25,7 +93,7 @@ fn cliff_lips_stop_at_the_local_crest() {
     // The smoothed top of the wall stands above the saddle. Following
     // that elevation across the ridge would stretch the lip into space.
     let mut field = og_worldgen::Field::from_fn(region, |c, r| {
-        let crest = if r < 3 { 14.0 } else { 18.0 };
+        let crest = if r < 3 { 14.0 } else { 16.0 + r as f32 / 16. };
         (20.0 - (c as f32 - 80.0).abs() * 2.0).clamp(0.0, crest)
     });
     let built = cliffs(
@@ -50,6 +118,20 @@ fn cliff_lips_stop_at_the_local_crest() {
     .unwrap();
     assert!(!built.faces.is_empty());
     for face in built.faces {
+        // Between the tapered ends the same bed must cross the varying
+        // crest at a common elevation, with no staircase of diagonals.
+        let mut checked = 0;
+        for tri in face.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|k| face.positions[k as usize]);
+            if [a, b, c]
+                .iter()
+                .all(|p| (8.0..24.0).contains(&p[2]) && (5.0..12.0).contains(&p[1]))
+            {
+                assert!(a[1] == b[1] || b[1] == c[1] || a[1] == c[1]);
+                checked += 1;
+            }
+        }
+        assert!(checked > 0);
         for [x, _, _] in face.positions {
             assert!((x - 80.0).abs() < 16.0, "lip at {x}");
         }
