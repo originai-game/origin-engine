@@ -117,9 +117,10 @@ pub fn order(rules: &[Rule]) -> Vec<usize> {
     order
 }
 
-/// The hash a rule's cells draw from.
+/// The hash a rule's cells draw from: its seed's low half beside its kind,
+/// and its high half hashed apart (0 for a seed below 65536).
 pub fn rule_seed(rule: &Rule) -> u32 {
-    hash((rule.seed << 16) ^ u32::from(rule.kind) ^ 0x5bd1_e995)
+    hash((rule.seed << 16) ^ u32::from(rule.kind) ^ 0x5bd1_e995) ^ hash(rule.seed >> 16)
 }
 
 /// Cell `(ci, cj)`'s own hash: its copy's shape and edge spread.
