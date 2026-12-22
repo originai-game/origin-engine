@@ -438,7 +438,10 @@ impl<'a> Kernel<'a> {
     /// columns from -x).
     pub fn place(&self) -> Result<Vec<Placed>, String> {
         let Ground {
-            lattice, region, ..
+            lattice,
+            region,
+            height,
+            ..
         } = self.ground;
         let lo = lattice.position(region.index(0, 0));
         let hi = lattice.position(region.index(region.columns() - 1, region.rows() - 1));
@@ -463,12 +466,11 @@ impl<'a> Kernel<'a> {
                 let rule = &self.rules[c.rule as usize];
                 let s = og_cover::copy::shape(rule, &self.cover, &rasters, c);
                 let l = &self.layers[c.rule as usize];
+                let [x, z] = [c.x, c.z].map(|v| f64::from(v) / f64::from(UNITS));
+                // On the triangles the terrain draws and collides with.
+                let ground = height.map_or(0.0, |h| crate::ground::clamped(&lattice, h, x, z));
                 Placed {
-                    at: [
-                        f64::from(c.x) / f64::from(UNITS),
-                        f64::from(s.y),
-                        f64::from(c.z) / f64::from(UNITS),
-                    ],
+                    at: [x, f64::from(ground + s.y), z],
                     rotation: s.rotation,
                     scale: s.scale,
                     kind: l.kind,

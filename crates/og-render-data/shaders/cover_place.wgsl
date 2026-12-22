@@ -76,7 +76,8 @@ fn cover_columns(k: u32, rec: vec4<u32>) -> array<vec3<f32>, 4> {
   c[0] = m * (vec3<f32>(1.0 - (yy + zz), xy + wz, xz - wy) * s.scale.x);
   c[1] = m * (vec3<f32>(xy - wz, 1.0 - (xx + zz), yz + wx) * s.scale.y);
   c[2] = m * (vec3<f32>(xz + wy, yz - wx, 1.0 - (xx + yy)) * s.scale.z);
-  let local = vec3<f32>(chunk.origin.x + s.at.x, s.at.y, chunk.origin.z + s.at.z);
+  var local = vec3<f32>(chunk.origin.x, 0.0, chunk.origin.z) + s.at;
+  local.y += cover_ground_height((local.xz - terrain_min()) / terrain_cell());
   c[3] = (chunk.model * vec4<f32>(local, 1.0)).xyz;
   return c;
 }

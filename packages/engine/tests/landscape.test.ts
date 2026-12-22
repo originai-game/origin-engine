@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { og, type LandscapeDesc } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type GameToken } from "../src/runtime.ts";
 
 beforeAll(() => { loadNativeHost(); });
 
@@ -226,4 +227,30 @@ test("bad rules and over-budget recipes fail instead of thinning the landscape",
   expect(og.procgen.landscape({ terrain, layers: [{ scaleField: 1 }] }).ok).toBe(false);
   expect(og.procgen.landscape({ terrain: { ...terrain, columns: 4097, rows: 4097 } }).ok).toBe(false);
   expect(og.procgen.landscape({ terrain, cover: [{ dry: -1 }] }).ok).toBe(false);
+});
+
+test("a placed copy stands where og.terrain.sample finds the ground, whichever way its cell splits", () => {
+  // Every cell a saddle, metres from bilinear at its middle and split along either diagonal.
+  const n = 17, spacing = 4, size = (n - 1) * spacing;
+  const heights = Float32Array.from({ length: n * n }, (_, i) => {
+    const [c, r] = [i % n, Math.floor(i / n)];
+    return (c * r) % 5 * 1.7 + ((c + 2 * r) % 3) * 2.3;
+  });
+  const placed = must(og.procgen.place({ columns: n, rows: n, spacingX: spacing, spacingZ: spacing, heights,
+    layers: [{ kind: 1, radius: 1 }] }));
+  expect(placed.count).toBeGreaterThan(500);
+  const at = new DataView(placed.instances.buffer, placed.instances.byteOffset);
+  const [xz, y]: [number[], number[]] = [[], []];
+  for (let k = 0; k < placed.count; k++) {
+    xz.push(at.getFloat32(32 * k, true), at.getFloat32(32 * k + 8, true));
+    y.push(at.getFloat32(32 * k + 4, true));
+  }
+  let worst = Infinity;
+  const engine = must(createEngine(og.game({ start(w) {
+    const { data } = must(og.terrain.create(w, { columns: n, rows: n, size: { x: size, y: size }, heights }));
+    const ground = must(og.terrain.samplePoints(w, { data, origin: { x: size / 2, y: 0, z: size / 2 }, xz: Float32Array.from(xz) }));
+    worst = Math.max(...y.map((v, k) => Math.abs(v - ground.heights[k])));
+  } }) as unknown as GameToken));
+  engine.destroy();
+  expect(worst).toBeLessThan(0.001);
 });

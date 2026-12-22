@@ -452,7 +452,7 @@ pub struct PlaceDesc {
     /// Samples beyond the rectangle on every side, which a neighbour owns.
     #[og::max(4096)]
     pub halo: u32,
-    /// The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it and lean with its normal. Empty: y = 0, upright.
+    /// The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it, on the triangles a terrain of these heights draws and collides with, and lean with its normal. Empty: y = 0, upright.
     pub heights: Float32Array,
     /// The fields bands, radiusField and masks read, each as many samples as heights, one after another.
     pub fields: Float32Array,
