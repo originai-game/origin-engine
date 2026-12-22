@@ -58,6 +58,8 @@ const WHITE_CLUMP: f32 = 6.0;
 const WHITE_G: f32 = 0.85;
 // What the drops' water returns of the light it scatters.
 const WHITE_ALBEDO: vec3<f32> = vec3<f32>(0.93, 0.96, 0.98);
+// How wide the drops of a splash are (m).
+const WHITE_DROP: f32 = 0.004;
 // How wide the threads are that falling water's drops come in (m): the ligaments a torn sheet draws out, some
 // centimetres across. Drawn no finer than two pixels.
 const WHITE_THREAD: f32 = 0.02;
@@ -89,15 +91,20 @@ struct SphereOut {
 };
 
 // visual_fluid.draw and draw_secondary: negative phase for a jet,
-// zero for ordinary liquid, 1/2 for spray/mist, 3 + emergence for pool water.
+// zero for ordinary liquid, 1 + phase for spray, 2 + phase for mist,
+// 3 + emergence for pool water.
 struct ParcelKind {
   jet: bool,
+  spray: bool,
+  mist: bool,
   secondary: bool,
   emerged: f32,
 };
 
 fn parcel_kind(tag: f32) -> ParcelKind {
-  return ParcelKind(tag < 0.0, tag == 1.0 || tag == 2.0, select(1.0, tag - 3.0, tag >= 3.0));
+  let spray = tag >= 1.0 && tag < 2.0;
+  let mist = tag >= 2.0 && tag < 3.0;
+  return ParcelKind(tag < 0.0, spray, mist, spray || mist, select(1.0, tag - 3.0, tag >= 3.0));
 }
 
 @vertex
@@ -230,29 +237,38 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
   let core = max(exp(-WHITE_SIGMAS * dot(thin, thin)) - exp(-WHITE_SIGMAS), 0.0) / strand.y;
   var kernel = mix(broad, core, strand.z);
-  if (parcel_kind(in.sheet.z).jet && in.white.x > 0.5) {
+  let kind = parcel_kind(in.sheet.z);
+  if (kind.spray || (kind.jet && in.white.x > 0.5)) {
     // A parcel represents many drops. Divide its optical area between
     // velocity-aligned packets, resolving them only above a pixel.
     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
     let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
     let seed = bitcast<u32>(in.sheet.z);
     var drops = 0.0;
+    // The splash is single drops, each drawn out by its own travel while
+    // the shutter is open (the variance vs_sphere added); a jet tears into
+    // clumps of them.
+    let travel = 0.577 * sqrt(max(1.0 - reach * reach / (long * long), 0.0));
+    let drop = vec2f(travel, min(1.0, WHITE_DROP / reach));
     const PACKETS = 48u;
     for (var j = 0u; j < PACKETS; j++) {
       let sample = seed + 4u * j;
       let offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
-      let span = min(vec2f(1), max(mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u)), pixel));
+      let clump = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u));
+      let span = min(vec2f(1), max(select(clump, drop, kind.spray), pixel));
       let delta = (at - offset * (1.0 - span)) / span;
       drops += max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
     }
-    kernel = mix(kernel, mix(broad, drops / f32(PACKETS), 0.42), smoothstep(0.5, 1.0, in.white.x));
+    // Most of the splash's drops are too small to tell apart.
+    let apart = select(0.42, 0.2, kind.spray);
+    kernel = mix(kernel, mix(broad, drops / f32(PACKETS), apart), smoothstep(0.5, 1.0, in.white.x));
   }
   let bell = kernel / (WHITE_NORM * PI * reach * long);
   // The visible chord vanishes at the rim. A constant depth slab would
   // leak a cloud through a rock even where only its fringe overlaps it.
-  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), parcel_kind(in.sheet.z).secondary);
+  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), kind.secondary);
   let part = saturate((scene - center_depth + chord) / (2.0 * chord));
-  let standing = select(part, smoothstep(0.0, 1.0, part), in.sheet.z == 2.0);
+  let standing = select(part, smoothstep(0.0, 1.0, part), kind.mist);
   let tau = in.white.x * in.white.y * bell * standing;
   if (tau <= 0.0) { discard; }
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the

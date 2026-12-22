@@ -140,7 +140,6 @@ impl Channel {
             });
             if depth == 0.0 {
                 grid.set_wall(i);
-                grid.cells[i].bed = level;
                 initial_depth.push(Some(0.0));
                 continue;
             }
@@ -257,7 +256,35 @@ impl Channel {
         }
     }
 
+    /// The water in cell `i`. A cell a fall drains into holds none of its
+    /// own: the water that leaves runs on through it as it came.
+    fn water(&self, i: usize) -> Cell {
+        let cell = self.grid.cells[i];
+        if !self.grid.is_outfall(i) {
+            return cell;
+        }
+        let mut wet = 0.0;
+        let mut sum = Cell::default();
+        let up = i.wrapping_sub(self.columns);
+        for j in [i.wrapping_sub(1), i + 1, up, i + self.columns] {
+            if self.grid.accepts_impulse(j) {
+                let c = self.grid.cells[j];
+                wet += 1.0;
+                sum.bed += c.bed;
+                sum.depth += c.depth;
+                sum.momentum += c.momentum;
+            }
+        }
+        let share = 1.0 / 1.0_f32.max(wet);
+        Cell {
+            bed: sum.bed * share,
+            depth: sum.depth * share,
+            momentum: sum.momentum * share,
+        }
+    }
+
     pub fn sample(&self, p: Vec2, datum: f32, water: &mut RiverPoint) {
+        let mut total = 0.0;
         let mut weight = 0.0;
         let mut rise = 0.0;
         let mut column = 0.0;
@@ -266,7 +293,7 @@ impl Channel {
         let mut velocity = Vec2::ZERO;
         for (i, w, grad) in self.stencil(p) {
             if let Some(&Some(depth)) = self.initial_depth.get(i) {
-                let cell = self.grid.cells[i];
+                let cell = self.water(i);
                 // Terrain channels solve the entire stage. Adding only a
                 // depth correction to the analytic centreline reintroduces
                 // its straight steps between cells, even in a level pool.
@@ -275,18 +302,29 @@ impl Channel {
                 } else {
                     cell.depth - depth
                 };
+                total += w;
+                column += w * cell.depth;
+                velocity += w * cell.velocity();
+                // The water stands level to the rock it meets: a dry cell
+                // has no stage to raise or lower it to.
+                if self.terrain && cell.depth <= 0.0 {
+                    continue;
+                }
                 grad_weight += grad;
                 grad_rise += grad * dh;
                 weight += w;
-                column += w * cell.depth;
                 rise += w * dh;
-                velocity += w * cell.velocity();
             }
+        }
+        water.wet = weight > 0.0 || !self.terrain;
+        if !water.wet {
+            water.depth = 0.0;
+            water.velocity = Vec2::ZERO;
         }
         if weight > 0.0 {
             if self.terrain {
                 water.level = datum + rise / weight;
-                water.depth = column / weight;
+                water.depth = column / total;
                 water.slope = Vec2::ZERO;
             } else {
                 let delta = (rise / weight).max(-water.depth);
@@ -297,7 +335,7 @@ impl Channel {
             // weight where one or more neighbours are solid banks.
             water.slope += (grad_rise - grad_weight * (rise / weight)) / (weight * self.spacing);
             water.velocity = if water.depth > 0.0 {
-                velocity / weight
+                velocity / total
             } else {
                 Vec2::ZERO
             };
@@ -352,6 +390,30 @@ fn a_blocked_half_lip_only_exports_from_the_open_bank() {
         assert!(blocked.iter().all(|&v| v == 0.));
         assert!((open.iter().sum::<f32>() - q * dt).abs() < 1e-5);
     }
+}
+
+#[test]
+fn the_surface_runs_on_as_solved_to_a_falls_lip() {
+    use super::Station;
+    let stations = [(0., 5.), (10., 5.), (11., 0.), (21., 0.)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 4.,
+        depth: 1.,
+        speed: 1.,
+        white: 0.,
+    });
+    // Water pouring over a sill runs lower and faster below it than the
+    // course says.
+    let sill = |p: Vec3| p.y - if (4.0..6.).contains(&p.x) { 0.3 } else { 1. };
+    let mut river = River::over_bed(&stations, Some(&sill)).unwrap();
+    assert!(river.resolves(1) && !river.resolves(3));
+    for _ in 0..240 {
+        river.advance(1. / 60.);
+    }
+    let [near, lip] = [9.2, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
+    assert!(near.level < 4.9);
+    assert!((lip.level - near.level).abs() < 0.05);
+    assert!((lip.velocity.x - near.velocity.x).abs() < 0.1);
 }
 
 #[test]

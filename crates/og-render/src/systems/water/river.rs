@@ -9,7 +9,8 @@
 //! The ribbon breaks at each of the river's falls ([`River::falls`]): the
 //! reach above ends where the water starts to draw down over the brink
 //! ([`super::fall::brink_run`] upstream of the lip), where the fall's
-//! curtain takes it, and the one below starts under that lip: the pool the
+//! curtain takes it, or at the lip itself, where a fluid does and the
+//! river solves the water up to it ([`River::resolves`]), and the one below starts under that lip: the pool the
 //! jet lands in lies on behind it, level, to the rock the water fell from,
 //! which rises through it as a bank does. The foam field adds pool outflow
 //! at the impacts, not at the reach start.
@@ -54,9 +55,10 @@ struct Course {
 impl Course {
     /// `river` every metre at most (a course longer than [`MAX_ROWS`]
     /// metres more coarsely), each reach above a fall ending its brink's
-    /// run upstream of the lip, each one below starting under the lip with
+    /// run upstream of the lip (at the lip where the water is solved to it
+    /// and falls as a `fluid`), each one below starting under the lip with
     /// a section of its foot's own station.
-    fn of(river: &River) -> Course {
+    fn of(river: &River, fluid: bool) -> Course {
         let points = river.points();
         let falls = river.falls();
         let budget = (MAX_ROWS - 1)
@@ -67,10 +69,12 @@ impl Course {
         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
         for (seg, w) in points.windows(2).enumerate() {
             if let Some(f) = falls.iter().find(|f| f.point == seg) {
-                trim(
-                    reaches.last_mut().expect("one at least"),
-                    super::fall::brink_run(f),
-                );
+                if !(fluid && river.resolves(seg)) {
+                    trim(
+                        reaches.last_mut().expect("one at least"),
+                        super::fall::brink_run(f),
+                    );
+                }
                 reaches.push(vec![(w[1], (seg, 1.0))]);
                 continue;
             }
@@ -191,7 +195,7 @@ fn each_reach_has_one_section_per_flow_row() {
         2.,
     )
     .unwrap();
-    let course = Course::of(&river);
+    let course = Course::of(&river, false);
     assert_eq!(course.reaches.len(), 2);
     let mesh = ribbon(&river, &course);
     assert_eq!(
@@ -214,7 +218,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
         2.,
     )
     .unwrap();
-    let course = Course::of(&river);
+    let course = Course::of(&river, false);
     let mesh = ribbon(&river, &course);
     let row = ACROSS as usize + 2;
     let pool = course.reaches[1];
@@ -237,7 +241,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
 #[test]
 fn straight_channel_has_no_cross_current_or_bank_drift() {
     let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
-    let map = ribbon(&river, &Course::of(&river)).flow;
+    let map = ribbon(&river, &Course::of(&river, false)).flow;
     for row in map.as_chunks::<{ ACROSS as usize }>().0 {
         let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
         assert_eq!(velocity(0)[0], 0.0);
@@ -261,7 +265,7 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         1.,
     )
     .unwrap();
-    let mesh = ribbon(&river, &Course::of(&river));
+    let mesh = ribbon(&river, &Course::of(&river, false));
     let mut shoulders = 0;
     for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
         let v = &row[row.len() / 2];
@@ -307,9 +311,9 @@ fn vertex(position: Vec3, normal: Vec3, uv: Vec2) -> Vertex {
 /// water's height, its v each point's flow-map row over the last row, and a
 /// skirt either side sloping down under the bank, so the water's edge is
 /// where the bank rises through it and never a line lying on ground at the
-/// water's height. A reach ending above a fall narrows over its last width
-/// until its skirt meets the curtain's edges: there is no bank there to
-/// hide it.
+/// water's height. A reach ending where a curtain takes it narrows over its
+/// last width until its skirt meets the curtain's edges: there is no bank
+/// there to hide it.
 fn ribbon(river: &River, course: &Course) -> Ribbon {
     let n = course.points.len();
     let last_row = (n.max(2) - 1) as f64;
@@ -365,7 +369,7 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                 widths: (from..to)
                     .map(|i| {
                         let w = course.at(river.widths(), i);
-                        let lip = if to < n {
+                        let lip = if to < n && course.station[to - 1].1 < 1.0 {
                             let left = (course.along[to - 1] - course.along[i]) as f32 / w.max(0.1);
                             1.0 - (1.0 - LIP_NARROW) * (1.0 - left.clamp(0.0, 1.0))
                         } else {
@@ -395,7 +399,9 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
             let uv = Vec2::from_slice(&mesh.uvs[2 * j..]);
             let mut normal = Vec3::from_slice(&mesh.normals[3 * j..]);
             if (1..=ACROSS as usize).contains(&k)
-                && let Some(water) = river.on_reach(p.xz(), segments.clone())
+                && let Some(water) = river
+                    .on_reach(p.xz(), segments.clone())
+                    .filter(|water| water.wet)
             {
                 sampled[k] = true;
                 p.y = water.level;
@@ -424,12 +430,29 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                     course.at(river.white(), i).max(breaking) * (1.0 - water.across * water.across);
                 flow[i * ACROSS as usize + k - 1] =
                     [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
+            } else if (1..=ACROSS as usize).contains(&k) {
+                p.y -= SKIRT_DEPTH;
             }
             vertices.push(vertex(p, normal, uv));
             if k == u.len() - 1 {
                 let start = vertices.len() - u.len();
                 extend_banks(&mut vertices[start..], &sampled);
                 sampled.fill(false);
+            }
+        }
+        // At a lip it runs to, it draws down onto the water that leaves,
+        // and where none does its edge goes under as at a bank.
+        if to < n && course.station[to - 1].1 == 1.0 {
+            let end = vertices.len() - u.len();
+            for v in &mut vertices[end + 1..end + 1 + ACROSS as usize] {
+                let p = Vec3::from(v.position).xz();
+                let near = p - 0.001 * course.forward(to - 1);
+                if let Some(water) = river
+                    .on_reach(near, segments.clone())
+                    .filter(|water| water.wet)
+                {
+                    v.position[1] = super::fall::brink_level(&water);
+                }
             }
         }
         // Behind a fall's foot the pool stands as it does there, still.
@@ -454,8 +477,10 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
     }
 }
 
-// The sweep can extend past the hydraulic section on a bend. Carry the
-// solved edge to the skirt instead of climbing back to the authored level.
+// The sweep can extend past the hydraulic section on a bend, and past the
+// water where the bed stands out of it. Go under from the solved edge on,
+// as the skirt does, instead of climbing back to the authored level: what
+// lies out there is rock or, over a fall's lip, nothing.
 // Keep the current zero outside the section and never bridge a dry row.
 fn extend_banks(row: &mut [Vertex], sampled: &[bool]) {
     for (end, edge) in [
@@ -464,7 +489,7 @@ fn extend_banks(row: &mut [Vertex], sampled: &[bool]) {
     ] {
         let Some(edge) = edge else { return };
         for k in edge.min(end)..=edge.max(end) {
-            row[k].position[1] = row[edge].position[1] - if k == end { SKIRT_DEPTH } else { 0.0 };
+            row[k].position[1] = row[edge].position[1] - if k == edge { 0.0 } else { SKIRT_DEPTH };
             row[k].normal = row[edge].normal;
         }
     }
@@ -473,6 +498,8 @@ fn extend_banks(row: &mut [Vertex], sampled: &[bool]) {
 /// A river's ribbon and flow map on the GPU, made once for its course.
 pub(crate) struct RiverMesh {
     pub course: Arc<River>,
+    /// Whether its falls are fluids.
+    pub fluid: bool,
     /// [`Vertex`]es (`POSITION_NORMAL_UV_LAYOUT`) in the scene's frame,
     /// u32 indices.
     pub vertices: wgpu::Buffer,
@@ -488,9 +515,14 @@ pub(crate) struct RiverMesh {
 }
 
 impl RiverMesh {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, course: Arc<River>) -> RiverMesh {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        course: Arc<River>,
+        fluid: bool,
+    ) -> RiverMesh {
         use wgpu::util::DeviceExt;
-        let sampled = Course::of(&course);
+        let sampled = Course::of(&course, fluid);
         let Ribbon {
             vertices,
             indices,
@@ -540,6 +572,7 @@ impl RiverMesh {
             flow: texture.create_view(&Default::default()),
             flow_size: [ACROSS, rows],
             course,
+            fluid,
         }
     }
 
@@ -553,7 +586,7 @@ impl RiverMesh {
         if Arc::ptr_eq(&self.course, course) {
             return;
         }
-        let data = ribbon(course, &Course::of(course));
+        let data = ribbon(course, &Course::of(course, self.fluid));
         crate::traffic::write_buffer(
             queue,
             &self.vertices,
