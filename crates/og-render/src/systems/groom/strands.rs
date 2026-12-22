@@ -45,6 +45,9 @@ pub(crate) struct Hair {
     pub phase: f32,
     /// How far it strays from the lock at its tip, in widths.
     pub flyaway: f32,
+    /// How far it goes with the single hair beside its guides instead of
+    /// with them (0 to 1).
+    pub loose: f32,
     pub pigment: Vec3,
 }
 
@@ -57,9 +60,10 @@ pub(crate) struct StrandDraw {
 }
 
 impl StrandCoat {
-    /// The guides' points, which a strands mesh holds before its scalp's.
+    /// The guides' points and as many of the single hairs beside them, which
+    /// a strands mesh holds before its scalp's.
     pub(crate) fn guide_points(&self) -> usize {
-        self.guides as usize * (self.segments as usize + 1)
+        2 * self.guides as usize * (self.segments as usize + 1)
     }
 
     pub(crate) fn vertices(&self) -> u64 {
@@ -85,19 +89,21 @@ impl StrandCoat {
             out.extend(h.weights.map(f32::to_bits));
             out.extend([h.cut, h.phase, h.flyaway].map(f32::to_bits));
             out.extend(h.pigment.to_array().map(f32::to_bits));
-            out.extend([0; 3]);
+            out.extend([h.loose.to_bits(), 0, 0]);
         }
         out
     }
 }
 
-/// The mesh the scene keeps for a coat: its guides' and its scalp's points,
-/// with no triangles. Bounds and measurements read it.
-pub(crate) fn points(guides: &[Vec3], surface: &[Vec3]) -> MeshData {
+/// The mesh the scene keeps for a coat: its guides', its single hairs' and
+/// its scalp's points, with no triangles. Bounds and measurements read it.
+pub(crate) fn points(groom: &crate::Groom) -> MeshData {
     MeshData {
-        vertices: guides
+        vertices: groom
+            .guides()
             .iter()
-            .chain(surface)
+            .chain(groom.loose())
+            .chain(groom.surface())
             .map(|p| Vertex {
                 position: p.to_array(),
                 ..Default::default()
@@ -169,7 +175,8 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
     let StrandDraw { coat, capsules } = draw;
     let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
-    let (guides, surface) = points.split_at(coat.guide_points());
+    let (curves, surface) = points.split_at(coat.guide_points());
+    let (guides, single) = curves.split_at(curves.len() / 2);
     let n = coat.segments as usize;
     let mut vertices = Vec::with_capacity(coat.vertices() as usize);
     let mut line = vec![Vec3::ZERO; n + 1];
@@ -189,7 +196,8 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             let mut at = root + offset * gather;
             for k in 0..3 {
                 let share = h.weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
-                at += (guides[first[k] + j] - guides[first[k]]) * (share * h.cut);
+                let along = guides[first[k] + j].lerp(single[first[k] + j], h.loose);
+                at += (along - guides[first[k]]) * (share * h.cut);
             }
             // Carry the flyaway around the local shaft instead of
             // scattering in world XZ. Its curl follows the moving surface.
@@ -447,7 +455,7 @@ impl StrandMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Groom, GroomStyle, Scalp};
+    use crate::{Groom, GroomForces, GroomStyle, Scalp};
 
     fn style(guides: u32, strands: u32, segments: u32) -> GroomStyle {
         GroomStyle {
@@ -477,7 +485,7 @@ mod tests {
             coat: groom.coat().clone(),
             capsules: groom.capsules().to_vec(),
         };
-        ribbons(&draw, &points(groom.guides(), groom.surface()), eye)
+        ribbons(&draw, &points(groom), eye)
     }
 
     /// The middle of ribbon vertices `v` and `v + 1`.
@@ -552,9 +560,17 @@ mod tests {
                 width: 0.01,
                 ..style(2, 200, 6)
             };
-            let groom = Groom::new(&scalp, &coat).unwrap();
-            let (centre, half) =
-                bounds(groom.coat(), &points(groom.guides(), groom.surface())).unwrap();
+            let mut groom = Groom::new(&scalp, &coat).unwrap();
+            let gust = GroomForces {
+                frame: None,
+                gravity: Vec3::ZERO,
+                wind: Vec3::X * 9.0,
+                capsules: vec![],
+            };
+            for _ in 0..20 {
+                groom.step(1.0 / 60.0, None, gust.clone()).unwrap();
+            }
+            let (centre, half) = bounds(groom.coat(), &points(&groom)).unwrap();
             for v in draw(&groom, Vec3::Z).vertices {
                 assert!((Vec3::from(v.position) - centre).abs().cmple(half).all());
             }

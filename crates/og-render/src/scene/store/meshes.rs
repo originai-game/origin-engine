@@ -224,7 +224,7 @@ impl RenderScene {
     /// no triangles; [`RenderScene::set_mesh`] makes it an ordinary mesh
     /// again. False for a bad handle or a skinned or morphed mesh.
     pub fn set_strands(&mut self, handle: MeshHandle, groom: &crate::Groom) -> bool {
-        let points = crate::strands::points(groom.guides(), groom.surface());
+        let points = crate::strands::points(groom);
         if !self.set_mesh(handle, points) {
             return false;
         }

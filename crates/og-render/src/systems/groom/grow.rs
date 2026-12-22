@@ -382,8 +382,18 @@ fn weave(
             cut: (0.88 + random.next() * 0.12) as f32,
             phase: (random.next() * TAU) as f32,
             flyaway: if shade < 0.66 { 8.0 } else { 1.8 },
+            loose: 0.0,
             pigment: pigment * shade,
         });
+    }
+    // Most hairs keep to their lock; the flyaways go their own way.
+    for h in &mut hairs {
+        let r = random.next() as f32;
+        h.loose = if h.flyaway > 2.0 {
+            0.4 + 0.6 * r
+        } else {
+            0.25 * r * r
+        };
     }
     // The furthest `Hair::flyaway`, and half the ribbon.
     let stray = 8.5 * style.width;
