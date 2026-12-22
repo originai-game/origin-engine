@@ -250,11 +250,16 @@ pub trait RenderBackend {
     fn read_frame(&mut self) -> Option<og_render::RgbaImage> {
         None
     }
-    /// Whether it presents to a display (the web canvas): only then are
-    /// the render scale and automatic quality applied (`crate::present::display`);
-    /// a native run draws at its fixed size and scale 1.
+    /// Whether this backend currently presents to a display. Only then are
+    /// render scale and automatic quality applied (`crate::present::display`).
+    /// Headless draws use scale 1.
     fn presents(&self) -> bool {
         false
+    }
+    /// Whether this host synchronizes presentation with the display refresh.
+    /// A shared-frame producer can present without controlling the swapchain.
+    fn vsync(&self) -> bool {
+        self.presents()
     }
     /// og-render's `Renderer::set_render_scale`, from the next frame.
     fn set_render_scale(&mut self, _scale: f32) {}
