@@ -119,6 +119,9 @@ opt-level = 3
 opt-level = 3
 [profile.wasm.package.glam]
 opt-level = 3
+# The rivers' solver steps every cell several times a tick.
+[profile.wasm.package.og-env]
+opt-level = 3
 [profile.wasm.package.nalgebra]
 opt-level = 3
 [profile.wasm.package.simba]
