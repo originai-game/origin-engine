@@ -172,7 +172,9 @@ type Reach = [[f32; 4]; 3];
 /// `course`'s reaches, down it: a reach is the water along as many of its
 /// points as run in one line (off it by no more than [`REACH_BEND`], their
 /// level by no more than a quarter of their film) and wet their banks
-/// alike; a fall's drop is not one.
+/// alike; a fall's drop is not one, but the pool it lands in lies on behind
+/// its foot to under its lip, as the ribbon's does (`super::river`). Their
+/// ends stand at the solved water, the level the ribbon is drawn at.
 fn reaches_of(course: &River) -> Vec<Reach> {
     let (points, widths) = (course.points(), course.widths());
     let (speeds, depths) = (course.speeds(), course.depths());
@@ -192,10 +194,27 @@ fn reaches_of(course: &River) -> Vec<Reach> {
             )
         })
     };
+    // The water's level at point `i`, in segment `seg` beside it.
+    let level = |i: usize, seg: usize| {
+        course
+            .on_reach(points[i].xz(), seg..seg + 1)
+            .filter(|water| water.dry.is_none())
+            .map_or(points[i].y, |water| water.level)
+    };
     let mut found = Vec::new();
     let mut a = 0;
     while a + 1 < points.len() {
         if lips.contains(&a) {
+            let (lip, foot) = (points[a], points[a + 1]);
+            if a + 2 < points.len() && !lips.contains(&(a + 1)) {
+                let still = level(a + 1, a + 1);
+                let film = bank_film(speeds[a + 1]);
+                found.push([
+                    [lip.x, lip.z, foot.x, foot.z],
+                    [still, still, 0.5 * widths[a + 1], BANK_REACH],
+                    [film * DAMP_OVER_FILM, film, depths[a + 1], 0.0],
+                ]);
+            }
             a += 1;
             continue;
         }
@@ -204,8 +223,8 @@ fn reaches_of(course: &River) -> Vec<Reach> {
         while b + 1 < points.len() && !lips.contains(&b) {
             let alike = (bank_film(speeds[b + 1]) - film).abs() <= 0.25 * film
                 && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
-            let (across, level) = off(a, b + 1);
-            if !alike || across > REACH_BEND || level > 0.25 * film {
+            let (across, bend) = off(a, b + 1);
+            if !alike || across > REACH_BEND || bend > 0.25 * film {
                 break;
             }
             b += 1;
@@ -215,7 +234,12 @@ fn reaches_of(course: &River) -> Vec<Reach> {
         let (from, to) = (points[a], points[b]);
         found.push([
             [from.x, from.z, to.x, to.z],
-            [from.y, to.y, 0.5 * over(widths) + off(a, b).0, BANK_REACH],
+            [
+                level(a, a),
+                level(b, b - 1),
+                0.5 * over(widths) + off(a, b).0,
+                BANK_REACH,
+            ],
             [film * DAMP_OVER_FILM, film, over(depths), 0.0],
         ]);
         a = b;
@@ -494,12 +518,17 @@ fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
         ..WaterBody::default()
     };
     let rows = river_shores(&[body], Vec3::new(6.0, 2.0, -20.0));
-    // The reach below the fall, then the one above it; no third.
+    // The reach below the fall, its pool on to under the lip, then the
+    // reach above it; no fourth.
     assert_eq!(rows[0], [0.0, -29.8, 0.0, 10.0]);
     assert_eq!(rows[1][..3], [0.0, 0.0, 2.0]);
-    assert_eq!(rows[3], [0.0, -70.0, 0.0, -30.0]);
-    assert_eq!(rows[4][..3], [12.0, 12.0, 2.0]);
-    assert_eq!(rows[7][2], 0.0);
+    assert_eq!(rows[3], [0.0, -30.0, 0.0, -29.8]);
+    assert_eq!(rows[4][..3], [0.0, 0.0, 2.0]);
+    assert_eq!(rows[6], [0.0, -70.0, 0.0, -30.0]);
+    // At the solved water, a little drawn down by the lip.
+    assert!((rows[7][0] - 12.0).abs() < 0.01 && (rows[7][1] - 12.0).abs() < 0.01);
+    assert_eq!(rows[7][2], 2.0);
+    assert_eq!(rows[10][2], 0.0);
     // The film is over a still water's lap by the stream's speed, the damp
     // band over the film.
     assert!(rows[2][1] > LAP && rows[2][0] > rows[2][1]);
