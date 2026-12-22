@@ -92,13 +92,94 @@ fn gather(list: impl IntoIterator<Item = (u16, f64)>) -> Vec<(u16, f64)> {
     sum.into_iter().filter(|p| p.1 > 1e-5).collect()
 }
 
-fn smooth(bound: &mut Vec<Bound>, triangles: &[[u32; 3]]) {
-    let mut around: Vec<Vec<u32>> = vec![Vec::new(); bound.len()];
+/// The vertices round each one.
+fn rings(points: usize, triangles: &[[u32; 3]]) -> Vec<Vec<u32>> {
+    let mut around: Vec<Vec<u32>> = vec![Vec::new(); points];
     for t in triangles {
         for k in 0..3 {
             around[t[k] as usize].push(t[(k + 1) % 3]);
         }
     }
+    around
+}
+
+/// How far a bone's hold on the skin fades out along it, in its limb's
+/// radii: any less and skin folds over where a leg swings from the trunk.
+const HOLD: f64 = 0.6;
+
+/// Spreads the bones' weights along the surface over `HOLD` of the flesh's
+/// radius `thick` at each vertex, so a haunch yields widely and a toe keeps
+/// to its own bone. `side` is the net's mean edge.
+fn soften(bound: &mut [Bound], around: &[Vec<u32>], thick: &[f64], side: f64) {
+    const ROUNDS: usize = 128;
+    // A share this small is not worth following.
+    const LEAST: f32 = 1e-5;
+    // Every round moves a weight an edge along with this chance: a walk
+    // whose spread is half its steps' squares.
+    let moves: Vec<f32> = thick
+        .iter()
+        .map(|t| HOLD * t / side)
+        .map(|far| (2.0 * (far * far) / ROUNDS as f64).min(0.8) as f32)
+        .collect();
+    let mut held: BTreeMap<u16, Vec<(u32, f32)>> = BTreeMap::new();
+    for (i, b) in bound.iter_mut().enumerate() {
+        for (bone, w) in b.bones.drain(..) {
+            held.entry(bone).or_default().push((i as u32, w as f32));
+        }
+    }
+    let (mut now, mut next) = (vec![0.0f32; bound.len()], vec![0.0f32; bound.len()]);
+    let mut met = vec![false; bound.len()];
+    for (bone, skin) in held {
+        // The vertices it has reached; those from `edge` on have not passed
+        // it to their neighbours yet.
+        let mut live: Vec<u32> = Vec::with_capacity(2 * skin.len());
+        for (i, w) in skin {
+            now[i as usize] = w;
+            met[i as usize] = true;
+            live.push(i);
+        }
+        let mut edge = 0;
+        for _ in 0..ROUNDS {
+            let reached = live.len();
+            let mut waits = edge;
+            for k in edge..reached {
+                let i = live[k] as usize;
+                if now[i] < LEAST {
+                    live.swap(k, waits);
+                    waits += 1;
+                }
+            }
+            for k in waits..reached {
+                for &j in &around[live[k] as usize] {
+                    if !std::mem::replace(&mut met[j as usize], true) {
+                        live.push(j);
+                    }
+                }
+            }
+            // Those that passed it on go before those that wait.
+            live[edge..reached].rotate_left(waits - edge);
+            edge += reached - waits;
+            for &i in &live {
+                let i = i as usize;
+                let ring = &around[i];
+                let from: f32 = ring.iter().map(|&j| now[j as usize]).sum();
+                next[i] = now[i] + moves[i] * (from / ring.len().max(1) as f32 - now[i]);
+            }
+            std::mem::swap(&mut now, &mut next);
+        }
+        for i in live {
+            let i = i as usize;
+            bound[i].bones.push((bone, f64::from(now[i])));
+            (now[i], next[i], met[i]) = (0.0, 0.0, false);
+        }
+    }
+    for b in bound {
+        b.bones = gather(b.bones.drain(..));
+    }
+}
+
+/// Evens out what is bound to each vertex with its neighbours.
+fn smooth(bound: &mut Vec<Bound>, around: &[Vec<u32>]) {
     for _ in 0..SMOOTH {
         *bound = around
             .iter()
@@ -133,9 +214,15 @@ fn smooth(bound: &mut Vec<Bound>, triangles: &[[u32; 3]]) {
     }
 }
 
-/// The four heaviest, summing to 1.
+/// The four heaviest, summing to 1. What the fifth weighs is taken off each,
+/// so a bone that gives way to another does so at nothing.
 fn four(mut list: Vec<(u16, f64)>) -> ([u16; 4], [f32; 4]) {
     list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    if let Some(&(_, fifth)) = list.get(4)
+        && list[0].1 > fifth
+    {
+        list.iter_mut().for_each(|b| b.1 -= fifth);
+    }
     list.truncate(4);
     let total: f64 = list.iter().map(|p| p.1).sum();
     let (mut joints, mut weights) = ([0; 4], [0.0; 4]);
@@ -175,6 +262,7 @@ pub(super) fn bind(
     let mut most: Vec<usize> = Vec::with_capacity(net.points.len());
     // Shares fade out within about twice the longest blend.
     let tiles = Tiles::of(field, &net.points, 8.0 * cell, field.band);
+    let mut thick: Vec<f64> = Vec::with_capacity(net.points.len());
     for &p in &net.points {
         if field.strands.is_empty() {
             let (k, b) = field
@@ -188,10 +276,13 @@ pub(super) fn bind(
                 bones: vec![(b.bone as u16, 1.0)],
                 ..Bound::default()
             });
+            thick.push(0.0);
             continue;
         }
         let close = near(tiles.at(p), p, cell);
         let mut b = Bound::default();
+        let radius = |n: &Near| 0.5 * (n.hit.ring.width + n.hit.ring.height) * n.share;
+        thick.push(close.iter().map(radius).sum());
         for n in &close {
             let s = field.strands[n.strand];
             bones(s, n.hit.ring.arc, n.share, &mut b.bones);
@@ -203,7 +294,9 @@ pub(super) fn bind(
         most.push(close[0].strand);
         bound.push(b);
     }
-    smooth(&mut bound, &net.triangles);
+    let around = rings(net.points.len(), &net.triangles);
+    smooth(&mut bound, &around);
+    soften(&mut bound, &around, &thick, cell);
 
     let flat = |chart: usize, p: DVec3| -> (f64, f64, f64) {
         if field.strands.is_empty() {
