@@ -228,6 +228,36 @@ impl Grid {
         work.changes.iter().map(|c| c.momentum).collect()
     }
 
+    /// Water through the faces between cells `side` puts apart, low to high (m3/s).
+    #[cfg(test)]
+    pub fn through(&self, g: f32, side: impl Fn(usize) -> Option<bool>) -> f32 {
+        let mut work = Work {
+            velocity: self.cells.iter().map(|c| c.velocity()).collect(),
+            ..Work::default()
+        };
+        self.steepen(&mut work);
+        let runs = |i: usize| matches!(self.kinds.get(i), Some(Kind::Fluid | Kind::Reservoir));
+        let mut q = 0.0;
+        for face in &*self.faces {
+            let (i, j) = (face.low as usize, face.high as usize);
+            if !runs(i) || !runs(j) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (side(i), side(j)) else { continue };
+            if a == b {
+                continue;
+            }
+            let n = if face.along_y { Vec2::Y } else { Vec2::X };
+            let axis = usize::from(face.along_y);
+            let edge = |i: usize, way: f32| {
+                (self.cells[i], work.velocity[i] + work.slopes[i][axis][0] * (way * 0.5 * self.beds[i].size))
+            };
+            let (flux, _) = across(edge(i, 1.0), edge(j, -1.0), n, g);
+            q += face.length * flux.depth * if b { 1.0 } else { -1.0 };
+        }
+        q
+    }
+
     #[cfg(test)]
     pub fn drag(&self, i: usize) -> f32 {
         self.beds[i].drag

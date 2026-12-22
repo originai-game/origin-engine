@@ -924,6 +924,18 @@ mod scratch {
             );
         }
         budget(&r, st, "300s");
+        let c = &r.channels[0];
+        let faces: Vec<String> = (1..10)
+            .map(|k| {
+                let mark = r.along[k * (st.len() - 1) / 10];
+                let q = c.grid.through(9.81, |i| {
+                    r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone())
+                        .map(|(_, w)| w.along > mark)
+                });
+                format!("{q:.2}")
+            })
+            .collect();
+        eprintln!("  FACES 300s {}", faces.join(" "));
         profile(&r, st);
         // Biggest step of the surface over a millimetre.
         let mut worst = (0.0f32, Vec2::ZERO);
