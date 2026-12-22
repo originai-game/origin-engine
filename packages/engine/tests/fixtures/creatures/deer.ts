@@ -126,6 +126,7 @@ export const deer: CreatureDesc = {
         { at: 5, width: 0.014, height: 0.012, coat: 0.003 },
       ],
       masses: [
+        { at: 1.4, offset: { x: 0, y: -0.054, z: 0 }, radius: { x: 0.028, y: 0.05, z: 0.076 }, blend: 0.055 },
         { at: 2, offset: { x: 0, y: -0.032, z: -0.01 }, radius: { x: 0.016, y: 0.022, z: 0.032 }, blend: 0.028 },
         { at: 4.86, offset: { x: 0.0125, y: -0.006, z: 0.004 }, radius: { x: 0.0135, y: 0.022, z: 0.036 }, part: "hoof" },
         { at: 4.86, offset: { x: -0.0125, y: -0.006, z: 0.004 }, radius: { x: 0.0135, y: 0.022, z: 0.036 }, part: "hoof" },
