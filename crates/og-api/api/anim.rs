@@ -584,6 +584,89 @@ pub struct FootLock {
     pub locked: bool,
 }
 
+/// A legged skeleton that steps as its entity moves. The game moves the entity (og.Transform or a controller); og.anim measures how fast it goes and turns, chooses walk, trot or gallop by that speed over the legs' length, plants each foot on the ground ahead (physics colliders, or the entity's own height without them), holds it there until its turn to step, leans the body along the slope and bends every leg down to its foot within its joints' og.JointLimit. No clip is played, so any length and number of legs steps as its size asks. Put it beside og.Skeleton, with one og.GaitLeg entity per leg; og.procgen.creature's `legs` and `bones` say what those and the limits need. After clips and og.Hang, before og.FootLock and og.IkChain.
+#[og::aliases("procedural locomotion, procedural walk, quadruped gait, footfall, legged creature, spider walk, animal walk cycle, foot placement")]
+#[og::component]
+pub struct Gait {
+    /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
+    #[og::readonly]
+    pub phase: f32,
+    /// Written: the pattern its feet fall in, blended: 0 walk, 1 trot, 2 gallop.
+    #[og::readonly]
+    pub pattern: f32,
+    /// Written: the share of a cycle each foot stands.
+    #[og::readonly]
+    pub stand: f32,
+    /// Written: the entity's world velocity, settled over a tenth of a second.
+    #[og::unit(mps)]
+    #[og::worldspace(none)]
+    #[og::readonly]
+    pub velocity: Vector3,
+    /// Written: how fast it turns about up.
+    #[og::unit(radps)]
+    #[og::readonly]
+    pub turn: f32,
+    /// Written: the ground's slope ahead (rad), its height off the entity's origin (model units) and its slope to the left (rad).
+    #[og::worldspace(none)]
+    #[og::readonly]
+    pub lean: Vector3,
+    /// Written: how far its body hangs below its rest height for its legs to reach (model units).
+    #[og::readonly]
+    pub sink: f32,
+    /// Written: where the entity was last posed.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub place: Vector3,
+    /// Written: the way it faced there.
+    #[og::unit(rad)]
+    #[og::readonly]
+    pub heading: f32,
+    /// Written: it has been posed since it was placed.
+    #[og::readonly]
+    pub started: bool,
+}
+
+/// One leg of an og.Gait skeleton, on an entity of its own. A leg that lies behind the others at rest steps first; feet side by side are a pair.
+#[og::component]
+pub struct GaitLeg {
+    /// The entity with the og.Skeleton and og.Gait it carries.
+    pub skeleton: Entity,
+    /// The joint that stands (an index into the skin's joints, used when `bone` is empty).
+    #[og::min(0)]
+    pub foot: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `foot` when non-empty).
+    pub bone: str<64>,
+    /// How many bones above it turn: a CreatureLeg's `bones` less the last.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(16)]
+    pub bones: u32,
+    /// The lowest point under the standing bone at rest, in model space (CreatureLeg.sole); zero is straight below its joint at height 0.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub sole: Vector3,
+    /// Written: it stands.
+    #[og::readonly]
+    pub planted: bool,
+    /// Written: where it stands, or stood before this step.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub at: Vector3,
+    /// Written: how far through its step it is (0..1).
+    #[og::readonly]
+    pub swing: f32,
+    /// Written: the way the body faced as it was put down.
+    #[og::unit(rad)]
+    #[og::readonly]
+    pub heading: f32,
+    /// Written: how far the leg falls short of its foot's place; above a hair it is out of reach or its og.JointLimit are too tight.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub error: f32,
+}
+
 /// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetQuaternion`) by `endTime`. Put it on its own entity or on the skeleton entity.
 #[og::aliases("motion warping, root motion warp, attack lunge, vault alignment, finisher align")]
 #[og::component]
