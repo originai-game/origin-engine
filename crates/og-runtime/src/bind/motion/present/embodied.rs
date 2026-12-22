@@ -747,6 +747,8 @@ pub(crate) fn step(
             og_anim::motion::ogm::live::Input {
                 velocity: glam::DVec2::from_angle(relative).rotate(velocity),
                 facing: relative + face,
+                crouch: family.crouch,
+                jump: false,
             }
         };
         // A MuJoCo body starts again when its body, policy or reference changes.
@@ -809,7 +811,7 @@ pub(crate) fn step(
             Body::Articulated(b) => b,
             Body::Mujoco(b) => {
                 if dt > 0.0 {
-                    b.tick(dt, command);
+                    b.tick(dt, command, family.jump_serial);
                 }
                 if a.skeleton.is_none() || family.preview {
                     b.segments(&mut points);

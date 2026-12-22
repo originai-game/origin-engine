@@ -198,6 +198,8 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     clips: old.clips,
                     styles: Vec::new(),
                     trajectory: Vec::new(),
+                    crouch: false,
+                    jump_serial: 0,
                     serial,
                     layers: old.layers,
                     // A new family is drawn from its model until embodied again.
@@ -403,6 +405,10 @@ pub fn og_motion_steer(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
             .expect("checked above");
         f.styles = styles;
         f.trajectory = d.trajectory;
+        f.crouch = d.crouch;
+        if d.jump && !d.crouch {
+            f.jump_serial = f.jump_serial.wrapping_add(1);
+        }
         Ok(())
     })()
 }

@@ -266,7 +266,8 @@ pub struct EmbodyDesc {
     /// An MJCF asset id, such as `motion/canine_scene.xml`: the body MuJoCo runs as it was trained, Z up with x forward and a free root, at the model's own timestep. Each body named `bone<index>` drives the family skeleton's joint of that index, the free root's body the skeleton's root, and the agent is drawn where MuJoCo has them. With it `policy` is a tracking policy exported as ONNX (`.onnx`) that follows `reference`; without a policy its servos hold the model's default pose. No `stand` or `handoff`. Native builds with MuJoCo 3.11.0 (`scripts/mujoco.sh`).
     pub body: String,
     /// With `body` and an ONNX `policy`: the reference motion it tracks, an `.npz` in mjlab's layout (`joint_pos`, `joint_vel`, `body_pos_w`, `body_quat_w`, `body_lin_vel_w`, `body_ang_vel_w`, `fps`, `starts`, `names`). Its clips play in order, each from its first frame, the next starting when one ends or the body falls, and the body is drawn moved as the reference moves it.
-    /// Alternatively give a live `generator.npz` from og-motion-train: the policy tracks motion matched to og.motion.steer's first trajectory sample (x,z divided by 0.2 s for velocity, sine and cosine for facing, relative to the Transform). Without a sample it follows the agent's goals. The generator commits eight ticks ahead at 60 Hz; on a fall the body resets on the current reference.
+    /// Alternatively give a live `generator.npz` from og-motion-train: the policy tracks motion matched to og.motion.steer's first trajectory sample (x,z divided by 0.2 s for velocity, sine and cosine for facing, relative to the Transform). Without a sample it follows the agent's goals. The generator commits eight ticks ahead at 60 Hz.
+    /// Use human-v2 by default for walking, running and turning. It cannot get up after a fall (0 of 5 in the final test). The caller must reset the body; with a generator without rise captures the live player does this automatically on the current reference. `recover` requires both rise captures and a policy trained to get up. Use human-v3 only in tests that need crouching, jumping or getting up.
     pub reference: String,
 }
 
@@ -335,6 +336,10 @@ pub struct SteerDesc {
     pub styles: List<f32>,
     /// The trajectory asked for, in place of the one the goals and the Transform's motion make: 12 numbers, at +0.2, +0.4 and +0.6 s each the character's own x and z (m) and the sine and cosine of its turn. The model then integrates its own root (og.motion.skeleton's root), which the drawn pose follows.
     pub trajectory: List<f32>,
+    /// Hold a crouch on a live generator with crouch captures. Release with false or an empty desc.
+    pub crouch: bool,
+    /// Request one jump on this control tick. Only upright live agents with jump captures can start one. Crouch takes precedence. Input during a jump or rise is not queued.
+    pub jump: bool,
 }
 
 /// One of og-motion-train's files (og.motion.info).

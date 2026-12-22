@@ -32,6 +32,7 @@ pub struct Reference<T = f32> {
 
 /// One `.npy` array: its shape and its numbers as f64 (or its strings).
 pub(super) struct Array {
+    pub dtype: String,
     pub shape: Vec<usize>,
     pub numbers: Vec<f64>,
     pub strings: Vec<String>,
@@ -86,6 +87,7 @@ pub(super) fn npy(name: &str, b: &[u8]) -> Result<Array, String> {
             .ok_or_else(|| bad("its data is shorter than its shape"))
     };
     let mut a = Array {
+        dtype: descr.to_owned(),
         shape,
         numbers: Vec::new(),
         strings: Vec::new(),
