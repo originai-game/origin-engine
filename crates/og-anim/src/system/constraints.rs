@@ -457,8 +457,8 @@ pub(super) fn hold(
     Ok(())
 }
 
-/// Joint limits by (skeleton entity, node).
-pub(super) type Limits = BTreeMap<(u64, u32), JointLimit>;
+/// Joint limits by skeleton entity, then node.
+pub(super) type Limits = BTreeMap<u64, BTreeMap<u32, JointLimit>>;
 
 /// The node of joint `joint` of `w`'s skin, or an error naming `field`.
 pub(super) fn joint(w: &Work, joint: u32, field: &str) -> Result<u32> {
@@ -478,14 +478,13 @@ pub(super) fn resolve_bone(w: &Work, bone: &Str64, index: u32, field: &str) -> R
 /// The limits of `nodes` on `w`'s skeleton, aligned with them (empty when
 /// none is limited, so the solvers take their unlimited path).
 fn chain_limits(w: &Work, nodes: &[u32], limits: &Limits) -> Vec<Option<JointLimit>> {
-    let key = w.entity.to_bits();
-    if !nodes.iter().any(|&n| limits.contains_key(&(key, n))) {
+    let Some(limits) = limits.get(&w.entity.to_bits()) else {
+        return Vec::new();
+    };
+    if !nodes.iter().any(|n| limits.contains_key(n)) {
         return Vec::new();
     }
-    nodes
-        .iter()
-        .map(|&n| limits.get(&(key, n)).copied())
-        .collect()
+    nodes.iter().map(|n| limits.get(n).copied()).collect()
 }
 
 /// A point of `space` in the skeleton's model space (world: the inverse
@@ -749,7 +748,7 @@ pub(super) fn spring(
             .transform_point3(to_model.transform_point3(x))
             - local.translation;
         let mut swung = unit(rotation_arc(from, to) * local.rotation);
-        if let Some(limit) = limits.get(&(sb.skeleton, n)) {
+        if let Some(limit) = limits.get(&sb.skeleton).and_then(|l| l.get(&n)) {
             swung = limit.clamp(w.asset.nodes[n as usize].rest.rotation, swung);
         }
         w.pose.nodes[n as usize].rotation = nlerp(local.rotation, swung, weight);

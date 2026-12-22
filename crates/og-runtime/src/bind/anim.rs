@@ -256,20 +256,43 @@ pub fn connect_animation_physics(
 struct PhysicsEnvironment(og_physics::PhysicsSystem);
 
 impl og_anim::AnimationEnvironment for PhysicsEnvironment {
-    fn raycast(
+    fn with_rays(
+        &self,
+        _ctx: &og_ecs::SystemContext<'_>,
+        run: &mut dyn FnMut(&og_anim::GroundRay<'_>),
+    ) -> og_core::Result<()> {
+        self.0.tick_query()?.with_rays(|rays| {
+            run(&|origin, direction, max_distance, body| {
+                let hit = rays.cast(&og_physics::RaycastDesc {
+                    origin,
+                    direction,
+                    max_distance,
+                    filter: og_physics::QueryFilter {
+                        exclude: Some(body),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })?;
+                Ok(hit.map(|hit| og_anim::SurfaceHit {
+                    body: Some(hit.body),
+                    point: hit.point,
+                    normal: hit.normal,
+                }))
+            });
+        });
+        Ok(())
+    }
+
+    fn body(
         &self,
         ctx: &og_ecs::SystemContext<'_>,
-        origin: glam::Vec3,
-        direction: glam::Vec3,
-        max_distance: f32,
-        exclude: og_ecs::Entity,
-    ) -> og_core::Result<Option<og_anim::SurfaceHit>> {
+        skeleton: og_ecs::Entity,
+    ) -> og_core::Result<og_ecs::Entity> {
         // A visual child starts its ground ray inside the controller's capsule.
-        let mut owner = exclude;
-        if let Some(parent) = ctx.try_get::<og_ecs::transform::Parent>(exclude)?
+        if let Some(parent) = ctx.try_get::<og_ecs::transform::Parent>(skeleton)?
             && parent.entity != 0
             && ctx
-                .try_get::<og_physics::CharacterController>(exclude)?
+                .try_get::<og_physics::CharacterController>(skeleton)?
                 .is_none()
         {
             let parent = og_ecs::Entity::from_bits(parent.entity);
@@ -277,27 +300,10 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 .try_get::<og_physics::CharacterController>(parent)?
                 .is_some()
             {
-                owner = parent;
+                return Ok(parent);
             }
         }
-        Ok(self
-            .0
-            .tick_query()?
-            .raycast(&og_physics::RaycastDesc {
-                origin,
-                direction,
-                max_distance,
-                filter: og_physics::QueryFilter {
-                    exclude: Some(owner),
-                    ..Default::default()
-                },
-                ..Default::default()
-            })?
-            .map(|hit| og_anim::SurfaceHit {
-                body: Some(hit.body),
-                point: hit.point,
-                normal: hit.normal,
-            }))
+        Ok(skeleton)
     }
 
     fn cast_sphere(
