@@ -489,6 +489,7 @@ fn noise(
         frequency: 1.0,
         lacunarity: n.lacunarity,
         gain: n.gain,
+        ..Fbm::default()
     };
     let warp_y = Fbm {
         seed: seed ^ 0x1b87_3593,
@@ -497,6 +498,7 @@ fn noise(
         frequency: 1.0,
         lacunarity: n.lacunarity,
         gain: n.gain,
+        ..Fbm::default()
     };
     for r in 0..tall {
         for c in 0..wide {

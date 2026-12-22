@@ -825,6 +825,8 @@ impl Volume {
                     c.fbm.frequency,
                     c.fbm.lacunarity,
                     c.fbm.gain,
+                    c.fbm.ping_pong,
+                    c.fbm.height_weight,
                     c.threshold,
                     c.blend,
                 ] {

@@ -20,6 +20,7 @@ fn noise(seed: u32, wavelength: f32, amplitude: f32, offset: f32) -> Noise {
             frequency: 1.0 / wavelength,
             lacunarity: 2.0,
             gain: 0.5,
+            ..Fbm::default()
         },
         amplitude,
         offset,

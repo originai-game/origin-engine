@@ -1021,6 +1021,8 @@ impl Stage for SourceStage {
                         n.fbm.frequency,
                         n.fbm.lacunarity,
                         n.fbm.gain,
+                        n.fbm.ping_pong,
+                        n.fbm.height_weight,
                         n.amplitude,
                         n.warp,
                         n.altitude[0],
@@ -1044,6 +1046,7 @@ impl Stage for SourceStage {
             seed,
             kind: og_core::noise::NoiseKind::Perlin,
             octaves: 1,
+            ping_pong: 0.0,
             ..*f
         };
         let noise = self.noise.map(|n| {
@@ -1205,6 +1208,8 @@ impl Stage for BreakupStage {
                 b.fbm.frequency,
                 b.fbm.lacunarity,
                 b.fbm.gain,
+                b.fbm.ping_pong,
+                b.fbm.height_weight,
                 b.amplitude,
                 b.soil,
                 b.slope[0],

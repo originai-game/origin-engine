@@ -291,6 +291,7 @@ pub fn terrain_tiled(
             frequency: 1.0 / n.wavelength.max(1e-6),
             lacunarity: n.lacunarity,
             gain: n.gain,
+            ..Fbm::default()
         },
         amplitude: n.amplitude,
         warp: n.warp,
@@ -335,6 +336,7 @@ pub fn terrain_tiled(
                     frequency: 1.0 / b.wavelength.max(1e-6),
                     lacunarity: b.lacunarity,
                     gain: b.gain,
+                    ..Fbm::default()
                 },
                 amplitude: b.amplitude,
                 soil: b.soil,

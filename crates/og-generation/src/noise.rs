@@ -44,6 +44,18 @@ fn check_fbm(d: &wire::FbmDesc, name: &str) -> Result<(), String> {
         "0 to 1",
     )?;
     range(
+        "pingPong",
+        at_least(d.ping_pong, 0.0),
+        d.ping_pong.to_string(),
+        "a finite number, at least 0",
+    )?;
+    range(
+        "heightWeight",
+        (0.0..=1.0).contains(&d.height_weight),
+        d.height_weight.to_string(),
+        "0 to 1",
+    )?;
+    range(
         "warp",
         at_least(d.warp, 0.0),
         d.warp.to_string(),
@@ -83,6 +95,8 @@ pub(super) fn fbm(d: &wire::FbmDesc) -> Fbm {
         frequency: d.frequency,
         lacunarity: d.lacunarity,
         gain: d.gain,
+        ping_pong: d.ping_pong,
+        height_weight: d.height_weight,
     }
 }
 

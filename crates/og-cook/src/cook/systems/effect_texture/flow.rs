@@ -33,6 +33,7 @@ pub(super) fn frames(c: &Config) -> Vec<u8> {
         kind: NoiseKind::Simplex,
         lacunarity: 2.0,
         gain: 0.5,
+        ..Fbm::default()
     };
     let keep = Vec4::new(1., 1., (-c.decay * c.dt).exp(), (-c.cooling * c.dt).exp());
     let views = c.directions.unwrap_or(1);

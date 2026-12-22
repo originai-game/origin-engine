@@ -152,6 +152,7 @@ fn noise_frames(c: &Config) -> Vec<u8> {
         octaves: 3,
         lacunarity: 2.0,
         gain: 0.5,
+        ..Fbm::default()
     };
     let mut out = Vec::with_capacity((c.size * c.size * c.frames * 8) as usize);
     for frame in 0..c.frames {

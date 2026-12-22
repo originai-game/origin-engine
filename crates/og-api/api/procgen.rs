@@ -47,6 +47,13 @@ pub struct FbmDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub gain: f32,
+    /// Ping-pong: folds each octave back and forth this many times over its range, into parallel crests and terraces (0: no fold; 2 is a good start). Works on every `kind`.
+    #[og::min(0)]
+    pub pingPong: f32,
+    /// How far each octave's height scales the finer octaves over it: at 1 they fade out where it is lowest, so hollows stay smooth and crests carry the detail (0: every octave counts the same everywhere).
+    #[og::min(0)]
+    #[og::max(1)]
+    pub heightWeight: f32,
     /// Sample 3D noise at z (a slice that changes smoothly with z: animate it by moving z); 2D ignores z.
     pub threeD: bool,
     /// Domain warp displacement amplitude (0: no warp).

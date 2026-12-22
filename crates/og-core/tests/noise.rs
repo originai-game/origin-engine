@@ -1,5 +1,5 @@
-//! World-frame noise is as fine far from the origin as beside it, and Worley
-//! finds the nearest points there are.
+//! World-frame noise is as fine far from the origin as beside it, Worley
+//! finds the nearest points there are, and the fractals keep their formulas.
 
 use og_core::hash::{pcg, unit24};
 use og_core::noise::{Fbm, NoiseKind, worley2_periodic, worley3_periodic};
@@ -49,6 +49,7 @@ fn far_from_the_origin_noise_is_continuous_and_still_varies() {
             lacunarity: 2.0,
             // Every octave at one weight, so the finest one's steps show.
             gain: 1.0,
+            ..Fbm::default()
         };
         for flat in [true, false] {
             let (near, _) = walk(&f, [3.3, -7.1, 5.9], flat);
@@ -129,4 +130,90 @@ fn worley_finds_the_two_nearest_points_to_the_bit() {
     for seed in [12_239_839, 39_751_676, 44_984_774] {
         check(seed, [0.0; 3], 9);
     }
+}
+
+/// Points off any lattice, a few cells of the coarsest octave apart.
+fn places() -> impl Iterator<Item = [f32; 3]> {
+    (0..400).map(|i| {
+        let i = i as f32;
+        [0.137 + i * 0.731, -5.3 + i * 0.317, 2.9 - i * 0.173]
+    })
+}
+
+#[test]
+fn ping_pong_folds_and_height_weight_quiets_hollows() {
+    let base = Fbm {
+        seed: 5,
+        kind: NoiseKind::Simplex,
+        octaves: 1,
+        frequency: 0.7,
+        ..Fbm::default()
+    };
+    let fine = Fbm {
+        seed: base.seed.wrapping_add(0x9e37_79b9),
+        frequency: 1.4,
+        ..base
+    };
+    for [x, y, z] in places() {
+        for flat in [true, false] {
+            // Folded once, a noise is its ridges.
+            let folded = Fbm {
+                ping_pong: 1.0,
+                ..base
+            };
+            let ridged = Fbm {
+                kind: NoiseKind::Ridged,
+                ..base
+            };
+            let (a, b) = (folded.at(x, y, z, flat), ridged.at(x, y, z, flat));
+            assert!((a - b).abs() < 1e-5, "{a} is not the ridge {b}");
+            // The second octave counts by how high the first stands.
+            let weighted = Fbm {
+                octaves: 2,
+                height_weight: 0.6,
+                ..base
+            };
+            let (n0, n1) = (base.at(x, y, z, flat), fine.at(x, y, z, flat));
+            let share = 0.4 + 0.6 * (n0 + 1.0) / 2.0;
+            let want = (n0 + 0.5 * share * n1) / 1.5;
+            let got = weighted.at(x, y, z, flat);
+            assert!((got - want).abs() < 1e-5, "{got} for {want}");
+        }
+    }
+}
+
+/// The analytic gradient follows the fold and the weights: each octave's
+/// weight has slopes of its own.
+#[test]
+fn a_folded_weighted_fractal_has_its_own_gradient() {
+    let f = Fbm {
+        seed: 9,
+        octaves: 4,
+        frequency: 0.5,
+        ping_pong: 1.3,
+        height_weight: 0.8,
+        ..Fbm::default()
+    };
+    const H: f32 = 1.0 / 512.0;
+    let mut off = 0;
+    for [x, y, z] in places() {
+        let d = f.deriv3(x, y, z);
+        assert!((d[0] - f.at(x, y, z, false)).abs() < 1e-6);
+        let g = f.deriv2(x, y);
+        assert!((g[0] - f.at(x, y, 0.0, true)).abs() < 1e-6);
+        let slope = |a: [f32; 3], b: [f32; 3], flat| {
+            (f.at(a[0], a[1], a[2], flat) - f.at(b[0], b[1], b[2], flat)) / (2.0 * H)
+        };
+        for (got, want) in [
+            (d[1], slope([x + H, y, z], [x - H, y, z], false)),
+            (d[2], slope([x, y + H, z], [x, y - H, z], false)),
+            (d[3], slope([x, y, z + H], [x, y, z - H], false)),
+            (g[1], slope([x + H, y, z], [x - H, y, z], true)),
+            (g[2], slope([x, y + H, z], [x, y - H, z], true)),
+        ] {
+            off += u32::from((got - want).abs() > 0.05);
+        }
+    }
+    // A difference that straddles a crease has no slope to agree with.
+    assert!(off < 100, "{off} of 2000 slopes are off");
 }

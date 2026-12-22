@@ -102,10 +102,12 @@ pub fn og_procgen_terrain_volume(desc: Option<&[u8]>) -> Result<wire::TerrainVol
                 if !(v.noise.frequency.is_finite()
                     && v.noise.frequency > 0.0
                     && v.noise.lacunarity.is_finite()
-                    && v.noise.gain.is_finite())
+                    && v.noise.gain.is_finite()
+                    && v.noise.ping_pong.is_finite()
+                    && (0.0..=1.0).contains(&v.noise.height_weight))
                 {
                     return Err(format!(
-                        "desc.volumes[{i}].noise needs a finite frequency above 0, lacunarity and gain"
+                        "desc.volumes[{i}].noise needs a finite frequency above 0, lacunarity, gain and pingPong, and heightWeight 0 to 1"
                     ));
                 }
                 Volume::Cave(Cave {

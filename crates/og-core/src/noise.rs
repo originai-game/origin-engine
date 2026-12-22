@@ -739,6 +739,13 @@ pub struct Fbm {
     pub frequency: f32,
     pub lacunarity: f32,
     pub gain: f32,
+    /// Folds each octave back and forth this many times over its range, into
+    /// parallel crests and terraces; `0` leaves it as it is.
+    pub ping_pong: f32,
+    /// How far an octave's height scales the finer octaves over it, `0` to
+    /// `1`: at `1` they fade out where it is lowest, so hollows stay smooth
+    /// and crests carry the detail.
+    pub height_weight: f32,
 }
 
 impl Default for Fbm {
@@ -750,6 +757,8 @@ impl Default for Fbm {
             frequency: 1.0,
             lacunarity: 2.0,
             gain: 0.5,
+            ping_pong: 0.0,
+            height_weight: 0.0,
         }
     }
 }
@@ -781,18 +790,65 @@ impl Fbm {
         }
     }
 
-    /// The fractal sum at `(x, y, z)`; `flat` reads 2D noise and ignores `z`.
-    pub fn at(&self, x: f32, y: f32, z: f32, flat: bool) -> f32 {
-        let (mut sum, mut amp, mut norm, mut f) = (0.0f32, 1.0f32, 0.0f32, self.frequency);
+    /// One octave's value folded by `ping_pong`, and the fold's slope there.
+    #[inline]
+    fn fold(&self, n: f32) -> (f32, f32) {
+        if self.ping_pong <= 0.0 {
+            return (n, 1.0);
+        }
+        let t = (n + 1.0) * self.ping_pong;
+        let t = t - 2.0 * (t * 0.5).floor();
+        if t < 1.0 {
+            (2.0 * t - 1.0, 2.0 * self.ping_pong)
+        } else {
+            (3.0 - 2.0 * t, -2.0 * self.ping_pong)
+        }
+    }
+
+    /// What an octave of value `n` scales the finer ones by under
+    /// `height_weight`, and that factor's slope.
+    #[inline]
+    fn carry(&self, n: f32) -> (f32, f32) {
+        let height = (n + 1.0) * 0.5;
+        let slope = if (0.0..1.0).contains(&height) {
+            0.5 * self.height_weight
+        } else {
+            0.0
+        };
+        let factor = 1.0 + self.height_weight * (height.clamp(0.0, 1.0) - 1.0);
+        (factor, slope)
+    }
+
+    /// Sums the octaves `octave` samples, given each one's seed in turn. The
+    /// amplitudes' sum leaves `height_weight` out: weighting only lowers
+    /// detail, and a sample's scale never depends on where it is.
+    #[inline]
+    fn sum(&self, mut octave: impl FnMut(u32) -> f32) -> f32 {
+        let (mut sum, mut norm) = (0.0f32, 0.0f32);
+        // An octave's amplitude, and that before the weights.
+        let (mut amp, mut full) = (1.0f32, 1.0f32);
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let n = self.sample_one(s, x * f, y * f, z * f, flat);
+            let (n, _) = self.fold(octave(s));
             sum += n * amp;
-            norm += amp;
+            norm += full;
             amp *= self.gain;
-            f *= self.lacunarity;
+            full *= self.gain;
+            if self.height_weight > 0.0 {
+                amp *= self.carry(n).0;
+            }
         }
         if norm > 0.0 { sum / norm } else { 0.0 }
+    }
+
+    /// The fractal sum at `(x, y, z)`; `flat` reads 2D noise and ignores `z`.
+    pub fn at(&self, x: f32, y: f32, z: f32, flat: bool) -> f32 {
+        let mut f = self.frequency;
+        self.sum(|s| {
+            let n = self.sample_one(s, x * f, y * f, z * f, flat);
+            f *= self.lacunarity;
+            n
+        })
     }
 
     /// The 2D fractal sum at world position `(x, y)`, `frequency` in cycles
@@ -801,39 +857,29 @@ impl Fbm {
     /// depends on its world position alone: two tiles that sample one
     /// position get the same value.
     pub fn at_world(&self, x: f64, y: f64) -> f32 {
-        let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
         let mut f = f64::from(self.frequency);
-        for o in 0..self.octaves.clamp(1, 16) {
-            let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
+        self.sum(|s| {
             let n = self.sample_one(s, x * f, y * f, 0.0, true);
-            sum += n * amp;
-            norm += amp;
-            amp *= self.gain;
             f *= f64::from(self.lacunarity);
-        }
-        if norm > 0.0 { sum / norm } else { 0.0 }
+            n
+        })
     }
 
     /// The 3D fractal sum at world position `(x, y, z)`, formed as
     /// [`Fbm::at_world`] is, so a sample depends on its world position alone.
     pub fn at_world3(&self, x: f64, y: f64, z: f64) -> f32 {
-        let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
         let mut f = f64::from(self.frequency);
-        for o in 0..self.octaves.clamp(1, 16) {
-            let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
+        self.sum(|s| {
             let n = self.sample_one(s, x * f, y * f, z * f, false);
-            sum += n * amp;
-            norm += amp;
-            amp *= self.gain;
             f *= f64::from(self.lacunarity);
-        }
-        if norm > 0.0 { sum / norm } else { 0.0 }
+            n
+        })
     }
 
     /// Domain-warped fractal sum: offsets the input coordinate by
     /// `warp_strength` times a simplex fractal sum of `warp_octaves` octaves
-    /// at `warp_scale` times this frequency (this lacunarity and gain), one
-    /// per axis on its own derived seed, before evaluating.
+    /// at `warp_scale` times this frequency (this lacunarity and gain, neither
+    /// folded nor weighted), one per axis on its own derived seed, before evaluating.
     #[allow(clippy::too_many_arguments)]
     pub fn at_warped(
         &self,
@@ -853,6 +899,8 @@ impl Fbm {
             kind: NoiseKind::Simplex,
             octaves: warp_octaves,
             frequency: self.frequency * warp_scale,
+            ping_pong: 0.0,
+            height_weight: 0.0,
             ..*self
         };
         let wx = warp(0x517c_c1b7).at(x, y, z, flat);
@@ -919,48 +967,47 @@ impl Fbm {
         }
     }
 
-    /// Fractal gradient in 2D (`[value, dv/dx, dv/dy]`), dispatching on `self.kind`
-    /// (analytic for Perlin, central-difference for other noise kinds).
-    pub fn deriv2(&self, x: f32, y: f32) -> [f32; 3] {
-        let (mut v, mut gx, mut gy) = (0.0f32, 0.0f32, 0.0f32);
+    /// [`Fbm::sum`] with its gradient: `octave` samples `[value, slopes..]`
+    /// for a seed and frequency, its slopes in the octave's own coordinates.
+    #[inline]
+    fn sum_deriv<const N: usize>(&self, octave: impl Fn(u32, f32) -> [f32; N]) -> [f32; N] {
+        let mut out = [0.0f32; N];
         let (mut amp, mut norm, mut f) = (1.0f32, 0.0f32, self.frequency);
+        // The weight the coarser octaves leave (`[0]`) and its slopes.
+        let mut weight = [0.0f32; N];
+        weight[0] = 1.0;
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let d = self.sample_deriv2(s, x * f, y * f);
-            v += d[0] * amp;
-            gx += d[1] * amp * f;
-            gy += d[2] * amp * f;
+            let d = octave(s, f);
+            let (n, fold) = self.fold(d[0]);
+            let (carry, carry_slope) = self.carry(n);
+            out[0] += n * amp * weight[0];
+            for k in 1..N {
+                let slope = d[k] * fold;
+                out[k] += slope * amp * f * weight[0] + n * amp * weight[k];
+                weight[k] = weight[k] * carry + weight[0] * carry_slope * slope * f;
+            }
+            weight[0] *= carry;
             norm += amp;
             amp *= self.gain;
             f *= self.lacunarity;
         }
         if norm > 0.0 {
-            [v / norm, gx / norm, gy / norm]
+            out.map(|v| v / norm)
         } else {
-            [0.0; 3]
+            [0.0; N]
         }
+    }
+
+    /// Fractal gradient in 2D (`[value, dv/dx, dv/dy]`), dispatching on `self.kind`
+    /// (analytic for Perlin, central-difference for other noise kinds).
+    pub fn deriv2(&self, x: f32, y: f32) -> [f32; 3] {
+        self.sum_deriv(|s, f| self.sample_deriv2(s, x * f, y * f))
     }
 
     /// Fractal gradient in 3D (`[value, dv/dx, dv/dy, dv/dz]`), dispatching on `self.kind`.
     pub fn deriv3(&self, x: f32, y: f32, z: f32) -> [f32; 4] {
-        let (mut v, mut gx, mut gy, mut gz) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let (mut amp, mut norm, mut f) = (1.0f32, 0.0f32, self.frequency);
-        for o in 0..self.octaves.clamp(1, 16) {
-            let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let d = self.sample_deriv3(s, x * f, y * f, z * f);
-            v += d[0] * amp;
-            gx += d[1] * amp * f;
-            gy += d[2] * amp * f;
-            gz += d[3] * amp * f;
-            norm += amp;
-            amp *= self.gain;
-            f *= self.lacunarity;
-        }
-        if norm > 0.0 {
-            [v / norm, gx / norm, gy / norm, gz / norm]
-        } else {
-            [0.0; 4]
-        }
+        self.sum_deriv(|s, f| self.sample_deriv3(s, x * f, y * f, z * f))
     }
 
     /// Fractal divergence-free 2D curl vector at `(x, y)`.

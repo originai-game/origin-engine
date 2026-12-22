@@ -60,6 +60,7 @@ pub fn worldgen_hash() -> u64 {
                             frequency: 0.14,
                             lacunarity: 2.0,
                             gain: 0.5,
+                            ..Fbm::default()
                         },
                         threshold: 0.18,
                         blend: 0.75,

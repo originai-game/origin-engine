@@ -70,6 +70,7 @@ fn setup() -> (Lattice, Noise, Region) {
             frequency: 1.0 / 1800.0,
             lacunarity: 2.0,
             gain: 0.5,
+            ..Fbm::default()
         },
         amplitude: 450.0,
         offset: 120.0,
@@ -941,6 +942,7 @@ fn a_world_grown_before_its_start_keeps_its_ground() {
         frequency: 1.0 / wavelength,
         lacunarity: 2.0,
         gain: 0.5,
+        ..Fbm::default()
     };
     let rule = |layer, bands| MaterialRule {
         layer,
@@ -1121,6 +1123,7 @@ fn tiles_agree_at_their_edges() {
                     frequency: 1.0 / 90.0,
                     lacunarity: 2.0,
                     gain: 0.5,
+                    ..Fbm::default()
                 },
                 amplitude: 6.0,
                 warp: 20.0,
@@ -1152,6 +1155,7 @@ fn tiles_agree_at_their_edges() {
                     frequency: 1.0 / 20.0,
                     lacunarity: 2.0,
                     gain: 0.5,
+                    ..Fbm::default()
                 },
                 amplitude: 1.5,
                 soil: 0.3,
@@ -1324,6 +1328,7 @@ fn tiles_agree_at_their_edges() {
                     frequency: 1.0 / 60.0,
                     lacunarity: 2.0,
                     gain: 0.5,
+                    ..Fbm::default()
                 },
                 amplitude: 4.0,
                 warp: 0.0,

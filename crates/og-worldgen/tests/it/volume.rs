@@ -81,6 +81,7 @@ fn a_tunnel_across_a_tile_edge_meets_on_the_edge() {
             frequency: 1.0 / 60.0,
             lacunarity: 2.0,
             gain: 0.5,
+            ..Fbm::default()
         },
         amplitude: 6.0,
         offset: 10.0,
