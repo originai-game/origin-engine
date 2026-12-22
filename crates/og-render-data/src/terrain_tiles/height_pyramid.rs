@@ -283,13 +283,27 @@ impl HeightPyramid {
             let top = ((1 << HORIZON_BITS) - 1) as f32;
             ((angle * 0.5 + 0.5) * top).round().clamp(0.0, top) as u32
         };
-        for i in 0..side {
-            // The texel's place on its level, then in field cells.
+        // A texel's place on its level, then in field cells.
+        let place = |i: u32, j: u32| {
             let g = Vec2::new(
                 tx as f32 * t + i as f32 * t / (side - 1) as f32,
                 tz as f32 * t + j as f32 * t / (side - 1) as f32,
             );
-            let s = (g * step).min(quads);
+            (g * step).min(quads)
+        };
+        // Texels past the field's edge all lie on it: each repeats the one
+        // before it.
+        let row = (side * HORIZON_WORDS) as usize;
+        if j > 0 && place(0, j).y == place(0, j - 1).y {
+            out.extend_from_within(out.len() - row..);
+            return;
+        }
+        for i in 0..side {
+            let s = place(i, j);
+            if i > 0 && s.x == place(i - 1, j).x {
+                out.extend_from_within(out.len() - HORIZON_WORDS as usize..);
+                continue;
+            }
             let h0 = self.height_at(&field, layout, k, s);
             let mut bytes = [0u32; HORIZON_AZIMUTHS];
             for (a, dir) in dirs.iter().enumerate() {
