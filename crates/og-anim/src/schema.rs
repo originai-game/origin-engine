@@ -644,7 +644,7 @@ pub struct Gait {
     /// Written: the ground's slope ahead (rad), its height off the entity's origin (model units) and its slope to the left (rad).
     #[reflect(worldspace = "none")]
     pub lean: Vec3,
-    /// Written: how far its body hangs below its rest height for its legs to reach (model units).
+    /// Written: how far its body hangs below its rest height for its legs to reach, or, negative, above it for legs not to fold up (model units).
     pub sink: f32,
     /// Written: where the entity was last posed.
     #[reflect(unit = "m", worldspace = "world")]
