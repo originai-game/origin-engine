@@ -13,7 +13,7 @@ use og_shape_tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
 use super::actions::PreviewModelReq;
 use super::export::written;
 use super::report::{array, object, string};
-use super::source::{Local, Mesh, load_mesh};
+use super::source::{Evidence, Local, Mesh, load_mesh};
 use super::{Failure, Files, failed, views};
 use crate::action::ProjectCtx;
 
@@ -233,6 +233,7 @@ pub fn with_scene<T>(
 /// and no edges, as `og inspect model --compare` draws it; the report lists each
 /// view, its file and its camera ([`views::camera_json`]).
 fn named(
+    studio: &mut gpu::Studio,
     source: &Mesh,
     list: &[views::View],
     size: u32,
@@ -241,16 +242,16 @@ fn named(
 ) -> Result<String, Failure> {
     std::fs::create_dir_all(dir).map_err(|e| Failure::Failed(format!("{}: {e}", dir.display())))?;
     let mut out = Vec::new();
-    let mut studio = gpu::Studio::default();
     for (v, stem) in list.iter().zip(views::stems(list)) {
         let (image, cam, _) = with_scene(source, None, &[], |scene| {
             studio.named(scene, v, (size, size), unlit)
         })?;
         let path = dir.join(format!("{stem}.png"));
-        std::fs::write(&path, og_interop::texture::encode_png(&image))
-            .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
+        let png = og_interop::texture::encode_png(&image);
+        Local.write(&path, &png)?;
         out.push(serde_json::json!({
             "view": stem,
+            "sha256": og_cook::cook::materials::hash(&png),
             "path": path.display().to_string(),
             "camera": views::camera_json(&cam),
         }));
@@ -287,15 +288,9 @@ fn clip_names(mesh: &super::source::Mesh) -> Vec<String> {
 
 /// The turntable, its views, or the UV layouts, as PNG bytes; with
 /// `frames`, a clip's frames, each as [`render`] draws one pose.
-pub fn render(source: &Mesh, d: &PreviewDesc) -> Result<Rendered, Failure> {
-    let mut studio = gpu::Studio::default();
+fn render(studio: &mut gpu::Studio, source: &Mesh, d: &PreviewDesc) -> Result<Rendered, Failure> {
     if d.frames == 0 {
-        return render_pose(
-            &mut studio,
-            source,
-            d,
-            d.clip.as_deref().map(|c| (c, d.time)),
-        );
+        return render_pose(studio, source, d, d.clip.as_deref().map(|c| (c, d.time)));
     }
     if d.frames > MAX_FRAMES {
         return Err(Failure::Usage(format!(
@@ -343,7 +338,7 @@ pub fn render(source: &Mesh, d: &PreviewDesc) -> Result<Rendered, Failure> {
     one.each = false;
     let mut out = Rendered::default();
     for (k, &t) in times.iter().enumerate() {
-        let r = render_pose(&mut studio, source, &one, Some((&name, t)))?;
+        let r = render_pose(studio, source, &one, Some((&name, t)))?;
         for (png, about) in r.images {
             let about = object(&[
                 ("clip", string(&name)),
@@ -481,6 +476,7 @@ pub fn write(files: &dyn Files, out: &Path, r: &Rendered) -> Result<String, Fail
         files.write(&path, png)?;
         listed.push(object(&[
             ("output", written(&path, png.len())),
+            ("sha256", string(&og_cook::cook::materials::hash(png))),
             ("shows", about.clone()),
         ]));
     }
@@ -492,10 +488,37 @@ pub fn write(files: &dyn Files, out: &Path, r: &Rendered) -> Result<String, Fail
 
 /// The command line.
 pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
+    let evidence = Evidence::default();
+    let input = ctx.resolve_caller_path(&req.input);
+    let mut studio = gpu::Studio::default();
+    let mut report: serde_json::Value =
+        serde_json::from_str(&preview(ctx, req, &input, &evidence, &mut studio)?)
+            .map_err(failed)?;
+    studio.report(&mut report);
+    report["evidence"] = evidence.report(&input);
+    report["lighting"] = serde_json::json!(if req.uv {
+        "uv"
+    } else if req.unlit {
+        "unlit"
+    } else if req.env.is_some() {
+        "environment"
+    } else {
+        "studio"
+    });
+    Ok(report.to_string())
+}
+
+fn preview(
+    ctx: &ProjectCtx,
+    req: &PreviewModelReq,
+    input: &Path,
+    files: &dyn Files,
+    studio: &mut gpu::Studio,
+) -> Result<String, Failure> {
     let load = || {
         load_mesh(
-            &Local,
-            &ctx.resolve_caller_path(&req.input),
+            files,
+            input,
             &super::import(
                 req.unit_mm,
                 req.z_up,
@@ -536,7 +559,7 @@ pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
         }
         let source = load()?;
         let size = req.width.unwrap_or(1024);
-        return named(&source, &views::parse(list)?, size, &out, req.unlit);
+        return named(studio, &source, &views::parse(list)?, size, &out, req.unlit);
     }
     if req.uv_size.is_some() && !req.uv {
         return Err(Failure::Usage("--uv-size goes with --uv".into()));
@@ -580,7 +603,7 @@ pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
         time: req.time.unwrap_or(0.0),
         frames: req.frames.unwrap_or(0),
         environment: match req.env.as_deref() {
-            Some(path) => Some(environment(&Local, &ctx.resolve_caller_path(path))?),
+            Some(path) => Some(environment(files, &ctx.resolve_caller_path(path))?),
             None => None,
         },
         axes: req.axes,
@@ -591,5 +614,5 @@ pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
         ));
     }
     let source = load()?;
-    write(&Local, &out, &render(&source, &d)?)
+    write(files, &out, &render(studio, &source, &d)?)
 }

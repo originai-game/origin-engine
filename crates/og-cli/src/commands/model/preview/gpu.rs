@@ -68,6 +68,18 @@ fn key_light(position: Vec3, target: Vec3, up: Vec3) -> Vec3 {
 }
 
 impl Studio {
+    const EXPOSURE_EV: f32 = 0.;
+
+    pub(super) fn report(&self, report: &mut serde_json::Value) {
+        // UV layouts never open a renderer and have no camera exposure.
+        if let Some(renderer) = &self.0 {
+            let info = renderer.info();
+            report["device"] = serde_json::json!(info.adapter);
+            report["antialias"] = serde_json::json!(format!("{:?}", info.antialias));
+            report["exposureEv"] = serde_json::json!(Self::EXPOSURE_EV);
+        }
+    }
+
     pub(in crate::commands::model) fn named(
         &mut self,
         source: &Scene,
@@ -190,7 +202,10 @@ impl Studio {
                         },
                         ..Default::default()
                     })
-                    .map_err(failed)?,
+                    .map_err(|e| match e {
+                        og_render::RenderError::NoAdapter(_) => Failure::NoAdapter(e.to_string()),
+                        _ => failed(e),
+                    })?,
                 ),
             };
             let position = gltf(c.position) * 0.001;
@@ -211,7 +226,9 @@ impl Studio {
                 },
                 near: distance * 0.001,
                 far: distance + span * 15.0 + target.distance(center),
-                exposure: Exposure::Manual { ev: 0. },
+                exposure: Exposure::Manual {
+                    ev: Self::EXPOSURE_EV,
+                },
             };
             renderer
                 .render(&scene, &RenderTarget::Offscreen)

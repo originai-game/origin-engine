@@ -62,7 +62,7 @@ impl Action for InspectModelAction {
 
     const NAME: &'static str = "inspect.model";
     const CLI_PATH: &'static str = "inspect model";
-    const SUMMARY: &'static str = "Measure topology (pinched vertices, genus), clip loop seams, MSFT_lod triangles, bidirectional corner-to-surface error against LOD0 in mesh units, and skin probes. Compare views or an exported GLB";
+    const SUMMARY: &'static str = "Report build and source hashes, material variants, texture decode errors, topology (pinched vertices, genus), clip loop seams, MSFT_lod triangles, bidirectional corner-to-surface error against LOD0 in mesh units, and skin probes. Compare views or an exported GLB";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -189,7 +189,7 @@ impl Action for PreviewModelAction {
 
     const NAME: &'static str = "preview.model";
     const CLI_PATH: &'static str = "preview model";
-    const SUMMARY: &'static str = "Render model turntables, views or UV layouts";
+    const SUMMARY: &'static str = "Render model turntables, views or UV layouts with lighting mode, build, source and PNG hashes";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",

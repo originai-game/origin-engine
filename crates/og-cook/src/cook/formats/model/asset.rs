@@ -482,7 +482,45 @@ pub fn inspect(
     }
     skin.extend(src.skin_notes);
     notes.extend(skin.iter().filter(|n| n.starts_with("warning:")).cloned());
-    let mut report = json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization});
+    // Keep the original variant indices, including unnamed and unmapped entries.
+    let mut variants: Vec<_> = super::ext::variants(&src.json)
+        .into_iter()
+        .map(|name| json!({"name":name, "mappings":[]}))
+        .collect();
+    let material_count = src.doc.materials().len();
+    for mesh in src.doc.meshes() {
+        for p in mesh.primitives() {
+            let primitive = &src.json["meshes"][mesh.index()]["primitives"][p.index()];
+            for (material, variant) in super::ext::mappings(primitive) {
+                if material < material_count
+                    && let Some(v) = variants.get_mut(variant)
+                {
+                    v["mappings"].as_array_mut().unwrap().push(json!({
+                        "mesh":mesh.index(), "primitive":p.index(), "material":material
+                    }));
+                } else {
+                    notes.push(format!(
+                        "mesh {} primitive {}: invalid variant {variant} or material {material}",
+                        mesh.index(),
+                        p.index()
+                    ));
+                }
+            }
+        }
+    }
+    // Image headers can survive a damaged payload. Check the original images, not
+    // the synthetic packed maps appended by the cooker.
+    let texture_errors: Vec<_> = src
+        .doc
+        .images()
+        .filter_map(|image| {
+            let i = image.index();
+            super::texture::decode(&src.images[i])
+                .err()
+                .map(|error| json!({"image":i,"name":image.name(),"error":error}))
+        })
+        .collect();
+    let mut report = json!({"lods": levels, "skin": skin, "skinIssues": issues, "skinQuantization": quantization, "materialVariants":variants, "textureErrors":texture_errors});
     if let Some((root, clips, note)) = motion {
         report["rootJoint"] = json!(root);
         report["clips"] = json!(clips);
@@ -620,6 +658,44 @@ mod tests {
             assert!((normals[v][1] - 2. / 5f32.sqrt()).abs() < 1e-6);
             assert!((normals[v][2] - 1. / 5f32.sqrt()).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn inspection_detects_damage_after_the_png_header() {
+        let bytes = mesh(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[0, 1, 2]);
+        let mut src = super::super::load_with(&bytes, &embedded).unwrap();
+        src.json["images"] = json!([{"uri":"paint.png"}]);
+        let bytes = pack(src.json, vec![src.buffers.pop().unwrap().0]).unwrap();
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(&[0; 4], 1, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        assert_eq!(
+            inspect(&bytes, &|_| Ok(png.clone())).unwrap()["textureErrors"],
+            json!([])
+        );
+        let data = png.windows(4).position(|chunk| chunk == b"IDAT").unwrap() + 4;
+        png[data] ^= 1;
+        let report = inspect(&bytes, &|_| Ok(png.clone())).unwrap();
+        assert_eq!(report["textureErrors"][0]["image"], 0);
+    }
+
+    #[test]
+    fn inspection_keeps_unmapped_variants_and_checks_material_indices() {
+        let bytes = mesh(&[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], &[0, 1, 2]);
+        let mut src = super::super::load_with(&bytes, &embedded).unwrap();
+        src.json["materials"] = json!([{}, {}]);
+        src.json["extensions"]["KHR_materials_variants"] =
+            json!({"variants":[{"name":"dry"},{"name":"wet"}]});
+        src.json["meshes"][0]["primitives"][0]["extensions"]["KHR_materials_variants"] =
+            json!({"mappings":[{"material":1,"variants":[1]},{"material":9,"variants":[0]}]});
+        let bytes = pack(src.json, vec![src.buffers.pop().unwrap().0]).unwrap();
+        let report = inspect(&bytes, &embedded).unwrap();
+        assert_eq!(
+            report["materialVariants"],
+            json!([{"name":"dry","mappings":[]},{"name":"wet","mappings":[{"mesh":0,"primitive":0,"material":1}]}])
+        );
+        assert!(!report["warnings"].as_array().unwrap().is_empty());
     }
 
     #[test]

@@ -59,12 +59,14 @@ pub enum Failure {
     Usage(String),
     /// The command ran and failed: the kernel's error, or an I/O error.
     Failed(String),
+    /// A missing hardware renderer is not a defect in the model.
+    NoAdapter(String),
 }
 
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Failure::Usage(w) | Failure::Failed(w) => f.write_str(w),
+            Failure::Usage(w) | Failure::Failed(w) | Failure::NoAdapter(w) => f.write_str(w),
         }
     }
 }
@@ -114,6 +116,8 @@ pub(super) fn execute(
         Ok(text) => text,
         Err(Failure::Usage(why)) => return Err(OgCliError::new("CLI_INVALID_ARGS", why)),
         Err(Failure::Failed(why)) => return Err(OgCliError::new("CLI_MODEL_ERROR", why)),
+        Err(Failure::NoAdapter(why)) => return Err(OgCliError::new("CLI_MODEL_ERROR", why)
+            .with_context(serde_json::json!({"reason":"noGpuAdapter", "engineVersion":crate::project::own_version()}))),
     };
     let parsed: serde_json::Value = if out.trim().is_empty() {
         serde_json::json!({})
