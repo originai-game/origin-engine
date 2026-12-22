@@ -174,7 +174,9 @@ fn scatter_normal_map(n_geo: vec3<f32>, uv: vec2<f32>, dpx: vec3<f32>, dpy: vec3
   let t = dp2perp * g_x.x + dp1perp * g_y.x;
   let b = dp2perp * g_x.y + dp1perp * g_y.y;
   let max2 = max(dot(t, t), dot(b, b));
-  if (max2 <= 1e-12) { return n_geo; }
+  // They shrink with the pixel's area on the surface: a leaf that fills the
+  // view is some 1e-14, and only a surface without UVs is 0.
+  if (max2 <= 1e-30) { return n_geo; }
   let invmax = inverseSqrt(max2);
   return normalize(mat3x3<f32>(t * invmax, b * invmax, n_geo) * map);
 }
