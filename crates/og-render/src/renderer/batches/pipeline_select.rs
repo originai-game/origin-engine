@@ -64,11 +64,11 @@ impl Renderer {
                 .physical
                 .as_ref()
                 .expect("a physical batch")
-                .pipelines[&(key, filter_idx)]
+                .pipelines[&(key, filter_idx, b.coat)]
                 .get(),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
-                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx)].get()
+                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx, b.coat)].get()
             }
             (false, Some(sh)) => {
                 self.rw.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned, filter_idx)].get()
