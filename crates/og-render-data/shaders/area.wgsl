@@ -27,10 +27,12 @@ struct LtcSample {
 // An IEEE half (no infinities in the table) decoded by hand:
 // unpack2x16float needs a capability some backends lack.
 fn ltc_half(h: u32) -> f32 {
-  let e = (h >> 10u) & 31u;
-  let m = f32(h & 1023u);
-  let v = select((1.0 + m / 1024.0) * exp2(f32(e) - 15.0), m * exp2(-24.0), e == 0u);
-  return select(v, -v, (h & 0x8000u) != 0u);
+  // Copy the fraction and rebias a normal exponent from 15 to 127.
+  // Subnormals are integer multiples of 2^-24. Neither case needs exp2.
+  let mag = h & 0x7fffu;
+  let normal = bitcast<f32>((mag << 13u) + 0x38000000u);
+  let v = select(normal, f32(mag) * 5.960464477539063e-8, mag < 0x400u);
+  return bitcast<f32>(bitcast<u32>(v) | ((h & 0x8000u) << 16u));
 }
 
 fn ltc_pair(w: u32) -> vec2<f32> {
@@ -121,6 +123,10 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
     if (light.color_kind.w > -1.5) { return o; }
     hw = -hw;
   }
+  // A surface facing away from the centre reflects no light from this
+  // rectangle. Translucent leaves can still transmit its light.
+  let terminator = shadow_terminator(n, geo, normalize(center - p));
+  if (terminator == 0.0 && s.translucency <= 0.0) { return o; }
   let rect = array<vec3<f32>, 4>(center + hw - hh, center - hw - hh, center - hw + hh, center + hw + hh);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let t = ltc_lookup(vec2<f32>(s.roughness, sqrt(1.0 - n_dot_v)));
@@ -128,10 +134,10 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   let fresnel = s.f0 * t.fresnel.x + (vec3<f32>(1.0) - s.f0) * t.fresnel.y;
   let identity = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
   let radiance = light.color_kind.rgb * window;
-  // What the face reflects takes the bumps' terminator (lighting.wgsl
-  // shadow_terminator) towards the rectangle's centre.
-  let front = radiance * shadow_terminator(n, geo, normalize(center - p));
+  let front = radiance * terminator;
   o.specular = front * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
+  // Both diffuse terms below carry (1 - metallic).
+  if (s.metallic == 1.0) { return o; }
   let paths = foliage_pigment(s.albedo, s.translucency);
   o.diffuse = front * paths.reflected * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
   if (s.translucency > 0.0) {

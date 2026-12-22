@@ -537,8 +537,12 @@ fn shadow_keep(sun: f32, mode: u32) -> f32 {
 fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool, ms: vec3<f32>, ao: f32) -> vec3<f32> {
   if (!OG_LOCAL_LIGHTS) { return vec3<f32>(0.0); }
   let rect = light.color_kind.w < -0.5;
-  let r = local_reach(light, s.translucency, p, n);
-  if (!rect && !r.lit) { return vec3<f32>(0.0); }
+  // Rectangles use the range and angular response in area_shade.
+  var r: LocalReach;
+  if (!rect) {
+    r = local_reach(light, s.translucency, p, n);
+    if (!r.lit) { return vec3<f32>(0.0); }
+  }
   var shadow = 1.0;
   if (receives) { shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)); }
   if (rect) {
