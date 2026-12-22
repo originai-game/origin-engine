@@ -49,9 +49,9 @@ pub(crate) fn source() -> String {
     format!("{COLLIDERS}\n{WGSL}")
 }
 
-// Matches the extra instances reserved by fluid3d.rs. Two vectors per
-// secondary (at most 2 MiB); a non-lip needs only a valid binding.
-const SECONDARY_STRIDE: u64 = 32;
+// Matches the extra instances reserved by fluid3d.rs. Three vectors per
+// secondary (at most 3 MiB); a non-lip needs only a valid binding.
+const SECONDARY_STRIDE: u64 = 48;
 
 fn secondary_count(lip: bool, n: u32) -> u32 {
     if lip { n.div_ceil(4) } else { 0 }
@@ -422,7 +422,7 @@ fn secondary_pool_fits_the_reserved_instances() {
     assert_eq!(secondary_count(true, 1), 1);
     assert_eq!(secondary_count(true, 5), 2);
     let max = secondary_count(true, MAX_PARTICLES);
-    assert_eq!(SECONDARY_STRIDE * u64::from(max), 2 << 20);
+    assert_eq!(SECONDARY_STRIDE * u64::from(max), 3 << 20);
 }
 
 // ---- GPU ----------------------------------------------------------------------
