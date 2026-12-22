@@ -50,7 +50,7 @@ impl Renderer {
         // stood still long enough to stay in the cached shadow layers.
         let (shadow_split, hashes, info) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
-            let swaying = self.world.wind_field.has_work()
+            let swaying = self.world.wind_field.lean_cap() > 0.0
                 || wind(scene.atmosphere.wind.as_ref())
                 || wind(
                     self.temporal

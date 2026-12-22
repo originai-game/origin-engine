@@ -37,6 +37,9 @@ struct Sim {
 @group(0) @binding(0) var<uniform> sim: Sim;
 // The state: velocity (xy, m/s) and lean (zw); the lean's rate (xy) and
 // its value as last drawn (zw). `_a` persists; `_b` holds a step's middle.
+// The crowns' rows share the blades' velocity, so theirs hold in its place
+// how far the air there was carried off the mean wind's path (m,
+// `carried_air`).
 @group(0) @binding(1) var<storage, read_write> vel_a: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> aux_a: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> vel_b: array<vec4<f32>>;
@@ -47,7 +50,9 @@ struct Sim {
 @group(0) @binding(6) var<storage, read_write> pressure_b: array<f32>;
 @group(0) @binding(7) var<storage, read_write> divergence: array<f32>;
 // Fine and coarse blade responses, then the same levels for crowns.
-// Each texel carries the lean now (xy) and as last drawn (zw).
+// Each texel carries the lean now (xy) and as last drawn (zw). Then the
+// two levels of the carried air: its displacement (xy) and how much denser
+// what it carries has become (z; volumetric.wgsl `air_density`).
 @group(0) @binding(8) var lean_out: texture_storage_2d<rgba16float, write>;
 
 // The time over which the velocity relaxes towards og.Wind's (s).
@@ -55,6 +60,9 @@ const WIND_RELAX: f32 = 0.6;
 // The lean's spring: its natural frequency (Hz) and damping ratio.
 const WIND_SPRING_HZ: f32 = 1.6;
 const WIND_SPRING_DAMPING: f32 = 0.45;
+// How long the air remembers a gust, an eddy or a motor that carried it off
+// the mean wind's path before mixing makes it air like any other (s).
+const AIR_MEMORY: f32 = 14.0;
 
 fn n_side() -> i32 { return i32(sim.step.w); }
 
@@ -114,6 +122,29 @@ fn sample_velocity(q: vec2<f32>, level: i32) -> vec2<f32> {
   return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
+// How far the air at cell coordinates `q` was carried off the mean wind's
+// path, as sample_velocity; the nearest edge's off the grid.
+fn sample_carried(q: vec2<f32>, level: i32) -> vec2<f32> {
+  let c = clamp(q, vec2<f32>(0.0), vec2<f32>(f32(n_side()) - 1.001));
+  let i = vec2<i32>(floor(c));
+  let f = c - floor(c);
+  let a = vel_a[cell_index(i, level + 2)].xy;
+  let b = vel_a[cell_index(i + vec2<i32>(1, 0), level + 2)].xy;
+  let d = vel_a[cell_index(i + vec2<i32>(0, 1), level + 2)].xy;
+  let e = vel_a[cell_index(i + vec2<i32>(1, 1), level + 2)].xy;
+  return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+
+// Transport as a map back to where the air came from (a characteristic
+// map, as Tessendorf and Pelfrey's, 2011): what the air holds is a function
+// of its place less the mean wind's drift less this displacement, so its
+// finest wisps are carried whole however long they travel. A scalar stepped
+// through the cells would smear 20 m patches flat in seconds.
+fn carried_air(back: vec2<f32>, u: vec2<f32>, level: i32) -> vec2<f32> {
+  let dt = sim.step.x;
+  return (sample_carried(back, level) + (u - target_velocity()) * dt) * exp(-dt / AIR_MEMORY);
+}
+
 // Turbulence: the curl of a scalar noise drifting downwind, so it adds no
 // divergence (Bridson, Hourihan, Nordenstam, *Curl-noise for procedural
 // fluid flow*, SIGGRAPH 2007), in m/s at the reference speed.
@@ -163,7 +194,9 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
     let l = lean_of(u, c, level);
     vel_b[i] = vec4<f32>(u, l);
     aux_b[i] = vec4<f32>(0.0);
-    vel_b[cell_index(c, level + 2)] = vec4f(u, l);
+    // Air scrolled into the grid continues the air beside it.
+    let carried = select(sample_carried(vec2f(src), level), vec2f(0.0), sh.z != 0);
+    vel_b[cell_index(c, level + 2)] = vec4f(carried, l);
     aux_b[cell_index(c, level + 2)] = vec4f(0.0);
     pressure_b[i] = 0.0;
     return;
@@ -177,7 +210,8 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
   u += curl_noise(at) * sim.drive.z * sim.drive.x * dt / WIND_RELAX;
   vel_b[i] = vec4<f32>(u, here.zw);
   aux_b[i] = aux_a[j];
-  vel_b[cell_index(c, level + 2)] = vel_a[cell_index(src, level + 2)];
+  let crown = cell_index(src, level + 2);
+  vel_b[cell_index(c, level + 2)] = vec4f(carried_air(back, u, level), vel_a[crown].zw);
   aux_b[cell_index(c, level + 2)] = aux_a[cell_index(src, level + 2)];
   pressure_b[i] = pressure[j];
 }
@@ -261,10 +295,12 @@ fn project(@builtin(global_invocation_id) id: vec3<u32>) {
   spring_step(i, u, goal, WIND_SPRING_HZ, WIND_SPRING_DAMPING);
   // A heavy crown filters blade-scale ripples and keeps its momentum
   // through a reversal. Only the fine grid resolves those ripples.
-  spring_step(cell_index(c, level + 2), u, goal, 0.62, 0.64);
+  let crown = cell_index(c, level + 2);
+  spring_step(crown, vel_b[crown].xy, goal, 0.62, 0.64);
 }
 
-fn spring_step(i: i32, u: vec2f, goal: vec2f, hz: f32, damping: f32) {
+// `held`: what the row keeps beside its lean.
+fn spring_step(i: i32, held: vec2f, goal: vec2f, hz: f32, damping: f32) {
   var lean = vel_b[i].zw;
   let omega = 2.0 * PI * hz;
   // Semi-implicit Euler in sub-steps of at most 1/60 s, stable for the
@@ -278,7 +314,7 @@ fn spring_step(i: i32, u: vec2f, goal: vec2f, hz: f32, damping: f32) {
   }
   let m = length(lean);
   if (m > WIND_MAX_LEAN) { lean *= WIND_MAX_LEAN / m; }
-  vel_a[i] = vec4<f32>(u, lean);
+  vel_a[i] = vec4<f32>(held, lean);
   aux_a[i] = vec4<f32>(rate, aux_a[i].zw);
 }
 
@@ -290,6 +326,23 @@ fn present(@builtin(global_invocation_id) id: vec3<u32>) {
   let level = i32(id.z);
   show_lean(c, level);
   show_lean(c, level + 2);
+  show_air(c, level);
+}
+
+// What converging air carries grows denser: the volume a parcel had over
+// the one it has, the map's Jacobian.
+fn show_air(c: vec2i, level: i32) {
+  let d = vec2i(1, 0);
+  let span = 2.0 * sim.corner[level].z;
+  let x = (air_at(c + d.xy, level) - air_at(c - d.xy, level)) / span;
+  let z = (air_at(c + d.yx, level) - air_at(c - d.yx, level)) / span;
+  let denser = (1.0 - x.x) * (1.0 - z.y) - x.y * z.x;
+  let row = (level + 4) * n_side() + c.y;
+  textureStore(lean_out, vec2i(c.x, row), vec4f(air_at(c, level), clamp(denser, 0.05, 4.0), 0.0));
+}
+
+fn air_at(c: vec2i, level: i32) -> vec2f {
+  return vel_a[cell_index(clamp_cell(c), level + 2)].xy;
 }
 
 fn show_lean(c: vec2i, level: i32) {

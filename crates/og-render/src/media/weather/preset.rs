@@ -38,6 +38,11 @@ pub struct Air {
     pub depth: f32,
     /// How much of the sky it covers (og-render `Fog::sky`).
     pub sky: f32,
+    /// How unevenly it lies, and the size of its patches in metres
+    /// ([`crate::FogPatches`]): banks of mist, a shower's curtains, a
+    /// sandstorm's billows.
+    pub patches: f32,
+    pub patch_size: f32,
 }
 
 /// What falls or blows in a weather, as particles: how they look and move
@@ -183,6 +188,8 @@ impl WeatherBody {
             ground: 0.0,
             depth: 0.0,
             sky: 0.5,
+            patches: 0.0,
+            patch_size: 40.0,
         },
         fall: None,
     };
@@ -229,28 +236,38 @@ fn deck(kind: WeatherKind) -> Option<Deck> {
 /// they take, forward the more the larger they are; dust and sand take
 /// some of the blue.
 fn air(kind: WeatherKind) -> Air {
-    let air = |albedo: Vec3, phase: f32, ground: f32, depth: f32, sky: f32| Air {
-        albedo,
-        phase,
-        ground,
-        depth,
-        sky,
-    };
+    let air =
+        |albedo: Vec3, phase: f32, ground: f32, depth: f32, sky: f32, patches: [f32; 2]| Air {
+            albedo,
+            phase,
+            ground,
+            depth,
+            sky,
+            patches: patches[0],
+            patch_size: patches[1],
+        };
     match kind {
         WeatherKind::Clear | WeatherKind::Fair | WeatherKind::Cloudy | WeatherKind::Overcast => {
             WeatherBody::CLEAR.air
         }
         // Radiation fog: the lowest tens of metres, the sky white through it.
-        WeatherKind::Fog => air(Vec3::splat(0.95), 0.6, 0.85, 40.0, 0.9),
-        WeatherKind::Drizzle => air(Vec3::splat(0.93), 0.7, 0.3, 80.0, 0.6),
+        WeatherKind::Fog => air(Vec3::splat(0.95), 0.6, 0.85, 40.0, 0.9, [0.45, 45.0]),
+        WeatherKind::Drizzle => air(Vec3::splat(0.93), 0.7, 0.3, 80.0, 0.6, [0.3, 60.0]),
         WeatherKind::Rain | WeatherKind::Storm => {
-            air(Vec3::new(0.9, 0.91, 0.93), 0.7, 0.0, 0.0, 0.6)
+            air(Vec3::new(0.9, 0.91, 0.93), 0.7, 0.0, 0.0, 0.6, [0.4, 50.0])
         }
-        WeatherKind::Snow => air(Vec3::splat(0.95), 0.5, 0.0, 0.0, 0.7),
+        WeatherKind::Snow => air(Vec3::splat(0.95), 0.5, 0.0, 0.0, 0.7, [0.35, 50.0]),
         // Blowing snow fills the lowest metres thickest.
-        WeatherKind::Blizzard => air(Vec3::splat(0.95), 0.5, 0.5, 30.0, 0.85),
-        WeatherKind::Dust => air(Vec3::new(0.85, 0.7, 0.5), 0.6, 0.5, 50.0, 0.85),
-        WeatherKind::Sandstorm => air(Vec3::new(0.8, 0.62, 0.42), 0.6, 0.6, 80.0, 0.95),
+        WeatherKind::Blizzard => air(Vec3::splat(0.95), 0.5, 0.5, 30.0, 0.85, [0.6, 30.0]),
+        WeatherKind::Dust => air(Vec3::new(0.85, 0.7, 0.5), 0.6, 0.5, 50.0, 0.85, [0.5, 35.0]),
+        WeatherKind::Sandstorm => air(
+            Vec3::new(0.8, 0.62, 0.42),
+            0.6,
+            0.6,
+            80.0,
+            0.95,
+            [0.6, 45.0],
+        ),
     }
 }
 

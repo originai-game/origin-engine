@@ -49,6 +49,71 @@ pub struct Fog {
     /// Which way it scatters (Henyey-Greenstein g): 0 evenly, towards 1
     /// forward (bright looking into the light).
     pub anisotropy: f32,
+    /// How unevenly it lies, where the volume draws it (volumetric.rs): the
+    /// patches of each fog it is made of, for its share of the medium. What
+    /// no share takes lies evenly.
+    pub patches: [FogPatches; FOG_KINDS],
+}
+
+/// The fogs with patches of their own one medium holds: the declared one's
+/// and those of the two weathers drawn.
+pub const FOG_KINDS: usize = 3;
+
+/// How unevenly a fog lies: patches of denser and thinner air about its
+/// density's mean, carried by the wind (og.Wind's drift, and the simulated
+/// field's gusts, eddies and motors: `fields/wind_field.rs`).
+///
+/// A fog keeps its patches' shape while it comes and goes, and mixes with
+/// another's by share alone: their noise is read hours of wind away, where
+/// the smallest change of size would send every patch flying.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogPatches {
+    /// Whose they are (0: og.Fog's, else a weather's form): what tells the
+    /// renderer they are last frame's.
+    pub id: u32,
+    /// The share of the medium that lies in them (0..1).
+    pub share: f32,
+    /// 0 an even fog; 1 banks several times as dense as the clear air
+    /// between them.
+    pub amount: f32,
+    /// How large they are (m).
+    pub size: f32,
+    /// How far they lean along the ground (x, z) per metre up: rain's and
+    /// snow's by the slant they fall at.
+    pub lean: glam::Vec2,
+    /// How much taller than wide: under 1 flat banks, over 1 a shower's
+    /// curtains.
+    pub tall: f32,
+}
+
+impl Default for FogPatches {
+    fn default() -> Self {
+        FogPatches {
+            id: 0,
+            share: 1.0,
+            amount: 0.0,
+            size: 40.0,
+            lean: glam::Vec2::ZERO,
+            tall: 0.4,
+        }
+    }
+}
+
+impl FogPatches {
+    /// Even air: no patches in no share of it.
+    pub const NONE: FogPatches = FogPatches {
+        id: 0,
+        share: 0.0,
+        amount: 0.0,
+        size: 40.0,
+        lean: glam::Vec2::ZERO,
+        tall: 0.4,
+    };
+
+    /// Whether any of the medium lies unevenly in them.
+    pub fn shows(&self) -> bool {
+        self.share > 0.0 && self.amount > 0.0
+    }
 }
 
 impl Default for Fog {
@@ -64,6 +129,7 @@ impl Default for Fog {
             max_opacity: 1.0,
             sky: 1.0,
             anisotropy: 0.6,
+            patches: [FogPatches::NONE; FOG_KINDS],
         }
     }
 }
@@ -86,6 +152,15 @@ impl Fog {
         );
         let t = if wa + wb > 0.0 { wb / (wa + wb) } else { 0.5 };
         let mix = |x: f32, y: f32| x + (y - x) * t;
+        // Each keeps its own; past the most a medium holds, the thinnest go.
+        let mut patches: Vec<_> = (self.patches.iter().map(|p| (p, 1.0 - t)))
+            .chain(other.patches.iter().map(|p| (p, t)))
+            .map(|(p, share)| FogPatches {
+                share: p.share * share,
+                ..*p
+            })
+            .collect();
+        patches.sort_by(|a, b| (b.share * b.amount).total_cmp(&(a.share * a.amount)));
         Fog {
             color: self.color.lerp(other.color, t),
             density: self.density + other.density,
@@ -97,6 +172,7 @@ impl Fog {
             max_opacity: self.max_opacity.max(other.max_opacity),
             sky: mix(self.sky, other.sky),
             anisotropy: mix(self.anisotropy, other.anisotropy),
+            patches: std::array::from_fn(|i| patches[i]),
         }
     }
 }

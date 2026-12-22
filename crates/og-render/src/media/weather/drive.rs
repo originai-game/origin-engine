@@ -7,9 +7,9 @@
 
 use super::precipitation::{Precipitation, precipitation, settling};
 use super::preset::{Air, Deck, WeatherBody};
-use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog};
+use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog, FogPatches};
 use glam::Vec3;
-use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, RAIN_RATE};
+use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, RAIN_RATE, WeatherForm};
 
 /// What the weather drawn adds to a frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +97,38 @@ pub fn weather(
     let extinction = (facts.extinction() - 3.0 / CLEAR_VISIBILITY).max(0.0);
     let ground = mix(&|a| a.ground);
     let depth = mix(&|a| a.depth).max(1.0);
+    // What falls settles as the drawn weathers' particles do, by their
+    // shares.
+    let fall = falls
+        .iter()
+        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
+        .fold(Vec3::ZERO, |a, b| a + b);
+    // Each weather's air keeps its own patches and only their share changes.
+    // A shower hangs in curtains along its fall; what does not fall lies in
+    // flat banks.
+    let patches = |form: &WeatherForm, body: &WeatherBody, share: f32| {
+        let fall = body.fall.as_ref().filter(|f| f.speed > 0.0);
+        let falls = fall.filter(|_| form.fall.is_some());
+        FogPatches {
+            id: form.id,
+            share,
+            amount: body.air.patches,
+            size: body.air.patch_size,
+            lean: falls.map_or(glam::Vec2::ZERO, |fall| {
+                let unit = form.amount(&form.facts(1.0));
+                let v = settling(fall, form.amount(&facts), unit, wind);
+                // (A gale carries snow all but level: no patch is drawn out
+                // past twice its height.)
+                (glam::Vec2::new(v.x, v.z) / v.y).clamp_length_max(2.0)
+            }),
+            tall: if falls.is_some() { 3.0 } else { 0.4 },
+        }
+    };
+    let patches = [
+        patches(&drawn.kind, bodies[0], w),
+        patches(&drawn.fading_kind, bodies[1], 1.0 - w),
+        FogPatches::NONE,
+    ];
     let fog = (extinction > 0.0).then(|| Fog {
         color: airs[0].0.albedo * airs[0].1 + airs[1].0.albedo * airs[1].1,
         density: extinction * (1.0 - ground),
@@ -105,6 +137,7 @@ pub fn weather(
         falloff: 1.0 / depth,
         sky: mix(&|a| a.sky),
         anisotropy: mix(&|a| a.phase),
+        patches,
         ..Fog::default()
     });
     // The deck and the towers: the building weather's, else the fading
@@ -112,12 +145,6 @@ pub fn weather(
     let deck = bodies[0].deck.or(bodies[1].deck);
     let towers = bodies[0].towers.or(bodies[1].towers);
     let liquid = facts.precipitation * drawn.fall(|f| f.wet);
-    // What falls settles as the drawn weathers' particles do, by their
-    // shares.
-    let fall = falls
-        .iter()
-        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
-        .fold(Vec3::ZERO, |a, b| a + b);
     WeatherLook {
         precipitation,
         fog,
