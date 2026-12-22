@@ -19,6 +19,8 @@ use std::sync::Arc;
 pub(super) const FULL: f32 = 0.1;
 /// The steepest slope settled snow stands at (rise over run; 50 degrees).
 const REPOSE: f32 = 1.2;
+/// How much steeper it holds at its edge, where it is packed.
+const EDGE: f32 = 1.8;
 /// Snow sliding over a face too steep to hold any breaks up and blows off
 /// within about this far (m).
 const POWDER: f32 = 0.3;
@@ -31,6 +33,9 @@ const SIZES: std::ops::Range<f32> = 0.15..8.0;
 /// cliff the snow's surface does not hang across: little steeper than snow
 /// stands, or its edge hangs down a rim in teeth as long as a cell is deep.
 const CLIFF: f32 = 1.8;
+/// The least of what lies round a cell that it takes to hold snow: a cell at
+/// a rim has at most this share on its own side, however the rim is turned.
+const RIM: f32 = 0.8;
 
 pub(super) struct Bed {
     /// From the object's lowest corner: the surface under the snow, the
@@ -265,8 +270,10 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
             snow[i] = 0.5 * was[i] + around / 16.0;
         }
     }
-    // It rounds off towards the rim, and ends where half of what lies round a
-    // cell is gone: along the rim itself, not along the cells it is cut into.
+    // It rounds off towards the rim and has thinned to nothing in the last
+    // cells before it, where a fifth of what lies round a cell is gone: the
+    // surface ends on what it lies on along an even line, not where its faces
+    // do, which is along the cells the rim is cut into.
     let column = |i: usize| (i % wide) as isize;
     for &i in &order {
         let mut held = 0.0;
@@ -284,8 +291,21 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
                 }
             }
         }
-        let t = ((held / whole - 0.5) / 0.4).clamp(0.0, 1.0);
+        let t = ((held / whole - RIM) / (1.0 - RIM)).clamp(0.0, 1.0);
         snow[i] *= t * (2.0 - t);
+    }
+    // It climbs from there no steeper than packed snow holds at an edge.
+    for sweep in 0..4 {
+        for n in 0..order.len() {
+            let i = order[if sweep % 2 == 0 { n } else { order.len() - 1 - n }];
+            for (k, d) in round.iter().enumerate() {
+                let j = i.wrapping_add_signed(*d);
+                if (ground[i] - ground[j]).abs() < CLIFF * step {
+                    let most = ground[j] + snow[j] + EDGE * stands(k) - ground[i];
+                    snow[i] = snow[i].min(most.max(0.0));
+                }
+            }
+        }
     }
     let bed = surface(&ground, &snow, step, wide);
     Some((bed, low))
@@ -322,13 +342,17 @@ fn upper_surface(faces: &[[Vec3; 3]], low: Vec3, step: f32, wide: usize, deep: u
 /// The snow's surface over the cells it lies in and the bare ones round
 /// them, where it thins to nothing.
 fn surface(ground: &[f32], snow: &[f32], step: f32, wide: usize) -> Bed {
-    let joined = |i: usize, j: usize| (ground[i] - ground[j]).abs() < CLIFF * step;
+    let top = |i: usize| ground[i] + snow[i];
+    // (Or by the snow's surface: a crack it has filled does not part it.)
+    let joined = |i: usize, j: usize| {
+        let apart = (ground[i] - ground[j]).abs();
+        apart.min((top(i) - top(j)).abs()) < CLIFF * step
+    };
     let mut bed = Bed {
         points: Vec::new(),
         indices: Vec::new(),
     };
     let mut ids = vec![u32::MAX; ground.len()];
-    let top = |i: usize| ground[i] + snow[i];
     let mut id = |bed: &mut Bed, i: usize| {
         if ids[i] == u32::MAX {
             ids[i] = bed.points.len() as u32;
@@ -399,6 +423,33 @@ mod tests {
         let (steep, _) = settle(&gable(1.0, 1.0)).unwrap();
         let most = steep.points.iter().map(|p| p.2).fold(0.0, f32::max);
         assert!(most < 0.5 * FULL, "{most}");
+    }
+
+    #[test]
+    fn a_bed_thins_to_nothing_before_its_surface_ends() {
+        // A flat top turned against the grid, its side falling away.
+        let turn = Mat3::from_rotation_y(0.4);
+        let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
+        let faces = [
+            [p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)],
+            [p(0., 1., 0.), p(1., 1., 1.), p(1., 1., 0.)],
+            [p(1., 1., 0.), p(1., 1., 1.), p(1.2, 0., 1.)],
+            [p(1., 1., 0.), p(1.2, 0., 1.), p(1.2, 0., 0.)],
+        ];
+        let (bed, _) = settle(&faces).unwrap();
+        let mut edges = HashMap::new();
+        for &[a, b, c] in bed.indices.as_chunks::<3>().0 {
+            for (i, j) in [(a, b), (b, c), (c, a)] {
+                *edges.entry((i.min(j), i.max(j))).or_insert(0) += 1;
+            }
+        }
+        let depth = |i: u32| bed.points[i as usize].2;
+        let most = bed.points.iter().map(|p| p.2).fold(0.0, f32::max);
+        assert!(most > 0.9 * FULL, "{most}");
+        for ((i, j), _) in edges.into_iter().filter(|(_, count)| *count == 1) {
+            let left = depth(i).max(depth(j));
+            assert!(left < 0.15 * FULL, "{left}");
+        }
     }
 
     #[test]
