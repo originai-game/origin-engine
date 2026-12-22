@@ -58,8 +58,6 @@ const WHITE_CLUMP: f32 = 6.0;
 const WHITE_G: f32 = 0.85;
 // What the drops' water returns of the light it scatters.
 const WHITE_ALBEDO: vec3<f32> = vec3<f32>(0.93, 0.96, 0.98);
-// How wide the drops of a splash are (m).
-const WHITE_DROP: f32 = 0.004;
 // How wide the threads are that falling water's drops come in (m): the ligaments a torn sheet draws out, some
 // centimetres across. Drawn no finer than two pixels.
 const WHITE_THREAD: f32 = 0.02;
@@ -243,28 +241,41 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let kind = parcel_kind(in.sheet.z);
   if (kind.spray || (kind.jet && in.white.x > 0.5)) {
     // A parcel represents many drops. Divide its optical area between
-    // velocity-aligned packets, resolving them only above a pixel.
+    // velocity-aligned packets, resolving them only above a pixel. A jet
+    // tears into clumps of them. A splash is single drops, each drawn out
+    // by its own travel while the shutter is open (the variance vs_sphere
+    // added).
     let depth = select(max(center_depth, 1e-3), 1.0, fluid.look.y > 0.5);
     let pixel = vec2f(1.5 * depth) / (fluid.right.w * vec2f(long, reach));
     let seed = bitcast<u32>(in.sheet.z);
-    var drops = 0.0;
-    // The splash is single drops, each drawn out by its own travel while
-    // the shutter is open (the variance vs_sphere added); a jet tears into
-    // clumps of them.
     let travel = 0.577 * sqrt(max(1.0 - reach * reach / (long * long), 0.0));
-    let drop = vec2f(travel, min(1.0, WHITE_DROP / reach));
+    // Its drops' diameters fall off exponentially about `size`, a third of
+    // their Sauter mean, so a few large ones hold much of its area. Those
+    // stand apart, each with its own share; the rest are the haze.
+    let size = 2.0 * in.color_k.w / 3.0;
+    let count = in.white.y / (PI * size * size);
+    var drops = 0.0;
+    var apart = 0.0;
     const PACKETS = 48u;
     for (var j = 0u; j < PACKETS; j++) {
+      if (kind.spray && f32(j) >= count) { break; }
       let sample = seed + 4u * j;
       let offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
-      let clump = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u));
-      let span = min(vec2f(1), max(select(clump, drop, kind.spray), pixel));
+      let pick = hash_unit(sample + 2u);
+      var span = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), pick);
+      var share = 0.42 / f32(PACKETS);
+      if (kind.spray) {
+        // The j-th largest of `count`.
+        let wide = -log((f32(j) + max(pick, 0.01)) / max(count, f32(j) + 1.0));
+        span = vec2f(travel, wide * size / reach);
+        share = 0.5 * wide * wide / count;
+      }
+      span = min(vec2f(1), max(span, pixel));
       let delta = (at - offset * (1.0 - span)) / span;
-      drops += max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
+      drops += share * max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
+      apart += share;
     }
-    // Most of the splash's drops are too small to tell apart.
-    let apart = select(0.42, 0.2, kind.spray);
-    kernel = mix(kernel, mix(broad, drops / f32(PACKETS), apart), smoothstep(0.5, 1.0, in.white.x));
+    kernel = mix(kernel, broad * max(1.0 - apart, 0.0) + drops, smoothstep(0.5, 1.0, in.white.x));
   }
   let bell = kernel / (WHITE_NORM * PI * reach * long);
   // The visible chord vanishes at the rim. A constant depth slab would

@@ -1002,7 +1002,8 @@ fn draw_secondary(i: u32) {
     let mist = word(arrayLength(&head) - 1u);
     let area = 1.5 * p.water / max(abs(p.radius), 1e-6) * select(1.0, mist, fine);
     instances[out] = vec4f(to_world(p.position), reach);
-    instances[out + 1u] = vec4f(0.0);
+    // It has no clear surface to colour: w is its drops' Sauter mean radius (m).
+    instances[out + 1u] = vec4f(vec3f(0.0), abs(p.radius));
     instances[out + 2u] = vec4f(1.0, area * smoothstep(0.0, 0.15, p.remaining), reach, 0.0);
     instances[out + 3u] = vec4f(p.velocity, select(1.0, 2.0, fine) + 0.99 * hash(head[SEED], i, 8u));
 }
