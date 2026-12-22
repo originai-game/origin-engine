@@ -801,7 +801,12 @@ fn a_bundle_loaded_released_and_loaded_again_holds_one() {
     let mut last = (0, 0);
     for _ in 0..5 {
         let pack = crate::og_load_bundle(e, "cooked/delivery/pack".into()).unwrap() as f64;
-        assert_eq!(crate::og_load_status(e, pack), "ready");
+        assert_eq!(
+            crate::og_load_status(e, pack),
+            "ready",
+            "{:?}",
+            crate::og_load_error(e, pack)
+        );
         let mesh = crate::og_nav_load(e, "base/pack/navigation".into(), None)
             .unwrap()
             .mesh;

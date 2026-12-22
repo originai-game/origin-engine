@@ -142,7 +142,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         probe: RefCell::new(probe),
         render,
         assets: RefCell::new(Assets {
-            root: options.root.clone(),
+            root: crate::world::assets::project_root(&options.root),
             content: options.content.clone(),
             content_later: options.content_later,
             ..Assets::default()

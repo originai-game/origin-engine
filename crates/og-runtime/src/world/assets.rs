@@ -269,6 +269,26 @@ pub(crate) fn index_of(handle: f64) -> Option<usize> {
         .then_some((bits & 0xffff_ffff) as usize)
 }
 
+/// Bundle paths use '/' below the project root. Windows rejects that
+/// separator on a verbatim drive or UNC path returned by canonicalize().
+/// Hosts that create an engine directly may pass either form.
+pub(crate) fn project_root(root: &str) -> String {
+    if cfg!(windows)
+        && let Some(path) = root.strip_prefix(r"\\?\")
+    {
+        if let Some(unc) = path.strip_prefix(r"UNC\") {
+            return format!("//{}", unc.replace('\\', "/"));
+        }
+        if matches!(
+            path.as_bytes(),
+            [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', ..]
+        ) {
+            return path.replace('\\', "/");
+        }
+    }
+    root.to_owned()
+}
+
 pub(crate) fn join(root: &str, path: &str) -> String {
     if path.contains('\0') || path.contains('\\') {
         return String::new();
@@ -1040,6 +1060,20 @@ fn resample(
 #[cfg(test)]
 mod tests {
     use super::join;
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_project_roots_accept_bundle_separators() {
+        use super::project_root;
+        assert_eq!(
+            join(&project_root(r"\\?\D:\games\青 空"), "cooked/delivery"),
+            "D:/games/青 空/cooked/delivery"
+        );
+        assert_eq!(project_root(r"\\?\UNC\box\share\demo"), "//box/share/demo");
+        for root in ["", "https://cdn.example/delivery", r"\\?\Volume{abc}\"] {
+            assert_eq!(project_root(root), root);
+        }
+    }
 
     #[test]
     fn join_confines_relative_paths_and_rejects_traversal() {
