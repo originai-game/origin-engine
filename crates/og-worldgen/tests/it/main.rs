@@ -113,6 +113,53 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     assert!(throat.iter().all(|p| p[2] < (b.z - a.z) * 0.4));
 }
 
+/// The rock at a fall's lip parts the stream in two and dams neither half.
+#[test]
+fn a_headwalls_sill_leaves_the_river_its_depth() {
+    use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
+    use og_worldgen::{cliffs::headwall, terrain::RiverPoint};
+    let a = RiverPoint {
+        width: 2.2,
+        bank: 3.,
+        depth: 0.7,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    for seed in 0..24 {
+        let wall = headwall(&a, &b, 0, seed, |q| if q.y < 0. { 6. } else { 0. });
+        let faces: Vec<_> = (wall.indices.as_chunks::<3>().0.iter())
+            .map(|t| t.map(|i| Vec3::from(wall.positions[i as usize])))
+            .collect();
+        // The highest rock at each place across, wherever along the flow.
+        let sill = |x: f32| {
+            (0..24)
+                .flat_map(|k| {
+                    let q = Vec2::new(x, 0.05 * k as f32 - 0.2);
+                    faces.iter().filter_map(move |&[a, b, c]| {
+                        let area = (b - a).xz().perp_dot((c - a).xz());
+                        let u = (q - a.xz()).perp_dot((c - a).xz()) / area;
+                        let v = (b - a).xz().perp_dot(q - a.xz()) / area;
+                        (u >= 0. && v >= 0. && u + v <= 1.)
+                            .then_some(a.y + (b.y - a.y) * u + (c.y - a.y) * v)
+                    })
+                })
+                .fold(f32::MIN, f32::max)
+        };
+        for side in [-1., 1.] {
+            // Half the river's depth at least, over a fifth of its half.
+            let open = (0..22)
+                .filter(|k| sill(side * 0.05 * *k as f32) < a.level - 0.5 * a.depth)
+                .count();
+            assert!(open >= 5, "seed {seed}, side {side}: {open} of 22 open");
+        }
+    }
+}
+
 #[test]
 fn a_headwall_is_bedded_to_the_top_of_a_high_bank() {
     use og_worldgen::{cliffs::headwall, terrain::RiverPoint};

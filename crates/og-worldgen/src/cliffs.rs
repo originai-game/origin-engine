@@ -978,6 +978,8 @@ pub fn headwall(
         let (foot, top) = ends(x, &v);
         let [_, _, edge, _, flank, _, side, out] = v;
         let bank = turn(x);
+        // The water wears its sill to one line, whatever blocks it is of.
+        let y = if x.abs() < half { y.min(top) } else { y };
         let t = ((y - foot) / (top - foot)).clamp(0., 1.);
         let below = (top - y).max(0.);
         let channel = (x - spur + 0.09 * value(x * 1.4, below * 0.65, salt ^ 71)) / half.max(0.01);
@@ -1025,27 +1027,50 @@ pub fn headwall(
             crown.min(a.level + 512.) - a.level,
         ],
     ));
-    let rock: Vec<_> = rock
-        .into_iter()
-        .filter_map(|b| {
-            let [s, y] = b.middle();
-            let (x, v) = locate(s);
-            let (foot, top) = ends(x, &v);
-            if x.abs() < half {
-                // Pin the spill crest to the water.
-                return b.within(foot - a.level, top - a.level);
+    // The sill bends within a block's length: the blocks it cuts are sliced
+    // finely enough to follow it, or one level top would dam a whole chute.
+    let fine = 0.08 * half;
+    let sill = |s: f32| {
+        let (x, v) = locate(s);
+        ends(x, &v).1 - a.level
+    };
+    let mut standing = Vec::with_capacity(rock.len());
+    for b in rock {
+        let [s, y] = b.middle();
+        let (x, v) = locate(s);
+        let (foot, top) = ends(x, &v);
+        if x.abs() < half {
+            let [low, high] = b
+                .across(fine)
+                .map(&sill)
+                .fold([f32::MAX, f32::MIN], |[low, high], y| {
+                    [low.min(y), high.max(y)]
+                });
+            let Some(b) = b.within(foot - a.level, high) else {
+                continue;
+            };
+            if b.top() <= low {
+                standing.push(b);
+                continue;
             }
-            // Rubble keeps the weather off a wall's toe: no bed there lies
-            // hollowed out behind the rock it carries.
-            let y = y + a.level;
-            let b = if y < v[3] + 0.9 {
+            standing.extend(b.slices(fine).filter_map(|b| {
+                let high = b.across(fine).map(&sill).fold(f32::MIN, f32::max);
+                b.within(foot - a.level, high)
+            }));
+            continue;
+        }
+        // Rubble keeps the weather off a wall's toe: no bed there lies
+        // hollowed out behind the rock it carries.
+        let y = y + a.level;
+        if y < top && y > foot - 0.5 {
+            standing.push(if y < v[3] + 0.9 {
                 b.carried(0.7 * p.relief)
             } else {
                 b
-            };
-            (y < top && y > foot - 0.5).then_some(b)
-        })
-        .collect();
+            });
+        }
+    }
+    let rock = standing;
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
