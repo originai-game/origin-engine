@@ -31,6 +31,7 @@ const ROOTS: &[&str] = &[
     "SplineAlongDesc",
     "BuildingDesc",
     "CorridorSection",
+    "CreatureDesc",
     "PlaceEdit",
 ];
 
