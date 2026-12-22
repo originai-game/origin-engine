@@ -18,7 +18,7 @@
 use crate::support;
 
 use og_anim::*;
-use og_core::glam::Vec3;
+use og_core::glam::{Quat, Vec3};
 use og_ecs::{Entity, World};
 use std::collections::BTreeSet;
 use support::walk::{WALKERS, build};
@@ -69,9 +69,18 @@ impl AnimationEnvironment for Ground {
 fn gaited(
     ground: fn(Vec3) -> (f32, Vec3),
 ) -> (World, AnimationSystem, Entity, [(Entity, usize); 2]) {
+    gaited_as(support::skeleton(), [("foot.L", 6), ("foot.R", 9)], ground)
+}
+
+/// One with a gait on `feet`, its bones by name and node.
+fn gaited_as<const N: usize>(
+    skeleton: SkeletonAsset,
+    feet: [(&str, usize); N],
+    ground: fn(Vec3) -> (f32, Vec3),
+) -> (World, AnimationSystem, Entity, [(Entity, usize); N]) {
     let mut world = World::new(&Default::default()).unwrap();
     let anim = install(&mut world).unwrap();
-    support::register(&anim);
+    anim.add_skeleton(support::SKELETON, skeleton).unwrap();
     anim.set_environment(Ground(ground));
     let walker = world
         .spawn((
@@ -83,7 +92,7 @@ fn gaited(
             Gait::default(),
         ))
         .unwrap();
-    let feet = [("foot.L", 6usize), ("foot.R", 9)].map(|(bone, node)| {
+    let feet = feet.map(|(bone, node)| {
         let leg = world
             .spawn((GaitLeg {
                 skeleton: walker.to_bits(),
@@ -192,6 +201,85 @@ fn a_gait_turns_back_takes_stairs_and_runs_over_hollows_without_a_jolt() {
             }
         }
     }
+}
+
+#[test]
+fn a_gait_gallops_on_all_four_feet() {
+    // A trunk 0.7 long on four legs of 0.6, a little bent.
+    let mut defs: Vec<support::NodeDef> = vec![
+        ("Rig", NONE, Vec3::ZERO, Quat::IDENTITY),
+        ("pelvis", 0, Vec3::new(0.0, 0.6, -0.35), Quat::IDENTITY),
+        ("chest", 1, Vec3::new(0.0, 0.6, 0.1), Quat::IDENTITY),
+    ];
+    for (trunk, z, knee, names) in [
+        (
+            1,
+            -0.35,
+            0.06,
+            [
+                ["thigh.L", "shin.L", "hind.L"],
+                ["thigh.R", "shin.R", "hind.R"],
+            ],
+        ),
+        (
+            2,
+            0.35,
+            -0.06,
+            [["arm.L", "fore.L", "hand.L"], ["arm.R", "fore.R", "hand.R"]],
+        ),
+    ] {
+        for (x, [top, middle, foot]) in [0.1, -0.1].into_iter().zip(names) {
+            let at = defs.len() as u32;
+            defs.push((top, trunk, Vec3::new(x, 0.6, z), Quat::IDENTITY));
+            defs.push((middle, at, Vec3::new(x, 0.32, z + knee), Quat::IDENTITY));
+            defs.push((foot, at + 1, Vec3::new(x, 0.05, z), Quat::IDENTITY));
+        }
+    }
+    let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
+    let (mut world, anim, walker, feet) =
+        gaited_as(support::skeleton_from_model(&defs, 1.0), feet, |_| {
+            (0.0, Vec3::Y)
+        });
+    let mut landed: [Option<Vec3>; 4] = [None; 4];
+    let (mut stood, mut steps) = ([0; 4], [0; 4]);
+    let (mut cycles, mut last) = (0, 0.0);
+    let mut gait = Gait::default();
+    for tick in 0..360 {
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position.z = 6.0 * tick as f32 / 60.0;
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        gait = world.get::<Gait>(walker).unwrap();
+        if tick < 120 {
+            continue;
+        }
+        cycles += i32::from(gait.phase < last);
+        last = gait.phase;
+        let nodes = anim.output(walker).unwrap().nodes;
+        for (k, (leg, node)) in feet.into_iter().enumerate() {
+            let sole = at.position + nodes[node].transform_point3(Vec3::NEG_Y * 0.05);
+            assert!(sole.y > -0.01, "tick {tick}: foot {k} is at {}", sole.y);
+            if !world.get::<GaitLeg>(leg).unwrap().planted {
+                landed[k] = None;
+                continue;
+            }
+            stood[k] += 1;
+            let first = *landed[k].get_or_insert_with(|| {
+                steps[k] += 1;
+                sole
+            });
+            let slid = sole.distance(first);
+            assert!(slid < 0.01, "tick {tick}: foot {k} slid {slid} m");
+        }
+    }
+    assert_eq!(gait.pattern, 2.0);
+    let share = stood.map(|n| n as f32 / 240.0);
+    assert!(
+        steps.iter().all(|n: &i32| (n - cycles).abs() <= 1)
+            && share.iter().all(|&s| s > 0.7 * gait.stand),
+        "in {cycles} cycles feet landed {steps:?} times, and stood {share:?} of {}",
+        gait.stand
+    );
 }
 
 #[test]
