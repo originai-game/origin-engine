@@ -23,10 +23,10 @@ use og_ecs::{Entity, World};
 use std::collections::BTreeSet;
 use support::walk::{WALKERS, build};
 
-/// Ground that rises `0` for each metre along z.
-struct Slope(f32);
+/// Ground whose height and normal at a place `0` tells.
+struct Ground(fn(Vec3) -> (f32, Vec3));
 
-impl AnimationEnvironment for Slope {
+impl AnimationEnvironment for Ground {
     fn raycast(
         &self,
         _ctx: &og_ecs::SystemContext<'_>,
@@ -35,10 +35,11 @@ impl AnimationEnvironment for Slope {
         _max_distance: f32,
         _exclude: Entity,
     ) -> og_core::Result<Option<SurfaceHit>> {
+        let (height, normal) = self.0(origin);
         Ok(Some(SurfaceHit {
             body: None,
-            point: origin.with_y(self.0 * origin.z),
-            normal: Vec3::new(0.0, 1.0, -self.0).normalize(),
+            point: origin.with_y(height),
+            normal,
         }))
     }
     fn cast_sphere(
@@ -64,13 +65,14 @@ impl AnimationEnvironment for Slope {
     }
 }
 
-#[test]
-fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
-    const RISE: f32 = 0.2;
+/// A walker with a gait on two feet over `ground`: the feet's legs and nodes.
+fn gaited(
+    ground: fn(Vec3) -> (f32, Vec3),
+) -> (World, AnimationSystem, Entity, [(Entity, usize); 2]) {
     let mut world = World::new(&Default::default()).unwrap();
     let anim = install(&mut world).unwrap();
     support::register(&anim);
-    anim.set_environment(Slope(RISE));
+    anim.set_environment(Ground(ground));
     let walker = world
         .spawn((
             Transform::default(),
@@ -91,6 +93,14 @@ fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
             .unwrap();
         (leg, node)
     });
+    (world, anim, walker, feet)
+}
+
+#[test]
+fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
+    const RISE: f32 = 0.2;
+    let (mut world, anim, walker, feet) =
+        gaited(|at| (RISE * at.z, Vec3::new(0.0, 1.0, -RISE).normalize()));
     let mut landed: [Option<Vec3>; 2] = [None; 2];
     let mut steps = [0; 2];
     for tick in 0..360 {
@@ -124,6 +134,53 @@ fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
         }
     }
     assert!(steps.iter().all(|&n| n > 4), "stepped {steps:?} times");
+}
+
+#[test]
+fn a_gait_turns_back_climbs_stairs_and_runs_over_hollows_without_a_jolt() {
+    // Stairs 0.16 high and 0.4 deep: the entity goes up each at once.
+    let stairs = |at: Vec3| (0.16 * (at.z / 0.4).floor().max(0.0), Vec3::Y);
+    // Hollows deeper than a running leg reaches down.
+    let rough = |at: Vec3| {
+        let sin = og_core::math::sin;
+        (0.12 * (sin(at.z / 0.55) + 0.6 * sin(at.z / 0.36)), Vec3::Y)
+    };
+    for (what, ground, speed, turns) in [
+        ("turning", (|_| (0.0, Vec3::Y)) as fn(Vec3) -> _, 0.9, 1.6),
+        ("climbing", stairs, 0.9, 0.0),
+        ("over rough ground", rough, 2.6, 0.0),
+    ] {
+        let (mut world, anim, walker, _) = gaited(ground);
+        let (mut at, mut yaw) = (Vec3::ZERO, 0.0f32);
+        let mut last = None;
+        for tick in 0..420 {
+            yaw += if tick < 210 { turns } else { -turns } / 60.0;
+            let ahead = og_core::math::quat_from_axis_angle(Vec3::Y, yaw);
+            at += ahead * Vec3::Z * (speed / 60.0);
+            at.y = ground(at).0;
+            let mut place = world.get::<Transform>(walker).unwrap();
+            (place.position, place.quaternion) = (at, ahead);
+            world.insert(walker, place).unwrap();
+            world.step().unwrap();
+            let nodes = anim.output(walker).unwrap().nodes;
+            // The hips' height, and how each leg's joints are bent.
+            let hips = at.y + nodes[1].w_axis.y;
+            let turn = |n: usize| nodes[n].to_scale_rotation_translation().1;
+            let bent = [(4, 1), (5, 4), (6, 5), (7, 1), (8, 7), (9, 8)]
+                .map(|(n, parent)| turn(parent).conjugate() * turn(n));
+            if let Some((height, was)) = last.replace((hips, bent)) {
+                let rose = (hips - height).abs();
+                assert!(rose < 0.06, "{what}, tick {tick}: the hips jumped {rose} m");
+                for (k, (now, was)) in bent.iter().zip(was).enumerate() {
+                    let by = now.angle_between(was).to_degrees();
+                    assert!(
+                        by < 30.0,
+                        "{what}, tick {tick}: joint {k} turned {by} degrees"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
