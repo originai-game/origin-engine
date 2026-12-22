@@ -3,7 +3,8 @@
 struct SnowPoint {
   point: vec4f, // frame position, weathering (0 at the foot of a skirt)
   // Normal; for a settled bed the share of the full depth lying there, for a
-  // draped surface how far from the eye it reaches (m).
+  // draped surface how far from the eye it reaches (m). Once accumulated,
+  // how much of what lies round it stands over it (snow_surroundings).
   geo: vec4f,
   // xyz previous position; w 0 the foot of a skirt, from 1 a draped surface,
   // past it how far apart its points lie (m), 2 a settled bed (bed.rs)
@@ -43,6 +44,10 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   let pw = p + frame.origin.xyz;
   let fall = frame.weather.z * base.point.w;
   var lift = 0.0;
+  var normal = base.geo.xyz;
+  // It heaps in a corner as the dusting beside it does.
+  var around = vec3f(0.0);
+  if (fall > 0.0 && normal.y > 0.5) { around = snow_surroundings(p, normal); }
   if (fall > 0.0) {
     let n = base.geo.xyz;
     let bed = base.previous.w >= 2.0;
@@ -73,9 +78,10 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
       let share = select(clamp(left, 0.0, 1.0), base.geo.w, bed);
       let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
       lift = height * over * reach;
-      snow_points[id.x].geo = vec4f(normalize(n - slope * height), base.geo.w);
+      normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9);
     }
   }
+  snow_points[id.x].geo = vec4f(normal, around.x);
   snow_points[id.x].point = vec4f(p.x, p.y + lift, p.z, lift);
   snow_points[id.x].previous.y += lift;
 }
@@ -83,7 +89,8 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
 struct SnowOut {
   @invariant @builtin(position) clip: vec4f,
   @location(0) point: vec4f,
-  @location(1) normal: vec3f,
+  // w: as SnowPoint.geo
+  @location(1) normal: vec4f,
   @location(2) cur: vec4f,
   @location(3) prev: vec4f,
   @location(4) skirt: f32,
@@ -92,7 +99,7 @@ struct SnowOut {
 @vertex
 fn vs_snow(@location(0) point: vec4f, @location(1) geo: vec4f, @location(2) previous: vec4f) -> SnowOut {
   let world = vec4f(point.xyz, 1.0);
-  return SnowOut(frame.view_proj * world, point, geo.xyz, fx.view_proj_unjittered * world, fx.prev_view_proj * vec4f(previous.xyz, 1.0), 1.0 - previous.w);
+  return SnowOut(frame.view_proj * world, point, geo, fx.view_proj_unjittered * world, fx.prev_view_proj * vec4f(previous.xyz, 1.0), 1.0 - previous.w);
 }
 
 // Shadow bias follows the displaced receiver, including the ramp at a
@@ -103,7 +110,13 @@ fn snow_face(p: vec3f, normal: vec3f) -> vec3f {
   return safe_normalize(cross(dy, dx), normal);
 }
 
-fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> vec4f {
+struct ShellFinish {
+  n: vec3f,
+  roughness: f32,
+  relief: f32, // m
+};
+
+fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> ShellFinish {
   let n = select(normalize(normal), face, skirt > 0.0 || dot(normal, face) < 0.45);
   let footprint = length(fwidthFine(p));
   let world = p + frame.origin.xyz;
@@ -115,7 +128,7 @@ fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> vec4f {
   let bump = select(vec3f(relief.y, 0, relief.z), select(vec3f(relief.yz, 0), vec3f(0, relief.z, relief.y), side), wall);
   let snow_n = normalize(n - bump);
   let glint = snow_glint(world, p, snow_n, footprint);
-  return vec4f(normalize(mix(snow_n, glint.xyz, glint.w)), mix(0.7, 0.15, glint.w));
+  return ShellFinish(normalize(mix(snow_n, glint.xyz, glint.w)), mix(0.7, 0.15, glint.w), relief.x);
 }
 
 // Whether the snow here is too thin to stand over the surface, whose own
@@ -131,14 +144,14 @@ fn shell_bare(in: SnowOut) -> bool {
 @fragment
 fn depth_snow(in: SnowOut) -> PrepassTargets {
   let p = in.point.xyz;
-  let finish = shell_finish(p, in.normal, snow_face(p, in.normal), in.skirt);
+  let finish = shell_finish(p, in.normal.xyz, snow_face(p, in.normal.xyz), in.skirt);
   let bare = shell_bare(in);
   if (bare) { discard; }
   let md = pack_motion_depth(in.cur, in.prev);
   var o: PrepassTargets;
-  o.gbuffer = vec4f(oct_encode(finish.xyz), md.xy);
+  o.gbuffer = vec4f(oct_encode(finish.n), md.xy);
   o.motion_depth = md.z;
-  o.depth = vec4f(view_depth_of(p), reflectivity_bits(finish.w, 0.0), 0.0, 1.0);
+  o.depth = vec4f(view_depth_of(p), reflectivity_bits(finish.roughness, 0.0), 0.0, 1.0);
   o.outline = outline_bytes(vec3f(0.0), 0.0, 0u, true);
   return o;
 }
@@ -146,16 +159,16 @@ fn depth_snow(in: SnowOut) -> PrepassTargets {
 @fragment
 fn lit_snow(in: SnowOut) -> @location(0) vec4f {
   let p = in.point.xyz;
-  let face = snow_face(p, in.normal);
-  let finish = shell_finish(p, in.normal, face, in.skirt);
+  let face = snow_face(p, in.normal.xyz);
+  let finish = shell_finish(p, in.normal.xyz, face, in.skirt);
   let bare = shell_bare(in);
-  let n = finish.xyz;
+  let n = finish.n;
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
   var s: Surface;
-  s.albedo = frame.weather_look.rgb;
+  s.albedo = snow_color(finish.relief, in.normal.w);
   s.f0 = vec3f(0.04);
-  s.roughness = finish.w;
+  s.roughness = finish.roughness;
   let shadow = sun_visibility(p, face, true);
   let under = max(dot(n, l), 0.0) * shadow;
   let sun = style_sun(s, n, v, l, shadow, style_edge(under));
