@@ -789,7 +789,7 @@ pub(crate) fn with_probe<T>(
             // tenth of a millisecond of every web frame.
             let mut systems = world.system_ms();
             // og-ui's new core: og.ui.next.build / frame / commit / layout.
-            if let Some(next) = &eng.render.borrow().ui {
+            if let Some(next) = &eng.render.borrow_detached().ui {
                 systems.extend(next.timings());
             }
             let st = eng.state.borrow();
@@ -1010,16 +1010,14 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             // The game's stores take what a restore between ticks left.
             crate::engine::take_restored_ui_stores(&eng, world);
             // The world the last tick left, before this one moves anything.
-            if let Ok(mut rs) = eng.render.try_borrow_mut() {
-                crate::present::presentation::before_tick(&mut rs, world);
-            }
+            crate::present::presentation::before_tick(&eng, world);
             crate::world::save::before_tick(&eng, world);
             // The modules' own, in the registry's order (BEFORE_TICK).
             for before in crate::registry::BEFORE_TICK {
                 before(&eng, world);
             }
             crate::present::geometry::before_tick(&eng, world);
-            if let Ok(mut rs) = eng.render.try_borrow_mut() {
+            if let Some(mut rs) = crate::present::presentation::tick_state(&eng, world) {
                 // The models those cells placed start fading in with this
                 // tick, before a system asks whether they have
                 // (StreamStatus.ready, og.loading.idle).

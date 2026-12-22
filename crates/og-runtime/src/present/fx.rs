@@ -348,6 +348,21 @@ pub(crate) fn sorted_column_rows<'a>(
     out
 }
 
+/// Whether every streamed emitter already has its resident texture
+/// array. Only then can a tick read the submitted emitters as-is.
+pub(crate) fn arrays_bound(rs: &RenderState, scene: &og_render::RenderScene) -> bool {
+    rs.fx.emitter_arrays.iter().all(|(i, a)| {
+        let Some(handle) = rs.texture_arrays.get(*a).and_then(|t| t.handle) else {
+            return false;
+        };
+        rs.fx
+            .emitters
+            .get(*i)
+            .and_then(|h| scene.emitter(*h))
+            .is_some_and(|e| e.array == Some(handle))
+    })
+}
+
 /// Ensures an emitter's streamed texture array (if any) is resident and bound
 /// on the renderer's `ParticleEmitter`. Returns `false` while unloaded.
 pub(crate) fn emitter_ready(
@@ -527,11 +542,20 @@ pub(crate) fn extract_particles(
 ) {
     let RenderState {
         scene,
+        backend,
+        pending_frame,
         fx,
         texture_arrays,
         draw,
         ..
     } = rs;
+    let submitted = pending_frame.as_ref().map(|_| {
+        backend
+            .as_ref()
+            .and_then(|b| b.submitted_frame())
+            .expect("tick inputs")
+            .scene
+    });
     let Some(layout) = draw.fx.particles.as_ref() else {
         return;
     };
@@ -560,12 +584,17 @@ pub(crate) fn extract_particles(
         let Some(&emitter) = fx.emitters.get(index) else {
             continue;
         };
-        if !emitter_ready(scene, fx, texture_arrays, index, emitter) {
-            continue;
-        }
+        let source = if let Some(frame) = submitted {
+            frame
+        } else {
+            if !emitter_ready(scene, fx, texture_arrays, index, emitter) {
+                continue;
+            }
+            &*scene
+        };
         let start_raw = v.uint(&start_s).map_or(PARTICLES_ARMED, |x| x as u32);
         let start = match start_raw {
-            PARTICLES_ARMED if scene.emitter(emitter).is_some_and(|e| !e.looping) => continue,
+            PARTICLES_ARMED if source.emitter(emitter).is_some_and(|e| !e.looping) => continue,
             PARTICLES_ARMED => 0,
             t => t,
         };

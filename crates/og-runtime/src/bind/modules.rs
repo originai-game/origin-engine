@@ -214,7 +214,9 @@ pub(crate) fn mount_back(
                 // The pack's images load once the core draws.
                 crate::present::ui::pack_images(engine_id);
                 let (mut warnings, mut missing) = (Vec::new(), Vec::new());
-                if let Ok(eng) = engine(engine_id)
+                if let Some(eng) = engine(engine_id)
+                    .ok()
+                    .filter(|e| e.render.borrow_detached().ui.is_some())
                     && let rs = &mut *eng.render.borrow_mut()
                     && let crate::present::extract::RenderState {
                         ui: Some(next),
@@ -317,7 +319,7 @@ pub(crate) fn mount_back(
                 .ok()
                 .and_then(|eng| {
                     eng.render
-                        .borrow_mut()
+                        .borrow_mut_detached()
                         .ui
                         .as_mut()
                         .map(|n| (n.take_sounds(), n.take_shakes(), n.has_modal()))
@@ -422,11 +424,15 @@ pub(crate) fn viewport_of(engine_id: u32) -> Viewport {
     let Ok(eng) = engine(engine_id) else {
         return preview_of(engine_id).unwrap_or_else(|| native_keys(Viewport::default()));
     };
-    let Ok(rs) = eng.render.try_borrow() else {
+    let Ok(rs) = eng.render.try_borrow_frame() else {
         return preview_of(engine_id).unwrap_or_else(|| native_keys(Viewport::default()));
     };
+    let inputs = rs.submitted_frame();
     let mut v = preview_of(engine_id).or(rs.viewport).unwrap_or_else(|| {
-        native_keys(match rs.backend.as_ref().map(|b| b.size()) {
+        let size = inputs
+            .map(|f| f.size)
+            .or_else(|| rs.backend.as_ref().map(|b| b.size()));
+        native_keys(match size {
             Some((w, h)) if w > 0 && h > 0 => Viewport::new(w as f32, h as f32),
             _ => Viewport::default(),
         })
@@ -436,7 +442,10 @@ pub(crate) fn viewport_of(engine_id: u32) -> Viewport {
     }
     // The UI's colours and `color-gamut`/`dynamic-range` follow what the
     // attached renderer's surface presents, on either host.
-    if let Some(info) = rs.backend.as_ref().and_then(|b| b.info()) {
+    if let Some(frame) = inputs {
+        v.wide_gamut = frame.wide_gamut;
+        v.high_range = frame.hdr;
+    } else if let Some(info) = rs.backend.as_ref().and_then(|b| b.info()) {
         v.wide_gamut = info.wide_gamut;
         v.high_range = info.hdr;
     }

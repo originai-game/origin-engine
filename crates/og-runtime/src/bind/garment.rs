@@ -280,13 +280,20 @@ pub(crate) fn schedule(
             let (Some(anim), Some(layout)) = (anim, layout) else {
                 return Ok(());
             };
+            let q = QueryDesc::new().read::<Garment>().read::<Transform>();
+            let mut garments = ctx.query_with(&q)?.peekable();
+            if garments.peek().is_none() {
+                if let Ok(mut rs) = eng.render.try_borrow_mut_detached() {
+                    rs.fx.garments.posed.clear();
+                }
+                return Ok(());
+            }
             let Ok(mut render) = eng.render.try_borrow_mut() else {
                 return Ok(());
             };
             let rs = &mut *render;
             rs.fx.garments.posed.clear();
-            let q = QueryDesc::new().read::<Garment>().read::<Transform>();
-            for a in ctx.query_with(&q)? {
+            for a in garments {
                 for &e in a.entities() {
                     let g = ctx.get::<Garment>(e)?;
                     let Ok(bytes) = ctx.get_bytes(e, model_id) else {

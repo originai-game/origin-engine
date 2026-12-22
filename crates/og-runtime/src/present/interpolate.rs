@@ -297,7 +297,10 @@ pub(crate) fn camera_pose(c: &crate::host::wire::record::Camera) -> (Vec3, Quat)
 pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     let tick = world.time().tick;
     let camera = read_resource::<crate::host::wire::record::Camera>(world, rs.camera.as_ref());
-    let size = rs.backend.as_ref().map_or((1, 1), |b| b.size());
+    let size = rs.submitted_frame().map_or_else(
+        || rs.backend.as_ref().map_or((1, 1), |b| b.size()),
+        |f| f.size,
+    );
     let zero = crate::world::origin::zero(world, rs.draw.origin.as_ref());
     let s = &mut rs.interp;
     s.camera = camera.as_ref().map(|c| {

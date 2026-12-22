@@ -38,3 +38,14 @@ pub use presentation::{GpuMemory, MAX_RENDER_SCALE, MIN_RENDER_SCALE, Successor}
 pub(crate) use resources::*;
 pub use shader_source::shader_sources;
 pub(crate) use shader_source::*;
+
+/// Immutable inputs of a submitted frame, available while a native
+/// render worker owns the renderer. The size and colour space include
+/// any change made just before dispatch.
+#[derive(Clone, Copy)]
+pub struct SubmittedFrame<'a> {
+    pub scene: &'a RenderScene,
+    pub size: (u32, u32),
+    pub wide_gamut: bool,
+    pub hdr: bool,
+}

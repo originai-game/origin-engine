@@ -913,7 +913,7 @@ pub(crate) fn capture_ui_checkpoint(eng: &Engine) -> Result<(), String> {
 pub(crate) fn take_restored_ui_stores(eng: &Engine, world: &mut og_ecs::World) {
     let waiting = eng
         .render
-        .try_borrow()
+        .try_borrow_detached()
         .is_ok_and(|rs| rs.ui.as_ref().is_some_and(|ui| ui.store_restored));
     let Some(host) = hooks().filter(|_| waiting) else {
         return;

@@ -281,6 +281,28 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
     h
 }
 
+/// A settled tick can read the submitted inputs while the worker draws.
+/// New fades need the previous frame's compile result. Streamed emitter
+/// arrays and composed effects may rebind assets in the scene.
+pub(crate) fn tick_state<'a>(
+    eng: &'a crate::engine::Engine,
+    world: &World,
+) -> Option<std::cell::RefMut<'a, RenderState>> {
+    let rs = eng.render.try_borrow_inputs().ok()?;
+    if let Some(frame) = rs.submitted_frame()
+        && (!rs.reveal.settled(world)
+            || !rs.decoded.hidden_models.is_empty()
+            || !crate::present::fx::arrays_bound(&rs, frame.scene)
+            // A UI pack can load effects even in a world without Vfx
+            // components. With no rows, collection just clears old sweeps.
+            || (rs.effects.vfx.is_some() && crate::present::extract::any_rows(world, crate::bind::vfx::COMPONENT)))
+    {
+        drop(rs);
+        return eng.render.try_borrow_mut().ok();
+    }
+    Some(rs)
+}
+
 /// As a tick starts, once its cells have loaded: the models they placed
 /// start fading in now, not with the next frame or tick, so the tick that
 /// loads a cell never reads its group ready or the loading idle before
@@ -295,7 +317,11 @@ pub(crate) fn cells_placed(rs: &mut RenderState, world: &World) {
 /// that tick left it joins its history. Only while a renderer draws: the
 /// particles' tick is the one the systems were extracted for, as a frame
 /// between ticks extracts them.
-pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
+pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &World) {
+    let Some(mut state) = tick_state(eng, world) else {
+        return;
+    };
+    let rs = &mut *state;
     if rs.backend.is_none() {
         return;
     }
@@ -316,18 +342,30 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     // or reads stale tick_rate before frame 1.
     let mut systems = Vec::new();
     crate::present::fx::extract_particles(world, rs, &mut h, tick, &mut systems);
-    crate::present::vfx::extract_particles(world, rs, &mut h, tick, rate, &mut systems);
+    if rs.effects.vfx.is_some() {
+        crate::present::vfx::extract_particles(world, rs, &mut h, tick, rate, &mut systems);
+    }
     rs.hierarchy = h;
     let RenderState {
         scene,
+        backend,
+        pending_frame,
         particle_history,
         origin_memo,
         ..
     } = rs;
-    // Clear the previous frame's scene & origin-memo particle history refs
-    // before tick recording so `Arc::make_mut` mutates in place when no
-    // checkpoint holds a snapshot (`extract` always precedes `render`).
-    scene.effects.particle_history.clear();
+    // Clear the previous frame's refs when possible. A worker reading
+    // that frame keeps its own histories, just like a checkpoint.
+    let scene = if pending_frame.is_some() {
+        backend
+            .as_ref()
+            .and_then(|b| b.submitted_frame())
+            .expect("tick inputs")
+            .scene
+    } else {
+        scene.effects.particle_history.clear();
+        &*scene
+    };
     origin_memo.clear_particle_histories();
     let mut live = og_core::IdMap::new();
     // A system may come more than once (a composed effect's emitter, for

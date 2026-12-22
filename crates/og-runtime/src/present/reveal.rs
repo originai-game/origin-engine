@@ -156,6 +156,20 @@ pub(crate) struct Reveal {
     compiling: bool,
 }
 
+impl Reveal {
+    /// A structural change only starts a new fade for a spawned cell
+    /// member. With no hidden models changing and no fades in progress,
+    /// the step cannot need the worker's draw count or compile result.
+    pub(crate) fn settled(&self, world: &World) -> bool {
+        (self.structural == world.structural_changes()
+            || !crate::present::extract::any_rows(world, crate::world::stream::cells::MEMBER))
+            && self.hidden.is_empty()
+            && self.entities.is_empty()
+            && self.proxies.is_empty()
+            && self.lights.is_empty()
+    }
+}
+
 /// Compares the world as its tick left it with the last step's: starts the
 /// fade of every model that appeared, and ends those that are over. Called
 /// again for the same world it finds nothing.

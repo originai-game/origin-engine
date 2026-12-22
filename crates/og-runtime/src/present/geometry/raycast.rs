@@ -171,7 +171,9 @@ pub(super) fn compose(h: &mut Hierarchy, drawn: &[Drawn]) -> Vec<Target> {
 /// raycast from inside a system. Their world matrices wait for the first
 /// such raycast ([`Record`]).
 pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
-    let Ok(mut rs) = eng.render.try_borrow_mut() else {
+    // Record ECS rows and CPU asset handles. Resolving and intersecting
+    // the actual meshes waits for a raycast.
+    let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
         return;
     };
     if rs.backend.is_none() && rs.geometries.is_empty() && rs.models.is_empty() {

@@ -95,7 +95,7 @@ pub(crate) fn motion(eng: &Engine) -> bool {
         || eng
             .world_ref()
             .is_ok_and(|w| crate::present::extract::any_rows(&w, crate::bind::motion::AGENT))
-        || !eng.render.borrow().motion.behind.is_empty()
+        || !eng.render.borrow_detached().motion.behind.is_empty()
 }
 
 /// Natively, until no texture is being prepared: the frame draws the

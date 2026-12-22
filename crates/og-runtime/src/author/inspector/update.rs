@@ -332,8 +332,10 @@ fn rgb(hex: u32) -> [f32; 4] {
     [c(16), c(8), c(0), 1.0]
 }
 
+// These requests use the inspector's tick-side mailbox, not the scene or
+// backend. The host polls it just after starting a display frame.
 pub(crate) fn has_panel_update(eng: &crate::engine::Engine) -> bool {
-    let Ok(rs) = eng.render.try_borrow() else {
+    let Ok(rs) = eng.render.try_borrow_detached() else {
         return false;
     };
     let Some(ins) = rs.inspector.as_ref() else {
@@ -352,7 +354,7 @@ pub(crate) fn take_panel(engine_id: u32) -> og_api::wire::InspectorPanelUpdate {
     let Ok(eng) = crate::engine::engine(engine_id) else {
         return Default::default();
     };
-    let Ok(mut rs) = eng.render.try_borrow_mut() else {
+    let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
         return Default::default();
     };
     let Some(ins) = rs.inspector.as_mut() else {
@@ -388,7 +390,7 @@ pub(crate) fn panel_event(engine_id: u32, event: &[u8]) -> bool {
     let Ok(eng) = crate::engine::engine(engine_id) else {
         return false;
     };
-    let Ok(mut rs) = eng.render.try_borrow_mut() else {
+    let Ok(mut rs) = eng.render.try_borrow_mut_detached() else {
         return false;
     };
     match rs.inspector.as_mut() {

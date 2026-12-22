@@ -180,6 +180,9 @@ impl RenderBackend for OffscreenBackend {
         }
         Ok(())
     }
+    fn submitted_frame(&self) -> Option<og_render::SubmittedFrame<'_>> {
+        self.renderer.pipelined().submitted_frame()
+    }
     fn supports_pipelined(&self) -> bool {
         true
     }

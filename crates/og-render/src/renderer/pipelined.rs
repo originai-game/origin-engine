@@ -2,14 +2,15 @@
 //! simulation/rendering overlap (`tick(N+1)` || `render(N)`).
 //!
 //! `PipelinedRenderer` owns a [`Renderer`] in `Idle` state on the caller's
-//! thread and moves `(Renderer, RenderScene)` to a lazily spawned `"og-render"`
-//! worker thread only while a frame is in flight, moving both back on
-//! [`PipelinedRenderer::finish_render`]. That preserves zero-copy `RenderScene`
+//! thread and moves it to a lazily spawned `"og-render"` worker per frame.
+//! During the draw both threads can read the scene via an `Arc`. The worker
+//! drops its reference before signalling completion, so [`PipelinedRenderer::finish_render`]
+//! recovers the original scene. That preserves zero-copy `RenderScene`
 //! identity (`scene.id()`), `KeptInstances`, and direct `&Renderer`/`&mut Renderer`
 //! access whenever idle without `unsafe` or cloning the scene.
 
 use super::*;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
 /// Target rendered by [`PipelinedRenderer::start_render`].
@@ -30,20 +31,24 @@ type PostHook = Box<dyn FnOnce(&mut Renderer) + Send>;
 
 struct Job {
     renderer: Box<Renderer>,
-    scene: RenderScene,
+    scene: Arc<RenderScene>,
     target: PipelinedTarget,
     post: Option<PostHook>,
 }
 
 struct Done {
     renderer: Box<Renderer>,
-    scene: RenderScene,
     result: Result<FrameStats, RenderError>,
 }
 
 enum State {
     Idle(Box<Renderer>),
-    Running,
+    Running {
+        scene: Arc<RenderScene>,
+        size: (u32, u32),
+        wide_gamut: bool,
+        hdr: bool,
+    },
     Empty,
 }
 
@@ -69,14 +74,33 @@ impl PipelinedRenderer {
 
     /// Whether a frame is currently rendering on the worker thread.
     pub fn is_in_flight(&self) -> bool {
-        matches!(self.state, State::Running)
+        matches!(self.state, State::Running { .. })
+    }
+
+    /// The caller may still read the submitted inputs, but cannot mutate
+    /// them or borrow the renderer until the worker returns.
+    pub fn submitted_frame(&self) -> Option<SubmittedFrame<'_>> {
+        match &self.state {
+            State::Running {
+                scene,
+                size,
+                wide_gamut,
+                hdr,
+            } => Some(SubmittedFrame {
+                scene,
+                size: *size,
+                wide_gamut: *wide_gamut,
+                hdr: *hdr,
+            }),
+            _ => None,
+        }
     }
 
     /// Borrows the renderer when idle (`None` while a frame is in flight).
     pub fn as_ref(&self) -> Option<&Renderer> {
         match &self.state {
             State::Idle(r) => Some(r),
-            State::Running | State::Empty => None,
+            State::Running { .. } | State::Empty => None,
         }
     }
 
@@ -84,7 +108,7 @@ impl PipelinedRenderer {
     pub fn as_mut(&mut self) -> Option<&mut Renderer> {
         match &mut self.state {
             State::Idle(r) => Some(r),
-            State::Running | State::Empty => None,
+            State::Running { .. } | State::Empty => None,
         }
     }
 
@@ -109,9 +133,11 @@ impl PipelinedRenderer {
                     {
                         post(&mut job.renderer);
                     }
+                    // The completion message releases the caller to take
+                    // unique ownership of the very same scene again.
+                    drop(job.scene);
                     let done = Done {
                         renderer: job.renderer,
-                        scene: job.scene,
                         result,
                     };
                     if done_tx.send(done).is_err() {
@@ -141,10 +167,18 @@ impl PipelinedRenderer {
         post: Option<PostHook>,
     ) {
         self.ensure_worker();
-        let renderer = match std::mem::replace(&mut self.state, State::Running) {
-            State::Idle(r) => r,
-            State::Running => panic!("PipelinedRenderer::start_render called while in flight"),
-            State::Empty => panic!("PipelinedRenderer has already been consumed"),
+        let State::Idle(r) = &self.state else {
+            panic!("PipelinedRenderer::start_render called without an idle renderer");
+        };
+        let scene = Arc::new(scene);
+        let running = State::Running {
+            scene: scene.clone(),
+            size: r.size(),
+            wide_gamut: r.info().wide_gamut,
+            hdr: r.info().hdr,
+        };
+        let State::Idle(renderer) = std::mem::replace(&mut self.state, running) else {
+            unreachable!()
         };
         let tx = self.tx.as_ref().expect("worker started");
         tx.send(Job {
@@ -168,8 +202,13 @@ impl PipelinedRenderer {
             .expect("worker running")
             .recv()
             .expect("og-render worker thread terminated unexpectedly");
-        self.state = State::Idle(done.renderer);
-        Some((done.scene, done.result))
+        let State::Running { scene, .. } =
+            std::mem::replace(&mut self.state, State::Idle(done.renderer))
+        else {
+            unreachable!()
+        };
+        let scene = Arc::into_inner(scene).expect("worker released scene before completion");
+        Some((scene, done.result))
     }
 
     /// Joins the worker thread (draining any in-flight frame first) and returns
@@ -179,7 +218,7 @@ impl PipelinedRenderer {
         self.shutdown_worker();
         match std::mem::replace(&mut self.state, State::Empty) {
             State::Idle(r) => *r,
-            State::Running | State::Empty => unreachable!("renderer drained before unwrap"),
+            State::Running { .. } | State::Empty => unreachable!("renderer drained before unwrap"),
         }
     }
 

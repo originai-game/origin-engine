@@ -392,7 +392,9 @@ pub(crate) fn wanted_chunks(eng: &Engine) -> Vec<crate::world::stream::VideoChun
     let Ok(world) = eng.world_ref() else {
         return Vec::new();
     };
-    let mut rs = eng.render.borrow_mut();
+    // The streaming queue only touches CPU-side players and compressed
+    // chunks. It checks that a backend exists without calling into it.
+    let mut rs = eng.render.borrow_mut_detached();
     if rs.videos.iter().all(|v| v.stream.is_none()) || rs.backend.is_none() {
         return Vec::new();
     }

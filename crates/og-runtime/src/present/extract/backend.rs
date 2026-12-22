@@ -65,6 +65,12 @@ pub trait RenderBackend {
     fn supports_pipelined(&self) -> bool {
         false
     }
+    /// CPU-only view of the immutable inputs currently on the render
+    /// worker. This is safe during an in-flight frame. Backends without
+    /// this view keep the usual join before the next tick needs the scene.
+    fn submitted_frame(&self) -> Option<og_render::SubmittedFrame<'_>> {
+        None
+    }
     /// Starts rendering `scene`. Returns `Ok(None)` when the render was
     /// dispatched to a background worker (caller must later call
     /// [`finish_render`](Self::finish_render) to reclaim `scene`), `Ok(Some(scene))`

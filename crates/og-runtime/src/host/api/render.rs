@@ -616,7 +616,10 @@ pub fn og_render_snap(world: u32, entity: f64) -> Result<(), String> {
                 (e, w.time().tick)
             }
         };
-        eng.render.borrow_mut().interp.snap(e.to_bits(), tick);
+        eng.render
+            .borrow_mut_detached()
+            .interp
+            .snap(e.to_bits(), tick);
         Ok(())
     })()
 }
@@ -654,7 +657,7 @@ pub fn og_render_snap_camera(world: u32) {
             Some(f) => unsafe { f.ctx() }.time().tick,
             None => eng.world_ref().map_or(0, |w| w.time().tick),
         };
-        eng.render.borrow_mut().interp.snap_camera(tick);
+        eng.render.borrow_mut_detached().interp.snap_camera(tick);
     }
 }
 

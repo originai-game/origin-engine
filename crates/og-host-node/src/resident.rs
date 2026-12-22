@@ -47,6 +47,10 @@ impl Lease {
         .map(|renderer| Self(Some(PipelinedRenderer::new(renderer))))
     }
 
+    pub(crate) fn pipelined(&self) -> &PipelinedRenderer {
+        self.0.as_ref().expect("live renderer lease")
+    }
+
     pub(crate) fn pipelined_mut(&mut self) -> &mut PipelinedRenderer {
         self.0.as_mut().expect("live renderer lease")
     }

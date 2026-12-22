@@ -896,23 +896,15 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
             }
             if !patch.stores {
                 eng.render
-                    .borrow_mut()
+                    .borrow_mut_detached()
                     .ui
                     .get_or_insert_with(|| Box::new(Ui::new()))
                     .draws = true;
                 pack_images(world);
             }
             let (reply, tables) = {
-                let mut rs = eng.render.borrow_mut();
-                let super::extract::RenderState {
-                    ui,
-                    ui_draw,
-                    ui_faces,
-                    scene,
-                    ..
-                } = &mut *rs;
-                let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
-                next.sync_materials(ui_draw, scene);
+                let mut rs = eng.render.try_borrow_inputs().expect("render state");
+                let (next, ui_faces) = patch_inputs(&mut rs);
                 if patch.stores {
                     let checkpoint = if next.store_restored {
                         next.store_restored = false;
@@ -948,6 +940,32 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
             ..Default::default()
         }),
     }
+}
+
+/// Patches mutate the tick's UI tree and only read the submitted material
+/// definitions. Painting into the glyph atlas still needs a joined scene.
+fn patch_inputs(rs: &mut super::extract::RenderState) -> (&mut Ui, &mut super::faces::Faces) {
+    let super::extract::RenderState {
+        ui,
+        ui_draw,
+        ui_faces,
+        scene,
+        backend,
+        pending_frame,
+        ..
+    } = rs;
+    let inputs = if pending_frame.is_some() {
+        backend
+            .as_ref()
+            .and_then(|b| b.submitted_frame())
+            .expect("frame inputs")
+            .scene
+    } else {
+        &*scene
+    };
+    let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
+    next.sync_materials(ui_draw, inputs);
+    (next, ui_faces)
 }
 
 impl Ui {
@@ -1056,19 +1074,15 @@ pub(crate) fn apply_command_slice(
     }
     {
         eng.render
-            .borrow_mut()
+            .borrow_mut_detached()
             .ui
             .get_or_insert_with(|| Box::new(Ui::new()))
             .draws = true;
     }
     pack_images(world);
     let tables = {
-        let mut rs = eng.render.borrow_mut();
-        let super::extract::RenderState {
-            ui, ui_draw, scene, ..
-        } = &mut *rs;
-        let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
-        next.sync_materials(ui_draw, scene);
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
+        let (next, _) = patch_inputs(&mut rs);
         next.build(world, &crate::author::probe::now_ms);
         next.resolve(world);
         let tree = next.tree.as_mut().expect("built above");

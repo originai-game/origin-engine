@@ -118,17 +118,31 @@ pub fn og_render_set_shader_param(
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
         let value: Vec<f32> = wire::decode(Some(value), "value")?;
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
+        let submitted = rs.submitted_frame();
+        let scene = submitted.map_or_else(|| &rs.scene, |f| f.scene);
         let h = crate::world::assets::index_of(material)
             .and_then(|i| rs.materials.get(i).copied())
-            .filter(|m| rs.scene.contains_material(*m))
+            .filter(|m| scene.contains_material(*m))
             .ok_or_else(|| format!("material {material} is not alive"))?;
-        if rs.scene.material_shader(h).is_none() {
+        let Some((shader, _)) = scene.material_shader(h) else {
             return Err(format!(
                 "material {material} has no shader (make it with og.render.shaderMaterial or give it one with og.render.setMaterialShader)"
             ));
-        }
-        if !rs.scene.set_shader_param(h, &name, &value) {
+        };
+        let accepted = if submitted.is_some() {
+            if scene.shaders()[shader.index()].param(&name).is_some() {
+                rs.deferred_params
+                    .push(crate::present::extract::ParamUpdate::Material(
+                        h, name, value,
+                    ));
+                return Ok(());
+            }
+            false
+        } else {
+            rs.scene.set_shader_param(h, &name, &value)
+        };
+        if !accepted {
             return Err(format!(
                 "the material's shader declares no parameter '{name}'"
             ));

@@ -226,7 +226,7 @@ pub(crate) fn schedule_ragdoll_targets(
                     return Ok(());
                 };
                 let anim = eng.state.try_borrow().ok().and_then(|s| s.anim.clone());
-                let Ok(mut render) = eng.render.try_borrow_mut() else {
+                let Ok(mut render) = eng.render.try_borrow_mut_detached() else {
                     return Ok(());
                 };
                 let rigs = &mut render.atmo.rigs;

@@ -14,7 +14,7 @@ pub(crate) fn pack_images(engine: u32) {
     {
         let st = eng.state.borrow();
         let given = &st.ui_desc.sounds;
-        match &eng.render.borrow().ui {
+        match &eng.render.borrow_detached().ui {
             Some(next) if next.draws && next.images_for.as_ref().is_none_or(|s| s != given) => {}
             _ => return,
         }

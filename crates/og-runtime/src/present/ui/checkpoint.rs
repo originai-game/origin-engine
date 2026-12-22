@@ -30,11 +30,15 @@ pub(crate) fn set_virtual_cursor(engine: u32, desc: Option<og_ui::tree::VirtualC
         .vcursor = desc;
 }
 
+// These queries read the tick thread's retained tree only. In particular,
+// resolving the cursor at the end of a display frame must leave the scene
+// on the worker so that the next tick can overlap it.
+
 /// The virtual cursor as the last tick left it: where (CSS px) and
 /// whether it shows; `None` when none is declared.
 pub(crate) fn virtual_cursor(engine: u32) -> Option<([f32; 2], bool)> {
     let eng = crate::engine::engine(engine).ok()?;
-    let rs = eng.render.borrow();
+    let rs = eng.render.borrow_detached();
     let next = rs.ui.as_ref()?;
     // The tree's units, in the surface's px.
     let (p, shown) = next.tree.as_ref()?.virtual_cursor_at()?;
@@ -45,14 +49,14 @@ pub(crate) fn virtual_cursor(engine: u32) -> Option<([f32; 2], bool)> {
 /// the last tick left it; `None` without a tree.
 pub(crate) fn cursor(engine: u32) -> Option<og_ui::Cursor> {
     let eng = crate::engine::engine(engine).ok()?;
-    let rs = eng.render.borrow();
+    let rs = eng.render.borrow_detached();
     Some(rs.ui.as_ref()?.tree.as_ref()?.cursor())
 }
 
 /// Last painted retained-node bounds, in the tree's input units.
 pub(crate) fn node_rect(engine: u32, node: u32) -> Option<[f32; 4]> {
     let eng = crate::engine::engine(engine).ok()?;
-    let rs = eng.render.borrow();
+    let rs = eng.render.borrow_detached();
     rs.ui.as_ref()?.tree.as_ref()?.op_box(node)
 }
 

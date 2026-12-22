@@ -442,10 +442,18 @@ pub(crate) struct RenderState {
     pub last_completed: Option<CompletedFrame>,
     /// Error returned by the most recently finished pipelined frame.
     pub last_error: Option<String>,
+    /// Ordered uniform writes for the next frame, already validated
+    /// against the immutable material and post definitions on the worker.
+    pub deferred_params: Vec<ParamUpdate>,
     /// Text-entry update deferred while a pipelined frame was in flight.
     pub deferred_text_entry: Option<(Value, Option<String>)>,
     /// Cursor shape update deferred while a pipelined frame was in flight.
     pub deferred_cursor: Option<crate::host::ui_cursor::CursorShape>,
+}
+
+pub(crate) enum ParamUpdate {
+    Material(og_render::MaterialHandle, String, Vec<f32>),
+    Post(og_render::PostHandle, String, Vec<f32>),
 }
 
 /// Metadata for a pipelined frame currently executing on the render worker.
@@ -558,6 +566,31 @@ impl RenderCell {
         self.inner.try_borrow_mut()
     }
 
+    /// A viewport query needs size and colour space, not the worker's result.
+    pub(crate) fn try_borrow_frame(
+        &self,
+    ) -> Result<std::cell::Ref<'_, RenderState>, std::cell::BorrowError> {
+        let state = self.try_borrow_detached()?;
+        if self.is_in_flight() && state.submitted_frame().is_none() {
+            drop(state);
+            return self.try_borrow();
+        }
+        Ok(state)
+    }
+
+    /// Reads the inputs of the submitted frame when available. Use
+    /// `RenderState::submitted_frame` before touching `scene` or `backend`.
+    pub(crate) fn try_borrow_inputs(
+        &self,
+    ) -> Result<std::cell::RefMut<'_, RenderState>, std::cell::BorrowMutError> {
+        let state = self.try_borrow_mut_detached()?;
+        if self.is_in_flight() && state.submitted_frame().is_none() {
+            drop(state);
+            return self.try_borrow_mut();
+        }
+        Ok(state)
+    }
+
     /// Borrows without flushing an in-flight pipelined render. Callers MUST NOT
     /// inspect `scene` (temporarily swapped with `spare_scene`) or call GPU
     /// methods on `backend`.
@@ -594,6 +627,13 @@ impl Drop for RenderCell {
 }
 
 impl RenderState {
+    /// Only read-only inputs are available until the renderer returns.
+    /// Backends that cannot share them fall back to a normal borrow.
+    pub(crate) fn submitted_frame(&self) -> Option<og_render::SubmittedFrame<'_>> {
+        self.pending_frame.as_ref()?;
+        self.backend.as_ref()?.submitted_frame()
+    }
+
     pub(crate) fn buffering(&self) -> bool {
         self.video_stalled
             || (self.display.kind == crate::FrameKind::Display
@@ -702,6 +742,7 @@ impl RenderState {
             pending_frame: None,
             last_completed: None,
             last_error: None,
+            deferred_params: Vec::new(),
             deferred_text_entry: None,
             deferred_cursor: None,
         }
@@ -810,6 +851,20 @@ impl RenderState {
                     self.last_error = Some(e);
                 }
             }
+            // A shader cannot be replaced or its handle released without
+            // taking a normal borrow first. Even a failed draw returns the
+            // scene and must keep the next tick's writes.
+            for update in self.deferred_params.drain(..) {
+                let applied = match update {
+                    ParamUpdate::Material(h, name, value) => {
+                        self.scene.set_shader_param(h, &name, &value)
+                    }
+                    ParamUpdate::Post(h, name, value) => {
+                        self.scene.set_post_param(h, &name, &value)
+                    }
+                };
+                debug_assert!(applied);
+            }
         }
     }
 }
@@ -860,6 +915,14 @@ mod tests {
     }
 
     impl RenderBackend for MockPipelinedBackend {
+        fn submitted_frame(&self) -> Option<og_render::SubmittedFrame<'_>> {
+            Some(og_render::SubmittedFrame {
+                scene: self.in_flight_scene.as_ref()?,
+                size: self.size(),
+                wide_gamut: true,
+                hdr: false,
+            })
+        }
         fn tier(&self) -> String {
             "mock".into()
         }
@@ -930,6 +993,129 @@ mod tests {
             });
         }
         cell.mark_in_flight();
+    }
+
+    #[test]
+    fn presenting_a_cursor_keeps_the_frame_in_flight() {
+        crate::og_host_begin_bundle();
+        let empty = crate::wire::encode_value(&crate::wire::WireValue::from(serde_json::json!({})));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let joins = Arc::new(AtomicUsize::new(0));
+        let texts = Arc::new(AtomicUsize::new(0));
+        let cursors = Arc::new(AtomicUsize::new(0));
+        {
+            let mut rs = eng.render.borrow_mut();
+            rs.display.kind = crate::FrameKind::Display;
+            rs.backend = Some(Box::new(MockPipelinedBackend::new(
+                joins.clone(),
+                texts.clone(),
+                cursors.clone(),
+                Default::default(),
+            )));
+        }
+        let answer = crate::og_present_frame(id, 1000.0);
+        assert!(answer.ok, "{:?}", answer.reason);
+        assert_eq!(answer.drawn, Some(true));
+        assert!(eng.render.is_in_flight());
+        assert_eq!(crate::host::ui_cursor::shape(&eng).keyword, "default");
+        assert!(crate::bind::video::wanted_chunks(&eng).is_empty());
+        {
+            let world = eng.world_ref().unwrap();
+            crate::present::presentation::before_tick(&eng, &world);
+        }
+        assert!(eng.render.is_in_flight());
+        assert_eq!(joins.load(Ordering::SeqCst), 0);
+        assert_eq!(texts.load(Ordering::SeqCst), 0);
+        assert_eq!(cursors.load(Ordering::SeqCst), 0);
+        eng.render.flush();
+        assert_eq!(joins.load(Ordering::SeqCst), 1);
+        assert_eq!(texts.load(Ordering::SeqCst), 1);
+        assert_eq!(cursors.load(Ordering::SeqCst), 1);
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    #[test]
+    fn tick_inputs_and_uniforms_preserve_the_submitted_frame() {
+        use crate::world::assets::handle;
+        crate::og_host_begin_bundle();
+        let input = |v| crate::wire::encode_value(&crate::wire::WireValue::from(v));
+        let empty = input(serde_json::json!({}));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&empty)), &empty).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let cell = &eng.render;
+        let joins = Arc::new(AtomicUsize::new(0));
+        let (material, post, m, p) = {
+            let mut rs = cell.borrow_mut();
+            rs.backend = Some(Box::new(MockPipelinedBackend::new(
+                joins.clone(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            )));
+            let param = og_render::ShaderParam {
+                name: "weight".into(),
+                kind: og_render::ParamKind::Float,
+                default: [0.; 4],
+            };
+            let mat = rs.scene.add_standard_material(Default::default());
+            let shader = rs.scene.add_shader(og_render::MaterialShader {
+                name: "tint".into(),
+                code: String::new(),
+                params: vec![param.clone()],
+                mode: Default::default(),
+            });
+            assert!(rs.scene.set_material_shader(mat, Some(shader)));
+            let post = rs.scene.add_post(og_render::PostShader {
+                name: "fog".into(),
+                code: String::new(),
+                params: vec![param],
+            });
+            let m = handle(rs.materials.len()) as f64;
+            let p = handle(rs.views.posts.len()) as f64;
+            rs.materials.push(mat);
+            rs.views.posts.push(post);
+            (mat, post, m, p)
+        };
+        // The UI pack is normally resident before the first play tick.
+        // This empty patch reads the submitted material table.
+        let mut ui = crate::present::ui::Ui::new();
+        ui.draws = true;
+        cell.borrow_mut().ui = Some(Box::new(ui));
+        crate::present::ui::pack_images(id);
+        dispatch_in_flight(cell, 10);
+        let a = input(serde_json::json!([0.25, 0.75]));
+        let b = input(serde_json::json!([0.5]));
+        crate::og_render_set_shader_param(id, m, "weight".into(), &a).unwrap();
+        crate::og_render_set_post_param(id, p, "weight".into(), &a).unwrap();
+        assert!(crate::og_render_set_shader_param(id, m, "absent".into(), &b).is_err());
+        assert!(crate::og_render_set_post_param(id, p, "absent".into(), &b).is_err());
+        crate::og_render_set_shader_param(id, m, "weight".into(), &b).unwrap();
+        {
+            let rs = cell.borrow_detached();
+            let scene = rs.submitted_frame().unwrap().scene;
+            assert_eq!(scene.material_shader(material).unwrap().1[0], [0.; 4]);
+            assert_eq!(scene.look.post_params[post.index()][0], [0.; 4]);
+        }
+        assert!(crate::bind::modules::viewport_of(id).wide_gamut);
+        crate::present::ui::apply_command_slice(&eng, &[4, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(joins.load(Ordering::SeqCst), 0);
+        {
+            let rs = cell.borrow();
+            assert_eq!(
+                rs.scene.material_shader(material).unwrap().1[0],
+                [0.5, 0., 0., 0.]
+            );
+            assert_eq!(
+                rs.scene.look.post_params[post.index()][0],
+                [0.25, 0., 0., 0.]
+            );
+            assert!(rs.deferred_params.is_empty());
+        }
+        assert_eq!(joins.load(Ordering::SeqCst), 1);
+        drop(eng);
+        crate::og_engine_destroy(id);
     }
 
     #[test]

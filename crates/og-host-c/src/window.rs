@@ -600,6 +600,10 @@ impl RenderBackend for WindowBackend {
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
+    fn submitted_frame(&self) -> Option<og_render::SubmittedFrame<'_>> {
+        self.renderer.0.submitted_frame()
+    }
+    #[cfg(not(target_os = "macos"))]
     fn supports_pipelined(&self) -> bool {
         true
     }

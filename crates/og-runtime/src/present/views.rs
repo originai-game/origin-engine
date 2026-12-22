@@ -228,11 +228,28 @@ pub fn og_render_set_post_param(
         let eng = engine(world)?;
         let value = crate::host::wire::decode::<Option<Vec<f32>>>(Some(value), "value")?
             .ok_or_else(|| "value is a list of numbers".to_owned())?;
-        let mut rs = eng.render.borrow_mut();
+        let mut rs = eng.render.try_borrow_inputs().expect("render state");
         let h = index_of(post)
             .and_then(|i| rs.views.posts.get(i).copied())
             .ok_or_else(|| format!("post pass {post} is not loaded in this world"))?;
-        if !rs.scene.set_post_param(h, &name, &value) {
+        let accepted = if let Some(frame) = rs.submitted_frame() {
+            if frame
+                .scene
+                .look
+                .posts
+                .get(h.index())
+                .and_then(|p| p.param(&name))
+                .is_some()
+            {
+                rs.deferred_params
+                    .push(crate::present::extract::ParamUpdate::Post(h, name, value));
+                return Ok(());
+            }
+            false
+        } else {
+            rs.scene.set_post_param(h, &name, &value)
+        };
+        if !accepted {
             return Err(format!("the post pass declares no parameter '{name}'"));
         }
         Ok(())
