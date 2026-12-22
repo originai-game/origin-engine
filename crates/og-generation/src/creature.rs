@@ -19,6 +19,7 @@ fn limb(l: wire::CreatureLimb) -> Limb {
         side: metres(l.side),
         length: l.length.into(),
         girth: l.girth.into(),
+        curve: l.curve.into(),
         blend: l.blend.into(),
         part: l.part,
         foot: l.foot,
@@ -104,9 +105,9 @@ fn part(p: grow::Part) -> wire::CreaturePart {
     }
 }
 
-pub fn og_procgen_creature(desc: Option<&[u8]>) -> Result<wire::CreatureResult, String> {
-    let d: wire::CreatureDesc = wire::decode(desc, "desc")?;
-    let grown = grow::creature(&Creature {
+/// A described body plan as og-shape grows it.
+pub fn creature_plan(d: wire::CreatureDesc) -> Creature {
+    Creature {
         seed: d.seed,
         variation: d.variation.into(),
         scale: d.scale.into(),
@@ -114,7 +115,11 @@ pub fn og_procgen_creature(desc: Option<&[u8]>) -> Result<wire::CreatureResult, 
         fill: d.fill.into(),
         roots: d.roots,
         limbs: d.limbs.into_iter().map(limb).collect(),
-    })?;
+    }
+}
+
+pub fn og_procgen_creature(desc: Option<&[u8]>) -> Result<wire::CreatureResult, String> {
+    let grown = grow::creature(&creature_plan(wire::decode(desc, "desc")?))?;
     Ok(wire::CreatureResult {
         parts: grown.parts.into_iter().map(part).collect(),
         bones: grown
