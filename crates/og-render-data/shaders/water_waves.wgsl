@@ -70,15 +70,20 @@ struct WaveVertex {
   d_prev: vec3<f32>,
 };
 
+// The crest of the sea's waves about a point, as far as its pixel holds them: its height over the rest level, its slope
+// and how that bends (xx, zz, xz; 1/m): a paraboloid.
+struct Crest { height: f32, slope: vec2<f32>, bend: vec3<f32> };
+
 // The pixel's mean slope (dh/dx, dh/dz over the frame's xz), the covariance of the slopes it does not hold
 // (xx, zz, xz), the surface's Jacobian there, its height over the rest level, and the white water the shore trains'
-// breaking throws there now (shore_surf; 0 off a seabed).
+// breaking throws there now (shore_surf; 0 off a seabed), and the crest of the sea's waves there (water_optics.wgsl).
 struct WaveSurface {
   slope: vec2<f32>,
   cov: vec3<f32>,
   jacobian: f32,
   height: f32,
   surf: f32,
+  crest: Crest,
 };
 
 // ---- The seabed ------------------------------------------------------------------------------------------------------
@@ -346,18 +351,19 @@ fn along(d: vec2<f32>, v: f32) -> vec3<f32> {
 }
 
 // What the pixels gather of the waves: the slope, its unresolved covariance, the displacement's derivatives (xx, zz,
-// xz) and the height.
+// xz), the height and how the slope bends (xx, zz, xz; the sea's Gerstner waves and trains alone).
 struct WaveSum {
   s: vec2<f32>,
   cov: vec3<f32>,
   j: vec3<f32>,
   h: f32,
+  bend: vec3<f32>,
 };
 
 // The sea's Gerstner waves and the trains at rest point p, each faded by what the pixel (gx, gy) holds of it, its
 // faded variance moved into the covariance.
 fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> WaveSum {
-  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, vec3<f32>(0.0));
   let n = u32(water.waves.head.x);
   for (var i = 0u; i < n; i++) {
     let a = wave_row(i);
@@ -372,6 +378,7 @@ fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> Wa
       o.s += a.xy * (a.z * cos(th) * keep);
       o.j -= vec3<f32>(b.x * a.x, b.y * a.y, b.x * a.y) * sn;
       o.h += a.z * sn;
+      o.bend -= vec3<f32>(a.x * a.x, a.y * a.y, a.x * a.y) * (a.z * sn);
     }
     let ka = k * a.z;
     o.cov += along(a.xy / max(k, 1e-6), ka * ka * 0.5 * max(f * f - keep * keep, 0.0));
@@ -387,6 +394,7 @@ fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> Wa
     // The sweep's divergence along the travel: d/dx of lean cos θ + skew sin θ.
     o.j += vec3<f32>(sh.inshore.x * kv.x, sh.inshore.y * kv.y, sh.inshore.x * kv.y) * (sh.skew * cs - sh.lean * sn);
     o.h += sh.amp * sn;
+    o.bend -= vec3<f32>(kv.x * kv.x, kv.y * kv.y, kv.x * kv.y) * (sh.amp * sn);
     let ka = k * sh.amp;
     o.cov += along(sh.inshore, ka * ka * 0.5 * (1.0 - keep * keep));
   }
@@ -397,7 +405,7 @@ fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> Wa
 // The field's cascades at point q of their (stretched) plane, read over the pixel's footprint (qx, qy) with their
 // moments; times `w` (their weight: a flow map's phase, the body's exposure).
 fn field_surface(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, w: f32, sh: Shoal) -> WaveSum {
-  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, vec3<f32>(0.0));
   let n = u32(water.waves.head.y);
   for (var c = 0u; c < n; c++) {
     let uv = cascade_uv(c, q);
@@ -415,7 +423,7 @@ fn field_surface(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, w: f32, sh: Shoal) 
 }
 
 fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
-  return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h);
+  return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h, a.bend + b.bend);
 }
 
 // The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
@@ -437,7 +445,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
   let blend = smoothstep(0.0, 1.0, abs(2.0 * phase - 1.0));
   let weights = vec2<f32>(1.0 - blend, blend);
   let rapid = max(smoothstep(0.6, 1.0, speed / sqrt(WAVE_G * max(river.w, 0.05))), river.z);
-  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0);
+  var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, vec3<f32>(0.0));
   var boil = vec2<f32>(0.0);
   for (var i = 0u; i < 2u; i++) {
     let age = (phases[i] - 0.5) * FLOW_PERIOD;
@@ -458,7 +466,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
     }
     let w = weights[i];
     // Mix second moments, not roughness: coincident phases lose no energy.
-    o = wave_add(o, WaveSum(a.s * w, (a.cov + along(a.s, 1.0)) * w, a.j * w, a.h * w));
+    o = wave_add(o, WaveSum(a.s * w, (a.cov + along(a.s, 1.0)) * w, a.j * w, a.h * w, a.bend * w));
     if (rapid > 0.0) {
       let resolved = 1.0 - smoothstep(0.2, 0.8, 6.0 * max(length(qx), length(qy)));
       boil += (grad_noise2_deriv(q * 0.5, 23u).yz + 1.5 * resolved * grad_noise2_deriv(q * 6.0, 27u).yz) * w;
@@ -506,6 +514,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
 fn wave_surface(rest: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, df: mat2x2<f32>, amp: f32) -> WaveSurface {
   let sh = shoaling(rest);
   var w = gerstner_surface(rest, gx, gy, sh);
+  let crest = Crest(w.h, w.s, w.bend);
   if (dot(river.xy, river.xy) > 1e-6) {
     w = wave_add(w, river_surface(rest, gx, gy, river, df, amp));
   } else {
@@ -520,5 +529,5 @@ fn wave_surface(rest: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>,
   let jzz = 1.0 + w.j.y;
   let det = jxx * jzz - w.j.z * w.j.z;
   let slope = vec2<f32>(w.s.x * jzz - w.s.y * w.j.z, w.s.y * jxx - w.s.x * w.j.z) / max(det, 0.15);
-  return WaveSurface(slope, w.cov, det, w.h, shore_surf(sh));
+  return WaveSurface(slope, w.cov, det, w.h, shore_surf(sh), crest);
 }
