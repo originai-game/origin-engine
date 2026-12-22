@@ -93,7 +93,7 @@ fn cliff_lips_stop_at_the_local_crest() {
     // The smoothed top of the wall stands above the saddle. Following
     // that elevation across the ridge would stretch the lip into space.
     let mut field = og_worldgen::Field::from_fn(region, |c, r| {
-        let crest = if r < 3 { 14.0 } else { 18.0 };
+        let crest = if r < 3 { 14.0 } else { 16.0 + r as f32 / 16. };
         (20.0 - (c as f32 - 80.0).abs() * 2.0).clamp(0.0, crest)
     });
     let built = cliffs(
@@ -118,6 +118,20 @@ fn cliff_lips_stop_at_the_local_crest() {
     .unwrap();
     assert!(!built.faces.is_empty());
     for face in built.faces {
+        // Between the tapered ends the same bed must cross the varying
+        // crest at a common elevation, with no staircase of diagonals.
+        let mut checked = 0;
+        for tri in face.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|k| face.positions[k as usize]);
+            if [a, b, c]
+                .iter()
+                .all(|p| (8.0..24.0).contains(&p[2]) && (5.0..12.0).contains(&p[1]))
+            {
+                assert!(a[1] == b[1] || b[1] == c[1] || a[1] == c[1]);
+                checked += 1;
+            }
+        }
+        assert!(checked > 0);
         for [x, _, _] in face.positions {
             assert!((x - 80.0).abs() < 16.0, "lip at {x}");
         }

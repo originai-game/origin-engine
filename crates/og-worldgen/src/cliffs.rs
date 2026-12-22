@@ -639,7 +639,7 @@ fn face(
         ([o[0] + out[0] * d, g - SUNK, o[1] + out[1] * d], d)
     };
     let tallest = (0..n).map(|i| ends[i][3] - ends[i][1]).fold(0.0, f32::max);
-    let rows = ((tallest / ROW).ceil() as usize + 1).clamp(4, MAX_ROWS);
+    let step = ROW.min(tallest / 3.).max(tallest / (MAX_ROWS - 1) as f32);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
@@ -647,7 +647,8 @@ fn face(
     };
     // Columns: a skirt under the foot, the face, the roll over the top
     // back into the filled ground.
-    let cols = rows + 4;
+    let mut previous = 0;
+    let mut facing = 0.;
     for (i, &(o, out, _, s)) in stations.iter().enumerate() {
         let wk = weight[i];
         let [_, lo, _, hi] = ends[i];
@@ -659,7 +660,7 @@ fn face(
                 a[2] + (b[2] - a[2]) * wk,
             ]
         };
-        let mut col: Vec<[f32; 3]> = Vec::with_capacity(cols);
+        let mut col = Vec::with_capacity(MAX_ROWS + 5);
         let (foot, mut limit) = cross(i, lo, REACH);
         col.push(lerp(
             [
@@ -669,11 +670,14 @@ fn face(
             ],
             place(wall(i, lo) - 0.2, lo - 0.8),
         ));
-        for k in 0..rows {
-            let y = lo + (hi - lo) * k as f32 / (rows - 1) as f32;
+        for y in elevations(lo, hi, 0., step) {
             let (q, d) = cross(i, y, limit);
             limit = d;
-            col.push(lerp(q, place(wall(i, y) + relief(y, s), y)));
+            // Return into the skirt and cap before turning back. A deep
+            // recess at either endpoint would fold the return over itself.
+            let margin = (hi - y).min(y - lo);
+            let exposed = smooth(0., 0.8 * p.relief + step, margin);
+            col.push(lerp(q, place(wall(i, y) + exposed * relief(y, s), y)));
         }
         // Back over the top: its lip, then the filled ground, then into it.
         let top = wall(i, hi);
@@ -699,29 +703,29 @@ fn face(
             };
             col.push(lerp(nat, [q[0], y, q[2]]));
         }
+        let start = m.positions.len() as u32;
         for v in &col {
             m.positions.push(*v);
             m.uvs.push([s, v[1]]);
         }
-    }
-    let stride = cols as u32;
-    for i in 0..(n - 1) as u32 {
-        for k in 0..stride - 1 {
-            let a = i * stride + k;
-            let (b, c, d) = (a + stride, a + 1, a + stride + 1);
-            m.indices.extend_from_slice(&[a, c, b, c, d, b]);
+        if i > 0 {
+            m.indices.extend_from_slice(&[
+                previous,
+                start,
+                previous + 1,
+                previous + 1,
+                start,
+                start + 1,
+            ]);
+            let face = stitch(&mut m, previous + 1, start + 1, start - 4);
+            for tri in m.indices[face].as_chunks::<3>().0 {
+                let t = face_normal(&m, tri);
+                facing += t[0] * out[0] + t[2] * out[1];
+            }
         }
+        previous = start;
     }
     // Outward winding: flip where the face's middle faces into the rock.
-    let facing: f32 = (0..n - 1)
-        .flat_map(|i| (1..rows).map(move |k| (i, k)))
-        .map(|(i, k)| {
-            let q = (i * (cols - 1) + k) * 6;
-            let t = face_normal(&m, &m.indices[q..]);
-            let out = stations[i].1;
-            t[0] * out[0] + t[2] * out[1]
-        })
-        .sum();
     if facing < 0.0 {
         for t in m.indices.chunks_mut(3) {
             t.swap(1, 2);
@@ -729,6 +733,41 @@ fn face(
     }
     normals(&mut m);
     Some(m)
+}
+
+// Sample the same elevations across the scarp. Stretching a fixed row
+// count between uneven banks saws teeth into every ledge.
+fn elevations(foot: f32, top: f32, base: f32, step: f32) -> impl Iterator<Item = f32> {
+    let first = ((foot - base) / step + 0.35).ceil();
+    let interior = (0..MAX_ROWS - 1)
+        .map(move |k| base + (first + k as f32) * step)
+        .take_while(move |&y| y < top - 0.35 * step);
+    [foot].into_iter().chain(interior).chain([top])
+}
+
+// Zip adjacent profiles up to their crests, then join the three return
+// strips. Only the upright part determines the cliff's outward winding.
+fn stitch(m: &mut CliffMesh, mut l: u32, mut r: u32, left_top: u32) -> std::ops::Range<usize> {
+    let right_top = m.positions.len() as u32 - 4;
+    let start = m.indices.len();
+    while l < left_top || r < right_top {
+        let advance_left = r == right_top
+            || (l < left_top && m.positions[l as usize + 1][1] <= m.positions[r as usize + 1][1]);
+        if advance_left {
+            m.indices.extend_from_slice(&[l, r, l + 1]);
+            l += 1;
+        } else {
+            m.indices.extend_from_slice(&[l, r, r + 1]);
+            r += 1;
+        }
+    }
+    let face = start..m.indices.len();
+    for _ in 0..3 {
+        m.indices.extend_from_slice(&[l, r, l + 1, l + 1, r, r + 1]);
+        l += 1;
+        r += 1;
+    }
+    face
 }
 
 fn face_normal(m: &CliffMesh, t: &[u32]) -> og_core::glam::Vec3 {
@@ -881,18 +920,12 @@ pub fn headwall(
         };
         let mut crest = 0.;
         let mut crest_inset = 0.;
-        // Sample the same elevations across the scarp. Stretching a fixed
-        // row count between uneven banks saws teeth into every ledge.
         let start = m.positions.len() as u32;
         let foot = foot.min(top - 0.1);
         let step = (height / 8.)
             .min(0.065)
             .max((top - foot) / (MAX_ROWS - 1) as f32);
-        let first = ((foot - base) / step + 0.35).ceil();
-        let interior = (0..MAX_ROWS - 1)
-            .map(|k| base + (first + k as f32) * step)
-            .take_while(|&y| y < top - 0.35 * step);
-        for y in [foot].into_iter().chain(interior).chain([top]) {
+        for y in elevations(foot, top, base, step) {
             let t = (y - foot) / (top - foot);
             let below = top - y;
             let meander = 0.09 * value(s * 1.4, below * 0.65, salt ^ 71);
@@ -938,26 +971,7 @@ pub fn headwall(
             m.uvs.push([s, top + back]);
         }
         if i > 0 {
-            let (mut l, mut r) = (previous, start);
-            let (left_top, right_top) = (start - 4, m.positions.len() as u32 - 4);
-            // Zip the two profiles to their crests, then join the returns.
-            while l < left_top || r < right_top {
-                let advance_left = r == right_top
-                    || (l < left_top
-                        && m.positions[l as usize + 1][1] <= m.positions[r as usize + 1][1]);
-                if advance_left {
-                    m.indices.extend_from_slice(&[l, r, l + 1]);
-                    l += 1;
-                } else {
-                    m.indices.extend_from_slice(&[l, r, r + 1]);
-                    r += 1;
-                }
-            }
-            for _ in 0..3 {
-                m.indices.extend_from_slice(&[l, r, l + 1, l + 1, r, r + 1]);
-                l += 1;
-                r += 1;
-            }
+            stitch(&mut m, previous, start, start - 4);
         }
         previous = start;
     }
@@ -1103,7 +1117,12 @@ fn bed_relief(
             (panel + 1, right)
         };
         let width = (p.step / span).max(0.035) * (0.85 + 1.65 * hash(joint, package ^ -22));
-        let open = smooth(0.38, 0.74, hash(joint, package ^ -23));
+        // Weak layers fill fractures. A joint can end within a thick bed
+        // rather than cutting every layer in its package to the same depth.
+        let arrest = smooth(0.08, 0.42, f + 0.28 * hash(joint, bed ^ -25));
+        let open = smooth(0.38, 0.74, hash(joint, package ^ -23))
+            * arrest
+            * (0.3 + 0.7 * smooth(0.15, 0.65, hash(joint, bed ^ -26)));
         let rim = smooth(0., width, distance);
         let offset = |k| 0.28 + 0.55 * hash(k, -19);
         let facet = offset(panel) + (hash(panel, -20) - 0.5) * (left - right) * 0.48;
