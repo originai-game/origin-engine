@@ -167,7 +167,11 @@ fn cloud_shell_bounds(viewer: f32, d: vec3<f32>, radius: f32) -> vec2<f32> {
 // deck's own gaps at every elevation, the clear horizon behind a closing
 // deck drew a bright band under it. Filled instead with the clouds one ray
 // a column marched at the lowest elevation, every billow and gap there was
-// drawn out upright down to the horizon.)
+// drawn out upright down to the horizon.) A ray that meets the ground sees
+// the ground, as under any sky (sky.wgsl sky_ground_light has the cover's
+// share of its light): the deck drawn on over it lit every overcast from
+// below as from above, and stood for the ground in a mirror. A map's lower
+// half knows no cover: there the deck goes on over it.
 fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: bool, max_dist: f32) -> CloudMarch {
   let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   if (!clouds_on()) { return CloudMarch(clear, 0.0, 1e9, clear); }
@@ -178,7 +182,7 @@ fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: 
   let cover = dk.a;
   let base = cloud_low_base();
   let lowest = clamp((base - viewer) / 24000.0, 0.002, 0.2);
-  if (max_dist < 1e8 || cover <= 0.0 || viewer > base || d.y >= lowest) { return own; }
+  if (max_dist < 1e8 || cover <= 0.0 || viewer > base || d.y >= lowest || cloud_lands(d, ndc)) { return own; }
   let blend = smoothstep(0.0, 0.55, (lowest - d.y) / lowest);
   // (From nothing at the lowest elevation: taking the deck's cover there at
   // once, the rays just under it drew a line where they began.)
