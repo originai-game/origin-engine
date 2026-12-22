@@ -4,7 +4,8 @@
 //! holds ([`MAX_RULES`]). Each place that bounds asks here what it keeps,
 //! so what is left out is what [`of`] names. It names too, for each of the
 //! terrains that make up a larger ground, the cover that reads furthest
-//! past the halo it was given ([`short_halo`]).
+//! past the halo it was given ([`short_halo`]), and each cover with ground
+//! in reach its terrain has no room to hold ([`unheld`]).
 
 use super::field_inputs::{MAX_COVERS, MAX_DENSITY_MAPS};
 use crate::scatter::{ScatterContext, ScatterDraw};
@@ -118,6 +119,41 @@ fn short_halo(
     ))
 }
 
+/// Notes in `out`, once a cover, that `cover` stands on nothing where its
+/// terrain's finest tiles are left out: the terrain, cut by `layout`, has
+/// room for `held` of its tiles.
+pub(crate) fn unheld(
+    out: &mut Vec<CoverLimit>,
+    cover: CoverRef,
+    layout: &crate::terrain_tiles::TerrainLayout,
+    held: u32,
+) {
+    if out.iter().any(|l| l.cover == cover) {
+        return;
+    }
+    out.push(CoverLimit {
+        cover,
+        what: format!(
+            "its terrain of {} x {} samples is cut into {} tiles and has room for {held}: the cover is missing from the ground within its reach whose finest tiles are left out. Cut the ground into terrains of at most {} samples a side, each with a halo (og.procgen.terrainTile)",
+            layout.columns,
+            layout.rows,
+            layout.tile_count(),
+            held_whole(layout.tile, held),
+        ),
+    });
+}
+
+/// The samples a side of the largest square terrain, of whole tiles of
+/// `tile` quads doubling, whose every level is within `held` tiles.
+fn held_whole(tile: u32, held: u32) -> u32 {
+    let (mut side, mut all) = (1, 1);
+    while all + 4 * side * side <= held {
+        side *= 2;
+        all += side * side;
+    }
+    side * tile + 1
+}
+
 /// The covers of `scene` the renderer's bounds leave out of something,
 /// and of what (`canopies`: each placing scatter's canopy,
 /// `cover/canopy.rs`).
@@ -205,4 +241,25 @@ pub(crate) fn of(scene: &crate::RenderScene, canopies: &[u32]) -> Vec<CoverLimit
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain_tiles::TerrainLayout;
+
+    #[test]
+    fn a_terrain_of_the_size_named_fits_the_room_and_one_twice_as_wide_does_not() {
+        for held in 8..=400 {
+            let quads = held_whole(128, held) - 1;
+            let tiles = |quads: u32| {
+                let n = quads + 1;
+                TerrainLayout::new(glam::Vec2::splat(quads as f32), n, n, 128, None)
+                    .unwrap()
+                    .tile_count()
+            };
+            assert!(tiles(quads) <= held, "{held}");
+            assert!(tiles(2 * quads) > held, "{held}");
+        }
+    }
 }

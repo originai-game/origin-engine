@@ -451,6 +451,9 @@ pub(crate) struct GrassView<'a> {
 
 /// Fills and draws [`GrassDraw`]s.
 pub(crate) struct GrassRenderer {
+    /// The fields of the last frame with ground in reach whose terrain had
+    /// no room for it (`cover/limits.rs`).
+    pub(crate) unheld: Vec<crate::CoverLimit>,
     growth: super::growth::Growth,
     fill_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,

@@ -246,6 +246,7 @@ impl ScatterRenderer {
         self.card_depth_cache.get_mut().begin_frame();
         self.built = 0;
         self.placement_pending = false;
+        self.unheld.clear();
         // A frame that recorded jobs and failed before encoding them: their
         // chunks are placed again.
         if self.place.as_ref().is_some_and(|p| p.pending()) {
@@ -637,6 +638,15 @@ impl ScatterRenderer {
                     let area = own.grown(halo);
                     let [lo, hi] = [area.lo, area.hi].map(|p| laid.metres(p));
                     let Some(under) = terrain.level0_slots(di, &layout.level0_under(lo, hi)) else {
+                        if let Some(held) = terrain.full(di) {
+                            let cover = crate::CoverRef::Copies(d.id);
+                            crate::systems::cover::limits::unheld(
+                                &mut self.unheld,
+                                cover,
+                                &layout,
+                                held,
+                            );
+                        }
                         continue;
                     };
                     let key = ChunkKey {

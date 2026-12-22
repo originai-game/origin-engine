@@ -949,6 +949,9 @@ pub(crate) struct ScatterRenderer {
     pub built: u32,
     /// An in-reach, resident chunk had to wait for the next placement budget.
     pub placement_pending: bool,
+    /// The covers of the last frame with ground in reach whose terrain had
+    /// no room for it (`cover/limits.rs`).
+    pub(crate) unheld: Vec<crate::CoverLimit>,
     /// The wind field's lean (`wind_field.rs`) and the trample map.
     wind_field: wgpu::TextureView,
     trample: wgpu::TextureView,

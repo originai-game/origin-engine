@@ -160,6 +160,12 @@ impl GroundGpu for TerrainRenderer {
             .collect()
     }
 
+    fn full(&self, data: usize) -> Option<u32> {
+        let d = self.datas.get(data)?.as_ref()?;
+        let held = d.by_tile.len() as u32;
+        (held >= d.capacity && held < d.layout.tile_count()).then_some(held)
+    }
+
     fn heights_in(&self, data: usize, lo: [u32; 2], hi: [u32; 2]) -> Option<(f32, f32)> {
         let d = self.datas.get(data)?.as_ref()?;
         let tile = d.layout.tile;
