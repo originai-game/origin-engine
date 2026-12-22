@@ -119,6 +119,13 @@ fn subsurface_reach(k: Lobes) -> f32 {
   return select(0.0, 3.0 * max(k.scatter.r, max(k.scatter.g, k.scatter.b)), k.subsurface > 0.0);
 }
 
+// Where a light's shadow is read: at the hair's edge for a coat, whose own
+// strands coat.wgsl counts, so the shadow maps do not shade it twice.
+fn light_entry(k: Lobes, l: vec3<f32>) -> f32 {
+  if (OG_COAT) { return coat_toward(coat_here, l).y; }
+  return subsurface_reach(k);
+}
+
 // What one light gives: the diffuse part (which transmission replaces),
 // the rest, and what comes through the surface from a light behind it,
 // which is shadowed where that light enters: `enters` towards the light
@@ -296,7 +303,14 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     o.through = k.diffusion * pigment.reflected / PI * k.through * subsurface_back(geo, l);
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
-  if (k.hair > 0.0) {
+  if (OG_COAT) {
+    let ahead = coat_light(coat_toward(coat_here, l).x, k.fibre.through + 0.5 * k.fibre.scatter);
+    // What met strands on its way has lost its direction across them: all
+    // the light the strand does not reflect takes it in, evenly.
+    let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, 0.0, k.fibre.scatter * ahead.w + (k.fibre.scatter + k.fibre.through) * ahead.xyz);
+    o.diffuse = mix(o.diffuse, hair.scatter, k.hair);
+    o.specular = mix(o.specular, (hair.front + hair.through) * ahead.w, k.hair);
+  } else if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
     let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, k.fibre.scatter);
     // The hair behind a strand shades it: its light fades past the
@@ -365,8 +379,8 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   var radiance = r.radiance;
   if (receives) {
     // The screen's contact shadow is the surface's own past the terminator.
-    let pixel = select(vec2f(-1), frag, max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0);
-    radiance *= light_visibility(ShadowLight(light, false), p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
+    let pixel = select(vec2f(-1), frag, !OG_COAT && (max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0));
+    radiance *= light_visibility(ShadowLight(light, false), p + r.l * light_entry(k, r.l), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
   }
   let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
   o.diffuse = b.diffuse * radiance;
@@ -915,8 +929,14 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   k.through = select(vec3<f32>(0.0), subsurface_through(k.thickness, k.scatter), k.thickness > 0.0);
   k.multiscatter = multiscatter(s.f0, n_dot_v, s.roughness);
   if (k.hair > 0.0) {
-    let path = hair_path(k.thickness, k.curvature, surface_closed, n, -v);
-    k.fibre = hair_albedo(s.albedo, k.strand, v, path);
+    if (OG_COAT) {
+      k.fibre = hair_albedo(s.albedo, k.strand, v, vec2f(0.0, 1.0));
+      coat_here = coat_at(in.world_pos);
+      coat_here.open = coat_open(coat_here, k.fibre.through + 0.5 * k.fibre.scatter);
+    } else {
+      let path = hair_path(k.thickness, k.curvature, surface_closed, n, -v);
+      k.fibre = hair_albedo(s.albedo, k.strand, v, path);
+    }
   }
 
   // Direct diffusion needs only the split sum. Keep the GI and reflection
@@ -934,7 +954,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let shadowed = frame.light_dir.w > 0.5 && receives;
   var shadow = 1.0;
   if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
-    shadow = light_visibility(SUN_LIGHT, in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
+    shadow = light_visibility(SUN_LIGHT, in.world_pos + l * light_entry(k, l), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, !OG_COAT && n_dot_l > 0.0)));
   }
   let sun = physical_brdf(s, k, n, geo_n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
@@ -1040,8 +1060,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
         let opposite = gi_sample_side(at.p, -n, -v);
         fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
       }
+      var glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
+      if (OG_COAT) {
+        fibre_light *= coat_here.open;
+        glint *= coat_here.open;
+      }
       ibl_diffuse = mix(ibl_diffuse, kept * fibre_light, k.hair);
-      let glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
       ibl_specular = mix(ibl_specular, glint, k.hair);
     }
   }

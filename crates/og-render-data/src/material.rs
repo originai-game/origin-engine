@@ -336,7 +336,9 @@ pub struct StandardMaterial {
     /// strands, a second in the hair's `color` nearer their tips, the
     /// light they pass between them, and with a `thickness` the light
     /// behind them through them (all over an open sheet, at the rim of a
-    /// closed body). The strands run across the
+    /// closed body). On an og.groom coat the light through the hair is
+    /// counted from its strands instead, whatever the `thickness`. The
+    /// strands run across the
     /// anisotropy's stretch: along v, roots at the top of the image,
     /// turned by `anisotropyRotation` and `anisotropyMap`. 0: none.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]

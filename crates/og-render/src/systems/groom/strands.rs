@@ -213,6 +213,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
 }
 
 pub(crate) struct StrandPipelines {
+    pub(super) density: super::density::Density,
     layout: wgpu::BindGroupLayout,
     expand: Deferred<wgpu::ComputePipeline>,
 }
@@ -226,7 +227,7 @@ pub(crate) struct StrandMesh {
     rows: Vec<[f32; 4]>,
     group: wgpu::BindGroup,
     /// The vertices the coat expands into.
-    output: wgpu::Buffer,
+    pub(super) output: wgpu::Buffer,
     pub(crate) history: History,
 }
 
@@ -278,7 +279,11 @@ impl StrandPipelines {
                 )
             })
         };
-        Self { layout, expand }
+        Self {
+            density: super::density::Density::new(device),
+            layout,
+            expand,
+        }
     }
 
     pub(crate) fn mesh(

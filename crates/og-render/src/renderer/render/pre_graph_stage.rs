@@ -173,6 +173,9 @@ impl Renderer {
                         pipelines.encode(encoder, strands, &mesh.vertices, cut, drawn[i]);
                     }
                 }
+                if let Some(pipelines) = &self.world.strands {
+                    pipelines.encode_volumes(encoder);
+                }
                 if let Some(pipelines) = &self.world.garments {
                     if !skinned.garments.is_empty() {
                         pipelines.encode(

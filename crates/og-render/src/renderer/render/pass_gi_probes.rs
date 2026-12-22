@@ -134,12 +134,13 @@ impl Renderer {
         let field = &mut self.lights.field;
         let live_at = field.plan_baked(baked, relit);
         let live = trace.map_or(0, |(t, r)| crate::gi_probes::live_probes(&t, r));
-        if field.ensure(
-            &self.device,
-            &self.queue,
-            live_at + live * crate::field::RECORD,
-            live,
-        ) {
+        // The hair of each coat (systems/groom/density.rs) after the probes:
+        // as much for each, so a coat that moves never makes the buffer again.
+        let volumes_at = live_at + live * crate::field::RECORD;
+        let volumes = self.world.strands.as_ref().map_or(0, |s| {
+            s.volume_vec4s(self.rw.cache.strands.iter().flatten().count())
+        });
+        if field.ensure(&self.device, &self.queue, volumes_at + volumes, live) {
             // The groups binding the buffer and the atlas: the frame's and
             // the effect passes' (the screen GI reads the field).
             self.lights.environment = None;
@@ -178,6 +179,11 @@ impl Renderer {
             .gi_probes
             .as_ref()
             .map_or(&[][..], crate::gi_probes::GiProbes::entries);
-        self.lights.field.write_header(&self.queue, live);
+        self.lights
+            .field
+            .write_header(&self.queue, live, if volumes > 0 { volumes_at } else { 0 });
+        if volumes > 0 {
+            self.prepare_coats(scene, volumes_at);
+        }
     }
 }

@@ -261,6 +261,32 @@ impl Renderer {
         }
     }
 
+    /// Lays the hair of every coat the scene draws out in the field's buffer
+    /// from its vec4 `at`, for the frame's compute to fill.
+    pub(crate) fn prepare_coats(&mut self, scene: &RenderScene, at: usize) {
+        let Some(pipelines) = &mut self.world.strands else {
+            return;
+        };
+        let coats: Vec<_> = (self.rw.cache.strands.iter().enumerate())
+            .filter_map(|(i, s)| {
+                let draw = scene.mesh_strands[i].as_ref()?;
+                Some(crate::systems::groom::CoatAt {
+                    mesh: s.as_ref()?,
+                    capsules: &draw.capsules,
+                    bounds: self.rw.cache.meshes[i].bounds?,
+                    transform: drawn_at(scene, i)?,
+                })
+            })
+            .collect();
+        pipelines.prepare_volumes(
+            &self.device,
+            &self.queue,
+            &self.lights.field.buffer,
+            at,
+            &coats,
+        );
+    }
+
     /// Use the same conservative box for CPU sorting and every GPU cull pass.
     /// A shared mesh takes the largest current/previous sway of its instances;
     /// this avoids adding a per-instance cull stream just for the margin.
@@ -724,10 +750,12 @@ impl Renderer {
 /// Where the scene draws a coat: its strands turn towards the eye as its
 /// first instance sees it.
 fn strands_transform(scene: &RenderScene, mesh: usize) -> Mat4 {
-    scene
-        .objects
-        .instances
-        .iter()
-        .find(|i| i.mesh.index() == mesh)
-        .map_or(Mat4::IDENTITY, |i| i.transform)
+    drawn_at(scene, mesh).unwrap_or(Mat4::IDENTITY)
+}
+
+/// Where the scene draws a mesh's first instance, if any.
+fn drawn_at(scene: &RenderScene, mesh: usize) -> Option<Mat4> {
+    let mut instances = scene.objects.instances.iter();
+    let first = instances.find(|i| i.mesh.index() == mesh)?;
+    Some(first.transform)
 }
