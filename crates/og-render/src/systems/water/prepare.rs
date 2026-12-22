@@ -518,7 +518,7 @@ impl WaterRenderer {
     pub(crate) fn encode_fields(
         &mut self,
         encoder: &mut crate::Encoder,
-        fluids: Option<&crate::visual_fluid::VisualFluids>,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) -> Option<std::ops::Range<u32>> {
         let q0 = encoder.used();
         self.waves.encode(encoder);

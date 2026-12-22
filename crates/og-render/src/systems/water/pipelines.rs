@@ -187,7 +187,7 @@ impl WaterPipelines {
                             entry_point: Some(if plunge { "vs_plunge" } else { "vs_stress" }),
                             compilation_options: Default::default(),
                             buffers: if plunge {
-                                &[Some(crate::visual_fluid::CONTACT_LAYOUT)]
+                                &[Some(crate::fluid::CONTACT_LAYOUT)]
                             } else {
                                 Geometry::Mesh.buffers()
                             },

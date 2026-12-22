@@ -309,7 +309,7 @@ impl Disturbance {
         &mut self,
         encoder: &mut crate::Encoder,
         pipelines: &WaterPipelines,
-        fluids: Option<&crate::visual_fluid::VisualFluids>,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) {
         if let Some(kernels) = &self.kernels {
             for grid in self.grids.values_mut() {
@@ -845,7 +845,7 @@ impl Grid {
         encoder: &mut crate::Encoder,
         kernels: &Kernels,
         pipelines: &WaterPipelines,
-        fluids: Option<&crate::visual_fluid::VisualFluids>,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) {
         let Some(planned) = self.pending.take() else {
             return;

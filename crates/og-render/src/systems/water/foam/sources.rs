@@ -181,7 +181,7 @@ impl Sources {
             "water foam contacts",
             "vs_contact",
             "fs_contact",
-            &[Some(crate::visual_fluid::ENTRY_LAYOUT)],
+            &[Some(crate::fluid::ENTRY_LAYOUT)],
             super::FORMAT,
             Some(wgpu::BlendState {
                 color: add,
@@ -421,7 +421,7 @@ impl Sources {
     pub fn encode(
         &mut self,
         encoder: &mut crate::Encoder,
-        fluids: Option<&crate::visual_fluid::VisualFluids>,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) {
         let Some(plan) = self.plan.take() else {
             return;
@@ -467,20 +467,17 @@ impl Sources {
             // Contacts read the completed height bounds, finest level only.
             let Some((body, impact)) = pipelines else {
                 if let Some(fluids) = fluids {
-                    for (buffer, capacity) in fluids.water_entries() {
+                    for (buffer, capacity) in fluids.entries() {
                         pass.set_pipeline(self.contact.wait());
                         let offset = (u64::from(plan.impact_slot) * STRIDE) as u32;
                         pass.set_bind_group(0, &plan.contact_group, &[offset]);
-                        pass.set_vertex_buffer(
-                            0,
-                            buffer.slice(crate::visual_fluid::ENTRY_OFFSET..),
-                        );
+                        pass.set_vertex_buffer(0, buffer.slice(crate::fluid::ENTRY_OFFSET..));
                         pass.draw(0..6, 0..capacity);
                     }
                     // Acknowledge only the encoded raster, in GPU order. A
                     // queue write here would erase this frame's inputs too.
                     drop(pass);
-                    for (buffer, _) in fluids.water_entries() {
+                    for (buffer, _) in fluids.entries() {
                         encoder.clear_buffer(buffer, 0, None);
                     }
                 }

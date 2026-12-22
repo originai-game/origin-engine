@@ -356,7 +356,7 @@ impl FoamSystem {
     pub fn encode(
         &mut self,
         encoder: &mut crate::Encoder,
-        fluids: Option<&crate::visual_fluid::VisualFluids>,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) {
         let Some(p) = self.pending.take() else {
             return;
