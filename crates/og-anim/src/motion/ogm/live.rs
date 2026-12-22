@@ -18,6 +18,7 @@ use std::{
 
 const DT: f64 = 1. / 60.;
 mod gait;
+mod jumps;
 pub use gait::Gait;
 
 pub enum Source {
@@ -118,6 +119,8 @@ pub struct Database {
     modes: [usize; 5],
     until: Vec<usize>,
     fallen: Option<Fallen>,
+    jumps: Vec<jumps::Capture>,
+    stand_com_z: f64,
 }
 
 impl Database {
@@ -295,6 +298,8 @@ impl Database {
             return Err("invalid root rotation".into());
         }
         let mut db = Self {
+            jumps: Vec::new(),
+            stand_com_z: 0.,
             labels: Vec::new(),
             entry_gaits: Vec::new(),
             limits,
@@ -334,6 +339,9 @@ impl Database {
         {
             db.labels = gait::classify(&db);
             db.entry_gaits = gait::blocks(&db.labels);
+        }
+        if files.iter().any(|(name, _)| name.starts_with("jump_")) {
+            db.read_jumps(get)?;
         }
         Ok(db)
     }
