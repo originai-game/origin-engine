@@ -19,7 +19,9 @@ pub(super) const DOME: f64 = 0.55;
 
 // Integer crossings locate the raised side veins in both mesh and atlas.
 pub(super) fn lateral_phase(u: f64, t: f64) -> f64 {
-    8. * (t - u.abs() * (0.12 + 0.09 * u.abs())) + 0.18 * u
+    let r = u.abs();
+    let stem = t - r * (0.09 + 0.11 * r) * (1.2 - 0.55 * t);
+    6.5 * stem + 1.5 * stem * stem + 0.18 * u
 }
 
 /// Where one leaf's or flower's geometry lies in the leaves mesh: its vertices
@@ -227,8 +229,9 @@ fn lamina(
             1.
         } else {
             let bite = (1. - (t - 0.53 - 0.31 * twist).abs() * 14.).max(0.);
-            let teeth = double::sin_cos(46. * t + twist * 7. + u).0;
-            1. - u.abs() * (0.035 * (1. + teeth) + 0.21 * bite * (twist * u).max(0.))
+            let phase = lateral_phase(u, t);
+            let notch = (phase - phase.round()).abs();
+            1. - u * u * (0.13 * notch + 0.21 * bite * (twist * u).max(0.))
         };
         let x = w * u * 0.5 * edge + width * 0.11 * twist * t * t;
         let y = len
@@ -251,7 +254,7 @@ fn lamina(
         let arch = if petal {
             0.09 * arc - (0.065 + 0.13 * twist) * t * t
         } else {
-            0.055 * arc - 0.12 * t * t
+            (0.055 + 0.035 * twist) * arc - (0.09 + 0.14 * twist * twist) * t * t
         };
         let z = len * arch + w * (fold + 0.14 * twist * t * u + wave * 0.034 * u * u);
         DVec3::new(x, y, z)
@@ -259,7 +262,12 @@ fn lamina(
     for j in 0..=16u32 {
         let t = f64::from(j) / 16.;
         for i in 0..=8u32 {
-            let u = f64::from(i) / 4. - 1.;
+            let mut u = f64::from(i) / 4. - 1.;
+            // Resolve both sides of the raised midrib without adding a
+            // second mesh or changing the wind anchors and cluster budget.
+            if !petal && u.abs() == 0.25 {
+                u *= 0.32;
+            }
             let dx = point(u + 0.01, t) - point(u - 0.01, t);
             let dy = point(u, (t + 0.005).min(1.)) - point(u, (t - 0.005).max(0.));
             verts.push((
