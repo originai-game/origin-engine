@@ -7,6 +7,14 @@ use napi::sys;
 use og_runtime::{Dispatch, Fetch, Hooks};
 use std::ptr;
 
+/// Shared origin for the host's timings and the work it hands to the
+/// renderer. The render thread has no N-API environment or runtime hooks.
+fn monotonic_ms() -> f64 {
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
+    START.elapsed().as_secs_f64() * 1000.0
+}
+
 /// Calls the installed JavaScript dispatcher and retires handed-out buffers.
 pub(crate) struct NodeHooks {
     pub dispatcher: NodeFunction,
@@ -129,10 +137,11 @@ impl Hooks for NodeHooks {
     }
 
     fn now_ms(&self) -> f64 {
-        thread_local! {
-            static START: std::time::Instant = std::time::Instant::now();
-        }
-        START.with(|s| s.elapsed().as_secs_f64() * 1000.0)
+        monotonic_ms()
+    }
+
+    fn render_clock(&self) -> Option<fn() -> f64> {
+        Some(monotonic_ms)
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {

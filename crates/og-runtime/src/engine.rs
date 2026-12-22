@@ -159,6 +159,12 @@ pub trait Hooks {
     fn now_ms(&self) -> f64 {
         0.0
     }
+    /// A clock in the same time domain as `now_ms` which render workers
+    /// can read without the calling thread's hooks. Hosts rendering inline
+    /// can keep the default and the renderer will use the calling hooks.
+    fn render_clock(&self) -> Option<fn() -> f64> {
+        None
+    }
     /// The bytes of a cooked file (`<root>/cooked/...`): read now (native),
     /// answered from what was fetched (web), or `Pending` while it is fetched.
     /// A streaming group's pack (`cooked/stream/<name>.ogb`) is read once

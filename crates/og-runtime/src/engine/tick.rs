@@ -738,7 +738,7 @@ fn render(
             let spare = rs.spare_scene.take().unwrap_or_default();
             let scene = std::mem::replace(&mut rs.scene, spare);
             let started = if let Some(b) = rs.backend.as_mut() {
-                b.set_clock(Some(rprobe::now_ms));
+                b.set_clock(Some(rprobe::render_clock()));
                 b.start_render(scene)
             } else {
                 Ok(Some(scene))
@@ -760,7 +760,7 @@ fn render(
             }
         } else {
             if let Some(b) = rs.backend.as_mut() {
-                b.set_clock(Some(rprobe::now_ms));
+                b.set_clock(Some(rprobe::render_clock()));
                 b.render(&rs.scene)?;
             }
             Some(rs.apply_rendered_frame(pending))

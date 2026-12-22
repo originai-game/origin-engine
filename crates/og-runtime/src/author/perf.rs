@@ -247,7 +247,7 @@ pub fn set(engine: u32, on: bool, isolate_passes: bool) {
         }
         // The renderer's traffic belongs to the process: counted while any
         // engine records.
-        og_render::traffic::set_clock((!p.is_empty()).then_some(now as fn() -> f64));
+        og_render::traffic::set_clock((!p.is_empty()).then(crate::author::probe::render_clock));
         // Natively a frame in SERIAL_EVERY runs serial, unless the run is
         // serial throughout (`og run --gpu-serial`). On the web a submit
         // does not wait for the GPU, so no frame there is serial.

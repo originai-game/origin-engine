@@ -1401,7 +1401,44 @@ pub(crate) fn modules() -> Vec<String> {
         .collect()
 }
 
+/// Resolve the function while the host hooks are still on this thread.
+/// Only a function pointer crosses into the render worker.
+pub(crate) fn render_clock() -> fn() -> f64 {
+    hooks().and_then(|h| h.render_clock()).unwrap_or(now_ms)
+}
+
 /// The wall clock, for timings only.
 pub(crate) fn now_ms() -> f64 {
     hooks().map_or(0.0, |h| h.now_ms())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn render_clock_uses_host_epoch_without_sharing_hooks() {
+    use crate::{Dispatch, Fetch, Hooks, set_hooks};
+    use std::rc::Rc;
+
+    struct Clock;
+    impl Hooks for Clock {
+        fn dispatch(&self, _: &Dispatch) -> Result<serde_json::Value, String> {
+            unreachable!()
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(path.into())
+        }
+        fn now_ms(&self) -> f64 {
+            123.5
+        }
+        fn render_clock(&self) -> Option<fn() -> f64> {
+            Some(|| 123.5)
+        }
+    }
+
+    set_hooks(Rc::new(Clock));
+    let clock = render_clock();
+    let sample = std::thread::spawn(move || {
+        assert!(hooks().is_none());
+        clock()
+    });
+    assert_eq!(sample.join().unwrap(), now_ms());
 }
