@@ -14,7 +14,9 @@ pub const MAX_TERRAIN_LAYERS: usize = 16;
 pub const MAX_TERRAIN_LEVELS: usize = 16;
 
 /// A terrain's layer weights: RGBA8, one channel per layer (linear), rows
-/// from -z to +z, columns from -x to +x, stretched over the terrain. Past
+/// from -z to +z, columns from -x to +x. A map of a texel per sample (its
+/// halo's too, or not) has each on its sample; any other is stretched over
+/// the terrain. Past
 /// four layers it holds more pages of four channels, one after the other
 /// (`rgba` is `width × height × 4` bytes per page: page `p` the layers
 /// `4p` to `4p + 3`); a layer past its pages reads 1.
@@ -30,6 +32,28 @@ impl TerrainControl {
     pub fn pages(&self) -> u32 {
         let page = (self.width as usize * self.height as usize * 4).max(1);
         (self.rgba.len() / page).max(1) as u32
+    }
+
+    /// Whether it holds a texel per sample of a `columns` × `rows` field
+    /// (with `halo` more on every side, or none): how many lie before the
+    /// field's first.
+    pub fn per_sample(&self, columns: u32, rows: u32, halo: u32) -> Option<u32> {
+        [halo, 0]
+            .into_iter()
+            .find(|h| (self.width, self.height) == (columns + 2 * h, rows + 2 * h))
+    }
+
+    /// Its texels per cell of the field and the texel coordinate (whole at
+    /// a texel's centre) of the field's first sample.
+    pub fn placed(&self, columns: u32, rows: u32, halo: u32) -> (Vec2, Vec2) {
+        match self.per_sample(columns, rows, halo) {
+            Some(before) => (Vec2::ONE, Vec2::splat(before as f32)),
+            None => (
+                Vec2::new(self.width as f32, self.height as f32)
+                    / Vec2::new((columns - 1) as f32, (rows - 1) as f32),
+                Vec2::splat(-0.5),
+            ),
+        }
     }
 
     /// Page `p` alone: a four-channel map.
@@ -433,8 +457,10 @@ impl TerrainData {
         };
         let pages = c.pages() as usize;
         let page = (c.width * c.height * 4) as usize;
+        let quads = Vec2::new((self.columns - 1) as f32, (self.rows - 1) as f32);
         let uv = ((local + self.size * 0.5) / self.size).clamp(Vec2::ZERO, Vec2::ONE);
-        let t = uv * Vec2::new(c.width as f32, c.height as f32) - 0.5;
+        let (per, first) = c.placed(self.columns, self.rows, self.halo_samples());
+        let t = uv * quads * per + first;
         let i = t.floor();
         let f = t - i;
         let texel = |x: f32, y: f32| -> [f32; MAX_TERRAIN_LAYERS] {

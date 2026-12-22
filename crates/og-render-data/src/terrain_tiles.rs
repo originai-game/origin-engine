@@ -117,6 +117,9 @@ impl TerrainLayout {
         let levels = 1 + ceil_log2(quads.div_ceil(tile));
         let control = match control {
             None => 0,
+            // A texel per sample: a texel per quad, whatever the terrain's
+            // extent, so that terrains cut from one field blend it alike.
+            Some(map) if map == (columns, rows) => tile.min(256),
             Some((w, _)) => {
                 ((w as f32 * tile as f32 / (columns - 1) as f32).round() as u32).clamp(1, 256)
             }
@@ -684,7 +687,12 @@ impl TerrainData {
             self.columns,
             self.rows,
             tile,
-            self.control.as_ref().map(|c| (c.width, c.height)),
+            self.control.as_ref().map(|c| {
+                match c.per_sample(self.columns, self.rows, self.halo_samples()) {
+                    Some(_) => (self.columns, self.rows),
+                    None => (c.width, c.height),
+                }
+            }),
         )?;
         layout.holes = self.holes.is_some();
         layout.pages = self.control.as_ref().map_or(1, TerrainControl::pages);
