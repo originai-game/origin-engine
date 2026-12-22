@@ -320,6 +320,23 @@ pub struct Generator {
     offsets: Offsets,
 }
 
+// The reference ranks rows with a float32 matrix-vector product and
+// float64 norms. Direct squared differences can reverse near-tied poses.
+fn search_cost(row: &[f32], q: &[f32], norm: f64) -> f64 {
+    let mut lanes = [0f32; 8];
+    let end = row.len() / 8 * 8;
+    for i in 0..end {
+        lanes[i % 8] = row[i].mul_add(q[i], lanes[i % 8]);
+    }
+    let [a, b, c, d, e, f, g, h] = lanes;
+    let dot = ((a + e) + (b + f)) + ((c + g) + (d + h));
+    let mut tail = 0f32;
+    for i in end..row.len() {
+        tail = row[i].mul_add(q[i], tail);
+    }
+    row.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>() - 2. * f64::from(dot + tail) + norm
+}
+
 impl Generator {
     pub fn new(db: Arc<Database>) -> Self {
         Self {
@@ -355,8 +372,12 @@ impl Generator {
                 }
             }
         }
-        // Squared distance directly, so the trajectory alone gives a lower
-        // bound. Only load foot and root features for plausible candidates.
+        // Prune by direct distance, allowing for dot product rounding near
+        // the threshold. Only score rows that can still beat the incumbent.
+        let norm = q.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
+        let bound = |score: f64| {
+            score as f32 + 4. * q.len() as f32 * f32::EPSILON * (norm as f32 + score.abs() as f32)
+        };
         let distance = |row: &[f32], limit: f32| {
             let mut sum = Vec4::ZERO;
             for j in [0, 4, 8] {
@@ -372,17 +393,22 @@ impl Generator {
             cost
         };
         let mut best = self.i;
-        let mut limit = if db.valid[self.i] && self.i + 2 < db.ends[self.i] {
-            0.6 * distance(db.row(self.i), f32::INFINITY)
+        let mut score = if db.valid[self.i] && self.i + 2 < db.ends[self.i] {
+            0.6 * search_cost(db.row(self.i), &q, norm)
         } else {
-            f32::INFINITY
+            f64::INFINITY
         };
+        let mut limit = bound(score);
         for (i, (row, &valid)) in db.features.chunks_exact(q.len()).zip(&db.valid).enumerate() {
             if valid && self.i.abs_diff(i) > 20 {
-                let cost = distance(row, limit);
-                if cost < limit {
+                if distance(row, limit) >= limit {
+                    continue;
+                }
+                let cost = search_cost(row, &q, norm);
+                if cost < score {
                     best = i;
-                    limit = cost;
+                    score = cost;
+                    limit = bound(score);
                 }
             }
         }
