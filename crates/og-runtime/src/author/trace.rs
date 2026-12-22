@@ -28,7 +28,7 @@ use og_core::IdMap;
 use og_ecs::World;
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The first thread id of og-lanes' pool threads.
 pub const LANE_THREADS: u32 = 16;
@@ -249,10 +249,10 @@ pub(crate) fn frame(engine: u32, tick: u64, start: f64, ms: f64, passes: &[og_re
 /// span named `<pass> (in flight)` on the "gpu in flight N" threads
 /// ([`GPU_LANE`], as many as overlap). A pass the GPU could not time is an
 /// instant at the frame's start with why (`args.untimed`), never a span of
-/// 0. The frame's `args` hold every pass's alone milliseconds (`passes`;
-/// `null`: untimed), its in-flight ones (`inFlight`), and the frame's
-/// `overlapped` and `idle` milliseconds: the alone time, `overlapped` and
-/// `idle` sum to the frame's span.
+/// 0. The frame's `args` hold every pass's alone milliseconds (`passes`,
+/// those of one name summed; `null`: untimed), its in-flight ones
+/// (`inFlight`), and the frame's `overlapped` and `idle` milliseconds: the
+/// alone time, `overlapped` and `idle` sum to the frame's span.
 pub(crate) fn gpu_frames(engine: u32, frames: &[og_render::GpuFrame]) {
     if !on() || frames.is_empty() {
         return;
@@ -270,12 +270,12 @@ pub(crate) fn gpu_frames(engine: u32, frames: &[og_render::GpuFrame]) {
                 // same value): one rounding, so a pass never leaves it.
                 let end = at + f.ms();
                 let of = |m: fn(&og_render::GpuPass) -> Option<f64>| {
-                    let map: serde_json::Map<String, Value> = f
-                        .passes
-                        .iter()
-                        .map(|p| (p.name.clone(), json!(m(p))))
-                        .collect();
-                    Value::Object(map)
+                    let mut sums: BTreeMap<&str, Option<f64>> = BTreeMap::new();
+                    for p in &f.passes {
+                        let sum = sums.entry(&p.name).or_default();
+                        *sum = m(p).map_or(*sum, |ms| Some(sum.unwrap_or(0.0) + ms));
+                    }
+                    json!(sums)
                 };
                 let mut frame_args = args.clone();
                 frame_args["passes"] = of(og_render::GpuPass::ms);
