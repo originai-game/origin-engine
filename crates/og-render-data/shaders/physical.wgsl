@@ -308,7 +308,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   if (OG_COAT) {
     let ahead = coat_light(coat_ahead.x);
     let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, vec3<f32>(0.0));
-    o.diffuse = mix(o.diffuse, coat_scatter(s.albedo, k.fibre.front, k.strand, v, l) * (ahead.xyz + ahead.w), k.hair);
+    o.diffuse = mix(o.diffuse, coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * (ahead.xyz + ahead.w), k.hair);
     o.specular = mix(o.specular, hair.front * ahead.w, k.hair);
   } else if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
