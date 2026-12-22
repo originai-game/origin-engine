@@ -53,17 +53,27 @@ fn outside(at: vec3<f32>, clearance: f32) -> vec3<f32> {
   return p;
 }
 
+// The way out of the skin a strand grows from, in one number after the 1 of
+// its tangent's w (strands_density.wgsl `way_out`): folded onto an octahedron,
+// 11 bits a side.
+fn skin(n: vec3<f32>) -> f32 {
+  let flat = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-9);
+  let folded = (1.0 - abs(flat.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), flat >= vec2<f32>(0.0));
+  let q = round((select(folded, flat, n.z >= 0.0) * 0.5 + 0.5) * 2047.0);
+  return q.x + 2048.0 * q.y;
+}
+
 // Writes the ribbon's two vertices at `here`, between its neighbours, and
 // returns the way across, kept on one side along the strand.
-fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>) -> vec3<f32> {
+fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>, skin: f32) -> vec3<f32> {
   let along = unit(after - before, vec3<f32>(0.0, 1.0, 0.0));
   var side = unit(cross(along, pose[0].xyz - here), perpendicular(along));
   if (dot(last, side) < 0.0) { side = -side; }
   let normal = cross(side, along);
   let half_width = side * (0.5 * pose[0].w * (1.0 - 0.95 * t * t));
-  let color = vec4<f32>(pigment * (0.34 + 0.66 * sqrt(t)), 1.0);
-  output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, vec4<f32>(side, 1.0));
-  output[v + 1u] = Vertex(vec4<f32>(here + half_width, normal.x), vec4<f32>(normal.yz, 1.0, t), color, vec4<f32>(side, 1.0));
+  let color = vec4<f32>(pigment, 1.0);
+  output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, vec4<f32>(side, 1.0 + skin));
+  output[v + 1u] = Vertex(vec4<f32>(here + half_width, normal.x), vec4<f32>(normal.yz, 1.0, t), color, vec4<f32>(side, 1.0 + skin));
   return side;
 }
 
@@ -88,6 +98,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let root = a * (1.0 - u - v) + b * u + c * v;
   let fx = unit(b - a, vec3<f32>(0.0));
   let fz = unit(cross(fx, c - a), vec3<f32>(0.0));
+  let out = skin(fz);
   let offset = guide(guides.x) - root;
   var radial = fx * sin(phase) + cross(fz, fx) * cos(phase);
   let turn = (1.5 + phase) / f32(n);
@@ -116,9 +127,9 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
       radial = radial * cos(turn) + cross(axis, radial) * sin(turn);
     }
     let next = outside(at + radial * (pose[0].w * t * flyaway), 0.5 * pose[0].w);
-    side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment);
+    side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment, out);
     before = here;
     here = next;
   }
-  side = emit(row + 2u * n, before, here, here, 1.0, side, pigment);
+  side = emit(row + 2u * n, before, here, here, 1.0, side, pigment, out);
 }

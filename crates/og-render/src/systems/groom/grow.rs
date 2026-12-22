@@ -136,6 +136,15 @@ impl<'a> Sampler<'a> {
         })
     }
 
+    /// The skin under the coat (m²), each part of it as far as it is painted
+    /// next to the fullest.
+    fn skin(&self) -> f32 {
+        let full = (self.density.iter()).fold(0f32, |m, &d| m.max(d));
+        let full = if self.density.is_empty() { 1.0 } else { full };
+        // `ends` holds twice each area by three corners' paint.
+        (self.ends[self.ends.len() - 1] / 6.0) as f32 / full
+    }
+
     fn sample(&self, random: &mut Random) -> Root {
         let at = random.next() * self.ends[self.ends.len() - 1];
         let i = self
@@ -377,6 +386,7 @@ fn weave(
         });
     }
     StrandCoat {
+        skin: sampler.skin() / style.strands as f32,
         guides: style.guides,
         segments: style.segments,
         width: style.width,

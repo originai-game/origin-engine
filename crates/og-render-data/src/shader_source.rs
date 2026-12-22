@@ -55,6 +55,7 @@ const PBR_LEAN_WGSL: &str = wgsl!("pbr_lean.wgsl");
 const PHYSICAL_WGSL: &str = wgsl!("physical.wgsl");
 const SUBSURFACE_WGSL: &str = wgsl!("subsurface.wgsl");
 const HAIR_WGSL: &str = wgsl!("hair.wgsl");
+const COAT_WGSL: &str = wgsl!("coat.wgsl");
 const EYE_WGSL: &str = wgsl!("eye.wgsl");
 use crate::ibl::SHEEN_WGSL;
 /// `instance_matrix`: an instance's transform from its columns in the
@@ -195,6 +196,7 @@ pub fn physical_source(hooks: &str) -> String {
             SHEEN_WGSL,
             SUBSURFACE_WGSL,
             HAIR_WGSL,
+            COAT_WGSL,
             EYE_WGSL,
             PHYSICAL_WGSL,
             LIGHTMAP_PAGES_WGSL,

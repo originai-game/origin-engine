@@ -11,7 +11,8 @@
 // rows describing it:
 //   row 0: x entries in use (0: none), z the normal bias and w the view
 //          bias (in spacings)
-//   row 1: x how many of the entries are regions (they come first)
+//   row 1: x how many of the entries are regions (they come first), y the
+//          vec4 the coats' table starts at (coat.wgsl; 0: none)
 //   per entry e, rows 2 + 3e .. 4 + 3e: (its first cell, spacing), (its
 //          probes along x, y, z, its first probe's vec4), (x its first
 //          probe's visibility tile; -1: a baked region, whose probes need
