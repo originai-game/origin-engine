@@ -933,6 +933,67 @@ mod tests {
     }
 
     #[test]
+    fn queued_sprites_and_ribbons_do_not_join_the_render_worker() {
+        fn input(v: Value) -> Vec<u8> {
+            crate::wire::encode_value(&crate::wire::WireValue::from(v))
+        }
+        crate::og_host_begin_bundle();
+        let desc = input(serde_json::json!({}));
+        let id = crate::og_engine_create(crate::og_game_game(Some(&desc)), &desc).unwrap();
+        let eng = crate::engine::engine(id).unwrap();
+        let cell = &eng.render;
+        let finished = Arc::new(AtomicUsize::new(0));
+        cell.borrow_mut().backend = Some(Box::new(MockPipelinedBackend::new(
+            finished.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        )));
+        let texture = {
+            let mut rs = cell.borrow_mut();
+            let tex = rs.scene.add_texture(og_render::TextureData {
+                width: 8,
+                height: 8,
+                rgba: vec![255; 8 * 8 * 4],
+                ..crate::world::stream::placeholder()
+            });
+            let handle = crate::world::assets::handle(rs.textures.len());
+            rs.textures.push(tex);
+            handle
+        };
+        dispatch_in_flight(cell, 10);
+        let textured = input(serde_json::json!({ "texture": texture }));
+        crate::og_render_sprite(id, Some(&textured)).unwrap();
+        let bad = input(serde_json::json!({ "texture": texture + 1 }));
+        assert!(crate::og_render_sprite(id, Some(&bad)).is_err());
+        crate::og_render_sprite(id, Some(&desc)).unwrap();
+        let line = input(serde_json::json!({
+            "texture": texture,
+            "points": [
+                { "position": { "x": 0, "y": 0, "z": 0 }, "width": 0.2 },
+                { "position": { "x": 0, "y": 1, "z": 0 }, "width": 0.1 }
+            ]
+        }));
+        crate::og_render_ribbon(id, Some(&line)).unwrap();
+        assert!(cell.is_in_flight());
+        assert_eq!(finished.load(Ordering::SeqCst), 0);
+        // A standalone nine-slice needs the actual texture dimensions. Joining
+        // restores the scene without overwriting the next tick's queues.
+        let panel = input(serde_json::json!({
+            "texture": texture, "width": 16, "height": 16, "slice": [1, 1, 1, 1]
+        }));
+        crate::og_render_sprite(id, Some(&panel)).unwrap();
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+        {
+            let rs = cell.borrow();
+            assert_eq!(rs.fx.sprites.len(), 2 + 9);
+            assert_eq!(rs.fx.ribbons.len(), 1);
+        }
+        drop(eng);
+        crate::og_engine_destroy(id);
+    }
+
+    #[test]
     fn render_cell_detached_overlap_auto_flush_and_scene_id_preservation() {
         let finished = Arc::new(AtomicUsize::new(0));
         let text_calls = Arc::new(AtomicUsize::new(0));

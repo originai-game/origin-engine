@@ -821,7 +821,13 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         let eng = engine(world)?;
         let d: wire::SpriteDesc = wire::decode(desc, "desc")?;
         let tick = og_world_get_tick(world) as u64;
-        let mut rs = eng.render.borrow_mut();
+        // The queue and handles stay on the tick thread. Only a sliced
+        // standalone texture needs the scene owned by the render worker.
+        let mut rs = if d.slice.is_some() && d.array.is_none() && d.texture.is_some() {
+            eng.render.borrow_mut()
+        } else {
+            eng.render.borrow_mut_detached()
+        };
         let texture = match d.texture {
             None => None,
             Some(t) => Some(
@@ -888,14 +894,17 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         } else {
             0.0
         };
-        let size = match array {
-            Some((.., size)) => Some(size),
-            None => texture.and_then(|t| rs.scene.texture_size(t)),
-        };
-        let pieces = match (d.slice, size) {
-            (Some(slice), Some(size)) => og_render::nine_slice(&sprite, slice, size, d.slice_scale),
-            _ => vec![sprite],
-        };
+        let sliced = d.slice.and_then(|slice| {
+            let size = match array {
+                Some((.., size)) => size,
+                None => {
+                    let handle = texture?;
+                    rs.scene.texture_size(handle)?
+                }
+            };
+            Some(og_render::nine_slice(&sprite, slice, size, d.slice_scale))
+        });
+        let pieces = sliced.as_deref().unwrap_or(std::slice::from_ref(&sprite));
         let facing = if screen {
             og_render::SpriteFacing::None
         } else {
@@ -903,7 +912,7 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         };
         // A faced nine-slice turns as one panel about the sprite's anchor.
         let one_panel = facing != og_render::SpriteFacing::None && pieces.len() > 1;
-        for (i, piece) in pieces.into_iter().enumerate() {
+        for (i, &piece) in pieces.iter().enumerate() {
             rs.fx.sprites.push(super::fx::QueuedSprite {
                 sprite: if one_panel {
                     piece.anchored_at(sprite.position)
@@ -949,7 +958,8 @@ pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             ));
         }
         let tick = og_world_get_tick(world) as u64;
-        let mut rs = eng.render.borrow_mut();
+        // The next extraction consumes this queue after joining the worker.
+        let mut rs = eng.render.borrow_mut_detached();
         let texture = match d.texture {
             None => None,
             Some(t) => Some(
