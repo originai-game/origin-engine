@@ -1,7 +1,8 @@
 //! What the water is made of ([`WaterMedium`]): how much of each colour it
 //! absorbs and scatters per metre ([`WaterOptics`]), the one optical model
-//! of every body (Beer–Lambert along the light's path, single scattering
-//! of the sun and the sky; water_optics.wgsl), and of the view under its
+//! of every body (Beer–Lambert along the light's path, the sun's, the
+//! sky's and the local lights' light scattered once and many times;
+//! water_light.wgsl, water_optics.wgsl), and of the view under its
 //! surface (underwater.rs).
 //!
 //! The presets' coefficients are per metre at about 600, 550 and 450 nm:

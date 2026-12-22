@@ -212,7 +212,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let behind = unexposed(textureSampleLevel(scene_color, water_clamp, ruv, 0.0).rgb);
   let ext = water_extinction();
   let through = exp(-ext * path);
-  let scattered = water.body.scattering.rgb * (1.0 - through) / ext * (sun_e * hg_water(dot(l, -v)) + around);
+  let scattered = water_glow(water.body.scattering.rgb / ext, 1.0 - through, -dot(l, v), sun_e, around);
   let sigma = 0.08 + 0.2 * air;
   let fresnel = water_fresnel(dot(n, v), sigma);
   let rough = clamp(sqrt(sigma), 0.0, 1.0);

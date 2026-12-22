@@ -27,9 +27,6 @@ const BRINK_CELLS: f32 = 2.5;
 /// outgrows its budget and is coarsened anyway; over the second a thread is
 /// a row of beads.
 const CELL: [f32; 2] = [0.04, 0.12];
-/// The share of the light water scatters that it sends back
-/// (water_optics.wgsl `WATER_BACKSCATTER`).
-const BACKSCATTER: f32 = 2.0 * (0.8 * 0.0229 + 0.2 * 0.5);
 /// Flight headroom for slower threads and water running over obstacles.
 const RESIDENCE: f32 = 1.6;
 
@@ -280,7 +277,7 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River) 
         particles: Arc::from(Vec::new()),
         colors: None,
         color: keeps.clamp(Vec3::splat(0.02), Vec3::splat(0.98)),
-        scattered: Some(BACKSCATTER * body.optics.scattering.max(Vec3::ZERO) / extinction),
+        scattered: Some(body.optics.scattering.max(Vec3::ZERO) / extinction),
         opacity: (1.0 - (-seen).exp()).clamp(0.0, 0.999),
         radius: 0.6 * cell,
         volume,
