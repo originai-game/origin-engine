@@ -2,9 +2,9 @@
 //! ([`crate::VisualFluid`], `visual_fluid.wgsl`): where the device runs
 //! visual fluids, the water that leaves a lip is particles from there on,
 //! and the curtain ([`super::curtain`]) is only the brink it draws down
-//! over. The emitter ([`FluidLip`]) samples the measured discharge across
-//! the lip, or the prescribed profile for an unresolved channel. Each strip
-//! leaves at its own critical speed. The jet thins as it speeds up,
+//! over. The emitter ([`FluidLip`]) samples the measured discharge and the
+//! level across the lip, or the prescribed profile for an unresolved
+//! channel. Each strip leaves at its own critical speed. The jet thins as it speeds up,
 //! tears, strikes what stands in its way (the scene's colliders) and runs
 //! off it, and what the air has broken of it is drawn white
 //! (`fluid3d.wgsl`). The jet and receiving pool share one pressure grid.
@@ -51,8 +51,15 @@ pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
 
 /// Integrate the measured strip volumes over equal widths of the emitter.
 /// A dry strip gives a flat CDF, so no interpolation can spawn water there.
-fn threads(jet: &Jet, outflow: Option<(f32, &[f32])>) -> ([[f32; 2]; LIP_THREADS + 1], f32) {
-    let mut table = [[0.0f32; 2]; LIP_THREADS + 1];
+/// Each leaves at the `level` the river has there (its place across the
+/// lip, -1 to 1), where it is solved.
+fn threads(
+    jet: &Jet,
+    outflow: Option<(f32, &[f32])>,
+    level: impl Fn(f32) -> Option<f32>,
+) -> ([[f32; 3]; LIP_THREADS + 1], f32) {
+    let mut table = [[0.0f32; 3]; LIP_THREADS + 1];
+    let middle = jet.at(0.0).0.y;
     let width = jet.fall.width / LIP_THREADS as f32;
     let volume = outflow.map_or(0.0, |(_, strips)| strips.iter().sum::<f32>());
     if outflow.is_some() && volume == 0.0 {
@@ -60,6 +67,7 @@ fn threads(jet: &Jet, outflow: Option<(f32, &[f32])>) -> ([[f32; 2]; LIP_THREADS
     }
     let mut total = 0.0;
     for (k, entry) in table.iter_mut().take(LIP_THREADS).enumerate() {
+        let across = (2.0 * k as f32 + 1.0) / LIP_THREADS as f32 - 1.0;
         let q = if let Some((flow, strips)) = outflow {
             let scale = strips.len() as f32 / LIP_THREADS as f32;
             let lo = k as f32 * scale;
@@ -72,10 +80,15 @@ fn threads(jet: &Jet, outflow: Option<(f32, &[f32])>) -> ([[f32; 2]; LIP_THREADS
             }
             flow * (part / volume)
         } else {
-            jet.q * width * jet.share((2.0 * k as f32 + 1.0) / LIP_THREADS as f32 - 1.0)
+            jet.q * width * jet.share(across)
         };
         // Free overfall: depth scales with q^(2/3), velocity with q^(1/3).
-        *entry = [total, (q / (width * jet.q)).cbrt().powi(2)];
+        let depth = (q / (width * jet.q)).cbrt().powi(2);
+        let rise = level(across).map_or_else(
+            || jet.thread_rise(depth),
+            |level| level - 0.5 * depth * jet.brink - middle,
+        );
+        *entry = [total, depth, rise];
         total += q;
     }
     table[LIP_THREADS][0] = total;
@@ -162,7 +175,15 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River) 
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let across = heading.cross(Vec3::Y).normalize_or(Vec3::Z);
     let lip = jet.at(0.0).0;
-    let (table, discharge) = threads(jet, outflow);
+    let level = |across: f32| {
+        // A hair short of the lip, so the point is on the reach.
+        let (a, b) = (course.points()[fall.point - 1].xz(), fall.lip.xz());
+        let run = (b - a).normalize_or_zero();
+        let p = b - 0.001 * run + run.perp() * (0.5 * across * fall.width);
+        let water = course.on_reach(p, 0..fall.point)?;
+        water.dry.is_none().then(|| super::brink_level(&water))
+    };
+    let (table, discharge) = threads(jet, outflow, |across| outflow.and_then(|_| level(across)));
     let launch = jet.launch();
     let rise = jet.thread_rise(0.0);
     let time = (2.0 * (drop + rise) / gravity.length()).sqrt();
@@ -206,7 +227,6 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River) 
             across,
             half_width: 0.5 * fall.width,
             brink: jet.brink,
-            rise,
             threads: table,
         }),
         open: true,
@@ -306,7 +326,7 @@ mod tests {
         let jet = Jet::new(r.course.falls()[0]);
         let discharge = lip.threads[..LIP_THREADS]
             .iter()
-            .map(|&[_, d]| d * d.sqrt())
+            .map(|&[_, d, _]| d * d.sqrt())
             .sum::<f32>()
             * jet.q
             * jet.fall.width
@@ -327,15 +347,15 @@ mod tests {
             unreachable!()
         };
         let jet = Jet::new(r.course.falls()[0]);
-        let (cdf, q) = threads(&jet, Some((4.0, &[0.1, 0.0, 0.3, 0.0])));
+        let (cdf, q) = threads(&jet, Some((4.0, &[0.1, 0.0, 0.3, 0.0])), |_| None);
         assert!((q - 4.0).abs() < 1e-5);
         assert!(
             cdf[16..32]
                 .iter()
-                .all(|&[p, d]| (p - 0.25).abs() < 1e-6 && d == 0.0)
+                .all(|&[p, d, _]| (p - 0.25).abs() < 1e-6 && d == 0.0)
         );
-        assert!(cdf[48..].iter().all(|&[p, d]| p == 1.0 && d == 0.0));
-        assert_eq!(threads(&jet, Some((0.0, &[0.0; 3]))).1, 0.0);
+        assert!(cdf[48..].iter().all(|&[p, d, _]| p == 1.0 && d == 0.0));
+        assert_eq!(threads(&jet, Some((0.0, &[0.0; 3])), |_| None).1, 0.0);
     }
 
     #[test]
