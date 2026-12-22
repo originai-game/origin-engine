@@ -26,7 +26,7 @@
 //! height or the clouds' life move them a step.
 
 use super::bounds::CloudBounds;
-use super::{CLOUD_VEC4S, CloudNoise, CloudQuality, Clouds};
+use super::{CLOUD_VEC4S, CloudLayer, CloudNoise, CloudQuality, Clouds};
 use glam::{Vec2, Vec3};
 
 /// The maps' side in texels: a texel is half a texel of the noise at the
@@ -58,7 +58,10 @@ const LIFE_STEPS: f64 = 512.0;
 /// is done in half a second, long before the clouds' life moves the next
 /// step (some two seconds at the default lifetime). Between two steps the
 /// clouds hardly change, so the band of the next bake meets the last's
-/// with no seam.
+/// with no seam. Clouds that change faster (a weather closing in, a deck
+/// sinking) are baked more bands a frame, and all at once when they jump
+/// ([`Rows::refresh`]): the march strides over the air the bounds say is
+/// clear, so maps of a deck since sunk below them drew none of it.
 const BAKE_BANDS: u32 = 32;
 
 /// The maps the frame groups bind and the ones the sky group binds (each a
@@ -74,6 +77,8 @@ pub(crate) struct CloudShadow {
     pass: Option<BakePass>,
     /// What the map was last baked from.
     baked: Option<Bake>,
+    /// The layers it was planned for.
+    layers: Option<[CloudLayer; 2]>,
     /// The frame's bake, planned ([`CloudShadow::update`]) and not yet
     /// recorded ([`CloudShadow::encode`]): all its rows at once (`Whole`),
     /// or its band of rows this frame.
@@ -94,30 +99,72 @@ enum Rows {
     Band {
         next: u32,
         remaining: u32,
+        /// How many bands this frame bakes: a power of two, `next` a
+        /// multiple of it.
+        count: u32,
     },
 }
 
 impl Rows {
-    fn refresh(pending: Option<Self>) -> Self {
+    /// The rows to bake of clouds that moved `moved` since the last frame
+    /// ([`moved`]). The bounds are made again once a sweep of the bands, so
+    /// they are up to two sweeps old: as many bands a frame as keep what
+    /// moved in that time under 1.
+    fn refresh(pending: Option<Self>, moved: f32) -> Self {
+        let count = ((2 * BAKE_BANDS) as f32 * moved).ceil() as u32;
+        let count = count.clamp(1, BAKE_BANDS).next_power_of_two();
         let next = match pending {
-            Some(Self::Band { next, .. }) => next,
-            _ => 0,
+            Some(Self::Whole) => return Self::Whole,
+            _ if count == BAKE_BANDS => return Self::Whole,
+            Some(Self::Band { next, .. }) => next / count * count,
+            None => 0,
         };
         Self::Band {
             next,
             remaining: BAKE_BANDS,
+            count,
         }
     }
 
     fn advance(self) -> Option<Self> {
         match self {
-            Self::Band { next, remaining } if remaining > 1 => Some(Self::Band {
-                next: (next + 1) % BAKE_BANDS,
-                remaining: remaining - 1,
+            Self::Band {
+                next,
+                remaining,
+                count,
+            } if remaining > count => Some(Self::Band {
+                next: (next + count) % BAKE_BANDS,
+                remaining: remaining - count,
+                count,
             }),
             _ => None,
         }
     }
+}
+
+/// How far the clouds' envelopes moved from `from` to `to`, 1 as far as the
+/// bounds' margin holds (cloud_shadow_bake.wgsl CLOUD_BOUNDS_MARGIN, less
+/// the clouds' life): 50 m up or down, 0.06 of the cover or of a form.
+fn moved(from: &[CloudLayer; 2], to: &[CloudLayer; 2]) -> f32 {
+    let layer = |a: &CloudLayer, b: &CloudLayer| match (a.drawn(), b.drawn()) {
+        (false, false) => 0.0,
+        (true, true) => ((a.base - b.base).abs() / 50.0)
+            .max((a.base + a.height() - b.base - b.height()).abs() / 50.0)
+            .max((a.coverage - b.coverage).abs() / 0.06)
+            .max((a.second() - b.second()).abs() / 0.06)
+            .max(if b.second() < 1.0 {
+                a.form.apart(&b.form)
+            } else {
+                0.0
+            })
+            .max(if b.second() > 0.0 {
+                a.mix_form.apart(&b.mix_form)
+            } else {
+                0.0
+            }),
+        _ => 1.0,
+    };
+    layer(&from[0], &to[0]).max(layer(&from[1], &to[1]))
 }
 
 struct BakePass {
@@ -192,6 +239,7 @@ impl CloudShadow {
             bounds: CloudBounds::placeholder(device),
             pass: None,
             baked: None,
+            layers: None,
             pending: None,
             drawn: false,
             rows: None,
@@ -248,6 +296,9 @@ impl CloudShadow {
             self.pass = Some(BakePass::new(device, frame));
         }
         let pass = self.pass.as_ref().expect("made above");
+        let layers = [clouds.low, clouds.middle];
+        let moved = self.layers.map_or(1.0, |was| moved(&was, &layers));
+        self.layers = Some(layers);
         if self.baked != Some(bake) {
             if self.baked.is_some_and(|prev| prev.seed != bake.seed) {
                 // Seed changed: invalidate stale maps until new noise + bake run.
@@ -257,7 +308,7 @@ impl CloudShadow {
             // Maps of nothing (or of another seed) are baked whole at once;
             // maps that hold the last step, in bands.
             self.pending = Some(if self.drawn {
-                Rows::refresh(self.pending)
+                Rows::refresh(self.pending, moved)
             } else {
                 Rows::Whole
             });
@@ -310,7 +361,7 @@ impl CloudShadow {
         }
         let height = match rows {
             Rows::Whole => SIDE,
-            Rows::Band { .. } => SIDE / BAKE_BANDS,
+            Rows::Band { count, .. } => count * SIDE / BAKE_BANDS,
         };
         self.pending = rows.advance();
         self.drawn = true;
@@ -574,7 +625,7 @@ pub(crate) fn bake_source() -> String {
 fn moving_light_visits_every_band_and_settles_after_one_sweep() {
     let mut pending = None;
     for i in 0..BAKE_BANDS + 5 {
-        let rows = Rows::refresh(pending);
+        let rows = Rows::refresh(pending, 0.0);
         assert!(matches!(rows, Rows::Band { next, .. } if next == i % BAKE_BANDS));
         pending = rows.advance();
     }
@@ -582,4 +633,35 @@ fn moving_light_visits_every_band_and_settles_after_one_sweep() {
         pending = pending.expect("an older band remains").advance();
     }
     assert!(pending.is_none());
+}
+
+#[test]
+fn maps_of_clouds_that_jump_are_baked_whole_and_of_drifting_ones_in_bands() {
+    let was = [Clouds::default().low, Clouds::default().middle];
+    let sunk = |pending, by: f32| {
+        let mut to = was;
+        to[0].base -= by;
+        Rows::refresh(pending, moved(&was, &to))
+    };
+    assert!(sunk(None, 400.0) == Rows::Whole);
+    // Every row once a sweep, however fast the clouds move in it.
+    for by in [0.0, 0.3, 3.0] {
+        let mut baked = [0; BAKE_BANDS as usize];
+        let mut pending = Some(sunk(
+            Some(Rows::Band {
+                next: 5,
+                remaining: 9,
+                count: 1,
+            }),
+            by,
+        ));
+        while let Some(rows) = pending {
+            let Rows::Band { next, count, .. } = rows else {
+                panic!("{by} m in a frame is no jump");
+            };
+            (next..next + count).for_each(|k| baked[k as usize] += 1);
+            pending = rows.advance();
+        }
+        assert!(baked.iter().all(|n| *n == 1), "{by}: {baked:?}");
+    }
 }

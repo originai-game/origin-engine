@@ -25,6 +25,25 @@ pub struct Deck {
     pub veil: Option<CloudForm>,
 }
 
+impl Deck {
+    /// This deck sinking, thinning and turning into `to` by `share`: one
+    /// weather's deck becoming the next one's. How far its veil has gone is
+    /// the caller's ([`crate::WeatherLook::close`]).
+    pub(super) fn turned(&self, to: &Deck, share: f32) -> Deck {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        Deck {
+            form: self.form.turned(&to.form, share),
+            base: mix(self.base, to.base),
+            thickness: mix(self.thickness, to.thickness),
+            density: mix(self.density, to.density),
+            veil: match (self.veil, to.veil) {
+                (Some(a), Some(b)) => Some(a.turned(&b, share)),
+                (a, b) => a.or(b),
+            },
+        }
+    }
+}
+
 /// The stuff of a weather's air: what its fog is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Air {
