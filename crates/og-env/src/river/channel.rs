@@ -371,9 +371,8 @@ impl Channel {
             for &(i, weight) in &self.inlet {
                 let i = self.grid.owner(i);
                 let area = self.grid.area(i);
-                let cell = &mut self.grid.cells[i];
-                cell.depth += incoming.volume * weight / area;
-                cell.momentum += incoming.momentum * weight / area;
+                self.grid.give(i, incoming.volume * weight / area);
+                self.grid.cells[i].momentum += incoming.momentum * weight / area;
             }
         }
         let out = match self.still {
@@ -589,11 +588,52 @@ fn impulse_conserves_momentum_at_a_bank_without_changing_depth() {
         if a != b {
             assert!(c.grid.accepts_impulse(i));
             changed += 1;
-            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.grid.area(i);
+            change += Vec2::new(b[2] - a[2], b[3] - a[3]) * c.grid.area(i);
         }
     }
     assert_eq!(changed, 2);
     assert!((change - impulse).length() < 1e-6);
+}
+
+/// A flood too slow to move any cell in a step still fills a wide river.
+#[test]
+fn a_wide_river_keeps_all_that_rises_slowly_into_it() {
+    use super::Station;
+    let stations = [0., 400., 800.].map(|x| Station {
+        at: Vec3::new(x, 20., 0.),
+        width: 100.,
+        depth: 4.,
+        speed: 0.,
+        white: 0.,
+        flow: Some(0.0002 * x),
+    });
+    let mut river = River::over_bed(&stations, Some(&|p: Vec3| p.y - 4.)).unwrap();
+    let [c] = river.channels.as_mut_slice() else {
+        panic!("one reach")
+    };
+    // Nothing leaves it.
+    let ends: Vec<usize> = c.inlet.iter().chain(&c.outlet).map(|e| e.0).collect();
+    c.grid.set_fluid(ends);
+    let volume = |river: &River| -> f64 {
+        let grid = &river.channels[0].grid;
+        (river.columns().enumerate())
+            .map(|(i, [depth, owed, ..])| {
+                (f64::from(depth) + f64::from(owed)) * f64::from(grid.area(i))
+            })
+            .sum()
+    };
+    let (before, level) = (
+        volume(&river),
+        river.on_reach(Vec2::X * 300., 0..2).unwrap(),
+    );
+    for _ in 0..1800 {
+        river.advance(1. / 60.);
+    }
+    // 0.16 m³/s over 80,000 m² is 3e-8 m a tick.
+    let came = volume(&river) - before;
+    assert!((came - 0.16 * 30.).abs() < 0.01, "{came}");
+    let rose = river.on_reach(Vec2::X * 300., 0..2).unwrap().level - level.level;
+    assert!((rose - 6e-5).abs() < 1e-5, "{rose}");
 }
 
 #[test]

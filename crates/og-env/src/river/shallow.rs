@@ -89,6 +89,10 @@ pub struct Grid {
     narrow: Arc<[f32]>,
     /// Integrated outlet volume per transverse strip, reset every step.
     pub(super) escaped: Vec<f32>,
+    /// What each cell's depth has yet to be given (m): less than moves it, or
+    /// than its depth can hold beside what is in it. Water that comes slowly
+    /// comes all the same.
+    pub(super) owed: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +150,7 @@ impl Grid {
         let mut grid = Self {
             cells: vec![Cell::default(); beds.len()],
             kinds: vec![Kind::Fluid; beds.len()],
+            owed: vec![0.0; beds.len()],
             beds: beds.into(),
             faces: faces.into(),
             ways: Arc::default(),
@@ -271,6 +276,15 @@ impl Grid {
         }
     }
 
+    /// Add `depth` to cell `i`.
+    pub(super) fn give(&mut self, i: usize, depth: f32) {
+        let owed = self.owed[i] + depth;
+        let cell = &mut self.cells[i];
+        let was = cell.depth;
+        cell.depth = (was + owed).max(0.0);
+        self.owed[i] = owed - (cell.depth - was);
+    }
+
     /// The cell that holds the water of cell `i`.
     pub(super) fn owner(&self, i: usize) -> usize {
         match self.kinds.get(i) {
@@ -330,7 +344,9 @@ impl Grid {
                     area, drag, gain, ..
                 } = self.beds[i];
                 let scale = sub_dt / area;
-                let depth = (cell.depth + scale * change.depth + sub_dt * gain).max(0.0);
+                moved |= gain > 0.0;
+                let owed = self.owed[i] + scale * change.depth + sub_dt * gain;
+                let depth = (cell.depth + owed).max(0.0);
                 let mut momentum = cell.momentum + scale * change.momentum;
                 if depth <= DRY {
                     momentum = Vec2::ZERO;
@@ -343,8 +359,11 @@ impl Grid {
                     || (momentum - cell.momentum).abs().max_element() > STILL
                 {
                     moved = true;
+                    self.owed[i] = owed - (depth - cell.depth);
                     cell.depth = depth;
                     cell.momentum = momentum;
+                } else {
+                    self.owed[i] = owed;
                 }
             }
             self.share();
