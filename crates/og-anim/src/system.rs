@@ -25,7 +25,6 @@ use crate::asset::{ALL_MESHES, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::graph::{GraphAsset, Interrupt, LayerMode, Motion};
 use crate::ik;
 use crate::machine::{LayerState, Phase};
-use crate::named_params::orthonormalize_basis;
 use crate::pose::{Blend, Dominance, Fired, Leaf, Pose, RootMotion, stepped};
 use crate::retarget::{FootPlants, HumanoidMap, TwistBone, share_twist, twist_bones};
 use crate::schema::*;
@@ -1118,18 +1117,8 @@ impl AnimationSystem {
                             .and_then(|env| env.posed_nodes(world, parent, asset, &animated))
                             .unwrap_or(animated)
                     });
-                    let node_idx = asset.resolve_bone(
-                        skeleton.skin,
-                        &attachment.bone,
-                        attachment.node,
-                        true,
-                        "og.BoneAttachment",
-                    )?;
-                    let mut matrix = nodes[node_idx as usize];
-                    if !attachment.inherit_scale {
-                        matrix = orthonormalize_basis(matrix);
-                    }
-                    frames.insert(e.to_bits(), matrix);
+                    let frame = asset.socket(skeleton.skin, &attachment, nodes)?;
+                    frames.insert(e.to_bits(), frame);
                 } else if let Some(s2d) = sh.skeleton2d.as_ref()
                     && let Some(matrix) = s2d.bone_frame(
                         world,

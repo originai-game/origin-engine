@@ -7,7 +7,7 @@
 
 use crate::asset::SkeletonAsset;
 use crate::graph::GraphAsset;
-use crate::schema::{AnimationGraph, MAX_GRAPH_PARAMS};
+use crate::schema::{AnimationGraph, BoneAttachment, MAX_GRAPH_PARAMS};
 use og_core::glam::{Mat4, Vec3};
 use og_core::{Error, ErrorKind, Result, Str64};
 use std::collections::BTreeMap;
@@ -205,6 +205,19 @@ impl SkeletonAsset {
                 )
             })
         }
+    }
+
+    /// The frame `attachment` rides in, of the model matrices `nodes` of a
+    /// pose of this skeleton.
+    pub fn socket(&self, skin: u32, attachment: &BoneAttachment, nodes: &[Mat4]) -> Result<Mat4> {
+        let (bone, node) = (&attachment.bone, attachment.node);
+        let node = self.resolve_bone(skin, bone, node, true, "og.BoneAttachment")?;
+        let frame = nodes[node as usize];
+        Ok(if attachment.inherit_scale {
+            frame
+        } else {
+            orthonormalize_basis(frame)
+        })
     }
 }
 
