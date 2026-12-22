@@ -161,7 +161,71 @@ fn inspect_model_round_trip_measures_the_supplied_glb() {
     };
     let plain = inspect(&[]);
     assert!(plain.status.success(), "{}", text(&plain));
-    assert!(terminal_json(&plain).get("roundTrip").is_none());
+    let report = terminal_json(&plain);
+    assert!(report.get("roundTrip").is_none());
+    let evidence = &report["evidence"];
+    assert_eq!(
+        evidence["modelSha256"],
+        og_cook::cook::materials::hash(&source)
+    );
+    assert_eq!(evidence["dependencies"], json!([]));
+    assert!(evidence["engineVersion"].is_string());
+    assert_eq!(evidence["hostBuild"], og_build_id::ENGINE);
+    let uv = og()
+        .current_dir(&root)
+        .args([
+            "preview",
+            "model",
+            "source.glb",
+            "--uv",
+            "--out",
+            "uv.png",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(uv.status.success(), "{}", text(&uv));
+    let uv = terminal_json(&uv);
+    assert_eq!(&uv["evidence"], evidence);
+    assert_eq!(uv["lighting"], "uv");
+    let images = uv["images"].as_array().unwrap();
+    assert!(!images.is_empty());
+    for image in images {
+        let file = root.join(image["output"]["path"].as_str().unwrap());
+        assert_eq!(
+            image["sha256"],
+            og_cook::cook::materials::hash(&std::fs::read(file).unwrap())
+        );
+    }
+    // UV layouts read and bake --env without opening a GPU adapter.
+    let env = root.join("sky.png");
+    std::fs::copy(
+        root.join(images[0]["output"]["path"].as_str().unwrap()),
+        &env,
+    )
+    .unwrap();
+    let lit = og()
+        .current_dir(&root)
+        .args([
+            "preview",
+            "model",
+            "source.glb",
+            "--uv",
+            "--env",
+            "sky.png",
+            "--out",
+            "layout.png",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(lit.status.success(), "{}", text(&lit));
+    let lit = terminal_json(&lit);
+    assert_eq!(
+        lit["evidence"]["dependencies"],
+        json!([{"uri":"sky.png", "sha256":images[0]["sha256"]}])
+    );
+    assert!(lit.get("device").is_none() && lit.get("exposureEv").is_none());
 
     let compare = || {
         let out = inspect(&["--round-trip", "export.glb"]);

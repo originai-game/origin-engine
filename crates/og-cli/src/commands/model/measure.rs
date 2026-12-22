@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use super::actions::InspectModelReq;
 use super::report::{array, object, string};
-use super::source::{Local, Mesh, mesh_bytes, read_mesh};
+use super::source::{Evidence, Mesh, mesh_bytes, read_mesh};
 use super::{Failure, failed};
 use crate::action::ProjectCtx;
 
@@ -393,8 +393,9 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         return Err(Failure::Usage("unknown option --view".into()));
     }
     let input = ctx.resolve_caller_path(&req.input);
-    let bytes = read_mesh(&Local, &input)?;
-    let asset = og_cook::cook::asset::inspect(&bytes, &super::source::resolver(&Local, &input))
+    let evidence = Evidence::default();
+    let bytes = read_mesh(&evidence, &input)?;
+    let asset = og_cook::cook::asset::inspect(&bytes, &super::source::resolver(&evidence, &input))
         .map_err(failed)?;
     let comparison = req.round_trip.as_ref().map(|output| {
         (
@@ -403,7 +404,7 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         )
     });
     let source = mesh_bytes(
-        &Local,
+        &evidence,
         &input,
         bytes,
         &super::import(
@@ -437,6 +438,7 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         Ok(report)
     })?;
     let mut v: Value = serde_json::from_str(&report).map_err(failed)?;
+    v["evidence"] = evidence.report(&input);
     if let (Value::Object(o), Value::Object(fields)) = (&mut v, asset) {
         o.extend(fields);
     }

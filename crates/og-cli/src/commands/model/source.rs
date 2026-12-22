@@ -23,6 +23,51 @@ pub trait Files {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Local;
 
+/// Hash the bytes actually read by both importers, including external images and buffers.
+#[derive(Default)]
+pub(super) struct Evidence(std::cell::RefCell<std::collections::BTreeMap<PathBuf, String>>);
+
+impl Evidence {
+    pub fn report(self, input: &Path) -> serde_json::Value {
+        let mut hashes = self.0.into_inner();
+        let model = hashes.remove(input);
+        let dir = input.parent().unwrap_or(Path::new(""));
+        let dependencies: Vec<_> = hashes
+            .into_iter()
+            .map(|(path, sha)| {
+                // An environment map can live outside the model directory. Keep host paths private.
+                let uri = path
+                    .strip_prefix(dir)
+                    .map(Path::as_os_str)
+                    .unwrap_or_else(|_| path.file_name().unwrap_or_default());
+                serde_json::json!({"uri":uri.to_string_lossy(),"sha256":sha})
+            })
+            .collect();
+        serde_json::json!({"engineVersion": crate::project::own_version(), "hostBuild":og_build_id::ENGINE, "modelSha256":model, "dependencies":dependencies})
+    }
+}
+
+impl Files for Evidence {
+    fn read(&self, path: &Path) -> Result<Vec<u8>, Failure> {
+        let bytes = Local.read(path)?;
+        let sha = og_cook::cook::materials::hash(&bytes);
+        if self
+            .0
+            .borrow_mut()
+            .entry(path.to_owned())
+            .or_insert_with(|| sha.clone())
+            != &sha
+        {
+            return Err(failed(format!("{} changed during import", path.display())));
+        }
+        Ok(bytes)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+        Local.write(path, bytes)
+    }
+}
+
 thread_local! {
     static CONFINED_ROOT: std::cell::RefCell<Option<ConfinedFiles>> = const { std::cell::RefCell::new(None) };
 }
