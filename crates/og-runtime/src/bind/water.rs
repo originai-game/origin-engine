@@ -281,7 +281,9 @@ impl ModuleState {
                 *course = next[i].clone();
             } else {
                 targets.insert(key, next.len());
-                Arc::make_mut(course).advance(dt);
+                if !course.rests(dt) {
+                    Arc::make_mut(course).advance(dt);
+                }
                 next.push(course.clone());
             }
         }

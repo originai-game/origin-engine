@@ -7,10 +7,12 @@
 //!
 //! The bed holds the water back by `drag · u²`, a square law of its speed
 //! (Chézy): what a slope `S` keeps moving at `u` in a depth `h` has
-//! `drag = g S h / u²`.
+//! `drag = g S h / u²`. A film is held by the water's own thickness besides,
+//! `3 ν u / h` (Nusselt): microns of it would run as fast as a jet else.
 
 use og_core::glam::Vec2;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cell {
@@ -24,9 +26,24 @@ pub struct Cell {
 
 const DRY: f32 = 1e-6;
 
-/// A change of a cell in one substep too small to be made (m and m²/s): a
-/// few roundings of a river a metre deep, which never otherwise ended.
-const STILL: f32 = 2e-7;
+/// A change of a cell too slow to be made (m/s and m²/s²): a few roundings of
+/// a river a metre deep, which never otherwise ended. It is a rate, so what
+/// rests at one length of step rests at every other.
+const STILL: f32 = 3e-5;
+
+/// A number no block's water was given before, whatever river it is of. One
+/// brought back from a save would come to a count of its steps again.
+fn stamp() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Three times the kinematic viscosity of water at 10 °C (m²/s).
+const VISCOUS: f32 = 3.0 * 1.3e-6;
+
+/// Cells that wake and rest together: a run of the curve they are in order
+/// of, so a patch of the river.
+pub(super) const BLOCK: usize = 64;
 
 impl Cell {
     pub fn velocity(self) -> Vec2 {
@@ -89,6 +106,30 @@ pub struct Grid {
     narrow: Arc<[f32]>,
     /// Integrated outlet volume per transverse strip, reset every step.
     pub(super) escaped: Vec<f32>,
+    patches: Arc<Patches>,
+    /// How often the fastest wave of each block crosses its cell in a second.
+    rates: Vec<f32>,
+    /// The blocks whose water moved in the last substep, or was moved since.
+    moved: Vec<bool>,
+    /// A number no other state of the block's water has ([`stamp`]).
+    stamps: Vec<u64>,
+    /// What pours into cells from above in a second.
+    pours: Vec<(u32, Change)>,
+}
+
+/// How the cells' blocks lie. Its faces are in the order of their low cells,
+/// a block's own in one run.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Patches {
+    /// Where each block's faces begin, and where the last one's end.
+    faces: Vec<u32>,
+    /// The blocks with a cell within two faces of one of each block's, itself
+    /// too: a cell's change is of the water that far around it.
+    near: Vec<Vec<u32>>,
+    /// The faces to cells a fall drains, and the cells that are parts of
+    /// others.
+    drains: Vec<u32>,
+    parts: Vec<(u32, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,9 +147,6 @@ enum Kind {
 enum Way {
     Shut,
     Open,
-    /// Into the fall its low or its high cell drains to.
-    Low,
-    High,
 }
 
 /// The edges worked out side by side: as many as wide registers hold.
@@ -121,22 +159,41 @@ pub(super) struct Transfer {
     pub momentum: Vec2,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Change {
     depth: f32,
     momentum: Vec2,
 }
 
+/// How a cell's velocity changes to its neighbours', to the low side and to
+/// the high: its x and y along x, then along y, each times the length of the
+/// edge between, and those lengths (m).
+#[derive(Clone, Copy)]
+struct Changing {
+    sum: [Wide<4>; 2],
+    open: [Wide<4>; 2],
+}
+
+impl Changing {
+    const NONE: Self = Self {
+        sum: [Wide::ZERO; 2],
+        open: [Wide::ZERO; 2],
+    };
+}
+
 #[derive(Default)]
 struct Work {
     velocity: Vec<Vec2>,
-    /// How a cell's velocity changes along x and y to its neighbours, each
-    /// time the length of the edge between: x and y to the low side, then to
-    /// the high. And the lengths they are over (m).
-    changing: Vec<[([f32; 4], [f32; 2]); 2]>,
+    changing: Vec<Changing>,
     /// The gentler of the two sides' changes per metre, along x and y.
     slopes: Vec<[Vec2; 2]>,
     changes: Vec<Change>,
+    /// The blocks that moved, those worked out for it, those near these, and
+    /// room to find them in.
+    stirred: Vec<u32>,
+    awake: Vec<u32>,
+    reach: Vec<u32>,
+    marks: Vec<bool>,
 }
 
 impl Grid {
@@ -154,6 +211,11 @@ impl Grid {
             between: Arc::default(),
             narrow: Arc::default(),
             escaped: Vec::new(),
+            patches: Arc::default(),
+            rates: Vec::new(),
+            moved: Vec::new(),
+            stamps: Vec::new(),
+            pours: Vec::new(),
         };
         grid.face_banks();
         grid
@@ -257,17 +319,16 @@ impl Grid {
             })
             .filter(|f| f.low != f.high)
             .collect();
+        Arc::make_mut(&mut self.faces).sort_by_key(|f| f.low);
         self.beds = beds.into();
-        self.share();
         self.face_banks();
+        self.share();
     }
 
     /// The cells that are parts of others read as those do.
     fn share(&mut self) {
-        for i in 0..self.cells.len() {
-            if let Kind::Part(j) = self.kinds[i] {
-                self.cells[i] = self.cells[j as usize];
-            }
+        for &(i, j) in &self.patches.parts {
+            self.cells[i as usize] = self.cells[j as usize];
         }
     }
 
@@ -284,6 +345,21 @@ impl Grid {
         self.beds[i].area
     }
 
+    #[cfg(test)]
+    pub(super) fn middle(&self, i: usize) -> Vec2 {
+        self.beds[i].middle
+    }
+
+    #[cfg(test)]
+    pub(super) fn stirred(&self) -> usize {
+        self.moved.iter().filter(|m| **m).count()
+    }
+
+    #[cfg(test)]
+    pub(super) fn count_faces(&self) -> usize {
+        self.faces.len()
+    }
+
     pub(super) fn is_outfall(&self, i: usize) -> bool {
         matches!(self.kinds.get(i), Some(Kind::Outfall(_)))
     }
@@ -292,80 +368,224 @@ impl Grid {
         self.kinds.get(i) == Some(&Kind::Fluid) && self.cells[i].depth > DRY
     }
 
+    /// The water of cell `i` was changed from outside.
+    pub(super) fn wake(&mut self, i: usize) {
+        self.moved[i / BLOCK] = true;
+        self.stamps[i / BLOCK] = stamp();
+    }
+
+    /// Any of the water may have been.
+    pub(super) fn wake_all(&mut self) {
+        self.moved.fill(true);
+        self.stamps.fill(stamp());
+    }
+
+    /// Whether none of the water moves, nor will until something moves it.
+    pub(super) fn rests(&self) -> bool {
+        !self.moved.contains(&true)
+    }
+
+    /// The block whose water cell `i` reads as, and what that is stamped with.
+    pub(super) fn block_of(&self, i: usize) -> u32 {
+        (self.owner(i) / BLOCK) as u32
+    }
+
+    pub(super) fn stamp(&self, block: u32) -> u64 {
+        self.stamps[block as usize]
+    }
+
+    /// What pours into cells from above from now on: (cell, m³/s, m⁴/s²).
+    pub(super) fn pour(&mut self, into: impl Iterator<Item = (usize, f32, Vec2)>) {
+        let pours: Vec<_> = into
+            .map(|(i, depth, momentum)| (i as u32, Change { depth, momentum }))
+            .collect();
+        if pours == self.pours {
+            return;
+        }
+        for (i, _) in std::mem::replace(&mut self.pours, pours.clone())
+            .into_iter()
+            .chain(pours)
+        {
+            self.wake(i as usize);
+        }
+    }
+
+    /// The blocks near those `from`, in order.
+    fn around(&self, from: &[u32], marks: &mut Vec<bool>, out: &mut Vec<u32>) {
+        out.clear();
+        marks.clear();
+        marks.resize(self.moved.len(), false);
+        for &b in from {
+            for &near in &self.patches.near[b as usize] {
+                marks[near as usize] = true;
+            }
+        }
+        out.extend((0..marks.len()).filter(|&b| marks[b]).map(|b| b as u32));
+    }
+
+    fn block(&self, b: u32) -> std::ops::Range<usize> {
+        let first = b as usize * BLOCK;
+        first..(first + BLOCK).min(self.cells.len())
+    }
+
     /// Advance in seconds. Bound the work for extreme inputs rather than
-    /// taking an unstable last step if the CFL budget runs out. Also whether
-    /// any water moved: where none did, none will until something else does.
-    pub fn step(&mut self, dt: f32, gravity: f32) -> (Transfer, bool) {
+    /// taking an unstable last step if the CFL budget runs out.
+    ///
+    /// Only the water near what moved is worked out: the rest has all it had
+    /// when it last came out unmoved, and would again.
+    pub fn step(&mut self, dt: f32, gravity: f32) -> Transfer {
         let mut out = Transfer::default();
-        let mut moved = false;
         self.escaped.fill(0.0);
         if !(dt > 0.0 && dt.is_finite() && gravity.is_finite()) {
-            return (out, moved);
+            return out;
         }
+        let now = stamp();
         let g = gravity.max(0.0);
         let mut remaining = dt;
         let mut work = Work::default();
+        let mut any = false;
         for _ in 0..64 {
-            // How often the fastest wave crosses its cell in a second.
-            let mut rate = 0.0_f32;
-            work.velocity.clear();
-            for (cell, narrow) in self.cells.iter().zip(&*self.narrow) {
-                let velocity = cell.velocity();
-                let speed = velocity.abs().max_element() + (g * cell.depth).sqrt();
-                rate = rate.max(0.25 * speed * narrow);
-                work.velocity.push(velocity);
+            work.stirred.clear();
+            for b in 0..self.moved.len() {
+                if std::mem::take(&mut self.moved[b]) {
+                    work.stirred.push(b as u32);
+                    self.stamps[b] = now;
+                    self.rates[b] = self
+                        .block(b as u32)
+                        .map(|i| {
+                            let cell = self.cells[i];
+                            let speed =
+                                cell.velocity().abs().max_element() + (g * cell.depth).sqrt();
+                            0.25 * speed * self.narrow[i]
+                        })
+                        .fold(0.0, f32::max);
+                }
             }
-            if rate == 0.0 || !rate.is_finite() {
+            let rate = self.rates.iter().copied().fold(0.0, f32::max);
+            if !rate.is_finite() || (rate == 0.0 && self.pours.is_empty()) {
                 break;
             }
             // Each of four sides exports at most speed * depth. Recompute
             // the bound after each update, keeping even a wet front positive.
             let sub_dt = remaining.min(0.24 / rate);
-            self.pass(g, sub_dt, &mut work, &mut out);
-            for (i, (cell, change)) in self.cells.iter_mut().zip(&work.changes).enumerate() {
-                if self.kinds[i] != Kind::Fluid {
-                    continue;
-                }
-                let Bed {
-                    area, drag, gain, ..
-                } = self.beds[i];
-                let scale = sub_dt / area;
-                let depth = (cell.depth + scale * change.depth + sub_dt * gain).max(0.0);
-                let mut momentum = cell.momentum + scale * change.momentum;
-                if depth <= DRY {
-                    momentum = Vec2::ZERO;
-                } else {
-                    // Implicit in the momentum: it slows the water, never
-                    // turns it round.
-                    momentum /= 1.0 + sub_dt * drag * momentum.length() / (depth * depth);
-                }
-                if (depth - cell.depth).abs() > STILL
-                    || (momentum - cell.momentum).abs().max_element() > STILL
-                {
-                    moved = true;
-                    cell.depth = depth;
-                    cell.momentum = momentum;
-                }
+            let mut awake = std::mem::take(&mut work.awake);
+            self.around(&work.stirred, &mut work.marks, &mut awake);
+            if !awake.is_empty() {
+                any = true;
+                let mut reach = std::mem::take(&mut work.reach);
+                self.around(&awake, &mut work.marks, &mut reach);
+                self.pass(g, &awake, &reach, &mut work);
+                work.reach = reach;
             }
-            self.share();
+            self.drain(sub_dt, &mut work, &mut out);
+            for &b in &awake {
+                self.moved[b as usize] = self.settle(b, sub_dt, &work.changes);
+            }
+            work.awake = awake;
             remaining -= sub_dt;
             if remaining <= 0.0 {
                 break;
             }
         }
-        (out, moved)
+        for b in 0..self.moved.len() {
+            if self.moved[b] {
+                self.stamps[b] = now;
+            }
+        }
+        if any {
+            self.share();
+        }
+        out
+    }
+
+    /// Make the changes to the water of block `b`. Whether any was.
+    fn settle(&mut self, b: u32, sub_dt: f32, changes: &[Change]) -> bool {
+        let mut moved = false;
+        for i in self.block(b) {
+            if self.kinds[i] != Kind::Fluid {
+                continue;
+            }
+            let Bed {
+                area, drag, gain, ..
+            } = self.beds[i];
+            let cell = &mut self.cells[i];
+            let rise = changes[i].depth / area + gain;
+            let pull = changes[i].momentum / area;
+            let held = if cell.depth > DRY {
+                (drag * cell.momentum.length() + VISCOUS) / (cell.depth * cell.depth)
+                    * cell.momentum
+            } else {
+                pull - cell.momentum
+            };
+            if rise.abs() <= STILL && (pull - held).abs().max_element() <= STILL {
+                continue;
+            }
+            moved = true;
+            cell.depth = (cell.depth + sub_dt * rise).max(0.0);
+            let momentum = cell.momentum + sub_dt * pull;
+            // The drag at the speed it leaves: it slows the water, never
+            // turns it round, and what it balances it balances at any step.
+            cell.momentum = if cell.depth <= DRY {
+                Vec2::ZERO
+            } else {
+                let over = sub_dt / (cell.depth * cell.depth);
+                let thick = 1.0 + over * VISCOUS;
+                let rough = over * drag * momentum.length();
+                momentum * (2.0 / (thick + (thick * thick + 4.0 * rough).sqrt()))
+            };
+        }
+        moved
+    }
+
+    /// What drains into a fall over a substep, asleep above it or not.
+    fn drain(&mut self, sub_dt: f32, work: &mut Work, out: &mut Transfer) {
+        for &k in &self.patches.drains {
+            let face = self.faces[k as usize];
+            let n = if face.along_y { Vec2::Y } else { Vec2::X };
+            let (strip, from, n) = match [face.low, face.high].map(|i| self.kinds[i as usize]) {
+                [Kind::Outfall(strip), _] => (strip, face.high as usize, -n),
+                [_, Kind::Outfall(strip)] => (strip, face.low as usize, n),
+                _ => continue,
+            };
+            let mut spare = Change::default();
+            let change = work.changes.get_mut(from).unwrap_or(&mut spare);
+            self.escaped[usize::from(strip)] +=
+                out.drain(self.cells[from], n, change, face.length, sub_dt);
+        }
     }
 
     /// The force on each cell's water but its bed's drag, over the water's
     /// density (m⁴/s²).
     pub fn pull(&self, gravity: f32) -> Vec<Vec2> {
-        let mut work = Work {
-            velocity: self.cells.iter().map(|c| c.velocity()).collect(),
-            ..Work::default()
-        };
-        self.clone()
-            .pass(gravity, 0.0, &mut work, &mut Transfer::default());
+        let mut work = Work::default();
+        let all: Vec<u32> = (0..self.moved.len() as u32).collect();
+        self.pass(gravity, &all, &all, &mut work);
         work.changes.iter().map(|c| c.momentum).collect()
+    }
+
+    /// Water through the faces between cells `side` puts apart, low to high (m3/s).
+    #[cfg(test)]
+    pub fn through(&self, g: f32, side: impl Fn(usize) -> Option<bool>) -> f32 {
+        let mut work = Work::default();
+        let all: Vec<u32> = (0..self.moved.len() as u32).collect();
+        self.pass(g, &all, &all, &mut work);
+        let mut q = 0.0;
+        for (k, face) in self.faces.iter().enumerate() {
+            let (i, j) = (face.low as usize, face.high as usize);
+            let (Some(a), Some(b)) = (side(i), side(j)) else {
+                continue;
+            };
+            if self.ways[k] == Way::Open && a != b {
+                q += self.edges(k, &[*face], &work).across(g).depth.0[0]
+                    * if b { 1.0 } else { -1.0 };
+            }
+        }
+        q
+    }
+
+    #[cfg(test)]
+    pub fn drag(&self, i: usize) -> f32 {
+        self.beds[i].drag
     }
 
     pub fn set_drag(&mut self, drag: impl Fn(usize) -> f32) {
@@ -374,56 +594,65 @@ impl Grid {
         }
     }
 
-    /// What passes through every edge in a second.
-    fn pass(&mut self, g: f32, sub_dt: f32, work: &mut Work, out: &mut Transfer) {
-        work.changes.clear();
-        work.changes.resize(self.cells.len(), Change::default());
-        self.steepen(work);
-        for (first, faces) in self
-            .faces
+    /// The faces of block `b`, [`WIDTH`] at a time, and the index of the first.
+    fn faces_of(&self, b: u32) -> impl Iterator<Item = (usize, &[Face])> {
+        let [from, to] = [0, 1].map(|k| self.patches.faces[b as usize + k] as usize);
+        self.faces[from..to]
             .chunks(WIDTH)
             .enumerate()
-            .map(|(i, f)| (i * WIDTH, f))
-        {
-            let through = self.edges(first, faces, work).across(g);
-            let changes = &mut work.changes;
-            for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
-                let (i, j) = (face.low as usize, face.high as usize);
-                let (outfall, from, n) = match way {
-                    Way::Shut => continue,
-                    Way::Open => {
-                        changes[i].depth -= through.depth.0[k];
-                        changes[j].depth += through.depth.0[k];
-                        changes[i].momentum -= Vec2::new(through.low[0].0[k], through.low[1].0[k]);
-                        changes[j].momentum +=
-                            Vec2::new(through.high[0].0[k], through.high[1].0[k]);
+            .map(move |(i, faces)| (from + i * WIDTH, faces))
+    }
+
+    /// What changes the water of the blocks `awake` in a second, `reach`
+    /// being the blocks near those. The others' changes come out wrong.
+    fn pass(&self, g: f32, awake: &[u32], reach: &[u32], work: &mut Work) {
+        let count = self.cells.len();
+        work.velocity.resize(count, Vec2::ZERO);
+        work.changing.resize(count, Changing::NONE);
+        work.slopes.resize(count, Default::default());
+        work.changes.resize(count, Change::default());
+        for &b in reach {
+            for i in self.block(b) {
+                work.velocity[i] = self.cells[i].velocity();
+                work.changing[i] = Changing::NONE;
+                work.changes[i] = Change::default();
+            }
+        }
+        self.steepen(reach, work);
+        for &b in reach {
+            for (first, faces) in self.faces_of(b) {
+                let through = self.edges(first, faces, work).across(g);
+                let changes = &mut work.changes;
+                for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
+                    if *way == Way::Shut {
                         continue;
                     }
-                    Way::Low => (i, j, -1.0),
-                    Way::High => (j, i, 1.0),
-                };
-                if let Kind::Outfall(strip) = self.kinds[outfall] {
-                    let n = n * if face.along_y { Vec2::Y } else { Vec2::X };
-                    self.escaped[usize::from(strip)] +=
-                        out.drain(self.cells[from], n, &mut changes[from], face.length, sub_dt);
+                    let (i, j) = (face.low as usize, face.high as usize);
+                    changes[i].depth -= through.depth.0[k];
+                    changes[j].depth += through.depth.0[k];
+                    changes[i].momentum -= Vec2::new(through.low[0].0[k], through.low[1].0[k]);
+                    changes[j].momentum += Vec2::new(through.high[0].0[k], through.high[1].0[k]);
                 }
             }
         }
         let changes = &mut work.changes;
-        for (i, bank) in self.banks.iter().enumerate() {
-            if *bank != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
-                changes[i].momentum -= reflection(self.cells[i], *bank, g);
+        for i in awake.iter().flat_map(|&b| self.block(b)) {
+            if self.kinds[i] != Kind::Fluid {
+                continue;
             }
-        }
-        for (i, between) in self.between.iter().enumerate() {
-            if *between != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
-                for bank in [Vec2::new(between.x, 0.0), Vec2::new(0.0, between.y)] {
-                    if bank != Vec2::ZERO {
-                        changes[i].momentum -= reflection(self.cells[i], bank, g)
-                            + reflection(self.cells[i], -bank, g);
-                    }
+            let (cell, bank, between) = (self.cells[i], self.banks[i], self.between[i]);
+            if bank != Vec2::ZERO {
+                changes[i].momentum -= reflection(cell, bank, g);
+            }
+            for bank in [Vec2::new(between.x, 0.0), Vec2::new(0.0, between.y)] {
+                if bank != Vec2::ZERO {
+                    changes[i].momentum -= reflection(cell, bank, g) + reflection(cell, -bank, g);
                 }
             }
+        }
+        for &(i, pour) in &self.pours {
+            changes[i as usize].depth += pour.depth;
+            changes[i as usize].momentum += pour.momentum;
         }
     }
 
@@ -514,8 +743,6 @@ impl Grid {
             .iter()
             .map(
                 |face| match [face.low, face.high].map(|i| self.kinds[i as usize]) {
-                    [Kind::Outfall(_), Kind::Fluid] => Way::Low,
-                    [Kind::Fluid, Kind::Outfall(_)] => Way::High,
                     [Kind::Wall | Kind::Outfall(_), _] | [_, Kind::Wall | Kind::Outfall(_)] => {
                         Way::Shut
                     }
@@ -531,89 +758,119 @@ impl Grid {
                     .map(|i| face.at - self.beds[i as usize].middle[usize::from(face.along_y)])
             })
             .collect();
+        self.lay_blocks();
         self.banks = banks.into();
         self.between = between.into();
         self.narrow = narrow.into();
     }
 
-    fn steepen(&self, work: &mut Work) {
+    fn lay_blocks(&mut self) {
+        let count = self.cells.len().div_ceil(BLOCK);
+        let block = |i: u32| i / BLOCK as u32;
+        let faces = (0..=count as u32)
+            .map(|b| self.faces.partition_point(|f| block(f.low) < b) as u32)
+            .collect();
+        let mut beside = vec![Vec::new(); self.cells.len()];
+        for face in &*self.faces {
+            beside[face.low as usize].push(face.high);
+            beside[face.high as usize].push(face.low);
+        }
+        let mut near: Vec<Vec<u32>> = (0..count as u32).map(|b| vec![b]).collect();
+        for (i, cells) in beside.iter().enumerate() {
+            let near = &mut near[i / BLOCK];
+            for &j in cells {
+                near.push(block(j));
+                near.extend(beside[j as usize].iter().map(|&k| block(k)));
+            }
+        }
+        for near in &mut near {
+            near.sort_unstable();
+            near.dedup();
+        }
+        let falls = |i: u32| matches!(self.kinds[i as usize], Kind::Outfall(_));
+        let runs = |i: u32| self.kinds[i as usize] == Kind::Fluid;
+        self.patches = Arc::new(Patches {
+            faces,
+            near,
+            drains: (0..self.faces.len() as u32)
+                .filter(|&k| {
+                    let Face { low, high, .. } = self.faces[k as usize];
+                    (falls(low) && runs(high)) || (runs(low) && falls(high))
+                })
+                .collect(),
+            parts: (0..self.cells.len() as u32)
+                .filter_map(|i| match self.kinds[i as usize] {
+                    Kind::Part(j) => Some((i, j)),
+                    _ => None,
+                })
+                .collect(),
+        });
+        self.moved = vec![true; count];
+        self.rates = vec![0.0; count];
+        self.stamps = vec![stamp(); count];
+    }
+
+    fn steepen(&self, reach: &[u32], work: &mut Work) {
         let Work {
             velocity,
             changing,
             slopes,
             ..
         } = work;
-        changing.clear();
-        changing.resize(self.cells.len(), Default::default());
-        for (first, faces) in self
-            .faces
-            .chunks(WIDTH)
-            .enumerate()
-            .map(|(i, f)| (i * WIDTH, f))
-        {
-            // The run between the middles, the change over it, x and y.
-            let mut run = [0.0f32; WIDTH];
-            let mut change = [[0.0f32; WIDTH]; 2];
-            let mut length = [0.0f32; WIDTH];
-            for (k, face) in faces.iter().enumerate() {
-                let [to_low, to_high] = self.reaches[first + k];
-                let over = velocity[face.high as usize] - velocity[face.low as usize];
-                run[k] = to_low - to_high;
-                change[0][k] = over.x;
-                change[1][k] = over.y;
-                length[k] = face.length;
-            }
-            for change in &mut change {
-                for k in 0..WIDTH {
-                    change[k] = change[k] / run[k] * length[k];
+        for &b in reach {
+            for (first, faces) in self.faces_of(b) {
+                // The run between the middles, the change over it, x and y.
+                let mut run: Wide = Wide::ZERO;
+                let mut change: [Wide; 2] = [Wide::ZERO; 2];
+                let mut length: Wide = Wide::ZERO;
+                let reaches = &self.reaches[first..first + faces.len()];
+                for (k, (face, [to_low, to_high])) in faces.iter().zip(reaches).enumerate() {
+                    let over = velocity[face.high as usize] - velocity[face.low as usize];
+                    run.0[k] = to_low - to_high;
+                    change[0].0[k] = over.x;
+                    change[1].0[k] = over.y;
+                    length.0[k] = face.length;
                 }
-            }
-            for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
-                let (i, j) = (face.low as usize, face.high as usize);
-                if *way != Way::Open
-                    || run[k] <= 0.0
-                    || self.cells[i].depth <= DRY
-                    || self.cells[j].depth <= DRY
-                {
-                    continue;
+                let [x, y] = change.map(|change| change / run * length);
+                for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
+                    let (i, j) = (face.low as usize, face.high as usize);
+                    if *way == Way::Open
+                        && run.0[k] > 0.0
+                        && self.cells[i].depth > DRY
+                        && self.cells[j].depth > DRY
+                    {
+                        let at = 2 * usize::from(face.along_y);
+                        for (side, cell) in [(1, i), (0, j)] {
+                            let Changing { sum, open } = &mut changing[cell];
+                            sum[side].0[at] += x.0[k];
+                            sum[side].0[at + 1] += y.0[k];
+                            open[side].0[at] += length.0[k];
+                            open[side].0[at + 1] += length.0[k];
+                        }
+                    }
                 }
-                let axis = usize::from(face.along_y);
-                let (sum, open) = &mut changing[i][axis];
-                sum[2] += change[0][k];
-                sum[3] += change[1][k];
-                open[1] += length[k];
-                let (sum, open) = &mut changing[j][axis];
-                sum[0] += change[0][k];
-                sum[1] += change[1][k];
-                open[0] += length[k];
             }
         }
-        slopes.clear();
-        slopes.extend(changing.iter().map(|axes| {
-            axes.map(|(sum, open)| {
-                let open = open.map(|o| o.max(1e-6));
-                let slope = [
-                    sum[0] / open[0],
-                    sum[1] / open[0],
-                    sum[2] / open[1],
-                    sum[3] / open[1],
-                ];
-                Vec2::new(gentler(slope[0], slope[2]), gentler(slope[1], slope[3]))
-            })
-        }));
+        for &b in reach {
+            let block = self.block(b);
+            for (slopes, Changing { sum, open }) in
+                slopes[block.clone()].iter_mut().zip(&changing[block])
+            {
+                let [low, high] = [0, 1].map(|side| sum[side] / open[side].max(Wide([1e-6; 4])));
+                let [xx, xy, yx, yy] = gentler(low, high).0;
+                *slopes = [Vec2::new(xx, xy), Vec2::new(yx, yy)];
+            }
+        }
     }
 }
 
 /// The gentler of two slopes of one sign, none between two that differ:
 /// along it to a cell's edge a value stays between its neighbours'.
-fn gentler(a: f32, b: f32) -> f32 {
-    if a * b <= 0.0 {
-        0.0
-    } else if a.abs() < b.abs() {
-        a
-    } else {
-        b
-    }
+#[inline(always)]
+fn gentler<const N: usize>(a: Wide<N>, b: Wide<N>) -> Wide<N> {
+    let less = b.map(f32::abs).above(a.map(f32::abs));
+    let gentler = Wide::pick(less, a, b);
+    Wide::pick((a * b).above(Wide::ZERO), gentler, Wide::ZERO)
 }
 
 impl Transfer {
@@ -643,10 +900,10 @@ fn reflection(cell: Cell, bank: Vec2, g: f32) -> Vec2 {
 /// A number for each of [`WIDTH`] edges. Every operation runs over all of
 /// them on its own, which is what the compiler gives to wide registers.
 #[derive(Clone, Copy)]
-struct Wide([f32; WIDTH]);
+struct Wide<const N: usize = WIDTH>([f32; N]);
 
-impl Wide {
-    const ZERO: Self = Self([0.0; WIDTH]);
+impl<const N: usize> Wide<N> {
+    const ZERO: Self = Self([0.0; N]);
 
     #[inline(always)]
     fn with(self, other: Self, f: impl Fn(f32, f32) -> f32) -> Self {
@@ -665,12 +922,12 @@ impl Wide {
 
     /// All ones where it is above `other`.
     #[inline(always)]
-    fn above(self, other: Self) -> [u32; WIDTH] {
+    fn above(self, other: Self) -> [u32; N] {
         std::array::from_fn(|k| u32::from(self.0[k] > other.0[k]).wrapping_neg())
     }
 
     #[inline(always)]
-    fn pick(mask: [u32; WIDTH], a: Self, b: Self) -> Self {
+    fn pick(mask: [u32; N], a: Self, b: Self) -> Self {
         Self(std::array::from_fn(|k| {
             f32::from_bits((a.0[k].to_bits() & mask[k]) | (b.0[k].to_bits() & !mask[k]))
         }))
@@ -679,7 +936,7 @@ impl Wide {
 
 macro_rules! widely {
     ($($name:ident $call:ident $op:tt),*) => {$(
-        impl std::ops::$name for Wide {
+        impl<const N: usize> std::ops::$name for Wide<N> {
             type Output = Self;
             #[inline(always)]
             fn $call(self, other: Self) -> Self {
@@ -690,10 +947,10 @@ macro_rules! widely {
 }
 widely!(Add add +, Sub sub -, Mul mul *, Div div /);
 
-impl std::ops::Mul<Wide> for f32 {
-    type Output = Wide;
+impl<const N: usize> std::ops::Mul<Wide<N>> for f32 {
+    type Output = Wide<N>;
     #[inline(always)]
-    fn mul(self, wide: Wide) -> Wide {
+    fn mul(self, wide: Wide<N>) -> Wide<N> {
         wide.map(|x| self * x)
     }
 }
@@ -865,7 +1122,7 @@ mod tests {
                 }
                 grid.escaped.resize(1, 0.0);
                 grid.set_outfalls([(index, 0)]);
-                let (out, _) = grid.step(0.01, 9.81);
+                let out = grid.step(0.01, 9.81);
                 let volume = if speed > 0.0 { 0.03 } else { 0.0 };
                 assert!((out.volume - volume).abs() < 1e-6);
                 assert!((out.momentum - velocity * volume).length() < 1e-6);
@@ -884,8 +1141,9 @@ mod tests {
         grid.set_reservoirs([0, 6]);
         let before = grid.clone();
         grid.step(0.5, 9.81);
-        assert_eq!(grid, before);
+        assert_eq!(grid.cells, before.cells);
         grid.cells[0].depth = 2.0;
+        grid.wake(0);
         grid.step(0.1, 9.81);
         assert_eq!(grid.cells[0].depth, 2.0);
         assert_eq!(grid.cells[0].momentum, Vec2::X);
@@ -902,7 +1160,7 @@ mod tests {
         grid.set_walls([30]);
         let before = grid.clone();
         grid.step(1.0, 9.81);
-        assert_eq!(grid, before);
+        assert_eq!(grid.cells, before.cells);
     }
 
     #[test]

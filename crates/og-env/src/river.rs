@@ -143,17 +143,23 @@ pub struct Place {
     cells: Option<(usize, Vec<channel::Share>)>,
 }
 
-/// A river's water at one tick, each cell of it read once
+/// A patch of a river's water that changes as one ([`River::parts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Part(u32, u32);
+
+/// A river's water at one tick, each cell of it read once at most
 /// ([`River::surface`]).
 pub struct Surface<'a> {
     river: &'a River,
-    cells: Vec<Vec<channel::Reading>>,
+    cells: Vec<Vec<std::cell::OnceCell<channel::Reading>>>,
 }
 
 impl Surface<'_> {
     /// The river at `place`, as [`River::on_reach`] gives it.
     pub fn at(&self, place: &Place) -> RiverPoint {
-        self.river.read(place, |c, i| self.cells[c][i])
+        self.river.read(place, |c, i| {
+            *self.cells[c][i].get_or_init(|| self.river.channels[c].reading(i))
+        })
     }
 }
 
@@ -373,7 +379,7 @@ impl River {
             c.airborne.clear();
             c.grid.escaped.fill(0.0);
             c.discharge = None;
-            c.still = None;
+            c.steady = None;
         }
         for &(i, t, [volume, x, z]) in airborne {
             self.channels[i].airborne.push((
@@ -392,6 +398,9 @@ impl River {
         {
             cell.depth = depth;
             cell.momentum = Vec2::new(x, z);
+        }
+        for c in &mut self.channels {
+            c.grid.wake_all();
         }
         true
     }
@@ -534,11 +543,35 @@ impl River {
         Some(Place { course, cells })
     }
 
+    /// Whether ticks of `dt` leave all its water as it is, whatever of it
+    /// still runs: [`River::advance`] would change nothing.
+    pub fn rests(&self, dt: f32) -> bool {
+        self.channels.iter().all(|c| c.rests(dt))
+    }
+
+    /// The parts of the water that decide what is read at `place`.
+    pub fn parts(&self, place: &Place) -> impl Iterator<Item = Part> {
+        place.cells.iter().flat_map(|(c, among)| {
+            self.channels[*c]
+                .blocks(among)
+                .map(|block| Part(*c as u32, block))
+        })
+    }
+
+    /// A number the part's water had never had until it last changed.
+    pub fn stamp(&self, part: Part) -> u64 {
+        self.channels[part.0 as usize].grid.stamp(part.1)
+    }
+
     /// The water as it stands, to be read at many places.
     pub fn surface(&self) -> Surface<'_> {
         Surface {
             river: self,
-            cells: self.channels.iter().map(|c| c.readings()).collect(),
+            cells: self
+                .channels
+                .iter()
+                .map(|c| vec![Default::default(); c.grid.cells.len()])
+                .collect(),
         }
     }
 
