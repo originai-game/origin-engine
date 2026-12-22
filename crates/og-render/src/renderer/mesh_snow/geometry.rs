@@ -6,7 +6,8 @@
 use super::bed::{Bed, Beds, FULL, Lies};
 use super::top::Top;
 use super::*;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 pub(super) type Point = [[f32; 4]; 3];
 const RADIUS: f32 = 24.0;
@@ -15,6 +16,8 @@ pub(super) const MAX_POINTS: usize = 65536;
 /// distance from it.
 const SPLIT: f32 = 0.1;
 const SPLIT_PER_METRE: f32 = 0.04;
+/// How far the eye goes before a surface near it is split anew (m).
+const STRIDE: f32 = 0.5;
 /// How near a settled bed is drawn, fading over the last metre and a half.
 const BED_RADIUS: f32 = 14.0;
 
@@ -24,6 +27,32 @@ pub(super) struct Shell {
     pub indices: Vec<u32>,
     pub casting: u32,
     beds: Beds,
+    /// The surfaces draped lately, by the instance that carries them.
+    draped: FxHashMap<usize, Draped>,
+}
+
+/// A surface as it was draped, kept while the object and the eye stay.
+struct Draped {
+    top: Arc<Top>,
+    origin: Vec3,
+    eye: Vec3,
+    amount: f32,
+    /// The points it could take, and how far out it reached for them.
+    room: usize,
+    radius: f32,
+    points: Vec<Point>,
+    indices: Vec<u32>,
+    /// Whether this frame drew it.
+    used: bool,
+}
+
+/// Where the eye stands for how finely instance `k` is split: the middle of
+/// its cell of a grid [`STRIDE`] wide, which lies elsewhere for each, so that
+/// a walk past many splits them one after another.
+fn stand(eye: Vec3, k: usize) -> Vec3 {
+    let part = |by: f32| STRIDE * (k as f32 * by).fract();
+    let off = Vec3::new(part(0.754_877_7), part(0.569_840_3), part(0.380_967_1));
+    ((eye - off) / STRIDE).round() * STRIDE + off
 }
 
 impl Shell {
@@ -32,6 +61,8 @@ impl Shell {
         self.indices.clear();
         self.casting = 0;
         self.beds.turn();
+        self.draped
+            .retain(|_, d| std::mem::replace(&mut d.used, false));
         let objects = &scene.objects;
         let history = objects.previous_transforms.len() == objects.instances.len();
         // One prefix for the shadow draws; a non-caster still receives snow.
@@ -123,12 +154,7 @@ impl Shell {
                         // A single landscape must leave room for nearby props:
                         // one that asks for more is draped less far out.
                         let room = (MAX_POINTS - self.points.len()).min(MAX_POINTS / 2);
-                        let mut radius = RADIUS;
-                        while radius > 2.0
-                            && !self.drape(&top, origin, prev, eye, amount, radius, room)
-                        {
-                            radius *= 0.75;
-                        }
+                        self.cover(k, &top, origin, prev, stand(eye, k), amount, room);
                     }
                     Lies::Later => {}
                 }
@@ -156,38 +182,89 @@ impl Shell {
         self.indices.extend(bed.indices.iter().map(|i| first + i));
     }
 
-    /// Drapes snow over `top` out to `radius` from the eye; `false`, and
-    /// nothing drawn, where that takes more than `room` points.
+    /// Lays the surface of instance `k` on it, draped anew where it or the
+    /// eye has moved.
     #[allow(clippy::too_many_arguments)]
-    fn drape(
+    fn cover(
         &mut self,
-        top: &Top,
+        k: usize,
+        top: &Arc<Top>,
         origin: Vec3,
         prev: glam::Mat4,
         eye: Vec3,
         amount: f32,
-        radius: f32,
         room: usize,
-    ) -> bool {
-        let (points, indices) = (self.points.len(), self.indices.len());
+    ) {
+        let kept = self.draped.get(&k).is_some_and(|d| {
+            Arc::ptr_eq(&d.top, top)
+                && (d.origin, d.eye, d.amount) == (origin, eye, amount)
+                && d.points.len() <= room
+                && (d.radius == RADIUS || d.room == room)
+        });
+        if !kept {
+            let mut d = self.draped.remove(&k).unwrap_or_else(|| Draped {
+                top: top.clone(),
+                origin,
+                eye,
+                amount,
+                room,
+                radius: RADIUS,
+                points: Vec::new(),
+                indices: Vec::new(),
+                used: true,
+            });
+            (d.top, d.origin, d.eye) = (top.clone(), origin, eye);
+            (d.amount, d.room, d.radius) = (amount, room, RADIUS);
+            while !d.drape() && d.radius > 2.0 {
+                d.radius *= 0.75;
+            }
+            self.draped.insert(k, d);
+        }
+        let d = self.draped.get_mut(&k).expect("draped above");
+        d.used = true;
+        let first = self.points.len() as u32;
+        self.points.extend_from_slice(&d.points);
+        if prev != glam::Mat4::IDENTITY {
+            for p in &mut self.points[first as usize..] {
+                let was = prev.transform_point3(Vec3::from_slice(&p[2]));
+                p[2][..3].copy_from_slice(&was.to_array());
+            }
+        }
+        self.indices.extend(d.indices.iter().map(|i| first + i));
+    }
+}
+
+impl Draped {
+    /// Drapes snow over the surface out to its radius from the eye; `false`,
+    /// and nothing draped, where that takes more points than there is room.
+    fn drape(&mut self) -> bool {
+        self.points.clear();
+        self.indices.clear();
+        let Draped {
+            origin,
+            eye,
+            amount,
+            room,
+            radius,
+            ..
+        } = *self;
+        let top = self.top.clone();
         let mut placed = vec![u32::MAX; top.points.len()];
-        let mut middles = HashMap::<(u32, u32), u32>::new();
-        let mut feet = HashMap::<u32, u32>::new();
+        let mut middles = FxHashMap::<(u32, u32), u32>::default();
+        let mut feet = FxHashMap::<u32, u32>::default();
         let near = |corners: &[Vec3]| {
             let lo = corners.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let hi = corners.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            eye.clamp(lo, hi).distance_squared(eye) < radius * radius
+            // (As far past it as the eye may stand from `eye`.)
+            eye.clamp(lo, hi).distance(eye) < radius + STRIDE
         };
-        let fade = (radius * 0.2).max(0.1);
         let point = |p: Vec3, n: Vec3| -> Point {
             let away = p.distance(eye);
             [
                 p.extend(amount).to_array(),
-                n.extend(((radius - away) / fade).clamp(0.0, 1.0))
-                    .to_array(),
+                n.extend(radius).to_array(),
                 // Past a cap's 1, how far apart its points lie.
-                prev.transform_point3(p)
-                    .extend(1.0 + (SPLIT_PER_METRE * away).clamp(SPLIT, 0.9))
+                p.extend(1.0 + (SPLIT_PER_METRE * away).clamp(SPLIT, 0.9))
                     .to_array(),
             ]
         };
@@ -207,10 +284,9 @@ impl Shell {
             });
             left.push((corners, *rim));
             while let Some((face, rim)) = left.pop() {
-                if self.points.len() - points + 6 > room || self.indices.len() + 21 > MAX_POINTS * 6
-                {
-                    self.points.truncate(points);
-                    self.indices.truncate(indices);
+                if self.points.len() + 6 > room || self.indices.len() + 21 > room * 6 {
+                    self.points.clear();
+                    self.indices.clear();
                     return false;
                 }
                 let at = face.map(|i| Vec3::from_slice(&self.points[i as usize][0]));
@@ -319,17 +395,19 @@ mod tests {
             ([p[0], p[1], p[2]], [Vec3::Y; 3]),
             ([p[1], p[0], p[3]], [Vec3::Y; 3]),
         ]);
-        let mut shell = Shell::default();
         let eye = Vec3::new(-7.0, 1.5, -7.5);
-        assert!(shell.drape(
-            &top,
-            Vec3::ZERO,
-            glam::Mat4::IDENTITY,
+        let mut shell = Draped {
+            top: Arc::new(top),
+            origin: Vec3::ZERO,
             eye,
-            1.0,
-            60.0,
-            MAX_POINTS
-        ));
+            amount: 1.0,
+            room: MAX_POINTS,
+            radius: 60.0,
+            points: Vec::new(),
+            indices: Vec::new(),
+            used: true,
+        };
+        assert!(shell.drape());
         let mut edges = std::collections::BTreeMap::new();
         for &[a, b, c] in shell.indices.as_chunks::<3>().0 {
             for (i, j) in [(a, b), (b, c), (c, a)] {
@@ -352,8 +430,8 @@ mod tests {
             }
         }
         // Too little room draws nothing.
-        let mut small = Shell::default();
-        assert!(!small.drape(&top, Vec3::ZERO, glam::Mat4::IDENTITY, eye, 1.0, 60.0, 100));
-        assert!(small.points.is_empty() && small.indices.is_empty());
+        shell.room = 100;
+        assert!(!shell.drape());
+        assert!(shell.points.is_empty() && shell.indices.is_empty());
     }
 }
