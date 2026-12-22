@@ -18,9 +18,113 @@
 use crate::support;
 
 use og_anim::*;
+use og_core::glam::Vec3;
 use og_ecs::{Entity, World};
 use std::collections::BTreeSet;
 use support::walk::{WALKERS, build};
+
+/// Ground that rises `0` for each metre along z.
+struct Slope(f32);
+
+impl AnimationEnvironment for Slope {
+    fn raycast(
+        &self,
+        _ctx: &og_ecs::SystemContext<'_>,
+        origin: Vec3,
+        _direction: Vec3,
+        _max_distance: f32,
+        _exclude: Entity,
+    ) -> og_core::Result<Option<SurfaceHit>> {
+        Ok(Some(SurfaceHit {
+            body: None,
+            point: origin.with_y(self.0 * origin.z),
+            normal: Vec3::new(0.0, 1.0, -self.0).normalize(),
+        }))
+    }
+    fn cast_sphere(
+        &self,
+        _from: Vec3,
+        _to: Vec3,
+        _radius: f32,
+        _mask: u32,
+        _exclude: Entity,
+    ) -> og_core::Result<Option<SurfaceHit>> {
+        Ok(None)
+    }
+    fn wind_at(&self, _point: Vec3) -> Vec3 {
+        Vec3::ZERO
+    }
+    fn move_controller(
+        &self,
+        _ctx: &mut og_ecs::SystemContext<'_>,
+        _entity: Entity,
+        _delta: Vec3,
+    ) -> og_core::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
+    const RISE: f32 = 0.2;
+    let mut world = World::new(&Default::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    support::register(&anim);
+    anim.set_environment(Slope(RISE));
+    let walker = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: support::SKELETON,
+                ..Default::default()
+            },
+            Gait::default(),
+        ))
+        .unwrap();
+    let feet = [("foot.L", 6usize), ("foot.R", 9)].map(|(bone, node)| {
+        let leg = world
+            .spawn((GaitLeg {
+                skeleton: walker.to_bits(),
+                bone: og_core::Str64::new(bone).unwrap(),
+                ..Default::default()
+            },))
+            .unwrap();
+        (leg, node)
+    });
+    let mut landed: [Option<Vec3>; 2] = [None; 2];
+    let mut steps = [0; 2];
+    for tick in 0..360 {
+        let z = 0.9 * tick as f32 / 60.0;
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position = Vec3::new(0.0, RISE * z, z);
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        let nodes = anim.output(walker).unwrap().nodes;
+        for (k, (leg, node)) in feet.into_iter().enumerate() {
+            // The rig's ankles rest 0.1 above the ground.
+            let sole = at.position + nodes[node].transform_point3(Vec3::NEG_Y * 0.1);
+            if !world.get::<GaitLeg>(leg).unwrap().planted {
+                landed[k] = None;
+                continue;
+            }
+            let first = *landed[k].get_or_insert_with(|| {
+                steps[k] += 1;
+                sole
+            });
+            assert!(
+                sole.distance(first) < 0.005,
+                "tick {tick}: foot {k} slid {} m",
+                sole.distance(first)
+            );
+            assert!(
+                (sole.y - RISE * sole.z).abs() < 0.005,
+                "tick {tick}: foot {k} stands {} m off the ground",
+                sole.y - RISE * sole.z
+            );
+        }
+    }
+    assert!(steps.iter().all(|&n| n > 4), "stepped {steps:?} times");
+}
 
 #[test]
 fn gait_blends_the_same_swing_across_different_clip_origins() {

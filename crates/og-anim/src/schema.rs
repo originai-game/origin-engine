@@ -622,6 +622,89 @@ impl Default for FootLock {
     }
 }
 
+/// A legged skeleton that steps as its entity moves: walk, trot and gallop
+/// chosen by speed over leg length, feet planted on the ground and legs bent
+/// down to them within their og.JointLimit. The game moves the entity. Its
+/// legs are og.GaitLeg entities.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "og.Gait")]
+pub struct Gait {
+    /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
+    pub phase: f32,
+    /// Written: the pattern its feet fall in, blended: 0 walk, 1 trot, 2 gallop.
+    pub pattern: f32,
+    /// Written: the share of a cycle each foot stands.
+    pub stand: f32,
+    /// Written: the entity's world velocity, settled over a tenth of a second.
+    #[reflect(unit = "m/s", worldspace = "none")]
+    pub velocity: Vec3,
+    /// Written: how fast it turns about up.
+    #[reflect(unit = "rad/s")]
+    pub turn: f32,
+    /// Written: the ground's slope ahead (rad), its height off the entity's origin (model units) and its slope to the left (rad).
+    #[reflect(worldspace = "none")]
+    pub lean: Vec3,
+    /// Written: how far its body hangs below its rest height for its legs to reach (model units).
+    pub sink: f32,
+    /// Written: where the entity was last posed.
+    #[reflect(unit = "m", worldspace = "world")]
+    pub place: Vec3,
+    /// Written: the way it faced there.
+    #[reflect(unit = "rad")]
+    pub heading: f32,
+    /// Written: it has been posed since it was placed.
+    pub started: bool,
+}
+
+/// One leg of an og.Gait skeleton.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.GaitLeg")]
+pub struct GaitLeg {
+    /// The entity with the og.Skeleton and og.Gait it carries.
+    pub skeleton: u64,
+    /// The joint that stands (an index into the skin's joints, used when `bone` is empty).
+    #[reflect(min = 0)]
+    pub foot: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `foot` when non-empty).
+    pub bone: Str64,
+    /// How many bones above it turn.
+    #[reflect(min = 2, max = 16, default = 2)]
+    pub bones: u32,
+    /// The lowest point under the standing bone at rest, in model space; zero is straight below its joint at height 0.
+    #[reflect(unit = "m", worldspace = "none")]
+    pub sole: Vec3,
+    /// Written: it stands.
+    pub planted: bool,
+    /// Written: where it stands, or stood before this step.
+    #[reflect(unit = "m", worldspace = "world")]
+    pub at: Vec3,
+    /// Written: how far through its step it is (0..1).
+    pub swing: f32,
+    /// Written: the way the body faced as it was put down.
+    #[reflect(unit = "rad")]
+    pub heading: f32,
+    /// Written: how far the leg falls short of its foot's place.
+    #[reflect(unit = "m")]
+    pub error: f32,
+}
+
+impl Default for GaitLeg {
+    fn default() -> Self {
+        GaitLeg {
+            skeleton: 0,
+            foot: 0,
+            bone: Str64::default(),
+            bones: 2,
+            sole: Vec3::ZERO,
+            planted: false,
+            at: Vec3::ZERO,
+            swing: 0.0,
+            heading: 0.0,
+            error: 0.0,
+        }
+    }
+}
+
 /// Root-motion warping window: while `active` and playback time lies within
 /// `[startTime, endTime]`, scales and steers extracted root motion toward
 /// `target` (and optionally `targetQuaternion`).
