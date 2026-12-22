@@ -318,8 +318,8 @@ pub enum QualityPreset {
     /// four cascades, every shadowed light the
     /// renderer allows ([`MAX_SHADOWED_LIGHTS`]), the shadow maps (and so
     /// the far shadow) at twice their side, FSR 3.1 for the temporal resolve,
-    /// ambient occlusion at full resolution whatever the scene asks,
-    /// twice the screen-space reflection steps, twice the volumetric
+    /// ambient occlusion and the near-field bounce at the scene's own
+    /// resolution, twice the screen-space reflection steps, twice the volumetric
     /// fog's slices, twice the composed effects, half again the clouds'
     /// steps, twice the air's slices and samples and the water's and the sky's high rows.
     High,
@@ -390,7 +390,6 @@ impl RenderQuality {
                 shadow_map_scale: 2.0,
                 reflection_layers: 16,
                 reflection_size: 256,
-                ao_resolution: Some(AoResolution::Full),
                 ssr_resolution: Some(AoResolution::Full),
                 ssr_step_scale: 2.0,
                 volumetric_step_scale: 2.0,

@@ -145,6 +145,7 @@ impl Renderer {
                     .frame
                     .quality
                     .ao_resolution
+                    .or(post_fx.ao.map(|a| a.resolution))
                     .unwrap_or(AoResolution::Half),
             });
         let ao = ao.map(|a| AmbientOcclusion {

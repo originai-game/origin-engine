@@ -828,7 +828,7 @@ pub enum GraphicsQuality {
     medium,
     /// The cheapest frame: two shadowed lights, half-size shadow maps, no far shadow (farShadows), fog lit in closed form, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or screen-space GI. Probe GI remains allowed with one cascade of 32 rays. FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
-    /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion at full resolution whatever PostEffects.aoResolution asks, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps), twice the og.Vfx drawn at once and the water's high row (waterQuality).
+    /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion and the near-field bounce (screenSpaceGi) at PostEffects.aoResolution, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps), twice the og.Vfx drawn at once and the water's high row (waterQuality).
     high,
 }
 
@@ -854,7 +854,7 @@ pub struct TerrainQualitySetting;
 pub enum AoResolutionSetting {
     /// PostEffects.aoResolution's: the game's choice.
     postEffects,
-    /// Full resolution whatever PostEffects.aoResolution says (the high preset).
+    /// Full resolution whatever PostEffects.aoResolution says: about four times the cost of half.
     full,
     /// Half resolution whatever PostEffects.aoResolution says (the low preset).
     half,

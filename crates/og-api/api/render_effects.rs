@@ -215,7 +215,7 @@ pub struct PostEffects {
     pub aoIntensity: f32,
     /// The algorithm.
     pub aoMethod: AoMethod,
-    /// Half (the default) searches and blurs at half resolution with a normal- and depth-aware upsample; full searches every pixel. QualityPreset.high sets RenderSettings.aoResolution to full.
+    /// Half (the default) searches and blurs at half resolution with a normal- and depth-aware upsample; full searches every pixel. Every preset but low draws this; og.GlobalIllumination's near-field bounce (RenderSettings.screenSpaceGi) is searched at it too.
     #[og::default(half)]
     pub aoResolution: AoResolution,
     /// How much the occlusion also darkens direct and local light (0 only the ambient light, 1 a fully occluded pixel keeps 35 % of it). Above 0 the AO sees and darkens water surfaces too; at 0 water is outside it.

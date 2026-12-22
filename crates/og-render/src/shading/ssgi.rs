@@ -45,7 +45,8 @@
 //! Cost: the gather's [`RAYS`] × [`STEPS`] depth taps a texel at the GI's
 //! resolution and one gather of the field, then the denoiser's
 //! reprojection and four 5 x 5 iterations on the same texels. The quality
-//! sets the resolution (`RenderQuality::ao_resolution`; half without).
+//! sets the resolution (`RenderQuality::ao_resolution`), else the scene's
+//! ambient occlusion does (half without).
 
 /// The AO targets' format while the frame draws screen-space GI: r the
 /// ambient occlusion, gba the bounced light (linear, before exposure).
