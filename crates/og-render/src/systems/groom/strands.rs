@@ -25,6 +25,8 @@ pub struct StrandCoat {
     pub(crate) clump: f32,
     /// How far a strand may lie from the guides' and the scalp's box.
     pub(crate) margin: f32,
+    /// How far of that it strays by itself.
+    pub(crate) stray: f32,
     /// The skin each strand stands for (m²).
     pub(crate) skin: f32,
     pub(crate) hairs: Vec<Hair>,
@@ -105,10 +107,28 @@ pub(crate) fn points(guides: &[Vec3], surface: &[Vec3]) -> MeshData {
     }
 }
 
-/// The centre and half extent of everything the coat draws.
+/// The centre and half extent of everything the coat draws. A strand leaves
+/// a point of the scalp by a mean of its guides' ways from their roots, so it
+/// lies in the scalp's box grown by theirs, which holds a short coat closely;
+/// the box round the guides holds a long one.
 pub(crate) fn bounds(coat: &StrandCoat, mesh: &MeshData) -> Option<(Vec3, Vec3)> {
+    let boxed = |points: &mut dyn Iterator<Item = Vec3>| {
+        points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p), hi.max(p))
+        })
+    };
     let (lo, hi) = mesh.bounds()?;
-    Some(((lo + hi) * 0.5, (hi - lo) * 0.5 + coat.margin))
+    let (guides, scalp) = mesh.vertices.split_at(coat.guide_points());
+    let skin = boxed(&mut scalp.iter().map(|v| v.position.into()));
+    let ways = boxed(
+        &mut guides.chunks(coat.segments as usize + 1).flat_map(|guide| {
+            let root = Vec3::from(guide[0].position);
+            guide.iter().map(move |v| Vec3::from(v.position) - root)
+        }),
+    );
+    let lo = (lo - coat.margin).max(skin.0 + ways.0 - coat.stray);
+    let hi = (hi + coat.margin).min(skin.1 + ways.1 + coat.stray);
+    Some(((lo + hi) * 0.5, (hi - lo) * 0.5))
 }
 
 /// The eye in the space of a coat drawn at `transform`. An orthographic
@@ -516,8 +536,8 @@ mod tests {
         }
     }
 
-    /// The box culling uses holds every strand of a coat that gathers far
-    /// from its guides.
+    /// The box culling and the strands' grid use holds every strand of a coat,
+    /// also one that gathers far from its guides.
     #[test]
     fn bounds_hold_every_strand() {
         let scalp = Scalp {
@@ -525,16 +545,19 @@ mod tests {
             indices: vec![0, 1, 2],
             colors: vec![],
         };
-        let coat = GroomStyle {
-            clump: 1.0,
-            width: 0.01,
-            ..style(2, 200, 6)
-        };
-        let groom = Groom::new(&scalp, &coat).unwrap();
-        let (centre, half) =
-            bounds(groom.coat(), &points(groom.guides(), groom.surface())).unwrap();
-        for v in draw(&groom, Vec3::Z).vertices {
-            assert!((Vec3::from(v.position) - centre).abs().cmple(half).all());
+        for (clump, length) in [(1.0, 1.0), (0.0, 0.05), (0.5, 4.0)] {
+            let coat = GroomStyle {
+                clump,
+                length,
+                width: 0.01,
+                ..style(2, 200, 6)
+            };
+            let groom = Groom::new(&scalp, &coat).unwrap();
+            let (centre, half) =
+                bounds(groom.coat(), &points(groom.guides(), groom.surface())).unwrap();
+            for v in draw(&groom, Vec3::Z).vertices {
+                assert!((Vec3::from(v.position) - centre).abs().cmple(half).all());
+            }
         }
     }
 }
