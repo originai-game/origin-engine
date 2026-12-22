@@ -625,7 +625,10 @@ impl Default for FootLock {
 /// A legged skeleton that steps as its entity moves: walk, trot and gallop
 /// chosen by speed over leg length, feet planted on the ground and legs bent
 /// down to them within their og.JointLimit. The game moves the entity. Its
-/// legs are og.GaitLeg entities.
+/// legs are og.GaitLeg entities. Known limits: trotting up stairs a long leg
+/// may pass a stair's edge up to 0.04 leg lengths inside it; and between the
+/// ticks og.Skeleton.updateEvery poses, standing feet are carried along with
+/// the entity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.Gait")]
 pub struct Gait {

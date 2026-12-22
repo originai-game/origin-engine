@@ -50,9 +50,21 @@ pub struct SurfaceHit {
     pub normal: Vec3,
 }
 
+/// Casts a ray from an origin along a direction, so far, past the colliders
+/// of an entity: the nearest ground surface it meets.
+pub type GroundRay<'a> = dyn Fn(Vec3, Vec3, f32, Entity) -> Result<Option<SurfaceHit>> + Sync + 'a;
+
 /// The host's environment queries and controller input. Animation owns the
 /// constraints; the assembly layer supplies the other domains' answers.
 pub trait AnimationEnvironment: Send + Sync {
+    /// Holds the ground still while `run` casts rays at it, many of them and
+    /// from several lanes at once. `run` calls nothing else of the host.
+    fn with_rays(&self, ctx: &SystemContext<'_>, run: &mut dyn FnMut(&GroundRay<'_>))
+    -> Result<()>;
+    /// The entity whose collider `skeleton` moves in, which its rays pass.
+    fn body(&self, _ctx: &SystemContext<'_>, skeleton: Entity) -> Result<Entity> {
+        Ok(skeleton)
+    }
     /// Nearest ground surface, excluding the skeleton's own collider.
     fn raycast(
         &self,
@@ -61,7 +73,14 @@ pub trait AnimationEnvironment: Send + Sync {
         direction: Vec3,
         max_distance: f32,
         exclude: Entity,
-    ) -> Result<Option<SurfaceHit>>;
+    ) -> Result<Option<SurfaceHit>> {
+        let body = self.body(ctx, exclude)?;
+        let mut hit = Ok(None);
+        self.with_rays(ctx, &mut |cast| {
+            hit = cast(origin, direction, max_distance, body);
+        })?;
+        hit
+    }
     /// Sweep a sphere from `from` to `to`, using the requested contact mask
     /// and excluding the skeleton's own collider.
     fn cast_sphere(
@@ -461,8 +480,8 @@ pub(crate) struct Shared {
     clips: IdMap<u64, Arc<ClipAsset>>,
     /// Foot-IK retargets use the same rig for graph mirrors and contacts.
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
-    /// The rest poses in model space of skeletons with an og.Gait.
-    stances: BTreeMap<u64, Arc<Vec<Trs>>>,
+    /// How skeletons with an og.Gait stand, by asset.
+    stances: BTreeMap<u64, gait::Stance>,
     /// The joint limits as last read, and what from.
     limits: Arc<Limits>,
     limited: Option<Limited>,
@@ -1705,9 +1724,9 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
 /// Pro), while waking the pool costs tens of microseconds idle and
 /// milliseconds on a loaded machine, so only crowds of 128 or more split.
 const GRAIN: usize = 64;
-/// Creatures of an og.Gait per lane task: bending the legs of one takes some
-/// tens of microseconds.
-const HERD: usize = 8;
+/// Creatures of an og.Gait per lane task: finding the ground and bending the
+/// legs of one takes some tens of microseconds.
+const HERD: usize = 4;
 
 fn run(
     ctx: &mut SystemContext<'_>,
@@ -1906,8 +1925,7 @@ fn run(
         work_index.insert(w.entity.to_bits(), idx);
     }
 
-    // Joint limits, by (skeleton entity, node); a later one for the same
-    // joint replaces an earlier one.
+    // Joint limits; a later one for the same joint replaces an earlier one.
     let id = ctx.id::<JointLimit>()?;
     let written: Option<Vec<u64>> = ctx.query(7)?.map(|a| a.written(id)).collect();
     let of = |w: &Work| (w.entity, w.skeleton.asset, w.skeleton.skin);
@@ -1922,7 +1940,10 @@ fn run(
             let limit: JointLimit = ctx.get(l)?;
             if let Some(&wi) = work_index.get(&limit.skeleton) {
                 let node = joint(&work[wi], limit.joint, "og.JointLimit.joint")?;
-                limits.insert((limit.skeleton, node), limit);
+                limits
+                    .entry(limit.skeleton)
+                    .or_default()
+                    .insert(node, limit);
             }
         }
         sh.limits = Arc::new(limits);
@@ -1970,23 +1991,41 @@ fn run(
             steps.extend(found.iter().filter_map(kept));
             continue;
         }
-        let rest = sh.stances.entry(w.skeleton.asset);
-        let rest = rest.or_insert_with(|| Arc::new(gait::at_rest(&w.asset)));
-        let rest = rest.clone();
-        let found = gait::legs(w, &rest, found, &sh.steps)?;
-        gait::walk(ctx, &sh, w, ctx.get(g)?, found, rest)?;
+        let Shared { stances, steps, .. } = &mut *sh;
+        let stance = stances.entry(w.skeleton.asset);
+        let stance = stance.or_insert_with(|| gait::Stance::new(&w.asset));
+        w.stride = Some(gait::Stride {
+            gait: ctx.get(g)?,
+            legs: stance.legs(w, found, steps)?,
+            rest: stance.rest(),
+            body: match &sh.environment {
+                Some(env) => env.body(ctx, g)?,
+                None => g,
+            },
+            failed: None,
+        });
     }
     let mut herd: Vec<&mut Work> = work.iter_mut().filter(|w| w.stride.is_some()).collect();
     let last = &sh.states;
-    og_lanes::for_each_mut(og_lanes::Site::Anim, &mut herd, HERD, |w| {
-        let last = last.get(&w.entity.to_bits());
-        gait::pose(w, &limits, last.map(|s| s.pose.as_slice()));
-    });
+    let ground = sh.environment.as_ref().filter(|_| !herd.is_empty());
+    let mut step = |rays: Option<&GroundRay<'_>>| {
+        og_lanes::for_each_mut(og_lanes::Site::Anim, &mut herd, HERD, |w| {
+            let last = last.get(&w.entity.to_bits());
+            gait::step(w, rays, &limits, last.map(|s| s.pose.as_slice()));
+        });
+    };
+    match ground {
+        Some(env) => env.with_rays(ctx, &mut |rays| step(Some(rays)))?,
+        None => step(None),
+    }
     for &g in &gaits {
         let stride = work_index.get(&g.to_bits());
         let Some(stride) = stride.and_then(|&wi| work[wi].stride.take()) else {
             continue;
         };
+        if let Some(e) = stride.failed {
+            return Err(e);
+        }
         stepped.push((g, stride.gait));
         for l in stride.legs {
             stood.push((l.entity, l.state));

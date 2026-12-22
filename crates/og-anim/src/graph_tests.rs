@@ -630,29 +630,30 @@ fn morph_index_lookup_resolves_names() {
 fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     struct SlopedGround(Option<Entity>);
     impl AnimationEnvironment for SlopedGround {
-        fn raycast(
+        fn with_rays(
             &self,
             ctx: &SystemContext<'_>,
-            origin: Vec3,
-            _direction: Vec3,
-            _max_distance: f32,
-            _exclude: Entity,
-        ) -> og_core::Result<Option<SurfaceHit>> {
-            if origin.x < 0.0 {
-                Ok(Some(SurfaceHit {
-                    body: None,
-                    point: Vec3::new(origin.x, -0.15, origin.z),
-                    normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
-                }))
-            } else if self.0.is_some_and(|body| !ctx.is_alive(body)) {
-                Ok(None)
-            } else {
-                Ok(Some(SurfaceHit {
-                    body: self.0,
-                    point: Vec3::new(origin.x, 0.0, origin.z),
-                    normal: Vec3::Y,
-                }))
-            }
+            run: &mut dyn FnMut(&GroundRay<'_>),
+        ) -> og_core::Result<()> {
+            let gone = self.0.is_some_and(|body| !ctx.is_alive(body));
+            run(&|origin, _, _, _| {
+                Ok(if origin.x < 0.0 {
+                    Some(SurfaceHit {
+                        body: None,
+                        point: Vec3::new(origin.x, -0.15, origin.z),
+                        normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
+                    })
+                } else if gone {
+                    None
+                } else {
+                    Some(SurfaceHit {
+                        body: self.0,
+                        point: Vec3::new(origin.x, 0.0, origin.z),
+                        normal: Vec3::Y,
+                    })
+                })
+            });
+            Ok(())
         }
         fn cast_sphere(
             &self,

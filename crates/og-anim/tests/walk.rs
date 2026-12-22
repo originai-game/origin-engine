@@ -27,20 +27,20 @@ use support::walk::{WALKERS, build};
 struct Ground(fn(Vec3) -> (f32, Vec3));
 
 impl AnimationEnvironment for Ground {
-    fn raycast(
+    fn with_rays(
         &self,
         _ctx: &og_ecs::SystemContext<'_>,
-        origin: Vec3,
-        _direction: Vec3,
-        _max_distance: f32,
-        _exclude: Entity,
-    ) -> og_core::Result<Option<SurfaceHit>> {
-        let (height, normal) = self.0(origin);
-        Ok(Some(SurfaceHit {
-            body: None,
-            point: origin.with_y(height),
-            normal,
-        }))
+        run: &mut dyn FnMut(&GroundRay<'_>),
+    ) -> og_core::Result<()> {
+        run(&|origin, _, _, _| {
+            let (height, normal) = self.0(origin);
+            Ok(Some(SurfaceHit {
+                body: None,
+                point: origin.with_y(height),
+                normal,
+            }))
+        });
+        Ok(())
     }
     fn cast_sphere(
         &self,

@@ -100,7 +100,7 @@ pub use skeleton2d::{
     install_skeleton2d, skeleton_frame, skeleton_pose,
 };
 pub use system::{
-    AnimOutput, AnimationEnvironment, AnimationSystem, FootContact, FootRig, JointPalette,
-    PaletteSink, SYSTEM_NAME, StepDefault, SurfaceHit, install, install_with,
+    AnimOutput, AnimationEnvironment, AnimationSystem, FootContact, FootRig, GroundRay,
+    JointPalette, PaletteSink, SYSTEM_NAME, StepDefault, SurfaceHit, install, install_with,
 };
 pub use xform::{Trs, nlerp, rotation_arc, twist_y, unit};
