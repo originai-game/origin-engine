@@ -206,7 +206,7 @@ impl Renderer {
                     batch.array,
                     over,
                 );
-                let batch_oit = oit.filter(|_| batch.blend);
+                let batch_oit = oit;
                 let lightmap = lightmap_of(batch, physical, batch_oit);
                 lightmapped = lightmap.is_some();
                 if let Some((p, (pages, group))) = lightmap {
@@ -436,7 +436,7 @@ impl Renderer {
                     }
                     let compatible = if lit {
                         let next_physical = next.physical && physical_fx.is_some();
-                        let next_oit = oit.filter(|_| next.blend);
+                        let next_oit = oit;
                         let next_lm = lightmap_of(next, next_physical, next_oit).is_some();
                         if next_lm {
                             false

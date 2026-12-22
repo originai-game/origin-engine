@@ -104,10 +104,10 @@ fn mesh_color(in: ParticleOut, front: bool) -> vec4<f32> {
 }
 
 // `c` at its coverage after the soft and near fades: what is left to
-// show, or the fragment is discarded.
+// show, or the fragment is discarded, as one the pass leaves out is.
 fn particle_covered(in: ParticleOut, c: vec4<f32>, depth_tested: bool) -> vec4<f32> {
   let a = c.a * particle_soft(in, depth_tested) * particle_near(in);
-  if (a <= 0.0) { discard; }
+  if (a <= 0.0 || oit_left_out) { discard; }
   return vec4<f32>(c.rgb, a);
 }
 
@@ -210,6 +210,7 @@ fn fs_oit(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
 
 @fragment
 fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = board_fx(in, in.clip.xy, true, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
@@ -217,6 +218,7 @@ fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_
 
 @fragment
 fn fs_oit_front(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = board_fx(in, in.clip.xy, true, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
@@ -244,6 +246,7 @@ fn fs_mesh_oit(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput
 
 @fragment
 fn fs_mesh_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = mesh_fx(in, front);
   oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
   return oit_weighted_fx(o.over, o.emit, in.clip.z);
@@ -251,6 +254,7 @@ fn fs_mesh_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(f
 
 @fragment
 fn fs_mesh_oit_front(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
+  oit_leave_out(in.clip);
   let o = mesh_fx(in, front);
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }

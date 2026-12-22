@@ -9,7 +9,7 @@
 
 // The most nodes a pixel sorts; oit.rs specializes this via ShaderComposer.
 //#const OIT_SORT_LIMIT
-const OIT_HEADER_WORDS: u32 = 4u;
+const OIT_HEADER_WORDS: u32 = 6u;
 const OIT_NODE_WORDS: u32 = 5u;
 
 struct OitNode {

@@ -164,9 +164,13 @@ impl<'f> DrawCtx<'f> {
         }
     }
 
-    /// The blended skinned batches' OIT pipelines (oit.rs), the rest as
-    /// `lit_skinned` (not drawn by the OIT pass).
-    pub(super) fn oit_skinned(&self, mode: oit::Oit) -> Vec<Option<&'f wgpu::RenderPipeline>> {
+    /// The blended (or, without `blend`, the transmissive) skinned batches'
+    /// OIT pipelines (oit.rs), the rest as `lit_skinned` (not drawn with them).
+    pub(super) fn oit_skinned(
+        &self,
+        mode: oit::Oit,
+        blend: bool,
+    ) -> Vec<Option<&'f wgpu::RenderPipeline>> {
         let &DrawCtx {
             r,
             skinned_visible,
@@ -181,7 +185,7 @@ impl<'f> DrawCtx<'f> {
                 let physical = b.physical && physical_fx.is_some();
                 b.transparent
                     .then_some(())
-                    .filter(|_| b.blend)
+                    .filter(|_| b.blend == blend)
                     .map(|_| r.oit_pipeline(Renderer::oit_lit_source(b, true, physical), mode))
                     .unwrap_or(sorted)
             })
@@ -198,6 +202,61 @@ impl<'f> DrawCtx<'f> {
                 .skinned_visible
                 .iter()
                 .any(|b| b.transparent && !b.blend)
+    }
+
+    /// The pixels (x, y, width, height) the surfaces that refract the scene
+    /// can cover, and how near the nearest of them can stand (metres of view
+    /// depth): what stands behind them is drawn there alone. None when they
+    /// are all out of view.
+    pub(super) fn glass_reach(&self) -> Option<([u32; 4], f32)> {
+        let (width, height) = (self.r.width as f32, self.r.height as f32);
+        let whole = (glam::Vec2::ZERO, glam::vec2(width, height), 0.0);
+        let camera = shaken_camera(&self.scene.frame.camera, self.scene.frame.shake);
+        let view = crate::frame::camera_frame(&camera, width / height, glam::Vec2::ZERO).view_proj;
+        let mut rect: Option<(glam::Vec2, glam::Vec2, f32)> = None;
+        let mut take = |view: glam::Mat4, bounds: Option<(glam::Vec3, glam::Vec3)>| {
+            let (lo, hi, near) = bounds
+                .and_then(|(lo, hi)| screen_box(view, lo, hi, width, height))
+                .unwrap_or(whole);
+            if hi.cmpgt(whole.0).all() && lo.cmplt(whole.1).all() {
+                rect = Some(rect.map_or((lo, hi, near), |(a, b, n)| {
+                    (a.min(lo), b.max(hi), n.min(near))
+                }));
+            }
+        };
+        for r in &self.blended_list.ranges {
+            let b = &self.batches[r.0 as usize];
+            if b.blend {
+                continue;
+            }
+            // Each pane by its own turned box: the batch's reach is of its
+            // instances' spheres, which stand metres before a wide pane and
+            // left everything there to end fragment by fragment.
+            let local = self.r.rw.cache.meshes[b.mesh].bounds;
+            match (b.reach, local) {
+                (Some(_), Some((centre, half))) => {
+                    for m in self.r.rw.instances.sorted.transforms_of(b.first, b.count) {
+                        take(view * *m, Some((centre - half, centre + half)));
+                    }
+                }
+                _ => take(view, None),
+            }
+        }
+        for b in self.skinned_visible {
+            if b.transparent && !b.blend {
+                take(view, b.reach);
+            }
+        }
+        // (The jitter moves an edge by half a pixel; the resolve of a sample
+        // reads its own pixel.)
+        let (lo, hi, near) = rect?;
+        let lo = (lo - 1.0).floor().clamp(whole.0, whole.1);
+        let hi = (hi + 1.0).ceil().clamp(whole.0, whole.1);
+        let size = hi - lo;
+        (size.x > 0.0 && size.y > 0.0).then_some((
+            [lo.x as u32, lo.y as u32, size.x as u32, size.y as u32],
+            near,
+        ))
     }
 
     /// A part of the main camera's transparent surfaces under OIT
@@ -240,6 +299,7 @@ impl<'f> DrawCtx<'f> {
         };
         let mode = match part {
             BlendedPart::Transmissive => None,
+            BlendedPart::Glass => Some(oit::Oit::Mark),
             BlendedPart::Oit(m) => Some(m),
             BlendedPart::Rest { marked } => {
                 let runs = billboard_runs(false);
@@ -260,11 +320,12 @@ impl<'f> DrawCtx<'f> {
                 return n;
             }
         };
+        let blend = matches!(part, BlendedPart::Oit(_));
         let part_list = DrawList {
             ranges: blended_list
                 .ranges
                 .iter()
-                .filter(|r| batches[r.0 as usize].blend == mode.is_some())
+                .filter(|r| batches[r.0 as usize].blend == blend)
                 .copied()
                 .collect(),
             indirect: blended_list.indirect,
@@ -288,11 +349,11 @@ impl<'f> DrawCtx<'f> {
             pass,
             list: skinned_visible,
             transparent: true,
-            blended: Some(mode.is_some()),
+            blended: Some(blend),
             material_group: 1,
             palette_at: 3,
             pipelines: &match mode {
-                Some(m) => self.oit_skinned(m),
+                Some(m) => self.oit_skinned(m, blend),
                 None => lit_skinned.to_vec(),
             },
             physical_fx,
@@ -305,7 +366,7 @@ impl<'f> DrawCtx<'f> {
             // Crowds take this path only when every part is opaque.
             crowds: None,
         });
-        if let Some(mode) = mode {
+        if let (true, Some(mode)) = (blend, mode) {
             draws += r.frame_draw_oit_billboards(
                 pass,
                 &billboard_runs(true),
@@ -709,4 +770,61 @@ impl<'f> DrawCtx<'f> {
         }
         draws
     }
+}
+
+/// The pixels the box `lo`..`hi` covers in `view` of `width` by `height` and
+/// the view depth of its nearest corner: none where it reaches behind the
+/// eye, no pixels where it lies there whole.
+fn screen_box(
+    view: glam::Mat4,
+    lo: glam::Vec3,
+    hi: glam::Vec3,
+    width: f32,
+    height: f32,
+) -> Option<(glam::Vec2, glam::Vec2, f32)> {
+    let (mut a, mut b) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
+    let mut near = f32::INFINITY;
+    let mut behind = 0;
+    for k in 0..8 {
+        let pick = |bit: u32, lo: f32, hi: f32| if k & bit == 0 { lo } else { hi };
+        let corner = glam::vec3(
+            pick(1, lo.x, hi.x),
+            pick(2, lo.y, hi.y),
+            pick(4, lo.z, hi.z),
+        );
+        let c = view * corner.extend(1.0);
+        if c.w <= 1e-4 {
+            behind += 1;
+            continue;
+        }
+        let at = glam::vec2(
+            (c.x / c.w * 0.5 + 0.5) * width,
+            (0.5 - c.y / c.w * 0.5) * height,
+        );
+        (a, b, near) = (a.min(at), b.max(at), near.min(c.w));
+    }
+    (behind == 0 || behind == 8).then_some((a, b, near))
+}
+
+#[test]
+fn a_pane_takes_its_own_pixels_and_one_round_the_eye_the_whole_view() {
+    let camera = crate::Camera {
+        position: glam::Vec3::ZERO,
+        target: -glam::Vec3::Z,
+        projection: crate::Projection::Perspective {
+            fov_y_degrees: 90.0,
+        },
+        ..Default::default()
+    };
+    let view = crate::frame::camera_frame(&camera, 2.0, glam::Vec2::ZERO).view_proj;
+    let at = |lo, hi| screen_box(view, lo, hi, 200.0, 100.0);
+    // Ten metres off the view is 40 m by 20: the upper right quarter.
+    let (lo, hi, near) = at(glam::vec3(0.0, 0.0, -12.0), glam::vec3(20.0, 10.0, -10.0)).unwrap();
+    assert!((near - 10.0).abs() < 1e-3);
+    assert!(
+        lo.distance(glam::vec2(100.0, 0.0)) < 0.01 && hi.distance(glam::vec2(200.0, 50.0)) < 0.01
+    );
+    assert!(at(glam::vec3(-1.0, -1.0, -2.0), glam::vec3(1.0, 1.0, 1.0)).is_none());
+    let (lo, hi, _) = at(glam::vec3(-1.0, -1.0, 1.0), glam::vec3(1.0, 1.0, 2.0)).unwrap();
+    assert!(lo.cmpgt(hi).all());
 }

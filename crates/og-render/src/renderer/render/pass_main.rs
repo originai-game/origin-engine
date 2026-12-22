@@ -702,6 +702,177 @@ impl Renderer {
         if !water_copy && has_clouds_low {
             stats.draw_calls += draw_clouds_over_opaque(&mut pass);
         }
+        let diagnostic = scene.frame.debug != DebugView::None;
+        // The order-independent passes up to their resolve. `behind`: what
+        // stands behind the surfaces that refract the scene, before it is
+        // copied for them (oit_arena.wgsl), drawn in their pixels alone.
+        let encode_oit = |encoder: &mut crate::Encoder,
+                          mode: oit::Oit,
+                          behind: Option<([u32; 4], f32)>|
+         -> u32 {
+            let mut draws = 0;
+            // The blended surfaces in any order into the weighted
+            // targets (and the arena's nodes or front layer), against
+            // the depth.
+            let arena = self.oit.arena.as_ref().filter(|_| mode.arena());
+            // Automatic wgpu-flash raster storage barrier emission driven
+            // by RenderGraph's synthesized `BarrierOp::RasterStorageBuffer`
+            // + debug/`graph-validate` panic guard (replaces manual
+            // `transition_resources` closures).
+            let empty_barriers = crate::graph::PassBarriers::default();
+            let main_barriers = self
+                .graph
+                .barriers_for(FramePass::Main)
+                .unwrap_or(&empty_barriers);
+            let mut barrier_guard = crate::graph::BarrierGuard::new("main (oit)", main_barriers);
+            let emit_oit_barriers =
+                |encoder: &mut crate::Encoder, guard: &mut crate::graph::BarrierGuard| {
+                    guard.reset_emitted();
+                    if arena.is_some() {
+                        guard.emit_all(encoder, main_barriers, |buf| match buf {
+                            crate::graph::GraphBuffer::OitArena => arena.map(|a| &a.buffer),
+                            _ => None,
+                        });
+                        guard.verify_raster_storage_write(crate::graph::GraphBuffer::OitArena);
+                    }
+                };
+            let within = |pass: &mut wgpu::RenderPass| {
+                if let Some(([x, y, w, h], _)) = behind {
+                    pass.set_scissor_rect(x, y, w, h);
+                }
+            };
+            let frame_group = match (mode.arena(), oit_frame_group) {
+                (true, Some(g)) => g,
+                _ => frame_bind_group,
+            };
+            let depth = || {
+                Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: self.graph.view(GraphTarget::Depth),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                })
+            };
+            if let Some(a) = arena {
+                if let Some((_, near)) = behind {
+                    a.part(encoder, oit::GlassPart::Mark);
+                    emit_oit_barriers(encoder, &mut barrier_guard);
+                    let mut glass_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("main (oit glass)"),
+                        color_attachments: &[],
+                        depth_stencil_attachment: depth(),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    within(&mut glass_pass);
+                    glass_pass.set_bind_group(0, frame_group, &[]);
+                    glass_pass.set_bind_group(2, fx_group, &[]);
+                    draws += ctx.draw_oit_part(&mut glass_pass, BlendedPart::Glass);
+                    drop(glass_pass);
+                    a.part(encoder, oit::GlassPart::Behind);
+                    a.stand_behind(&self.queue, encoder, &self.particles.gpu.view_buffer, near);
+                } else {
+                    a.clear(encoder);
+                }
+            }
+            // The weighted mode's front layer: each pixel's nearest
+            // fragment marked in the arena first (no colour), which
+            // the OIT pass then keeps exact (oit_arena.wgsl). None behind
+            // glass, which bends and blurs what it shows: the pass costs as
+            // much there as the light does.
+            if mode == oit::Oit::Front && behind.is_none() {
+                let mark = oit::Oit::Mark;
+                emit_oit_barriers(encoder, &mut barrier_guard);
+                let mut mark_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("main (oit front)"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: depth(),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                within(&mut mark_pass);
+                mark_pass.set_bind_group(0, frame_group, &[]);
+                mark_pass.set_bind_group(2, fx_group, &[]);
+                draws += ctx.draw_oit_part(&mut mark_pass, BlendedPart::Oit(mark));
+                draws += particles(
+                    &mut mark_pass,
+                    particles_gpu::ParticlePart::Oit,
+                    Some(mark),
+                    None,
+                    false,
+                );
+                draws += self.frame_draw_strips(
+                    &mut mark_pass,
+                    &ribbon_frame.runs,
+                    diagnostic,
+                    StripPart::Oit(mark),
+                    false,
+                );
+            }
+            let target = |name, clear: f64| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view: self.graph.view(name),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: clear,
+                            g: clear,
+                            b: clear,
+                            a: clear,
+                        }),
+                        // Read by the resolve (and TAA), never
+                        // resolved: each sample's own sums.
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            };
+            emit_oit_barriers(encoder, &mut barrier_guard);
+            let mut oit_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(if behind.is_some() {
+                    "main: behind glass"
+                } else {
+                    "main (oit)"
+                }),
+                color_attachments: &[
+                    target(GraphTarget::OitAccum, 0.0),
+                    target(GraphTarget::OitReveal, 1.0),
+                    target(GraphTarget::OitFront, 0.0),
+                    target(GraphTarget::OitEmit, 0.0),
+                ],
+                depth_stencil_attachment: depth(),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            within(&mut oit_pass);
+            oit_pass.set_bind_group(0, frame_group, &[]);
+            oit_pass.set_bind_group(2, fx_group, &[]);
+            draws += ctx.draw_oit_part(&mut oit_pass, BlendedPart::Oit(mode));
+            draws += particles(
+                &mut oit_pass,
+                particles_gpu::ParticlePart::Oit,
+                Some(mode),
+                None,
+                false,
+            );
+            draws += self.frame_draw_strips(
+                &mut oit_pass,
+                &ribbon_frame.runs,
+                diagnostic,
+                StripPart::Oit(mode),
+                false,
+            );
+            drop(oit_pass);
+            if let (Some(a), Some(_)) = (arena, behind) {
+                a.stand_anywhere(encoder, &self.particles.gpu.view_buffer);
+            }
+            draws
+        };
         // The part the pass is currently in carries the reactive target at slot 1
         // (`MainTargetConfig::HdrWithReactive`).
         let mut marked = false;
@@ -710,6 +881,36 @@ impl Renderer {
             drop(pass);
             if transmission_view.is_some() {
                 self.encode_transmission_surfaces(plan, ctx, encoder, stats);
+            }
+            if let Some(mode) = oit.filter(|m| m.arena())
+                && self.oit.arena.as_ref().is_some_and(oit::Arena::glass)
+                && let Some((rect, near)) = ctx.glass_reach()
+            {
+                stats.draw_calls += encode_oit(encoder, mode, Some((rect, near)));
+                let config = if attached {
+                    MainTargetConfig::HdrWithReactive { samples: 1 }
+                } else {
+                    MainTargetConfig::HdrOnly {
+                        samples: self.samples,
+                    }
+                };
+                let marked = config.is_reactive();
+                if mode == oit::Oit::List {
+                    let reactive = reactive_view
+                        .filter(|_| marked)
+                        .map(|view| (view, !reactive_written.replace(true)));
+                    stats.draw_calls +=
+                        self.encode_oit_resolve(encoder, mode, reactive, Some(rect));
+                    if msaa {
+                        // Resolves the samples the copy below reads.
+                        drop(begin(encoder, false, true, "main (behind glass)", config));
+                    }
+                } else {
+                    let mut pass = begin(encoder, false, true, "main (behind glass)", config);
+                    let [x, y, w, h] = rect;
+                    pass.set_scissor_rect(x, y, w, h);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
+                }
             }
             let size = wgpu::Extent3d {
                 width: self.width,
@@ -863,7 +1064,6 @@ impl Renderer {
                 marked,
             )
         };
-        let diagnostic = scene.frame.debug != DebugView::None;
         if let Some(water) = overlays {
             if reactive_attached && !marked {
                 drop(pass);
@@ -1002,135 +1202,8 @@ impl Renderer {
                     marked,
                 );
                 drop(pass);
-                // The blended surfaces in any order into the weighted
-                // targets (and the arena's nodes or front layer), against
-                // the depth.
+                stats.draw_calls += encode_oit(encoder, mode, None);
                 let arena = self.oit.arena.as_ref().filter(|_| mode.arena());
-                if let Some(a) = arena {
-                    a.clear(encoder);
-                }
-                // Automatic wgpu-flash raster storage barrier emission driven
-                // by RenderGraph's synthesized `BarrierOp::RasterStorageBuffer`
-                // + debug/`graph-validate` panic guard (replaces manual
-                // `transition_resources` closures).
-                let empty_barriers = crate::graph::PassBarriers::default();
-                let main_barriers = self
-                    .graph
-                    .barriers_for(FramePass::Main)
-                    .unwrap_or(&empty_barriers);
-                let mut barrier_guard =
-                    crate::graph::BarrierGuard::new("main (oit)", main_barriers);
-                let emit_oit_barriers =
-                    |encoder: &mut crate::Encoder, guard: &mut crate::graph::BarrierGuard| {
-                        guard.reset_emitted();
-                        if arena.is_some() {
-                            guard.emit_all(encoder, main_barriers, |buf| match buf {
-                                crate::graph::GraphBuffer::OitArena => arena.map(|a| &a.buffer),
-                                _ => None,
-                            });
-                            guard.verify_raster_storage_write(crate::graph::GraphBuffer::OitArena);
-                        }
-                    };
-                let frame_group = match (mode.arena(), oit_frame_group) {
-                    (true, Some(g)) => g,
-                    _ => frame_bind_group,
-                };
-                // The weighted mode's front layer: each pixel's nearest
-                // fragment marked in the arena first (no colour), which
-                // the OIT pass then keeps exact (oit_arena.wgsl).
-                if mode == oit::Oit::Front {
-                    let mark = oit::Oit::Mark;
-                    emit_oit_barriers(encoder, &mut barrier_guard);
-                    let mut mark_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("main (oit front)"),
-                        color_attachments: &[],
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: self.graph.view(GraphTarget::Depth),
-                            depth_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
-                            }),
-                            stencil_ops: None,
-                        }),
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    mark_pass.set_bind_group(0, frame_group, &[]);
-                    mark_pass.set_bind_group(2, fx_group, &[]);
-                    stats.draw_calls += ctx.draw_oit_part(&mut mark_pass, BlendedPart::Oit(mark));
-                    stats.draw_calls += particles(
-                        &mut mark_pass,
-                        particles_gpu::ParticlePart::Oit,
-                        Some(mark),
-                        None,
-                        false,
-                    );
-                    stats.draw_calls += self.frame_draw_strips(
-                        &mut mark_pass,
-                        &ribbon_frame.runs,
-                        diagnostic,
-                        StripPart::Oit(mark),
-                        false,
-                    );
-                }
-                let target = |name, clear: f64| {
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: self.graph.view(name),
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: clear,
-                                g: clear,
-                                b: clear,
-                                a: clear,
-                            }),
-                            // Read by the resolve (and TAA), never
-                            // resolved: each sample's own sums.
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })
-                };
-                emit_oit_barriers(encoder, &mut barrier_guard);
-                let mut oit_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("main (oit)"),
-                    color_attachments: &[
-                        target(GraphTarget::OitAccum, 0.0),
-                        target(GraphTarget::OitReveal, 1.0),
-                        target(GraphTarget::OitFront, 0.0),
-                        target(GraphTarget::OitEmit, 0.0),
-                    ],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.graph.view(GraphTarget::Depth),
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                oit_pass.set_bind_group(0, frame_group, &[]);
-                oit_pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls += ctx.draw_oit_part(&mut oit_pass, BlendedPart::Oit(mode));
-                stats.draw_calls += particles(
-                    &mut oit_pass,
-                    particles_gpu::ParticlePart::Oit,
-                    Some(mode),
-                    None,
-                    false,
-                );
-                stats.draw_calls += self.frame_draw_strips(
-                    &mut oit_pass,
-                    &ribbon_frame.runs,
-                    diagnostic,
-                    StripPart::Oit(mode),
-                    false,
-                );
-                drop(oit_pass);
                 if let Some(a) = arena.filter(|_| mode == oit::Oit::List) {
                     a.copy_count(encoder, self.temporal.frame_index);
                 }
@@ -1146,7 +1219,7 @@ impl Renderer {
                     let reactive = reactive_view
                         .filter(|_| marked)
                         .map(|view| (view, !reactive_written.replace(true)));
-                    stats.draw_calls += self.encode_oit_resolve(encoder, mode, reactive);
+                    stats.draw_calls += self.encode_oit_resolve(encoder, mode, reactive, None);
                 }
                 // Over the resolved scene: the billboards the OIT pass
                 // cannot take, back to front, then half-res soft clouds,
