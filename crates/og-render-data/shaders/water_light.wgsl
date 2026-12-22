@@ -1,5 +1,6 @@
 // How water gives back the light that enters it, from its absorption and scattering per metre alone (medium.rs): what
-// every form of it is lit by, a sea or a river (water_optics.wgsl), a fall's curtain and the simulated fluid.
+// every form of it is lit by, a sea or a river (water_optics.wgsl), a fall's curtain and the simulated fluid, and the
+// view under its surface (media.wgsl `water_path`).
 //
 // Light is scattered once by the water's own phase function, and any number of times after that. Most of what water
 // scatters keeps nearly its way, and light that has is as good as unscattered: a medium that turns light evenly, by
@@ -9,7 +10,9 @@
 // scattered again.
 //
 // Against a path trace of a flat body, of six kinds of water, 0.4 m to endlessly deep, under a high and a low sun, the
-// light that leaves is right to about 11%.
+// light that leaves is right to about 11%, and what an eye in it sees to about 25%; but where much is scattered and
+// little absorbed (glacial melt), light comes down some metres of it spread wider than here, and looking up at it this
+// is up to 2.3 times as bright.
 
 // Water's index of refraction, and its reflectance straight down (((n - 1) / (n + 1))², 0.02).
 const WATER_IOR: f32 = 1.333;
@@ -74,6 +77,36 @@ fn water_return(m: WaterLight, up: f32, down: f32, path: f32) -> WaterReturn {
 fn water_sky_return(m: WaterLight, up: f32, path: f32) -> vec3<f32> {
   let r = water_return(m, up, WATER_SKY_COS, path);
   return (r.once * WATER_SKY_PHASE + r.more) * (PI * WATER_SKY_IN / WATER_SKY_COS);
+}
+
+// The same inside a level body, for an eye `depth` metres under its surface whose view rises by `rise` a metre (down
+// under 0) and runs `path` metres in it: the light scattered on to it, `once` less the phase function.
+fn water_within(m: WaterLight, depth: f32, rise: f32, path: f32, down: f32) -> WaterReturn {
+  let sinks = m.taken * (depth / down);
+  let rate = m.taken * (1.0 - rise / down);
+  let near = abs(rate * path) < vec3<f32>(1e-3);
+  let safe = select(rate, vec3<f32>(1.0), near);
+  let once = select((exp(-sinks) - exp(-sinks - safe * path)) / safe, exp(-sinks) * path, near);
+  // Light scattered many times comes from all about, and falls with depth by its own rate.
+  let falls = m.taken * m.held;
+  let from_there = m.taken - falls * rise;
+  let source = water_return(m, 1.0, down, 1e5).more * (m.taken + falls);
+  let more = source * (exp(-falls * depth) - exp(-falls * depth - from_there * path)) / from_there;
+  return WaterReturn(m.scattering * once, more);
+}
+
+// The same of the sky's light, per unit of its irradiance over π. The phase function's lobe averaged over the sky's cone
+// is level within it and falls off outside (fitted to the integral).
+fn water_sky_within(m: WaterLight, depth: f32, rise: f32, path: f32) -> vec3<f32> {
+  let r = water_within(m, depth, rise, path, WATER_SKY_COS);
+  let off = pow(max(0.8 - rise, 0.0), 1.65) / 0.0063;
+  let phase = mix(inverseSqrt(off * off + 5.4), 0.25 / PI, 0.2);
+  return (r.once * phase + r.more) * (PI * WATER_SKY_IN / WATER_SKY_COS);
+}
+
+// A direction in the air over a level surface, bent into the water (both towards what is seen or shines).
+fn water_bent(d: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(d.x / WATER_IOR, sqrt(1.0 - (1.0 - d.y * d.y) / (WATER_IOR * WATER_IOR)), d.z / WATER_IOR);
 }
 
 // The share of a beam at cosine `out` over the surface that enters it, at cosine `within` in the water, across the
