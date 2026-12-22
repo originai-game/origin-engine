@@ -23,7 +23,7 @@
 //! shallowing to the banks as the current slows.
 
 use crate::Vertex;
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
 use og_env::river::{Place, River};
 use og_worldgen::spline::{self, Line, Station};
 use std::ops::Range;
@@ -40,18 +40,21 @@ pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16F
 const MAX_ROWS: usize = 4096;
 const STEP: f32 = 1.0;
 /// The share of its width a reach keeps where it ends above a fall: its
-/// skirt's edge (0.65 of it either side) on the water's (0.5), meeting the
-/// curtain's edges.
-const LIP_NARROW: f32 = 0.5 / 0.65;
+/// skirt's edge ([`SKIRT`] of it either side) on the water's (0.5), meeting
+/// the curtain's edges.
+const LIP_NARROW: f32 = 0.5 / SKIRT;
+/// How far from its middle the ribbon's skirts reach, over its width.
+const SKIRT: f32 = 0.65;
 const SKIRT_DEPTH: f32 = 0.35;
 /// Water this deep where its section ends (m) has met no bank yet: from the
 /// first on its skirt sinks less, and at the second it runs on level.
 const UNMET: [f32; 2] = [0.02, 0.06];
 
-/// The course sampled for the ribbon: per point its place, where it lies
-/// between the river's own points (the segment and how far along it, for
-/// its width, speed, whiteness and depth), its distance along the water
-/// (a fall's step none), and the first point of each reach.
+/// The course sampled for the ribbon, eased over its width ([`ease`]): per
+/// point its place, where it lies between the river's own points (the
+/// segment and how far along it, for its width, speed, whiteness and depth),
+/// its distance along the water (a fall's step none), and the first point of
+/// each reach.
 struct Course {
     points: Vec<Vec3>,
     station: Vec<(usize, f32)>,
@@ -120,16 +123,29 @@ impl Course {
             // Each sweep starts at distance zero. A global arc length would
             // insert a duplicate first section below every waterfall.
             let mut distance = 0.0;
-            for (p, s) in reach.into_iter().take(MAX_ROWS - start) {
-                let step = match out.points.last() {
-                    Some(q) if out.points.len() > start => f64::from(q.xz().distance(p.xz())),
-                    _ => 0.0,
-                };
-                distance += step;
+            reach.truncate(MAX_ROWS - start);
+            let mut last = reach[0].0;
+            for &(p, s) in &reach {
+                distance += f64::from(last.xz().distance(p.xz()));
+                last = p;
                 out.along.push(distance);
-                out.points.push(p);
                 out.station.push(s);
             }
+            // A course laid along a lattice jogs in less than its own width:
+            // its sections would cross within the water and leave the inside
+            // of each jog bare. Eased twice over that width, it turns no
+            // tighter than the ribbon is wide.
+            let half: Vec<f64> = (start..out.along.len())
+                .map(|i| f64::from(SKIRT * out.at(river.widths(), i)))
+                .collect();
+            let mut line: Vec<DVec2> = reach.iter().map(|(p, _)| p.xz().as_dvec2()).collect();
+            ease(&mut line, &half);
+            ease(&mut line, &half);
+            out.points.extend(
+                line.iter()
+                    .zip(&reach)
+                    .map(|(at, (p, _))| Vec3::new(at.x as f32, p.y, at.y as f32)),
+            );
         }
         out
     }
@@ -160,6 +176,36 @@ impl Course {
         };
         (self.points[hi].xz() - self.points[lo].xz()).normalize_or(Vec2::X)
     }
+}
+
+/// `line` with each point at the mean of what lies within its `half` (m) of
+/// it, as much either side. The ends stay where they are.
+fn ease(line: &mut Vec<DVec2>, half: &[f64]) {
+    let mut along = vec![0.0f64];
+    // The line summed over its length, to each point.
+    let mut sums = vec![DVec2::ZERO];
+    for (k, w) in line.windows(2).enumerate() {
+        let run = w[0].distance(w[1]);
+        along.push(along[k] + run);
+        sums.push(sums[k] + 0.5 * (w[0] + w[1]) * run);
+    }
+    let last = line.len() - 1;
+    let sum = |s: f64| {
+        let b = along.partition_point(|&a| a < s).clamp(1, last);
+        let (a, run) = (b - 1, along[b] - along[b - 1]);
+        let past = s - along[a];
+        let at = line[a].lerp(line[b], past / run.max(1e-12));
+        sums[a] + 0.5 * (line[a] + at) * past
+    };
+    *line = (0..=last)
+        .map(|k| {
+            let half = half[k].min(along[k]).min(along[last] - along[k]);
+            if half < 1e-3 {
+                return line[k];
+            }
+            (sum(along[k] + half) - sum(along[k] - half)) / (2.0 * half)
+        })
+        .collect();
 }
 
 /// `reach` cut `run` metres (along xz) short of its last point, which is a
@@ -296,6 +342,41 @@ fn straight_channel_has_no_cross_current_or_bank_drift() {
     }
 }
 
+/// A course that jogs sideways in less than its width, as one laid along a
+/// lattice does, is covered from bank to bank all the way round the jog.
+#[test]
+fn a_ribbon_covers_the_inside_of_a_jog_narrower_than_the_river() {
+    let points = [
+        [0., 0.],
+        [0., 2.],
+        [0.01, 2.13],
+        [0.04, 2.3],
+        [0.1, 2.45],
+        [0.2, 2.58],
+        [0.23, 2.7],
+        [0.25, 2.9],
+        [0.25, 6.],
+    ]
+    .map(|[x, z]| Vec3::new(x, 0., z));
+    let width = 2.3;
+    let river = River::new(&points, width, 1.).unwrap();
+    let sweep = sweep(&river, Course::of(&river, false));
+    let covered = |p: Vec2| {
+        sweep.indices.as_chunks::<3>().0.iter().any(|t| {
+            let [a, b, c] = t.map(|i| Vec3::from(sweep.vertices[i as usize].position).xz());
+            let side = |a: Vec2, b: Vec2| (b - a).perp_dot(p - a);
+            let sides = [side(a, b), side(b, c), side(c, a)];
+            sides.iter().all(|s| *s >= -1e-6) || sides.iter().all(|s| *s <= 1e-6)
+        })
+    };
+    for k in 0..200 {
+        let z = 1. + 3. * k as f32 / 199.;
+        for x in [-0.9, -0.5, 0., 0.7, 1.1] {
+            assert!(covered(Vec2::new(x, z)), "{x} {z}");
+        }
+    }
+}
+
 #[test]
 fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
     let river = River::new(
@@ -364,9 +445,9 @@ fn sweep(river: &River, course: Course) -> Sweep {
     let mut indices = Vec::new();
     let mut spots = Vec::new();
     let mut reaches = Vec::new();
-    let u: Vec<_> = std::iter::once(-0.15)
+    let u: Vec<_> = std::iter::once(0.5 - SKIRT)
         .chain((0..ACROSS).map(|k| k as f32 / (ACROSS - 1) as f32))
-        .chain([1.15])
+        .chain([0.5 + SKIRT])
         .collect();
     let ends: Vec<usize> = course.reaches.iter().skip(1).copied().chain([n]).collect();
     for (&from, &to) in course.reaches.iter().zip(&ends) {
