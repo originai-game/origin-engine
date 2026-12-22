@@ -893,7 +893,10 @@ pub fn headwall(
         let x = station(i);
         let origin = Vec2::new(a.x, a.z) + along * x;
         let s = x + core;
-        let bank = smooth(0.52 * half, half + 0.25 * p.joint, x.abs());
+        // The upstream section sets the crest. Only blend in the scarp
+        // beyond the waterline, even when a high bank stands beside it.
+        let bank = smooth(half, half + p.joint, x.abs());
+        let rim = smooth(0.72 * half, 1.18 * half, x.abs());
         let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
         let mut mean = [0.; 4];
         let mut weight = 0.;
@@ -909,7 +912,8 @@ pub fn headwall(
             outer = outer.max(sample[0] - t * t * p.joint);
         }
         let [back, high, low, edge] = mean.map(|v| v / weight);
-        let lip = a.level + a.depth * (-0.97 + 1.08 * rib + 0.13 * value(s * 2., 0., salt));
+        let lip =
+            a.level + a.depth * (-0.97 + 1.08 * rib + 0.84 * rim + 0.13 * value(s * 2., 0., salt));
         // Hard caps leave shelves across the approach rather than one
         // inclined plane from the stream bed to the rim.
         let cap = 0.62 * bank + 0.38 * smooth(0.35, 0.57, bank);
@@ -945,7 +949,7 @@ pub fn headwall(
             let wear = bank * (1. - smooth(half, core, x.abs()));
             let rock = relief(y - a.level, joint);
             let side = relief(y - a.level, core + x.signum() * half);
-            let inset = wear * (0.08 + side).clamp(0., 0.45) * 0.44;
+            let inset = (wear * (0.08 + side).clamp(0., 0.45) * 0.44).min((x.abs() - half).max(0.));
             let rough = rock + 0.025 * value(joint * 2., y * 8., salt ^ 51);
             // Pin the spill crest, then expose the same beds under the jet
             // as on the banks. The return at the ends sinks below ground.
@@ -953,14 +957,12 @@ pub fn headwall(
             // spread the turn over the bank instead of extruding the lip.
             let turn = bank * (1. - bank) * smooth(0., 0.8, below);
             let bend = bank - turn * (0.4 + 0.35 * value(x, y * 0.84, salt ^ 83));
-            let front = run * 0.44 * (1. - bend) + bend * flank;
-            let exposed = bank + (1. - bank) * smooth(0., 1.25, below);
-            let d = (1. - exposed) * (run * 0.03 + 0.36 * rough)
-                + exposed
-                    * (front
-                        + (1. - edge * bank)
-                            * ((0.84 + 0.32 * bank - 0.42 * wear) * rough + (1. - t) * run * 0.25)
-                        - 0.5 * cut);
+            let sill = run * (0.03 + rim * (0.73 + 0.18 * value(s, 0., salt)))
+                + rough * (0.36 + rim + erosion * (0.26 - 0.34 * chute))
+                + (1. - t) * run * (0.54 - 0.25 * rim)
+                - cut;
+            let wing = flank + (1. - edge) * ((1.16 - 0.42 * wear) * rough + (1. - t) * run * 0.25);
+            let d = (1. - bend) * sill + bend * wing;
             crest = d;
             crest_inset = inset;
             m.positions.push(place(d, y, inset));

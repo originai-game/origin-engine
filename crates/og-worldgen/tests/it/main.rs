@@ -80,6 +80,29 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
             .any(|&[x, y, z]| { (x - 5.).abs() < 0.1 && y > 11. && z > 1. })
     );
     assert_eq!(profile(&raised, -4.), profile(&original, -4.));
+
+    // Moving either shoulder cannot change the spillway, including the
+    // submerged return. The jet needs room below the lip as well as at it.
+    let channel = |m: &og_worldgen::cliffs::CliffMesh| {
+        let mut points: Vec<_> = m
+            .positions
+            .iter()
+            .copied()
+            .filter(|p| p[0].abs() < a.width * 0.5)
+            .map(|p| p.map(f32::to_bits))
+            .collect();
+        points.sort_unstable();
+        points.dedup();
+        points
+    };
+    assert_eq!(channel(&original), channel(&raised));
+    let throat: Vec<_> = raised
+        .positions
+        .iter()
+        .filter(|p| p[0].abs() < a.width * 0.32 && (p[1] - (a.level - 2.)).abs() < 0.05)
+        .collect();
+    assert!(!throat.is_empty());
+    assert!(throat.iter().all(|p| p[2] < (b.z - a.z) * 0.4));
 }
 
 #[test]
