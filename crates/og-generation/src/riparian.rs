@@ -77,6 +77,28 @@ pub(super) fn sampler(columns: u32, size: Vec2) -> impl Fn(Vec2, &[f32]) -> (f32
     }
 }
 
+/// Is `p` under a river's water? The level is that of the nearest point of the
+/// course, falls included, as `og_env::river::River` answers physics.
+fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
+    d.rivers.iter().any(|river| {
+        let stations = river.stations.as_chunks::<8>().0;
+        let nearest = stations
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let start = Vec2::new(a[0], a[2]);
+                let delta = Vec2::new(b[0], b[2]) - start;
+                let t =
+                    ((p.xz() - start).dot(delta) / delta.length_squared().max(1e-8)).clamp(0., 1.);
+                let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
+                let distance = p.xz().distance(start + t * delta);
+                (distance, 0.5 * lerp(3), lerp(1))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        nearest.is_some_and(|(distance, half, level)| distance <= half && p.y < level)
+    })
+}
+
 pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, String> {
     let h = &d.heights;
     let sample = sampler(d.columns, d.size);
@@ -298,14 +320,13 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                 }
                 if normal.y > 0.42 && rng.range_f32(0., 1.) < 0.016 {
                     let up = normal.lerp(Vec3::Y, 0.62).normalize();
-                    put(
-                        3,
-                        p - normal * 0.015,
-                        up,
-                        [rng.range_f32(0.28, 0.78); 3],
-                        rng.range_f32(0., std::f32::consts::TAU),
-                        0,
-                    )?;
+                    let root = p - normal * 0.015;
+                    // Draw first: a drowned site must not move the others.
+                    let scale = [rng.range_f32(0.28, 0.78); 3];
+                    let angle = rng.range_f32(0., std::f32::consts::TAU);
+                    if !submerged(d, root) {
+                        put(3, root, up, scale, angle, 0)?;
+                    }
                 } else if cushions {
                     let w = rng.range_f32(0.045, 0.21);
                     put(
