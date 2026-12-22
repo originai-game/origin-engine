@@ -10,6 +10,51 @@ function bake(desc: SurfaceDesc) {
   return result.value;
 }
 
+test("solid sections agree across a cut and use the actual neighbours beyond each edge", () => {
+  for (const pattern of ["stone", "wood", "metal", "brick"] as const) {
+    const desc = { pattern, side: 33, weathering: 0.67, seed: 0xabc00007, size: { x: 0.25, y: 0.125 } };
+    const face = (x: number, origin = 0, turn = false) => bake({ ...desc, cut: {
+      anchor: { x: origin, y: 0, z: 0 }, corner: { x: origin + x, y: -0.0625, z: 0.03125 },
+      u: turn ? { x: 0, y: 0, z: -1 } : { x: 1, y: 0, z: 0 },
+    } });
+    const a = face(-0.375), b = face(-0.125), c = face(-0.125, 0, true);
+    expect(face(-0.375, -4_000_000)).toEqual(a);
+    expect(face(-0.125, 4_000_000)).toEqual(b);
+    expect(a.albedo).not.toEqual(b.albedo);
+    for (let row = 0; row < 33; row++) {
+      const i = 4 * row * 33, j = i + 128;
+      for (const key of ["albedo", "orm", "normal"] as const) {
+        expect(a[key].slice(j, j + 4)).toEqual(b[key].slice(i, i + 4));
+      }
+      // The tangent plane changes at a corner, but pigment, height and finish do not.
+      expect(b.albedo.slice(i, i + 4)).toEqual(c.albedo.slice(i, i + 4));
+      expect(b.orm.slice(i + 1, i + 3)).toEqual(c.orm.slice(i + 1, i + 3));
+    }
+    expect(a.sources.metalness).toBe(pattern === "metal" ? "derived" : "constant");
+  }
+});
+
+test("wear polishes the original stock edge, not the edge of a new slice", () => {
+  const desc = { pattern: "metal", side: 65, weathering: 1, seed: 361, size: { x: 0.25, y: 0.25 } } as const;
+  const corner = { x: 0, y: -0.125, z: 0.25 };
+  const stock = { x: 0.25, y: 0.25, z: 0.25 };
+  const worn = bake({ ...desc, cut: { corner, stock } });
+  const raw = bake({ ...desc, cut: { corner } });
+  for (let row = 0; row < desc.side; row++) {
+    const i = row * 4 * desc.side;
+    expect(worn.orm.slice(i, i + 4)).toEqual(raw.orm.slice(i, i + 4));
+    expect(worn.orm[i + 258]).toBe(255);
+    expect(worn.orm[i + 257]).toBeLessThan(raw.orm[i + 257]);
+  }
+});
+
+test("synthesized images cannot satisfy an original-image requirement or an invalid frame", () => {
+  expect(og.procgen.surface({ requireOriginal: true }).ok).toBe(false);
+  expect(bake({ side: 32, relief: 0 }).sources.normal).toBe("constant");
+  expect(og.procgen.surface({ pattern: "soil", cut: {} }).ok).toBe(false);
+  expect(og.procgen.surface({ pattern: "stone", cut: { v: { x: 1, y: 0, z: 0 } } }).ok).toBe(false);
+});
+
 test("moss weathering changes exposed tips without tinting the low mat", () => {
   const desc = { pattern: "moss", side: 128, seed: 413 } as const;
   const fresh = bake({ ...desc, weathering: 0 }).albedo;
