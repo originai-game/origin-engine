@@ -100,6 +100,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::DofComposite
             | FramePass::MotionBlur
             | FramePass::ScreenBlur
+            | FramePass::LensRain
             | FramePass::CustomPost(_) => screen::declare,
             FramePass::Meter | FramePass::Reduce(_) | FramePass::Adapt => exposure::declare,
             FramePass::BloomPrefilter

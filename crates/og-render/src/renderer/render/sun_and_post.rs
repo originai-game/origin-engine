@@ -14,6 +14,7 @@ pub(super) struct WriteSunAndPostInputs<'a> {
     pub uniform: &'a frame::FrameUniform,
     pub post_fx: &'a crate::PostEffects,
     pub lens_flare: Option<crate::LensFlare>,
+    pub lens_rain: Option<crate::LensRain>,
     pub flare_sources_on: bool,
     pub glow: bool,
     pub taa: bool,
@@ -21,7 +22,7 @@ pub(super) struct WriteSunAndPostInputs<'a> {
 }
 
 impl Renderer {
-    /// Writes the flare's and post chain's uniforms.
+    /// Writes the flare's, the lens rain's and post chain's uniforms.
     pub(super) fn write_sun_and_post(
         &mut self,
         WriteSunAndPostInputs {
@@ -35,6 +36,7 @@ impl Renderer {
             uniform,
             post_fx,
             lens_flare,
+            lens_rain,
             flare_sources_on,
             glow,
             taa,
@@ -88,6 +90,18 @@ impl Renderer {
                 bytemuck::bytes_of(&u),
             );
         }
+        let rain = lens_rain.map(|rain| post::lens_rain::LensFrame {
+            amount: rain.amount,
+            tick: scene.frame.tick,
+            tick_rate: scene.frame.tick_rate,
+            view: cam.view,
+            aspect,
+            frame: &self.lights.frame_buffer,
+            shelter: (&self.shadows.atlas.array_view, &self.shadows.compare),
+        });
+        self.post
+            .lens_rain
+            .prepare(&self.device, &self.queue, rain.as_ref());
         // The same quality gate as the pass list: a skipped bloom must not
         // add a stale pyramid, while the authored 2D glow still can draw.
         let post_fx = crate::PostEffects {

@@ -237,6 +237,7 @@ pub(crate) struct PassDecisions<'a> {
     pub dof: bool,
     pub motion_blur: bool,
     pub screen_blur: bool,
+    pub lens_rain: bool,
     pub custom_posts: u32,
     pub auto_exposure: bool,
     /// Development-only one-shot telemetry histogram meter pass when manual
@@ -403,6 +404,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.screen_blur {
         push(FramePass::ScreenBlur);
+    }
+    if d.lens_rain {
+        push(FramePass::LensRain);
     }
     for i in 0..d.custom_posts {
         push(FramePass::CustomPost(i));

@@ -63,6 +63,7 @@ impl PostPasses {
             &self.flare.blur_x,
             &self.flare.blur_y,
         ]);
+        items.extend(self.lens_rain.warm());
         crate::deferred::warm_one(&items)
     }
 
@@ -598,6 +599,7 @@ impl PostPasses {
             fx_after_buffer: uniform("fx post after taa", std::mem::size_of::<FxPostUniform>()),
             fx,
             flare: FlarePasses::new(device),
+            lens_rain: lens_rain::LensRainPasses::new(device),
             fsr: fsr::FsrPasses::new(device),
             contact: contact::ContactPasses::new(device),
             depth_mips: depth_mips::DepthMipsPass::new(device),

@@ -38,6 +38,8 @@ pub(crate) use motion_history::*;
 pub(crate) const GLOBAL_ILLUMINATION: &str = "og.GlobalIllumination";
 /// The lens flare's settings: lazy as well, read by extraction alone.
 pub(crate) const LENS_FLARE: &str = "og.LensFlare";
+/// Rain on the lens: lazy as well, read by extraction alone.
+pub(crate) const LENS_RAIN: &str = "og.LensRain";
 
 /// The layouts of the effect records the engine registered.
 #[derive(Default)]
@@ -46,6 +48,7 @@ pub(crate) struct FxLayouts {
     pub lighting_2d: Option<Layout>,
     pub global_illumination: Option<Layout>,
     pub lens_flare: Option<Layout>,
+    pub lens_rain: Option<Layout>,
     pub light_2d: Option<Layout>,
     pub occluder_2d: Option<Layout>,
     pub light_mask_2d: Option<Layout>,
@@ -76,6 +79,7 @@ impl FxLayouts {
             lighting_2d: get("og.Lighting2D"),
             global_illumination: get(GLOBAL_ILLUMINATION),
             lens_flare: get(LENS_FLARE),
+            lens_rain: get(LENS_RAIN),
             light_2d: get("og.Light2D"),
             occluder_2d: get("og.Occluder2D"),
             light_mask_2d: get("og.LightMask2D"),

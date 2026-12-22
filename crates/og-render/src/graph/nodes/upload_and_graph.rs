@@ -168,6 +168,7 @@ impl Renderer {
             uniform: &frame_uniforms.uniform,
             post_fx,
             lens_flare: fx.effects.lens_flare,
+            lens_rain: fx.effects.lens_rain,
             flare_sources_on: fx.effects.flare_sources_on,
             glow: fx.glow,
             taa: prep.taa,

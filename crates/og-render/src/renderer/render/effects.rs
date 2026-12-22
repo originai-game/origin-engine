@@ -34,6 +34,7 @@ pub(super) struct FrameEffects {
     pub dof: Option<DepthOfField>,
     pub motion_blur: Option<MotionBlur>,
     pub screen_blur: Option<ScreenBlur>,
+    pub lens_rain: Option<crate::LensRain>,
     pub lens_flare: Option<crate::LensFlare>,
     pub flare_sources_on: bool,
     pub fluids_3d: bool,
@@ -221,6 +222,13 @@ impl Renderer {
         let dof = post_fx.depth_of_field.filter(|_| has_3d_geometry);
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
+        // Its drops land where the weather's rain does (post/lens_rain.rs).
+        let lens_rain = post_fx.lens_rain.filter(|l| {
+            l.amount > 0.0
+                && !cam.orthographic
+                && self.info.tier == Tier::Full
+                && self.info.caps.contains(Caps::COMPUTE)
+        });
         // Lens flare (post/flare.rs), after bloom. The sun's and the
         // lights' own flares, seen by a perspective 3D camera, read the
         // prepass depth for their occlusion.
@@ -333,6 +341,7 @@ impl Renderer {
                 dof: None,
                 motion_blur: None,
                 screen_blur,
+                lens_rain: None,
                 lens_flare: None,
                 flare_sources_on: false,
                 fluids_3d: false,
@@ -362,6 +371,7 @@ impl Renderer {
             dof,
             motion_blur,
             screen_blur,
+            lens_rain,
             lens_flare,
             flare_sources_on,
             fluids_3d,
