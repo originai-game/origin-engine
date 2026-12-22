@@ -812,7 +812,7 @@ pub(crate) fn step(
             Body::Articulated(b) => b,
             Body::Mujoco(b) => {
                 if dt > 0.0 {
-                    b.tick(dt, command, family.jump_serial);
+                    b.tick(dt, command, family.jump_serial, family.jump_target);
                 }
                 if a.skeleton.is_none() || family.preview {
                     b.segments(&mut points);

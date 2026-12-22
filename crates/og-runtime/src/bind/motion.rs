@@ -215,6 +215,8 @@ pub(crate) struct Family {
     /// A command can outlive a control tick. Each jump is consumed once.
     #[serde(default)]
     pub jump_serial: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump_target: Option<og_anim::motion::ogm::live::JumpTarget>,
     /// Bumped by each og.motion.setFamily: the presentation starts the model again.
     pub serial: u32,
     /// The clips played over part of the body (og.motion.layer), in order.

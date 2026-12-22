@@ -3,16 +3,45 @@
 
 use super::*;
 use crate::host::wire::{
-    MotionBackend, MotionCapabilities, MotionPresentationState, MotionPresentationStatus, ToJson,
+    MotionBackend, MotionCapabilities, MotionJumpAttempt, MotionJumpDecision,
+    MotionPresentationState, MotionPresentationStatus, ToJson,
 };
 
 impl Presenter {
     pub(crate) fn presentation(&self, entity: u64) -> MotionPresentationStatus {
+        let report = match self.bodies.get(&entity) {
+            Some(embodied::Body::Mujoco(b)) => b.jump_report(),
+            _ => Default::default(),
+        };
+        let decision = |d: og_anim::motion::ogm::live::JumpDecision| MotionJumpDecision {
+            serial: d.serial,
+            tick: d.tick as f64,
+            height: d.target.height,
+            distance: d.target.distance,
+            reason: d.reason.unwrap_or_default().into(),
+        };
+        let progress = MotionPresentationStatus {
+            jump: report.latest.map(decision),
+            jump_attempt: report.attempt.map(|a| MotionJumpAttempt {
+                request: decision(a.decision),
+                row: a.row as u32,
+                heading: a.heading,
+                reference_height: a.capture.height,
+                reference_distance: a.capture.distance,
+                actual_height: a.actual.map(|x| x.0),
+                actual_distance: a.actual.map(|x| x.1),
+                takeoff_tick: a.takeoff.map(|t| t as f64),
+                landing_tick: a.land.map(|t| t as f64),
+                interrupted: a.interrupted,
+            }),
+            ..Default::default()
+        };
         use MotionPresentationState::{Failed, Loading, Ready, Warming};
         if let Some(why) = self.family_failures.get(&entity) {
             return MotionPresentationStatus {
                 state: Failed,
                 reason: why.clone(),
+                ..progress
             };
         }
         if let Some(k) = self.families.get(&entity) {
@@ -21,7 +50,11 @@ impl Presenter {
                 None if self.generated.contains(&entity) => (Ready, String::new()),
                 None => (Warming, "waiting for the family's first frame".into()),
             };
-            return MotionPresentationStatus { state, reason };
+            return MotionPresentationStatus {
+                state,
+                reason,
+                ..progress
+            };
         }
         let (state, reason) = match &self.model {
             Model::Unloaded => (Loading, "the model is read at the next frame"),
@@ -41,6 +74,7 @@ impl Presenter {
         MotionPresentationStatus {
             state,
             reason: reason.to_string(),
+            ..progress
         }
     }
 }

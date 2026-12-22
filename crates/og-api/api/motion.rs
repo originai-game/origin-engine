@@ -352,6 +352,12 @@ pub struct SteerDesc {
     pub crouch: bool,
     /// Request one jump on this control tick. Only upright live agents with jump captures can start one. Crouch takes precedence. Input during a jump or rise is not queued.
     pub jump: bool,
+    /// With jump: true, target peak centre-of-mass rise above standing (0.18–0.38 m). Height alone asks for an in-place jump. Omit both targets for ordinary jump selection.
+    #[og::unit(m)]
+    pub jumpHeight: Option<f64>,
+    /// With jump: true, target forward toe-midpoint travel (0–2.2 m). Zero means in place. Target jumps need both feet down and command and body speeds ≤0.30 m/s. No braking or queue. The open gap (0.60,1.10), conflicting goals and unavailable captures are refused; check presentation for the decision.
+    #[og::unit(m)]
+    pub jumpDistance: Option<f64>,
 }
 
 /// One of og-motion-train's files (og.motion.info).
@@ -463,12 +469,54 @@ pub enum MotionPresentationState {
     failed,
 }
 
-/// Visual readiness only, outside snapshots and hashes.
+/// Last explicit jump request consumed by a live body. Presentation only: never use this for gameplay decisions.
+pub struct MotionJumpDecision {
+    /// Request sequence within this family.
+    pub serial: u32,
+    /// Control tick of the decision.
+    pub tick: f64,
+    /// Requested height in metres, if specified.
+    pub height: Option<f64>,
+    /// Requested distance in metres, if specified.
+    pub distance: Option<f64>,
+    /// Empty if accepted, otherwise moving, busy, unsupportedStance, unsupported or unreachable.
+    pub reason: String,
+}
+
+/// Most recently accepted target, retained across later rejections. Reference values do not guarantee the physical result.
+pub struct MotionJumpAttempt {
+    /// The accepted request.
+    pub request: MotionJumpDecision,
+    /// Zero-based capture row in the target table.
+    pub row: u32,
+    /// Locked world heading in radians.
+    pub heading: f64,
+    /// Captured centre-of-mass rise in metres.
+    pub referenceHeight: f64,
+    /// Captured toe-midpoint travel in metres.
+    pub referenceDistance: f64,
+    /// Measured centre-of-mass rise in metres, available after landing.
+    pub actualHeight: Option<f64>,
+    /// Measured toe-midpoint travel in metres, available after landing.
+    pub actualDistance: Option<f64>,
+    /// First unsupported control tick of the measured flight.
+    pub takeoffTick: Option<f64>,
+    /// First subsequent foot contact.
+    pub landingTick: Option<f64>,
+    /// The body fell or failed to complete a flight before release.
+    pub interrupted: bool,
+}
+
+/// Presentation only, outside snapshots and hashes. Never use jump decisions or measurements for gameplay.
 pub struct MotionPresentationStatus {
     /// The agent's presentation progress.
     pub state: MotionPresentationState,
     /// Why it is loading, warming or failed; empty when ready.
     pub reason: String,
+    /// Last explicit target request, including refusals. Not a simulation event.
+    pub jump: Option<MotionJumpDecision>,
+    /// Last accepted target and measured flight. Not a simulation event.
+    pub jumpAttempt: Option<MotionJumpAttempt>,
 }
 
 /// Where the motion model runs and what it knows. Presentation: a frame's answer, not the tick's; never branch the simulation on it.
