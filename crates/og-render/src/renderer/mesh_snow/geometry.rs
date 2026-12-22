@@ -145,12 +145,12 @@ impl Shell {
             return;
         }
         let first = self.points.len() as u32;
-        for &(at, n, depth, off) in &bed.points {
+        for &(at, n, depth) in &bed.points {
             let p = start + at;
             self.points.push([
                 p.extend(amount).to_array(),
                 n.extend(depth / FULL * fade).to_array(),
-                prev.transform_point3(p).extend(2.0 + off).to_array(),
+                prev.transform_point3(p).extend(2.0).to_array(),
             ]);
         }
         self.indices.extend(bed.indices.iter().map(|i| first + i));
