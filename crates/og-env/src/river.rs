@@ -127,6 +127,30 @@ pub struct RiverPoint {
     pub along: f64,
 }
 
+/// A point of a river's course ([`River::place`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    /// The river there as its course gives it.
+    course: RiverPoint,
+    /// The channel solved there and where among its cells.
+    cells: Option<(usize, (usize, Vec2))>,
+}
+
+/// A river's water at one tick, each cell of it read once
+/// ([`River::surface`]).
+pub struct Surface<'a> {
+    river: &'a River,
+    cells: Vec<Vec<Option<channel::Reading>>>,
+}
+
+impl Surface<'_> {
+    /// The river at `place`, as [`River::on_reach`] gives it.
+    pub fn at(&self, place: &Place) -> RiverPoint {
+        self.river
+            .read(place, |c, i| self.cells[c].get(i).copied().flatten())
+    }
+}
+
 /// How much of the mid-stream speed the current keeps at `across` (the
 /// share of the half width from the centre).
 pub fn bank_profile(across: f32) -> f32 {
@@ -483,12 +507,42 @@ impl River {
     /// Sample a known reach. A waterfall can have several surfaces at the
     /// same xz, so a mesh must not simply take the closest centreline.
     pub fn on_reach(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<RiverPoint> {
-        let (i, mut point) = self.project(p, segments)?;
-        if let Some(channel) = self.channels.iter().find(|c| c.segments.contains(&i)) {
-            let datum = self.points[channel.segments.start].y;
-            channel.sample(p - self.grid_origin, datum, &mut point);
+        let place = self.place(p, segments)?;
+        Some(self.read(&place, |c, i| self.channels[c].reading(i)))
+    }
+
+    /// Where frame point `p` (xz) lies on a known reach, whatever water is
+    /// in it: the same as long as the course is ([`River::same_course`]).
+    pub fn place(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<Place> {
+        let (i, course) = self.project(p, segments)?;
+        let cells = self
+            .channels
+            .iter()
+            .position(|c| c.segments.contains(&i))
+            .map(|c| (c, self.channels[c].among(p - self.grid_origin)));
+        Some(Place { course, cells })
+    }
+
+    /// The water as it stands, to be read at many places.
+    pub fn surface(&self) -> Surface<'_> {
+        Surface {
+            river: self,
+            cells: self.channels.iter().map(|c| c.readings()).collect(),
         }
-        Some(point)
+    }
+
+    fn read(
+        &self,
+        place: &Place,
+        read: impl Fn(usize, usize) -> Option<channel::Reading>,
+    ) -> RiverPoint {
+        let mut point = place.course;
+        if let Some((c, among)) = place.cells {
+            let channel = &self.channels[c];
+            let datum = self.points[channel.segments.start].y;
+            channel.sample(among, |i| read(c, i), datum, &mut point);
+        }
+        point
     }
 
     fn project(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<(usize, RiverPoint)> {

@@ -28,6 +28,17 @@ pub(super) struct Channel {
     pub(super) discharge: Option<f32>,
 }
 
+/// One cell as the water over it is read.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Reading {
+    bed: f32,
+    depth: f32,
+    velocity: Vec2,
+    /// The surface over the reach's datum on terrain, elsewhere over the
+    /// course's own. None on ground with no water near.
+    rise: Option<f32>,
+}
+
 pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Channel> {
     let mut start = 0;
     let mut channels = Vec::new();
@@ -225,15 +236,20 @@ impl Channel {
         landed
     }
 
-    fn stencil(&self, p: Vec2) -> [(usize, f32, Vec2); 4] {
+    /// The first of the four cells about `p` and how far `p` is past its
+    /// middle, in cells.
+    pub(super) fn among(&self, p: Vec2) -> (usize, Vec2) {
         let g = (p - self.first) / self.spacing;
         let base = g.floor();
-        let f = g - base;
+        (base.y as usize * self.columns + base.x as usize, g - base)
+    }
+
+    fn stencil(&self, (first, f): (usize, Vec2)) -> [(usize, f32, Vec2); 4] {
         std::array::from_fn(|k| {
             let (x, y) = (k % 2, k / 2);
             let wx = [1.0 - f.x, f.x][x];
             let wy = [1.0 - f.y, f.y][y];
-            let i = (base.y as usize + y) * self.columns + base.x as usize + x;
+            let i = first + y * self.columns + x;
             let grad = Vec2::new(if x == 0 { -wy } else { wy }, if y == 0 { -wx } else { wx });
             (i, wx * wy, grad)
         })
@@ -242,7 +258,7 @@ impl Channel {
     pub(super) fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
         // The transpose of sampling, renormalised over wet, mobile cells.
         // Grid momentum is per unit area and density, not velocity.
-        let mut stencil = self.stencil(p);
+        let mut stencil = self.stencil(self.among(p));
         let mut weight = 0.0;
         for (i, w, _) in &mut stencil {
             if !self.grid.accepts_impulse(*i) {
@@ -315,7 +331,43 @@ impl Channel {
         (wet > 0.0).then(|| (sum / wet).min(cell.bed + cell.depth))
     }
 
-    pub fn sample(&self, p: Vec2, datum: f32, water: &mut RiverPoint) {
+    /// What cell `i` reads as, None outside the channel.
+    pub(super) fn reading(&self, i: usize) -> Option<Reading> {
+        let &Some(depth) = self.initial_depth.get(i)? else {
+            return None;
+        };
+        let cell = self.water(i);
+        Some(Reading {
+            bed: cell.bed,
+            depth: cell.depth,
+            velocity: cell.velocity(),
+            // Terrain channels solve the entire stage. Adding only a
+            // depth correction to the analytic centreline reintroduces
+            // its straight steps between cells, even in a level pool.
+            rise: if self.terrain {
+                self.stage(i)
+            } else {
+                Some(cell.depth - depth)
+            },
+        })
+    }
+
+    /// What every cell reads as.
+    pub(super) fn readings(&self) -> Vec<Option<Reading>> {
+        (0..self.grid.cells.len())
+            .map(|i| self.reading(i))
+            .collect()
+    }
+
+    /// The solved water at `among` ([`Channel::among`]) put into `water`,
+    /// the course's there, the cells read by `read`.
+    pub(super) fn sample(
+        &self,
+        among: (usize, Vec2),
+        read: impl Fn(usize) -> Option<Reading>,
+        datum: f32,
+        water: &mut RiverPoint,
+    ) {
         let mut total = 0.0;
         let mut ground = 0.0;
         let mut weight = 0.0;
@@ -324,27 +376,17 @@ impl Channel {
         let mut grad_weight = Vec2::ZERO;
         let mut grad_rise = Vec2::ZERO;
         let mut velocity = Vec2::ZERO;
-        for (i, w, grad) in self.stencil(p) {
-            if let Some(&Some(depth)) = self.initial_depth.get(i) {
-                let cell = self.water(i);
-                total += w;
-                ground += w * cell.bed;
-                column += w * cell.depth;
-                velocity += w * cell.velocity();
-                // Terrain channels solve the entire stage. Adding only a
-                // depth correction to the analytic centreline reintroduces
-                // its straight steps between cells, even in a level pool.
-                let dh = if self.terrain {
-                    let Some(stage) = self.stage(i) else { continue };
-                    stage
-                } else {
-                    cell.depth - depth
-                };
-                grad_weight += grad;
-                grad_rise += grad * dh;
-                weight += w;
-                rise += w * dh;
-            }
+        for (i, w, grad) in self.stencil(among) {
+            let Some(cell) = read(i) else { continue };
+            total += w;
+            ground += w * cell.bed;
+            column += w * cell.depth;
+            velocity += w * cell.velocity;
+            let Some(dh) = cell.rise else { continue };
+            grad_weight += grad;
+            grad_rise += grad * dh;
+            weight += w;
+            rise += w * dh;
         }
         if self.terrain && weight == 0.0 {
             let ground = if total > 0.0 {

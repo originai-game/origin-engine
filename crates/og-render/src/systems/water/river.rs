@@ -24,12 +24,15 @@
 
 use crate::Vertex;
 use glam::{Vec2, Vec3, Vec3Swizzles};
-use og_env::river::River;
+use og_env::river::{Place, River};
 use og_worldgen::spline::{self, Line, Station};
+use std::ops::Range;
 use std::sync::Arc;
 
 /// The flow map's texels across the river.
 pub(crate) const ACROSS: u32 = 16;
+/// The vertices across it: one a texel and a skirt's edge either side.
+const SECTION: usize = ACROSS as usize + 2;
 /// The flow map's format.
 pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The most rows the flow map has (one per point of the sampled course; a
@@ -134,6 +137,11 @@ impl Course {
         v[seg] + (v[(seg + 1).min(v.len() - 1)] - v[seg]) * t
     }
 
+    /// Whether point `i` is the lip a reach ending before point `to` runs to.
+    fn ends_at_lip(&self, i: usize, to: usize) -> bool {
+        to < self.points.len() && i == to - 1 && self.station[i].1 == 1.0
+    }
+
     /// The course's direction (xz, unit) at point `i`, within its reach.
     fn forward(&self, i: usize) -> Vec2 {
         let n = self.points.len();
@@ -177,9 +185,28 @@ fn trim(reach: &mut Vec<(Vec3, (usize, f32))>, run: f32) {
     }
 }
 
-struct Ribbon {
+/// The ribbon along a course before any water is in it: what a tick leaves
+/// as it is.
+struct Sweep {
+    course: Course,
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
+    /// Where each vertex reads the water: None on the skirts and off the
+    /// channel.
+    places: Vec<Option<Place>>,
+    reaches: Vec<Reach>,
+}
+
+/// A reach's first vertex and row, the last row's end and the river's
+/// segments it lies on.
+struct Reach {
+    base: usize,
+    rows: Range<usize>,
+    segments: Range<usize>,
+}
+
+struct Ribbon {
+    vertices: Vec<Vertex>,
     flow: Vec<[u16; 4]>,
 }
 
@@ -196,9 +223,10 @@ fn each_reach_has_one_section_per_flow_row() {
         2.,
     )
     .unwrap();
-    let course = Course::of(&river, false);
+    let sweep = sweep(&river, Course::of(&river, false));
+    let course = &sweep.course;
     assert_eq!(course.reaches.len(), 2);
-    let mesh = ribbon(&river, &course);
+    let mesh = ribbon(&river, &sweep);
     assert_eq!(
         mesh.vertices.len(),
         course.points.len() * (ACROSS as usize + 2)
@@ -219,8 +247,9 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
         2.,
     )
     .unwrap();
-    let course = Course::of(&river, false);
-    let mesh = ribbon(&river, &course);
+    let sweep = sweep(&river, Course::of(&river, false));
+    let course = &sweep.course;
+    let mesh = ribbon(&river, &sweep);
     let row = ACROSS as usize + 2;
     let pool = course.reaches[1];
     let (behind, rest) = mesh.vertices[pool * row..].split_at(row);
@@ -242,7 +271,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
 #[test]
 fn straight_channel_has_no_cross_current_or_bank_drift() {
     let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
-    let map = ribbon(&river, &Course::of(&river, false)).flow;
+    let map = ribbon(&river, &sweep(&river, Course::of(&river, false))).flow;
     for row in map.as_chunks::<{ ACROSS as usize }>().0 {
         let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
         assert_eq!(velocity(0)[0], 0.0);
@@ -266,7 +295,7 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         1.,
     )
     .unwrap();
-    let mesh = ribbon(&river, &Course::of(&river, false));
+    let mesh = ribbon(&river, &sweep(&river, Course::of(&river, false)));
     let mut shoulders = 0;
     for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
         let v = &row[row.len() / 2];
@@ -307,22 +336,20 @@ fn vertex(position: Vec3, normal: Vec3, uv: Vec2) -> Vertex {
     }
 }
 
-/// The surface of `course` on `river`: per reach a level section the
-/// river's waterline across (u 0 at the left bank, 1 at the right), at the
-/// water's height, its v each point's flow-map row over the last row, and a
-/// skirt either side sloping down under the bank, so the water's edge is
-/// where the bank rises through it and never a line lying on ground at the
-/// water's height. A reach ending where a curtain takes it narrows over its
-/// last width until its skirt meets the curtain's edges: there is no bank
-/// there to hide it.
-fn ribbon(river: &River, course: &Course) -> Ribbon {
+/// `course` swept over `river`: per reach a level section the river's
+/// waterline across (u 0 at the left bank, 1 at the right), its v each
+/// point's flow-map row over the last row, and a skirt either side sloping
+/// down under the bank, so the water's edge is where the bank rises through
+/// it and never a line lying on ground at the water's height. A reach ending
+/// where a curtain takes it narrows over its last width until its skirt
+/// meets the curtain's edges: there is no bank there to hide it.
+fn sweep(river: &River, course: Course) -> Sweep {
     let n = course.points.len();
     let last_row = (n.max(2) - 1) as f64;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    let mut flow = vec![[0; 4]; ACROSS as usize * n.max(1)];
-    let top = river.top_speed().max(1.0);
-    let depth = deepest(river);
+    let mut places = Vec::new();
+    let mut reaches = Vec::new();
     let u: Vec<_> = std::iter::once(-0.15)
         .chain((0..ACROSS).map(|k| k as f32 / (ACROSS - 1) as f32))
         .chain([1.15])
@@ -387,82 +414,119 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
         ) else {
             continue;
         };
-        let base = vertices.len() as u32;
-        // Sample the actual section after the sweep has clipped its inner
-        // bank. Coincident vertices at a bend must carry the same current.
+        let base = vertices.len();
         let (seg, t) = course.station[from];
         let segments = (seg + usize::from(t == 1.0))..course.station[to - 1].0 + 1;
-        let mut sampled = [false; ACROSS as usize + 2];
-        let mut ground = [None; ACROSS as usize + 2];
+        // Sample the actual section after the sweep has clipped its inner
+        // bank. Coincident vertices at a bend must carry the same current.
         for (j, p) in mesh.positions.as_chunks::<3>().0.iter().enumerate() {
-            let mut p = Vec3::from(*p);
-            let k = j % u.len();
-            let i = from + j / u.len();
-            let uv = Vec2::from_slice(&mesh.uvs[2 * j..]);
-            let mut normal = Vec3::from_slice(&mesh.normals[3 * j..]);
-            // At a lip it runs to, it draws down onto the water that leaves,
-            // sampled a hair short of it, so on the reach.
-            let lip = to < n && i == to - 1 && course.station[i].1 == 1.0;
+            let p = Vec3::from(*p);
+            let (row, k) = (from + j / SECTION, j % SECTION);
+            // At a lip it runs to, a hair short of it, so on the reach.
             let at = p.xz()
-                - if lip {
-                    0.001 * course.forward(i)
+                - if course.ends_at_lip(row, to) {
+                    0.001 * course.forward(row)
                 } else {
                     Vec2::ZERO
                 };
-            let water = (1..=ACROSS as usize)
-                .contains(&k)
-                .then(|| river.on_reach(at, segments.clone()))
-                .flatten();
-            ground[k] = water.and_then(|water| water.dry);
-            if let Some(water) = water.filter(|water| water.dry.is_none()) {
-                sampled[k] = true;
-                p.y = if lip {
-                    super::fall::brink_level(&water)
-                } else {
-                    water.level
-                };
-                // A station on a pool lip inherits whichever segment won
-                // the projection tie. Average the longitudinal grade over
-                // a water depth instead, keeping the bend's transverse tilt.
-                let run = (water.depth * 0.5).clamp(0.12, 0.6);
-                let offset = water.tangent * run;
-                let mut slope = water.slope;
-                let beside = |p| {
-                    river
-                        .on_reach(p, segments.clone())
-                        .filter(|water| water.dry.is_none())
-                };
-                if let (Some(before), Some(after)) =
-                    (beside(p.xz() - offset), beside(p.xz() + offset))
-                {
-                    let grade = (after.level - before.level) / (2. * run);
-                    slope += water.tangent * (grade - slope.dot(water.tangent));
+            places.push(
+                (1..=ACROSS as usize)
+                    .contains(&k)
+                    .then(|| river.place(at, segments.clone()))
+                    .flatten(),
+            );
+            vertices.push(vertex(
+                p,
+                Vec3::from_slice(&mesh.normals[3 * j..]),
+                Vec2::from_slice(&mesh.uvs[2 * j..]),
+            ));
+        }
+        indices.extend(mesh.indices.iter().map(|i| i + base as u32));
+        reaches.push(Reach {
+            base,
+            rows: from..to,
+            segments,
+        });
+    }
+    Sweep {
+        course,
+        vertices,
+        indices,
+        places,
+        reaches,
+    }
+}
+
+/// `sweep` with the water of `river` in it: at the water's height, and what
+/// the surface reads of its flow.
+fn ribbon(river: &River, sweep: &Sweep) -> Ribbon {
+    let course = &sweep.course;
+    let mut vertices = sweep.vertices.clone();
+    let mut flow = vec![[0; 4]; ACROSS as usize * course.points.len().max(1)];
+    let top = river.top_speed().max(1.0);
+    let depth = deepest(river);
+    let surface = river.surface();
+    let ends = sweep.reaches.iter().skip(1).map(|r| r.base);
+    for (reach, end) in sweep.reaches.iter().zip(ends.chain([vertices.len()])) {
+        let Range {
+            start: from,
+            end: to,
+        } = reach.rows;
+        let beside = |p| {
+            river
+                .place(p, reach.segments.clone())
+                .map(|place| surface.at(&place))
+                .filter(|water| water.dry.is_none())
+        };
+        let places = sweep.places[reach.base..end].as_chunks::<SECTION>().0;
+        let rows = vertices[reach.base..end].as_chunks_mut::<SECTION>().0;
+        for (i, (row, places)) in (from..).zip(rows.iter_mut().zip(places)) {
+            let mut sampled = [false; SECTION];
+            let mut ground = [None; SECTION];
+            // At a lip it runs to, it draws down onto the water that leaves.
+            let lip = course.ends_at_lip(i, to);
+            for (k, (vertex, place)) in row.iter_mut().zip(places).enumerate() {
+                let water = place.as_ref().map(|place| surface.at(place));
+                ground[k] = water.and_then(|water| water.dry);
+                if let Some(water) = water.filter(|water| water.dry.is_none()) {
+                    sampled[k] = true;
+                    vertex.position[1] = if lip {
+                        super::fall::brink_level(&water)
+                    } else {
+                        water.level
+                    };
+                    // A station on a pool lip inherits whichever segment won
+                    // the projection tie. Average the longitudinal grade over
+                    // a water depth instead, keeping the bend's transverse tilt.
+                    let run = (water.depth * 0.5).clamp(0.12, 0.6);
+                    let offset = water.tangent * run;
+                    let mut slope = water.slope;
+                    let p = Vec3::from(vertex.position).xz();
+                    if let (Some(before), Some(after)) = (beside(p - offset), beside(p + offset)) {
+                        let grade = (after.level - before.level) / (2. * run);
+                        slope += water.tangent * (grade - slope.dot(water.tangent));
+                    }
+                    vertex.normal = Vec3::new(-slope.x, 1.0, -slope.y).normalize().to_array();
+                    let v = water.velocity / top;
+                    // Head lost across a chute feeds the same whitewater field
+                    // as supercritical flow, even when both pools run slowly.
+                    // Over one depth, the lost potential energy adds twice
+                    // the downhill grade to the squared Froude number.
+                    let grade = -slope.dot(water.velocity.normalize_or_zero());
+                    let breaking = ((grade - 0.04).max(0.) * 2.).sqrt().min(1.);
+                    let white = course.at(river.white(), i).max(breaking)
+                        * (1.0 - water.across * water.across);
+                    flow[i * ACROSS as usize + k - 1] =
+                        [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
+                } else if let Some(ground) = ground[k] {
+                    vertex.position[1] = ground - SKIRT_DEPTH;
                 }
-                normal = Vec3::new(-slope.x, 1.0, -slope.y).normalize();
-                let v = water.velocity / top;
-                // Head lost across a chute feeds the same whitewater field
-                // as supercritical flow, even when both pools run slowly.
-                // Over one depth, the lost potential energy adds twice
-                // the downhill grade to the squared Froude number.
-                let grade = -slope.dot(water.velocity.normalize_or_zero());
-                let breaking = ((grade - 0.04).max(0.) * 2.).sqrt().min(1.);
-                let white =
-                    course.at(river.white(), i).max(breaking) * (1.0 - water.across * water.across);
-                flow[i * ACROSS as usize + k - 1] =
-                    [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
-            } else if let Some(ground) = ground[k] {
-                p.y = ground - SKIRT_DEPTH;
             }
-            vertices.push(vertex(p, normal, uv));
-            if k == u.len() - 1 {
-                let start = vertices.len() - u.len();
-                extend_banks(&mut vertices[start..], &sampled, &ground, lip);
-                sampled.fill(false);
-            }
+            extend_banks(row, &sampled, &ground, lip);
         }
         // Behind a fall's foot the pool stands as it does there, still.
-        if t == 1.0 {
-            let (behind, rest) = vertices[base as usize..].split_at_mut(u.len());
+        if course.station[from].1 == 1.0 {
+            let (behind, rest) = vertices[reach.base..].split_at_mut(SECTION);
             for (v, foot) in behind.iter_mut().zip(rest) {
                 v.position[1] = foot.position[1];
                 v.normal = foot.normal;
@@ -473,13 +537,8 @@ fn ribbon(river: &River, course: &Course) -> Ribbon {
                 flow[k] = [0, 0, white, depth];
             }
         }
-        indices.extend(mesh.indices.iter().map(|i| i + base));
     }
-    Ribbon {
-        vertices,
-        indices,
-        flow,
-    }
+    Ribbon { vertices, flow }
 }
 
 // The sweep can extend past the hydraulic section on a bend, and past the
@@ -509,6 +568,7 @@ fn extend_banks(row: &mut [Vertex], sampled: &[bool], ground: &[Option<f32>], li
 /// A river's ribbon and flow map on the GPU, made once for its course.
 pub(crate) struct RiverMesh {
     pub course: Arc<River>,
+    sweep: Sweep,
     /// Whether its falls are fluids.
     pub fluid: bool,
     /// [`Vertex`]es (`POSITION_NORMAL_UV_LAYOUT`) in the scene's frame,
@@ -533,13 +593,9 @@ impl RiverMesh {
         fluid: bool,
     ) -> RiverMesh {
         use wgpu::util::DeviceExt;
-        let sampled = Course::of(&course, fluid);
-        let Ribbon {
-            vertices,
-            indices,
-            flow,
-        } = ribbon(&course, &sampled);
-        let rows = sampled.points.len().max(1) as u32;
+        let sweep = sweep(&course, Course::of(&course, fluid));
+        let Ribbon { vertices, flow } = ribbon(&course, &sweep);
+        let rows = sweep.course.points.len().max(1) as u32;
         let buffer = |contents: &[u8], usage| {
             crate::buffer_init(
                 device,
@@ -578,10 +634,14 @@ impl RiverMesh {
                 bytemuck::cast_slice(&vertices),
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
-            indices: buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
-            count: indices.len() as u32,
+            indices: buffer(
+                bytemuck::cast_slice(&sweep.indices),
+                wgpu::BufferUsages::INDEX,
+            ),
+            count: sweep.indices.len() as u32,
             flow: texture.create_view(&Default::default()),
             flow_size: [ACROSS, rows],
+            sweep,
             course,
             fluid,
         }
@@ -597,7 +657,7 @@ impl RiverMesh {
         if Arc::ptr_eq(&self.course, course) {
             return;
         }
-        let data = ribbon(course, &Course::of(course, self.fluid));
+        let data = ribbon(course, &self.sweep);
         crate::traffic::write_buffer(
             queue,
             &self.vertices,
