@@ -129,6 +129,7 @@ export const fox: CreatureDesc = {
         { at: 5, width: 0.0095, height: 0.007, coat: 0.003 },
       ],
       masses: [
+        { at: 1.3, offset: { x: 0.001, y: -0.027, z: 0 }, radius: { x: 0.0145, y: 0.023, z: 0.036 }, blend: 0.034 },
         { at: 2, offset: { x: 0, y: -0.014, z: -0.004 }, radius: { x: 0.007, y: 0.0095, z: 0.013 }, blend: 0.012 },
         { at: 4.62, offset: { x: 0.0112, y: -0.001, z: 0 }, radius: { x: 0.0052, y: 0.0075, z: 0.01 }, blend: 0.002 },
         { at: 4.62, offset: { x: -0.0112, y: -0.001, z: 0 }, radius: { x: 0.0052, y: 0.0075, z: 0.01 }, blend: 0.002 },
