@@ -155,7 +155,7 @@ fn prepare(clip: &mut [Label]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{BLOCK, Bounds, Generator, Input, Limits};
     use super::*;
     use Gait::*;
@@ -188,15 +188,14 @@ mod tests {
         assert_eq!(classify(0.2, 0.02, 0.1, 1.), Run);
     }
 
-    #[test]
-    fn checkpoint_in_the_band_preserves_the_command_and_every_pose_bit() {
+    pub(in super::super) fn database() -> Database {
         let features = vec![0.; 12 * 256];
         let mut labels = [Label::default(); 256];
         for (i, label) in labels.iter_mut().enumerate() {
             label.actual = if i < 128 { Walk } else { Run };
         }
         prepare(&mut labels);
-        let db = Arc::new(Database {
+        Database {
             limits: Limits {
                 accel: 3.,
                 spin: 2.,
@@ -226,8 +225,14 @@ mod tests {
             modes: [0, 256, 256, 256, 256],
             until: vec![0; 256],
             fallen: None,
-        });
-        let mut g = Generator::new(db);
+            jumps: Vec::new(),
+            stand_com_z: 0.,
+        }
+    }
+
+    #[test]
+    fn checkpoint_in_the_band_preserves_the_command_and_every_pose_bit() {
+        let mut g = Generator::new(Arc::new(database()));
         let input = Input {
             velocity: DVec2::X * 1.87,
             ..Default::default()
