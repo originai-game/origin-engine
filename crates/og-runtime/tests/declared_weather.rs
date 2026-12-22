@@ -38,7 +38,9 @@ impl Hooks for NoAssets {
 }
 
 /// A renderer that draws nothing and keeps the weather of the last scene
-/// it was given: its fog and its clouds.
+/// it was given: its fog and its clouds. Whose the fog's patches are
+/// (`FogPatches::id`) only tells the renderer they are last frame's: a form's
+/// and a kind's differ in it and look the same.
 struct Sees(Rc<RefCell<String>>);
 
 impl RenderBackend for Sees {
@@ -49,9 +51,13 @@ impl RenderBackend for Sees {
         (320, 180)
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let mut fog = scene.atmosphere.fog;
+        for patches in fog.iter_mut().flat_map(|fog| &mut fog.patches) {
+            patches.id = 0;
+        }
         *self.0.borrow_mut() = format!(
             "{:?} {:?} {}",
-            scene.atmosphere.fog,
+            fog,
             scene.atmosphere.clouds,
             scene.effects.particles.len()
         );
