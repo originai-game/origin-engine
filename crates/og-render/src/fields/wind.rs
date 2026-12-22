@@ -78,6 +78,11 @@ impl WindSample {
         Self::at(wind, scene.frame.render_time_s(), previous)
     }
 
+    /// How far the wind has carried the air since the start (m; x and z).
+    pub(crate) fn drift(self) -> DVec2 {
+        self.drift
+    }
+
     fn travel(self) -> [f32; 4] {
         let cell = f64::from(self.wind.gust_size.max(1.0));
         let wave =

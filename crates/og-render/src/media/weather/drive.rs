@@ -7,7 +7,7 @@
 
 use super::precipitation::{Precipitation, precipitation, settling};
 use super::preset::{Air, Deck, WeatherBody};
-use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog};
+use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog, FogPatches};
 use glam::Vec3;
 use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, RAIN_RATE};
 
@@ -97,6 +97,27 @@ pub fn weather(
     let extinction = (facts.extinction() - 3.0 / CLEAR_VISIBILITY).max(0.0);
     let ground = mix(&|a| a.ground);
     let depth = mix(&|a| a.depth).max(1.0);
+    // What falls settles as the drawn weathers' particles do, by their
+    // shares.
+    let fall = falls
+        .iter()
+        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
+        .fold(Vec3::ZERO, |a, b| a + b);
+    // A shower hangs in curtains along its fall; what does not fall lies in
+    // flat banks.
+    let falling = fall.y < 0.0 && falls.iter().any(|&(_, fall, ..)| fall.speed > 0.0);
+    let patches = FogPatches {
+        amount: mix(&|a| a.patches),
+        size: mix(&|a| a.patch_size),
+        lean: if falling {
+            // (A gale carries snow all but level: no patch is drawn out
+            // past twice its height.)
+            (glam::Vec2::new(fall.x, fall.z) / fall.y).clamp_length_max(2.0)
+        } else {
+            glam::Vec2::ZERO
+        },
+        tall: if falling { 3.0 } else { 0.4 },
+    };
     let fog = (extinction > 0.0).then(|| Fog {
         color: airs[0].0.albedo * airs[0].1 + airs[1].0.albedo * airs[1].1,
         density: extinction * (1.0 - ground),
@@ -105,6 +126,7 @@ pub fn weather(
         falloff: 1.0 / depth,
         sky: mix(&|a| a.sky),
         anisotropy: mix(&|a| a.phase),
+        patches,
         ..Fog::default()
     });
     // The deck and the towers: the building weather's, else the fading
@@ -112,12 +134,6 @@ pub fn weather(
     let deck = bodies[0].deck.or(bodies[1].deck);
     let towers = bodies[0].towers.or(bodies[1].towers);
     let liquid = facts.precipitation * drawn.fall(|f| f.wet);
-    // What falls settles as the drawn weathers' particles do, by their
-    // shares.
-    let fall = falls
-        .iter()
-        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
-        .fold(Vec3::ZERO, |a, b| a + b);
     WeatherLook {
         precipitation,
         fog,

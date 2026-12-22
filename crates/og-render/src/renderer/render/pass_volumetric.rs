@@ -68,7 +68,15 @@ impl Pass for VolumetricPass {
             &r.queue,
             &r.shared.frame_layout,
             (medium, light),
-            (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
+            (
+                &scene.atmosphere.fog_volumes,
+                scene.frame.camera.position,
+                crate::volumetric::AirGpu::new(
+                    scene,
+                    r.temporal.history.previous_wind,
+                    r.world.wind_field.grids()[0],
+                ),
+            ),
             (r.width, r.height),
             samples,
             (r.temporal.frame_index, r.phase()),

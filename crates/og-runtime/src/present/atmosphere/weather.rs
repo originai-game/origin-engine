@@ -44,6 +44,11 @@ pub(super) fn extract(
             max_opacity: v.max_opacity,
             sky: v.sky,
             anisotropy: v.anisotropy,
+            patches: og_render::FogPatches {
+                amount: v.patches,
+                size: v.patch_size,
+                ..Default::default()
+            },
         });
     let Some(w) = read_resource::<record::Weather>(world, layouts.weather.as_ref()) else {
         if let Some(c) = scene.atmosphere.clouds {

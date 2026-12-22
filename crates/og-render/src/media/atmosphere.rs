@@ -49,6 +49,37 @@ pub struct Fog {
     /// Which way it scatters (Henyey-Greenstein g): 0 evenly, towards 1
     /// forward (bright looking into the light).
     pub anisotropy: f32,
+    /// How unevenly it lies, where the volume draws it (volumetric.rs).
+    pub patches: FogPatches,
+}
+
+/// How unevenly a fog lies: patches of denser and thinner air about its
+/// density's mean, carried by the wind (og.Wind's drift, and the simulated
+/// field's gusts, eddies and motors: `fields/wind_field.rs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogPatches {
+    /// 0 an even fog; 1 banks several times as dense as the clear air
+    /// between them.
+    pub amount: f32,
+    /// How large they are (m).
+    pub size: f32,
+    /// How far they lean along the ground (x, z) per metre up: rain's and
+    /// snow's by the slant they fall at.
+    pub lean: glam::Vec2,
+    /// How much taller than wide: under 1 flat banks, over 1 a shower's
+    /// curtains.
+    pub tall: f32,
+}
+
+impl Default for FogPatches {
+    fn default() -> Self {
+        FogPatches {
+            amount: 0.0,
+            size: 40.0,
+            lean: glam::Vec2::ZERO,
+            tall: 0.4,
+        }
+    }
 }
 
 impl Default for Fog {
@@ -64,6 +95,7 @@ impl Default for Fog {
             max_opacity: 1.0,
             sky: 1.0,
             anisotropy: 0.6,
+            patches: FogPatches::default(),
         }
     }
 }
@@ -97,6 +129,12 @@ impl Fog {
             max_opacity: self.max_opacity.max(other.max_opacity),
             sky: mix(self.sky, other.sky),
             anisotropy: mix(self.anisotropy, other.anisotropy),
+            patches: FogPatches {
+                amount: mix(self.patches.amount, other.patches.amount),
+                size: mix(self.patches.size, other.patches.size),
+                lean: self.patches.lean.lerp(other.patches.lean, t),
+                tall: mix(self.patches.tall, other.patches.tall),
+            },
         }
     }
 }

@@ -40,6 +40,13 @@
 //!   has no froxel grid to fill and no slice blur, at the cost of fewer
 //!   lights per sample and a per-pixel loop.
 //!
+//! The scene's fog lies in patches where it asks for them
+//! ([`crate::FogPatches`]): a density noise of mean 1 held by the air
+//! (volumetric.wgsl `air_density`), which og.Wind carries along and the
+//! simulated wind field's gusts, eddies and motors push about, thin and
+//! gather (`fields/wind_field.rs`). Near the volume's reach the patches
+//! settle to their mean, which is what the closed form draws past it.
+//!
 //! The froxel grid's inject also fills the light grid the effects' lit
 //! media read (froxel_light.rs) where the frame asks for it, alone where no
 //! fog is drawn.
@@ -300,7 +307,62 @@ struct VolUniform {
     /// Compact list of active spot light indices (4 x u8 packed per u32, up to
     /// 256 indices), eliminating per-pixel scans over non-spot lights.
     spot_indices: [[u32; 4]; 16],
+    air: AirGpu,
     volumes: [[[f32; 4]; 4]; FOG_VOLUMES],
+}
+
+/// The air the frame's fog lies in (volumetric.wgsl `Air`): its patches and
+/// how far the wind has carried them.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct AirGpu {
+    /// x: the patches' amount (0: even), y: cells per metre along the
+    /// ground, z: cells per metre up, w: the cells their shapes have turned
+    /// over by.
+    patches: [f32; 4],
+    /// xy: the frame's origin less the wind's drift, in cells; zw: the lean.
+    drift: [f32; 4],
+    /// The simulated field's grid ([`crate::wind_field::WindGrid`]).
+    grid: crate::wind_field::WindGrid,
+}
+
+/// The patches' noise repeats after this many cells (volumetric.wgsl
+/// AIR_PERIOD): kilometres of any patch, so its drift wraps unseen.
+const AIR_PERIOD: f64 = 64.0;
+/// How long a patch takes to become another shape in still air (s).
+const AIR_TURNOVER: f64 = 40.0;
+
+impl AirGpu {
+    pub(crate) fn new(
+        scene: &crate::RenderScene,
+        previous: Option<crate::wind::WindSample>,
+        grid: crate::wind_field::WindGrid,
+    ) -> AirGpu {
+        let patches = scene
+            .atmosphere
+            .fog
+            .map_or_else(Default::default, |f| f.patches);
+        let size = f64::from(patches.size.max(1.0));
+        let origin = scene.frame.origin.as_dvec3();
+        let drift = crate::wind::WindSample::drawn(scene, previous).drift();
+        let cells = |d: f64| (d / size).rem_euclid(AIR_PERIOD) as f32;
+        let turned = scene.frame.render_time_s() / AIR_TURNOVER;
+        AirGpu {
+            patches: [
+                patches.amount.clamp(0.0, 1.0),
+                1.0 / size as f32,
+                1.0 / (size as f32 * patches.tall.max(0.05)),
+                turned.rem_euclid(AIR_PERIOD) as f32,
+            ],
+            drift: [
+                cells(origin.x - drift.x),
+                cells(origin.z - drift.y),
+                patches.lean.x,
+                patches.lean.y,
+            ],
+            grid,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -506,6 +568,7 @@ impl Froxels {
         device: &wgpu::Device,
         module: &wgpu::ShaderModule,
         uniform: &wgpu::Buffer,
+        wind: &wgpu::TextureView,
         grid: [u32; 3],
     ) -> Froxels {
         let compute = wgpu::ShaderStages::COMPUTE;
@@ -552,6 +615,11 @@ impl Froxels {
                     compute,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                entry(
+                    9,
+                    compute,
+                    texture_ty(wgpu::TextureViewDimension::D2, false),
+                ),
             ],
         });
         let integrate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -575,6 +643,11 @@ impl Froxels {
                     8,
                     compute,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    9,
+                    compute,
+                    texture_ty(wgpu::TextureViewDimension::D2, false),
                 ),
             ],
         });
@@ -621,6 +694,7 @@ impl Froxels {
             &[
                 (0, uniform.as_entire_binding()),
                 (8, wgpu::BindingResource::Sampler(&sampler)),
+                (9, wgpu::BindingResource::TextureView(wind)),
             ],
         );
         Froxels {
@@ -646,7 +720,12 @@ impl Froxels {
 
 impl FogVolumes {
     /// The fog's volumes at `grid` and their groups.
-    fn new(device: &wgpu::Device, f: &Froxels, uniform: &wgpu::Buffer) -> FogVolumes {
+    fn new(
+        device: &wgpu::Device,
+        f: &Froxels,
+        uniform: &wgpu::Buffer,
+        wind: &wgpu::TextureView,
+    ) -> FogVolumes {
         let scatter = [
             froxel_volume(device, "froxel scatter 0", f.grid),
             froxel_volume(device, "froxel scatter 1", f.grid),
@@ -662,6 +741,7 @@ impl FogVolumes {
                     (1, wgpu::BindingResource::TextureView(&scatter[p])),
                     (7, wgpu::BindingResource::TextureView(&scatter[1 - p])),
                     (8, wgpu::BindingResource::Sampler(&f.sampler)),
+                    (9, wgpu::BindingResource::TextureView(wind)),
                 ],
             )
         });
@@ -731,6 +811,8 @@ impl VolumetricSave {
 pub(crate) struct Volumetric {
     pub method: VolumetricMethod,
     uniform: wgpu::Buffer,
+    /// The simulated wind field's texture (`fields/wind_field.rs`).
+    wind: wgpu::TextureView,
     froxels: Option<Froxels>,
     apply_layout: wgpu::BindGroupLayout,
     apply_cache: std::cell::RefCell<
@@ -864,6 +946,7 @@ impl Volumetric {
         device: &wgpu::Device,
         method: VolumetricMethod,
         off: crate::pipeline_features::Features,
+        wind: wgpu::TextureView,
     ) -> Volumetric {
         let froxel = method == VolumetricMethod::Froxel;
         let fragment = wgpu::ShaderStages::FRAGMENT;
@@ -871,6 +954,11 @@ impl Volumetric {
             entry(0, fragment | wgpu::ShaderStages::COMPUTE, uniform_ty()),
             entry(
                 4,
+                fragment,
+                texture_ty(wgpu::TextureViewDimension::D2, false),
+            ),
+            entry(
+                9,
                 fragment,
                 texture_ty(wgpu::TextureViewDimension::D2, false),
             ),
@@ -902,6 +990,7 @@ impl Volumetric {
                     mapped_at_creation: false,
                 },
             ),
+            wind,
             froxels: None,
             apply_layout,
             apply_cache: Default::default(),
@@ -1055,7 +1144,13 @@ impl Volumetric {
                 immediate_size: 0,
             });
             if froxel {
-                self.froxels = Some(Froxels::new(device, &module, &self.uniform, grid));
+                self.froxels = Some(Froxels::new(
+                    device,
+                    &module,
+                    &self.uniform,
+                    &self.wind,
+                    grid,
+                ));
             }
             self.module = Some((module, layout));
         }
@@ -1127,7 +1222,7 @@ impl Volumetric {
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
         (medium, light): (Option<&Medium>, bool),
-        (local, eye): (&[FogVolume], Vec3),
+        (local, eye, air): (&[FogVolume], Vec3, AirGpu),
         size: (u32, u32),
         samples: u32,
         (frame, turn): (u64, u64),
@@ -1184,7 +1279,7 @@ impl Volumetric {
             f.now = inject;
             if inject.is_some_and(Inject::fog) {
                 if f.fog.is_none() {
-                    let volumes = FogVolumes::new(device, f, &self.uniform);
+                    let volumes = FogVolumes::new(device, f, &self.uniform, &self.wind);
                     f.fog = Some(volumes);
                 }
                 if temporal_ok && f.fog_drawn == Some((frame.wrapping_sub(1), self.water)) {
@@ -1249,6 +1344,7 @@ impl Volumetric {
                 light_blend,
             ],
             spot_indices,
+            air,
             volumes,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
@@ -1367,6 +1463,7 @@ impl Volumetric {
             let mut resources = vec![
                 (0, self.uniform.as_entire_binding()),
                 (4, wgpu::BindingResource::TextureView(depth)),
+                (9, wgpu::BindingResource::TextureView(&self.wind)),
             ];
             if let Some((fog, sampler)) = froxels {
                 resources.push((5, wgpu::BindingResource::TextureView(&fog.sum)));

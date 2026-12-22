@@ -328,7 +328,7 @@ pub use gpu::shared_frames;
 pub use mesh::gltf;
 
 pub use area::{CookieLayers, LightCookie, MAX_COOKIE_LAYERS, RECT_SHADOW_FOV, cookie_layers};
-pub use atmosphere::Fog;
+pub use atmosphere::{Fog, FogPatches};
 pub use aurora::Aurora;
 pub use auto_quality::{AutoQuality, AutoQualityBounds, FrameSample, Rung, step_preset};
 pub use blades::{DistanceLod, Grass, GrassDraw};

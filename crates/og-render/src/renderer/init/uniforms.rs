@@ -1,6 +1,6 @@
 //! The renderer's uniform and storage buffers: the frame uniform, the
-//! lights' tables, the LTC and caustic tables, the volumetric fog's, one set
-//! per planar reflection, and the shadow passes' slots with their group.
+//! lights' tables, the LTC and caustic tables, one set per planar
+//! reflection, and the shadow passes' slots with their group.
 
 use super::*;
 
@@ -16,7 +16,6 @@ pub(super) struct UniformBuffersOutputs {
     pub light_tables: wgpu::Buffer,
     pub ltc: wgpu::Buffer,
     pub caustic_grid: wgpu::Buffer,
-    pub volumetric: volumetric::Volumetric,
     pub reflection_light_tables: Vec<wgpu::Buffer>,
     pub reflection_buffer: Vec<wgpu::Buffer>,
     pub reflection_clusters: Vec<clusters::ClusterBuilder>,
@@ -49,8 +48,6 @@ impl Renderer {
         let light_tables = clusters::buffer(device);
         let ltc = area::ltc_buffer(device, queue);
         let caustic_grid = water::caustic_buffer(device);
-        let volumetric =
-            volumetric::Volumetric::new(device, info.volumetric, info.without.features());
         // One set per planar reflection the renderer draws (none without
         // the 3D world).
         let slots = 0..info.planar_reflections;
@@ -113,7 +110,6 @@ impl Renderer {
             light_tables,
             ltc,
             caustic_grid,
-            volumetric,
             reflection_light_tables,
             reflection_buffer,
             reflection_clusters,

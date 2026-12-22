@@ -13,6 +13,11 @@
 //! so the spring lives in the field's cells rather than on each blade;
 //! each blade still sways on its own on top of it.
 //!
+//! The field also remembers how far its gusts, eddies and motors carried the
+//! air off the mean wind's path, and how much denser that left it: what the
+//! fog's patches ([`crate::FogPatches`]) are drifted by, so a scene with
+//! patchy fog runs the field in still air too.
+//!
 //! The field steps once per tick, never per frame: a frame at the tick
 //! already drawn advances no physics. Every frame interpolates the last
 //! two spring states and keeps the lean it showed for motion vectors.
@@ -204,7 +209,7 @@ impl WindFieldSim {
             label: Some("wind field"),
             size: wgpu::Extent3d {
                 width: N,
-                height: 4 * N,
+                height: 6 * N,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -425,6 +430,7 @@ impl WindFieldSim {
         self.steps = 0;
         let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
         let motors_on = !scene.atmosphere.wind_motors.is_empty();
+        let patchy = scene.atmosphere.fog.is_some_and(|f| f.patches.amount > 0.0);
         let driven = wind.is_some() || motors_on;
         let off = |me: &mut Self| {
             me.grid = [NO_GRID; 2];
@@ -443,10 +449,18 @@ impl WindFieldSim {
                 lean_per_ms: wind.map_or(CALM_LEAN, |w| w.strength / sref(w)),
             });
         }
-        if !runs(driven, self.drive.map(|d| d.tick), scene.frame.tick) {
+        let leaning = runs(driven, self.drive.map(|d| d.tick), scene.frame.tick);
+        if !leaning && !patchy {
             return off(self);
         }
-        self.step(device, queue, scene, wind, motors_on, previous);
+        self.cap = if driven {
+            lean_cap(wind, motors_on)
+        } else if leaning {
+            self.drive.map_or(0.0, |d| d.cap)
+        } else {
+            0.0
+        };
+        self.step(device, queue, scene, wind, previous);
     }
 
     /// [`WindFieldSim::prepare`]'s steps once the field runs: its pipelines
@@ -459,17 +473,10 @@ impl WindFieldSim {
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
         wind: Option<crate::Wind>,
-        motors_on: bool,
         previous: Option<crate::wind::WindSample>,
     ) {
-        let driven = wind.is_some() || motors_on;
         let sref = |w: crate::Wind| w.speed.max(1.0);
-        let drive = self.drive.expect("runs only after a drive");
-        self.cap = if driven {
-            lean_cap(wind, motors_on)
-        } else {
-            drive.cap
-        };
+        let lean_per_ms = self.drive.map_or(CALM_LEAN, |d| d.lean_per_ms);
         let origin = scene.frame.origin.as_dvec3();
         let eye = scene.frame.camera.position.as_dvec3() + origin;
         let camera_cells = level_cells(DVec2::new(eye.x, eye.z));
@@ -548,7 +555,7 @@ impl WindFieldSim {
                 ),
                 drive: [
                     sref,
-                    drive.lean_per_ms,
+                    lean_per_ms,
                     w.turbulence.clamp(0.0, 1.0),
                     w.gust_size.max(1.0),
                 ],
@@ -565,6 +572,7 @@ impl WindFieldSim {
         }
         // The presentation slot also runs on repeated ticks. It never advances the solver.
         let mut present: SimGpu = bytemuck::Zeroable::zeroed();
+        present.corner = [FINE_CELL, COARSE_CELL].map(|cell| [0.0, 0.0, cell as f32, 0.0]);
         present.step = [
             scene.frame.tick_fraction(),
             f32::from(last.is_some()),

@@ -210,6 +210,8 @@ pub(crate) fn body(
             ground: r.air_low,
             depth: r.air_depth,
             sky: r.air_sky,
+            patches: r.air_patches,
+            patch_size: r.air_patch_size,
         },
         fall: (r.fall_count > 0.0).then_some(WeatherFall {
             count: r.fall_count,
@@ -273,6 +275,8 @@ fn weather_record(kind: wire::WeatherKind) -> record::WeatherForm {
         air_low: body.air.ground,
         air_depth: body.air.depth,
         air_sky: body.air.sky,
+        air_patches: body.air.patches,
+        air_patch_size: body.air.patch_size,
         ..Default::default()
     };
     if let Some(deck) = &body.deck {
