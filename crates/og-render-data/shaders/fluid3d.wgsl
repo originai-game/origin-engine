@@ -723,7 +723,12 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
-  let sun = StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0);
+  // The sun's disc on the surface, apart from what the body under it scatters: it does not wait on the body's
+  // depth, and it is counted once.
+  var mirror = s;
+  mirror.albedo = vec3<f32>(0.0);
+  let glint = brdf(mirror, n, v, l) * frame.light_color.rgb * shadow;
+  let sun = StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow - glint, 1.0);
   // The caustics, the local lights and the light around the body, as every
   // lit surface's (surface_shade.wgsl). It reads none of the screen's
   // occlusion or reflections: it lies over the surfaces those were made for.
@@ -741,9 +746,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   let n_dot_v = saturate(dot(n, v));
   let fresnel = clamp((0.02 + 0.98 * pow(1.0 - n_dot_v, 5.0)) * fluid.up.w, 0.0, 1.0) * coverage;
   out = out * (1.0 - fresnel) + lit.specular * fluid.up.w * coverage;
-  let h = safe_normalize(l + v, n);
-  out += frame.light_color.rgb * pow(max(dot(n, h), 0.0), 200.0) * 2.0 * fresnel * fluid.up.w * shadow
-    * f32(n_dot_l > 0.0) * sun_cloud_restore(p);
+  out += glint * fluid.up.w * coverage * sun_cloud_restore(p);
   return apply_fog(out, p);
 }
 
