@@ -219,6 +219,11 @@ impl Grid {
         work.changes.iter().map(|c| c.momentum).collect()
     }
 
+    #[cfg(test)]
+    pub fn drag(&self, i: usize) -> f32 {
+        self.beds[i].drag
+    }
+
     pub fn set_drag(&mut self, drag: impl Fn(usize) -> f32) {
         for (i, bed) in Arc::make_mut(&mut self.beds).iter_mut().enumerate() {
             bed.drag = drag(i);

@@ -764,6 +764,62 @@ mod scratch {
             })
             .collect()
     }
+
+    /// Force along the course per stretch of a tenth: what the levels push, what
+    /// running water takes, what the bed takes (m4/s2), and the drag's clamps.
+    fn budget(r: &River, st: &[Station], label: &str) {
+        let c = &r.channels[0];
+        let mut still = c.grid.clone();
+        for cell in &mut still.cells {
+            cell.momentum = Vec2::ZERO;
+        }
+        let stat = still.pull(9.81);
+        let all = c.grid.pull(9.81);
+        let mut t = vec![[0.0f64; 6]; 10];
+        for i in 0..c.mesh.len() {
+            if !c.grid.accepts_impulse(i) {
+                continue;
+            }
+            let p = r.grid_origin + c.mesh.centre(i);
+            let Some((at, _)) = r.project(p, c.segments.clone()) else { continue };
+            let along = (r.points[at + 1] - r.points[at]).xz().normalize();
+            let k = (at * 10 / (st.len() - 1)).min(9);
+            let u = c.grid.cells[i].velocity();
+            let a = c.mesh.size(i).powi(2);
+            let drag = c.grid.drag(i);
+            t[k][0] += f64::from(stat[i].dot(along));
+            t[k][1] += f64::from((all[i] - stat[i]).dot(along));
+            t[k][2] -= f64::from(drag * u.length() * u.dot(along) * a);
+            t[k][3] += f64::from(a);
+            t[k][4] += f64::from(a * f32::from(u8::from(drag <= DRAG[0])));
+            t[k][5] += f64::from(a * f32::from(u8::from(drag >= DRAG[1])));
+        }
+        eprintln!("  BUDGET {label}");
+        for v in &t {
+            eprintln!("    push {:8.2} runs {:8.2} bed {:8.2} | per area {:.4} {:.4} {:.4} | least {:.2} most {:.2}", v[0], v[1], v[2], v[0] / v[3], v[1] / v[3], v[2] / v[3], v[4] / v[3], v[5] / v[3]);
+        }
+    }
+    /// Every fourth station of the last fifth: what the section carries and holds.
+    fn profile(r: &River, st: &[Station]) {
+        let n = st.len() - 1;
+        for i in (n * 4 / 5..n).step_by(2) {
+            let (a, b) = (st[i].at.xz(), st[i + 1].at.xz());
+            let t = (b - a).normalize();
+            let (mut q, mut area, mut top, mut lv) = (0.0f32, 0.0f32, 0.0f32, vec![]);
+            for s in 0..200 {
+                let o = ((s as f32 + 0.5) / 200. - 0.5) * st[i].width;
+                if let Some(w) = r.at(a + t.perp() * o) && w.dry.is_none() {
+                    let d = st[i].width / 200.;
+                    q += w.velocity.dot(t) * w.depth * d;
+                    area += w.depth * d;
+                    top += d;
+                    if s % 40 == 20 { lv.push(format!("{:+.2}", w.level - st[i].at.y)); }
+                }
+            }
+            let u = q / area.max(1e-6);
+            eprintln!("    PROFILE {i}/{n} width {:.1} want {:.2} q {q:.2} area {area:.2} top {top:.1} u {u:.2} froude {:.2} across {}", st[i].width, st[i].flow.unwrap(), u / (9.81 * area / top.max(1e-6)).sqrt(), lv.join(" "));
+        }
+    }
     fn go(name: &str, st: &[Station]) {
         let boulders = !name.starts_with("smooth");
         let bed = |p: Vec3| {
@@ -836,6 +892,8 @@ mod scratch {
                 .join(" ")
         );
         eprintln!("  0s {}", flux(&r));
+        budget(&r, st, "0s");
+        profile(&r, st);
         let t = std::time::Instant::now();
         for s in 1..=10 {
             for _ in 0..1800 {
@@ -863,7 +921,8 @@ mod scratch {
                 d[d.len() / 2]
             );
         }
-        eprintln!("  tick {:?}", t.elapsed() / 7200);
+        budget(&r, st, "300s");
+        profile(&r, st);
         // Biggest step of the surface over a millimetre.
         let mut worst = (0.0f32, Vec2::ZERO);
         let mut wet_edges = 0;
@@ -983,10 +1042,16 @@ mod scratch {
                 })
                 .collect::<Vec<_>>()
         };
+        go("smooth 800 straight widening", &long(800., [2.5, 12.], 6., 0.));
+        go("smooth 800 straight even", &long(800., [8., 8.], 6., 0.));
+        go("smooth 800 bends even", &long(800., [8., 8.], 6., 25.));
+        go("smooth 800 diagonal even", &turn(long(800., [8., 8.], 6., 0.)));
+        return;
         go("diagonal 60x6", &turn(long(60., [6., 6.], 0.3, 0.)));
         go("straight 60x6", &long(60., [6., 6.], 0.3, 0.));
         go("800 m 2.5-12", &long(800., [2.5, 12.], 6., 25.));
         go("smooth 800 m 2.5-12", &long(800., [2.5, 12.], 6., 25.));
+        return;
         go("smooth 5 km 2.5-40", &long(5000., [2.5, 40.], 30., 25.));
         go("5 km 2.5-40", &long(5000., [2.5, 40.], 30., 25.));
     }
