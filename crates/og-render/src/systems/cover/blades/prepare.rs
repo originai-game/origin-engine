@@ -64,6 +64,7 @@ impl GrassRenderer {
         canopies: &[u32],
     ) -> GrassFrame {
         let mut frame = GrassFrame::default();
+        let mut unheld = Vec::new();
         let l = scene
             .lighting
             .light
@@ -92,7 +93,7 @@ impl GrassRenderer {
             LOD_ROWS[1],
             LOD_ROWS[2],
         ];
-        for d in &scene.world.grass {
+        for (gi, d) in scene.world.grass.iter().enumerate() {
             let g = d.grass;
             let Some(t) = scene.world.terrains.get(d.terrain) else {
                 continue;
@@ -350,6 +351,10 @@ impl GrassRenderer {
                 let Some(under) =
                     terrain.level0_slots(di, &tiles.level0_under(a, a + layout.chunk))
                 else {
+                    if let Some(held) = terrain.full(di) {
+                        let cover = crate::CoverRef::Blades(gi);
+                        crate::systems::cover::limits::unheld(&mut unheld, cover, &tiles, held);
+                    }
                     continue;
                 };
                 let tiles_key = fill_key(&[bytemuck::cast_slice(
@@ -690,6 +695,7 @@ impl GrassRenderer {
                 }),
             });
         }
+        self.unheld = unheld;
         frame
     }
 }

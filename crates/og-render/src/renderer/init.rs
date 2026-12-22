@@ -204,10 +204,19 @@ impl Renderer {
 
     /// The covers of the last frame's scene that the renderer's bounds
     /// left out of something, and of what: past the covers a terrain's far
-    /// field weighs or the density maps it reads, or past the rules one
-    /// placement holds.
+    /// field weighs or the density maps it reads, past the rules one
+    /// placement holds, or on ground its terrain has no room to hold.
     pub fn cover_limits(&self) -> Vec<crate::CoverLimit> {
-        self.world.cover_field.limits().to_vec()
+        let mut out = self.world.cover_field.limits().to_vec();
+        out.extend(
+            self.world
+                .scatter
+                .get()
+                .iter()
+                .flat_map(|s| s.unheld.clone()),
+        );
+        out.extend(self.world.grass.get().iter().flat_map(|g| g.unheld.clone()));
+        out
     }
 
     /// The material shaders whose sprite pipelines failed to compile on

@@ -364,6 +364,7 @@ impl GrassRenderer {
         };
         let tile: Vec<[f32; 2]> = blue_noise_tile().iter().map(|p| p.to_array()).collect();
         GrassRenderer {
+            unheld: Vec::new(),
             growth: p.growth,
             lit_layout: pl("grass lit", &[p.frame_layout, &draw_layout, p.fx_layout]),
             prepass_layout: pl(
