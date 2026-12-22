@@ -20,7 +20,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut moss = SplineMesh::default();
     let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
-        let sample = riparian::sampler(&d);
+        let sample = riparian::sampler(d.columns, d.size);
         let (east, south) = og_core::math::sin_cos(d.drying_azimuth.to_radians());
         for face in d.cliffs.iter().chain(&boulders) {
             skin(
@@ -38,7 +38,14 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                     let streak = perlin3(d.seed, p.x * 2.4, p.y * 0.24, p.z * 2.4);
                     let grain = perlin3(d.seed ^ 91, p.x * 8., p.y * 9., p.z * 8.);
                     let exposure = n.x * east + n.z * south;
-                    let moisture = 0.39 + 0.5 * n.y + 0.38 * hollow - 0.29 * exposure;
+                    // Vertical rock drains even in shade. Keep seepage
+                    // concentrated on upward shelves and in concave seams.
+                    let drainage = if face.bed > 0. {
+                        0.29 * (1. - n.y.max(0.)) * (1. - hollow.max(0.))
+                    } else {
+                        0.
+                    };
+                    let moisture = 0.39 + 0.5 * n.y + 0.38 * hollow - 0.29 * exposure - drainage;
                     sample(p.xz(), wet).0 * (moisture + 1.1 * streak + 0.67 * grain) - 0.4
                 },
             )?;
