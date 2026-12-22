@@ -419,12 +419,27 @@ struct SpringState {
     tails: Vec<(Vec3, Vec3)>,
 }
 
+/// One `og.GaitLeg` entity's step since its foot last lifted, keyed by that
+/// entity: the ground is looked at once as it lifts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct StepState {
+    /// The place its leg made for, and where the foot comes down there.
+    wish: Vec3,
+    land: Vec3,
+    normal: Vec3,
+    /// The way there, level, and how high the ground lies on it in even
+    /// stretches, from the heel where it stood to the toes where it lands.
+    along: Vec3,
+    ground: [f32; gait::PROBES + 1],
+}
+
 /// What the state block holds.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Saved {
     states: IdMap<u64, EntityState>,
     locks: IdMap<u64, LockState>,
     springs: IdMap<u64, SpringState>,
+    steps: IdMap<u64, StepState>,
 }
 
 /// The registered assets and the world state.
@@ -436,6 +451,8 @@ pub(crate) struct Shared {
     clips: IdMap<u64, Arc<ClipAsset>>,
     /// Foot-IK retargets use the same rig for graph mirrors and contacts.
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
+    /// The rest poses in model space of skeletons with an og.Gait.
+    stances: BTreeMap<u64, Arc<Vec<Trs>>>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
     /// Caches pre-resolved sequentially in `gather` (0 locks in `og_lanes`).
     bindings: RwLock<Bindings>,
@@ -450,6 +467,7 @@ pub(crate) struct Shared {
     states: IdMap<u64, EntityState>,
     locks: IdMap<u64, LockState>,
     springs: IdMap<u64, SpringState>,
+    steps: IdMap<u64, StepState>,
     outputs: IdMap<u64, AnimOutput>,
     /// The states and outputs of the tick before the last, kept for their
     /// buffers: a tick writes its own into these, so the last tick's stay
@@ -609,6 +627,7 @@ impl Shared {
     fn forget(&mut self, skeleton: Option<u64>, clip: Option<u64>) {
         self.solved
             .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        self.stances.retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         write_cache(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -628,6 +647,14 @@ impl Shared {
     fn shift(&mut self, s: &og_ecs::Shift) {
         for l in self.locks.values_mut() {
             l.shift(s.d);
+        }
+        for step in self.steps.values_mut() {
+            for p in [&mut step.wish, &mut step.land] {
+                *p = (p.as_dvec3() + s.d).as_vec3();
+            }
+            for high in &mut step.ground {
+                *high = (f64::from(*high) + s.d.y) as f32;
+            }
         }
         for sp in self.springs.values_mut() {
             if sp.space == 0 {
@@ -1309,6 +1336,8 @@ struct Work {
     step: f32,
     /// The output being written, its buffers reused.
     output: AnimOutput,
+    /// Its og.Gait's tick, from the ground to the pose.
+    stride: Option<gait::Stride>,
 }
 
 impl Work {
@@ -1493,6 +1522,7 @@ fn gather(
             dt: 0.0,
             posed,
             step: 0.0,
+            stride: None,
             output,
             entity: e,
             skeleton,
@@ -1661,6 +1691,9 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
 /// Pro), while waking the pool costs tens of microseconds idle and
 /// milliseconds on a loaded machine, so only crowds of 128 or more split.
 const GRAIN: usize = 64;
+/// Creatures of an og.Gait per lane task: bending the legs of one takes some
+/// tens of microseconds.
+const HERD: usize = 8;
 
 fn run(
     ctx: &mut SystemContext<'_>,
@@ -1893,6 +1926,7 @@ fn run(
     // order. A held pose keeps its feet: the next posed tick steps for it.
     let mut stepped: Vec<(Entity, Gait)> = Vec::with_capacity(gaits.len());
     let mut stood: Vec<(Entity, GaitLeg)> = Vec::with_capacity(gait_legs.len());
+    let mut steps: IdMap<u64, StepState> = IdMap::new();
     let mut legs: BTreeMap<u64, Vec<(Entity, GaitLeg)>> = BTreeMap::new();
     for &l in &gait_legs {
         let leg: GaitLeg = ctx.get(l)?;
@@ -1905,13 +1939,35 @@ fn run(
         };
         let w = &mut work[wi];
         if !w.posed {
+            let kept =
+                |(l, _): &(Entity, GaitLeg)| Some((l.to_bits(), *sh.steps.get(&l.to_bits())?));
+            steps.extend(found.iter().filter_map(kept));
             continue;
         }
-        let mut gait: Gait = ctx.get(g)?;
-        let mut found = gait::legs(w, found)?;
-        gait::walk(ctx, &sh, w, &mut gait, &mut found, &limits)?;
-        stepped.push((g, gait));
-        stood.extend(found.iter().map(|l| (l.entity, l.state)));
+        let rest = sh.stances.entry(w.skeleton.asset);
+        let rest = rest.or_insert_with(|| Arc::new(gait::at_rest(&w.asset)));
+        let rest = rest.clone();
+        let found = gait::legs(w, &rest, found, &sh.steps)?;
+        gait::walk(ctx, &sh, w, ctx.get(g)?, found, rest)?;
+    }
+    let mut herd: Vec<&mut Work> = work.iter_mut().filter(|w| w.stride.is_some()).collect();
+    let last = &sh.states;
+    og_lanes::for_each_mut(og_lanes::Site::Anim, &mut herd, HERD, |w| {
+        let last = last.get(&w.entity.to_bits());
+        gait::pose(w, &limits, last.map(|s| s.pose.as_slice()));
+    });
+    for &g in &gaits {
+        let stride = work_index.get(&g.to_bits());
+        let Some(stride) = stride.and_then(|&wi| work[wi].stride.take()) else {
+            continue;
+        };
+        stepped.push((g, stride.gait));
+        for l in stride.legs {
+            stood.push((l.entity, l.state));
+            if let Some(step) = l.step {
+                steps.insert(l.entity.to_bits(), step);
+            }
+        }
     }
 
     // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the
@@ -2179,6 +2235,7 @@ fn run(
     sh.spare_scratches = spare_scratches;
     sh.locks = locks;
     sh.springs = springs;
+    sh.steps = steps;
     sh.serial += 1;
     Ok(())
 }

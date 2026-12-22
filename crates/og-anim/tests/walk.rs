@@ -137,9 +137,10 @@ fn a_gait_steps_up_a_slope_and_its_standing_feet_stay_put() {
 }
 
 #[test]
-fn a_gait_turns_back_climbs_stairs_and_runs_over_hollows_without_a_jolt() {
-    // Stairs 0.16 high and 0.4 deep: the entity goes up each at once.
+fn a_gait_turns_back_takes_stairs_and_runs_over_hollows_without_a_jolt() {
+    // Stairs 0.16 high and 0.4 deep: the entity goes up or down each at once.
     let stairs = |at: Vec3| (0.16 * (at.z / 0.4).floor().max(0.0), Vec3::Y);
+    let down = |at: Vec3| (-0.16 * (at.z / 0.4).floor().max(0.0), Vec3::Y);
     // Hollows deeper than a running leg reaches down.
     let rough = |at: Vec3| {
         let sin = og_core::math::sin;
@@ -148,9 +149,10 @@ fn a_gait_turns_back_climbs_stairs_and_runs_over_hollows_without_a_jolt() {
     for (what, ground, speed, turns) in [
         ("turning", (|_| (0.0, Vec3::Y)) as fn(Vec3) -> _, 0.9, 1.6),
         ("climbing", stairs, 0.9, 0.0),
+        ("going down", down, 0.9, 0.0),
         ("over rough ground", rough, 2.6, 0.0),
     ] {
-        let (mut world, anim, walker, _) = gaited(ground);
+        let (mut world, anim, walker, feet) = gaited(ground);
         let (mut at, mut yaw) = (Vec3::ZERO, 0.0f32);
         let mut last = None;
         for tick in 0..420 {
@@ -163,6 +165,15 @@ fn a_gait_turns_back_climbs_stairs_and_runs_over_hollows_without_a_jolt() {
             world.insert(walker, place).unwrap();
             world.step().unwrap();
             let nodes = anim.output(walker).unwrap().nodes;
+            for (_, node) in feet {
+                let sole = nodes[node].transform_point3(Vec3::NEG_Y * 0.1);
+                let sole = at + ahead * sole;
+                let under = ground(sole).0 - sole.y;
+                assert!(
+                    under < 0.06,
+                    "{what}, tick {tick}: a foot is {under} m in the ground"
+                );
+            }
             // The hips' height, and how each leg's joints are bent.
             let hips = at.y + nodes[1].w_axis.y;
             let turn = |n: usize| nodes[n].to_scale_rotation_translation().1;
@@ -180,6 +191,35 @@ fn a_gait_turns_back_climbs_stairs_and_runs_over_hollows_without_a_jolt() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_gait_restored_in_mid_step_goes_on_the_same() {
+    let ground = |at: Vec3| (0.1 * og_core::math::sin(at.z / 0.4), Vec3::Y);
+    let walk = |world: &mut World, walker: Entity, tick: u64| {
+        let z = 1.5 * tick as f32 / 60.0;
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position = Vec3::new(0.0, ground(Vec3::Z * z).0, z);
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+    };
+    let (mut world, _, walker, feet) = gaited(ground);
+    let mut tick = 0;
+    let lifted = |world: &World| {
+        let mut legs = feet.iter().map(|f| world.get::<GaitLeg>(f.0).unwrap());
+        legs.any(|l| !l.planted && l.swing > 0.3 && l.swing < 0.6)
+    };
+    while tick < 60 || !lifted(&world) {
+        walk(&mut world, walker, tick);
+        tick += 1;
+    }
+    let (mut again, ..) = gaited(ground);
+    again.restore(&world.snapshot()).unwrap();
+    for tick in tick..tick + 60 {
+        walk(&mut world, walker, tick);
+        walk(&mut again, walker, tick);
+        assert_eq!(world.world_hash(), again.world_hash(), "tick {tick}");
     }
 }
 
