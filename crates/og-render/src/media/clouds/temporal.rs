@@ -86,7 +86,7 @@ impl CloudTemporalKey {
                 && (a[2] - b[2]).abs() <= 100.0
                 && (a[3] - b[3]).abs() <= 200.0
         };
-        self.forms == prev.forms
+        (self.forms.iter().zip(&prev.forms)).all(|(a, b)| a.apart(b) <= 1.0)
             && self.high == prev.high
             && self.seed == prev.seed
             && self.flash_on == prev.flash_on
