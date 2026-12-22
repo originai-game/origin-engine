@@ -16,6 +16,7 @@
 //! where three.js writes `v` this crate writes `1 - v`.
 
 pub mod building;
+pub mod creature;
 pub mod earcut;
 pub mod extrude;
 pub mod frames;
