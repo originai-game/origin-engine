@@ -24,6 +24,7 @@ use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
 
 mod channel;
+mod mesh;
 mod shallow;
 
 /// A river's centreline and, at every point of it, its width (m), its
@@ -38,6 +39,7 @@ pub struct River {
     speeds: Vec<f32>,
     white: Vec<f32>,
     depths: Vec<f32>,
+    flows: Vec<Option<f32>>,
     /// The arc length to each point (m, along xz).
     along: Vec<f64>,
     /// Segment AABBs expanded by half width, in canonical segment order.
@@ -61,6 +63,10 @@ pub struct Station {
     pub white: f32,
     /// The water's depth mid-stream (m).
     pub depth: f32,
+    /// The water it carries there (m³/s), None where nobody measured it.
+    /// What a station has over the one before it came in between, down the
+    /// banks and out of its tributaries.
+    pub flow: Option<f32>,
 }
 
 /// The least drop a step of the course falls to be a fall (m), as the
@@ -176,6 +182,7 @@ impl River {
                 speed,
                 white: 0.0,
                 depth: width.max(0.0) / WIDTH_PER_DEPTH,
+                flow: None,
             })
             .collect();
         River::stations(&stations)
@@ -197,6 +204,7 @@ impl River {
                 || !s.speed.is_finite()
                 || !s.white.is_finite()
                 || !s.depth.is_finite()
+                || s.flow.is_some_and(|q| !q.is_finite())
             {
                 return None;
             }
@@ -239,6 +247,7 @@ impl River {
             speeds: kept.iter().map(|s| s.speed.max(0.0)).collect(),
             white: kept.iter().map(|s| s.white.clamp(0.0, 1.0)).collect(),
             depths: kept.iter().map(|s| s.depth.max(0.0)).collect(),
+            flows: kept.iter().map(|s| s.flow).collect(),
             along,
             grid,
             grid_origin,
@@ -256,6 +265,7 @@ impl River {
             && self.depths == other.depths
             && self.speeds == other.speeds
             && self.white == other.white
+            && self.flows == other.flows
             && self.channels.len() == other.channels.len()
             && self
                 .channels
@@ -339,6 +349,7 @@ impl River {
             c.airborne.clear();
             c.grid.escaped.fill(0.0);
             c.discharge = None;
+            c.still = None;
         }
         for &(i, t, [volume, x, z]) in airborne {
             self.channels[i].airborne.push((
