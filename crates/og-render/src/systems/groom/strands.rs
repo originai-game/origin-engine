@@ -10,6 +10,7 @@ use crate::mesh::history::History;
 use crate::{Deferred, MeshData, Vertex};
 use glam::{Mat4, Vec3};
 use og_core::capsule::Capsule;
+use std::cell::Cell;
 use std::sync::Arc;
 
 pub(crate) const WGSL: &str = wgsl!("strands.wgsl");
@@ -24,6 +25,8 @@ pub struct StrandCoat {
     pub(crate) clump: f32,
     /// How far a strand may lie from the guides' and the scalp's box.
     pub(crate) margin: f32,
+    /// The skin each strand stands for (m²).
+    pub(crate) skin: f32,
     pub(crate) hairs: Vec<Hair>,
 }
 
@@ -141,7 +144,8 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
     rows
 }
 
-/// strands.wgsl on the CPU, for a device without compute.
+/// strands.wgsl on the CPU, for a device without compute: it counts no strands
+/// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
     let StrandDraw { coat, capsules } = draw;
     let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
@@ -213,6 +217,9 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
 }
 
 pub(crate) struct StrandPipelines {
+    pub(super) density: super::density::Density,
+    /// Poses uploaded, of every coat.
+    poses: Cell<u64>,
     layout: wgpu::BindGroupLayout,
     expand: Deferred<wgpu::ComputePipeline>,
 }
@@ -226,7 +233,11 @@ pub(crate) struct StrandMesh {
     rows: Vec<[f32; 4]>,
     group: wgpu::BindGroup,
     /// The vertices the coat expands into.
-    output: wgpu::Buffer,
+    pub(super) output: wgpu::Buffer,
+    /// Which of all poses it has, wherever the eye is, and which the vertices
+    /// hold (0: none yet).
+    posed: u64,
+    pub(super) drawn: Cell<u64>,
     pub(crate) history: History,
 }
 
@@ -278,7 +289,12 @@ impl StrandPipelines {
                 )
             })
         };
-        Self { layout, expand }
+        Self {
+            density: super::density::Density::new(device),
+            poses: Cell::new(0),
+            layout,
+            expand,
+        }
     }
 
     pub(crate) fn mesh(
@@ -307,6 +323,8 @@ impl StrandPipelines {
             rows: Vec::new(),
             group,
             output: output.clone(),
+            posed: 0,
+            drawn: Cell::new(0),
             history: History::new(device, output.size()),
         }
     }
@@ -357,6 +375,11 @@ impl StrandPipelines {
         if rows == strands.rows {
             return;
         }
+        // The first row is the eye's.
+        if rows.get(1..) != strands.rows.get(1..) {
+            self.poses.set(self.poses.get() + 1);
+            strands.posed = self.poses.get();
+        }
         if strands.pose.size() < rows.len() as u64 * 16 {
             (strands.pose, strands.group) =
                 self.pose(device, &strands.words, &strands.output, rows.len());
@@ -385,6 +408,7 @@ impl StrandPipelines {
                 pass.set_bind_group(0, &strands.group, &[]);
                 let groups = (strands.coat.hairs.len() as u32).div_ceil(64);
                 pass.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
+                strands.drawn.set(strands.posed);
             });
     }
 }

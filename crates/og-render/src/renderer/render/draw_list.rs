@@ -196,6 +196,7 @@ impl Renderer {
                 let over = over_of(batch);
                 let key = (
                     batch.faces,
+                    batch.coat,
                     batch.blend,
                     batch.effects,
                     batch.shader,
@@ -447,6 +448,7 @@ impl Renderer {
                         } else {
                             let next_key = (
                                 next.faces,
+                                next.coat,
                                 next.blend,
                                 next.effects,
                                 next.shader,

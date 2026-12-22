@@ -70,6 +70,15 @@ fn hair_albedo(color: vec3f, root: vec3f, v: vec3f, path: vec2f) -> Hair {
   return energy;
 }
 
+// The light strands of albedo `scatter` pass between them: `sin_l` the
+// light's lean along the strand, `facing` the cosine between it and the
+// side of the strand the eye sees (0, its mean, for light from all around
+// the strand).
+fn hair_scatter(scatter: vec3f, sin_l: f32, facing: f32) -> vec3f {
+  let wrapped = clamp((facing + 1.0) * 0.25, 0.0, 1.0);
+  return scatter / PI * 0.752 * mix(wrapped, 1.0 - abs(sin_l), 0.33);
+}
+
 // One light on hair of `color`: `root` the strand's direction towards its
 // root, `v` and `l` towards the eye and the light, `roughness` how wide
 // the highlights are along the strand, `path` how far the light behind
@@ -131,7 +140,6 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
   // The view-facing component averages to zero along the axis, not to
   // the root direction. Keep the wrap continuous through this crossing.
   let facing = vp * (smoothstep(0.0, HAIR_TILT, cos_v) / max(cos_v, 1e-6));
-  let wrapped = clamp((dot(facing, l) + 1.0) * 0.25, 0.0, 1.0);
-  o.scatter = scatter / PI * 0.752 * mix(wrapped, 1.0 - abs(sin_l), 0.33);
+  o.scatter = hair_scatter(scatter, sin_l, dot(facing, l));
   return o;
 }
