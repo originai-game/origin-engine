@@ -119,6 +119,7 @@ struct Track {
     /// Clips completed and fallen from; the last control tick.
     completed: u32,
     falls: u32,
+    jump_serial: u32,
     last: Option<Tick>,
 }
 
@@ -182,6 +183,7 @@ impl MjBody {
                     tracker,
                     completed: 0,
                     falls: 0,
+                    jump_serial: 0,
                     last: None,
                 }))
             }
@@ -223,7 +225,7 @@ impl MjBody {
 
     /// `dt` s of physics: in control ticks of the policy's while it
     /// tracks, else in steps of the model's timestep.
-    pub(super) fn tick(&mut self, dt: f32, command: impl FnOnce(f32) -> Input) {
+    pub(super) fn tick(&mut self, dt: f32, command: impl FnOnce(f32) -> Input, jump_serial: u32) {
         let ts = self.data.model().timestep();
         self.owed += f64::from(dt);
         let Some(t) = &mut self.track else {
@@ -243,7 +245,14 @@ impl MjBody {
             let tick = match &mut t.reference {
                 Playback::Clips(r) => t.tracker.tick(&mut self.data, r, &t.policy),
                 Playback::Live(live, _) => {
-                    live.tick(&mut self.data, &mut t.tracker, &t.policy, input)
+                    let jump = jump_serial != t.jump_serial;
+                    t.jump_serial = jump_serial;
+                    live.tick(
+                        &mut self.data,
+                        &mut t.tracker,
+                        &t.policy,
+                        Input { jump, ..input },
+                    )
                 }
             };
             self.owed -= period;

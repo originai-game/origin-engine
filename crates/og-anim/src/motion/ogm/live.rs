@@ -43,12 +43,28 @@ struct Limits {
     spin: f64,
     arc: Option<f64>,
     top: f64,
+    crouch_top: Option<f64>,
+    retry_ticks: Option<std::num::NonZeroUsize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Mode {
+    #[default]
+    Stand,
+    Crouch,
+    Jump,
+    Down,
+}
+
+struct Fallen {
+    parts: usize,
+    points: Vec<f32>,
+    up: Vec<f32>,
 }
 
 // Adjacent capture frames tend to share a trajectory. Keep capture order
 // so equal costs still select the first frame.
 const BLOCK: usize = 32;
-
 struct Bounds {
     low: [Vec4; 3],
     high: [Vec4; 3],
@@ -84,7 +100,7 @@ pub struct Database {
     limits: Limits,
     pub frames: usize,
     pub joints: usize,
-    idle: usize,
+    start: usize,
     ends: Vec<usize>,
     valid: Vec<bool>,
     z: Vec<f64>,
@@ -95,6 +111,9 @@ pub struct Database {
     features: Vec<f32>,
     bounds: Vec<Bounds>,
     scale: Vec<f32>,
+    modes: [usize; 5],
+    until: Vec<usize>,
+    fallen: Option<Fallen>,
 }
 
 impl Database {
@@ -127,6 +146,7 @@ impl Database {
         if limits.accel <= 0.
             || limits.spin <= 0.
             || limits.top <= 0.
+            || limits.crouch_top.is_some_and(|v| v <= 0.)
             || limits.arc.is_some_and(|x| x < 0.)
         {
             return Err("invalid input limits".into());
@@ -168,8 +188,6 @@ impl Database {
             .into_iter()
             .map(|x| x as f32)
             .collect();
-        let names = get("names")?.strings;
-        let clips = numbers("clip", &[n])?;
         let ends: Vec<_> = numbers("ends", &[n])?
             .into_iter()
             .map(|x| x as usize)
@@ -187,6 +205,52 @@ impl Database {
                 return Err(format!("invalid clip end {end} at {i}"));
             }
         }
+        let mut modes = [0, n, n, n, n];
+        let mut until = vec![0; n];
+        if files.iter().any(|(name, _)| name == "modes.npy") {
+            for (dst, x) in modes.iter_mut().zip(numbers("modes", &[5])?) {
+                *dst = x as usize;
+            }
+            if modes[0] != 0 || modes[4] != n || !modes.is_sorted() || modes[1] == 0 {
+                return Err("invalid live mode blocks".into());
+            }
+            for pair in modes.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if a < b && (ends[b - 1] != b || !valid[a..b].contains(&true)) {
+                    return Err("mode splits a clip or lacks an entry".into());
+                }
+            }
+            for (i, x) in numbers("until", &[n])?.into_iter().enumerate() {
+                if x < 0. || x >= ends[i] as f64 {
+                    return Err("invalid live release frame".into());
+                }
+                until[i] = x as usize;
+            }
+        }
+        let fallen = if modes[3] < n {
+            let count = n - modes[3];
+            let p = get("down_points")?;
+            let [rows, parts, 3] = p.shape[..] else {
+                return Err("invalid down_points shape".into());
+            };
+            if rows != count
+                || parts == 0
+                || p.numbers.is_empty()
+                || p.numbers.iter().any(|&v| !(v as f32).is_finite())
+            {
+                return Err("invalid down_points".into());
+            }
+            Some(Fallen {
+                parts,
+                points: p.numbers.into_iter().map(|x| x as f32).collect(),
+                up: numbers("down_up", &[count, 3])?
+                    .into_iter()
+                    .map(|x| x as f32)
+                    .collect(),
+            })
+        } else {
+            None
+        };
         let speed = |i: usize| {
             angles[i * joints..(i + 1) * joints]
                 .iter()
@@ -194,15 +258,29 @@ impl Database {
                 .map(|(&x, &y)| (f64::from(x) - f64::from(y)).abs())
                 .sum::<f64>()
         };
-        let idle = (0..n)
-            .filter(|&i| {
-                valid[i]
-                    && names
-                        .get(clips[i] as usize)
-                        .is_some_and(|s| s.contains("idle"))
-            })
-            .min_by(|&a, &b| speed(a).total_cmp(&speed(b)))
-            .ok_or("no valid idle frame")?;
+        let start = if files.iter().any(|(name, _)| name == "start.npy") {
+            let a = get("start")?;
+            if a.dtype != "<i4" || a.shape != [1] {
+                return Err("expected int32 start [1]".into());
+            }
+            let i = a.numbers[0] as i32;
+            if i < 0 || i as usize >= modes[1] || !valid[i as usize] {
+                return Err(format!("invalid standing start frame {i}"));
+            }
+            i as usize
+        } else {
+            let names = get("names")?.strings;
+            let clips = numbers("clip", &[n])?;
+            (0..modes[1])
+                .filter(|&i| {
+                    valid[i]
+                        && names
+                            .get(clips[i] as usize)
+                            .is_some_and(|s| s.contains("idle"))
+                })
+                .min_by(|&a, &b| speed(a).total_cmp(&speed(b)))
+                .ok_or("no valid idle frame")?
+        };
         let local: Vec<_> = numbers("root_local", &[n, 4])?
             .as_chunks::<4>()
             .0
@@ -216,7 +294,7 @@ impl Database {
             limits,
             frames: n,
             joints,
-            idle,
+            start,
             ends,
             valid,
             z,
@@ -228,6 +306,9 @@ impl Database {
                 .collect(),
             features,
             scale,
+            modes,
+            until,
+            fallen,
             step: numbers("step_xy", &[n, 2])?
                 .as_chunks::<2>()
                 .0
@@ -270,6 +351,8 @@ fn log(q: DQuat) -> DVec3 {
 pub struct Input {
     pub velocity: DVec2,
     pub facing: f64,
+    pub crouch: bool,
+    pub jump: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -352,6 +435,9 @@ struct Offsets {
 #[derive(Clone)]
 pub struct Generator {
     db: Arc<Database>,
+    mode: Mode,
+    hold: usize,
+    blend: f64,
     i: usize,
     ticks: usize,
     path: Path,
@@ -379,8 +465,16 @@ fn search_cost(row: &[f32], q: &[f32], norm: f64) -> f64 {
 
 impl Generator {
     pub fn new(db: Arc<Database>) -> Self {
+        let start = db.start;
+        Self::at(db, start)
+    }
+    pub fn at(db: Arc<Database>, start: usize) -> Self {
+        assert!(start < db.modes[1] && db.valid[start]);
         Self {
-            i: db.idle,
+            i: start,
+            mode: Mode::Stand,
+            hold: 0,
+            blend: 0.1,
             ticks: 0,
             path: Path::default(),
             xy: DVec2::ZERO,
@@ -396,7 +490,11 @@ impl Generator {
         self.i
     }
 
-    fn search(&self, input: Input) -> usize {
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    fn search(&self, input: Input, mode: Mode) -> usize {
         let db = &self.db;
         let mut q = db.row(self.i).to_vec();
         let mut path = self.path;
@@ -434,30 +532,30 @@ impl Generator {
             cost
         };
         let mut best = self.i;
-        let mut score = if db.valid[self.i] && self.i + 2 < db.ends[self.i] {
+        let same = self.mode == mode;
+        let mut score = if same && db.valid[self.i] && self.i + 2 < db.ends[self.i] {
             0.6 * search_cost(db.row(self.i), &q, norm)
         } else {
             f64::INFINITY
         };
         let mut limit = bound(score);
-        for (block, bounds) in db.bounds.iter().enumerate() {
-            if bounds.distance(&query) >= limit {
+        let start = db.modes[mode as usize];
+        let end = db.modes[mode as usize + 1];
+        for b in start / BLOCK..end.div_ceil(BLOCK) {
+            if db.bounds[b].distance(&query) >= limit {
                 continue;
             }
-            let start = block * BLOCK;
-            for i in start..(start + BLOCK).min(db.frames) {
-                if !db.valid[i] || self.i.abs_diff(i) <= 20 {
-                    continue;
-                }
-                let row = db.row(i);
-                if distance(row, limit) >= limit {
-                    continue;
-                }
-                let cost = search_cost(row, &q, norm);
-                if cost < score {
-                    best = i;
-                    score = cost;
-                    limit = bound(score);
+            for i in start.max(b * BLOCK)..end.min((b + 1) * BLOCK) {
+                if db.valid[i] && (!same || self.i.abs_diff(i) > 20) {
+                    if distance(db.row(i), limit) >= limit {
+                        continue;
+                    }
+                    let cost = search_cost(db.row(i), &q, norm);
+                    if cost < score {
+                        best = i;
+                        score = cost;
+                        limit = bound(score);
+                    }
                 }
             }
         }
@@ -490,46 +588,187 @@ impl Generator {
         self.advance(input, true)
     }
 
+    pub fn forecast_step(&mut self, input: Input) {
+        self.advance(input, false)
+    }
+
     fn advance(&mut self, mut input: Input, search: bool) {
-        input.velocity = input.velocity.clamp_length_max(self.db.limits.top);
-        if search && (self.ticks.is_multiple_of(6) || self.i + 2 >= self.db.ends[self.i]) {
-            let b = self.search(input);
-            if b != self.i {
-                self.jump(b)
+        let l = &self.db.limits;
+        if let Some(top) = if self.mode == Mode::Crouch {
+            l.crouch_top
+        } else {
+            Some(l.top)
+        } {
+            input.velocity = input.velocity.clamp_length_max(top);
+        }
+        if search && self.i >= self.db.until[self.i] {
+            let m = self.db.modes;
+            let want = if input.crouch && m[1] < m[2] {
+                Mode::Crouch
+            } else if input.jump && !input.crouch && self.mode == Mode::Stand && m[2] < m[3] {
+                Mode::Jump
+            } else {
+                Mode::Stand
+            };
+            if want != self.mode
+                || self.ticks.is_multiple_of(6)
+                || self.i + 2 >= self.db.ends[self.i]
+            {
+                let b = self.search(input, want);
+                if b != self.i {
+                    self.jump(b);
+                    self.blend = if want == self.mode { 0.1 } else { 0.15 };
+                    self.mode = want;
+                }
             }
         }
         let (db, i, o) = (&self.db, self.i, &mut self.offsets);
+        let wait = self.hold > 0;
+        let (step, turn) = if wait {
+            (DVec2::ZERO, 0.)
+        } else {
+            (db.step[i], db.yaw[i])
+        };
         // Training keeps the yaw offset and the recorded step in float32.
-        self.yaw = f64::from(
-            ((self.yaw as f32 + db.yaw[i] + o.yaw * DT as f32 + std::f32::consts::PI)
-                .rem_euclid(std::f32::consts::TAU))
-                - std::f32::consts::PI,
-        );
-        self.xy += DVec2::from_angle(self.yaw).rotate(db.step[i] + o.xy * DT);
-        self.path.advance(input, &db.limits);
+        self.yaw = if wait {
+            wrap(self.yaw)
+        } else {
+            f64::from(
+                ((self.yaw as f32 + turn + o.yaw * DT as f32 + std::f32::consts::PI)
+                    .rem_euclid(std::f32::consts::TAU))
+                    - std::f32::consts::PI,
+            )
+        };
+        let dir = DVec2::from_angle(self.yaw);
+        self.xy += dir.rotate(step + o.xy * DT);
+        if i < db.until[i] {
+            let velocity = dir.rotate((step.as_vec2() * 60.).as_dvec2() + o.xy);
+            self.path = Path {
+                xy: self.xy,
+                vel: velocity,
+                yaw: self.yaw,
+                want: Input {
+                    velocity,
+                    facing: self.yaw,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+        } else {
+            self.path.advance(input, &db.limits);
+        }
         let k = 1. - (-LN_2 * DT / 0.1).exp();
-        let cap = f64::from((0.5 * db.step[i].as_vec2().length() * 60. + 0.05) * DT as f32);
+        let cap = f64::from((0.5 * step.as_vec2().length() * 60. + 0.05) * DT as f32);
         self.xy += ((self.path.xy - self.xy) * k).clamp_length_max(cap);
-        let cap = f64::from((0.5 * db.yaw[i].abs() * 60. + 0.2) * DT as f32);
+        let cap = f64::from((0.5 * turn.abs() * 60. + 0.2) * DT as f32);
         self.yaw = wrap(self.yaw + (wrap(self.path.yaw - self.yaw) * k).clamp(-cap, cap));
         let gap = self.path.xy - self.xy;
         if gap.length() > 0.5 {
             self.path.xy = self.xy + gap.normalize() * 0.5;
         }
         self.path.yaw = self.yaw + wrap(self.path.yaw - self.yaw).clamp(-0.6, 0.6);
-        self.i = (i + 1).min(db.ends[i] - 1);
-        for (x, v) in &mut o.joints {
-            spring(x, v, 0.1)
+        if wait {
+            self.hold -= 1;
+        } else {
+            self.i = (i + 1).min(db.ends[i] - 1);
         }
-        spring(&mut o.z, &mut o.vz, 0.1);
-        spring(&mut o.rot, &mut o.spin, 0.1);
-        spring(&mut o.xy, &mut o.vel, 0.1);
-        let y = 2. * LN_2 / 0.1;
+        for (x, v) in &mut o.joints {
+            spring(x, v, self.blend)
+        }
+        spring(&mut o.z, &mut o.vz, self.blend);
+        spring(&mut o.rot, &mut o.spin, self.blend);
+        spring(&mut o.xy, &mut o.vel, self.blend);
+        let y = 2. * LN_2 / self.blend;
         let e = (-y * DT).exp() as f32;
         let j = o.turn + o.yaw * y as f32;
         o.yaw = e * (o.yaw + j * DT as f32);
         o.turn = e * (o.turn - j * y as f32 * DT as f32);
         self.ticks += 1;
+    }
+
+    fn nearest_rise(&self, data: &Data) -> (usize, usize) {
+        let db = &self.db;
+        let down = db.fallen.as_ref().expect("recovery block");
+        let root = data.model().joint_body(0);
+        let inv = glam::DMat3::from_cols_array(&data.xmat()[root]);
+        let up = inv.z_axis;
+        let base = DVec3::from(data.xpos()[root]);
+        let points: Vec<_> = data.xpos()[root + 1..]
+            .iter()
+            .flat_map(|&p| (inv * (DVec3::from(p) - base)).to_array())
+            .collect();
+        let q = data.qpos();
+        let mut best = f64::INFINITY;
+        let mut choice = (db.modes[3], 0);
+        for (k, row) in down.points.chunks_exact(3 * down.parts).enumerate() {
+            let i = db.modes[3] + k;
+            if !db.valid[i] {
+                continue;
+            }
+            let delta = up - glam::Vec3::from_slice(&down.up[k * 3..]).as_dvec3();
+            let penalty = 0.01 * db.until[i].saturating_sub(i) as f64 * DT;
+            let baseline = 0.25 * delta.length_squared() + (db.z[i] - q[2]).powi(2);
+            if baseline + penalty >= best {
+                continue;
+            }
+            let far = baseline
+                + row
+                    .iter()
+                    .zip(&points)
+                    .map(|(&a, &b)| (f64::from(a) - b).powi(2))
+                    .sum::<f64>()
+                    / down.parts as f64;
+            if far + penalty < best {
+                best = far + penalty;
+                choice = (i, (60. * (2.5 * far.sqrt()).min(1.2)) as usize);
+            }
+        }
+        choice
+    }
+
+    /// Anchor the selected rise to the physical pose and velocity.
+    pub fn recover(&mut self, data: &Data) {
+        (self.i, self.hold) = self.nearest_rise(data);
+        let db = &self.db;
+        let q = data.qpos();
+        let v = data.qvel();
+        let i = self.i;
+        let body = DQuat::from_xyzw(q[4], q[5], q[6], q[3]);
+        let r = body * db.local[i].conjugate();
+        self.yaw = wrap(2. * r.z.atan2(r.w));
+        self.xy = DVec2::from_slice(q);
+        self.mode = Mode::Down;
+        self.blend = 0.25;
+        self.path = Path {
+            xy: self.xy,
+            yaw: self.yaw,
+            want: Input {
+                facing: self.yaw,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let heading = DQuat::from_rotation_z(-self.yaw);
+        self.offsets = Offsets {
+            joints: (0..db.joints)
+                .map(|j| (q[7 + j] - f64::from(db.angles[i * db.joints + j]), v[6 + j]))
+                .collect(),
+            z: q[2] - db.z[i],
+            vz: v[2],
+            rot: log(heading * r),
+            spin: heading * body * DVec3::from_slice(&v[3..]),
+            xy: DVec2::from_angle(-self.yaw).rotate(DVec2::from_slice(v)),
+            ..Default::default()
+        };
+    }
+
+    pub fn grounded_pose(&self, scratch: &mut Data) -> Vec<f64> {
+        let mut pose = self.pose();
+        if self.mode == Mode::Down {
+            scratch.qpos_mut().copy_from_slice(&pose);
+            pose[2] += (-0.01 - scratch.round_low()).max(0.);
+        }
+        pose
     }
 
     pub fn pose(&self) -> Vec<f64> {
@@ -561,6 +800,10 @@ impl Source {
                     .ok_or("missing live anchor")?;
                 if model.njnt() == 0
                     || model.joint_body(0) != anchor
+                    || db
+                        .fallen
+                        .as_ref()
+                        .is_some_and(|d| d.parts != model.nbody() - anchor - 1)
                     || policy.numbers("ahead_ticks")? != [2., 4., 8., 16., 30.]
                 {
                     return Err(
@@ -582,11 +825,60 @@ impl Source {
     }
 }
 
+#[derive(Clone)]
+struct Settling {
+    ticks: usize,
+    start: Vec<f64>,
+    aim: Option<usize>,
+}
+
+impl Settling {
+    /// Wait for impact, then drive the motors along the floor. The policy
+    /// resumes only after a second rest, never during either wait.
+    fn step(&mut self, data: &mut Data, generator: &Generator, substeps: usize) -> bool {
+        const MOVE: usize = 30;
+        let v = data.qvel();
+        let still = DVec3::from_slice(v).length() < 0.3
+            && v[6..].iter().map(|x| x.abs()).sum::<f64>() < 0.5 * (v.len() - 6) as f64;
+        let delay = if self.aim.is_some() { MOVE } else { 0 };
+        if self.ticks >= delay + 60 || (self.ticks >= delay + 6 && still) {
+            if self.aim.is_some() {
+                return true;
+            }
+            self.ticks = 0;
+            self.start.copy_from_slice(&data.qpos()[7..]);
+            self.aim = Some(generator.nearest_rise(data).0);
+        } else if self.aim.is_some() && self.ticks == MOVE / 2 {
+            self.aim = Some(generator.nearest_rise(data).0);
+        }
+        let ctrl = data.ctrl_mut();
+        ctrl.copy_from_slice(&self.start);
+        if let Some(i) = self.aim {
+            let u = self.ticks.min(MOVE) as f64 / MOVE as f64;
+            let angles = &generator.db.angles[i * generator.db.joints..];
+            for (c, &goal) in ctrl.iter_mut().zip(angles) {
+                *c += (f64::from(goal) - *c) * u * u * (3. - 2. * u);
+            }
+        }
+        for _ in 0..substeps {
+            data.step();
+        }
+        data.forward();
+        self.ticks += 1;
+        false
+    }
+}
+
 /// The committed poses include the current one. Only the remaining 22
 /// ticks are predicted anew on every input; forecasts cannot commit jumps.
 #[derive(Clone)]
 pub struct Live {
     generator: Generator,
+    settling: Option<Settling>,
+    failed: bool,
+    target: Vec<f64>,
+    retry: usize,
+    elapsed: usize,
     committed: VecDeque<Vec<f64>>,
     kinematics: Data,
     window: Reference<f64>,
@@ -598,15 +890,14 @@ impl Live {
         let bodies = model.nbody() - model.joint_body(0);
         let joints = db.joints;
         let frames = HORIZON + 2;
-        let mut generator = Generator::new(db);
-        let mut committed = VecDeque::from([generator.pose()]);
-        for _ in 0..LEAD {
-            generator.step(input);
-            committed.push_back(generator.pose());
-        }
         let mut live = Self {
-            generator,
-            committed,
+            generator: Generator::new(db),
+            settling: None,
+            failed: false,
+            target: Vec::with_capacity(7 + joints),
+            committed: VecDeque::with_capacity(LEAD + 1),
+            retry: 0,
+            elapsed: 0,
             kinematics: Data::new(model),
             window: Reference {
                 fps: 60.,
@@ -623,12 +914,58 @@ impl Live {
                 body_ang_vel_w: vec![0.; 3],
             },
         };
+        live.fill(input);
         live.reset(data, tracker, None);
         live
     }
 
+    fn fill(&mut self, input: Input) {
+        self.committed.clear();
+        self.committed
+            .push_back(self.generator.grounded_pose(&mut self.kinematics));
+        for _ in 0..LEAD {
+            self.generator.step(input);
+            self.committed
+                .push_back(self.generator.grounded_pose(&mut self.kinematics));
+        }
+    }
+
     pub fn current(&self) -> &[f64] {
         &self.committed[0]
+    }
+
+    /// Cursor and motor phase at the last step, before scheduling recovery.
+    pub fn status(&self) -> (usize, Mode, Option<usize>, bool) {
+        let ticks = self
+            .settling
+            .as_ref()
+            .filter(|s| s.ticks > 0)
+            .map(|s| s.ticks);
+        (
+            self.generator.frame(),
+            self.generator.mode(),
+            ticks,
+            self.failed,
+        )
+    }
+
+    /// The target seen by the policy before the horizontal correction.
+    pub fn target(&self) -> &[f64] {
+        &self.target
+    }
+
+    fn wait(&mut self, data: &Data) {
+        let gap = DVec2::from_slice(data.qpos()) - DVec2::from_slice(self.current());
+        let n = gap.length();
+        if n > 0.3 {
+            let shift = gap * (1. - 0.3 / n);
+            for q in &mut self.committed {
+                q[0] += shift.x;
+                q[1] += shift.y;
+            }
+            self.generator.xy += shift;
+            self.generator.path.xy += shift;
+        }
     }
 
     fn reset(&mut self, data: &mut Data, tracker: &mut Tracker, previous: Option<&[f64]>) {
@@ -667,18 +1004,37 @@ impl Live {
         policy: &Onnx,
         input: Input,
     ) -> Tick {
+        self.elapsed += 1;
+        if let Some(s) = &mut self.settling {
+            self.generator.mode = Mode::Down;
+            if !s.step(data, &self.generator, tracker.substeps) {
+                self.failed = false;
+                data.qpos().clone_into(&mut self.target);
+                return Tick {
+                    frame: self.elapsed,
+                    root_error: 0.,
+                    joint_error: 0.,
+                    end: None,
+                };
+            }
+            self.settling = None;
+            tracker.last.fill(0.);
+            self.generator.recover(data);
+            self.fill(input);
+        }
         let previous = self.committed.pop_front().unwrap();
         self.generator.step(input);
-        self.committed.push_back(self.generator.pose());
+        self.committed
+            .push_back(self.generator.grounded_pose(&mut self.kinematics));
         let r = &mut self.window;
         for (i, q) in self.committed.iter().enumerate() {
             Self::write(r, i + 1, q);
         }
         let mut forecast = self.generator.clone();
         for k in LEAD + 1..=HORIZON {
-            forecast.advance(input, false);
+            forecast.forecast_step(input);
             if k == 16 || k == HORIZON {
-                Self::write(r, k + 1, &forecast.pose());
+                Self::write(r, k + 1, &forecast.grounded_pose(&mut self.kinematics));
             }
         }
         let now = &self.committed[0];
@@ -692,9 +1048,30 @@ impl Live {
             .copy_from_slice(self.kinematics.xpos()[anchor..].as_flattened());
         tracker.frame = 0;
         let mut result = tracker.tick(data, r, policy);
-        result.frame = self.generator.ticks - LEAD;
-        if result.end == Some(End::Fell) {
-            self.reset(data, tracker, Some(&previous));
+        self.target.clone_from(now);
+        result.frame = self.elapsed;
+        self.retry = self.retry.saturating_sub(1);
+        self.failed = result.end == Some(End::Fell);
+        if self.failed {
+            if self.generator.db.fallen.is_none() {
+                self.reset(data, tracker, Some(&previous));
+            } else if self.retry == 0 {
+                self.settling = Some(Settling {
+                    ticks: 0,
+                    start: data.qpos()[7..].to_vec(),
+                    aim: None,
+                });
+                self.retry = self
+                    .generator
+                    .db
+                    .limits
+                    .retry_ticks
+                    .map_or(12, |ticks| ticks.get());
+            } else {
+                result.end = None;
+            }
+        } else if self.generator.db.fallen.is_some() {
+            self.wait(data);
         }
         result
     }

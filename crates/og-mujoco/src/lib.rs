@@ -81,6 +81,7 @@ shim! {
     fn og_mj_delete_data(d: *mut MjData);
     fn og_mj_step(m: *const MjModel, d: *mut MjData);
     fn og_mj_forward(m: *const MjModel, d: *mut MjData);
+    fn og_mj_round_low(m: *const MjModel, d: *mut MjData) -> f64;
     fn og_mj_reset(m: *const MjModel, d: *mut MjData);
     fn og_mj_dims_of(m: *const MjModel) -> Dims;
     fn og_mj_name(m: *const MjModel, kind: c_int, id: c_int) -> *const c_char;
@@ -443,6 +444,13 @@ impl Data {
     pub fn forward(&mut self) {
         // SAFETY: as step.
         unsafe { og_mj_forward(self.model.raw(), self.ptr.as_ptr()) }
+    }
+
+    /// Run kinematics and return the minimum world z of spheres and capsules,
+    /// or infinity when the model has neither.
+    pub fn round_low(&mut self) -> f64 {
+        // SAFETY: as step.
+        unsafe { og_mj_round_low(self.model.raw(), self.ptr.as_ptr()) }
     }
 
     /// Back to the default state (`mj_resetData`), poses computed.

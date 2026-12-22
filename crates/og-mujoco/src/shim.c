@@ -12,6 +12,7 @@
 #include <dlfcn.h>
 #define OG_MJ_LOOKUP dlsym
 #endif
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +30,7 @@
   X(void, mj_deleteData, (mjData*))                                        \
   X(void, mj_step, (const mjModel*, mjData*))                              \
   X(void, mj_forward, (const mjModel*, mjData*))                           \
+  X(void, mj_kinematics, (const mjModel*, mjData*))                        \
   X(void, mj_resetData, (const mjModel*, mjData*))                         \
   X(const char*, mj_id2name, (const mjModel*, int, int))                   \
   X(int, mj_name2id, (const mjModel*, int, const char*))                   \
@@ -131,6 +133,18 @@ mjData* og_mj_copy_data(const mjModel* m, const mjData* d) {
 void og_mj_delete_data(mjData* d) { p_mj_deleteData(d); }
 void og_mj_step(const mjModel* m, mjData* d) { p_mj_step(m, d); }
 void og_mj_forward(const mjModel* m, mjData* d) { p_mj_forward(m, d); }
+double og_mj_round_low(const mjModel* m, mjData* d) {
+  p_mj_kinematics(m, d);
+  double low = INFINITY;
+  for (int i = 0; i < m->ngeom; ++i) {
+    int type = m->geom_type[i];
+    if (type != mjGEOM_CAPSULE && type != mjGEOM_SPHERE) continue;
+    double z = d->geom_xpos[3*i+2] - m->geom_size[3*i];
+    if (type == mjGEOM_CAPSULE) z -= fabs(d->geom_xmat[9*i+8]) * m->geom_size[3*i+1];
+    if (z < low) low = z;
+  }
+  return low;
+}
 void og_mj_reset(const mjModel* m, mjData* d) { p_mj_resetData(m, d); }
 
 typedef struct {

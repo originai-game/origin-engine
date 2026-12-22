@@ -208,6 +208,11 @@ pub(crate) struct Family {
     pub styles: Vec<f32>,
     /// The trajectory asked for (12 numbers), in place of the goals' (empty: the goals').
     pub trajectory: Vec<f32>,
+    #[serde(default)]
+    pub crouch: bool,
+    /// A command can outlive a control tick. Each jump is consumed once.
+    #[serde(default)]
+    pub jump_serial: u32,
     /// Bumped by each og.motion.setFamily: the presentation starts the model again.
     pub serial: u32,
     /// The clips played over part of the body (og.motion.layer), in order.
