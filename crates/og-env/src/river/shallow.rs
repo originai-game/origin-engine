@@ -41,8 +41,12 @@ impl Cell {
 /// What is under a cell and does not change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bed {
-    /// The cell's edge (m).
-    pub size: f32,
+    /// How much of the cell holds water (m²).
+    pub area: f32,
+    /// The middle of that part.
+    pub middle: Vec2,
+    /// How wide that part is to water along x and along y (m).
+    pub span: Vec2,
     /// How it holds the water back, over the square of the water's speed.
     pub drag: f32,
     /// The water that comes in over it (m/s).
@@ -59,8 +63,13 @@ pub struct Face {
     pub low: u32,
     pub high: u32,
     pub along_y: bool,
-    /// (m)
+    /// How much of it is open (m).
     pub length: f32,
+    /// The mean height of the bed under what is open, None where it steps
+    /// between the two cells' own.
+    pub bed: Option<f32>,
+    /// Where it lies along the axis it faces.
+    pub at: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,9 +79,14 @@ pub struct Grid {
     beds: Arc<[Bed]>,
     faces: Arc<[Face]>,
     kinds: Vec<Kind>,
-    /// Which way the bank by each cell faces, out of the water: unit, zero by
-    /// none.
+    /// The bank along each cell, out of the water and as long as it is: what
+    /// the cell's open edges leave of a closed outline.
     banks: Arc<[Vec2]>,
+    /// How much of each cell lies between banks that face each other along x
+    /// and along y (m). They cancel in `banks`.
+    between: Arc<[Vec2]>,
+    /// The edges of each cell over its area (1/m).
+    narrow: Arc<[f32]>,
     /// Integrated outlet volume per transverse strip, reset every step.
     pub(super) escaped: Vec<f32>,
 }
@@ -83,6 +97,8 @@ enum Kind {
     Wall,
     Reservoir,
     Outfall(u16),
+    /// Too small for a cell of its own: one with the cell of this index.
+    Part(u32),
 }
 
 /// Per-face flux in the solver, integrated over face length and time at an outfall.
@@ -104,19 +120,23 @@ struct Work {
     /// How a cell's velocity changes to its neighbours', per metre: along x
     /// and y, first to its low side and its high, then the gentler of them.
     slopes: Vec<[[Vec2; 2]; 2]>,
+    /// The edges those are over (m).
+    open: Vec<[[f32; 2]; 2]>,
     changes: Vec<Change>,
 }
 
 impl Grid {
     /// A dry cell over each of `beds`, joined at `faces`.
     pub fn new(beds: Vec<Bed>, faces: Vec<Face>) -> Self {
-        assert!(beds.iter().all(|b| b.size.is_finite() && b.size > 0.0));
+        assert!(beds.iter().all(|b| b.area.is_finite() && b.area >= 0.0));
         let mut grid = Self {
             cells: vec![Cell::default(); beds.len()],
             kinds: vec![Kind::Fluid; beds.len()],
             beds: beds.into(),
             faces: faces.into(),
             banks: Arc::default(),
+            between: Arc::default(),
+            narrow: Arc::default(),
             escaped: Vec::new(),
         };
         grid.face_banks();
@@ -135,16 +155,127 @@ impl Grid {
 
     /// Exchange water with neighbours but hold this cell's prescribed
     /// depth and momentum fixed throughout every substep.
-    pub fn set_reservoir(&mut self, index: usize) {
-        self.kinds[index] = Kind::Reservoir;
+    pub fn set_reservoirs(&mut self, cells: impl IntoIterator<Item = usize>) {
+        for index in cells {
+            self.kinds[index] = Kind::Reservoir;
+        }
+        self.face_banks();
     }
 
-    pub fn set_outfall(&mut self, index: usize, strip: usize) {
-        self.kinds[index] = Kind::Outfall(u16::try_from(strip).expect("strip within channel grid"));
+    /// Drain each cell given into its strip.
+    pub fn set_outfalls(&mut self, cells: impl IntoIterator<Item = (usize, usize)>) {
+        for (index, strip) in cells {
+            let strip = u16::try_from(strip).expect("strip within channel grid");
+            self.kinds[index] = Kind::Outfall(strip);
+        }
+        self.face_banks();
     }
 
-    pub fn set_fluid(&mut self, index: usize) {
-        self.kinds[index] = Kind::Fluid;
+    pub fn set_fluid(&mut self, cells: impl IntoIterator<Item = usize>) {
+        for index in cells {
+            self.kinds[index] = Kind::Fluid;
+        }
+        self.face_banks();
+    }
+
+    /// Give each cell that holds less than half of what its square would to
+    /// the neighbour it opens widest on: a step as short as it asks for would
+    /// hold up the whole river.
+    pub(super) fn gather(&mut self, whole: impl Fn(usize) -> f32) {
+        let count = self.cells.len();
+        let mut widest = vec![(0.0f32, u32::MAX); count];
+        let better = |i: usize, j: usize| {
+            self.kinds[i] == Kind::Fluid
+                && self.kinds[j] == Kind::Fluid
+                && self.beds[i].area < 0.5 * whole(i)
+                && (self.beds[j].area, j) > (self.beds[i].area, i)
+        };
+        for face in &*self.faces {
+            for (i, j) in [(face.low, face.high), (face.high, face.low)] {
+                if better(i as usize, j as usize) && face.length > widest[i as usize].0 {
+                    widest[i as usize] = (face.length, j);
+                }
+            }
+        }
+        let root = |mut i: usize| {
+            while widest[i].1 != u32::MAX {
+                i = widest[i].1 as usize;
+            }
+            i
+        };
+        let mut beds = self.beds.to_vec();
+        for i in 0..count {
+            let j = root(i);
+            if i == j {
+                continue;
+            }
+            let (a, b) = (self.beds[i].area, beds[j].area);
+            let (small, large) = (self.cells[i], self.cells[j]);
+            let share = a / (a + b);
+            let mix = |x: f32, y: f32| x + (y - x) * share;
+            self.cells[j] = Cell {
+                bed: mix(large.bed, small.bed),
+                depth: mix(large.depth, small.depth),
+                momentum: large.momentum.lerp(small.momentum, share),
+            };
+            beds[j].middle = beds[j].middle.lerp(self.beds[i].middle, share);
+            beds[j].area += a;
+            beds[j].span += self.beds[i].span;
+            beds[i].area = 0.0;
+            self.kinds[i] = Kind::Part(j as u32);
+        }
+        // Side by side across an edge, two parts are no wider for it.
+        for face in &*self.faces {
+            let j = root(face.low as usize);
+            if j == root(face.high as usize) {
+                beds[j].span[usize::from(face.along_y)] -= face.length;
+            }
+        }
+        self.faces = self
+            .faces
+            .iter()
+            .map(|f| Face {
+                low: root(f.low as usize) as u32,
+                high: root(f.high as usize) as u32,
+                ..*f
+            })
+            .filter(|f| f.low != f.high)
+            .collect();
+        self.beds = beds.into();
+        self.share();
+        self.face_banks();
+    }
+
+    /// The cells that are parts of others read as those do.
+    fn share(&mut self) {
+        for i in 0..self.cells.len() {
+            if let Kind::Part(j) = self.kinds[i] {
+                self.cells[i] = self.cells[j as usize];
+            }
+        }
+    }
+
+    /// The cell that holds the water of cell `i`.
+    pub(super) fn owner(&self, i: usize) -> usize {
+        match self.kinds.get(i) {
+            Some(Kind::Part(j)) => *j as usize,
+            _ => i,
+        }
+    }
+
+    /// How much of cell `i` holds water of its own (m²).
+    pub(super) fn area(&self, i: usize) -> f32 {
+        self.beds[i].area
+    }
+
+    #[cfg(test)]
+    pub(super) fn middle(&self, i: usize) -> Vec2 {
+        self.beds[i].middle
+    }
+
+    #[cfg(test)]
+    pub(super) fn edges(&self) -> usize {
+        self.faces.len()
     }
 
     pub(super) fn is_outfall(&self, i: usize) -> bool {
@@ -172,10 +303,10 @@ impl Grid {
             // How often the fastest wave crosses its cell in a second.
             let mut rate = 0.0_f32;
             work.velocity.clear();
-            for (cell, bed) in self.cells.iter().zip(&*self.beds) {
+            for (cell, narrow) in self.cells.iter().zip(&*self.narrow) {
                 let velocity = cell.velocity();
                 let speed = velocity.abs().max_element() + (g * cell.depth).sqrt();
-                rate = rate.max(speed / bed.size);
+                rate = rate.max(0.25 * speed * narrow);
                 work.velocity.push(velocity);
             }
             if rate == 0.0 || !rate.is_finite() {
@@ -189,8 +320,8 @@ impl Grid {
                 if self.kinds[i] != Kind::Fluid {
                     continue;
                 }
-                let Bed { size, drag, gain } = self.beds[i];
-                let scale = sub_dt / (size * size);
+                let Bed { area, drag, gain, .. } = self.beds[i];
+                let scale = sub_dt / area;
                 let depth = (cell.depth + scale * change.depth + sub_dt * gain).max(0.0);
                 let mut momentum = cell.momentum + scale * change.momentum;
                 if depth <= DRY {
@@ -208,6 +339,7 @@ impl Grid {
                     cell.momentum = momentum;
                 }
             }
+            self.share();
             remaining -= sub_dt;
             if remaining <= 0.0 {
                 break;
@@ -249,10 +381,10 @@ impl Grid {
             }
             let n = if face.along_y { Vec2::Y } else { Vec2::X };
             let axis = usize::from(face.along_y);
-            let edge = |i: usize, way: f32| {
-                (self.cells[i], work.velocity[i] + work.slopes[i][axis][0] * (way * 0.5 * self.beds[i].size))
+            let edge = |i: usize| {
+                { (self.cells[i], work.velocity[i] + work.slopes[i][axis][0] * self.reach(i, face)) }
             };
-            let (flux, _) = across(edge(i, 1.0), edge(j, -1.0), n, g);
+            let (flux, _) = across(edge(i), edge(j), face.bed, n, g);
             q += face.length * flux.depth * if b { 1.0 } else { -1.0 };
         }
         q
@@ -281,12 +413,7 @@ impl Grid {
             let (i, j) = (face.low as usize, face.high as usize);
             match (kind(face.low), kind(face.high)) {
                 (Kind::Wall | Kind::Outfall(_), Kind::Wall | Kind::Outfall(_)) => {}
-                (Kind::Wall, _) => {
-                    changes[j].momentum -= face.length * reflection(self.cells[j], -n, self.banks[j], g);
-                }
-                (_, Kind::Wall) => {
-                    changes[i].momentum -= face.length * reflection(self.cells[i], n, self.banks[i], g);
-                }
+                (Kind::Wall, _) | (_, Kind::Wall) => {}
                 (Kind::Outfall(strip), Kind::Fluid) => {
                     self.escaped[usize::from(strip)] +=
                         out.drain(self.cells[j], -n, &mut changes[j], face.length, sub_dt);
@@ -298,12 +425,11 @@ impl Grid {
                 (Kind::Outfall(_), _) | (_, Kind::Outfall(_)) => {}
                 _ => {
                     let axis = usize::from(face.along_y);
-                    let edge = |i: usize, way: f32| {
+                    let edge = |i: usize| {
                         let slope = work.slopes[i][axis][0];
-                        let velocity = work.velocity[i] + slope * (way * 0.5 * self.beds[i].size);
-                        (self.cells[i], velocity)
+                        (self.cells[i], work.velocity[i] + slope * self.reach(i, face))
                     };
-                    let (flux, pressure) = across(edge(i, 1.0), edge(j, -1.0), n, g);
+                    let (flux, pressure) = across(edge(i), edge(j), face.bed, n, g);
                     changes[i].depth -= face.length * flux.depth;
                     changes[j].depth += face.length * flux.depth;
                     changes[i].momentum -= face.length * (flux.momentum + pressure);
@@ -311,40 +437,91 @@ impl Grid {
                 }
             }
         }
-    }
-
-    /// Find the way the walls about each cell face together, once its kinds
-    /// are set. The cells' own edges make a staircase of a bank that runs
-    /// across them, and water along it would lose its way at every step. What
-    /// closes a reach behind the cells held or drained at its ends is no bank.
-    pub(super) fn face_banks(&mut self) {
-        let fluid = |i: u32| self.kinds.get(i as usize) == Some(&Kind::Fluid);
-        let wall = |i: u32| self.kinds.get(i as usize).is_none_or(|k| *k == Kind::Wall);
-        let mut banks = vec![Vec2::ZERO; self.cells.len()];
-        for face in &*self.faces {
-            let n = face.length * if face.along_y { Vec2::Y } else { Vec2::X };
-            if wall(face.low) && fluid(face.high) {
-                banks[face.high as usize] -= n;
-            } else if fluid(face.low) && wall(face.high) {
-                banks[face.low as usize] += n;
+        for (i, bank) in self.banks.iter().enumerate() {
+            if *bank != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
+                changes[i].momentum -= reflection(self.cells[i], *bank, g);
             }
         }
-        for _ in 0..2 {
-            let mut sum = banks.clone();
-            for face in &*self.faces {
-                if fluid(face.low) && fluid(face.high) {
-                    sum[face.low as usize] += banks[face.high as usize];
-                    sum[face.high as usize] += banks[face.low as usize];
+        for (i, between) in self.between.iter().enumerate() {
+            if *between != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
+                for bank in [Vec2::new(between.x, 0.0), Vec2::new(0.0, between.y)] {
+                    if bank != Vec2::ZERO {
+                        changes[i].momentum -= reflection(self.cells[i], bank, g)
+                            + reflection(self.cells[i], -bank, g);
+                    }
                 }
             }
-            banks = sum;
         }
-        self.banks = banks.iter().map(|b| b.normalize_or_zero()).collect();
+    }
+
+    /// From the middle of cell `i` to `face`, along the axis it faces.
+    fn reach(&self, i: usize, face: &Face) -> f32 {
+        let middle = self.beds[i].middle;
+        face.at - if face.along_y { middle.y } else { middle.x }
+    }
+
+    /// Find the bank along each cell, once its kinds are set. A cell's open
+    /// edges and its bank close about it, so still water pushes it nowhere
+    /// whatever way the bank runs.
+    fn face_banks(&mut self) {
+        let mut banks = vec![Vec2::ZERO; self.cells.len()];
+        let mut round = vec![0.0f32; self.cells.len()];
+        // What is open along x and y, to the low side and the high.
+        let mut open = vec![[Vec2::ZERO; 2]; self.cells.len()];
+        for face in &*self.faces {
+            let n = face.length * if face.along_y { Vec2::Y } else { Vec2::X };
+            let wall = |i: u32| self.kinds.get(i as usize).is_none_or(|k| *k == Kind::Wall);
+            if wall(face.low) || wall(face.high) {
+                continue;
+            }
+            for (i, way) in [(face.low as usize, 1.0), (face.high as usize, -1.0)] {
+                banks[i] -= way * n;
+                round[i] += face.length;
+                open[i][usize::from(way > 0.0)][usize::from(face.along_y)] += face.length;
+            }
+        }
+        let between: Vec<Vec2> = self
+            .beds
+            .iter()
+            .zip(&open)
+            .map(|(bed, [low, high])| (bed.span - low.max(*high)).max(Vec2::ZERO))
+            .collect();
+        for (round, between) in round.iter_mut().zip(&between) {
+            *round += 2.0 * between.element_sum();
+        }
+        for ((bank, round), bed) in banks.iter_mut().zip(&mut round).zip(&*self.beds) {
+            if bank.length_squared() < 1e-8 * bed.area {
+                *bank = Vec2::ZERO;
+            }
+            *round = if bed.area > 0.0 { (*round + bank.length()) / bed.area } else { 0.0 };
+        }
+        // A held cell is as wide as those it hands its water to.
+        let mut narrow = round.clone();
+        for (i, kind) in self.kinds.iter().enumerate() {
+            if *kind != Kind::Fluid {
+                narrow[i] = 0.0;
+            }
+        }
+        for face in &*self.faces {
+            for (i, j) in [(face.low, face.high), (face.high, face.low)] {
+                let (i, j) = (i as usize, j as usize);
+                if self.kinds.get(i) == Some(&Kind::Reservoir)
+                    && self.kinds.get(j) == Some(&Kind::Fluid)
+                {
+                    narrow[i] = narrow[i].max(round[j]);
+                }
+            }
+        }
+        self.banks = banks.into();
+        self.between = between.into();
+        self.narrow = narrow.into();
     }
 
     fn steepen(&self, work: &mut Work) {
         work.slopes.clear();
         work.slopes.resize(self.cells.len(), Default::default());
+        work.open.clear();
+        work.open.resize(self.cells.len(), Default::default());
         for face in &*self.faces {
             let (i, j) = (face.low as usize, face.high as usize);
             let runs = |i: usize| {
@@ -354,13 +531,20 @@ impl Grid {
             if !runs(i) || !runs(j) {
                 continue;
             }
-            let (low, high) = (self.beds[i].size, self.beds[j].size);
-            let slope = (work.velocity[j] - work.velocity[i]) / (0.5 * (low + high));
+            let run = self.reach(i, face) - self.reach(j, face);
+            if run <= 0.0 {
+                continue;
+            }
+            let slope = (work.velocity[j] - work.velocity[i]) / run;
             let axis = usize::from(face.along_y);
-            work.slopes[i][axis][1] += slope * (face.length / low);
-            work.slopes[j][axis][0] += slope * (face.length / high);
+            work.slopes[i][axis][1] += slope * face.length;
+            work.slopes[j][axis][0] += slope * face.length;
+            work.open[i][axis][1] += face.length;
+            work.open[j][axis][0] += face.length;
         }
-        for [low, high] in work.slopes.iter_mut().flatten() {
+        for ([low, high], open) in work.slopes.iter_mut().flatten().zip(work.open.iter().flatten()) {
+            *low /= open[0].max(1e-6);
+            *high /= open[1].max(1e-6);
             *low = Vec2::new(gentler(low.x, high.x), gentler(low.y, high.y));
         }
     }
@@ -393,27 +577,32 @@ impl Transfer {
     }
 }
 
-// Rusanov flux against a ghost with reversed velocity across the `bank`, as
-// long as the edge facing `outward` lies along it. Mass and tangential flux
-// vanish; omit the cell's own static pressure as in across().
-fn reflection(cell: Cell, outward: Vec2, bank: Vec2, g: f32) -> Vec2 {
-    let facing = bank.dot(outward);
-    // Between banks that face each other it is the edge itself.
-    let (bank, facing) = if facing > 0.0 {
-        (bank, facing)
-    } else {
-        (outward, 1.0)
-    };
-    let u = cell.velocity().dot(bank);
+// Rusanov flux against a ghost with reversed velocity across the bank. Mass and
+// tangential flux vanish; omit the cell's own static pressure as in across().
+fn reflection(cell: Cell, bank: Vec2, g: f32) -> Vec2 {
+    let length = bank.length();
+    let u = cell.velocity().dot(bank) / length;
     let speed = u.abs() + (g * cell.depth).sqrt();
-    bank * (facing * cell.depth * u * (u + speed))
+    bank * (cell.depth * u * (u + speed))
 }
 
 /// Between two cells, each with its velocity at the edge they share.
-fn across((left, vl): (Cell, Vec2), (right, vr): (Cell, Vec2), n: Vec2, g: f32) -> (Change, Vec2) {
-    let sill = left.bed.max(right.bed);
-    let hl = (left.depth - (sill - left.bed)).max(0.0);
-    let hr = (right.depth - (sill - right.bed)).max(0.0);
+fn across(
+    (left, vl): (Cell, Vec2),
+    (right, vr): (Cell, Vec2),
+    bed: Option<f32>,
+    n: Vec2,
+    g: f32,
+) -> (Change, Vec2) {
+    let sill = bed.unwrap_or_else(|| left.bed.max(right.bed));
+    let over = |cell: Cell| {
+        if cell.depth > DRY {
+            (cell.depth - (sill - cell.bed)).max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let (hl, hr) = (over(left), over(right));
     let ul = vl.dot(n);
     let ur = vr.dot(n);
     let speed = (ul.abs() + (g * hl).sqrt()).max(ur.abs() + (g * hr).sqrt());
@@ -421,6 +610,10 @@ fn across((left, vl): (Cell, Vec2), (right, vr): (Cell, Vec2), n: Vec2, g: f32) 
     // wave of Toro's HLLC). Spread as fast as a wave runs, a river's banks
     // held back its middle many times harder than its bed does.
     let depth = 0.5 * (hl * ul + hr * ur - speed * (hr - hl));
+    // Over an edge deeper than the cell is, no more leaves than it holds.
+    let (from, edge) = if depth > 0.0 { (left, hl) } else { (right, hr) };
+    let kept = if edge > 2.0 * from.depth { 2.0 * from.depth / edge } else { 1.0 };
+    let depth = depth * kept;
     let along = if depth > 0.0 {
         vl - n * ul
     } else {
@@ -429,7 +622,7 @@ fn across((left, vl): (Cell, Vec2), (right, vr): (Cell, Vec2), n: Vec2, g: f32) 
     let through = 0.5 * (hl * ul * ul + hr * ur * ur - speed * (hr * ur - hl * ul));
     let flux = Change {
         depth,
-        momentum: n * through + along * depth,
+        momentum: n * (through * kept) + along * depth,
     };
     // Hydrostatic source correction adds p(original) - p(reconstructed)
     // on each side. The original pressures cancel on opposite faces of a
@@ -453,6 +646,8 @@ mod tests {
                     high: high as u32,
                     along_y,
                     length: spacing,
+                    bed: None,
+                    at: spacing * (if along_y { low / columns } else { low % columns } + 1) as f32,
                 });
             };
             for (at, stride, count, along_y) in [(x, 1, columns, false), (y, columns, rows, true)] {
@@ -470,16 +665,20 @@ mod tests {
                 );
             }
         }
-        let bed = Bed {
-            size: spacing,
-            drag: 0.0,
-            gain: 0.0,
-        };
-        Grid::new(vec![bed; columns * rows], faces)
+        let beds = (0..columns * rows)
+            .map(|i| Bed {
+                area: spacing * spacing,
+                middle: spacing * Vec2::new((i % columns) as f32 + 0.5, (i / columns) as f32 + 0.5),
+                span: Vec2::splat(spacing),
+                drag: 0.0,
+                gain: 0.0,
+            })
+            .collect();
+        Grid::new(beds, faces)
     }
 
     fn totals(grid: &Grid) -> (f64, Vec2) {
-        let area = grid.beds[0].size * grid.beds[0].size;
+        let area = grid.beds[0].area;
         let mut volume = 0.0;
         let mut momentum = Vec2::ZERO;
         for cell in &grid.cells {
@@ -489,6 +688,25 @@ mod tests {
             momentum += cell.momentum * area;
         }
         (volume, momentum)
+    }
+
+    #[test]
+    fn banks_a_cell_apart_stop_water_between_them() {
+        for (columns, rows, across) in [(9, 1, Vec2::Y), (1, 9, Vec2::X)] {
+            let mut grid = lattice(columns, rows, 0.5);
+            grid.cells.fill(Cell {
+                bed: 0.0,
+                depth: 1.0,
+                momentum: 0.5 * across,
+            });
+            let (volume, before) = totals(&grid);
+            for _ in 0..6 {
+                grid.step(0.1, 9.81);
+            }
+            let (after, momentum) = totals(&grid);
+            assert!((after - volume).abs() < 1e-6);
+            assert!(momentum.dot(across).abs() < 0.05 * before.dot(across));
+        }
     }
 
     #[test]
@@ -508,7 +726,7 @@ mod tests {
                     }
                 }
                 grid.escaped.resize(1, 0.0);
-                grid.set_outfall(index, 0);
+                grid.set_outfalls([(index, 0)]);
                 let (out, _) = grid.step(0.01, 9.81);
                 let volume = if speed > 0.0 { 0.03 } else { 0.0 };
                 assert!((out.volume - volume).abs() < 1e-6);
@@ -525,8 +743,7 @@ mod tests {
             cell.depth = 1.0;
             cell.momentum = Vec2::X;
         }
-        grid.set_reservoir(0);
-        grid.set_reservoir(6);
+        grid.set_reservoirs([0, 6]);
         let before = grid.clone();
         grid.step(0.5, 9.81);
         assert_eq!(grid, before);

@@ -69,15 +69,13 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
             .fold(1.0, f32::max)
             .round() as usize;
         upper.grid.escaped.resize(strips, 0.0);
-        for &(j, across) in &upper.outlet {
+        upper.grid.set_outfalls(upper.outlet.iter().map(|&(j, across)| {
             let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
-            upper.grid.set_outfall(j, strip.min(strips - 1));
-        }
-        for &(j, _) in &lower.inlet {
-            lower.grid.set_fluid(j);
-        }
-        upper.grid.face_banks();
-        lower.grid.face_banks();
+            (j, strip.min(strips - 1))
+        }));
+        lower.grid.set_fluid(lower.inlet.iter().map(|&(j, _)| j));
+        let mesh = &lower.mesh;
+        lower.grid.gather(|i| mesh.size(i) * mesh.size(i));
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
     }
     channels
@@ -130,6 +128,11 @@ impl Channel {
             let (i, water, ground, depth) = column(p)?;
             Some(ground.unwrap_or(water.level - depth) / river.depths[i].max(FILM))
         });
+        // Where the course's water lies, and the bed under it from the datum.
+        let open = |p: Vec2| {
+            let (_, water, _, depth) = column(p + river.grid_origin)?;
+            (depth > 0.0).then_some(water.level - depth - points[0].y)
+        };
         let ends = river.widths[a].max(river.widths[b]) / ACROSS;
         let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(ends);
         let mut cells = Vec::with_capacity(mesh.len());
@@ -142,13 +145,17 @@ impl Channel {
         let mut within = Vec::new();
         let mut speed = 0.0_f32;
         for i in 0..mesh.len() {
-            let p = river.grid_origin + mesh.centre(i);
             let size = mesh.size(i);
-            let (at, water, ground, depth) = column(p).expect("a cell lies in the channel");
+            let part = mesh.part(i, &open);
+            let at = part.map_or_else(|| mesh.within(i, &|p| column(p + river.grid_origin).is_some()), |p| p.at);
+            let (at, water, ground, _) = column(at + river.grid_origin).expect("a cell lies in the channel");
             let level = water.level - points[0].y;
+            let depth = part.map_or(0.0, |part| (level - part.bed).max(0.0));
             initial_depth.push(depth);
             beds.push(Bed {
-                size,
+                area: part.map_or(0.0, |p| p.area),
+                middle: part.map_or(mesh.centre(i), |p| p.middle),
+                span: part.map_or(Vec2::ZERO, |p| p.span),
                 drag: 0.0,
                 gain: 0.0,
             });
@@ -191,7 +198,7 @@ impl Channel {
             stretch.push(count - 1);
         }
         let tangent = |i: usize| (river.points[i + 1] - river.points[i]).xz().normalize();
-        let area = |i: usize| beds[i].size * beds[i].size;
+        let area = |i: usize| beds[i].area;
         // Where the water it carries is known, it is that water at the
         // course's level, however fast it has to run.
         if river.flows[a..=b].iter().all(Option::is_some) {
@@ -225,8 +232,8 @@ impl Channel {
         if a > 0 {
             rises[0][0] += gained(a - 1);
         }
-        let open = |i: usize| cells[i].depth > 0.0 && !held[i];
-        for i in (0..cells.len()).filter(|&i| open(i)) {
+        let runs = |i: usize| cells[i].depth > 0.0 && !held[i];
+        for i in (0..cells.len()).filter(|&i| runs(i)) {
             rises[stretch[within[i] - a]][1] += area(i);
         }
         let mut owed = 0.0;
@@ -240,7 +247,7 @@ impl Channel {
         }
         let gains: Vec<f32> = (0..cells.len())
             .map(|i| {
-                if open(i) {
+                if runs(i) {
                     rises[stretch[within[i] - a]][0]
                 } else {
                     0.0
@@ -250,13 +257,11 @@ impl Channel {
         for (bed, gain) in beds.iter_mut().zip(gains) {
             bed.gain = gain;
         }
-        let mut grid = Grid::new(beds, mesh.faces());
+        let mut grid = Grid::new(beds, mesh.faces(&open));
         grid.cells = cells;
         grid.set_walls(walls);
-        for (i, _) in held.iter().enumerate().filter(|(_, held)| **held) {
-            grid.set_reservoir(i);
-        }
-        grid.face_banks();
+        grid.set_reservoirs((0..held.len()).filter(|&i| held[i]));
+        grid.gather(|i| mesh.size(i) * mesh.size(i));
         // The bed that keeps that water at the course's level: it takes what
         // the slope gives, less what the rocks and the banks take already.
         let mut balance = vec![[0.0f32; 2]; count];
@@ -264,10 +269,9 @@ impl Channel {
             if grid.accepts_impulse(i) {
                 let along = tangent(within[i]);
                 let u = grid.cells[i].velocity();
-                let size = mesh.size(i);
                 let b = &mut balance[stretch[within[i] - a]];
                 b[0] += pull.dot(along);
-                b[1] += u.length() * u.dot(along) * size * size;
+                b[1] += u.length() * u.dot(along) * grid.area(i);
             }
         }
         grid.set_drag(|i| {
@@ -287,10 +291,10 @@ impl Channel {
         }
         let receiving_volume: f32 = inlet
             .iter()
-            .map(|&(i, depth)| depth * mesh.size(i) * mesh.size(i))
+            .map(|&(i, depth)| depth * grid.area(i))
             .sum();
-        for (_, weight) in &mut inlet {
-            *weight /= receiving_volume;
+        for (i, weight) in &mut inlet {
+            *weight *= grid.area(*i) / receiving_volume;
         }
         Some(Self {
             segments,
@@ -310,9 +314,11 @@ impl Channel {
     pub(super) fn advance(&mut self, dt: f32, incoming: Transfer) -> Transfer {
         if incoming.volume > 0.0 {
             for &(i, weight) in &self.inlet {
+                let i = self.grid.owner(i);
+                let area = self.grid.area(i);
                 let cell = &mut self.grid.cells[i];
-                cell.depth += incoming.volume * weight;
-                cell.momentum += incoming.momentum * weight;
+                cell.depth += incoming.volume * weight / area;
+                cell.momentum += incoming.momentum * weight / area;
             }
         }
         let out = match self.still {
@@ -350,7 +356,7 @@ impl Channel {
         // Grid momentum is per unit area and density, not velocity.
         let mut weight = 0.0;
         self.mesh.stencil(p, &mut |i, w, _| {
-            if self.grid.accepts_impulse(i) {
+            if self.grid.accepts_impulse(self.grid.owner(i)) {
                 weight += w;
             }
         });
@@ -360,9 +366,10 @@ impl Channel {
         self.still = None;
         let grid = &mut self.grid;
         self.mesh.stencil(p, &mut |i, w, _| {
+            let i = grid.owner(i);
             if w > 0.0 && grid.accepts_impulse(i) {
-                let size = self.mesh.size(i);
-                grid.cells[i].momentum += impulse * (w / weight) / (size * size);
+                let area = grid.area(i);
+                grid.cells[i].momentum += impulse * (w / weight) / area;
             }
         });
     }
@@ -495,7 +502,7 @@ fn impulse_conserves_momentum_at_a_bank_without_changing_depth() {
         if a != b {
             assert!(c.grid.accepts_impulse(i));
             changed += 1;
-            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.mesh.size(i) * c.mesh.size(i);
+            change += Vec2::new(b[1] - a[1], b[2] - a[2]) * c.grid.area(i);
         }
     }
     assert_eq!(changed, 2);
@@ -582,18 +589,14 @@ fn a_fall_conserves_volume_across_different_cell_sizes_and_delays_arrival() {
     let [a, b] = river.channels.as_mut_slice() else {
         panic!("two reaches")
     };
-    for &(i, _) in &a.inlet {
-        a.grid.set_fluid(i);
-    }
-    for &(i, _) in &b.outlet {
-        b.grid.set_fluid(i);
-    }
+    a.grid.set_fluid(a.inlet.iter().map(|&(i, _)| i));
+    b.grid.set_fluid(b.outlet.iter().map(|&(i, _)| i));
     let volume = |c: &Channel| {
         c.grid
             .cells
             .iter()
             .enumerate()
-            .map(|(i, cell)| f64::from(cell.depth) * f64::from(c.mesh.size(i)).powi(2))
+            .map(|(i, cell)| f64::from(cell.depth) * f64::from(c.grid.area(i)))
             .sum::<f64>()
     };
     let lower = volume(b);
@@ -787,7 +790,7 @@ mod scratch {
             let along = (r.points[at + 1] - r.points[at]).xz().normalize();
             let k = (at * 10 / (st.len() - 1)).min(9);
             let u = c.grid.cells[i].velocity();
-            let a = c.mesh.size(i).powi(2);
+            let a = c.grid.area(i);
             let drag = c.grid.drag(i);
             t[k][0] += f64::from(stat[i].dot(along));
             t[k][1] += f64::from((all[i] - stat[i]).dot(along));
@@ -929,7 +932,7 @@ mod scratch {
             .map(|k| {
                 let mark = r.along[k * (st.len() - 1) / 10];
                 let q = c.grid.through(9.81, |i| {
-                    r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone())
+                    r.project(r.grid_origin + c.grid.middle(i), c.segments.clone())
                         .map(|(_, w)| w.along > mark)
                 });
                 format!("{q:.2}")
@@ -991,7 +994,7 @@ mod scratch {
         }).collect();
         let made = t.elapsed();
         let cells: usize = rivers.iter().flat_map(|r| &r.channels).map(|c| c.mesh.len()).sum();
-        let faces: usize = rivers.iter().flat_map(|r| &r.channels).map(|c| c.mesh.faces().len()).sum();
+        let faces: usize = rivers.iter().flat_map(|r| &r.channels).map(|c| c.grid.edges()).sum();
         let km = rivers.iter().map(|r| r.length()).sum::<f64>() / 1e3;
         let kb = (cells * (8 + 1 + std::mem::size_of::<Bed>() + 4 + std::mem::size_of::<Cell>() + 4) + faces * 16) / 1024;
         let mut ms: Vec<f32> = (0..60).map(|_| { let t = std::time::Instant::now(); for r in &mut rivers { r.advance(1. / 60.); } t.elapsed().as_secs_f32() * 1e3 }).collect();
@@ -1020,7 +1023,7 @@ mod scratch {
             for _ in 0..100 { std::hint::black_box(r.clone()); }
             let copy = t.elapsed() / 100;
             let c = &r.channels[0];
-            let (n, f) = (c.mesh.len(), c.mesh.faces().len());
+            let (n, f) = (c.mesh.len(), c.grid.edges());
             let fixed = n * (8 + 1 + std::mem::size_of::<Bed>() + 4) + f * 16;
             let live = n * (std::mem::size_of::<Cell>() + 4);
             let mut sizes = std::collections::BTreeMap::new();
@@ -1073,9 +1076,9 @@ mod scratch {
                 if !c.grid.accepts_impulse(i) {
                     continue;
                 }
-                let Some((_, w)) = r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone()) else { continue };
+                let Some((_, w)) = r.project(r.grid_origin + c.grid.middle(i), c.segments.clone()) else { continue };
                 let cell = c.grid.cells[i];
-                let area = f64::from(c.mesh.size(i).powi(2));
+                let area = f64::from(c.grid.area(i));
                 let b = &mut bins[(w.along / 8.0) as usize % 100];
                 b[0] += area * f64::from(cell.bed + cell.depth + r.points[0].y - w.level);
                 b[1] += area;
@@ -1083,9 +1086,10 @@ mod scratch {
             let worst = bins.iter().enumerate().filter(|(_, b)| b[1] > 0.)
                 .map(|(k, b)| (b[0] / b[1], k * 8))
                 .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs())).unwrap();
+            eprintln!("LEVELS {degrees} cm {}", bins.iter().map(|b| if b[1] > 0. { format!("{:.0}", 100. * b[0] / b[1]) } else { "-".into() }).collect::<Vec<_>>().join(" "));
             let q: Vec<f32> = (1..10).map(|k| {
                 let mark = f64::from(k as f32 * 80.);
-                c.grid.through(9.81, |i| r.project(r.grid_origin + c.mesh.centre(i), c.segments.clone()).map(|(_, w)| w.along > mark))
+                c.grid.through(9.81, |i| r.project(r.grid_origin + c.grid.middle(i), c.segments.clone()).map(|(_, w)| w.along > mark))
             }).collect();
             eprintln!("ANGLE {degrees} cells {} tick {tick:.3} ms still {} worst level {:+.3} m at {} m, want {:.2} flow {q:.2?} down/up {:.4}",
                 c.mesh.len(), c.still.is_some(), worst.0, worst.1, st[0].flow.unwrap(), q[8] / q[0]);

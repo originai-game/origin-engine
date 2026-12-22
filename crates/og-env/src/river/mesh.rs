@@ -19,6 +19,23 @@ const COARSE: f32 = 4.0;
 /// [`COARSE`] across keeps those.
 pub const BUDGET: usize = 4096;
 
+/// Samples across a cell, and along an edge, that find what is open of it.
+const PROBES: usize = 8;
+
+/// The part of a cell that holds water.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    /// (m²)
+    pub area: f32,
+    /// Its middle, from the course's grid origin, and a point in it.
+    pub middle: Vec2,
+    pub at: Vec2,
+    /// The mean height of the bed over it (m).
+    pub bed: f32,
+    /// How wide it is to what runs along x and along y (m).
+    pub span: Vec2,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mesh {
     /// The finest cell's edge (m) and the lattice's corner from the course's
@@ -156,7 +173,50 @@ impl Tree<'_> {
     }
 }
 
+fn probes(middle: Vec2, size: f32) -> impl Iterator<Item = Vec2> {
+    let at = move |k: usize| ((k as f32 + 0.5) / PROBES as f32 - 0.5) * size;
+    (0..PROBES * PROBES).map(move |k| middle + Vec2::new(at(k % PROBES), at(k / PROBES)))
+}
+
 impl Mesh {
+    /// A point of cell `i` that is `inside`.
+    pub fn within(&self, i: usize, inside: &dyn Fn(Vec2) -> bool) -> Vec2 {
+        probes(self.centre(i), self.size(i))
+            .find(|p| inside(*p))
+            .expect("a cell lies in the channel")
+    }
+
+    /// The part of cell `i` where `open` finds a bed under water.
+    pub fn part(&self, i: usize, open: &dyn Fn(Vec2) -> Option<f32>) -> Option<Part> {
+        let size = self.size(i);
+        let (mut n, mut middle, mut bed) = (0.0, Vec2::ZERO, 0.0);
+        let mut wet = Vec::new();
+        let mut lines = [[false; PROBES]; 2];
+        for (k, p) in probes(self.centre(i), size).enumerate() {
+            if let Some(height) = open(p) {
+                lines[0][k / PROBES] = true;
+                lines[1][k % PROBES] = true;
+                n += 1.0;
+                middle += p;
+                bed += height;
+                wet.push(p);
+            }
+        }
+        let middle = middle / n;
+        let at = wet
+            .into_iter()
+            .min_by(|a, b| a.distance_squared(middle).total_cmp(&b.distance_squared(middle)))?;
+        Some(Part {
+            area: size * size * n / (PROBES * PROBES) as f32,
+            middle,
+            at,
+            bed: bed / n,
+            span: Vec2::from(lines.map(|l| {
+                size * l.iter().filter(|wet| **wet).count() as f32 / PROBES as f32
+            })),
+        })
+    }
+
     /// Over `segments` of `river`: `ground` is how high the bed stands at a
     /// point of the course's frame, in depths of the water there, None
     /// outside the channel.
@@ -275,7 +335,8 @@ impl Mesh {
             .tiles
             .iter()
             .filter(|&(&at, tile)| {
-                ground(tree.centre(at, tile.level) + river.grid_origin).is_some()
+                let (middle, size) = (tree.centre(at, tile.level), spacing * (1u32 << tile.level) as f32);
+                probes(middle, size).any(|p| ground(p + river.grid_origin).is_some())
             })
             .map(|(&at, tile)| (at, tile.level))
             .unzip();
@@ -335,8 +396,9 @@ impl Mesh {
         .filter_map(move |(a, b)| self.find(x + a * size, y + b * size))
     }
 
-    /// Every edge once: between two cells, or a cell and the bank.
-    pub fn faces(&self) -> Vec<Face> {
+    /// Every edge once: between two cells, or a cell and the bank, as long as
+    /// `open` finds a bed under water along it.
+    pub fn faces(&self, open: &dyn Fn(Vec2) -> Option<f32>) -> Vec<Face> {
         let mut faces = Vec::with_capacity(2 * self.len());
         for i in 0..self.len() {
             let size = 1i64 << self.levels[i];
@@ -363,7 +425,7 @@ impl Mesh {
                     } else {
                         &halves
                     };
-                    for &(j, length) in sides {
+                    for (part, &(j, length)) in sides.iter().enumerate() {
                         let (low, high) = match (j, up) {
                             (Some(j), true) => (i as u32, j as u32),
                             (None, true) => (i as u32, OUTSIDE),
@@ -371,11 +433,28 @@ impl Mesh {
                             // The lower cell's own, above.
                             (Some(_), false) => continue,
                         };
+                        let length = length as f32 * self.spacing;
+                        let side = if up { size as f32 * self.spacing } else { 0.0 };
+                        let corner = self.first + corner(self.codes[i]).as_vec2() * self.spacing;
+                        let (mut n, mut bed) = (0.0, 0.0);
+                        for k in 0..PROBES {
+                            let run = length * (part as f32 + (k as f32 + 0.5) / PROBES as f32);
+                            let p = corner + if along_y { Vec2::new(run, side) } else { Vec2::new(side, run) };
+                            if let Some(height) = open(p) {
+                                n += 1.0;
+                                bed += height;
+                            }
+                        }
+                        if n == 0.0 || low == OUTSIDE || high == OUTSIDE {
+                            continue;
+                        }
                         faces.push(Face {
                             low,
                             high,
                             along_y,
-                            length: length as f32 * self.spacing,
+                            length: length * n / PROBES as f32,
+                            bed: Some(bed / n),
+                            at: if along_y { corner.y } else { corner.x } + side,
                         });
                     }
                 }
