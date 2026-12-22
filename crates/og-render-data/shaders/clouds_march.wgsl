@@ -761,12 +761,13 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
 
   // Front to back.
   var marched: array<CloudSpan, 6>;
+  var passed = 1.0;
   var through = 1.0;
   var depth = 0.0;
   var drawn = 0u;
   var own = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   for (var i = 0u; i < n; i++) {
-    if (through < CLOUD_OPAQUE) { break; }
+    if (through <= 0.0) { break; }
     let s = spans[i];
     let what = u32(s.z);
     var span: CloudSpan;
@@ -776,7 +777,6 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
       } else {
         span = cloud_layer_march(what, ray, s.x, s.y, lit);
       }
-      span.through = max(span.through - CLOUD_OPAQUE, 0.0) / (1.0 - CLOUD_OPAQUE);
     } else if (what == 2u) {
       span = cloud_sheet(ray, s.x, lit);
       let fade = select(exp(-s.x / 120000.0), 1.0, physical);
@@ -784,10 +784,17 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
     } else {
       span = cloud_rain(ray, s.x, s.y, lit);
     }
+    // Whatever hides the rest hides all of it: the last CLOUD_OPAQUE of what
+    // the spans so far let through is taken off. (Left to the rain, it was
+    // the clear sky over the clouds not marched behind it: a bright blue
+    // line round a storm's shafts, where they had just grown thick enough.)
+    passed *= span.through;
+    let seen = max(passed - CLOUD_OPAQUE, 0.0) / (1.0 - CLOUD_OPAQUE);
+    span.through = seen / through;
     marched[i] = span;
     if (what < 2u) { own = vec4<f32>(own.rgb + own.a * span.scattered, own.a * span.through); }
-    depth += span.at * through * (1.0 - span.through);
-    through *= span.through;
+    depth += span.at * (through - seen);
+    through = seen;
     drawn = i + 1u;
   }
 
