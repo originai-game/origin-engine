@@ -91,11 +91,37 @@ impl Block {
         std::array::from_fn(|k| (self.lo[k] + self.hi[k]) as f32 / (2.0 * FINE))
     }
 
+    /// The height of its top.
+    pub(super) fn top(&self) -> f32 {
+        self.hi[1] as f32 / FINE
+    }
+
+    /// Places along the strike from end to end, no further apart than `step`.
+    pub(super) fn across(&self, step: f32) -> impl Iterator<Item = f32> + use<> {
+        let (from, long) = (self.lo[0] as f32 / FINE, self.size().x);
+        let count = (long / step).ceil().max(1.0) as u32;
+        (0..=count).map(move |i| from + long * i as f32 / count as f32)
+    }
+
     /// Cuts it off at heights `foot` and `top`; `None` where nothing is left.
     pub(super) fn within(mut self, foot: f32, top: f32) -> Option<Block> {
         self.lo[1] = self.lo[1].max((foot * FINE) as i32);
         self.hi[1] = self.hi[1].min((top * FINE) as i32);
         (self.hi[1] - self.lo[1] > 32).then_some(self)
+    }
+
+    /// Cuts it across the strike into pieces no longer than `long`, all in
+    /// its own plane, so its edges can follow a line that bends.
+    pub(super) fn slices(self, long: f32) -> impl Iterator<Item = Block> {
+        let count = (self.size().x / long).ceil().max(1.0) as i32;
+        let [s, _] = self.middle();
+        let at = move |i: i32| self.lo[0] + (self.hi[0] - self.lo[0]) * i / count;
+        (0..count).map(move |i| {
+            let mut piece = self;
+            (piece.lo[0], piece.hi[0]) = (at(i), at(i + 1));
+            piece.out += self.lean.x * (piece.middle()[0] - s);
+            piece
+        })
     }
 
     /// Stands it out about `out` at least.
