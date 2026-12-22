@@ -336,9 +336,10 @@ fn front_at(px: vec2<i32>) -> f32 {
 }
 
 // The white water at `pos` (pixels): x its optical depth, y its view depth (`or` where there is none).
+// Past the edge of the view it goes on as it is there: ended there, it turned its faces to the edge.
 fn white_at(pos: vec2<f32>, or: f32) -> vec2<f32> {
-  if (any(pos < vec2<f32>(0.0)) || any(pos >= fluid.screen.xy)) { return vec2<f32>(0.0, or); }
-  let w = textureSampleLevel(fluid_white, fluid_sampler, pos * fluid.screen.zw, 0.0).rg;
+  let at = clamp(pos, vec2<f32>(0.5), fluid.screen.xy - 0.5);
+  let w = textureSampleLevel(fluid_white, fluid_sampler, at * fluid.screen.zw, 0.0).rg;
   return vec2<f32>(w.x, select(or, w.y / (max(w.x, 1e-6) * WHITE_DEPTH), w.x > 1e-4));
 }
 
