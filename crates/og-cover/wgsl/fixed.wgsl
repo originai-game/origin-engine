@@ -4,7 +4,6 @@
 
 const COVER_ONE: u32 = 65536u;
 const COVER_NONE: u32 = 0xffffffffu;
-const COVER_HEIGHT_UNITS: f32 = 1024.0;
 
 fn cover_hash(v: u32) -> u32 {
   var x = v;
