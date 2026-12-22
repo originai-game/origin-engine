@@ -33,7 +33,7 @@
 //!
 //! All the frame's fluids share the surface: they merge where they meet,
 //! each particle carrying its own colour and density; the look (how much
-//! it reflects and refracts, how much it is smoothed) is the first fluid's.
+//! it reflects, refracts and scatters, how much it is smoothed) is the first fluid's.
 //! Marching cubes was not built: the screen-space surface costs ten
 //! passes over the pixels the fluid covers whatever the particle count,
 //! where a polygonised surface needs a density grid and a mesh rebuilt
@@ -63,6 +63,7 @@ struct FluidGpu {
     up: [f32; 4],
     screen: [f32; 4],
     look: [f32; 4],
+    scattered: [f32; 4],
 }
 
 /// `BlurUniform` in fluid3d_blur.wgsl.
@@ -1037,6 +1038,9 @@ fn camera_uniforms(
             -(1.0 - first.opacity.clamp(0.0, 0.999)).ln(),
             first.radius.max(1e-4),
         ],
+        scattered: first.scattered.map_or([0.0; 4], |c| {
+            c.clamp(Vec3::ZERO, Vec3::ONE).extend(1.0).to_array()
+        }),
     };
     let radius = first.radius.max(1e-4) * first.smoothing.max(0.0);
     let blur = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|dir| BlurGpu {

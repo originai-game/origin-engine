@@ -18,6 +18,10 @@ pub struct Fluid3d {
     pub colors: Option<Arc<[Vec3]>>,
     /// Linear colour of the body.
     pub color: Vec3,
+    /// The share of the light the body takes that it scatters back, linear
+    /// rgb (`None`: `color`, a fluid milky with what it carries). Clear
+    /// water absorbs nearly all of it.
+    pub scattered: Option<Vec3>,
     /// How much of the light passing through one metre it takes (0: clear,
     /// towards 1: opaque).
     pub opacity: f32,
@@ -44,6 +48,7 @@ impl Default for Fluid3d {
             particles: Arc::from(Vec::new()),
             colors: None,
             color: Vec3::new(0.2, 0.55, 0.9),
+            scattered: None,
             opacity: 0.6,
             radius: 0.12,
             volume: 0.001,

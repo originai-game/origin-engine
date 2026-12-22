@@ -20,6 +20,7 @@ struct FluidUniform {
   up: vec4<f32>,       // xyz: the camera's up, w: reflectivity
   screen: vec4<f32>,   // w, h, 1/w, 1/h
   look: vec4<f32>,     // x: refraction, y: 1 orthographic, z: optical density per metre of fluid, w: particle radius
+  scattered: vec4<f32>, // rgb: the share of the light it takes that it scatters back, w: 1 where it is told (0: its colour)
 };
 
 @group(1) @binding(0) var<uniform> fluid: FluidUniform;
@@ -705,7 +706,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool) -> 
 
   // Light scattered by the body: the sun, the image-based light, the local lights.
   var s: Surface;
-  s.albedo = color;
+  s.albedo = mix(color, fluid.scattered.rgb, fluid.scattered.w);
   s.metallic = 0.0;
   s.roughness = 0.12;
   s.f0 = vec3<f32>(0.02);
