@@ -81,9 +81,14 @@ impl CloudForm {
     }
 
     /// How far apart two forms stand, 1 a change just too small to see from
-    /// one frame to the next: 50 m of height, 0.06 of any other number.
+    /// one frame to the next: 50 m of height, 0.06 of any other number (the
+    /// billows' frequency by how deep they stand: [`CloudForm::turned`]
+    /// changes it where they are gone).
     pub(super) fn apart(&self, other: &CloudForm) -> f32 {
-        let (a, b) = (self.rows(), other.rows());
+        let (mut a, mut b) = (self.rows(), other.rows());
+        let billows = a[3][1].max(b[3][1]);
+        a[3][3] *= billows;
+        b[3][3] *= billows;
         let mut most = 0.0f32;
         for (i, (a, b)) in a.iter().flatten().zip(b.iter().flatten()).enumerate() {
             let unit = if i < 2 { 50.0 } else { 0.06 };
