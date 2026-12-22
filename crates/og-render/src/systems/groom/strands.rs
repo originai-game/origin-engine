@@ -225,7 +225,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
                     normal: side.cross(along).to_array(),
                     uv: [u, t],
                     color: color.to_array(),
-                    tangent: side.extend(1.0).to_array(),
+                    tangent: (side * coat.width).extend(1.0).to_array(),
                 });
             }
         }

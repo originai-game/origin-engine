@@ -16,7 +16,11 @@ struct VertexIn {
   @location(1) normal: vec3<f32>,
   @location(2) uv: vec2<f32>,
   @location(3) color: vec4<f32>,
+  @location(15) tangent: vec4<f32>,
 };
+// Whether the caster is a coat's strands (Batch::coat).
+override OG_COAT: bool = false;
+
 // The instance's transform: its columns' xyz (instance.wgsl).
 struct InstanceIn {
   @location(4) m0: vec3<f32>,
@@ -50,8 +54,26 @@ struct VsOut {
   @location(4) color: vec4<f32>,
 };
 
+// A strand's ribbon is turned towards the eye (strands.wgsl): one lit from
+// the side would show the light its edge, and cast next to nothing. Here it
+// turns about its middle to face the light, as wide as the hair it stands for
+// is from any side. Its tangent is as long as the strand is wide at its root.
+fn strand_vertex(model: mat4x4<f32>, v: VertexIn) -> vec4<f32> {
+  let width = length(v.tangent.xyz);
+  let across = v.tangent.xyz / max(width, 1e-20);
+  let half_width = width * 0.5 * (1.0 - 0.95 * v.uv.y * v.uv.y);
+  let side = select(-half_width, half_width, v.uv.x > 0.5);
+  let middle = model * vec4<f32>(v.position - across * side, 1.0);
+  let along = model * vec4<f32>(cross(v.normal, across), 0.0);
+  let turned = cross(along.xyz, shadow_toward_light(middle.xyz));
+  let size = length(turned);
+  if (size <= 1e-6 * length(along.xyz)) { return middle; }
+  return vec4<f32>(middle.xyz + turned * (side * length((model * vec4<f32>(across, 0.0)).xyz) / size), 1.0);
+}
+
 fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
-  let world = model * vec4<f32>(v.position, 1.0);
+  var world = model * vec4<f32>(v.position, 1.0);
+  if (OG_COAT) { world = strand_vertex(model, v); }
   var o: VsOut;
   o.clip = mul_point(shadow_pass.view_proj, world);
   o.world = world.xyz;

@@ -155,7 +155,7 @@ impl Renderer {
                                 &d,
                                 &layouts,
                                 &module,
-                                (side, false, dissolve),
+                                (side, false, dissolve, false),
                                 false,
                                 false,
                             ))
@@ -248,11 +248,12 @@ impl Renderer {
                 );
                 // Shadows and the prepass see the material shader's offset.
                 let key = (sh, b.faces, is_skinned);
-                let shadow = (b.faces, is_skinned, b.dissolve);
+                let shadow = (b.faces, is_skinned, b.dissolve, b.coat);
+                let cast = (sh, b.faces, is_skinned, b.coat);
                 add_job!(
                     jobs,
-                    Slot::HookShadow(key),
-                    !b.cast || self.rw.cache.hook_shadow_pipelines.contains_key(&key),
+                    Slot::HookShadow(cast),
+                    !b.cast || self.rw.cache.hook_shadow_pipelines.contains_key(&cast),
                     {
                         let (d, layouts, module) = (
                             device.clone(),
@@ -346,7 +347,7 @@ impl Renderer {
                                     &d,
                                     &layouts,
                                     &module,
-                                    (side, false, false),
+                                    (side, false, false, false),
                                     false,
                                     true,
                                 ))
@@ -375,7 +376,12 @@ impl Renderer {
             if uses_standard_shadow {
                 let surface_shadow =
                     !is_skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated;
-                let key = (b.faces, is_skinned, b.shadow_cut() || surface_shadow);
+                let key = (
+                    b.faces,
+                    is_skinned,
+                    b.shadow_cut() || surface_shadow,
+                    b.coat,
+                );
                 add_job!(
                     jobs,
                     Slot::Shadow(key),
@@ -439,7 +445,7 @@ pub(super) enum Slot {
     Physical((PbrKey, usize, bool)),
     PhysicalHook((usize, PbrKey, usize, bool)),
     Hook((usize, Faces, bool, bool, usize)),
-    HookShadow((usize, Faces, bool)),
+    HookShadow((usize, Faces, bool, bool)),
     HookPrepass((usize, Faces, bool)),
     Lean(LeanKey),
     LeanPrepass((Faces, bool, bool)),
