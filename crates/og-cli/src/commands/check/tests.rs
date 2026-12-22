@@ -1,6 +1,33 @@
 use super::content::error_at;
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn incremental_check_passes_typescript_paths_for_both_files() {
+    let root = PathBuf::from(r"\\?\D:\my game");
+    let target = Target {
+        config: root.join("tsconfig.json"),
+        root,
+    };
+    let info = target.root.join(r".og\check\state.tsbuildinfo");
+    let checker = Checker {
+        tool: Tool::Tsrs,
+        path: Some("tsrs.exe".into()),
+        version: "test".into(),
+    };
+    let command = checker.command_for(&target, 1, Some(&info));
+    let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
+    assert!(
+        args.windows(2)
+            .any(|a| a == ["-p", "D:/my game/tsconfig.json"])
+    );
+    assert!(args.windows(2).any(|a| a
+        == [
+            "--tsBuildInfoFile",
+            "D:/my game/.og/check/state.tsbuildinfo"
+        ]));
+}
+
 fn empty_report() -> Report {
     Report {
         tool: "tsrs",

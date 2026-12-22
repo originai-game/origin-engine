@@ -89,6 +89,7 @@ fn hal_texture(resource: ID3D12Resource, width: u32, height: u32) -> wgpu::hal::
             },
             1,
             1,
+            None,
         )
     }
 }

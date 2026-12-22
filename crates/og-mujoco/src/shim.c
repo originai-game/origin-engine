@@ -1,10 +1,17 @@
-// og-mujoco's accessors: MuJoCo's library opened at run time (dlopen) and
+// og-mujoco's accessors: MuJoCo's library opened at run time and
 // its structs read here, compiled against the headers of the version it
 // must be (third_party/mujoco), so Rust restates no layout. Every array
 // returned points into the model or data, never a copy.
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define OG_MJ_LOOKUP GetProcAddress
+#else
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#define OG_MJ_LOOKUP dlsym
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -38,13 +45,27 @@ static void og_mj_quiet(const char* msg) { (void)msg; }
 // version, else an error written to `err`.
 int og_mj_open(const char* path, char* err, int err_len) {
   if (p_mj_step) return 0;
+#ifdef _WIN32
+  // Rust passes UTF-8. Keep paths outside the active Windows code page usable.
+  WCHAR wide[32768];
+  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, ARRAYSIZE(wide))) {
+    snprintf(err, err_len, "invalid MuJoCo path (Windows error %lu)", GetLastError());
+    return 1;
+  }
+  HMODULE lib = LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!lib) {
+    snprintf(err, err_len, "cannot load %s (Windows error %lu)", path, GetLastError());
+    return 1;
+  }
+#else
   void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   if (!lib) {
     snprintf(err, err_len, "%s", dlerror());
     return 1;
   }
+#endif
 #define OG_MJ_SYM(ret, name, args)                              \
-  p_##name = (ret(*) args)dlsym(lib, #name);                   \
+  p_##name = (ret(*) args)OG_MJ_LOOKUP(lib, #name);            \
   if (!p_##name) {                                             \
     snprintf(err, err_len, "%s has no %s", path, #name);        \
     p_mj_step = NULL;                                          \
@@ -58,7 +79,7 @@ int og_mj_open(const char* path, char* err, int err_len) {
     return 1;
   }
   // Warnings are counted in mjData.warning; the default prints to stdout.
-  void (**warning)(const char*) = (void (**)(const char*))dlsym(lib, "mju_user_warning");
+  void (**warning)(const char*) = (void (**)(const char*))OG_MJ_LOOKUP(lib, "mju_user_warning");
   if (warning) *warning = og_mj_quiet;
   return 0;
 }
@@ -68,8 +89,23 @@ int og_mj_header_version(void) { return mjVERSION_HEADER; }
 // The file of the module this code is linked into (og, or the engine's
 // native addon), or NULL.
 const char* og_mj_self(void) {
+#ifdef _WIN32
+  // The module can be either the executable or the addon's DLL. This is
+  // called only by the OnceLock initializer in open(), which copies the path.
+  HMODULE module;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         (LPCWSTR)og_mj_header_version, &module)) return NULL;
+  WCHAR wide[32768];
+  DWORD n = GetModuleFileNameW(module, wide, ARRAYSIZE(wide));
+  if (!n || n >= ARRAYSIZE(wide)) return NULL;
+  static char path[3 * ARRAYSIZE(wide)];
+  return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, path,
+                             sizeof(path), NULL, NULL) ? path : NULL;
+#else
   Dl_info info;
   return dladdr((void*)og_mj_header_version, &info) ? info.dli_fname : NULL;
+#endif
 }
 
 // The model in `xml` (n bytes); NULL with an error written to `err`.
