@@ -43,7 +43,9 @@ pub struct GroomDesc {
     pub roots: Option<Float32Array>,
     /// Guide rest edges in each triangle's local frame (edge, across, outward), xyz per segment in guide order. Overrides length, comb and curl.
     pub edges: Option<Float32Array>,
-    /// Resistance to bending away from the groomed shape (0 to 1).
+    /// How a hair resists bending out of its groomed shape under its own weight,
+    /// wind and motion: 0 hangs limp, 0.25 bends as a human hair of its length
+    /// does (2 cm stand, 7 cm droop, 20 cm hang), 1 keeps its shape.
     #[og::default(0.25)]
     pub stiffness: f32,
     /// Velocity lost per second as a drag coefficient.
