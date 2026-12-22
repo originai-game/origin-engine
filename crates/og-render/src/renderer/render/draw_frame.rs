@@ -362,6 +362,7 @@ impl Renderer {
             !auto || self.post.exposure_hist.ahead(),
             !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),
             !depth_mips || self.post.depth_mips.ahead(),
+            !quality.global_illumination || post.gi.is_none() || self.post.probe_light.ahead(),
             self.frame_ssr(scene).is_none() || self.ssr.ahead(),
             self.particles.gpu.ahead(scene),
         ];

@@ -22,6 +22,7 @@ mod passes;
 pub(crate) mod plan;
 pub(crate) mod post_custom;
 pub(crate) mod pre_exposure;
+pub(crate) mod probe_light;
 pub(crate) mod reactive;
 pub(crate) mod sight;
 mod smaa;
@@ -696,6 +697,8 @@ pub(crate) struct PostPasses {
     pub fsr: fsr::FsrPasses,
     /// The contact shadows' compute passes (`contact.rs`).
     pub contact: contact::ContactPasses,
+    /// The irradiance field gathered on the screen (`probe_light.rs`).
+    pub probe_light: probe_light::ProbeLightPass,
     /// The view depth's MIP chain's compute pass (`depth_mips.rs`).
     pub depth_mips: depth_mips::DepthMipsPass,
     /// Prefiltered colour MIP pyramid compute pass for SSGI (`depth_mips.rs`).
@@ -875,6 +878,7 @@ pub(crate) fn post_sources() -> Vec<(&'static str, String)> {
     .map(|(label, body)| (label, fullscreen_source(body)))
     .chain([
         ("contact", contact::source()),
+        ("probe light", probe_light::source()),
         ("lens rain step", lens_rain::step_source()),
         ("depth mips", depth_mips::source()),
         ("color mips", depth_mips::color_source()),

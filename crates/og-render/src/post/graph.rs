@@ -25,6 +25,7 @@ struct Bindings {
     fx: fx::Fx,
     motion: Option<motion::Motion>,
     contact: Option<contact_shadows::ContactShadows>,
+    probe_light: Option<probe_light::ProbeLightBind>,
     gi_denoise: Option<gi_denoise::GiDenoiseBind>,
     temporal: temporal::Temporal,
     exposure: exposure::Exposure,
@@ -55,6 +56,19 @@ impl Bindings {
             fx: fx::Fx::bind(cx),
             motion: motion::Motion::bind(cx),
             contact: contact_shadows::ContactShadows::bind(cx),
+            probe_light: cx.has(FramePass::ProbeLight).then(|| {
+                cx.passes.probe_light.bind(
+                    cx.device,
+                    &probe_light::ProbeLightInputs {
+                        fx: &cx.passes.fx_buffer,
+                        depth: cx.depth(),
+                        gbuffer: cx.gbuffer(),
+                        field: cx.field,
+                        sampler: &cx.passes.sampler,
+                        out: [2, 3].map(|layer| cx.view(GraphTarget::AoLayer(layer))),
+                    },
+                )
+            }),
             gi_denoise: cx.has(FramePass::GiDenoise).then(|| {
                 cx.passes.gi_denoise.bind(
                     cx.device,
@@ -100,6 +114,10 @@ impl Bindings {
         if pass == FramePass::Contact {
             let contact = self.contact.as_ref().expect("contact bound");
             return Some(contact.encode(encoder, cx));
+        }
+        if pass == FramePass::ProbeLight {
+            let bind = self.probe_light.as_ref().expect("probe light bound");
+            return Some(cx.passes.probe_light.encode(encoder, bind));
         }
         if pass == FramePass::GiDenoise {
             let bind = self.gi_denoise.as_ref().expect("gi denoise bound");

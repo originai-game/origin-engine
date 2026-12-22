@@ -59,6 +59,13 @@ struct ScreenOcclusion {
   bounce: vec3<f32>,
 };
 fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion { return ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0)); }
+struct ScreenProbes {
+  r: vec4<f32>,
+  g: vec4<f32>,
+  b: vec4<f32>,
+  w: f32,
+};
+fn screen_probes(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> ScreenProbes { return ScreenProbes(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), -1.0); }
 ";
 /// `oit_pass` in a module no order-independent pass draws: the screen AO
 /// reads it ([`crate::shader_source::SCREEN_AO_WGSL`]).

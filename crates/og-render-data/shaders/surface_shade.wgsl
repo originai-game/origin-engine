@@ -77,7 +77,18 @@ fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -
 // porous canopy rather than screen horizons, and its premultiplied sky visibility.
 fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32, cover: vec2<f32>) -> Gathered {
   let open = surface_open(at, cover);
-  return surface_gather_from(at, open, around, facet, roughness, gi_sample_at(at.p, open.ambient_n));
+  return surface_gather_from(at, open, around, facet, roughness, surface_probes(at, open.ambient_n));
+}
+
+// The field's harmonics at a surface for `n`, its normal or its reverse
+// (light arriving through a sheet): what the screen gathered where the
+// camera drew this surface, else a gather of its own.
+fn surface_probes(at: ShadeAt, n: vec3<f32>) -> GiSample {
+  if (OG_GI && at.screen && at.opaque) {
+    let s = screen_probes(at.frag, at.p, n);
+    if (s.w >= 0.0) { return GiSample(s.r, s.g, s.b, s.w); }
+  }
+  return gi_sample_side(at.p, n, select(-at.v, at.v, dot(n, at.n) >= 0.0));
 }
 
 // What stands open round a surface: the screen's occlusion at its pixel
@@ -193,7 +204,7 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Amb
 fn rear_diffuse(s: Surface, at: ShadeAt, paths: Pigment) -> vec4f {
   if (s.translucency <= 0.0) { return vec4f(0.0); }
   let back = -at.n;
-  let opposite = gi_sample_side(at.p, back, -at.v);
+  let opposite = surface_probes(at, back);
   return vec4f(ambient_irradiance(ambient_light_from(back, opposite), back) * paths.transmitted, opposite.w);
 }
 

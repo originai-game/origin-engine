@@ -60,6 +60,86 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
   return o;
 }
 
+// One tile of the field's light on the screen (probe_light.wgsl): the
+// texture coordinate in it of half-size texel coordinate `at`.
+fn probe_tile(tile: vec2<f32>, at: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
+  return (tile * half_size + at) / vec2<f32>(textureDimensions(ssao_tex));
+}
+
+// What `screen_probes` found: a GiSample (gi_sample.wgsl), whose module a
+// caster's does not hold.
+struct ScreenProbes {
+  r: vec4<f32>,
+  g: vec4<f32>,
+  b: vec4<f32>,
+  w: f32,
+};
+
+// The irradiance field's harmonics at `p` for normal `n`, the fragment at
+// pixel `frag` of the camera's opaque surfaces, from what the screen
+// gathered (probe_light.wgsl): blended over the four texels round it where
+// all lie on its surface (nearer in depth than a share of the probes'
+// spacing), else the nearest of those that do, else the one nearest in
+// depth. w below 0 where none of them holds a surface: the fragment then
+// gathers for itself. It does not for texels that only lie a little off: the
+// GPU shades fragments by the dozen and one that gathers costs them all the
+// gather, which in a pine forest was nearly every dozen.
+fn screen_probes(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> ScreenProbes {
+  let none = ScreenProbes(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), -1.0);
+  if (fx.motion.z < 0.5 || oit_pass || frame.drawn.z == 1u) { return none; }
+  let size = floor(vec2<f32>(textureDimensions(ssao_tex)) * 0.5);
+  // Texel q was gathered in the pixels 2q and 2q + 1.
+  let at = clamp(frag * 0.5 - 0.5, vec2<f32>(0.0), size - 1.0);
+  let base = min(floor(at), max(size - 2.0, vec2<f32>(0.0)));
+  let f = at - base;
+  // The four texels in textureGather's order: (0, 1), (1, 1), (1, 0), (0, 0).
+  let info = probe_tile(vec2<f32>(0.0, 1.0), base + 1.0, size);
+  let facing = probe_tile(vec2<f32>(1.0, 1.0), base + 1.0, size);
+  let depth = textureGather(2, ssao_tex, fx_sampler, info, 3);
+  let reach = textureGather(3, ssao_tex, fx_sampler, info, 3);
+  let nx = textureGather(0, ssao_tex, fx_sampler, facing, 3);
+  let ny = textureGather(1, ssao_tex, fx_sampler, facing, 3);
+  let d = dot(p - frame.view_pos.xyz, frame.view_forward.xyz);
+  let turned = vec4<f32>(
+    dot(oct_decode(vec2<f32>(nx.x, ny.x)), n), dot(oct_decode(vec2<f32>(nx.y, ny.y)), n),
+    dot(oct_decode(vec2<f32>(nx.z, ny.z)), n), dot(oct_decode(vec2<f32>(nx.w, ny.w)), n));
+  let held = depth > vec4<f32>(0.0);
+  if (!any(held)) { return none; }
+  let off = abs(depth - d);
+  let on = held & (off <= reach);
+  let share = vec4<f32>((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+  let ahead = turned >= vec4<f32>(0.0);
+  var texel = at;
+  var front = ahead.x;
+  if (!(all(on) && (all(ahead) || !any(ahead)))) {
+    // An edge runs between them.
+    let w = select(vec4<f32>(-3.4e38), select(-off, share, on), held);
+    let best = max(max(w.x, w.y), max(w.z, w.w));
+    if (w.x == best) { texel = base + vec2<f32>(0.0, 1.0); front = ahead.x; }
+    else if (w.y == best) { texel = base + 1.0; front = ahead.y; }
+    else if (w.z == best) { texel = base + vec2<f32>(1.0, 0.0); front = ahead.z; }
+    else { texel = base; front = ahead.w; }
+  }
+  let c = texel + 0.5;
+  let weights = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(0.0, 1.0), c, size), 3, 0.0).xy;
+  var s: ScreenProbes;
+  if (front) {
+    s.r = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(0.0, 0.0), c, size), 2, 0.0);
+    s.g = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(1.0, 0.0), c, size), 2, 0.0);
+    s.b = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(0.0, 1.0), c, size), 2, 0.0);
+    s.w = weights.x;
+  } else {
+    s.r = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(1.0, 1.0), c, size), 2, 0.0);
+    s.g = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(0.0, 0.0), c, size), 3, 0.0);
+    s.b = textureSampleLevel(ssao_tex, fx_sampler, probe_tile(vec2<f32>(1.0, 0.0), c, size), 3, 0.0);
+    s.w = weights.y;
+  }
+  s.r *= frame.exposure.y;
+  s.g *= frame.exposure.y;
+  s.b *= frame.exposure.y;
+  return s;
+}
+
 // A local light's screen-space contact shadow at fragment coordinate `frag`
 // (contact.wgsl `cs_contact`, its mask in ssao_tex layer one's g, b or a):
 // a contact light's shadow slot carries a quarter, a half or

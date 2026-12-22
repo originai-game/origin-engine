@@ -1030,14 +1030,14 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       let a = exp(-width * width);
       let blur = 0.5 * (vec3f(1.0) - (0.25 * a + 0.75 * exp(-9.0 * width * width)));
       let reverse = mix(blur, vec3f(1.0), k.through);
-      let opposite = gi_sample_side(at.p, -n, -v);
+      let opposite = surface_probes(at, -n);
       let rear = ambient_irradiance(ambient_light_from(-n, opposite), -n) * material.flags.z;
       ibl_diffuse += kept * k.diffusion * paths.reflected * reverse * (rear - incident);
     }
     if (k.hair > 0.0) {
       var fibre_light = incident * k.fibre.scatter;
       if (any(k.fibre.through > vec3f(0.0))) {
-        let opposite = gi_sample_side(at.p, -n, -v);
+        let opposite = surface_probes(at, -n);
         fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
       }
       ibl_diffuse = mix(ibl_diffuse, kept * fibre_light, k.hair);

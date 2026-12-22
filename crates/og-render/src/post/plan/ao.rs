@@ -74,7 +74,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &[GraphTarget::Ao],
             );
         }
-        FramePass::Contact => {
+        FramePass::Contact | FramePass::ProbeLight => {
             g.pass(
                 key,
                 PassKind::Compute,

@@ -25,7 +25,8 @@ pub(crate) struct FxUniform {
     /// `vertex_offset` of the frame before too (pbr.wgsl
     /// `prepass_vertex_from`), 0 when nothing reads them. y: 1 when the
     /// sun's contact mask is in the AO texture's layer one, r
-    /// (screen_ao.wgsl `sun_contact`).
+    /// (screen_ao.wgsl `sun_contact`). z: 1 when layers two and three hold
+    /// the irradiance field's light (`screen_probes`).
     pub motion: [f32; 4],
 }
 
@@ -46,8 +47,9 @@ pub(crate) fn fx_uniform(view_proj: Mat4, prev: Mat4, size: (u32, u32)) -> FxUni
 /// render-to-texture view): every record, walked in order.
 pub(crate) fn unclustered(u: &mut FxUniform) {
     u.decal_info[0] = -u.decal_info[0].abs();
-    // The sun's contact mask is the camera's.
+    // The sun's contact mask and the field's light are the camera's.
     u.motion[1] = 0.0;
+    u.motion[2] = 0.0;
 }
 
 /// An effect group: `resources` at bindings 0.., then the decal buffers.

@@ -85,6 +85,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::AoBlur
             | FramePass::GiDenoise
             | FramePass::AoUpsample
+            | FramePass::ProbeLight
             | FramePass::Contact => ao::declare,
             FramePass::DepthBands
             | FramePass::DepthRange(_)

@@ -154,6 +154,9 @@ pub enum FramePass {
     /// contact.rs `mask_buffer`), then their masks into layer one of `ao`.
     /// Layer zero keeps AO and bounce lighting independently.
     Contact,
+    /// The irradiance field gathered for the prepass's surfaces
+    /// (`probe_light.rs`, compute) into layers two and three of `ao`.
+    ProbeLight,
     /// The particle simulation (compute).
     Particles,
     /// The 2D light map.
@@ -451,6 +454,7 @@ impl FramePass {
             FramePass::GiDenoise => "gi-denoise".into(),
             FramePass::AoUpsample => "ao-upsample".into(),
             FramePass::Contact => "contact".into(),
+            FramePass::ProbeLight => "probe-light".into(),
             FramePass::Particles => "particles".into(),
             FramePass::Light2d => "lights-2d".into(),
             FramePass::Metaballs => "metaballs".into(),

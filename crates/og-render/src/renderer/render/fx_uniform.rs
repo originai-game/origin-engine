@@ -13,6 +13,8 @@ pub(super) struct WriteFxUniformsInputs<'a> {
     pub motion_read: bool,
     /// The contact pass drew the sun's row this frame (lights_stage.rs).
     pub sun_contact: bool,
+    /// The field's light is gathered on the screen this frame.
+    pub probe_light: bool,
     pub skinned_motion: Option<bool>,
     pub skinned_section: u32,
     pub ao_target: bool,
@@ -42,6 +44,7 @@ impl Renderer {
             prev_view_proj,
             motion_read,
             sun_contact,
+            probe_light,
             skinned_motion,
             skinned_section,
             ao_target,
@@ -63,6 +66,7 @@ impl Renderer {
         // `sun_contact`) only when the pass drew it; views and reflections
         // take their copies through `fx::unclustered`, which clears it.
         fx_uniform.motion[1] = if sun_contact { 1.0 } else { 0.0 };
+        fx_uniform.motion[2] = f32::from(probe_light);
         // The decals: their textures in the atlas, their records, and the
         // main view's clusters they reach (none in a renderer made without
         // them, RenderDesc::without).

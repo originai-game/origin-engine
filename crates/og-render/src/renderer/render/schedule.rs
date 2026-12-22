@@ -84,6 +84,11 @@ pub(crate) const PASSES: &[PassDesc] = &[
         name: "contact",
         needs: Caps::COMPUTE.union(PREPASS),
     },
+    PassDesc {
+        pass: FramePass::ProbeLight,
+        name: "probe-light",
+        needs: Caps::COMPUTE.union(PREPASS),
+    },
     ParticlesPass::DESC,
     ProbesPass::DESC,
     ReflectionPass::DESC,
@@ -210,6 +215,8 @@ pub(crate) struct PassDecisions<'a> {
     /// screen GI's in its place).
     pub depth_mips: bool,
     pub contact: bool,
+    /// The irradiance field gathered on the screen (`post/probe_light.rs`).
+    pub probe_light: bool,
     pub particles: bool,
     pub light_2d: bool,
     pub metaballs: bool,
@@ -312,6 +319,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         // opaque silhouette onto the shore or the ground under the stream.
         if d.contact {
             push(FramePass::Contact);
+        }
+        if d.probe_light {
+            push(FramePass::ProbeLight);
         }
     }
     if let Some(resolution) = d.ao {

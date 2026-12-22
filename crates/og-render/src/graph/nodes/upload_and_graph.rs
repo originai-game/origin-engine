@@ -182,6 +182,7 @@ impl Renderer {
             prev_view_proj: cw.world_frame.prev_view_proj,
             motion_read: fx.effects.motion_read,
             sun_contact: cw.sun_contact,
+            probe_light: fx.effects.probe_light,
             skinned_motion: prep.skinned_motion,
             skinned_section: prep.skinned_section,
             ao_target: fx.effects.ao_target,

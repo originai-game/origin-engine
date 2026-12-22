@@ -92,6 +92,7 @@ impl Renderer {
                         .ao
                         .is_some_and(|a| matches!(a.method, AoMethod::Auto | AoMethod::Gtao)),
                 contact: effects.contact,
+                probe_light: effects.probe_light,
                 particles,
                 light_2d,
                 metaballs,
