@@ -618,6 +618,11 @@ pub struct FootLock {
 #[og::aliases("procedural locomotion, procedural walk, quadruped gait, footfall, legged creature, spider walk, animal walk cycle, foot placement")]
 #[og::component]
 pub struct Gait {
+    /// Its head's bone name in Animation.nodes. Its neck then makes up for the trunk's pitch and nods with its stride, and the head goes along with less than half of that; empty, both are carried along with the trunk.
+    pub head: str<64>,
+    /// How many bones above the head are its neck.
+    #[og::max(16)]
+    pub neck: u32,
     /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
     #[og::readonly]
     pub phase: f32,
@@ -643,6 +648,12 @@ pub struct Gait {
     /// Written: how far its body hangs below its rest height for its legs to reach (model units).
     #[og::readonly]
     pub sink: f32,
+    /// Written: how fast that grows (model units a second).
+    #[og::readonly]
+    pub sinks: f32,
+    /// Written: how fast its body comes to its height over the ground under it, beside going up and down with its slope (model units a second).
+    #[og::readonly]
+    pub climbs: f32,
     /// Written: where the entity was last posed.
     #[og::unit(m)]
     #[og::worldspace(world)]
@@ -667,7 +678,7 @@ pub struct GaitLeg {
     pub foot: u32,
     /// Its bone name in Animation.nodes (takes precedence over `foot` when non-empty).
     pub bone: str<64>,
-    /// How many bones above it turn: a CreatureLeg's `bones` less the last.
+    /// How many bones above it turn: a CreatureLeg's `bones` less the last. All but the first, unless an og.JointLimit says otherwise, fold only the way they are bent at rest.
     #[og::default(2)]
     #[og::min(2)]
     #[og::max(16)]

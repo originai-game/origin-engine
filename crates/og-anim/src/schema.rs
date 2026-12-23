@@ -652,6 +652,11 @@ impl Default for FootLock {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.Gait")]
 pub struct Gait {
+    /// Its head's bone name in Animation.nodes. Its neck then makes up for the trunk's pitch and nods with its stride, and the head goes along with less than half of that; empty, both are carried along with the trunk.
+    pub head: Str64,
+    /// How many bones above the head are its neck.
+    #[reflect(max = 16)]
+    pub neck: u32,
     /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
     pub phase: f32,
     /// Written: the pattern its feet fall in, blended: 0 walk, 1 trot, 2 gallop.
@@ -669,6 +674,10 @@ pub struct Gait {
     pub lean: Vec3,
     /// Written: how far its body hangs below its rest height for its legs to reach, or, negative, above it for legs not to fold up (model units).
     pub sink: f32,
+    /// Written: how fast that grows (model units a second).
+    pub sinks: f32,
+    /// Written: how fast its body comes to its height over the ground under it, beside going up and down with its slope (model units a second).
+    pub climbs: f32,
     /// Written: where the entity was last posed.
     #[reflect(unit = "m", worldspace = "world")]
     pub place: Vec3,
