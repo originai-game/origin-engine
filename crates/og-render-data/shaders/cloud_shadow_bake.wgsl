@@ -132,15 +132,17 @@ fn cloud_up_column(layer: u32, base: vec2<f32>, steps: u32, texel: f32) -> Cloud
   return CloudUp(m, span);
 }
 
-// The bounds' margin over and under a column's envelope (m): the clouds'
-// life between two bakes, a half float's rounding.
-const CLOUD_BOUNDS_MARGIN: f32 = 60.0;
+// The bounds' margin under and over a column's envelope (m): the clouds' life
+// between two bakes, a half float's rounding, and over it how far a building
+// storm's towers climb meanwhile.
+const CLOUD_BOUNDS_UNDER: f32 = 60.0;
+const CLOUD_BOUNDS_OVER: f32 = 160.0;
 
 // A column's span as the bounds hold it (cloud_bounds.wgsl): widened by the
 // margin; none, lo over hi.
 fn cloud_bounds_of(span: vec2<f32>) -> vec4<f32> {
   if (span.x > span.y) { return vec4<f32>(60000.0, -60000.0, 0.0, 0.0); }
-  return vec4<f32>(span.x - CLOUD_BOUNDS_MARGIN, span.y + CLOUD_BOUNDS_MARGIN, 0.0, 0.0);
+  return vec4<f32>(span.x - CLOUD_BOUNDS_UNDER, span.y + CLOUD_BOUNDS_OVER, 0.0, 0.0);
 }
 
 // The Beer map of layer `layer` along the ray from its base at the field's
