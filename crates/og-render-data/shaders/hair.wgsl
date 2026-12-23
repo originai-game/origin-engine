@@ -38,8 +38,8 @@ struct Hair {
   scatter: vec3<f32>,  // the light the strands pass between them
 };
 
-fn hair_gauss(width: f32, x: f32) -> f32 {
-  let w = max(width, 1e-4);
+fn hair_gauss(width: f32, spread: f32, x: f32) -> f32 {
+  let w = max(sqrt(width * width + spread), 1e-4);
   return exp(-0.5 * x * x / (w * w)) / (2.5066283 * w);
 }
 
@@ -82,8 +82,9 @@ fn hair_scatter(scatter: vec3f, sin_l: f32, facing: f32) -> vec3f {
 // One light on hair of `color`: `root` the strand's direction towards its
 // root, `v` and `l` towards the eye and the light, `roughness` how wide
 // the highlights are along the strand, `path` how far the light behind
-// travels through the hair (m, `hair_path`).
-fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, path: f32, scatter: vec3f) -> Hair {
+// travels through the hair (m, `hair_path`), `spread` how far the light's own
+// rays vary in their lean along the strand.
+fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, path: f32, spread: f32, scatter: vec3f) -> Hair {
   let sin_l = clamp(dot(root, l), -1.0, 1.0);
   let sin_v = clamp(dot(root, v), -1.0, 1.0);
   // Half the angle between the two along the strand, and the angle
@@ -108,7 +109,7 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
   // R: the strand's surface, leaning towards the root.
   let tilt = -2.0 * HAIR_TILT;
   let lean = 2.0 * sin(tilt) * (cos(tilt) * half_phi * cos_v + sin(tilt) * sin_v);
-  let r = hair_gauss(width * 1.4142135 * max(half_phi, 0.05), along - lean)
+  let r = hair_gauss(width * 1.4142135 * max(half_phi, 0.05), spread, along - lean)
     * 0.25 * half_phi
     * hair_fresnel(sqrt(clamp(0.5 + 0.5 * dot(v, l), 0.0, 1.0)));
 
@@ -121,13 +122,13 @@ fn hair_lobes(color: vec3<f32>, roughness: f32, root: vec3<f32>, v: vec3<f32>, l
   let h = half_phi * (1.0 + inner * (0.6 - 0.8 * cos_phi * resolved));
   let f_tt = hair_fresnel(cos_d * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
   let tint_tt = pow(safe_color, vec3<f32>(0.5 * sqrt(max(1.0 - h * h * inner * inner, 0.0)) / cos_d));
-  o.through = hair_gauss(width * 0.5, along - HAIR_TILT)
+  o.through = hair_gauss(width * 0.5, spread, along - HAIR_TILT)
     * mix(0.983283 / (2.0 * PI), exp(-3.65 * cos_phi - 3.98), resolved)
     * pow(max((1.0 - f_tt) * (1.0 - f_tt) * tint_tt, vec3<f32>(1e-5)), vec3<f32>(max(path * HAIR_PER_METRE, 1.0)));
 
   // TRT: in, off the far wall and out, leaning towards the tip.
   let f_trt = hair_fresnel(cos_d * 0.5);
-  let trt = hair_gauss(width * 2.0, along - 4.0 * HAIR_TILT)
+  let trt = hair_gauss(width * 2.0, spread, along - 4.0 * HAIR_TILT)
     * mix(0.763315 / (2.0 * PI), exp(17.0 * cos_phi - 16.78), resolved)
     * (1.0 - f_trt) * (1.0 - f_trt) * f_trt
     * pow(safe_color, vec3<f32>(0.8 / cos_d));
