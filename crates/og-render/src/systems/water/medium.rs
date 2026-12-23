@@ -5,11 +5,13 @@
 //! water_light.wgsl, water_optics.wgsl), and of the view under its
 //! surface (underwater.rs).
 //!
-//! The presets' coefficients are per metre at about 600, 550 and 450 nm:
-//! pure water's absorption (Pope & Fry 1997) with what each kind of water
-//! carries on top, its dissolved organic matter (yellow substance, which
-//! absorbs the blue), its algae and its sediment (which scatter); the
-//! molecular scattering after Morel (1974).
+//! The presets' coefficients are per metre at about 600, 550 and 450 nm, of
+//! waters measured. The sea's two are Jerlov's types IA and 1C (Solonenko &
+//! Mobley 2015). The inland ones are pure water's (Pope & Fry 1997; Smith &
+//! Baker 1981) with what each carries on top: its dissolved matter's
+//! absorption at 440 nm, falling by 0.017 a nanometre, its particles', by
+//! 0.011, and half a square metre of scattering a gram of them (Babin et al.
+//! 2003), as the square root of the wavelength less.
 
 use glam::Vec3;
 
@@ -44,12 +46,19 @@ impl WaterMedium {
     /// Its absorption and scattering.
     pub fn optics(self) -> WaterOptics {
         let (a, b) = match self {
-            WaterMedium::Ocean => ([0.25, 0.065, 0.022], [0.004, 0.006, 0.012]),
-            WaterMedium::Coastal => ([0.30, 0.09, 0.08], [0.05, 0.06, 0.06]),
-            WaterMedium::Lake => ([0.35, 0.10, 0.12], [0.03, 0.035, 0.035]),
-            WaterMedium::River => ([0.45, 0.20, 0.22], [0.10, 0.11, 0.10]),
-            WaterMedium::Glacial => ([0.27, 0.07, 0.05], [0.18, 0.22, 0.26]),
-            WaterMedium::Murky => ([0.80, 0.55, 0.50], [0.35, 0.32, 0.25]),
+            WaterMedium::Ocean => ([0.228, 0.0622, 0.0221], [0.0028, 0.0035, 0.0063]),
+            WaterMedium::Coastal => ([0.236, 0.076, 0.105], [0.314, 0.365, 0.514]),
+            // Dissolved matter as Lake Qiandaohu's (0.22 /m), particles as
+            // Lake Taupo's (0.55 g/m³; Belzile et al. 2004).
+            WaterMedium::Lake => ([0.247, 0.108, 0.249], [0.27, 0.28, 0.31]),
+            // The rivers of southwest China (0.26 and 0.29 /m, 5 g/m³), the
+            // clearest of 133.
+            WaterMedium::River => ([0.290, 0.183, 0.488], [2.3, 2.4, 2.7]),
+            // Melt off Spitsbergen's glaciers: 6 g/m³ of flour that absorbs
+            // next to nothing.
+            WaterMedium::Glacial => ([0.232, 0.075, 0.071], [2.9, 3.0, 3.3]),
+            // A lake overgrown with algae (2.77 /m; Ficek et al. 2012), 20 g/m³.
+            WaterMedium::Murky => ([0.61, 0.84, 3.4], [9.6, 10.0, 11.1]),
         };
         WaterOptics {
             absorption: Vec3::from(a),
