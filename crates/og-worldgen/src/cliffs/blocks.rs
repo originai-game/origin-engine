@@ -55,6 +55,18 @@ pub(super) struct Block {
     id: u64,
     /// Nothing much lies on it: it is of the wall's crest.
     free: bool,
+    /// It is a slice of a larger block.
+    slice: Option<Slice>,
+}
+
+/// What a slice has of the block it is of.
+#[derive(Clone, Copy)]
+struct Slice {
+    /// That block's middle, which `out` is measured at: all lie in its plane.
+    about: [f32; 2],
+    /// The ends along the strike where the next slice carries on: no joint is
+    /// there, so nothing has worn or broken.
+    runs_on: [bool; 2],
 }
 
 fn unit(id: u64, k: u64) -> f32 {
@@ -121,12 +133,15 @@ impl Block {
     /// its own plane, so its edges can follow a line that bends.
     pub(super) fn slices(self, long: f32) -> impl Iterator<Item = Block> {
         let count = (self.size().x / long).ceil().max(1.0) as i32;
-        let [s, _] = self.middle();
+        let about = self.middle();
         let at = move |i: i32| self.lo[0] + (self.hi[0] - self.lo[0]) * i / count;
         (0..count).map(move |i| {
             let mut piece = self;
             (piece.lo[0], piece.hi[0]) = (at(i), at(i + 1));
-            piece.out += self.lean.x * (piece.middle()[0] - s);
+            piece.slice = (count > 1).then_some(Slice {
+                about,
+                runs_on: [i > 0, i + 1 < count],
+            });
             piece
         })
     }
@@ -214,6 +229,10 @@ impl Block {
     /// Where its face has broken. The lines never cross, and each runs from
     /// side to side.
     fn breaks(&self, p: &Cliffs) -> Vec<Break> {
+        // Slices would each break in a way of their own.
+        if self.slice.is_some() {
+            return Vec::new();
+        }
         let size = self.size();
         // Pieces of one block break each in its own way.
         let id = mix64(self.id ^ self.lo[0] as u64);
@@ -579,6 +598,7 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                         lean: lean(id),
                         id,
                         free: false,
+                        slice: None,
                     };
                     // What hangs over the bed below has come away whole or
                     // shed its underside, each block to a height of its own,
@@ -799,10 +819,17 @@ pub(super) fn build(
         );
         let size = b.size();
         let short = size.min_element();
-        let [ms, my] = b.middle();
+        let about = Vec2::from(b.slice.map_or(b.middle(), |of| of.about));
+        let runs_on = b.slice.map_or([false; 2], |of| of.runs_on);
+        // Where a place of its plane stands.
+        let stand =
+            |q: Vec2, on: &Sheet| on.at + on.out * ((b.out + b.lean.dot(q - about)) * on.hold);
         // Its corners have worn in by a little, and some have come off.
         let corner = |k: u64| -> (Vec3, Vec2, Sheet) {
             let chip = |n: u64| {
+                if runs_on[(k & 1) as usize] {
+                    return 0.0;
+                }
                 let wear = 0.02 + 0.07 * unit(b.id, 50 + n);
                 // The top of a crest's block would be left a tooth.
                 let tooth = b.free && k & 2 != 0 && n & 1 == 0;
@@ -827,15 +854,14 @@ pub(super) fn build(
             );
             let loose = sheet(q.x, q.y).bend;
             let mut on = sheet_at(q, loose);
-            if b.free && k & 2 != 0 {
+            if b.free && k & 2 != 0 && !runs_on[(k & 1) as usize] {
                 // Nothing stands beside it up there, so it is as wide at the
                 // top as at its foot.
                 let foot = Vec2::new(q.x, y0 as f32 / FINE);
                 let at = |q: Vec2| dipped(p, u64::from(p.seed), q, loose);
                 on = sheet(at(foot).x, at(q).y);
             }
-            let out = b.out + b.lean.dot(q - Vec2::new(ms, my));
-            (on.at + on.out * (out * on.hold), q, on)
+            (stand(q, &on), q, on)
         };
         let mut four: [(Vec3, Vec2, Sheet); 4] = std::array::from_fn(|k| corner(k as u64));
         // One plane through the four, whatever the wall behind it does.
@@ -843,9 +869,10 @@ pub(super) fn build(
             .cross(four[2].0 - four[1].0)
             .normalize_or_zero();
         let centre = four.iter().map(|c| c.0).sum::<Vec3>() * 0.25;
-        for c in &mut four {
+        for (k, c) in four.iter_mut().enumerate() {
             let along = c.2.out.dot(normal);
-            if along.abs() > 0.4 && c.2.hold > 0.0 {
+            // Two slices of one block meet in the same place.
+            if along.abs() > 0.4 && c.2.hold > 0.0 && !runs_on[k & 1] {
                 let off = (centre - c.0).dot(normal) / along;
                 c.0 += c.2.out * off.clamp(-0.3 * short, 0.3 * short);
             }
@@ -919,13 +946,19 @@ pub(super) fn build(
                 let u = (q.x - s0 as f32) / (s1 - s0) as f32;
                 let v = (q.y - y0 as f32) / (y1 - y0) as f32;
                 let mix = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| a.lerp(b, u).lerp(c.lerp(d, u), v);
-                let q = four[0]
+                let mut q = four[0]
                     .1
                     .lerp(four[1].1, u)
                     .lerp(four[2].1.lerp(four[3].1, u), v);
                 let back = -mix(four[0].2.out, four[1].2.out, four[2].2.out, four[3].2.out);
                 let hold = four.iter().map(|c| c.2.hold).sum::<f32>() * 0.25;
-                let on = mix(four[0].0, four[1].0, four[2].0, four[3].0) + back * behind * hold;
+                let mut on = mix(four[0].0, four[1].0, four[2].0, four[3].0) + back * behind * hold;
+                if (at[k][0] == s0 && runs_on[0]) || (at[k][0] == s1 && runs_on[1]) {
+                    // The next slice may end at another height: what both
+                    // have there lies in the plane, not between two ends.
+                    q = Vec2::new(at[k][0] as f32, at[k][1] as f32) / FINE;
+                    on = stand(q, &sheet_at(q, sheet(q.x, q.y).bend));
+                }
                 m.positions.push(on.to_array());
                 m.uvs.push(q.to_array());
                 inward.push(back);
@@ -991,21 +1024,19 @@ pub(super) fn build(
         }
         close(&mut run, m, gap.is_none());
     }
-    // Where a chip has met its neighbour a strip has no width.
-    let width = |t: &[u32; 3]| {
-        let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
-        (b - a).cross(c - a).length_squared() > 1e-12
+    weather(m, p, sheet, &mut inward, &mut open);
+    // Where a chip has met its neighbour a strip has no width. One that is
+    // merely thin stays, or it would leave a hole.
+    let whole = std::mem::take(&mut m.indices);
+    let parts = |t: &&[u32; 3]| {
+        let [a, b, c] = t.map(|v| m.positions[v as usize]);
+        a != b && b != c && c != a
     };
-    m.indices = m
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter(|t| width(t))
+    m.indices = (whole.as_chunks::<3>().0.iter())
+        .filter(parts)
         .flatten()
         .copied()
         .collect();
-    weather(m, p, sheet, &mut inward, &mut open);
     let wall = m.indices.len();
     let mut behind: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
     for [a, b] in open {
