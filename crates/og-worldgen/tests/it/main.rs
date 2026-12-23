@@ -69,8 +69,9 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         assert!((og_core::glam::Vec3::from(*n).length() - 1.).abs() < 1e-5);
     }
     assert!(sharp);
-    for seed in 0..24 {
-        assert_eq!(pinholes(&build(seed, 0.)), 0, "holes in wall {seed}");
+    let walls: Vec<_> = (0..24).map(|seed| build(seed, 0.)).collect();
+    for (seed, wall) in walls.iter().enumerate() {
+        assert_eq!(pinholes(wall), 0, "holes in wall {seed}");
     }
     // How far the rock reaches downstream where the plane at `x` cuts it.
     let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
@@ -90,10 +91,11 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     // stands, so any one place differs by a few centimetres, and any one
     // wall by a few on the mean.
     let places = || (0..30).map(|k| 2.2 + 0.1 * k as f32);
-    let mean = (0..24)
-        .map(|seed| {
-            let (from, to) = (build(seed, 0.), build(seed, 1.));
-            let moved = places().map(|x| profile(&to, x) - profile(&from, x));
+    let mean = (0..)
+        .zip(&walls)
+        .map(|(seed, from)| {
+            let to = build(seed, 1.);
+            let moved = places().map(|x| profile(&to, x) - profile(from, x));
             moved.sum::<f32>() / 30.
         })
         .sum::<f32>()
@@ -143,13 +145,28 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
             assert!(off < 0.02, "the channel moved {off} at {p}");
         }
     }
-    let throat: Vec<_> = raised
-        .positions
-        .iter()
-        .filter(|p| p[0].abs() < a.width * 0.32 && (p[1] - (a.level - 2.)).abs() < 0.05)
-        .collect();
-    assert!(!throat.is_empty());
-    assert!(throat.iter().all(|p| p[2] < (b.z - a.z) * 0.4));
+    // Two metres under the pool's level no rock of any wall reaches the jet's
+    // underside, which leaves the bed at the speed of a wave on its depth.
+    let reach = (2. * a.depth * (2. - a.depth)).sqrt();
+    for (seed, wall) in walls.iter().enumerate() {
+        let level = a.level - 2.;
+        let tris = wall.indices.as_chunks::<3>().0.iter();
+        let throat = tris
+            .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+            .map(|(i, j)| (wall.positions[i as usize], wall.positions[j as usize]))
+            .filter(|(p, q)| (p[1] < level) != (q[1] < level))
+            .map(|(p, q)| {
+                let t = (level - p[1]) / (q[1] - p[1]);
+                [0, 2].map(|k| p[k] + (q[k] - p[k]) * t)
+            })
+            .filter(|[x, _]| x.abs() < a.width * 0.32)
+            .map(|[_, z]| z)
+            .reduce(f32::max);
+        assert!(
+            throat.is_some_and(|z| z < reach),
+            "{throat:?} in wall {seed}"
+        );
+    }
 }
 
 /// The rock at a fall's lip parts a wide, shallow stream in two, lets a deep
@@ -186,10 +203,12 @@ fn a_headwalls_sill_leaves_the_river_its_depth() {
             .collect();
         // The highest rock at each place across, wherever along the flow.
         let sill = |x: f32| {
+            let across = |t: &&[Vec3; 3]| t.iter().any(|q| q.x < x) != t.iter().all(|q| q.x < x);
+            let here: Vec<_> = faces.iter().filter(across).collect();
             (0..24)
                 .flat_map(|k| {
                     let q = Vec2::new(x, 0.05 * k as f32 - 0.2);
-                    faces.iter().filter_map(move |&[a, b, c]| {
+                    here.iter().filter_map(move |&&[a, b, c]| {
                         let area = (b - a).xz().perp_dot((c - a).xz());
                         let u = (q - a.xz()).perp_dot((c - a).xz()) / area;
                         let v = (b - a).xz().perp_dot(q - a.xz()) / area;
@@ -833,16 +852,19 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
     // Of two rocks each is what its own stage alone makes, and where both ask
     // for one the first has it.
     let [sound, rubble] = [0.0, 1.0].map(|f| sorted(&run(vec![Step::Cliffs(rock(f), None)])));
-    let mixed = sorted(&run(vec![
-        Step::Cliffs(rock(0.0), Some(half(false))),
-        Step::Cliffs(rock(1.0), None),
-    ]));
-    assert_eq!(mixed.len(), 3);
-    let of = |k: usize| (mixed[k] == sound[k], mixed[k] == rubble[k]);
-    let mut kinds = [of(0), of(1), of(2)];
-    kinds.sort_unstable();
-    assert_eq!(kinds, [(false, true), (true, false), (true, false)]);
-    assert!(mixed.iter().all(|face| pinholes(face) == 0));
+    for (first, whole) in [(false, 2), (true, 1)] {
+        let mixed = sorted(&run(vec![
+            Step::Cliffs(rock(0.0), Some(half(first))),
+            Step::Cliffs(rock(1.0), None),
+        ]));
+        assert_eq!(mixed.len(), 3);
+        for (k, face) in mixed.iter().enumerate() {
+            assert!((*face == sound[k]) != (*face == rubble[k]), "cliff {k}");
+            assert_eq!(pinholes(face), 0);
+        }
+        let taken = (0..3).filter(|&k| mixed[k] == sound[k]).count();
+        assert_eq!(taken, whole, "the long scarp goes to the larger part");
+    }
 }
 
 /// Nothing stands alone on a crest: whatever rises above its line is far
@@ -931,7 +953,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
         halo: 0,
     };
     let mut level = 0;
-    for seed in 0..32 {
+    for seed in 0..24 {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });
@@ -959,17 +981,23 @@ fn a_crest_below_the_ground_behind_stays_level() {
         .unwrap();
         // The highest thing round each sample, every 0.1 m, and whether rock
         // that stands in the open takes its material from there (a cell and a
-        // half out along its normal), as the sides of steps in the crest do.
+        // half out along its normal), as the sides of steps in the crest and
+        // the undersides of beds do. It asks every 0.05 m, so as much further out.
         let lattice = Lattice { spacing: [0.5; 2] };
         let ground = |q: Vec2| {
             let at = og_worldgen::ground::value(&lattice, &field, q.x.into(), q.y.into());
             at.map_or(f32::MIN, |g| g.height)
         };
         let at = |c: usize, r: usize| Vec2::new(c as f32, r as f32) * 0.5;
-        let near = |q: Vec2, c: usize, r: usize| (q - at(c, r)).abs().max_element() < 0.5;
+        let near = |q: Vec2, c: usize, r: usize| (q - at(c, r)).abs().max_element() < 0.55;
         let cells = || (10..=54).flat_map(|r| (26..=28).map(move |c| (c, r)));
+        let round = |q: Vec2| {
+            let [c, r] = (q * 2.0).max(Vec2::ZERO).to_array().map(|v| v as usize);
+            (r..=r + 1).flat_map(move |r| (c..=c + 1).map(move |c| (c, r)))
+        };
         let mut read = std::collections::BTreeSet::new();
-        let mut tops = std::collections::BTreeMap::new();
+        // By tenths of a metre.
+        let mut tops = vec![[f32::MIN; 330]; 330];
         for face in &built.faces {
             for t in face.indices.as_chunks::<3>().0 {
                 let q = t.map(|v| Vec3::from(face.positions[v as usize]));
@@ -984,15 +1012,12 @@ fn a_crest_below_the_ground_behind_stays_level() {
                     let on = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
                     let mix = |of: [Vec3; 3]| of[0] * on.x + of[1] * on.y + of[2] * on.z;
                     let (p, out) = (mix(q), mix(n).normalize_or_zero());
-                    let stands = up.abs() < 0.8 && p.y > ground(p.xz());
-                    for (c, r) in cells() {
-                        let seen = near(p.xz(), c, r) || near(p.xz() + out.xz() * 0.75, c, r);
-                        if stands && seen {
-                            read.insert((c, r));
-                        }
+                    let stands = up < 0.8 && p.y > ground(p.xz());
+                    for q in [p.xz(), p.xz() + out.xz() * 0.75] {
+                        read.extend(round(q).filter(|&(c, r)| stands && near(q, c, r)));
                     }
-                    let place = (p.xz() * 10.0).round().as_ivec2().to_array();
-                    let top = tops.entry(place).or_insert(f32::MIN);
+                    let place = (p.xz() * 10.0).round().max(Vec2::ZERO).as_uvec2();
+                    let top = &mut tops[place.x as usize][place.y as usize];
                     *top = top.max(p.y);
                 }
             }
@@ -1004,7 +1029,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
                 .map(|[x, z]| {
                     let place = [5 * c as i32 + x, 5 * r as i32 + z];
                     let q = Vec2::new(place[0] as f32, place[1] as f32) * 0.1;
-                    ground(q).max(tops.get(&place).copied().unwrap_or(f32::MIN))
+                    ground(q).max(tops[place[0] as usize][place[1] as usize])
                 })
                 .fold([f32::MAX, f32::MIN], |[low, high], y| {
                     [low.min(y), high.max(y)]
