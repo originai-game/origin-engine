@@ -926,7 +926,8 @@ fn normals(m: &mut CliffMesh) {
 
 /// The eroded headwall behind a waterfall. The wings follow the banks
 /// downstream; the centre retreats under the jet. A resistant spur runs
-/// back across the lip into the channel, dividing the approach flow.
+/// back across the lip into the channel. It parts a wide, shallow river; a
+/// narrow, deep one runs over it in one sheet.
 pub fn headwall(
     a: &crate::terrain::RiverPoint,
     b: &crate::terrain::RiverPoint,
@@ -945,6 +946,8 @@ pub fn headwall(
     let base = b.level - b.depth - 0.3;
     let salt = mix64(u64::from(seed));
     let spur = half * (unit24_of64(salt) - 0.5) * 0.65;
+    // Deep water, a large flow for its width, overtops the spur and wears it.
+    let parts = 0.3 + 0.7 * smooth(5., 9., a.width / a.depth.max(0.05));
     let p = Cliffs {
         bed: 0.58,
         hard: 0.72,
@@ -1086,7 +1089,7 @@ pub fn headwall(
         // The upstream section sets the crest. Only blend in the scarp
         // beyond the waterline, even when a high bank stands beside it.
         let bank = turn(x);
-        let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
+        let rib = parts * (1. - smooth(0.12, 0.46, (x - spur).abs() / half));
         let lip = a.level
             + a.depth
                 * (-0.97 + 1.08 * rib + 0.84 * rim(x) + 0.13 * value((x + core) * 2., 0., salt));

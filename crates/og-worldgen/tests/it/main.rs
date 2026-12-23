@@ -144,7 +144,8 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     assert!(throat.iter().all(|p| p[2] < (b.z - a.z) * 0.4));
 }
 
-/// The rock at a fall's lip parts the stream in two and dams neither half.
+/// The rock at a fall's lip parts a wide, shallow stream in two, lets a deep
+/// one over in one sheet, and dams neither half.
 #[test]
 fn a_headwalls_sill_leaves_the_river_its_depth() {
     use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
@@ -152,19 +153,25 @@ fn a_headwalls_sill_leaves_the_river_its_depth() {
         cliffs::headwall,
         terrain::{Bank, RiverPoint},
     };
-    let a = RiverPoint {
+    let deep = RiverPoint {
         width: 2.2,
         banks: [Bank { run: 3., rise: 1. }; 2],
         depth: 0.7,
         level: 5.,
         ..Default::default()
     };
-    let b = RiverPoint {
-        z: 2.,
-        level: 0.,
-        ..a
+    let shallow = RiverPoint {
+        width: 6.,
+        depth: 0.5,
+        ..deep
     };
-    for seed in 0..24 {
+    for (a, seed) in (0..48).map(|k| ([deep, shallow][k % 2], k as u32 / 2)) {
+        let b = RiverPoint {
+            z: 2.,
+            level: 0.,
+            ..a
+        };
+        let half = 0.5 * a.width;
         let (wall, _) = headwall(&a, &b, 0, seed, 0.25, |q| if q.y < 0. { 6. } else { 0. });
         let faces: Vec<_> = (wall.indices.as_chunks::<3>().0.iter())
             .map(|t| t.map(|i| Vec3::from(wall.positions[i as usize])))
@@ -187,9 +194,18 @@ fn a_headwalls_sill_leaves_the_river_its_depth() {
         for side in [-1., 1.] {
             // Half the river's depth at least, over a fifth of its half.
             let open = (0..22)
-                .filter(|k| sill(side * 0.05 * *k as f32) < a.level - 0.5 * a.depth)
+                .filter(|k| sill(side * half / 22. * *k as f32) < a.level - 0.5 * a.depth)
                 .count();
             assert!(open >= 5, "seed {seed}, side {side}: {open} of 22 open");
+        }
+        let middle = (-10..=10)
+            .map(|k| sill(0.05 * half * k as f32))
+            .fold(f32::MIN, f32::max);
+        if a.width > 4. {
+            assert!(middle > a.level, "seed {seed}: the spur lies under water");
+        } else {
+            let over = (a.level - middle) / a.depth;
+            assert!(over > 0.3, "seed {seed}: {over} of the depth runs over");
         }
     }
 }
