@@ -953,6 +953,9 @@ fn face(
             if !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
                 side = Some(if drops { 1.0 } else { -1.0 });
             }
+        } else if normal.normalize_or_zero().y >= steep {
+            // What lies this level in the face is no cliff.
+            continue;
         }
         let [at, facing] =
             [&m.positions, &m.normals].map(|of| t.map(|v| Vec3::from(of[v as usize])));
