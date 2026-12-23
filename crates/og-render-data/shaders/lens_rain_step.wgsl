@@ -20,10 +20,14 @@ struct Lens {
 @group(0) @binding(26) var<storage, read_write> joins: array<u32>;
 @group(0) @binding(27) var<uniform> lens: Lens;
 
-// Drops a second in the heaviest rain on a lens held into it.
-const LENS_LANDING: f32 = 30.0;
-// The radius at which gravity alone moves a drop down an upright glass: 2 mm
-// on a front element 15 cm across.
+// A front element's height (mm), the frame's.
+const LENS_HIGH: f32 = 150.0;
+// The drops of a steady rain (4 mm an hour, weather.w 1) that cross a square
+// as wide as the glass is high in a second, and how their number goes with the
+// rate: Marshall and Palmer's sizes (1948) at the speeds they fall.
+const LENS_LANDING: f32 = 95.0;
+const LENS_LANDING_POWER: f32 = 0.35;
+// The radius at which gravity alone moves a drop down an upright glass: 2 mm.
 const LENS_HELD: f32 = 0.0135;
 const LENS_NONE: u32 = 0xffffffffu;
 
@@ -66,10 +70,14 @@ fn run(@builtin(global_invocation_id) id: vec3u) {
   let eye = frame.view_pos.xyz;
   // How squarely the lens meets the rain; what splashes reaches any.
   let meets = 0.12 + 0.88 * max(-dot(rain_fall(), frame.view_forward.xyz), 0.0);
-  let landing = lens.step.x * frame.weather.w * weather_open(eye, vec3f(0.0, 1.0, 0.0)) * meets;
-  if (lens_random(i, 0u) < landing * LENS_LANDING * dt / f32(count)) {
-    let size = lens_random(i, 3u);
-    d.place = vec4f(lens_random(i, 1u) * lens.step.z, lens_random(i, 2u), 0.0022 + 0.012 * size * size * size, 0.0);
+  let rate = frame.weather.w;
+  let landing = lens.step.x * pow(max(rate, 0.0), LENS_LANDING_POWER) * lens.step.z * weather_open(eye, vec3f(0.0, 1.0, 0.0)) * meets;
+  if (rate > 0.0 && lens_random(i, 0u) < landing * LENS_LANDING * dt / f32(count)) {
+    // Its size as it falls (mm across), and how wide it lies on the glass.
+    let fine = 4.1 * pow(4.0 * rate, -0.21);
+    let across = min(-log(max(lens_random(i, 3u), 1e-5)) - 0.67 * log(max(lens_random(i, 10u), 1e-5)), 5.0 * fine) / fine;
+    let r = 0.87 * across / LENS_HIGH;
+    d.place = vec4f(lens_random(i, 1u) * lens.step.z, lens_random(i, 2u), max(r, 0.0014), 0.0);
     d.more = vec4f(0.0, lens_random(i, 4u), 0.0, 1.0);
   } else {
     // A bead left behind by a running drop.
