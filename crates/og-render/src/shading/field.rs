@@ -260,8 +260,17 @@ pub(crate) struct Field {
     written: Vec<[f32; 4]>,
     /// Monotonic revision bumped whenever probe data or header changes.
     revision: u64,
-    /// Counts the times the buffer lost what others keep in it.
+    /// Counts the times the buffer lost what others keep after its probes.
     remade: u64,
+}
+
+/// What [`Field::ensure`] made again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fit {
+    /// The buffer, with the probes it held.
+    pub moved: bool,
+    /// The atlas, empty: the live probes start again.
+    pub emptied: bool,
 }
 
 /// The frame layout's entry for the buffer.
@@ -379,38 +388,43 @@ impl Field {
         at
     }
 
-    /// Makes the buffer hold `vec4s` and the atlas `tiles` live probes;
-    /// true when either was made again. The live probes restart in both
-    /// cases; only a new buffer needs the baked probes again.
+    /// Makes the buffer hold its first `probes` vec4 (the header and every
+    /// probe) and `volumes` after them, and the atlas `tiles` live probes. A
+    /// larger buffer takes the probes of the one before with it: hair that
+    /// comes into view must not put out the light of the whole scene.
     pub fn ensure(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        vec4s: usize,
+        (probes, volumes): (usize, usize),
         tiles: usize,
-    ) -> bool {
-        let made = self.moments.fit(device, tiles);
-        if vec4s > self.capacity {
+    ) -> Fit {
+        let emptied = self.moments.fit(device, tiles);
+        let vec4s = probes + volumes;
+        let moved = vec4s > self.capacity;
+        if moved {
             // Room to grow by a quarter, of what a pipeline may bind.
             let limits = device.limits();
             let most = limits
                 .max_storage_buffer_binding_size
                 .min(limits.max_buffer_size)
                 / 16;
+            let kept = (probes.min(self.capacity) * 16) as u64;
             self.capacity = (vec4s + vec4s / 4).min(most as usize).max(vec4s);
-            self.buffer = Self::made(device, queue, self.capacity);
+            let buffer = Self::made(device, queue, self.capacity);
+            // Before anything else is written to it.
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("irradiance field (grown)"),
+            });
+            encoder.copy_buffer_to_buffer(&self.buffer, 0, &buffer, 0, kept);
+            queue.submit(Some(encoder.finish()));
+            self.buffer = buffer;
             self.remade += 1;
-            self.written.clear();
-            for region in &mut self.baked {
-                region.dirty = true;
-            }
-            self.bump();
-            return true;
         }
-        if made {
+        if moved || emptied {
             self.bump();
         }
-        made
+        Fit { moved, emptied }
     }
 
     /// Writes the baked regions' probes planned by [`Field::plan_baked`]
@@ -490,5 +504,111 @@ mod tests {
         // The coats' volumes are found with probes and without.
         assert_eq!(header(&[], 640)[1][1], 640.0);
         assert_eq!(header(&[entry], 640)[1][..2], [1.0, 640.0]);
+    }
+
+    /// A coat's grids share the buffer with the probes and need a larger one
+    /// the first time a scene draws any: the probes come through it lit.
+    #[test]
+    #[ignore = "requires GPU"]
+    fn hair_that_comes_into_view_leaves_the_probes_their_light() {
+        use crate::{Groom, GroomStyle, Material, RenderDesc, RenderScene, RenderTarget, Renderer};
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut scene = RenderScene::new();
+        scene.frame.quality.gi_cascades = 4;
+        let ground = scene.add_mesh(crate::shapes::cuboid(Vec3::new(20.0, 0.2, 20.0)));
+        let plain = scene.add_material(Material::default());
+        scene.add_instance(ground, plain, glam::Mat4::IDENTITY);
+        let baked = ProbeVolume {
+            min: Vec3::new(-2.0, 0.5, -2.0),
+            max: Vec3::new(2.0, 2.5, 2.0),
+            counts: [2; 3],
+            probes: Arc::new(vec![[[0.1, 0.2, 0.3, 0.4]; 3]; 8]),
+        };
+        let first_live = HEADER + RECORD * baked_grid(&baked).unwrap().probes();
+        scene.lighting.baked.volumes.push(baked);
+        let mut draw = |scene: &mut RenderScene| {
+            scene.frame.tick += 1;
+            renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+            let live = renderer.gi_probes.as_ref().unwrap().entries();
+            let probes: usize = live.iter().map(|e| e.grid.probes()).sum();
+            let bytes = ((first_live + RECORD * probes) * 16) as u64;
+            let read = crate::traffic::create_buffer(
+                &renderer.device,
+                &wgpu::BufferDescriptor {
+                    label: None,
+                    size: bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                },
+            );
+            let field = &renderer.lights.field;
+            let mut encoder = renderer.device.create_command_encoder(&Default::default());
+            encoder.copy_buffer_to_buffer(&field.buffer, 0, &read, 0, bytes);
+            renderer.queue.submit([encoder.finish()]);
+            let remade = field.remade();
+            let slice = read.slice(..);
+            crate::traffic::map_async(&slice, wgpu::MapMode::Read, |r| r.unwrap());
+            renderer.wait_idle().unwrap();
+            let rows: Vec<[f32; 4]> =
+                bytemuck::cast_slice(&slice.get_mapped_range().unwrap()).to_vec();
+            (rows, remade)
+        };
+        for _ in 0..63 {
+            draw(&mut scene);
+        }
+        let (before, held) = draw(&mut scene);
+
+        let scalp = crate::Scalp {
+            positions: vec![Vec3::Y, Vec3::Y + Vec3::X * 0.1, Vec3::Y + Vec3::Z * 0.1],
+            indices: vec![0, 2, 1],
+            colors: vec![],
+        };
+        let style = GroomStyle {
+            seed: 1,
+            guides: 3,
+            strands: 40,
+            segments: 4,
+            length: 0.15,
+            width: 0.001,
+            clump: 0.0,
+            curl: 0.0,
+            turns: 0.0,
+            comb: Vec3::ZERO,
+            flow: vec![],
+            lengths: vec![],
+            density: vec![],
+            roots: vec![],
+            edges: vec![],
+            stiffness: 0.25,
+            drag: 5.0,
+            separation: 0.0,
+        };
+        let groom = Groom::new(&scalp, &style).unwrap();
+        let coat = scene.add_mesh(crate::shapes::cuboid(Vec3::ONE));
+        assert!(scene.set_strands(coat, &groom));
+        scene.add_instance(coat, plain, glam::Mat4::IDENTITY);
+        let (after, remade) = draw(&mut scene);
+
+        assert_ne!(held, remade, "the hair took a larger buffer");
+        assert_ne!(after[1][1], 0.0, "and is in it");
+        let baked = |rows: &[[f32; 4]]| rows[HEADER..first_live].to_vec();
+        assert!(baked(&before) == baked(&after), "the baked probes changed");
+        let light = |rows: &[[f32; 4]]| -> Vec<f32> {
+            (rows[first_live..].chunks(RECORD))
+                .map(|r| r[1..].iter().flatten().map(|v| v.abs()).sum())
+                .collect()
+        };
+        let (before, after) = (light(&before), light(&after));
+        let lit = before.iter().filter(|l| **l > 0.0).count();
+        assert!(lit > before.len() / 2, "{lit} of {}", before.len());
+        let out = (before.iter().zip(&after)).filter(|(b, a)| **b > 0.0 && **a == 0.0);
+        assert_eq!(out.count(), 0, "probes put out, of {lit} lit");
+        let [was, is] = [before, after].map(|l| l.iter().sum::<f32>());
+        assert!((is / was - 1.0).abs() < 0.1, "{was} before, {is} after");
     }
 }

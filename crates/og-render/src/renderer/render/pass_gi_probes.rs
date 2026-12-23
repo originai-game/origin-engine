@@ -144,12 +144,13 @@ impl Renderer {
             Some(s) => s.volume_vec4s(coats, (most as usize).saturating_sub(volumes_at)),
             None => 0,
         };
-        if field.ensure(&self.device, &self.queue, volumes_at + volumes, live) {
+        let fit = field.ensure(&self.device, &self.queue, (volumes_at, volumes), live);
+        if fit.moved || fit.emptied {
             // The groups binding the buffer and the atlas: the frame's and
             // the effect passes' (the screen GI reads the field).
             self.lights.environment = None;
             self.graph.invalidate();
-            if let Some(g) = &mut self.gi_probes {
+            if let Some(g) = self.gi_probes.as_mut().filter(|_| fit.emptied) {
                 g.restart();
             }
         }
