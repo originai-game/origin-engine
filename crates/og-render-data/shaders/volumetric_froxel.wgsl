@@ -30,7 +30,7 @@ var<workgroup> inject_tile: array<array<vec4<f32>, 2>, 64>;
 // The light at p (frag: its pixel) for the light grid and, for a medium scattering `scatter` per metre, what that
 // medium scatters of it towards the eye along `dir` (`medium_in` of the fog but for the light from every side).
 // `even`: rgb the local lights' mean radiance at p (every light of the cluster, spots too, through its shadow and
-// cookie: its irradiance over 4π), a the sun's visibility (its cascades × the clouds' shadow).
+// cookie: its irradiance over 4π), a the sun's visibility (its cascades × the clouds' and the puffs' shadow).
 struct TapLight {
   fog: vec3<f32>,
   even: vec4<f32>,
@@ -38,7 +38,7 @@ struct TapLight {
 
 fn tap_light(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, scatter: vec3<f32>) -> TapLight {
   let l = media_light_dir();
-  var sun = cloud_shadow(p);
+  var sun = cloud_shadow(p) * puff_shadow(p);
   if (frame.light_dir.w > 0.5) { sun *= cascade_occlusion(p, l, 1.0, false); }
   let foggy = scatter.x + scatter.y + scatter.z > 0.0;
   var fog = vec3<f32>(0.0);

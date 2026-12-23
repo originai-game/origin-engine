@@ -12,6 +12,8 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let (prepass, contact) = (cx.prepass, cx.contact);
     let (msaa, gi_copy) = (cx.msaa, cx.gi_copy);
     let fields = cx.fields();
+    // The clouds' shadow map, which holds the puffs' depth too.
+    let sun_map = has(FramePass::CloudShadow) || has(FramePass::PuffDepth);
     let key = PassKey::Frame(p);
     match p {
         // Pre-graph compute passes now declare their real GPU buffer writes
@@ -184,6 +186,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 .write(GraphTarget::Particles)
                 .write_buf(GraphBuffer::ParticleState, BufferAccess::StorageReadWrite);
         }
+        FramePass::PuffDepth => {
+            let mut b = g.pass(key, PassKind::Raster, &[], &[]);
+            if has(FramePass::Particles) {
+                b.read_buf(GraphBuffer::ParticleState, BufferAccess::StorageRead);
+            }
+            b.write_buf(GraphBuffer::CloudShadow, BufferAccess::StorageWrite)
+                .side_effect();
+        }
         FramePass::Light2d if cfg.lightdir => {
             g.pass(
                 key,
@@ -227,7 +237,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::SkyLut) {
                 b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
             }
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
             if has(FramePass::TerrainCorners) {
@@ -257,7 +267,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
         }
@@ -273,7 +283,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
         }
@@ -289,7 +299,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::CloudsDepth,
                 ],
             );
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
         }
@@ -316,7 +326,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::SkyLut) {
                 b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
             }
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
             if has(FramePass::TerrainCorners) {
@@ -342,7 +352,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::SkyLut) {
                 b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
             }
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
             if has(FramePass::TerrainCorners) {
@@ -362,7 +372,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &[GraphTarget::Cascades, GraphTarget::LocalShadows],
                 &[GraphTarget::Froxels],
             );
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
         }
@@ -483,7 +493,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::SkyLut) {
                 b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
             }
-            if has(FramePass::CloudShadow) {
+            if sun_map {
                 b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
             }
             if has(FramePass::TerrainCorners) {

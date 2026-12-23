@@ -191,7 +191,7 @@ fn view_ray(uv: vec2<f32>) -> vec3<f32> {
 // The sun's light scattered towards the eye at p (dir: the view ray).
 fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   let l = media_light_dir();
-  var shadow = cloud_shadow(p);
+  var shadow = cloud_shadow(p) * puff_shadow(p);
   if (frame.light_dir.w > 0.5) { shadow *= cascade_occlusion(p, l, 1.0, false); }
   return media_sun(p, dir, shadow);
 }

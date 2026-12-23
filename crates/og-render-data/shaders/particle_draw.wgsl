@@ -145,12 +145,18 @@ fn particle_align() -> u32 {
   return u32(emitter.render.x + 0.5);
 }
 
+// The unit direction from `p` towards the view it is drawn from: the eye,
+// or the sun (vs_sun).
+fn particle_eye(p: vec3<f32>) -> vec3<f32> {
+  return select(normalize(view.cam_pos.xyz - p), -view.cam_forward.xyz, view.cam_pos.w > 0.5);
+}
+
 // An upright or facing particle's right, up and normal (towards the eye
 // for an upright one) at `center`, in the world.
 fn particle_basis(align: u32, center: vec3<f32>) -> mat3x3<f32> {
   let axis = normalize((emitter.transform * vec4<f32>(emitter.axis.xyz, 0.0)).xyz);
   if (align == 2u) {
-    let side = cross(axis, toward_eye(center));
+    let side = cross(axis, particle_eye(center));
     // Seen along its axis it has no side to turn to: the camera's right.
     let right = select(view.cam_right.xyz, normalize(side), dot(side, side) > 1e-8);
     return mat3x3<f32>(right, axis, cross(right, axis));

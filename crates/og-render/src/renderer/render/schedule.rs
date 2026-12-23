@@ -90,6 +90,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
         needs: Caps::COMPUTE.union(PREPASS),
     },
     ParticlesPass::DESC,
+    PuffDepthPass::DESC,
     ProbesPass::DESC,
     ReflectionPass::DESC,
     ViewPass::DESC,
@@ -218,6 +219,8 @@ pub(crate) struct PassDecisions<'a> {
     /// The irradiance field gathered on the screen (`post/probe_light.rs`).
     pub probe_light: bool,
     pub particles: bool,
+    /// The puffs' optical depth towards the sun (pass_puff_depth.rs).
+    pub puff_depth: bool,
     pub light_2d: bool,
     pub metaballs: bool,
     pub fluid_3d: bool,
@@ -343,6 +346,10 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.particles {
         push(FramePass::Particles);
+    }
+    // The puffs where they were just stepped to, before what they shade.
+    if d.puff_depth {
+        push(FramePass::PuffDepth);
     }
     if d.light_2d {
         push(FramePass::Light2d);

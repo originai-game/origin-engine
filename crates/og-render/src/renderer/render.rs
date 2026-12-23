@@ -85,6 +85,8 @@ use pass_fluid_3d::Fluid3dPass;
 mod pass_particles;
 pub(crate) use pass_particles::Particles;
 use pass_particles::{ParticlesPass, ParticlesPlan};
+mod pass_puff_depth;
+use pass_puff_depth::{PuffDepthInputs, PuffDepthPass};
 mod pass_far_shadow;
 mod pass_shadows;
 mod pre_graph;

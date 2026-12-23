@@ -117,7 +117,9 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   let at = view.view_proj * vec4<f32>(center, 1.0);
   let per_unit = abs((view.view_proj * vec4<f32>(up, 0.0)).y);
   let view_height = 2.0 * max(at.w, 1e-4) / max(per_unit, 1e-6);
-  size *= min(1.0, SCREEN_CAP * view_height / max(max(size.x, size.y), 1e-6));
+  // The sun's view (vs_sun) has no eye for a puff to come close to.
+  let cap = select(SCREEN_CAP, 1e6, view.cam_forward.w > 0.0);
+  size *= min(1.0, cap * view_height / max(max(size.x, size.y), 1e-6));
   var offset: vec3<f32>;
   let v2 = vec2<f32>(dot(vel, right), dot(vel, up));
   let speed = length(v2);
@@ -194,7 +196,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // effect material, so their two view bases can use its flat varying.
   var base = 0.0;
   if (views > 1.0) {
-    let eye = toward_eye(center);
+    let eye = particle_eye(center);
     let local = vec2<f32>(dot(eye, normalize(emitter.transform[0].xyz)), dot(eye, normalize(emitter.transform[2].xyz)));
     var angle = 0.0;
     if (dot(local, local) > 1e-8) { angle = atan2(local.x, local.y); }
@@ -239,4 +241,13 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
 @vertex
 fn vs_half(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   return vs_billboard(vi, p, 2.0);
+}
+
+// From the sun (puff_depth.rs), whose view is not the frame's. A particle
+// that draws nothing has its corners in one point.
+@vertex
+fn vs_sun(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+  var o = vs_billboard(vi, p, 1.0);
+  o.clip = view.view_proj * vec4<f32>(o.world, 1.0);
+  return o;
 }

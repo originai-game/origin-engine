@@ -268,3 +268,41 @@ fn fs_mesh_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
 fn fs_mesh_reactive(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   return particle_mark(particle_covered(in, mesh_color(in, front), true));
 }
+
+// A puff from the sun (puff_depth.rs): where the ball it stands for begins
+// and ends under the fragment, in shares of the box's depth, and its optical
+// depth there, less what it scatters straight on (g², delta-Eddington).
+fn sun_ball(in: ParticleOut, front: bool) -> vec3<f32> {
+  let a = min(board_color(in, front).a, 0.996);
+  if (a < 0.004) { discard; }
+  let g = emitter.look.y;
+  let half = max(0.5 * puff_chord(in), 0.1 * in.depth.y);
+  return vec3<f32>(vec2<f32>(in.depth.x - half, in.depth.x + half) / view.cam_forward.w, -log(1.0 - a) * (1.0 - g * g));
+}
+
+@fragment
+fn fs_sun_span(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec2<f32> {
+  let ball = sun_ball(in, front);
+  return vec2<f32>(1.0 - ball.x, ball.y);
+}
+
+struct SunPlanes {
+  @location(0) near: vec4<f32>,
+  @location(1) far: vec4<f32>,
+};
+
+// Each plane takes the share of the ball before it. `scene_depth` is the
+// span the first draw left.
+@fragment
+fn fs_sun_planes(in: ParticleOut, @builtin(front_facing) front: bool) -> SunPlanes {
+  let ball = sun_ball(in, front);
+  let span = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0).rg;
+  let first = 1.0 - span.x;
+  let step = (span.y - first) / PUFF_PLANES;
+  let deep = max(ball.y - ball.x, 1e-6);
+  let near = first + step * vec4<f32>(1.0, 2.0, 3.0, 4.0);
+  let far = first + step * vec4<f32>(5.0, 6.0, 7.0, 8.0);
+  return SunPlanes(
+    ball.z * clamp((near - ball.x) / deep, vec4<f32>(0.0), vec4<f32>(1.0)),
+    ball.z * clamp((far - ball.x) / deep, vec4<f32>(0.0), vec4<f32>(1.0)));
+}

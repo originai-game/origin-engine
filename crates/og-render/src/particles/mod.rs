@@ -44,6 +44,7 @@ pub(crate) mod effect;
 pub(crate) mod effect_mesh;
 pub(crate) mod half_res;
 pub(crate) mod particles_gpu;
+pub(crate) mod puff_depth;
 pub(crate) use particles_gpu::InternalSystem;
 pub use particles_gpu::{ParticleCount, ParticlePath};
 pub(crate) mod ribbons;

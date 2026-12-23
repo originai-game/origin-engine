@@ -26,6 +26,8 @@ mod meshlet;
 mod pipelined;
 #[path = "../pixel.rs"]
 mod pixel;
+#[path = "../puffs.rs"]
+mod puffs;
 #[path = "../shader_loops.rs"]
 mod shader_loops;
 #[path = "../shaders.rs"]

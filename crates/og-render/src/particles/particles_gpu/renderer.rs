@@ -386,6 +386,8 @@ impl ParticleRenderer {
             frame_wgsl: frame_wgsl.to_string(),
             draw_pl,
             half_draw: None,
+            puffs: None,
+            puff_draw: HashMap::new(),
             reactive: Default::default(),
             device: device.clone(),
             half_res: crate::particles::half_res::HalfResFx::new(device, samples),
@@ -812,6 +814,87 @@ impl ParticleRenderer {
         self.half_draw = Some(p);
     }
 
+    /// The precipitation layer `s` draws, if it is weather and not a puff.
+    fn falls(&self, s: &FrameSystem) -> Option<u32> {
+        Some(self.draw_entries[s.draw_entry as usize].info[3]).filter(|&layer| layer != 0)
+    }
+
+    /// The boxes of the systems on `mask` that take the sun from what lies
+    /// behind them ([`ParticlePart::Sun`]).
+    pub(crate) fn puff_boxes(
+        &self,
+        frame: &ParticleFrame,
+        mask: u32,
+    ) -> impl Iterator<Item = (Vec3, Vec3)> {
+        frame
+            .systems
+            .iter()
+            .filter(move |s| s.visible(mask, false, None))
+            .filter(|s| ParticlePart::Sun { planes: true }.draws(s) && self.falls(s).is_none())
+            .filter(|s| s.slots.iter().any(|r| !r.is_empty()))
+            .filter_map(|s| s.bound)
+    }
+
+    /// Makes what the frame's puffs are drawn from the sun with; `map` holds
+    /// what they leave.
+    pub(crate) fn ensure_puffs(
+        &mut self,
+        device: &wgpu::Device,
+        frame: &ParticleFrame,
+        shaders: &[crate::MaterialShader],
+        map: &wgpu::TextureView,
+    ) {
+        use crate::particles::puff_depth::{PuffDepth, draw_targets};
+        if self.puffs.is_none() {
+            self.puffs = Some(PuffDepth::new(device, map));
+        }
+        for s in &frame.systems {
+            for planes in [false, true] {
+                let key = (planes, s.look.hook);
+                if !(ParticlePart::Sun { planes }).draws(s) || self.puff_draw.contains_key(&key) {
+                    continue;
+                }
+                let module = match s.look.hook {
+                    Some(h) => self.hook_module(device, h, shaders),
+                    None => self.draw_module.get().clone(),
+                };
+                let (device, layout) = (device.clone(), self.draw_pl.clone());
+                let p = crate::deferred::Deferred::anywhere(move || {
+                    crate::traffic::create_render_pipeline(
+                        &device,
+                        &wgpu::RenderPipelineDescriptor {
+                            label: Some("puff depth"),
+                            layout: Some(&layout),
+                            vertex: wgpu::VertexState {
+                                module: &module,
+                                entry_point: Some("vs_sun"),
+                                compilation_options: Default::default(),
+                                buffers: &[Some(PARTICLE_LAYOUT)],
+                            },
+                            primitive: wgpu::PrimitiveState::default(),
+                            depth_stencil: None,
+                            multisample: wgpu::MultisampleState::default(),
+                            fragment: Some(wgpu::FragmentState {
+                                module: &module,
+                                entry_point: Some(if planes {
+                                    "fs_sun_planes"
+                                } else {
+                                    "fs_sun_span"
+                                }),
+                                compilation_options: Default::default(),
+                                targets: &draw_targets(planes),
+                            }),
+                            multiview_mask: None,
+                            cache: crate::pipeline_cache::of(&device).as_ref(),
+                        },
+                    )
+                });
+                crate::deferred::Start::start(&p);
+                self.puff_draw.insert(key, p);
+            }
+        }
+    }
+
     /// Returns (and caches) the particle draw shader module compiled with effect
     /// hook shader `h`, shared by both direct and OIT particle pipelines.
     pub(crate) fn hook_module(
@@ -974,12 +1057,17 @@ impl ParticleRenderer {
             .systems
             .iter()
             .filter(|s| s.visible(mask, distort, view) && part.draws(s))
+            .filter(|s| !matches!(part, ParticlePart::Sun { .. }) || self.falls(s).is_none())
         {
             let key = s.pipeline_key(samples);
             let reactive;
             let Some(pipeline) = (match part {
                 ParticlePart::Oit => oit_source_of(s).and_then(&oit_lookup),
                 ParticlePart::Half => self.half_draw.as_ref().and_then(|p| p.get()),
+                ParticlePart::Sun { planes } => self
+                    .puff_draw
+                    .get(&(planes, s.look.hook))
+                    .and_then(|p| p.get()),
                 ParticlePart::Reactive { .. } => {
                     reactive = self.reactive_pipeline(s.kind, s.look);
                     reactive.as_ref()
@@ -1208,6 +1296,7 @@ impl ParticleRenderer {
     pub(crate) fn clear_hooked(&mut self) {
         self.hook_modules.clear();
         self.draw.retain(|k, _| k.3.hook.is_none());
+        self.puff_draw.retain(|k, _| k.1.is_none());
         self.reactive.retain(|k| k.1.hook.is_none());
         self.effect_meshes.clear_hooked();
     }

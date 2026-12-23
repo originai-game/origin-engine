@@ -199,6 +199,10 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         crate::clouds::FOLLOW_WGSL.to_string(),
     );
     add("cloud bounds", crate::clouds::BOUNDS_WGSL.to_string());
+    add(
+        "puff pack",
+        crate::particles::puff_depth::PACK_WGSL.to_string(),
+    );
     add("trails", crate::ribbons_gpu::WGSL.to_string());
     add("particle sprites", crate::particles_gpu::sprites_source());
     add("pack", crate::physical::PACK_WGSL.to_string());

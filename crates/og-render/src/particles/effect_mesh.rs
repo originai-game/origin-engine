@@ -563,7 +563,10 @@ impl EffectMeshRenderer {
             // reactive mark, which has no order, marks it here.
             let wants = match part {
                 ParticlePart::All | ParticlePart::Main { .. } => b.layer.is_none(),
-                ParticlePart::Before | ParticlePart::Half | ParticlePart::Distort => false,
+                ParticlePart::Before
+                | ParticlePart::Half
+                | ParticlePart::Distort
+                | ParticlePart::Sun { .. } => false,
                 ParticlePart::Oit => b.in_oit(),
                 ParticlePart::After { .. } => !b.in_oit() && b.layer.is_none(),
                 ParticlePart::Reactive { oit, .. } => !(oit && b.in_oit()),

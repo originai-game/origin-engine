@@ -498,6 +498,10 @@ pub(crate) struct ParticleRenderer {
     /// The half-resolution soft-particle draw pipeline (sample_count 1),
     /// made at first use.
     half_draw: Option<crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// The puffs' optical depth towards the sun, made with the first that
+    /// casts, and its draws by whether they fill the planes and the hook.
+    pub(crate) puffs: Option<crate::particles::puff_depth::PuffDepth>,
+    puff_draw: HashMap<(bool, Option<usize>), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     /// The systems' marks in the reactive target (post/reactive.rs), by
     /// kind and look (the blend is the system's uniform's).
     reactive: crate::post::reactive::Pipelines<(DrawKind, Look)>,
@@ -605,6 +609,9 @@ pub(crate) enum ParticlePart {
     /// but the debris, which writes depth, and those the OIT pass (`oit`)
     /// and the half-resolution pass (`skip_half`) mark for themselves.
     Reactive { oit: bool, skip_half: bool },
+    /// The medium billboards from the sun (puff_depth.rs): the span they
+    /// fill, then (`planes`) their optical depth at the planes in it.
+    Sun { planes: bool },
 }
 
 impl ParticlePart {
@@ -628,6 +635,9 @@ impl ParticlePart {
                     && !(skip_distort && s.kind == DrawKind::Distort)
             }
             ParticlePart::Distort => s.kind == DrawKind::Distort,
+            ParticlePart::Sun { .. } => {
+                s.kind == DrawKind::Billboard && matches!(s.fx, FxLook::Medium { .. })
+            }
             ParticlePart::Reactive { oit, skip_half } => {
                 !solid_mesh(s) && !(oit && in_oit(s)) && !(skip_half && s.half_res)
             }

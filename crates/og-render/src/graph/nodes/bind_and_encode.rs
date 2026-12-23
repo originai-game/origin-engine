@@ -297,6 +297,8 @@ impl Renderer {
                     sprites: &fx.arenas.gpu_sprites,
                 },
             );
+            plans.puff_depth =
+                PuffDepthPass::bind(self, &mut frames.puff_depth, (scene, &fx.particle_frame));
             plans.fluid_3d = Fluid3dPass::bind(
                 self,
                 &mut frames.fluid_3d,

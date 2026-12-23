@@ -18,7 +18,8 @@ fn lit_face(v: vec3<f32>, l: vec3<f32>) -> f32 {
 // - the sun through the cascades, at two points along the chord (one
 //   bilinear comparison each), so a shadow's edge across a column of puffs
 //   falls through their depth instead of slicing every puff at one line,
-//   and the clouds; scattered forwards by Henyey-Greenstein's `g` where
+//   the clouds and the other puffs before it (frame.wgsl `puff_depth`);
+//   scattered forwards by Henyey-Greenstein's `g` where
 //   the medium is thin (single scattering), and where it is dense as a
 //   matte ball (1/π: the light it scattered many times) whose lit face
 //   turns away as the light goes behind it (`lit_face`), more on the
@@ -46,12 +47,20 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
   if (frame.light_dir.w > 0.5) {
     if (chord > 0.0 && around == AROUND_FIELD) {
       let d = v * (0.25 * chord);
-      shadow = 0.5 * (light_visibility(SUN_LIGHT, p + d, l, INTEGRATED) + light_visibility(SUN_LIGHT, p - d, l, INTEGRATED));
+      shadow = 0.5 * (sun_past_casters(p + d, l, false) + sun_past_casters(p - d, l, false));
     } else {
-      shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED);
+      shadow = sun_past_casters(p, l, false);
     }
   }
-  let sun_phase = dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + t * hg_phase(dot(-v, l), g);
+  // The other puffs between it and the sun: the map holds this one too, as
+  // much of it as lies on the sun's side of the point. The beam falls off as
+  // Beer has it; the light they scattered on reaches far deeper, as through
+  // a layer that absorbs none of it (two streams).
+  let own = -log(max(t, 0.004)) * (1.0 - g * g) * 0.5 * (1.0 - clamp(toward, -1.0, 1.0));
+  let before = max(puff_depth(p) - own, 0.0);
+  let beam = exp(-before);
+  let spread = 1.0 / (1.0 + 0.75 * before / (1.0 + max(g, 0.0)));
+  let sun_phase = spread * dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + beam * t * hg_phase(dot(-v, l), g);
   var light = sun_radiance_at(p) * shadow * sun_phase;
   if (around != AROUND_FIELD) {
     var mean = sky_mean() * frame.params.x;
@@ -76,8 +85,8 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
       let phase = dense * lit_face(v, r.l) + t * hg_phase(dot(-v, r.l), g);
       let to = one.position_range.xyz - p;
       let d2 = dot(to, to) + one.source.x * one.source.x;
-      let spread = d2 / (d2 + radius * radius);
-      light += r.radiance * spread * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * phase;
+      let falloff = d2 / (d2 + radius * radius);
+      light += r.radiance * falloff * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * phase;
     }
   }
   return light;
