@@ -1,4 +1,5 @@
 //! Checked model declarations enter the existing glTF writer directly.
+use super::skinned::Rest;
 use super::*;
 use crate::cook::formats::geometry;
 use crate::cook::source_schemas::world::model as input;
@@ -38,6 +39,16 @@ pub(crate) fn build(
             None => roots.push(i),
         }
         i
+    };
+    let add_skeleton = |rest: &[Rest],
+                        nodes: &mut Vec<serde_json::Value>,
+                        children: &mut Vec<Vec<usize>>,
+                        roots: &mut Vec<usize>| {
+        let first = nodes.len();
+        for i in 0..rest.len() {
+            let (n, parent) = super::skinned::joint(rest, i);
+            add_node(n, parent.map(|p| first + p), nodes, children, roots);
+        }
     };
     for item in &input.items {
         let name = &item.name;
@@ -174,18 +185,14 @@ pub(crate) fn build(
             }
             input::ItemInput::Creature(c) => {
                 let grown = super::creature_model::grow(name, c)?;
+                let rest: Vec<Rest> = grown
+                    .skeleton
+                    .iter()
+                    .map(|j| (j.name.as_str(), j.parent, j.head))
+                    .collect();
                 let first = nodes.len();
-                for j in &grown.skeleton {
-                    let (n, parent) = super::creature_model::joint(&grown, j);
-                    add_node(
-                        n,
-                        parent.map(|p| first + p),
-                        &mut nodes,
-                        &mut children,
-                        &mut roots,
-                    );
-                }
-                skins.push(super::creature_model::skin(name, &grown, first, &mut bin));
+                add_skeleton(&rest, &mut nodes, &mut children, &mut roots);
+                skins.push(super::skinned::skin(name, &rest, first, &mut bin));
                 meshes.push(super::creature_model::mesh(
                     name,
                     &grown,

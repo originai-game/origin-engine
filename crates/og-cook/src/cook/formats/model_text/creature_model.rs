@@ -1,10 +1,11 @@
 //! A `file.model` creature as glTF: og-shape grows the plan
 //! `og.procgen.creature` takes, and this writes its skeleton as nodes, its
 //! parts as one skinned mesh's primitives and its rest pose as the skin.
+use super::skinned::bind;
 use super::*;
 use crate::cook::source_schemas::{desc::Desc, world::model as input};
 use og_api::wire::CreatureDesc;
-use og_shape::generators::creature::{Grown, Joint, creature};
+use og_shape::generators::creature::{Grown, creature};
 
 pub(super) fn grow(
     name: &str,
@@ -12,37 +13,6 @@ pub(super) fn grow(
 ) -> Result<Grown, String> {
     creature(&og_generation::creature_plan(c.0.clone()))
         .map_err(|e| format!("creature '{name}': {e}"))
-}
-
-/// A bone's node, at its joint in its parent's frame, and that parent.
-pub(super) fn joint(grown: &Grown, j: &Joint) -> (serde_json::Value, Option<usize>) {
-    let from = j.parent.map_or(DVec3::ZERO, |p| grown.skeleton[p].head);
-    let at = Placement {
-        position: j.head - from,
-        ..Placement::default()
-    };
-    (node(&j.name, &at), j.parent)
-}
-
-/// The skin of a skeleton whose nodes start at `first`. Rest rotations are
-/// none, so each inverse bind only takes its joint's place back.
-pub(super) fn skin(name: &str, grown: &Grown, first: usize, bin: &mut Bin) -> serde_json::Value {
-    let binds: Vec<[f32; 16]> = grown
-        .skeleton
-        .iter()
-        .map(|j| glam::Mat4::from_translation(-j.head.as_vec3()).to_cols_array())
-        .collect();
-    let at = bin.add(
-        bytemuck::cast_slice(&binds),
-        None,
-        serde_json::json!({ "componentType": 5126, "count": binds.len(), "type": "MAT4" }),
-    );
-    serde_json::json!({
-        "name": name,
-        "skeleton": first,
-        "joints": (first..first + binds.len()).collect::<Vec<_>>(),
-        "inverseBindMatrices": at
-    })
 }
 
 /// Its parts, each with the material the look names for it.
@@ -72,20 +42,7 @@ pub(super) fn mesh(
                 .ok_or_else(|| format!("'{m}' is not a material defined above creature '{name}'"))
         })?;
         let mut primitive = write_primitive(bin, &p.mesh, material, None);
-        primitive["attributes"]["JOINTS_0"] = bin
-            .add(
-                bytemuck::cast_slice(&p.joints),
-                Some(34962),
-                serde_json::json!({ "componentType": 5123, "count": p.joints.len(), "type": "VEC4" }),
-            )
-            .into();
-        primitive["attributes"]["WEIGHTS_0"] = bin
-            .add(
-                bytemuck::cast_slice(&p.weights),
-                Some(34962),
-                serde_json::json!({ "componentType": 5126, "count": p.weights.len(), "type": "VEC4" }),
-            )
-            .into();
+        bind(bin, &mut primitive, &p.joints, &p.weights);
         primitives.push(primitive);
     }
     Ok(serde_json::json!({ "name": name, "primitives": primitives }))
