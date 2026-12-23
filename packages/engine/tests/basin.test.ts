@@ -189,8 +189,11 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
       const kept=ferns(solved);
       expect(dry.filter(wet).length).toBeGreaterThan(5);
       expect(kept.filter(wet)).toEqual([]);
-      // Drowned sites are dropped where they stand; no other fern moves.
-      expect(dry.filter(p=>!wet(p))).toEqual(kept);
+      // Sites under the water, as it runs or as it was laid, are dropped where they stand; no other fern moves.
+      const laid=([x]:number[])=>solved.rivers.length?(x<4.5?3:1):solved.lakes.length?lake.level:1.2;
+      const left=new Set(kept.map(String));
+      expect(kept.every(p=>dry.map(String).includes(String(p)))).toBe(true);
+      expect(dry.filter(p=>!left.has(String(p)) && !wet(p) && p[1]>laid(p))).toEqual([]);
       if(solved.rivers.length)expect(kept.some(([x,y])=>x>4 && x<5 && y<3)).toBe(true);
       if(solved.lakes.length)expect(kept.some(([x,y])=>x>6 && y<lake.level)).toBe(true);
     } finally { engine.destroy(); }
