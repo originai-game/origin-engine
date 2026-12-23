@@ -181,7 +181,7 @@ impl WaterRenderer {
         prepass: bool,
         marked: bool,
     ) {
-        use crate::deferred::Start;
+        use crate::{deferred::Start, post::reactive::cell};
         let start = |geometry| {
             self.pipelines.lit(geometry, marked).start(features);
             if prepass {
@@ -198,27 +198,29 @@ impl WaterRenderer {
             .iter()
             .any(|b| matches!(&b.form, WaterForm::River(r) if !r.course.falls().is_empty()))
         {
-            self.pipelines.curtain.start();
-            self.pipelines.mist.start();
+            cell(&self.pipelines.curtain, marked).start();
+            cell(&self.pipelines.mist, marked).start();
         }
         // The underwater option alone doesn't mean the waterline is in
         // view. Let the web pass request it from the actual draw list.
         if !cfg!(target_arch = "wasm32") && bodies.iter().any(|b| b.underwater) {
-            self.pipelines.waterline.start();
+            cell(&self.pipelines.waterline, marked).start();
         }
     }
 
-    /// Makes a pipeline no frame used yet (Renderer::warm).
-    pub(crate) fn warm(&self) -> bool {
+    /// Makes a pipeline no frame used yet (Renderer::warm). `features` and
+    /// `marked` as [`WaterRenderer::start`]'s.
+    pub(crate) fn warm(&self, features: Features, marked: bool) -> bool {
+        use crate::post::reactive::cell;
         let p = &self.pipelines;
         crate::deferred::warm_one(&[
-            p.lit(Geometry::Clip, false).full(),
-            p.lit(Geometry::Mesh, false).full(),
+            p.lit(Geometry::Clip, marked).full_for(features),
+            p.lit(Geometry::Mesh, marked).full_for(features),
             &p.prepass[Geometry::Clip as usize],
             &p.prepass[Geometry::Mesh as usize],
-            &p.curtain,
-            &p.mist,
-            &p.waterline,
+            cell(&p.curtain, marked),
+            cell(&p.mist, marked),
+            cell(&p.waterline, marked),
         ])
     }
 

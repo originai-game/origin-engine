@@ -1,0 +1,87 @@
+//! What a warmed renderer (`Renderer::warm`) has ready for the display
+//! frames after it.
+
+use glam::{Mat4, Vec2, Vec3};
+use og_render::{
+    Camera, LakeForm, LakeOutline, LightDesc, Material, RenderDesc, RenderScene, RenderTarget,
+    Renderer, WaterBody, WaterForm, frame_skipped, pipeline_counts, shapes,
+};
+
+const SIZE: u32 = 128;
+
+/// The mean red of the scene's next frame.
+fn draw(renderer: &mut Renderer, scene: &mut RenderScene) -> f32 {
+    scene.frame.tick += 1;
+    renderer.render(scene, &RenderTarget::Offscreen).unwrap();
+    let pixels = renderer.read_offscreen().unwrap().pixels;
+    let sum: u32 = pixels.chunks(4).map(|c| u32::from(c[0])).sum();
+    sum as f32 / (SIZE * SIZE) as f32
+}
+
+/// Waits for every pipeline asked for so far.
+fn settle() {
+    while pipeline_counts().0 != pipeline_counts().1 {
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_warmed_display_draws_the_first_lamp_on_water_and_the_first_waterline_at_once() {
+    let mut scene = RenderScene::new();
+    let slab = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 0.2, 40.0)));
+    let black = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        ..Default::default()
+    });
+    scene.add_instance(slab, black, Mat4::from_translation(Vec3::Y * -2.0));
+    scene.world.water.push(WaterBody {
+        form: WaterForm::Lake(LakeForm {
+            outline: LakeOutline::Rect(Vec2::splat(40.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    scene.lighting.light.intensity = 0.0;
+    scene.lighting.environment.intensity = 0.01;
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 1.5, 4.0),
+        ..Default::default()
+    };
+    scene.frame.display = true;
+    // TAA, the default: the water has pipelines of its own there.
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: SIZE,
+        height: SIZE,
+        ..Default::default()
+    })
+    .expect("a GPU adapter");
+    for _ in 0..2 {
+        // More than one: what is compiled ahead starts after the second frame.
+        for _ in 0..4 {
+            draw(&mut renderer, &mut scene);
+        }
+        settle();
+    }
+    while renderer.warm() {}
+    settle();
+    let dark = draw(&mut renderer, &mut scene);
+    scene.lighting.lights.push(LightDesc {
+        position: Vec3::new(0.0, 0.5, 1.0),
+        intensity: 40.0,
+        range: 10.0,
+        ..Default::default()
+    });
+    let first = draw(&mut renderer, &mut scene);
+    settle();
+    let mut lit = first;
+    for _ in 0..8 {
+        lit = draw(&mut renderer, &mut scene);
+    }
+    assert!(lit > dark + 4.0, "the lamp shows: {dark} to {lit}");
+    assert!(first - dark > 0.5 * (lit - dark), "{dark}, {first}, {lit}");
+
+    scene.frame.camera.position.y = 0.0;
+    draw(&mut renderer, &mut scene);
+    assert_eq!(frame_skipped(), 0, "the waterline is drawn");
+}

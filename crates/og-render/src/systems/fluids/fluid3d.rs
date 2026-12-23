@@ -322,7 +322,6 @@ fn group(
 }
 
 impl Fluid3dRenderer {
-    /// Makes one of its pipelines no frame used yet (Renderer::warm).
     /// Composite into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&self, samples: u32) {
         self.composite.set_samples(samples);
@@ -334,7 +333,10 @@ impl Fluid3dRenderer {
         self.veil.set_variant(index);
     }
 
-    pub(crate) fn warm(&self) -> bool {
+    /// Makes one of its pipelines no frame used yet (Renderer::warm);
+    /// `marked`: a frame with water, or with effects the reactive target
+    /// is for, composites it into that too, and one with neither does not.
+    pub(crate) fn warm(&self, marked: bool) -> bool {
         crate::deferred::warm_one(&[
             &self.depth,
             &self.thick,
@@ -343,7 +345,7 @@ impl Fluid3dRenderer {
             &self.blur,
             &self.composite,
             &self.veil,
-        ])
+        ]) || (marked && crate::deferred::warm_one(&[self.composite.extra(), self.veil.extra()]))
     }
 
     // Made in the 3D world's engine module through its OnDemand closure

@@ -109,18 +109,26 @@ pub(crate) fn marked_as(mask: wgpu::ColorWrites) -> wgpu::ColorTargetState {
     }
 }
 
-/// `pipeline`'s entry for a draw in the main pass's part with the reactive
+/// `pipeline`'s cell for draws in the main pass's part with the reactive
 /// target (`marked`, [`Sampled::extra`](crate::deferred::Sampled::extra))
 /// or elsewhere.
+pub(crate) fn cell(
+    pipeline: &crate::deferred::Sampled<wgpu::RenderPipeline>,
+    marked: bool,
+) -> &crate::deferred::Deferred<wgpu::RenderPipeline> {
+    if marked {
+        pipeline.extra()
+    } else {
+        pipeline.cell()
+    }
+}
+
+/// What a draw takes of [`cell`].
 pub(crate) fn pick(
     pipeline: &crate::deferred::Sampled<wgpu::RenderPipeline>,
     marked: bool,
 ) -> Option<&wgpu::RenderPipeline> {
-    if marked {
-        pipeline.extra().get()
-    } else {
-        pipeline.get()
-    }
+    cell(pipeline, marked).get()
 }
 
 /// A pipeline made at once, and its twin [`MARKED`] made when a draw in

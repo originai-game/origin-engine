@@ -120,6 +120,7 @@ impl Renderer {
     pub fn warm(&mut self) -> bool {
         let r = self.reach;
         let world = r.world;
+        let marked = self.plays_marked();
         (r.trails
             && self
                 .strips
@@ -171,23 +172,37 @@ impl Renderer {
                 && self
                     .lights_2d
                     .warm(self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)))
-            || (r.water && self.world.water.get().is_some_and(|w| w.warm()))
+            || (r.water
+                && self
+                    .world
+                    .water
+                    .get()
+                    .is_some_and(|w| w.warm(self.frame_features, marked)))
             || (r.metaballs && self.world.metaballs.warm())
-            || (r.fluids && self.world.fluid3d.get().is_some_and(|f| f.warm()))
+            || (r.fluids && self.world.fluid3d.get().is_some_and(|f| f.warm(marked)))
             || (r.lines && self.lines.warm())
     }
 
+    /// Whether a played frame's main pass carries the reactive target (TAA
+    /// on a device that blends two targets each its own way): the frame a
+    /// warm is called from may be a loading screen's, whose opaque plate
+    /// leaves TAA off.
+    fn plays_marked(&self) -> bool {
+        self.temporal() == TemporalResolve::Taa
+            && self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
+    }
+
     /// A draw pipeline of a loaded emitter or effect material, at the
-    /// frame's samples and, where a played frame's main pass carries the
-    /// reactive target (TAA on a device that blends two targets each its
-    /// own way), at its twin's: the frame this is called from may be a
-    /// loading screen's, whose opaque plate leaves TAA off.
+    /// frame's samples and, where a played frame draws with it
+    /// ([`Self::plays_marked`]), at its twin's.
     fn warm_loaded_effects(&mut self) -> bool {
         use crate::post::reactive::Marking;
-        let marked = self.temporal() == TemporalResolve::Taa
-            && self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND);
         let samples = [self.samples, Marking::Attached.samples(self.samples)];
-        let samples = if marked { &samples[..] } else { &samples[..1] };
+        let samples = if self.plays_marked() {
+            &samples[..]
+        } else {
+            &samples[..1]
+        };
         self.particles.gpu.warm_loaded(&self.device, samples)
     }
 
