@@ -1129,6 +1129,7 @@ struct Segment {
     /// of its own), counted over all of them.
     river: usize,
     stretch: usize,
+    fall: bool,
     /// The metres from its centreline within which it can be the nearest
     /// one to ground a bank of its river is cut over.
     near: f32,
@@ -1202,6 +1203,9 @@ pub(crate) struct Carved {
 /// The share of a river's width past each waterline that is still its bed:
 /// the surface laid over it reads the ground there.
 const BESIDE: f32 = 0.25;
+/// The share of a pool's half width, in from its edge, that gives way to the
+/// higher water its course runs along beside it: the rest carries the river.
+const GIVES: f32 = 0.25;
 /// Metres past a river's bed the detail steps' hold fades out over.
 pub(crate) const BANK_HOLD: f32 = 4.0;
 
@@ -1226,6 +1230,7 @@ impl Carve {
                     points: [w[0], w[1]],
                     river,
                     stretch,
+                    fall,
                     near: reach(&w[0]).max(reach(&w[1])),
                 });
                 stretch += usize::from(fall);
@@ -1251,6 +1256,32 @@ impl Carve {
         };
         c.index();
         c
+    }
+
+    /// The stretch of a river whose bed and banks shape a point, of the
+    /// segments near it: the nearest, whose water runs there. But a course
+    /// that turns back by its fall runs along over its own pool, and the
+    /// pool's edge gives way ([`GIVES`]) to the ground the higher water, and
+    /// the levee beside it, stands on.
+    fn stretch<'a>(
+        &self,
+        near: impl Iterator<Item = (&'a Segment, f32, f32, f32)> + Clone,
+    ) -> Option<usize> {
+        let half = |s: &Segment, t: f32| {
+            0.5 * (s.points[0].width + (s.points[1].width - s.points[0].width) * t)
+        };
+        let level =
+            |s: &Segment, t: f32| s.points[0].level + (s.points[1].level - s.points[0].level) * t;
+        let (s, t, d, _) = near.clone().min_by(|a, b| a.2.total_cmp(&b.2))?;
+        if d < (1.0 - GIVES) * half(s, t) {
+            return Some(s.stretch);
+        }
+        near.filter(|(s, t, d, past)| {
+            let half = half(s, *t);
+            !s.fall && *past <= 0.0 && *d <= half + levee(half, self.small)
+        })
+        .max_by(|a, b| level(a.0, a.1).total_cmp(&level(b.0, b.1)))
+        .map_or(Some(s.stretch), |(s, ..)| Some(s.stretch))
     }
 
     /// The metres from its centreline a segment reaches, at most: its levees
@@ -1332,8 +1363,9 @@ impl Carve {
     /// mid-stream up to the waterline; past the waterline the side's [`Bank`]
     /// rises to where it meets the ground, fading out past it, so ground
     /// above that is cut and nothing else lowered. A river cuts the ground
-    /// of the stretch it lies nearest to alone: a fall's pool does not reach
-    /// back under its lip, and the wall it comes down stands behind it. Within the levee part, ground lower than the levee (the
+    /// of one of its stretches alone ([`Carve::stretch`]): a fall's pool does
+    /// not reach back under its lip, and the wall it comes down stands behind
+    /// it. Within the levee part, ground lower than the levee (the
     /// water's level and up to `rise` over it) is filled up to it, its
     /// fill bank falling away at [`LEVEE_FALL`], unless the point lies
     /// under another river's water or in a lake (`lake`): the water never
@@ -1387,8 +1419,7 @@ impl Carve {
         let same =
             |a: &u32, b: &u32| self.segments[*a as usize].river == self.segments[*b as usize].river;
         for river in items.chunk_by(same) {
-            let closest = river.iter().map(near).min_by(|a, b| a.2.total_cmp(&b.2));
-            let stretch = closest.map(|(s, ..)| s.stretch);
+            let stretch = self.stretch(river.iter().map(near));
             for (s, t, d, _) in river.iter().map(near) {
                 let p = s.at(t);
                 let off = d - 0.5 * p.width;
@@ -2101,6 +2132,35 @@ mod tests {
             [60.0, 99.9, 103.0].map(filled),
             [19.0, 19.0, bed(103.0, 0.0)]
         );
+    }
+
+    #[test]
+    fn a_river_turning_back_by_its_fall_keeps_the_ground_under_it() {
+        // 12 m wide along x at 20 m, over a fall 10 m high at x 100, and back
+        // the way it came 11 m beside itself.
+        let at = |x: f32, z: f32, level: f32| RiverPoint {
+            x,
+            z,
+            level,
+            width: 12.0,
+            depth: 1.0,
+            ..RiverPoint::default()
+        };
+        let mut stations: Vec<_> = (0..=50).map(|k| at(2.0 * k as f32, 0.0, 20.0)).collect();
+        stations.push(at(103.0, 5.0, 10.0));
+        stations.extend((0..40).map(|k| at(100.0 - 2.0 * k as f32, 11.0, 10.0)));
+        let reach = Reach {
+            stations,
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[reach], 0.3, 2.0);
+        for x in [40.0, 60.0, 80.0] {
+            let ground = |z: f32| carve.at(x, z, 30.0, false, 2.8).height;
+            // Banks under the higher water's edge, a bed under the lower's middle.
+            assert!(ground(6.0) >= 19.9, "{} at {x}", ground(6.0));
+            assert!(ground(11.0) <= 9.1, "{} at {x}", ground(11.0));
+            assert!(ground(7.5) < 10.0, "{} at {x}", ground(7.5));
+        }
     }
 
     #[test]
