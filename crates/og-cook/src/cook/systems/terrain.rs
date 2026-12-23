@@ -28,7 +28,7 @@ pub(crate) struct Prepared {
     /// `hash`.
     cooked: std::path::PathBuf,
     /// Its generation's finished stages
-    /// ([`super::terrain_stages::STAGE_DIR`]).
+    /// ([`STAGE_DIR`]).
     stages: std::path::PathBuf,
 }
 
@@ -38,6 +38,14 @@ pub(crate) struct Prepared {
 /// 43 s for every scatter edit). Exact f32 samples, so a warm cook projects
 /// onto the same heights as a cold one.
 pub(crate) const SURFACE_DIR: &str = ".og/cook/terrain";
+/// The stage stores' directory under the project, one store per terrain.
+const STAGE_DIR: &str = ".og/cook/terrain-stages";
+
+/// The finished stages kept in `dir`, by this cook's terrain code.
+fn stage_store(dir: &std::path::Path) -> og_generation::DiskStore {
+    og_generation::DiskStore::new(dir.to_owned(), format::identities(&[Area::Terrain]))
+}
+
 const SURFACE_TYPE_HASH: u64 = 0x5465_7272_5375_7266; // "TerrSurf"
 
 impl Prepared {
@@ -50,7 +58,7 @@ impl Prepared {
                 if let Some(field) = Field::read(&self.cooked, self.hash) {
                     return Ok(field);
                 }
-                let mut store = super::terrain_stages::DiskStore::new(self.stages.clone());
+                let mut store = stage_store(&self.stages);
                 let field = self.make(&mut store, &mut |_, _| {})?;
                 store.prune();
                 // A cache: a failed write only costs the next cook a rebuild.
@@ -68,7 +76,7 @@ impl Prepared {
         &self,
         streets: &[super::district::terrain::DistrictStreets],
     ) -> Result<Field, String> {
-        let mut store = super::terrain_stages::DiskStore::new(self.stages.clone());
+        let mut store = stage_store(&self.stages);
         field(
             &self.doc,
             &self.inputs,
@@ -178,7 +186,7 @@ pub(crate) fn prepare(
         fields: s.fields.clone(),
         streets: s.settings.streets.clone(),
         cooked: root.join(SURFACE_DIR).join(format!("{}.ogb", s.rel)),
-        stages: root.join(super::terrain_stages::STAGE_DIR).join(&s.rel),
+        stages: root.join(STAGE_DIR).join(&s.rel),
         id: s.rel.clone(),
         origin,
     })
