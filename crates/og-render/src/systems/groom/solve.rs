@@ -6,6 +6,7 @@
 //! its edges within a substep, however thin or fast.
 
 use super::grow::{GroomStyle, Root, Scalp};
+use super::skin::Skin;
 use super::strands::StrandCoat;
 use glam::{DMat4, DVec3, IVec3, Vec3};
 use og_core::capsule::Capsule;
@@ -39,6 +40,8 @@ pub struct Groom {
     roots: Vec<Root>,
     /// Where each guide's tip is held; empty where they hang free.
     ties: Vec<Tie>,
+    /// The skin it grows from, which it lies on.
+    skin: Skin,
     /// Rest edges in their guide's root frame, and as the scalp turns them.
     edges: Vec<Vec3>,
     rest: Vec<Vec3>,
@@ -142,6 +145,7 @@ impl Groom {
             loose_before: vec![Vec3::ZERO; nodes],
             separation: (style.separation > 0.0)
                 .then(|| Separation::new(nodes, coat.segments as usize + 1, style.separation)),
+            skin: Skin::new(&scalp.indices, &scalp.positions, &roots, coat.segments as usize + 1),
             coat: Arc::new(coat),
             roots,
             ties: Vec::new(),
@@ -216,6 +220,7 @@ impl Groom {
     pub fn reset(&mut self, surface: Option<&[Vec3]>) -> Result<(), String> {
         let here = self.surface.clone();
         self.bind(surface.unwrap_or(&here))?;
+        self.skin.reset(&self.surface);
         let segments = self.coat.segments as usize;
         for (g, root) in self.roots.iter().enumerate() {
             let guide = &mut self.guides[g * (segments + 1)..][..segments + 1];
@@ -257,6 +262,7 @@ impl Groom {
             self.previous.iter_mut().for_each(moved);
             self.loose.iter_mut().for_each(moved);
             self.loose_before.iter_mut().for_each(moved);
+            self.skin.vertices().iter_mut().for_each(moved);
             for c in &mut self.capsules {
                 moved(&mut c.a);
                 moved(&mut c.b);
@@ -342,9 +348,11 @@ impl Groom {
                 };
             self.last_dt = h;
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
-            self.advance(keep, push, 1.0 / (steps - tick as f32));
+            let share = 1.0 / (steps - tick as f32);
+            self.advance(keep, push, share);
             // A rod's sag grows with the fourth power of its length.
             self.bend(size.powi(4) / (h * h));
+            self.skin.follow(&self.surface, share, &self.guides);
             if let Some(s) = &mut self.separation {
                 s.gather(&self.guides);
             }
@@ -356,7 +364,7 @@ impl Groom {
                     s.apply(&mut self.guides);
                 }
                 // Every other sweep, the last too, keeps the edges out as well.
-                self.sweep(last, sweep % 2 == 1, &obstacles);
+                self.sweep(last, sweep % 2 == 1, &obstacles, size);
             }
             self.float(
                 keep,
@@ -504,7 +512,7 @@ impl Groom {
     }
 
     /// One pass from every root to its tip.
-    fn sweep(&mut self, last: bool, edges: bool, obstacles: &[Obstacle]) {
+    fn sweep(&mut self, last: bool, edges: bool, obstacles: &[Obstacle], size: f32) {
         let segments = self.coat.segments as usize;
         let clearance = 0.5 * self.coat.width;
         // A tied guide has no free end to pass its length on to.
@@ -514,7 +522,9 @@ impl Groom {
         let previous = self.previous.chunks_exact_mut(segments + 1);
         let rest = self.rest.chunks_exact(segments);
         let lengths = self.lengths.chunks_exact(segments);
-        for (((guide, before), rest), lengths) in guides.zip(previous).zip(rest).zip(lengths) {
+        let parts = guides.zip(previous).zip(rest).zip(lengths);
+        for (g, (((guide, before), rest), lengths)) in parts.enumerate() {
+            let mut passed = 0.0;
             let mut from = before[0];
             let tip = guide[segments];
             for j in 1..=segments {
@@ -543,6 +553,14 @@ impl Groom {
                     before[j] += shift;
                 }
                 let mut ends = [guide[j - 1], b + shift];
+                passed += lengths[j - 1];
+                for k in usize::from(alone)..2 {
+                    let i = g * (segments + 1) + j - 1 + k;
+                    let along = passed - if k == 0 { lengths[j - 1] } else { 0.0 };
+                    if let Some((push, carried)) = self.skin.push(i, ends[k], along, size) {
+                        ends[k] = hold(ends[k] + push, [from, start][k] + carried, push);
+                    }
+                }
                 let mut reach = span([from, start], ends);
                 for o in obstacles {
                     if reach[0].cmpgt(o.hi).any() || reach[1].cmplt(o.lo).any() {
@@ -600,21 +618,26 @@ fn clear(
 ) {
     let free = *to;
     part(o, from, to, held, edge, clearance);
-    // What pushes an end out holds it from sliding over the contact.
     for k in usize::from(held)..2 {
-        let push = to[k] - free[k];
-        let pressed = push.length();
-        if pressed <= 0.0 {
-            continue;
-        }
         let at = o.end.surface(to[k], clearance).2;
         let carried = (o.end.a - o.start.a).lerp(o.end.b - o.start.b, at);
-        let slip = (to[k] - from[k] - carried).reject_from_normalized(push / pressed);
-        let slid = slip.length();
-        if slid > 0.0 {
-            to[k] -= slip * (FRICTION * pressed / slid).min(1.0);
-        }
+        to[k] = hold(to[k], from[k] + carried, to[k] - free[k]);
     }
+}
+
+/// Where what `push`ed a point out to `to` holds it from sliding, on a contact
+/// that would have carried it to `rest`.
+fn hold(to: Vec3, rest: Vec3, push: Vec3) -> Vec3 {
+    let pressed = push.length();
+    if pressed <= 0.0 {
+        return to;
+    }
+    let slip = (to - rest).reject_from_normalized(push / pressed);
+    let slid = slip.length();
+    if slid <= 0.0 {
+        return to;
+    }
+    to - slip * (FRICTION * pressed / slid).min(1.0)
 }
 
 /// [`clear`] without friction.
