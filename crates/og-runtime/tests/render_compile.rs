@@ -148,13 +148,14 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
     );
     let mut last = (0u32, 0u32);
     // Driver compilation runs in real time. Pace the loading screen at
-    // the same 60 Hz as frame(), including the time spent rendering.
+    // the same 60 Hz as frame(), including the time spent rendering, for a
+    // minute at most: after a shader changes, no cache holds its pipelines.
     #[expect(
         clippy::disallowed_methods,
         reason = "host pacing only, never simulation time"
     )]
     let start = std::time::Instant::now();
-    for tick in 1..=600 {
+    for tick in 1..=3600 {
         frame(engine);
         let s = og_loading_status(engine);
         let now = (s.pipelines_requested, s.pipelines_ready);
