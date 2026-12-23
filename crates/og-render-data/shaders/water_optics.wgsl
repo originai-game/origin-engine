@@ -106,61 +106,9 @@ fn crest_scatter(m: WaterLight, c: Crest, down: vec3<f32>, l: vec3<f32>, path: f
   return m.scattering * sum * (path / 3.0);
 }
 
-// The point and spot and rect lights' light scattered once on the view ray, gathered where their light is
-// strongest along it (Kulla and Fajardo 2012, equiangular sampling), and what the water makes of it in turn.
-const WATER_LIGHT_STEPS: u32 = 3u;
-
-fn water_local(px: vec2<f32>, m: WaterLight, p: vec3<f32>, down: vec3<f32>, path: f32) -> vec3<f32> {
-  var sum = vec3<f32>(0.0);
-  if (!OG_LOCAL_LIGHTS) { return sum; }
-  let lights = frame_lights(px, p);
-  let up = vec3<f32>(0.0, 1.0, 0.0);
-  let reach = min(path, 6.0 / luma(m.taken));
-  let rise = max(-down.y, 0.05);
-  for (var k = 0u; k < lights.y; k++) {
-    let light = frame_light(lights, k);
-    // Seen from in the water, a light over it stands higher by the index.
-    let over = light.position_range.y - p.y;
-    let stands = vec3<f32>(light.position_range.x, p.y + select(over, over * WATER_IOR, over > 0.0), light.position_range.z);
-    let to = stands - p;
-    let near = dot(to, down);
-    let off = max(length(to - down * near), 0.05);
-    let first = atan(-near / off);
-    let last = atan((reach - near) / off);
-    for (var i = 0u; i < WATER_LIGHT_STEPS; i++) {
-      let turn = mix(first, last, (f32(i) + 0.5) / f32(WATER_LIGHT_STEPS));
-      let s = clamp(near + off * tan(turn), 0.0, reach);
-      let step = (last - first) / f32(WATER_LIGHT_STEPS) * (off * off + (s - near) * (s - near)) / off;
-      let q = p + down * s;
-      let way = stands - q;
-      let far = length(way);
-      let sun = way / max(far, 1e-3);
-      // Where its light comes in: through the surface, or from the light itself.
-      var at = q;
-      var crossed = far;
-      if (over > 0.0) {
-        crossed = (p.y - q.y) / max(sun.y, 0.05);
-        at = q + sun * crossed;
-      }
-      var e = vec3<f32>(0.0);
-      if (light.color_kind.w < -0.5) {
-        let white = Surface(vec3<f32>(1.0), 0.0, 1.0, vec3<f32>(0.0), 0.0, 0.0, up, 0.0);
-        e = area_shade(light, white, at, up, up, up).diffuse * PI;
-      } else {
-        let r = local_reach(light, 1.0, at, up);
-        e = r.radiance * select(1.0, water_entering(max(r.l.y, 0.0), max(sun.y, 0.05)), over > 0.0);
-      }
-      if (max(e.x, max(e.y, e.z)) <= 0.0) { continue; }
-      // It has spread on over what it crossed.
-      if (over > 0.0) { let kept = 1.0 - crossed / max(far, 1e-3); e *= kept * kept; }
-      e *= light_visibility(ShadowLight(light, false), at, up, OFF_SURFACE);
-      let falls = max(abs(sun.y), 0.05);
-      let again = m.turned * m.taken / (4.0 * PI) * (chandrasekhar_h(rise, m.held) * chandrasekhar_h(falls, m.held) - 1.0);
-      let once = m.scattering * water_phase_after(m, dot(down, sun), vec3<f32>(s + crossed));
-      sum += e * exp(-m.taken * (s + crossed)) * (once + again) * step;
-    }
-  }
-  return sum;
+// Each pixel's place in the samples' strata, another every frame under TAA.
+fn water_lamp_jitter(px: vec2<f32>) -> f32 {
+  return shadow_turn(px) / (2.0 * PI);
 }
 
 // A view ray into the water at `p` (`v` towards the eye), `path` metres long in it to what it meets (1e4 for the open
@@ -199,7 +147,7 @@ fn water_optics(
     }
     o.light += (max(once, vec3<f32>(0.0)) + r.more * enters * reached) * sun_e;
   }
-  o.light = (o.light + water_local(px, m, p, down, path)) * WATER_LEAVING;
+  o.light = (o.light + water_lamps(frame_lights(px, p), m, p, down, p.y, path, rise, WATER_LAMP_TAPS, water_lamp_jitter(px))) * WATER_LEAVING;
   return o;
 }
 

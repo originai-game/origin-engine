@@ -303,7 +303,7 @@ fn spot_light_index(k: u32) -> u32 {
 fn spots_in(uv: vec2<f32>, d: f32) -> vec3<f32> {
   var sum = vec3<f32>(0.0);
   let spot_count = u32(vol.temporal.z + 0.5);
-  if (VOL_WATER || frame.params.z < 0.5 || spot_count == 0u) { return sum; }
+  if (frame.params.z < 0.5 || spot_count == 0u) { return sum; }
   let dir = view_ray(uv);
   let forward = max(dot(dir, frame.view_forward.xyz), 1e-3);
   let jitter = ign(uv * vol.extent.zw + vec2<f32>(47.0, 17.0) * vol.grid.w);
@@ -311,7 +311,7 @@ fn spots_in(uv: vec2<f32>, d: f32) -> vec3<f32> {
     let i = spot_light_index(si);
     let light = light_at(i);
     if (light.color_kind.w < 0.5) { continue; }
-    let span = spot_span(light, frame.view_pos.xyz, dir, vec2<f32>(0.0, d / forward));
+    let span = lamp_span(light, frame.view_pos.xyz, dir, vec2<f32>(0.0, d / forward));
     if (span.y <= span.x) { continue; }
     // The ray's nearest approach to the light (at `mid`, `reach` from it)
     // and the angles the span's ends make there.
@@ -361,6 +361,8 @@ fn fs_froxel(in: VolOut) -> @location(0) vec4<f32> {
   let d = min(depth, vol.extent.x);
   let uv = in.pos.xy / vol.extent.zw;
   var o = froxel_at(uv, d);
-  o = vec4<f32>(o.rgb + spots_in(uv, d), o.a);
+  var lamps: vec3<f32>;
+  if (VOL_WATER) { lamps = lamps_in(uv, depth); } else { lamps = spots_in(uv, d); }
+  o = vec4<f32>(o.rgb + lamps, o.a);
   return volume_result(o, view_ray(uv), depth);
 }
