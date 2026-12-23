@@ -51,6 +51,41 @@ fn snow_landing(p: vec3f, n: vec3f, bed: bool) -> f32 {
 // How deep the snow lies in the open (m).
 fn snow_deep() -> f32 { return min(frame.weather_depth.x, 0.1); }
 
+// How far the snow at `p` settles towards what the ground round it lies at
+// (w, m), and how that slopes: over a joint or a low kerb it lies in one
+// sheet, whichever mesh is on either side. Both sides of a step ask the same
+// ground, so they meet halfway up it. What stands half as high as the snow is
+// deep or more is a step of its own again, by as high as the snow is deep
+// wholly, and keeps its edge.
+const SNOW_EVENS: f32 = 0.3;
+fn snow_evened(p: vec3f, n: vec3f) -> vec4f {
+  let held = shelter_weight(p);
+  let deep = snow_deep();
+  if (held <= 0.0 || n.y < 0.5) { return vec4f(0.0); }
+  let ws = frame.weather_shelter;
+  // The map's depth of a metre of height.
+  let metre = ws.w / 0.05 / -rain_fall().y;
+  let round = orthonormal_basis(n);
+  var sum = vec4f(0.0);
+  var weight = 1.0;
+  for (var k = 0; k < 16; k++) {
+    let a = f32(k) * 2.4;
+    let r = SNOW_EVENS * sqrt((f32(k) + 0.5) / 16.0);
+    let away = round[0] * cos(a) + round[1] * sin(a);
+    let s = shelter_plane(p + away * r, n);
+    if (!s.inside) { continue; }
+    // (A face is drawn two texels of its slope deeper, caster_depth.)
+    let lean = abs(s.slope);
+    let flat = s.depth + dot(s.slope, floor(s.texel) + 0.5 - s.texel) + 2.0 * max(lean.x, lean.y);
+    let reach = 2.0 * deep * metre;
+    let over = (flat - shelter_depth(s.texel, 0u, flat - reach, flat + reach, 9)) / metre;
+    let near = 1.0 - smoothstep(0.5 * deep, deep, abs(over));
+    sum += near * over * vec4f(away * (3.0 * r / (SNOW_EVENS * SNOW_EVENS)), 1.0);
+    weight += near;
+  }
+  return sum * held / weight;
+}
+
 @compute @workgroup_size(64)
 fn accumulate(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&snow_points)) { return; }
@@ -99,12 +134,23 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
     if (bed && base.geo.w < 0.0) { over = -abs(over); }
     let height = snow_deep() * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
     rise = height * over * select(1.0, reach, over > 0.0);
-    if (over > 0.0) { normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9); }
+    if (over > 0.0) {
+      var tilt = slope * height;
+      if (!bed) {
+        let evened = snow_evened(p, n) * clamp(2.0 * share, 0.0, 1.0) * min(2.0 * over, 1.0);
+        // (It never goes down to the ground itself.)
+        rise += max(evened.w, -0.7 * rise);
+        tilt += evened.xyz;
+      }
+      normal = normalize(n - tilt + vec3f(around.y, 0.0, around.z) * 0.9);
+    }
   }
   snow_points[id.x].geo = vec4f(normal, around.x);
-  let lift = max(rise, 0.0);
-  snow_points[id.x].point = vec4f(p.x, p.y + lift, p.z, rise);
-  snow_points[id.x].previous.y += lift;
+  // (Below 0 it goes on down through the surface: held up on it, what stood
+  // between the last of the snow and the next point hung over the ground there
+  // and drew a dark line round the edge.)
+  snow_points[id.x].point = vec4f(p.x, p.y + rise, p.z, rise);
+  snow_points[id.x].previous.y += rise;
 }
 
 struct SnowOut {
@@ -137,10 +183,15 @@ struct ShellFinish {
   relief: f32, // m
 };
 
-fn shell_finish(p: vec3f, normal: vec3f, face: vec3f, skirt: f32) -> ShellFinish {
-  // (A bed's own normal holds everywhere: where it dips at its edge, single
-  // faces turned away from the light stood out as dark triangles.)
-  let n = select(normalize(normal), face, skirt > 0.0 || (skirt > -0.95 && dot(normal, face) < 0.45));
+fn shell_finish(in: SnowOut, face: vec3f) -> ShellFinish {
+  let p = in.point.xyz;
+  // The snow's own normal holds all over it: where it dips at its edge, single
+  // faces turned away from the light stood out as dark triangles. A skirt turns
+  // away from it over the first 3 cm down: where a few millimetres of one show
+  // over a joint, it is the same snow.
+  let skirt = clamp(in.skirt, 0.0, 1.0);
+  let below = max(in.point.w, 0.0) * skirt / max(1.0 - skirt, 1e-3);
+  let n = normalize(mix(normalize(in.normal.xyz), face, smoothstep(0.0, 0.03, below)));
   let footprint = length(fwidthFine(p));
   let world = p + frame.origin.xyz;
   // Fixed world projections keep the relief still as the eye moves.
@@ -167,7 +218,7 @@ fn shell_bare(in: SnowOut) -> bool {
 @fragment
 fn depth_snow(in: SnowOut) -> PrepassTargets {
   let p = in.point.xyz;
-  let finish = shell_finish(p, in.normal.xyz, snow_face(p, in.normal.xyz), in.skirt);
+  let finish = shell_finish(in, snow_face(p, in.normal.xyz));
   let bare = shell_bare(in);
   if (bare) { discard; }
   let md = pack_motion_depth(in.cur, in.prev);
@@ -183,7 +234,7 @@ fn depth_snow(in: SnowOut) -> PrepassTargets {
 fn lit_snow(in: SnowOut) -> @location(0) vec4f {
   let p = in.point.xyz;
   let face = snow_face(p, in.normal.xyz);
-  let finish = shell_finish(p, in.normal.xyz, face, in.skirt);
+  let finish = shell_finish(in, face);
   let bare = shell_bare(in);
   let n = finish.n;
   let v = toward_eye(p);
