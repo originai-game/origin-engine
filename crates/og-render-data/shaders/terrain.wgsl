@@ -418,8 +418,10 @@ fn horizon_texel(r: TileRef, i: vec2<u32>) -> array<f32, 8> {
 struct Horizon {
   // The elevations, bilinear between the four texels around the point.
   angles: array<f32, 8>,
-  // How far apart the four texels' elevations lie in each azimuth: the
-  // bake's uncertainty at the point, which the bilinear mix hides.
+  // The four texels' deviation from that mix in each azimuth, under the
+  // same weights: the bake's uncertainty at the point, which the mix hides.
+  // A texel the point leaves behind has no weight left, so it does not jump
+  // from one four to the next, as their extremes do.
   spread: array<f32, 8>,
   ok: bool,
 };
@@ -439,11 +441,12 @@ fn terrain_horizon_from(o: Resident) -> Horizon {
   for (var j = 0u; j < 4u; j++) {
     t4[j] = horizon_texel(o.r, i + vec2<u32>(j & 1u, j >> 1u));
   }
+  let w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
   for (var k = 0u; k < 8u; k++) {
-    h.angles[k] = mix(mix(t4[0][k], t4[1][k], f.x), mix(t4[2][k], t4[3][k], f.x), f.y);
-    let lo = min(min(t4[0][k], t4[1][k]), min(t4[2][k], t4[3][k]));
-    let hi = max(max(t4[0][k], t4[1][k]), max(t4[2][k], t4[3][k]));
-    h.spread[k] = hi - lo;
+    let e = vec4<f32>(t4[0][k], t4[1][k], t4[2][k], t4[3][k]);
+    let mean = dot(w, e);
+    h.angles[k] = mean;
+    h.spread[k] = sqrt(dot(w, (e - mean) * (e - mean)));
   }
   h.ok = true;
   return h;
@@ -457,7 +460,7 @@ fn horizon_towards(h: Horizon, phi: f32) -> f32 {
   return mix(h.angles[k], h.angles[(k + 1u) % 8u], fract(a));
 }
 
-// The texels' spread (radians) towards azimuth `phi`, as `horizon_towards`.
+// The texels' deviation (radians) towards azimuth `phi`, as `horizon_towards`.
 fn horizon_spread(h: Horizon, phi: f32) -> f32 {
   let a = fract(phi / (2.0 * PI)) * 8.0;
   let k = u32(floor(a)) % 8u;

@@ -206,7 +206,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   }
   // Past the cascades (and with none) the horizon map shades the ground:
   // the sun behind a ridge, soft over 1.5° (the sun's disc and the bake's
-  // reads) widened to half the spread of the four texels the point lies
+  // reads) widened to the deviation of the four texels the point lies
   // between, so the terminator fades over the bake's footprint instead of
   // following its bilinear facets; and the sky its horizon hides.
   var sky = 1.0;
@@ -227,7 +227,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
       let elevation = atan2(sl.y, length(sl.xz));
       let phi = atan2(sl.z, sl.x);
       let edge = horizon_towards(h, phi);
-      let width = max(0.013, 0.5 * horizon_spread(h, phi));
+      let width = max(0.013, horizon_spread(h, phi));
       let sun = smoothstep(edge - width, edge + width, elevation);
       shadow *= mix(1.0, sun, far);
       sky = mix(1.0, horizon_occlusion(h), ground);
