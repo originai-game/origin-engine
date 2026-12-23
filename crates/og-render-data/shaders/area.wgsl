@@ -72,26 +72,70 @@ fn ltc_edge(v1: vec3<f32>, v2: vec3<f32>) -> vec3<f32> {
   return cross(v1, v2) * theta;
 }
 
-// The rectangle's form factor through the cosine distribution m_inv
-// transforms (identity: the diffuse lobe), seen from p with normal n.
-fn ltc_evaluate(n: vec3<f32>, v: vec3<f32>, p: vec3<f32>, m_inv: mat3x3<f32>, rect: array<vec3<f32>, 4>) -> f32 {
+// The outline of a rectangle's part over a surface's horizon, seen from the
+// surface: a corner cut off leaves five.
+struct LtcOutline {
+  at: array<vec3<f32>, 5>,
+  count: u32,
+};
+
+// The surface's frame: the view's way along it, across it, and its normal.
+fn ltc_frame(n: vec3<f32>, v: vec3<f32>) -> mat3x3<f32> {
   var t1 = v - n * dot(v, n);
   if (dot(t1, t1) < 1e-10) {
     t1 = orthonormal_basis(n)[0];
   }
   t1 = normalize(t1);
-  let t2 = -cross(n, t1);
-  let m = m_inv * transpose(mat3x3<f32>(t1, t2, n));
+  return transpose(mat3x3<f32>(t1, -cross(n, t1), n));
+}
+
+// What lies under the surface lights nothing, whatever the lobe: the fitted
+// lobes reach under it, so the cut comes before theirs.
+fn ltc_outline(frame: mat3x3<f32>, p: vec3<f32>, rect: array<vec3<f32>, 4>) -> LtcOutline {
   var c = rect;
+  var o: LtcOutline;
+  o.count = 0u;
+  var a = frame * (c[3] - p);
   for (var i = 0u; i < 4u; i++) {
-    c[i] = normalize(m * (c[i] - p));
+    let b = frame * (c[i] - p);
+    if ((a.z > 0.0) != (b.z > 0.0)) {
+      o.at[o.count] = mix(a, b, a.z / (a.z - b.z));
+      o.count++;
+    }
+    if (b.z > 0.0) {
+      o.at[o.count] = b;
+      o.count++;
+    }
+    a = b;
   }
-  var f = ltc_edge(c[0], c[1]);
-  f += ltc_edge(c[1], c[2]);
-  f += ltc_edge(c[2], c[3]);
-  f += ltc_edge(c[3], c[0]);
-  let l = length(f);
-  return max((l * l + f.z) / (l + 1.0), 0.0);
+  return o;
+}
+
+// The outline's form factor through the cosine distribution m_inv transforms
+// (identity: the diffuse lobe), cut again where that distribution ends.
+fn ltc_evaluate(m_inv: mat3x3<f32>, outline: LtcOutline) -> f32 {
+  if (outline.count < 3u) { return 0.0; }
+  var o = outline;
+  // Where the outline leaves the distribution and enters it again.
+  var sets = vec3<f32>(0.0);
+  var rises = vec3<f32>(0.0);
+  var f = 0.0;
+  var last = m_inv * o.at[o.count - 1u];
+  for (var i = 0u; i < o.count; i++) {
+    var a = last;
+    var b = m_inv * o.at[i];
+    last = b;
+    if (a.z <= 0.0 && b.z <= 0.0) { continue; }
+    if (a.z <= 0.0) {
+      a = mix(a, b, a.z / (a.z - b.z));
+      rises = normalize(a);
+    } else if (b.z <= 0.0) {
+      b = mix(a, b, a.z / (a.z - b.z));
+      sets = normalize(b);
+    }
+    f += ltc_edge(normalize(a), normalize(b)).z;
+  }
+  return max(f + ltc_edge(sets, rises).z, 0.0);
 }
 
 // A rect light's diffuse and specular radiance towards v (three.js's
@@ -137,14 +181,15 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   let identity = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
   let radiance = light.color_kind.rgb * window;
   let front = radiance * terminator;
-  o.specular = front * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
+  let outline = ltc_outline(ltc_frame(n, v), p, rect);
+  o.specular = front * fresnel * ltc_evaluate(m_inv, outline);
   // Both diffuse terms below carry (1 - metallic).
   if (s.metallic == 1.0) { return o; }
   let paths = foliage_pigment(s.albedo, s.translucency);
-  o.diffuse = front * paths.reflected * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
+  o.diffuse = front * paths.reflected * (1.0 - s.metallic) * ltc_evaluate(identity, outline);
   if (s.translucency > 0.0) {
     // Integrate the thin leaf's rear diffuse hemisphere over the rectangle.
-    o.diffuse += radiance * paths.transmitted * (1.0 - s.metallic) * ltc_evaluate(-n, -v, p, identity, rect);
+    o.diffuse += radiance * paths.transmitted * (1.0 - s.metallic) * ltc_evaluate(identity, ltc_outline(ltc_frame(-n, -v), p, rect));
   }
   return o;
 }
