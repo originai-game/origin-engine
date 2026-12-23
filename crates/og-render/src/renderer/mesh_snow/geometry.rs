@@ -13,7 +13,10 @@ use std::sync::Arc;
 
 pub(super) type Point = [[f32; 4]; 3];
 const RADIUS: f32 = 24.0;
-pub(super) const MAX_POINTS: usize = 65536;
+pub(super) const MAX_POINTS: usize = 98304;
+/// The most of them surfaces are draped with. The rest is for beds alone:
+/// given what a wide ground left, they came and went as the eye walked.
+const DRAPED: usize = 65536;
 /// How finely a draped surface is split (m): at the eye, and a metre of
 /// distance from it.
 const SPLIT: f32 = 0.1;
@@ -108,6 +111,7 @@ impl Shell {
         let objects = &scene.objects;
         let history = objects.previous_transforms.len() == objects.instances.len();
         let mut wanted = Vec::new();
+        let mut room = DRAPED;
         // One prefix for the shadow draws; a non-caster still receives snow.
         for cast in [true, false] {
             // Reserve the supporting surfaces before detailed props. The
@@ -202,9 +206,11 @@ impl Shell {
                     Lies::OnTop(top) => {
                         // A single landscape must leave room for nearby props:
                         // one that asks for more is draped less far out.
-                        let room = (MAX_POINTS - self.points.len()).min(MAX_POINTS / 2);
                         let place = (origin, turned);
-                        self.cover(k, &top, place, prev, eye, amount * left, room);
+                        let before = self.points.len();
+                        let most = room.min(DRAPED / 2);
+                        self.cover(k, &top, place, prev, eye, amount * left, most);
+                        room -= self.points.len() - before;
                     }
                 }
                 if cast {
@@ -544,10 +550,10 @@ mod tests {
             amount: 1.0,
             room,
         };
-        let mut shell = Draping::new(lie(MAX_POINTS), eye);
+        let mut shell = Draping::new(lie(DRAPED), eye);
         assert!(shell.go_on(&mut usize::MAX.clone()));
         // A part at a time it comes out the same.
-        let mut parts = Draping::new(lie(MAX_POINTS), eye);
+        let mut parts = Draping::new(lie(DRAPED), eye);
         let mut frames = 1;
         while !parts.go_on(&mut 1000) {
             frames += 1;
@@ -601,7 +607,7 @@ mod tests {
             along.fold(f32::INFINITY, f32::min)
         };
         // With little room too: it is split more coarsely.
-        for room in [MAX_POINTS / 2, MAX_POINTS / 8] {
+        for room in [DRAPED / 2, DRAPED / 8] {
             assert!(reach(room) < 4.0 - 0.9 * RADIUS, "{room}: {}", reach(room));
         }
     }
