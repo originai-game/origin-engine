@@ -4,6 +4,7 @@ mod input;
 mod native;
 mod plant_input;
 mod plant_model;
+mod skinned;
 mod surface;
 
 pub(crate) use input::Prepared;
