@@ -239,6 +239,24 @@ fn gathers(clump: f32, weights: [f32; 3]) -> f32 {
     clump * own / (1.0 - clump * (1.0 - own))
 }
 
+/// How much of each of its guides a strand follows, their ways from their
+/// roots given a quarter, half and all the way along: `weights` where they
+/// run together, its nearest alone where they part. A mean of hair that falls
+/// to both sides of a parting would stand up between them.
+fn followed(weights: [f32; 3], ways: [[Vec3; 3]; 3]) -> [f32; 3] {
+    let mut o = weights;
+    for k in 1..3 {
+        let apart = (0..3).fold(0f32, |most, j| {
+            let long = ways[0][j].length().max(ways[k][j].length());
+            most.max(ways[k][j].distance(ways[0][j]) / long.max(1e-6))
+        });
+        let t = ((1.2 - apart) / 0.4).clamp(0.0, 1.0);
+        o[k] *= t * t * (3.0 - 2.0 * t);
+    }
+    let total: f32 = o.iter().sum();
+    o.map(|w| w / total.max(1e-6))
+}
+
 /// strands.wgsl on the CPU, for a device without compute: it counts no strands
 /// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
@@ -254,11 +272,14 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
         let [fx, fy, _] = h.root.frame(surface);
         let first = h.guides.map(|g| g as usize * (n + 1));
         let offset = guides[first[0]] - root;
+        let along = [n.div_ceil(4), n.div_ceil(2), n];
+        let ways = first.map(|g| along.map(|j| guides[g + j] - guides[g]));
+        let weights = followed(h.weights, ways);
         let (s, c) = og_core::math::sin_cos(h.phase);
         let (sin_turn, cos_turn) = og_core::math::sin_cos((1.5 + h.phase) / n as f32);
         let mut radial = fx * s + fy * c;
         let water = water[h.guides[0] as usize];
-        let clump = gathers(drawn_in(coat.clump, water), h.weights);
+        let clump = gathers(drawn_in(coat.clump, water), weights);
         // Water holds a single hair to its lock.
         let loose = h.loose * (1.0 - water);
         let mut shaft = root;
@@ -268,7 +289,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             let gather = clump * t;
             let mut at = root + offset * gather;
             for k in 0..3 {
-                let share = h.weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
+                let share = weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
                 let along = guides[first[k] + j].lerp(single[first[k] + j], loose);
                 at += (along - guides[first[k]]) * (share * h.cut);
             }
@@ -729,6 +750,45 @@ mod tests {
             let guide = if root < 0.4 { 0.2 } else { 0.6 };
             assert!((tip - guide).abs() < 0.02, "{root} ends at {tip}");
         }
+    }
+
+    /// Hair combed to both sides lies to one or the other at the parting, also
+    /// between a guide of each.
+    #[test]
+    fn no_strand_stands_up_in_a_parting() {
+        let scalp = Scalp {
+            positions: [[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0], [0.0, 0.0, -0.02]]
+                .map(Vec3::from)
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let guide = |x: f32| (0..8).map(move |_| Vec3::new(x, 0.0, 0.2).normalize() * 0.02);
+        let parted = GroomStyle {
+            clump: 0.0,
+            roots: vec![Vec3::ZERO, Vec3::Y],
+            edges: guide(-1.0).chain(guide(1.0)).collect(),
+            ..style(2, 100, 8)
+        };
+        let mesh = draw(&Groom::new(&scalp, &parted).unwrap(), Vec3::Z);
+        for v in (0..mesh.vertices.len()).step_by(18) {
+            let [root, tip] = [v, v + 16].map(|v| middle(&mesh, v));
+            assert!((tip - root).x.abs() > 0.12, "{root} {tip}");
+        }
+        // Between locks that only lean apart a coat stays whole.
+        let guide = |x: f32| (0..8).map(move |_| Vec3::new(x, 0.0, 1.0).normalize() * 0.02);
+        let leaning = GroomStyle {
+            edges: guide(-0.32).chain(guide(0.32)).collect(),
+            ..parted
+        };
+        let mesh = draw(&Groom::new(&scalp, &leaning).unwrap(), Vec3::Z);
+        let mut tips: Vec<_> = (0..mesh.vertices.len())
+            .step_by(18)
+            .map(|v| middle(&mesh, v + 16).x)
+            .collect();
+        tips.sort_by(f32::total_cmp);
+        let gap = tips.windows(2).map(|t| t[1] - t[0]).fold(0.0, f32::max);
+        assert!(gap < 0.02, "{gap} between two hairs");
     }
 
     /// A finger pushed into a lock parts its strands between their points too:
