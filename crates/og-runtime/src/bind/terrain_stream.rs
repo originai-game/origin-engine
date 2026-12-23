@@ -590,7 +590,7 @@ impl Streamer {
                         let asked = self.requested.get(&key);
                         asked.is_none_or(|&at| tick >= at + n)
                     });
-                let ready = ready && (now || !self.unshaded(&key, tick));
+                let ready = ready && (now || held.contains_key(&t) || !self.unshaded(&key, tick));
                 let Some(c) = self.cache.get_mut(&key).filter(|_| ready) else {
                     waiting += 1;
                     continue;
@@ -1113,6 +1113,27 @@ mod tests {
         for (i, t) in captured(&[1])[1].iter() {
             assert_eq!(**t, own.tile(*i));
         }
+    }
+
+    #[test]
+    fn a_tile_drawn_stays_drawn_while_what_shades_it_is_read() {
+        let mut w = World::new(2);
+        w.streamer.by_tick = true;
+        w.frame(1, true);
+        w.streamer.arrive(1);
+        let mut before = [w.held(0), w.held(1)];
+        for tick in 0..60 {
+            w.frame(2, false);
+            let now = [w.held(0), w.held(1)];
+            for (was, is) in before.iter().zip(&now) {
+                for (i, t) in was.iter() {
+                    let same = is.get(i).is_some_and(|n| n.ground() == t.ground());
+                    assert!(same, "tile {i} left at {tick}");
+                }
+            }
+            before = now;
+        }
+        assert!(before[1].len() > 1);
     }
 
     #[test]
