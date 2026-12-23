@@ -1312,8 +1312,8 @@ impl Carve {
     /// mid-stream up to the waterline; past the waterline the side's [`Bank`]
     /// rises to where it meets the ground, fading out past it, so ground
     /// above that is cut and nothing else lowered. A river cuts the ground
-    /// beside the stretch it lies nearest to alone: the wall a fall comes
-    /// down stands behind it. Within the levee part, ground lower than the levee (the
+    /// of the stretch it lies nearest to alone: a fall's pool does not reach
+    /// back under its lip, and the wall it comes down stands behind it. Within the levee part, ground lower than the levee (the
     /// water's level and up to `rise` over it) is filled up to it, its
     /// fill bank falling away at [`LEVEE_FALL`], unless the point lies
     /// under another river's water or in a lake (`lake`): the water never
@@ -1374,6 +1374,9 @@ impl Carve {
                 let off = d - 0.5 * p.width;
                 out.past_bed = out.past_bed.min(off - BESIDE * p.width);
                 if off <= 0.0 {
+                    if Some(s.stretch) != stretch {
+                        continue;
+                    }
                     let c = channel(&p, self.rise, self.small);
                     bed = bed.min(c.bed(f64::from(p.level), f64::from(d)));
                     out.edge = out.edge.min(off);
@@ -1399,10 +1402,14 @@ impl Carve {
                 banks = banks.min(grade.meet(ground, cut, f64::NEG_INFINITY, level));
             }
         }
-        let mut v = if bed.is_finite() {
+        // It stands on that bed over lower ground too, as its levees do beside
+        // it: its lip would else be the open side of a pit.
+        let mut v = if !bed.is_finite() {
+            banks
+        } else if lake {
             ground.min(bed)
         } else {
-            banks
+            bed
         };
         // The levees: the water beside the point fills it, unless it lies
         // under water, and so does the water a cell up or down the course,
@@ -2038,6 +2045,40 @@ mod tests {
         }
         // A cell past the lip the ground still holds the water over it.
         assert!(at(102.0, 1.0) > 20.0, "{}", at(102.0, 1.0));
+    }
+
+    #[test]
+    fn a_falls_pool_leaves_the_bed_its_lip_stands_on() {
+        // 12 m wide along x, over a fall 5 m high at x 100 that lands 3 m on
+        // in a pool 4 m deep.
+        let at = |x: f32, level: f32, depth: f32| RiverPoint {
+            x,
+            level,
+            width: 12.0,
+            depth,
+            ..RiverPoint::default()
+        };
+        let mut stations: Vec<_> = (0..=50).map(|k| at(2.0 * k as f32, 20.0, 1.0)).collect();
+        stations.push(at(103.0, 15.0, 4.0));
+        stations.extend((1..50).map(|k| at(103.0 + 2.0 * k as f32, 15.0, 1.0)));
+        let reach = Reach {
+            stations,
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[reach], 0.3, 2.0);
+        let bed = |x: f32, z: f32| carve.at(x, z, 30.0, false, 2.8).height;
+        for z in [-5.0, -3.0, 0.0, 3.0, 5.0] {
+            for x in [97.0, 98.5, 99.9] {
+                assert_eq!(bed(x, z), bed(60.0, z), "{x} {z}");
+            }
+        }
+        assert!((bed(103.0, 0.0) - 11.0).abs() < 1e-3);
+        // Over ground far under the course it is the same bed.
+        let filled = |x: f32| carve.at(x, 0.0, -5.0, false, 2.8).height;
+        assert_eq!(
+            [60.0, 99.9, 103.0].map(filled),
+            [19.0, 19.0, bed(103.0, 0.0)]
+        );
     }
 
     #[test]
