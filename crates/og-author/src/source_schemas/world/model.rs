@@ -120,6 +120,8 @@ input!(Human {
     girths: Option<Girths>,
     /// A face the engine's model names, laid over the build's own head. Absent, the head is as average as the build. A wrong name lists them.
     face: Option<String>,
+    /// A face of this person's own: eyes, nose, mouth, jaw and ears, never the body. With `face`, a variation on that one.
+    features: Option<Features>,
     /// Skin painted for this person alone, over `materials.skin`, which carries no maps. Hands without a material of their own take its colour.
     skin: Option<Skin>,
     /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue and lashes on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, an eye's map has its pupil in the middle, and the others take colours alone.
@@ -166,6 +168,14 @@ input!(Skin {
     /// The maps' side: 256 to 4096 by doubling; 4096 for a close-up. Default 2048.
     #[schemars(range(min = 256, max = 4096))]
     texels: Option<u32>,
+});
+
+input!(Features {
+    /// Another seed is another face.
+    seed: u32,
+    /// How far it goes from the average, or from `face`: 1 differs as much as people do, less is milder and more even. Default 1.
+    #[schemars(range(min = 0, max = 1.5))]
+    strength: Option<f64>,
 });
 
 input!(Girths {

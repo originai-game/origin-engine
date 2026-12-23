@@ -6,7 +6,7 @@ use super::skinned::bind;
 use super::*;
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
-use og_shape::generators::human::{Girths, Grown, Human, Part, Skin, human, skin};
+use og_shape::generators::human::{Features, Girths, Grown, Human, Part, Skin, human, skin};
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let who = Human {
@@ -20,6 +20,10 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
             thigh: g.thigh,
         }),
         face: d.face.clone(),
+        features: d.features.as_ref().map(|f| Features {
+            seed: f.seed,
+            strength: f.strength.unwrap_or(1.0),
+        }),
     };
     human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))
 }

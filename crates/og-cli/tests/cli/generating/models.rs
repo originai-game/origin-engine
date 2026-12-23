@@ -483,7 +483,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     };
     write(
         "tall",
-        "{height:1.95,sex:-1,weight:1,skin:{tone:0.9,texels:256},materials:{skin:'flesh'}}",
+        "{height:1.95,sex:-1,weight:1,features:{seed:5},skin:{tone:0.9,texels:256},materials:{skin:'flesh'}}",
     );
     // Nothing is cooked in the person's place where the model cannot be had.
     let out = cook()
