@@ -131,6 +131,9 @@ input!(Skin {
     /// 0 the palest, 1 the deepest. Default 0.2.
     #[schemars(range(min = 0, max = 1))]
     tone: Option<f64>,
+    /// Pinkish below 0, yellowish above, at the same depth. Of people measured, one in twenty is pinker than -1 and one yellower than 1; middling tones vary most, deep ones least. Default 0.
+    #[schemars(range(min = -1, max = 1))]
+    undertone: Option<f64>,
     /// How red the cheeks, nose and ears are. Default 0.35.
     #[schemars(range(min = 0, max = 1))]
     flush: Option<f64>,

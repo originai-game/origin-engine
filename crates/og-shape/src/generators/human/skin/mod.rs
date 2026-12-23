@@ -60,6 +60,8 @@ pub struct Donor {
 pub struct Skin {
     /// 0 the palest to 1 the deepest.
     pub tone: f64,
+    /// -1 pinkish to 1 yellowish at the same depth, 0 the middle.
+    pub undertone: f64,
     /// How red the cheeks, nose and ears are, 0..1.
     pub flush: f64,
     /// How red the lips are, 0..1.
@@ -86,6 +88,7 @@ impl Default for Skin {
     fn default() -> Self {
         Self {
             tone: 0.2,
+            undertone: 0.0,
             flush: 0.35,
             lips: 0.3,
             freckles: 0.0,
@@ -134,6 +137,12 @@ impl Skin {
                 return Err(format!("skin.{name} {x} is outside 0..{hi}"));
             }
         }
+        if !(-1.0..=1.0).contains(&self.undertone) {
+            return Err(format!(
+                "skin.undertone {} is outside -1..1",
+                self.undertone
+            ));
+        }
         if !(self.texels.is_power_of_two() && (256..=4096).contains(&self.texels)) {
             let n = self.texels;
             return Err(format!(
@@ -151,6 +160,11 @@ const SHADE: Vec3 = Vec3::splat(0.577_35);
 /// The palest and the deepest skin, as linear albedo.
 const PALE: [f64; 3] = [0.62, 0.405, 0.30];
 const DEEP: [f64; 3] = [0.070, 0.035, 0.021];
+/// The way people of one lightness differ: what more the yellower lose. With
+/// [`reach`], fitted to 2,096 people's cheeks in the International Skin
+/// Spectra Archive (Lu et al. 2025, doi 10.6084/m9.figshare.28228571,
+/// CC BY 4.0) less the 2.8 % the surface reflects.
+const UNDERTONE: Vec3 = Vec3::new(0.048, -0.038, 0.16);
 /// A pore is darker than the skin round it: melanin, blood and shade per
 /// metre of relief, fitted to the face the layers are of.
 const PORE: Vec3 = Vec3::new(-3200.0, -1300.0, -2870.0);
@@ -159,6 +173,13 @@ const SPAN: f64 = 0.62;
 /// The flush and lips of the face the layers are of.
 const OWN_FLUSH: f32 = 0.3;
 const OWN_LIPS: f32 = 0.3;
+
+/// How many [`UNDERTONE`]s from the middle one person in twenty is beyond, at
+/// each end: middling depths vary most, the deepest least.
+fn reach(tone: f64) -> f64 {
+    let off = (tone - 0.32) / 0.18;
+    0.45 + 0.6 * exp(-off * off)
+}
 
 /// 0 below `from`, 1 above `to`, smooth between.
 fn ramp(from: f32, to: f32, x: f32) -> f32 {
@@ -232,6 +253,7 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
         -(ln(PALE[i]) * (1.0 - s.tone) + ln(DEEP[i]) * s.tone)
     }))
     .as_vec3();
+    let base = base + UNDERTONE * (s.undertone * reach(s.tone)) as f32;
     let ink = DVec3::from_array(s.hair).as_vec3();
     let encode = Encode::new();
 
