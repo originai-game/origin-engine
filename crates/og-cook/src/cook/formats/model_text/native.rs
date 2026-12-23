@@ -1,4 +1,5 @@
 //! Checked model declarations enter the existing glTF writer directly.
+use super::plant_model::Slot;
 use super::skinned::Rest;
 use super::*;
 use crate::cook::formats::geometry;
@@ -220,13 +221,18 @@ pub(crate) fn build(
                 let first = nodes.len();
                 add_skeleton(&rest, &mut nodes, &mut children, &mut roots);
                 skins.push(super::skinned::skin(name, &rest, first, &mut bin));
-                for mesh in super::human_model::meshes(
-                    name,
-                    &grown,
-                    &h.materials,
-                    &material_index,
-                    &mut bin,
-                )? {
+                let mut look = super::human_model::look(name, h, &grown, &material_index)?;
+                if let Some(skin) = &h.skin {
+                    super::human_model::paint(
+                        name,
+                        skin,
+                        &mut look,
+                        &mut materials,
+                        &mut embedded,
+                        &mut bin,
+                    )?;
+                }
+                for mesh in super::human_model::meshes(name, &grown, &look, &mut bin)? {
                     let mut n = serde_json::json!({ "name": mesh["name"] });
                     n["mesh"] = meshes.len().into();
                     n["skin"] = (skins.len() - 1).into();
@@ -274,10 +280,14 @@ pub(crate) fn build(
                 .expect("array")
                 .push(serde_json::json!({ "source": at, "sampler": 0 }));
             let m = &mut json["materials"][e.material];
-            if e.normal {
-                m["normalTexture"] = serde_json::json!({ "index": at });
-            } else {
-                m["pbrMetallicRoughness"]["baseColorTexture"] = serde_json::json!({ "index": at });
+            let texture = serde_json::json!({ "index": at });
+            match e.slot {
+                Slot::Colour => m["pbrMetallicRoughness"]["baseColorTexture"] = texture,
+                Slot::Normal => m["normalTexture"] = texture,
+                Slot::Finish => {
+                    m["pbrMetallicRoughness"]["metallicRoughnessTexture"] = texture.clone();
+                    m["occlusionTexture"] = texture;
+                }
             }
         }
         json["images"] = imgs;
