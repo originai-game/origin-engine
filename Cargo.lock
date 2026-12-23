@@ -3641,6 +3641,7 @@ dependencies = [
 name = "og-generation"
 version = "0.1.1"
 dependencies = [
+ "miniz_oxide 0.9.1",
  "og-api",
  "og-blob",
  "og-core",

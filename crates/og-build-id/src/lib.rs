@@ -181,6 +181,11 @@ mod tests {
         assert!(sim_closure.contains("crates/og-ecs"));
         assert!(sim_closure.contains("crates/og-physics"));
         assert!(sim_closure.contains("packages/engine/src/math.ts"));
+        // The runtime's terrain tiles on the disk are stamped with it: what
+        // makes them must change it.
+        for maker in ["og-generation", "og-worldgen", "og-cover", "og-render-data"] {
+            assert!(sim_closure.contains(&format!("crates/{maker}")), "{maker}");
+        }
         assert!(!sim_closure.contains("crates/og-cli"));
         assert!(!sim_closure.contains("crates/og-probe"));
         assert!(!sim_closure.contains("packages/engine/shell"));
