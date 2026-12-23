@@ -508,6 +508,18 @@ impl Settling {
         ((held / whole - RIM) / (1.0 - RIM)).clamp(-1.0, 1.0)
     }
 
+    /// The highest the object stands within half a cell of the point `i`.
+    fn crest(&self, i: usize) -> f32 {
+        let (row, half) = (self.across(), (PARTS / 2) as isize);
+        let [x, z] = [i % self.wide, i / self.wide].map(|c| (c * PARTS) as isize);
+        let near = |c: isize| (c - half).max(0)..=c + half;
+        let round = near(z).flat_map(|z| near(x).map(move |x| (x as usize, z as usize)));
+        round
+            .filter(|&(x, _)| x < row)
+            .filter_map(|(x, z)| self.fine.get(z * row + x))
+            .fold(f32::NEG_INFINITY, |top, &h| top.max(h))
+    }
+
     /// Whether the object falls too steeply across the cell for any two
     /// beside each other down it to join.
     fn sheer(&self, i: usize) -> bool {
@@ -555,6 +567,26 @@ impl Settling {
                 }
             }
         }
+        let mut raised = ground.clone();
+        let ridges = ridges(&self.fine, &raised, self.step, self.wide, self.deep);
+        for &i in order {
+            raised[i] += ridges[i] * (snow[i] / (0.1 * FULL)).clamp(0.0, 1.0);
+        }
+        // Where it runs out its depth is over the object itself: over the sheet it
+        // was 0 while its surface still stood a centimetre clear of the lip
+        // there, and the eye saw in under it.
+        let ends = |i: usize, d: &isize| snow[i.wrapping_add_signed(*d)] <= 0.0;
+        let mut clear = vec![0.0; ground.len()];
+        for &i in order {
+            if snow[i] <= 0.0 || round.iter().any(|d| ends(i, d)) {
+                clear[i] = (raised[i] - self.crest(i)).max(0.0);
+            }
+        }
+        for &i in order {
+            if snow[i] > 0.0 {
+                snow[i] += clear[i];
+            }
+        }
         // Past the rim it falls below 0 as it came: between a point inside and one
         // outside it is 0 where the rim passes, however deep it is inside.
         let falls = |snow: &[f32], t: f32, from: &[usize]| {
@@ -571,16 +603,11 @@ impl Settling {
                 snow[i] = falls(&was, inside[i], &beside);
             }
         }
-        let mut raised = ground.clone();
-        let ridges = ridges(&self.fine, &raised, self.step, self.wide, self.deep);
-        for &i in order {
-            raised[i] += ridges[i] * (snow[i] / (0.1 * FULL)).clamp(0.0, 1.0);
-        }
         let sheer: Vec<bool> = (0..ground.len()).map(|i| self.sheer(i)).collect();
         let near = |i: usize, j: usize, rise: f32| self.near(i, j, rise);
         let past = |j: usize, height: f32, feet: &[usize]| falls(&snow, self.held(j, height), feet);
         surface(
-            &self.bare, &raised, &snow, self.step, self.wide, &sheer, near, past,
+            &self.bare, &raised, &snow, &clear, self.step, self.wide, &sheer, near, past,
         )
     }
 }
@@ -742,13 +769,14 @@ fn surface(
     bare: &[f32],
     ground: &[f32],
     snow: &[f32],
+    clear: &[f32],
     step: f32,
     wide: usize,
     sheer: &[bool],
     near: impl Fn(usize, usize, f32) -> bool,
     past: impl Fn(usize, f32, &[usize]) -> f32,
 ) -> Bed {
-    let top = |i: usize| ground[i] + snow[i].max(0.0);
+    let top = |i: usize| ground[i] + (snow[i] - clear[i]).max(0.0);
     // (Or by the snow's surface: a crack it has filled does not part it.) A
     // cliff's own cells join nothing: here and there one stands near enough the
     // rim to join it, and the edge ran down the cliff to each of those.
@@ -780,7 +808,7 @@ fn surface(
             };
             let n = Vec3::new(slope(i - 1, i + 1), 1.0, slope(i - wide, i + wide));
             let (x, z) = ((i % wide) as f32, (i / wide) as f32);
-            let at = Vec3::new(x * step, ground[i], z * step);
+            let at = Vec3::new(x * step, ground[i] - clear[i], z * step);
             bed.points.push((at, n.normalize(), snow[i]));
         }
         ids[i]
@@ -841,7 +869,8 @@ fn surface(
             } else {
                 past(j, height, &feet)
             };
-            let at = Vec3::new(x as f32 * step, height, z as f32 * step);
+            let clear = feet.iter().map(|&f| clear[f]).sum::<f32>() / count;
+            let at = Vec3::new(x as f32 * step, height - clear, z as f32 * step);
             bed.points.push((at, Vec3::Y, depth));
             bed.points.len() as u32 - 1
         })
@@ -997,6 +1026,16 @@ mod tests {
                 flat([0.78, 0.8], [0.0, 0.5], lip),
             ];
             let (bed, low) = settle(&faces.concat()).unwrap();
+            // It ends on the lip, not in the air over it.
+            for face in bed.indices.as_chunks::<3>().0 {
+                for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                    let [a, b] = [i, j].map(|k| bed.points[face[k] as usize]);
+                    if (a.2 > 0.0) != (b.2 > 0.0) {
+                        let end = a.0.y + (b.0.y - a.0.y) * a.2 / (a.2 - b.2) + low.y;
+                        assert!(end < lip + 0.001, "{lip}, {angle}: ends at {end}");
+                    }
+                }
+            }
             for n in 0..200 {
                 for z in [0.01, 0.018, 0.482, 0.49] {
                     let at = p(0.1 + 0.003 * n as f32, 0.0, z) - low;
