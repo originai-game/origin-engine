@@ -119,11 +119,11 @@ fn macro_tint_plane(li: u32, at: vec2<f32>, footprint: f32) -> vec3<f32> {
 // `footprint` metres.
 fn macro_tint(li: u32, at: MacroAt, footprint: f32) -> vec3<f32> {
   if (terrain.layers[li].look.w <= 0.0) { return vec3<f32>(1.0); }
-  var t = macro_tint_plane(li, at.top, footprint);
-  if (at.side_w > 0.0) {
-    t = mix(t, macro_tint_plane(li, at.side, footprint), at.side_w);
-  }
-  return t;
+  // Only the planes that show: a wall takes nothing from above.
+  if (at.side_w >= 1.0) { return macro_tint_plane(li, at.side, footprint); }
+  let t = macro_tint_plane(li, at.top, footprint);
+  if (at.side_w <= 0.0) { return t; }
+  return mix(t, macro_tint_plane(li, at.side, footprint), at.side_w);
 }
 
 // ── Macro relief ────────────────────────────────────────────────────────
