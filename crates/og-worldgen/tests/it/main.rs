@@ -430,6 +430,81 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
     assert!(fall < 2.5, "a cover falls {fall} m");
 }
 
+/// The rock laid back over a crest is level, the taller scarp that stands on
+/// behind it is not: what shows of that keeps its own slope.
+#[test]
+fn a_scarp_behind_a_crest_is_not_level() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [97, 97],
+        halo: 0,
+    };
+    let step = 0.25f32;
+    // A cliff of 5 m that is 11 m high beyond a corner of its crest.
+    let hill = |x: f32, z: f32| {
+        let up = x - 8.0 - og_core::math::sin_cos(z * 0.5).0;
+        (3.0 * up).clamp(0.0, 5.0 + (6.0 * (z - 12.0)).clamp(0.0, 6.0))
+    };
+    let mut field =
+        og_worldgen::Field::from_fn(region, |c, r| hill(c as f32 * step, r as f32 * step));
+    let built = cliffs(
+        &Lattice {
+            spacing: [f64::from(step); 2],
+        },
+        &mut field,
+        &vec![false; region.len()],
+        &Cliffs {
+            slope: 55.0,
+            height: 4.0,
+            step: 0.4,
+            relief: 0.5,
+            bed: 0.7,
+            hard: 0.5,
+            joint: 1.4,
+            batter: 8.0,
+            talus: 0.0,
+            layer: None,
+            apron: None,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    let covered = |x: f32, y: f32, z: f32| {
+        built.faces.iter().any(|face| {
+            face.indices.as_chunks::<3>().0.iter().any(|t| {
+                let [a, b, c] = t.map(|v| Vec3::from(face.positions[v as usize]));
+                let side = |a: Vec3, b: Vec3| (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x);
+                let sides = [side(a, b), side(b, c), side(c, a)];
+                a.y.max(b.y).max(c.y) > y
+                    && (sides.iter().all(|&v| v >= 0.0) || sides.iter().all(|&v| v <= 0.0))
+            })
+        })
+    };
+    let (mut open, mut level) = (0, 0);
+    for r in 1..region.rows() {
+        for c in 1..region.columns() {
+            let i = r * region.columns() + c;
+            for (j, dx, dz) in [(i - 1, 0.5, 0.0), (i - region.columns(), 0.0, 0.5)] {
+                let (a, b) = (field.data[i], field.data[j]);
+                let (x, z) = ((c as f32 - dx) * step, (r as f32 - dz) * step);
+                let top = if a > b { i } else { j };
+                let [tx, tz] = [top % region.columns(), top / region.columns()];
+                if (a - b).abs() > 1.0
+                    && !covered(x, 0.5 * (a + b), z)
+                    && !covered(tx as f32 * step, a.max(b), tz as f32 * step)
+                {
+                    open += 1;
+                    level += usize::from(built.walls[top] == 0.0);
+                }
+            }
+        }
+    }
+    assert!(open > 10, "{open} steps lie open");
+    assert_eq!(level, 0, "of {open} open steps");
+}
+
 /// Perlin fbm at a 1.8 km wavelength in metres, on a lattice whose
 /// spacing is not a power of two, far from the origin.
 fn setup() -> (Lattice, Noise, Region) {
