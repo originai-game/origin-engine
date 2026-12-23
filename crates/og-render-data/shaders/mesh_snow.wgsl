@@ -14,7 +14,7 @@ fn bank_open(p: vec3f, clearance: f32) -> f32 {
   if (!s.inside) { return 1.0; }
   let ws = frame.weather_shelter;
   let open = textureSampleCompareLevel(shadow_atlas, shadow_compare, s.texel / ws.z,
-    u32(ws.x - 0.5), s.depth - clearance * ws.w / 0.05);
+    shelter_layer(0u), s.depth - clearance * ws.w / 0.05);
   return mix(1.0, open, shelter_weight(p));
 }
 

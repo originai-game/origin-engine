@@ -101,7 +101,7 @@ fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
   let held = shelter_weight(p);
   if (held <= 0.0) { return vec3f(0.0); }
   let span = orthonormal_basis(geo);
-  let layer = u32(ws.x - 0.5);
+  let layer = shelter_layer(0u);
   // The map's depth per metre along the fall (ws.w: 5 cm in it).
   let per_metre = ws.w / 0.05;
   var hidden = 0.0;
