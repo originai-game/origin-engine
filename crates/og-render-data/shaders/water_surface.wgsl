@@ -603,7 +603,7 @@ fn fs_marked(in: WaterOut) -> MarkedOut {
 fn fs_prepass(in: WaterOut) -> PrepassTargets {
   let pw = pixel_waves(in);
   let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
-  let below = dot(toward_eye(in.world), vec3<f32>(0.0, 1.0, 0.0)) < 0.0;
+  let below = dot(toward_eye(in.world), vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y)) < 0.0;
   let md = pack_motion_depth(in.now, in.prev);
   if (through_open_end(in)) { discard; }
   var o: PrepassTargets;
