@@ -773,17 +773,29 @@ fn power(x: f32, a: u32, b: u32) -> f32 {
     (0..a).fold(1.0, |p, _| p * r)
 }
 
-/// How far the jet of water `depth` deep running `speed` m/s leaves its
-/// lip before it falls `drop` metres (m): thrown level at the brink's speed
-/// (the brink stands at 0.715 of the critical depth, Rouse 1936, so the
-/// water leaves it at `q / 0.715 y_c`), over `√(2 H / g)` of free fall.
-/// Short of the drop by a hundredth: a fall is steeper than 45° lip to foot
-/// ([`is_fall`]), wherever in the world its points are rounded.
-fn jet_range(speed: f32, depth: f32, drop: f32) -> f32 {
-    let q = speed * depth;
-    let critical = root(q * q / G, 3);
+/// The mean over a lip's width of the water going over a metre of it, over
+/// mid-stream's (og-env's river sends its flow over a lip by the same).
+const LIP_SHARE: f32 = 0.826;
+
+/// How far the jet of water leaves its `lip` before it falls `drop` metres
+/// (m): thrown level at the brink's speed (the brink stands at 0.715 of the
+/// critical depth, Rouse 1936, so the water leaves it at `q / 0.715 y_c`),
+/// over `√(2 H / g)` of free fall. It is the water the river carries that
+/// flies, over the lip at its critical depth; a channel shallower than that
+/// takes it runs over at its own depth and `speed` m/s. Short of the drop by
+/// a hundredth: a fall is steeper than 45° lip to foot ([`is_fall`]),
+/// wherever in the world its points are rounded.
+fn jet_range(lip: &Vertex, speed: f32, drop: f32) -> f32 {
+    let critical = |q: f32| root(q * q / G, 3);
+    let carried = lip.flow / (LIP_SHARE * 2.0 * lip.half);
+    let q = if carried > 0.0 && 1.5 * critical(carried) < lip.depth {
+        carried
+    } else {
+        speed * lip.depth
+    };
+    let critical = critical(q);
     let brink = if critical > 0.0 {
-        (q / (0.715 * critical)).max(speed)
+        q / (0.715 * critical).min(lip.depth)
     } else {
         speed
     };
@@ -942,7 +954,7 @@ fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
             // on its foot's last metre and fell again, a second white band).
             let (drop, landing) = loop {
                 let drop = lip.level - line[b].level;
-                let landing = lip.along + jet_range(speed, lip.depth, drop);
+                let landing = lip.along + jet_range(&lip, speed, drop);
                 let reach = landing + lip.half.max(0.5);
                 match (b..m - 1).find(|&a| line[a].along > reach || steep(a)) {
                     Some(a) if line[a].along <= reach => {
@@ -977,7 +989,8 @@ fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
                 // back at the next vertex and its surface folded over the
                 // pool in shards.
                 let mut foot = foot;
-                // The pool the jet scours, never deeper than the fall.
+                // The pool its floods scour, never deeper than the fall: they
+                // fill the channel.
                 let q = speed * lip.depth;
                 foot.depth = foot.depth.max(scour(drop, q).min(drop));
                 foot.fall = true;
@@ -2107,7 +2120,7 @@ mod tests {
                     depth: 3.0,
                     level: 40.0 - 0.02 * i.min(59) as f32 - if i < 60 { 0.0 } else { drop },
                     banks: [Bank::default(); 2],
-                    flow: 1.0,
+                    flow: 60.0,
                     fall: false,
                 })
                 .collect();
@@ -2120,6 +2133,30 @@ mod tests {
                 });
                 assert_eq!(told.count(), 1, "a drop of {drop} m at {from}");
             }
+        }
+    }
+
+    #[test]
+    fn a_fall_lands_where_the_water_the_river_carries_does() {
+        // 2 m³/s over a lip 12 m wide, some 0.2 m² a second mid-stream,
+        // leaves it at 1.76 m/s and falls 5 m in 1.01 s, however deep the
+        // channel floods.
+        for depth in [0.8, 1.6] {
+            let line: Vec<_> = (0..60)
+                .map(|i| Vertex {
+                    at: [i as f32, 0.0],
+                    along: i as f32,
+                    half: 6.0,
+                    depth,
+                    level: if i < 30 { 40.0 } else { 35.0 },
+                    flow: 2.0,
+                    ..Vertex::default()
+                })
+                .collect();
+            let laid = falls(&line, &Water::default());
+            let fall: Vec<f32> = laid.iter().filter(|v| v.fall).map(|v| v.along).collect();
+            assert_eq!(fall.len(), 2);
+            assert!((fall[1] - fall[0] - 1.77).abs() < 0.02, "{fall:?}");
         }
     }
 
