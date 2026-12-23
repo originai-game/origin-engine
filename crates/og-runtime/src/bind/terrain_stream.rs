@@ -1219,15 +1219,19 @@ mod tests {
         w.streamer.arrive(2);
         w.wait(3);
         assert!([0, 1, 2].iter().all(|&i| w.traced(i)));
-        // An edit under the light is the renderer's to build: it goes on.
+        // One replaced under the light has it in that frame: it goes on.
         let handle = w.scene.world.terrains[0].terrain;
         w.scene.set_terrain(handle, field(3.0));
         w.streamer.edited(0, None, None);
         w.frame(3, false);
-        assert!(!w.traced(0) && !w.streamer.light_waits());
-        // Off and on again it is made; a capture waits for it.
+        assert!(w.traced(0) && !w.streamer.light_waits());
+        // One replaced while it is off is made when it is on again; a
+        // capture waits for it.
         w.lit = false;
+        w.scene.set_terrain(handle, field(5.0));
+        w.streamer.edited(0, None, None);
         w.frame(3, false);
+        assert!(!w.traced(0));
         w.lit = true;
         w.frame(3, true);
         assert!(w.traced(0) && !w.streamer.light_waits());
@@ -1256,6 +1260,7 @@ mod tests {
                     there(w)
                 });
                 assert!(came, "terrain {i} still waits, by_tick {by_tick}");
+                assert!(w.traced(i), "the light traces it as it is dug");
             };
             w.lit = true;
             dug(&mut w, 0, &|w| !w.streamer.light_waits());

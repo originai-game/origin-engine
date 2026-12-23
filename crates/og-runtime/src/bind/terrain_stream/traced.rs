@@ -2,10 +2,10 @@
 //! ([`og_render::TracedGround`]), made away from the frame.
 //!
 //! A terrain that joins others arrives with it. When the light starts among
-//! terrains already drawn, its probes wait until each of them has it. A
-//! drawn terrain that is edited loses it, and the renderer builds what it
-//! traces of it in that frame; so it does of one whose edits kept it waited
-//! for too long.
+//! terrains already drawn, its probes wait until each of them has it. After
+//! an edit it follows the ground in that frame; a drawn terrain that has none
+//! by then, as one whose edits kept it waited for too long, has it made in
+//! that frame.
 
 use super::{Drawn, Streamer, Tiles, field_ticks};
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,6 +60,9 @@ impl Streamer {
         if self.light == Light::Off {
             self.light = Light::Waits;
         }
+        for d in drawn {
+            scene.retrace_terrain(d.render);
+        }
         let lacks = |s: &Streamer, scene: &RenderScene, d: &Drawn| {
             matches!(d.tiles, Tiles::Field(_))
                 && scene.traced_terrain(d.render).is_none()
@@ -97,6 +100,17 @@ impl Streamer {
             .any(|d| lacks(self, scene, d) && !self.arriving(d.index))
         {
             self.light = Light::On;
+        }
+        if self.light == Light::On {
+            for d in drawn {
+                if (self.edited.contains(&d.index) || self.overdue(d))
+                    && scene.traced_terrain(d.render).is_none()
+                    && let Some(field) = scene.terrain(d.render)
+                {
+                    let ground = TracedGroundBuild::new(field.clone()).finish();
+                    scene.trace_terrain(d.render, ground);
+                }
+            }
         }
     }
 

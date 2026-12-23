@@ -142,18 +142,36 @@ impl RenderScene {
     }
 
     /// Hands a field in memory what og.GlobalIllumination traces it as, made
-    /// from the data it has now ([`crate::TracedGroundBuild`]). It goes when
+    /// from the data it has now ([`crate::TracedGroundBuild`]). It holds until
     /// the data changes: the renderer makes what it traces of a field that
     /// has none in the frame.
     pub fn trace_terrain(&mut self, handle: TerrainHandle, ground: crate::TracedGround) {
-        if let Some(t) = self.terrain_traced.get_mut(handle.index()) {
-            *t = Some(ground);
+        let i = handle.index();
+        if let Some(t) = self.terrain_traced.get_mut(i) {
+            *t = Some((self.terrain_revisions[i], ground));
         }
     }
 
-    /// What a terrain was handed with [`RenderScene::trace_terrain`].
+    /// Makes what a terrain was handed with [`RenderScene::trace_terrain`]
+    /// follow the edits in place made since ([`RenderScene::edit_terrain`]),
+    /// in much less time than making it anew.
+    pub fn retrace_terrain(&mut self, handle: TerrainHandle) {
+        let i = handle.index();
+        if let Some(crate::ground::TerrainSource::Data(field, ..)) = self.terrain_data.get(i)
+            && let Some((of, ground)) = &mut self.terrain_traced[i]
+            && *of != self.terrain_revisions[i]
+        {
+            ground.follow(field);
+            *of = self.terrain_revisions[i];
+        }
+    }
+
+    /// What a terrain was handed with [`RenderScene::trace_terrain`], where
+    /// it is of the data it has now.
     pub fn traced_terrain(&self, handle: TerrainHandle) -> Option<&crate::TracedGround> {
-        self.terrain_traced.get(handle.index())?.as_ref()
+        let i = handle.index();
+        let (of, ground) = self.terrain_traced.get(i)?.as_ref()?;
+        (*of == self.terrain_revisions[i]).then_some(ground)
     }
 
     /// The tiles handed to a terrain that it holds now (`None`: the
@@ -269,7 +287,6 @@ impl RenderScene {
             None => return false,
         };
         self.terrain_revisions[i] += 1;
-        self.terrain_traced[i] = None;
         let log = &mut self.terrain_edits[i];
         if in_place {
             log.push((self.terrain_revisions[i], lo, hi));
@@ -278,6 +295,7 @@ impl RenderScene {
             }
         } else {
             log.clear();
+            self.terrain_traced[i] = None;
         }
         true
     }
