@@ -352,8 +352,9 @@ fn surface(
 }
 
 /// The instances the GI traces: every opaque mesh instance that casts
-/// shadows and what stands ([`standing`]), the nearest
-/// [`crate::gi_scene::MAX_INSTANCES`] to `eye`. Returns `(placed, over_limit)`
+/// shadows, at a level of detail the camera has no say in, and what stands
+/// ([`standing`]), the nearest [`crate::gi_scene::MAX_INSTANCES`] to `eye`.
+/// Returns `(placed, over_limit)`
 /// where `over_limit` is true when truncation by distance to `eye` occurred.
 fn placed(
     scene: &crate::RenderScene,
@@ -363,9 +364,12 @@ fn placed(
 ) -> (Vec<Placed>, bool) {
     let mut out = Vec::with_capacity(scene.objects.instances.len() + standing.len());
     for inst in &scene.objects.instances {
-        if inst.cast_shadows
-            && let Some(hit) = surface(scene, gi, inst.mesh, inst.material, inst.fx.tint)
-        {
+        // Of two levels of detail that cross-fade, the one coming in.
+        if !inst.cast_shadows || inst.fx.fade_out {
+            continue;
+        }
+        let (mesh, material) = scene.traced(inst.mesh, inst.material);
+        if let Some(hit) = surface(scene, gi, mesh, material, inst.fx.tint) {
             out.push(Placed {
                 transform: inst.transform,
                 ..hit
@@ -391,7 +395,8 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
         let Some(set) = scene.world.instance_sets.get(inst.set) else {
             continue;
         };
-        let Some(hit) = surface(scene, gi, draw.mesh, draw.material, Vec3::ONE) else {
+        let (mesh, material) = scene.traced(draw.mesh, draw.material);
+        let Some(hit) = surface(scene, gi, mesh, material, Vec3::ONE) else {
             continue;
         };
         let model = inst.transform
@@ -671,6 +676,31 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let trunk = traced(&scene, &mut gi)[0];
     assert_eq!(trunk.albedo, Vec3::new(0.25, 0.25, 0.03125));
     assert_eq!(trunk.foliage, 0.0);
+
+    // A tree the camera nears turns to its finer level, both drawn for a
+    // while: the light meets one tree, the same all along.
+    let near = scene.add_mesh(leaf(1.));
+    let far = scene.add_mesh(leaf(1.));
+    let card = scene.add_standard_material(crate::StandardMaterial::default());
+    scene.set_mesh_levels(&[(near, bark), (far, card)]);
+    let drawn = |scene: &mut crate::RenderScene, levels: &[(_, _, f32)]| {
+        scene.objects.instances.clear();
+        for &(mesh, material, reveal) in levels {
+            scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
+            let fx = &mut scene.objects.instances.last_mut().unwrap().fx;
+            (fx.reveal, fx.fade_out) = (reveal, mesh == far && levels.len() > 1);
+        }
+    };
+    drawn(&mut scene, &[(far, card, 1.)]);
+    let tree = traced(&scene, &mut gi);
+    assert_eq!(tree[0].source, Source::Mesh(near.index(), 0));
+    // From its first frame, where the level going out still draws whole.
+    for shown in [0., 0.25] {
+        drawn(&mut scene, &[(near, bark, shown), (far, card, 1. - shown)]);
+        assert_eq!(traced(&scene, &mut gi), tree);
+    }
+    drawn(&mut scene, &[(near, bark, 1.)]);
+    assert_eq!(traced(&scene, &mut gi), tree);
 }
 
 /// Where the scene puts what [`standing`] collects, and of what: all it

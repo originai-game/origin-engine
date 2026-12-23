@@ -72,6 +72,7 @@ impl RenderScene {
             self.mesh_surfaces[i] = None;
             self.mesh_visual[i] = None;
             self.mesh_strands[i] = None;
+            self.mesh_traced[i] = None;
         } else {
             self.meshes.push(mesh);
             self.skins.push(None);
@@ -83,6 +84,7 @@ impl RenderScene {
             self.mesh_surfaces.push(None);
             self.mesh_visual.push(None);
             self.mesh_strands.push(None);
+            self.mesh_traced.push(None);
         }
         MeshHandle::from_parts(i, generation)
     }
@@ -111,8 +113,43 @@ impl RenderScene {
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
         self.mesh_strands[i] = None;
+        self.mesh_traced[i] = None;
         self.mesh_slots.remove(i);
         true
+    }
+
+    /// Says that `levels` are one surface at its levels of detail, finest
+    /// first, each with the material it draws with. The light that bounces
+    /// round the scene then meets the finest whichever the camera draws
+    /// (its tracer simplifies what is too dense for it). A mesh replaced or
+    /// removed is a surface of its own again.
+    pub fn set_mesh_levels(&mut self, levels: &[(MeshHandle, MaterialHandle)]) {
+        let Some(&(mesh, material)) = levels.first() else {
+            return;
+        };
+        for &(level, of) in levels {
+            if self.contains_mesh(level) {
+                self.mesh_traced[level.index()] = Some(TracedLevel { of, mesh, material });
+            }
+        }
+    }
+
+    /// The mesh and material light meets of `mesh` drawn in `material`
+    /// ([`RenderScene::set_mesh_levels`]).
+    pub(crate) fn traced(
+        &self,
+        mesh: MeshHandle,
+        material: MaterialHandle,
+    ) -> (MeshHandle, MaterialHandle) {
+        let level = (self.contains_mesh(mesh))
+            .then(|| self.mesh_traced[mesh.index()])
+            .flatten()
+            .filter(|t| self.contains_mesh(t.mesh));
+        match level {
+            Some(t) if t.of == material => (t.mesh, t.material),
+            Some(t) => (t.mesh, material),
+            None => (mesh, material),
+        }
     }
 
     /// Whether `handle` names a mesh of this scene that was not removed.
@@ -142,6 +179,7 @@ impl RenderScene {
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
         self.mesh_strands[i] = None;
+        self.mesh_traced[i] = None;
         true
     }
 

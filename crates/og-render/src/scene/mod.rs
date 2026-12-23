@@ -43,6 +43,15 @@ static NEXT_SCENE_ID: AtomicU64 = AtomicU64::new(1);
 /// tile again.
 pub const TERRAIN_EDIT_LOG: usize = 64;
 
+/// The level of detail light meets of a mesh, whichever the camera draws.
+#[derive(Clone, Copy, Debug)]
+struct TracedLevel {
+    /// The material the mesh's own level draws with.
+    of: MaterialHandle,
+    mesh: MeshHandle,
+    material: MaterialHandle,
+}
+
 /// Everything one frame draws. See the module documentation.
 #[derive(Debug)]
 pub struct RenderScene {
@@ -56,6 +65,8 @@ pub struct RenderScene {
     mesh_clusters: Vec<Option<std::sync::Arc<crate::meshlet::MeshClusters>>>,
     /// Per mesh: its foliage deformation ([`RenderScene::set_mesh_foliage`]).
     mesh_foliage: Vec<Option<std::sync::Arc<crate::meshlet::MeshFoliage>>>,
+    /// Per mesh: what light meets in its place ([`RenderScene::set_mesh_levels`]).
+    mesh_traced: Vec<Option<TracedLevel>>,
     /// Counts every change to `mesh_foliage`.
     foliage_serial: u64,
     /// Coarse simulation surfaces; never clustered, skinned or compact.

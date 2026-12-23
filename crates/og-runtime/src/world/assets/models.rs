@@ -722,12 +722,12 @@ pub(crate) fn insert_model(
             if group.is_none() {
                 rs.scene.objects.prepare.push((mesh, material));
             }
+            let mut levels = vec![(mesh, material)];
             for (j, &(level, _)) in l.parts.get(k).into_iter().flatten().enumerate() {
-                rs.scene
-                    .objects
-                    .prepare
-                    .push((level, l.material(k, j + 1, material)));
+                levels.push((level, l.material(k, j + 1, material)));
             }
+            rs.scene.objects.prepare.extend(&levels[1..]);
+            rs.scene.set_mesh_levels(&levels);
         }
     }
     rs.models.insert(handle(index), parts.parts);
