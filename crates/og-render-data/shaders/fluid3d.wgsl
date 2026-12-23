@@ -237,7 +237,13 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
   let broad = max(exp(-WHITE_SIGMAS * q) - exp(-WHITE_SIGMAS), 0.0);
   var kernel = broad;
   let kind = parcel_kind(in.sheet.z);
-  if (kind.spray || kind.jet) {
+  // The visible chord vanishes at the rim. A constant depth slab would
+  // leak a cloud through a rock even where only its fringe overlaps it.
+  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), kind.secondary);
+  let part = saturate((scene - center_depth + chord) / (2.0 * chord));
+  let standing = select(part, smoothstep(0.0, 1.0, part), kind.mist);
+  let holds = in.white.x * in.white.y * standing;
+  if (holds > 0.0 && (kind.spray || kind.jet)) {
     // A parcel represents many drops. Divide its optical area between
     // velocity-aligned packets, resolving them only above a pixel: what is
     // finer covers its share of one. A jet's are its thread until it breaks,
@@ -261,39 +267,51 @@ fn fs_white(in: SphereOut) -> @location(0) vec4<f32> {
     // A thread's lie over each other along it, so a few draw it whole; it
     // takes the rest on as it breaks, the last by its share of one.
     let many = select(clamp(2.0 * PACKETS * in.white.x, 12.0, PACKETS), min(count, PACKETS), kind.spray);
+    // Its share of the area is the same whichever packets a pixel meets.
+    let loose = mix(strand.z, 0.42, in.white.x);
+    if (kind.jet) { apart = loose; }
     for (var j = 0u; f32(j) < many; j++) {
       let sample = seed + 4u * j;
-      var offset = vec2f(hash_unit(sample), hash_unit(sample + 1u)) * 2.0 - 1.0;
-      let pick = hash_unit(sample + 2u);
-      var span = mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), pick);
-      var share = mix(strand.z, 0.42, in.white.x) * min(many - f32(j), 1.0) / many;
+      let aside = hash_unit(sample + 1u) * 2.0 - 1.0;
+      var share = loose * min(many - f32(j), 1.0) / many;
+      // How wide it is: at most, for a jet's.
+      var across = 0.16;
       if (kind.spray) {
         // The j-th largest of `count`, in the largest's radius. A disc's
         // Gaussian reaches half as far again as its edge.
-        let wide = pow(1.0 + 30.6 * (f32(j) + pick) / count, -2.0 / 3.0);
-        span = vec2f(travel, 1.5 * wide * widest / reach);
+        let wide = pow(1.0 + 30.6 * (f32(j) + hash_unit(sample + 2u)) / count, -2.0 / 3.0);
+        across = 1.5 * wide * widest / reach;
         share = 2.0 * PI * wide * wide / (0.421 * count);
+        apart += share;
       }
-      span = min(vec2f(1), max(span, pixel));
-      offset *= 1.0 - span;
+      across = min(1.0, max(across, pixel.y));
+      // The wider it is the nearer the middle it stands, by no more than it
+      // grows: what its widest misses, it misses. Most miss a pixel.
+      var middle = aside * (1.0 - across);
       if (kind.jet) {
+        across = mix(strand.y, across, in.white.x);
+        middle = mix(strand.x, middle, in.white.x);
+      }
+      if (abs(at.y - middle) >= across) { continue; }
+      var offset = vec2f(hash_unit(sample) * 2.0 - 1.0, middle);
+      var span = vec2f(travel, across);
+      if (kind.spray) {
+        span.x = min(1.0, max(span.x, pixel.x));
+        offset.x *= 1.0 - span.x;
+      } else {
+        span = min(vec2f(1.0), max(mix(vec2f(0.10, 0.045), vec2f(0.37, 0.16), hash_unit(sample + 2u)), pixel));
+        offset = vec2f(offset.x, aside) * (1.0 - span);
         span = mix(vec2f(0.6, strand.y), span, in.white.x);
         offset = mix(vec2f(0.4 * offset.x, strand.x), offset, in.white.x);
       }
       let delta = (at - offset) / span;
       drops += share * max(exp(-WHITE_SIGMAS * dot(delta, delta)) - exp(-WHITE_SIGMAS), 0.0) / (span.x * span.y);
-      apart += share;
     }
     // Few drops can sum to a little more than their mean.
     kernel = broad * max(1.0 - apart, 0.0) + drops;
   }
   let bell = kernel / (WHITE_NORM * PI * reach * long);
-  // The visible chord vanishes at the rim. A constant depth slab would
-  // leak a cloud through a rock even where only its fringe overlaps it.
-  let chord = select(reach, reach * sqrt(max(1.0 - q, 1e-6)), kind.secondary);
-  let part = saturate((scene - center_depth + chord) / (2.0 * chord));
-  let standing = select(part, smoothstep(0.0, 1.0, part), kind.mist);
-  let tau = in.white.x * in.white.y * bell * standing;
+  let tau = holds * bell;
   if (tau <= 0.0) { discard; }
   // Store the centre of the part in front of the scene. The centre of the whole tuft can be behind the
   // occluder, losing even its visible drops to the composite's depth test.
