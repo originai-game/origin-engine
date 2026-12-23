@@ -4,8 +4,8 @@ use super::SurfaceWeather;
 use crate::fields::window;
 use glam::{DVec2, Vec3};
 
-/// How far above and below the camera the shelter map reaches, in metres
-/// along the fall.
+/// How far above and below the camera's cell the shelter map reaches, in
+/// metres along the fall.
 pub(crate) const SHELTER_REACH: f32 = 400.0;
 /// The shelter map's cells per side of its square: the camera moving a
 /// cell redraws it.
@@ -34,8 +34,8 @@ pub(crate) fn drip_edge_texels(side: f32, texels: f32) -> f32 {
 /// The weather occlusion map's view (the R4 shelter): an orthographic
 /// projection looking along `w.fall` over the `w.shelter` square around
 /// `camera` (frame coordinates), centred on the snapped cell of the
-/// camera's world position (`camera + origin`), so it moves only when the
-/// camera crosses a cell. `None` without shelter. Its depth is what the
+/// camera's world position (`camera + origin`), its height snapped alike,
+/// so it moves only when the camera crosses a cell. `None` without shelter. Its depth is what the
 /// shadow pass writes for a directional cascade (clip z), and a surface is
 /// sheltered where something nearer the sky along the fall was drawn.
 /// Returns the view projection.
@@ -49,7 +49,9 @@ pub(crate) fn shelter_view(w: &SurfaceWeather, camera: Vec3, origin: Vec3) -> Op
     let world = DVec2::new(f64::from(camera.x), f64::from(camera.z)) + origin_xz;
     let at = window::camera_cell(world, f64::from(cell));
     let corner = window::corner_from(at, f64::from(cell), origin_xz);
-    let centre = Vec3::new(corner.x + 0.5 * cell, camera.y, corner.y + 0.5 * cell);
+    let height = f64::from(camera.y) + f64::from(origin.y);
+    let floor = (height / f64::from(cell)).floor() * f64::from(cell) - f64::from(origin.y);
+    let centre = Vec3::new(corner.x, floor as f32, corner.y) + 0.5 * cell;
     let d = w.fall.normalize_or(Vec3::NEG_Y);
     let up = if d.y.abs() > 0.9 { Vec3::Z } else { Vec3::Y };
     let eye = centre - d * SHELTER_REACH;

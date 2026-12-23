@@ -312,6 +312,9 @@ pub(crate) fn instance_hash(
 #[derive(Debug, Default)]
 pub(crate) struct InstanceHashes {
     hashes: Vec<u64>,
+    /// Per sorted instance, the hash it has at its finest level of detail
+    /// ([`crate::RenderScene::set_mesh_levels`]).
+    surfaces: Vec<u64>,
     /// Per sorted instance, the mesh and material its hash read.
     read: Vec<(u32, u32)>,
     /// Every mesh's and material's revision, as the hashes read them.
@@ -347,6 +350,12 @@ impl InstanceHashes {
         &self.hashes
     }
 
+    /// Each instance's hash whichever level of detail the camera draws it
+    /// at: what a map that does not follow the camera's levels is keyed on.
+    pub(crate) fn surfaces(&self) -> &[u64] {
+        &self.surfaces
+    }
+
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
@@ -356,8 +365,8 @@ impl InstanceHashes {
     }
 
     /// The hashes of `n` sorted instances, from `sorted`'s update (its
-    /// `serial` and `changed`): `hash(k)` is the k-th one's with the mesh
-    /// and material it read; `meshes` and `materials` give every mesh's
+    /// `serial` and `changed`): `hash(k)` is the k-th one's, the one at its
+    /// finest level, and the mesh and material it read; `meshes` and `materials` give every mesh's
     /// and material's revision.
     pub(crate) fn update(
         &mut self,
@@ -365,7 +374,7 @@ impl InstanceHashes {
         (serial, changed): (u64, Option<&[u32]>),
         meshes: impl ExactSizeIterator<Item = u64>,
         materials: impl ExactSizeIterator<Item = u64>,
-        mut hash: impl FnMut(usize) -> (u64, (u32, u32)),
+        mut hash: impl FnMut(usize) -> ([u64; 2], (u32, u32)),
     ) -> &[u64] {
         let mesh_moved = moved(&mut self.meshes, meshes);
         let material_moved = moved(&mut self.materials, materials);
@@ -378,21 +387,25 @@ impl InstanceHashes {
                 self.full_rebuilt = true;
                 any_changed = true;
                 self.hashes.clear();
+                self.surfaces.clear();
                 self.read.clear();
                 for k in 0..n {
-                    let (h, r) = hash(k);
+                    let ([h, surface], r) = hash(k);
                     self.hashes.push(h);
+                    self.surfaces.push(surface);
                     self.read.push(r);
                 }
             }
             Some(changed) => {
                 if self.hashes.len() != n {
                     self.hashes.resize(n, 0);
+                    self.surfaces.resize(n, 0);
                     self.read.resize(n, (0, 0));
                     any_changed = true;
                 }
                 let mut put = |s: &mut Self, k: usize| {
-                    let (h, r) = hash(k);
+                    let ([h, surface], r) = hash(k);
+                    s.surfaces[k] = surface;
                     if s.hashes[k] != h || s.read[k] != r {
                         s.hashes[k] = h;
                         s.read[k] = r;

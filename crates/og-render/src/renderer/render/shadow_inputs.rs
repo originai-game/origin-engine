@@ -48,7 +48,7 @@ impl Renderer {
     ) -> PrepareShadowInputsOutputs {
         // The static shadow cache's split (shadow_cache.rs): which batches
         // stood still long enough to stay in the cached shadow layers.
-        let (shadow_split, hashes, info) = {
+        let (shadow_split, info) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = self.world.wind_field.lean_cap() > 0.0
                 || wind(scene.atmosphere.wind.as_ref())
@@ -72,13 +72,27 @@ impl Renderer {
                     |k| {
                         let sub = submission[k];
                         if sub == u32::MAX {
-                            return (0, (0, 0));
+                            return ([0; 2], (0, 0));
                         }
                         let inst = &scene.objects.instances[sub as usize];
-                        let (mesh, material) = (inst.mesh.index(), inst.material.index());
-                        let revisions = [meshes[mesh].revision, materials[material].revision];
-                        let hash = shadow_cache::instance_hash(&transforms[k], inst, revisions);
-                        (hash, (mesh as u32, material as u32))
+                        let hash = |inst: &Instance| {
+                            let (mesh, material) = (inst.mesh.index(), inst.material.index());
+                            let revisions = [meshes[mesh].revision, materials[material].revision];
+                            shadow_cache::instance_hash(&transforms[k], inst, revisions)
+                        };
+                        let own = hash(inst);
+                        let (mesh, material) = scene.traced(inst.mesh, inst.material);
+                        let surface = if (mesh, material) == (inst.mesh, inst.material) {
+                            own
+                        } else {
+                            hash(&Instance {
+                                mesh,
+                                material,
+                                ..*inst
+                            })
+                        };
+                        let read = (inst.mesh.index() as u32, inst.material.index() as u32);
+                        ([own, surface], read)
                     },
                 );
                 (
@@ -131,7 +145,7 @@ impl Renderer {
                 hashes,
                 spheres,
             );
-            (split, hashes, info)
+            (split, info)
         };
         // Both depth maps draw the same kinds of casters. Spheres cull
         // them, but cannot identify a rotation or a mesh replaced in place.
@@ -147,10 +161,11 @@ impl Renderer {
                     && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
             });
             // Whatever their order: a fade moves its instances to runs of
-            // their own and back.
+            // their own and back. And whatever their levels of detail, which
+            // the camera switches as it moves: each covers the same ground.
             let casters = inside
                 .iter()
-                .zip(hashes)
+                .zip(self.shadows.shadow_hashes.surfaces())
                 .filter(|&(&visible, _)| visible)
                 .fold(0u64, |sum, (_, &h)| sum.wrapping_add(h));
             let terrains = scene

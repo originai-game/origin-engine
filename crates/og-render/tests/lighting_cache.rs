@@ -84,6 +84,60 @@ fn incident_light_and_depth_follow_their_own_inputs() {
 
 #[test]
 #[ignore = "requires GPU"]
+fn shelter_stands_while_the_camera_walks_and_turns_levels() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    renderer.set_pass_clock(Some(|| 0.0), false);
+    let mut scene = RenderScene::new();
+    let (fine, coarse) = (
+        scene.add_mesh(shapes::sphere(24, 16)),
+        scene.add_mesh(shapes::sphere(12, 8)),
+    );
+    let (bark, card) = (
+        scene.add_material(Material::default()),
+        scene.add_material(Material::default()),
+    );
+    scene.set_mesh_levels(&[(fine, bark), (coarse, card)]);
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        shelter: 32.0,
+        ..Default::default()
+    });
+    // Cells of 4 m: the camera starts inside one.
+    scene.frame.camera.position = Vec3::new(1.0, 1.0, 1.0);
+    let mut drawn = |scene: &mut RenderScene, levels: &[(_, _, f32)]| {
+        scene.objects.instances.clear();
+        for &(mesh, material, reveal) in levels {
+            scene.add_instance(mesh, material, Mat4::IDENTITY);
+            let fx = &mut scene.objects.instances.last_mut().unwrap().fx;
+            (fx.reveal, fx.fade_out) = (reveal, mesh == coarse && levels.len() > 1);
+        }
+        renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        renderer.pass_timings().iter().any(|p| p.name == "shelter")
+    };
+    assert!(drawn(&mut scene, &[(coarse, card, 1.0)]));
+    assert!(!drawn(&mut scene, &[(coarse, card, 1.0)]));
+    for shown in [0.0, 0.25, 0.5, 0.75] {
+        let fade = [(fine, bark, shown), (coarse, card, 1.0 - shown)];
+        assert!(!drawn(&mut scene, &fade), "drawn at {shown} of a fade");
+    }
+    assert!(!drawn(&mut scene, &[(fine, bark, 1.0)]));
+    scene.frame.camera.position = Vec3::new(2.5, 2.5, 3.5);
+    assert!(!drawn(&mut scene, &[(fine, bark, 1.0)]));
+    scene.frame.camera.position.y = 4.5;
+    assert!(drawn(&mut scene, &[(fine, bark, 1.0)]));
+    // Another surface, and none, are not another level.
+    assert!(drawn(&mut scene, &[(fine, card, 1.0)]));
+    assert!(drawn(&mut scene, &[]));
+}
+
+#[test]
+#[ignore = "requires GPU"]
 fn realtime_faces_restore_the_background_without_redrawing_it() {
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 128,
