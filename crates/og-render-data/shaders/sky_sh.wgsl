@@ -32,6 +32,12 @@ fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
   return max(sky_mean() + sky_linear(n) + sky_quadratic(n), vec3f(0.0));
 }
 
+// The sky's own light along `n`, as far as these harmonics tell it: with the
+// cosine kernel taken off each band.
+fn sky_from(n: vec3<f32>) -> vec3<f32> {
+  return max(sky_mean() + 1.5 * sky_linear(n) + 4.0 * sky_quadratic(n), vec3f(0.0));
+}
+
 // The mean over every direction of the sky's irradiance over π, which is
 // its mean radiance: the harmonics' even term alone.
 fn sky_mean() -> vec3<f32> {

@@ -1037,10 +1037,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
   var around: Gathered;
-  // Where a coat is open, which its ribbon does not face.
-  var coat_way = vec3<f32>(0.0, 1.0, 0.0);
   if (OG_COAT) {
-    coat_way = safe_normalize(coat_here.way, coat_way);
     around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, coat_gi(at.p));
   } else {
     around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));
@@ -1103,8 +1100,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     if (k.hair > 0.0) {
       var fibre_light = incident * k.fibre.scatter;
       if (OG_COAT) {
-        let lit = mix(ambient_irradiance(ambient_light_from(-coat_way, around.gi), -coat_way), ambient_irradiance(ambient_light_from(coat_way, around.gi), coat_way), 0.5 + 0.5 * min(length(coat_here.way), 1.0));
-        fibre_light = diffuse_sum(lit, vec3f(0.0), around.occlusion.bounce, material.flags.z) * coat_here.lit;
+        fibre_light = coat_ambient(around.gi, around.occlusion.bounce, material.flags.z);
       } else if (any(k.fibre.through > vec3f(0.0))) {
         let opposite = surface_probes(at, -n);
         fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
