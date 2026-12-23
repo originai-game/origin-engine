@@ -129,15 +129,8 @@ impl WaterRenderer {
     ) -> u32 {
         let mut calls = 0;
         for d in draws {
-            // With the reactive target, the full variant's twin (made with
-            // every feature: one twin serves every frame's features).
-            let lit = self.pipelines.lit(d.shape.geometry());
-            let pipeline = if marked {
-                lit.full_for(features).extra().get()
-            } else {
-                lit.get(features)
-            };
-            let Some(pipeline) = pipeline else {
+            let lit = self.pipelines.lit(d.shape.geometry(), marked);
+            let Some(pipeline) = lit.get(features) else {
                 continue;
             };
             pass.set_pipeline(pipeline);
