@@ -967,18 +967,14 @@ fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
                 }
             };
             if drop >= FALL_DROP {
-                // The vertex the jet lands at, between two of the line's.
-                let next = (b + 1..m).find(|&i| line[i].along > landing);
+                // The vertex the jet lands at, between two of the line's: over
+                // a slope longer than it flies, in the pool cut into it.
+                let next = (j + 1..m).find(|&i| line[i].along > landing);
                 let foot = match next {
-                    Some(i) if line[i - 1].along < landing => {
+                    Some(i) => {
                         let (a, c) = (&line[i - 1], &line[i]);
                         let t = (landing - a.along) / (c.along - a.along).max(1e-6);
                         let mut v = Vertex::lerp(a, c, t);
-                        v.level = v.level.min(line[b].level);
-                        v
-                    }
-                    Some(i) => {
-                        let mut v = line[i - 1];
                         v.level = v.level.min(line[b].level);
                         v
                     }
@@ -998,6 +994,7 @@ fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
                 out.push(foot);
                 // Past the landing, a vertex too close to it is dropped.
                 j = match next {
+                    Some(i) if i < b => b,
                     Some(i) if dist(line[i].at, foot.at) > 0.25 => i,
                     Some(i) => i + 1,
                     None => m,
@@ -2140,15 +2137,15 @@ mod tests {
     fn a_fall_lands_where_the_water_the_river_carries_does() {
         // 2 m³/s over a lip 12 m wide, some 0.2 m² a second mid-stream,
         // leaves it at 1.76 m/s and falls 5 m in 1.01 s, however deep the
-        // channel floods.
-        for depth in [0.8, 1.6] {
+        // channel floods and whether it drops them at once or down a slope.
+        for (depth, slope) in [(0.8, 1.0), (1.6, 1.0), (1.6, 4.0)] {
             let line: Vec<_> = (0..60)
                 .map(|i| Vertex {
                     at: [i as f32, 0.0],
                     along: i as f32,
                     half: 6.0,
                     depth,
-                    level: if i < 30 { 40.0 } else { 35.0 },
+                    level: 40.0 - 5.0 * ((i as f32 - 29.0) / slope).clamp(0.0, 1.0),
                     flow: 2.0,
                     ..Vertex::default()
                 })
@@ -2157,6 +2154,9 @@ mod tests {
             let fall: Vec<f32> = laid.iter().filter(|v| v.fall).map(|v| v.along).collect();
             assert_eq!(fall.len(), 2);
             assert!((fall[1] - fall[0] - 1.77).abs() < 0.02, "{fall:?}");
+            // The pool lies level from there on.
+            let below = laid.iter().filter(|v| v.along >= fall[1]);
+            assert!(below.clone().count() > 20 && below.clone().all(|v| v.level == 35.0));
         }
     }
 
