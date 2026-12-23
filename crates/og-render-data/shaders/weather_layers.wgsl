@@ -344,9 +344,9 @@ fn snow_falls_at(s: ShelterAt, level: vec2f, at: vec2f, along: vec2f, steep: f32
 fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>, pw: vec3<f32>, fall: f32, open: f32, up: f32, low: f32, drift: f32, footprint: f32, solid: bool) -> Deposit {
   // Where it settles: on faces flatter than the cover's reach (more snow,
   // steeper faces), the hollows first, the noise breaking the line.
-  var lies = up;
-  if (solid) { lies = snow_face_up(p_frame, geo, up); }
-  let settled = snow_settled(fall, lies, low, drift);
+  var settled = snow_settled(fall, up, low, drift);
+  // (What lies round it only ever takes snow off it.)
+  if (solid && settled > 0.0) { settled = snow_settled(fall, snow_face_up(p_frame, geo, up), low, drift); }
   if (settled <= 0.0) { return no_deposit(s_in, n_in); }
   var o: Deposit;
   // It heaps against what stands round it, in the corner it makes (the
