@@ -29,32 +29,67 @@ fn guide(i: u32) -> vec3<f32> { return pose[2u + i].xyz; }
 fn single(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) / 2u + i].xyz; }
 fn scalp(i: u32) -> vec3<f32> { return pose[2u + u32(pose[1].w) + i].xyz; }
 
-// solve.rs `outside`, og-core's `Capsule::surface`.
-fn outside(at: vec3<f32>, clearance: f32) -> vec3<f32> {
-  var p = at;
+// How far along the edge `a`-`b` its point nearest the segment `c`-`d` lies
+// (og-core's `nearest_on_edge`).
+fn nearest_on_edge(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>) -> f32 {
+  let u = b - a;
+  let v = d - c;
+  let w = a - c;
+  let uu = dot(u, u);
+  let uv = dot(u, v);
+  let vv = dot(v, v);
+  let across = uu * vv - uv * uv;
+  var s = 0.5;
+  if (across > 1e-6 * uu * vv) { s = clamp((uv * dot(v, w) - vv * dot(u, w)) / across, 0.0, 1.0); }
+  let on = c + v * clamp(dot(w + u * s, v) / max(vv, 1e-20), 0.0, 1.0);
+  return clamp(dot(on - a, u) / max(uu, 1e-20), 0.0, 1.0);
+}
+
+// og-core's `Capsule::surface`: how far `p` is outside contact `k`, and the way
+// out.
+fn contact(k: u32, p: vec3<f32>, clearance: f32) -> vec4<f32> {
   let first = 2u + u32(pose[1].z);
-  for (var k = 0u; k < u32(pose[1].y); k++) {
-    let a = pose[first + 2u * k];
-    let b = pose[first + 2u * k + 1u];
-    if (max(a.w, b.w) <= 0.0) { continue; }
-    let axis = b.xyz - a.xyz;
-    let size = length(axis);
-    let taper = b.w - a.w;
-    let along = unit(axis, vec3<f32>(0.0, 1.0, 0.0));
-    let d = p - a.xyz;
-    let u = dot(d, along);
-    var t = select(0.0, 1.0, taper > 0.0);
-    if (size > abs(taper)) {
-      t = clamp((u + taper * length(d - along * u) / sqrt(size * size - taper * taper)) / size, 0.0, 1.0);
-    }
-    let centre = a.xyz + axis * t;
-    let delta = p - centre;
-    let reach = a.w + taper * t + clearance;
-    if (dot(delta, delta) < reach * reach) {
-      p = centre + unit(delta, perpendicular(along)) * reach;
+  let a = pose[first + 2u * k];
+  let b = pose[first + 2u * k + 1u];
+  if (max(a.w, b.w) <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  let axis = b.xyz - a.xyz;
+  let size = length(axis);
+  let taper = b.w - a.w;
+  let along = unit(axis, vec3<f32>(0.0, 1.0, 0.0));
+  let d = p - a.xyz;
+  let u = dot(d, along);
+  var t = select(0.0, 1.0, taper > 0.0);
+  if (size > abs(taper)) {
+    t = clamp((u + taper * length(d - along * u) / sqrt(size * size - taper * taper)) / size, 0.0, 1.0);
+  }
+  let delta = d - axis * t;
+  return vec4<f32>(unit(delta, perpendicular(along)), length(delta) - a.w - taper * t - clearance);
+}
+
+struct Edge { a: vec3<f32>, b: vec3<f32> }
+
+// solve.rs `outside_edge`.
+fn outside_edge(near: vec3<f32>, far: vec3<f32>, held: bool, clearance: f32) -> Edge {
+  var o = Edge(near, far);
+  let first = 2u + u32(pose[1].z);
+  let count = u32(pose[1].y);
+  for (var k = 0u; k < count; k++) {
+    let c = contact(k, o.b, clearance);
+    o.b -= c.xyz * min(c.w, 0.0);
+  }
+  for (var k = 0u; k < count; k++) {
+    let s = nearest_on_edge(o.a, o.b, pose[first + 2u * k].xyz, pose[first + 2u * k + 1u].xyz);
+    let c = contact(k, mix(o.a, o.b, s), clearance);
+    if (c.w > -1e-6) { continue; }
+    if (held) {
+      o.b -= c.xyz * (c.w / max(s, 0.25));
+    } else {
+      let push = c.xyz * (c.w / ((1.0 - s) * (1.0 - s) + s * s));
+      o.a -= push * (1.0 - s);
+      o.b -= push * s;
     }
   }
-  return p;
+  return o;
 }
 
 // The way out of the skin a strand grows from, in one number after the 1 of
@@ -162,7 +197,9 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
       radial = unit(radial - axis * dot(axis, radial), perpendicular(axis));
       radial = radial * cos(turn) + cross(axis, radial) * sin(turn);
     }
-    let next = outside(at + radial * (pose[0].w * t * flyaway * (1.0 - water)), 0.5 * pose[0].w);
+    let edge = outside_edge(here, at + radial * (pose[0].w * t * flyaway * (1.0 - water)), j == 1u, 0.5 * pose[0].w);
+    here = edge.a;
+    let next = edge.b;
     side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment, tip, out);
     before = here;
     here = next;
