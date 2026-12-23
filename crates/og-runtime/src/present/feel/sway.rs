@@ -12,7 +12,7 @@
 
 use glam::{Vec2, Vec3};
 use og_bundle::runtime::SwayParts;
-use og_render::{Sprite, TextureHandle, Wind};
+use og_render::{Sprite, TextureHandle, Wind, WindDrift};
 
 /// A texture's wind parts in the renderer.
 pub(crate) struct SwayTexture {
@@ -27,6 +27,8 @@ pub(crate) struct SwayTexture {
 /// How a swaying sprite stands in the wind this frame.
 pub(crate) struct Stance<'a> {
     pub wind: &'a Wind,
+    /// How far it has come by `tick`.
+    pub drift: WindDrift,
     pub tick: u64,
     pub rate: f32,
     /// `ArtMotion.stepFps`: the poses a second the style's motion holds
@@ -94,10 +96,10 @@ pub(crate) fn parts(
         (false, true) => POSE_HZ,
         (false, false) => 0.0,
     };
-    let tick = if hz > 0.0 {
-        held(s.tick, s.rate, hz)
+    let ago = if hz > 0.0 {
+        s.tick - held(s.tick, s.rate, hz)
     } else {
-        s.tick
+        0
     };
     let (x_axis, y_axis) = s.axes;
     let ground = |p: Vec3| {
@@ -107,18 +109,13 @@ pub(crate) fn parts(
             Vec2::new(p.x, p.z)
         }
     };
+    let drift = s.drift.before(ago as f64);
     // How much of the wind blows along the quad.
     let direction = Vec3::new(s.wind.direction.x, 0.0, s.wind.direction.z).normalize_or_zero();
     let along = direction.dot(x_axis);
     let reach = sway * base.size.y;
     // The plant leans as one, by the wind at its foot.
-    let foot = give(
-        s.wind
-            .lean_at(ground(base.position), tick, s.rate)
-            .0
-            .length(),
-    ) * along
-        * reach;
+    let foot = give(s.wind.lean_at(ground(base.position), drift).0.length()) * along * reach;
     let (sin, cos) = og_core::math::sin_cos(base.rotation);
     let (flip_x, flip_y) = (flip & 1 != 0, flip & 2 != 0);
     for p in &tex.parts.parts {
@@ -145,7 +142,7 @@ pub(crate) fn parts(
         let local = local * base.size;
         let turned = Vec2::new(local.x * cos - local.y * sin, local.x * sin + local.y * cos);
         let at = base.position + x_axis * turned.x + y_axis * turned.y;
-        let (lean, phase) = s.wind.lean_at(ground(at), tick, s.rate);
+        let (lean, phase) = s.wind.lean_at(ground(at), drift);
         let swing = p.flutter * LOOP * give(lean.length()) * reach;
         let mut moved = Vec2::new(
             foot * p.lean + swing * along * (0.5 - 0.5 * og_core::math::cos(phase)),

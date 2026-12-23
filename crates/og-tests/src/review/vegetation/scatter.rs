@@ -130,6 +130,7 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
     });
     // The wind's phase: 1.5 s in.
     scene.frame.tick = 90;
+    crate::stage::clock::blow(scene);
     scene.frame.camera = Camera {
         position: Vec3::new(-12.0, 6.0, 62.0),
         target: Vec3::new(4.0, 3.0, -40.0),

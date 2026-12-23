@@ -58,26 +58,30 @@ fn wind_noise(p: vec2<f32>) -> f32 {
   return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
 }
 
-// The gust patches at world point `at` (x, z): two octaves of the noise
-// scrolled downwind, in [0, 1]. The second octave's lattice is twice as
-// fine and moves twice as far, so both repeat where the offset wraps.
-fn wind_gust(w: WindField, at: vec2<f32>) -> f32 {
-  let p = at / w.time.y - w.travel.zw;
-  return 0.65 * wind_noise(p) + 0.35 * wind_noise(p * 2.0 + vec2<f32>(37.0, 11.0));
+// How the gusts stand at world point `at` (x, z), in [-1, 1]: a travelling
+// wave of two octaves and patches of two octaves of noise, so a gust rolls
+// across the field as a band and in patches. og_env::air `Gusts::share`,
+// which the tick blows cloth, ropes and bodies by: change them together.
+// `travel`: the wave's phases (xy) and the patches' ways in cells (zw), as far
+// as the wind has carried them; `dir`: where it blows; `size`: a patch (m).
+fn gust_share(travel: vec4f, dir: vec2f, size: f32, at: vec2f) -> f32 {
+  // Advect both axes. Rotating dot(at, dir) sweeps distant trees through
+  // many whole waves on a small turn. Integer harmonics wrap together.
+  let phase = (2.0 * PI / WIND_WAVELENGTH) * at - travel.xy;
+  let bands = (sin(phase) + 0.5 * sin(2.0 * phase + 1.7)) / 1.5;
+  let wave = dot(dir * dir, bands);
+  // The second octave's lattice is twice as fine and moves twice as far, so
+  // both repeat where the way wraps.
+  let p = at / size - travel.zw;
+  let patches = 0.65 * wind_noise(p) + 0.35 * wind_noise(p * 2.0 + vec2f(37.0, 11.0));
+  return clamp(0.5 * wave + 1.4 * (patches - 0.5), -1.0, 1.0);
 }
 
-// The gusts' share at world point `at` (x, z), in [-1, 1]: the travelling
-// wave of two octaves mixed with the gust patches, so a gust rolls across
-// the field as a band and in patches. What every tier leans by (grass,
+// The gusts' share in og.Wind's field: what every tier leans by (grass,
 // scattered copies, cards, trees, swaying models) and what the simulated
 // field is forced towards (wind_field.wgsl).
 fn wind_gust_share(w: WindField, at: vec2<f32>) -> f32 {
-  // Advect both axes. Rotating dot(at, dir) sweeps distant trees through
-  // many whole waves on a small turn. Integer harmonics wrap together.
-  let phase = (2.0 * PI / WIND_WAVELENGTH) * at - w.travel.xy;
-  let bands = (sin(phase) + 0.5 * sin(2.0 * phase + 1.7)) / 1.5;
-  let wave = dot(w.dir.xy * w.dir.xy, bands);
-  return clamp(0.5 * wave + 1.4 * (wind_gust(w, at) - 0.5), -1.0, 1.0);
+  return gust_share(w.travel, w.dir.xy, w.time.y, at);
 }
 
 // Gusts load the downwind part of the flow, not a motor or crosswind.

@@ -7,8 +7,9 @@
 //! rotations rather than its translations. GPU Gems 3 chapter 16 and Pivot
 //! Painter are technique references only; no Epic/NVIDIA source is included.
 
-use crate::{WIND_WAVELENGTH, Wind, wind::WindSample};
+use crate::{Wind, wind::WindSample};
 use glam::Vec3;
+use og_env::air::WIND_WAVELENGTH;
 pub use og_render_data::foliage::*;
 
 /// The binding-free foliage include every tier that draws a foliage mesh
@@ -78,19 +79,6 @@ pub struct FoliageWind {
 }
 
 impl FoliageWind {
-    /// og.Wind at continuous render time `time_s`, read with the simulated
-    /// field of grid `grid` (`wind_field.rs`; [`crate::wind_field::NO_GRID`]:
-    /// analytic alone).
-    pub fn at_time(
-        wind: Wind,
-        time_s: f64,
-        top: f32,
-        origin: Vec3,
-        grid: crate::wind_field::WindGrid,
-    ) -> Self {
-        Self::sample(WindSample::at(wind, time_s, None), top, origin, grid)
-    }
-
     fn sample(
         sample: WindSample,
         top: f32,
@@ -113,24 +101,5 @@ impl FoliageWind {
                 .to_array(),
             field,
         }
-    }
-
-    /// og.Wind at `tick`, read with the simulated field of grid `grid`
-    /// (`wind_field.rs`; [`crate::wind_field::NO_GRID`]: analytic alone).
-    pub fn new(
-        wind: Wind,
-        tick: u64,
-        tick_rate: f32,
-        top: f32,
-        origin: Vec3,
-        grid: crate::wind_field::WindGrid,
-    ) -> Self {
-        Self::at_time(
-            wind,
-            tick as f64 / f64::from(tick_rate.max(1e-3)),
-            top,
-            origin,
-            grid,
-        )
     }
 }

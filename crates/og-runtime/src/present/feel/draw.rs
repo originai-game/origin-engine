@@ -282,6 +282,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     // What og.Sprite.sway's parts move in: og.Wind as vegetation takes it,
     // at the frame's tick, along each quad as the main camera faces it.
     let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
+    let drift = scene.atmosphere.wind_drift;
     let (tick, rate) = (scene.frame.tick, scene.frame.tick_rate);
     let step_fps = art.frame.step_fps;
     let (camera_right, camera_up) = {
@@ -527,6 +528,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         if let Some((tex, wind)) = parts {
             let stance = sway::Stance {
                 wind,
+                drift,
                 tick,
                 rate,
                 step_fps,

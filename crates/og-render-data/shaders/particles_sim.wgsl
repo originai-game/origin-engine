@@ -42,7 +42,7 @@ struct EmitterSim {
   distance_count: u32,
   distance_first: f32,
   distance_stride: f32,
-  motor_base: u32,               // list in force_fields, 0 for no motors
+  air_base: u32,               // its gusts and motors in force_fields, 0 for neither
   info: vec4<u32>,               // x: max particles, y: seed, z: collider list, w: points_base (vec4 offset)
   pool: vec4<u32>,               // x: particle_base, y: trail_base, z: grid_base, w: trail sample count (or clear counter idx)
   sub_info: vec4<u32>,           // x: sub_base (in sim_tiles), y: sub_count, z: scratch_tile_base, w: scratch_slot_base
@@ -453,13 +453,20 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
   var air = sim_entries[ei].air.xyz;
   let wind = sim_entries[ei].wind;
   if (wind.w > 0.0) {
-    let base = sim_entries[ei].motor_base;
+    let base = sim_entries[ei].air_base;
     if (base != 0u) {
       var world = pos;
       if (local) { world = (m * vec4f(pos, 1.0)).xyz; }
-      let count = u32(force_fields[base].x);
+      let gusts = force_fields[base];
+      if (gusts.y > 0.0) {
+        // The plane the axis stands on (og_env::air `wind_at`).
+        let p = world + force_fields[base + 2u].xyz;
+        let at = select(p.xz, p.xy, wind.z > 0.5);
+        air *= 1.0 + gusts.y * gust_share(force_fields[base + 1u], normalize(air.xz), gusts.z, at);
+      }
+      let count = u32(gusts.x);
       for (var i = 0u; i < count; i++) {
-        let j = base + 1u + 3u * i;
+        let j = base + 3u + 3u * i;
         let centre = force_fields[j];
         let direction = force_fields[j + 1u];
         let push_band = force_fields[j + 2u];

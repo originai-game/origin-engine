@@ -226,6 +226,10 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
                 .to_array()
                 .into_iter()
                 .chain(t.air.axis.to_array())
+                .chain([t.air.gusts.amount, t.air.gusts.size])
+                .chain(t.air.gusts.direction.to_array())
+                .chain(t.air.gusts.travel)
+                .chain(t.air.gusts.offset.to_array())
             {
                 put(&v.to_bits().to_le_bytes());
             }

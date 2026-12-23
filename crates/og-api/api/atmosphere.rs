@@ -1268,7 +1268,7 @@ pub struct Weather {
     pub drawnLightning: f32,
 }
 
-/// The world's wind: where the air moves and how fast. og.Weather adds its own wind and gusts to it (og.Weather.drawnWind). Everything in the air moves in it and adds its own `wind`: vegetation leans downwind and sways in gusts (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather's particles slant, the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag, and coats og.groom.step moves on an entity blow in it. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
+/// The world's wind: where the air moves and how fast. og.Weather adds its own wind and gusts to it (og.Weather.drawnWind). Everything in the air moves in it, in the same gusts at the same place, and adds its own `wind`: vegetation leans downwind and sways (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather's particles slant, the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag, and coats og.groom.step moves on an entity blow in it. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
 #[og::resource]
 #[og::split(render3d)]
 pub struct Wind {
@@ -1282,7 +1282,7 @@ pub struct Wind {
     #[og::unit(mps)]
     #[og::tunable]
     pub speed: f32,
-    /// How much the lean varies in the gusts: 0 a steady lean, 1 from upright to twice the mean.
+    /// How much the wind varies in the gusts that travel with it: 0 a steady wind, 1 from still to twice the mean. What fills a flag lays the grass under it over; 0.6 at 8 m/s pushes a cloth by 3 to 13 m/s.
     #[og::default(0.6)]
     #[og::min(0)]
     #[og::max(1)]
@@ -1303,6 +1303,28 @@ pub struct Wind {
     #[og::unit(m)]
     #[og::tunable]
     pub gustSize: f32,
+}
+
+/// How far the wind has carried the air since the world began, along x and z: where its gusts are (og.Wind.gust), for cloth, ropes, bodies, vegetation and drifting fog alike. World state, so replays, restores and every host blow alike. Registered the first tick a wind blows: a world in still air keeps its type table and hash.
+#[og::resource]
+#[og::split(render3d)]
+pub struct WindState {
+    /// How far along x.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub x: f64,
+    /// How far along z.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub z: f64,
+    /// How much of x came in the last tick.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub stepX: f64,
+    /// How much of z came in the last tick.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub stepZ: f64,
 }
 
 /// How an og.WindMotor pushes the wind.

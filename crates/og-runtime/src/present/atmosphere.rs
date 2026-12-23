@@ -48,11 +48,10 @@ pub(crate) struct AtmoLayouts {
     aurora: Option<Layout>,
     day_night: Option<Layout>,
     season: Option<Layout>,
-    weather: Option<Layout>,
     weather_form: Option<Layout>,
     weather_state: Option<Layout>,
-    wind: Option<Layout>,
-    wind_motor: Option<Layout>,
+    /// The air everything moves in, og.Weather's with it.
+    air: crate::bind::wind::AirLayouts,
     water: crate::bind::water::WaterLayouts,
     water_2d: Option<Layout>,
     water_line: Option<Layout>,
@@ -79,17 +78,10 @@ impl AtmoLayouts {
         self.season.as_ref()
     }
 
-    /// The air a frame draws: og.Wind and the og.WindMotors where `h`
-    /// places them (`wind::frame_air`).
+    /// The air a frame draws: og.Wind, its gusts and the og.WindMotors where
+    /// `h` places them (`wind::frame_air`).
     pub(crate) fn air(&self, world: &World, h: &mut Hierarchy) -> og_env::air::Air {
-        crate::bind::wind::frame_air(
-            world,
-            self.wind.as_ref(),
-            self.weather.as_ref(),
-            self.wind_motor.as_ref(),
-            h,
-        )
-        .1
+        crate::bind::wind::frame_air(world, &self.air, h).2
     }
 
     pub fn from(
@@ -107,11 +99,9 @@ impl AtmoLayouts {
             aurora: get("og.Aurora"),
             day_night: get("og.DayNight"),
             season: get(crate::bind::season::STATE),
-            weather: get("og.Weather"),
             weather_form: get(crate::bind::forms::WEATHER),
             weather_state: get("og.WeatherState"),
-            wind: get("og.Wind"),
-            wind_motor: get("og.WindMotor"),
+            air: crate::bind::wind::AirLayouts::from(&get),
             water: crate::bind::water::WaterLayouts::from(&get),
             water_2d: get("og.Water2D"),
             water_line: get("og.WaterLine"),
@@ -157,14 +147,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         ..
     } = rs;
     let layouts = &draw.atmo;
-    let world_wind = crate::bind::wind::extract(
-        world,
-        scene,
-        layouts.wind.as_ref(),
-        layouts.weather.as_ref(),
-        layouts.wind_motor.as_ref(),
-        h,
-    );
+    let world_wind = crate::bind::wind::extract(world, scene, &layouts.air, h);
     sky::extract(world, scene, layouts, world_wind);
     weather::extract(world, scene, layouts, atmo, world_wind);
     fog_volumes(world, scene, layouts, h, notes);
