@@ -32,15 +32,15 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         level: 0.,
         ..a
     };
-    let build = |offset: f32| {
-        headwall(&a, &b, 0, 17, 0.25, |q| {
+    let build = |seed: u32, offset: f32| {
+        headwall(&a, &b, 0, seed, 0.25, |q| {
             let edge = if q.x > 0. { offset } else { 0. };
             if q.y < edge { 6. } else { 0. }
         })
         .0
     };
-    let original = build(0.);
-    let shifted = build(1.);
+    let original = build(17, 0.);
+    let shifted = build(17, 1.);
     // A fracture may split the shading, never the physical surface.
     let mut vertices = std::collections::BTreeMap::new();
     let mut sharp = false;
@@ -72,10 +72,19 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         assert!(shift(x).abs() < 0.05, "at {x}: {}", shift(x));
     }
     // The moved bank's wing goes with it. Its rock breaks where it now
-    // stands, so any one place differs by a few centimetres.
-    let wing: Vec<f32> = (0..30).map(|k| shift(2.2 + 0.1 * k as f32)).collect();
-    let mean = wing.iter().sum::<f32>() / 30.;
+    // stands, so any one place differs by a few centimetres, and any one
+    // wall by a few on the mean.
+    let places = || (0..30).map(|k| 2.2 + 0.1 * k as f32);
+    let mean = (0..24)
+        .map(|seed| {
+            let (from, to) = (build(seed, 0.), build(seed, 1.));
+            let moved = places().map(|x| profile(&to, x) - profile(&from, x));
+            moved.sum::<f32>() / 30.
+        })
+        .sum::<f32>()
+        / 24.;
     assert!((mean - 1.).abs() < 0.03, "the wing moved {mean}");
+    let wing: Vec<f32> = places().map(shift).collect();
     let worst = wing.iter().map(|s| (s - 1.).abs()).fold(0., f32::max);
     assert!(worst < 0.3, "a place on the wing moved {worst} out of step");
     // The entire outer bank can be higher than the upstream water.
