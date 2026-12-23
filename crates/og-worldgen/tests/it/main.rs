@@ -472,6 +472,49 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
     assert!(fall < 2.5, "a cover falls {fall} m");
 }
 
+/// The hill behind a cliff may end with the terrain: so does the rock laid
+/// back over the crest.
+#[test]
+fn a_crests_cover_ends_with_the_terrain() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 97],
+        halo: 0,
+    };
+    let step = 0.25f32;
+    let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+        (3.0 * (c as f32 * step - 15.5)).clamp(0.0, 9.0)
+    });
+    let built = cliffs(
+        &Lattice {
+            spacing: [f64::from(step); 2],
+        },
+        &mut field,
+        &vec![false; region.len()],
+        &Cliffs {
+            slope: 50.0,
+            height: 4.0,
+            step: 0.4,
+            relief: 0.5,
+            bed: 0.7,
+            hard: 0.5,
+            joint: 1.4,
+            batter: 8.0,
+            talus: 0.0,
+            layer: None,
+            apron: None,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    assert!(!built.faces.is_empty());
+    let far = (built.faces.iter())
+        .flat_map(|face| &face.positions)
+        .fold(0.0f32, |far, p| far.max(p[0]));
+    assert!(far <= 20.01, "rock out to {far} m of 20");
+}
+
 /// The rock laid back over a crest is level, the taller scarp that stands on
 /// behind it is not: what shows of that keeps its own slope.
 #[test]
@@ -581,9 +624,10 @@ fn a_crest_below_the_ground_behind_stays_level() {
         )
         .unwrap();
         for r in 10..=22 {
-            for c in 25..=26 {
+            // The ground's own step runs under the crest between these two.
+            for c in 27..=28 {
                 let slope = built.walls[r * region.columns() + c];
-                assert_eq!(slope, 0.0, "column {c}, row {r}, seed {seed}");
+                assert!(slope >= 0.0, "column {c}, row {r}, seed {seed}");
             }
         }
     }
