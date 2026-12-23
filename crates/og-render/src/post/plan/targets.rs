@@ -337,6 +337,10 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
         .transient(
             GraphTarget::FluidSmooth,
             desc(w, h, LINDEPTH_FORMAT, 1, ATTACH_BIND),
+        )
+        .transient(
+            GraphTarget::FluidWithin,
+            desc(w.div_ceil(2), h.div_ceil(2), HDR_FORMAT, 1, ATTACH_BIND),
         );
     }
     for k in 0..2u8 {
