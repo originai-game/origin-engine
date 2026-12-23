@@ -685,100 +685,6 @@ fn face(
         })
         .collect();
     blocks::settle(p, &mut rock, |_| false);
-    let mut crest = vec![f32::MIN; n];
-    for b in &rock {
-        for s in b.across(0.5 * length / (n - 1) as f32) {
-            let (i, t) = station(s);
-            let top = &mut crest[i + usize::from(t > 0.5)];
-            *top = top.max(b.top());
-        }
-    }
-    // The hill that has come down climbs along the strike as it does behind
-    // the rock, or the ground would step where one block stands by a gap.
-    let apart = length / (n - 1) as f32;
-    for (top, e) in crest.iter_mut().zip(&ends) {
-        *top = top.max(e[1]);
-    }
-    for i in 1..n {
-        crest[i] = crest[i].min(crest[i - 1] + apart);
-    }
-    for i in (0..n - 1).rev() {
-        crest[i] = crest[i].min(crest[i + 1] + apart);
-    }
-
-    // The ground: cut to the foot in front of the step, under the apron,
-    // and filled to the top behind it. Where blocks have fallen from the
-    // crest the hill has come down after them: it climbs back at 45 degrees
-    // from the rock that is left. The step lies `back` behind the
-    // traced line, so the lattice's ramp across it (a cell either way, on
-    // a diagonal) stays behind the rock.
-    let region = field.region;
-    let (w, h) = (region.columns(), region.rows());
-    let [sx, sz] = lattice.spacing;
-    let cell = sx.max(sz) as f32;
-    // The lip leans into the hillside; on fine lattices its setback can
-    // exceed the cell diagonal. Leave room for the deepest blocks as well.
-    let deepest = blocks::DEEPEST * p.relief;
-    let setback = |i: usize| 1.5 * cell + deepest - wall(i, ends[i][3]);
-    let reach_of = |i: usize| {
-        let [df, lo, dt, hi] = ends[i];
-        let apron = p.talus * (hi - lo);
-        let front = df.max(wall(i, lo) + apron / repose) + cell;
-        let behind = dt.min(-setback(i)) - 2.0 * cell - (hi - crest[i]).clamp(0.0, 2.0 * p.bed);
-        (apron, front, behind)
-    };
-    let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
-    for (i, st) in stations.iter().enumerate() {
-        for k in 0..2 {
-            min[k] = min[k].min(st.0[k]);
-            max[k] = max[k].max(st.0[k]);
-        }
-        let (_, front, behind) = reach_of(i);
-        margin = margin.max(front).max(-behind);
-    }
-    let first = lattice.position(region.index(0, 0));
-    let span = |lo: f32, hi: f32, o: f64, s: f64, count: usize| {
-        let a = ((f64::from(lo - margin) - o) / s).floor().max(0.0) as usize;
-        let b = (((f64::from(hi + margin) - o) / s).ceil().max(0.0) as usize).min(count - 1);
-        a..=b
-    };
-    for r in span(min[1], max[1], first[1], sz, h) {
-        for c in span(min[0], max[0], first[0], sx, w) {
-            let i = r * w + c;
-            if owned[i] {
-                continue;
-            }
-            let [x, z] = lattice.position(region.index(c, r));
-            let q = [x as f32, z as f32];
-            let k = (0..n)
-                .min_by(|&a, &b| dist(q, stations[a].0).total_cmp(&dist(q, stations[b].0)))
-                .unwrap_or(0);
-            if weight[k] <= 0.0 {
-                continue;
-            }
-            let (o, out, _, _) = stations[k];
-            let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
-            let [_, lo, _, hi] = ends[k];
-            let (apron, front, behind) = reach_of(k);
-            let back = setback(k);
-            let now = field.data[i];
-            if weight[k] >= 0.5 && d > -back - 2.0 * cell && d <= 0. {
-                walls[i] = walls[i].max(0.0);
-            }
-            let to = if d > -back && d <= front {
-                // Scree from the foot to the apron's toe, thinning out.
-                let run = (front - wall(k, lo)).max(1e-3);
-                let share = 1.0 - smooth(0.55, 1.0, (d - wall(k, lo)) / run);
-                aprons[i] = aprons[i].max(weight[k] * share);
-                now.min(lo + (apron - (d - wall(k, lo)).max(0.0) * repose).max(0.0))
-            } else if d <= -back && d >= behind {
-                now.max(hi).min(crest[k].max(lo) - back - d)
-            } else {
-                continue;
-            };
-            field.data[i] = now + (to - now) * weight[k];
-        }
-    }
     // Ease the face into the original terrain at either end.
     let cross = |i: usize, y: f32, limit: f32| -> ([f32; 3], f32) {
         let (o, out, _, _) = stations[i];
@@ -843,24 +749,151 @@ fn face(
         bed: p.bed,
         ..CliffMesh::default()
     };
+    let rest = blocks::build(&mut m, p, &rock, &sheet);
+    let [sx, sz] = lattice.spacing;
+    // How high the rock reaches by each station.
+    let mut crest = vec![f32::MIN; n];
+    let apart = length / (n - 1) as f32;
+    let reach = (p.joint / apart).ceil() as usize + 1;
+    for edge in &rest.open {
+        let [a, b] = edge.map(|v| Vec3::from(m.positions[v as usize]));
+        let [i, j] = edge.map(|v| station(m.uvs[v as usize][0]).0);
+        let near = i.min(j).saturating_sub(reach)..(i.max(j) + reach + 2).min(n);
+        let cuts = (2.0 * a.distance(b) / apart).ceil().max(1.0) as usize;
+        for k in 0..=cuts {
+            let on = a.lerp(b, k as f32 / cuts as f32);
+            let from = |i: usize| dist([on.x, on.z], stations[i].0);
+            if let Some(i) = near.clone().min_by(|&a, &b| from(a).total_cmp(&from(b))) {
+                crest[i] = crest[i].max(on.y);
+            }
+        }
+    }
+    // The hill that has come down climbs along the strike as it does behind
+    // the rock, or the ground would step where one block stands by a gap.
+    for (top, e) in crest.iter_mut().zip(&ends) {
+        *top = top.max(e[1]);
+    }
+    for i in 1..n {
+        crest[i] = crest[i].min(crest[i - 1] + apart);
+    }
+    for i in (0..n - 1).rev() {
+        crest[i] = crest[i].min(crest[i + 1] + apart);
+    }
+
+    // The ground: cut to the foot in front of the step, under the apron,
+    // and filled to the top behind it. Where blocks have fallen from the
+    // crest the hill has come down after them: it climbs back at 45 degrees
+    // from the rock that is left. The step lies `back` behind the
+    // traced line, so the lattice's ramp across it (a cell either way, on
+    // a diagonal) stays behind the rock.
+    let region = field.region;
+    let (w, h) = (region.columns(), region.rows());
+    let cell = sx.max(sz) as f32;
+    // The lip leans into the hillside; on fine lattices its setback can
+    // exceed the cell diagonal. Leave room for the deepest blocks as well.
+    let deepest = blocks::DEEPEST * p.relief;
+    let setback = |i: usize| 1.5 * cell + deepest - wall(i, ends[i][3]);
+    // Behind the step the ground lies level with the rock for a cell's
+    // diagonal, or the lattice's ramp down the step would stand out over it as
+    // a row of teeth. From there the hill has come down by as much as it stood
+    // over the rock, a metre less for each metre back, and keeps its shape.
+    let level = |i: usize| -setback(i) - 1.5 * cell;
+    // What was filled to the top falls back to the hill as gently.
+    let filled = |i: usize, d: f32| ends[i][3] - (ends[i][2].min(-setback(i)) - d).max(0.0);
+    let fallen: Vec<f32> = (0..n)
+        .map(|i| {
+            let (o, out, _, _) = stations[i];
+            let d = level(i);
+            let hill = natural(o[0] + out[0] * d, o[1] + out[1] * d).map_or(f32::MIN, |on| on.0);
+            (hill.max(filled(i, d)) - crest[i]).max(0.0)
+        })
+        .collect();
+    let reach_of = |i: usize| {
+        let [df, lo, _, hi] = ends[i];
+        let apron = p.talus * (hi - lo);
+        let front = df.max(wall(i, lo) + apron / repose) + cell;
+        let behind =
+            (ends[i][2].min(-setback(i)) - 2.0 * cell - 2.0 * p.bed).min(level(i) - fallen[i]);
+        (apron, front, behind)
+    };
+    let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
+    for (i, st) in stations.iter().enumerate() {
+        for k in 0..2 {
+            min[k] = min[k].min(st.0[k]);
+            max[k] = max[k].max(st.0[k]);
+        }
+        let (_, front, behind) = reach_of(i);
+        margin = margin.max(front).max(-behind);
+    }
+    let first = lattice.position(region.index(0, 0));
+    let span = |lo: f32, hi: f32, o: f64, s: f64, count: usize| {
+        let a = ((f64::from(lo - margin) - o) / s).floor().max(0.0) as usize;
+        let b = (((f64::from(hi + margin) - o) / s).ceil().max(0.0) as usize).min(count - 1);
+        a..=b
+    };
+    for r in span(min[1], max[1], first[1], sz, h) {
+        for c in span(min[0], max[0], first[0], sx, w) {
+            let i = r * w + c;
+            if owned[i] {
+                continue;
+            }
+            let [x, z] = lattice.position(region.index(c, r));
+            let q = [x as f32, z as f32];
+            let k = (0..n)
+                .min_by(|&a, &b| dist(q, stations[a].0).total_cmp(&dist(q, stations[b].0)))
+                .unwrap_or(0);
+            if weight[k] <= 0.0 {
+                continue;
+            }
+            let (o, out, _, _) = stations[k];
+            let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
+            let lo = ends[k][1];
+            let (apron, front, behind) = reach_of(k);
+            let back = setback(k);
+            let now = field.data[i];
+            if weight[k] >= 0.5 && d > -back - 2.0 * cell && d <= 0. {
+                walls[i] = walls[i].max(0.0);
+            }
+            let to = if d > -back && d <= front {
+                // Scree from the foot to the apron's toe, thinning out.
+                let run = (front - wall(k, lo)).max(1e-3);
+                let share = 1.0 - smooth(0.55, 1.0, (d - wall(k, lo)) / run);
+                aprons[i] = aprons[i].max(weight[k] * share);
+                now.min(lo + (apron - (d - wall(k, lo)).max(0.0) * repose).max(0.0))
+            } else if d <= -back && d >= behind {
+                let hill = now.max(filled(k, d));
+                if d > level(k) {
+                    hill.min(crest[k])
+                } else {
+                    hill - (fallen[k] - (level(k) - d)).max(0.0)
+                }
+            } else {
+                continue;
+            };
+            field.data[i] = now + (to - now) * weight[k];
+        }
+    }
     let ground = |x: f32, z: f32| {
         crate::ground::value(lattice, field, f64::from(x), f64::from(z)).map(|a| a.height)
     };
-    let (stands, rest) = blocks::build(
+    blocks::cover(
         &mut m,
-        p,
-        &rock,
-        &sheet,
+        &rest,
         &|s| {
             let (i, t) = station(s);
             let hold = weight[i] + (weight[i + 1] - weight[i]) * t;
             let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + deepest);
             [run, f32::MAX]
         },
-        &|q| Some([ground(q.x, q.z)?, natural(q.x, q.z)?.0]),
+        &|q| {
+            // `value` reads on for a cell past the last sample.
+            let last = lattice.position(region.index(w - 1, h - 1));
+            let within = f64::from(q.x) <= last[0] && f64::from(q.z) <= last[1];
+            within.then_some([ground(q.x, q.z)?, natural(q.x, q.z)?.0])
+        },
     );
     let mut facing = 0.0;
-    for t in m.indices[..stands].as_chunks::<3>().0 {
+    for t in m.indices[..rest.wall].as_chunks::<3>().0 {
         let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
         let n = face_normal(&m, t);
         facing += n[0] * out[0] + n[2] * out[1];
@@ -884,7 +917,7 @@ fn face(
         // Past the wall, two of every four run back to the ground behind:
         // rock where the crest drops to it, the ground's own look where that
         // lies level.
-        if let Some(k) = k.checked_sub(stands / 3) {
+        if let Some(k) = k.checked_sub(rest.wall / 3) {
             if k % 4 > 1 {
                 continue;
             }
@@ -1281,11 +1314,10 @@ pub fn headwall(
         bed: p.bed,
         ..Default::default()
     };
-    let (stands, rest) = blocks::build(
+    let rest = blocks::build(&mut m, &p, &rock, &sheet);
+    blocks::cover(
         &mut m,
-        &p,
-        &rock,
-        &sheet,
+        &rest,
         &|s| {
             // So short a way back clears the rock set back below the crest
             // only where it stays shallow.
@@ -1301,7 +1333,7 @@ pub fn headwall(
     );
     // The rock of the banks, and no lower than the ground at its foot.
     let mut under = Vec::new();
-    for t in m.indices[..stands].as_chunks::<3>().0 {
+    for t in m.indices[..rest.wall].as_chunks::<3>().0 {
         let at = t.map(|v| Vec3::from(m.positions[v as usize]));
         let s = t.map(|v| m.uvs[v as usize][0]);
         if s.iter().any(|s| s.abs() < half) {
