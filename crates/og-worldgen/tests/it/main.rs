@@ -376,6 +376,60 @@ fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
     assert!(tops.iter().all(|&y| y < ledge + 4.0), "tops {tops:?}");
 }
 
+/// Both sides of a narrow ridge are cliffs, and each has cut the ground the
+/// other backs on: its rock runs back over the ridge and not out through it.
+#[test]
+fn a_narrow_ridge_between_cliffs_stays_whole() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 129],
+        halo: 0,
+    };
+    let step = 0.25f32;
+    let hill = |x: f32, z: f32| {
+        let bend = 20.0 + 1.5 * og_core::math::sin_cos(z * 0.3).0;
+        (12.0 - 2.5 * ((x - bend).abs() - 1.2).max(0.0)).max(0.0)
+    };
+    let mut field =
+        og_worldgen::Field::from_fn(region, |c, r| hill(c as f32 * step, r as f32 * step));
+    let built = cliffs(
+        &Lattice {
+            spacing: [f64::from(step); 2],
+        },
+        &mut field,
+        &vec![false; region.len()],
+        &Cliffs {
+            slope: 50.0,
+            height: 4.0,
+            step: 0.4,
+            relief: 0.5,
+            bed: 0.7,
+            hard: 0.5,
+            joint: 1.4,
+            batter: 8.0,
+            talus: 0.0,
+            layer: None,
+            apron: None,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    // No edge of a face itself is so long: these run back from its crest.
+    let mut fall = 0.0f32;
+    for face in &built.faces {
+        for t in face.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|v| Vec3::from(face.positions[v as usize]));
+            let long = a.distance(b).max(b.distance(c)).max(c.distance(a)) > 1.5;
+            if long && (6.0..26.0).contains(&a.z) {
+                fall = fall.max(a.y.max(b.y).max(c.y) - a.y.min(b.y).min(c.y));
+            }
+        }
+    }
+    assert!(fall < 2.5, "a cover falls {fall} m");
+}
+
 /// Perlin fbm at a 1.8 km wavelength in metres, on a lattice whose
 /// spacing is not a power of two, far from the origin.
 fn setup() -> (Lattice, Noise, Region) {
