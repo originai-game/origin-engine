@@ -211,6 +211,7 @@ impl Renderer {
                 .is_some_and(|w| w.snow > 0.0 && w.snow_depth > 0.0)
         {
             snow.shell.indices.clear();
+            snow.shell.beds.waiting = false;
             snow.shell.casting = 0;
             return;
         }
@@ -301,6 +302,11 @@ pub(super) enum Draw {
 }
 
 impl MeshSnow {
+    /// Whether an object near the eye has yet to carry all the snow it will
+    /// ([`crate::FrameStats::snow_pending`]).
+    pub(super) fn pending(&self) -> bool {
+        self.shell.beds.waiting
+    }
     pub(super) fn active(&self) -> bool {
         !self.shell.indices.is_empty()
     }
