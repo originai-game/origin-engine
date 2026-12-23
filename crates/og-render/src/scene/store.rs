@@ -211,6 +211,7 @@ impl RenderScene {
             terrain_revisions: Vec::new(),
             terrain_edits: Vec::new(),
             terrain_traced: Vec::new(),
+            traced_serial: 0,
             effects: SceneEffects {
                 particles: Vec::new(),
                 particle_surfaces: Default::default(),
@@ -438,6 +439,12 @@ impl RenderScene {
     /// How many times the terrain at `index` was replaced or edited.
     pub fn terrain_revision(&self, index: usize) -> u64 {
         self.terrain_revisions.get(index).copied().unwrap_or(0)
+    }
+
+    /// Another whenever what og.GlobalIllumination traces the terrain at
+    /// `index` as changes.
+    pub(crate) fn traced_revision(&self, index: usize) -> u64 {
+        self.terrain_traced.get(index).map_or(0, |t| t.revision)
     }
 
     pub fn mesh(&self, handle: MeshHandle) -> Option<&MeshData> {

@@ -195,6 +195,9 @@ pub(crate) struct TerrainState {
     pub budget: u64,
     /// The next extraction is a capture's: settle the tiles first.
     pub settle: bool,
+    /// What the light traces the terrains as came back with a presentation
+    /// checkpoint: the restored edits, replayed, leave it.
+    pub traced: bool,
     /// The terrains (load indices) whose tiles a frame asked for already;
     /// the streamer knows those still waiting for their first.
     pub drawn: BTreeSet<usize>,

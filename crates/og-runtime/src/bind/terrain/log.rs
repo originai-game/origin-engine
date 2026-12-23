@@ -339,6 +339,7 @@ pub(super) fn replay(
         let shared = log_of(eng);
         let log = shared.lock().expect("the edit log");
         let mut rs = eng.render.borrow_mut();
+        let kept = only.is_none() && std::mem::take(&mut rs.terrain.traced);
         let work: Vec<usize> = rs
             .terrain
             .loaded
@@ -374,6 +375,8 @@ pub(super) fn replay(
             if t.collision {
                 fields.push((i, t.field.clone().expect("collision field"), region));
             }
+            let traced = rs.scene.traced_terrain(render).filter(|_| kept).cloned();
+            let t = &rs.terrain.loaded[i];
             if !t.edited
                 && let Some(cooked) = &t.cooked
             {
@@ -386,6 +389,9 @@ pub(super) fn replay(
                 } else {
                     rs.scene.set_terrain(render, field);
                 }
+            }
+            if let Some(traced) = traced {
+                rs.scene.restore_traced(render, traced);
             }
             let RenderState { scene, terrain, .. } = &mut *rs;
             terrain
@@ -438,7 +444,8 @@ pub fn og_terrain_clear_edits(world: u32, ground: String) -> Result<(), String> 
 }
 
 /// The streamed terrains' presentation state, for a presentation
-/// checkpoint: the streamer's and the tiles the renderer holds of each.
+/// checkpoint: the streamer's, the tiles the renderer holds of each and what
+/// the light traces them as.
 #[derive(Clone, Default)]
 pub(crate) struct TerrainCheckpoint {
     stream: crate::bind::terrain_stream::StreamCheckpoint,
@@ -446,6 +453,7 @@ pub(crate) struct TerrainCheckpoint {
         og_render::TerrainHandle,
         og_core::IdMap<u32, std::sync::Arc<og_render::TerrainTile>>,
     )>,
+    traced: Vec<(og_render::TerrainHandle, og_render::Traced)>,
 }
 
 pub(crate) fn checkpoint(rs: &RenderState) -> TerrainCheckpoint {
@@ -457,11 +465,18 @@ pub(crate) fn checkpoint(rs: &RenderState) -> TerrainCheckpoint {
             .iter()
             .filter_map(|(_, t)| Some((t.render, rs.scene.terrain_tiles(t.render)?.clone())))
             .collect(),
+        traced: (rs.terrain.loaded.iter())
+            .filter_map(|(_, t)| Some((t.render, rs.scene.traced_terrain(t.render)?.clone())))
+            .collect(),
     }
 }
 
 pub(crate) fn restore(rs: &mut RenderState, c: &TerrainCheckpoint) {
     rs.terrain.streamer.restore(&c.stream);
+    for (handle, traced) in &c.traced {
+        rs.scene.restore_traced(*handle, traced.clone());
+    }
+    rs.terrain.traced = true;
     for (handle, tiles) in &c.held {
         let now: Vec<u32> = rs
             .scene

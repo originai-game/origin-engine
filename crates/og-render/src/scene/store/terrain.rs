@@ -9,7 +9,7 @@ impl RenderScene {
             .push(crate::ground::TerrainSource::data(data));
         self.terrain_revisions.push(0);
         self.terrain_edits.push(Vec::new());
-        self.terrain_traced.push(None);
+        self.terrain_traced.push(Default::default());
         TerrainHandle(self.terrain_data.len() as u32 - 1)
     }
 
@@ -30,7 +30,7 @@ impl RenderScene {
             });
         self.terrain_revisions.push(0);
         self.terrain_edits.push(Vec::new());
-        self.terrain_traced.push(None);
+        self.terrain_traced.push(Default::default());
         TerrainHandle(self.terrain_data.len() as u32 - 1)
     }
 
@@ -52,7 +52,7 @@ impl RenderScene {
                 };
                 self.terrain_revisions[handle.index()] += 1;
                 self.terrain_edits[handle.index()].clear();
-                self.terrain_traced[handle.index()] = None;
+                self.untrace(handle.index());
                 true
             }
             None => false,
@@ -79,7 +79,7 @@ impl RenderScene {
         };
         self.terrain_revisions[handle.index()] += 1;
         self.terrain_edits[handle.index()] = Vec::new();
-        self.terrain_traced[handle.index()] = None;
+        self.untrace(handle.index());
         true
     }
 
@@ -141,19 +141,49 @@ impl RenderScene {
         }
     }
 
-    /// Hands a field in memory what og.GlobalIllumination traces it as, made
-    /// from the data it has now ([`crate::TracedGroundBuild`]). It goes when
-    /// the data changes: the renderer makes what it traces of a field that
-    /// has none in the frame.
-    pub fn trace_terrain(&mut self, handle: TerrainHandle, ground: crate::TracedGround) {
+    /// Hands a field in memory what og.GlobalIllumination traces it as from
+    /// now on ([`crate::TracedGroundBuild`]), made from the data it has now
+    /// (`newest`) or had before its last edits. One edited in place
+    /// ([`RenderScene::edit_terrain`]) is traced as it was until it is handed
+    /// another; of one that was handed none since its data was replaced
+    /// whole, the renderer makes it in the frame.
+    pub fn trace_terrain(
+        &mut self,
+        handle: TerrainHandle,
+        ground: crate::TracedGround,
+        newest: bool,
+    ) {
+        let Some(t) = self.terrain_traced.get_mut(handle.index()) else {
+            return;
+        };
+        // What the renderer made of the same data is the same.
+        if t.ground.is_some() || !newest {
+            self.traced_serial += 1;
+            t.revision = self.traced_serial;
+        }
+        (t.ground, t.newest) = (Some(ground), newest);
+    }
+
+    /// What a terrain is traced as.
+    pub fn traced_terrain(&self, handle: TerrainHandle) -> Option<&crate::Traced> {
+        self.terrain_traced.get(handle.index())
+    }
+
+    /// Traces a terrain as [`RenderScene::traced_terrain`] said, its data
+    /// being what it was then.
+    pub fn restore_traced(&mut self, handle: TerrainHandle, traced: crate::Traced) {
         if let Some(t) = self.terrain_traced.get_mut(handle.index()) {
-            *t = Some(ground);
+            *t = traced;
         }
     }
 
-    /// What a terrain was handed with [`RenderScene::trace_terrain`].
-    pub fn traced_terrain(&self, handle: TerrainHandle) -> Option<&crate::TracedGround> {
-        self.terrain_traced.get(handle.index())?.as_ref()
+    /// Terrain `i` has other data: it is traced as the renderer makes it.
+    fn untrace(&mut self, i: usize) {
+        self.traced_serial += 1;
+        self.terrain_traced[i] = crate::Traced {
+            revision: self.traced_serial,
+            ..Default::default()
+        };
     }
 
     /// The tiles handed to a terrain that it holds now (`None`: the
@@ -208,7 +238,7 @@ impl RenderScene {
                 *d = crate::ground::TerrainSource::data(data);
                 self.terrain_revisions[handle.index()] += 1;
                 self.terrain_edits[handle.index()].clear();
-                self.terrain_traced[handle.index()] = None;
+                self.untrace(handle.index());
                 true
             }
             None => false,
@@ -269,7 +299,11 @@ impl RenderScene {
             None => return false,
         };
         self.terrain_revisions[i] += 1;
-        self.terrain_traced[i] = None;
+        if in_place && self.terrain_traced[i].ground.is_some() {
+            self.terrain_traced[i].newest = false;
+        } else {
+            self.untrace(i);
+        }
         let log = &mut self.terrain_edits[i];
         if in_place {
             log.push((self.terrain_revisions[i], lo, hi));

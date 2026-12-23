@@ -578,7 +578,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
         out.push(Placed {
             source: Source::Terrain(
                 index,
-                scene.terrain_revision(index),
+                scene.traced_revision(index),
                 crate::gi_scene::TERRAIN_SAMPLES,
             ),
             transform: t.transform,
@@ -839,6 +839,7 @@ fn standing_hash(scene: &crate::RenderScene) -> u64 {
         let idx = t.terrain.index();
         words.push(idx as u64);
         words.push(scene.terrain_revision(idx));
+        words.push(scene.traced_revision(idx));
         for f in t.transform.to_cols_array() {
             words.push(u64::from(f.to_bits()));
         }
@@ -1439,7 +1440,7 @@ impl GiProbes {
                 let handed = match s {
                     Source::Terrain(i, _, samples) => scene
                         .traced_terrain(crate::TerrainHandle(i as u32))
-                        .and_then(|ground| ground.level(samples)),
+                        .and_then(|t| t.ground.as_ref()?.level(samples)),
                     Source::Mesh(..) => None,
                 };
                 handed.map_or_else(|| Level::new(triangles(s)).into(), Clone::clone)

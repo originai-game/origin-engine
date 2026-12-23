@@ -150,7 +150,7 @@ pub use probes::{
 use shader::pipeline_features;
 use shading::gi_probes;
 use shading::gi_scene;
-pub use shading::gi_scene::{TracedGround, TracedGroundBuild};
+pub use shading::gi_scene::{Traced, TracedGround, TracedGroundBuild};
 use shading::ground_heights;
 use shading::ibl;
 use shading::lightmap;

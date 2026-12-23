@@ -521,6 +521,62 @@ fn loading_ends_when_every_terrain_goes_while_the_light_waits_for_them() {
     }
 }
 
+#[test]
+fn a_restored_run_traces_dug_ground_from_the_tick_it_did() {
+    let world = make_engine();
+    let watch = Watch(Shown::default(), Some(lit_device()));
+    crate::set_render_backend(world, Some(Box::new(watch))).unwrap();
+    let eng = engine(world).unwrap();
+    crate::set_frame_kind(world, crate::FrameKind::Scripted);
+    let gi = json!({ "enabled": true, "intensity": 1, "spacing": 1, "allowed": true });
+    crate::og_engine_write_resource(world, "og.GlobalIllumination".into(), &wire(gi)).unwrap();
+    let t = flat(world);
+    let bare = wire(json!({ "bare": true }));
+    let ground = og_world_spawn(world, Some(&bare)).unwrap() as f64;
+    let of = wire(json!({ "data": t.data }));
+    og_world_insert(world, ground, "og.Terrain".into(), Some(&of)).unwrap();
+    let traced = || {
+        let rs = eng.render.borrow();
+        let i = crate::world::assets::index_of(t.data as f64).unwrap();
+        let t = rs
+            .scene
+            .traced_terrain(rs.terrain.loaded[i].render)
+            .unwrap();
+        (t.revision, t.newest())
+    };
+    let frame = || {
+        tick(world);
+        assert!(crate::og_engine_frame(world, 0.0).ok);
+        traced()
+    };
+    let raise = || {
+        let brush = json!({
+            "mode": "raise", "center": { "x": 1, "y": 0, "z": 1 }, "radius": 3, "strength": 2,
+        });
+        og_terrain_edit(world, t.data as f64, Some(&wire(brush))).unwrap();
+    };
+    assert!((0..60).any(|_| frame().1), "it is never traced");
+    raise();
+    frame();
+    // The old ground is traced still: saved with the world here.
+    let was = traced();
+    assert!(!was.1);
+    let save = og_world_snapshot(world, None).unwrap();
+    let drawn = crate::present::presentation::save(&mut eng.render.borrow_mut());
+    let after = || -> Vec<_> {
+        let now = (0..12).map(|_| frame());
+        now.map(|t| (t.0 == was.0, t.1)).collect()
+    };
+    let first = after();
+    assert_eq!((first[0], first[11]), ((true, false), (false, true)));
+    // Another branch, then back.
+    raise();
+    frame();
+    og_world_restore(world, save, None).unwrap();
+    crate::present::presentation::restore(&mut eng.render.borrow_mut(), drawn);
+    assert_eq!(after(), first);
+}
+
 /// Tile `x` of the ground "valley": 17 × 17 samples a metre apart and a halo
 /// of 4, its first sample the ground's (16 x - 40, 8), its material the same
 /// one everywhere.

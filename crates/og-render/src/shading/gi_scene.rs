@@ -486,11 +486,17 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3
     }
 }
 
+/// Which of a terrain's samples are traced where no more than `samples` a
+/// side are: one in so many.
+fn stride(cols: u32, rows: u32, samples: u32) -> u32 {
+    (cols.max(rows) - 1).div_ceil(samples - 1).max(1)
+}
+
 /// A terrain's triangles in its own space: its heights at no more than
 /// `samples` a side, holes left out, wound to face up.
 pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Vec4; 3]> {
     let (cols, rows) = (t.columns.max(2), t.rows.max(2));
-    let step = ((cols.max(rows) - 1).div_ceil(samples - 1)).max(1);
+    let step = stride(cols, rows, samples);
     let cell = t.size / Vec2::new(cols as f32 - 1.0, rows as f32 - 1.0);
     let half = t.size * 0.5;
     let at = |c: u32, r: u32| {
@@ -550,6 +556,26 @@ impl TracedGround {
     }
 }
 
+/// What og.GlobalIllumination traces a terrain's field as now
+/// ([`crate::RenderScene::trace_terrain`]).
+#[derive(Clone, Debug, Default)]
+pub struct Traced {
+    /// As it was handed over; where it was not, the renderer makes it of the
+    /// field in the frame.
+    pub(crate) ground: Option<TracedGround>,
+    /// It was made of the field as it is now.
+    pub(crate) newest: bool,
+    /// Another for each ground: none is ever given again to one that differs.
+    pub revision: u64,
+}
+
+impl Traced {
+    /// Whether it was handed over and is of the field as it is now.
+    pub fn newest(&self) -> bool {
+        self.ground.is_some() && self.newest
+    }
+}
+
 /// A [`TracedGround`] part way made.
 #[derive(Clone, Debug)]
 pub struct TracedGroundBuild {
@@ -568,6 +594,14 @@ impl TracedGroundBuild {
             level: None,
             made: Vec::new(),
         }
+    }
+
+    /// How many of the field's samples the finest level is made of.
+    pub fn samples(&self) -> u64 {
+        let (cols, rows) = (self.field.columns.max(2), self.field.rows.max(2));
+        let step = stride(cols, rows, TERRAIN_SAMPLES);
+        let side = |n: u32| u64::from((n - 1).div_ceil(step) + 1);
+        side(cols) * side(rows)
     }
 
     /// Makes the next part; the whole after the last.

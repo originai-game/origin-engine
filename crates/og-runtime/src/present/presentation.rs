@@ -189,6 +189,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             }
             rs.interp.forget();
             rs.fx.restore_motion(&Default::default());
+            rs.terrain.traced = false;
             rs.reveal.forget();
             rs.camera_presentation
                 .lock()

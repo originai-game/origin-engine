@@ -3,14 +3,17 @@
 //!
 //! A terrain that joins others arrives with it. When the light starts among
 //! terrains already drawn, its probes wait until each of them has it. A
-//! drawn terrain that is edited loses it, and the renderer builds what it
-//! traces of it in that frame; so it does of one whose edits kept it waited
-//! for too long.
+//! drawn terrain that is edited is traced as it was until that of its new
+//! ground is made: edited again meanwhile, what is in hand is finished first,
+//! so digging on and on never holds the light back for good. A capture waits
+//! for the newest. Of one that has none (its data replaced whole, a cook's
+//! first edit, or edits that kept it waited for too long) the renderer builds
+//! it in the frame.
 
-use super::{Drawn, Streamer, Tiles, field_ticks};
+use super::{Drawn, FIELD_SAMPLES, LATENCY_TICKS, Streamer, Tiles};
 #[cfg(not(target_arch = "wasm32"))]
 use super::{Made, Work, is};
-use og_render::{RenderScene, TracedGround, TracedGroundBuild};
+use og_render::{RenderScene, TerrainData, Traced, TracedGround, TracedGroundBuild};
 
 /// Whether the light traces the terrains drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,16 +25,31 @@ pub(super) enum Light {
     On,
 }
 
+/// What is made of a terrain, for a checkpoint too.
+#[derive(Clone)]
+pub(super) struct Asked {
+    pub field: TerrainData,
+    /// `field` is the terrain's still.
+    pub newest: bool,
+    /// The tick a scripted run has it at.
+    pub due: u64,
+}
+
 /// One terrain's being made.
 pub(super) struct Tracing {
+    pub asked: Asked,
     /// Its job on a worker.
     #[cfg(not(target_arch = "wasm32"))]
     pub sent: Option<(u64, std::sync::Arc<()>)>,
-    /// The tick a scripted run has it at.
-    pub due: u64,
     /// The work itself, where no thread took it.
     pub job: Option<Box<TracedGroundBuild>>,
     pub done: Option<TracedGround>,
+}
+
+/// The ticks after which a scripted run has what `field` is traced as: a
+/// larger one is traced at no more of its samples.
+fn trace_ticks(field: &TerrainData) -> u64 {
+    LATENCY_TICKS + TracedGroundBuild::new(field.clone()).samples() / FIELD_SAMPLES
 }
 
 impl Streamer {
@@ -40,10 +58,10 @@ impl Streamer {
         self.light == Light::Waits
     }
 
-    /// Makes what the drawn fields that need it are traced as when the
-    /// frame's light traces them (`lit`), and hands the scene what is made:
-    /// on the display when it is, in a scripted run at its tick, waited for
-    /// then; all of it, waited for, when `settle`.
+    /// Makes what the drawn fields are traced as when the frame's light
+    /// traces them (`lit`), and hands the scene what is made: on the display
+    /// when it is, in a scripted run at its tick, waited for then; all of the
+    /// newest, waited for, when `settle`.
     pub(super) fn trace(
         &mut self,
         drawn: &[Drawn],
@@ -55,24 +73,20 @@ impl Streamer {
         if !lit {
             self.light = Light::Off;
             self.tracing.clear();
+            self.asked.clear();
             return;
         }
         if self.light == Light::Off {
             self.light = Light::Waits;
         }
-        let lacks = |s: &Streamer, scene: &RenderScene, d: &Drawn| {
+        let lacks = |scene: &RenderScene, d: &Drawn| {
             matches!(d.tiles, Tiles::Field(_))
-                && scene.traced_terrain(d.render).is_none()
-                && !s.overdue(d)
+                && !scene.traced_terrain(d.render).is_some_and(Traced::newest)
         };
-        let need: Vec<&Drawn> = drawn
-            .iter()
-            .filter(|d| {
-                lacks(self, scene, d) && (self.light == Light::Waits || self.arriving(d.index))
-            })
-            .collect();
+        let need: Vec<&Drawn> = drawn.iter().filter(|d| lacks(scene, d)).collect();
         self.tracing
-            .retain(|i, _| need.iter().any(|d| d.index == *i));
+            .retain(|i, t| (t.asked.newest || !settle) && need.iter().any(|d| d.index == *i));
+        self.asked.retain(|_, a| a.newest || !settle);
         for d in &need {
             if let Some(field) = scene.terrain(d.render)
                 && !self.tracing.contains_key(&d.index)
@@ -80,31 +94,49 @@ impl Streamer {
                 self.start_tracing(d.index, field.clone());
             }
         }
+        self.asked.clear();
         self.traced_now(settle, over);
         let (tick, by_tick) = (self.frame, self.by_tick);
         for d in need {
-            let ready = |t: &Tracing| t.done.is_some() && (settle || !by_tick || tick >= t.due);
-            if let Some(ground) = (self.tracing.get_mut(&d.index))
+            let ready = |t: &Tracing| settle || !by_tick || tick >= t.asked.due;
+            if let Some((ground, newest)) = (self.tracing.get_mut(&d.index))
                 .filter(|t| ready(t))
-                .and_then(|t| t.done.take())
+                .and_then(|t| Some((t.done.take()?, t.asked.newest)))
             {
                 self.tracing.remove(&d.index);
-                scene.trace_terrain(d.render, ground);
+                scene.trace_terrain(d.render, ground, newest);
             }
         }
         if !drawn
             .iter()
-            .any(|d| lacks(self, scene, d) && !self.arriving(d.index))
+            .any(|d| lacks(scene, d) && !self.overdue(d) && !self.arriving(d.index))
         {
             self.light = Light::On;
         }
     }
 
-    /// Starts terrain `index`'s, on a worker where there is one.
-    fn start_tracing(&mut self, index: usize, field: og_render::TerrainData) {
-        let due = (self.trace_due.remove(&index))
-            .unwrap_or(self.frame + field_ticks(field.columns, field.rows));
-        let job = Box::new(TracedGroundBuild::new(field));
+    /// Terrain `index` was edited in place. What is made of its old ground is
+    /// finished first, unless something waits for the newest.
+    pub(super) fn retrace(&mut self, index: usize, was: Option<Tracing>) {
+        if self.arriving(index) || self.light_waits() {
+            self.asked.remove(&index);
+        } else if let Some(mut t) = was {
+            t.asked.newest = false;
+            self.tracing.insert(index, t);
+        } else if let Some(a) = self.asked.get_mut(&index) {
+            a.newest = false;
+        }
+    }
+
+    /// Starts terrain `index`'s, on a worker where there is one: what a
+    /// restored checkpoint's was making, else that of `field`.
+    fn start_tracing(&mut self, index: usize, field: TerrainData) {
+        let asked = self.asked.remove(&index).unwrap_or_else(|| Asked {
+            due: self.frame + trace_ticks(&field),
+            field,
+            newest: true,
+        });
+        let job = Box::new(TracedGroundBuild::new(asked.field.clone()));
         #[cfg(not(target_arch = "wasm32"))]
         let (sent, job) = match self.send((index, 0), Work::Traced(job)) {
             Ok(sent) => (Some(sent), None),
@@ -116,9 +148,9 @@ impl Streamer {
         self.tracing.insert(
             index,
             Tracing {
+                asked,
                 #[cfg(not(target_arch = "wasm32"))]
                 sent,
-                due,
                 job,
                 done: None,
             },
@@ -133,12 +165,12 @@ impl Streamer {
         while self
             .tracing
             .values()
-            .any(|t| t.job.is_none() && t.done.is_none() && must(t.due))
+            .any(|t| t.job.is_none() && t.done.is_none() && must(t.asked.due))
             && self.receive()
         {}
         for t in self.tracing.values_mut() {
             while t.done.is_none()
-                && (must(t.due) || !over())
+                && (must(t.asked.due) || !over())
                 && let Some(job) = &mut t.job
             {
                 t.done = job.step();

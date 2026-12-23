@@ -53,7 +53,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
-use traced::{Light, Tracing};
+use traced::{Asked, Light, Tracing};
 
 /// New tiles handed to the renderer per frame (each is one upload of about
 /// 160 KiB with its mips): what keeps a fast camera from a hitch.
@@ -271,8 +271,8 @@ pub(crate) struct Streamer {
     arriving: BTreeMap<usize, Option<BTreeSet<u32>>>,
     /// What the light traces terrains as, being made, by terrain.
     tracing: BTreeMap<usize, Tracing>,
-    /// The ticks a restored checkpoint's were due at.
-    trace_due: BTreeMap<usize, u64>,
+    /// What a restored checkpoint's were.
+    asked: BTreeMap<usize, Asked>,
     light: Light,
     /// The terrains whose missing tiles the next update makes itself.
     edited: BTreeSet<usize>,
@@ -322,7 +322,6 @@ impl Streamer {
         self.inflating.retain(|k, _| k.0 != index);
         self.building.retain(|k, _| k.0 != index);
         self.shading.retain(|k, _| k.0 != index);
-        self.tracing.remove(&index);
         self.in_flight.retain(|k| k.0 != index);
         #[cfg(not(target_arch = "wasm32"))]
         self.native_jobs.retain(|_, (k, _)| k.0 != index);
@@ -355,6 +354,10 @@ impl Streamer {
             }
         }
         self.forget(index);
+        let tracing = self.tracing.remove(&index);
+        if within.is_some() {
+            self.retrace(index, tracing);
+        }
         for (&t, tile) in held.into_iter().flat_map(|h| h.iter()) {
             let cached = was.get(&(index, t)).filter(|c| Arc::ptr_eq(&c.tile, tile));
             let cached = Cached {
@@ -431,6 +434,7 @@ impl Streamer {
         self.remade.remove(&index);
         self.dug.remove(&index);
         self.shaded.retain(|k, _| k.0 != index);
+        self.tracing.remove(&index);
         self.forget(index);
     }
 
@@ -779,7 +783,7 @@ impl Streamer {
                     scene.set_terrain_tile(d.render, *t, None);
                 }
             }
-            let traced = !self.tracing.contains_key(&d.index);
+            let traced = !self.tracing.contains_key(&d.index) || self.overdue(d);
             if let Some(first) = self.arriving.get_mut(&d.index) {
                 let first = first.get_or_insert_with(|| wanted.iter().copied().collect());
                 first.retain(|t| wanted.contains(t) && !shown.contains(t));
@@ -991,7 +995,9 @@ impl Streamer {
             around: self.around.clone(),
             shaded: self.shaded.clone(),
             shade_due: self.shading.iter().map(|(k, s)| (*k, s.due)).collect(),
-            trace_due: self.tracing.iter().map(|(k, t)| (*k, t.due)).collect(),
+            asked: (self.tracing.iter())
+                .map(|(k, t)| (*k, t.asked.clone()))
+                .collect(),
             light: self.light,
         }
     }
@@ -1006,7 +1012,7 @@ impl Streamer {
         self.shaded.clone_from(&c.shaded);
         self.shade_due.clone_from(&c.shade_due);
         self.shading.clear();
-        self.trace_due.clone_from(&c.trace_due);
+        self.asked.clone_from(&c.asked);
         self.tracing.clear();
         self.remade.clear();
         self.light = c.light;
@@ -1031,7 +1037,7 @@ pub(crate) struct StreamCheckpoint {
     around: Around,
     shaded: BTreeMap<Key, Shaded>,
     shade_due: BTreeMap<Key, u64>,
-    trace_due: BTreeMap<usize, u64>,
+    asked: BTreeMap<usize, Asked>,
     light: Light,
 }
 
@@ -1081,10 +1087,32 @@ mod tests {
             self.scene.terrain_tiles(h).cloned().unwrap_or_default()
         }
 
-        /// Whether terrain `i` has what the light traces it as.
+        /// Whether the light traces terrain `i` as it is, by what it was
+        /// handed.
         fn traced(&self, i: usize) -> bool {
+            self.trace(i).1
+        }
+
+        /// The ground the light traces terrain `i` as, and whether that is
+        /// as it is.
+        fn trace(&self, i: usize) -> (u64, bool) {
             let h = self.scene.world.terrains[i].terrain;
-            self.scene.traced_terrain(h).is_some()
+            let t = self.scene.traced_terrain(h).unwrap();
+            (t.revision, t.newest())
+        }
+
+        /// Digs terrain `i` by a sample.
+        fn dig(&mut self, i: usize) {
+            let handle = self.scene.world.terrains[i].terrain;
+            let mut d = self.scene.terrain(handle).unwrap().clone();
+            let layout = self.scene.terrain_layout(handle).unwrap();
+            let at = Vec2::new(6.0, 5.0) - d.size * 0.5;
+            let place = Dug::new(&d, &layout, at - 1.0, at + 1.0);
+            let k = 5 * d.columns as usize + 6;
+            Arc::make_mut(&mut d.heights)[k] -= 0.1;
+            self.scene.edit_terrain(handle, d, at - 1.0, at + 1.0);
+            let held = self.scene.terrain_tiles(handle);
+            self.streamer.edited(i, held, Some(place));
         }
 
         /// One frame of the first `count` terrains.
@@ -1241,16 +1269,8 @@ mod tests {
             w.frame(1, true);
             // Terrain `i` dug before each frame, until `there`.
             let dug = |w: &mut World, i: usize, there: &dyn Fn(&World) -> bool| {
-                let handle = w.scene.world.terrains[i].terrain;
-                let mut d = w.scene.terrain(handle).unwrap().clone();
-                let at = Vec2::new(6.0 - 128.0, 5.0 - 128.0);
                 let came = (0..60).any(|_| {
-                    let layout = w.scene.terrain_layout(handle).unwrap();
-                    let place = Dug::new(&d, &layout, at - 1.0, at + 1.0);
-                    Arc::make_mut(&mut d.heights)[5 * 257 + 6] -= 0.1;
-                    w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
-                    let within = Some(place);
-                    w.streamer.edited(i, w.scene.terrain_tiles(handle), within);
+                    w.dig(i);
                     w.frame(2 - usize::from(i == 0), false);
                     std::thread::sleep(std::time::Duration::from_millis(16));
                     there(w)
@@ -1262,7 +1282,55 @@ mod tests {
             w.streamer.arrive(1);
             dug(&mut w, 1, &|w| !w.streamer.arriving(1));
             assert!(w.held(1).len() > 1, "it arrives with its tiles");
+            // The light goes on meanwhile, over ground that keeps up.
+            let first = w.trace(1).0;
+            let grounds = std::cell::RefCell::new(BTreeSet::from([first]));
+            dug(&mut w, 1, &|w| {
+                assert!(!w.streamer.light_waits());
+                grounds.borrow_mut().insert(w.trace(1).0);
+                grounds.borrow().len() > 3
+            });
         }
+    }
+
+    #[test]
+    fn a_dug_terrain_is_traced_as_it_was_until_its_new_ground_is_made() {
+        // The ticks it takes in a scripted run, whatever a worker does and
+        // however large the field is.
+        let came = |large: bool, pause: u64| {
+            let mut w = World::new(1);
+            if large {
+                let d = TerrainData::flat(Vec2::splat(256.0), 1025, 1025);
+                let handle = w.scene.world.terrains[0].terrain;
+                w.scene.set_terrain(handle, d);
+            }
+            (w.lit, w.streamer.by_tick) = (true, true);
+            w.frame(1, true);
+            let before = w.trace(0);
+            assert!(before.1);
+            w.dig(0);
+            (1..60)
+                .find(|_| {
+                    w.frame(1, false);
+                    std::thread::sleep(std::time::Duration::from_millis(pause));
+                    let now = w.trace(0);
+                    assert!(now.1 || now.0 == before.0, "the old ground until then");
+                    now.1 && now.0 != before.0
+                })
+                .expect("it never came")
+        };
+        let quick = came(false, 0);
+        assert_eq!([came(false, 12), came(true, 0), came(true, 12)], [quick; 3]);
+        // A capture takes the newest at once.
+        let mut w = World::new(1);
+        w.lit = true;
+        w.frame(1, true);
+        for _ in 0..2 {
+            w.dig(0);
+            w.frame(1, false);
+        }
+        w.frame(1, true);
+        assert!(w.traced(0));
     }
 
     #[test]
