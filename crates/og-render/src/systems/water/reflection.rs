@@ -101,7 +101,11 @@ mod tests {
     fn river_body(points: &[Vec3]) -> WaterBody {
         let course = Arc::new(og_env::river::River::new(points, 10.0, 1.0).unwrap());
         WaterBody {
-            form: WaterForm::River(RiverForm { course, mist: 0.0 }),
+            form: WaterForm::River(RiverForm {
+                course,
+                mist: 0.0,
+                fluids: Vec::new(),
+            }),
             ..WaterBody::default()
         }
     }
