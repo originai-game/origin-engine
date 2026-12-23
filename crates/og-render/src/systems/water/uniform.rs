@@ -26,8 +26,8 @@ pub(crate) struct BodyGpu {
     /// reflections traced for it), z unused, w
     /// the mips of the scene's copy past its first the refraction blurs by.
     pub look: [f32; 4],
-    /// x how agitated (0..1), y the waves' significant height (m), z a
-    /// river's fastest current (m/s).
+    /// x how agitated (0..1; a river's is read from its flow map), y the
+    /// waves' significant height (m), z a river's fastest current (m/s).
     pub agitation: [f32; 4],
     /// x the water's clock (s, folded), y the frame's step (s), z over a
     /// mesh the surface's level at the eye (the waterline's), w 1 with the
@@ -156,18 +156,13 @@ pub(crate) fn body_gpu(
             )
         }
         WaterForm::River(r) => {
-            let top = r.course.top_speed();
+            let top = r.course.top_speed().max(1.0);
             (
                 FORM_RIVER,
                 false,
                 glam::Vec2::ZERO,
                 [inland.0.x, inland.0.y, inland.1, 1.0],
-                [
-                    (top / 4.0).clamp(0.0, 1.0),
-                    waves.stats[0],
-                    top.max(1.0),
-                    0.0,
-                ],
+                [0.0, waves.stats[0], top, 0.0],
             )
         }
     };
