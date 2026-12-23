@@ -243,8 +243,8 @@ enum Past {
     /// A corner that has spalled: the rock falls away from the line this
     /// steeply.
     Falls(f32),
-    /// Rock that has parted from the rest along a crack: how far behind it
-    /// stands at the line's middle (m), and its own slope.
+    /// Rock that has parted from the rest along a crack: how far behind what
+    /// it was part of it stands at the line's middle (m), and its slope to it.
     Parted(f32, Vec2),
 }
 
@@ -318,17 +318,20 @@ impl Block {
     }
 
     /// The cracks through its face: one aslant across it, and in a large
-    /// one a second that takes a corner off what is left.
+    /// one a second that takes a corner off the part behind the first. Off
+    /// the part in front it would leave a slab leant on the wall.
     fn cracks(&self, p: &Cliffs, roll: &impl Fn(u64) -> f32, large: f32) -> Vec<Break> {
         let size = self.size();
         let short = size.min_element().min(p.bed);
-        let parted = |n: u64| {
+        let parted = |n: u64, behind: f32| {
             let back = (0.05 + 0.24 * roll(n)) * short;
+            // However thick the block, less than blocks stand apart.
+            let back = back.min(0.2 * p.relief);
             // Never past the hill close behind.
-            let back = back.min((self.out + DEEPEST * p.relief).max(0.0));
+            let back = back.min((self.out + DEEPEST * p.relief - behind).max(0.0));
             let turn = Vec2::new(roll(n + 1) - 0.5, roll(n + 2) - 0.5) * 0.36;
             let turn = turn * bends(p);
-            Past::Parted(back, turn)
+            (back, Past::Parted(back, turn))
         };
         // From one of its long sides to the other, 15 to 50 degrees off square.
         let axis = usize::from(size.y > size.x);
@@ -350,15 +353,14 @@ impl Block {
         } else {
             [end(0), end(1)]
         };
-        let mut all = vec![Break {
-            line,
-            past: parted(24),
-        }];
+        let (behind, past) = parted(24, 0.0);
+        let mut all = vec![Break { line, past }];
         if roll(27) < 0.75 * large {
-            // The corner with the most rock between it and the first.
+            // The corner with the most rock, of the part past the first.
             let [low, high] = [middle - 0.5 * run, middle + 0.5 * run];
             let rest = [low, 1.0 - low, high, 1.0 - high];
-            let far = (0..4).fold(0, |a, b| if rest[b] > rest[a] { b } else { a });
+            let a = usize::from((axis == 0) != turned);
+            let far = if rest[a + 2] > rest[a] { a + 2 } else { a };
             let mut share = [0.0; 2];
             share[axis] = rest[far] * (0.45 + 0.4 * roll(28));
             share[1 - axis] = 0.3 + 0.55 * roll(29);
@@ -369,7 +371,7 @@ impl Block {
             };
             all.push(Break {
                 line: self.corner(along + 2 * up, share),
-                past: parted(30),
+                past: parted(30, behind).1,
             });
         }
         all
@@ -1242,7 +1244,11 @@ pub(super) fn build(
         // Where a place of its plane stands.
         let stand =
             |q: Vec2, on: &Sheet| on.at + on.out * ((b.out + b.lean.dot(q - about)) * on.hold);
-        // Its corners have worn in by a little, and some have come off.
+        let breaks = b.breaks(p);
+        // Its corners have worn in by a little, and some have come off: none
+        // of a block that has cracked, or what stands between the two would
+        // look like a slab leant on the wall.
+        let cracks = breaks.iter().any(|b| matches!(b.past, Past::Parted(..)));
         let corner = |k: u64| -> (Vec3, Vec2, Sheet) {
             let chip = |n: u64| {
                 if runs_on[(k & 1) as usize] {
@@ -1251,12 +1257,13 @@ pub(super) fn build(
                 let wear = 0.02 + 0.07 * unit(b.id, 50 + n);
                 // The top of a crest's block would be left a tooth.
                 let tooth = b.free && k & 2 != 0 && n & 1 == 0;
-                let off = if !tooth && unit(b.id, 60 + k) < 0.16 {
+                let off = if !tooth && !cracks && unit(b.id, 60 + k) < 0.16 {
                     0.12 + 0.2 * unit(b.id, 70 + n)
                 } else {
                     0.0
                 };
-                ((wear + off) * short).max(0.006)
+                // However thick the block: a corner a metre off is a wedge.
+                ((wear + off) * short).clamp(0.006, 0.5 * p.relief.max(0.02))
             };
             let q = Vec2::new(
                 if k & 1 == 0 {
@@ -1307,7 +1314,7 @@ pub(super) fn build(
         let mut pieces: Vec<(Vec<usize>, [f32; 3])> = vec![((0..n).collect(), [0.0; 3])];
         let mut spalled = Vec::new();
         let mut cracked = Vec::new();
-        for Break { line, past: how } in b.breaks(p) {
+        for Break { line, past: how } in breaks {
             let ring: Vec<usize> = past(line).collect();
             let inside = |v: &usize| ring[1..ring.len() - 1].contains(v);
             match how {
@@ -1323,7 +1330,9 @@ pub(super) fn build(
                     cracked.extend([ring[0], ring[ring.len() - 1]]);
                     let middle = (flat(ring[0]) + flat(ring[ring.len() - 1])) * 0.5;
                     pieces[of].0.retain(|v| !inside(v));
-                    pieces.push((ring, [back - turn.dot(middle), turn.x, turn.y]));
+                    let [from, along, up] = pieces[of].1;
+                    let plane = [from + back - turn.dot(middle), along + turn.x, up + turn.y];
+                    pieces.push((ring, plane));
                 }
             }
         }
