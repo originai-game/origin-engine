@@ -3,7 +3,7 @@
 //! into one surface (top.rs), are split as finely as the eye is near, and
 //! carry a skirt down where that surface ends.
 
-use super::bed::{Beds, Carried, Lies};
+use super::bed::{Beds, Carried, Lies, Lying};
 use super::settle::{Bed, FULL};
 use super::top::Top;
 use super::*;
@@ -65,6 +65,7 @@ impl Shell {
             .retain(|_, d| std::mem::replace(&mut d.used, false));
         let objects = &scene.objects;
         let history = objects.previous_transforms.len() == objects.instances.len();
+        let mut wanted = Vec::new();
         // One prefix for the shadow draws; a non-caster still receives snow.
         for cast in [true, false] {
             // Reserve the supporting surfaces before detailed props. The
@@ -115,17 +116,17 @@ impl Shell {
                     if let Some(mesh) = scene.mesh(instance.mesh) {
                         let revision = scene.mesh_revisions()[instance.mesh.index()];
                         let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
-                        let key = (instance.mesh.index(), revision);
-                        let turn = glam::Mat3::from_mat4(model);
-                        snow = self.beds.under(
-                            k,
-                            key,
-                            mesh,
-                            turn,
-                            2.0 * span,
-                            clustered,
-                            m.flatShading != 0,
-                        );
+                        let lying = Lying {
+                            instance: k,
+                            mesh: (instance.mesh.index(), revision),
+                            data: mesh,
+                            turn: glam::Mat3::from_mat4(model),
+                            span: 2.0 * span,
+                            distance,
+                            dense: clustered,
+                            flat: m.flatShading != 0,
+                        };
+                        snow = self.beds.under(lying, &mut wanted);
                     }
                 }
                 if let Some(snow) = snow {
@@ -169,6 +170,7 @@ impl Shell {
                 }
             }
         }
+        self.beds.settle(wanted);
     }
 
     /// Lays `bed` on the object it settled on.
