@@ -149,6 +149,12 @@ impl Recipe {
                         ("joint", c.joint, 0.2, 100.0),
                         ("batter", c.batter, 0.0, 40.0),
                         ("talus", c.talus, 0.0, 0.6),
+                        ("fracture", c.rock.fracture, 0.0, 1.0),
+                        ("disorder", c.rock.disorder, 0.0, 1.0),
+                        ("wear", c.rock.wear, 0.0, 0.5),
+                        ("lamina", c.rock.lamina, 0.1, 10.0),
+                        ("etch", c.rock.etch, 0.0, 1.0),
+                        ("swell", c.rock.swell, 0.0, 0.5),
                     ] {
                         number(&at(k), v, lo, hi)?;
                     }

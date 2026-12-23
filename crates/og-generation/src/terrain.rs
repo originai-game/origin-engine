@@ -84,6 +84,14 @@ pub fn terrain_recipe(
                 talus: c.talus,
                 layer: c.layer,
                 apron: c.apron,
+                rock: og_worldgen::cliffs::Rock {
+                    fracture: c.fracture,
+                    disorder: c.disorder,
+                    wear: c.wear,
+                    lamina: c.lamina,
+                    etch: c.etch,
+                    swell: c.swell,
+                },
                 seed: d.seed,
             }),
             wire::TerrainStage::Channels(c) => Step::Channels(
