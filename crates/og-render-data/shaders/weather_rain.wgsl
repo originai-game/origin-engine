@@ -113,7 +113,7 @@ fn shelter_layer(layer: u32) -> u32 {
 }
 
 // Whether `depth` along the fall is open to the sky at the map's texel
-// `at`: the atlas answers comparisons alone (frame.wgsl).
+// `at`, compared at its centre.
 fn shelter_reached(at: vec2f, layer: u32, depth: f32) -> bool {
   let ws = frame.weather_shelter;
   let uv = (floor(at) + 0.5) / ws.z;
@@ -121,8 +121,13 @@ fn shelter_reached(at: vec2f, layer: u32, depth: f32) -> bool {
 }
 
 // The depth of what lies nearest the sky there, between `from` and `to`
-// (the end it lies past, outside them), to one part in 2^`steps`.
+// (the end it lies past, outside them): loaded where the device may load a
+// depth texture (SHADOW_PCSS, Tier::Full), else searched for by comparisons
+// to one part in 2^`steps`. The one place the two part.
 fn shelter_depth(at: vec2f, layer: u32, from_depth: f32, to_depth: f32, steps: i32) -> f32 {
+//#if SHADOW_PCSS
+//#hook shelter_depth_load
+//#else
   var near = from_depth;
   var far = to_depth;
   for (var i = 0; i < steps; i++) {
@@ -130,6 +135,7 @@ fn shelter_depth(at: vec2f, layer: u32, from_depth: f32, to_depth: f32, steps: i
     if (shelter_reached(at, layer, mid)) { near = mid; } else { far = mid; }
   }
   return 0.5 * (near + far);
+//#endif
 }
 
 struct RainImpact {
