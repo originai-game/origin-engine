@@ -108,6 +108,8 @@ const MAX_ROWS: usize = 160;
 const ROW: f32 = 0.2;
 /// The longest walk from a station to a face's foot or top (m).
 const REACH: f32 = 60.0;
+/// How steeply a wall's top climbs along the strike at most (m per m).
+const CREST_CLIMB: f32 = 2.0;
 /// The metres over which a face's relief and the ground's cut and fill
 /// ease out at its ends.
 const TAPER: f32 = 4.0;
@@ -506,6 +508,22 @@ fn face(
         let [df, lo] = walk(o, out, 1.0)?;
         let [dt, hi] = walk(o, out, -1.0)?;
         ends.push([df, lo, dt, hi]);
+    }
+    // A fall line that misses the ledge its neighbours end on walks on up the
+    // hill, and its top would stand out of the wall as a fin.
+    let climb = CREST_CLIMB * length / (n - 1) as f32;
+    for i in 1..n {
+        ends[i][3] = ends[i][3].min(ends[i - 1][3] + climb);
+    }
+    for i in (0..n - 1).rev() {
+        ends[i][3] = ends[i][3].min(ends[i + 1][3] + climb);
+    }
+    for (e, &(o, out, _, _)) in ends.iter_mut().zip(&stations) {
+        let mut d = 0.0f32;
+        while d > e[2] && natural(o[0] + out[0] * d, o[1] + out[1] * d)?.0 < e[3] {
+            d -= 0.25;
+        }
+        e[2] = d.max(e[2]);
     }
     for _ in 0..6 {
         let prev = ends.clone();
