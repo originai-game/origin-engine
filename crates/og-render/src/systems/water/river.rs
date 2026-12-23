@@ -65,10 +65,10 @@ struct Course {
 impl Course {
     /// `river` every metre at most (a course longer than [`MAX_ROWS`]
     /// metres more coarsely), each reach above a fall ending its brink's
-    /// run upstream of the lip (at the lip where the water is solved to it
-    /// and falls as a `fluid`), each one below starting under the lip with
-    /// a section of its foot's own station.
-    fn of(river: &River, fluid: bool) -> Course {
+    /// run upstream of the lip (at the lip where it is one of `lips`), each
+    /// one below starting under the lip with a section of its foot's own
+    /// station.
+    fn of(river: &River, lips: &[usize]) -> Course {
         let points = river.points();
         let falls = river.falls();
         let budget = (MAX_ROWS - 1)
@@ -79,7 +79,7 @@ impl Course {
         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
         for (seg, w) in points.windows(2).enumerate() {
             if let Some(f) = falls.iter().find(|f| f.point == seg) {
-                if !(fluid && river.resolves(seg)) {
+                if !lips.contains(&seg) {
                     trim(
                         reaches.last_mut().expect("one at least"),
                         super::fall::brink_run(f),
@@ -285,7 +285,7 @@ fn each_reach_has_one_section_per_flow_row() {
         2.,
     )
     .unwrap();
-    let mut sweep = sweep(&river, Course::of(&river, false));
+    let mut sweep = sweep(&river, Course::of(&river, &[]));
     let mesh = ribbon(&river, &mut sweep);
     let course = &sweep.course;
     assert_eq!(course.reaches.len(), 2);
@@ -309,7 +309,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
         2.,
     )
     .unwrap();
-    let mut sweep = sweep(&river, Course::of(&river, false));
+    let mut sweep = sweep(&river, Course::of(&river, &[]));
     let mesh = ribbon(&river, &mut sweep);
     let course = &sweep.course;
     let row = ACROSS as usize + 2;
@@ -333,7 +333,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
 #[test]
 fn straight_channel_has_no_cross_current_or_bank_drift() {
     let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
-    let map = ribbon(&river, &mut sweep(&river, Course::of(&river, false))).flow;
+    let map = ribbon(&river, &mut sweep(&river, Course::of(&river, &[]))).flow;
     for row in map.as_chunks::<{ ACROSS as usize }>().0 {
         let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
         assert_eq!(velocity(0)[0], 0.0);
@@ -362,7 +362,7 @@ fn a_ribbon_covers_the_inside_of_a_jog_narrower_than_the_river() {
     .map(|[x, z]| Vec3::new(x, 0., z));
     let width = 2.3;
     let river = River::new(&points, width, 1.).unwrap();
-    let sweep = sweep(&river, Course::of(&river, false));
+    let sweep = sweep(&river, Course::of(&river, &[]));
     let covered = |p: Vec2| {
         sweep.indices.as_chunks::<3>().0.iter().any(|t| {
             let [a, b, c] = t.map(|i| Vec3::from(sweep.vertices[i as usize].position).xz());
@@ -392,7 +392,7 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         1.,
     )
     .unwrap();
-    let mesh = ribbon(&river, &mut sweep(&river, Course::of(&river, false)));
+    let mesh = ribbon(&river, &mut sweep(&river, Course::of(&river, &[])));
     let mut shoulders = 0;
     for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
         let v = &row[row.len() / 2];
@@ -432,7 +432,7 @@ fn a_pool_beside_lower_ground_leaves_no_edge_in_the_air() {
         _ => 9.0,
     };
     let river = River::over_bed(&stations, Some(&bed)).unwrap();
-    let mut sweep = sweep(&river, Course::of(&river, false));
+    let mut sweep = sweep(&river, Course::of(&river, &[]));
     let made = ribbon(&river, &mut sweep);
     for row in made.vertices.as_chunks::<SECTION>().0 {
         for skirt in [row[0], row[SECTION - 1]] {
@@ -742,8 +742,9 @@ fn extend_banks(
 pub(crate) struct RiverMesh {
     pub course: Arc<River>,
     sweep: Sweep,
-    /// Whether its falls are fluids.
-    pub fluid: bool,
+    /// The falls it runs to the lip of, its water solved to there and no
+    /// curtain taking it.
+    pub lips: Vec<usize>,
     /// [`Vertex`]es (`POSITION_NORMAL_UV_LAYOUT`) in the scene's frame,
     /// u32 indices.
     pub vertices: wgpu::Buffer,
@@ -763,10 +764,10 @@ impl RiverMesh {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         course: Arc<River>,
-        fluid: bool,
+        lips: Vec<usize>,
     ) -> RiverMesh {
         use wgpu::util::DeviceExt;
-        let mut sweep = sweep(&course, Course::of(&course, fluid));
+        let mut sweep = sweep(&course, Course::of(&course, &lips));
         let Ribbon { vertices, flow } = ribbon(&course, &mut sweep);
         let rows = sweep.course.points.len().max(1) as u32;
         let buffer = |contents: &[u8], usage| {
@@ -816,7 +817,7 @@ impl RiverMesh {
             flow_size: [ACROSS, rows],
             sweep,
             course,
-            fluid,
+            lips,
         }
     }
 
