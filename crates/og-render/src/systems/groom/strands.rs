@@ -170,6 +170,24 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
     rows
 }
 
+/// How much of each of its guides a strand follows, their ways from their
+/// roots given a quarter, half and all the way along: `weights` where they
+/// run together, its nearest alone where they part. A mean of hair that falls
+/// to both sides of a parting would stand up between them.
+fn followed(weights: [f32; 3], ways: [[Vec3; 3]; 3]) -> [f32; 3] {
+    let mut o = weights;
+    for k in 1..3 {
+        let apart = (0..3).fold(0f32, |most, j| {
+            let long = ways[0][j].length().max(ways[k][j].length());
+            most.max(ways[k][j].distance(ways[0][j]) / long.max(1e-6))
+        });
+        let t = ((0.7 - apart) / 0.4).clamp(0.0, 1.0);
+        o[k] *= t * t * (3.0 - 2.0 * t);
+    }
+    let total: f32 = o.iter().sum();
+    o.map(|w| w / total.max(1e-6))
+}
+
 /// strands.wgsl on the CPU, for a device without compute: it counts no strands
 /// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
@@ -185,6 +203,9 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
         let [fx, fy, _] = h.root.frame(surface);
         let first = h.guides.map(|g| g as usize * (n + 1));
         let offset = guides[first[0]] - root;
+        let along = [n.div_ceil(4), n.div_ceil(2), n];
+        let ways = first.map(|g| along.map(|j| guides[g + j] - guides[g]));
+        let weights = followed(h.weights, ways);
         let (s, c) = og_core::math::sin_cos(h.phase);
         let (sin_turn, cos_turn) = og_core::math::sin_cos((1.5 + h.phase) / n as f32);
         let mut radial = fx * s + fy * c;
@@ -195,7 +216,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             let gather = coat.clump * t;
             let mut at = root + offset * gather;
             for k in 0..3 {
-                let share = h.weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
+                let share = weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
                 let along = guides[first[k] + j].lerp(single[first[k] + j], h.loose);
                 at += (along - guides[first[k]]) * (share * h.cut);
             }
@@ -546,6 +567,31 @@ mod tests {
         let mesh = draw(&Groom::new(&scalp, &ear).unwrap(), Vec3::new(1.0, 0.0, 2.0));
         for v in (4..mesh.vertices.len()).step_by(6) {
             assert!(middle(&mesh, v).z > 0.1);
+        }
+    }
+
+    /// Hair combed to both sides lies to one or the other at the parting, also
+    /// between a guide of each.
+    #[test]
+    fn no_strand_stands_up_in_a_parting() {
+        let scalp = Scalp {
+            positions: [[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0], [0.0, 0.0, -0.02]]
+                .map(Vec3::from)
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let guide = |x: f32| (0..8).map(move |_| Vec3::new(x, 0.0, 0.2).normalize() * 0.02);
+        let parted = GroomStyle {
+            clump: 0.0,
+            roots: vec![Vec3::ZERO, Vec3::Y],
+            edges: guide(-1.0).chain(guide(1.0)).collect(),
+            ..style(2, 100, 8)
+        };
+        let mesh = draw(&Groom::new(&scalp, &parted).unwrap(), Vec3::Z);
+        for v in (0..mesh.vertices.len()).step_by(18) {
+            let [root, tip] = [v, v + 16].map(|v| middle(&mesh, v));
+            assert!((tip - root).x.abs() > 0.12, "{root} {tip}");
         }
     }
 
