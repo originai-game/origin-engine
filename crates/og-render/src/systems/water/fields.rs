@@ -41,8 +41,8 @@ impl WaterRenderer {
             .enumerate()
             .filter_map(|(i, b)| match &b.form {
                 WaterForm::River(r) => {
-                    let left = self.falls_frame.left(i).iter().copied();
-                    Some((&r.course, left.filter(|&p| r.course.resolves(p)).collect()))
+                    let bare = self.falls_frame.bare(i).iter().copied();
+                    Some((&r.course, bare.filter(|&p| r.course.resolves(p)).collect()))
                 }
                 _ => None,
             })

@@ -34,7 +34,8 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         .and_then(|p| p.gravity())
         .unwrap_or(Vec3::new(0.0, -9.81, 0.0));
     let eye = scene.frame.camera.position;
-    scene.world.fluids_3d = atmo.falls.draw(&mut scene.world.water, gravity, eye);
+    let clock = (scene.frame.tick, scene.frame.tick_rate);
+    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, gravity, eye, clock);
     let Some(physics) = layouts.physics.as_ref() else {
         return;
     };

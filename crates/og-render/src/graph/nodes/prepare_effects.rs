@@ -27,13 +27,20 @@ impl Renderer {
         } else {
             f32::INFINITY
         };
+        // A fall's water in the air is a fluid where the device simulates them.
+        let fall_fluids = self.world.visual_fluids.is_some()
+            && scene
+                .world
+                .fluids_3d
+                .iter()
+                .any(|f| f.visual.as_ref().is_some_and(|v| v.lip.is_some()));
         let water_spray = match self.world.water.get_mut() {
             Some(w) if !scene_water.is_empty() => w.prepare_spray(
                 &self.device,
                 &self.queue,
                 scene,
                 (prep.camera.position, focal),
-                self.world.visual_fluids.as_ref(),
+                fall_fluids,
             ),
             _ => &[],
         };

@@ -295,7 +295,7 @@ impl Disturbance {
             _ => return,
         };
         let falls = match &body.form {
-            super::body::WaterForm::River(r) => r.fluids.iter().map(|f| f.1).collect(),
+            super::body::WaterForm::River(r) => r.fluids.iter().map(|f| f.key).collect(),
             _ => Vec::new(),
         };
         p.surfaces.push((group.clone(), shape, falls));

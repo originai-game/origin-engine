@@ -122,9 +122,6 @@ pub struct FluidLip {
     pub half_width: f32,
     /// The water's depth at the brink mid-stream (m).
     pub brink: f32,
-    /// The seconds its water takes to fall: from then on it is a whole
-    /// fall, lip to pool.
-    pub flight: f32,
     /// Of each strip the cumulative discharge fraction at its left edge,
     /// its depth over the mid-stream's, and how far over the emitter its
     /// middle leaves (m). The final entry is the right bank.
@@ -199,6 +196,13 @@ pub(crate) struct Grid {
 }
 
 impl Grid {
+    /// What a tick of it asks of the device, in passes over a particle or a
+    /// cell.
+    pub(crate) fn work(&self) -> f32 {
+        let cells = self.dims.map(|d| d as f32).iter().product::<f32>();
+        self.substeps as f32 * (4.0 * self.n as f32 + 2.0 * cells)
+    }
+
     pub(crate) fn of(f: &VisualFluid, tick_dt: f32) -> Grid {
         let size = f.size.max(Vec3::splat(0.01));
         let container = Vec3::select(f.bounds.cmpgt(Vec3::ZERO), f.bounds, size * 3.0);
@@ -338,10 +342,6 @@ pub(crate) trait FluidWater {
     /// The particles of the fall `key` ([`VisualFluid::key`]) with their
     /// last contacts, in [`CONTACT_LAYOUT`], and how many there are.
     fn contacts(&self, key: u64) -> Option<(&wgpu::Buffer, u32)>;
-
-    /// Whether the water of the fall `key` has reached its pool since it
-    /// began ([`FluidLip::flight`]).
-    fn landed(&self, key: u64) -> bool;
 }
 
 // Cursor's fixed prefix (tick, births, queue length, padding), followed
