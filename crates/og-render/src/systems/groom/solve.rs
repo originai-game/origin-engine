@@ -6,6 +6,7 @@
 //! its edges within a substep, however thin or fast.
 
 use super::grow::{GroomStyle, Root, Scalp};
+use super::skin::Skin;
 use super::strands::StrandCoat;
 use glam::{DMat4, DVec3, IVec3, Vec3};
 use og_core::capsule::Capsule;
@@ -50,6 +51,8 @@ pub struct Groom {
     roots: Vec<Root>,
     /// Where each guide's tip is held; empty where they hang free.
     ties: Vec<Tie>,
+    /// The skin it grows from, which it lies on.
+    skin: Skin,
     /// Rest edges in their guide's root frame, and as the scalp turns them.
     edges: Vec<Vec3>,
     rest: Vec<Vec3>,
@@ -168,6 +171,12 @@ impl Groom {
             loose_before: vec![Vec3::ZERO; nodes],
             separation: (style.separation > 0.0)
                 .then(|| Separation::new(nodes, coat.segments as usize + 1, style.separation)),
+            skin: Skin::new(
+                &scalp.indices,
+                &scalp.positions,
+                &roots,
+                coat.segments as usize + 1,
+            ),
             coat: Arc::new(coat),
             water: vec![0.0; roots.len()],
             roots,
@@ -220,6 +229,12 @@ impl Groom {
     /// The guides' points from root to tip, `segments + 1` a guide.
     pub fn guides(&self) -> &[Vec3] {
         &self.guides
+    }
+
+    /// The way out of the skin under each of the guides' points, zero for one
+    /// well off it, and how far past where hair lies on it the point is.
+    pub(super) fn over(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        (self.guides.iter().enumerate()).map(|(i, p)| self.skin.over(i, *p))
     }
 
     /// The single hairs' points beside the guides', as many.
@@ -296,6 +311,7 @@ impl Groom {
     pub fn reset(&mut self, surface: Option<&[Vec3]>) -> Result<(), String> {
         let here = self.surface.clone();
         self.bind(surface.unwrap_or(&here))?;
+        self.skin.reset(&self.surface);
         let segments = self.coat.segments as usize;
         for (g, root) in self.roots.iter().enumerate() {
             let guide = &mut self.guides[g * (segments + 1)..][..segments + 1];
@@ -307,6 +323,7 @@ impl Groom {
                 guide[segments] = tie.position(&self.surface);
             }
         }
+        self.skin.follow(&self.surface, 1.0, &self.guides, 1.0);
         self.previous.copy_from_slice(&self.guides);
         self.loose.copy_from_slice(&self.guides);
         self.loose_before.copy_from_slice(&self.guides);
@@ -337,6 +354,7 @@ impl Groom {
             self.previous.iter_mut().for_each(moved);
             self.loose.iter_mut().for_each(moved);
             self.loose_before.iter_mut().for_each(moved);
+            self.skin.points().for_each(moved);
             for c in &mut self.capsules {
                 moved(&mut c.a);
                 moved(&mut c.b);
@@ -425,9 +443,11 @@ impl Groom {
             };
             self.last_dt = h;
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
-            self.advance(keep, &push, 1.0 / (steps - tick as f32));
+            let share = 1.0 / (steps - tick as f32);
+            self.advance(keep, &push, share);
             // A rod's sag grows with the fourth power of its length.
             self.bend(size.powi(4) / (h * h), held);
+            self.skin.follow(&self.surface, share, &self.guides, size);
             if let Some(s) = &mut self.separation {
                 s.gather(&self.guides);
             }
@@ -637,7 +657,8 @@ impl Groom {
         let previous = self.previous.chunks_exact_mut(segments + 1);
         let rest = self.rest.chunks_exact(segments);
         let lengths = self.lengths.chunks_exact(segments);
-        for (((guide, before), rest), lengths) in guides.zip(previous).zip(rest).zip(lengths) {
+        let parts = guides.zip(previous).zip(rest).zip(lengths);
+        for (g, (((guide, before), rest), lengths)) in parts.enumerate() {
             let mut from = before[0];
             let tip = guide[segments];
             for j in 1..=segments {
@@ -666,6 +687,12 @@ impl Groom {
                     before[j] += shift;
                 }
                 let mut ends = [guide[j - 1], b + shift];
+                for k in usize::from(alone)..2 {
+                    let i = g * (segments + 1) + j - 1 + k;
+                    if let Some((push, carried)) = self.skin.push(i, ends[k]) {
+                        ends[k] = hold(ends[k] + push, [from, start][k] + carried, push);
+                    }
+                }
                 let mut reach = span([from, start], ends);
                 for o in obstacles {
                     if reach[0].cmpgt(o.hi).any() || reach[1].cmplt(o.lo).any() {
@@ -723,21 +750,26 @@ fn clear(
 ) {
     let free = *to;
     part(o, from, to, held, edge, clearance);
-    // What pushes an end out holds it from sliding over the contact.
     for k in usize::from(held)..2 {
-        let push = to[k] - free[k];
-        let pressed = push.length();
-        if pressed <= 0.0 {
-            continue;
-        }
         let at = o.end.surface(to[k], clearance).2;
         let carried = (o.end.a - o.start.a).lerp(o.end.b - o.start.b, at);
-        let slip = (to[k] - from[k] - carried).reject_from_normalized(push / pressed);
-        let slid = slip.length();
-        if slid > 0.0 {
-            to[k] -= slip * (FRICTION * pressed / slid).min(1.0);
-        }
+        to[k] = hold(to[k], from[k] + carried, to[k] - free[k]);
     }
+}
+
+/// Where what `push`ed a point out to `to` holds it from sliding, on a contact
+/// that would have carried it to `rest`.
+fn hold(to: Vec3, rest: Vec3, push: Vec3) -> Vec3 {
+    let pressed = push.length();
+    if pressed <= 0.0 {
+        return to;
+    }
+    let slip = (to - rest).reject_from_normalized(push / pressed);
+    let slid = slip.length();
+    if slid <= 0.0 {
+        return to;
+    }
+    to - slip * (FRICTION * pressed / slid).min(1.0)
 }
 
 /// [`clear`] without friction.
@@ -1040,6 +1072,67 @@ mod tests {
         let off = groom.guides()[1].distance(head.a) - head.radius_a;
         // An edge of 5 cm that leaves the head along it ends 1.2 cm off it.
         assert!((0.0..0.014).contains(&off), "{off}");
+    }
+
+    /// A coat lies on its own scalp with no contact given for the body: long
+    /// hair falls over the crown however the head shakes and the skin swells,
+    /// and hangs free past the scalp's edge.
+    #[test]
+    fn long_hair_lies_on_its_own_scalp() {
+        const RADIUS: f32 = 0.1;
+        let around = 48;
+        let scalp = crate::systems::groom::skin::tests::dome(RADIUS, around, 12);
+        let segments = 14;
+        // About the crown, as triangles and the weights of two corners.
+        let roots: Vec<_> = (0..8)
+            .map(|k| Vec3::new((2 * (2 * around + k * 6)) as f32, 0.3, 0.3))
+            .collect();
+        let mut groom = Groom::new(
+            &scalp,
+            &GroomStyle {
+                guides: roots.len() as u32,
+                strands: roots.len() as u32,
+                edges: vec![Vec3::Z * 0.03; segments as usize * roots.len()],
+                roots,
+                ..style(0.42, segments, 0.1, 5.0)
+            },
+        )
+        .unwrap();
+        let mut hung = 0;
+        for tick in 0..480 {
+            let time = f64::from(tick) / 60.0;
+            let shake = DQuat::from_rotation_z((time * 9.0).sin() * 0.5);
+            let swell = 1.0 + 0.05 * (time * 5.0).sin() as f32;
+            let surface: Vec<_> = scalp.positions.iter().map(|p| *p * swell).collect();
+            let mut f = forces(Some(DMat4::from_quat(shake)), vec![]);
+            f.air.wind = Vec3::new(3.0, 0.0, 0.0);
+            groom.step(1.0 / 60.0, Some(&surface), f).unwrap();
+            if tick < 60 {
+                continue;
+            }
+            for guide in groom.guides().chunks_exact(segments as usize + 1) {
+                for e in guide.windows(2).filter(|e| e[0].y.min(e[1].y) > 0.01) {
+                    let near = og_core::math::closest_on_segment(Vec3::ZERO, e[0], e[1]);
+                    let off = near.length() - RADIUS * swell;
+                    assert!(off > -0.001, "tick {tick}: {off} under the scalp: {e:?}");
+                }
+                hung += u32::from(guide[segments as usize].y < -0.1);
+            }
+        }
+        assert!(hung > 420 * 4, "{hung} hang past the scalp's edge");
+        // On a head that leans, what falls over the crown, where many
+        // triangles meet, lies on it until it hangs straight down.
+        for _ in 0..300 {
+            let lean = DMat4::from_rotation_z(-1.0);
+            let f = forces(Some(lean), vec![]);
+            groom.step(1.0 / 60.0, Some(&scalp.positions), f).unwrap();
+        }
+        let guide = &groom.guides()[4 * (segments as usize + 1)..][..segments as usize + 1];
+        assert!(guide[0].x < 0.0 && guide[segments as usize].x > 0.0);
+        for p in guide.iter().filter(|p| p.x < 0.04) {
+            let off = p.length() - RADIUS;
+            assert!((-0.001..0.004).contains(&off), "{off} off: {guide:?}");
+        }
     }
 
     /// A hair held level sags as the elastic rod it is: how far its tip falls,

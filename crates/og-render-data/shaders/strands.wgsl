@@ -9,7 +9,7 @@ struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f
 @group(0) @binding(0) var<storage, read> coat: array<u32>;
 // The eye and the width; the clump, the contacts, the points and the guides'
 // points; the points, a guide's with how soaked it is; two rows a contact
-// (`pose`).
+// (`pose`); what each of the guides' points lies over (`over`).
 @group(0) @binding(1) var<storage, read> pose: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> output: array<Vertex>;
 
@@ -90,6 +90,29 @@ fn outside_edge(near: vec3<f32>, far: vec3<f32>, held: bool, clearance: f32) -> 
     }
   }
   return o;
+}
+
+// The way out of the skin under a guide's point, zero for one well off it, and
+// how far past where hair lies on it the point is.
+fn over(i: u32) -> vec4<f32> { return pose[2u + u32(pose[1].z) + 2u * u32(pose[1].y) + i]; }
+
+// strands.rs `lifted`.
+fn lifted(at: vec3<f32>, shares: vec3<f32>, guides: vec3<u32>, j: u32) -> vec3<f32> {
+  var out = vec3<f32>(0.0);
+  for (var k = 0u; k < 3u; k++) { out += over(guides[k] + j).xyz * shares[k]; }
+  let sure = min(4.0 * length(out) - 1.0, 1.0);
+  if (sure <= 0.0) { return vec3<f32>(0.0); }
+  out = normalize(out);
+  var deep = 0.0;
+  var near = 0.0;
+  for (var k = 0u; k < 3u; k++) {
+    let own = over(guides[k] + j);
+    if (all(own.xyz == vec3<f32>(0.0))) { continue; }
+    let skin = guide(guides[k] + j) - own.xyz * own.w;
+    deep += shares[k] * 0.5 * dot(skin - at, own.xyz + out);
+    near += shares[k];
+  }
+  return out * (sure * max(deep, 0.0) / near);
 }
 
 // How far a guide goes from its root by its point `j`.
@@ -203,10 +226,11 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
     let t = f32(j) / f32(n);
     let gather = clump * t;
     var at = root + offset * gather;
+    let shares = weights * (1.0 - gather) + vec3<f32>(gather, 0.0, 0.0);
     for (var k = 0u; k < 3u; k++) {
-      let share = weights[k] * (1.0 - gather) + select(0.0, gather, k == 0u);
-      if (share > 0.0) { at += (mix(guide(guides[k] + j), single(guides[k] + j), loose) - guide(guides[k])) * (share * cut); }
+      if (shares[k] > 0.0) { at += (mix(guide(guides[k] + j), single(guides[k] + j), loose) - guide(guides[k])) * (shares[k] * cut); }
     }
+    at += lifted(at, shares, guides, j);
     // Carry the flyaway around the local shaft instead of scattering in
     // world XZ. Its curl follows the moving surface.
     let delta = at - shaft;
