@@ -383,17 +383,51 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
     blocks
 }
 
+/// Lets the blocks of the crest down onto the rock below: with little or
+/// nothing above to hold it, one that hung out past it has long fallen.
+pub(super) fn settle(p: &Cliffs, blocks: &mut [Block]) {
+    let mut under: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+    let mut over: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+    for (i, b) in blocks.iter().enumerate() {
+        under.entry(b.hi[1]).or_default().push(i);
+        over.entry(b.lo[1]).or_default().push(i);
+    }
+    let shared = |a: &Block, b: &Block| (a.hi[0].min(b.hi[0]) - a.lo[0].max(b.lo[0])).max(0);
+    let mut order: Vec<usize> = (0..blocks.len()).collect();
+    order.sort_by_key(|&i| (blocks[i].lo[1], i));
+    for i in order {
+        let b = blocks[i];
+        let near = |of: &BTreeMap<i32, Vec<usize>>, y: i32| {
+            let on = of.get(&y).into_iter().flatten();
+            on.map(|&k| (shared(&b, &blocks[k]), blocks[k].out))
+                .filter(|v| v.0 > 0)
+                .collect::<Vec<_>>()
+        };
+        let load: i32 = near(&over, b.hi[1]).iter().map(|v| v.0).sum();
+        if load as f32 > 0.6 * (b.hi[0] - b.lo[0]) as f32 {
+            continue;
+        }
+        let rest = near(&under, b.lo[1]).iter().map(|v| v.1).reduce(f32::min);
+        if let Some(rest) = rest {
+            let b = &mut blocks[i];
+            b.out = b.out.min(rest + 0.05 * p.relief);
+            b.lean = b.lean.clamp(Vec2::splat(-0.06), Vec2::splat(0.06));
+        }
+    }
+}
+
 /// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
-/// stands on, run `back` to the `ground` behind, so many metres and down no
-/// further than so many, and then into it. Returns how many indices make up
-/// the wall itself, before those.
+/// stands on, run `back` to the `ground` behind (as it lies now, and as the
+/// hill lay before any face was cut), so many metres and down no further than
+/// so many, and then into it. Returns how many indices make up the wall
+/// itself, before those.
 pub(super) fn build(
     m: &mut CliffMesh,
     p: &Cliffs,
     blocks: &[Block],
     sheet: &impl Fn(f32, f32) -> Sheet,
     back: &impl Fn(f32) -> [f32; 2],
-    ground: &impl Fn(Vec3) -> Option<f32>,
+    ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
 ) -> usize {
     // Every corner, by the line of the partition it lies on.
     let mut upright: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
@@ -605,15 +639,35 @@ pub(super) fn build(
         let [[a1, a2], [b1, b2]] = [a, b].map(|v| {
             *behind.entry(v).or_insert_with(|| {
                 let at = Vec3::from(m.positions[v as usize]);
-                let [s, y] = m.uvs[v as usize];
-                let [run, most] = back(s);
+                let [s, uv] = m.uvs[v as usize];
+                let [far, most] = back(s);
+                // Over the hill as it was, to where the ground still lies so
+                // or the hill begins to fall away: a face on its far side may
+                // have cut the ground between the two.
+                let (mut run, mut on, mut high) = (far, at.y, f32::MIN);
+                for k in 0..=(far / 0.2) as u32 {
+                    let step = (0.4 + 0.2 * k as f32).min(far);
+                    let Some([now, was]) = ground(at + inward[v as usize] * step) else {
+                        (run, on) = (far, at.y);
+                        break;
+                    };
+                    let hill = now.max(was).min(at.y);
+                    if hill > high + 0.02 {
+                        (run, on, high) = (step, hill, hill);
+                    }
+                    if now > hill - 0.1 {
+                        (run, on) = (step, hill);
+                        break;
+                    }
+                }
                 let first = m.positions.len() as u32;
-                // Down to the hill where it lies lower than the crest.
-                for (run, drop, least) in [(run, 0.0, at.y - most), (run + 1.0, 1.2, f32::MIN)] {
-                    let mut q = at + inward[v as usize] * run;
-                    q.y = q.y.min(ground(q).map_or(q.y, |g| g + 0.03)).max(least) - drop;
-                    m.positions.push(q.to_array());
-                    m.uvs.push([s, y + run + drop]);
+                for (run, y) in [
+                    (run, (on + 0.03).min(at.y).max(at.y - most)),
+                    (run + 1.0, on - 1.2),
+                ] {
+                    let q = at + inward[v as usize] * run;
+                    m.positions.push(q.with_y(y).to_array());
+                    m.uvs.push([s, uv + run + at.y - y]);
                 }
                 [first, first + 1]
             })
