@@ -64,7 +64,7 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), footprint);
   var look = TerrainLook(vec3<f32>(0.0), n, 0.0, 0.5);
   if (far.share < 1.0) {
-    look = terrain_look(p, n, ground_rule(n, point.control), ground_lay(n), n_face, lift, dpx, dpy);
+    look = terrain_look(p, n, shading_pick(p, ground_rule(n, point.control), 0.0), ground_lay(n), n_face, lift, dpx, dpy);
   }
   if (far.share > 0.0) {
     let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
@@ -300,7 +300,7 @@ fn ground_prepass(in: TerrainOut, s: vec2<f32>, first: Resident) -> PrepassTarge
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), max(length(dpx), length(dpy)));
   var layers = vec2<f32>(far.roughness, 0.5);
   if (far.share < 1.0) {
-    layers = mix(terrain_roughness(p, ground_rule(point.normal, point.control), 0.0), layers, far.share);
+    layers = mix(terrain_roughness(shading_pick(p, ground_rule(point.normal, point.control), 0.0)), layers, far.share);
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
   let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);
