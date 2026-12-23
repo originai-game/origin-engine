@@ -5,7 +5,7 @@
 //! draws. [`ribbons`] is the same expansion for a device without compute.
 
 use super::grow::{Root, perpendicular};
-use super::solve::outside;
+use super::solve::outside_edge;
 use crate::mesh::history::History;
 use crate::{Deferred, MeshData, Vertex};
 use glam::{Mat4, Vec3};
@@ -209,7 +209,12 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             }
             shaft = at;
             let stray = radial * (coat.width * t * h.flyaway);
-            line[j] = outside(at + stray, capsules, 0.5 * coat.width);
+            [line[j - 1], line[j]] = outside_edge(
+                [line[j - 1], at + stray],
+                j == 1,
+                capsules,
+                0.5 * coat.width,
+            );
         }
         let mut last = Vec3::ZERO;
         for j in 0..=n {
@@ -542,6 +547,54 @@ mod tests {
         for v in (4..mesh.vertices.len()).step_by(6) {
             assert!(middle(&mesh, v).z > 0.1);
         }
+    }
+
+    /// A finger pushed into a lock parts its strands between their points too:
+    /// none is drawn through it.
+    #[test]
+    fn no_strand_is_drawn_through_a_contact() {
+        let scalp = Scalp {
+            positions: [[0.0, 0.0, 0.0], [0.04, 0.0, 0.0], [0.0, 0.0, 0.04]]
+                .map(Vec3::from)
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let lock = GroomStyle {
+            density: vec![1.0; 3],
+            comb: Vec3::NEG_Y,
+            ..style(6, 200, 5)
+        };
+        let mut groom = Groom::new(&scalp, &lock).unwrap();
+        let mut finger = Capsule {
+            a: Vec3::new(-0.06, -0.075, -0.1),
+            b: Vec3::new(-0.06, -0.075, 0.1),
+            radius_a: 0.006,
+            radius_b: 0.006,
+        };
+        let mut touched = 0;
+        for _ in 0..50 {
+            finger.a.x += 0.002;
+            finger.b.x += 0.002;
+            let push = GroomForces {
+                frame: None,
+                gravity: Vec3::NEG_Y * 9.81,
+                wind: Vec3::ZERO,
+                capsules: vec![finger],
+            };
+            groom.step(1.0 / 60.0, None, push).unwrap();
+            let mesh = draw(&groom, Vec3::Z);
+            for v in (0..mesh.vertices.len()).step_by(12) {
+                for j in 0..5 {
+                    let [a, b] = [v + 2 * j, v + 2 * j + 2].map(|v| middle(&mesh, v));
+                    let near = (0..=32).map(|k| a.lerp(b, k as f32 / 32.0));
+                    let away = near.map(|p| finger.surface(p, 0.0).0).fold(1.0, f32::min);
+                    assert!(away > -2e-4, "{away} at {a} {b}");
+                    touched += u32::from(away < 1e-3);
+                }
+            }
+        }
+        assert!(touched > 100, "{touched}");
     }
 
     /// The box culling and the strands' grid use holds every strand of a coat,

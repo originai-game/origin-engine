@@ -583,6 +583,30 @@ pub(super) fn outside(mut p: Vec3, capsules: &[Capsule], clearance: f32) -> Vec3
     p
 }
 
+/// `edge` moved out of the capsules it is in, with its far end first; a `held`
+/// near end stays.
+pub(super) fn outside_edge(
+    [mut a, b]: [Vec3; 2],
+    held: bool,
+    capsules: &[Capsule],
+    clearance: f32,
+) -> [Vec3; 2] {
+    let mut b = outside(b, capsules, clearance);
+    for c in capsules {
+        let Some((s, normal, depth)) = c.sweep_edge(*c, [a, b], [a, b], clearance) else {
+            continue;
+        };
+        if held {
+            b += normal * (depth / s.max(0.25));
+        } else {
+            let push = normal * (depth / ((1.0 - s) * (1.0 - s) + s * s));
+            a += push * (1.0 - s);
+            b += push * s;
+        }
+    }
+    [a, b]
+}
+
 /// Keeps the moving nodes of different guides `gap` apart. `gather` lists
 /// the pairs within twice that once a substep, through a hashed grid;
 /// `apply` then relaxes the list between the length sweeps, whose
