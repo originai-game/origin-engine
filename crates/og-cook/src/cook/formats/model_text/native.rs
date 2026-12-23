@@ -210,10 +210,39 @@ pub(crate) fn build(
                 n["skin"] = (skins.len() - 1).into();
                 add_node(n, None, &mut nodes, &mut children, &mut roots);
             }
+            input::ItemInput::Human(h) => {
+                let grown = super::human_model::grow(name, h)?;
+                let rest: Vec<Rest> = grown
+                    .bones
+                    .iter()
+                    .map(|b| (b.name.as_str(), b.parent, b.head))
+                    .collect();
+                let first = nodes.len();
+                add_skeleton(&rest, &mut nodes, &mut children, &mut roots);
+                skins.push(super::skinned::skin(name, &rest, first, &mut bin));
+                for mesh in super::human_model::meshes(
+                    name,
+                    &grown,
+                    &h.materials,
+                    &material_index,
+                    &mut bin,
+                )? {
+                    let mut n = serde_json::json!({ "name": mesh["name"] });
+                    n["mesh"] = meshes.len().into();
+                    n["skin"] = (skins.len() - 1).into();
+                    meshes.push(mesh);
+                    add_node(n, None, &mut nodes, &mut children, &mut roots);
+                }
+                drawn += grown
+                    .parts
+                    .iter()
+                    .map(|p| p.mesh.triangle_count())
+                    .sum::<usize>();
+            }
         }
     }
     if meshes.is_empty() {
-        return Err("a model needs at least one part, a plant or a creature".into());
+        return Err("a model needs at least one part, a plant, a creature or a human".into());
     }
     for m in &mut meshes {
         for p in m["primitives"].as_array_mut().into_iter().flatten() {
