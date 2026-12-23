@@ -53,6 +53,7 @@ impl Shadows {
             shadow_cache_maps: Vec::new(),
             shadow_hashes: Default::default(),
             shelter_key: None,
+            shelter_centre: None,
             tiles: Vec::new(),
             cookies: area::Cookies::new(device, queue),
         }

@@ -1,8 +1,7 @@
 //! The weather occlusion map: where a roof keeps the rain and snow off.
 
 use super::SurfaceWeather;
-use crate::fields::window;
-use glam::{DVec2, Vec3};
+use glam::{DVec3, Vec3};
 
 /// How far above and below the camera's cell the shelter map reaches, in
 /// metres along the fall.
@@ -20,46 +19,63 @@ pub(crate) fn outer_shelter(near: glam::Mat4) -> glam::Mat4 {
 }
 
 /// The drip line's soft edge in the shelter map's texels, `side` its
-/// metres and `texels` its texels per side: [`DRIP_EDGE`], rounded so a
-/// third of it, the spacing of the lattice the drip line is filtered over
-/// (weather_rain.wgsl `weather_open`), fits a whole number of times in a
-/// cell of the map's snapping, and the lattice stays put on the ground
+/// metres and `texels` its texels per side: [`DRIP_EDGE`], rounded so that
+/// the lattice the map is filtered over (weather_rain.wgsl `shelter_tent`),
+/// a third of the edge or of its [`BLURS`] apart, fits a whole number of
+/// times in a cell of the map's snapping, and stays put on the ground
 /// when the camera crosses a cell and the map moves with it.
 pub(crate) fn drip_edge_texels(side: f32, texels: f32) -> f32 {
     let cell = texels / SHELTER_CELLS;
     let lattice = DRIP_EDGE / 3.0 * texels / side.clamp(4.0, 1024.0);
-    3.0 * cell / (cell / lattice.max(1.0)).round().max(1.0)
+    let fits = (cell / lattice.max(1.0) / BLURS).round().max(1.0) * BLURS;
+    3.0 * cell / fits
 }
+
+/// How many times the drip edge wide the shaders blur the map: 1, 3 and 10
+/// (weather_layers.wgsl), which this is a multiple of.
+const BLURS: f32 = 30.0;
 
 /// The weather occlusion map's view (the R4 shelter): an orthographic
 /// projection looking along `w.fall` over the `w.shelter` square around
-/// `camera` (frame coordinates), centred on the snapped cell of the
-/// camera's world position (`camera + origin`), its height snapped alike,
-/// so it moves only when the camera crosses a cell. `None` without shelter. Its depth is what the
+/// `camera` (frame coordinates). It moves only when the camera leaves its
+/// cell, and then by whole cells along its own axes from the centre `last`
+/// (world), so that however the fall slants every texel stays on the line it
+/// was on. `None` without shelter. Its depth is what the
 /// shadow pass writes for a directional cascade (clip z), and a surface is
 /// sheltered where something nearer the sky along the fall was drawn.
-/// Returns the view projection.
-pub(crate) fn shelter_view(w: &SurfaceWeather, camera: Vec3, origin: Vec3) -> Option<glam::Mat4> {
+/// Returns the view projection and its centre.
+pub(crate) fn shelter_view(
+    w: &SurfaceWeather,
+    camera: Vec3,
+    origin: Vec3,
+    last: Option<DVec3>,
+) -> Option<(glam::Mat4, DVec3)> {
     if w.shelter <= 0.0 {
         return None;
     }
     let side = w.shelter.clamp(4.0, 1024.0);
-    let cell = side / SHELTER_CELLS;
-    let origin_xz = DVec2::new(f64::from(origin.x), f64::from(origin.z));
-    let world = DVec2::new(f64::from(camera.x), f64::from(camera.z)) + origin_xz;
-    let at = window::camera_cell(world, f64::from(cell));
-    let corner = window::corner_from(at, f64::from(cell), origin_xz);
-    let height = f64::from(camera.y) + f64::from(origin.y);
-    let floor = (height / f64::from(cell)).floor() * f64::from(cell) - f64::from(origin.y);
-    let centre = Vec3::new(corner.x, floor as f32, corner.y) + 0.5 * cell;
+    let cell = f64::from(side / SHELTER_CELLS);
     let d = w.fall.normalize_or(Vec3::NEG_Y);
     let up = if d.y.abs() > 0.9 { Vec3::Z } else { Vec3::Y };
-    let eye = centre - d * SHELTER_REACH;
-    let view = glam::camera::rh::view::look_at_mat4(eye, centre, up);
+    let world = camera.as_dvec3() + origin.as_dvec3();
+    let snapped = || ((world / cell).floor() + 0.5) * cell;
+    // (One that jumped starts afresh, as a new view does.)
+    let near = |at: &DVec3| at.distance(world) < f64::from(side);
+    let last = last.filter(near).unwrap_or_else(snapped);
+    let axes =
+        glam::DMat3::from_mat4(glam::camera::rh::view::look_at_mat4(Vec3::ZERO, d, up).as_dmat4());
+    // (A tenth of a cell past the edge: an eye that stood on it would send the
+    // map to and fro.)
+    let off = axes * (world - last) / cell;
+    let past = off.abs().cmpgt(DVec3::splat(0.6));
+    let centre = last + axes.transpose() * DVec3::select(past, off.round(), DVec3::ZERO) * cell;
+    let at = (centre - origin.as_dvec3()).as_vec3();
+    let eye = at - d * SHELTER_REACH;
+    let view = glam::camera::rh::view::look_at_mat4(eye, at, up);
     let h = side * 0.5;
     let proj =
         glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * SHELTER_REACH);
-    Some(proj * view)
+    Some((proj * view, centre))
 }
 
 #[cfg(test)]
@@ -70,13 +86,47 @@ mod tests {
     fn outer_map_covers_distant_roofs_at_the_same_depth_across_a_snap() {
         let weather = SurfaceWeather::default();
         for z in [-0.1, 0.1] {
-            let near = shelter_view(&weather, Vec3::new(0.0, 2.0, z), Vec3::ZERO).unwrap();
+            let eye = Vec3::new(0.0, 2.0, z);
+            let (near, _) = shelter_view(&weather, eye, Vec3::ZERO, None).unwrap();
             let roof = Vec3::new(0.0, 5.0, -80.0);
             let close = near.transform_point3(roof);
             let far = outer_shelter(near).transform_point3(roof);
             assert!(close.y.abs() > 1.0 && far.y.abs() < 1.0);
             assert_eq!(close.z, far.z);
             assert!(far.z < outer_shelter(near).transform_point3(roof - Vec3::Y * 5.0).z);
+        }
+    }
+
+    #[test]
+    fn what_the_map_is_filtered_over_stays_on_the_ground_as_the_eye_walks() {
+        for fall in [Vec3::NEG_Y, Vec3::new(0.7, -1.0, 0.3)] {
+            let texels = 4096.0;
+            let (weather, stone) = (
+                SurfaceWeather {
+                    fall,
+                    ..SurfaceWeather::default()
+                },
+                Vec3::new(3.1, 0.2, -5.7),
+            );
+            let mut last = None;
+            let mut first: Option<glam::Vec2> = None;
+            for n in 0..200 {
+                let eye = Vec3::new(1.0 + 0.125 * n as f32, 0.0, 20.0 - 0.25 * n as f32);
+                let (view, centre) = shelter_view(&weather, eye, Vec3::ZERO, last).unwrap();
+                last = Some(centre);
+                let at = view.transform_point3(stone);
+                // A whole number of times the widest blur's spacing off where it was.
+                let spacing = 10.0 * drip_edge_texels(weather.shelter, texels) / 3.0;
+                let at = glam::Vec2::new(at.x, at.y) * 0.5 * texels / spacing;
+                let moved = at - *first.get_or_insert(at);
+                assert!(
+                    (moved - moved.round()).length() < 0.02,
+                    "{fall}, {n}: {moved}"
+                );
+                // It stays while the eye does.
+                let (_, still) = shelter_view(&weather, eye, Vec3::ZERO, last).unwrap();
+                assert_eq!(still, centre, "{fall}, {n}");
+            }
         }
     }
 }
