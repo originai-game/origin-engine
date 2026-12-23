@@ -827,7 +827,8 @@ impl StateBlock for AnimState {
                     .field("along", Field::of(&s.along.to_array()))
                     .field("lack", Field::of(&s.lack))
                     .field("gap", Field::of(&s.gap))
-                    .field("ground", Field::of(&&s.ground[..])),
+                    .field("ground", Field::of(&&s.ground[..]))
+                    .field("foot", Field::of(&s.foot.to_array())),
             );
         }
         Ok(BlockForm::Entities(Records {
