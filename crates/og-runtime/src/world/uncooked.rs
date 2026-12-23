@@ -83,6 +83,8 @@ pub(crate) enum Kind {
     Bundle,
     /// og.load.data: a content catalog's file.
     Data,
+    /// A tile og.terrain.streamTiles asked for ([`crate::world::tiles`]).
+    Tile,
 }
 
 impl Kind {
@@ -91,6 +93,7 @@ impl Kind {
             Kind::Uncooked => "uncooked",
             Kind::Bundle => "bundle",
             Kind::Data => "data",
+            Kind::Tile => "tile",
         }
     }
 }
@@ -436,6 +439,13 @@ pub(crate) fn completions(eng: &Engine) -> Vec<crate::host::wire::LoadCompletion
 }
 
 impl Uncooked {
+    /// Journals `c`: once, whatever a rollback runs again.
+    pub(crate) fn complete(&mut self, c: Completion) {
+        let same = |o: &Completion| o.kind == c.kind && o.request == c.request;
+        self.journal.retain(|o| !same(o));
+        self.journal.push(c);
+    }
+
     /// When a replay lets load `request` of `kind` (a bundle open, a data
     /// load) complete.
     pub(crate) fn due(&self, kind: Kind, request: u32) -> Due {
@@ -470,9 +480,10 @@ pub(crate) fn replay(eng: &Engine, tick: u64, list: &[wire::LoadCompletion]) -> 
             "uncooked" => Kind::Uncooked,
             "bundle" => Kind::Bundle,
             "data" => Kind::Data,
+            "tile" => Kind::Tile,
             k => {
                 return Err(format!(
-                    "completions[{i}].kind is `uncooked`, `bundle` or `data`, not `{k}`"
+                    "completions[{i}].kind is `uncooked`, `bundle`, `data` or `tile`, not `{k}`"
                 ));
             }
         };

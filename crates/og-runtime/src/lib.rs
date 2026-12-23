@@ -170,6 +170,7 @@ pub use world::scenes::{
 pub use world::stream::{
     og_stream_budget, og_stream_release, og_stream_request, og_stream_set_budget, og_stream_status,
 };
+pub use world::tiles::{og_terrain_stream, og_terrain_stream_tiles};
 pub use world::uncooked::Decoded;
 
 /// Installs the host's hooks (its dispatcher, view hand-out and clock).
