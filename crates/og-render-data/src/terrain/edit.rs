@@ -1,18 +1,23 @@
-//! Local-space terrain brushes, shared by authored processing and live edits.
+//! Terrain brushes and hole maps on a ground's grid of samples
+//! ([`super::edits`]).
+use super::edits::Rect;
 use super::{TerrainControl, TerrainData};
-use glam::{Vec2, Vec3};
+use glam::{DVec2, Vec2};
 use std::sync::Arc;
 
 /// Modes match the public TerrainBrush declaration: raise, lower,
-/// flatten, smooth, paint, hole, fill. All distances are terrain metres.
+/// flatten, smooth, paint, hole, fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Brush {
     pub mode: u32,
-    pub center: Vec3,
+    /// Its centre in samples of the ground's grid.
+    pub center: DVec2,
+    /// The height flatten pulls to (the terrain's metres, as those below).
+    pub height: f32,
     pub radius: f32,
     pub falloff: f32,
     pub strength: f32,
     pub layer: usize,
-    pub pages: usize,
 }
 
 /// The brush's weight at distance `d` from its centre: 1 inside the
@@ -30,111 +35,117 @@ fn weight(d: f32, radius: f32, falloff: f32) -> f32 {
     s * s * (3.0 - 2.0 * s)
 }
 
+impl Brush {
+    /// Its weight at a point of the grid. Read off the grid alone, so every
+    /// terrain that holds a sample moves it alike, bit for bit.
+    fn at(&self, cell: DVec2, x: f64, z: f64) -> f32 {
+        let o = (DVec2::new(x, z) - self.center) * cell;
+        weight(
+            (o.x * o.x + o.y * o.y).sqrt() as f32,
+            self.radius,
+            self.falloff,
+        )
+    }
+
+    /// The whole numbers from `first` to `last` within its radius along
+    /// axis `k`, of points `per` to a sample whose number 0 lies at `from`.
+    fn span(
+        &self,
+        cell: DVec2,
+        k: usize,
+        from: f64,
+        per: f64,
+        first: i64,
+        last: i64,
+    ) -> std::ops::RangeInclusive<i64> {
+        let r = f64::from(self.radius) / cell[k];
+        let at = |v: f64| (v - from) * per;
+        let lo = (at(self.center[k] - r).floor() as i64).max(first);
+        lo..=(at(self.center[k] + r).ceil() as i64).min(last)
+    }
+}
+
 /// Applies one brush to checked terrain data, returning touched samples.
-/// A height brush moves the halo with the field and counts it not: two
-/// terrains sharing an edge keep alike when both take each brush near it.
-pub fn apply(d: &mut TerrainData, b: &Brush) -> u32 {
-    let Brush {
-        mode,
-        center,
-        radius,
-        falloff,
-        strength,
-        layer,
-        pages,
-    } = *b;
-    let c = Vec2::new(center.x, center.z);
-    if mode == 4 {
-        return paint(d, c, radius, falloff, strength.min(1.0), layer, pages);
+/// It moves the halo with the field and counts it not. A painted control
+/// map grows to `pages`.
+pub fn apply(d: &mut TerrainData, b: &Brush, pages: usize) -> u32 {
+    match b.mode {
+        4 => return paint(d, b, pages),
+        5.. => return cut(d, b),
+        _ => {}
     }
-    if mode >= 5 {
-        return cut(d, c, radius, falloff, strength.min(1.0), mode == 5);
-    }
-    let half = d.size * 0.5;
-    let cell = d.cell();
-    let (cols, rows) = (d.columns as i64, d.rows as i64);
-    let past = d.halo_samples() as i64;
-    let to_grid = |p: Vec2| ((p + half) / cell).to_array();
-    let [gx0, gz0] = to_grid(c - Vec2::splat(radius));
-    let [gx1, gz1] = to_grid(c + Vec2::splat(radius));
-    let (c0, c1) = (
-        (gx0.floor() as i64).max(-past),
-        (gx1.ceil() as i64).min(cols - 1 + past),
-    );
-    let (r0, r1) = (
-        (gz0.floor() as i64).max(-past),
-        (gz1.ceil() as i64).min(rows - 1 + past),
-    );
+    let cell = d.cell().as_dvec2();
+    let from = d.start.map(f64::from);
+    let (cols, rows) = (i64::from(d.columns), i64::from(d.rows));
+    let past = i64::from(d.halo_samples());
     // Smoothing reads the unedited field, independent of visitation order.
-    let old = d.clone();
+    let old = (b.mode == 3).then(|| d.clone());
     let heights = Arc::make_mut(&mut d.heights);
     let mut halo = d.halo.as_mut().map(|h| Arc::make_mut(&mut h.heights));
+    let strength = b.strength;
     let mut touched = 0;
-    let target = center.y;
-    for r in r0..=r1 {
-        for col in c0..=c1 {
-            let p = Vec2::new(col as f32, r as f32) * cell - half;
-            let w = weight((p - c).length(), radius, falloff);
+    for r in b.span(cell, 1, from[1], 1.0, -past, rows - 1 + past) {
+        for col in b.span(cell, 0, from[0], 1.0, -past, cols - 1 + past) {
+            let w = b.at(cell, from[0] + col as f64, from[1] + r as f64);
             if w <= 0.0 {
                 continue;
             }
-            let h = old.at(col, r);
-            let edited = match mode {
-                0 => h + strength * w,
-                1 => h - strength * w,
-                2 => h + (target - h) * (strength.min(1.0) * w),
-                _ => {
+            let own = (0..cols).contains(&col) && (0..rows).contains(&r);
+            let sample = match &mut halo {
+                _ if own => &mut heights[(r * cols + col) as usize],
+                Some(halo) => &mut halo[((r + past) * (cols + 2 * past) + col + past) as usize],
+                None => continue,
+            };
+            let h = *sample;
+            *sample = match (b.mode, &old) {
+                (0, _) => h + strength * w,
+                (1, _) => h - strength * w,
+                (_, Some(old)) => {
                     let around = old.at(col - 1, r)
                         + old.at(col + 1, r)
                         + old.at(col, r - 1)
                         + old.at(col, r + 1);
                     h + (around * 0.25 - h) * (strength.min(1.0) * w)
                 }
+                _ => h + (b.height - h) * (strength.min(1.0) * w),
             };
-            if (0..cols).contains(&col) && (0..rows).contains(&r) {
-                heights[(r * cols + col) as usize] = edited;
-                touched += 1;
-            } else if let Some(halo) = &mut halo {
-                halo[((r + past) * (cols + 2 * past) + col + past) as usize] = edited;
-            }
+            touched += u32::from(own);
         }
     }
     touched
 }
 
-/// Cut or fill cells whose centres weigh at least half, its halo's with
-/// the field's; the halo's are not counted.
-fn cut(d: &mut TerrainData, c: Vec2, radius: f32, falloff: f32, strength: f32, hole: bool) -> u32 {
+/// Sets cells of `d` and its halo: `over` answers the columns and rows (from
+/// the field's first cell) to look at and `to` a cell's byte (`None`: as it
+/// was). Answers how many of the field's own `count` counts, given the byte
+/// before and after.
+fn set_cells(
+    d: &mut TerrainData,
+    over: [std::ops::RangeInclusive<i64>; 2],
+    to: impl Fn(i64, i64) -> Option<u8>,
+    count: impl Fn(u8, u8) -> bool,
+) -> u32 {
     let (cx, cz) = d.cells();
-    let past = d.halo_samples();
-    let (wx, wz) = (cx + 2 * past, cz + 2 * past);
-    let blank = |map: &Option<Arc<[u8]>>, n: u32| {
+    let past = i64::from(d.halo_samples());
+    let across = i64::from(cx) + 2 * past;
+    let blank = |map: &Option<Arc<[u8]>>, n: i64| {
         map.as_ref()
             .map_or_else(|| vec![0u8; n as usize], |h| h.to_vec())
     };
-    let mut holes = blank(&d.holes, cx * cz);
-    let mut around = d.halo.as_ref().map(|h| blank(&h.holes, wx * wz));
-    let cell = d.cell();
-    let half = d.size * 0.5;
-    let from = half + cell * past as f32;
+    let mut holes = blank(&d.holes, i64::from(cx) * i64::from(cz));
+    let down = i64::from(cz) + 2 * past;
+    let mut around = d.halo.as_ref().map(|h| blank(&h.holes, across * down));
     let mut touched = 0;
-    let (c0, c1) = under(c.x - radius, c.x + radius, from.x, cell.x, wx);
-    let (r0, r1) = under(c.y - radius, c.y + radius, from.y, cell.y, wz);
-    for r in r0..r1 {
-        for col in c0..c1 {
-            let (x, z) = (
-                i64::from(col) - i64::from(past),
-                i64::from(r) - i64::from(past),
-            );
-            let p = (Vec2::new(x as f32, z as f32) + 0.5) * cell - half;
-            if weight((p - c).length(), radius, falloff) * strength < 0.5 {
-                continue;
-            }
-            if (0..i64::from(cx)).contains(&x) && (0..i64::from(cz)).contains(&z) {
-                holes[(z * i64::from(cx) + x) as usize] = u8::from(hole);
-                touched += 1;
+    let [columns, rows] = over;
+    for r in rows {
+        for c in columns.clone() {
+            let Some(v) = to(c, r) else { continue };
+            if (0..i64::from(cx)).contains(&c) && (0..i64::from(cz)).contains(&r) {
+                let cell = &mut holes[(r * i64::from(cx) + c) as usize];
+                touched += u32::from(count(*cell, v));
+                *cell = v;
             } else if let Some(around) = &mut around {
-                around[(r * wx + col) as usize] = u8::from(hole);
+                around[((r + past) * across + c + past) as usize] = v;
             }
         }
     }
@@ -147,68 +158,105 @@ fn cut(d: &mut TerrainData, c: Vec2, radius: f32, falloff: f32, strength: f32, h
     touched
 }
 
-fn paint(
-    d: &mut TerrainData,
-    c: Vec2,
-    radius: f32,
-    falloff: f32,
-    strength: f32,
-    layer: usize,
-    pages: usize,
-) -> u32 {
+/// Cut or fill cells whose centres weigh at least half.
+fn cut(d: &mut TerrainData, b: &Brush) -> u32 {
+    let cell = d.cell().as_dvec2();
+    let (cx, cz) = d.cells();
+    let past = i64::from(d.halo_samples());
+    let from = d.start.map(|v| f64::from(v) + 0.5);
+    let over = [(0, cx), (1, cz)]
+        .map(|(k, n)| b.span(cell, k, from[k], 1.0, -past, i64::from(n) - 1 + past));
+    let to = |c: i64, r: i64| {
+        let w = b.at(cell, from[0] + c as f64, from[1] + r as f64);
+        (w * b.strength.min(1.0) >= 0.5).then_some(u8::from(b.mode == 5))
+    };
+    set_cells(d, over, to, |_, _| true)
+}
+
+/// The columns and rows of `rect`'s cells that `d` or its halo has, and
+/// where each lies in the rectangle.
+fn cells_of(
+    d: &TerrainData,
+    rect: &Rect,
+) -> (
+    [std::ops::RangeInclusive<i64>; 2],
+    impl Fn(i64, i64) -> usize + use<>,
+) {
+    let (cx, cz) = d.cells();
+    let past = i64::from(d.halo_samples());
+    let first = [0, 1].map(|k| i64::from(rect.start[k]) - i64::from(d.start[k]));
+    let over = [(0, cx), (1, cz)].map(|(k, n)| {
+        first[k].max(-past)..=(first[k] + i64::from(rect.size[k])).min(i64::from(n) + past) - 1
+    });
+    let across = i64::from(rect.size[0]);
+    (over, move |c, r| {
+        ((r - first[1]) * across + c - first[0]) as usize
+    })
+}
+
+/// Replaces the cells of `rect` with `cells`; answers those of the field's
+/// own that opened or closed.
+pub(super) fn set_holes(d: &mut TerrainData, rect: &Rect, cells: &[u8]) -> u32 {
+    let (over, at) = cells_of(d, rect);
+    set_cells(
+        d,
+        over,
+        |c, r| Some(cells[at(c, r)]),
+        |a, b| (a != 0) != (b != 0),
+    )
+}
+
+/// Cuts the cells of `rect` that `covered` says; answers the field's own.
+pub(super) fn cut_where(d: &mut TerrainData, rect: &Rect, covered: impl Fn(usize) -> bool) -> u32 {
+    let (over, at) = cells_of(d, rect);
+    set_cells(d, over, |c, r| covered(at(c, r)).then_some(1), |_, _| true)
+}
+
+fn paint(d: &mut TerrainData, b: &Brush, pages: usize) -> u32 {
+    let past = d.halo_samples();
+    let (columns, rows) = (d.columns, d.rows);
+    let cell = d.cell().as_dvec2();
+    let from = d.start.map(f64::from);
     let control = d.control.get_or_insert_with(|| {
-        let past = 2 * d.halo.as_ref().map_or(0, |h| h.samples);
-        let (w, h) = (
-            (d.columns + past).clamp(2, 1024),
-            (d.rows + past).clamp(2, 1024),
-        );
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..w * h {
-            rgba.extend_from_slice(&[255, 0, 0, 0]);
-        }
+        let side = |n: u32| (n + 2 * past).clamp(2, 1024);
+        let (width, height) = (side(columns), side(rows));
         TerrainControl {
-            width: w,
-            height: h,
-            rgba: rgba.into(),
+            width,
+            height,
+            rgba: [255, 0, 0, 0].repeat((width * height) as usize).into(),
         }
     });
     let mut rgba = control.rgba.to_vec();
     let page = (control.width * control.height * 4) as usize;
     let pages = pages.max(control.pages() as usize);
     rgba.resize(page * pages, 0);
-    let halo = d.halo.as_ref().map_or(0, |h| h.samples);
-    let (per, first) = control.placed(d.columns, d.rows, halo);
-    let quads = Vec2::new((d.columns - 1) as f32, (d.rows - 1) as f32);
-    let px = d.size / quads / per;
-    let half = d.size * 0.5;
+    let (per, first) = control.placed(columns, rows, past);
+    let (per, first) = (per.as_dvec2(), first.as_dvec2());
+    // The grid's place of texel `t` along axis `k`.
+    let place = |k: usize, t: i64| from[k] + (t as f64 - first[k]) / per[k];
+    let over = |k: usize, n: u32| b.span(cell, k, place(k, 0), per[k], 0, i64::from(n) - 1);
+    let own = Vec2::new((columns - 1) as f32, (rows - 1) as f32).as_dvec2();
     let mut touched = 0;
-    // Where the map's first texel begins, half a texel before its centre.
-    let from = half + (first + 0.5) * px;
-    let (x0, x1) = under(c.x - radius, c.x + radius, from.x, px.x, control.width);
-    let (y0, y1) = under(c.y - radius, c.y + radius, from.y, px.y, control.height);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let p = (Vec2::new(x as f32, y as f32) - first) * px - half;
-            let w = weight((p - c).length(), radius, falloff) * strength;
+    for y in over(1, control.height) {
+        for x in over(0, control.width) {
+            let at = DVec2::new(place(0, x), place(1, y));
+            let w = b.at(cell, at.x, at.y) * b.strength.min(1.0);
             if w <= 0.0 {
                 continue;
             }
-            let k = ((y * control.width + x) * 4) as usize;
+            let k = ((y * i64::from(control.width) + x) * 4) as usize;
             for ch in 0..4 * pages {
                 let at = (ch / 4) * page + k + ch % 4;
                 let v = rgba[at] as f32 / 255.0;
-                let to = if ch == layer { 1.0 } else { 0.0 };
+                let to = if ch == b.layer { 1.0 } else { 0.0 };
                 rgba[at] = ((v + (to - v) * w) * 255.0).round().clamp(0.0, 255.0) as u8;
             }
             // The halo is a neighbour's: painted, not counted.
-            touched += u32::from(p.abs().cmple(half * 1.000001).all());
+            let in_own = at - DVec2::from(from);
+            touched +=
+                u32::from(in_own.cmpge(own * -1e-6).all() && in_own.cmple(own * 1.000001).all());
         }
     }
     control.rgba = rgba.into();
     touched
-}
-
-fn under(a: f32, b: f32, half: f32, size: f32, n: u32) -> (u32, u32) {
-    let at = |v: f32| (((v + half) / size).max(0.0) as u32).min(n);
-    (at(a).saturating_sub(1), (at(b) + 2).min(n))
 }

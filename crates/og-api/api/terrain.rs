@@ -503,13 +503,15 @@ pub struct TerrainCreateDesc {
     #[og::min(2)]
     #[og::max(4097)]
     pub rows: u32,
-    /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike; the control map's texels there blend the layers across it. og.GroundCover near an edge decides by them where it grows, so plants keep their spacing across it: that takes about four times a cover's spacing and footprint, added over the covers placed before it, and a warning names the halo wanted when this one is short. Neither drawn nor collided with. og.terrain.edit's brushes move it too: give each brush to every terrain whose edge lies within its radius and the halo. A stamp does not. 0: the ground ends at the edge.
+    /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike; the control map's texels there blend the layers across it. og.GroundCover near an edge decides by them where it grows, so plants keep their spacing across it: that takes about four times a cover's spacing and footprint, added over the covers placed before it, and a warning names the halo wanted when this one is short. Neither drawn nor collided with. Edits move it too: terrains of one `ground` take each other's by themselves; between terrains without one, give each brush to every terrain whose edge lies within its radius and the halo (a stamp does not reach it there). 0: the ground ends at the edge.
     #[og::max(4096)]
     pub halo: u32,
     /// The world's column of the first sample, for a terrain that is one tile of a larger ground: its og.GroundCover counts from the world's sample 0, so tiles grow what one terrain over them all would. Give tile x of og.procgen.terrainTile `detail.startX + x * (columns - 1)`; it may be negative. It follows the data, not the entity: og.WorldOrigin moves neither. Whole, at most 4,000,000 samples and metres from 0.
     pub startX: f64,
     /// The world's row of the first sample, as startX.
     pub startZ: f64,
+    /// The larger ground this terrain is a tile of, by a name of the game's (each streamed world its own): its tiles share their edits. An edit, stamp or hole map given to one of them is made on every tile it touches, once: do not repeat it for the neighbours. It is kept by startX and startZ on the ground's grid of samples, so a tile created later, or destroyed and created again, takes the edits it touches in the order they were made, in whatever order the tiles come, and a save restores them whichever are loaded. They stay until og.terrain.clearEdits. Its tiles have the same distance between samples and the same layers. With a halo as wide as the smooth brushes laid over one another there, tiles stay alike along their edges. Empty: the terrain is its whole ground, and its edits go with it (og.terrain.destroy).
+    pub ground: String,
     /// Row-major heights in metres (`(columns + 2 * halo) * (rows + 2 * halo)` values, -z to +z, -x to +x).
     pub heights: Float32Array,
     /// Optional RGBA8 control map pages (`controlWidth * controlHeight * 4 * pages` bytes, 4 layers per page). With a texel per sample, each lies on its sample; any other size is stretched over the terrain.
@@ -555,7 +557,7 @@ pub fn load(
 /// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain, og.Collider (shape heightfield), og.GroundCover, og.terrain.sample, edit and stamp. Free it with og.terrain.destroy.
 #[og::aliases("runtime terrain, terrain at run time, heightfield from arrays, create heightfield")]
 #[og::returns(
-    "Refused for invalid dimensions, mismatched array lengths, non-finite heights or more than 16 layers."
+    "Refused for invalid dimensions, mismatched array lengths, non-finite heights, more than 16 layers, a startX or startZ that is not whole, or samples spaced or layers counted unlike those of its `ground`."
 )]
 pub fn create(
     /// The world.
@@ -616,7 +618,7 @@ pub fn bounds(
 ) -> Result<TerrainBounds> {
 }
 
-/// Change a terrain under a round brush: raise, lower, flatten or smooth its heights (the renderer, physics and og.terrain.sample see the change from the next frame and tick), or paint a layer into its control map (making one when it has none).
+/// Change a terrain under a round brush: raise, lower, flatten or smooth its heights (the renderer, physics and og.terrain.sample see the change from the next frame and tick), or paint a layer into its control map (making one when it has none). Every tile of the terrain's `ground` (TerrainCreateDesc) that it touches changes, loaded or not.
 #[og::aliases("deform terrain, sculpt, dig, crater, heightmap edit, Unity TerrainData.SetHeights")]
 #[og::returns(
     "Refused for an unknown terrain, a layer beyond its layers, or a brush that misses it."
@@ -683,7 +685,7 @@ pub fn setLayer(
 ) -> Result<Void> {
 }
 
-/// Replace a terrain's hole map whole: one byte per cell, row by row from -z, each row from -x; non-zero cuts the cell out of the surface, the collider and og.terrain.sample. World state like og.terrain.edit's (a snapshot keeps it, the world hash covers it, a restore replays it in order with the brushes and stamps). The renderer and physics see it from the next frame and tick.
+/// Replace a terrain's hole map whole: one byte per cell, row by row from -z, each row from -x; non-zero cuts the cell out of the surface, the collider and og.terrain.sample. Of a named `ground` it replaces the cells the terrain and its halo lie over, on the neighbours too. World state like og.terrain.edit's (a snapshot keeps it, the world hash covers it, a restore replays it in order with the brushes and stamps). The renderer and physics see it from the next frame and tick.
 #[og::aliases("cave entrance, cut hole, terrain holes, tunnel mouth, Unity TerrainData.SetHoles")]
 #[og::returns(
     "Refused for an unknown terrain or a map that is not `(columns - 1 + 2 * halo) * (rows - 1 + 2 * halo)` bytes. TerrainEdit.samples counts the cells that changed."
@@ -698,7 +700,7 @@ pub fn setHoles(
 ) -> Result<TerrainEdit> {
 }
 
-/// Free a terrain made with og.terrain.create: its heights, its height-field collider geometry, the renderer's terrain and its edits in the log. Its handle then names nothing and is never given to another terrain: restoring a snapshot taken before the free does not bring it back, and an og.Terrain that names it then draws nothing. An edit names a created terrain by its place among the terrains the session loaded and created, so a session that restores a save loads and creates its terrains in the order the saved one did. Call it between ticks (GameDesc.start, a command), after despawning what draws or collides with it.
+/// Free a terrain made with og.terrain.create: its heights, its height-field collider geometry and the renderer's terrain. The edits of a tile of a named `ground` stay with the ground: create the tile again and it takes them back. A terrain without one takes its edits with it. Its handle then names nothing and is never given to another terrain: restoring a snapshot taken before the free does not bring it back, and an og.Terrain that names it then draws nothing. A save names a ground by its name, whatever order its tiles are created in; a created terrain without one by its place among the terrains the session loaded and created, so a session that restores a save creates those in the order the saved one did. Call it between ticks (GameDesc.start, a command), after despawning what draws or collides with it.
 #[og::aliases("unload terrain, free terrain, delete terrain, streaming chunk out")]
 #[og::returns(
     "Refused for an unknown terrain, a cooked one (it goes with its bundle: og.load.release), inside a system, or while a record still names it or its geometry (the refusal names the record)."
@@ -708,6 +710,17 @@ pub fn destroy(
     world: World,
     /// The terrain og.terrain.create answered.
     data: TerrainData,
+) -> Result<Void> {
+}
+
+/// Forget every edit of a named ground (TerrainCreateDesc.ground), stamps and hole maps too: its loaded tiles stand as created again and later ones take none. For a level left behind: a ground's edits are otherwise kept, and saved, for as long as the world. World state like og.terrain.edit's. A name nothing was edited under is no mistake.
+#[og::aliases("reset terrain edits, clear terrain changes, undo digging, forget level")]
+#[og::returns("Refused for an empty name.")]
+pub fn clearEdits(
+    /// The world.
+    world: World,
+    /// The ground's name.
+    ground: String,
 ) -> Result<Void> {
 }
 

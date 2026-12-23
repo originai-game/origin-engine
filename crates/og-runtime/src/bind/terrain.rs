@@ -29,9 +29,10 @@ use crate::host::wire::{
 };
 use crate::present::extract::{Hierarchy, RenderState, SolidMesh};
 use crate::present::fx::{f, kept_rows};
-use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::IdMap;
 use og_ecs::World;
+use og_render::terrain_edits::{Edit, Edits, Rect};
 use og_render::{
     TerrainControl, TerrainData, TerrainHalo, TerrainLayer, TerrainLayout, TerrainLod,
 };
@@ -55,6 +56,7 @@ pub use edit::*;
 pub use instances::{
     og_terrain_create_instances, og_terrain_destroy_instances, og_terrain_update_instances,
 };
+pub use log::og_terrain_clear_edits;
 pub(crate) use log::*;
 pub(crate) use release::free_released;
 pub use release::og_terrain_destroy;
@@ -66,6 +68,8 @@ const GEOMETRY_BASE: u64 = 0x7e << 32;
 
 /// One loaded terrain (cooked streamed or runtime-created).
 pub(crate) struct LoadedTerrain {
+    /// The ground it lies on, whose edits it takes.
+    pub(super) ground: GroundId,
     pub render: og_render::TerrainHandle,
     /// The cooked tiles, still compressed (`None` for runtime-created terrains).
     pub cooked: Option<og_bundle::runtime::CookedTerrain>,
@@ -244,13 +248,40 @@ impl LoadedTerrain {
         self.layout.size
     }
 
+    /// Its samples on its ground's grid, its halo's too.
+    fn rect(&self) -> Rect {
+        let l = &self.layout;
+        Rect {
+            start: l.start.map(|v| v - l.halo as i32),
+            size: [l.columns + 2 * l.halo, l.rows + 2 * l.halo],
+        }
+    }
+
+    /// A point of the terrain's space, in samples of its ground's grid.
+    fn on_grid(&self, p: Vec3) -> glam::DVec2 {
+        let l = &self.layout;
+        let start = glam::DVec2::new(f64::from(l.start[0]), f64::from(l.start[1]));
+        start + (p.xz().as_dvec2() + l.size.as_dvec2() * 0.5) / l.cell().as_dvec2()
+    }
+
+    /// The rectangle of the terrain's space `r`'s samples lie in.
+    fn local(&self, r: &Rect) -> (Vec2, Vec2) {
+        let l = &self.layout;
+        let at = |last: bool| {
+            let on = |k: usize| {
+                let past = if last { i64::from(r.size[k]) - 1 } else { 0 };
+                (i64::from(r.start[k]) + past - i64::from(l.start[k])) as f32
+            };
+            Vec2::new(on(0), on(1)) * l.cell() - l.size * 0.5
+        };
+        (at(false), at(true))
+    }
+
     /// Marks the level-0 tiles an edit inside `lo`..`hi` of the terrain's
-    /// space (`None`: anywhere in it) can have changed.
-    fn mark_dirty(&mut self, region: Option<(Vec2, Vec2)>) {
+    /// space can have changed.
+    fn mark_dirty(&mut self, lo: Vec2, hi: Vec2) {
         let l = self.layout;
         let (tx, tz) = l.tiles(0);
-        let half = l.size * 0.5;
-        let (lo, hi) = region.unwrap_or((-half, half));
         // The tiles along an axis of `tiles` tiles over `samples` that hold
         // a sample between `a` and `b`. Neighbours share the samples of
         // their seam, so one on a seam is in the tile before it too.
@@ -726,6 +757,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     let initial_range = cooked.range;
     let sea_level = cooked.sea_level;
     let t = LoadedTerrain {
+        ground: GroundId::Terrain(id.clone()),
         render,
         cooked: Some(cooked.clone()),
         water: Some(cooked.water.clone()),
@@ -1049,12 +1081,37 @@ pub fn og_terrain_create(
     };
     let initial_range = data.range();
     let index = eng.render.borrow().terrain.loaded.len();
-    if d.collision {
-        register(
-            &eng,
-            GEOMETRY_BASE + index as u64,
-            heightfield(&data, stamps_of(&cliffs)),
-        )?;
+    let id = format!("og.terrain.create#{index}");
+    let ground = match d.ground {
+        name if name.is_empty() => GroundId::Terrain(id.clone()),
+        name => GroundId::Named(name),
+    };
+    replay_if_restored(&eng)?;
+    let known = {
+        let log = log_of(&eng);
+        let log = log.lock().expect("the edit log");
+        let edited = log.grounds.get(&ground).map(|e| (e.cell, e.layers));
+        edited.or_else(|| {
+            let rs = eng.render.borrow();
+            let mut loaded = rs.terrain.loaded.iter();
+            loaded
+                .find_map(|(_, t)| (t.ground == ground).then(|| (t.layout.cell(), t.layers.len())))
+        })
+    };
+    if let Some((cell, count)) = known {
+        let own = data.cell();
+        if cell != own {
+            return Err(format!(
+                "desc.ground: its samples lie {} x {} m apart and this terrain's {} x {} m; terrains of one ground share a grid, so size / (samples - 1) must be the same",
+                cell.x, cell.y, own.x, own.y
+            ));
+        }
+        if count != layers.len() {
+            return Err(format!(
+                "desc.ground: its terrains have {count} layer(s) and this one {}; a brush paints its layer on every terrain it reaches, so give them the same layers",
+                layers.len()
+            ));
+        }
     }
     let layout = TerrainLayout {
         size: d.size,
@@ -1069,10 +1126,9 @@ pub fn og_terrain_create(
         halo_control: false,
         start,
     };
-    let mut rs = eng.render.borrow_mut();
-    let render = rs.scene.add_terrain(data.clone());
-    let id = format!("og.terrain.create#{index}");
-    let t = LoadedTerrain {
+    let render = eng.render.borrow_mut().scene.add_terrain(data.clone());
+    let mut t = LoadedTerrain {
+        ground,
         render,
         cooked: None,
         water,
@@ -1103,6 +1159,22 @@ pub fn og_terrain_create(
         bundle: None,
         owned: Vec::new(),
     };
+    // The edits made to its ground while it was not loaded.
+    for edit in log_of(&eng).lock().expect("the edit log").over(&t) {
+        apply_edit(&mut t, edit)?;
+    }
+    let field = t.field.as_ref().expect("a created terrain's");
+    if t.collision {
+        register(
+            &eng,
+            GEOMETRY_BASE + index as u64,
+            heightfield(field, stamps_of(&t.cliffs)),
+        )?;
+    }
+    let mut rs = eng.render.borrow_mut();
+    if t.edited {
+        rs.scene.set_terrain(render, field.clone());
+    }
     let value = info(index, &t);
     rs.terrain.loaded.push(t);
     rs.terrain.by_id.insert(id, index);
