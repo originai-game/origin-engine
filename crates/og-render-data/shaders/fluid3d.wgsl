@@ -739,7 +739,7 @@ fn clear_color(in: FullOut, d: f32, here: vec2f, slope: vec2f, filled: bool, und
   if (fluid.scattered.w > 0.5) {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let around = surface_irradiance(ShadeAt(p, up, up, v, in.pos.xy, false, false, false), up, gi_sample_at(p, up)) * 0.5;
-    out += water_glow(fluid.scattered.rgb, 1.0 - transmit3, -dot(l, v), frame.light_color.rgb * shadow, around);
+    out += water_glow(ext, fluid.scattered.rgb * ext, 1.0 - transmit3, -dot(l, v), frame.light_color.rgb * shadow, around);
   }
 
   // What the surface reflects of the light around it (the split sum at
