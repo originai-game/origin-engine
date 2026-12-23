@@ -5,6 +5,7 @@ use super::*;
 use crate::gpu::bundle::Encode;
 mod bed;
 mod geometry;
+mod settle;
 mod top;
 
 pub(super) fn source() -> String {
