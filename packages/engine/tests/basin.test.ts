@@ -350,6 +350,12 @@ test("a basin keeps cut ground, channel stations, fall landings and shores in th
     const p = r.stations;
     expect(p.length % 9).toBe(0);
     expect(p.every(Number.isFinite)).toBe(true);
+    const flows = p.filter((_, i) => i % 9 === 8);
+    expect(flows).toEqual(flows.toSorted());
+    // A full channel at 1 m/s where 480 m2 drain to it, and no more than all the ground gives.
+    const source = 1.8 * 0.5 * 2 / 3;
+    expect(flows[0]).toBeGreaterThanOrEqual(source * 0.999);
+    expect(flows.at(-1)!).toBeLessThanOrEqual(source * size.x * size.y / 480);
     for (const index of r.falls) {
       const i = index * 9;
       expect(p[i+1] - p[i+10]).toBeGreaterThanOrEqual(Math.hypot(p[i] - p[i+9], p[i+2] - p[i+11]) - 0.0001);

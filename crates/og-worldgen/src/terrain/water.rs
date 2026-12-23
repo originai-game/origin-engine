@@ -58,13 +58,15 @@ use og_timeline::{Path, PathDesc, PathKind};
 use crate::hydrology::{Drainage, NONE};
 use crate::spline;
 
+/// The mean current of a river that fills its channel at its source (m/s):
+/// with the channel's size there, the water its ground gives it.
+const CURRENT: f32 = 1.0;
+
 /// The water stage's numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Water {
     /// Square metres of ground draining to a sample before a river starts there.
     pub source: f32,
-    /// The water a square kilometre of ground gives its rivers (m³/s).
-    pub runoff: f32,
     /// A river's width at its source (m); it widens as `√` of its catchment.
     pub width: f32,
     /// The widest a river grows (m).
@@ -92,7 +94,6 @@ impl Default for Water {
     fn default() -> Self {
         Water {
             source: 20_000.0,
-            runoff: 30.0,
             width: 2.5,
             max_width: 40.0,
             depth: 0.5,
@@ -126,9 +127,9 @@ pub struct RiverPoint {
     pub white: f32,
     /// How far past the waterline its banks are cut (m).
     pub bank: f32,
-    /// The water it carries (m³/s): what the ground draining to it gives,
-    /// stepping up where a tributary joins. Ground past the terrain's edge
-    /// gives none.
+    /// The water it carries (m³/s): at `source` what fills its channel, a
+    /// parabola's two thirds of width by depth, and from there on as the
+    /// ground draining to it, stepping up where a tributary joins.
     pub flow: f32,
 }
 
@@ -505,7 +506,7 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
             half: (0.5 * (p.width * ratio.sqrt()).min(p.max_width)).max(0.75 * step),
             // ratio^0.4 = (ratio²)^(1/5).
             depth: (p.depth * root(ratio * ratio, 5)).min(p.max_depth),
-            flow: areas[j] * 1e-6 * p.runoff,
+            flow: CURRENT * (2.0 / 3.0) * p.width * p.depth * (areas[j] / p.source),
             ..Default::default()
         }
     };
