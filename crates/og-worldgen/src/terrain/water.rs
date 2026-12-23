@@ -296,7 +296,7 @@ const FALL_DROP: f32 = 0.5;
 /// Whether a river's course falls from one point to the next, `drop`
 /// metres over a `run` across, as a fall: a jet leaving its lip. The water
 /// stage lays each fall as one step from its lip to where its jet lands,
-/// never farther than the drop; every other step of a course is no steeper
+/// always nearer than the drop; every other step of a course is no steeper
 /// than 45° or drops less than [`FALL_DROP`].
 pub fn is_fall(drop: f32, run: f32) -> bool {
     drop >= FALL_DROP && drop >= run
@@ -777,7 +777,8 @@ fn power(x: f32, a: u32, b: u32) -> f32 {
 /// lip before it falls `drop` metres (m): thrown level at the brink's speed
 /// (the brink stands at 0.715 of the critical depth, Rouse 1936, so the
 /// water leaves it at `q / 0.715 y_c`), over `√(2 H / g)` of free fall.
-/// Never past the drop itself: a fall is steeper than 45° lip to foot.
+/// Short of the drop by a hundredth: a fall is steeper than 45° lip to foot
+/// ([`is_fall`]), wherever in the world its points are rounded.
 fn jet_range(speed: f32, depth: f32, drop: f32) -> f32 {
     let q = speed * depth;
     let critical = root(q * q / G, 3);
@@ -786,7 +787,8 @@ fn jet_range(speed: f32, depth: f32, drop: f32) -> f32 {
     } else {
         speed
     };
-    (brink * (2.0 * drop / G).sqrt()).clamp(0.25f32.min(drop), drop)
+    let most = 0.99 * drop;
+    (brink * (2.0 * drop / G).sqrt()).clamp(0.25f32.min(most), most)
 }
 
 /// The depth a plunging jet scours below its pool's surface (m): Veronese
@@ -2089,6 +2091,36 @@ mod tests {
             [60.0, 99.9, 103.0].map(filled),
             [19.0, 19.0, bed(103.0, 0.0)]
         );
+    }
+
+    #[test]
+    fn a_fall_is_told_from_its_points_wherever_they_are_rounded() {
+        // A fast river 12 m wide over a ledge into a level pool, its jet
+        // clearing more than the ledge is high.
+        for k in 0..200 {
+            let (from, drop) = (1700.0 + 0.37 * k as f32, 0.6 + 0.014 * k as f32);
+            let line: Vec<_> = (0..120)
+                .map(|i| Vertex {
+                    at: [from + 0.5 * i as f32, 832.0],
+                    along: 0.5 * i as f32,
+                    half: 6.0,
+                    depth: 3.0,
+                    level: 40.0 - 0.02 * i.min(59) as f32 - if i < 60 { 0.0 } else { drop },
+                    banks: [Bank::default(); 2],
+                    flow: 1.0,
+                    fall: false,
+                })
+                .collect();
+            let laid = falls(&line, &Water::default());
+            assert_eq!(laid.iter().filter(|v| v.fall).count(), 2);
+            for origin in [0.0, 1024.0, 1713.37] {
+                let told = laid.windows(2).filter(|w| {
+                    let [a, b] = [w[0].at, w[1].at].map(|p| [p[0] - origin, p[1] - origin]);
+                    is_fall(w[0].level - w[1].level, dist(a, b))
+                });
+                assert_eq!(told.count(), 1, "a drop of {drop} m at {from}");
+            }
+        }
     }
 
     #[test]
