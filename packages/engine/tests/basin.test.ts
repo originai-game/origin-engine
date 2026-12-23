@@ -325,6 +325,18 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   expect(og.procgen.riverbed(d).ok).toBe(false);
 });
 
+test("moss on slivers of rock at the edge of the wet comes to an end",()=>{
+  // Three faces some centimetres wide and two metres long, from a headwall.
+  const mesh={positions:new Float32Array([39.740513,10.303509,27.200155, 39.893856,10.264262,26.852314,
+      39.230274,8.098653,26.105305, 39.920883,10.265708,26.800343, 39.271706,8.12339,26.041058]),
+    normals:new Float32Array(15),uvs:new Float32Array(10),indices:new Uint32Array([0,1,2, 1,3,4, 1,4,2])};
+  const columns=257;
+  const seepage=Float32Array.from({length:columns*columns},(_,i)=>i%columns<=158 ? 0.01 : 0);
+  const r=og.procgen.riverbed({columns,size:{x:64,y:64},heights:new Float32Array(columns*columns).fill(9.4),
+    rivers:[],seed:513,seepage,cliffs:[{layer:0,bed:1,mesh}]});
+  expect(r.ok).toBe(true);
+});
+
 test("a wet wall retains more moss facing away from sun and repeats by seed",()=>{
   const mesh={positions:new Float32Array([0,0,0,1,0,0,0,1,0,1,1,0]),
     normals:new Float32Array(12),uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,2,1,3])};
