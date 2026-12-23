@@ -998,16 +998,21 @@ pub fn headwall(
         // in its way.
         let worn = 0.3 + 0.25 * rim(x) - 0.12 * erosion * chute;
         let clear = (x.abs() - half).max(0.) / (1.6 * p.relief * side.abs()).max(1e-3);
+        let hold = worn + bank * (1. - edge - worn);
+        // So a bank's blocks step back from the channel's line by what they
+        // would have stood past it.
+        let into = if bank > 0. {
+            1.6 * p.relief * (hold - clear).max(0.)
+        } else {
+            0.
+        };
+        let origin = origin - out * into;
         blocks::Sheet {
             at: Vec3::new(origin.x, y, origin.y),
             out: Vec3::new(out.x, 0., out.y),
             // No joint crosses from a bank into the channel.
             bend: ((s.abs() - half).abs() / (0.65 * p.joint)).min(1.),
-            hold: (worn + bank * (1. - edge - worn)).min(clear.max(if bank > 0. {
-                0.
-            } else {
-                1.
-            })),
+            hold,
         }
     };
     // The channel's own rock, then each bank's, counted away from the water.
