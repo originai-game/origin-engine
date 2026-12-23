@@ -307,7 +307,7 @@ impl River {
             let i = fall.point;
             if let Some(flow) = river.flows[i].filter(|&flow| flow > 0.0) {
                 let q = flow / (LIP_SHARE * river.widths[i]);
-                let head = 1.5 * (q * q / 9.81).cbrt();
+                let head = 1.5 * og_core::math::pow(q * q / 9.81, 1.0 / 3.0);
                 if head < river.depths[i] {
                     river.depths[i] = head;
                     river.speeds[i] = q / head;

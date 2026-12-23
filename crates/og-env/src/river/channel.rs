@@ -99,7 +99,9 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
         for &(j, across) in &upper.outlet {
             let bed = river.points[lip].y - river.depths[lip] * bank_profile(across);
             let cell = &mut upper.grid.cells[j];
+            let level = cell.bed + cell.depth;
             cell.bed = cell.bed.max(bed - datum);
+            cell.depth = (level - cell.bed).max(0.0);
         }
         lower.grid.set_fluid(lower.inlet.iter().map(|&(j, _)| j));
         lower.initial_depth = gather(&mut lower.grid, &lower.mesh, &lower.initial_depth);
@@ -262,8 +264,21 @@ impl Channel {
             }
             *bed = top;
         }
+        // A chute runs shallower than its channel is deep, by how much less it
+        // carries than would fill it, a parabola's two thirds of width by
+        // depth: as that to the power 3/5 (Manning's for a wide channel).
+        let runs_at = |i: usize| {
+            let full = river.widths[i] * river.depths[i] * river.speeds[i] * (2.0 / 3.0);
+            let filled = river.flows[i].map_or(1.0, |flow| flow / full);
+            river.depths[i]
+                * if filled < 1.0 {
+                    og_core::math::pow(filled, 0.6)
+                } else {
+                    1.0
+                }
+        };
         for (i, cell) in cells.iter_mut().enumerate() {
-            let most = (held_up[bin(back[i])] + river.depths[within[i]] - cell.bed).max(0.0);
+            let most = (held_up[bin(back[i])] + runs_at(within[i]) - cell.bed).max(0.0);
             if cell.depth > most {
                 cell.momentum *= most / cell.depth;
                 cell.depth = most;
@@ -489,7 +504,7 @@ impl Channel {
         }
         let mut wet = 0.0;
         let mut sum = Cell::default();
-        for j in self.mesh.beside(i, 4) {
+        for j in self.mesh.beside(i, 8) {
             if self.grid.accepts_impulse(j) {
                 let c = self.grid.cells[j];
                 wet += 1.0;
