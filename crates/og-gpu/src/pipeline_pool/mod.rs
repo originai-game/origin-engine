@@ -15,6 +15,8 @@ pub mod desc;
 pub(crate) mod queue;
 pub mod ticket;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use cache::user_cache_dir;
 pub use cache::{DiskCache, dir as cache_dir, of as cache_of, set_pipeline_cache_dir};
 pub use desc::{
     OwnedComputePipelineDesc, OwnedFragmentState, OwnedRenderPipelineDesc, OwnedVertexBufferLayout,

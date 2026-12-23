@@ -17,7 +17,7 @@ use crate::{
     bind::mind, bind::modules, bind::motion, bind::net, bind::particles, bind::play, bind::shared,
     bind::sight, bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video,
     bind::water, bind::wind, engine::invariants, host::platform, host::server, present::loading,
-    world::origin, world::scenes, world::stream,
+    world::origin, world::scenes, world::stream, world::tiles,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -41,6 +41,7 @@ pub(crate) struct Modules {
     pub video: video::ModuleState,
     pub cells: stream::cells::ModuleState,
     pub stream: stream::ModuleState,
+    pub tiles: tiles::ModuleState,
     pub agents: agents::ModuleState,
     pub story: story::ModuleState,
     pub flow: flow::ModuleState,
@@ -870,6 +871,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     timeline::before_tick,
     // World cells load and unload as the tick starts.
     stream::cells::before_tick,
+    // The tiles of a generated world due by this tick are ready.
+    tiles::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
     |e, w| sight::before_tick(e, w),
     // Timed attribute modifiers, smart-object claims, and attack tickets (og.play).
@@ -900,6 +903,10 @@ pub(crate) const LAZY_BLOCKS: &[LazyBlock] = &[
     LazyBlock {
         name: stream::requests::BLOCK,
         add: stream::requests::add_block,
+    },
+    LazyBlock {
+        name: tiles::BLOCK,
+        add: tiles::add_block,
     },
 ];
 
