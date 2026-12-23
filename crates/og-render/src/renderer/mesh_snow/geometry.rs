@@ -3,7 +3,7 @@
 //! into one surface (top.rs), are split as finely as the eye is near, and
 //! carry a skirt down where that surface ends.
 
-use super::bed::{Bed, Beds, FULL, Lies};
+use super::bed::{Bed, Beds, Carried, FULL, Lies};
 use super::top::Top;
 use super::*;
 use rustc_hash::FxHashMap;
@@ -24,7 +24,7 @@ pub(super) struct Shell {
     pub points: Vec<Point>,
     pub indices: Vec<u32>,
     pub casting: u32,
-    beds: Beds,
+    pub beds: Beds,
     /// The surfaces draped lately, by the instance that carries them.
     draped: FxHashMap<usize, Draped>,
 }
@@ -32,6 +32,7 @@ pub(super) struct Shell {
 /// A surface as it was draped, kept while the object and the eye stay.
 struct Draped {
     top: Arc<Top>,
+    turned: glam::Mat3,
     origin: Vec3,
     eye: Vec3,
     amount: f32,
@@ -98,7 +99,7 @@ impl Shell {
                 }
                 let model = instance.transform;
                 let mut distance = 0.0;
-                let mut lies = Lies::Later;
+                let mut snow = None;
                 if let Some((centre, half)) =
                     meshes.get(instance.mesh.index()).and_then(|m| m.bounds)
                 {
@@ -115,7 +116,8 @@ impl Shell {
                         let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
                         let key = (instance.mesh.index(), revision);
                         let turn = glam::Mat3::from_mat4(model);
-                        lies = self.beds.under(
+                        snow = self.beds.under(
+                            k,
                             key,
                             mesh,
                             turn,
@@ -125,13 +127,15 @@ impl Shell {
                         );
                     }
                 }
-                candidates.push((distance, k, m, lies));
+                if let Some(snow) = snow {
+                    candidates.push((distance, k, m, snow));
+                }
             }
             candidates.sort_by(|a, b| {
-                let bed = |lies: &Lies| matches!(lies, Lies::InBed(..));
+                let bed = |snow: &Carried| matches!(snow.lies, Lies::InBed(..));
                 (bed(&a.3).cmp(&bed(&b.3))).then_with(|| a.0.total_cmp(&b.0))
             });
-            for (distance, k, m, lies) in candidates {
+            for (distance, k, m, snow) in candidates {
                 let model = objects.instances[k].transform;
                 let before = if history {
                     objects.previous_transforms[k]
@@ -139,23 +143,25 @@ impl Shell {
                     model
                 };
                 let prev = before * model.inverse();
+                let Carried { lies, turned, left } = snow;
                 let amount = m.weathering.clamp(0.0, 1.0);
                 let origin = model.w_axis.truncate();
                 match lies {
                     Lies::InBed(bed, low) => {
                         // (It thins away over the last fifth, as a draped surface does.)
                         let fade = (5.0 * (1.0 - distance.sqrt() / RADIUS)).clamp(0.0, 1.0);
-                        if fade > 0.0 {
-                            self.lay(&bed, origin + low, prev, amount, fade);
+                        if fade * left > 0.0 {
+                            self.lay(&bed, (origin, turned, low), prev, amount, fade * left);
                         }
                     }
+                    Lies::OnTop(_) if left <= 0.0 => {}
                     Lies::OnTop(top) => {
                         // A single landscape must leave room for nearby props:
                         // one that asks for more is draped less far out.
                         let room = (MAX_POINTS - self.points.len()).min(MAX_POINTS / 2);
-                        self.cover(k, &top, origin, prev, stand(eye, k), amount, room);
+                        let place = (origin, turned);
+                        self.cover(k, &top, place, prev, stand(eye, k), amount * left, room);
                     }
-                    Lies::Later => {}
                 }
                 if cast {
                     self.casting = self.indices.len() as u32;
@@ -165,13 +171,21 @@ impl Shell {
     }
 
     /// Lays `bed` on the object it settled on.
-    fn lay(&mut self, bed: &Bed, start: Vec3, prev: glam::Mat4, amount: f32, fade: f32) {
+    fn lay(
+        &mut self,
+        bed: &Bed,
+        (origin, turned, low): (Vec3, glam::Mat3, Vec3),
+        prev: glam::Mat4,
+        amount: f32,
+        fade: f32,
+    ) {
         if self.points.len() + bed.points.len() > MAX_POINTS {
             return;
         }
         let first = self.points.len() as u32;
         for &(at, n, depth) in &bed.points {
-            let p = start + at;
+            let p = origin + turned * (low + at);
+            let n = (turned * n).normalize_or(Vec3::Y);
             self.points.push([
                 p.extend(amount).to_array(),
                 n.extend(depth / FULL * fade).to_array(),
@@ -188,7 +202,7 @@ impl Shell {
         &mut self,
         k: usize,
         top: &Arc<Top>,
-        origin: Vec3,
+        (origin, turned): (Vec3, glam::Mat3),
         prev: glam::Mat4,
         eye: Vec3,
         amount: f32,
@@ -196,13 +210,14 @@ impl Shell {
     ) {
         let kept = self.draped.get(&k).is_some_and(|d| {
             Arc::ptr_eq(&d.top, top)
-                && (d.origin, d.eye, d.amount) == (origin, eye, amount)
+                && (d.origin, d.turned, d.eye, d.amount) == (origin, turned, eye, amount)
                 && d.points.len() <= room
                 && (d.radius == RADIUS || d.room == room)
         });
         if !kept {
             let mut d = self.draped.remove(&k).unwrap_or_else(|| Draped {
                 top: top.clone(),
+                turned,
                 origin,
                 eye,
                 amount,
@@ -212,7 +227,7 @@ impl Shell {
                 indices: Vec::new(),
                 used: true,
             });
-            (d.top, d.origin, d.eye) = (top.clone(), origin, eye);
+            (d.top, d.origin, d.turned, d.eye) = (top.clone(), origin, turned, eye);
             (d.amount, d.room, d.radius) = (amount, room, RADIUS);
             while !d.drape() && d.radius > 2.0 {
                 d.radius *= 0.75;
@@ -240,6 +255,7 @@ impl Draped {
         self.points.clear();
         self.indices.clear();
         let Draped {
+            turned,
             origin,
             eye,
             amount,
@@ -269,7 +285,7 @@ impl Draped {
         };
         let mut left = Vec::new();
         for (face, rim) in &top.faces {
-            if !near(&face.map(|i| origin + top.points[i as usize].0)) {
+            if !near(&face.map(|i| origin + turned * top.points[i as usize].0)) {
                 continue;
             }
             let corners = face.map(|i| {
@@ -277,7 +293,8 @@ impl Draped {
                 if *at == u32::MAX {
                     let (p, n) = top.points[i as usize];
                     *at = self.points.len() as u32;
-                    self.points.push(point(origin + p, n));
+                    let n = (turned * n).normalize_or(Vec3::Y);
+                    self.points.push(point(origin + turned * p, n));
                 }
                 *at
             });
@@ -397,6 +414,7 @@ mod tests {
         let eye = Vec3::new(-7.0, 1.5, -7.5);
         let mut shell = Draped {
             top: Arc::new(top),
+            turned: glam::Mat3::IDENTITY,
             origin: Vec3::ZERO,
             eye,
             amount: 1.0,

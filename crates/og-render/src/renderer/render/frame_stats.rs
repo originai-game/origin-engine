@@ -75,6 +75,7 @@ impl Renderer {
                 .scatter
                 .get()
                 .is_some_and(|s| s.placement_pending),
+            snow_pending: self.world.mesh_snow.pending(),
             batches: batches.len() as u32,
             instances: scene.objects.instances.len() as u32,
             culled,
