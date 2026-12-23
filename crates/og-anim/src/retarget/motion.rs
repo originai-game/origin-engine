@@ -858,9 +858,11 @@ impl PreparedRetarget {
         // head, none for the hips. The head looks where the source's looks
         // (none either): inherited, a neck leaning at rest (SOMA's, 17°) would
         // pitch it by the lean.
+        // None for the collarbones: where a rig puts their inner joint sets
+        // their slope, so aligning them would shrug or drop its shoulders.
         let mut correction = [Quat::IDENTITY; HUMAN_BONE_COUNT];
         for b in 1..HUMAN_BONE_COUNT {
-            if !both(b) {
+            if !both(b) || ARM.contains(&b) {
                 continue;
             }
             let (sb, tb) = (source_map.nodes[b] as usize, target_map.nodes[b] as usize);
