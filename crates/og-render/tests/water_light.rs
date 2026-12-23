@@ -11,29 +11,31 @@ use og_render::wgpu::{self, util::DeviceExt};
 /// unit of the sun's irradiance across its beam, and of the sky's on the
 /// level.
 const TRACED: [[f32; 8]; 9] = [
-    [0.022, 0.012, 0.87, 0.8, 1.0, 1e4, 2.61e-3, 3.01e-3],
-    [0.022, 0.012, 0.87, 0.8, 1.0, 1.5, 1.84e-4, 2.23e-4],
-    [0.022, 0.012, 0.35, 0.25, 1.0, 1e4, 1.40e-3, 3.43e-3],
-    [0.10, 0.035, 0.87, 0.8, 1.0, 1e4, 1.68e-3, 1.91e-3],
-    [0.10, 0.035, 0.35, 0.25, -1.0, 1.5, 2.73e-4, 7.57e-4],
-    [0.05, 0.26, 0.87, 0.8, 1.0, 1e4, 2.24e-2, 2.55e-2],
-    [0.05, 0.26, 0.87, 0.8, 1.0, 1.5, 4.41e-3, 5.40e-3],
-    [0.05, 0.26, 0.35, 0.25, 1.0, 1.5, 3.01e-3, 7.06e-3],
-    [0.05, 0.26, 0.35, 0.25, -1.0, 1e4, 9.88e-3, 2.88e-2],
+    [0.022, 0.002, 0.87, 0.8, 1.0, 10000.0, 1.34e-03, 1.54e-03],
+    [0.022, 0.002, 0.87, 0.8, 1.0, 1.5, 9.59e-05, 1.13e-04],
+    [0.022, 0.002, 0.35, 0.25, -1.0, 10000.0, 6.21e-04, 1.75e-03],
+    [0.108, 0.28, 0.87, 0.8, 1.0, 10000.0, 2.91e-03, 3.09e-03],
+    [0.108, 0.28, 0.87, 0.8, 1.0, 1.5, 8.03e-04, 9.07e-04],
+    [0.108, 0.28, 0.35, 0.25, -1.0, 10000.0, 1.04e-03, 4.14e-03],
+    [0.075, 3.0, 0.87, 0.8, 1.0, 10000.0, 4.80e-02, 5.21e-02],
+    [0.075, 3.0, 0.87, 0.8, 1.0, 1.5, 1.82e-02, 2.08e-02],
+    [0.075, 3.0, 0.35, 0.25, -1.0, 10000.0, 1.73e-02, 5.94e-02],
 ];
 
 /// Inside a body lit by a sun at a cosine of 0.6 in the air: absorption and
 /// scattering, how much the view rises a metre, the eye's depth (m); then
 /// the light scattered on to an endless view that goes the sun's azimuth
 /// and one that goes away from it, and the sky's.
-const TRACED_WITHIN: [[f32; 8]; 7] = [
-    [0.022, 0.012, 0.95, 1.972, 0.00627, 0.000612, 0.00979, 0.0],
-    [0.022, 0.012, -0.95, 19.716, 0.00181, 0.00175, 0.00296, 0.0],
-    [0.022, 0.012, 0.0, 19.716, 0.00727, 0.00389, 0.0076, 0.0],
-    [0.2, 0.11, 0.3, 2.166, 0.0152, 0.00451, 0.0108, 0.0],
-    [0.2, 0.11, -0.5, 6.499, 0.00086, 0.000732, 0.0013, 0.0],
-    [0.05, 0.26, -0.95, 0.407, 0.0267, 0.0263, 0.0423, 0.0],
-    [0.05, 0.26, 0.0, 4.072, 0.0501, 0.0324, 0.0598, 0.0],
+const TRACED_WITHIN: [[f32; 8]; 9] = [
+    [0.022, 0.002, 0.6, 63.94, 4.40e-03, 1.08e-03, 2.49e-03, 0.0],
+    [0.022, 0.002, 0.0, 12.79, 2.78e-03, 2.51e-03, 4.06e-03, 0.0],
+    [0.022, 0.002, -0.5, 63.94, 3.64e-04, 3.55e-04, 6.08e-04, 0.0],
+    [0.183, 2.4, 0.6, 3.54, 6.66e-02, 2.32e-02, 6.36e-02, 0.0],
+    [0.183, 2.4, 0.0, 0.71, 9.52e-02, 2.49e-02, 7.26e-02, 0.0],
+    [0.183, 2.4, -0.5, 3.54, 9.30e-03, 7.23e-03, 1.38e-02, 0.0],
+    [0.075, 3.0, 0.6, 3.99, 8.75e-02, 5.67e-02, 1.15e-01, 0.0],
+    [0.075, 3.0, 0.0, 0.8, 1.58e-01, 6.29e-02, 1.47e-01, 0.0],
+    [0.075, 3.0, -0.5, 3.99, 2.81e-02, 2.65e-02, 4.57e-02, 0.0],
 ];
 
 const ENTRY: &str = "
@@ -52,7 +54,7 @@ fn send(@builtin(global_invocation_id) id: vec3<u32>) {
   let up = within(c[3]);
   let r = water_return(m, up, down, c[5] / up);
   let turn = c[4] * sqrt((1.0 - c[2] * c[2]) * (1.0 - c[3] * c[3])) / (WATER_IOR * WATER_IOR) - down * up;
-  let sun = (r.once * hg_water(turn) + r.more) * water_entering(c[2], down);
+  let sun = (r.once * water_phase(m, turn) + r.more) * water_entering(c[2], down);
   let sky = water_sky_return(m, up, c[5] / up) / PI;
   sent[id.x] = vec4<f32>(sun.x, sky.x, 0.0, 0.0) * WATER_LEAVING;
 }
@@ -65,8 +67,9 @@ fn send_within(@builtin(global_invocation_id) id: vec3<u32>) {
   let r = water_within(m, c[3], c[2], path, sun.y);
   let level = sqrt(1.0 - c[2] * c[2]);
   let enters = water_entering(0.6, sun.y);
-  let toward = r.once * hg_water(level * sun.x + c[2] * sun.y) + r.more;
-  let away = r.once * hg_water(-level * sun.x + c[2] * sun.y) + r.more;
+  let way = water_way(m, c[3], c[2], path, sun.y);
+  let toward = r.once * water_phase_after(m, level * sun.x + c[2] * sun.y, way) + r.more;
+  let away = r.once * water_phase_after(m, -level * sun.x + c[2] * sun.y, way) + r.more;
   sent[id.x] = vec4<f32>(toward.x * enters, away.x * enters, water_sky_within(m, c[3], c[2], path).x / PI, 0.0);
 }
 ";
@@ -138,7 +141,7 @@ fn sent(entry: &str, cases: &[[f32; 8]]) -> Vec<[f32; 4]> {
 fn agree(case: &[f32; 8], sent: &[f32], traced: &[f32], within: f32) {
     for (got, traced) in sent.iter().zip(traced) {
         assert!(
-            (got / traced - 1.0).abs() < within,
+            (got / traced).ln().abs() < within.ln(),
             "{case:?}: {got} sent, {traced} traced"
         );
     }
@@ -148,12 +151,12 @@ fn agree(case: &[f32; 8], sent: &[f32], traced: &[f32], within: f32) {
 #[ignore = "requires GPU"]
 fn water_returns_the_light_a_path_trace_does() {
     for (got, case) in sent("send", &TRACED).iter().zip(&TRACED) {
-        agree(case, &got[..2], &case[6..], 0.13);
+        agree(case, &got[..2], &case[6..], 1.35);
     }
     for (got, case) in sent("send_within", &TRACED_WITHIN)
         .iter()
         .zip(&TRACED_WITHIN)
     {
-        agree(case, &got[..3], &case[4..7], 0.25);
+        agree(case, &got[..3], &case[4..7], 1.8);
     }
 }

@@ -31,7 +31,7 @@ fn water_deep(up: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: vec3<f32>) -
   if (l.y > 0.0) {
     let sun = water_bent(l);
     let r = water_return(m, rise, sun.y, 1e4);
-    light += (r.once * hg_water(-dot(sun, up)) + r.more) * water_entering(l.y, sun.y) * sun_e;
+    light += (r.once * water_phase(m, -dot(sun, up)) + r.more) * water_entering(l.y, sun.y) * sun_e;
   }
   return light;
 }
@@ -101,7 +101,7 @@ fn crest_scatter(m: WaterLight, c: Crest, down: vec3<f32>, l: vec3<f32>, path: f
     sun = -refract(-l, n, 1.0 / WATER_IOR);
     let bent = crest_way(c, start, sun);
     if (bent >= 0.0) { way = bent; }
-    sum += exp(-m.taken * (s + way)) * (hg_water(dot(down, sun)) * water_entering(face, max(dot(n, sun), 0.05)));
+    sum += exp(-m.taken * (s + way)) * (water_phase(m, dot(down, sun)) * water_entering(face, max(dot(n, sun), 0.05)));
   }
   return m.scattering * sum * (path / 3.0);
 }
@@ -155,8 +155,9 @@ fn water_local(px: vec2<f32>, m: WaterLight, p: vec3<f32>, down: vec3<f32>, path
       if (over > 0.0) { let kept = 1.0 - crossed / max(far, 1e-3); e *= kept * kept; }
       e *= light_visibility(ShadowLight(light, false), at, up, OFF_SURFACE);
       let falls = max(abs(sun.y), 0.05);
-      let again = WATER_TURNED / (4.0 * PI) * (chandrasekhar_h(rise, m.held) * chandrasekhar_h(falls, m.held) - 1.0);
-      sum += e * m.scattering * exp(-m.taken * (s + crossed)) * (hg_water(dot(down, sun)) + again) * step;
+      let again = m.turned * m.taken / (4.0 * PI) * (chandrasekhar_h(rise, m.held) * chandrasekhar_h(falls, m.held) - 1.0);
+      let once = m.scattering * water_phase_after(m, dot(down, sun), vec3<f32>(s + crossed));
+      sum += e * exp(-m.taken * (s + crossed)) * (once + again) * step;
     }
   }
   return sum;
@@ -184,7 +185,7 @@ fn water_optics(
     let rate = m.taken * (1.0 + rise / sun.y);
     let enters = water_entering(l.y, sun.y);
     let reached = water_sunlit(p, down, sun, rate, path, lit);
-    var once = r.once * (hg_water(dot(down, sun)) * enters) * reached;
+    var once = r.once * (water_phase(m, dot(down, sun)) * enters) * reached;
     // The crest over the rest level.
     if (crest.height > 0.02) {
       let n = normalize(vec3<f32>(-crest.slope.x, 1.0, -crest.slope.y));
@@ -193,7 +194,7 @@ fn water_optics(
       // Out by the crest's far side, where it falls away before the ray does.
       let falls = -0.5 * dot(into.xz, crest_bent(crest, into.xz));
       if (falls > 1e-5) { inside = min(inside, (dot(crest.slope, into.xz) - into.y) / falls); }
-      let level = m.scattering / rate * (1.0 - exp(-rate * inside)) * (hg_water(dot(down, sun)) * enters);
+      let level = m.scattering / rate * (1.0 - exp(-rate * inside)) * (water_phase(m, dot(down, sun)) * enters);
       once += (crest_scatter(m, crest, into, l, inside) - level) * lit;
     }
     o.light += (max(once, vec3<f32>(0.0)) + r.more * enters * reached) * sun_e;

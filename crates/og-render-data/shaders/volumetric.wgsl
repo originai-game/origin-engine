@@ -226,8 +226,10 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   let sun = water_bent(l);
   let m = underwater_medium();
   let least = water_least(m);
-  let arrives = exp(-m.taken * (depth / sun.y) - (m.taken - least) * distance(p, frame.view_pos.xyz));
-  let once = m.scattering / least * arrives * (hg_water(dot(dir, sun)) * water_entering(l.y, sun.y) * underwater_shafts());
+  let seen = distance(p, frame.view_pos.xyz);
+  let arrives = exp(-m.taken * (depth / sun.y) - (m.taken - least) * seen);
+  let phase = water_phase_after(m, dot(dir, sun), vec3<f32>(depth / sun.y + seen));
+  let once = m.scattering / least * arrives * phase * (water_entering(l.y, sun.y) * underwater_shafts());
   return once * frame.light_color.rgb * (shadow * max(1.0 + water_focus(p, width), 0.0));
 }
 
