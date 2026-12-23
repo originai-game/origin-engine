@@ -325,6 +325,32 @@ test("no river boulder shows a gap under it on a rough slope",()=>{
   }
 });
 
+test("moss runs on over the edge between two faces of rock",()=>{
+  // A block's level top and upright front, four metres long.
+  const mesh={positions:new Float32Array([0,1,0, 0,1,1, 4,1,1, 4,1,0, 0,0,1, 4,0,1]),
+    normals:new Float32Array(18),uvs:new Float32Array(12),indices:new Uint32Array([0,1,2,0,2,3, 1,4,5,1,5,2])};
+  let same=0,mossy=0;
+  for(let seed=0;seed<8;seed++){
+    const {moss,mossColors}=must(og.procgen.riverbed({columns:2,size:{x:4,y:4},heights:new Float32Array(4).fill(-1),rivers:[],seed,
+      cliffs:[{layer:0,bed:1,mesh}],seepage:new Float32Array(4).fill(1),dryingAzimuth:90}));
+    const top=new Set<number>(),front=new Set<number>();
+    for(let i=0;i<moss.positions.length/3;i++){
+      if(mossColors[4*i+3]!<0.05)continue;
+      const [x,y,z]=[0,1,2].map(k=>moss.positions[3*i+k]!) as [number,number,number];
+      if(z<0.99 && z>0.9)top.add(Math.floor(x*5));
+      if(y<0.99 && y>0.9)front.add(Math.floor(x*5));
+    }
+    for(let x=0;x<20;x++){
+      if(top.has(x) || front.has(x))mossy++;
+      if(top.has(x) && front.has(x))same++;
+    }
+  }
+  // Neither faces the sun more than the other, so all that parts them is
+  // that water lies on the one and drains off the other.
+  expect(mossy).toBeGreaterThan(80);
+  expect(same/mossy).toBeGreaterThan(0.6);
+});
+
 test("moss shares a clipped edge across split UV vertices and vanishes on dry stone",()=>{
   // A narrow seam: both wet corners lie in the same drainage streak.
   const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),
