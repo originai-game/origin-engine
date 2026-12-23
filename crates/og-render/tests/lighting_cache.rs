@@ -136,6 +136,64 @@ fn shelter_stands_while_the_camera_walks_and_turns_levels() {
     assert!(drawn(&mut scene, &[]));
 }
 
+/// A tile that comes to a terrain fades in over some ticks: the same ground
+/// drawn finer. The sun's layers catch up with it once, not in every frame.
+#[test]
+#[ignore = "requires GPU"]
+fn a_terrain_tile_fades_in_without_drawing_the_shadows_every_frame() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    let field = |lift: f32| og_render::TerrainData {
+        heights: (0..257 * 257)
+            .map(|i| lift + ((i % 257) as f32 * 0.2).sin())
+            .collect(),
+        ..og_render::TerrainData::flat(glam::Vec2::splat(256.0), 257, 257)
+    };
+    let ground = scene.add_terrain(field(0.0));
+    scene.world.terrains.push(og_render::Terrain::new(ground));
+    let (tiles, _) = scene.terrain_field_tiles(ground).expect("field");
+    let layout = *tiles.layout();
+    scene.hand_terrain_tiles(ground);
+    let tile = |i| Some(std::sync::Arc::new(tiles.tile(i)));
+    for i in 0..layout.tile_count() {
+        assert!(scene.set_terrain_tile(ground, i, tile(i)));
+    }
+    scene.frame.camera.position = Vec3::new(0.0, 4.0, 0.0);
+    let mut drawn = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        let stats = renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        (stats.shadow_passes - stats.shadow_cached) as usize
+    };
+    let cascades = drawn(&mut scene);
+    assert!(cascades > 1);
+    let rest: Vec<_> = (0..60).map(|_| drawn(&mut scene)).collect();
+    assert_eq!(rest[40..], [0; 20]);
+    // The finest tiles go and come back: each fades in.
+    for i in 0..layout.tile_count() {
+        if layout.parent(i).is_some() {
+            scene.set_terrain_tile(ground, i, None);
+        }
+    }
+    let gone: usize = (0..60).map(|_| drawn(&mut scene)).sum();
+    assert!((1..=cascades).contains(&gone), "{gone} for {cascades}");
+    for i in 0..layout.tile_count() {
+        scene.set_terrain_tile(ground, i, tile(i));
+    }
+    let back: usize = (0..90).map(|_| drawn(&mut scene)).sum();
+    assert!((1..=3 * cascades).contains(&back), "{back} for {cascades}");
+    // Another ground is not another level, which one layer a frame catches up
+    // with.
+    scene.set_terrain(ground, field(1.0));
+    assert!(drawn(&mut scene) > 1);
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn realtime_faces_restore_the_background_without_redrawing_it() {

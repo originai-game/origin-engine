@@ -548,14 +548,15 @@ impl TerrainRenderer {
             // `terrain_corners.wgsl` reads but its levels (and not
             // view_proj/prev_view_proj, so camera rotation alone does
             // not invalidate the cache): heights, edits, streamed pages,
-            // layers, snow and flood.
-            let content = {
+            // layers, snow and flood. Without the streamed pages it is the
+            // surface its shadow is of, however finely that is drawn: a page
+            // that comes, fades in or goes turns the level drawn there.
+            let (surface, content) = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::hash::DefaultHasher::new();
                 di.hash(&mut h);
                 data.generation.hash(&mut h);
                 data.revision.hash(&mut h);
-                data.table_rev.hash(&mut h);
                 key.0.hash(&mut h);
                 key.1.hash(&mut h);
                 key.2.hash(&mut h);
@@ -570,7 +571,9 @@ impl TerrainRenderer {
                 bytemuck::bytes_of(&gpu.layers).hash(&mut h);
                 bytemuck::bytes_of(&gpu.quality).hash(&mut h);
                 bytemuck::bytes_of(&gpu.water).hash(&mut h);
-                h.finish()
+                let surface = h.finish();
+                data.table_rev.hash(&mut h);
+                (surface, h.finish())
             };
             // Per-level corner-cache invalidation: `corner_bases[k]` excludes
             // `morph_start`, and when surface displacement is active only levels
@@ -620,7 +623,7 @@ impl TerrainRenderer {
                         ]);
                         crate::shadow_cache::Part {
                             hash,
-                            surface: content,
+                            surface,
                             sphere: (l.center, l.radius),
                         }
                     })
@@ -642,6 +645,7 @@ impl TerrainRenderer {
                 cast_shadows: t.cast_shadows,
                 shadow_parts,
                 content,
+                surface,
                 mirrored: crate::mirrors(&t.transform),
                 terrain: ti,
                 far_bake,

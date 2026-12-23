@@ -86,7 +86,7 @@ impl TerrainRenderer {
             );
             if st.cast_shadows && terrain.cast_shadows {
                 let hash = super::prepare::hash_bytes(&[
-                    bytemuck::bytes_of(&[draws[k].content, index as u64, revision]),
+                    bytemuck::bytes_of(&[draws[k].surface, index as u64, revision]),
                     bytemuck::bytes_of(&gpu),
                     bytemuck::bytes_of(&center.extend(radius).to_array()),
                 ]);

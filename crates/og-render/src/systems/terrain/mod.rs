@@ -262,6 +262,9 @@ pub(crate) struct TerrainDraw {
     /// Its content's hash: heights, edits, streamed pages, layers, snow,
     /// flood and transform.
     pub content: u64,
+    /// The same but its streamed pages: the surface it shows, at whatever
+    /// level of detail.
+    pub surface: u64,
     /// Its transform mirrors it: it draws with the pipelines that take
     /// clockwise as the front ([`TerrainPasses::lit`]).
     pub mirrored: bool,
