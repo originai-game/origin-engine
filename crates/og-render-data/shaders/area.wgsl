@@ -157,7 +157,7 @@ fn cookie_sample(layer: u32, uv: vec2<f32>) -> vec3<f32> {
 fn light_cookie(light: LocalLight, d: vec3<f32>) -> vec3<f32> {
   let kind = light.color_kind.w;
   if (kind > 1.5) {
-    let layer = u32(kind - 2.0 + 0.5);
+    let layer = u32(kind) - 2u;
     let axis = light.direction_slot.xyz;
     let up0 = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(axis.y) > 0.99);
     let right = normalize(cross(axis, up0));
@@ -170,7 +170,7 @@ fn light_cookie(light: LocalLight, d: vec3<f32>) -> vec3<f32> {
     return cookie_sample(layer, vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5));
   }
   if (kind > -0.5 && kind < 0.5 && light.cone.y < 0.0) {
-    let base = u32(-light.cone.y - 1.0 + 0.5);
+    let base = u32(-light.cone.y) - 1u;
     let face = cube_face(d);
     let a = abs(d);
     var sc = 0.0;
