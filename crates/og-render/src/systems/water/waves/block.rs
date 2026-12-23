@@ -98,6 +98,9 @@ pub(super) fn body_block(
             ];
             g.bands[c][0] = middle as f32;
         }
+        if f.lambda > 0.0 {
+            g.clock[3] = (1.0 / f.lambda) as f32;
+        }
     }
     let field_slopes = field.map_or(0.0, Field::slope_variance);
     let field_jacobian = field.map_or(0.0, |f| f.lambda * f.lambda * f.slope_variance());
