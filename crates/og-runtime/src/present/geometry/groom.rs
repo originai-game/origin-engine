@@ -181,6 +181,7 @@ fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
         drag: d.drag,
         separation: d.separation,
         hang: d.hang,
+        tied: d.tied,
     })
 }
 

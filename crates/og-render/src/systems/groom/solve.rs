@@ -5,7 +5,7 @@
 //! the camera. Contacts are swept: a guide meets what crossed its nodes or
 //! its edges within a substep, however thin or fast.
 
-use super::grow::{GroomStyle, Root};
+use super::grow::{GroomStyle, Root, Scalp};
 use super::strands::StrandCoat;
 use glam::{DMat4, DVec3, IVec3, Vec3};
 use og_core::capsule::Capsule;
@@ -39,12 +39,17 @@ const HELD_WITHIN: f32 = 0.05;
 /// the friction of hair on skin.
 const FRICTION: f32 = 0.3;
 
+/// A tied tip's mass over another node's as a guide springs back: it stays.
+const TIED: f32 = 1e6;
+
 /// A coat: its guides, simulated by [`Groom::step`], and the strands
 /// around them ([`Groom::coat`]).
 #[derive(Clone, Debug)]
 pub struct Groom {
     coat: Arc<StrandCoat>,
     roots: Vec<Root>,
+    /// Where each guide's tip is held; empty where they hang free.
+    ties: Vec<Tie>,
     /// Rest edges in their guide's root frame, and as the scalp turns them.
     edges: Vec<Vec3>,
     rest: Vec<Vec3>,
@@ -91,6 +96,40 @@ pub struct GroomForces {
     pub capsules: Vec<Capsule>,
 }
 
+/// Where a guide's tip is held: in the frame of the scalp's triangle nearest
+/// it, from its first corner.
+#[derive(Clone, Copy, Debug)]
+struct Tie {
+    on: Root,
+    offset: Vec3,
+}
+
+impl Tie {
+    /// Ties `tip` as it lies over `surface`, whose triangles are `corners`.
+    fn new(tip: Vec3, corners: &[[u32; 3]], surface: &[Vec3]) -> Option<Tie> {
+        let far = |on: &Root| {
+            let [a, b, c] = on.corners.map(|i| surface[i as usize]);
+            ((a + b + c) / 3.0).distance_squared(tip)
+        };
+        let on = (corners.iter())
+            .map(|&corners| Root {
+                corners,
+                ..Root::default()
+            })
+            .filter(|on| on.frame(surface)[2] != Vec3::ZERO)
+            .min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let from = tip - on.position(surface);
+        let offset = Vec3::from(on.frame(surface).map(|axis| from.dot(axis)));
+        Some(Tie { on, offset })
+    }
+
+    fn position(&self, surface: &[Vec3]) -> Vec3 {
+        let [x, y, z] = self.on.frame(surface);
+        let o = self.offset;
+        self.on.position(surface) + x * o.x + y * o.y + z * o.z
+    }
+}
+
 /// A contact's way through one substep, and the box around it.
 struct Obstacle {
     start: Capsule,
@@ -108,7 +147,7 @@ impl Groom {
         coat: StrandCoat,
         roots: Vec<Root>,
         edges: Vec<Vec3>,
-        surface: Vec<Vec3>,
+        scalp: &Scalp,
         style: &GroomStyle,
     ) -> Result<Groom, String> {
         let nodes = roots.len() * (coat.segments as usize + 1);
@@ -132,8 +171,9 @@ impl Groom {
             coat: Arc::new(coat),
             water: vec![0.0; roots.len()],
             roots,
+            ties: Vec::new(),
             edges,
-            surface,
+            surface: scalp.positions.clone(),
             drag: style.drag,
             capsules: Vec::new(),
             rests: false,
@@ -144,6 +184,14 @@ impl Groom {
         };
         groom.reset(None)?;
         groom.hold();
+        if style.tied {
+            let stride = groom.coat.segments as usize + 1;
+            let tips = groom.guides.iter().skip(stride - 1).step_by(stride);
+            groom.ties = tips
+                .map(|&tip| Tie::new(tip, scalp.indices.as_chunks().0, &groom.surface))
+                .collect::<Option<_>>()
+                .ok_or("the scalp has no triangle to tie hair over")?;
+        }
         Ok(groom)
     }
 
@@ -230,8 +278,9 @@ impl Groom {
             ));
         }
         let frames: Vec<_> = self.roots.iter().map(|r| r.frame(surface)).collect();
-        if frames.iter().any(|f| f[2] == Vec3::ZERO) {
-            return Err("a guide's root triangle has collapsed".into());
+        let mut under = self.ties.iter().map(|t| t.on.frame(surface));
+        if frames.iter().any(|f| f[2] == Vec3::ZERO) || under.any(|f| f[2] == Vec3::ZERO) {
+            return Err("a triangle a guide is held by has collapsed".into());
         }
         self.surface.copy_from_slice(surface);
         let segments = self.coat.segments as usize;
@@ -253,6 +302,9 @@ impl Groom {
             guide[0] = root.position(&self.surface);
             for j in 0..segments {
                 guide[j + 1] = guide[j] + self.rest[g * segments + j];
+            }
+            if let Some(tie) = self.ties.get(g) {
+                guide[segments] = tie.position(&self.surface);
             }
         }
         self.previous.copy_from_slice(&self.guides);
@@ -421,7 +473,7 @@ impl Groom {
     }
 
     /// One Verlet step, each guide's nodes going its `push` further; the roots
-    /// go `share` of the way to the scalp.
+    /// and tied tips go `share` of the way to where the scalp has them.
     fn advance(&mut self, keep: f32, push: &[(Vec3, f32)], share: f32) {
         let stride = self.coat.segments as usize + 1;
         let guides = self.guides.chunks_exact_mut(stride);
@@ -438,6 +490,11 @@ impl Groom {
                 *q = now;
             }
         }
+        for (g, tie) in self.ties.iter().enumerate() {
+            let tip = (g + 1) * stride - 1;
+            let held = self.previous[tip];
+            self.guides[tip] = held.lerp(tie.position(&self.surface), share);
+        }
     }
 
     /// Springs every guide back towards its groomed shape, all of its nodes at
@@ -449,6 +506,7 @@ impl Groom {
     fn bend(&mut self, rate: f32, held: f32) {
         let segments = self.coat.segments as usize;
         let up = -self.hang.normalize_or_zero();
+        let tied = !self.ties.is_empty();
         let mut chain = vec![(0.0, Vec3::ZERO); segments];
         let guides = self.guides.chunks_exact_mut(segments + 1);
         let rest = (self.rest.chunks_exact(segments)).zip(self.lift.chunks_exact(segments));
@@ -473,7 +531,8 @@ impl Groom {
             }
             // What an edge carries: how many nodes past it follow it, and
             // the sum of their ways.
-            let (mut mass, mut way) = (0.0, Vec3::ZERO);
+            let held = if tied { TIED } else { 0.0 };
+            let (mut mass, mut way) = (held, guide[segments] * held);
             for j in (0..segments).rev() {
                 (mass, way) = (mass + 1.0, way + guide[j + 1]);
                 let held = 1.0 / (1.0 + give[j] * rate * mass);
@@ -500,15 +559,27 @@ impl Groom {
         let loose = self.loose.chunks_exact_mut(segments + 1);
         let before = self.loose_before.chunks_exact_mut(segments + 1);
         let lengths = self.lengths.chunks_exact(segments);
+        let tied = !self.ties.is_empty();
         let hairs = guides.zip(loose).zip(before).zip(lengths).zip(push);
         for ((((guide, loose), before), lengths), (push, damping)) in hairs {
             // (What gravity does to it is its pull back to where it hangs.)
             let push = *push - gravity * (h * h * damping);
             let keep = keep * damping;
             (before[0], loose[0]) = (loose[0], guide[0]);
-            let mut hung = 0.0;
+            let mut passed = 0.0;
+            let whole: f32 = lengths.iter().sum();
             for j in 1..=segments {
-                hung += lengths[j - 1];
+                if tied && j == segments {
+                    (before[j], loose[j]) = (loose[j], guide[j]);
+                    break;
+                }
+                passed += lengths[j - 1];
+                // A tied one swings from its nearer end.
+                let hung = if tied {
+                    passed.min(whole - passed)
+                } else {
+                    passed
+                };
                 // The slowest a pendulum and a rod held at one end swing.
                 let pull = h * h * (gravity.length() / hung + 12.4 * spring / hung.powi(4));
                 let now = loose[j];
@@ -559,12 +630,16 @@ impl Groom {
     fn sweep(&mut self, last: bool, edges: bool, obstacles: &[Obstacle]) {
         let segments = self.coat.segments as usize;
         let clearance = 0.5 * self.coat.width;
+        // A tied guide has no free end to pass its length on to.
+        let tied = !self.ties.is_empty();
+        let last = last && !tied;
         let guides = self.guides.chunks_exact_mut(segments + 1);
         let previous = self.previous.chunks_exact_mut(segments + 1);
         let rest = self.rest.chunks_exact(segments);
         let lengths = self.lengths.chunks_exact(segments);
         for (((guide, before), rest), lengths) in guides.zip(previous).zip(rest).zip(lengths) {
             let mut from = before[0];
+            let tip = guide[segments];
             for j in 1..=segments {
                 let (a, b) = (guide[j - 1], guide[j]);
                 let rest = rest[j - 1];
@@ -580,7 +655,8 @@ impl Groom {
                 let alone = j == 1 || last;
                 let shift = (a + edge - b) * if alone { 1.0 } else { 0.5 };
                 if !alone {
-                    guide[j - 1] = a - shift;
+                    let held = tied && j == segments;
+                    guide[j - 1] = a - shift * if held { 2.0 } else { 1.0 };
                 }
                 let start = before[j];
                 // Final length cleanup moves only the child. Transport its
@@ -600,6 +676,9 @@ impl Groom {
                 }
                 [guide[j - 1], guide[j]] = ends;
                 from = start;
+            }
+            if tied {
+                guide[segments] = tip;
             }
         }
     }
@@ -888,6 +967,7 @@ mod tests {
             drag,
             separation: 0.0,
             hang: None,
+            tied: false,
         }
     }
 
@@ -1074,6 +1154,63 @@ mod tests {
         };
         assert!(slid(0.2) < 0.01, "{}", slid(0.2));
         assert!(slid(0.6) > 0.08, "{}", slid(0.6));
+    }
+
+    /// Hair drawn over a head into a tie stays in it, however limp, blown and
+    /// shaken, keeps its length to a tenth and follows the scalp there.
+    #[test]
+    fn tied_hair_ends_where_it_is_tied() {
+        // Its root and its tie lie over triangles of their own.
+        let scalp = Scalp {
+            positions: [0.0, 0.2]
+                .iter()
+                .flat_map(|x| {
+                    [Vec3::ZERO, Vec3::X * 0.02, Vec3::Z * 0.02].map(|p| p + Vec3::X * *x)
+                })
+                .collect(),
+            indices: vec![0, 1, 2, 3, 4, 5],
+            colors: vec![],
+        };
+        // An arc of 0.2 m between them, in the first triangle's frame.
+        let segments = 12;
+        let edges: Vec<_> = (0..segments)
+            .map(|j| {
+                let turn = 1.0 - 2.0 * (j as f32 + 0.5) / segments as f32;
+                Vec3::new(turn.cos(), 0.0, -turn.sin()) * (0.24 / segments as f32)
+            })
+            .collect();
+        let tied = |tied: bool| {
+            let mut groom = Groom::new(
+                &scalp,
+                &GroomStyle {
+                    edges: edges.clone(),
+                    tied,
+                    ..style(0.24, segments, 0.25, 5.0)
+                },
+            )
+            .unwrap();
+            let groomed = groom.guides().to_vec();
+            let tip = *groomed.last().unwrap();
+            let lift = Vec3::new(0.0, 0.01, 0.005);
+            let mut moved = scalp.positions.clone();
+            moved[3..].iter_mut().for_each(|p| *p += lift);
+            for i in 0..240 {
+                let turn = (f64::from(i) * 0.3).sin() * 0.4;
+                let mut f = forces(Some(DMat4::from_quat(DQuat::from_rotation_y(turn))), vec![]);
+                f.air.wind = Vec3::new(0.0, 0.0, 4.0);
+                groom.step(1.0 / 60.0, Some(&moved), f).unwrap();
+            }
+            let end = *groom.guides().last().unwrap();
+            (groom, groomed, end.distance(tip + lift))
+        };
+        let (groom, groomed, off) = tied(true);
+        assert!(off < 1e-5, "{off}");
+        for e in groom.guides().windows(2) {
+            assert!((e[0].distance(e[1]) - 0.02).abs() < 0.002, "{e:?}");
+        }
+        // It is solved between them.
+        assert!(groom.guides()[6].distance(groomed[6]) > 0.01);
+        assert!(tied(false).2 > 0.05);
     }
 
     /// A lock on a head that starts to move stays behind, and one on a head

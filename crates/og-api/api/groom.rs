@@ -60,6 +60,8 @@ pub struct GroomDesc {
     pub separation: f32,
     /// Which way gravity pulled while the shape was combed, in the space of the surface vertices, usually (0, -9.81, 0); only its direction counts. With the head upright the hair then hangs close to that shape. Of a 32 cm arch in 8 segments the tip strays 5 mm at stiffness 0.7 and 28 mm at 0.25, in 16 segments 26 and 104: use about 8 to hold a shape. The hold fades as the head tips (at 0.7, 39 mm at 5 degrees and 104 at 10) and is gone on its side, where the hair falls freely. Omit for the shape the hair would have without weight: it sags out of it.
     pub hang: Option<Vector3>,
+    /// Hold the tips where the guides are groomed to end, over the scalp there: hair drawn back into a tie or a bun. Grow what hangs from the tie as a coat of its own. With clump 1 every hair ends at its guide's tip.
+    pub tied: bool,
 }
 
 /// A solid capsule. Equal endpoints give a sphere.
