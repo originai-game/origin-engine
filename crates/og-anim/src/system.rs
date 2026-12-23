@@ -695,7 +695,7 @@ impl Shared {
             l.shift(s.d);
         }
         for step in self.steps.values_mut() {
-            for p in [&mut step.wish, &mut step.land] {
+            for p in [&mut step.wish, &mut step.land, &mut step.foot] {
                 *p = (p.as_dvec3() + s.d).as_vec3();
             }
             for high in &mut step.ground {

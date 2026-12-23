@@ -466,6 +466,84 @@ fn a_gait_restored_in_mid_step_goes_on_the_same() {
 }
 
 #[test]
+fn a_gait_steps_the_same_as_the_worlds_zero_moves() {
+    const SHIFT: Vec3 = Vec3::new(-64.0, 32.0, 128.0);
+    // Level ground, which lies elsewhere while the zero is moved.
+    let ground = |at: Vec3| {
+        let moved = at.x < 0.5 * SHIFT.x;
+        (if moved { SHIFT.y } else { 0.0 }, Vec3::Y)
+    };
+    let (mut still, still_anim, walker, feet) = gaited(ground);
+    let (mut moved, moved_anim, ..) = gaited(ground);
+    // Legs that only hinge: a straight one free to sway folds to either side
+    // by a rounding.
+    for world in [&mut still, &mut moved] {
+        for (joint, twist_min, twist_max) in
+            [(3, -1.5, 1.5), (4, 0.0, 2.6), (6, -1.5, 1.5), (7, 0.0, 2.6)]
+        {
+            let limit = JointLimit {
+                skeleton: walker.to_bits(),
+                joint,
+                axis: Vec3::X,
+                swing: 0.0,
+                twist_min,
+                twist_max,
+            };
+            world.spawn((limit,)).unwrap();
+        }
+    }
+    let mut fields = Vec::new();
+    for schema in moved.schemas() {
+        let id = moved.id_by_name(&schema.name).unwrap();
+        for (field, f) in schema.fields.iter().enumerate() {
+            if let Some(space) = f.space() {
+                fields.push(og_ecs::ShiftField {
+                    schema: id,
+                    field,
+                    space,
+                });
+            }
+        }
+    }
+    // How often a foot coming down began its step over again, as the walker
+    // turned back.
+    let (mut swung, mut anew) = ([0.0; 2], 0);
+    let mut z = 0.0;
+    for tick in 0..600 {
+        // The zero moves there on one tick and back on the next.
+        let there = tick % 2 == 1;
+        let off = if there { SHIFT } else { Vec3::ZERO };
+        if tick > 0 {
+            let by = if there { SHIFT } else { -SHIFT };
+            moved.shift(&fields, by.as_dvec3(), None).unwrap();
+        }
+        z += if tick / 47 % 2 == 0 { 1.5 } else { -1.5 } / 60.0;
+        for (world, position) in [(&mut still, Vec3::Z * z), (&mut moved, Vec3::Z * z + off)] {
+            let mut at = world.get::<Transform>(walker).unwrap();
+            at.position = position;
+            world.insert(walker, at).unwrap();
+            world.step().unwrap();
+        }
+        let [a, b] = [&still_anim, &moved_anim].map(|anim| anim.output(walker).unwrap().nodes);
+        for (k, (a, b)) in a.iter().zip(b.iter()).enumerate() {
+            assert!(
+                a.abs_diff_eq(*b, 0.05),
+                "tick {tick}: node {k}: {b}, not {a}"
+            );
+        }
+        for (k, (leg, _)) in feet.into_iter().enumerate() {
+            let [a, b] = [&still, &moved].map(|w| w.get::<GaitLeg>(leg).unwrap());
+            assert_eq!(a.planted, b.planted, "tick {tick}: foot {k}");
+            let apart = (b.at - off).distance(a.at);
+            assert!(apart < 0.01, "tick {tick}: foot {k} is {apart} m off");
+            anew += i32::from(!a.planted && swung[k] > 0.5 && a.swing < swung[k]);
+            swung[k] = if a.planted { 0.0 } else { a.swing };
+        }
+    }
+    assert!(anew > 3, "only {anew} steps began anew");
+}
+
+#[test]
 fn a_joint_limit_holds_as_it_was_last_written_and_no_longer_than_it_lives() {
     let (mut world, anim, walker, _) = gaited(|_| (0.0, Vec3::Y));
     let knee = |most: f32| JointLimit {
