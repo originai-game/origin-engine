@@ -119,6 +119,36 @@ fn subsurface_reach(k: Lobes) -> f32 {
   return select(0.0, 3.0 * max(k.scatter.r, max(k.scatter.g, k.scatter.b)), k.subsurface > 0.0);
 }
 
+// What of the light being shaded comes through a body that authors no thickness,
+// from where it enters it to its far side (`subsurface_crossed`).
+var<private> skin_crossed: vec3<f32>;
+
+// How much of a light towards `l` comes through what `p` is the far side of. Its
+// shadow map holds where the light enters, so a read at a depth tells whether the
+// body is thinner: one read in each of four parts of the profile, each letting
+// through what the profile leaves within it, at a depth and a way aside that
+// `pixel` picks, as wide as the light has spread there.
+fn subsurface_crossed(source: ShadowLight, k: Lobes, p: vec3<f32>, geo: vec3<f32>, l: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+  if (k.subsurface <= 0.0 || k.thickness > 0.0 || dot(geo, l) >= 0.0) { return vec3<f32>(0.0); }
+  // Where the light the widest lobe has left is 3/4, 1/2, 1/4 and next to none.
+  let ends = vec4<f32>(0.2, 0.52, 1.13, 3.0) * subsurface_reach(k);
+  let turn = shadow_turn(pixel);
+  let t = normalize(cross(l, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(l.x) > 0.7)));
+  let b = cross(l, t);
+  var o = vec3<f32>(0.0);
+  var start = 0.0;
+  var left = vec3<f32>(1.0);
+  for (var i = 0u; i < 4u; i++) {
+    let after = select(subsurface_through(ends[i], k.scatter), vec3<f32>(0.0), i == 3u);
+    let depth = mix(start, ends[i], fract(turn / (2.0 * PI) + 0.618034 * f32(i)));
+    let aside = vogel(i, 4u, 0.5 * depth, turn);
+    o += (left - after) * light_open_beyond(source, p + t * aside.x + b * aside.y, l, depth);
+    start = ends[i];
+    left = after;
+  }
+  return o;
+}
+
 // How much of a light towards `l`, `far` away, reaches a coat at `p`. The
 // shadow maps are read where it enters the hair (`coat_ahead`), whose own
 // strands coat.wgsl counts, so they do not shade it twice; along the light,
@@ -314,8 +344,9 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     // Curvature describes the smooth shell, not the pores in its normal
     // map. Only the undiffused part follows those bumps at the terminator.
     let spread = subsurface_cosine(dot(geo, l), k.curvature, k.scatter);
-    falloff += k.diffusion * (vec3f(1.0) - k.through) * spread;
-    o.through = k.diffusion * pigment.reflected / PI * k.through * subsurface_back(geo, l);
+    let crossed = skin_crossed * subsurface_back(geo, l);
+    falloff += k.diffusion * (vec3f(1.0) - k.through - crossed) * spread;
+    o.through = k.diffusion * pigment.reflected / PI * (k.through * subsurface_back(geo, l) + crossed);
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   if (OG_COAT) {
@@ -393,9 +424,14 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
       return o;
     }
     let a = area_shade(light, s, p, n, geo, v);
-    let shadow = select(1.0, light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)), receives);
+    let away = light.position_range.xyz - p;
+    let shadow = select(1.0, light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, away), ShadowReceiver(true, frag)), receives);
     o.diffuse = a.diffuse * shadow;
     o.specular = a.specular * shadow;
+    if (receives && k.subsurface > 0.0) {
+      let crossed = subsurface_crossed(ShadowLight(light, false), k, p, geo, normalize(away), frag);
+      if (any(crossed > vec3<f32>(0.0))) { o.diffuse += area_shade(light, s, p, -geo, -geo, v).diffuse * k.subsurface * crossed; }
+    }
     return o;
   }
   let r = local_reach(light, max(s.translucency, max(k.subsurface, k.hair)), p, n);
@@ -409,13 +445,14 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
     let pixel = select(vec2f(-1), frag, max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0);
     radiance *= light_visibility(ShadowLight(light, false), p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
   }
+  if (receives && !OG_ONLY_HAIR) { skin_crossed = subsurface_crossed(ShadowLight(light, false), k, p, geo, r.l, frag); }
   let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
   o.diffuse = b.diffuse * radiance;
   o.specular = b.specular * radiance;
   if (any(b.through > vec3<f32>(0.0))) {
     // The light that comes through from behind: shadowed where it enters.
     var open = 1.0;
-    if (receives) { open = light_visibility(ShadowLight(light, false), p + r.l * b.enters, r.l, OFF_SURFACE); }
+    if (receives && k.thickness > 0.0) { open = light_visibility(ShadowLight(light, false), p + r.l * b.enters, r.l, OFF_SURFACE); }
     o.diffuse += b.through * r.radiance * open;
   }
   return o;
@@ -992,6 +1029,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       shadow = light_visibility(SUN_LIGHT, in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
     }
   }
+  if (shadowed && !OG_ONLY_HAIR) { skin_crossed = subsurface_crossed(SUN_LIGHT, k, in.world_pos, geo_n, l, in.clip.xy); }
   let sun = physical_brdf(s, k, n, geo_n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
   let restore = sun_cloud_restore(in.world_pos);
@@ -1011,7 +1049,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (!OG_ONLY_HAIR && any(sun.through > vec3<f32>(0.0))) {
     // The sun through it from behind: shadowed where it enters.
     var open = 1.0;
-    if (shadowed) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
+    if (shadowed && k.thickness > 0.0) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
     diffuse += sun.through * sun_color * open;
   }
   diffuse += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos) * keep;

@@ -113,27 +113,44 @@ const OFF_SURFACE = ShadowReceiver(true, vec2f(-1.0));
 struct ShadowLight { light: LocalLight, sun: bool };
 const SUN_LIGHT = ShadowLight(LocalLight(), true);
 
+// The tile that `light` lights `p` through; -1 where none does.
+fn local_tile(light: LocalLight, p: vec3f) -> i32 {
+  let first = i32(light.direction_slot.w);
+  if (first < 0) { return -1; }
+  let delta = p - light.position_range.xyz;
+  if (light.color_kind.w == 0.0) { return first + i32(cube_face(delta)); }
+  if (light.color_kind.w < -0.5) {
+    if (!OG_AREA) { return -1; }
+    if (dot(delta, cross(light.direction_slot.xyz, light.cone.xyz)) > 0.0) { return select(first + 1, -1, light.color_kind.w > -1.5); }
+  }
+  return first;
+}
+
+// How much of a light towards `l` no caster more than `metres` before `p` stops
+// on its way there, by one read of its shadow map: how thick what `p` is the far
+// side of is. 0 where no map tells.
+fn light_open_beyond(source: ShadowLight, p: vec3f, l: vec3f, metres: f32) -> f32 {
+  if (source.sun) {
+    if (frame.light_dir.w < 0.5 || cascade_index(p) >= CASCADES) { return 0.0; }
+    let last = frame.cascade_bias[u32(frame.light_dir.w) - 1u].z;
+    return sun_open_beyond(p, metres) * (1.0 - smoothstep(0.9 * last, last, cascade_distance(p)));
+  }
+  let tile = local_tile(source.light, p);
+  if (tile < 0) { return 0.0; }
+  let t = shadow_tile(u32(tile));
+  let a = tile_project(t, p + l * metres);
+  if (t.rect.z <= 0.0 || !a.front) { return 0.0; }
+  return shadow_read(tile_rect(t), a.uv, a.depth);
+}
+
 fn light_visibility(source: ShadowLight, p: vec3f, n: vec3f, receiver: ShadowReceiver) -> f32 {
   let light = source.light;
   var contact = 1.0;
   if (receiver.pixel.x >= 0.0) { contact = contact_visibility(light.direction_slot.w, source.sun, receiver.pixel); }
   if (source.sun) { return contact * sun_visibility(p, n, receiver.wide); }
-  let first = i32(light.direction_slot.w);
-  if (first < 0) { return 1.0; }
-  var tile = u32(first);
+  let tile = local_tile(light, p);
+  if (tile < 0) { return 1.0; }
   var size = light.source.x;
-  let point = light.color_kind.w == 0.0;
-  let delta = p - light.position_range.xyz;
-  if (point) { tile += cube_face(delta); }
-  if (light.color_kind.w < -0.5) {
-    if (!OG_AREA) { return 1.0; }
-    let hw = light.direction_slot.xyz;
-    let hh = light.cone.xyz;
-    size = max(length(hw), length(hh));
-    if (dot(delta, cross(hw, hh)) > 0.0) {
-      if (light.color_kind.w > -1.5) { return 1.0; }
-      tile += 1u;
-    }
-  }
-  return contact * tile_shadow(shadow_tile(tile), light.position_range.xyz, size, p, n, receiver, !point);
+  if (light.color_kind.w < -0.5) { size = max(length(light.direction_slot.xyz), length(light.cone.xyz)); }
+  return contact * tile_shadow(shadow_tile(u32(tile)), light.position_range.xyz, size, p, n, receiver, light.color_kind.w != 0.0);
 }
