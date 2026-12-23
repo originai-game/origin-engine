@@ -796,10 +796,8 @@ pub(super) fn build(
                     }
                 }
                 let first = m.positions.len() as u32;
-                for (run, y) in [
-                    (run, (on + 0.03).min(at.y).max(at.y - most)),
-                    (run + 1.0, on - 1.2),
-                ] {
+                let end = (on + 0.03).min(at.y).max(at.y - most);
+                for (run, y) in [(run, end), (run + 1.0, end - 1.2)] {
                     let q = at + inward[v as usize] * run;
                     m.positions.push(q.with_y(y).to_array());
                     m.uvs.push([s, uv + run + at.y - y]);
