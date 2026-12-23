@@ -321,6 +321,61 @@ fn cliff_lips_stop_at_the_local_crest() {
     }
 }
 
+/// Where a ledge steepens for a few metres a fall line walks on over it and
+/// up the hill behind; the wall under it keeps to the ledge's height there.
+#[test]
+fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [97, 81],
+        halo: 0,
+    };
+    let (ledge, step) = (10.0f32, 0.5f32);
+    let mut field = og_worldgen::Field::from_fn(region, |c, r| {
+        // A scarp of 2 in 1, six metres of ledge and the hill behind. The wall
+        // looks for its top where the ground eases below half of 50 degrees.
+        let x = c as f32 * step - 10.0;
+        let ease = if (38..=42).contains(&r) { 0.65 } else { 0.5 };
+        let on = (x - 0.5 * ledge).clamp(0.0, 6.0);
+        let behind = (x - 0.5 * ledge - 6.0).clamp(0.0, 8.0);
+        (2.0 * x).clamp(0.0, ledge) + ease * on + 2.0 * behind
+    });
+    let built = cliffs(
+        &Lattice {
+            spacing: [f64::from(step); 2],
+        },
+        &mut field,
+        &vec![false; region.len()],
+        &Cliffs {
+            slope: 50.0,
+            height: 4.0,
+            step: 0.4,
+            relief: 0.5,
+            bed: 0.7,
+            hard: 0.5,
+            joint: 1.4,
+            batter: 8.0,
+            talus: 0.2,
+            layer: None,
+            apron: None,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    // The scarp's own wall, not the one on the hill behind.
+    let mut tops = Vec::new();
+    for face in &built.faces {
+        let low = face.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        let high = face.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        if low < 2.0 {
+            tops.push(high);
+        }
+    }
+    assert!(!tops.is_empty());
+    assert!(tops.iter().all(|&y| y < ledge + 4.0), "tops {tops:?}");
+}
+
 /// Perlin fbm at a 1.8 km wavelength in metres, on a lattice whose
 /// spacing is not a power of two, far from the origin.
 fn setup() -> (Lattice, Noise, Region) {
