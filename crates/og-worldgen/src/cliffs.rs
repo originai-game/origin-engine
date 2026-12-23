@@ -47,7 +47,7 @@
 mod blocks;
 
 use crate::{Field, Lattice};
-use og_core::glam::{Vec2, Vec3};
+use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{mix64, unit24_of64};
 use std::collections::BTreeMap;
 
@@ -244,11 +244,77 @@ pub fn cliffs(
             }
         }
     }
+    bare_steps(lattice, field, &out, &mut walls);
     Ok(Built {
         faces: out,
         aprons,
         walls,
     })
+}
+
+/// The ground steps up behind a crest, under the rock laid over it, and its
+/// samples there count as level. Where a step stands out of the rock by more
+/// than it runs, the two it runs between keep their own slope.
+fn bare_steps(lattice: &Lattice, field: &Field<f32>, faces: &[CliffMesh], walls: &mut [f32]) {
+    let region = field.region;
+    let (w, h) = (region.columns(), region.rows());
+    let first = lattice.position(region.index(0, 0));
+    // The highest rock over each sample and each middle between two.
+    let wide = 2 * w - 1;
+    let mut over = vec![f32::MIN; wide * (2 * h - 1)];
+    let place = |v: u32, m: &CliffMesh| {
+        let [x, y, z] = m.positions[v as usize];
+        let on = |v: f32, k: usize| (2.0 * (f64::from(v) - first[k]) / lattice.spacing[k]) as f32;
+        Vec3::new(on(x, 0), y, on(z, 1))
+    };
+    for m in faces {
+        for t in m.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|v| place(v, m));
+            let area = (b - a).xz().perp_dot((c - a).xz());
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+            let span = |low: f32, high: f32, count: usize| {
+                low.ceil().max(0.0) as usize..(high.floor() + 1.0).clamp(0.0, count as f32) as usize
+            };
+            for r in span(low.z, high.z, 2 * h - 1) {
+                for q in span(low.x, high.x, wide) {
+                    let at = Vec2::new(q as f32, r as f32) - a.xz();
+                    let u = at.perp_dot((c - a).xz()) / area;
+                    let v = (b - a).xz().perp_dot(at) / area;
+                    if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+                        let top = &mut over[r * wide + q];
+                        *top = top.max(a.y + u * (b.y - a.y) + v * (c.y - a.y));
+                    }
+                }
+            }
+        }
+    }
+    let mut bare = Vec::new();
+    for r in 0..h {
+        for c in 0..w {
+            let i = r * w + c;
+            let mut step = |j: usize, middle: usize, run: f64| {
+                let (a, b) = (field.data[i], field.data[j]);
+                let shown = a.max(b) - over[middle].max(a.min(b));
+                if f64::from(shown) > run {
+                    bare.extend([i, j]);
+                }
+            };
+            if c + 1 < w {
+                step(i + 1, 2 * r * wide + 2 * c + 1, lattice.spacing[0]);
+            }
+            if r + 1 < h {
+                step(i + w, (2 * r + 1) * wide + 2 * c, lattice.spacing[1]);
+            }
+        }
+    }
+    for i in bare {
+        if walls[i] == 0.0 {
+            walls[i] = -1.0;
+        }
+    }
 }
 
 /// What a cliffs stage builds: its faces and, per sample, how much of it
