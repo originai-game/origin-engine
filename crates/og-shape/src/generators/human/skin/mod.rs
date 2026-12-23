@@ -157,13 +157,16 @@ impl Skin {
 const MELANIN: Vec3 = Vec3::new(0.329, 0.479, 0.812);
 const BLOOD: Vec3 = Vec3::new(0.12, 0.80, 0.59);
 const SHADE: Vec3 = Vec3::splat(0.577_35);
+// Fitted to 2,096 people's cheeks in the International Skin Spectra Archive
+// (Lu et al. 2025, doi 10.6084/m9.figshare.28228571, CC BY 4.0) less the
+// 2.8 % the surface reflects: DEEP, MIDDLE, UNDERTONE and `reach`.
 /// The palest and the deepest skin, as linear albedo.
 const PALE: [f64; 3] = [0.62, 0.405, 0.30];
-const DEEP: [f64; 3] = [0.070, 0.035, 0.021];
-/// The way people of one lightness differ: what more the yellower lose. With
-/// [`reach`], fitted to 2,096 people's cheeks in the International Skin
-/// Spectra Archive (Lu et al. 2025, doi 10.6084/m9.figshare.28228571,
-/// CC BY 4.0) less the 2.8 % the surface reflects.
+const DEEP: [f64; 3] = [0.073, 0.033, 0.025];
+/// What skin two thirds of the way down loses beyond the straight line
+/// between them: it is the most saturated.
+const MIDDLE: Vec3 = Vec3::new(-0.13, 0.04, 0.51);
+/// The way people of one lightness differ: what more the yellower lose.
 const UNDERTONE: Vec3 = Vec3::new(0.048, -0.038, 0.16);
 /// A pore is darker than the skin round it: melanin, blood and shade per
 /// metre of relief, fitted to the face the layers are of.
@@ -253,7 +256,9 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
         -(ln(PALE[i]) * (1.0 - s.tone) + ln(DEEP[i]) * s.tone)
     }))
     .as_vec3();
-    let base = base + UNDERTONE * (s.undertone * reach(s.tone)) as f32;
+    let base = base
+        + MIDDLE * (6.75 * s.tone * s.tone * (1.0 - s.tone)) as f32
+        + UNDERTONE * (s.undertone * reach(s.tone)) as f32;
     let ink = DVec3::from_array(s.hair).as_vec3();
     let encode = Encode::new();
 
