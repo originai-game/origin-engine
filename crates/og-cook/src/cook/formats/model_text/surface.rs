@@ -105,6 +105,26 @@ pub(crate) fn material(
         }
         m["extras"]["ogVariation"] = serde_json::json!({"grime":grime,"grimeColor":d.grime_color.unwrap_or([0.0;3]),"grimeHeight":d.grime_height.unwrap_or(0.0),"stains":stains,"stochastic":stochastic});
     }
+    let mut living = serde_json::Map::new();
+    for (key, value) in [
+        ("subsurface", d.subsurface.map(Into::into)),
+        (
+            "subsurfaceRadius",
+            d.subsurface_radius.map(|r| serde_json::json!(r)),
+        ),
+        ("irisRadius", d.iris_radius.map(Into::into)),
+        ("irisDepth", d.iris_depth.map(Into::into)),
+    ] {
+        if let Some(value) = value {
+            living.insert(key.into(), value);
+        }
+    }
+    if !living.is_empty() {
+        if !m["extras"].is_object() {
+            m["extras"] = serde_json::json!({});
+        }
+        m["extras"]["ogMaterial"] = living.into();
+    }
     let coat = d.clearcoat.unwrap_or(0.0);
     if coat > 0.0 {
         ext.insert("KHR_materials_clearcoat".into(),serde_json::json!({"clearcoatFactor":coat,"clearcoatRoughnessFactor":d.clearcoat_roughness.unwrap_or(0.0)}));
