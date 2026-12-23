@@ -144,9 +144,11 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let film = wet.y + head;
   let damp = wet.x + 2.0 * head;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
-  let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
+  // Down the wall its lip stands on it thins out from the bed on, over as much again.
+  let bed = wet.z + damp;
+  let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z)) * (1.0 - smoothstep(bed, 2.0 * bed, -at.y));
   // Most of a view is no bank: only one, as high as `uneven` at its least still wets, takes the noise.
-  if (near <= 0.0 || at.y < -(wet.z + damp) || at.y > 2.4 * max(damp, film)) { return o; }
+  if (near <= 0.0 || at.y > 2.4 * max(damp, film)) { return o; }
   // (Finer than a pixel sees, the frayed line is its mean.)
   let q = p + frame.origin.xyz;
   let frayed = (weather_fbm(q.xz * 2.8 + 19.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
