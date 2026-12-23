@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct ModuleState(Arc<Mutex<Air>>);
 
 impl ModuleState {
-    /// Snapshot for particle systems sampling the air throughout this tick.
+    /// Snapshot for what samples the air throughout this tick (particles, coats).
     pub(crate) fn particle_air(&self) -> Arc<Air> {
         self.0
             .lock()

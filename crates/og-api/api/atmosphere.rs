@@ -1268,7 +1268,7 @@ pub struct Weather {
     pub drawnLightning: f32,
 }
 
-/// The world's wind: where the air moves and how fast. og.Weather adds its own wind and gusts to it (og.Weather.drawnWind). Everything in the air moves in it and adds its own `wind`: vegetation leans downwind and sways in gusts (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather's particles slant, and the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
+/// The world's wind: where the air moves and how fast. og.Weather adds its own wind and gusts to it (og.Weather.drawnWind). Everything in the air moves in it and adds its own `wind`: vegetation leans downwind and sways in gusts (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather's particles slant, the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag, and coats og.groom.step moves on an entity blow in it. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
 #[og::resource]
 #[og::split(render3d)]
 pub struct Wind {
