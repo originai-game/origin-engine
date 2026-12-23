@@ -101,8 +101,15 @@ impl Renderer {
                 if !shafts {
                     water.shafts = 0.0;
                 }
-                // The local lights' glow in it is the volume's too.
-                let lamps = volume && !scene.lighting.lights.is_empty();
+                // The local lights' glow in it is the volume's too, at every
+                // quality: the surface and the waterline draw it at each,
+                // and it must not go out as the eye sinks past them.
+                let lamps = !cam.orthographic
+                    && scene
+                        .lighting
+                        .lights
+                        .iter()
+                        .any(|l| l.position.y - l.range < water.surface);
                 (shafts || lamps).then(|| crate::volumetric::Medium::Water {
                     clearest: water.taken().min_element(),
                 })
