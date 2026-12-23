@@ -21,8 +21,10 @@ const SPLIT_PER_METRE: f32 = 0.04;
 /// How far the eye goes before a surface near it is split anew (m).
 const STRIDE: f32 = 0.5;
 /// How far it may go before that split is done: what was draped for where it
-/// stood serves until then, and thins out this far within its rim.
+/// stood serves until then, and thins out nearer by as far as it has gone.
 const LAG: f32 = 4.0 * STRIDE;
+/// How much further out a frame then lets it lie again (m).
+const SPREAD: f32 = 0.02;
 /// How much draping a frame does for an eye that walks, some 2 ms of it: a
 /// face looked at is 1, and one split or laid is `LAID`.
 const WORK: usize = 150_000;
@@ -45,6 +47,9 @@ struct Draped {
     whole: Draping,
     /// The same for where the eye has gone since, on its way.
     next: Option<Draping>,
+    /// How far out from the eye it lies: all of `whole`'s radius once the eye
+    /// has stood a while.
+    reach: f32,
     /// Whether this frame drew it.
     used: bool,
 }
@@ -195,7 +200,7 @@ impl Shell {
                         // one that asks for more is draped less far out.
                         let room = (MAX_POINTS - self.points.len()).min(MAX_POINTS / 2);
                         let place = (origin, turned);
-                        self.cover(k, &top, place, prev, stand(eye, k), amount * left, room);
+                        self.cover(k, &top, place, prev, eye, amount * left, room);
                     }
                 }
                 if cast {
@@ -240,10 +245,11 @@ impl Shell {
         top: &Arc<Top>,
         (origin, turned): (Vec3, glam::Mat3),
         prev: glam::Mat4,
-        eye: Vec3,
+        view: Vec3,
         amount: f32,
         room: usize,
     ) {
+        let eye = stand(view, k);
         let lie = Lie {
             top: top.clone(),
             turned,
@@ -265,6 +271,7 @@ impl Shell {
                 d.insert_entry(Draped {
                     whole,
                     next: None,
+                    reach: f32::INFINITY,
                     used: true,
                 })
                 .into_mut()
@@ -291,9 +298,19 @@ impl Shell {
             self.beds.waiting |= d.whole.eye != eye;
             self.work = work / hurry;
         }
+        // Past its rim there is none: it thins out before the eye can see that.
+        let gone = (d.whole.eye.distance(view) - STRIDE).max(0.0);
+        let reach = (d.reach + SPREAD).min(d.whole.radius - gone);
+        d.reach = reach;
+        self.beds.waiting |= reach < d.whole.radius;
         let d = &d.whole;
         let first = self.points.len() as u32;
         self.points.extend_from_slice(&d.points);
+        if reach < d.radius {
+            for p in &mut self.points[first as usize..] {
+                p[1][3] = reach;
+            }
+        }
         if prev != glam::Mat4::IDENTITY {
             for p in &mut self.points[first as usize..] {
                 let was = prev.transform_point3(Vec3::from_slice(&p[2]));
@@ -327,12 +344,7 @@ impl Draping {
             && (own.origin, own.turned, own.amount) == (lie.origin, lie.turned, lie.amount)
             && self.points.len() <= lie.room
             && (self.radius == RADIUS || own.room == lie.room)
-            && self.eye.distance(eye) <= self.lag()
-    }
-
-    /// [`LAG`], less for one that reaches less far.
-    fn lag(&self) -> f32 {
-        LAG.min(0.2 * self.radius)
+            && self.eye.distance(eye) <= LAG.min(0.2 * self.radius)
     }
 
     /// Goes on for about `work`, and takes from it what that was; `true` once
@@ -363,7 +375,6 @@ impl Draping {
     /// where the `work` ran out (it is 0) or the room did.
     fn drape(&mut self, work: &mut usize) -> bool {
         let Self { eye, radius, .. } = *self;
-        let lag = self.lag();
         let Lie {
             top,
             turned,
@@ -383,14 +394,14 @@ impl Draping {
         let near = |corners: &[Vec3]| {
             let lo = corners.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let hi = corners.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
-            // (As far past it as the eye may stand from `eye`.)
+            // (As far past it as the eye may stand from `eye`, in its cell.)
             eye.clamp(lo, hi).distance(eye) < radius + STRIDE
         };
         let point = |p: Vec3, n: Vec3| -> Point {
             let away = p.distance(eye);
             [
                 p.extend(amount).to_array(),
-                n.extend(radius - lag).to_array(),
+                n.extend(radius).to_array(),
                 // Past a cap's 1, how far apart its points lie.
                 p.extend(1.0 + (SPLIT_PER_METRE * away).clamp(SPLIT, 0.9))
                     .to_array(),
