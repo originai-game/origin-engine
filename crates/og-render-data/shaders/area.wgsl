@@ -123,9 +123,11 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
     if (light.color_kind.w > -1.5) { return o; }
     hw = -hw;
   }
-  // A surface facing away from the centre reflects no light from this
-  // rectangle. Translucent leaves can still transmit its light.
-  let terminator = shadow_terminator(n, geo, normalize(center - p));
+  // A surface the whole rectangle has set behind reflects none of its light:
+  // its highest corner over the surface says so, not its centre, past which
+  // up to half of it still shines. Translucent leaves can still transmit it.
+  let corner = center + hw * select(-1.0, 1.0, dot(geo, hw) > 0.0) + hh * select(-1.0, 1.0, dot(geo, hh) > 0.0);
+  let terminator = shadow_terminator(n, geo, normalize(corner - p));
   if (terminator == 0.0 && s.translucency <= 0.0) { return o; }
   let rect = array<vec3<f32>, 4>(center + hw - hh, center - hw - hh, center - hw + hh, center + hw + hh);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
