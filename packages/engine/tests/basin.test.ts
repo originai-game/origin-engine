@@ -534,8 +534,8 @@ test("material rules lay snow on a cliff's level top and none on its face",()=>{
   expect(snow(own,12,19)).toBe(0);
   // Behind the lip the rock lies level, though the ground under it is cut to the foot.
   for(let row=10;row<=22;row++){
-    expect(own.terrain.heights[row*columns+26]).toBeLessThan(12);
-    for(const at of [26,25,24])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
+    expect(own.terrain.heights[row*columns+27]).toBeLessThan(12);
+    for(const at of [27,26,25])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
   }
   // A face with its own layer leaves the ground's look alone.
   expect(snow(build(0),12,19)).toBeGreaterThan(0);
