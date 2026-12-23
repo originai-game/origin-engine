@@ -33,23 +33,71 @@ const BACKSCATTER: f32 = 2.0 * (0.8 * 0.0229 + 0.2 * 0.5);
 /// Flight headroom for slower threads and water running over obstacles.
 const RESIDENCE: f32 = 1.6;
 
-/// The falls of `body` (a river's; none of another water's) as fluids to
-/// draw with the scene's, under the world's `gravity`: one a fall, in the
-/// body's frame as its course is.
-pub fn fall_fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
-    let WaterForm::River(river) = &body.form else {
-        return Vec::new();
-    };
-    let g = gravity.length();
-    if !(g.is_finite() && g > 1e-3) || gravity.y >= 0.0 {
-        return Vec::new();
+/// The most falls that are fluids at once. A stream down a mountain has
+/// dozens, each up to [`MAX_PARTICLES`] on a grid of its own, and every one
+/// of them costs what the nearest does.
+const FALLS: usize = 4;
+/// How much larger another fall has to look before it takes the place of
+/// one that is a fluid: a fluid starts from an empty lip, so two alike must
+/// not trade places as the eye moves.
+const KEEP: f32 = 1.25;
+
+/// Which of the scene's falls are fluids: the [`FALLS`] that look largest
+/// from the eye, wherever it looks, so that turning round restarts none.
+#[derive(Debug, Default)]
+pub struct FallFluids {
+    /// Their keys as last drawn.
+    chosen: Vec<u64>,
+}
+
+impl FallFluids {
+    /// The falls of `bodies` (their rivers') to draw as fluids with the
+    /// scene's for an `eye` in the bodies' frame, under the world's
+    /// `gravity`, each told to its river ([`super::super::body::RiverForm::fluids`]).
+    pub fn draw(&mut self, bodies: &mut [WaterBody], gravity: Vec3, eye: Vec3) -> Vec<Fluid3d> {
+        let g = gravity.length();
+        let falling = g.is_finite() && g > 1e-3 && gravity.y < 0.0;
+        let mut falls = Vec::new();
+        for (i, body) in bodies.iter_mut().enumerate() {
+            let WaterForm::River(river) = &mut body.form else {
+                continue;
+            };
+            river.fluids.clear();
+            if !falling {
+                continue;
+            }
+            for fall in river.course.falls() {
+                let jet = Jet::new(fall);
+                let down = fall.foot - fall.lip;
+                let near = (eye - fall.lip).dot(down) / down.length_squared().max(1e-6);
+                let away = eye.distance(fall.lip + down * near.clamp(0.0, 1.0));
+                let looks = jet.drop().max(fall.width) / away.max(1.0);
+                let kept = self.chosen.contains(&jet.hash);
+                falls.push((looks * if kept { KEEP } else { 1.0 }, i, jet));
+            }
+        }
+        falls.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.chosen.clear();
+        let mut out = Vec::new();
+        for (_, i, jet) in falls {
+            if out.len() == FALLS {
+                break;
+            }
+            let body = &bodies[i];
+            let WaterForm::River(river) = &body.form else {
+                continue;
+            };
+            let Some(drawn) = fluid(&jet, body, gravity, river.mist, &river.course) else {
+                continue;
+            };
+            if let WaterForm::River(river) = &mut bodies[i].form {
+                river.fluids.push((jet.fall.point, jet.hash));
+            }
+            self.chosen.push(jet.hash);
+            out.push(drawn);
+        }
+        out
     }
-    river
-        .course
-        .falls()
-        .into_iter()
-        .filter_map(|fall| fluid(&Jet::new(fall), body, gravity, river.mist, &river.course))
-        .collect()
 }
 
 /// Integrate the measured strip volumes over equal widths of the emitter.
@@ -231,6 +279,7 @@ fn fluid(jet: &Jet, body: &WaterBody, gravity: Vec3, mist: f32, course: &River) 
             across,
             half_width: 0.5 * fall.width,
             brink: jet.brink,
+            flight: time,
             threads: table,
         }),
         open: true,
@@ -308,9 +357,63 @@ mod tests {
             form: WaterForm::River(RiverForm {
                 course: Arc::new(River::new(&points, 5.0, 1.5).expect("a river")),
                 mist: 1.0,
+                fluids: Vec::new(),
             }),
             ..WaterBody::default()
         }
+    }
+
+    fn fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
+        FallFluids::default().draw(&mut [body.clone()], gravity, Vec3::ZERO)
+    }
+
+    /// A stream with more falls than may be fluids at once gives them to
+    /// those by the eye, tells the river which, and does not trade two that
+    /// look much alike.
+    #[test]
+    fn the_falls_that_look_largest_are_the_fluids() {
+        // Twelve steps of 3 m, 40 m apart down -> z.
+        let points: Vec<Vec3> = (0..12)
+            .flat_map(|k| {
+                let (y, z) = (-3.0 * k as f32, 40.0 * k as f32);
+                [Vec3::new(0.0, y, z), Vec3::new(0.0, y, z + 39.8)]
+            })
+            .chain([Vec3::new(0.0, -36.0, 480.0), Vec3::new(0.0, -36.0, 500.0)])
+            .collect();
+        let mut bodies = [river()];
+        let WaterForm::River(r) = &mut bodies[0].form else {
+            unreachable!()
+        };
+        r.course = Arc::new(River::new(&points, 4.0, 1.5).expect("a river"));
+        let falls = r.course.falls();
+        assert_eq!(falls.len(), 12);
+        let mut choice = FallFluids::default();
+        let mut told = |z: f32| {
+            let drawn = choice.draw(&mut bodies, -Vec3::Y * 9.81, Vec3::new(8.0, 0.0, z));
+            let WaterForm::River(r) = &bodies[0].form else {
+                unreachable!()
+            };
+            let mut keys: Vec<u64> = r.fluids.iter().map(|f| f.1).collect();
+            let mut simulated: Vec<u64> = drawn
+                .iter()
+                .map(|f| f.visual.as_ref().unwrap().key)
+                .collect();
+            keys.sort_unstable();
+            simulated.sort_unstable();
+            assert_eq!(keys, simulated);
+            let mut at: Vec<usize> = r
+                .fluids
+                .iter()
+                .map(|f| falls.iter().position(|g| g.point == f.0).unwrap())
+                .collect();
+            at.sort_unstable();
+            at
+        };
+        assert_eq!(told(30.0), [0, 1, 2, 3]);
+        // Past half way between the first and the fifth, then well past it.
+        assert_eq!(told(125.0), [0, 1, 2, 3]);
+        assert_eq!(told(150.0), [1, 2, 3, 4]);
+        assert_eq!(told(500.0), [8, 9, 10, 11]);
     }
 
     /// A fall's fluid carries the water its lip does: its particles a second
@@ -318,7 +421,7 @@ mod tests {
     #[test]
     fn a_falls_fluid_carries_its_lips_discharge() {
         let body = river();
-        let fluids = fall_fluids(&body, Vec3::new(0.0, -9.81, 0.0));
+        let fluids = fluids(&body, -Vec3::Y * 9.81);
         assert_eq!(fluids.len(), 1);
         let shape = fluids[0].visual.as_ref().expect("simulated");
         let lip = shape.lip.as_ref().expect("a lip");
@@ -367,13 +470,13 @@ mod tests {
     fn measured_flux_controls_births_without_reallocating_the_pool() {
         let mut body = river();
         let g = -Vec3::Y * 9.81;
-        let before = fall_fluids(&body, g);
+        let before = fluids(&body, g);
         let WaterForm::River(r) = &mut body.form else {
             unreachable!()
         };
         Arc::make_mut(&mut r.course).advance(1. / 60.);
         let (flux, _) = r.course.outflow(1).unwrap();
-        let after = fall_fluids(&body, g);
+        let after = fluids(&body, g);
         let f = after[0].visual.as_ref().unwrap();
         assert!(flux > 0.0 && (f.emit_rate * after[0].volume - flux).abs() < 1e-5);
         assert_eq!(f.max_count, before[0].visual.as_ref().unwrap().max_count);
@@ -381,7 +484,7 @@ mod tests {
 
     #[test]
     fn only_a_rivers_falls_are_fluids() {
-        assert!(fall_fluids(&WaterBody::default(), Vec3::new(0.0, -9.81, 0.0)).is_empty());
-        assert!(fall_fluids(&river(), Vec3::ZERO).is_empty());
+        assert!(fluids(&WaterBody::default(), Vec3::new(0.0, -9.81, 0.0)).is_empty());
+        assert!(fluids(&river(), Vec3::ZERO).is_empty());
     }
 }

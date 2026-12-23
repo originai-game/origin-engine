@@ -153,6 +153,11 @@ pub struct RiverForm {
     pub course: Arc<og_env::river::River>,
     /// How much mist and spray its falls throw (0: none).
     pub mist: f32,
+    /// Its falls whose water in the air is a fluid of the scene's
+    /// ([`crate::FallFluids`]): each one's [`og_env::river::Fall::point`]
+    /// and its fluid's [`crate::VisualFluid::key`]. The rest are the
+    /// renderer's meshes.
+    pub fluids: Vec<(usize, u64)>,
 }
 
 /// A height field over a square of `size` metres centred on the body's
