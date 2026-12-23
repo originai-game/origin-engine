@@ -1128,7 +1128,7 @@ pub struct TerrainWaterDesc {
     #[og::max(1000000000000)]
     #[og::unit(m2)]
     pub lakeArea: f32,
-    /// The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are. Absent: none.
+    /// The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are and of the rock the first cliffs stage whose `mask` holds the lip describes (`etch` and `swell` a little over half as deep, for its smaller blocks). Absent: none.
     pub rock: Option<u32>,
 }
 

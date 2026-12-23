@@ -51,7 +51,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
         ..a
     };
     let build = |seed: u32, offset: f32| {
-        headwall(&a, &b, 0, seed, 0.25, |q| {
+        headwall(&a, &b, 0, Default::default(), seed, 0.25, |q| {
             let edge = if q.x > 0. { offset } else { 0. };
             if q.y < edge { 6. } else { 0. }
         })
@@ -106,7 +106,7 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     assert!(worst < 0.3, "a place on the wing moved {worst} out of step");
     // The entire outer bank can be higher than the upstream water.
     // A contour fixed to the pool then misses the bank altogether.
-    let (raised, _) = headwall(&a, &b, 0, 17, 0.25, |q| {
+    let (raised, _) = headwall(&a, &b, 0, Default::default(), 17, 0.25, |q| {
         let rise = if q.x > 1.5 { 7. } else { 0. };
         let edge = if q.x > 0. { 1. } else { 0. };
         rise + if q.y < edge { 6. } else { 0. }
@@ -197,7 +197,9 @@ fn a_headwalls_sill_leaves_the_river_its_depth() {
             ..a
         };
         let half = 0.5 * a.width;
-        let (wall, _) = headwall(&a, &b, 0, seed, 0.25, |q| if q.y < 0. { 6. } else { 0. });
+        let (wall, _) = headwall(&a, &b, 0, Default::default(), seed, 0.25, |q| {
+            if q.y < 0. { 6. } else { 0. }
+        });
         let faces: Vec<_> = (wall.indices.as_chunks::<3>().0.iter())
             .map(|t| t.map(|i| Vec3::from(wall.positions[i as usize])))
             .collect();
@@ -255,7 +257,9 @@ fn a_headwall_is_bedded_to_the_top_of_a_high_bank() {
         level: 0.,
         ..a
     };
-    let (wall, _) = headwall(&a, &b, 0, 17, 0.25, |q| if q.y < 0. { 15. } else { 0. });
+    let (wall, _) = headwall(&a, &b, 0, Default::default(), 17, 0.25, |q| {
+        if q.y < 0. { 15. } else { 0. }
+    });
     // The area of the wings' level rock: the tops and undersides of beds.
     let ledges = |low: f32, high: f32| {
         let tris = wall.indices.as_chunks::<3>().0.iter();
@@ -294,7 +298,7 @@ fn a_headwalls_crest_hangs_no_curtain_where_the_hill_falls_away() {
     };
     // A rib of a hill, whose far side is as low as the pool.
     for seed in 0..8 {
-        let (wall, _) = headwall(&a, &b, 0, seed, 0.25, |q| {
+        let (wall, _) = headwall(&a, &b, 0, Default::default(), seed, 0.25, |q| {
             if (-3.2..0.).contains(&q.y) { 8. } else { 0. }
         });
         for t in wall.indices.as_chunks::<3>().0 {
