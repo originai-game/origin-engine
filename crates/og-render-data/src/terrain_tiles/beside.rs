@@ -105,13 +105,13 @@ pub struct BesideBuild {
     slopes: Vec<f32>,
 }
 
-fn unpack(words: &[u32]) -> Vec<u32> {
+pub(super) fn unpack(words: &[u32]) -> Vec<u32> {
     let mask = (1 << HORIZON_BITS) - 1;
     let two = |w: &u32| [w & mask, w >> HORIZON_BITS & mask];
     words.iter().flat_map(two).collect()
 }
 
-fn pack(angles: &[u32]) -> Vec<u32> {
+pub(super) fn pack(angles: &[u32]) -> Vec<u32> {
     let word = |b: &[u32]| b.iter().rev().fold(0, |w, b| w << HORIZON_BITS | b);
     angles.chunks(2).map(word).collect()
 }

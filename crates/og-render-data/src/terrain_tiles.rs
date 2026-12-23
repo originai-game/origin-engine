@@ -41,7 +41,7 @@ mod ring;
 
 pub use beside::{Beside, BesideBuild};
 pub use control_pyramid::ControlPyramid;
-pub use field_tiles::{FieldTiles, FieldVersion, TileBuild};
+pub use field_tiles::{Dug, FieldTiles, FieldVersion, TileBuild};
 pub use height_pyramid::HeightPyramid;
 
 /// Quads per tile side when nothing else is asked for.
@@ -777,11 +777,9 @@ impl TerrainData {
 
 /// Calls `f` with every tile an edit of the field inside `lo`..`hi` (the
 /// terrain's space) changes: on every level, those whose samples, border,
-/// height filter or control texels reach into it. Their horizons are baked
-/// again with them; a tile of the same terrain further off keeps the
-/// horizon it had, which an edit moves by at most its height change over its
-/// distance (the horizon shades only the far field past the sun's cascades)
-/// until it is built again. The terrains beside it read it again
+/// height filter or control texels reach into it. The horizon of a tile
+/// further off may look at the edited ground too
+/// ([`FieldTiles::horizon_again`]). The terrains beside it read it again
 /// ([`Beside`]).
 pub fn edited_tiles(layout: &TerrainLayout, lo: Vec2, hi: Vec2, mut f: impl FnMut(u32)) {
     // A level-k sample's tent reads 2^k - 1 field cells out, a tile's

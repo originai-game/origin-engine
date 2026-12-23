@@ -214,7 +214,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             // It waits no longer, if it did.
             st.drawn.insert(i);
             st.streamer.remove(i);
-            st.streamer.edited(i, None);
+            st.streamer.edited(i, None, None);
             showing.insert(e, i);
             continue;
         };

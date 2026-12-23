@@ -277,6 +277,15 @@ impl LoadedTerrain {
         (at(false), at(true))
     }
 
+    /// `lo`..`hi` of the terrain's space, about to be edited. Ground not in
+    /// memory may have been of any height.
+    fn place(&self, lo: Vec2, hi: Vec2) -> og_render::Dug {
+        let top = f32::INFINITY;
+        (self.field.as_ref()).map_or(og_render::Dug { lo, hi, top }, |d| {
+            og_render::Dug::new(d, &self.layout, lo, hi)
+        })
+    }
+
     /// Marks the level-0 tiles an edit inside `lo`..`hi` of the terrain's
     /// space can have changed.
     fn mark_dirty(&mut self, lo: Vec2, hi: Vec2) {

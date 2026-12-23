@@ -1,8 +1,8 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use og_render::terrain_edit::{Brush, apply};
 use og_render::{
-    ControlPyramid, FieldTiles, RenderScene, Terrain, TerrainControl, TerrainData, TerrainHalo,
-    TerrainView,
+    ControlPyramid, Dug, FieldTiles, RenderScene, Terrain, TerrainControl, TerrainData,
+    TerrainHalo, TerrainView,
 };
 
 /// A point of `d`'s own space on its ground's grid.
@@ -246,6 +246,45 @@ fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
     assert_ne!(before, after);
     // A clone a thread still works from keeps its own field.
     assert_eq!(all(&old), before);
+}
+
+#[test]
+fn a_dug_fields_horizons_are_those_of_the_field_it_became() {
+    let quads = 128;
+    // Where four tiles meet and at the terrain's edge, dug and heaped, each
+    // beside another place in the same frame.
+    for at in [Vec2::ZERO, Vec2::new(-64.0, 19.0)] {
+        for by in [-4.0, 25.0] {
+            let mut d = ground(0, 0, quads, 7);
+            let layout = d.layout(32).unwrap();
+            let mut tiles = FieldTiles::new(d.clone(), layout);
+            let before: Vec<_> = (0..layout.tile_count()).map(|i| tiles.tile(i)).collect();
+            let dug =
+                [(at, 5.0, by), (Vec2::new(37.0, -22.0), 2.0, -by)].map(|(at, radius, by)| {
+                    let dug = Dug::new(&d, &layout, at - radius, at + radius);
+                    let heights = std::sync::Arc::make_mut(&mut d.heights);
+                    for (i, h) in heights.iter_mut().enumerate() {
+                        let n = quads as usize + 1;
+                        let p = Vec2::new((i % n) as f32, (i / n) as f32) - quads as f32 * 0.5;
+                        if p.distance(at) <= radius {
+                            *h += by;
+                        }
+                    }
+                    tiles.edit(d.clone(), dug.lo, dug.hi);
+                    dug
+                });
+            let anew = FieldTiles::new(d, layout);
+            let mut seen = 0;
+            for (i, was) in (0..).zip(&before) {
+                let now = anew.tile(i);
+                assert_eq!(tiles.tile_again(i, &was.horizon, &dug), now, "tile {i}");
+                let moved = tiles.horizon_again(i, &was.horizon, &dug);
+                assert_eq!(moved.is_some(), was.horizon != now.horizon);
+                seen += usize::from(was.heights == now.heights && moved.is_some());
+            }
+            assert!(seen > 0, "no tile further off sees it");
+        }
+    }
 }
 
 /// A `quads`-wide square of one world of 1 m samples, its first sample at

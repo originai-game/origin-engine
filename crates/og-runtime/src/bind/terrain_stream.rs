@@ -21,9 +21,12 @@
 //! frame with no other terrain to show (`terrain::extract`), which auto
 //! exposure would meter. A terrain that joins others is not drawn, nor what
 //! grows on it, until the tiles it first wanted have come
-//! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit changed are made in the frame
-//! that shows it ([`Streamer::edited`]). One edited again and again while it
-//! arrives has them made in the frame too, once they are late.
+//! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit
+//! changed are made in the frame that shows it ([`Streamer::edited`]), and
+//! with them what the horizons of the terrain's other tiles see of it; those
+//! of the terrains beside it follow once it has rested ([`beside`]). One
+//! edited again and again while it arrives has them made in the frame too,
+//! once they are late.
 //!
 //! Fields drawn side by side shade each other: once a terrain is shown, what
 //! those beside it add to its tiles' horizons is made away from the frame
@@ -44,7 +47,7 @@ use beside::{Around, Job, Near, Shaded, Shading};
 use og_bundle::runtime::CookedTerrain;
 use og_core::IdMap;
 use og_render::{
-    FieldTiles, RenderScene, TerrainHandle, TerrainLayout, TerrainTile, TerrainView, TileBuild,
+    Dug, FieldTiles, RenderScene, TerrainHandle, TerrainLayout, TerrainTile, TerrainView, TileBuild,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -92,6 +95,14 @@ impl Tiles {
             Tiles::Field(f) => Ok(f.tile(index)),
         }
     }
+
+    /// The same tile, its horizon from the one it had before `dug`.
+    fn tile_again(&self, index: u32, dug: Option<&Edits>) -> Result<TerrainTile, String> {
+        match (self, dug.and_then(|d| Some((d, d.was.get(&index)?)))) {
+            (Tiles::Field(f), Some((dug, was))) => Ok(f.tile_again(index, was, &dug.within)),
+            _ => self.tile(index),
+        }
+    }
 }
 
 /// What the streamer did, for `og.stream` and `dump_stream`.
@@ -121,6 +132,30 @@ struct Cached {
     /// As it is drawn: with the terrains beside it in its horizon.
     tile: Arc<TerrainTile>,
     used: u64,
+    /// Its horizon is its field's to the bit; a cook's was found before its
+    /// heights were rounded.
+    exact: bool,
+}
+
+/// What was edited of a terrain since its tiles were last brought up to it.
+#[derive(Clone, Default)]
+struct Edits {
+    within: Vec<Dug>,
+    /// The horizons, before all of it, of the tiles it took away.
+    was: BTreeMap<u32, Arc<[u32]>>,
+}
+
+/// Separate places kept of a terrain's edits; past it the one round them all.
+const PLACES: usize = 16;
+
+impl Edits {
+    fn add(&mut self, dug: Dug) {
+        self.within.push(dug);
+        if self.within.len() > PLACES {
+            let all = self.within.drain(..).reduce(Dug::and);
+            self.within.extend(all);
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -132,7 +167,8 @@ enum Work {
 
 #[cfg(not(target_arch = "wasm32"))]
 enum Made {
-    Tile(Result<TerrainTile, String>),
+    /// And whether it is a field's.
+    Tile(Result<TerrainTile, String>, bool),
     Beside(Arc<[u32]>),
     Traced(og_render::TracedGround),
 }
@@ -169,8 +205,7 @@ impl Worker {
                         let made = match work {
                             Work::Tile(terrain) => {
                                 let tile = terrain.tile(key.1);
-                                drop(terrain);
-                                Made::Tile(tile)
+                                Made::Tile(tile, matches!(*terrain, Tiles::Field(_)))
                             }
                             Work::Beside(job) => Made::Beside(job.run()),
                             Work::Traced(job) => Made::Traced(job.finish()),
@@ -241,6 +276,8 @@ pub(crate) struct Streamer {
     light: Light,
     /// The terrains whose missing tiles the next update makes itself.
     edited: BTreeSet<usize>,
+    /// What was edited of each since the last update.
+    dug: BTreeMap<usize, Edits>,
     /// The terrains edited while they or the light waited for what is made
     /// of them, and the tick of the first such edit ([`Streamer::overdue`]).
     remade: BTreeMap<usize, u64>,
@@ -293,19 +330,38 @@ impl Streamer {
 
     /// Terrain `index`'s data changed (an edit or a restore), and `held` is
     /// what the scene kept of its tiles: the others are made for the frame
-    /// that shows the change, unless the terrain is not drawn yet.
-    pub(crate) fn edited(&mut self, index: usize, held: Option<&IdMap<u32, Arc<TerrainTile>>>) {
+    /// that shows the change, unless the terrain is not drawn yet. An edit
+    /// that changed it only inside `within` leaves the horizons their angles
+    /// that do not look there.
+    pub(crate) fn edited(
+        &mut self,
+        index: usize,
+        held: Option<&IdMap<u32, Arc<TerrainTile>>>,
+        within: Option<Dug>,
+    ) {
         let was = self.cache.clone();
+        match (held, within) {
+            (Some(held), Some(place)) => {
+                let dug = self.dug.entry(index).or_default();
+                dug.add(place);
+                for (k, c) in was.range((index, 0)..=(index, u32::MAX)) {
+                    if c.exact && !held.contains_key(&k.1) {
+                        dug.was.insert(k.1, c.own.horizon.clone());
+                    }
+                }
+            }
+            _ => {
+                self.dug.remove(&index);
+            }
+        }
         self.forget(index);
         for (&t, tile) in held.into_iter().flat_map(|h| h.iter()) {
-            let own = was
-                .get(&(index, t))
-                .filter(|c| Arc::ptr_eq(&c.tile, tile))
-                .map_or(tile, |c| &c.own);
+            let cached = was.get(&(index, t)).filter(|c| Arc::ptr_eq(&c.tile, tile));
             let cached = Cached {
-                own: own.clone(),
+                own: cached.map_or(tile, |c| &c.own).clone(),
                 tile: tile.clone(),
                 used: self.frame,
+                exact: cached.is_some_and(|c| c.exact),
             };
             self.cache.insert((index, t), cached);
         }
@@ -373,6 +429,7 @@ impl Streamer {
         self.arriving.remove(&index);
         self.edited.remove(&index);
         self.remade.remove(&index);
+        self.dug.remove(&index);
         self.shaded.retain(|k, _| k.0 != index);
         self.forget(index);
     }
@@ -407,7 +464,13 @@ impl Streamer {
         false
     }
 
-    fn store(&mut self, key: Key, tile: Result<TerrainTile, String>, notes: &mut Vec<String>) {
+    fn store(
+        &mut self,
+        key: Key,
+        tile: Result<TerrainTile, String>,
+        exact: bool,
+        notes: &mut Vec<String>,
+    ) {
         self.in_flight.remove(&key);
         match tile {
             // A tile decoded again (asked for before a restore brought it
@@ -421,7 +484,13 @@ impl Streamer {
                     None => own.clone(),
                 };
                 let used = self.frame;
-                self.cache.insert(key, Cached { own, tile, used });
+                let cached = Cached {
+                    own,
+                    tile,
+                    used,
+                    exact,
+                };
+                self.cache.insert(key, cached);
             }
             Err(e) => notes.push(format!("terrain tile {}: {e}", key.1)),
         }
@@ -444,9 +513,9 @@ impl Streamer {
                 let (jobs, shading) = (&mut self.native_jobs, &mut self.shading);
                 let tracing = &mut self.tracing;
                 let mut take = |jobs: &mut BTreeMap<_, _>, (id, key, made)| match made {
-                    Made::Tile(tile) => {
+                    Made::Tile(tile, exact) => {
                         if jobs.remove(&id).is_some() {
-                            ready.push((key, tile));
+                            ready.push((key, tile, exact));
                         }
                     }
                     Made::Beside(horizon) => {
@@ -476,8 +545,8 @@ impl Streamer {
                     }
                 }
             }
-            for (key, tile) in ready {
-                self.store(key, tile, notes);
+            for (key, tile, exact) in ready {
+                self.store(key, tile, exact, notes);
             }
         }
         let start = hooks.map_or(0.0, |h| h.now_ms());
@@ -515,7 +584,7 @@ impl Streamer {
                 // The host could not: inflate it here.
                 self.inflating.remove(&key);
                 let tile = c.tile(key.1).map_err(|e| e.to_string());
-                self.store(key, tile, notes);
+                self.store(key, tile, false, notes);
             } else if ready && !over {
                 let job = self.inflating.remove(&key).expect("listed");
                 let tile = c
@@ -525,12 +594,12 @@ impl Streamer {
                         job.got_control.as_deref(),
                     )
                     .map_err(|e| e.to_string());
-                self.store(key, tile, notes);
+                self.store(key, tile, false, notes);
             } else if wait(&key) {
                 // A host that has not answered in time: decode it here.
                 self.inflating.remove(&key);
                 let tile = c.tile(key.1).map_err(|e| e.to_string());
-                self.store(key, tile, notes);
+                self.store(key, tile, false, notes);
             }
         }
     }
@@ -596,6 +665,10 @@ impl Streamer {
             };
             let wanted =
                 og_render::terrain_tiles_wanted(&layout, d.terrain, d.range, &view, capacity);
+            let dug = self.dug.remove(&d.index);
+            if let (Some(dug), Tiles::Field(f)) = (&dug, &d.tiles) {
+                self.look_again(d.index, f, dug);
+            }
             // Ask for what is missing, best first.
             for &t in &wanted {
                 let key = (d.index, t);
@@ -608,11 +681,13 @@ impl Streamer {
                     continue;
                 }
                 if now {
-                    self.store(key, d.tiles.tile(t), notes);
+                    self.store(key, d.tiles.tile_again(t, dug.as_ref()), whole, notes);
                 } else if self.in_flight.len() < IN_FLIGHT && !self.submit(key, &d.tiles, hooks) {
                     // No thread to make it on: here, within the budget.
                     match &d.tiles {
-                        Tiles::Cooked(_) if !over() => self.store(key, d.tiles.tile(t), notes),
+                        Tiles::Cooked(_) if !over() => {
+                            self.store(key, d.tiles.tile(t), false, notes)
+                        }
                         Tiles::Cooked(_) => {}
                         Tiles::Field(f) => {
                             let build = self.building.entry(key).or_insert_with(|| f.begin(t));
@@ -622,7 +697,7 @@ impl Streamer {
                             }
                             if let Some(tile) = made {
                                 self.building.remove(&key);
-                                self.store(key, Ok(tile), notes);
+                                self.store(key, Ok(tile), true, notes);
                             }
                         }
                     }
@@ -648,7 +723,7 @@ impl Streamer {
             for &t in &wanted {
                 let key = (d.index, t);
                 if !self.cache.contains_key(&key) && (now || due(&key, &self.requested)) {
-                    self.store(key, d.tiles.tile(t), notes);
+                    self.store(key, d.tiles.tile_again(t, dug.as_ref()), whole, notes);
                 }
             }
             wants.push((wanted, now, after));
@@ -751,6 +826,27 @@ impl Streamer {
             worst_frame_ms: self.stats.worst_frame_ms.max(ms),
             handed: (handed - handed_before) as u32,
         };
+    }
+
+    /// Finds again what the horizons of terrain `index`'s kept tiles see of
+    /// the places in `dug`, in the frame that shows them: how much sky the
+    /// ground sees hangs on it too.
+    fn look_again(&mut self, index: usize, field: &FieldTiles, dug: &Edits) {
+        for (key, c) in self.cache.range_mut((index, 0)..=(index, u32::MAX)) {
+            let was = &c.own.horizon;
+            let Some(horizon) = field.horizon_again(key.1, was, &dug.within) else {
+                continue;
+            };
+            let own = TerrainTile {
+                horizon: horizon.into(),
+                ..(*c.own).clone()
+            };
+            c.own = Arc::new(own);
+            c.tile = match self.shaded.get(key) {
+                Some(s) => Arc::new(c.own.with_beside(&s.horizon)),
+                None => c.own.clone(),
+            };
+        }
     }
 
     /// Whether tile `key` waits for what stands beside its terrain, which is
@@ -891,6 +987,7 @@ impl Streamer {
             cache: self.cache.clone(),
             requested: self.requested.clone(),
             handed_at: self.handed_at,
+            dug: self.dug.clone(),
             around: self.around.clone(),
             shaded: self.shaded.clone(),
             shade_due: self.shading.iter().map(|(k, s)| (*k, s.due)).collect(),
@@ -904,6 +1001,7 @@ impl Streamer {
         self.cache.clone_from(&c.cache);
         self.requested.clone_from(&c.requested);
         self.handed_at = c.handed_at;
+        self.dug.clone_from(&c.dug);
         self.around.clone_from(&c.around);
         self.shaded.clone_from(&c.shaded);
         self.shade_due.clone_from(&c.shade_due);
@@ -929,6 +1027,7 @@ pub(crate) struct StreamCheckpoint {
     cache: BTreeMap<Key, Cached>,
     requested: BTreeMap<Key, u64>,
     handed_at: (u64, usize),
+    dug: BTreeMap<usize, Edits>,
     around: Around,
     shaded: BTreeMap<Key, Shaded>,
     shade_due: BTreeMap<Key, u64>,
@@ -1123,7 +1222,7 @@ mod tests {
         // An edit under the light is the renderer's to build: it goes on.
         let handle = w.scene.world.terrains[0].terrain;
         w.scene.set_terrain(handle, field(3.0));
-        w.streamer.edited(0, None);
+        w.streamer.edited(0, None, None);
         w.frame(3, false);
         assert!(!w.traced(0) && !w.streamer.light_waits());
         // Off and on again it is made; a capture waits for it.
@@ -1146,9 +1245,12 @@ mod tests {
                 let mut d = w.scene.terrain(handle).unwrap().clone();
                 let at = Vec2::new(6.0 - 128.0, 5.0 - 128.0);
                 let came = (0..60).any(|_| {
+                    let layout = w.scene.terrain_layout(handle).unwrap();
+                    let place = Dug::new(&d, &layout, at - 1.0, at + 1.0);
                     Arc::make_mut(&mut d.heights)[5 * 257 + 6] -= 0.1;
                     w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
-                    w.streamer.edited(i, w.scene.terrain_tiles(handle));
+                    let within = Some(place);
+                    w.streamer.edited(i, w.scene.terrain_tiles(handle), within);
                     w.frame(2 - usize::from(i == 0), false);
                     std::thread::sleep(std::time::Duration::from_millis(16));
                     there(w)
@@ -1187,28 +1289,31 @@ mod tests {
         let before = w.held(0);
         // One corner of the field, away from the other tiles' edges.
         let mut d = field(0.0);
-        let heights = Arc::make_mut(&mut d.heights);
-        heights[5 * 257 + 6] += 3.0;
         let at = Vec2::new(6.0 - 128.0, 5.0 - 128.0);
         let handle = w.scene.world.terrains[0].terrain;
+        let layout = w.scene.terrain_layout(handle).unwrap();
+        let place = Dug::new(&d, &layout, at - 1.0, at + 1.0);
+        Arc::make_mut(&mut d.heights)[5 * 257 + 6] += 30.0;
         w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
-        w.streamer.edited(0, w.scene.terrain_tiles(handle));
+        let within = Some(place);
+        w.streamer.edited(0, w.scene.terrain_tiles(handle), within);
         w.frame(1, false);
         let after = w.held(0);
         assert_eq!(after.len(), before.len());
         let kept = after
             .iter()
-            .filter(|(i, t)| Arc::ptr_eq(t, &before[*i]))
+            .filter(|(i, t)| t.ground() == before[*i].ground())
             .count();
         assert_eq!(kept, before.len() - 2, "its tile and the one above go");
         let mut anew = World::new(1);
         anew.scene.set_terrain(handle, d);
         anew.frame(1, true);
-        for (i, t) in after.iter() {
-            // A tile further off keeps the horizon it had (`edited_tiles`).
-            let there = &anew.held(0)[i];
-            assert_eq!((&t.heights, &t.normals), (&there.heights, &there.normals));
-        }
+        assert_eq!(after, anew.held(0));
+        assert!(
+            after.iter().any(|(i, t)| {
+                t.ground() == before[i].ground() && t.horizon != before[i].horizon
+            })
+        );
     }
 
     #[test]
@@ -1222,7 +1327,7 @@ mod tests {
         w.streamer.remove(2);
         let handle = w.scene.world.terrains[1].terrain;
         w.scene.set_terrain(handle, field(7.5));
-        w.streamer.edited(1, w.scene.terrain_tiles(handle));
+        w.streamer.edited(1, w.scene.terrain_tiles(handle), None);
         w.wait(2);
         assert!(w.held(2).is_empty() && !w.streamer.arriving(2));
         let own = FieldTiles::new(field(7.5), w.scene.terrain_layout(handle).unwrap());
@@ -1304,7 +1409,7 @@ mod tests {
         let at = Vec2::new(30.0 - 128.0, 40.0 - 128.0);
         let handle = w.scene.world.terrains[1].terrain;
         w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
-        w.streamer.edited(1, w.scene.terrain_tiles(handle));
+        w.streamer.edited(1, w.scene.terrain_tiles(handle), None);
         // The first keeps what it had until the ground rests.
         w.frame(2, false);
         assert_eq!(w.held(0), before);

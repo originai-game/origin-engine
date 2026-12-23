@@ -1,5 +1,6 @@
 //! A height field's coarser levels, and the tile heights and horizons read from them.
 
+use super::beside::{pack, unpack};
 use super::*;
 
 /// A field's coarser levels (1 up): each level's samples, the finer
@@ -43,6 +44,41 @@ pub(super) fn angle_bits(tan: f32) -> u32 {
     let angle = tan.atan() / std::f32::consts::FRAC_PI_2;
     let top = ((1 << HORIZON_BITS) - 1) as f32;
     ((angle * 0.5 + 0.5) * top).round().clamp(0.0, top) as u32
+}
+
+/// The distances (field cells) at which the march of a level `k` tile's
+/// horizon reads the field from `s` along `dir`, to its edge.
+fn march(layout: &TerrainLayout, k: u32, s: Vec2, dir: Vec2) -> impl Iterator<Item = f32> {
+    let step = layout.step(k) as f32;
+    let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
+    let reach = quads.length();
+    std::iter::successors(Some(step), move |d| Some(farther(*d, step))).take_while(move |d| {
+        let q = s + dir * *d;
+        *d <= reach && q.cmpge(Vec2::ZERO).all() && q.cmple(quads).all()
+    })
+}
+
+/// Between which distances a march from `s` along `dir` can read a sample
+/// inside `r`: a read near `s` is made from the samples `about` it, one `d`
+/// away from those d / 16 further about it (two samples of a level whose own
+/// are at most d / 32 apart).
+fn reads_of(r: &Dug, about: f32, s: Vec2, dir: Vec2) -> Option<(f32, f32)> {
+    const WIDER: f32 = 2.0 / GROWTH;
+    let (mut from, mut to) = (0.0f32, f32::INFINITY);
+    let (lo, hi) = (r.lo - about - s, r.hi + about - s);
+    for a in 0..2 {
+        // lo - d WIDER <= d dir <= hi + d WIDER, each as k d <= most.
+        for (k, most) in [(-dir[a] - WIDER, -lo[a]), (dir[a] - WIDER, hi[a])] {
+            if k > 0.0 {
+                to = to.min(most / k);
+            } else {
+                from = from.max(most / k);
+            }
+        }
+    }
+    // Rounding never leaves a read out.
+    (from, to) = (from * 0.999 - 0.01, to * 1.001 + 0.01);
+    (from <= to).then_some((from, to))
 }
 
 /// Where horizon texel (`i`, `j`) of tile (`tx`, `tz`) of level `k` lies, in
@@ -334,6 +370,128 @@ impl HeightPyramid {
         out
     }
 
+    /// How steeply a horizon's march from `s`, `h0` high, looks at what it
+    /// reads `d` field cells along `dir`.
+    fn slope(
+        &self,
+        field: &impl Fn(i64, i64) -> f32,
+        layout: &TerrainLayout,
+        k: u32,
+        (s, h0): (Vec2, f32),
+        dir: Vec2,
+        d: f32,
+    ) -> f32 {
+        let step = layout.step(k) as f32;
+        let q = s + dir * d;
+        // Out to GROWTH samples, where the steps are one sample of the
+        // tile's level, the surface it draws (its level's heights) at the
+        // read's own point and distance. The maxima's footprint reaches a
+        // sample or two past the read, as far as the read lies from the
+        // texel there: taken as at the read's distance, a slope rising
+        // towards the sun read up to four times as steep (a level-0 tile's
+        // third step found the corner two cells on, at one cell), and a 40°
+        // sun set behind every slope over 12° that faced away from it (a
+        // 1025² island's west half, black from above: 41% of its land
+        // texels against the 7% a ray march finds in shadow).
+        let (h, near) = if d <= GROWTH * step {
+            (self.height_at(field, layout, k, q), d)
+        } else {
+            // Past it, the finest level whose maxima (each a sample's
+            // spacing either side) cover the gap to the next step: a peak is
+            // never stepped over, and is taken at the nearest its read's
+            // footprint may have found it, at most a sixteenth of `d` nearer
+            // than it stands, so the horizon errs a little high.
+            let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32).min(layout.levels - 1);
+            (
+                self.max_at(field, layout, lv, q),
+                d - 2.0 * layout.step(lv) as f32,
+            )
+        };
+        (h - h0) / (near * (dir * layout.cell()).length())
+    }
+
+    /// A tile's horizon after the field samples inside `dug` (in field cells)
+    /// changed, from `was`, the one it had before them: every angle whose
+    /// march reads one is found again, the others stay. The same bits as
+    /// [`Self::horizon`]'s; `None` when none of them moved.
+    pub(super) fn horizon_again(
+        &self,
+        layout: &TerrainLayout,
+        index: u32,
+        field: impl Fn(i64, i64) -> f32,
+        was: &[u32],
+        dug: &[Dug],
+    ) -> Option<Vec<u32>> {
+        let at = layout.locate(index)?;
+        let (k, side) = (at.0, layout.horizon_side());
+        // Reads past this are of maxima.
+        let near = GROWTH * layout.step(k) as f32;
+        let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
+        // How far about a point a height read there is made from samples.
+        let about = 2.0 * layout.step(k) as f32 + 1.0;
+        let mut angles = unpack(was);
+        let mut moved = false;
+        let mut spans: Vec<(f32, f32)> = Vec::with_capacity(dug.len());
+        for (t, angles) in angles.chunks_mut(HORIZON_AZIMUTHS).enumerate() {
+            let s = horizon_place(layout, at, t as u32 % side, t as u32 / side);
+            let stands =
+                (dug.iter()).all(|r| s.cmplt(r.lo - about).any() || s.cmpgt(r.hi + about).any());
+            let mut h0 = None;
+            for (angle, dir) in angles.iter_mut().zip(AZIMUTHS) {
+                let mut height = || *h0.get_or_insert_with(|| self.height_at(&field, layout, k, s));
+                spans.clear();
+                for r in dug {
+                    let Some((from, to)) = reads_of(r, about, s, dir) else {
+                        continue;
+                    };
+                    // A maximum shows the changed ground or ground that
+                    // stayed. What cannot have reached the old angle, nor
+                    // can now, neither held it nor raises it.
+                    if stands && from > near {
+                        let over = r.top - height();
+                        let d = if over > 0.0 {
+                            from * (1.0 - 2.0 / GROWTH)
+                        } else {
+                            to.min(quads.length())
+                        };
+                        if angle_bits(over / (d * (dir * layout.cell()).length())) < *angle {
+                            continue;
+                        }
+                    }
+                    spans.push((from, to));
+                }
+                if stands && spans.is_empty() {
+                    continue;
+                }
+                let h0 = height();
+                let changed = |d: &f32| spans.iter().any(|r| r.0 <= *d && *d <= r.1);
+                let slope = |d: f32| self.slope(&field, layout, k, (s, h0), dir, d);
+                // The changed ground first. No other read looks higher than
+                // the old angle, so the rest matter only below it.
+                let mut best = f32::NEG_INFINITY;
+                let first = |d: &f32| !stands || changed(d);
+                for d in march(layout, k, s, dir).filter(first) {
+                    best = best.max(slope(d));
+                }
+                let mut now = angle_bits(best);
+                if stands && now < *angle {
+                    for d in march(layout, k, s, dir).filter(|d| !changed(d)) {
+                        let v = slope(d);
+                        if v > best {
+                            (best, now) = (v, angle_bits(v));
+                            if now >= *angle {
+                                break;
+                            }
+                        }
+                    }
+                }
+                moved |= now != *angle;
+                *angle = now;
+            }
+        }
+        moved.then(|| pack(&angles))
+    }
+
     /// Adds row `j` of a tile's horizon to those before it.
     pub(super) fn horizon_row(
         &self,
@@ -346,10 +504,6 @@ impl HeightPyramid {
         let at = layout.locate(index).unwrap_or((0, 0, 0));
         let k = at.0;
         let side = layout.horizon_side();
-        let step = layout.step(k) as f32;
-        let cell = layout.cell();
-        let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
-        let reach = quads.length();
         let place = |i: u32, j: u32| horizon_place(layout, at, i, j);
         // Texels past the field's edge all lie on it: each repeats the one
         // before it.
@@ -366,49 +520,11 @@ impl HeightPyramid {
             }
             let h0 = self.height_at(&field, layout, k, s);
             let mut bytes = [0u32; HORIZON_AZIMUTHS];
-            for (a, dir) in AZIMUTHS.iter().enumerate() {
-                let metres = (*dir * cell).length();
-                let mut best = f32::NEG_INFINITY;
-                let mut d = step;
-                while d <= reach {
-                    let q = s + *dir * d;
-                    if q.x < 0.0 || q.y < 0.0 || q.x > quads.x || q.y > quads.y {
-                        break;
-                    }
-                    // Out to GROWTH samples, where the steps are one
-                    // sample of the tile's level, the surface it draws
-                    // (its level's heights) at the read's own point and
-                    // distance. The maxima's footprint reaches a sample
-                    // or two past the read, as far as the read lies from
-                    // the texel there: taken as at the read's distance,
-                    // a slope rising towards the sun read up to four
-                    // times as steep (a level-0 tile's third step found
-                    // the corner two cells on, at one cell), and a 40°
-                    // sun set behind every slope over 12° that faced
-                    // away from it (a 1025² island's west half, black
-                    // from above: 41% of its land texels against the 7%
-                    // a ray march finds in shadow).
-                    let (h, near) = if d <= GROWTH * step {
-                        (self.height_at(&field, layout, k, q), d)
-                    } else {
-                        // Past it, the finest level whose maxima (each a
-                        // sample's spacing either side) cover the gap to
-                        // the next step: a peak is never stepped over,
-                        // and is taken at the nearest its read's
-                        // footprint may have found it, at most a
-                        // sixteenth of `d` nearer than it stands, so the
-                        // horizon errs a little high.
-                        let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32)
-                            .min(layout.levels - 1);
-                        (
-                            self.max_at(&field, layout, lv, q),
-                            d - 2.0 * layout.step(lv) as f32,
-                        )
-                    };
-                    best = best.max((h - h0) / (near * metres));
-                    d = farther(d, step);
-                }
-                bytes[a] = angle_bits(best);
+            for (byte, dir) in bytes.iter_mut().zip(AZIMUTHS) {
+                let best = march(layout, k, s, dir)
+                    .map(|d| self.slope(&field, layout, k, (s, h0), dir, d))
+                    .fold(f32::NEG_INFINITY, f32::max);
+                *byte = angle_bits(best);
             }
             for word in bytes.chunks(2) {
                 out.push(word.iter().rev().fold(0, |w, b| w << HORIZON_BITS | b));

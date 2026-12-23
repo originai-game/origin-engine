@@ -104,17 +104,19 @@ pub(super) fn edit_loaded(eng: &Engine, i: usize, edit: Edit) -> Result<TerrainE
             .collect();
         for k in touched {
             let t = &mut terrain.loaded[k];
+            let (lo, hi) = t.local(&rect);
+            let place = t.place(lo, hi);
             let n = apply_edit(t, &edit)?;
             if k == i {
                 samples = n;
             }
             t.generation = next_generation();
             let data = t.field.clone().expect("edited");
-            let (lo, hi) = t.local(&rect);
             // In place: the renderer builds again only the tiles the edit
             // reaches.
             scene.edit_terrain(t.render, data.clone(), lo, hi);
-            terrain.streamer.edited(k, scene.terrain_tiles(t.render));
+            let held = scene.terrain_tiles(t.render);
+            terrain.streamer.edited(k, held, Some(place));
             if t.collision && !paint {
                 fields.push((k, data, lo, hi));
             }

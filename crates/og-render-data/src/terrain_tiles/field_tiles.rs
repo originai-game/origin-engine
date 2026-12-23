@@ -39,6 +39,35 @@ struct Parts {
     errors: Arc<Decimation>,
 }
 
+/// A place a field was edited in, as it was before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dug {
+    /// The terrain's space.
+    pub lo: Vec2,
+    pub hi: Vec2,
+    /// The highest its ground was there.
+    pub top: f32,
+}
+
+impl Dug {
+    /// `lo`..`hi` of `data`, which is about to be edited only there.
+    pub fn new(data: &TerrainData, layout: &TerrainLayout, lo: Vec2, hi: Vec2) -> Dug {
+        let ((x0, z0), (x1, z1)) = layout.samples_in(lo, hi);
+        let row = |z| (x0..=x1).map(move |x| data.at(x, z));
+        let top = (z0..=z1).flat_map(row).fold(f32::NEG_INFINITY, f32::max);
+        Dug { lo, hi, top }
+    }
+
+    /// The place round both.
+    pub fn and(self, other: Dug) -> Dug {
+        Dug {
+            lo: self.lo.min(other.lo),
+            hi: self.hi.max(other.hi),
+            top: self.top.max(other.top),
+        }
+    }
+}
+
 /// A tile of a [`FieldTiles`] part way made ([`FieldTiles::step`]).
 #[derive(Clone, Debug)]
 pub struct TileBuild {
@@ -112,6 +141,45 @@ impl FieldTiles {
         }
     }
 
+    /// The horizon of tile `index` after the edits in `dug`, from `was`, the
+    /// one this field gave it before them: that of the whole tile made again,
+    /// for what the edits reach of it. `None` when it is the same.
+    pub fn horizon_again(&self, index: u32, was: &[u32], dug: &[Dug]) -> Option<Vec<u32>> {
+        // In field cells, as high as it was or is.
+        let cells = |r: &Dug| {
+            let ((x0, z0), (x1, z1)) = self.layout.samples_in(r.lo, r.hi);
+            Dug {
+                lo: Vec2::new(x0 as f32, z0 as f32),
+                hi: Vec2::new(x1 as f32, z1 as f32),
+                top: r
+                    .top
+                    .max(Dug::new(&self.data, &self.layout, r.lo, r.hi).top),
+            }
+        };
+        let dug: Vec<_> = dug.iter().map(cells).collect();
+        let field = |c, r| self.data.at(c, r);
+        (self.parts().heights).horizon_again(&self.layout, index, field, was, &dug)
+    }
+
+    /// [`Self::tile`], its horizon by [`Self::horizon_again`].
+    pub fn tile_again(&self, index: u32, was: &[u32], dug: &[Dug]) -> TerrainTile {
+        let horizon = self.horizon_again(index, was, dug);
+        self.tile_of(index, horizon.unwrap_or_else(|| was.to_vec()))
+    }
+
+    /// Tile `index` with its `horizon`.
+    fn tile_of(&self, index: u32, horizon: Vec<u32>) -> TerrainTile {
+        let (d, layout, parts) = (&self.data, &self.layout, self.parts());
+        TerrainTile::build(
+            layout,
+            index,
+            d.tile_heights(layout, index, &parts.heights),
+            horizon,
+            parts.holes.as_ref().map(|h| h.tile_mask(layout, index)),
+            parts.control.as_ref().map(|p| p.tile(layout, index)),
+        )
+    }
+
     /// Tile `index`, to be made by [`Self::step`]s.
     pub fn begin(&self, index: u32) -> TileBuild {
         TileBuild {
@@ -141,14 +209,7 @@ impl FieldTiles {
             build.row += 1;
             return None;
         }
-        Some(TerrainTile::build(
-            layout,
-            index,
-            d.tile_heights(layout, index, &parts.heights),
-            std::mem::take(&mut build.horizon),
-            parts.holes.as_ref().map(|h| h.tile_mask(layout, index)),
-            parts.control.as_ref().map(|p| p.tile(layout, index)),
-        ))
+        Some(self.tile_of(index, std::mem::take(&mut build.horizon)))
     }
 
     /// Takes `data`, this field edited inside `lo`..`hi` (the terrain's

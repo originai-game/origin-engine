@@ -351,6 +351,8 @@ pub(super) fn replay(
             .collect();
         for i in work {
             let t = &mut rs.terrain.loaded[i];
+            let region = region.map(|r| t.local(&r));
+            let place = region.map(|(lo, hi)| t.place(lo, hi));
             if t.edited {
                 t.field = match &t.cooked {
                     Some(cooked) if t.collision => {
@@ -365,9 +367,10 @@ pub(super) fn replay(
             for edit in log.over(t) {
                 apply_edit(t, edit)?;
             }
+            // Drawn from its cook again, none of its tiles is an edited one.
+            let within = place.filter(|_| t.edited || t.cooked.is_none());
             t.generation = next_generation();
             let render = t.render;
-            let region = region.map(|r| t.local(&r));
             if t.collision {
                 fields.push((i, t.field.clone().expect("collision field"), region));
             }
@@ -385,7 +388,9 @@ pub(super) fn replay(
                 }
             }
             let RenderState { scene, terrain, .. } = &mut *rs;
-            terrain.streamer.edited(i, scene.terrain_tiles(render));
+            terrain
+                .streamer
+                .edited(i, scene.terrain_tiles(render), within);
         }
     }
     for (i, field, region) in fields {
