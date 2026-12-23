@@ -174,6 +174,41 @@ pub fn closest_on_triangle(c: &[Vec3; 3], p: Vec3) -> (Vec3, f32, f32) {
     (a + ab * u + ac * v, u, v)
 }
 
+/// The triangle of a tree [`build`] made over `corners` nearest `p`, and the
+/// weights of its second and third corner there. `None` for an empty tree.
+pub fn nearest(
+    (nodes, order): (&[BvhNode], &[u32]),
+    corners: &[[Vec3; 3]],
+    p: Vec3,
+) -> Option<(u32, f32, f32)> {
+    let away = |n: &BvhNode| p.distance_squared(p.clamp(n.min, n.max));
+    let mut best = (f32::INFINITY, None);
+    let mut stack = vec![0];
+    while let Some(k) = stack.pop() {
+        let Some(node) = nodes.get(k).filter(|n| away(n) < best.0) else {
+            continue;
+        };
+        if node.count == 0 {
+            let [left, right] = [k + 1, node.first as usize];
+            // The nearer child is looked at first.
+            stack.extend(if away(&nodes[left]) < away(&nodes[right]) {
+                [right, left]
+            } else {
+                [left, right]
+            });
+            continue;
+        }
+        for &t in &order[node.first as usize..][..node.count as usize] {
+            let (q, u, v) = closest_on_triangle(&corners[t as usize], p);
+            let d = p.distance_squared(q);
+            if d < best.0 {
+                best = (d, Some((t, u, v)));
+            }
+        }
+    }
+    best.1
+}
+
 fn bounds_of(tris: &[u32], corners: &[[Vec3; 3]]) -> (Vec3, Vec3) {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
