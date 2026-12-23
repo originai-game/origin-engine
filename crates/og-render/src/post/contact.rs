@@ -284,6 +284,12 @@ impl ContactPasses {
         made.iter().all(|&m| m)
     }
 
+    /// Its pipelines, for `Renderer::warm`: the first light that casts would
+    /// wait for them in its frame.
+    pub(crate) fn warm(&self) -> [&dyn crate::deferred::Warm; 2] {
+        [&self.pipeline, &self.compose]
+    }
+
     pub fn new(device: &wgpu::Device) -> ContactPasses {
         let stride = (std::mem::size_of::<DispatchUniform>() as u32)
             .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment);

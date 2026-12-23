@@ -64,6 +64,7 @@ impl PostPasses {
             &self.flare.blur_y,
         ]);
         items.extend(self.lens_rain.warm());
+        items.extend(self.contact.warm());
         crate::deferred::warm_one(&items)
     }
 
