@@ -1152,3 +1152,79 @@ fn a_solid_thinner_than_a_cell_holds_water() {
         assert_eq!(under, 0, "{thick} m thick at {tilt}, of {}", parcels.len());
     }
 }
+
+/// How many of `parcels` more than three `cell`s under the top of their own
+/// column are white, of how many there are.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn white_below(parcels: &[[f32; 16]], cell: f32) -> (usize, usize) {
+    let column = |p: &[f32; 16]| ((p[0] / cell).floor() as i32, (p[2] / cell).floor() as i32);
+    let mut top = std::collections::HashMap::new();
+    for p in parcels {
+        let y = top.entry(column(p)).or_insert(p[1]);
+        *y = p[1].max(*y);
+    }
+    let under = parcels
+        .iter()
+        .filter(|p| top[&column(p)] - p[1] > 3.0 * cell);
+    let white = under.clone().filter(|p| p[8] > 0.5).count();
+    (white, under.count())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn water_turns_white_where_it_meets_the_air_and_not_over_its_bed() {
+    let still = VisualFluid {
+        key: 1,
+        count: 24_000,
+        size: Vec3::new(6.0, 1.0, 1.0),
+        bounds: Vec3::new(6.0, 4.0, 1.0),
+        cell: 0.1,
+        max_count: 24_000,
+        ..Default::default()
+    };
+    // Rocked by a wall over a bed that slopes across the grid.
+    let bed = SceneCollider::Plane {
+        normal: Vec3::new(-0.1, 1.0, 0.0).normalize(),
+        offset: -0.5,
+    };
+    let rocked = parcels_after(
+        still.clone(),
+        240,
+        |_| Vec3::ZERO,
+        |tick| {
+            let phase = tick as f32 / 60.0 * std::f32::consts::PI;
+            let wall = Vec3::X * (-3.3 - 0.2 * phase.cos());
+            let wall = SceneCollider::Box {
+                transform: glam::Mat4::from_translation(wall),
+                half_extents: Vec3::new(0.5, 4.0, 1.0),
+            };
+            let motion = crate::ColliderMotion {
+                collider: 0,
+                about: Vec3::ZERO,
+                linear: Vec3::X * (0.2 * std::f32::consts::PI * phase.sin()),
+                angular: Vec3::ZERO,
+            };
+            (vec![wall, bed.clone()], vec![motion])
+        },
+    );
+    let (white, under) = white_below(&rocked, 0.1);
+    assert!(under > 5_000, "{under}");
+    assert!(white * 200 < under, "{white} of {under} white in the body");
+    // Let fall two metres onto the floor.
+    let fallen = parcels_after(
+        VisualFluid {
+            count: 4_000,
+            max_count: 4_000,
+            centre: Vec3::new(0.0, 0.5, 0.0),
+            size: Vec3::new(1.0, 1.0, 1.0),
+            bounds: Vec3::new(6.0, 5.0, 1.0),
+            ..still
+        },
+        65,
+        |_| Vec3::ZERO,
+        |_| (Vec::new(), Vec::new()),
+    );
+    let white = fallen.iter().filter(|p| p[8] > 0.5).count();
+    assert!(white * 20 > fallen.len(), "{white} of {}", fallen.len());
+}
