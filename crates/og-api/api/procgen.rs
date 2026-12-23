@@ -1966,6 +1966,8 @@ pub struct CliffsDesc {
     pub layer: Option<u32>,
     /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
     pub apron: Option<u32>,
+    /// Which cliffs become this rock: each whole one that lies in it by half or more, found on the ground as it was before any cliffs stage; absent, all. Stages listed one after another so give one terrain several rocks, and a cliff an earlier one has taken stays its own.
+    pub mask: Option<EditMaskDesc>,
 }
 
 /// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.

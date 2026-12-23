@@ -153,6 +153,20 @@ const READ: f64 = 1.5;
 /// Metres a face eased back to the ground lies sunk in it.
 const SUNK: f32 = 0.3;
 
+/// Which cliffs a stage takes, where others share the ground with it. Each
+/// cliff goes whole to one of them, so no two rocks meet within one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Share<'a> {
+    /// The ground as it lay before the first of them cut it, which all find
+    /// their cliffs on (`None`: as it lies).
+    pub before: Option<&'a Field<f32>>,
+    /// The samples whose cliffs stages before it have taken.
+    pub taken: Option<&'a [f32]>,
+    /// How far each sample is its own: it takes the cliffs that on the mean
+    /// are so by half (`None`: all).
+    pub mask: Option<&'a [f32]>,
+}
+
 /// Finds the cliffs of `field` and builds their faces, cutting and filling
 /// the ground under each.
 /// `owned` holds, per sample, whether a corridor owns it (no cliff there).
@@ -160,6 +174,7 @@ pub fn cliffs(
     lattice: &Lattice,
     field: &mut Field<f32>,
     owned: &[bool],
+    share: Share,
     p: &Cliffs,
 ) -> Result<Built, String> {
     let ok = |v: f32| v.is_finite() && v >= 0.0;
@@ -189,6 +204,7 @@ pub fn cliffs(
     if w < 3 || h < 3 {
         return Ok(Built::default());
     }
+    let before = share.before.unwrap_or(field).clone();
     let [sx, sz] = lattice.spacing;
     let at = |c: usize, r: usize| {
         let [x, z] = lattice.position(region.index(c, r));
@@ -203,8 +219,8 @@ pub fn cliffs(
             let (c, r) = (i % w, i / w);
             let (c0, c1) = (c.saturating_sub(1), (c + 1).min(w - 1));
             let (r0, r1) = (r.saturating_sub(1), (r + 1).min(h - 1));
-            let dx = (field.at(c1, r) - field.at(c0, r)) / ((c1 - c0) as f64 * sx) as f32;
-            let dz = (field.at(c, r1) - field.at(c, r0)) / ((r1 - r0) as f64 * sz) as f32;
+            let dx = (before.at(c1, r) - before.at(c0, r)) / ((c1 - c0) as f64 * sx) as f32;
+            let dz = (before.at(c, r1) - before.at(c, r0)) / ((r1 - r0) as f64 * sz) as f32;
             !owned[i] && (dx * dx + dz * dz).sqrt() >= tan
         })
         .collect();
@@ -245,7 +261,7 @@ pub fn cliffs(
         }
         bands.push(cells);
     }
-    let before = field.clone();
+    let mut taken = vec![0.0f32; w * h];
     let mut out = Vec::new();
     let mut aprons = vec![0.0f32; w * h];
     let mut walls = vec![-1.0f32; w * h];
@@ -256,6 +272,13 @@ pub fn cliffs(
         if cells.len() < 3 || q(0.95) - q(0.05) < p.height {
             continue;
         }
+        let within = |of: &[f32]| cells.iter().map(|&i| of[i]).sum::<f32>();
+        if share.taken.is_some_and(|t| within(t) > 0.0)
+            || (share.mask).is_some_and(|m| within(m) < 0.5 * cells.len() as f32)
+        {
+            continue;
+        }
+        cells.iter().for_each(|&i| taken[i] = 1.0);
         let level = q(0.5);
         // Cells next to the band (a sample of it at a corner, or beside).
         let near = |c: usize, r: usize| {
@@ -289,6 +312,7 @@ pub fn cliffs(
         faces: out,
         aprons,
         walls,
+        taken,
     })
 }
 
@@ -368,6 +392,8 @@ pub struct Built {
     pub faces: Vec<CliffMesh>,
     pub aprons: Vec<f32>,
     pub walls: Vec<f32>,
+    /// 1 at the samples of the cliffs taken.
+    pub taken: Vec<f32>,
 }
 
 /// The beds the faces of one terrain cut: from a fixed origin, so every
